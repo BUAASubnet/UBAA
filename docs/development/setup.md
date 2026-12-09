@@ -9,18 +9,18 @@
 | 工具 | 版本或能力 | 用途 |
 |---|---|---|
 | Git、Bash、just | Git 支持 worktree；Bash 3.2+；just 1.59.0 已验证位置参数透传 | 所有脚本入口；版本由 `just doctor` 核对 |
-| Rustup、Rust、rustfmt、Clippy | `rust-toolchain.toml`：Rust 1.100.0，含 rustfmt、Clippy | Rust 构建、测试和文档 |
+| Rustup、Rust、rustfmt、Clippy | `rust-toolchain.toml`：Rust 1.100.1，含 rustfmt、Clippy | Rust 构建、测试和文档 |
 | Python | 3.11+，本机使用 3.15.2；含 venv、pip | Python 门禁与质量工具环境 |
 | Python 开发依赖 | `scripts/tools/requirements.txt` 中的版本及哈希 | YAML/JSON5 解析；显式 bootstrap 安装，缺少 wheel 时构建经摘要校验的源码包 |
-| ShellCheck | 精确 0.11.0 | `check-strict`；可通过 `UBAA_SHELLCHECK_BIN` 指定 |
-| cargo-deny | 精确 0.20.2 | `just dependency-audit`；版本来自 `scripts/tools/versions.env` |
-| 官方 Flutter / Dart | Flutter 3.50.0，commit `ab2912035e160d9cad6306df307576da6128ebdb`；Dart 3.14.0 | 根 Pub workspace 的七个正式包、测试辅助包和官方宿主 |
-| FRB codegen / cargo-expand | 精确 2.13.0 / 1.0.127 | FRB 生成检查；运行时与生成器须一致 |
+| ShellCheck | 精确 0.12.0 | `check-strict`；可通过 `UBAA_SHELLCHECK_BIN` 指定 |
+| cargo-deny | 精确 0.22.3 | `just dependency-audit`；版本来自 `scripts/tools/versions.env` |
+| 官方 Flutter / Dart | Flutter 3.50.1、Dart 3.14.0（锁定提交见 `scripts/tools/versions.env`） | 根 Pub workspace 的七个正式包、测试辅助包和官方宿主 |
+| FRB codegen / cargo-expand | 精确 2.13.0 / 1.0.129 | FRB 生成检查；运行时与生成器须一致 |
 | ripgrep | 提供 `rg --files` | `just source-files` |
 | zip、unzip、file、tar、curl | 平台可用版本；tar 支持 xz | 合同夹具、归档、产物检查和显式工具下载 |
 | SHA-256 工具 | `shasum -a 256` 或 `sha256sum` | 产物、源码和发布锁文件摘要共用同一回退逻辑 |
 | Node.js、npm | Node 26，至少 26.13.1；npm 支持 `npm ci` | 根 `package.json` 用于 VitePress 文档站；应用服务使用独立的 npm 项目 |
-| OHOS Flutter | tag `3.41.10-ohos-1.0.1`，commit `adaf911c35c9136a7d18fc424d714c9ec7724e60` | OHOS 独立 SDK，不能用官方 SDK 替代 |
+| OHOS Flutter | tag `3.44.9+ohos-1.0.0`（锁定提交见 `scripts/tools/versions.env`） | OHOS 独立 SDK，不能用官方 SDK 替代 |
 | DevEco / SDK | DevEco/CLI 26.0.0.821（Release）、API26；Hvigor 6.26.4、ohpm 26.0.0.630 | OHOS 检查与构建；支持 Studio `tools/` 和 CLI `tool/` 布局 |
 | JDK | 17+ | OHOS 预检；Android 使用对应 Gradle/Flutter 支持的 JDK |
 | 平台构建工具 | Apple：Xcode、Command Line Tools、CocoaPods；Android：SDK/NDK；Linux：Clang、CMake、Ninja、GTK 开发库；Windows：Visual Studio C++ 桌面工具 | 按需原生构建；用 `just flutter doctor -v` 检查当前平台 |
@@ -29,7 +29,7 @@
 
 ## 空白机器上的最短路径
 
-先用操作系统包管理器安装上述通用工具、Rustup、Python 3.11+ 和 ShellCheck 0.11.0。以下准备过程会从 Git、crates.io、Python 和 Dart 依赖源下载固定工具或锁定依赖。无需学校账号。
+先用操作系统包管理器安装上述通用工具、Rustup、Python 3.11+ 和 ShellCheck 0.12.0。以下准备过程会从 Git、crates.io、Python 和 Dart 依赖源下载固定工具或锁定依赖。无需学校账号。
 
 ```bash
 (umask 077; cp -n .env.example .env)
@@ -73,7 +73,7 @@ Cargokit 使用 `crates/ubaa_flutter_bridge/cargokit.yaml` 中各构建模式的
 - 该文件采用 JSON 兼容的 YAML。`just tool-version-check` 逐模式核对 `rust-toolchain.toml`，修改 Rust 锁定版本时必须同步此配置。
 - 工具链主机遵循 `rustup show` 的 `Default host`，与 Cargo 的 `--target` 编译目标分别处理。安装检测、安装后重查和目标组件操作都使用补全后的完整工具链名称。
 - vendored Cargokit 在上游通道配置的基础上增加了精确版本支持，改动范围登记在 `packages/ubaa_bindings/cargokit/UPSTREAM.json`。
-- Cargokit 回归可在其 `build_tool` 目录通过根 justfile 的 `dart test/toolchain_test.dart` 入口直接运行。
+- `just cargokit-test` 使用 Cargokit 自己的锁文件，运行 `build_tool/test/` 中的构建工具回归。
 
 ### Windows
 
@@ -121,7 +121,7 @@ python3 scripts/lib/toolchain.py migrate
 | `UBAA_HMOS_SDK_HOME` | OHOS 预检默认 `$UBAA_DEVECO_HOME/sdk`；如 `<sdk-root>/deveco/sdk` |
 | `UBAA_OHOS_NODE_HOME` | 默认 DevEco 的 `tools/node` 或 `tool/node`；预检、插件合同与构建共用该解析规则 |
 | `UBAA_OHOS_NO_CODESIGN` | 默认 `0`；`1` 仅允许无签名 debug HAP，不能用作发布或实体设备通过证据 |
-| `UBAA_SHELLCHECK_BIN` | 默认在 PATH 查找 ShellCheck；覆盖为 0.11.0 程序的绝对路径 |
+| `UBAA_SHELLCHECK_BIN` | 默认在 PATH 查找 ShellCheck；覆盖为 0.12.0 程序的绝对路径 |
 | `UBAA_QUALITY_TOOLS_DIR` | 默认 `${XDG_CACHE_HOME:-$HOME/.cache}/ubaa2-quality/<key>`，key 含 Python 主次版本和 requirements 摘要；覆盖值须为绝对目录 |
 | `UBAA_RELEASE_REPORT_DIR` | 发布 preflight 的默认输出目录；须为空的绝对目录。未配置且无位置参数时使用临时目录，退出删除 |
 | `UBAA_UI_EVIDENCE_DIR` | UI 验收媒体目录，必须位于被忽略的 `.ubaa_local/` 任务子目录 |

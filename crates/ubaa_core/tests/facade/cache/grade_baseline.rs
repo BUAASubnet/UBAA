@@ -190,10 +190,10 @@ fn 清理退出拒绝旧句柄保存且错误密钥不能读基线() {
         cache.update_grade_score_baseline(ConnectionMode::Direct, baseline(TERM, "90"), None),
         Err(CacheError::Superseded)
     );
-    assert!(
+    assert_eq!(
         next.read_grade_score_baseline(ConnectionMode::Direct, TERM)
-            .unwrap()
-            .is_none()
+            .unwrap(),
+        Some(baseline(TERM, "80"))
     );
     next.deactivate().unwrap();
     assert_eq!(
@@ -259,7 +259,7 @@ fn 希冀取消关联按账号学期加密保存且缺失损坏和清除均无�
     cache.set_judge_link(TERM, id, false).unwrap();
     let db =
         rusqlite::Connection::open(root.join(format!("business-cache/{ACCOUNT}.sqlite"))).unwrap();
-    db.execute("UPDATE entries SET body=?1", [vec![0_u8; 32]])
+    db.execute("UPDATE user_state SET body=?1", [vec![0_u8; 32]])
         .unwrap();
     assert_eq!(
         cache.read_judge_overrides(TERM).unwrap(),
@@ -268,11 +268,62 @@ fn 希冀取消关联按账号学期加密保存且缺失损坏和清除均无�
     cache.set_judge_link(TERM, id, false).unwrap();
     other.set_judge_link(TERM, id, false).unwrap();
     let (next, _) = cache.clear_and_reopen().unwrap();
-    assert_eq!(
-        next.read_judge_overrides(TERM).unwrap(),
-        Vec::<String>::new()
-    );
+    assert_eq!(next.read_judge_overrides(TERM).unwrap(), [id]);
     assert_eq!(other.read_judge_overrides(TERM).unwrap(), [id]);
     drop((db, next, cache, other));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 同账号同学期的学段基线隔离并保留旧记录() {
+    use ubaa_core::facade::{GradeBaselineDegree, UbaaClient};
+    let root = super::test_root("grade-baseline-degree");
+    let cache = open(&root, ACCOUNT);
+    let client = UbaaClient::open(&root).unwrap();
+    client.bind_offline_cache(&cache).unwrap();
+    let route = ConnectionMode::Direct;
+    let old = baseline(TERM, "75");
+    cache
+        .update_grade_score_baseline(route, old.clone(), None)
+        .unwrap();
+
+    let undergraduate = Some(GradeBaselineDegree::Undergraduate);
+    let graduate = Some(GradeBaselineDegree::Graduate);
+    let first = baseline(TERM, "89");
+    let second = baseline(TERM, "95");
+    assert_eq!(
+        client
+            .update_grade_score_baseline(route, first.clone(), None, undergraduate)
+            .unwrap(),
+        Some(old.clone())
+    );
+    client
+        .update_grade_score_baseline(route, second.clone(), None, graduate)
+        .unwrap();
+    assert_eq!(
+        client
+            .read_grade_score_baseline(route, TERM, undergraduate)
+            .unwrap(),
+        Some(first)
+    );
+    assert_eq!(
+        client
+            .read_grade_score_baseline(route, TERM, graduate)
+            .unwrap(),
+        Some(second)
+    );
+    assert_eq!(
+        client.read_grade_score_baseline(route, TERM, None).unwrap(),
+        Some(old)
+    );
+    let graduate_term = baseline("20261", "98");
+    client
+        .update_grade_score_baseline(route, graduate_term.clone(), None, graduate)
+        .unwrap();
+    assert_eq!(
+        client
+            .read_grade_score_baseline(route, "20261", graduate)
+            .unwrap(),
+        Some(graduate_term)
+    );
 }

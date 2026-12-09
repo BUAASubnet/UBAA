@@ -1,119 +1,76 @@
 part of 'ubaa_app_host.dart';
 
 class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
-  AppController? _readyController;
-  AppController get _controller => _readyController!;
-  late CourseHubController _courseHub;
-  late YgdkReminderStore _reminderStore;
+  AppSession? _readySession;
+  AppSession get _session => _readySession!;
+  late HostSessionBindings _bindings;
+  late HostStores _stores;
   late GradeScoreStore _gradeScoreStore;
-  late BykcCourseFilterStore _bykcFilterStore;
-  late CgyyReservationDefaultsStore _cgyyDefaultsStore;
-  late RecentFeatureStore _recentFeatureStore;
-  late GradeScoreWatch _gradeWatch;
+  HostGradeScoreWatch? _gradeWatch;
   late final _preferences =
       widget.preferenceValues ??
-      (widget.backend != null || widget.backendFactory != null
+      (_usesSyntheticBackend
           ? MemoryPreferenceValues()
           : PluginPreferenceValues());
   late final _diagnostics =
       widget.startupDiagnostics ?? newStartupDiagnostics(_preferences);
   ({UiError error, DiagnosticInitializationStage stage})? _startupFailure;
   int _startupGeneration = 0;
-  bool _privacyAccepted = false;
   void _updateStartup(VoidCallback update) {
     if (mounted) setState(update);
   }
 
+  late final Future<bool> Function(AppLink) _openAppLink = (link) =>
+      (widget.appInformation ?? SystemAppInformation()).open(link);
+  late final Future<String?> Function(String) _exportReport = (summary) async =>
+      widget.diagnosticReportExporter.export(
+        await attachHttpDiagnostics(summary, _readySession),
+      );
+
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
-  DialogRoute<void>? _captchaDialogRoute;
-  StreamSubscription<void>? _updatePromptSubscription;
-  bool _updatePromptOpen = false;
-  bool _appServicePopupOpen = false;
-  bool _updateReminderLoaded = false;
-  String? _snoozedUpdateVersion;
-  DateTime? _updateReminderAt;
-  Timer? _updateReminderTimer;
-  ModalRoute<dynamic>? _loginSheetRoute;
-  bool _captchaDialogScheduled = false;
-  UiError? _scheduledHomeFeedback;
-  late PlacePreferenceStore _placeStore;
-  late final CampusPreferenceStore _campusPreferenceStore =
-      widget.preferenceValues == null && _usesSyntheticBackend
-      ? MemoryCampusPreferenceStore()
-      : PreferencesCampusPreferenceStore(
-          scope: _usesSyntheticBackend ? 'synthetic' : defaultConfigDirectory(),
-          values: _preferences,
-        );
   bool get _usesSyntheticBackend =>
       widget.backend != null || widget.backendFactory != null;
-  late ThemePreferenceStore _themeStore;
-  String? _placeOwner;
-  Map<String, String> _placePreferences = {};
-  final _pendingPlaceEdits = <String, ({String value, int revision})>{};
-  int _placeEditRevision = 0;
   int _preferenceRevision = 0;
   void _preferencesChanged() => setState(() => _preferenceRevision++);
   late final HostLocalData _localData = HostLocalData(
-    controller: () => _controller,
+    session: () => _session,
     stores: HostLocalDataStores(
-      campusPreferenceStore: _campusPreferenceStore,
-      placeStore: _placeStore,
-      recentFeatureStore: _recentFeatureStore,
-      bykcFilterStore: _bykcFilterStore,
-      reminderStore: _reminderStore,
-      cgyyDefaultsStore: _cgyyDefaultsStore,
+      campusPreferenceStore: _stores.campus,
+      placeStore: _stores.place,
+      recentFeatureStore: _stores.recentFeature,
+      bykcFilterStore: _stores.bykcFilter,
+      reminderStore: _stores.reminder,
+      cgyyDefaultsStore: _stores.cgyyDefaults,
       gradeScoreStore: _gradeScoreStore,
     ),
     isMounted: () => mounted,
-    restorePlaces: _restorePlaces,
+    restorePlaces: _places.restore,
     preferencesChanged: _preferencesChanged,
-    revokeScheduleWidgets: _revokeScheduleWidgets,
+    revokeScheduleWidgets: () => _widgets?.revoke() ?? Future<void>.value(),
   );
-  int _themeRevision = 0;
-  ThemeMode _themeMode = ThemeMode.system;
-  int _accentRevision = 0;
-  UbaaAccent _accent = UbaaAccent.blue;
-
-  late final _nativeTheme = widget.nativeThemeSync ?? NativeThemeSync();
-
-  void _setThemeMode(ThemeMode value) {
-    _themeRevision++;
-    setState(() => _themeMode = value);
-    unawaited(_themeStore.write(value.name).catchError((Object _) {}));
-    unawaited(_nativeTheme.apply(value.name));
-  }
-
-  void _setAccent(UbaaAccent value) {
-    if (value == _accent) return;
-    _accentRevision++;
-    setState(() => _accent = value);
-    unawaited(_themeStore.writeAccent(value.name).catchError((Object _) {}));
-  }
-
-  Future<void> _restoreAccent() async {
-    final revision = _accentRevision;
-    final value = UbaaAccent.parse(await _themeStore.readAccent());
-    // 本次打开后用户已选择的主题色优先于迟到的读取结果。
-    if (mounted && revision == _accentRevision && value != _accent) {
-      setState(() => _accent = value);
-    }
-  }
-
-  Future<void> _restoreTheme() async {
-    final revision = _themeRevision;
-    final mode = await _themeStore.read();
-    if (mounted && revision == _themeRevision) {
-      final value = ThemeMode.values.byName(mode);
-      if (value != _themeMode) setState(() => _themeMode = value);
-      unawaited(_nativeTheme.apply(mode));
-    }
-  }
+  late final _places = HostPlacePreferences(
+    store: () => _stores.place,
+    migration: () => _localData.preferenceMigration,
+    isDisposed: () => _disposed,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
+  late final _appearance = HostAppearance(
+    initialThemeMode: widget.initialThemeMode,
+    initialAccent: widget.initialAccent,
+    nativeTheme: widget.nativeThemeSync ?? NativeThemeSync(),
+    isDisposed: () => _disposed,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
 
   void _syncAccountScopeControls() {
-    if (_disposed || _readyController == null) return;
+    if (_disposed || _readySession == null) return;
     final next = AccountScopeControls(
-      scope: _controller.accountScope,
+      scope: _session.accountScope.value,
       onCampusPreferenceChanged: _localData.campusPreferenceChanged,
     );
     if (_accountScopeControls.value != next) {
@@ -122,17 +79,13 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   }
 
   void _syncHomeFrameCallback() {
-    if (_disposed || _readyController == null) return;
-    if (_controller.phase != AppPhase.home) {
+    if (_disposed || _readySession == null) return;
+    if (_session.phase.value != AppPhase.home) {
       _homeFrameReported = false;
       _homeFrameCallbackScheduled = false;
       return;
     }
-    final needsWidgetLink =
-        _pendingWidgetLink != null ||
-        (_widgetLaunch != null &&
-            _widgetHomeOwner != null &&
-            _widgetColdOwner != _widgetHomeOwner);
+    final needsWidgetLink = _widgets?.needsHomeFrame ?? false;
     if ((_homeFrameReported && !needsWidgetLink) ||
         _homeFrameCallbackScheduled) {
       return;
@@ -140,174 +93,81 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _homeFrameCallbackScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _homeFrameCallbackScheduled = false;
-      if (!_disposed && _controller.phase == AppPhase.home) {
+      if (!_disposed && _session.phase.value == AppPhase.home) {
         _homeFrameReported = true;
-        if (_pendingWidgetLink case final raw?) {
-          _pendingWidgetLink = null;
-          unawaited(_launchWidgetLink(raw));
-        }
-        unawaited(_takeWidgetLink(cold: true));
-        _controller.onHomeFirstFrame();
-        _retryPendingRecovery();
+        _widgets?.onHomeFrame();
+        _checkHomeGrades();
       }
     });
   }
 
+  bool _canCheckGrades() =>
+      !_disposed &&
+      !_wasBackgrounded &&
+      _homeFrameReported &&
+      _session.phase.value == AppPhase.home;
+
+  void _checkHomeGrades() {
+    if (_canCheckGrades()) _gradeWatch?.onHomeReady(_bindings.homeState.value);
+  }
+
   void _syncLocalPreferences() {
-    if (_controller.phase != AppPhase.home) {
+    _gradeWatch?.syncScope();
+    if (_session.phase.value != AppPhase.home) {
       if (_inHomePhase) {
         _inHomePhase = false;
-        _homeSessionEpoch++;
+        _places.clear();
+        _localData.unbindCampusPreference();
+        _syncAccountScopeControls();
       }
-      _homeFrameReported = false;
-      _homeFrameCallbackScheduled = false;
-      _placeOwner = null;
-      _placePreferences = {};
-      _pendingPlaceEdits.clear();
-      _localData.unbindCampusPreference();
-      _syncAccountScopeControls();
       return;
     }
     _inHomePhase = true;
-    _syncHomeFrameCallback();
-    final owner = _controller.localDataOwnerScope;
-    final previousMigration = _localData.preferenceMigration;
-    _localData.migratePreferences(owner);
-    _localData.syncCampusPreference(
+    final owner = _features.currentOwnerScope();
+    _places.bind(owner);
+    final user = _session.user.value;
+    final migrating = _localData.migratePreferences(
       owner,
-      migrating: previousMigration != _localData.preferenceMigration,
+      aliases: [
+        if (user?.schoolId case final id? when id.isNotEmpty) id,
+        if (user != null && user.username.isNotEmpty) user.username,
+      ],
     );
+    _localData.syncCampusPreference(owner, migrating: migrating);
     _syncAccountScopeControls();
-    if (_placeOwner == owner.accountKey) return;
-    _placeOwner = owner.accountKey;
-    _placePreferences = {};
-    _pendingPlaceEdits.clear();
-    if (owner.accountKey.isEmpty) return;
-    unawaited(_restorePlaces(owner));
   }
 
-  Future<void> _restorePlaces(LocalDataOwnerScope owner) async {
-    final value = await _placeStore.read(owner.accountKey);
-    try {
-      owner.checkCurrent();
-      if (mounted)
-        setState(() {
-          // 本次打开后用户已选择的地点优先于迟到的普通偏好。
-          _placePreferences = {...value, ..._placePreferences};
-        });
-    } on Object {
-      /* 旧账号的异步读取结果丢弃。 */
-    }
-  }
-
-  Future<void> _savePlace(
-    LocalDataOwnerScope owner,
-    String key,
-    String value,
-  ) async {
-    try {
-      owner.checkCurrent();
-      if (!UiPlaceKeys.all.contains(key)) return;
-      _placePreferences = {..._placePreferences, key: value};
-      _pendingPlaceEdits[key] = (value: value, revision: ++_placeEditRevision);
-      // 迁移和保存共用存储队列，保存只提交显式选择。
-      await _localData.preferenceMigration;
-      owner.checkCurrent();
-      final edits = Map.of(_pendingPlaceEdits);
-      if (edits.isEmpty) return;
-      await _placeStore.mergePlaces(
-        owner.accountKey,
-        edits.map((key, edit) => MapEntry(key, edit.value)),
-      );
-      owner.checkCurrent();
-      // 保存进行期间，用户可能又修改了同一地点。
-      _pendingPlaceEdits.removeWhere((key, edit) => edits[key] == edit);
-    } on Object {
-      /* 普通偏好写失败不打断操作。 */
-    }
-  }
-
-  bool _wasBackgrounded = false;
-  // 启动和登录期间收到的恢复事件，等首页首帧后再交给同一恢复任务。
-  bool _inHomePhase = false;
-  bool _homeFrameReported = false;
-  bool _homeFrameCallbackScheduled = false;
-  bool _resumeRecoveryPending = false;
-  bool _recoveryInFlight = false;
-  bool _disposed = false;
-  int _homeSessionEpoch = 0;
-  UiError? _lastPresentedLoginError;
+  final _shellKey = GlobalKey<WidgetNavigationState>();
   final _accountScopeControls = ValueNotifier<AccountScopeControls>(
     const AccountScopeControls(scope: AccountScope.initial),
   );
-  late final HostCallbackCache _callbackCache = HostCallbackCache();
-  late final Future<bool> Function() _openFeedbackCallback = () =>
-      (widget.appInformation ?? SystemAppInformation()).open(AppLink.feedback);
-  late final Future<String?> Function(String) _exportReportCallback =
-      (summary) {
-        final controller = _readyController;
-        final report = controller == null
-            ? summary
-            : controller.exportFullDiagnostics(summary: summary);
-        return widget.diagnosticReportExporter.export(report);
-      };
-  // 宿主只定期检查，Core 按持久化的实际尝试时间限制六小时间隔。
-  static const _appServiceInterval = Duration(minutes: 30);
-  Timer? _appServiceTimer;
-  bool _appServiceBusy = false;
+  final _callbackCache = HostCallbackCache();
+  late final HostFeatureAccess _features;
+  HostHomeFeedback? _feedback;
+  HostAppServiceSync? _appSync;
+  HostLoginPresenter? _login;
+  HostAppServicePopups? _popups;
+  ScheduleWidgetCoordinator? _widgets;
+  bool _homeFrameReported = false;
+  bool _homeFrameCallbackScheduled = false;
+  bool _inHomePhase = false;
+  bool _disposed = false;
+  bool _wasBackgrounded = false;
+  UiError? _materialRecoveryNotice;
+  ({bool privacyAccepted})? _pendingStartupBootstrap;
   DartCrashHandlers? _crashHandlers;
+  late TelemetryClient _appServiceTelemetry;
+  LocalNetworkMonitor? _networkMonitor;
+  Stream<bool>? _networkChanges;
+  StreamSubscription<bool>? _networkSubscription;
   bool get _mobile =>
       Platform.isAndroid ||
       Platform.isIOS ||
       Platform.operatingSystem == 'ohos';
 
-  Future<void> _attemptAppService({
-    required bool force,
-    bool startup = false,
-  }) async {
-    if (_disposed || _appServiceBusy || _readyController == null) return;
-    _appServiceBusy = true;
-    try {
-      await _controller.refreshAppService();
-      if (_disposed || !_controller.appService.available) return;
-      if (startup) await _controller.recordAppStarted();
-      if (_disposed) return;
-      await _controller.uploadAppService(force: force);
-    } on Object {
-      // 统计服务失败不影响启动、前台恢复或业务输出。
-    } finally {
-      _appServiceBusy = false;
-    }
-  }
-
-  ScheduleWidgetPublisher? _scheduleWidgetPublisher;
-  final _shellKey = GlobalKey<WidgetNavigationState>();
-  WidgetLaunchChannel? _widgetLaunch;
-  String? _widgetColdOwner;
-  String? _pendingWidgetLink;
-  void _checkHomeGrades() {
-    if (_disposed ||
-        !_controller.homeVisible ||
-        _controller.phase != AppPhase.home ||
-        (_controller.usesLocalRecovery &&
-            _controller.sessionRecoveryStatus != SessionRecoveryStatus.ready))
-      return;
-    final home = _controller.homeState;
-    if (!home.projected ||
-        home.busy ||
-        home.sources.values.any((s) => s.status == FeatureLoadStatus.idle))
-      return;
-    unawaited(_gradeWatch.check());
-  }
-
-  (String?, Object)? _scheduleWidgetStamp;
-  Stream<bool>? _networkChanges;
-  StreamSubscription<bool>? _networkSubscription;
-
   void _listenNetworkChanges() {
-    if (_wasBackgrounded) return;
     _networkSubscription ??= _networkChanges?.listen(
-      (online) => _controller.onNetworkChanged(online: online),
+      (online) => _readySession?.onNetworkChanged(online),
       onError: (Object _) {},
     );
   }
@@ -321,8 +181,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _themeMode = widget.initialThemeMode;
-    _accent = widget.initialAccent;
     _wasBackgrounded = switch (WidgetsBinding.instance.lifecycleState) {
       AppLifecycleState.paused ||
       AppLifecycleState.hidden ||
@@ -330,6 +188,12 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _ => false,
     };
     WidgetsBinding.instance.addObserver(this);
+    if (widget.materialRecovery case final recovery?) {
+      _materialRecoveryNotice = _diagnostics.recordMaterialRecovery(
+        recovery,
+        stage: DiagnosticInitializationStage.platformCapabilities,
+      );
+    }
     if (widget.startupDiagnostics == null) {
       unawaited(
         readDiagnosticVersion(
@@ -340,7 +204,24 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       );
     }
     if (widget.backend case final backend?) {
-      _installBackend(backend);
+      if (backend is LiveBridgeAdapter) {
+        final appService = backend.appServiceOverride;
+        _installBridge(
+          backend,
+          createSession: () => AppSession(
+            configDir: backend.configDirOverride ?? defaultConfigDirectory(),
+            bridge: backend,
+            localAccountStore: widget.localAccountStore,
+            credentialVault: widget.credentialVault,
+            appService: appService,
+          ),
+          appService: appService == null
+              ? null
+              : BridgeAppServiceBackend(appService),
+        );
+      } else {
+        _installBridge(backend);
+      }
     } else {
       unawaited(_openBackend());
     }
@@ -348,154 +229,274 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   void _installPreferenceStores() {
     final preferences = _preferences;
-    _placeStore = widget.preferenceValues == null && _usesSyntheticBackend
-        ? PlacePreferenceStore.memory(allowedKeys: UiPlaceKeys.all)
-        : PlacePreferenceStore(
-            scope: _usesSyntheticBackend
-                ? 'synthetic'
-                : defaultConfigDirectory(),
-            allowedKeys: UiPlaceKeys.all,
-            values: preferences,
-          );
-    _themeStore = ThemePreferenceStore(values: preferences);
-    if (_resolvedStartupAppearances[_diagnostics] == null) {
-      unawaited(_restoreTheme());
-      unawaited(_restoreAccent());
-    } else {
-      unawaited(_nativeTheme.apply(_themeMode.name));
-    }
-    _reminderStore =
-        widget.reminderStore ??
-        (_usesSyntheticBackend
-            ? MemoryYgdkReminderStore()
-            : PreferencesYgdkReminderStore(scope: defaultConfigDirectory()));
-    _bykcFilterStore =
-        widget.bykcFilterStore ??
-        (_usesSyntheticBackend
-            ? MemoryBykcCourseFilterStore()
-            : PreferencesBykcCourseFilterStore(
-                scope: defaultConfigDirectory(),
-              ));
-    _cgyyDefaultsStore =
-        widget.cgyyDefaultsStore ??
-        (_usesSyntheticBackend
-            ? MemoryCgyyReservationDefaultsStore()
-            : PreferencesCgyyReservationDefaultsStore(
-                scope: defaultConfigDirectory(),
-              ));
-    _recentFeatureStore =
-        widget.recentFeatureStore ??
-        (_usesSyntheticBackend
-            ? MemoryRecentFeatureStore()
-            : PreferencesRecentFeatureStore(scope: defaultConfigDirectory()));
+    _stores = HostStores.resolve(
+      preferences: preferences,
+      usePreferenceValues: widget.preferenceValues != null,
+      synthetic: _usesSyntheticBackend,
+      reminder: widget.reminderStore,
+      bykcFilter: widget.bykcFilterStore,
+      cgyyDefaults: widget.cgyyDefaultsStore,
+      recentFeature: widget.recentFeatureStore,
+    );
+    _appearance.attach(
+      ThemePreferenceStore(values: preferences),
+      startupResolved: isStartupAppearanceResolved(_diagnostics),
+    );
   }
 
-  void _installBackend(UbaaBackend opened) {
-    final backend = widget.backend;
+  void _installBridge(
+    BridgeAdapter adapter, {
+    AppSession Function()? createSession,
+    AppBootstrapBackend? appService,
+  }) {
     _installPreferenceStores();
-    final backendFactory = widget.backendFactory ?? _createBackend;
-    _readyController = AppController(
-      diagnostics: _diagnostics,
-      backend: opened,
-      privacyAccepted: false,
-      backendFactory: backend == null ? backendFactory : null,
-      credentialVault: widget.credentialVault,
-      localAccountStore: widget.localAccountStore,
-      telemetry: widget.telemetry,
-      onReadSchedulerTrace: widget.onReadSchedulerTrace,
-    );
-    _courseHub = CourseHubController(_controller);
-    _controller.setAppForeground(!_wasBackgrounded);
-    _controller.attachHomePresentation(
-      visible: widget.initialDestination == UiDestination.home,
-    );
-    _gradeScoreStore =
-        widget.gradeScoreStore ??
-        (backend != null
-            ? MemoryGradeScoreStore()
-            : ControllerGradeScoreStore(_controller));
-    _gradeWatch = GradeScoreWatch(
-      controller: _controller,
+    if (widget.networkChanges case final injected?) {
+      _networkChanges = injected;
+    } else if (!_usesSyntheticBackend) {
+      _networkMonitor?.dispose();
+      final monitor = LocalNetworkMonitor();
+      _networkMonitor = monitor;
+      _networkChanges = monitor.changes;
+    } else {
+      _networkChanges = null;
+    }
+    _gradeScoreStore = widget.gradeScoreStore ?? MemoryGradeScoreStore();
+    _readySession = createSession != null
+        ? createSession()
+        : AppSession(
+            configDir: _usesSyntheticBackend
+                ? 'synthetic'
+                : defaultConfigDirectory(),
+            bridge: adapter,
+            localAccountStore: widget.localAccountStore,
+            credentialVault: widget.credentialVault,
+          );
+    _bindings = HostSessionBindings(session: _session);
+    _gradeWatch = HostGradeScoreWatch(
+      session: _session,
       store: _gradeScoreStore,
       onCheckComplete: widget.onGradeCheckComplete,
+      autoCheckAllowed: _canCheckGrades,
+      onChanged: () {
+        if (mounted && _readySession != null) setState(() {});
+      },
     );
-    _controller.addListener(_syncLocalPreferences);
-    _controller.addListener(_checkHomeGrades);
-    _controller.addListener(_retryPendingRecovery);
-    _controller.addListener(_showHomeFeedback);
-    _controller.addListener(_syncCaptchaDialog);
-    _controller.addListener(_syncAppServicePopup);
+    _bindings.homeState.addListener(_checkHomeGrades);
+    _session.phase.addListener(_syncLocalPreferences);
+    _session.user.addListener(_syncLocalPreferences);
+    _session.accountScope.addListener(_syncAccountScopeControls);
+    _installCoordinators(appService: appService);
+    if (!_wasBackgrounded) _listenNetworkChanges();
+    _appServiceTelemetry = TelemetryClient(
+      enabled: appService != null,
+      sink: appService?.recordAppService,
+    );
+    if (appService != null || widget.telemetry != null) {
+      _crashHandlers = DartCrashHandlers.install(_recordCrash);
+    }
+    if (appService != null) {
+      _appSync!.startPeriodic();
+    }
+    unawaited(
+      _appSync!.initialize(
+        shouldPromptAtStartup: () async {
+          try {
+            final savedAccount = await widget.localAccountStore?.read();
+            if (savedAccount?.canRestore == true &&
+                savedAccount?.account != null) {
+              return true;
+            }
+          } on Object {}
+          try {
+            final cred = await widget.credentialVault?.read();
+            if (cred?.autoLogin == true) return true;
+          } on Object {}
+          return false;
+        },
+        onReady: ({required privacyAccepted}) async {
+          if (_disposed) return;
+          if (_wasBackgrounded) {
+            _pendingStartupBootstrap = (privacyAccepted: privacyAccepted);
+            return;
+          }
+          await _runStartupBootstrap(privacyAccepted: privacyAccepted);
+        },
+      ),
+    );
+  }
+
+  Future<void> _recordCrash(Object error, StackTrace? trace) =>
+      _trackTelemetry(TelemetryEvents.crash, {
+        'feature': 'app',
+        'route': 'none',
+        'error_code': dartCrashCode(error),
+        'error_kind': 'internal',
+        'retryable': false,
+        if (telemetrySource(trace) case final source?) 'source': source,
+      });
+
+  void _recordFeatureOpened(String feature) {
+    unawaited(
+      _trackTelemetry(TelemetryEvents.featureOpened, {'feature': feature}),
+    );
+  }
+
+  Future<void> _trackTelemetry(
+    String event,
+    Map<String, Object?> fields,
+  ) async {
+    if (_disposed || _appSync?.privacyAccepted != true) return;
+    if (widget.telemetry case final injected?) {
+      final view = _popups?.view;
+      if (_appSync?.appServiceAvailable == true &&
+          (view?.consent != AppServiceConsent.agreed ||
+              view?.telemetryAllowed != true ||
+              view?.telemetryEnabled != true)) {
+        return;
+      }
+      await injected.track(event, properties: fields);
+      return;
+    }
+    await _appServiceTelemetry.track(event, properties: fields);
+  }
+
+  Future<void> _runStartupBootstrap({required bool privacyAccepted}) async {
+    if (_disposed) return;
+    try {
+      await _login?.restoreSavedCredential();
+      if (_disposed) return;
+      await _session.bootstrap(triggerStartupRevalidation: privacyAccepted);
+      if (_materialRecoveryNotice case final notice?) {
+        _materialRecoveryNotice = null;
+        showMaterialRecoveryNotice(_messengerKey, _session, notice);
+      }
+    } on Object catch (error, stackTrace) {
+      if (_disposed) return;
+      _bindings.dispose();
+      final session = _readySession;
+      _readySession = null;
+      if (session != null) unawaited(session.dispose());
+      _updateStartup(
+        () => _startupFailure = (
+          error: recordStartupError(
+            _diagnostics,
+            DiagnosticInitializationStage.sessionState,
+            error,
+            stackTrace,
+          ),
+          stage: DiagnosticInitializationStage.sessionState,
+        ),
+      );
+    }
+  }
+
+  void _installCoordinators({AppBootstrapBackend? appService}) {
+    _feedback = HostHomeFeedback(
+      session: _session,
+      messengerKey: _messengerKey,
+      navigatorKey: _navigatorKey,
+      isDisposed: () => _disposed,
+      suppressErrorToast: () => _login?.isInPlaceOpen ?? false,
+      onUpdateRequired: () => unawaited(
+        _popups?.showUpdateRequiredPrompt() ?? Future<void>.value(),
+      ),
+    );
+    _popups = HostAppServicePopups(
+      preferences: _preferences,
+      navigatorKey: _navigatorKey,
+      messengerKey: _messengerKey,
+      openExternalUrl: (url) => widget.openExternalUrl(url),
+      lifecycle: (
+        isDisposed: () => _disposed,
+        isBackgrounded: () => _wasBackgrounded,
+      ),
+      onChanged: () => _updateStartup(() {}),
+      appService: appService,
+    );
+    _appSync = HostAppServiceSync(
+      preferences: _preferences,
+      navigatorKey: _navigatorKey,
+      isDisposed: () => _disposed,
+      isBackgrounded: () => _wasBackgrounded,
+      onChanged: () => _updateStartup(() {}),
+      onRefreshBootstrap: ({required force}) =>
+          _popups?.refresh(force: force) ?? Future<void>.value(),
+      onViewUpdated: (view) => _popups?.applyView(view),
+      appService: appService,
+    );
+    _login = HostLoginPresenter(
+      session: _session,
+      navigatorKey: _navigatorKey,
+      credentialPersistenceAvailable: widget.credentialVault != null,
+      credentialVault: widget.credentialVault,
+      isDisposed: () => _disposed,
+      privacyAccepted: () => _appSync!.privacyAccepted,
+      acceptPrivacy: () => _appSync!.acceptPrivacy(),
+      openAppLink: (link) =>
+          (widget.appInformation ?? SystemAppInformation()).open(link),
+      appServiceAvailable: () => _appSync!.appServiceAvailable,
+      readDiagnostics: _diagnostics.exportText,
+    );
     _syncAccountScopeControls();
     _callbackCache.reset();
-    unawaited(_loadUpdateReminder());
-    _updatePromptSubscription = _controller.updatePromptRequests.listen(
-      (_) => unawaited(_showUpdatePrompt()),
+    _features = HostFeatureAccess(
+      session: _session,
+      bindings: _bindings,
+      cache: _callbackCache,
+      inputs: () => HostFeatureInputs(
+        media: widget.media,
+        agendaFileSaver: widget.agendaFileSaver,
+        bhpanFilePicker: widget.bhpanFilePicker,
+        bhpanFileSaver: widget.bhpanFileSaver,
+        bhpanFilePreviewer: widget.bhpanFilePreviewer,
+        appInformation: widget.appInformation,
+        urlOpener: widget.urlOpener,
+        openExternalUrl: widget.openExternalUrl,
+      ),
+      localData: () => _localData,
+      stores: () => _stores,
+      savePlace: _places.save,
+      gradeWatch: () => _gradeWatch,
     );
-    final widgetGateway =
-        widget.scheduleWidgetGateway ??
-        (widget.backend == null && widget.backendFactory == null
-            ? (Platform.isIOS
-                  ? const IOSScheduleWidgetGateway()
-                  : Platform.isAndroid
-                  ? const AndroidScheduleWidgetGateway()
-                  : null)
-            : null);
-    if (widgetGateway != null) {
-      _scheduleWidgetPublisher = ScheduleWidgetPublisher(widgetGateway);
-      _controller.addListener(_syncScheduleWidgets);
-    }
-    _widgetLaunch =
-        widget.widgetLaunchChannel ??
-        (Platform.isIOS || Platform.isAndroid ? WidgetLaunchChannel() : null);
-    _widgetLaunch?.listen(_launchWidgetLink);
-    if (_widgetLaunch != null) _controller.addListener(_syncWidgetLaunchOwner);
-    _networkChanges =
-        widget.networkChanges ??
-        (widget.backend == null && widget.backendFactory == null
-            ? LocalNetworkMonitor().changes
-            : null);
-    _listenNetworkChanges();
-    if (widget.backend == null && widget.backendFactory == null) {
-      _crashHandlers = DartCrashHandlers.install(_controller.recordAppCrash);
-    }
-    if (opened is AppServiceBackend) {
-      // 首次读取可能暂时失败，定时检查仍需恢复待上传和待删除任务。
-      _appServiceTimer ??= Timer.periodic(_appServiceInterval, (_) {
-        if (_wasBackgrounded) return;
-        unawaited(_attemptAppService(force: false));
-        unawaited(_controller.refreshAppBootstrap());
-      });
-    }
-    unawaited(_initializeWithPrivacy());
+    _widgets = ScheduleWidgetCoordinator(
+      session: _session,
+      gateway:
+          widget.scheduleWidgetGateway ??
+          (_usesSyntheticBackend ? null : platformScheduleWidgetGateway()),
+      launch: widget.widgetLaunchChannel ?? platformWidgetLaunchChannel(),
+      shellKey: _shellKey,
+      agendaRevision: _bindings.agendaRevision,
+      reminder: _features.widgetReminder,
+      isDisposed: () => _disposed,
+    );
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _widgetLaunch?.dispose();
-    _appServiceTimer?.cancel();
-    _updateReminderTimer?.cancel();
+    _widgets?.dispose();
+    _popups?.dispose();
+    _login?.dispose();
+    _appSync?.dispose();
+    _feedback?.dispose();
     _crashHandlers?.dispose();
     _stopNetworkChanges();
+    _networkMonitor?.dispose();
+    _networkMonitor = null;
     WidgetsBinding.instance.removeObserver(this);
     _accountScopeControls.dispose();
-    if (_readyController == null) {
+    if (_readySession == null) {
       super.dispose();
       return;
     }
-    _controller.removeListener(_syncLocalPreferences);
-    _controller.removeListener(_checkHomeGrades);
-    _controller.removeListener(_retryPendingRecovery);
-    _controller.removeListener(_showHomeFeedback);
-    _controller.removeListener(_syncCaptchaDialog);
-    _controller.removeListener(_syncAppServicePopup);
-    unawaited(_updatePromptSubscription?.cancel());
-    _controller.removeListener(_syncScheduleWidgets);
-    _controller.removeListener(_syncWidgetLaunchOwner);
-    _scheduleWidgetPublisher?.dispose();
-    _gradeWatch.dispose();
-    _courseHub.dispose();
-    _controller.dispose();
+    _bindings.homeState.removeListener(_checkHomeGrades);
+    _gradeWatch?.dispose();
+    _features.dispose();
+    _session.phase.removeListener(_syncLocalPreferences);
+    _session.user.removeListener(_syncLocalPreferences);
+    _session.accountScope.removeListener(_syncAccountScopeControls);
+    _bindings.dispose();
+    unawaited(_session.dispose());
     super.dispose();
   }
 
@@ -504,101 +505,43 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     if (!_wasBackgrounded &&
         (state == AppLifecycleState.hidden ||
             state == AppLifecycleState.paused) &&
-        _readyController?.phase == AppPhase.home) {
-      _publishScheduleWidgets(immediate: true);
+        _readySession?.phase.value == AppPhase.home) {
+      _widgets?.publish(immediate: true);
     }
-    if (state == AppLifecycleState.resumed && _widgetColdOwner != null)
-      unawaited(_takeWidgetLink());
+    if (state == AppLifecycleState.resumed) _widgets?.onResumed();
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       final enteringBackground = !_wasBackgrounded;
       _wasBackgrounded = true;
       if (enteringBackground && _mobile) {
-        unawaited(_attemptAppService(force: true));
+        unawaited(_appSync?.attempt(force: true) ?? Future<void>.value());
       }
       _stopNetworkChanges();
-      _readyController?.setAppForeground(false);
       return;
     }
-    // inactive 已有可见窗口；桌面可能一直没有焦点，不能等待 resumed 才解暂停。
     final visible =
         state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive;
     if (visible && _wasBackgrounded) {
       _wasBackgrounded = false;
-      if (_readyController == null) return;
+      if (_readySession == null) return;
       _listenNetworkChanges();
-      _controller.setAppForeground(true);
-      _syncAppServicePopup();
-      unawaited(_attemptAppService(force: false));
-      unawaited(_controller.refreshAppBootstrap());
-      if (_recoveryInFlight) return;
-      _resumeRecoveryPending = true;
-      _retryPendingRecovery();
-    }
-  }
-
-  void _retryPendingRecovery() {
-    if (_disposed ||
-        _wasBackgrounded ||
-        !_homeFrameReported ||
-        !_resumeRecoveryPending ||
-        _recoveryInFlight)
-      return;
-    if (_controller.isRebuildingBackend ||
-        _controller.isLoggingIn ||
-        _controller.phase == AppPhase.checkingSession) {
-      return;
-    }
-    if (_controller.phase == AppPhase.home && _controller.error != null) return;
-    _resumeRecoveryPending = false;
-    _recoveryInFlight = true;
-    unawaited(_recoverBackend());
-  }
-
-  Future<void> _recoverBackend() async {
-    try {
-      await _controller.resumeSession();
-    } finally {
-      _recoveryInFlight = false;
-      if (!_disposed) _retryPendingRecovery();
-    }
-  }
-
-  void _showHomeFeedback() {
-    if (_disposed || _controller.phase != AppPhase.home) return;
-    final error = _controller.error;
-    if (error == null || identical(error, _scheduledHomeFeedback)) return;
-    _scheduledHomeFeedback = error;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (identical(_scheduledHomeFeedback, error)) {
-        _scheduledHomeFeedback = null;
+      unawaited(_popups?.refresh(force: false) ?? Future<void>.value());
+      _popups?.sync();
+      _syncLocalPreferences();
+      unawaited(_appSync?.attempt(force: false) ?? Future<void>.value());
+      if (_pendingStartupBootstrap case final pending?) {
+        _pendingStartupBootstrap = null;
+        unawaited(
+          _runStartupBootstrap(privacyAccepted: pending.privacyAccepted),
+        );
+      } else {
+        _bindings.onForegroundResumed();
+        unawaited(_session.onForegroundResumed());
+        _gradeWatch?.onForegroundResumed();
       }
-      if (_disposed ||
-          _controller.phase != AppPhase.home ||
-          !identical(_controller.error, error))
-        return;
-      if (error.code == UbaaErrorCode.updateRequired) {
-        // 门控由应用服务状态和主动操作信号呈现；清掉全局错误以允许下次恢复。
-        _controller.clearError();
-        return;
-      }
-      final messenger = _messengerKey.currentState;
-      if (messenger == null) return;
-      // 首页绘制完成后消费一次，避免各只读来源的刷新反复显示同一提示。
-      _controller.recordPresentedError(error);
-      _controller.clearError();
-      UbaaFeedback.showOn(
-        messenger,
-        error.message,
-        kind: UbaaFeedbackKind.error,
-        onDetails: switch (_navigatorKey.currentState?.overlay?.context) {
-          final context? => uiErrorDetailsAction(context, error),
-          _ => null,
-        },
-      );
-    });
+    }
   }
 
   @override

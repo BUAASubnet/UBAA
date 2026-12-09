@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -44,7 +45,7 @@ void main() {
     );
     final host = apps.last as UbaaAppHost;
     expect(host.initialThemeMode, ThemeMode.dark);
-    final backend = Completer<DemoBackend>();
+    final backend = Completer<BridgeAdapter>();
     await tester.pumpWidget(
       buildTestHost(
         initialThemeMode: host.initialThemeMode,
@@ -57,7 +58,7 @@ void main() {
       Theme.of(tester.element(find.byType(UbaaSplashView))).brightness,
       Brightness.dark,
     );
-    backend.complete(DemoBackend());
+    backend.complete(FakeBridgeAdapter());
     await tester.pump();
     expect(
       Theme.of(tester.element(find.byType(UbaaLoginView))).brightness,

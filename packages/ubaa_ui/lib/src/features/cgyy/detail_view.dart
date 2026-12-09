@@ -21,6 +21,7 @@ class CgyyDetailView extends FeatureDetailView {
   CgyyDetailView.forPage(
     FeatureReadPage page, {
     required this.access,
+    this.hangzhou,
     required this.presentation,
     required bool visible,
     required bool writeBusy,
@@ -28,14 +29,13 @@ class CgyyDetailView extends FeatureDetailView {
     CgyyCancelStarter? onCancel,
     CgyyReservationStarter? onSubmit,
   }) : paging = page.paging,
-       onCancel = access.prepareCancel == null ? null : onCancel,
-       onSubmit = access.prepareSubmit == null ? null : onSubmit,
+       onCancel = access.cancel == null ? null : onCancel,
+       onSubmit = access.submit == null ? null : onSubmit,
        super(
          key: page.pageKey,
-         feature: FeatureId.cgyy,
+         feature: page.snapshot.feature,
          snapshot: page.snapshot,
          query: page.query,
-         isLanding: page.isLanding,
          visible: visible,
          readCacheEpoch: readCacheEpoch,
          writeBusy: writeBusy,
@@ -47,6 +47,7 @@ class CgyyDetailView extends FeatureDetailView {
          backLabel: page.backLabel,
        );
 
+  final HangzhouCgyyWriteCallbacks? hangzhou;
   final CgyyDetailAccess access;
   final FeatureDetailPaging paging;
   final CgyyDetailPresentation presentation;
@@ -107,8 +108,7 @@ class _CgyyDetailViewState extends FeatureDetailViewState {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.isLanding &&
-        widget.query?.view == FeatureQueryView.cgyyLockCode) {
+    if (widget.query?.view == FeatureQueryView.cgyyLockCode) {
       return UbaaCgyyLockDisplayView(
         open: _page.access.openLockDisplay,
         read: _page.access.readLockDisplay,
@@ -120,14 +120,16 @@ class _CgyyDetailViewState extends FeatureDetailViewState {
   }
 
   @override
-  Widget wrapDetails(Widget child) => !widget.isLanding && _isReservation
+  Widget wrapDetails(Widget child) => _isReservation
       ? CgyyReservationFlow(
           snapshot: widget.snapshot,
           query: widget.query ?? const FeatureQuery(),
           cacheEpoch: widget.readCacheEpoch,
           fallback: child,
           onRetry: widget.onRetry,
-          onSubmit: _page.onSubmit,
+          onSubmit: widget.feature == FeatureId.cgyy ? _page.onSubmit : null,
+          hangzhou: _page.hangzhou,
+          hangzhouVenue: widget.feature == FeatureId.hangzhouCgyy,
           formContext: _formContext,
           onQuery: widget.onQuery,
           onlyAvailable: _page.presentation.onlyAvailable,
@@ -147,7 +149,8 @@ class _CgyyDetailViewState extends FeatureDetailViewState {
         !widget.writeBusy,
     query: widget.query ?? const FeatureQuery(),
     onNavigate: widget.onNavigate,
-    onCancel: _page.onCancel,
-    onSubmit: _page.onSubmit,
+    hangzhou: _page.hangzhou,
+    onCancel: widget.feature == FeatureId.cgyy ? _page.onCancel : null,
+    onSubmit: widget.feature == FeatureId.cgyy ? _page.onSubmit : null,
   );
 }

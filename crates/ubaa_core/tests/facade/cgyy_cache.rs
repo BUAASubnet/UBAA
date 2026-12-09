@@ -42,6 +42,9 @@ impl HttpTransport for CacheTransport {
         }
         let mode = self.mode.load(Ordering::SeqCst);
         let body = match path {
+            "/venue-zhjs-server/api/front/website/venues" if mode == 7 => {
+                r#"{"code":200,"data":[null,{"siteName":"合成站点"}]}"#
+            }
             "/venue-zhjs-server/api/front/website/venues" => {
                 r#"{"code":200,"data":[{"id":4,"siteName":"二层","venueName":"示例研讨室","campusName":"沙河校区","seatCount":20},{"id":5,"siteName":"三层","venueName":"另一研讨室","campusName":"学院路校区","seatCount":12}]}"#
             }
@@ -60,28 +63,10 @@ impl HttpTransport for CacheTransport {
                 }
                 include_str!("../../../../fixtures/readonly/cgyy-day.json")
             }
-            "/venue-zhjs-server/api/orders/mine" => {
-                if mode == 5 {
-                    r#"{"code":200,"data":{"content":[],"number":9,"size":20}}"#
-                } else if mode == 6 {
-                    r#"{"code":200,"data":{"number":0,"size":20}}"#
-                } else if mode == 3 {
-                    r#"{"code":200,"data":null}"#
-                } else {
-                    let page = url
-                        .query_pairs()
-                        .find(|(name, _)| name == "page")
-                        .unwrap()
-                        .1;
-                    match page.as_ref() {
-                        "0" => include_str!("../../../../fixtures/readonly/cgyy-orders.json"),
-                        "1" => {
-                            r#"{"code":200,"data":{"totalElements":21,"totalPages":2,"size":20,"number":1,"content":[{"id":10,"orderStatus":1}]}}"#
-                        }
-                        _ => panic!("夹具仅提供首屏和次页"),
-                    }
-                }
+            "/venue-zhjs-server/api/orders/mine" if mode == 8 => {
+                r#"{"code":200,"data":{"content":[],"number":0,"size":20}}"#
             }
+            "/venue-zhjs-server/api/orders/mine" => orders_fixture(&url, mode),
             "/venue-zhjs-server/api/orders/9" => {
                 if mode == 4 {
                     r#"{"code":200,"data":null}"#
@@ -109,10 +94,34 @@ impl HttpTransport for CacheTransport {
     }
 }
 
+fn orders_fixture(url: &url::Url, mode: usize) -> &'static str {
+    if mode == 5 {
+        r#"{"code":200,"data":{"content":[],"number":9,"size":20}}"#
+    } else if mode == 6 {
+        r#"{"code":200,"data":{"number":0,"size":20}}"#
+    } else if mode == 3 {
+        r#"{"code":200,"data":null}"#
+    } else {
+        let page = url
+            .query_pairs()
+            .find(|(name, _)| name == "page")
+            .unwrap()
+            .1;
+        match page.as_ref() {
+            "0" => include_str!("../../../../fixtures/readonly/cgyy-orders.json"),
+            "1" => {
+                r#"{"code":200,"data":{"totalElements":21,"totalPages":2,"size":20,"number":1,"content":[{"id":10,"orderStatus":1}]}}"#
+            }
+            _ => panic!("夹具仅提供首屏和次页"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn 同账号研讨室场馆订单和页号独立且失效不删另一场馆和订单() {
     let root = test_root("cgyy-cache-query-source");
-    let (mut client, cache, _) = setup(&root);
+    let (client, cache, _) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
     let day = |site_id| CgyyCacheQuery::Day {
         site_id,
         date: "2026-03-29".into(),
@@ -149,6 +158,16 @@ async fn 同账号研讨室场馆订单和页号独立且失效不删另一场�
             panic!("应读取请求场馆的日表");
         };
         assert_eq!(saved.venue_site_id, site);
+        let via_client = client
+            .read_cached_query(ubaa_core::facade::CacheQuery::CgyyDay {
+                site_id: site,
+                date: "2026-03-29".into(),
+            })
+            .unwrap()
+            .expect("UbaaClient::read_cached_query must return MemoryOnly CgyyDay");
+        assert!(
+            matches!(via_client.payload, CachePayload::CgyyDay(ref d) if d.venue_site_id == site)
+        );
     }
     for (page, order) in [(0, 9), (1, 10)] {
         let CachePayload::CgyyOrders(saved) = read(orders(page)).unwrap().payload else {
@@ -174,6 +193,15 @@ async fn 同账号研讨室场馆订单和页号独立且失效不删另一场�
         )
         .unwrap();
     assert!(read(day(4)).is_none());
+    assert!(
+        client
+            .read_cached_query(ubaa_core::facade::CacheQuery::CgyyDay {
+                site_id: 4,
+                date: "2026-03-29".into(),
+            })
+            .unwrap()
+            .is_none()
+    );
     assert!(read(detail(9)).is_none());
     assert_eq!(read(day(5)).unwrap().payload, other_day);
     assert_eq!(read(detail(10)).unwrap().payload, other_order);
@@ -281,7 +309,7 @@ fn 研讨室五范围持久化且错日期与失败不覆盖() {
 #[test]
 fn 用途静态回退不替代动态完整记录且首次回退标部分() {
     let root = test_root("cgyy-cache-fallback");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -401,7 +429,7 @@ fn check_replacement(
 #[test]
 fn 订单缓存不接收错页和缺集合且非首页空页沿请求回退() {
     let root = test_root("cgyy-cache-page-scope");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -449,4 +477,80 @@ fn 订单缓存不接收错页和缺集合且非首页空页沿请求回退() {
     drop(cache);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 普通读取订单内容缺失时保留此前核实的缓存() {
+    use ubaa_core::facade::CacheQuery;
+    let root = test_root("observed-read");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    client.cgyy_orders(0, 20).await.unwrap();
+    let query = CacheQuery::CgyyOrders { page: 0, size: 20 };
+    let before = client.read_cached_query(query.clone()).unwrap().unwrap();
+    transport.mode.store(6, Ordering::SeqCst);
+    let _ = client.cgyy_orders(0, 20).await;
+    let after = client.read_cached_query(query).unwrap().unwrap();
+    assert_eq!(before.payload, after.payload);
+}
+
+#[tokio::test]
+async fn 普通读取场馆与用途后离线可读且降级用途保留来源() {
+    let root = test_root("cgyy-read-facade-cache");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    let sites = client.cgyy_sites().await.unwrap();
+    assert_eq!(
+        cache
+            .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Sites)
+            .unwrap()
+            .unwrap()
+            .payload,
+        CachePayload::CgyySites(sites.data)
+    );
+    transport.mode.store(1, Ordering::SeqCst);
+    let fallback = client.cgyy_purpose_types_diagnostics().await.unwrap();
+    let cached = cache
+        .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Purposes)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cached.payload, CachePayload::CgyyPurposes(fallback.data));
+    assert_eq!(cached.completeness, CacheCompleteness::Partial);
+    transport.mode.store(0, Ordering::SeqCst);
+    client.cgyy_purpose_types().await.unwrap();
+    assert_eq!(
+        cache
+            .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Purposes)
+            .unwrap()
+            .unwrap()
+            .completeness,
+        CacheCompleteness::Complete
+    );
+}
+
+#[tokio::test]
+async fn 普通读取部分站点和未观测空订单保留原完整缓存() {
+    use ubaa_core::facade::CacheQuery;
+
+    let root = test_root("cgyy-ordinary-observation");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    assert!(client.cgyy_sites_observed().await.unwrap().data.1);
+    assert!(client.cgyy_orders(0, 20).await.unwrap().data.complete);
+    let orders = CacheQuery::CgyyOrders { page: 0, size: 20 };
+    for (query, failed_mode) in [(CacheQuery::CgyySites, 7), (orders, 8)] {
+        let prior = client.read_cached_query(query.clone()).unwrap().unwrap();
+        transport.mode.store(failed_mode, Ordering::SeqCst);
+        if failed_mode == 7 {
+            assert!(!client.cgyy_sites_observed().await.unwrap().data.1);
+        } else {
+            let partial = client.cgyy_orders(0, 20).await.unwrap().data;
+            assert_eq!(partial.content, []);
+            assert!(!partial.complete);
+        }
+        let saved = client.read_cached_query(query).unwrap().unwrap();
+        assert_eq!(saved.payload, prior.payload);
+        assert_eq!(saved.completeness, CacheCompleteness::Complete);
+        assert!(!saved.last_attempt_succeeded);
+    }
 }

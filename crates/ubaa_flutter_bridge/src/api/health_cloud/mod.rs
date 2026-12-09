@@ -1,7 +1,5 @@
 //! 健康云只读成绩页面投影。
-use super::client::{
-    BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, disposed_error, map_route,
-};
+use super::client::{BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, map_route};
 use ubaa_core::facade as core;
 
 #[derive(Clone, Debug)]
@@ -66,12 +64,8 @@ impl BridgeClient {
         &self,
         year: Option<String>,
     ) -> Result<BridgeHealthCloudPage, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::HealthCloud))
-                .await?;
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let result = client
                 .health_cloud_page(year.as_deref())
                 .await

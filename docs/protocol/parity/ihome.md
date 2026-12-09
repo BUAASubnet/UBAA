@@ -38,6 +38,8 @@ WebVPN 网关失效依据与现有财务认证的 `check_response` 一致，只�
 
 以下每行两份冻结源均无同协议实现。公共规则：复用所属账号和路线的 SSO/Cookie；仅登录跳转用 Cookie，不添加未经来源证明的 X-XSRF-TOKEN；业务请求用 `Authorization: Bearer <内存令牌>`，无额外签名/加密。WebVPN 使用既有地址编码，TLS 校验保留。业务不跟随重定向，要求 2xx 且 `code=20000`、`success=true` 和存在 `data`。只读 HTTP 401 最多清除业务令牌重认证一次；错误正文不暴露给宿主。字段投影只保留内容、部门、时间与状态，不保留原始用户资料、电话或令牌。
 
+配置保留一分钟内存缓存。每次读取先通过实际路线的账号校验，再查该路线认证代次的缓存。配置和公告的并发读取按账号绑定、路由和认证代次合并。账号解绑、路由显式重置或同域写入失效后，迟到结果失去发布资格。脱敏夹具覆盖双路线配置、原路线复用、认证代次变化及公告回退。当前候选的 Direct 和 WebVPN 实校验收待对应授权。
+
 | 操作 | CAS/bootstrap、service 和最终地址 | 方法、参数和正文 | DTO/解析 | 缓存、并发与错误 |
 | --- | --- | --- | --- | --- |
 | 业务认证 | GET `https://sso.buaa.edu.cn/login`，service 精确为 `http://i.buaa.edu.cn/api/authLogin`；最多12跳；只允许 SSO/iHome 主机，HTTP 回调升级 HTTPS；保留 `/web/` 尾斜杠，从 fragment `type=0&token=...` 提取令牌，不发送 fragment | GET，无 Bearer、无正文；每跳独立解析 Location，不残留前跳 service/ticket | 令牌仅在当前账号路线内存中 | 单飞、生命周期失效；未知跳转和服务错误显式失败，不误判为成功空列表 |

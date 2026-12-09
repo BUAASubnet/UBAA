@@ -97,8 +97,12 @@ fn best(values: impl Iterator<Item = Priority>) -> Priority {
     values.max().unwrap_or(Priority::Ordinary)
 }
 pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Priority {
-    if matches!(&record.payload, CachePayload::ImportedSchedules(_)) {
+    if record.scope.query == CacheQuery::ImportedSchedules {
         return Priority::Imported;
+    }
+    // 旧库曾把进度写到 entries。完整导入由 ImportedSchedules 单独保存。
+    if matches!(record.scope.query, CacheQuery::ScheduleImport { .. }) {
+        return Priority::Expired;
     }
     let Some(utc) = DateTime::<Utc>::from_timestamp(now, 0) else {
         return Priority::Recent;
@@ -154,10 +158,11 @@ pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Pri
                 .iter()
                 .map(|v| ended(day_end(&v.day), now, Priority::Recent)),
         ),
+        CachePayload::GradeScoreBaseline(_) | CachePayload::JudgeLinkOverrides { .. } => {
+            Priority::Active
+        }
         CachePayload::Grades(_)
         | CachePayload::GradesOverview(_)
-        | CachePayload::GradeScoreBaseline(_)
-        | CachePayload::JudgeLinkOverrides { .. }
         | CachePayload::Terms(_)
         | CachePayload::Weeks(_)
         | CachePayload::JudgeCourses(_)
@@ -241,7 +246,7 @@ impl Admission<'_> {
         let existing: i64 = self
             .db
             .query_row(
-                "SELECT COALESCE(SUM(length(body)),0) FROM (SELECT body FROM entries WHERE key != ?1 UNION ALL SELECT body FROM readback_hints)",
+                "SELECT COALESCE(SUM(length(body)),0) FROM (SELECT body FROM entries WHERE key != ?1 UNION ALL SELECT body FROM user_state WHERE key != ?1)",
                 [key],
                 |r| r.get(0),
             )

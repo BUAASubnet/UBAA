@@ -86,16 +86,6 @@ pub(in crate::execute) async fn run_routed_ygdk<B: RoutedCliBackend + Send>(
                     resolution: None,
                 })
             };
-            let readback_route = match &result {
-                Ok(result) => Some(result.resolution.mode),
-                Err(error) if error.error.code == ErrorCode::OutcomeUnknown => {
-                    error.resolution.as_ref().map(|value| value.mode)
-                }
-                _ => None,
-            };
-            if let Some(route) = readback_route {
-                best_effort_routed_readback(backend, route).await;
-            }
             routed_readonly(result, CliFeature::Ygdk)
         }
     }
@@ -201,12 +191,6 @@ fn safe_overview(mut overview: YgdkOverview) -> YgdkOverview {
 
 fn sanitize_submit_error(error: UbaaError) -> UbaaError {
     match error.code {
-        ErrorCode::OutcomeUnknown => UbaaError::new(
-            ErrorCode::OutcomeUnknown,
-            ErrorKind::Upstream,
-            false,
-            "阳光打卡提交结果未知，请刷新概览与记录核对后再操作",
-        ),
         ErrorCode::UpstreamChanged => submit_authority_error(),
         _ => error,
     }
@@ -224,12 +208,4 @@ fn submit_authority_error() -> UbaaError {
         false,
         "阳光打卡提交资格核对响应无效",
     )
-}
-
-async fn best_effort_routed_readback<B: RoutedCliBackend + Send>(
-    backend: &mut B,
-    route: ubaa_core::facade::ConnectionMode,
-) {
-    let _overview = backend.ygdk_overview_on_route(route).await;
-    let _records = backend.ygdk_records_on_route(route, 1, 20).await;
 }

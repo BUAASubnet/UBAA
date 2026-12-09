@@ -86,8 +86,10 @@ impl AppService {
         self.host_privacy_accepted.load(Ordering::Relaxed)
     }
 
-    #[cfg(test)]
-    pub(super) fn with_runtime(
+    /// 为测试实例指定时钟与遥测关闭状态。
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_runtime(
         mut self,
         now: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
         hard_close: bool,

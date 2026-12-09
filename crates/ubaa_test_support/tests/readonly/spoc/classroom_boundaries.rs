@@ -23,7 +23,7 @@ async fn 仅学生样本可发签名请求() {
         let mut map = mapping(false, false);
         map[0].1.body = json!({"code":200,"content":role}).to_string().into_bytes();
         steps.push(map.remove(0));
-        let (mut client, script, _root) = setup(false, steps);
+        let (client, script, _root) = setup(false, steps);
         let error = client
             .spoc_classroom_catalog(&kcid())
             .await
@@ -44,7 +44,7 @@ async fn 仅学生样本可发签名请求() {
 
 #[tokio::test]
 async fn 课堂标识校验长度字符并去除课程首尾空白() {
-    let (mut client, _, _root) = setup(false, vec![]);
+    let (client, _, _root) = setup(false, vec![]);
     for invalid in [" ", "a\u{1f}z", &"x".repeat(129)] {
         assert_eq!(
             client
@@ -76,7 +76,7 @@ async fn 课堂标识校验长度字符并去除课程首尾空白() {
     let mut map = mapping(false, false);
     map[0].1.body = br#"{"code":200,"content":"1"}"#.to_vec();
     steps.push(map.remove(0));
-    let (mut client, script, _root) = setup(false, steps);
+    let (client, script, _root) = setup(false, steps);
     assert_eq!(
         client
             .spoc_classroom_catalog(&format!("  {}  ", kcid()))
@@ -107,7 +107,7 @@ async fn 映射拒绝篡改入口和不安全签名字段() {
         signature["content"][key] = json!(value);
         map[1].1.body = signature.to_string().into_bytes();
         steps.extend(map.into_iter().take(2));
-        let (mut client, script, _root) = setup(false, steps);
+        let (client, script, _root) = setup(false, steps);
         let error = client
             .spoc_classroom_catalog(&kcid())
             .await
@@ -152,7 +152,7 @@ async fn 映射只对姓名按前端规则编码并隔离主会话() {
             StoredCookie::fixture(if vpn { "_token" } else { "MAIN_ONLY" }, "fixture-parent");
         cookie.domain = if vpn { "d.buaa.edu.cn" } else { "buaa.edu.cn" }.into();
         cookie.host_only = vpn;
-        let (mut client, script, _root) = setup_with_cookies(vpn, steps, &[cookie]);
+        let (client, script, _root) = setup_with_cookies(vpn, steps, &[cookie]);
         client.spoc_classroom_catalog(&kcid()).await.unwrap();
         assert!(script.0.lock().unwrap().is_empty());
     }
@@ -176,7 +176,7 @@ async fn 映射拒绝重复课程号异常权限段和跨路线包装() {
             let mut map = mapping(vpn, false);
             map[2].1.headers.insert("location".into(), vec![target]);
             steps.extend(map);
-            let (mut client, script, _root) = setup(vpn, steps);
+            let (client, script, _root) = setup(vpn, steps);
             assert_eq!(
                 client
                     .spoc_classroom_catalog(&kcid())
@@ -211,7 +211,7 @@ async fn 课堂认证逐跳拒绝非允许主机和空票据() {
                 .headers
                 .insert("location".into(), vec![route(vpn, &target)]);
             steps.truncate(hop + 1);
-            let (mut client, script, _root) = setup(vpn, steps);
+            let (client, script, _root) = setup(vpn, steps);
             assert_eq!(
                 client
                     .spoc_classroom_transcript("200001", TEACHER)
@@ -237,7 +237,7 @@ async fn 课堂业务重定向不跟随也不转发授权头() {
             .headers
             .insert("Location".into(), vec!["https://other.invalid/".into()]);
         steps.push(response);
-        let (mut client, script, _root) = setup(vpn, steps);
+        let (client, script, _root) = setup(vpn, steps);
         assert_eq!(
             client
                 .spoc_classroom_transcript("200001", TEACHER)
@@ -284,13 +284,13 @@ async fn 两个并发读取遇到5002只重新认证一次() {
             with_bearer(ok.clone(), "NEXT_JWT"),
             with_bearer(ok, "NEXT_JWT"),
         ]);
-        let (mut client, script, _root) = setup(vpn, steps);
+        let (client, script, _root) = setup(vpn, steps);
         client
             .spoc_classroom_transcript("200001", TEACHER)
             .await
             .unwrap();
-        let mut first = client.fork_parallel_readonly().unwrap();
-        let mut second = client.fork_parallel_readonly().unwrap();
+        let first = client.fork_parallel_readonly().unwrap();
+        let second = client.fork_parallel_readonly().unwrap();
         let (left, right) = tokio::join!(
             first.spoc_classroom_transcript("200001", TEACHER),
             second.spoc_classroom_transcript("200001", TEACHER)
@@ -303,7 +303,7 @@ async fn 两个并发读取遇到5002只重新认证一次() {
 
 #[tokio::test]
 async fn 同一客户端重新登录与更换账号后使用新课堂令牌() {
-    let (mut client, script, _root) = setup(false, vec![]);
+    let (client, script, _root) = setup(false, vec![]);
     for (index, (account, jwt)) in [
         ("fixture-a", "OLD1_JWT"),
         ("fixture-a", "NEW1_JWT"),

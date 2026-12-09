@@ -37,9 +37,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(card, findsOneWidget);
-    backend.readback.complete();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
     expect(scroll.position.pixels, closeTo(offset, 1));
     backend.refresh.complete();
     await tester.pumpAndSettle();
@@ -76,16 +73,6 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(backend.commitCalls, 1);
-      expect(backend.cachedCommits, 1);
-      expect(backend.readbacks, 1);
-      expect(card, findsOneWidget);
-      expect(scroll.mounted, isTrue);
-      expect(scroll.position.pixels, closeTo(offset, 1));
-      expect(find.byType(FriendlyErrorCard), findsNothing);
-
-      backend.readback.complete();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
       expect(backend.refreshes, 1);
       expect(card, findsOneWidget);
       expect(scroll.mounted, isTrue);

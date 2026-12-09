@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 
-import 'intent.dart';
+import 'models.dart';
 
 /// Core 对当前目标写入资格的封闭判定。
 ///
@@ -308,4 +308,24 @@ class LibbookCancelAction extends FeatureAction {
 
   @override
   WriteOperation get operation => WriteOperation.libbookCancelBooking;
+}
+
+/// 杭州空间预约订单的取消能力；[orderId] 来自“我的预约”读取结果，
+/// 场馆订单号只在 Core 内按 id 解析。
+@immutable
+class HangzhouCgyyCancelAction extends FeatureAction {
+  const HangzhouCgyyCancelAction({
+    required this.orderId,
+    required this.eligibility,
+  });
+
+  final int orderId;
+
+  @override
+  final ActionEligibility eligibility;
+
+  bool get isUsable => eligibility == ActionEligibility.allowed && orderId > 0;
+
+  @override
+  WriteOperation get operation => WriteOperation.hangzhouCgyyCancelOrder;
 }

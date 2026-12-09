@@ -102,8 +102,13 @@ extension _BhpanContent on _BhpanViewState {
         onRefresh: _refresh,
         child: RefreshViewport(child: _errorPanel(error)),
       );
-    // 首次进入目录只留空白，进度显示在标题栏右上角。
-    if (_page == null) return const LoadingPlaceholder();
+    // 外层已按宽屏补齐 (pagePadding - 16)，这里只留 16 水平边距以对齐全站页面边线。
+    if (_page == null) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: LoadingPlaceholder(compact: true),
+      );
+    }
     if (items.isEmpty)
       return PullToRefresh(
         onRefresh: _refresh,
@@ -139,6 +144,196 @@ extension _BhpanContent on _BhpanViewState {
             ? _footer(items.length)
             : _row(items[index], selecting),
       ),
+    );
+  }
+
+  Widget _sortButton() => PopupMenuButton<Object>(
+    tooltip: '排序',
+    icon: const Icon(Icons.sort),
+    onSelected: (value) => _update(() {
+      if (value is BhpanSortKey) {
+        if (value != _sort) {
+          _sort = value;
+          // 时间和大小默认从新到旧、从大到小。
+          _ascending = value == BhpanSortKey.name;
+        }
+      } else if (value is bool) {
+        _ascending = value;
+      }
+    }),
+    itemBuilder: (_) => [
+      for (final (key, label) in const [
+        (BhpanSortKey.name, '名称'),
+        (BhpanSortKey.modified, '修改时间'),
+        (BhpanSortKey.size, '大小'),
+      ])
+        CheckedPopupMenuItem<Object>(
+          value: key,
+          checked: _sort == key,
+          child: Text(label),
+        ),
+      const PopupMenuDivider(),
+      CheckedPopupMenuItem<Object>(
+        value: true,
+        checked: _ascending,
+        child: Text(switch (_sort) {
+          BhpanSortKey.name => 'A → Z',
+          BhpanSortKey.modified => '从旧到新',
+          BhpanSortKey.size => '从小到大',
+        }),
+      ),
+      CheckedPopupMenuItem<Object>(
+        value: false,
+        checked: !_ascending,
+        child: Text(switch (_sort) {
+          BhpanSortKey.name => 'Z → A',
+          BhpanSortKey.modified => '从新到旧',
+          BhpanSortKey.size => '从大到小',
+        }),
+      ),
+    ],
+  );
+
+  Widget _locationBar() => BhpanLocationBar(
+    rootLabel: _rootLabel,
+    rootIcon: _received
+        ? Icons.move_to_inbox_outlined
+        : bhpanLibraryIcons[_rootKind]!,
+    names: [for (final f in _trail.skip(_baseDepth)) f.name],
+    enabled: !_busy,
+    onPlaces: _places,
+    onRoot: _goRoot,
+    onIndex: (index) => _goTo(index + _baseDepth),
+    actions: [
+      IconButton(
+        tooltip: '搜索',
+        isSelected: _searchVisible,
+        onPressed: () => _searchVisible ? _update(_clearSearch) : _openSearch(),
+        icon: const Icon(Icons.search),
+      ),
+      _sortButton(),
+      if (!uiIsTouchPlatform(context))
+        IconButton(
+          tooltip: '刷新',
+          onPressed: _busy ? null : _refresh,
+          icon: const Icon(Icons.refresh),
+        ),
+    ],
+  );
+
+  Widget _buildBody(
+    List<BhpanItem> items,
+    List<BhpanItem> all,
+    bool selecting,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _locationBar(),
+      if (_searchVisible)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: UiSearchField(
+            controller: _search,
+            focusNode: _searchFocus,
+            hintText: '在此文件夹中搜索',
+            clearTooltip: '清除',
+            onChanged: (v) => _update(() => _filter = v),
+          ),
+        ),
+      if (_progress case final progress?)
+        BhpanProgressTile(
+          progress: progress,
+          label: _progressLabel,
+          upload: _progressUpload,
+          onCancel: _transfer?.cancel,
+          onClose: () => _update(() => _progress = null),
+        ),
+      if (_batchResults case final results?)
+        BhpanBatchResults(
+          results: results,
+          onClose: () => _update(() => _batchResults = null),
+        ),
+      Expanded(
+        child: UiPageTransition(
+          pageKey: (
+            _rootKind,
+            _received,
+            _trail.length <= _baseDepth ? null : _trail.lastOrNull?.handle,
+          ),
+          order: (_trail.length - _baseDepth).clamp(0, _trail.length),
+          lane: (_rootKind, _received),
+          onBack: uiIsTouchPlatform(context) && _hasInnerBack && !_busy
+              ? () => _handleBack()
+              : null,
+          child: _content(items, selecting),
+        ),
+      ),
+      if (selecting)
+        BhpanSelectionBar(
+          count: _selected.length,
+          allSelected: _selected.length == all.length,
+          actions: _received
+              ? const [BhpanAction.download]
+              : const [
+                  BhpanAction.download,
+                  BhpanAction.move,
+                  BhpanAction.copy,
+                  BhpanAction.recycle,
+                ],
+          enabled: (a) => a == BhpanAction.download ? !_busy : _writable,
+          onClear: () => _update(_selected.clear),
+          onToggleAll: () => _update(() {
+            if (_selected.length == all.length) {
+              _selected.clear();
+            } else {
+              _selected.addAll(all.map((i) => i.handle));
+            }
+          }),
+          onAction: _batch,
+        ),
+    ],
+  );
+
+  Widget _footer(int count) => Column(
+    children: [
+      if (_error case final error?) _errorPanel(error),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Text(
+          _filter.isNotEmpty ? '找到 $count 项' : '共 $count 项',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.outline,
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Widget _row(BhpanItem item, bool selecting) {
+    void toggle() => _update(() {
+      if (!_selected.remove(item.handle)) _selected.add(item.handle);
+    });
+    return BhpanItemTile(
+      item: item,
+      selecting: selecting,
+      selected: _selected.contains(item.handle),
+      enabled: !_busy && !_needsLocationRecovery,
+      onTap: selecting
+          ? toggle
+          : () => item.isFolder ? _open(item) : _tapFile(item),
+      onLongPress: toggle,
+      onMore: () async {
+        final action = await bhpanActionSheet(
+          context,
+          item: item,
+          actions: _actionsFor(item),
+          enabled: _actionEnabled,
+          location: _locationText,
+          boundary: _dialogScope,
+        );
+        if (action != null && mounted) await _action(action, item);
+      },
     );
   }
 }

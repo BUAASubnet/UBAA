@@ -104,6 +104,7 @@ const Set<String> _defaultAllowedFields = {
 final _features = {
   'app',
   'auth',
+  'library_loans',
   ...FeatureId.values.map((f) => f.wireName),
   ...DiagnosticOperation.serviceFeatures,
 };
@@ -115,6 +116,7 @@ final _openedFeatures = {
   'ihome',
   'finance',
   'health_cloud',
+  'library_loans',
 };
 const _results = {'success', 'empty', 'failure'};
 const _errorKinds = {

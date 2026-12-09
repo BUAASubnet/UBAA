@@ -137,7 +137,7 @@ async fn 修复五_无快照登录准备遇到修订冲突时旁车字节不变(
 
     let new_owner_path = path.to_path_buf();
     let (published, new_sidecar) = mpsc::channel();
-    runtime.before_login_revocation = Some(Box::new(move || {
+    *runtime.shared.before_login_revocation.lock().unwrap() = Some(Box::new(move || {
         let snapshot = other.load_dual_versioned().unwrap().snapshot.unwrap();
         other.save_dual(&snapshot).unwrap();
         let new_owner = cache(&new_owner_path);

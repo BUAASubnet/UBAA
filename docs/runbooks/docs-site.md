@@ -12,13 +12,13 @@
 
 - Node.js 与 npm：主版本与 CI 一致，见 `scripts/tools/versions.env`。依赖由根目录 `package-lock.json` 锁定。
 - 网站内容的分工：
-  - `docs/site/` 保存面向用户的使用说明，首页、安装指南和新版变化页是主要入口。
+  - `docs/site/` 保存面向用户的使用说明，首页、下载页和安装指南是主要入口。
   - `docs/site/.vitepress/config.mts` 维护导航、全站共用的侧栏、中文主题、搜索、站点地图、规范地址与分享卡片；`docs/site/.vitepress/theme/` 维护品牌色和首页标题区样式。
   - 截图页显示 `public/screenshots/` 中的 WebP，点击打开同名 PNG 原图；链接分享图是 `public/og.jpg`。这些网站用图由 `bash scripts/release/site-images.sh` 生成，见[发布手册](flutter-release.md#生成商店宣传图)。`docs/site/store_assets/` 保存 AppGallery 截图和横版宣传图等商店素材，不在 `public/` 下，不随网站部署。
   - 每页在 frontmatter 写一句 `description`，用于搜索结果和链接分享。
   - [下载页](../site/download.md)在浏览器中读取 `/release-data.json`，只展示已经公开发布且完成服务器、云盘分发的版本。发布同步流程见[发布手册](flutter-release.md#5-构建与手动发布)。
   - `docs/` 的其他目录是工程文档，不参与网站构建。
-- 内容的放置：README 介绍项目和主要功能，使用步骤放在网站功能页，发布操作放在运行手册。[新版变化页](../site/guide/ubaa2.md)对照 `ubaa1` 说明已经实现的改进，[更新日志](../site/changelog/index.md)按发布版本记录变化。版本开放下载前在更新日志中标注“待发布”；开放下载后写明日期和可下载的平台，并同步[下载页](../site/download.md)与[升级说明](../site/guide/ubaa2.md#upgrade)。
+- 内容的放置：README 介绍项目和主要功能，使用步骤放在网站功能页，发布操作放在运行手册，[更新日志](../site/changelog/index.md)按发布版本记录变化。版本开放下载前在更新日志中标注“待发布”；开放下载后写明日期和可下载的平台，并同步[下载页](../site/download.md)。
 
 ## 步骤
 
@@ -45,7 +45,7 @@ Actions 保存静态网站 artifact，再通过 SSH 发送本次运行的临时�
 
 ## 验证
 
-- 本地：`npm run docs:build` 检查站内死链；预览时核对首页、下载页、安装指南、新版变化、功能页、窄屏菜单与搜索。
+- 本地：`npm run docs:build` 检查站内死链；预览时核对首页、下载页、安装指南、功能页、窄屏菜单与搜索。
 - 部署后：在 https://www.ubaa.top 检查首页、安装指南、公告、搜索和静态资源；不存在的路径应返回网站的 404 页面。
 
 ## 故障处理
@@ -58,7 +58,7 @@ Actions 保存静态网站 artifact，再通过 SSH 发送本次运行的临时�
 
 开发检查、合并验收、文档部署和应用服务部署分别维护，原生矩阵由合并验收复用；完整范围见[当前 CI 的实际范围](../development/commands.md#当前-ci-的实际范围)。
 
-GitHub 可能保留源码中已删除工作流的历史入口。移除入口前，先确认它没有在途运行或当前调用方，再清理对应的旧运行记录；保留当前发布候选的检查、构建关联与发布资产。GitHub 自动创建的 自动创建的入口可能在功能再次使用时出现。
+GitHub 可能保留源码中已删除工作流的历史入口。移除入口前，先确认它没有在途运行或当前调用方，再清理对应的旧运行记录；保留当前发布候选的检查、构建关联与发布资产。GitHub 自动创建的入口可能在功能再次使用时出现。
 
 ## 依据
 

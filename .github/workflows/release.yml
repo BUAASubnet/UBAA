@@ -62,6 +62,8 @@ jobs:
       - &flutter
         name: 准备固定 Flutter
         uses: ./.github/actions/flutter
+        with:
+          use-cache: 'false'
       - name: 安装 Android 固定组件
         shell: bash
         run: |
@@ -76,11 +78,6 @@ jobs:
             "build-tools;$ANDROID_BUILD_TOOLS" \
             "ndk;$ANDROID_NDK" \
             "cmake;$ANDROID_CMAKE"
-      - name: 缓存 Gradle Wrapper 发行包
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-wrapper-${{ hashFiles('apps/ubaa_flutter/android/gradle/wrapper/gradle-wrapper.properties') }}
       - name: 准备 Gradle Wrapper
         shell: bash
         working-directory: apps/ubaa_flutter/android
@@ -154,11 +151,13 @@ jobs:
       - *flutter
       - name: 构建 Linux 发布包
         shell: bash
+        env:
+          RELEASE_ARCH: ${{ matrix.arch }}
         run: |-
           just flutter-build platform=linux mode=release
-          bash scripts/release/verify-flutter-artifact.sh linux "apps/ubaa_flutter/build/linux/${{ matrix.arch }}/release/bundle"
+          bash scripts/release/verify-flutter-artifact.sh linux "apps/ubaa_flutter/build/linux/${RELEASE_ARCH}/release/bundle"
           mkdir -p dist/release/public
-          tar -czf "dist/release/public/UBAA-${RELEASE_VERSION}-linux-${{ matrix.arch }}.tar.gz" -C "apps/ubaa_flutter/build/linux/${{ matrix.arch }}/release" bundle
+          tar -czf "dist/release/public/UBAA-${RELEASE_VERSION}-linux-${RELEASE_ARCH}.tar.gz" -C "apps/ubaa_flutter/build/linux/${RELEASE_ARCH}/release" bundle
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: public-linux-${{ matrix.arch }}
@@ -323,7 +322,7 @@ jobs:
         id: versions
         uses: ./.github/actions/versions
       - &setup_node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.versions.outputs.node }}
       - name: 准备 HarmonyOS 托管环境
@@ -504,7 +503,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: versions
         uses: ./.github/actions/versions
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.versions.outputs.node }}
       - name: 核对商店和公证权限

@@ -26,7 +26,6 @@ void _registerQueryTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onFeatureQuery: (feature, query) async {
@@ -35,7 +34,6 @@ void _registerQueryTests() {
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -89,7 +87,6 @@ void _registerQueryTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onFetchSigninQr: (_, _) async {
@@ -98,7 +95,6 @@ void _registerQueryTests() {
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -162,7 +158,6 @@ void _registerQueryTests() {
           home: coordinatedShell(
             user: const UserSummary(username: 'student'),
             snapshots: snapshots,
-            routePolicy: RoutePolicy.auto,
             onRefresh: () async {},
             onRetryFeature: (_) async {},
             onFetchSigninQr: (_, _) async {
@@ -171,7 +166,6 @@ void _registerQueryTests() {
             },
             onLogout: () async {},
             onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
           ),
         ),
       );
@@ -207,7 +201,6 @@ void _registerQueryTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onFeatureQuery: (feature, query) async {
@@ -216,7 +209,6 @@ void _registerQueryTests() {
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -247,7 +239,6 @@ void _registerQueryTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onFeatureQuery: (feature, query) async {
@@ -256,7 +247,6 @@ void _registerQueryTests() {
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );

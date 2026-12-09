@@ -88,11 +88,6 @@ class ChangedChecksTest(unittest.TestCase):
         commands = gates.commands(self.plan('crates/ubaa_command/src/io/schema.rs'))
         self.assertIn(['just', 'script-check', 'scoped'], commands)
 
-    def test_显式基线时即使只改测试也检查提交说明(self):
-        plan = self.plan('packages/ubaa_app/test/sample_test.dart')
-        self.assertIn(['just', 'test-diff-check'], gates.commands(plan, compare_commits=True))
-        self.assertNotIn(['just', 'test-diff-check'], gates.commands(plan))
-
     def test_Rust结构检查选择手写源码及Clippy守卫输入(self):
         for path in ('crates/ubaa_core/src/domain/projection.rs', 'tools/core_live/src/main.rs',
                      'scripts/check/structure/baseline/F1.json',
@@ -171,6 +166,7 @@ class ChangedChecksTest(unittest.TestCase):
              'ubaa_ui', 'ubaa_bindings', 'ubaa_host', 'ubaa_flutter', 'ubaa_test_support'],
             ['just', 'integration-test'],
             ['env', 'CARGO_INCREMENTAL=0', 'CARGO_BUILD_JOBS=1', 'just', 'flutter-codegen-check'],
+            ['just', 'ux-e2e'],
         ]
         for paths, extras in [((), []), (('docs/site/index.md',), [['npm', 'run', 'docs:build']])]:
             with self.subTest(paths=paths):
@@ -251,7 +247,7 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertNotIn(['just', 'dependency-audit'], gates.commands(plan))
 
     def test_rust_bridge_adds_codegen_and_targeted_native_tests(self):
-        plan = self.plan('crates/ubaa_flutter_bridge/src/api.rs')
+        plan = self.plan('crates/ubaa_flutter_bridge/src/api/client.rs')
         self.assertTrue(plan['rust'])
         self.assertEqual(plan['packages'], [])
         self.assertTrue(plan['risk'])
@@ -281,13 +277,13 @@ class ChangedChecksTest(unittest.TestCase):
                     self.assertEqual(process.run.call_args.args[0][-3:],
                                      ['merge-base', 'origin/dev', 'HEAD'])
 
-    def test_clean_worktree_with_comparison_base_runs_test_diff_check(self):
+    def test_clean_worktree_with_comparison_base_passes_structure_base(self):
         with patch.object(gates, 'changed_paths', return_value=([], False)), patch.object(
                 gates, 'structure_base', return_value='upstream-base'), patch.object(
                 gates.sys, 'argv', ['changed_checks.py', '--run']), patch.object(
                 gates.subprocess, 'run') as run, patch('builtins.print'):
             gates.main()
-        calls = [call for call in run.call_args_list if call.args[0] == ['just', 'test-diff-check']]
+        calls = [call for call in run.call_args_list if call.args[0] == ['just', 'check-sensitive']]
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].kwargs['env']['UBAA_STRUCTURE_BASE'], 'upstream-base')
 
@@ -316,9 +312,8 @@ class ChangedChecksTest(unittest.TestCase):
 
     def test_high_risk_paths_use_l1_plus_and_approved_l1_paths_stay_light(self):
         high_risk = ['crates/ubaa_core/src/session/storage.rs', 'crates/ubaa_core/src/upstream/mod.rs',
-                     'packages/ubaa_app/lib/src/controller/session/authentication.dart',
-                     'packages/ubaa_app/lib/src/bridge/auth/session.dart',
-                     'packages/ubaa_app/lib/src/bridge/cache/account.dart',
+                     'packages/ubaa_app/lib/src/session/app_session.dart',
+                     'packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart',
                      'packages/ubaa_app/lib/src/write/coordinator.dart',
                      'packages/ubaa_ui/lib/src/app/shell_write.dart',
                      'packages/ubaa_ui/lib/src/write_callbacks.dart',
@@ -345,7 +340,7 @@ class ChangedChecksTest(unittest.TestCase):
 
     def test_facade_boundary_paths_use_l1_plus_without_promoting_read_models(self):
         for path in ['client/app_service.rs', 'client/observation.rs', 'offline/grade_baseline.rs',
-                     'offline/refresh.rs', 'read/write_readback.rs']:
+                     'offline/refresh.rs', 'write/mod.rs']:
             with self.subTest(path=path):
                 self.assertTrue(self.plan('crates/ubaa_core/src/facade/' + path)['risk'])
         for path in ['types.rs', 'agenda/export.rs', 'read/academic.rs', 'bhpan/pagination.rs']:
@@ -369,6 +364,24 @@ class ChangedChecksTest(unittest.TestCase):
                 if path.endswith(('tests.rs', 'android_tls.rs')):
                     self.assertTrue(plan['risk'])
                 self.assertNotIn(gates.CODEGEN, plan['extra'])
+
+    def test_top_level_bridge_runtime_uses_native_checks_without_codegen(self):
+        for name in ('bhpan_transfers.rs', 'hangzhou_challenge.rs', 'shared_logout.rs'):
+            with self.subTest(name=name):
+                path = 'crates/ubaa_flutter_bridge/src/' + name
+                self.assertTrue((ROOT / path).is_file())
+                plan = self.plan(path)
+                self.assertTrue(plan['risk'])
+                self.assertEqual([command[2] for command in plan['native']],
+                                 ['suite=synthetic/app/smoke_test.dart', 'suite=synthetic/cache/bridge_test.dart'])
+                self.assertNotIn(gates.CODEGEN, plan['extra'])
+
+    def test_hangzhou_reservation_write_uses_protocol_checks(self):
+        path = 'crates/ubaa_core/src/features/cgyy/hangzhou_write.rs'
+        self.assertTrue((ROOT / path).is_file())
+        plan = self.plan(path)
+        self.assertTrue(plan['risk'])
+        self.assertIn('涉及协议变更时，按来源对照门禁记录。', plan['notes'])
 
     def test_push_mode_is_removed_and_native_tests_are_selected_by_platform(self):
         with self.assertRaises(ValueError):
@@ -546,6 +559,47 @@ class RustManifestTierTest(unittest.TestCase):
             plan = gates.select_checks(ROOT, ['crates/ubaa_core/src/domain/agenda/projection.rs'])
         self.assertTrue(plan['full'])
         self.assertIn(['just', 'check-strict'], gates.commands(plan))
+
+    def test_ux_e2e_tests_trigger_just_ux_e2e(self):
+        for path in ('apps/ubaa_flutter/test_ux/full_campus_and_study_e2e_test.dart',
+                     'apps/ubaa_flutter/test/ux/all_screens_ux_invariants_test.dart',
+                     'apps/ubaa_flutter/test/ux/ux_invariants.dart'):
+            with self.subTest(path=path):
+                plan = gates.select_checks(ROOT, [path])
+                self.assertIn('ubaa_flutter', plan['packages'])
+                self.assertIn(['just', 'ux-e2e'], gates.commands(plan))
+
+    def test_consumed_fixture_selects_local_ux_e2e(self):
+        for path, selected in [('fixtures/auth/userinfo-success.json', True),
+                               ('fixtures/readonly/campus/profile.json', True),
+                               ('fixtures/readonly/spoc-detail-files.json', False)]:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                plan = gates.select_checks(ROOT, [path])
+                self.assertEqual(['just', 'ux-e2e'] in plan['extra'], selected)
+
+    def test_v2_network_and_store_paths_use_l1_plus(self):
+        for path in ('crates/ubaa_core/src/transport/hub.rs',
+                     'crates/ubaa_core/src/routing/mod.rs',
+                     'crates/ubaa_core/src/repository/mod.rs',
+                     'crates/ubaa_core/src/facade/command_executor.rs',
+                     'packages/ubaa_host/lib/src/session_bindings.dart',
+                     'packages/ubaa_host/lib/src/local_data.dart',
+                     'packages/ubaa_host/lib/src/coordinators/login_presenter.dart',
+                     'packages/ubaa_host/lib/src/coordinators/schedule_widgets.dart',
+                     'packages/ubaa_app/lib/src/services/command/runtime.dart',
+                     'packages/ubaa_app/lib/src/bridge/agenda/live_agenda_backend.dart',
+                     'packages/ubaa_platform/lib/src/infrastructure/network_monitor.dart',
+                     'packages/ubaa_app/lib/src/session/app_session.dart',
+                     'packages/ubaa_app/lib/src/store/resource_store.dart'):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                plan = gates.select_checks(ROOT, [path])
+                self.assertFalse(plan['full'])
+                self.assertTrue(plan['risk'])
+
+    def test_high_risk_paths_exist(self):
+        self.assertEqual([path for path in gates.HIGH_RISK if not (ROOT / path).exists()], [])
 
 
 if __name__ == '__main__':

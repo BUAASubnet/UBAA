@@ -3,7 +3,7 @@
 use chrono::{Datelike, Months, NaiveDateTime, Timelike, Utc};
 use chrono_tz::Asia::Shanghai;
 
-pub(super) fn six_month_cutoff() -> String {
+pub(crate) fn six_month_cutoff() -> String {
     six_month_cutoff_from_shanghai(
         &Utc::now()
             .with_timezone(&Shanghai)
@@ -27,7 +27,7 @@ pub(super) fn six_month_cutoff_from_shanghai(value: &str) -> Option<String> {
     ))
 }
 
-pub(super) fn started_before_cutoff(start: &str, cutoff: &str) -> bool {
+pub(crate) fn started_before_cutoff(start: &str, cutoff: &str) -> bool {
     parse_judge_datetime(start)
         .zip(parse_judge_datetime(cutoff))
         .is_some_and(|(start, cutoff)| start < cutoff)

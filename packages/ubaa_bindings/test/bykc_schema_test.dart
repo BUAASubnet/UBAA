@@ -13,6 +13,7 @@ void main() {
         'bool hasSignPoints',
       ],
       'BridgeBykcCourseCatalogPage': [
+        'bool complete',
         'List<BridgeBykcCourseCatalogItem> content',
         'int totalElements',
         'int totalPages',

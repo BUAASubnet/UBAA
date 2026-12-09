@@ -152,13 +152,13 @@ void main() {
                 summary: '课表 $tick',
               ),
             ),
-            sources: {
+            sources: resolvedHomeSnapshots({
               FeatureId.bykc: FeatureSnapshot(
                 feature: FeatureId.bykc,
                 status: FeatureLoadStatus.success,
                 summary: '源 $tick',
               ),
-            },
+            }),
             todos: const [],
           ),
         ).build(),

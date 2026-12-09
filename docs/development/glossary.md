@@ -33,11 +33,11 @@ FRB 是 [flutter_rust_bridge](https://pub.dev/packages/flutter_rust_bridge)，�
 
 ### 代次
 
-账号、认证或路线配置每次变化时递增的标识。读取结果返回时会核对代次，代次已变的迟到结果直接丢弃，避免把旧账号或旧路线的数据显示到当前页面。
+账号、认证或槽位刷新每次变化时递增的标识。异步结果返回时会核对代次或槽位请求令牌，已失效的迟到结果直接丢弃，避免把旧账号或旧刷新周期的数据覆盖到当前页面。
 
 ### 应用服务
 
-UBAA 在自有服务器上运行的 Node.js 服务，使用 PostgreSQL，提供启动配置、更新提示、公告和经用户同意的匿名统计。它不接触学校账号。规则见[应用服务合同](../contracts/app-service.md)，部署见[应用服务部署手册](../runbooks/app-service.md)。
+UBAA 在自有服务器上运行的 Node.js 服务，使用 PostgreSQL，提供启动配置、更新提示、公告和经用户同意的产品改进统计。它不接触学校账号。规则见[应用服务合同](../contracts/app-service.md)，部署见[应用服务部署手册](../runbooks/app-service.md)。
 
 ## 协议与网络
 
@@ -49,9 +49,9 @@ App 访问学校服务的方式，用户界面称为“连接方式”：
 |---|---|
 | Direct | 直接访问学校站点，通常在校园网内可用 |
 | WebVPN | 经学校 WebVPN 网关访问，校外也可用；需要单独认证 |
-| Auto | 默认策略。Core 探测是否处于校园网，业务优先直连，某个域名出现网络失败时按域名回退到 WebVPN |
+| Auto | 生产 GUI 与桌面命令模式的唯一策略。Core 按域名矩阵与网络探测自动选路，遇到特定网络失败时按需在纯内存中保持 15 分钟 WebVPN 偏好 |
 
-`RoutePolicy` 是用户或宿主选择的策略（auto/direct/webvpn），`ConnectionMode` 是 Core 实际解析出的路线。写入不会因路线回退而重放。详见[路由策略合同](../contracts/route-policy.md)。
+生产界面不提供手动切换连接模式的入口；固定路线仅用于 `core_live`、`bhpan_publish` 及日程本机缓存的来源参数。`RoutePolicy` 为内部/专用策略枚举，`ConnectionMode` 是 Core 实际解析出的路线。写入发后严禁因路线回退而重放。详见[路由策略合同](../contracts/route-policy.md)。
 
 ### 上游
 
@@ -69,9 +69,9 @@ CLI JSON 输出的外层结构，包含 `schemaVersion`、数据或错误及路�
 
 Core 在一次新鲜的在线读取中签发的 typed 字段，例如 `cancelEligibility` 和 `cancelTarget`。资格表示能否执行某个写操作，目标标识要操作的对象。界面只依据资格开放写入口，不从中文文案、状态名或时间自行推断。
 
-### 写协调器
+### 命令执行器（CommandExecutor）
 
-`packages/ubaa_app` 中的 `WriteCoordinator`，是 App 中唯一管理写操作状态的对象。一次写入的流程是：准备（prepare）→ 用户一次性确认 → 单次提交（commit）→ 只读回读核对。提交结果不确定时返回 `outcome_unknown`，不会自动重试，必须先读取核对。
+Core facade 中的统一写入执行入口（`CommandExecutor`）。现行架构已废除旧版 Dart 侧两阶段 `WriteCoordinator` / `WriteReadback`：不可逆写操作在 UI 弹窗确认与局部防重入后，经 `AppSession` 和 Bridge 直接调用 `CommandExecutor` 单阶段执行；非幂等 POST 固定走 `retry::never()`，成功后调用 `repo.invalidate` 推进水位并触发静默刷新。仅有少数真实协议特例保留轻量协议句柄。
 
 ### outcome_unknown
 

@@ -168,6 +168,7 @@ class _CameraScanPageState extends State<_CameraScanPage>
         icon: const Icon(Icons.close),
         onPressed: _finish,
       ),
+      titleSpacing: 4,
       title: const Text('扫描上课二维码'),
       actions: [
         ValueListenableBuilder<MobileScannerState>(

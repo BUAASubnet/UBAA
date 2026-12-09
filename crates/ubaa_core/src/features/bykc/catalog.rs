@@ -40,6 +40,7 @@ pub(super) fn parse_catalog_at(
         })
         .collect();
     Ok(BykcCourseCatalogPage {
+        complete: super::parser::page_observed(map),
         content,
         total_elements: int(map, "totalElements").unwrap_or_default(),
         total_pages: int(map, "totalPages").unwrap_or_default(),

@@ -53,7 +53,7 @@ pub(crate) async fn read_checked<F>(
     pre_send: F,
 ) -> Result<Vec<u8>>
 where
-    F: Fn(&ClientRuntime) -> Result<()>,
+    F: Fn(&ClientRuntime) -> Result<()> + Sync,
 {
     let url = request.url.clone();
     let response = runtime
@@ -67,7 +67,7 @@ pub(crate) async fn write_checked<F>(
     pre_send: F,
 ) -> Result<Vec<u8>>
 where
-    F: Fn(&ClientRuntime) -> Result<()>,
+    F: Fn(&ClientRuntime) -> Result<()> + Sync,
 {
     let url = request.url.clone();
     let response = runtime

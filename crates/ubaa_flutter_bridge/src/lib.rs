@@ -1,4 +1,7 @@
 pub mod api;
+mod bhpan_transfers;
+mod hangzhou_challenge;
+mod shared_logout;
 // 仅JNI导出符号需要unsafe属性，函数参数由JVM提供，业务层不接收原始指针。
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]

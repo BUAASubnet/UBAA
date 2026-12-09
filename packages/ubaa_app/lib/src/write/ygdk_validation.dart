@@ -1,6 +1,6 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../contracts/backend.dart';
+import '../bridge/bridge_exceptions.dart';
 
 final RegExp _ygdkDateTimePattern = RegExp(
   r'^([0-9]{4})-([0-9]{2})-([0-9]{2}) ([0-9]{2}):([0-9]{2})$',

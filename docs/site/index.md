@@ -27,7 +27,7 @@ features:
     link: /features/
     linkText: 全部功能
   - title: 直连与 WebVPN
-    details: 默认自动选择直连或学校 WebVPN，也可以手动固定其中一种。
+    details: 根据当前网络环境与学校系统特性自动在直连和 WebVPN 间选择与切换，无需手动调节。
     link: /features/auth-and-connection
     linkText: 登录与连接方式
   - title: 北航云盘
@@ -50,8 +50,8 @@ import { useRelease } from './components/use_release.js'
 useRelease()
 </script>
 
-::: info UBAA v2.0
-Android、Windows、macOS 和 Linux 安装包可以直接[下载](/download)。iOS 版已上架 App Store，HarmonyOS 版已上架 AppGallery。用过旧版的同学请看 [v2.0 新变化](/guide/ubaa2)。
+::: info 获取 UBAA
+Android、Windows、macOS 和 Linux 安装包可以直接[下载](/download)。iOS 版已上架 App Store，HarmonyOS 版已上架 AppGallery。
 :::
 
 <HomeCommunity />

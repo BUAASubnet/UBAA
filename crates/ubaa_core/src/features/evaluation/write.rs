@@ -9,7 +9,7 @@ use crate::domain::{
     EvaluationBatchResult, EvaluationCourseOutcome, EvaluationCourseResult,
     EvaluationSubmitCoursesRequest, EvaluationSubmitPreflight, EvaluationSubmitTarget,
 };
-use crate::error::{ErrorCode, Result};
+use crate::error::{ErrorCode, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 
@@ -55,7 +55,7 @@ pub(crate) async fn preflight_submit_courses(
     request: &EvaluationSubmitCoursesRequest,
 ) -> Result<EvaluationSubmitPreflight> {
     validate_submit_courses_request(request)?;
-    let snapshot = read_authority(runtime, true).await?;
+    let snapshot = read_authority(runtime).await?;
     let courses = request
         .targets
         .iter()
@@ -77,9 +77,10 @@ pub(crate) async fn submit_courses(
     request: EvaluationSubmitCoursesRequest,
 ) -> Result<EvaluationBatchResult> {
     validate_submit_courses_request(&request)?;
-    let snapshot = read_authority(runtime, true).await?;
+    let snapshot = read_authority(runtime).await?;
     let mut items = Vec::with_capacity(request.targets.len());
     let mut stop_message = None;
+    let mut interruption = None;
 
     for target in &request.targets {
         if let Some(message) = stop_message {
@@ -102,6 +103,7 @@ pub(crate) async fn submit_courses(
         let authority = authority.clone();
         let outcome = match submit_one_course(runtime, &authority).await {
             Err(error) if error.is_campus_network_required() => {
+                interruption = Some(error.clone());
                 let outcome = if error.code == ErrorCode::OutcomeUnknown {
                     stop_message = Some("前序课程结果未知且服务仅限校园网访问，本课程未尝试");
                     EvaluationCourseOutcome::OutcomeUnknown
@@ -111,7 +113,7 @@ pub(crate) async fn submit_courses(
                 };
                 let mut item = course_result(target, Some(course_name), outcome);
                 item.message = if outcome == EvaluationCourseOutcome::Unattempted {
-                    "未尝试：该服务当前仅限校园网访问，可切换到 WebVPN 后重试".into()
+                    "未尝试：该服务当前仅限校园网访问，请连接校园网或在可用网络环境下重试".into()
                 } else {
                     error.message
                 };
@@ -121,13 +123,25 @@ pub(crate) async fn submit_courses(
             Err(error) if error.code == ErrorCode::UpdateRequired && runtime.has_sent_write() => {
                 // 已发出的课程结果仍需交付；剩余课程未尝试，不可自动重放。
                 let message = "请先更新客户端，本课程未尝试";
+                interruption = Some(error);
                 stop_message = Some(message);
                 items.push(unattempted(target, Some(course_name), message));
                 continue;
             }
+            Err(error)
+                if matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+                    && runtime.has_sent_write() =>
+            {
+                interruption = Some(error);
+                stop_message = Some("前序课程请求网络异常，本课程未尝试");
+                EvaluationCourseOutcome::Failure
+            }
             outcome => outcome?,
         };
         if outcome == EvaluationCourseOutcome::OutcomeUnknown {
+            interruption = Some(UbaaError::outcome_unknown(
+                "评教提交结果未知，请刷新课程后核对",
+            ));
             stop_message = Some("前序课程结果未知，本课程未尝试");
         }
         items.push(course_result(target, Some(course_name), outcome));
@@ -143,6 +157,7 @@ pub(crate) async fn submit_courses(
         items,
         success,
         outcome_unknown,
+        interruption,
     })
 }
 
@@ -256,10 +271,13 @@ async fn submit_final(
     };
     let expected = request.url.clone();
     let response = runtime.request_non_idempotent(request).await;
-    let outcome = match response {
+
+    match response {
         Ok(response) => Ok(classify_submit_response(&response, &expected)),
         Err(error)
-            if error.code == ErrorCode::UpdateRequired || error.is_campus_network_required() =>
+            if error.code == ErrorCode::UpdateRequired
+                || error.is_campus_network_required()
+                || matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout) =>
         {
             Err(error)
         }
@@ -267,8 +285,7 @@ async fn submit_final(
             Ok(EvaluationCourseOutcome::OutcomeUnknown)
         }
         Err(_) => Ok(EvaluationCourseOutcome::Failure),
-    };
-    runtime.finish_non_idempotent_result(outcome)
+    }
 }
 
 fn classify_submit_response(

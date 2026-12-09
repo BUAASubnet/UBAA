@@ -13,21 +13,6 @@ CacheUsageSummary bridgeCacheUsageSummary(
   hardLimitBytes: value.hardLimitBytes.toInt(),
 );
 
-CacheClearOutcome bridgeCacheClearOutcome(
-  BridgeCacheClearReport report,
-  String accountId, {
-  bool cacheReady = true,
-}) {
-  return CacheClearOutcome(
-    cacheReady: cacheReady,
-    usage: report.usage == null
-        ? null
-        : bridgeCacheUsageSummary(report.usage!, accountId),
-    compacted: report.compacted,
-    maintenanceError: bridgeCacheMaintenanceFailure(report.maintenanceError),
-  );
-}
-
 CacheMaintenanceFailure? bridgeCacheMaintenanceFailure(
   BridgeCacheFailure? error,
 ) => switch (error) {

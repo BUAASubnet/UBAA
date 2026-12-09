@@ -191,4 +191,54 @@ void main() {
     expect(resting.entry(0, 3), closeTo(0, .12));
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
+
+  testWidgets('运动成绩正确展示 1 分钟仰卧起坐、800 米跑和无空格 cm 立定跳远', (tester) async {
+    await mount(
+      tester,
+      (_) async => const HealthCloudPage(
+        years: [latest],
+        selectedYear: '2026-2027_1',
+        route: ConnectionMode.direct,
+        report: HealthCloudReport(
+          events: [
+            HealthCloudEvent('800米跑', result: '4′20″', score: 64, grade: '及格'),
+            HealthCloudEvent('50米跑', result: '8.2秒', score: 72, grade: '及格'),
+            HealthCloudEvent('立定跳远', result: '165厘米', score: 68, grade: '及格'),
+            HealthCloudEvent('1分钟仰卧起坐', result: '45次', score: 78, grade: '及格'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('运动成绩'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1分钟仰卧起坐'), findsOneWidget);
+    expect(find.text('引体向上 / 仰卧起坐'), findsNothing);
+    expect(find.text('45次'), findsOneWidget);
+    expect(find.text('78'), findsOneWidget);
+    expect(find.text('800米跑'), findsOneWidget);
+    expect(find.text('4′20″'), findsOneWidget);
+    expect(find.text('165cm'), findsOneWidget);
+    expect(find.text('165 cm'), findsNothing);
+    expect(find.text('缺'), findsNothing);
+  });
+
+  testWidgets('缺少全部运动成绩时保持简洁回退标题', (tester) async {
+    await mount(
+      tester,
+      (_) async => const HealthCloudPage(
+        years: [latest],
+        selectedYear: '2026-2027_1',
+        route: ConnectionMode.direct,
+        report: HealthCloudReport(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('运动成绩'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1000米跑 / 800米跑'), findsOneWidget);
+    expect(find.text('引体向上 / 仰卧起坐'), findsOneWidget);
+  });
 }

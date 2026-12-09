@@ -20,7 +20,7 @@ pub(crate) async fn send_upload(
     path: &Path,
     name: &str,
     options: PrintOptions,
-    pre_send_check: impl FnOnce() -> Result<()>,
+    pre_send_check: impl Fn() -> Result<()> + Sync,
 ) -> Result<()> {
     let (mut mime, image) = file_type(name)?;
     let mut bytes = Vec::new();

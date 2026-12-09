@@ -1,11 +1,11 @@
 name: ubaa_ohos
 description: UBAA 的 HarmonyOS Flutter OH 薄宿主。
 publish_to: none
-version: 2.2.0+2200
+version: 2.3.0+2300
 
 environment:
-  sdk: ^3.11.5
-  flutter: '>=3.41.10-ohos-1.0.1'
+  sdk: ^3.12.0
+  flutter: '>=3.44.9+ohos-1.0.0'
 
 dependencies:
   flutter:
@@ -21,33 +21,33 @@ dependencies:
   video_player:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
-      ref: video_player-v2.11.1-ohos-1.0.1
+      ref: video_player-v2.14.0-ohos-1.0.0
       path: packages/video_player/video_player
   video_player_ohos:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
-      ref: video_player-v2.11.1-ohos-1.0.1
+      ref: video_player-v2.14.0-ohos-1.0.0
       path: packages/video_player/video_player_ohos
 
   path_provider_ohos:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
-      ref: bddb2c981fcf826eaf19ed97f55113708aa55727
+      ref: d4e49daa0acbd0bc419d58b1da27d64d44fab54b
       path: packages/path_provider/path_provider_ohos
   shared_preferences_ohos:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
-      ref: bddb2c981fcf826eaf19ed97f55113708aa55727
+      ref: shared_preferences-v2.5.5-ohos-1.0.0
       path: packages/shared_preferences/shared_preferences_ohos
   image_picker_ohos:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
-      ref: bddb2c981fcf826eaf19ed97f55113708aa55727
+      ref: image_picker-v1.2.3-ohos-1.0.0
       path: packages/image_picker/image_picker_ohos
   url_launcher_ohos:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
-      ref: bddb2c981fcf826eaf19ed97f55113708aa55727
+      ref: url_launcher_v6.3.2-ohos-1.0.3
       path: packages/url_launcher/url_launcher_ohos
   connectivity_plus_ohos:
     path: ../../packages/connectivity_plus_ohos
@@ -58,7 +58,7 @@ dependency_overrides:
   video_player_ohos:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
-      ref: video_player-v2.11.1-ohos-1.0.1
+      ref: video_player-v2.14.0-ohos-1.0.0
       path: packages/video_player/video_player_ohos
 
 dev_dependencies:

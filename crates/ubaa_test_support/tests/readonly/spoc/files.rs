@@ -15,7 +15,7 @@ impl GatewayProbe for NoProbe {
 }
 pub(super) type Step = (String, HttpResponse);
 
-fn url(path: &str, vpn: bool) -> String {
+pub(super) fn url(path: &str, vpn: bool) -> String {
     let url = format!("https://spoc.buaa.edu.cn/{path}");
     if vpn {
         to_webvpn_url(&url).unwrap()
@@ -144,7 +144,7 @@ async fn 无效教务课程代码拒绝本次课程元数据读取() {
             {"kcid":"other","kcmc":"合成课","jw_kcdm":code},
         ]});
         script.extend(course_steps(false, &body.to_string()));
-        let (mut client, transport, _root) = client(script, false);
+        let (client, transport, _root) = client(script, false);
         let error = client.spoc_courses().await.expect_err(case).error;
         assert_eq!(error.code, ErrorCode::UpstreamChanged, "{case}");
         assert_eq!(
@@ -169,7 +169,7 @@ async fn 教务课程代码保留有效值与缺失状态且不合并课程行()
     ]});
     let mut script = login(false, "fixture");
     script.extend(course_steps(false, &body.to_string()));
-    let (mut client, transport, _root) = client(script, false);
+    let (client, transport, _root) = client(script, false);
     let courses = client.spoc_courses().await.unwrap().data;
     let rows: Vec<_> = courses
         .iter()
@@ -214,7 +214,7 @@ async fn 课程来源与两条路线目录分页及下载权限() {
             page(vpn, Some("folder"), 1, 1, &child),
             page(vpn, None, 1, 0, &json!([])),
         ]);
-        let (mut client, transport, _root) = client(script, vpn);
+        let (client, transport, _root) = client(script, vpn);
         let courses = client.spoc_courses().await.unwrap().data;
         assert_eq!(courses[0].course_id, "course");
         assert_eq!(courses[0].teacher.as_deref(), Some("合成教师"));
@@ -262,7 +262,7 @@ async fn 课程来源与两条路线目录分页及下载权限() {
 async fn 超出页数上限不交付不完整目录() {
     let mut script = login(false, "fixture");
     script.extend((1..=100).map(|number| page(false, None, number, 101, &json!([]))));
-    let (mut client, transport, _root) = client(script, false);
+    let (client, transport, _root) = client(script, false);
     assert_eq!(
         client
             .spoc_course_files("course", None)
@@ -313,7 +313,7 @@ async fn 文件服务仅刷新一次并安全交付两类文件() {
             step(course, vpn, 200, "application/octet-stream", "%PDF-"),
             step(file, vpn, 200, "application/octet-stream", "fallback"),
         ]);
-        let (mut client, transport, root) = client(script, vpn);
+        let (client, transport, root) = client(script, vpn);
         let dest = root.join("selected");
         let attachment = SpocDownloadTarget::AssignmentFile {
             file_id: "attachment".into(),
@@ -394,7 +394,7 @@ async fn 缺名时读取元数据且超大文件不覆盖已保存文件() {
         step(file, false, 200, "application/octet-stream", "saved"),
         oversized,
     ]);
-    let (mut client, transport, root) = client(script, false);
+    let (client, transport, root) = client(script, false);
     let path = root.join("chosen");
     let target = |name| SpocDownloadTarget::AssignmentFile {
         file_id: "fixture".into(),

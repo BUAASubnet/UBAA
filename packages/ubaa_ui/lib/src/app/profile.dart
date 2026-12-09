@@ -7,7 +7,7 @@ import '../common/section.dart';
 import 'app_service/settings.dart' show AppServiceControls, AppServiceSettings;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'cache_settings.dart' show CacheSettings;
-import 'account/campus_settings.dart' show CampusSettings, SettingsInfoLine;
+import 'account/campus_settings.dart' show CampusSettings;
 import 'profile_details.dart' show ProfileIdentityCard;
 import '../common/error_card.dart' show uiShowDiagnosticsDialog;
 import '../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
@@ -15,13 +15,11 @@ import '../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
 class ProfileView extends StatelessWidget {
   const ProfileView({
     required this.user,
-    required this.routePolicy,
     this.appService,
-    required this.onRoutePolicyChanged,
     required this.onLogout,
     required this.onLogoutAndClearAccount,
-    required this.activeRoutes,
     this.onReadDiagnostics,
+    this.onResetNetworkRouting,
     this.settingsOnly = false,
     this.onOpenProfile,
     this.onOpenAbout,
@@ -40,15 +38,13 @@ class ProfileView extends StatelessWidget {
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final UiAppearanceSettings appearance;
   final UserSummary? user;
-  final RoutePolicy routePolicy;
 
   /// 构建接入应用服务时由宿主提供；为 null 时不显示隐私与统计条目。
   final AppServiceControls? appService;
-  final ValueChanged<RoutePolicy> onRoutePolicyChanged;
   final Future<void> Function() onLogout;
   final Future<void> Function() onLogoutAndClearAccount;
-  final List<ConnectionMode> activeRoutes;
   final String Function()? onReadDiagnostics;
+  final Future<void> Function()? onResetNetworkRouting;
 
   bool get hasCache =>
       cacheAccountId != null &&
@@ -113,45 +109,13 @@ class ProfileView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        const UiSectionTitle('连接模式'),
-        Card(
-          child: Column(
-            children: [
-              for (final policy in RoutePolicy.values)
-                ListTile(
-                  key: ValueKey<String>('route-policy-${policy.wireName}'),
-                  leading: Icon(switch (policy) {
-                    RoutePolicy.auto => Icons.auto_mode,
-                    RoutePolicy.direct => Icons.lan_outlined,
-                    RoutePolicy.webvpn => Icons.vpn_lock_outlined,
-                  }),
-                  title: Text(policy.label),
-                  subtitle: Text(policy.description),
-                  selected: policy == routePolicy,
-                  trailing: policy == routePolicy
-                      ? const Icon(Icons.check)
-                      : null,
-                  // 点击原路线可以撤回恢复期间的暂存选择。
-                  onTap: () => onRoutePolicyChanged(policy),
-                ),
-              // 当前状态说明，不是可选项：小字、无点按反馈；未连接时不显示。
-              if (activeRoutes.isNotEmpty) ...[
-                const Divider(height: 1),
-                SettingsInfoLine(
-                  '当前连接：${activeRoutes.map((route) => route.label).join('、')}',
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
         if (AccountScopeScope.maybeOf(context) case final controls?) ...[
           const UiSectionTitle('校区设置'),
           CampusSettings(controls: controls),
           const SizedBox(height: 16),
         ],
         const UiSectionTitle('数据与隐私'),
-        // 缓存、统计与诊断合在一张卡片里，与「连接模式」「账号」的分组方式一致。
+        // 缓存、统计与诊断合在一张卡片里。
         Card(
           child: Column(
             children: [
@@ -173,7 +137,7 @@ class ProfileView extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.bug_report_outlined),
                   title: const Text('诊断信息'),
-                  subtitle: const Text('遇到问题时私下分享给维护者'),
+                  subtitle: const Text('遇到问题时导出已默认遮蔽敏感信息的完整诊断'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () =>
                       uiShowDiagnosticsDialog(context, onReadDiagnostics!),
@@ -208,6 +172,11 @@ class ProfileView extends StatelessWidget {
             ],
           ),
         ),
+        if (onResetNetworkRouting case final reset?) ...[
+          const SizedBox(height: 16),
+          const UiSectionTitle('诊断与排障'),
+          Card(child: _ResetNetworkRoutingTile(onReset: reset)),
+        ],
       ],
     ],
   );
@@ -238,6 +207,50 @@ class ProfileView extends StatelessWidget {
       }
     }
   }
+}
+
+class _ResetNetworkRoutingTile extends StatefulWidget {
+  const _ResetNetworkRoutingTile({required this.onReset});
+  final Future<void> Function() onReset;
+
+  @override
+  State<_ResetNetworkRoutingTile> createState() =>
+      _ResetNetworkRoutingTileState();
+}
+
+class _ResetNetworkRoutingTileState extends State<_ResetNetworkRoutingTile> {
+  bool _resetting = false;
+
+  Future<void> _handleReset() async {
+    if (_resetting) return;
+    setState(() => _resetting = true);
+    try {
+      await widget.onReset();
+      if (mounted) {
+        UbaaFeedback.show(
+          context,
+          '网络连接与路由状态已重置',
+          kind: UbaaFeedbackKind.success,
+        );
+      }
+    } on Object catch (error) {
+      if (mounted) {
+        UbaaFeedback.showError(context, '重置失败，请重试', error);
+      }
+    } finally {
+      if (mounted) setState(() => _resetting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    key: const ValueKey('settings-reset-network-routing'),
+    leading: const Icon(Icons.settings_backup_restore_outlined),
+    title: const Text('重置网络连接与路由状态'),
+    subtitle: const Text('重置连接池与自动路由探测状态'),
+    enabled: !_resetting,
+    onTap: _resetting ? null : () => unawaited(_handleReset()),
+  );
 }
 
 /// 主题色预设：色块展示当前明暗下的实际主色，宽屏放在行尾。

@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
   testWidgets('启动后展示登录表单并可进入主页', (tester) async {
     await tester.pumpWidget(
       UbaaFlutterApp(
-        backend: DemoBackend(loginDelay: Duration.zero),
+        backend: FakeBridgeAdapter(),
         credentialVault: MemoryCredentialVault(),
       ),
     );

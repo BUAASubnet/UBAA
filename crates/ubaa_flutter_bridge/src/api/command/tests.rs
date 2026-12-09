@@ -188,24 +188,7 @@ async fn 无效本机参数与输入在打开材料前拒绝() {
 }
 
 #[tokio::test]
-async fn 写入结果在交付前到期时保留核对提示() {
-    let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_command_output").unwrap();
-    let cache = crate::api::offline::BridgeOfflineCache::open(
-        root.to_string_lossy().into(),
-        "0123456789abcdef0123456789abcdef".into(),
-        "synthetic".into(),
-        vec![8; 32],
-    )
-    .await
-    .unwrap();
-    let ticket = cache
-        .cache
-        .begin_write_readback(
-            core::WriteReadbackOperation::BykcSelectCourse,
-            core::ConnectionMode::Direct,
-            100,
-        )
-        .unwrap();
+async fn 写入结果在交付前到期时返回超时并停止交付() {
     let prepared = command::prepare_input(
         command::parse([
             "ubaa-cli",
@@ -239,10 +222,6 @@ async fn 写入结果在交付前到期时保留核对提示() {
         )))),
         control: command::CommandControl::new(Instant::now(), Duration::ZERO),
         scope: None,
-        hints: Arc::new(Mutex::new(vec![(
-            cache.cache.clone(),
-            ticket.id().to_owned(),
-        )])),
     };
     let delivery = result.deliver().await;
     tokio::join!(
@@ -258,14 +237,6 @@ async fn 写入结果在交付前到期时保留核对提示() {
         }
     );
     assert_eq!(delivery.finish().await, 5);
-    assert_eq!(
-        cache.cache.write_readback_hints().unwrap().len(),
-        1,
-        "收尾错误并未交付原写入结果，核对提示必须保留"
-    );
-    cache.close().await.unwrap();
-    drop((delivery, result, cache));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -382,7 +353,8 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         })
         .unwrap();
     let transport = libbook_list_shape_transport();
-    let client = crate::api::client::BridgeClient::from_core(
+    let client = crate::api::client::BridgeClient::from_core_at(
+        root.to_path_buf(),
         core::UbaaClient::with_routing(
             transport.clone(),
             MockTransport::new([]),
@@ -392,19 +364,19 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         )
         .unwrap(),
     );
-    let cache = crate::api::offline::BridgeOfflineCache::open(
-        root.to_string_lossy().into(),
-        "0123456789abcdef0123456789abcdef".into(),
-        "fixture-user".into(),
-        vec![8; 32],
-    )
-    .await
-    .unwrap();
+    client
+        .activate_account(
+            "0123456789abcdef0123456789abcdef".into(),
+            "fixture-user".into(),
+            vec![8; 32],
+        )
+        .await
+        .unwrap();
+    let cache = client.local_cache().unwrap();
     let mut backend = backend::CommandBackend {
         command: None,
         client: &client,
-        cache: Some(&cache),
-        hints: vec![],
+        cache,
     };
     for complete in [false, true] {
         let results = [
@@ -439,7 +411,7 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         }
     }
     transport.assert_exhausted().unwrap();
-    cache.close().await.unwrap();
+    client.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -490,4 +462,69 @@ fn libbook_list_shape_transport() -> ubaa_test_support::MockTransport {
         }
     }
     MockTransport::with_sso_checks(requests)
+}
+
+#[tokio::test]
+async fn 日程同步身份预检失败保留日程信封() {
+    let root = ubaa_test_support::test_temp_dir("command-agenda-identity").unwrap();
+    for (name, value) in [
+        ("materials.lock", ""),
+        ("transaction.v1", "UBAA1:C"),
+        ("account-generation.v1", "UBAA1:1"),
+    ] {
+        std::fs::write(root.join(name), value).unwrap();
+    }
+    let path = root.to_string_lossy().into_owned();
+    let scope =
+        crate::api::shared_account::BridgeSharedAccount::capture(path.clone(), 1, true).unwrap();
+    let agenda = crate::api::agenda::BridgeAgendaStore::open(
+        path.clone(),
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+    )
+    .await
+    .unwrap();
+    let client = crate::api::client::BridgeClient::open(path.clone()).unwrap();
+    let command = BridgeCommand::parse(
+        ["ubaa-cli", "--json", "agenda", "sync", "--pull"]
+            .map(str::to_owned)
+            .to_vec(),
+        120_000,
+    );
+    command.prepare(vec![]).await;
+    let result = command
+        .execute_agenda_sync(&client, &agenda, &scope, path)
+        .await
+        .unwrap();
+    assert!(matches!(
+        lock_unpoisoned(&result.body).as_ref(),
+        Some(Body::AgendaSync { json: true, .. })
+    ));
+    let delivery = result.deliver().await;
+    let (bytes, ()) = tokio::join!(
+        async {
+            let mut bytes = Vec::new();
+            while let Some(chunk) = delivery.next_stdout().await.unwrap() {
+                bytes.extend(chunk);
+                delivery.acknowledge_stdout().unwrap();
+            }
+            bytes
+        },
+        async {
+            while delivery.next_stderr().await.unwrap().is_some() {
+                delivery.acknowledge_stderr().unwrap();
+            }
+        },
+    );
+    assert_eq!(delivery.finish().await, 3);
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["schemaVersion"], 25);
+    assert_eq!(
+        value["meta"],
+        serde_json::json!({"feature":"agenda","operation":"sync"})
+    );
+    assert!(value["data"].is_null());
+    assert_eq!(value["error"]["code"], "authentication_required");
+    client.dispose().await.unwrap();
+    drop(agenda);
+    std::fs::remove_dir_all(root).unwrap();
 }

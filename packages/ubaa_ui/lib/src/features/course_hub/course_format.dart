@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../common/state_panel.dart' show UiInlineRetry;
 import '../../shared/schedule_values.dart' show uiWeekdays;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiClock, uiDay, uiParseCampusTime;
+import '../agenda/format.dart' show agendaCachedValue;
 
 final _teacherSplit = RegExp(r'\s*[,，、]\s*');
 
@@ -13,7 +13,12 @@ final _teacherSplit = RegExp(r'\s*[,，、]\s*');
 /// 其余（已提交、状态未知）→ 其他。
 enum CourseHubBucket { pending, overdue, other }
 
-CourseHubBucket courseHubBucket(FeatureDetail detail, DateTime now) {
+CourseHubBucket courseHubBucket(
+  FeatureDetail detail,
+  DateTime now, {
+  bool? agendaCompleted,
+}) {
+  if (agendaCompleted == true) return CourseHubBucket.other;
   final (status, due, spoc) = switch (detail.presentation) {
     SpocAssignmentPresentation p => (p.status, p.dueTime, true),
     JudgeAssignmentPresentation p => (p.status, p.dueTime, false),
@@ -21,6 +26,7 @@ CourseHubBucket courseHubBucket(FeatureDetail detail, DateTime now) {
     _ => (AssignmentSubmissionStatus.unknown, null, true),
   };
   final unfinished =
+      agendaCompleted == false ||
       status == AssignmentSubmissionStatus.unsubmitted ||
       (!spoc && status == AssignmentSubmissionStatus.partial);
   if (!unfinished) return CourseHubBucket.other;
@@ -30,6 +36,11 @@ CourseHubBucket courseHubBucket(FeatureDetail detail, DateTime now) {
   }
   return CourseHubBucket.pending;
 }
+
+CourseHubBucket courseHubAssignmentBucket(
+  CourseHubAssignment item,
+  DateTime now,
+) => courseHubBucket(item.detail, now, agendaCompleted: item.agendaCompleted);
 
 DateTime? courseHubDue(FeatureDetail detail) =>
     uiParseCampusTime(switch (detail.presentation) {
@@ -65,6 +76,42 @@ List<CourseHubAssignment> sortCourseHubByDue(
         : a.item.detail.title.compareTo(b.item.detail.title);
   });
   return [for (final entry in keyed) entry.item];
+}
+
+CourseHubBucket courseHubLocalTodoBucket(AgendaEntry entry, DateTime now) {
+  if (entry.completed) return CourseHubBucket.other;
+  final due = agendaCachedValue(entry.local?.content.due);
+  if (due != null && !due.isAfter(now)) {
+    return CourseHubBucket.overdue;
+  }
+  return CourseHubBucket.pending;
+}
+
+List<AgendaEntry> sortCourseHubLocalTodos(Iterable<AgendaEntry> items) {
+  final keyed = [
+    for (final entry in items)
+      (entry: entry, due: agendaCachedValue(entry.local?.content.due)),
+  ];
+  keyed.sort((a, b) {
+    final x = a.due, y = b.due;
+    final order = x == null
+        ? (y == null ? 0 : 1)
+        : (y == null ? -1 : x.compareTo(y));
+    if (order != 0) return order;
+    final titleOrder = (a.entry.local?.content.title ?? '').compareTo(
+      b.entry.local?.content.title ?? '',
+    );
+    if (titleOrder != 0) return titleOrder;
+    final idOrder = (a.entry.local?.itemId ?? '').compareTo(
+      b.entry.local?.itemId ?? '',
+    );
+    return idOrder != 0
+        ? idOrder
+        : (a.entry.local?.recurrenceId ?? '').compareTo(
+            b.entry.local?.recurrenceId ?? '',
+          );
+  });
+  return [for (final item in keyed) item.entry];
 }
 
 String courseHubAssignmentCourse(FeatureDetail detail) =>
@@ -183,7 +230,17 @@ class CourseHubCollapseHeader extends StatelessWidget {
   );
 }
 
-/// 把作业来源分成「正在更新」和「未加载完整」两组，避免加载期间误弹报错重试条。
+/// 判断待追踪作业来源是否仍未完整就绪，仅用于避免空白空态误报“没有待交”。
+bool courseHubHasIncompleteSources(
+  CourseHubSnapshot hub,
+  List<CourseHubSource> tracked,
+) => tracked.any((source) {
+  final state = hub.sources[source]?.state;
+  return state != null && state != CourseHubSourceState.ready;
+});
+
+/// 把作业来源分成「正在更新」和真实失败两组；notLoaded/loading/stale/partial 等不弹报错条，
+/// 但明确失败（`CourseHubSourceState.failed`）必须如实提示并提供重试入口。
 ({List<String> loading, List<String> incomplete}) courseHubAssignmentNotices(
   CourseHubSnapshot hub,
   List<(CourseHubSource, String)> tracked,
@@ -191,16 +248,11 @@ class CourseHubCollapseHeader extends StatelessWidget {
   final loading = <String>[];
   final incomplete = <String>[];
   for (final (source, label) in tracked) {
-    switch (hub.sources[source]?.state) {
-      case CourseHubSourceState.ready || CourseHubSourceState.notApplicable:
-        break;
-      case CourseHubSourceState.loading:
-        loading.add(label);
-      case CourseHubSourceState.partial ||
-          CourseHubSourceState.failed ||
-          CourseHubSourceState.notLoaded ||
-          null:
-        incomplete.add(label);
+    final state = hub.sources[source]?.state;
+    if (state == CourseHubSourceState.loading) {
+      loading.add(label);
+    } else if (state == CourseHubSourceState.failed) {
+      incomplete.add(label);
     }
   }
   return (loading: loading, incomplete: incomplete);
@@ -234,7 +286,7 @@ class CourseHubLoadingNotice extends StatelessWidget {
   }
 }
 
-/// 生成作业列表顶部的加载中与未加载完整提示行。
+/// 生成作业列表顶部的轻量状态提示；仅对真实失败来源展示错误与重试按钮。
 List<WidgetBuilder> courseHubNoticeRows(
   ({List<String> loading, List<String> incomplete}) notices, {
   Future<void> Function()? onRetry,
@@ -247,11 +299,27 @@ List<WidgetBuilder> courseHubNoticeRows(
       ),
     ),
   if (notices.incomplete.isNotEmpty)
-    (_) => Padding(
+    (context) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: UiInlineRetry(
-        message: '${notices.incomplete.join('、')}未加载完整',
-        onRetry: onRetry == null ? null : () => onRetry(),
+      child: Row(
+        children: [
+          Icon(
+            Icons.error_outline,
+            size: 18,
+            color: Theme.of(context).colorScheme.error,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${notices.incomplete.join('、')}加载失败，可能遗漏待交作业',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+          if (onRetry != null)
+            TextButton(onPressed: onRetry, child: const Text('重试')),
+        ],
       ),
     ),
 ];

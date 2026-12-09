@@ -16,7 +16,6 @@ for (const name of [
     recursive: true,
   });
 }
-cpSync("scripts/server/deploy.py", `${directory}/deploy.py`);
 writeFileSync(`${directory}/content.json`, JSON.stringify(serverContent()));
 const result = spawnSync(
   "tar",

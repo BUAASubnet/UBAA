@@ -22,7 +22,7 @@ fn cgyy_webvpn_uses_webvpn_business_transport_after_route_resolution() {
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
     let config = RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap();
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
             status: 401,
@@ -72,7 +72,7 @@ fn cgyy_webvpn_writes_use_webvpn_business_transport() {
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
     let config = RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap();
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
             status: 401,
@@ -124,7 +124,7 @@ fn cgyy_cancel_expected_route_mismatch_is_rejected_before_http() {
         .unwrap();
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(direct_calls.clone()),
         CountingTransport(webvpn_calls.clone()),
         store,
@@ -163,7 +163,7 @@ fn cgyy_cancel_invalid_id_is_rejected_before_auto_probe_or_http() {
     let _ = std::fs::remove_dir_all(&root);
     let probe_calls = Arc::new(AtomicUsize::new(0));
     let http_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(http_calls.clone()),
         CountingTransport(http_calls.clone()),
         FileSessionStore::new(&root).unwrap(),
@@ -218,7 +218,7 @@ fn cgyy_caller_pinned_readback_ignores_current_auto_route_without_fallback() {
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
     let probe_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
             status: 500,
@@ -232,14 +232,12 @@ fn cgyy_caller_pinned_readback_ignores_current_auto_route_without_fallback() {
         CountingProbe(probe_calls.clone()),
     )
     .unwrap();
-    let current = client
-        .resolve_route_for_feature(ReadonlyFeature::Cgyy)
-        .expect("Auto 路线应可解析");
-    assert_eq!(current.mode, ConnectionMode::Direct);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
+    let current = runtime.block_on(client.resolve_route_for_feature(ReadonlyFeature::Cgyy));
+    assert_eq!(current.mode, ConnectionMode::Direct);
 
     let orders = runtime
         .block_on(client.cgyy_orders_on_route(ConnectionMode::Direct, 0, 20))
@@ -309,7 +307,7 @@ fn 门锁页面固定webvpn并拒绝取消路线变更异实例和迟到结果()
         .unwrap()
         .save(&root)
         .unwrap();
-    let mut client = ubaa_core::facade::testing::with_routing_in_config_directory(
+    let client = ubaa_core::facade::testing::with_routing_in_config_directory(
         CountingTransport(direct.clone()),
         LockDisplayTransport {
             requests: requests.clone(),
@@ -349,18 +347,14 @@ fn 门锁页面固定webvpn并拒绝取消路线变更异实例和迟到结果()
     );
     assert_eq!(requests.lock().unwrap().len(), count);
     let changed = client.open_cgyy_lock_display().unwrap();
-    client
-        .set_default_route_policy(RoutePolicy::Direct)
-        .unwrap();
+    ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
     assert!(
         runtime
             .block_on(client.read_cgyy_lock_display(&changed))
             .is_err()
     );
     assert_eq!(requests.lock().unwrap().len(), count);
-    client
-        .set_default_route_policy(RoutePolicy::WebVpn)
-        .unwrap();
+    ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
     let late = client.open_cgyy_lock_display().unwrap();
     *cancel.lock().unwrap() = Some(late.clone());
     assert!(
@@ -370,7 +364,7 @@ fn 门锁页面固定webvpn并拒绝取消路线变更异实例和迟到结果()
     );
     assert!(!late.is_active());
     let other_root = test_root("lock-display-other");
-    let mut other = UbaaClient::open(&other_root).unwrap();
+    let other = UbaaClient::open(&other_root).unwrap();
     assert!(
         runtime
             .block_on(other.read_cgyy_lock_display(&changed))

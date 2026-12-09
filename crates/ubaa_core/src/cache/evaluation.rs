@@ -20,12 +20,15 @@ impl From<EvaluationCourse> for CachedEvaluationCourse {
 }
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CachedEvaluationCourses {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_scopes: Vec<String>,
     pub courses: Vec<CachedEvaluationCourse>,
     pub progress: EvaluationProgress,
 }
 impl From<EvaluationCoursesResponse> for CachedEvaluationCourses {
     fn from(v: EvaluationCoursesResponse) -> Self {
         Self {
+            failed_scopes: v.failed_scopes,
             courses: v.courses.into_iter().map(Into::into).collect(),
             progress: v.progress,
         }

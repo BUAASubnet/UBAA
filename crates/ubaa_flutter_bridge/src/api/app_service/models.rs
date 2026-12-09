@@ -82,6 +82,7 @@ pub enum BridgeTelemetryFeature {
     Libbook,
     Signin,
     Cgyy,
+    HangzhouCgyy,
     Ygdk,
     Evaluation,
     CloudPrint,
@@ -91,6 +92,7 @@ pub enum BridgeTelemetryFeature {
     Network,
     Finance,
     HealthCloud,
+    LibraryLoans,
 }
 
 impl From<BridgeTelemetryFeature> for core::Feature {
@@ -108,6 +110,7 @@ impl From<BridgeTelemetryFeature> for core::Feature {
             BridgeTelemetryFeature::Libbook => Self::Libbook,
             BridgeTelemetryFeature::Signin => Self::Signin,
             BridgeTelemetryFeature::Cgyy => Self::Cgyy,
+            BridgeTelemetryFeature::HangzhouCgyy => Self::HangzhouCgyy,
             BridgeTelemetryFeature::Ygdk => Self::Ygdk,
             BridgeTelemetryFeature::Evaluation => Self::Evaluation,
             BridgeTelemetryFeature::CloudPrint => Self::CloudPrint,
@@ -117,6 +120,7 @@ impl From<BridgeTelemetryFeature> for core::Feature {
             BridgeTelemetryFeature::Network => Self::Network,
             BridgeTelemetryFeature::Finance => Self::Finance,
             BridgeTelemetryFeature::HealthCloud => Self::HealthCloud,
+            BridgeTelemetryFeature::LibraryLoans => Self::LibraryLoans,
         }
     }
 }

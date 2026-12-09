@@ -19,7 +19,7 @@ class EvaluationDetailView extends FeatureDetailView {
     super.onSwitchView,
     super.visible,
     super.readCacheEpoch,
-    super.isLanding,
+    super.writeBusy,
     super.key,
     this.access = const EvaluationDetailAccess(),
     this.onSubmit,
@@ -31,19 +31,20 @@ class EvaluationDetailView extends FeatureDetailView {
     required EvaluationDetailAccess access,
     required bool visible,
     required int readCacheEpoch,
+    bool writeBusy = false,
     EvaluationSubmitStarter? onSubmit,
   }) => EvaluationDetailView(
     key: page.pageKey,
     snapshot: page.snapshot,
     query: page.query,
     visible: visible,
-    isLanding: page.isLanding,
     onBack: page.onBack,
     onRetry: page.onRetry,
     onQuery: page.onQuery,
     onNavigate: page.onNavigate,
     onSwitchView: page.onSwitchView,
     readCacheEpoch: readCacheEpoch,
+    writeBusy: writeBusy,
     access: access,
     onSubmit: onSubmit,
     paging: page.paging,
@@ -68,6 +69,9 @@ class _EvaluationDetailViewState extends FeatureDetailViewState {
     writesEnabled:
         (widget.snapshot.status != FeatureLoadStatus.loading ||
             _page.paging.loading) &&
+        widget.snapshot.status != FeatureLoadStatus.stale &&
+        widget.snapshot.evidence?.complete != false &&
+        widget.snapshot.evidence?.origin != DataOrigin.persisted &&
         !widget.writeBusy,
     onSubmit: _page.onSubmit,
   );

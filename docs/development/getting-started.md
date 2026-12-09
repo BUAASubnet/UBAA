@@ -11,7 +11,7 @@
 - Git、Bash、[just](https://github.com/casey/just)
 - Rustup（Rust 版本由仓库的 `rust-toolchain.toml` 自动选择）
 - Python 3.11+（含 venv、pip）
-- ShellCheck 0.11.0
+- ShellCheck 0.12.0
 - 本机平台的原生构建工具：macOS 需要 Xcode、Command Line Tools 和 CocoaPods；Linux 需要 Clang、CMake、Ninja、GTK 开发库和 libsecret 开发库；Windows 需要 Visual Studio C++ 桌面工具
 
 不需要预先安装 Flutter，下一步会安装锁定版本。完整工具表见[工具与版本](setup.md#工具与版本)。
@@ -75,18 +75,18 @@ HarmonyOS 使用独立的 OHOS Flutter 和 DevEco 工具链，步骤见 [OHOS �
 先运行与改动相关的聚焦测试，例如：
 
 ```bash
-just flutter-test ubaa_app test/features/grades
+just flutter-test ubaa_host test/features/grades
 cargo test --locked -p ubaa-command --all-targets
 ```
 
-提交前，用开始工作时的提交作为基线，查看并执行按改动选择的检查：
+本地提交前运行 `just check-fast`，推送前运行 `just check-fast push`（`just setup` 已启用 `.githooks` 自动兜底，也可随时运行 `just install-hooks`）：
 
 ```bash
-just check-plan base=<开始工作时的提交>
-just check-changed base=<开始工作时的提交>
+just check-fast
+just check-fast push
 ```
 
-检查范围和完成条件见[检查选择与完成条件](commands.md#检查选择与完成条件)。
+全量单测、多端构建与完整验收由远端 CI 承担；需要按需复现远端 CI 范围时使用 `just check-plan` / `just check-changed`。检查范围和完成条件见[检查选择与完成条件](commands.md#检查选择与完成条件)。
 
 ## 下一步
 

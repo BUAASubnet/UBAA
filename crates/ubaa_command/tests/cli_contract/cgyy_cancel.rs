@@ -251,36 +251,6 @@ async fn 场馆取消路由后端只调用一次并固定安全成功结果() {
 }
 
 #[tokio::test]
-async fn 场馆取消outcome_unknown退出5且只调用一次并隐藏原始正文() {
-    let cli = Cli::try_parse_from(cancel_arguments(42, true)).unwrap();
-    let mut backend = FakeRoutedBackend {
-        cgyy_cancel_result: CgyyCancelFixtureResult::OutcomeUnknown,
-        ..FakeRoutedBackend::default()
-    };
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-
-    let exit = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
-    let value: Value = serde_json::from_slice(&stdout).unwrap();
-    let serialized = String::from_utf8(stdout).unwrap();
-
-    assert_eq!(exit, 5);
-    assert_cli_schema(&value);
-    assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
-    assert_eq!(value["error"]["code"], "outcome_unknown");
-    assert_eq!(value["error"]["retryable"], false);
-    assert_eq!(
-        value["error"]["message"],
-        "研讨室订单取消结果未知，请刷新订单列表与详情核对后再操作"
-    );
-    assert_eq!(backend.cgyy_cancel_calls, 1);
-    for forbidden in ["RAW-UPSTREAM", "PRIVATE", "phone", "token", "Set-Cookie"] {
-        assert!(!serialized.contains(forbidden));
-    }
-    assert_eq!(stderr.len(), 0);
-}
-
-#[tokio::test]
 async fn 场馆取消发送前结构变化使用固定安全错误且只调用一次() {
     let cli = Cli::try_parse_from(cancel_arguments(42, true)).unwrap();
     let mut backend = FakeRoutedBackend {
@@ -339,20 +309,12 @@ async fn 场馆取消输入边界校验typed请求且只调用一次() {
 
 #[tokio::test]
 async fn 固定路线场馆取消错误也固定脱敏且只调用一次() {
-    for (fixture, expected_exit, expected_code, expected_message) in [
-        (
-            CgyyCancelFixtureResult::OutcomeUnknown,
-            5,
-            "outcome_unknown",
-            "研讨室订单取消结果未知，请刷新订单列表与详情核对后再操作",
-        ),
-        (
-            CgyyCancelFixtureResult::PreSendChanged,
-            6,
-            "upstream_changed",
-            "研讨室订单取消资格核对响应无效",
-        ),
-    ] {
+    for (fixture, expected_exit, expected_code, expected_message) in [(
+        CgyyCancelFixtureResult::PreSendChanged,
+        6,
+        "upstream_changed",
+        "研讨室订单取消资格核对响应无效",
+    )] {
         let cli = Cli::try_parse_from(cancel_arguments(42, true)).unwrap();
         let mut backend = FakeRoutedBackend {
             cgyy_cancel_result: fixture,

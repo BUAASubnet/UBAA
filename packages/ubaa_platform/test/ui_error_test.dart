@@ -177,6 +177,32 @@ void main() {
         'kind': 'network',
       });
     });
+
+    test('校园网限制与禁止访问文案不再提示手动切换或核对连接方式', () {
+      final campus = const UiErrorMapper().fromCore(
+        CoreErrorPayload(
+          code: 'network_error',
+          kind: 'network',
+          diagnostic: ErrorDiagnostic.parse(
+            '{"source":"crates/ubaa_core/src/error/mod.rs:152","stage":"network","reason":"campus_network_required"}',
+          ),
+        ),
+      );
+      expect(campus.message, '请连接校园网或在可用网络环境下重试');
+      expect(campus.message, isNot(contains('WebVPN')));
+
+      final forbidden = const UiErrorMapper().fromCore(
+        CoreErrorPayload(
+          code: 'permission_denied',
+          kind: 'upstream',
+          diagnostic: ErrorDiagnostic.parse(
+            '{"source":"crates/ubaa_core/src/features/http.rs:261","stage":"response","reason":"http_forbidden"}',
+          ),
+        ),
+      );
+      expect(forbidden.message, '若仍无法访问，请到「设置 › 诊断信息」分享完整诊断');
+      expect(forbidden.message, isNot(contains('核对当前连接方式')));
+    });
   });
 }
 

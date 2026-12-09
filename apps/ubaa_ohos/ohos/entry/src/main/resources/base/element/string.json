@@ -11,6 +11,42 @@
     {
       "name": "EntryAbility_label",
       "value": "UBAA"
+    },
+    {
+      "name": "home_card_desc",
+      "value": "与 iOS、Android 共用课表快照的桌面卡片"
+    },
+    {
+      "name": "home_card_up_next_display_name",
+      "value": "UBAA 接下来"
+    },
+    {
+      "name": "home_card_up_next_desc",
+      "value": "正在上的课和下一节安排"
+    },
+    {
+      "name": "home_card_today_display_name",
+      "value": "UBAA 今天"
+    },
+    {
+      "name": "home_card_today_desc",
+      "value": "今天的日程与截止提醒"
+    },
+    {
+      "name": "home_card_todo_display_name",
+      "value": "UBAA 待办"
+    },
+    {
+      "name": "home_card_todo_desc",
+      "value": "临近的作业、考试和本地待办"
+    },
+    {
+      "name": "home_card_week_display_name",
+      "value": "UBAA 周课表"
+    },
+    {
+      "name": "home_card_week_desc",
+      "value": "本周课程表，高亮今天"
     }
   ]
 }

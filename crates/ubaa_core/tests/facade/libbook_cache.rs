@@ -71,6 +71,8 @@ impl HttpTransport for CacheTransport {
             "/v4/member/seat" => match mode {
                 2 => r#"{"code":1,"data":{"data":[],"current_page":2,"per_page":20}}"#,
                 3 => r#"{"code":1,"data":{"data":[],"current_page":1,"per_page":20}}"#,
+                8 => r#"{"code":1,"data":{"data":[],"current_page":2}}"#,
+                9 => r#"{"code":1,"data":{"data":[],"per_page":10}}"#,
                 _ => {
                     r#"{"code":1,"data":{"data":[{"id":"b1","status":"1"}],"current_page":1,"per_page":20}}"#
                 }
@@ -253,7 +255,7 @@ fn check_bookings(
 #[test]
 fn 图书馆缓存重读保留逐日时段且旧详情不扩张序列化() {
     let root = test_root("libbook-schedule-cache");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     transport.mode.store(5, Ordering::SeqCst);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -294,7 +296,7 @@ fn 图书馆缓存重读保留逐日时段且旧详情不扩张序列化() {
 #[tokio::test]
 async fn 图书馆楼馆分区座位区分在线离线部分和合法空结果() {
     let root = test_root("libbook-list-completeness");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     for (query, id, expected_empty) in [
         (
             LibBookCacheQuery::Libraries {
@@ -399,7 +401,7 @@ async fn 图书馆楼馆分区座位区分在线离线部分和合法空结果()
 #[tokio::test]
 async fn 普通图书馆列表区分异常形状与显式空数组() {
     let root = test_root("libbook-list-shape");
-    let (mut client, _, transport) = setup(&root);
+    let (client, _, transport) = setup(&root);
     for mode in [4, 6, 7, 0] {
         transport.mode.store(mode, Ordering::SeqCst);
         let results = [
@@ -433,4 +435,23 @@ async fn 普通图书馆列表区分异常形状与显式空数组() {
     }
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 普通读取座位返回其他页时保留此前核实的缓存() {
+    use ubaa_core::facade::CacheQuery;
+    let root = test_root("observed-read");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    client.libbook_bookings(1, 20).await.unwrap();
+    let query = CacheQuery::LibBookBookings { page: 1, limit: 20 };
+    let before = client.read_cached_query(query.clone()).unwrap().unwrap();
+    for (mode, expected) in [(2, (2, 20)), (8, (2, 20)), (9, (1, 10))] {
+        transport.mode.store(mode, Ordering::SeqCst);
+        let read = client.libbook_bookings(1, 20).await.unwrap();
+        assert_eq!((read.data.page, read.data.limit), expected);
+        assert!(!read.data.complete);
+        let after = client.read_cached_query(query.clone()).unwrap().unwrap();
+        assert_eq!(before.payload, after.payload);
+    }
 }

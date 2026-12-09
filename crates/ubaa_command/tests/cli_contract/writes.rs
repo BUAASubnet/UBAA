@@ -112,11 +112,8 @@ async fn 课堂签到确定成功与业务_false_保持内外层语义() {
 }
 
 #[tokio::test]
-async fn 课堂签到发送前超时与发送后未知保持不同错误分类且不重放() {
-    for (fixture, expected_error) in [
-        (SigninFixtureResult::PreSendTimeout, "timeout"),
-        (SigninFixtureResult::OutcomeUnknown, "outcome_unknown"),
-    ] {
+async fn 课堂签到发送前超时保持错误分类且不重放() {
+    for (fixture, expected_error) in [(SigninFixtureResult::PreSendTimeout, "timeout")] {
         let cli = Cli::try_parse_from([
             "ubaa-cli",
             "--json",
@@ -316,11 +313,8 @@ async fn 图书馆预约确定成功与业务_false_保持内外层语义并符�
 }
 
 #[tokio::test]
-async fn 图书馆预约发送前超时与发送后未知保持不同错误分类且不重放() {
-    for (fixture, expected_error) in [
-        (LibBookFixtureResult::PreSendTimeout, "timeout"),
-        (LibBookFixtureResult::OutcomeUnknown, "outcome_unknown"),
-    ] {
+async fn 图书馆预约发送前超时保持错误分类且不重放() {
+    for (fixture, expected_error) in [(LibBookFixtureResult::PreSendTimeout, "timeout")] {
         let cli = Cli::try_parse_from(libbook_reserve_arguments()).unwrap();
         let mut backend = FakeRoutedBackend {
             libbook_result: fixture,

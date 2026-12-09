@@ -225,7 +225,6 @@ Future<void> _mount(WidgetTester tester, _Scenario state) async {
               return state.save(account, value);
             },
             onFeatureQuery: (_, _) async => state.queries++,
-            routePolicy: RoutePolicy.direct,
           ).build();
         },
       ),

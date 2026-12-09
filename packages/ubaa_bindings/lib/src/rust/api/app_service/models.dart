@@ -239,6 +239,7 @@ enum BridgeTelemetryFeature {
   libbook,
   signin,
   cgyy,
+  hangzhouCgyy,
   ygdk,
   evaluation,
   cloudPrint,
@@ -248,6 +249,7 @@ enum BridgeTelemetryFeature {
   network,
   finance,
   healthCloud,
+  libraryLoans,
 }
 
 enum BridgeTelemetryResult { success, empty, failure }

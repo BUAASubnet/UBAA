@@ -79,6 +79,13 @@ const _featureExpectations =
         false,
         FeatureQueryView.cgyyOrders,
       ),
+      FeatureId.hangzhouCgyy: (
+        Icons.stadium_outlined,
+        UiDestination.campus,
+        null,
+        false,
+        FeatureQueryView.cgyyOrders,
+      ),
       FeatureId.ygdk: (
         Icons.wb_sunny,
         UiDestination.campus,
@@ -107,7 +114,8 @@ void main() {
   });
 
   testWidgets('十二个领域沿展示分组进入且不新增查询', (tester) async {
-    await _mount(tester);
+    var currentScope = AccountScope.initial;
+    await _mount(tester, accountScope: currentScope);
     expect(find.widgetWithText(AppBar, '首页'), findsOneWidget);
     for (final feature in FeatureId.values) {
       final (icon, group, hint, filter, pagedView) =
@@ -115,6 +123,12 @@ void main() {
       expect(uiFeatureIcon(feature), icon, reason: feature.name);
       expect(UiDestination.forFeature(feature), group, reason: feature.name);
       _expectPagination(feature, pagedView);
+      if (!featureAudience(feature).matches(currentScope)) {
+        currentScope = feature == FeatureId.hangzhouCgyy
+            ? const AccountScope(campusPreference: CampusPreference.hangzhou)
+            : AccountScope.initial;
+        await _mount(tester, accountScope: currentScope);
+      }
       await openFeature(tester, feature);
       expect(
         find.widgetWithText(
@@ -148,6 +162,7 @@ void main() {
       FeatureId.classroom,
       FeatureId.libbook,
       FeatureId.cgyy,
+      FeatureId.hangzhouCgyy,
       FeatureId.ygdk,
     ]);
     for (final destination in [
@@ -234,7 +249,10 @@ void _expectPagination(FeatureId feature, FeatureQueryView? pagedView) {
     pagedView == FeatureQueryView.summary,
     reason: feature.name,
   );
-  expect(PagedResults.firstPage(feature), feature == FeatureId.cgyy ? 0 : 1);
+  expect(
+    PagedResults.firstPage(feature),
+    feature == FeatureId.cgyy || feature == FeatureId.hangzhouCgyy ? 0 : 1,
+  );
 }
 
 void _expectToolbar(FeatureId feature, String? hint, bool filter) {
@@ -258,7 +276,10 @@ void _expectToolbar(FeatureId feature, String? hint, bool filter) {
   );
 }
 
-Future<void> _mount(WidgetTester tester) async {
+Future<void> _mount(
+  WidgetTester tester, {
+  AccountScope accountScope = AccountScope.initial,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(599, 1000);
   addTearDown(tester.view.resetPhysicalSize);
@@ -266,45 +287,47 @@ Future<void> _mount(WidgetTester tester) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
-      home: ShellFixture(
-        user: const UserSummary(username: 'fixture-student'),
-        snapshots: <FeatureId, FeatureSnapshot>{
-          for (final feature in FeatureId.values)
-            feature: FeatureSnapshot(
-              feature: feature,
-              status: FeatureLoadStatus.success,
-              summary: '合成结果',
-              details: <FeatureDetail>[
-                FeatureDetail(
-                  title: '合成详情-${feature.wireName}',
-                  presentation: feature == FeatureId.judge
-                      ? JudgeAssignmentPresentation(
-                          courseId: 'c',
-                          courseName: '合成课程',
-                          assignmentId: 'a',
-                          status: AssignmentSubmissionStatus.unsubmitted,
-                          statusText: '未提交',
-                          totalProblems: 1,
-                          submittedCount: 0,
-                        )
-                      : feature == FeatureId.spoc
-                      ? const SpocAssignmentPresentation(
-                          courseId: 'c',
-                          courseName: '合成课程',
-                          assignmentId: 'a',
-                          status: AssignmentSubmissionStatus.unsubmitted,
-                          statusText: '未提交',
-                        )
-                      : null,
-                ),
-              ],
-            ),
-        },
-        onRefresh: () async => fail('导航不能新增刷新'),
-        onRetryFeature: (_) async => fail('导航不能新增重试'),
-        onFeatureQuery: (_, _) async => fail('导航不能新增业务查询'),
-        onCommitWrite: (_) async => fail('功能卡片只能导航，不能提交写入'),
-      ).build(),
+      home: AccountScopeScope(
+        controls: AccountScopeControls(scope: accountScope),
+        child: ShellFixture(
+          user: const UserSummary(username: 'fixture-student'),
+          snapshots: <FeatureId, FeatureSnapshot>{
+            for (final feature in FeatureId.values)
+              feature: FeatureSnapshot(
+                feature: feature,
+                status: FeatureLoadStatus.success,
+                summary: '合成结果',
+                details: <FeatureDetail>[
+                  FeatureDetail(
+                    title: '合成详情-${feature.wireName}',
+                    presentation: feature == FeatureId.judge
+                        ? JudgeAssignmentPresentation(
+                            courseId: 'c',
+                            courseName: '合成课程',
+                            assignmentId: 'a',
+                            status: AssignmentSubmissionStatus.unsubmitted,
+                            statusText: '未提交',
+                            totalProblems: 1,
+                            submittedCount: 0,
+                          )
+                        : feature == FeatureId.spoc
+                        ? const SpocAssignmentPresentation(
+                            courseId: 'c',
+                            courseName: '合成课程',
+                            assignmentId: 'a',
+                            status: AssignmentSubmissionStatus.unsubmitted,
+                            statusText: '未提交',
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+          },
+          onRefresh: () async => fail('导航不能新增刷新'),
+          onRetryFeature: (_) async => fail('导航不能新增重试'),
+          onFeatureQuery: (_, _) async => fail('导航不能新增业务查询'),
+        ).build(),
+      ),
     ),
   );
   await tester.pumpAndSettle();

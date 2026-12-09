@@ -293,6 +293,8 @@ ID。因此任何 UI 展示字段或外层记录 ID 都不得成为退选目标�
 
 ### Evaluation 评教提交信封
 
+写后缓存核对使用逐门结果。确认成功或结果未知时，Core 失效本机评教列表并发布一次只读核对事件。全部得到明确失败时保留缓存。已经发出提交、随后返回批次错误时也要求核对。核对事件携带已提交的缓存水位，缓存失效失败时省略水位。提交期间禁用页面提交入口，收到核对事件时撤下旧课程操作，使用重新取得的课程权限。请求各项仍沿用下方信封。
+
 冻结 `LocalEvaluationService.kt` 最终向 `evaluationMethodSix/submitSaveEvaluation` 发送 JSON 正文：`pjidlist` 固定为空数组、`pjjglist` 为逐课程结果列表、`pjzt` 固定为字符串 `"1"`，响应按业务 `code` 和消息字段判定成功。Rust Core 已迁移该 URL、JSON 编码、请求头和非空列表校验，并提供 `build_submit_body` 脱敏向量测试。自动提交链会按旧版顺序对每门待评课程执行 `reviseQuestionnairePattern`（失败按冻结实现继续）、读取问卷题目、展开 `wjzblist[].tklist[]`，按题型构造答案后提交最终信封；选择题的第二个选项只在随机选中的一题使用，随机源保留在 Core 内且不写入日志。CLI 提供 `evaluation submit-pending --confirm-write`，未确认时在读取课程前拒绝；实时验证永不调用写操作。固定 `examples/buaa-api/src/api/tes` 有部分等价提交协议，其请求顺序和答案策略差异按决策日志处理。2026-09-03 审查另确认生产读取曾丢弃部分课程字段且 bridge 会把逐课程失败投影为整体成功；修复前不得把自动链描述为端到端通过。
 
 空 `pjjglist` 现在在会话建立前返回 `invalid_input`；单元测试使用禁止网络的传输验证该边界，确保无效评教提交不会访问上游。

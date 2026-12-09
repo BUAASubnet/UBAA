@@ -2,7 +2,7 @@
 use super::models::BridgeAgendaError;
 use super::school::BridgeAgendaQuery;
 use super::{BridgeAgendaStore, date, error, task};
-use crate::api::offline::BridgeOfflineCache;
+use crate::api::client::BridgeClient;
 use ubaa_core::facade as core;
 
 #[derive(Debug)]
@@ -50,14 +50,17 @@ impl BridgeAgendaStore {
     ///
     /// # Errors
     /// 身份、范围、缓存或日程无效时返回稳定日程错误，不生成残缺成功文件。
-    pub async fn export_with_cache(
+    pub async fn export_with_client(
         &self,
-        cache: &BridgeOfflineCache,
+        client: &BridgeClient,
         query: BridgeAgendaQuery,
         include_completed: bool,
     ) -> Result<BridgeAgendaExport, BridgeAgendaError> {
         let store = self.store.clone();
-        let cache = cache.cache.clone();
+        let cache = client
+            .local_cache()
+            .map_err(|_| error(core::CacheError::Inactive))?
+            .ok_or_else(|| error(core::CacheError::Unavailable))?;
         task(move || {
             result(
                 cache

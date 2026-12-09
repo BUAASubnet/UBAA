@@ -38,7 +38,7 @@ class OhosMaterialsTest(unittest.TestCase):
         subprocess.run(['git', '-C', str(self.sdk), 'add', '.'], check=True)
         subprocess.run(['git', '-C', str(self.sdk), 'commit', '-qm', '合成 SDK'], check=True)
         head = subprocess.check_output(['git', '-C', str(self.sdk), 'rev-parse', 'HEAD'], text=True).strip()
-        self.pins = {'OHOS_FLUTTER_COMMIT': head, 'OHOS_FLUTTER_VERSION': '3.41.10-ohos-1.0.1',
+        self.pins = {'OHOS_FLUTTER_COMMIT': head, 'OHOS_FLUTTER_VERSION': '3.44.9+ohos-1.0.0',
                      'OHOS_FLUTTER_REMOTE': 'https://example.invalid/flutter_ohos.git'}
 
     def collect(self, sdk='default'):

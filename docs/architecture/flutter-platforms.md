@@ -8,13 +8,13 @@
 
 | 组件 | 版本/提交 | 配置入口 | 核对方式 |
 |---|---|---|---|
-| 官方 Flutter | 3.50.0 / `ab2912035e160d9cad6306df307576da6128ebdb` | `$UBAA_FLUTTER_HOME` | `flutter --version` |
-| Dart | 官方 3.14.0；OHOS 3.11.5 | 分别随各自 SDK | 两个 SDK 的 `flutter --version` |
-| OHOS Flutter fork | tag `3.41.10-ohos-1.0.1` / `adaf911c35c9136a7d18fc424d714c9ec7724e60` | `$UBAA_OHOS_FLUTTER_HOME` | fork release note 与 Git 提交 |
+| 官方 Flutter | 见 `scripts/tools/versions.env` | `$UBAA_FLUTTER_HOME` | `flutter --version` |
+| Dart | 见 `scripts/tools/versions.env` 与 `pubspec.yaml` | 分别随各自 SDK | 两个 SDK 的 `flutter --version` |
+| OHOS Flutter fork | 见 `scripts/tools/versions.env` | `$UBAA_OHOS_FLUTTER_HOME` | fork release note 与 Git 提交 |
 | FRB | 2.13.0 | Cargo/pub 锁文件 | Dart/Rust/codegen/macros 必须完全一致 |
 | Android SDK / NDK | API 37.2 / Build Tools 37.0.0 / NDK 30.0.16248370 / CMake 4.1.2 | `scripts/tools/versions.env`，宿主与插件共用 | Android Debug 构建 |
-| Android 构建插件 | AGP 9.5.1 / Kotlin 2.4.21 / Gradle 9.9.1 | Android Gradle 配置与 wrapper | Gradle 原生构建 |
-| Rust | 1.100.0 | `rust-toolchain.toml` | `rustc --version` |
+| Android 构建插件 | AGP 9.5.3 / Kotlin 2.5.0 / Gradle 9.9.3 | Android Gradle 配置与 wrapper | Gradle 原生构建 |
+| Rust | 1.100.1 | `rust-toolchain.toml` | `rustc --version` |
 | DevEco/CLI | 26.0.0.821 / Hvigor 6.26.4 / ohpm 26.0.0.630 | `$UBAA_DEVECO_HOME` | `check-toolchain.sh` 双布局预检 |
 | OpenHarmony SDK | API 26 / platform 26.0.0 | 上述 DevEco/CLI 的 `sdk` | `check-toolchain.sh` 与 `sdk-pkg.json` |
 
@@ -103,10 +103,10 @@ Linux 安全存储的依赖：
 ### 4.4 宿主入口与写入
 
 - 修改 iOS 启动画面时，参见[启动图资源说明](../../apps/ubaa_flutter/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md)。
-- 两个平台的 `main.dart` 只保留锁定 SDK/FRB 初始化、平台能力工厂和 `runApp` 注入；共享 `ubaa_host` 负责 AppController 生命周期与回调接线。
-- 生产默认通过 `createProductionBackend()` 打开 `BridgeBackend`，打开失败才使用 `UnavailableBackend`。Demo 只用于显式注入的测试或预览。
-- 写入状态由应用层 `WriteCoordinator` 唯一持有。平台位置获取期间发生会话失效时，不继续准备旧操作。
-- 取消类写入口：`BridgeBackend` 可以把图书馆状态名和研讨室订单/审核状态投影为展示字段，但共享 UI 只依据 Core 派生的 typed `cancelEligibility/cancelTarget` 开放入口，不按展示状态、中文文案或时间截止规则自行判断。缺失、格式未知或目标不一致时入口默认关闭；Core prepare/commit 负责最终的资格、时区、会话和上游错误判定。取消沿用一次性写意图，不增加后台重试或跨路线切换。
+- 两个平台的 `main.dart` 只保留锁定 SDK/FRB 初始化、平台能力工厂和 `runApp` 注入；共享 `ubaa_host` 负责 `AppSession` / `ResourceStore` 生命周期与回调接线。
+- 生产默认通过 `LiveBridgeAdapter` 打开单槽 `BridgeClient`（初始化失败时回落到受限/不可用状态提示）；Demo 或合成适配器只用于显式注入的测试或预览。
+- 不可逆写操作在 UI 层经 `uiConfirmIrreversible` 与局部防重入保护后直调 `AppSession` 写方法，经 Bridge 调用 Core `CommandExecutor` 单阶段执行；平台位置或照片获取期间发生会话失效或页面销毁时，中止后续提交。
+- 取消类写入口：Bridge 适配层可以把图书馆状态名和研讨室订单/审核状态投影为展示字段，但共享 UI 只依据 Core 派生的 typed `cancelEligibility/cancelTarget` 开放入口，不按展示状态、中文文案或时间截止规则自行判断。缺失、格式未知或目标不一致时入口默认关闭；Core `CommandExecutor` 负责最终资格、时区、会话和上游错误判定，发后不自动重试或跨路线切换。
 
 ## 5. 常用构建命令
 
@@ -117,8 +117,8 @@ just flutter-check
 just flutter-build platform=macos mode=debug
 just flutter-build platform=android-apk mode=debug
 just flutter-build platform=ios-simulator mode=debug
-cargo test --locked -p ubaa-flutter-bridge
-cargo clippy --locked -p ubaa-flutter-bridge --all-targets --all-features -- -D warnings
+cargo test --locked -p ubaa_flutter_bridge
+cargo clippy --locked -p ubaa_flutter_bridge --all-targets --all-features -- -D warnings
 UBAA_OHOS_NO_CODESIGN=1 just ohos-check mode=debug
 ```
 

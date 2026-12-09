@@ -1,11 +1,11 @@
-import 'package:ubaa_test_support/materials.dart';
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/materials.dart';
+import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/recovery.dart' as recovery;
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/host_harness.dart';
@@ -17,25 +17,45 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final materials = syntheticMaterials(_Materials(), tester: tester);
+      final materials = syntheticMaterials(
+        recovery.MemoryMaterials(),
+        tester: tester,
+      );
       await materials.probe();
       final accounts = SecureLocalAccountStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
-      final backend = _Backend();
-      await tester.pumpWidget(
-        buildTestHost(backend: backend, localAccountStore: accounts),
+      final schedulePause = AsyncPause();
+      final client = FakeBridgeSessionClient()
+        ..savedSession = true
+        ..corePauseFor = (id) =>
+            id == CoreSlotId.scheduleToday ? schedulePause : null;
+      final backend = FakeBridgeAdapter(
+        openClientFactory: () => client,
+        accountClientFactory: (_, _) => client,
       );
-      await pumpRecoveryUntil(tester, () => backend.authCalls == 1);
+      await tester.pumpWidget(
+        buildTestHost(
+          backend: backend,
+          localAccountStore: accounts,
+          preferenceValues: acceptedPrivacyPreferences(),
+        ),
+      );
+      await recovery.pumpRecoveryUntil(
+        tester,
+        () =>
+            find.byType(UbaaMainShell).evaluate().isNotEmpty &&
+            client.fetchedCoreSlots.contains(CoreSlotId.scheduleToday),
+      );
       expect(find.byType(UbaaMainShell), findsOneWidget);
-      expect(backend.authCalls, 1);
-      // 恢复中静默进行，不提供登录入口；确认需要登录后才出现。
       expect(find.byTooltip('完成登录'), findsNothing);
       expect(find.byType(UbaaSplashView), findsNothing);
       await tester.tap(find.byKey(const ValueKey<String>('tab-学习')));
       await tester.pump();
       expect(find.byType(UbaaMainShell), findsOneWidget);
-      backend.gate.complete(AuthStatus.signedOut);
-      await pumpRecoveryUntil(
+
+      schedulePause.release();
+      client.emitEvent(const AuthNeedsInteractionEvent(reason: '需要重新登录'));
+      await recovery.pumpRecoveryUntil(
         tester,
         () => find.byTooltip('完成登录').evaluate().isNotEmpty,
       );
@@ -43,12 +63,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('记住密码'), findsOneWidget);
       expect(find.text('自动登录'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).at(0), 'fixture-user');
       await tester.enterText(find.byType(TextField).at(1), 'fixture-secret');
       await tester.pump();
       final login = find.widgetWithText(FilledButton, '登录');
       await tester.ensureVisible(login);
       await tester.tap(login);
-      await pumpRecoveryUntil(
+      await recovery.pumpRecoveryUntil(
         tester,
         () => find.byType(UbaaLoginView).evaluate().isEmpty,
       );
@@ -61,53 +82,77 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
+
+  testWidgets('关闭原地重认证表单后释放密码且重开时锁定账号', (tester) async {
+    final client = FakeBridgeSessionClient()..savedSession = true;
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'id',
+            username: 'fixture-user',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final open = find.byTooltip('完成登录');
+    Future<void> finishSheetAnimation() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    Future<void> openForm() async {
+      client.emitEvent(const AuthNeedsInteractionEvent(reason: '需要登录'));
+      await tester.pump();
+      await tester.tap(open);
+      await finishSheetAnimation();
+    }
+
+    await openForm();
+    await tester.enterText(find.byType(TextField).at(1), 'fixture-secret');
+    Navigator.of(tester.element(find.byType(UbaaLoginView))).pop<void>();
+    await finishSheetAnimation();
+    expect(find.byType(UbaaLoginView), findsNothing);
+
+    await openForm();
+    final account = tester.widget<TextField>(find.byType(TextField).at(0));
+    final password = tester.widget<TextField>(find.byType(TextField).at(1));
+    expect(password.controller!.text.isEmpty, isTrue);
+    expect(account.controller!.text, 'fixture-user');
+    expect(account.readOnly, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('未确认本机账号时安全材料不可用必须显示登录页', (tester) async {
     await tester.runAsync(() async {
       final accounts = SecureLocalAccountStore(
-        syntheticMaterials(_Materials(), tester: tester),
+        syntheticMaterials(recovery.MemoryMaterials(), tester: tester),
       );
-      final backend = _Backend()..gate.complete(AuthStatus.signedOut);
+      var openedAccounts = 0;
+      final backend = FakeBridgeAdapter(
+        accountClientFactory: (accountId, _) {
+          openedAccounts++;
+          return FakeBridgeSessionClient(accountId: accountId);
+        },
+      );
       await tester.pumpWidget(
-        buildTestHost(backend: backend, localAccountStore: accounts),
+        buildTestHost(
+          backend: backend,
+          localAccountStore: accounts,
+          preferenceValues: acceptedPrivacyPreferences(),
+        ),
       );
-      await pumpRecoveryUntil(
+      await recovery.pumpRecoveryUntil(
         tester,
         () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
       );
       expect(find.byType(UbaaLoginView), findsOneWidget);
       expect(find.byType(UbaaMainShell), findsNothing);
-      expect(backend.authCalls, 0);
+      expect(openedAccounts, 0);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
-}
-
-class _Materials implements SecureMaterialTransport {
-  final values = <String, String>{};
-  @override
-  Future<String?> read(String key) async => values[key];
-  @override
-  Future<void> write(String key, String value) async {
-    values[key] = value;
-  }
-
-  @override
-  Future<void> delete(String key) async {
-    values.remove(key);
-  }
-}
-
-class _Backend extends DemoBackend {
-  final gate = Completer<AuthStatus>();
-  int authCalls = 0;
-  @override
-  Future<AuthStatus> authStatus() {
-    authCalls++;
-    return gate.future;
-  }
-
-  @override
-  Future<UserSummary?> userInfo() async =>
-      const UserSummary(username: 'fixture-user');
 }

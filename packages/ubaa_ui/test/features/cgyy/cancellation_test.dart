@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import '../../support/write_harness.dart';
 import '../../support/navigation.dart';
+import '../../support/write_harness.dart';
 
 void _registerCgyyCancellationWriteTest() {
-  testWidgets('场馆取消只消费 typed Allowed action 并双回读同 ID 核对', (tester) async {
+  testWidgets('场馆取消确认后只消费 typed Allowed action 并直接提交', (tester) async {
     const action = CgyyCancelAction(
       orderId: 17,
       orderStatus: 1,
@@ -14,10 +14,8 @@ void _registerCgyyCancellationWriteTest() {
       targetOrderId: 17,
       eligibility: ActionEligibility.allowed,
     );
-    var prepareCalls = 0;
-    var commitCalls = 0;
-    var ordinaryRefreshCalls = 0;
-    var verifyCalls = 0;
+    var cancelCalls = 0;
+    var writeCompletedCalls = 0;
     await _pumpCgyyCancellationShell(
       tester,
       action: action,
@@ -27,47 +25,22 @@ void _registerCgyyCancellationWriteTest() {
         FeatureField(label: '审核状态', value: '-2'),
         FeatureField(label: '开始', value: '2000-01-01 00:00:00'),
       ],
-      onPrepare: (received) async {
-        prepareCalls++;
+      onCancel: (received) async {
+        cancelCalls++;
         expect(received, same(action));
-        return WriteIntent(
-          intentId: 'cancel-17',
-          operation: WriteOperation.cgyyCancelOrder,
-          targetSummary: '取消场馆订单 17',
-          resolvedRoute: ConnectionMode.direct,
-          warnings: const <String>['取消后将只读核对订单列表与详情'],
-          expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-          requestDigest: 'digest',
-          readbackQuery: const FeatureQuery(
-            view: FeatureQueryView.cgyyOrderDetail,
-            orderId: 17,
-          ),
-        );
-      },
-      onCommit: (intentId) async {
-        commitCalls++;
-        expect(intentId, 'cancel-17');
-        return const WriteCommitResult(
+        return const ActionResult(
           operation: WriteOperation.cgyyCancelOrder,
           success: true,
           message: '场馆订单取消已提交',
-          outcomeUnknown: false,
         );
       },
-      onOrdinaryRefresh: (_, __) async => ordinaryRefreshCalls++,
-      onVerify: ({required orderId, required expectedRoute}) async {
-        verifyCalls++;
-        expect(orderId, 17);
-        expect(expectedRoute, ConnectionMode.direct);
-        return true;
-      },
+      onWriteCompleted: (_) async => writeCompletedCalls++,
     );
 
     await _openCgyyCancellation(tester);
     await tester.tap(find.text('取消预约'));
     await tester.pumpAndSettle();
-    expect(prepareCalls, 0);
-    expect(commitCalls, 0);
+    expect(cancelCalls, 0);
     expect(
       find.ancestor(of: find.text('确认取消'), matching: find.byType(AlertDialog)),
       findsOneWidget,
@@ -78,10 +51,8 @@ void _registerCgyyCancellationWriteTest() {
 
     await tester.tap(find.text('确认取消'));
     await tester.pumpAndSettle();
-    expect(prepareCalls, 1);
-    expect(commitCalls, 1);
-    expect(verifyCalls, 1);
-    expect(ordinaryRefreshCalls, 0);
+    expect(cancelCalls, 1);
+    expect(writeCompletedCalls, 1);
     expect(find.text('场馆订单取消已提交'), findsOneWidget);
   });
 
@@ -92,21 +63,14 @@ void _registerCgyyCancellationWriteTest() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    var discards = 0;
-    var prepares = 0;
-    var commits = 0;
+    var cancels = 0;
     await _pumpCgyyCancellationShell(
       tester,
       action: _allowedCancel,
-      onPrepare: (_) async {
-        prepares++;
-        return _cancelIntent();
-      },
-      onCommit: (_) async {
-        commits++;
+      onCancel: (_) async {
+        cancels++;
         throw StateError('不应提交');
       },
-      onDiscard: (_) async => discards++,
     );
     await _openCgyyCancellation(tester);
     await tester.ensureVisible(find.text('取消预约'));
@@ -118,13 +82,11 @@ void _registerCgyyCancellationWriteTest() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('保留预约'));
     await tester.pumpAndSettle();
-    expect(discards, 0);
-    expect(prepares, 0);
-    expect(commits, 0);
+    expect(cancels, 0);
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('场馆取消结果未知只双回读一次并显示固定禁止重试提示', (tester) async {
+  testWidgets('场馆取消结果未知不自动重试且不触发完成刷新', (tester) async {
     const action = CgyyCancelAction(
       orderId: 17,
       orderStatus: 1,
@@ -132,43 +94,20 @@ void _registerCgyyCancellationWriteTest() {
       targetOrderId: 17,
       eligibility: ActionEligibility.allowed,
     );
-    var prepareCalls = 0;
-    var commitCalls = 0;
-    var verifyCalls = 0;
+    var cancelCalls = 0;
+    var writeCompletedCalls = 0;
     await _pumpCgyyCancellationShell(
       tester,
       action: action,
-      onPrepare: (_) async {
-        prepareCalls++;
-        return WriteIntent(
-          intentId: 'cancel-unknown-17',
+      onCancel: (_) async {
+        cancelCalls++;
+        return const ActionResult(
           operation: WriteOperation.cgyyCancelOrder,
-          targetSummary: '取消场馆订单 17',
-          resolvedRoute: ConnectionMode.direct,
-          warnings: const <String>['请确认取消影响'],
-          expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-          requestDigest: 'digest',
-          readbackQuery: const FeatureQuery(
-            view: FeatureQueryView.cgyyOrderDetail,
-            orderId: 17,
-          ),
+          success: false,
+          message: '结果未确认，请刷新后查看，勿重复提交',
         );
       },
-      onCommit: (_) async {
-        commitCalls++;
-        throw const UiError(
-          code: UbaaErrorCode.outcomeUnknown,
-          title: '提交结果未知',
-          message: '不应透传的可变文案',
-          retryable: false,
-        );
-      },
-      onVerify: ({required orderId, required expectedRoute}) async {
-        verifyCalls++;
-        expect(orderId, 17);
-        expect(expectedRoute, ConnectionMode.direct);
-        return false;
-      },
+      onWriteCompleted: (_) async => writeCompletedCalls++,
     );
 
     await _openCgyyCancellation(tester);
@@ -177,63 +116,9 @@ void _registerCgyyCancellationWriteTest() {
     await tester.tap(find.text('确认取消'));
     await tester.pumpAndSettle();
 
-    expect(prepareCalls, 1);
-    expect(commitCalls, 1);
-    expect(verifyCalls, 1);
+    expect(cancelCalls, 1);
+    expect(writeCompletedCalls, 0);
     expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
-  });
-
-  testWidgets('场馆取消 OutcomeUnknown 结果双回读成功时仅显示固定提示', (tester) async {
-    const action = CgyyCancelAction(
-      orderId: 17,
-      orderStatus: 1,
-      checkStatus: 2,
-      targetOrderId: 17,
-      eligibility: ActionEligibility.allowed,
-    );
-    var verifyCalls = 0;
-    var ordinaryRefreshCalls = 0;
-    await _pumpCgyyCancellationShell(
-      tester,
-      action: action,
-      onPrepare: (_) async => WriteIntent(
-        intentId: 'cancel-unknown-result-17',
-        operation: WriteOperation.cgyyCancelOrder,
-        targetSummary: '取消场馆订单 17',
-        resolvedRoute: ConnectionMode.webvpn,
-        warnings: const <String>['请确认取消影响'],
-        expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-        requestDigest: 'digest',
-        readbackQuery: const FeatureQuery(
-          view: FeatureQueryView.cgyyOrderDetail,
-          orderId: 17,
-        ),
-      ),
-      onCommit: (_) async => const WriteCommitResult(
-        operation: WriteOperation.cgyyCancelOrder,
-        success: false,
-        message: '不应展示的可变响应 token=secret',
-        outcomeUnknown: true,
-      ),
-      onOrdinaryRefresh: (_, __) async => ordinaryRefreshCalls++,
-      onVerify: ({required orderId, required expectedRoute}) async {
-        verifyCalls++;
-        expect(orderId, 17);
-        expect(expectedRoute, ConnectionMode.webvpn);
-        return true;
-      },
-    );
-
-    await _openCgyyCancellation(tester);
-    await tester.tap(find.text('取消预约'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('确认取消'));
-    await tester.pumpAndSettle();
-
-    expect(verifyCalls, 1);
-    expect(ordinaryRefreshCalls, 0);
-    expect(find.text('已取消预约'), findsOneWidget);
-    expect(find.textContaining('token=secret'), findsNothing);
   });
 
   testWidgets('场馆取消 denied unknown 或目标不一致时不显示取消入口', (tester) async {
@@ -272,11 +157,8 @@ Future<void> _pumpCgyyCancellationShell(
   WidgetTester tester, {
   required CgyyCancelAction action,
   List<FeatureField> fields = const <FeatureField>[],
-  CgyyCancelPreparer? onPrepare,
-  WriteIntentDiscarder? onDiscard,
-  Future<WriteCommitResult> Function(String intentId)? onCommit,
-  WriteSuccessHandler? onOrdinaryRefresh,
-  CgyyCancellationVerifier? onVerify,
+  CgyyCancelExecutor? onCancel,
+  Future<void> Function(WriteOperation)? onWriteCompleted,
 }) => tester.pumpWidget(
   MaterialApp(
     theme: UbaaTheme.light(),
@@ -305,17 +187,12 @@ Future<void> _pumpCgyyCancellationShell(
                 : const <FeatureDetail>[],
           ),
       },
-      routePolicy: RoutePolicy.auto,
       onRefresh: () async {},
       onRetryFeature: (_) async {},
-      onPrepareCgyyCancelWrite: onPrepare,
-      onCommitWrite: onCommit,
-      onDiscardWriteIntent: onDiscard,
-      onWriteSuccess: onOrdinaryRefresh,
-      onVerifyCgyyCancellation: onVerify,
+      onCancelCgyy: onCancel,
+      onWriteCompleted: onWriteCompleted,
       onLogout: () async {},
       onLogoutAndClearAccount: () async {},
-      onRoutePolicyChanged: (_) {},
     ),
   ),
 );
@@ -337,18 +214,4 @@ const _allowedCancel = CgyyCancelAction(
   checkStatus: 2,
   targetOrderId: 17,
   eligibility: ActionEligibility.allowed,
-);
-
-WriteIntent _cancelIntent() => WriteIntent(
-  intentId: 'cancel-dialog-17',
-  operation: WriteOperation.cgyyCancelOrder,
-  targetSummary: '合成研讨室预约 17',
-  resolvedRoute: ConnectionMode.direct,
-  warnings: const [],
-  expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-  requestDigest: 'synthetic-digest',
-  readbackQuery: const FeatureQuery(
-    view: FeatureQueryView.cgyyOrderDetail,
-    orderId: 17,
-  ),
 );

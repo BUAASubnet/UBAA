@@ -1,4 +1,4 @@
-use super::files::{Step, client, login, step};
+use super::files::{Step, client, login, step, url};
 use crate::common::response;
 use serde_json::{Value, json};
 use ubaa_core::facade::{ErrorCode, SpocSubmitAction, bhpan::BhpanTransfer};
@@ -86,14 +86,14 @@ async fn check_chunk_upload_export(route: ConnectionMode) {
         "Content-Disposition".into(),
         vec![format!("attachment; filename=\"{NAME}\"")],
     );
-    let (mut api, transport, root) = client(script, vpn);
+    let (api, transport, root) = client(script, vpn);
     let diagnostics = api.raw_diagnostics();
     diagnostics.enable();
     api.recover_connection_session().await.unwrap();
     let path = root.join(NAME);
     std::fs::write(&path, b"abc").unwrap();
     let prepared = api
-        .prepare_spoc_submit_assignment(&action(), &path, BhpanTransfer::new())
+        .prepare_spoc_submit_assignment(&action(), &path, NAME, BhpanTransfer::new())
         .await
         .unwrap()
         .data;
@@ -140,7 +140,7 @@ async fn 文件校验大小摘要和预检资格变化均不发出写请求() {
         "标识",
         "方式",
     ] {
-        let (mut api, transport, root) = client(
+        let (api, transport, root) = client(
             preflight(
                 false,
                 if case == "标识" { "other" } else { "work" },
@@ -148,11 +148,12 @@ async fn 文件校验大小摘要和预检资格变化均不发出写请求() {
             ),
             false,
         );
-        let path = root.join(if case == "扩展名" {
-            "练习.zip"
+        let (file_path, file_name) = if case == "扩展名" {
+            (root.join(NAME), "练习.zip")
         } else {
-            NAME
-        });
+            (root.join(NAME), NAME)
+        };
+        let path = file_path;
         match case {
             "缺失" => {}
             "空" => std::fs::write(&path, []).unwrap(),
@@ -163,7 +164,7 @@ async fn 文件校验大小摘要和预检资格变化均不发出写请求() {
             _ => std::fs::write(&path, b"abc").unwrap(),
         }
         let prepared = api
-            .prepare_spoc_submit_assignment(&action(), &path, BhpanTransfer::new())
+            .prepare_spoc_submit_assignment(&action(), &path, file_name, BhpanTransfer::new())
             .await;
         if matches!(case, "变化" | "摘要变化") {
             let prepared = prepared.unwrap().data;
@@ -227,7 +228,7 @@ async fn 分片恢复认证与最终单发后只读核对() {
             };
             let mut script = upload_script(case, vpn, large, size, hash);
             let (sent, submit_url) = submit_script(case, vpn, &mut script);
-            let (mut api, transport, root) = client(script, vpn);
+            let (api, transport, root) = client(script, vpn);
             if case.starts_with("超时") {
                 transport.timeout_once(submit_url);
             }
@@ -239,7 +240,7 @@ async fn 分片恢复认证与最终单发后只读核对() {
             };
             std::fs::write(&path, bytes).unwrap();
             let prepared = api
-                .prepare_spoc_submit_assignment(&action(), &path, BhpanTransfer::new())
+                .prepare_spoc_submit_assignment(&action(), &path, NAME, BhpanTransfer::new())
                 .await
                 .unwrap()
                 .data;
@@ -248,7 +249,12 @@ async fn 分片恢复认证与最终单发后只读核对() {
             assert_eq!(prepared.summary().submission_count, Some(0));
             let result = api.confirm_spoc_submit_assignment(prepared).await;
             match case {
-                "超时不匹配" | "回查失败" => {
+                "超时不匹配" => {
+                    let error = result.unwrap_err().error;
+                    assert_eq!(error.code, ErrorCode::OutcomeUnknown, "{case}");
+                    assert!(!error.retryable, "{case}");
+                }
+                "回查失败" => {
                     assert_eq!(result.unwrap_err().error.code, ErrorCode::OutcomeUnknown);
                 }
                 "探测认证失败" | "上传认证失败" | "合并认证失败" => {
@@ -371,7 +377,22 @@ fn submit_script(case: &str, vpn: bool, script: &mut Vec<Step>) -> (bool, String
         submit_url.clone_from(&entry.0);
         script.push(entry);
         if case != "明确拒绝" {
-            script.push(step(RECORD,vpn,if case=="回查失败"{503}else{200},"application/json",&json!({"code":200,"content":{"tjzt":"1","scwjid":if case=="超时不匹配"{"old"}else{"file"},"tjsj":"2026-01-02 10:00:00"}}).to_string()));
+            let file_id = if case == "超时不匹配" {
+                "old"
+            } else {
+                "file"
+            };
+            let record = json!({
+                "code": 200,
+                "content": {"tjzt": "1", "scwjid": file_id, "tjsj": "2026-01-02 10:00:00"}
+            });
+            script.push(step(
+                RECORD,
+                vpn,
+                if case == "回查失败" { 503 } else { 200 },
+                "application/json",
+                &record.to_string(),
+            ));
         }
     }
     (sent, submit_url)
@@ -384,13 +405,25 @@ fn check_requests(
     hash: &str,
     size: u64,
 ) {
-    assert_eq!(
-        requests
-            .iter()
-            .filter(|req| req.url.ends_with("/submitKcz2"))
-            .count(),
-        usize::from(sent)
-    );
+    let submissions: Vec<_> = requests
+        .iter()
+        .enumerate()
+        .filter(|(_, req)| req.url.ends_with("/submitKcz2"))
+        .collect();
+    assert_eq!(submissions.len(), usize::from(sent), "{case} vpn={vpn}");
+    if let Some(&(index, submit)) = submissions.first() {
+        assert_eq!(submit.method, HttpMethod::Post);
+        let after_submit = &requests[index + 1..];
+        assert_eq!(
+            after_submit.len(),
+            usize::from(case != "明确拒绝"),
+            "{case} vpn={vpn}"
+        );
+        if let Some(readback) = after_submit.first() {
+            assert_eq!(readback.method, HttpMethod::Get);
+            assert_eq!(readback.url, url(RECORD, vpn));
+        }
+    }
     for req in requests {
         if req.url.contains("fileManagerSystem/") {
             assert!(!req.headers.contains_key("RoleCode"));
@@ -435,5 +468,50 @@ fn check_requests(
                 assert!(remaining.contains(&"B".repeat(2_048_001)));
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn 缓存无扩展名路径使用显式文件名通过预检并上传原文件名() {
+    let hash = "900150983cd24fb0d6963f7d28e17f72";
+    let mut script = upload_script("秒传", false, false, 3, hash);
+    let (_sent, _submit_url) = submit_script("秒传", false, &mut script);
+    let (api, transport, root) = client(script, false);
+    let cache_path = root.join("selected_550e8400-e29b-41d4-a716-446655440000");
+    std::fs::write(&cache_path, b"abc").unwrap();
+
+    let prepared = api
+        .prepare_spoc_submit_assignment(&action(), &cache_path, NAME, BhpanTransfer::new())
+        .await
+        .unwrap()
+        .data;
+    assert_eq!(prepared.summary().file_name, NAME);
+    assert_eq!(prepared.summary().byte_len, 3);
+
+    let receipt = api
+        .confirm_spoc_submit_assignment(prepared)
+        .await
+        .unwrap()
+        .data;
+    assert_eq!(receipt.file_name, NAME);
+    check_requests(&transport.requests(), "秒传", false, true, hash, 3);
+    transport.assert_exhausted();
+}
+
+#[tokio::test]
+async fn 无效显式文件名不发出任何网络请求() {
+    for invalid_name in ["", "   ", ".", "..", "sub/a.pdf", "sub\\a.pdf", "a\nb.pdf"] {
+        let (api, transport, root) = client(vec![], false);
+        let path = root.join(NAME);
+        std::fs::write(&path, b"abc").unwrap();
+        let error = match api
+            .prepare_spoc_submit_assignment(&action(), &path, invalid_name, BhpanTransfer::new())
+            .await
+        {
+            Err(err) => err.error,
+            Ok(_) => panic!("预期无效文件名 {invalid_name:?} 失败"),
+        };
+        assert_eq!(error.code, ErrorCode::InvalidInput, "{invalid_name:?}");
+        transport.assert_exhausted();
     }
 }

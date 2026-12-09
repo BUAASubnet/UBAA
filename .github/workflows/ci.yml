@@ -48,6 +48,25 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.checkout_ref }}
+      - &structure-base
+        id: structure-base
+        name: 解析结构检查的比较基线
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          base="$PR_BASE_SHA"
+          if [[ -z "$base" ]]; then
+            head=$(git rev-parse HEAD)
+            base=$(git merge-base origin/main HEAD 2>/dev/null || true)
+            if [[ "$base" == "$head" && -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]]; then
+              base="$BEFORE_SHA"
+            elif [[ -z "$base" || "$base" == "$head" ]]; then
+              base=$(git rev-parse HEAD~1)
+            fi
+          fi
+          printf 'sha=%s\n' "$base" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/toolchain
       - uses: ./.github/actions/shellcheck
       - name: 准备脚本工具
@@ -56,7 +75,7 @@ jobs:
       - name: 通用脚本、格式、文档和敏感材料检查
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+          UBAA_STRUCTURE_BASE: ${{ steps.structure-base.outputs.sha }}
         run: |
           just check-sensitive
           just script-check
@@ -78,10 +97,11 @@ jobs:
         with:
           kind: checks
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - *structure-base
       - name: 预取 Rust 结构比较基线依赖
-        if: runner.os == 'Linux' && github.event.pull_request.base.sha != ''
+        if: runner.os == 'Linux'
         env:
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+          UBAA_STRUCTURE_BASE: ${{ steps.structure-base.outputs.sha }}
         shell: bash
         run: |
           baseline=$(mktemp -d)
@@ -91,7 +111,7 @@ jobs:
       - name: 检查 Rust 枚举通配和 lint 抑制理由
         if: runner.os == 'Linux'
         env:
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+          UBAA_STRUCTURE_BASE: ${{ steps.structure-base.outputs.sha }}
         run: just structure-rust-check
       - name: 默认 feature 与测试注入边界
         env:
@@ -157,7 +177,7 @@ jobs:
         run: |
           source scripts/tools/versions.env
           printf 'deny=%s\n' "$CARGO_DENY_VERSION" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-deny@${{ steps.tools.outputs.deny }}
       - run: cargo fetch --locked
@@ -177,15 +197,18 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.checkout_ref }}
+      - *structure-base
       - uses: ./.github/actions/toolchain
         with:
           rust: false
       - uses: ./.github/actions/flutter
       - name: 全工作区统一格式和静态分析
         run: bash scripts/check/flutter-workspace.sh analyze
+      - name: 测试 Cargokit 构建工具
+        run: just cargokit-test
       - name: 检查 Dart AST 结构额度
         env:
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+          UBAA_STRUCTURE_BASE: ${{ steps.structure-base.outputs.sha }}
         run: just structure-dart-check
 
   flutter-tests:
@@ -206,7 +229,9 @@ jobs:
       - name: 运行完整测试分组
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-        run: python3 scripts/check/ci/plan.py test "${{ matrix.package }}" "${{ matrix.group }}"
+          FLUTTER_PACKAGE: ${{ matrix.package }}
+          FLUTTER_GROUP: ${{ matrix.group }}
+        run: python3 scripts/check/ci/plan.py test "$FLUTTER_PACKAGE" "$FLUTTER_GROUP"
       - name: 保存失败的脱敏视觉差异
         if: failure() && matrix.group == 'golden'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -215,6 +240,23 @@ jobs:
           path: packages/ubaa_ui/test/**/failures/*.png
           if-no-files-found: ignore
           retention-days: 14
+
+  ux-e2e:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout_ref }}
+      - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/rust_cache
+        with:
+          kind: ux-e2e
+      - uses: ./.github/actions/flutter
+      - run: just flutter-dependencies
+      - name: 运行真实 FFI 全栈用户体验与视觉不变量测试
+        env:
+          UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
+        run: just ux-e2e
 
   app-service-contracts:
     runs-on: ubuntu-latest
@@ -226,7 +268,7 @@ jobs:
         uses: ./.github/actions/toolchain
         with:
           rust: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           cache: npm
@@ -237,7 +279,7 @@ jobs:
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: just app-service-content-check
-      - name: 检查 Worker 部署触发条件与发布顺序
+      - name: 检查应用服务部署触发条件与发布顺序
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: node --test scripts/tests/app_service/deploy_workflow_test.mjs
@@ -247,7 +289,7 @@ jobs:
         run: node --test scripts/tests/checks/ci_workflows_test.mjs
       - name: 构建文档站并检查链接
         run: npm run docs:build
-      - name: 检查应用服务合同与本地 Worker
+      - name: 检查应用服务合同与 PostgreSQL
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: just app-service-check
@@ -261,7 +303,7 @@ jobs:
   main-required:
     name: main-required
     if: ${{ always() }}
-    needs: [plan, scripts, rust-checks, rust-builds, rust-tests, dependency-audit, codegen, flutter-analysis, flutter-tests, app-service-contracts, native]
+    needs: [plan, scripts, rust-checks, rust-builds, rust-tests, dependency-audit, codegen, flutter-analysis, flutter-tests, ux-e2e, app-service-contracts, native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

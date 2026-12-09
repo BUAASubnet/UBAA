@@ -13,16 +13,20 @@ mod cache;
 mod config;
 mod connection;
 pub(crate) mod connection_codec;
-pub mod domain;
+mod domain;
 pub mod error;
+mod events;
 pub mod facade;
 mod features;
 mod internal;
 mod logging;
 mod ports;
+mod repository;
+mod routing;
 pub(crate) use internal::runtime;
 mod session;
 mod time;
+mod transport;
 mod upstream;
 
 /// 当前 Core 包版本。

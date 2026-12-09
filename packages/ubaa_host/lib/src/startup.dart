@@ -1,46 +1,48 @@
 part of 'ubaa_app_host.dart';
 
 extension _BackendStartup on _UbaaAppHostState {
-  Future<UbaaBackend> _createBackend() => createProductionBackend(
-    openAppService: (directory) => openConfiguredAppService(
-      configDirectory: directory,
-      surface: BridgeAppServiceSurface.gui,
-      release: kReleaseMode,
-      pendingHostPrivacy: true,
-      readVersion: (widget.appInformation ?? SystemAppInformation()).version,
-    ),
-  );
-
   Future<void> _openBackend() async {
     final generation = ++_startupGeneration;
     _updateStartup(() => _startupFailure = null);
-    UbaaBackend? opened;
     var stage = DiagnosticInitializationStage.backendOpen;
     try {
-      final factory = widget.backendFactory ?? _createBackend;
-      opened = await Future<UbaaBackend>.sync(factory);
-      if (_disposed || generation != _startupGeneration) {
-        if (opened is BackendLifecycle)
-          await (opened as BackendLifecycle).dispose();
-        return;
+      final BridgeAdapter adapter;
+      if (widget.backendFactory case final factory?) {
+        adapter = await Future<BridgeAdapter>.sync(factory);
+      } else {
+        adapter = const LiveBridgeAdapter();
       }
-      if (opened is UnavailableBackend) {
-        throw InitializationException(opened.failure);
-      }
+      final appService = _usesSyntheticBackend
+          ? null
+          : await openConfiguredAppService(
+              configDirectory: defaultConfigDirectory(),
+              surface: BridgeAppServiceSurface.gui,
+              release: kReleaseMode,
+              pendingHostPrivacy: true,
+              readVersion:
+                  (widget.appInformation ?? SystemAppInformation()).version,
+            );
+      if (_disposed || generation != _startupGeneration) return;
       stage = DiagnosticInitializationStage.backendInstall;
-      _installBackend(opened);
+      _installBridge(
+        adapter,
+        createSession: () => AppSession(
+          configDir: _usesSyntheticBackend
+              ? 'synthetic'
+              : defaultConfigDirectory(),
+          bridge: adapter,
+          localAccountStore: widget.localAccountStore,
+          credentialVault: widget.credentialVault,
+          appService: appService,
+        ),
+        appService: appService == null
+            ? null
+            : BridgeAppServiceBackend(appService),
+      );
       _updateStartup(() {});
     } on Object catch (error, stackTrace) {
-      if (opened is BackendLifecycle) {
-        try {
-          await (opened as BackendLifecycle).dispose();
-        } on Object {
-          /* 保留原始分类。 */
-        }
-      }
       if (_disposed || generation != _startupGeneration) return;
-      _readyController?.dispose();
-      _readyController = null;
+      _readySession = null;
       _updateStartup(
         () => _startupFailure = (
           error: recordStartupError(_diagnostics, stage, error, stackTrace),

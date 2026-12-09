@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -84,10 +85,8 @@ class DeployTest(unittest.TestCase):
         folder = self.root / 'package'
         folder.mkdir()
         (folder / 'content.json').write_text(json.dumps(content))
-        (folder / 'deploy.py').write_text('')
         with tarfile.open(folder / 'app_service.tar.gz', 'w:gz') as archive:
-            for name in ['content.json', 'deploy.py']:
-                archive.add(folder / name, arcname=name)
+            archive.add(folder / 'content.json', arcname='content.json')
         return folder
 
     def test_应用部署保留线上已发布的渠道和公告(self):
@@ -119,6 +118,43 @@ class DeployTest(unittest.TestCase):
         with patch.object(deploy, 'healthy', return_value=False), self.assertRaises(RuntimeError):
             deploy.content(self.content())
         self.assertEqual(self.live(), previous)
+
+    def test_内容发布首次重启失败时恢复原内容(self):
+        previous = self.content(app_store={'latest_version': '2.0.2'})
+        deploy.atomic_json(deploy.STATE / 'content.json', previous)
+        restarts = []
+
+        def run_side_effect(*args, **kwargs):
+            if args == ('systemctl', 'restart', 'ubaa-app.service'):
+                restarts.append(args)
+                if len(restarts) == 1:
+                    raise subprocess.CalledProcessError(1, args)
+
+        self.run.side_effect = run_side_effect
+        with self.assertRaises(RuntimeError):
+            deploy.content(self.content(app_store={'latest_version': '2.0.3'}))
+        self.assertEqual(self.live(), previous)
+        self.assertEqual(len(restarts), 2)
+
+    def test_应用部署首次重启失败时恢复原应用指针(self):
+        previous_dir = deploy.ROOT / 'app_service/prev'
+        previous_dir.mkdir(parents=True)
+        link = deploy.ROOT / 'app_service/current'
+        deploy.point(link, previous_dir)
+        restarts = []
+
+        def run_side_effect(*args, **kwargs):
+            if args == ('systemctl', 'restart', 'ubaa-app.service'):
+                restarts.append(args)
+                if len(restarts) == 1:
+                    raise subprocess.CalledProcessError(1, args)
+
+        self.run.side_effect = run_side_effect
+        with self.assertRaises(RuntimeError):
+            deploy.application(self.package(self.content()), 'next')
+        self.assertEqual(link.resolve(), previous_dir.resolve())
+        self.assertFalse((deploy.STATE / 'content.json').exists())
+        self.assertEqual(len(restarts), 2)
 
     def test_内容发布拒绝不完整的结构且不改写线上内容(self):
         previous = self.content()
@@ -164,6 +200,26 @@ class DeployTest(unittest.TestCase):
                 deploy.publish('v2.0.3')
         self.assertEqual(self.live(), live)
         self.run.assert_not_called()
+
+
+    def test_应用部署禁用npm生命周期脚本且不覆写特权部署入口(self):
+        with patch.object(deploy, 'healthy', return_value=True):
+            deploy.application(self.package(self.content()), 'secure')
+        npm_calls = [call.args for call in self.run.call_args_list if 'npm' in call.args]
+        self.assertEqual(len(npm_calls), 1)
+        self.assertIn('--ignore-scripts', npm_calls[0])
+        self.assertFalse(any('/usr/local/lib/ubaa/deploy.py' in call.args for call in self.run.call_args_list))
+
+    def test_受限docs角色仅允许文档与内容部署(self):
+        for operation in ('app', 'release', 'publish'):
+            payload = json.dumps({'operation': operation, 'run': '1', 'sha': 'a' * 40})
+            with patch.object(deploy.sys, 'stdin', io.StringIO(payload)):
+                with self.assertRaisesRegex(ValueError, '无权'):
+                    deploy.main(['--role', 'docs'])
+        payload = json.dumps({'operation': 'content', 'run': '1', 'sha': 'a' * 40, 'content': self.content()})
+        with patch.object(deploy.sys, 'stdin', io.StringIO(payload)), patch.object(deploy, 'content') as content_fn:
+            deploy.main(['--role', 'docs'])
+        content_fn.assert_called_once()
 
 
 if __name__ == '__main__':

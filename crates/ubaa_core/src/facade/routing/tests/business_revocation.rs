@@ -1,7 +1,7 @@
 use super::*;
 use crate::config::RouteConfig;
 use crate::connection::SystemGatewayProbe;
-use crate::domain::CampusArea;
+use crate::domain::{CampusArea, RoutePolicy};
 use crate::internal::route_state::StudentKind;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::session::FileSessionStore;
@@ -39,17 +39,19 @@ fn setup(_name: &str, config: RouteConfig) -> (crate::test_tmp::TestTempDir, Uba
 
 #[test]
 fn 修复三_过期读组不撤销其他读组材料() {
-    let (path, mut parent) = setup("stale-group", RouteConfig::default());
+    let (path, parent) = setup("stale-group", RouteConfig::default());
     parent
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .refresh_authentication(&mut || {})
         .unwrap();
     parent
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .remember_account_name(Some("fixture-user"));
-    let mut stale = parent.fork_parallel_readonly().unwrap();
-    parent.direct_runtime.clear_feature_state();
-    let mut current = parent.fork_parallel_readonly().unwrap();
+    let stale = parent.fork_parallel_readonly().unwrap();
+    parent
+        .runtime_for(ConnectionMode::Direct)
+        .clear_feature_state();
+    let current = parent.fork_parallel_readonly().unwrap();
     let route = ConnectionMode::Direct;
     let current_features = current.runtime_for(route).feature_state();
     current_features.seed_academic_identity(Some(StudentKind::Graduate));
@@ -60,7 +62,7 @@ fn 修复三_过期读组不撤销其他读组材料() {
     assert_eq!(scope.detected_campus, Some(CampusArea::Hangzhou));
     let error = stale.guard_latest_session_ownership().unwrap_err();
     assert_eq!(error.code, ErrorCode::AuthenticationRequired);
-    let mut fresh = parent.fork_parallel_readonly().unwrap();
+    let fresh = parent.fork_parallel_readonly().unwrap();
     let fresh_features = fresh.runtime_for(route).feature_state();
     assert_eq!(
         fresh_features.cached_academic_identity(),
@@ -84,13 +86,8 @@ fn 修复三_仅移除有效功能路线覆盖也全量撤销() {
     client.clear_business_session_cache();
     let file = path.join("business_session.json");
     let before: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    client
-        .set_default_route_policy(RoutePolicy::Direct)
-        .unwrap();
-    assert_eq!(
-        client.config.feature(ReadonlyFeature::Spoc),
-        RoutePolicy::Direct
-    );
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+    client.clear_business_session_cache();
     let after: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     for route in ["direct", "webvpn"] {
         assert_ne!(after["clear_nonces"][route], before["clear_nonces"][route]);
@@ -100,21 +97,20 @@ fn 修复三_仅移除有效功能路线覆盖也全量撤销() {
 
 #[test]
 fn 修复三_冲突客户端不再提供内存种子() {
-    let (path, mut client) = setup("conflicting-seeds", RouteConfig::default());
+    let (path, client) = setup("conflicting-seeds", RouteConfig::default());
     let route = ConnectionMode::Direct;
     client
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .refresh_authentication(&mut || {})
         .unwrap();
     client
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .remember_account_name(Some("fixture-user"));
-    let mut group = client.fork_parallel_readonly().unwrap();
-    group
+    client
         .runtime_for(route)
         .feature_state()
         .seed_academic_identity(Some(StudentKind::Graduate));
-    group.persist_business_session(route);
+    client.persist_business_session(route);
     let now = chrono::Utc::now().timestamp();
     let identity = crate::session::business_cache::BusinessScope::Identity as usize;
     assert!(
@@ -137,7 +133,7 @@ fn 修复三_冲突客户端不再提供内存种子() {
             .material
             .is_none()
     );
-    drop((group, client));
+    drop(client);
     std::fs::remove_dir_all(path).unwrap();
 }
 
@@ -154,13 +150,13 @@ fn session_only_guard(path: &std::path::Path) -> crate::facade::SharedAccountGua
         .with_session_retention(false)
 }
 
-fn prepare_identity_read(client: &mut UbaaClient) {
+fn prepare_identity_read(client: &UbaaClient) {
     client
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .refresh_authentication(&mut || {})
         .unwrap();
     client
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .remember_account_name(Some("fixture-user"));
 }
 
@@ -195,7 +191,7 @@ fn classroom_requests(route: ConnectionMode, status: u16) -> [ExpectedRequest; 2
 }
 
 fn dual_client(
-    direct: MockTransport,
+    direct: impl HttpTransport + 'static,
     webvpn: MockTransport,
 ) -> (crate::test_tmp::TestTempDir, FileSessionStore, UbaaClient) {
     let root = crate::test_tmp::test_temp_dir("ubaa_business_auth").unwrap();
@@ -239,16 +235,25 @@ async fn 主会话失效撤销对应路线的主会话() {
         if derived {
             assert_eq!(after, before);
         } else {
-            client.config.replace_default_policy(RoutePolicy::WebVpn);
+            crate::facade::testing::set_route_pin(client, Some(ConnectionMode::WebVpn));
             client.classroom_search(1, DAY).await.unwrap();
         }
-        assert!(sibling.direct_runtime.authentication_revoked());
+        assert_eq!(sibling.has_stale_fork(), !derived);
         if derived {
-            assert!(parent.direct_runtime.authentication_revoked());
+            assert!(
+                parent
+                    .runtime_for(ConnectionMode::Direct)
+                    .has_local_session()
+            );
         }
-        assert!(!parent.webvpn_runtime.authentication_revoked());
+        assert!(
+            !parent
+                .runtime_for(ConnectionMode::WebVpn)
+                .authentication_revoked()
+        );
         direct.assert_exhausted().unwrap();
         webvpn.assert_exhausted().unwrap();
+        assert_eq!(direct.write_requests().unwrap(), [] as [HttpRequest; 0]);
         assert_eq!(
             direct.fast_connect_requests().unwrap(),
             [] as [HttpRequest; 0]
@@ -314,10 +319,17 @@ async fn ihome_业务读取二次401撤销所选路线主会话() {
                 ),
             };
             let (_root, store, mut parent) = dual_client(direct.clone(), webvpn.clone());
-            parent.config.replace_default_policy(policy);
+            crate::facade::testing::set_route_pin(
+                &parent,
+                Some(if policy == RoutePolicy::Direct {
+                    ConnectionMode::Direct
+                } else {
+                    ConnectionMode::WebVpn
+                }),
+            );
             let before = store.load_dual().unwrap().unwrap();
             let mut child = parent.fork_parallel_readonly().unwrap();
-            let mut sibling = parent.fork_parallel_readonly().unwrap();
+            let sibling = parent.fork_parallel_readonly().unwrap();
             let client = if derived { &mut child } else { &mut parent };
 
             let error = client.ihome_detail(42, false).await.unwrap_err();
@@ -329,7 +341,7 @@ async fn ihome_业务读取二次401撤销所选路线主会话() {
             let after = store.load_dual().unwrap().unwrap();
             if derived {
                 assert_eq!(after, before);
-                assert!(parent.runtime_for(mode).authentication_revoked());
+                assert!(parent.runtime_for(mode).has_local_session());
             } else {
                 let expected = match mode {
                     ConnectionMode::Direct => DualSessionSnapshot::new(None, before.webvpn.clone()),
@@ -338,7 +350,7 @@ async fn ihome_业务读取二次401撤销所选路线主会话() {
                 assert_eq!(after, expected);
                 assert!(!parent.runtime_for(mode).has_local_session());
             }
-            assert!(sibling.runtime_for(mode).authentication_revoked());
+            assert_eq!(sibling.has_stale_fork(), !derived);
             assert!(!sibling.runtime_for(other).authentication_revoked());
         }
     }
@@ -366,7 +378,7 @@ async fn 借阅激活的sso拒绝清主会话而二次业务拒绝保留() {
                 steps.extend([get(ENTRY, 200), get(LIST, status)]);
             }
             let direct = MockTransport::new(steps);
-            let (_root, store, mut client) = dual_client(direct.clone(), MockTransport::new([]));
+            let (_root, store, client) = dual_client(direct.clone(), MockTransport::new([]));
             let before = store.load_dual_versioned().unwrap();
             let sibling = client.fork_parallel_readonly().unwrap();
 
@@ -374,7 +386,10 @@ async fn 借阅激活的sso拒绝清主会话而二次业务拒绝保留() {
             assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
             assert_eq!(error.resolution().unwrap().mode, ConnectionMode::Direct);
             direct.assert_exhausted().unwrap();
-            assert_eq!(direct.requests().unwrap().len(), 3);
+            assert_eq!(
+                direct.requests().unwrap().len(),
+                if sso_rejected { 4 } else { 3 }
+            );
 
             let after = store.load_dual_versioned().unwrap();
             if sso_rejected {
@@ -383,13 +398,39 @@ async fn 借阅激活的sso拒绝清主会话而二次业务拒绝保留() {
             } else {
                 assert_eq!(after, before);
             }
-            assert_eq!(client.direct_runtime.has_local_session(), !sso_rejected);
             assert_eq!(
-                sibling.direct_runtime.authentication_revoked(),
-                sso_rejected
+                client
+                    .runtime_for(ConnectionMode::Direct)
+                    .has_local_session(),
+                !sso_rejected
             );
-            assert!(!sibling.webvpn_runtime.authentication_revoked());
+            assert_eq!(sibling.has_stale_fork(), sso_rejected);
+            assert!(
+                !sibling
+                    .runtime_for(ConnectionMode::WebVpn)
+                    .authentication_revoked()
+            );
         }
+    }
+}
+
+#[derive(Clone)]
+struct HoldClassroomResponse {
+    transport: MockTransport,
+    entered: std::sync::Arc<tokio::sync::Notify>,
+    release: std::sync::Arc<tokio::sync::Notify>,
+}
+
+#[async_trait::async_trait]
+impl HttpTransport for HoldClassroomResponse {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        let classroom = request.url.starts_with(CLASSROOM_URL);
+        let response = self.transport.execute(request).await?;
+        if classroom {
+            self.entered.notify_one();
+            self.release.notified().await;
+        }
+        Ok(response)
     }
 }
 
@@ -404,32 +445,61 @@ async fn 业务子系统认证失效保留主会话() {
             vec!["https://booking.lib.buaa.edu.cn/h5/index.html#/cas/?cas=cas-fixture".into()],
         );
         let direct = MockTransport::with_sso_checks(
-            [
-                ExpectedRequest::new(HttpMethod::Get, cas, redirect),
-                ExpectedRequest::new(
-                    HttpMethod::Post,
-                    login,
-                    HttpResponse::new(503, login, Vec::new()),
-                ),
-            ]
-            .into_iter()
-            .chain(classroom_requests(ConnectionMode::Direct, 200)),
+            classroom_requests(ConnectionMode::Direct, 200)
+                .into_iter()
+                .chain([
+                    ExpectedRequest::new(HttpMethod::Get, cas, redirect),
+                    ExpectedRequest::new(
+                        HttpMethod::Post,
+                        login,
+                        HttpResponse::new(503, login, Vec::new()),
+                    ),
+                ]),
         );
         let webvpn =
             MockTransport::with_sso_checks(classroom_requests(ConnectionMode::WebVpn, 200));
-        let (_root, store, mut parent) = dual_client(direct.clone(), webvpn.clone());
+        let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+        let release = std::sync::Arc::new(tokio::sync::Notify::new());
+        let (_root, store, parent) = dual_client(
+            HoldClassroomResponse {
+                transport: direct.clone(),
+                entered: entered.clone(),
+                release: release.clone(),
+            },
+            webvpn.clone(),
+        );
         let before = store.load_dual_versioned().unwrap();
-        let mut child = parent.fork_parallel_readonly().unwrap();
-        let mut sibling = parent.fork_parallel_readonly().unwrap();
-        let client = if derived { &mut child } else { &mut parent };
-        let error = client.libbook_libraries(DAY).await.unwrap_err();
-        assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
-        assert_eq!(store.load_dual_versioned().unwrap(), before);
-        assert!(!parent.direct_runtime.authentication_revoked());
-        assert!(!sibling.direct_runtime.authentication_revoked());
-        let reader = if derived { &mut sibling } else { &mut parent };
-        reader.classroom_search(1, DAY).await.unwrap();
-        reader.config.replace_default_policy(RoutePolicy::WebVpn);
+        let child = parent.fork_parallel_readonly().unwrap();
+        let sibling = parent.fork_parallel_readonly().unwrap();
+        let client = if derived { &child } else { &parent };
+        let reader = if derived { &sibling } else { &parent };
+        let concurrent = async {
+            entered.notified().await;
+            let error = client.libbook_libraries(DAY).await.unwrap_err();
+            assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+            assert_eq!(store.load_dual_versioned().unwrap(), before);
+            release.notify_one();
+        };
+        let (read, ()) = tokio::time::timeout(crate::test_timeout::TEST_HANG_TIMEOUT, async {
+            tokio::join!(
+                Box::pin(reader.classroom_search(1, DAY)),
+                Box::pin(concurrent)
+            )
+        })
+        .await
+        .unwrap();
+        read.unwrap();
+        assert!(
+            !parent
+                .runtime_for(ConnectionMode::Direct)
+                .authentication_revoked()
+        );
+        assert!(
+            !sibling
+                .runtime_for(ConnectionMode::Direct)
+                .authentication_revoked()
+        );
+        crate::facade::testing::set_route_pin(reader, Some(ConnectionMode::WebVpn));
         reader.classroom_search(1, DAY).await.unwrap();
         direct.assert_exhausted().unwrap();
         webvpn.assert_exhausted().unwrap();
@@ -437,34 +507,33 @@ async fn 业务子系统认证失效保留主会话() {
     }
 }
 
-fn persist_identity(client: &mut UbaaClient) {
+fn persist_identity(client: &UbaaClient) {
     let route = ConnectionMode::Direct;
-    let mut group = client.fork_parallel_readonly().unwrap();
-    group
+    client
         .runtime_for(route)
         .feature_state()
         .seed_academic_identity(Some(StudentKind::Graduate));
-    group.persist_business_session(route);
+    client.persist_business_session(route);
 }
 
 #[test]
 fn 保留标记_r3_公开路线切换后的读组不写盘() {
     let (path, mut client) = setup("session-only-reopen", RouteConfig::default());
     client.config_dir = Some(path.to_path_buf());
-    prepare_identity_read(&mut client);
-    persist_identity(&mut client);
+    prepare_identity_read(&client);
+    persist_identity(&client);
+    client.business_sessions.wait_for_pending_writes();
     drop(client);
 
     let file = path.join("business_session.json");
     let old: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert!(old["routes"]["direct"]["identity"].is_object());
-    let mut client = UbaaClient::open(&path).unwrap();
+    let client = UbaaClient::open(&path).unwrap();
     client.bind_shared_account(Some(session_only_guard(&path)));
-    client
-        .set_default_route_policy(RoutePolicy::Direct)
-        .unwrap();
-    let mut reopened = client.reopen_for_route_policy().unwrap();
-    prepare_identity_read(&mut reopened);
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+    client.clear_business_session_cache();
+    let reopened = client.fork_parallel_readonly().unwrap();
+    prepare_identity_read(&reopened);
     let before = std::fs::read(&file).unwrap();
     let assert_no_business_entries = |bytes: &[u8]| {
         let document: serde_json::Value = serde_json::from_slice(bytes).unwrap();
@@ -477,7 +546,7 @@ fn 保留标记_r3_公开路线切换后的读组不写盘() {
         }
     };
     assert_no_business_entries(&before);
-    persist_identity(&mut reopened);
+    persist_identity(&reopened);
     drop((reopened, client));
     let after = std::fs::read(&file).unwrap();
     assert_no_business_entries(&after);
@@ -487,24 +556,24 @@ fn 保留标记_r3_公开路线切换后的读组不写盘() {
 
 #[test]
 fn 保留标记_a_同步前比较完整共享归属并重新派生() {
-    let (path, mut parent) = setup("session-only-sync-scope", RouteConfig::default());
-    prepare_identity_read(&mut parent);
+    let (path, parent) = setup("session-only-sync-scope", RouteConfig::default());
+    prepare_identity_read(&parent);
     let session_only = session_only_guard(&path);
     let retained = crate::facade::SharedAccountGuard::new(&path, 1).unwrap();
     parent.bind_shared_account(Some(retained));
-    let mut stale = parent.fork_parallel_readonly().unwrap();
+    let stale = parent.fork_parallel_readonly().unwrap();
     // 同目录同代次重新捕获的保留归属也可以继续复用。
     let retained = crate::facade::SharedAccountGuard::new(&path, 1).unwrap();
     parent.bind_shared_account(Some(retained));
-    assert!(stale.synchronize_parallel_readonly(&mut parent).unwrap());
+    assert!(stale.synchronize_parallel_readonly(&parent).unwrap());
 
     let file = path.join("business_session.json");
     let before = std::fs::read(&file).unwrap();
     parent.bind_shared_account(Some(session_only));
-    assert!(!stale.synchronize_parallel_readonly(&mut parent).unwrap());
+    assert!(!stale.synchronize_parallel_readonly(&parent).unwrap());
 
-    let mut fresh = parent.fork_parallel_readonly().unwrap();
-    assert!(fresh.synchronize_parallel_readonly(&mut parent).unwrap());
+    let fresh = parent.fork_parallel_readonly().unwrap();
+    assert!(fresh.synchronize_parallel_readonly(&parent).unwrap());
     fresh
         .runtime_for(ConnectionMode::Direct)
         .feature_state()
@@ -517,13 +586,13 @@ fn 保留标记_a_同步前比较完整共享归属并重新派生() {
 
 #[test]
 fn 保留标记_r4_派生读组只更新内存() {
-    let (path, mut client) = setup("session-only-worker", RouteConfig::default());
-    prepare_identity_read(&mut client);
+    let (path, client) = setup("session-only-worker", RouteConfig::default());
+    prepare_identity_read(&client);
     client.bind_shared_account(Some(session_only_guard(&path)));
     let file = path.join("business_session.json");
     let before = std::fs::read(&file).unwrap();
-    persist_identity(&mut client);
-    let mut next = client.fork_parallel_readonly().unwrap();
+    persist_identity(&client);
+    let next = client.fork_parallel_readonly().unwrap();
     assert_eq!(
         next.runtime_for(ConnectionMode::Direct)
             .feature_state()
@@ -542,19 +611,20 @@ fn 保留标记_r4_派生读组只更新内存() {
 fn 保留标记_r5_拒绝旧材料只更新内存() {
     use crate::session::business_cache::{BusinessMaterial, BusinessScope};
 
-    let (path, mut client) = setup("session-only-reject", RouteConfig::default());
-    prepare_identity_read(&mut client);
-    persist_identity(&mut client);
+    let (path, client) = setup("session-only-reject", RouteConfig::default());
+    prepare_identity_read(&client);
+    persist_identity(&client);
+    client.business_sessions.wait_for_pending_writes();
     drop(client);
     let file = path.join("business_session.json");
     let before = std::fs::read(&file).unwrap();
 
-    let mut client = UbaaClient::open(&path).unwrap();
-    prepare_identity_read(&mut client);
+    let client = UbaaClient::open(&path).unwrap();
+    prepare_identity_read(&client);
     client.bind_shared_account(Some(session_only_guard(&path)));
     let route = ConnectionMode::Direct;
-    let mut group = client.fork_parallel_readonly().unwrap();
-    let runtime = group.runtime_for(route);
+    let group = client.fork_parallel_readonly().unwrap();
+    let mut runtime = group.runtime_for(route);
     assert_eq!(
         runtime.feature_state().cached_academic_identity(),
         Some(StudentKind::Graduate)
@@ -563,14 +633,45 @@ fn 保留标记_r5_拒绝旧材料只更新内存() {
         BusinessScope::Identity,
         BusinessMaterial::Identity(StudentKind::Graduate),
     );
-    let mut next = client.fork_parallel_readonly().unwrap();
+    let next = client.fork_parallel_readonly().unwrap();
     assert_eq!(
         next.runtime_for(route)
             .feature_state()
             .cached_academic_identity(),
-        None
+        Some(StudentKind::Graduate)
     );
     drop((next, group, client));
     assert!(std::fs::read(file).unwrap() == before, "拒绝不得改写旁车");
     std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn 杭州空间预约令牌在只读worker重建后复用() {
+    let (path, parent) = setup("hz-cgyy-reuse", RouteConfig::default());
+    parent
+        .runtime_for(ConnectionMode::Direct)
+        .refresh_authentication(&mut || {})
+        .unwrap();
+    parent
+        .runtime_for(ConnectionMode::Direct)
+        .remember_account_name(Some("fixture-user"));
+    let route = ConnectionMode::Direct;
+    let first = parent.fork_parallel_readonly().unwrap();
+    first
+        .runtime_for(route)
+        .feature_state()
+        .hz_cgyy
+        .set("fixture-hzsm-token".into());
+    first.persist_business_session(route);
+    drop(first);
+
+    let second = parent.fork_parallel_readonly().unwrap();
+    assert_eq!(
+        second.runtime_for(route).feature_state().hz_cgyy.token(),
+        Some("fixture-hzsm-token".into()),
+        "重建的只读 worker 应从共享缓存取回杭州令牌，不再重走 hzsso 登录"
+    );
+    // 北京研讨室令牌不进入共享缓存，行为不变。
+    assert_eq!(second.runtime_for(route).feature_state().cgyy.token(), None);
+    drop(path);
 }

@@ -1,4 +1,4 @@
-use super::{BusinessMaterial, BusinessScope, BusinessSessionCache, Invalidation};
+use super::{BusinessMaterial, BusinessScope, BusinessSessionCache, HzCgyyToken, Invalidation};
 use crate::domain::{CampusArea, ConnectionMode};
 use crate::internal::route_state::{SpocCredential, StudentKind, YgdkCredential};
 use crate::session::FileSessionStore;
@@ -59,6 +59,10 @@ fn materials() -> Vec<(BusinessScope, Option<BusinessMaterial>)> {
                 token: "fixture-ygdk".into(),
             })),
         ),
+        (
+            BusinessScope::HzCgyy,
+            Some(BusinessMaterial::HzCgyy(HzCgyyToken("fixture-hzsm".into()))),
+        ),
     ]
 }
 
@@ -100,6 +104,10 @@ fn 重开旁车按账号和路线恢复对应材料() {
         seeds[BusinessScope::Ygdk as usize].material,
         Some(BusinessMaterial::Ygdk(ref value)) if value.uid == 42
     ));
+    assert!(matches!(
+        seeds[BusinessScope::HzCgyy as usize].material,
+        Some(BusinessMaterial::HzCgyy(ref value)) if value.0 == "fixture-hzsm"
+    ));
     let (_, other_route) = reopened.seeds(ACCOUNT, ConnectionMode::WebVpn, NOW + 1);
     assert!(other_route.iter().all(|seed| seed.material.is_none()));
     let (_, other_account) = reopened.seeds("fixture-other", ConnectionMode::Direct, NOW + 1);
@@ -112,6 +120,7 @@ fn 三种材料按各自期限读取() {
     let path = root("ttl");
     write_materials(&path, NOW);
     for (scope, ttl) in [
+        (BusinessScope::HzCgyy, 2 * 60 * 60),
         (BusinessScope::Spoc, 3 * 60 * 60),
         (BusinessScope::Ygdk, 12 * 60 * 60),
         (BusinessScope::Identity, 7 * 24 * 60 * 60),
@@ -336,7 +345,8 @@ fn 签到与博雅读组凭据不进入旁车或主会话() {
     main.refresh_authentication(&mut || {}).unwrap();
     let saved_session = std::fs::read(store.path()).unwrap();
     main.remember_account_name(Some(ACCOUNT));
-    main.business_sessions = Some(Arc::new(BusinessSessionCache::new(&store)));
+    *main.shared.business_sessions.write().unwrap() =
+        Some(Arc::new(BusinessSessionCache::new(&store)));
     let mut worker = main.fork_parallel_readonly();
     let state = worker.feature_state();
     state.bykc.set(BykcCredential {
@@ -478,7 +488,7 @@ mod queued {
         parent.refresh_authentication(&mut || {}).unwrap();
         parent.remember_account_name(Some(ACCOUNT));
         let cache = Arc::new(BusinessSessionCache::new(&store));
-        parent.business_sessions = Some(Arc::clone(&cache));
+        *parent.shared.business_sessions.write().unwrap() = Some(Arc::clone(&cache));
         (store, coordinator, parent, cache)
     }
 
@@ -559,4 +569,11 @@ mod queued {
         );
         std::fs::remove_dir_all(path).unwrap();
     }
+}
+
+#[test]
+fn 杭州空间预约令牌调试输出不含令牌() {
+    let material = BusinessMaterial::HzCgyy(HzCgyyToken("fixture-hzsm-secret".into()));
+    let text = format!("{material:?}");
+    assert!(!text.contains("fixture-hzsm-secret"), "{text}");
 }

@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import '../../shared/feedback.dart';
 import '../../shared/sync_status.dart' show uiFormatSyncTime, uiOldestUpdate;
 
-export 'package:ubaa_domain/ubaa_domain.dart' show agendaRoute;
-
 String? homeSyncNotice(HomeState? home) {
   if (home == null) return null;
   if (home.offline) return '离线，显示已保存数据';
@@ -15,14 +13,13 @@ String? homeSyncNotice(HomeState? home) {
       )) {
     return '部分更新失败';
   }
-  final evidence = [
-    home.week?.evidence,
-    for (final snapshot in snapshots) snapshot.evidence,
-  ].nonNulls;
-  if (home.sources[FeatureId.judge]?.refining ?? false) return '正在更新希冀作业';
-  if (home.busy || snapshots.any((s) => s.status == FeatureLoadStatus.loading))
+  if (home.busy ||
+      home.refining ||
+      snapshots.any(
+        (s) => s.refining || s.status == FeatureLoadStatus.loading,
+      )) {
     return null;
-  if (evidence.any((e) => !e.complete)) return '部分数据未更新完整';
+  }
   if (snapshots.any((s) => s.status == FeatureLoadStatus.stale)) {
     final time =
         uiOldestUpdate([
@@ -74,9 +71,7 @@ void showHomeSyncDetails(BuildContext context, HomeState home) {
                 child: Text('${snapshot.feature.title}：${status(snapshot)}'),
               ),
             if (home.week case final week?)
-              Text(
-                '当前教学周：${week.error?.title ?? (week.evidence?.complete == false ? '部分数据未更新完整' : '已取得数据')}',
-              ),
+              Text('当前教学周：${week.error?.title ?? '已取得数据'}'),
           ],
         ),
       ),

@@ -1,14 +1,10 @@
 //! 扫码签到的本地解析与单次写入。
 
-use std::{
-    panic::AssertUnwindSafe,
-    sync::{Mutex, atomic::Ordering},
-};
+use std::sync::Mutex;
 
-use futures_util::FutureExt;
 use ubaa_core::facade::{PreparedSigninScan, UbaaClient, UbaaError};
 
-use crate::api::client::{BridgeClient, BridgeError, catch_panic, disposed_error, panic_error};
+use crate::api::client::{BridgeClient, BridgeError, catch_panic, panic_error};
 
 /// 已解析的二维码课程安排与毫秒时间戳。
 #[derive(Clone, Debug)]
@@ -79,22 +75,16 @@ impl BridgeClient {
     }
 
     /// 打开扫码界面前完成授权并准备本次签名材料。
+    ///
     /// # Errors
     /// 客户端、路线、会话或签名材料不可用时不返回句柄。
     pub async fn prepare_signin_scan(&self) -> Result<BridgeSigninScanPreparation, BridgeError> {
-        catch_panic(async {
-            let mut guard = self.inner.lock_primary_shared().await;
-            if self.is_disposed.load(Ordering::SeqCst) {
-                return Err(disposed_error());
-            }
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let prepared = client
                 .prepare_signin_scan()
                 .await
                 .map_err(BridgeError::from_routed)?;
-            if self.is_disposed.load(Ordering::SeqCst) {
-                return Err(disposed_error());
-            }
             Ok(BridgeSigninScanPreparation {
                 inner: Mutex::new(Some(prepared.data)),
             })
@@ -105,31 +95,22 @@ impl BridgeClient {
     /// 提交宿主已确认的签到二维码，消费准备时固定账号与路线的材料。
     ///
     /// # Errors
-    /// 输入、客户端、会话或路线异常时返回稳定错误，发送后无法确认结果时返回结果未知。
+    /// 输入、客户端、会话或路线异常时返回稳定错误。
     pub async fn commit_signin_scan(
         &self,
         preparation: &BridgeSigninScanPreparation,
         qr_content: String,
     ) -> Result<BridgeSigninActionResult, BridgeError> {
-        let mut observation = None;
-        let result = AssertUnwindSafe(async {
-            let mut guard = self.inner.lock_primary_shared().await;
-            if self.is_disposed.load(Ordering::SeqCst) {
-                return Err(disposed_error());
-            }
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
-            let prepared = preparation
-                .inner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-                .ok_or_else(|| {
-                    BridgeError::from_core(
-                        UbaaError::invalid_input("扫码准备已取消或已经使用"),
-                        None,
-                    )
-                })?;
-            observation = Some(client.observe_write_boundary());
+        let prepared = preparation
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .ok_or_else(|| {
+                BridgeError::from_core(UbaaError::invalid_input("扫码准备已取消或已经使用"), None)
+            })?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let result = client
                 .commit_signin_scan(prepared, &qr_content)
                 .await
@@ -140,17 +121,6 @@ impl BridgeClient {
                 message: result.data.message,
             })
         })
-        .catch_unwind()
-        .await;
-        match result {
-            Ok(result) => result,
-            Err(_) if observation.is_some_and(|value| value.may_have_been_sent()) => {
-                Err(BridgeError::from_core(
-                    UbaaError::outcome_unknown("签到结果待核对，请在原路线核对后再操作"),
-                    None,
-                ))
-            }
-            Err(_) => Err(panic_error()),
-        }
+        .await
     }
 }

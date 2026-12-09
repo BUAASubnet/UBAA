@@ -1,10 +1,13 @@
 import 'dart:async';
+
 import 'package:clock/clock.dart';
+
 import '../agenda/flow_test.dart' show opened;
 import '../agenda/support.dart';
 import '../agenda/view/view_modes_test.dart' show at;
 import '../support/home_shell_harness.dart';
 import '../support/home_todos.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -15,6 +18,9 @@ import 'package:ubaa_ui/src/features/agenda/view.dart';
 import 'package:ubaa_ui/src/features/grades/detail_view.dart'
     show GradesDetailView;
 import 'package:ubaa_ui/src/shared/dialogs/sheet.dart' show UiSheetBody;
+import 'package:ubaa_ui/src/shared/tab_navigation.dart'
+    show CompactNavigationBar;
+
 import '../support/navigation.dart' show openUtility;
 
 void main() {
@@ -78,6 +84,29 @@ void main() {
       expect(queries.first.week, navigation.week);
     });
   }
+  testWidgets('周表组件直接打开指定学期和周次，不重新按日期选周', (tester) async {
+    final queries = <FeatureQuery>[];
+    await mount(tester, queries: queries);
+    for (final (term, week) in [('20261', 6), ('20252', 3)]) {
+      final target = parseWidgetLaunch(
+        'ubaa://widget/open?owner=fixture&target=schedule&term=$term&week=$week',
+        owner: 'fixture',
+      );
+      expect(target, isNotNull);
+      await tester
+          .state<WidgetNavigationState>(find.byType(UbaaMainShell))
+          .openWidget(
+            target!,
+            (_) async => fail('精确周链接不应重新选择日期对应的学期'),
+            () => true,
+          );
+      // 查询替身只记录目标，不会更新课表加载状态。
+      await tester.pump();
+      expect(queries.last.term, term);
+      expect(queries.last.week, week);
+      expect(find.widgetWithText(AppBar, '课表'), findsOneWidget);
+    }
+  });
   testWidgets('组件日程日期只使用一次，切回日程时显示今天', (tester) async {
     await mount(tester, homeClock: Clock.fixed(DateTime.utc(2026, 11, 16, 1)));
     final shell = tester.state<WidgetNavigationState>(
@@ -202,13 +231,14 @@ void main() {
     expect(agenda.todos, false);
   });
   for (final inset in [24.0, 34.0, 48.0]) {
-    testWidgets('底栏完整避开 $inset 像素系统导航区', (tester) async {
-      tester.view.padding = FakeViewPadding(bottom: inset);
-      tester.view.viewPadding = FakeViewPadding(bottom: inset);
+    testWidgets('底栏完整避开 $inset 像素系统导航区且不叠加顶部状态栏高度', (tester) async {
+      tester.view.padding = FakeViewPadding(top: 48, bottom: inset);
+      tester.view.viewPadding = FakeViewPadding(top: 48, bottom: inset);
       addTearDown(tester.view.resetPadding);
       addTearDown(tester.view.resetViewPadding);
       await mount(tester);
       final bar = find.byType(NavigationBar);
+      final compact = find.byType(CompactNavigationBar);
       final safeBottom = 874 - inset;
       for (final destination in find.byType(NavigationDestination).evaluate()) {
         expect(
@@ -217,15 +247,16 @@ void main() {
         );
       }
       expect(tester.getSize(bar).height, 56 + inset);
+      expect(tester.getSize(compact).height, 8 + 56 + inset);
     });
   }
   // Home 指示条只占屏幕底部约 13 像素，底栏不必让出整个 34 像素安全区。
   testWidgets(
-    'iOS 底栏避开 Home 指示条但不让出整个安全区',
+    'iOS 底栏避开 Home 指示条但不让出整个安全区且不叠加顶部状态栏高度',
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     (tester) async {
-      tester.view.padding = const FakeViewPadding(bottom: 34);
-      tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+      tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+      tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
       addTearDown(tester.view.resetPadding);
       addTearDown(tester.view.resetViewPadding);
       await mount(tester);
@@ -236,6 +267,10 @@ void main() {
         );
       }
       expect(tester.getSize(find.byType(NavigationBar)).height, 56 + 20);
+      expect(
+        tester.getSize(find.byType(CompactNavigationBar)).height,
+        8 + 56 + 20,
+      );
     },
   );
   testWidgets('已登录但日程服务未启用时提示存储条件并禁用新建', (tester) async {
@@ -273,7 +308,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find
-          .descendant(of: find.byType(AgendaView), matching: find.text('日程'))
+          .descendant(
+            of: find.byType(AgendaView),
+            matching: find.byKey(const ValueKey('agenda-range-picker')),
+          )
           .hitTestable(),
       findsOneWidget,
     );
@@ -333,24 +371,30 @@ void main() {
     expect(tester.widget<HomeView>(home).visible, isTrue);
     expect(TickerMode.of(tester.element(home)), isTrue);
   });
-  testWidgets('写入期间底栏与滑动均保留当前分组', (tester) async {
+  testWidgets('写入期间导航栏与外部组件入口均锁定在当前分组', (tester) async {
+    final writeGate = Completer<ActionResult>();
     await mount(
       tester,
       tab: UiDestination.study,
-      writeState: WriteState(
-        phase: WritePhase.committing,
-        intent: WriteIntent(
-          intentId: 'synthetic',
-          operation: WriteOperation.bykcSelectCourse,
-          targetSummary: '合成课程',
-          resolvedRoute: ConnectionMode.direct,
-          warnings: const [],
-          expiresAt: DateTime(2099),
-          requestDigest: 'synthetic',
+      onBykcCourseAction: (_, __) => writeGate.future,
+      bykcDetails: const [
+        FeatureDetail(
+          title: '合成博雅',
+          actions: [
+            BykcSelectAction(
+              courseId: 42,
+              eligibility: ActionEligibility.allowed,
+            ),
+          ],
         ),
-      ),
+      ],
     );
-    await tester.drag(find.byType(PageView), const Offset(-350, 0));
+    tester.view.physicalSize = const Size(900, 874);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Card, FeatureId.bykc.title));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, '选课'));
+    await tester.pump();
     await tester
         .state<WidgetNavigationState>(find.byType(UbaaMainShell))
         .openWidget(
@@ -358,16 +402,22 @@ void main() {
           (_) async => fail('写入期间不读取周索引'),
           () => true,
         );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byType(NavigationDestination).at(UiDestination.campus.index),
-    );
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, '学习'), findsOneWidget);
+    await tester.pump();
+    await tester.tap(find.byTooltip('校园'));
+    await tester.pump();
+    expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
     expect(
-      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
       UiDestination.study.index,
     );
+    writeGate.complete(
+      const ActionResult(
+        operation: WriteOperation.bykcSelectCourse,
+        success: true,
+        message: '已选课',
+      ),
+    );
+    await tester.pumpAndSettle();
   });
   testWidgets('换账号清除页面状态后，底栏与分页仍保持同一分组', (tester) async {
     await mount(tester);
@@ -436,23 +486,27 @@ void main() {
     expect(find.widgetWithText(AppBar, '校园'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('设置页把当前模式和其他模式的点击都交给宿主', (tester) async {
-    final changed = <RoutePolicy>[];
+  testWidgets('设置页移除路线选择并在诊断与排障提供重置网络连接与路由状态', (tester) async {
     await mount(
       tester,
       tab: UiDestination.settings,
-      onRoutePolicyChanged: changed.add,
+      onResetNetworkRouting: () async {},
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('route-policy-auto')));
-    await tester.tap(find.byKey(const ValueKey('route-policy-auto')));
-    await tester.pumpAndSettle();
-    expect(changed, [RoutePolicy.auto]);
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('route-policy-webvpn')),
+    expect(find.text('连接模式'), findsNothing);
+    expect(find.byKey(const ValueKey('route-policy-auto')), findsNothing);
+    expect(find.byKey(const ValueKey('route-policy-webvpn')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('settings-reset-network-routing')),
+      300,
+      scrollable: find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.byType(Scrollable),
+      ),
     );
-    await tester.tap(find.byKey(const ValueKey('route-policy-webvpn')));
-    await tester.pumpAndSettle();
-    expect(changed, [RoutePolicy.auto, RoutePolicy.webvpn]);
+    expect(
+      find.byKey(const ValueKey('settings-reset-network-routing')),
+      findsOneWidget,
+    );
   });
   testWidgets('少量查询条件按内容展开而不固定占据大半屏', (tester) async {
     await mount(tester, tab: UiDestination.study);
@@ -495,6 +549,67 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(NavigationRail), findsOneWidget);
   });
+
+  testWidgets('写入提交期间锁定系统返回和导航切换', (tester) async {
+    final writeGate = Completer<ActionResult>();
+    await mount(
+      tester,
+      tab: UiDestination.study,
+      onBykcCourseAction: (_, __) => writeGate.future,
+      bykcDetails: const [
+        FeatureDetail(
+          title: '合成博雅',
+          actions: [
+            BykcSelectAction(
+              courseId: 42,
+              eligibility: ActionEligibility.allowed,
+            ),
+          ],
+        ),
+      ],
+    );
+    tester.view.physicalSize = const Size(900, 874);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Card, FeatureId.bykc.title));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, '选课'));
+    await tester.pump();
+    final popScope = tester.widget<PopScope<void>>(
+      find.byType(PopScope<void>).first,
+    );
+    expect(popScope.canPop, isFalse);
+
+    await tester.tap(find.byTooltip('首页'));
+    await tester.pump();
+    expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
+    expect(find.byType(HomeView), findsNothing);
+    writeGate.complete(
+      const ActionResult(
+        operation: WriteOperation.bykcSelectCourse,
+        success: true,
+        message: '已选课',
+      ),
+    );
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('窄屏从二级页返回过程中二级页纵向位置与高度保持不变', (tester) async {
+    await mount(tester, tab: UiDestination.study);
+    await openGrade(tester);
+    final view = find.byType(GradesDetailView);
+    final beforeRect = tester.getRect(view);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final midRect = tester.getRect(view);
+    expect(midRect.top, beforeRect.top);
+    expect(midRect.bottom, beforeRect.bottom);
+    expect(midRect.height, beforeRect.height);
+
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+  });
 }
 
 Future<void> openGrade(WidgetTester tester) async {
@@ -508,12 +623,13 @@ Future<void> mount(
   WidgetTester tester, {
   UiDestination tab = UiDestination.home,
   String username = 'synthetic',
-  WriteState writeState = const WriteState.idle(),
   List<FeatureQuery>? queries,
   AgendaService? service,
   Clock? homeClock,
   HomeTodoReader? project,
-  ValueChanged<RoutePolicy>? onRoutePolicyChanged,
+  Future<ActionResult> Function(WriteOperation, int)? onBykcCourseAction,
+  Future<void> Function()? onResetNetworkRouting,
+  List<FeatureDetail>? bykcDetails,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(402, 874);
@@ -529,21 +645,21 @@ Future<void> mount(
           initialDestination: tab,
           agenda: AgendaAccess(service: service, term: ''),
           homeClock: homeClock,
-          writeState: writeState,
+          onBykcCourseAction: onBykcCourseAction,
+          onResetNetworkRouting: onResetNetworkRouting,
           snapshots: {
             for (final id in FeatureId.values)
               id: FeatureSnapshot(
                 feature: id,
                 status: FeatureLoadStatus.success,
-                resolvedRoute: ConnectionMode.direct,
-                details: [FeatureDetail(title: '合成${id.title}')],
+                details: id == FeatureId.bykc && bykcDetails != null
+                    ? bykcDetails
+                    : [FeatureDetail(title: '合成${id.title}')],
               ),
           },
-          activeRoutes: const [ConnectionMode.direct],
           onFeatureQuery: (_, query) async {
             queries?.add(query);
           },
-          onRoutePolicyChanged: onRoutePolicyChanged ?? (_) {},
         ),
       ),
     ),

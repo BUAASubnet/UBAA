@@ -187,10 +187,8 @@ void registerInspectionBackendTests() {
       (await backend.loadFeatureQuery(FeatureId.signin, completed)).isEmpty,
       isTrue,
     );
-    final intent = await backend.prepareSigninPerform(
-      courseId: 'signin-course',
-    );
-    await backend.commitWrite(intent.intentId);
+    final scan = await backend.handlePrepareSigninScan();
+    await scan.commit('raw-qr');
     expect(
       (await backend.loadFeatureQuery(FeatureId.signin, pending)).isEmpty,
       isTrue,
@@ -201,14 +199,13 @@ void registerInspectionBackendTests() {
     );
   });
 
-  test('巡检评教提交后待评清空且原路线回读显示已评', () async {
+  test('巡检评教提交后待评清空且刷新显示已评', () async {
     final backend = await ready();
     final before = await backend.loadFeature(FeatureId.evaluation);
     final target = before.details.single
         .action<EvaluationSubmitAction>()!
         .target!;
-    final intent = await backend.prepareEvaluationSubmitCourses([target]);
-    await backend.commitWrite(intent.intentId);
+    await backend.handleEvaluationSubmitCourses([target]);
     expect(
       (await backend.loadFeatureQuery(
         FeatureId.evaluation,
@@ -216,9 +213,7 @@ void registerInspectionBackendTests() {
       )).isEmpty,
       isTrue,
     );
-    final after = await backend.loadEvaluationOnRoute(
-      route: ConnectionMode.direct,
-    );
+    final after = await backend.loadFeature(FeatureId.evaluation);
     expect(
       after.details.single.fields.firstWhere((f) => f.label == '状态').value,
       '已评',

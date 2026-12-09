@@ -18,7 +18,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 
 目录树与组织约束见[代码与目录组织](../architecture/code-organization.md)和 [ADR 0006](../adr/0006-explicit-dart-modules.md)。
 
-`just module-check` 检查 library 聚合规模、part 归属和生产依赖方向，并检查从 `ubaa_app` 和 `ubaa_ui` 的生产库可达的依赖环。内部 Controller 操作使用 `@internal`，宿主须通过公共 API 调用。独立测试直接注册，原生入口必须登记到可执行清单。
+`just module-check` 检查 library 聚合规模、part 归属和生产依赖方向，并检查从 `ubaa_app` 和 `ubaa_ui` 的生产库可达的依赖环。`@internal` 只约束包外访问，宿主须通过 `AppSession`、`ResourceStore` 等公共 API 调用。独立测试直接注册，原生入口必须登记到可执行清单。
 
 ## 跨宿主边界
 
@@ -46,11 +46,11 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 | `ubaa_ohos` | `ubaa_host`、`ubaa_bindings`、`ubaa_platform`、三个 OHOS 插件 |
 | `ubaa_test_support` | `ubaa_app`、`ubaa_bindings`、`ubaa_domain`、`ubaa_platform`、`ubaa_ui` |
 
-课堂播放由宿主经领域接口注入 `ubaa_ui`。`ubaa_app` 经唯一的 `BridgeBackend` 使用 bindings。
+课堂播放由宿主经领域接口注入 `ubaa_ui`。`ubaa_app` 经抽象 `BridgeAdapter`（生产实现 `LiveBridgeAdapter`）使用单槽 `BridgeClient` bindings。
 
-- `ubaa_domain` 定义不可变的 `WriteState/WriteOutcome`。
-- `ubaa_app` 的 `WriteCoordinator` 是唯一的写入状态机，独占待确认意图、提交和失效状态；`WriteReceiptVerifier` 只编排只读核对和安全结果提示。
-- Host 注入状态和 prepare/cancel/confirm 三个命令。缺少任一命令或领域能力时，UI 关闭写入口。
+- `ubaa_domain` 定义不可变的领域展示、查询、结果与错误模型。
+- `ubaa_app` 通过 `AppSession` 与 `ResourceStore` 管理账号会话、槽位刷新与直调写入（已废除旧两阶段 `WriteCoordinator` / `WriteReceiptVerifier`）。
+- 不可逆写操作在 UI 层通过确认弹窗（`uiConfirmIrreversible`）与防重入标志保护后直调 `AppSession` → Bridge → Core `CommandExecutor` 单阶段执行；缺少能力或资格时，UI 关闭写入口。仅 iClass 扫码签到、杭州预约验证码、教学评教与日程云盘同步 4 项真实协议特例保留轻量协议句柄（云盘内部上传与 CLI 显式秒传亦保留协议级准备/提交步骤）。
 
 ### 合同版本
 
@@ -71,34 +71,31 @@ CLI 公开 envelope 的版本与本地持久化版本分别治理：
 | LibBook 预约记录 | 只通过可空整数 `status` 与 typed `cancelEligibility/cancelTarget` 开放取消，不恢复或从展示文案推导写资格。取消 action 的 `page/limit` 只绑定 fresh 同页 authority/readback，最终 wire 只发送 `{id}` |
 | Cgyy 时段 | 只通过可空整数 `reservationStatus`、typed `reservationEligibility/reservationTarget` 开放预约，不恢复 `isReservable`，不从状态文案反推资格 |
 | Cgyy 预约输入 | Flutter 只接收一至两个同站点、日期、空间和空间组、唯一且 raw ordinal 相邻的 action；App、Bridge 与 Core 在各自边界失败关闭 |
-| Cgyy 取消 | 只从 Core typed `cancelEligibility/cancelTarget` 构造 action，状态文本与时间字段只展示。最终 commit 的路线匹配与写发送在 Core 单次解析中原子完成；写后只在原路线消费本次列表/详情的 `cancelledTarget` 证明，不从全局 snapshot 或展示字段推断已取消 |
-| Evaluation | 只由 Core fresh 读取中 `allowed` 且完整一致的 typed target 形成 action，完整问卷 authority、题目和答案不跨 facade。批量提交按输入顺序返回四态逐项结果，unknown 后停止后续发送；任一结果或异常只允许在 intent 原路线回读一次，回读不升级 outcome，也不自动重发 |
+| Cgyy 取消 | 只从 Core typed `cancelEligibility/cancelTarget` 构造 action，状态文本与时间字段只展示。提交只在发前核对会话与目标，经 `retry::never()` 发送一次；成功后立即 `repo.invalidate` 并触发 `ResourceUpdated` 刷新 |
+| Evaluation | 只由 Core fresh 读取中 `allowed` 且完整一致的 typed target 形成 action，完整问卷 authority、题目和答案不跨 facade。批量提交按输入顺序返回四态逐项结果，unknown 后停止后续发送；批次存在已提交项、结果未知项或已发送后出错时，Core 发送 `ResourceNeedsRefresh` 提示宿主撤下旧写权限并只读刷新，绝不自动重发 |
 
 ## 写入与发布
 
 通用规则：
 
-- CLI 写操作默认拒绝，要求 `--confirm-write`。Flutter 使用 typed prepare → 一次性确认 → 单次 commit → 读取核对。
+- CLI 写操作默认拒绝，要求 `--confirm-write`。Flutter 在 UI 弹窗确认（`uiConfirmIrreversible`）与防重入保护后直调 Core `CommandExecutor` 单阶段执行，写后由 `repo.invalidate` 推进水位并触发静默刷新；无通用两阶段 `prepare/cancel/confirm` 与 `WriteReadback` 横幅。
 - Core 校验始终是最终权威。
-- 写请求可能到达上游后不自动重试；`outcome_unknown` 必须提示先读取核对。
+- 非幂等 POST 经 `retry::never()` 发送后禁止自动重试或跨路线切换；`outcome_unknown` 必须提示用户先核对状态。
 
 LibBook 预约：
 
 - 确定的业务拒绝保持 `success=false`。
-- 发送后的 `outcome_unknown` 保留 Core 的稳定 code/kind/安全 message，强制 `retryable=false`，触发一次预约记录刷新，不重放写请求。
+- 发送后超时或网络失败保留 Core 的稳定 code/kind/安全 message，强制 `retryable=false`，绝不重放写请求。
 
 LibBook 取消遵守相同的发送边界：
 
-- prepare 与 commit 都按 action 的同一页复核唯一 allowed 目标，最终 non-idempotent cancel 只发送一次。
-- authority 分页元数据必须完整且无冲突，公开结果只使用固定安全文案。
-- 成功或 unknown 后只刷新同一预约页，不用读取结果自动重放写入。
+- 最终 non-idempotent cancel 只发送一次，消费 fresh 同页 `cancelTarget` 并核对分页元数据。
 - 取消 authority 的列表错误不透传上游 message。Core 专用路径、CLI 和 Bridge 分别用固定文案做纵深收敛，普通只读列表的错误合同不变。
 
 Cgyy 预约：
 
-- prepare 与 commit 都 fresh 复核唯一 allowed target。
-- 验证码获取/校验最多重试三次，且必须在最终发送前结束；最终 reservation submit 只越过一次 non-idempotent 边界。
-- 确定成功至多附带安全收据；发送后的不确定结果统一为不可重试的 `outcome_unknown`。
+- 提交前复核唯一 allowed target（杭州场馆需先获取并提交滑块挑战）；最终 reservation submit 只越过一次 non-idempotent 边界。
+- 确定成功至多附带安全收据；发送后的不确定结果直接返回不可重试错误。
 - 公开写结果和错误不包含验证码、完整订单、上游 raw message 或个人信息。
 
 真实写入不属于普通测试或 CI，授权规则见 [来源对照与真实验证](commands.md#来源对照与真实验证)。无签名 Debug/HAP、Mock、golden、simulator 或 CI artifact 不能证明签名、安装、实体设备、硬件安全存储或正式发布。

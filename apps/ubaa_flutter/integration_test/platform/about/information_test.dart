@@ -1,4 +1,5 @@
 import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
 
 import 'dart:async';
@@ -40,6 +41,9 @@ Widget _app(PlatformAppInformation information) => UbaaFlutterApp(
   preferenceValues: acceptedPrivacyPreferences(),
   backend: CourseworkBackend()..signedIn = true,
   credentialVault: MemoryCredentialVault(),
+  localAccountStore: MemoryLocalAccountStore(
+    initialAccount: const LocalAccount(id: 'synthetic', username: 'synthetic'),
+  ),
   appInformation: information,
   initialDestination: UiDestination.study,
 );
@@ -127,7 +131,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('链接未能打开'), findsNothing);
         } else {
-          for (final link in AppLink.values) {
+          for (final link in AppLink.aboutLinks) {
             await tap(tester, find.text(link.label));
             if (state == 'open-error') {
               expect(find.text(link.url), findsOneWidget);
@@ -137,7 +141,7 @@ void main() {
               await tester.pumpAndSettle();
             }
           }
-          expect(info.links, AppLink.values);
+          expect(info.links, AppLink.aboutLinks);
           await leave(tester);
         }
         expect(find.widgetWithText(AppBar, '关于'), findsNothing);

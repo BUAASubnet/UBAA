@@ -270,13 +270,18 @@ fn 最终提交各类发送后失败均只发送一次并归一为结果未知()
     ] {
         let requests = run_write_failure_scenario(case, FailureStage::Final, reply, |result| {
             let error = result.expect_err("final 歧义不得确认提交成功");
-            assert_eq!(error.code, ErrorCode::OutcomeUnknown, "{case}");
-            assert_eq!(error.kind, ErrorKind::Upstream, "{case}");
+            if case == "transport" {
+                assert_eq!(error.code, ErrorCode::NetworkError, "{case}");
+                assert_eq!(error.kind, ErrorKind::Network, "{case}");
+            } else {
+                assert_eq!(error.code, ErrorCode::OutcomeUnknown, "{case}");
+                assert_eq!(error.kind, ErrorKind::Upstream, "{case}");
+                assert_eq!(
+                    error.message, "阳光打卡提交结果未知，请刷新概览和记录后核对",
+                    "{case}"
+                );
+            }
             assert!(!error.retryable, "{case}");
-            assert_eq!(
-                error.message, "阳光打卡提交结果未知，请刷新概览和记录后核对",
-                "{case}"
-            );
             assert!(!error.message.contains("secret"), "{case}");
         });
         assert_write_request_counts(&requests, 1, 1, case);

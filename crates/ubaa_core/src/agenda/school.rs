@@ -183,9 +183,14 @@ pub(super) fn signin(
         },
     );
     item.subtitle = "每日课程".into();
-    // 持久读永远没有新鲜操作资格；保留首页离线状态文案。
-    item.status_label = "状态待更新".into();
-    item.home_todo = v.sign_status == Some(0) && signin_in_window(&item.timing, now);
+    // 持久读不提供写资格；已签到结果单调可沿用，未签到保持待更新。
+    item.status_label = if v.sign_status == Some(1) {
+        "已签到"
+    } else {
+        "状态待更新"
+    }
+    .into();
+    item.home_todo = matches!(v.sign_status, Some(0 | 1)) && signin_in_window(&item.timing, now);
     Some(item)
 }
 

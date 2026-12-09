@@ -1,0 +1,80 @@
+{
+  "forms": [
+    {
+      "name": "home_card_up_next",
+      "displayName": "$string:home_card_up_next_display_name",
+      "description": "$string:home_card_up_next_desc",
+      "src": "./ets/homecard/pages/HomeCardUpNext.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDefault": true,
+      "updateEnabled": true,
+      "updateDuration": 1,
+      "defaultDimension": "2*2",
+      "supportDimensions": [
+        "2*2"
+      ]
+    },
+    {
+      "name": "home_card_today",
+      "displayName": "$string:home_card_today_display_name",
+      "description": "$string:home_card_today_desc",
+      "src": "./ets/homecard/pages/HomeCardToday.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDefault": false,
+      "updateEnabled": true,
+      "updateDuration": 1,
+      "defaultDimension": "2*4",
+      "supportDimensions": [
+        "2*4"
+      ]
+    },
+    {
+      "name": "home_card_todo",
+      "displayName": "$string:home_card_todo_display_name",
+      "description": "$string:home_card_todo_desc",
+      "src": "./ets/homecard/pages/HomeCardTodo.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDefault": false,
+      "updateEnabled": true,
+      "updateDuration": 1,
+      "defaultDimension": "2*4",
+      "supportDimensions": [
+        "2*4"
+      ]
+    },
+    {
+      "name": "home_card_week",
+      "displayName": "$string:home_card_week_display_name",
+      "description": "$string:home_card_week_desc",
+      "src": "./ets/homecard/pages/HomeCardWeek.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDefault": false,
+      "updateEnabled": true,
+      "updateDuration": 1,
+      "defaultDimension": "6*4",
+      "supportDimensions": [
+        "6*4"
+      ]
+    }
+  ]
+}

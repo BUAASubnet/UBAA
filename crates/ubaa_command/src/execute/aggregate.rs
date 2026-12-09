@@ -3,7 +3,7 @@
 use std::io::{BufRead, Write};
 
 use ubaa_core::facade::UbaaClient;
-use ubaa_core::facade::{DualLoginInput, LoginReadiness, RoutePolicy, SafeError, SecretValue};
+use ubaa_core::facade::{DualLoginInput, LoginReadiness, SafeError, SecretValue};
 use ubaa_core::facade::{Result, UbaaError};
 
 use crate::command::{AuthArgs, AuthCommand, Cli, Command, LoginArgs};
@@ -17,12 +17,11 @@ use crate::io::schema::{AggregateJsonEnvelope, CliFeature};
 
 pub(crate) async fn execute_login<R: BufRead, E: Write>(
     cli: Cli,
-    backend: &mut UbaaClient,
+    backend: &UbaaClient,
     input: &mut R,
     stderr: &mut E,
 ) -> AggregateResult {
     let json_mode = cli.json;
-    let route_policy = backend.default_route_policy();
     let Command::Auth(AuthArgs {
         command: AuthCommand::Login(arguments),
     }) = cli.command
@@ -51,7 +50,6 @@ pub(crate) async fn execute_login<R: BufRead, E: Write>(
     outcome.profile = outcome.profile.map(redacted_profile);
     AggregateResult::Auth {
         outcome: Box::new(outcome),
-        route_policy,
         registration,
     }
 }
@@ -109,7 +107,6 @@ pub(crate) fn read_dual_credentials<R: BufRead, E: Write>(
 fn render_dual_outcome<O: Write, E: Write>(
     json_mode: bool,
     outcome: ubaa_core::facade::LoginOutcome,
-    route_policy: RoutePolicy,
     stdout: &mut O,
     stderr: &mut E,
     registration: Option<std::result::Result<(), crate::agenda::LocalError>>,
@@ -124,8 +121,8 @@ fn render_dual_outcome<O: Write, E: Write>(
         );
     if json_mode {
         let envelope = match error {
-            Some(error) => AggregateJsonEnvelope::auth_failure(outcome, error, route_policy),
-            None => AggregateJsonEnvelope::auth_success(outcome, route_policy),
+            Some(error) => AggregateJsonEnvelope::auth_failure(outcome, error),
+            None => AggregateJsonEnvelope::auth_success(outcome),
         };
         let envelope = match envelope {
             Ok(envelope) => envelope,
@@ -233,12 +230,10 @@ fn render_aggregate_input_error<O: Write, E: Write>(
 pub(crate) enum AggregateResult {
     Auth {
         outcome: Box<ubaa_core::facade::LoginOutcome>,
-        route_policy: RoutePolicy,
         registration: Option<std::result::Result<(), crate::agenda::LocalError>>,
     },
     Logout {
         result: Result<()>,
-        route_policy: RoutePolicy,
     },
     Error(UbaaError),
 }
@@ -252,17 +247,13 @@ impl AggregateResult {
         match self {
             Self::Auth {
                 outcome,
-                route_policy,
                 registration,
-            } => render_dual_outcome(json, *outcome, route_policy, stdout, stderr, registration),
+            } => render_dual_outcome(json, *outcome, stdout, stderr, registration),
             Self::Error(error) => render_aggregate_input_error(json, error, stdout, stderr),
-            Self::Logout {
-                result,
-                route_policy,
-            } => match result {
+            Self::Logout { result } => match result {
                 Ok(()) => {
                     let result = if json {
-                        write_json(stdout, &AggregateJsonEnvelope::logout_success(route_policy))
+                        write_json(stdout, &AggregateJsonEnvelope::logout_success())
                     } else {
                         writeln!(stdout, "已退出登录。")
                     };
@@ -275,7 +266,7 @@ impl AggregateResult {
 }
 pub(crate) async fn execute_auth(
     cli: Cli,
-    backend: &mut UbaaClient,
+    backend: &UbaaClient,
     input: &mut impl BufRead,
 ) -> AggregateResult {
     match cli.command {
@@ -284,29 +275,21 @@ pub(crate) async fn execute_auth(
         }) => execute_login(cli, backend, input, &mut std::io::sink()).await,
         Command::Auth(AuthArgs {
             command: AuthCommand::Status,
-        }) => {
-            let route_policy = backend.default_route_policy();
-            match backend.auth_status().await {
-                Ok(mut outcome) => {
-                    outcome.profile = outcome.profile.map(redacted_profile);
-                    AggregateResult::Auth {
-                        outcome: Box::new(outcome),
-                        route_policy,
-                        registration: None,
-                    }
+        }) => match backend.auth_status().await {
+            Ok(mut outcome) => {
+                outcome.profile = outcome.profile.map(redacted_profile);
+                AggregateResult::Auth {
+                    outcome: Box::new(outcome),
+                    registration: None,
                 }
-                Err(error) => AggregateResult::Error(error),
             }
-        }
+            Err(error) => AggregateResult::Error(error),
+        },
         Command::Auth(AuthArgs {
             command: AuthCommand::Logout,
-        }) => {
-            let route_policy = backend.default_route_policy();
-            AggregateResult::Logout {
-                result: backend.logout().await,
-                route_policy,
-            }
-        }
+        }) => AggregateResult::Logout {
+            result: backend.logout().await,
+        },
         _ => AggregateResult::Error(invalid_input("聚合认证入口只接受 auth 命令")),
     }
 }

@@ -1,6 +1,6 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_app/src/contracts/backend.dart';
+import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
 part 'cache_failures.dart';
 part 'time.dart';
 
@@ -34,12 +34,6 @@ BridgeConnectionMode bridgeToBridgeConnectionMode(ConnectionMode mode) =>
       ConnectionMode.webvpn => BridgeConnectionMode.webVpn,
     };
 
-RoutePolicy bridgeToRoutePolicy(BridgeRoutePolicy policy) => switch (policy) {
-  BridgeRoutePolicy.auto => RoutePolicy.auto,
-  BridgeRoutePolicy.direct => RoutePolicy.direct,
-  BridgeRoutePolicy.webVpn => RoutePolicy.webvpn,
-};
-
 FeatureResult bridgeCountResult(
   int count,
   String unit, {
@@ -47,19 +41,70 @@ FeatureResult bridgeCountResult(
   FeaturePagination? pagination,
   FeatureOverview? overview,
   ConnectionMode? resolvedRoute,
+  DataEvidence? evidence,
 }) => count == 0
     ? FeatureResult.empty(
         resolvedRoute: resolvedRoute,
         pagination: pagination,
         overview: overview,
+        evidence: evidence,
       )
     : FeatureResult.success(
         summary: '$count$unit',
         overview: overview,
+        evidence: evidence,
         details: details,
         pagination: pagination,
         resolvedRoute: resolvedRoute,
       );
+
+FeatureResult bridgeOnlineRead(
+  FeatureResult result, {
+  required bool complete,
+  bool mixed = false,
+  String accountId = '',
+}) {
+  final evidence = DataEvidence(
+    accountId: accountId,
+    origin: mixed ? DataOrigin.mixed : DataOrigin.online,
+    fetchedAt: DateTime.now(),
+    complete: complete,
+    savedForOffline: false,
+  );
+  if (!complete) {
+    return FeatureResult.partial(
+      error:
+          result.error ??
+          const UiError(
+            code: UbaaErrorCode.upstreamUnavailable,
+            title: '读取不完整',
+            message: '学校只返回了部分数据。',
+            retryable: true,
+          ),
+      summary: result.summary,
+      overview: result.overview,
+      details: result.details,
+      resolvedRoute: result.resolvedRoute,
+      pagination: result.pagination,
+      evidence: evidence,
+    );
+  }
+  return result.isEmpty
+      ? FeatureResult.empty(
+          overview: result.overview,
+          resolvedRoute: result.resolvedRoute,
+          pagination: result.pagination,
+          evidence: evidence,
+        )
+      : FeatureResult.success(
+          summary: result.summary,
+          overview: result.overview,
+          details: result.details,
+          resolvedRoute: result.resolvedRoute,
+          pagination: result.pagination,
+          evidence: evidence,
+        );
+}
 
 FeaturePagination bridgePagination({
   required int page,
@@ -126,12 +171,6 @@ String bridgeDateOnly(DateTime value) {
   return '${value.year}-$month-$day';
 }
 
-BridgeRoutePolicy bridgeToBridgePolicy(RoutePolicy policy) => switch (policy) {
-  RoutePolicy.auto => BridgeRoutePolicy.auto,
-  RoutePolicy.direct => BridgeRoutePolicy.direct,
-  RoutePolicy.webvpn => BridgeRoutePolicy.webVpn,
-};
-
 String? bridgeNonBlank(String? value) {
   final trimmed = value?.trim();
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
@@ -181,10 +220,7 @@ UbaaErrorCode bridgeTypedErrorCode(BridgeErrorCode code) => switch (code) {
   BridgeErrorCode.parseError => UbaaErrorCode.parseError,
   BridgeErrorCode.internalError ||
   BridgeErrorCode.clientDisposed => UbaaErrorCode.internalError,
-  BridgeErrorCode.confirmationRequired => UbaaErrorCode.confirmationRequired,
-  BridgeErrorCode.intentExpired => UbaaErrorCode.intentExpired,
   BridgeErrorCode.operationConflict => UbaaErrorCode.operationConflict,
-  BridgeErrorCode.outcomeUnknown => UbaaErrorCode.outcomeUnknown,
   BridgeErrorCode.updateRequired => UbaaErrorCode.updateRequired,
 };
 

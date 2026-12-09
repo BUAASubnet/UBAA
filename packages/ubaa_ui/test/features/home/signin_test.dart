@@ -235,6 +235,57 @@ void main() {
       expect(state.commits, 0);
     });
   });
+
+  testWidgets('冷启动缓存的已签到每日课程卡片展示已签到且不显示未启用上课按钮，点击可刷新', (tester) async {
+    await withClock(_inWindow, () async {
+      var refreshes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomeHarness(
+              user: null,
+              visible: true,
+              cacheEpoch: 0,
+              homeClock: _inWindow,
+              snapshots: {
+                for (final feature in FeatureId.values)
+                  feature: FeatureSnapshot(
+                    feature: feature,
+                    status: FeatureLoadStatus.empty,
+                  ),
+              },
+              onProjectTodos: (request) async => HomeTodoProjection([
+                HomeTodo(
+                  id: 'signin:cached-signed',
+                  feature: FeatureId.signin,
+                  title: '国家安全（5）',
+                  subtitle: '每日课程',
+                  statusLabel: '已签到',
+                  timeLabel: '14:00–15:35',
+                  sortTime: request.now,
+                ),
+              ]),
+              onFeatureTap: (_) {},
+              onTodoTap: (_) {},
+              onRefresh: () async {},
+              onRetryFeature: (feature) async {
+                if (feature == FeatureId.signin) refreshes++;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('已签到'), findsOneWidget);
+      expect(_button, findsNothing);
+      expect(_qrButton, findsNothing);
+
+      await tester.tap(find.text('国家安全（5）'));
+      await tester.pumpAndSettle();
+      expect(refreshes, 1);
+    });
+  });
 }
 
 class Scenario {
@@ -287,7 +338,6 @@ Future<Scenario> mount(
         builder: (_, rebuild) => coordinatedShell(
           user: const UserSummary(username: 'synthetic'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.direct,
           onRefresh: () async {},
           onRetryFeature: (feature) async {
             state.refreshes++;
@@ -328,14 +378,8 @@ Future<Scenario> mount(
                   }
                   return signed;
                 },
-          onWritePrepareAttempt: (_) => state.prepares++,
-          onCommitWrite: (_) async {
-            state.commits++;
-            throw StateError('二维码流程不得提交写入');
-          },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     ),

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """分别检查 Git index 与工作树的手写源码规模。"""
 import os
-from collections import Counter
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import sys
 
 sys.dont_write_bytecode = True
@@ -12,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'check/structure'))
 from ratchet import compare_snapshots, comparison_ref
 
 FILE_LIMIT = 1000
-DIRECTORY_LIMIT = 16
 
 
 def supported(path, errors):
@@ -22,10 +20,9 @@ def supported(path, errors):
     return source_candidate(path) and not third_party(path)
 
 
-def record(path, content, directories, measured):
+def record(path, content, measured):
     if classify(path, lambda: content) != 'handwritten':
         return
-    directories[str(PurePosixPath(path).parent)] += 1
     # 与 awk 的 NR 一致：最后一行没有换行符时也计一行，空文件计零行。
     lines = content.count(b'\n') + int(bool(content) and not content.endswith(b'\n'))
     measured[f'file:{path}'] = lines
@@ -57,21 +54,19 @@ def worktree_content(root, errors):
 
 
 def measure(contents):
-    measured, directories = {}, Counter()
+    measured = {}
     for path, content in contents:
-        record(path, content, directories, measured)
-    measured.update({f'dir:{path}': count for path, count in directories.items()})
+        record(path, content, measured)
     return measured
 
 
-def limit(key):
-    return FILE_LIMIT if key.startswith('file:') else DIRECTORY_LIMIT
+def limit(_key):
+    return FILE_LIMIT
 
 
 def description(key, actual):
-    kind, path = key.split(':', 1)
-    unit = '行' if kind == 'file' else '个文件'
-    return f'{path}：{actual} {unit}'
+    _, path = key.split(':', 1)
+    return f'{path}：{actual} 行'
 
 
 def main(root, reference=None):

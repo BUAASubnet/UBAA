@@ -38,6 +38,7 @@ class Backend extends MemoryAgenda implements AgendaSyncBackend {
   Future<AgendaSyncReport> Function()? push;
   AgendaFailure? creationFailure;
   Object? pullError;
+  Object? createError;
   AgendaSyncReport result = done;
   @override
   Future<void> openAccount(String id) async {
@@ -64,6 +65,9 @@ class Backend extends MemoryAgenda implements AgendaSyncBackend {
     if (calls.length == 1 && first != null) return first!.future;
     if (action == AgendaSyncAction.push && push != null) return push!();
     if (action == AgendaSyncAction.pull && pullError != null) throw pullError!;
+    if (action == AgendaSyncAction.createConfirmed && createError != null) {
+      throw createError!;
+    }
     return result;
   }
 }
@@ -265,25 +269,6 @@ void main() {
       isEmpty,
     );
   });
-  testWidgets('有效路线变化撤销旧创建确认', (tester) async {
-    size(tester);
-    final backend = Backend()..result = needsCreation;
-    final service = AgendaService(backend);
-    await service.openAccount('fixture-a');
-    await tester.pumpWidget(app(service));
-    await tester.pumpAndSettle();
-    await openAgendaDataSheet(tester);
-    await tester.tap(find.widgetWithText(FilledButton, '创建云端日程'));
-    await tester.pumpAndSettle();
-    expect(find.text('确认创建'), findsOneWidget);
-    await tester.pumpWidget(app(service, route: ConnectionMode.webvpn));
-    await tester.pumpAndSettle();
-    expect(find.text('确认创建'), findsNothing);
-    expect(backend.calls.map((call) => call.$2), [
-      AgendaSyncAction.pull,
-      AgendaSyncAction.pull,
-    ]);
-  });
   testWidgets('后台合并后回到保留状态的日程页应读取已落库的事项', (tester) async {
     size(tester);
     final backend = Backend()..first = Completer<AgendaSyncReport>();
@@ -349,4 +334,109 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.items.values.single.content.title, '未保存的合成草稿');
   });
+
+  testWidgets('点击启用同步后无论失败还是有新变更都不会触发多余的二次自动拉取', (tester) async {
+    size(tester);
+    final backend = Backend()
+      ..enabled = false
+      ..push = () async => throw StateError('启用同步网络超时');
+    final service = AgendaService(backend);
+    await service.openAccount('fixture-a');
+    var projection = 1;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, redraw) => view(
+              service,
+              projection: projection,
+              changed: () => redraw(() => projection++),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(backend.calls, isEmpty);
+    await openAgendaDataSheet(tester);
+    // 场景 A：启用确认后失败，enabled 虽已落库但不得触发第二次 pull。
+    backend.createError = StateError('启用同步网络超时');
+    await tester.tap(find.widgetWithText(FilledButton, '启用云端同步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '确认启用'));
+    await tester.pumpAndSettle();
+    expect(backend.calls.map((c) => c.$2), [AgendaSyncAction.createConfirmed]);
+
+    // 场景 B：重新以未启用状态打开并成功启用且带回远端变更，也不得再次 pull。
+    backend.calls.clear();
+    backend.enabled = false;
+    backend.createError = null;
+    backend.result = merged;
+    final nextService = AgendaService(backend);
+    await nextService.openAccount('fixture-b');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, redraw) => view(
+              nextService,
+              scope: 2,
+              projection: projection,
+              changed: () => redraw(() => projection++),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openAgendaDataSheet(tester);
+    await tester.tap(find.widgetWithText(FilledButton, '启用云端同步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '确认启用'));
+    await tester.pumpAndSettle();
+    expect(backend.calls.map((c) => c.$2), [AgendaSyncAction.createConfirmed]);
+    await tester.pumpWidget(const SizedBox());
+    await service.dispose();
+    await nextService.dispose();
+  });
+
+  testWidgets('同步运行期间展示当前阶段提示文案', (tester) async {
+    size(tester);
+    final gate = Completer<AgendaSyncReport>();
+    final backend = _PhaseBackend(gate)..enabled = false;
+    final service = AgendaService(backend);
+    await service.openAccount('fixture-a');
+    await tester.pumpWidget(app(service));
+    await tester.pumpAndSettle();
+    await openAgendaDataSheet(tester);
+    final future = service.sync(AgendaSyncAction.push, time);
+    await tester.pump();
+    backend.emitPhase?.call(AgendaSyncPhase.locating);
+    await tester.pump();
+    expect(find.text('正在检查云端目录'), findsOneWidget);
+    backend.emitPhase?.call(AgendaSyncPhase.uploading);
+    await tester.pump();
+    expect(find.text('正在上传本机日程'), findsOneWidget);
+    gate.complete(done);
+    await future;
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await service.dispose();
+  });
+}
+
+class _PhaseBackend extends Backend implements AgendaSyncProgressBackend {
+  _PhaseBackend(this.syncGate);
+  final Completer<AgendaSyncReport> syncGate;
+  void Function(AgendaSyncPhase phase)? emitPhase;
+
+  @override
+  AgendaSyncJob prepareSyncWithProgress(
+    AgendaSyncAction action,
+    AgendaTime now, {
+    void Function(AgendaSyncPhase phase)? onPhase,
+  }) {
+    emitPhase = onPhase;
+    return () => syncGate.future;
+  }
 }

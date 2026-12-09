@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 pub(super) struct PendingObjectUpload {
     pub(super) source: FileSnapshot,
+    binding: super::state::Binding,
     parent: Authority,
     name: String,
     base: Option<crate::domain::bhpan::BhpanFileVersion>,
@@ -25,11 +26,59 @@ impl Drop for PendingObjectUpload {
     }
 }
 impl UbaaClient {
-    /// 选择本机文件并准备普通或分片上传，开始写入前仍需消费确认。
+    /// 选择本机文件并执行上传（个人文档库优先尝试秒传，未命中回退普通或分片上传）。
     /// # Errors
-    /// 文件、目录授权、账号或路线变化时拒绝。
+    /// 文件、目录授权、账号、取消或路线变化时拒绝。
+    pub async fn bhpan_upload_file(
+        &self,
+        parent: &str,
+        source: impl Into<BhpanUploadSource>,
+        name: &str,
+        transfer: BhpanTransfer,
+    ) -> Result<BhpanWriteReceipt> {
+        let source = source.into();
+        source.verify_current()?;
+        let can_fast = self.lock_bhpan().item(parent).is_ok_and(|item| {
+            matches!(
+                item.root_kind,
+                crate::domain::bhpan::BhpanRootKind::Personal
+                    | crate::domain::bhpan::BhpanRootKind::All
+            ) && item.scope != crate::domain::bhpan::BhpanScope::Recycle
+        });
+        if can_fast {
+            let fast_res = self
+                .bhpan_prepare_fast_upload(parent, source.clone(), name, transfer.clone())
+                .await;
+            match fast_res {
+                Ok(prepared) => return self.bhpan_commit_write(&prepared.handle).await,
+                Err(error)
+                    if (matches!(
+                        error.code,
+                        crate::error::ErrorCode::PermissionDenied
+                            | crate::error::ErrorCode::ParseError
+                    ) || error.message == "秒传只支持个人文档库")
+                        && error.kind != crate::error::ErrorKind::Authentication
+                        && transfer.ensure_active().is_ok() =>
+                {
+                    // 云端无相同文件、非个人文档库或上游不支持预检时，重置进度并回退至普通/分片上传；
+                    // 本地文件变更或不可读（InvalidInput）必须立即终止，绝不回退或发起传输。
+                    transfer.reset_for_fallback();
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let prepared = self
+            .bhpan_prepare_upload(parent, source, name, transfer)
+            .await?;
+        self.bhpan_commit_write(&prepared.handle).await
+    }
+
+    /// 准备一次普通或分片云盘上传。
+    ///
+    /// # Errors
+    /// 目录无权上传、文件无效或预处理失败时返回错误。
     pub async fn bhpan_prepare_upload(
-        &mut self,
+        &self,
         parent: &str,
         source: impl Into<BhpanUploadSource>,
         name: &str,
@@ -38,7 +87,7 @@ impl UbaaClient {
         transfer.claim()?;
         self.bhpan_scope()?;
         super::write::name(name)?;
-        let parent = self.bhpan.item(parent)?;
+        let parent = self.lock_bhpan().item(parent)?;
         parent.folder()?;
         if parent.scope == crate::domain::bhpan::BhpanScope::Recycle {
             return Err(UbaaError::invalid_input("回收站不能上传文件"));
@@ -47,7 +96,7 @@ impl UbaaClient {
             .await
     }
     pub(super) async fn prepare_object_upload(
-        &mut self,
+        &self,
         parent: Authority,
         selection: BhpanUploadSource,
         name: &str,
@@ -61,13 +110,12 @@ impl UbaaClient {
             .map_err(|_| UbaaError::invalid_input("本机文件读取任务未完成"))??;
         self.bhpan_scope()?;
         transfer.ensure_active()?;
-        if self.bhpan.binding.as_ref() != Some(&binding) {
-            return Err(UbaaError::invalid_input("上传所属账号或路线已变化"));
-        }
+        let handle = uuid::Uuid::new_v4().to_string();
         transfer.set(BhpanTransferPhase::AwaitingConfirmation, 0, source.length);
         let description = format!("上传 {} 到 {}", name, parent.item.name);
         let upload = PendingObjectUpload {
             source,
+            binding: binding.clone(),
             parent,
             name: name.into(),
             transfer,
@@ -75,8 +123,11 @@ impl UbaaClient {
             uploaded: None,
             initial_rejection: false,
         };
-        let handle = uuid::Uuid::new_v4().to_string();
-        self.bhpan.pending.insert(
+        let mut bhpan = self.lock_bhpan();
+        if bhpan.binding.as_ref() != Some(&binding) {
+            return Err(UbaaError::invalid_input("上传所属账号或路线已变化"));
+        }
+        bhpan.pending.insert(
             handle.clone(),
             super::write::Mutation::object_upload(upload),
         );
@@ -87,7 +138,7 @@ impl UbaaClient {
         })
     }
     pub(super) async fn commit_object_upload(
-        &mut self,
+        &self,
         upload: Box<PendingObjectUpload>,
     ) -> Result<BhpanWriteReceipt> {
         let (result, _) = self.commit_object_upload_result(upload).await;
@@ -97,7 +148,7 @@ impl UbaaClient {
         })
     }
     pub(super) async fn commit_object_upload_result(
-        &mut self,
+        &self,
         mut upload: Box<PendingObjectUpload>,
     ) -> (Result<()>, Option<crate::domain::bhpan::BhpanFileVersion>) {
         let prepared = (|| {
@@ -107,23 +158,31 @@ impl UbaaClient {
         if let Err(error) = prepared {
             return (Err(error), None);
         }
+        let _gate = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Bhpan)
+            .lock()
+            .await;
+        let scope = self
+            .bhpan_scope()
+            .and_then(|()| self.guard_bhpan_read_binding(&upload.binding));
+        if let Err(error) = scope {
+            return (Err(error), None);
+        }
         let token = match &upload.parent.token {
             Some(token) => Ok(token.clone()),
-            None => self.bhpan_ready().await,
+            None => self
+                .bhpan_ready_bound_unlocked(Some(&upload.binding))
+                .await
+                .map(|(token, _)| token),
         };
         let token = match token {
             Ok(token) => token,
             Err(error) => return (Err(error), None),
         };
-        self.direct_runtime.begin_non_idempotent_operation();
-        let result = self.run_object_upload(&mut upload, &token).await;
-        let sent = self.direct_runtime.take_non_idempotent_boundary_crossed();
-        let uncertain = sent && !upload.initial_rejection;
-        let result = if result.is_err() && uncertain {
-            Err(wire::unknown())
-        } else {
-            result
-        };
+        let result = Box::pin(self.run_object_upload(&mut upload, &token)).await;
+        let oauth = upload.parent.token.is_none().then_some(&token);
+        let result = self.finish_bhpan_oauth_call(oauth, result);
         let version = upload.uploaded.as_ref().map(|(docid, rev)| {
             let mut authority = upload.parent.clone();
             authority.item.id.clone_from(docid);
@@ -139,8 +198,6 @@ impl UbaaClient {
         });
         let phase = if result.is_ok() {
             BhpanTransferPhase::Completed
-        } else if uncertain {
-            BhpanTransferPhase::OutcomeUnknown
         } else if upload.transfer.progress().phase == BhpanTransferPhase::Cancelled {
             BhpanTransferPhase::Cancelled
         } else {
@@ -150,10 +207,22 @@ impl UbaaClient {
         upload
             .transfer
             .set(phase, progress.bytes, upload.source.length);
+        if result.is_ok()
+            && let Ok(mutation_seq) =
+                self.repository
+                    .invalidate(ConnectionMode::Direct, &[], &[], &["bhpan"])
+        {
+            self.events.emit(crate::events::CoreEvent::ResourceUpdated {
+                scope_key: None,
+                resource: "bhpan".to_owned(),
+                mutation_seq,
+                batch_final: true,
+            });
+        }
         (result, version)
     }
     async fn run_object_upload(
-        &mut self,
+        &self,
         upload: &mut PendingObjectUpload,
         token: &SecretValue,
     ) -> Result<()> {
@@ -184,7 +253,7 @@ impl UbaaClient {
         Ok(())
     }
     async fn upload_objects(
-        &mut self,
+        &self,
         upload: &mut PendingObjectUpload,
         token: &SecretValue,
         body: Value,
@@ -194,7 +263,7 @@ impl UbaaClient {
             let mut body = body;
             body["client_mtime"] = json!(
                 u64::try_from(
-                    self.direct_runtime
+                    self.state_for(ConnectionMode::Direct)
                         .now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_err(|_| parse::invalid())?
@@ -270,16 +339,19 @@ impl UbaaClient {
             request.body = xml;
             let original = request.clone();
             let response = self
-                .direct_runtime
+                .runtime_for(ConnectionMode::Direct)
                 .object_upload(request, None, &upload.transfer, || upload.source.verify())
                 .await?;
-            object::success(&original, &response)?;
+            object::success(&original, &response).map_err(|mut err| {
+                err.retryable = false;
+                err
+            })?;
             (docid, rev)
         };
         Ok(result)
     }
     async fn upload_api(
-        &mut self,
+        &self,
         operation: &str,
         body: Value,
         token: &SecretValue,
@@ -295,10 +367,13 @@ impl UbaaClient {
             None,
         )?;
         let url = request.url.clone();
+        let mut rt = self.runtime_for(ConnectionMode::Direct);
+        rt.begin_non_idempotent_operation();
         let response = tokio::select! {
             biased;
             error=upload.transfer.cancelled()=>return Err(error),
-            result=self.direct_runtime.request_bearer_only_checked(request, true, |_| {
+            result=rt.request_bearer_only_checked(request, true, |_| {
+                self.check_bhpan_binding(&upload.binding)?;
                 upload.source.verify()?;
                 upload.transfer.ensure_active()
             })=>result?,
@@ -313,7 +388,7 @@ impl UbaaClient {
     }
 
     async fn upload_range(
-        &mut self,
+        &self,
         upload: &PendingObjectUpload,
         request: HttpRequest,
         offset: u64,
@@ -329,12 +404,16 @@ impl UbaaClient {
         let body = upload.source.range(offset, length)?;
         let original = request.clone();
         let response = self
-            .direct_runtime
+            .runtime_for(ConnectionMode::Direct)
             .object_upload(request, Some(body), &upload.transfer, || {
+                self.check_bhpan_binding(&upload.binding)?;
                 upload.source.verify()
             })
             .await?;
-        object::success(&original, &response)?;
+        object::success(&original, &response).map_err(|mut err| {
+            err.retryable = false;
+            err
+        })?;
         upload.source.verify()?;
         Ok(response)
     }

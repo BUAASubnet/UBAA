@@ -36,7 +36,7 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
     use ubaa_core::facade::AcademicQuery;
     let root = test_root("offline-academic");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -45,6 +45,7 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -78,25 +79,75 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
         assert!(result.save_error.is_none());
         results.push(result);
     }
+    for result in &results {
+        let record = cache
+            .read(&result.scope, result.fetched_at)
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.payload, result.data);
+        if matches!(
+            result.scope.query,
+            ubaa_core::facade::CacheQuery::Classrooms { .. }
+        ) {
+            let via_client = client
+                .read_cached_query(result.scope.query.clone())
+                .unwrap()
+                .expect(
+                    "UbaaClient::read_cached_query must return MemoryOnly Classrooms before reopen",
+                );
+            assert_eq!(via_client.payload, result.data);
+        }
+    }
     assert_academic_parameters(&requests.lock().unwrap());
     drop(cache);
     let before = requests.lock().unwrap().len();
+    verify_reopened_academic_cache(&root, &client, results);
+    assert_eq!(before, requests.lock().unwrap().len());
+    drop(client);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn verify_reopened_academic_cache(
+    root: &std::path::Path,
+    client: &UbaaClient,
+    results: Vec<ubaa_core::facade::OfflineRefresh<CachePayload>>,
+) {
     let reopened = OfflineCache::open(
-        &root,
+        root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
         CacheKey::new([9; 32]),
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&reopened).unwrap();
     for result in results {
+        let mut other = result.scope.clone();
+        other.route = ConnectionMode::WebVpn;
+        if matches!(
+            result.scope.query,
+            ubaa_core::facade::CacheQuery::Classrooms { .. }
+        ) {
+            assert!(
+                reopened
+                    .read(&result.scope, result.fetched_at)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(reopened.read(&other, result.fetched_at).unwrap().is_none());
+            assert!(
+                client
+                    .read_cached_query(result.scope.query)
+                    .unwrap()
+                    .is_none()
+            );
+            continue;
+        }
         let record = reopened
             .read(&result.scope, result.fetched_at)
             .unwrap()
             .unwrap();
         assert_eq!(record.payload, result.data);
-        let mut other = result.scope.clone();
-        other.route = ConnectionMode::WebVpn;
         assert_eq!(
             reopened
                 .read(&other, result.fetched_at)
@@ -106,16 +157,14 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
             result.data
         );
     }
-    assert_eq!(before, requests.lock().unwrap().len());
     drop(reopened);
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn online_today_is_saved_under_the_exact_sent_campus_date_and_reads_without_http() {
     let root = test_root("offline-today");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -124,6 +173,7 @@ fn online_today_is_saved_under_the_exact_sent_campus_date_and_reads_without_http
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -165,7 +215,7 @@ fn online_today_is_saved_under_the_exact_sent_campus_date_and_reads_without_http
 fn mismatched_account_never_reads_or_caches_school_business_data() {
     let root = test_root("offline-identity");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -197,7 +247,7 @@ fn mismatched_account_never_reads_or_caches_school_business_data() {
 fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
     let root = test_root("offline-judge");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -206,21 +256,19 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let result = runtime
-        .block_on(client.refresh_cached_judge(&cache, true))
-        .unwrap();
-    assert_eq!(result.data.len(), 1);
-    assert!(result.save_error.is_none());
-    assert_eq!(
-        result.scope.query,
-        ubaa_core::facade::CacheQuery::JudgeSummaries {
-            include_expired: true
-        }
-    );
+    let result = runtime.block_on(client.scan_judge(true, false)).unwrap();
+    assert_eq!(result.data.summaries.len(), 1);
+    let scope = ubaa_core::facade::CacheScope {
+        route: result.resolution.mode,
+        query: ubaa_core::facade::CacheQuery::JudgeSummaries {
+            include_expired: true,
+        },
+    };
     drop(cache);
     let cache = OfflineCache::open(
         &root,
@@ -230,13 +278,14 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
     assert_eq!(
         cache
-            .read(&result.scope, result.fetched_at)
+            .read(&scope, chrono::Utc::now().timestamp())
             .unwrap()
             .unwrap()
             .payload,
-        CachePayload::JudgeSummaries(result.data)
+        CachePayload::JudgeSummaries(result.data.summaries)
     );
     let other_scope = ubaa_core::facade::CacheScope {
         route: ConnectionMode::Direct,
@@ -246,7 +295,7 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
     };
     assert!(
         cache
-            .read(&other_scope, result.fetched_at)
+            .read(&other_scope, chrono::Utc::now().timestamp())
             .unwrap()
             .is_none()
     );
@@ -325,7 +374,7 @@ impl HttpTransport for LateCacheTransport {
                     })
                     .unwrap();
                 if matches!(self.change, LateCacheChange::NewerComplete) {
-                    repository
+                    let _ = repository
                         .publish(
                             &ticket,
                             CachePayload::Today(Vec::new()),
@@ -340,7 +389,7 @@ impl HttpTransport for LateCacheTransport {
     }
 }
 
-fn assert_late_cache_change_is_rejected(judge: bool, change: LateCacheChange) {
+fn assert_late_cache_change_is_rejected(change: LateCacheChange) {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_offline").unwrap();
     let cache = OfflineCache::open(
         &root,
@@ -350,30 +399,23 @@ fn assert_late_cache_change_is_rejected(judge: bool, change: LateCacheChange) {
         CacheLimits::default(),
     )
     .unwrap();
-    let mut client = cached_client_transport(
+    let client = cached_client_transport(
         &root,
         LateCacheTransport {
             inner: OfflineTransport(Arc::new(std::sync::Mutex::new(Vec::new()))),
             cache: cache.clone(),
             root: root.to_path_buf(),
             change,
-            judge,
+            judge: false,
         },
     );
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let error = if judge {
-        runtime
-            .block_on(client.refresh_cached_judge(&cache, true))
-            .map(|_| ())
-    } else {
-        runtime
-            .block_on(client.refresh_cached_today(&cache))
-            .map(|_| ())
-    }
-    .expect_err("退出或较新读取后，旧在线结果必须停止交付");
+    let error = runtime
+        .block_on(client.refresh_cached_today(&cache))
+        .expect_err("退出后，旧在线结果必须停止交付");
     let expected = match change {
         LateCacheChange::Logout => ubaa_core::facade::CacheError::Inactive,
         _ => ubaa_core::facade::CacheError::Superseded,
@@ -385,7 +427,7 @@ fn assert_late_cache_change_is_rejected(judge: bool, change: LateCacheChange) {
 
 #[test]
 fn 今日读取期间退出后拒绝迟到结果() {
-    assert_late_cache_change_is_rejected(false, LateCacheChange::Logout);
+    assert_late_cache_change_is_rejected(LateCacheChange::Logout);
 }
 
 fn assert_shared_today_recovery(change: LateCacheChange, expected_classes: usize) {
@@ -399,7 +441,7 @@ fn assert_shared_today_recovery(change: LateCacheChange, expected_classes: usize
     )
     .unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client_transport(
+    let client = cached_client_transport(
         &root,
         LateCacheTransport {
             inner: OfflineTransport(requests.clone()),
@@ -450,17 +492,12 @@ fn shared_profile_today_retries_only_local_save() {
 
 #[test]
 fn shared_profile_today_rejects_epoch_change_even_when_newer_read_exists() {
-    assert_late_cache_change_is_rejected(false, LateCacheChange::ClearThenNewerRead);
+    assert_late_cache_change_is_rejected(LateCacheChange::ClearThenNewerRead);
 }
 
 #[test]
-fn 希冀读取期间退出后拒绝迟到结果() {
-    assert_late_cache_change_is_rejected(true, LateCacheChange::Logout);
-}
-
-#[test]
-fn 希冀普通摘要被另一连接取代后只重试保存() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_offline").unwrap();
+fn 希冀读取期间退出后拒绝迟到写回与事件() {
+    let root = crate::test_tmp::test_temp_dir("judge-logout").unwrap();
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -469,44 +506,38 @@ fn 希冀普通摘要被另一连接取代后只重试保存() {
         CacheLimits::default(),
     )
     .unwrap();
-    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client_transport(
+    let client = cached_client_transport(
         &root,
         LateCacheTransport {
-            inner: OfflineTransport(requests.clone()),
+            inner: OfflineTransport(Arc::default()),
             cache: cache.clone(),
             root: root.to_path_buf(),
-            change: LateCacheChange::NewerRead,
+            change: LateCacheChange::Logout,
             judge: true,
         },
     );
+    client.bind_offline_cache(&cache).unwrap();
+    let mut events = client.subscribe_events();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let value = runtime
-        .block_on(client.refresh_cached_judge(&cache, true))
-        .unwrap();
-    assert_eq!(value.save_error, None);
-    assert_eq!(
-        cache
-            .read(&value.scope, value.fetched_at)
+    runtime.block_on(client.scan_judge(true, false)).unwrap();
+    while let Some(event) = events.try_recv() {
+        assert!(!matches!(
+            event,
+            ubaa_core::facade::CoreEvent::ResourceUpdated { .. }
+        ));
+    }
+    cache.activate().unwrap();
+    assert!(
+        client
+            .read_cached_query(ubaa_core::facade::CacheQuery::JudgeSummaries {
+                include_expired: true
+            })
             .unwrap()
-            .unwrap()
-            .payload,
-        CachePayload::JudgeSummaries(value.data)
+            .is_none()
     );
-    assert_eq!(
-        requests
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|req| req.url.ends_with("assignment/index.jsp"))
-            .count(),
-        1
-    );
-    drop((client, cache));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[derive(Clone)]
@@ -634,7 +665,7 @@ fn 学业失败保留原完整内容且完整空周才可替换() {
     )
     .unwrap();
     let mode = Arc::new(AtomicUsize::new(0));
-    let mut client = cached_client_transport(
+    let client = cached_client_transport(
         &root,
         ControlledAcademicTransport {
             inner: OfflineTransport(Arc::new(std::sync::Mutex::new(Vec::new()))),
@@ -697,7 +728,7 @@ fn 学业非法范围在认证前拒绝且错账号不读取业务() {
     use ubaa_core::facade::{AcademicQuery, CacheError};
     let root = test_root("offline-academic-guards");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -749,7 +780,7 @@ fn 学业非法范围在认证前拒绝且错账号不读取业务() {
 fn 学业缓存容量不足仍返回在线内容但不能宣称已保存() {
     use ubaa_core::facade::{AcademicQuery, CacheError};
     let root = test_root("offline-academic-capacity");
-    let mut client = cached_client(&root, Arc::new(std::sync::Mutex::new(Vec::new())));
+    let client = cached_client(&root, Arc::new(std::sync::Mutex::new(Vec::new())));
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",

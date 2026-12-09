@@ -39,6 +39,10 @@ fn store(f: &mut Fixture) -> AgendaStore {
         AgendaStore::open_shared(&f.root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", guard.clone())
             .unwrap();
     f.client.bind_shared_account(Some(guard));
+    // 共享账号绑定会撤销旧云盘资格，在新的账号代次中恢复夹具的已登录状态。
+    let mut bhpan = f.client.lock_bhpan();
+    bhpan.binding = Some(f.client.bhpan_binding());
+    bhpan.token = Some(SecretValue::new("personal-fixture"));
     store
 }
 fn entry(id: &str, name: &str, size: i64) -> serde_json::Value {
@@ -132,7 +136,7 @@ async fn 拉取已有快照合并日程并清理临时正文() {
     let mut service = AgendaSyncService::new(store.clone(), scratch.clone());
     let report = service
         .run(
-            &mut f.client,
+            &f.client,
             AgendaSyncAction::Pull,
             t("2026-11-05T03:00:00+08:00"),
         )
@@ -190,14 +194,20 @@ async fn 快照发布只新建独立文件并在最终登记后读取当前版�
         .unwrap()
         .push_back(ObjectStep::ok(length));
     f.end(b"{}");
-    locate(
-        &f,
-        &[entry(
-            "gns://fixture/created",
-            &name,
-            i64::try_from(length).unwrap(),
-        )],
-        &[],
+    f.transport.script.add(
+        HttpMethod::Get,
+        "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Ftarget/sub_objects?limit=1000",
+        None,
+        &serde_json::to_vec(&json!({
+            "dirs": [],
+            "files": [entry(
+                "gns://fixture/created",
+                &name,
+                i64::try_from(length).unwrap(),
+            )],
+            "next_marker": ""
+        }))
+        .unwrap(),
     );
     f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/metadata",Some(json!({"docid":"gns://fixture/created"})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","name":name,"size":length})).unwrap());
     f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/osdownload",Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","authtype":"QUERY_STRING"})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","name":name,"size":length,"authrequest":["GET",OBJECT,"Authorization: object-only"]})).unwrap());
@@ -210,7 +220,7 @@ async fn 快照发布只新建独立文件并在最终登记后读取当前版�
     let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
     let report = service
         .run(
-            &mut f.client,
+            &f.client,
             AgendaSyncAction::Push,
             t("2026-11-05T03:00:00+08:00"),
         )
@@ -247,7 +257,7 @@ async fn 同步目录中的子目录或非法快照名使整轮失败并保留�
         let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
         let report = service
             .run(
-                &mut f.client,
+                &f.client,
                 AgendaSyncAction::Pull,
                 t("2026-11-05T03:00:00+08:00"),
             )
@@ -258,5 +268,383 @@ async fn 同步目录中的子目录或非法快照名使整轮失败并保留�
         drop(service);
         drop(store);
         f.finish();
+    }
+}
+
+#[tokio::test]
+async fn 确认创建两级目录后直接复用句柄不再重复从根查找() {
+    let mut f = Fixture::new();
+    let store = store(&mut f);
+    store.create(event()).unwrap();
+    let sent = store.sync_snapshot().unwrap();
+    let identity = Publication {
+        publisher: sent.document().items[0].device_id,
+        sequence: 1,
+    };
+    let name = identity.file_name();
+    let body = identity.encode(sent.document()).unwrap();
+    let length = body.len() as u64;
+    // 初始探测：个人根存在，缺少 UBAA 与 agenda_snapshots。
+    f.transport.script.add(
+        HttpMethod::Get,
+        "/api/efast/v1/owned-doc-lib",
+        None,
+        r#"[{"id":"gns://fixture/root","name":"个人"}]"#.as_bytes(),
+    );
+    f.transport.script.add(
+        HttpMethod::Get,
+        "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Froot/sub_objects?limit=1000",
+        None,
+        br#"{"dirs":[],"files":[],"next_marker":""}"#,
+    );
+    // 连续创建两级目录后直接列举新建的 agenda_snapshots，不重查个人根和根目录。
+    f.transport.script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/dir/create",
+        Some(json!({"docid":"gns://fixture/root","name":"UBAA","ondup":1})),
+        br#"{"docid":"gns://fixture/ubaa"}"#,
+    );
+    f.transport.script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/dir/create",
+        Some(json!({"docid":"gns://fixture/ubaa","name":"agenda_snapshots","ondup":1})),
+        br#"{"docid":"gns://fixture/target"}"#,
+    );
+    f.transport.script.add(
+        HttpMethod::Get,
+        "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Ftarget/sub_objects?limit=1000",
+        None,
+        br#"{"dirs":[],"files":[],"next_marker":""}"#,
+    );
+    f.transport.script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/file/osbeginupload",
+        Some(json!({"docid":"gns://fixture/target","length":length,"name":name,"ondup":1})),
+        &serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","authrequest":["PUT",OBJECT,"Authorization: object-only"]})).unwrap(),
+    );
+    f.transport
+        .objects
+        .lock()
+        .unwrap()
+        .push_back(ObjectStep::ok(length));
+    f.end(b"{}");
+    f.transport.script.add(
+        HttpMethod::Get,
+        "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Ftarget/sub_objects?limit=1000",
+        None,
+        &serde_json::to_vec(&json!({
+            "dirs": [],
+            "files": [entry("gns://fixture/created", &name, i64::try_from(length).unwrap())],
+            "next_marker": ""
+        }))
+        .unwrap(),
+    );
+    f.transport.script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/file/metadata",
+        Some(json!({"docid":"gns://fixture/created"})),
+        &serde_json::to_vec(
+            &json!({"docid":"gns://fixture/created","rev":"upload-revision","name":name,"size":length}),
+        )
+        .unwrap(),
+    );
+    f.transport.script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/file/osdownload",
+        Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","authtype":"QUERY_STRING"})),
+        &serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","name":name,"size":length,"authrequest":["GET",OBJECT,"Authorization: object-only"]})).unwrap(),
+    );
+    f.transport.objects.lock().unwrap().push_back(ObjectStep {
+        status: 200,
+        etag: None,
+        length: None,
+        bytes: body,
+    });
+    let scope = f.client.agenda_sync_scope().unwrap();
+    let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
+    let report = service
+        .run_confirmed(&f.client, &scope, t("2026-11-05T03:00:00+08:00"))
+        .await
+        .unwrap();
+    assert_eq!(report.status, AgendaSyncStatus::UpToDate);
+    assert_eq!(report.pending_count, 0);
+    assert!(store.sync_enabled().unwrap());
+    assert_eq!(service.phase(), crate::facade::AgendaSyncPhase::Idle);
+    drop((service, store));
+    f.finish();
+}
+
+fn script_metadata(f: &Fixture, docid: &str, rev: &str, name: &str, size: u64) {
+    f.transport.script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/file/metadata",
+        Some(json!({"docid": docid})),
+        &serde_json::to_vec(&json!({"docid": docid, "rev": rev, "name": name, "size": size}))
+            .unwrap(),
+    );
+}
+
+fn script_download(f: &Fixture, docid: &str, rev: &str, name: &str, bytes: Vec<u8>) {
+    let size = bytes.len() as u64;
+    f.transport.script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/file/osdownload",
+        Some(json!({"docid": docid, "rev": rev, "authtype": "QUERY_STRING"})),
+        &serde_json::to_vec(&json!({
+            "docid": docid,
+            "rev": rev,
+            "name": name,
+            "size": size,
+            "authrequest": ["GET", OBJECT, "Authorization: object-only"]
+        }))
+        .unwrap(),
+    );
+    f.transport.objects.lock().unwrap().push_back(ObjectStep {
+        status: 200,
+        etag: None,
+        length: None,
+        bytes,
+    });
+}
+
+fn script_upload(f: &Fixture, docid: &str, name: &str, len: u64, end_body: &[u8]) {
+    f.transport.script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/file/osbeginupload",
+        Some(json!({"docid": "gns://fixture/target", "length": len, "name": name, "ondup": 1})),
+        &serde_json::to_vec(&json!({
+            "docid": docid,
+            "rev": "upload-revision",
+            "authrequest": ["PUT", OBJECT, "Authorization: object-only"]
+        }))
+        .unwrap(),
+    );
+    f.transport
+        .objects
+        .lock()
+        .unwrap()
+        .push_back(ObjectStep::ok(len));
+    f.transport.script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/file/osendupload",
+        Some(json!({"docid": docid, "rev": "upload-revision"})),
+        end_body,
+    );
+}
+
+fn script_target_sub_objects(f: &Fixture, files: &[serde_json::Value]) {
+    f.transport.script.add(
+        HttpMethod::Get,
+        "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Ftarget/sub_objects?limit=1000",
+        None,
+        &serde_json::to_vec(&json!({"dirs": [], "files": files, "next_marker": ""})).unwrap(),
+    );
+}
+
+#[tokio::test]
+async fn 上传后核对不重复请求未变化的其它设备元数据与正文() {
+    let mut f = Fixture::new();
+    let store = store(&mut f);
+    std::fs::create_dir(f.root.join("peer")).unwrap();
+    let peer_store =
+        AgendaStore::open(&f.root.join("peer"), "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").unwrap();
+    peer_store.create(event()).unwrap();
+    let peer_snapshot = peer_store.sync_snapshot().unwrap();
+    let peer_id = Publication {
+        publisher: peer_snapshot.document().items[0].device_id,
+        sequence: 1,
+    };
+    let peer_name = peer_id.file_name();
+    let peer_body = peer_id.encode(peer_snapshot.document()).unwrap();
+    let peer_len = peer_body.len() as u64;
+
+    store.create(event()).unwrap();
+    let own_snapshot = store.sync_snapshot().unwrap();
+    let own_id = Publication {
+        publisher: own_snapshot.document().items[0].device_id,
+        sequence: 1,
+    };
+    let own_name = own_id.file_name();
+    // 合并 peer_item 之后再上传时，上传文档包含 peer_item + own_item。
+    let merged_doc = peer_snapshot
+        .document()
+        .clone()
+        .merge(own_snapshot.document())
+        .unwrap();
+    let own_body = own_id.encode(&merged_doc).unwrap();
+    let own_len = own_body.len() as u64;
+
+    let peer_entry = entry(
+        "gns://fixture/peer",
+        &peer_name,
+        i64::try_from(peer_len).unwrap(),
+    );
+    locate(&f, std::slice::from_ref(&peer_entry), &[]);
+    script_metadata(&f, "gns://fixture/peer", "peer-r1", &peer_name, peer_len);
+    script_download(&f, "gns://fixture/peer", "peer-r1", &peer_name, peer_body);
+    script_upload(&f, "gns://fixture/created", &own_name, own_len, b"{}");
+    // 读回阶段：只列举一次目标目录，peer 不重拉 metadata 也不重下载。
+    script_target_sub_objects(
+        &f,
+        &[
+            peer_entry,
+            entry(
+                "gns://fixture/created",
+                &own_name,
+                i64::try_from(own_len).unwrap(),
+            ),
+        ],
+    );
+    script_metadata(
+        &f,
+        "gns://fixture/created",
+        "upload-revision",
+        &own_name,
+        own_len,
+    );
+    script_download(
+        &f,
+        "gns://fixture/created",
+        "upload-revision",
+        &own_name,
+        own_body,
+    );
+    let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
+    let report = service
+        .run(
+            &f.client,
+            AgendaSyncAction::Push,
+            t("2026-11-05T03:00:00+08:00"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(report.status, AgendaSyncStatus::UpToDate);
+    assert_eq!(report.pending_count, 0);
+    drop((service, peer_store, store));
+    f.finish();
+}
+
+#[tokio::test]
+async fn 确认上传后只将超出保留上限的本设备旧快照移入回收站且清理失败不影响同步() {
+    let mut f = Fixture::new();
+    let store = store(&mut f);
+    let peer_pub = Publication {
+        publisher: uuid::Uuid::from_u128(u128::MAX),
+        sequence: 1,
+    };
+    let peer_name = peer_pub.file_name();
+    let peer_body = peer_pub
+        .encode(&crate::agenda::sync::AgendaSyncDocument::default())
+        .unwrap();
+    let peer_len = peer_body.len() as u64;
+    let peer_entry = entry(
+        "gns://fixture/peer-1",
+        &peer_name,
+        i64::try_from(peer_len).unwrap(),
+    );
+    let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
+    let mut uploaded_entries: Vec<(u64, serde_json::Value, Vec<u8>)> = Vec::new();
+    for seq in 1..=5u64 {
+        store.create(event()).unwrap();
+        let snap = store.sync_snapshot().unwrap();
+        let own_pub = Publication {
+            publisher: snap.document().items[0].device_id,
+            sequence: seq,
+        };
+        let seq_name = own_pub.file_name();
+        let seq_body = own_pub.encode(snap.document()).unwrap();
+        let seq_len = seq_body.len() as u64;
+        let docid = format!("gns://fixture/own-{seq}");
+
+        let mut before_files: Vec<_> = uploaded_entries
+            .iter()
+            .map(|(_, entry, _)| entry.clone())
+            .collect();
+        before_files.push(peer_entry.clone());
+        locate(&f, &before_files, &[]);
+        // locate() 按 publisher 降序调用 file/metadata：peer_pub (u128::MAX) 在前，own_pub 在后。
+        script_metadata(&f, "gns://fixture/peer-1", "peer-r1", &peer_name, peer_len);
+        if let Some((prev_seq, _, prev_body)) = uploaded_entries.last() {
+            let prev_docid = format!("gns://fixture/own-{prev_seq}");
+            let prev_name = Publication {
+                publisher: own_pub.publisher,
+                sequence: *prev_seq,
+            }
+            .file_name();
+            let prev_rev = format!("own-r{prev_seq}");
+            script_metadata(
+                &f,
+                &prev_docid,
+                &prev_rev,
+                &prev_name,
+                prev_body.len() as u64,
+            );
+            // read_all() 按 publisher 升序下载：own_pub 在前，peer_pub 在后。
+            script_download(&f, &prev_docid, &prev_rev, &prev_name, prev_body.clone());
+        }
+        script_download(
+            &f,
+            "gns://fixture/peer-1",
+            "peer-r1",
+            &peer_name,
+            peer_body.clone(),
+        );
+        script_upload(&f, &docid, &seq_name, seq_len, b"{}");
+
+        uploaded_entries.push((
+            seq,
+            entry(&docid, &seq_name, i64::try_from(seq_len).unwrap()),
+            seq_body.clone(),
+        ));
+        let mut after_files: Vec<_> = uploaded_entries
+            .iter()
+            .map(|(_, entry, _)| entry.clone())
+            .collect();
+        after_files.push(peer_entry.clone());
+        script_target_sub_objects(&f, &after_files);
+        script_metadata(&f, &docid, "upload-revision", &seq_name, seq_len);
+        script_download(&f, &docid, "upload-revision", &seq_name, seq_body);
+        script_retention_cleanup(&f, seq);
+
+        let report = service
+            .run(
+                &f.client,
+                AgendaSyncAction::Push,
+                t("2026-11-05T03:00:00+08:00"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(report.status, AgendaSyncStatus::UpToDate);
+        assert_eq!(report.pending_count, 0);
+    }
+    drop((service, store));
+    f.finish();
+}
+
+fn script_retention_cleanup(f: &Fixture, seq: u64) {
+    if seq == 4 {
+        // 保留 4, 3, 2；尝试清理 1，故意让它失败以保留到 seq 5 验证。
+        f.transport.script.add(
+            HttpMethod::Post,
+            "/api/efast/v1/file/delete",
+            Some(json!({"docid": "gns://fixture/own-1"})),
+            b"{}",
+        );
+        f.transport.script.status(500);
+    } else if seq == 5 {
+        // 保留 5, 4, 3；清理 2 成功，1 失败，仍保留整个同步为 UpToDate。
+        f.transport.script.add(
+            HttpMethod::Post,
+            "/api/efast/v1/file/delete",
+            Some(json!({"docid": "gns://fixture/own-2"})),
+            b"{}",
+        );
+        f.transport.script.add(
+            HttpMethod::Post,
+            "/api/efast/v1/file/delete",
+            Some(json!({"docid": "gns://fixture/own-1"})),
+            b"{}",
+        );
+        f.transport.script.status(500);
     }
 }

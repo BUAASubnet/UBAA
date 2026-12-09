@@ -285,8 +285,13 @@ fn malformed_post_boundary_responses_are_outcome_unknown_and_not_retried() {
         let (mut client, root) = client_for(name, scenario.clone());
         let error = runtime()
             .block_on(client.signin_perform(SCHEDULE_ID))
-            .expect_err("越过发送边界后的畸形结果必须为未知");
-        assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+            .expect_err("越过发送边界后的畸形或传输失败不可重试");
+        let expected_code = if name == "transport" {
+            ErrorCode::NetworkError
+        } else {
+            ErrorCode::OutcomeUnknown
+        };
+        assert_eq!(error.code, expected_code);
         assert!(!error.retryable);
         assert_eq!(scenario.write_count(), 1, "写请求不得自动重放");
         cleanup(root);
@@ -344,7 +349,7 @@ fn ubaa_client_post_send_session_change_preserves_business_false_and_unknown() {
         let scenario = Scenario::new([today_row(SCHEDULE_ID, "signStatus", "0")])
             .with_submit(Submit::Response(200, response.into()));
         let unused = Scenario::new(Vec::<String>::new());
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             PostSendMutationTransport {
                 inner: scenario.clone(),
                 mutation: SessionMutation::Dual(store.clone()),

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -13,6 +14,7 @@ import '../../shared/layout/page_transition.dart'
 import '../../theme.dart';
 import '../../write_callbacks.dart' show LibraryLoanRenewStarter;
 import '../about.dart';
+import 'bottom_bar.dart' show uiShellBottomBarHeight;
 import 'content.dart' show uiShellPane;
 import 'header.dart' show UiShellHeaderSpec;
 
@@ -45,16 +47,9 @@ class UiFeatureStackSpec {
 }
 
 class UiLibraryLoansConfig {
-  const UiLibraryLoansConfig({
-    required this.read,
-    required this.pending,
-    required this.recheck,
-    required this.renew,
-  });
+  const UiLibraryLoansConfig({required this.read, required this.renew});
 
   final LibraryLoansReader? read;
-  final Set<String> pending;
-  final LibraryLoanRenewStarter? recheck;
   final LibraryLoanRenewStarter? renew;
 }
 
@@ -83,6 +78,7 @@ class UiShellLayers extends StatelessWidget {
     required this.root,
     this.ephemeral,
     this.ephemeralKey,
+    this.ephemeralInnerBack,
     required this.featureStack,
     this.onEdgeSwipeBack,
     this.createButton,
@@ -97,6 +93,8 @@ class UiShellLayers extends StatelessWidget {
   final UiShellPaneSpec root;
   final UiShellPaneSpec? ephemeral;
   final Object? ephemeralKey;
+  final ({Listenable listenable, bool Function() isBlocked})?
+  ephemeralInnerBack;
   final UiFeatureStackSpec featureStack;
   final VoidCallback? onEdgeSwipeBack;
   final Widget? createButton;
@@ -119,14 +117,31 @@ class UiShellLayers extends StatelessWidget {
             enabled: featureStack.openedFeature == item,
             child: TooltipVisibility(
               visible: featureStack.openedFeature == item,
-              child: featureStack.buildFeaturePage(item),
+              child: ValueListenableBuilder<int>(
+                valueListenable: featureStack.depthRevision,
+                child: featureStack.buildFeaturePage(item),
+                builder: (context, _, child) {
+                  final active = featureStack.openedFeature == item;
+                  final d = featureStack.readDepths[item] ?? 1;
+                  return UiPageTransition(
+                    pageKey: d,
+                    order: d,
+                    active: active,
+                    onBack:
+                        header.touchRefresh &&
+                            active &&
+                            d > 1 &&
+                            !featureStack.writeBusy
+                        ? featureStack.goBack
+                        : null,
+                    child: child!,
+                  );
+                },
+              ),
             ),
           ),
       ],
     );
-    final initialDepth = feature != null
-        ? (featureStack.readDepths[feature] ?? 1)
-        : 1;
     return uiShellPane(
       maxWidth: UbaaTheme.pageMaxWidth,
       wide: wide,
@@ -138,27 +153,82 @@ class UiShellLayers extends StatelessWidget {
         rootTitle: '',
         refreshAction: featureStack.onRefreshFeature,
       ),
-      body: ValueListenableBuilder<int>(
-        valueListenable: featureStack.depthRevision,
-        child: stackChild,
-        builder: (context, _, child) {
-          final d = feature != null
-              ? (featureStack.readDepths[feature] ?? 1)
-              : initialDepth;
-          return UiPageTransition(
-            pageKey: (feature, d),
-            order: d,
-            onBack:
-                header.touchRefresh &&
-                    featureStack.openedFeature != null &&
-                    d > 1 &&
-                    !featureStack.writeBusy
-                ? featureStack.goBack
-                : null,
-            child: child!,
-          );
-        },
-      ),
+      body: stackChild,
+    );
+  }
+
+  ({Listenable? listenable, bool Function()? canBack}) _edgeBackGate() {
+    final feature = featureStack.openedFeature;
+    if (feature != null) {
+      return (
+        listenable: featureStack.depthRevision,
+        canBack: () => (featureStack.readDepths[feature] ?? 1) <= 1,
+      );
+    }
+    if (ephemeralInnerBack case final inner?) {
+      return (listenable: inner.listenable, canBack: () => !inner.isBlocked());
+    }
+    return (listenable: null, canBack: null);
+  }
+
+  Widget _buildLayerBody(
+    BuildContext context, {
+    required MediaQueryData outerMedia,
+    required Widget rootPane,
+    required bool showBottomBar,
+    required Widget? ephemeralPane,
+  }) {
+    final gate = _edgeBackGate();
+    return Builder(
+      builder: (bodyContext) {
+        final bodyMedia = MediaQuery.of(bodyContext);
+        final restoredBottom = math.max(
+          0.0,
+          outerMedia.padding.bottom - outerMedia.viewInsets.bottom,
+        );
+        final restoredMedia = bodyMedia.copyWith(
+          padding: bodyMedia.padding.copyWith(bottom: restoredBottom),
+        );
+        final rootLayer = Column(
+          children: [
+            Expanded(
+              child: MediaQuery(
+                data: restoredMedia.removePadding(removeBottom: showBottomBar),
+                child: TickerMode(enabled: !secondaryOpen, child: rootPane),
+              ),
+            ),
+            if (showBottomBar)
+              MediaQuery(
+                data: restoredMedia.removePadding(removeTop: true),
+                child: bottomBar!,
+              )
+            else
+              const SizedBox.shrink(),
+          ],
+        );
+        return MediaQuery(
+          data: restoredMedia,
+          child: Row(
+            children: <Widget>[
+              if (wide) rail else const SizedBox.shrink(),
+              Expanded(
+                key: const ValueKey<String>('feature-pages'),
+                child: UiSecondaryRouteLayer(
+                  root: rootLayer,
+                  secondary: ephemeralPane,
+                  secondaryKey: ephemeralKey,
+                  persistentSecondary: _buildFeaturePane(context),
+                  persistentActive: featureStack.openedFeature != null,
+                  resetEpoch: resetEpoch,
+                  canBackListenable: gate.listenable,
+                  canBack: gate.canBack,
+                  onBack: onEdgeSwipeBack,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -195,26 +265,25 @@ class UiShellLayers extends StatelessWidget {
             ),
             body: ephemeralSpec.body,
           );
+    final outerMedia = MediaQuery.of(context);
+    final showBottomBar = !wide && bottomBar != null;
     return Scaffold(
+      extendBody: true,
       floatingActionButton: createButton,
-      body: Row(
-        children: <Widget>[
-          if (wide) rail else const SizedBox.shrink(),
-          Expanded(
-            key: const ValueKey<String>('feature-pages'),
-            child: UiSecondaryRouteLayer(
-              root: rootPane,
-              secondary: ephemeralPane,
-              secondaryKey: ephemeralKey,
-              persistentSecondary: _buildFeaturePane(context),
-              persistentActive: featureStack.openedFeature != null,
-              resetEpoch: resetEpoch,
-              onBack: onEdgeSwipeBack,
-            ),
-          ),
-        ],
+      body: _buildLayerBody(
+        context,
+        outerMedia: outerMedia,
+        rootPane: rootPane,
+        showBottomBar: showBottomBar,
+        ephemeralPane: ephemeralPane,
       ),
-      bottomNavigationBar: wide || secondaryOpen ? null : bottomBar,
+      bottomNavigationBar: !wide && !secondaryOpen && bottomBar != null
+          ? IgnorePointer(
+              child: ExcludeSemantics(
+                child: SizedBox(height: uiShellBottomBarHeight(context)),
+              ),
+            )
+          : null,
     );
   }
 }
@@ -279,8 +348,6 @@ class UiShellUtilityBody extends StatelessWidget {
     '当前借阅' when libraryLoans.read != null => LibraryLoansView(
       key: ValueKey(scopeKey),
       read: libraryLoans.read!,
-      pending: libraryLoans.pending,
-      recheck: libraryLoans.recheck,
       renew: libraryLoans.renew,
     ),
     '关于' => AboutView(loadVersion: onLoadAppVersion, openLink: onOpenAppLink),

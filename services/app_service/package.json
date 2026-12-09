@@ -14,16 +14,16 @@
     "check": "npm run format:check && npm run build && npm run typecheck && npm test"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "esbuild": "0.28.2",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "typescript": "7.0.2",
-    "vitest": "5.1.0",
-    "@types/pg": "8.15.6"
+    "vitest": "5.1.2",
+    "@types/pg": "8.23.1"
   },
   "dependencies": {
-    "pg": "8.16.3"
+    "pg": "8.23.1"
   }
 }

@@ -42,7 +42,7 @@ async function scheduled(instant: string) {
     cron: "0 19 * * *",
   });
   const handler = worker;
-  if (!handler.scheduled) throw new Error("Worker 未接线定时汇总");
+  if (!handler.scheduled) throw new Error("应用服务未接线定时汇总");
   await handler.scheduled(controller, env);
 }
 

@@ -1,212 +1,109 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_ui/src/features/agenda/view.dart';
 
 import '../../support/host_harness.dart';
 
 void main() {
-  for (final route in ConnectionMode.values) {
-    testWidgets('登录后直接进入日程，$route学校刷新覆盖全部来源及完整周表', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1000, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final backend = _SchoolBackend(route);
-      await tester.pumpWidget(
-        buildTestHost(
-          backend: backend,
-          initialDestination: UiDestination.agenda,
-        ),
-      );
-      await tester.pumpAndSettle();
-      final login = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
-      login.onUsernameChanged('synthetic-school');
-      login.onPasswordChanged('synthetic-password');
-      login.onSubmit();
-      await tester.pumpAndSettle();
-      expect(backend.signedIn, isTrue);
-      expect(find.byType(UbaaMainShell), findsOneWidget);
-      expect(backend.features, isNot(contains(FeatureId.schedule)));
-      expect(
-        backend.queries
-            .where((q) => q.view == FeatureQueryView.scheduleWeek)
-            .single
-            .week,
-        10,
-      );
-      backend.features.clear();
-      backend.queries.clear();
-
-      final agenda = tester.widget<AgendaView>(find.byType(AgendaView));
-      await agenda.onRefreshSchool!();
-      await tester.pumpAndSettle();
-
-      expect(
-        backend.features,
-        unorderedEquals([
-          FeatureId.signin,
-          FeatureId.spoc,
-          FeatureId.judge,
-          FeatureId.ygdk,
-          FeatureId.exam,
-        ]),
-      );
-      expect(
-        backend.queries.map((q) => q.view),
-        unorderedEquals([
-          FeatureQueryView.bykcChosenCourses,
-          FeatureQueryView.cgyyOrders,
-          FeatureQueryView.cgyyOrders,
-          FeatureQueryView.scheduleTerms,
-          FeatureQueryView.scheduleWeeks,
-          FeatureQueryView.scheduleWeek,
-        ]),
-      );
-      final weekly = backend.queries.singleWhere(
-        (q) => q.view == FeatureQueryView.scheduleWeek,
-      );
-      expect(weekly.term, 'synthetic-term');
-      expect(weekly.week, 10);
-      expect(
-        backend.queries
-            .where((q) => q.view == FeatureQueryView.cgyyOrders)
-            .map((q) => (q.page, q.size)),
-        [(0, 20), (1, 20)],
-      );
-      final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.agenda.term, 'synthetic-term');
-      expect(shell.agendaSchoolRoute, route);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-    });
-  }
-
-  testWidgets('日程学校刷新等待当前周课表保存后才完成', (tester) async {
+  testWidgets('登录后手动刷新首页与前台恢复会同步修改序号且无路线状态', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1000, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final backend = _SchoolBackend(ConnectionMode.direct)
-      ..signedIn = true
-      ..weekGate = Completer<FeatureResult>();
+    final client = FakeBridgeSessionClient(accountId: 'synthetic-school');
+    final backend = FakeBridgeAdapter(
+      openClientFactory: () => client,
+      accountClientFactory: (_, _) => client,
+    );
     await tester.pumpWidget(
-      buildTestHost(backend: backend, initialDestination: UiDestination.agenda),
+      buildTestHost(
+        backend: backend,
+        localAccountStore: MemoryLocalAccountStore(),
+        preferenceValues: acceptedPrivacyPreferences(),
+        initialDestination: UiDestination.agenda,
+      ),
     );
     await tester.pumpAndSettle();
-    var completed = false;
-    final agenda = tester.widget<AgendaView>(find.byType(AgendaView));
-    final refresh = agenda.onRefreshSchool!().then((_) {
-      completed = true;
-    });
+
+    final login = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
+    login.onUsernameChanged('synthetic-school');
+    login.onPasswordChanged('synthetic-password');
+    login.onSubmit();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(UbaaMainShell), findsOneWidget);
+    expect(find.text('连接模式'), findsNothing);
+    await tester.pumpAndSettle();
+    client.fetchedCoreSlots.clear();
+
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    await shell.reads.onRefresh();
     await tester.pumpAndSettle();
     expect(
-      backend.queries.any((q) => q.view == FeatureQueryView.scheduleWeek),
-      isTrue,
+      client.fetchedCoreSlots,
+      containsAll([CoreSlotId.scheduleToday, CoreSlotId.homeTodos]),
     );
+
+    final seqBefore = client.checkMutationSeqCalls;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(client.checkMutationSeqCalls, greaterThan(seqBefore));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('首页刷新等待核心槽位保存完成后才返回', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1000, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final gate = AsyncPause();
+    var released = false;
+    void releaseGate() {
+      if (released) return;
+      released = true;
+      gate.release();
+    }
+
+    addTearDown(releaseGate);
+    final client = FakeBridgeSessionClient(accountId: 'synthetic-school')
+      ..savedSession = true
+      ..corePauseFor = (id) => id == CoreSlotId.scheduleToday ? gate : null;
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'synthetic-school',
+            username: 'synthetic-school',
+          ),
+        ),
+        preferenceValues: acceptedPrivacyPreferences(),
+      ),
+    );
+    await tester.pump();
+    releaseGate();
+    await tester.pumpAndSettle();
+
+    final secondPause = AsyncPause();
+    client.corePauseFor = (id) =>
+        id == CoreSlotId.scheduleToday ? secondPause : null;
+    var completed = false;
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final refresh = shell.reads.onRefresh().then((_) {
+      completed = true;
+    });
+    await secondPause.reached;
     expect(completed, isFalse);
-    backend.weekGate!.complete(
-      const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
-    );
+    secondPause.release();
     await refresh;
     await tester.pumpAndSettle();
     expect(completed, isTrue);
     await tester.pumpWidget(const SizedBox());
   });
-}
-
-class _SchoolBackend
-    implements UbaaBackend, FeatureQueryBackend, RouteSettingsBackend {
-  _SchoolBackend(this.route);
-  final ConnectionMode route;
-  bool signedIn = false;
-  final features = <FeatureId>[];
-  final queries = <FeatureQuery>[];
-  Completer<FeatureResult>? weekGate;
-
-  @override
-  Future<AuthStatus> authStatus() async =>
-      signedIn ? AuthStatus.signedIn : AuthStatus.signedOut;
-  @override
-  Future<UserSummary?> userInfo() async =>
-      signedIn ? const UserSummary(username: 'synthetic-school') : null;
-  @override
-  Future<void> prepareLogin(RoutePolicy policy) async {}
-  @override
-  Future<void> login(LoginInput input) async {
-    signedIn = true;
-  }
-
-  @override
-  Future<void> logout() async {
-    signedIn = false;
-  }
-
-  @override
-  Future<BackendRouteSettings> routeSettings() async => BackendRouteSettings(
-    defaultPolicy: route == ConnectionMode.direct
-        ? RoutePolicy.direct
-        : RoutePolicy.webvpn,
-    activeRoutes: signedIn ? [route] : [],
-  );
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) async {
-    features.add(feature);
-    return FeatureResult.empty(resolvedRoute: route);
-  }
-
-  @override
-  Future<FeatureResult> loadFeatureQuery(
-    FeatureId feature,
-    FeatureQuery query,
-  ) async {
-    queries.add(query);
-    if (query.view == FeatureQueryView.scheduleWeek && weekGate != null) {
-      return weekGate!.future;
-    }
-    return switch (query.view) {
-      FeatureQueryView.cgyyOrders => FeatureResult.success(
-        resolvedRoute: route,
-        details: List.generate(
-          query.page == 0 ? 20 : 1,
-          (i) => FeatureDetail(title: '合成预约${query.page * 20 + i}'),
-        ),
-        pagination: FeaturePagination(
-          page: query.page + 1,
-          size: 20,
-          total: 21,
-          totalPages: 2,
-        ),
-      ),
-      FeatureQueryView.scheduleTerms => FeatureResult.success(
-        resolvedRoute: route,
-        details: const [
-          FeatureDetail(
-            title: '合成学期',
-            presentation: TermPresentation(
-              code: 'synthetic-term',
-              selected: true,
-              index: 0,
-            ),
-          ),
-        ],
-      ),
-      FeatureQueryView.scheduleWeeks => FeatureResult.success(
-        resolvedRoute: route,
-        details: const [
-          FeatureDetail(
-            title: '合成教学周',
-            presentation: WeekPresentation(
-              requestTerm: 'synthetic-term',
-              responseTerm: 'synthetic-term',
-              number: 10,
-              current: true,
-              startDate: '2026-11-02',
-              endDate: '2026-11-08',
-            ),
-          ),
-        ],
-      ),
-      _ => FeatureResult.empty(resolvedRoute: route),
-    };
-  }
 }

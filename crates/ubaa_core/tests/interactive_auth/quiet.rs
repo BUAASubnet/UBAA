@@ -56,7 +56,7 @@ async fn 完整诊断从本次登录重新采集() {
 async fn 取消或拒绝接纳后同一会话验票恢复诊断采集() {
     const STAGED: &str = "https://sso.buaa.edu.cn/captcha";
     for cancel in [true, false] {
-        let mut fixture = Fixture::new(RoutePolicy::Direct);
+        let fixture = Fixture::new(RoutePolicy::Direct);
         {
             let mut scenario = fixture.direct.state.lock().unwrap();
             scenario.page = PLAIN_PAGE.into();
@@ -82,6 +82,7 @@ async fn 取消或拒绝接纳后同一会话验票恢复诊断采集() {
         fixture
             .client
             .continue_interactive_login_for_host(&login, ConnectionMode::Direct, false)
+            .await
             .unwrap();
         assert!(!recorded(&diagnostics.export_json(), STAGED));
 
@@ -91,7 +92,8 @@ async fn 取消或拒绝接纳后同一会话验票恢复诊断采集() {
         } else {
             fixture
                 .client
-                .finish_interactive_login_diagnostics(&login, false);
+                .finish_interactive_login_diagnostics(&login, false)
+                .await;
         }
         let verified = fixture.client.auth_status().await.unwrap();
         assert_eq!(
@@ -143,6 +145,7 @@ async fn login_for_diagnostics(fixture: &mut Fixture, account: &str, response: &
     let completed = fixture
         .client
         .continue_interactive_login(&login, ConnectionMode::Direct, false)
+        .await
         .unwrap();
     assert_eq!(
         completed.profile.unwrap().school_id.as_deref(),
@@ -220,16 +223,15 @@ async fn 静默恢复核验出不同身份时只丢弃恢复期间的诊断() {
                 control.claim().unwrap(),
             )
             .await;
-        match route {
-            ConnectionMode::Direct => assert_eq!(
-                result.unwrap_err().code,
-                ubaa_core::facade::ErrorCode::AuthenticationRequired,
-            ),
-            ConnectionMode::WebVpn => assert_eq!(
-                result.unwrap().data.school_id.as_deref(),
-                Some("synthetic-mismatched-recovery-account"),
-            ),
-        }
+        let error = result.unwrap_err();
+        assert_eq!(
+            error.code,
+            ubaa_core::facade::ErrorCode::AuthenticationRequired
+        );
+        assert_eq!(
+            error.auth_diagnostic().unwrap().reason.unwrap().wire_name(),
+            "identity_mismatch"
+        );
         let report = diagnostics.export_json();
         assert!(recorded(&report, PRIOR_RECOVERY_RESPONSE));
         assert!(!recorded(&report, RECOVERY_RESPONSE));
@@ -239,7 +241,7 @@ async fn 静默恢复核验出不同身份时只丢弃恢复期间的诊断() {
 
 #[tokio::test]
 async fn 身份核对失败保留安全原因() {
-    let mut fixture = Fixture::new(RoutePolicy::Direct);
+    let fixture = Fixture::new(RoutePolicy::Direct);
     {
         let mut state = fixture.direct.state.lock().unwrap();
         state.page = PLAIN_PAGE.into();
@@ -287,7 +289,7 @@ async fn 学号大小写不同仍能登录并保留学校身份() {
         (RoutePolicy::Direct, ConnectionMode::Direct),
         (RoutePolicy::WebVpn, ConnectionMode::WebVpn),
     ] {
-        let mut fixture = Fixture::new(policy);
+        let fixture = Fixture::new(policy);
         for transport in [&fixture.direct, &fixture.webvpn] {
             let mut state = transport.state.lock().unwrap();
             state.page = PLAIN_PAGE.into();
@@ -320,6 +322,7 @@ async fn 学号大小写不同仍能登录并保留学校身份() {
         let completed = fixture
             .client
             .continue_interactive_login(&login, route, false)
+            .await
             .unwrap();
         assert_eq!(
             completed.profile.unwrap().school_id.as_deref(),
@@ -377,6 +380,7 @@ async fn 校园网仅认证直连而校外同时建立两套会话() {
         fixture
             .client
             .continue_interactive_login(&login, route, false)
+            .await
             .unwrap();
         if network == NetworkState::Campus {
             assert!(
@@ -474,6 +478,7 @@ async fn 校外任一路线已就绪即可继续且另一条验证码不强制�
         fixture
             .client
             .continue_interactive_login(&login, ready, false)
+            .await
             .unwrap();
         assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
     }
@@ -530,6 +535,7 @@ async fn 会话恢复耗尽后沿原路线交接人工且保留自动路线策�
     fixture
         .client
         .continue_interactive_login(&login, ConnectionMode::WebVpn, false)
+        .await
         .unwrap();
     assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
     assert_eq!(posts(&fixture), 4);

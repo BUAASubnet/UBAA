@@ -57,7 +57,7 @@ cat >"$test_root/fake-bin/shellcheck" <<'FAKE_SHELLCHECK'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ ${1:-} == --version ]]; then
-  printf '%s\n' 'ShellCheck - shell script analysis tool' 'version: 0.11.0'
+  printf '%s\n' 'ShellCheck - shell script analysis tool' 'version: 0.12.0'
   exit 0
 fi
 printf '%s\n' "$*" >>"$UBAA_TEST_SHELLCHECK_LOG"
@@ -74,7 +74,7 @@ true_bin=$(type -P true)
 not_shellcheck_status=$?
 set -e
 [[ $not_shellcheck_status -ne 0 ]] || fail '严格 Shell 门禁错误接受 true 可执行文件'
-grep -F '要求 ShellCheck 版本 0.11.0' "$test_root/not-shellcheck.out" >/dev/null || \
+grep -F '要求 ShellCheck 版本 0.12.0' "$test_root/not-shellcheck.out" >/dev/null || \
   fail '严格 Shell 门禁未说明固定版本要求'
 pass '严格 Shell 门禁拒绝非 ShellCheck 可执行文件'
 

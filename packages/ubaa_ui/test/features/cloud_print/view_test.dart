@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -11,6 +12,38 @@ import 'package:ubaa_ui/src/features/cloud_print/access.dart';
 import 'package:ubaa_ui/src/features/cloud_print/view.dart';
 
 void main() {
+  testWidgets('忙态文档随访问权限卸载后可重新切换标签', (tester) async {
+    final gate = Completer<List<PrintSource>>();
+    final access = CloudPrintAccess(
+      service: _Service(),
+      pickFiles: () => gate.future,
+    );
+    Future<void> mount(CloudPrintAccess? value) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: CloudPrintView(access: value)),
+      ),
+    );
+    await mount(access);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('上传文件').hitTestable().first);
+    await tester.pump();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '帮助'))
+          .onSelected,
+      isNull,
+    );
+    await mount(null);
+    await mount(access);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('帮助'));
+    await tester.pumpAndSettle();
+    expect(find.text('上传与打印'), findsOneWidget);
+    gate.complete([]);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('窄屏不用横向滚动就能打开帮助', (tester) async {
     tester.view.physicalSize = const Size(360, 700);
     tester.view.devicePixelRatio = 1;
@@ -408,9 +441,21 @@ class _Service implements CloudPrintService {
   }
 
   @override
+  Future<void> scanToFile(String id, String outputPath) async {
+    final bytes = await scan(id);
+    File(outputPath).writeAsBytesSync(bytes, flush: true);
+  }
+
+  @override
   Future<Uint8List> scanPdf(List<String> ids) async {
     merges.add(ids);
     return Uint8List.fromList(ids.map(int.parse).toList());
+  }
+
+  @override
+  Future<void> scanPdfToFile(List<String> ids, String outputPath) async {
+    final bytes = await scanPdf(ids);
+    File(outputPath).writeAsBytesSync(bytes, flush: true);
   }
 
   @override
@@ -481,6 +526,23 @@ class _Folder implements PrintDownloadFolder {
     expect(current(), isTrue);
     files.add((name, bytes.toList()));
     return name;
+  }
+
+  @override
+  Future<String> saveFrom(
+    String name,
+    Future<void> Function(String outputPath) writeToPath,
+    bool Function() current,
+  ) async {
+    expect(current(), isTrue);
+    final dir = Directory.systemTemp.createTempSync('ubaa-print-test-');
+    try {
+      final path = '${dir.path}/out';
+      await writeToPath(path);
+      return await save(name, File(path).readAsBytesSync(), current);
+    } finally {
+      dir.deleteSync(recursive: true);
+    }
   }
 
   @override

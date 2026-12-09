@@ -43,7 +43,7 @@ async fn 分页缺少结束标记或必需条目字段均拒绝且不签发部�
         let (mut client, root) = client(script.clone());
         let parent = item(&mut client, BhpanScope::Personal);
         assert!(client.bhpan_list_complete(&parent.handle).await.is_err());
-        assert_eq!(client.bhpan.items.len(), 1);
+        assert_eq!(client.lock_bhpan().items.len(), 1);
         script.done();
         drop(client);
         std::fs::remove_dir_all(root).unwrap();
@@ -80,7 +80,7 @@ async fn 分页标记循环冲突条目和后页网络失败均拒绝整轮() {
         let (mut client, root) = client(script.clone());
         let parent = item(&mut client, BhpanScope::Personal);
         assert!(client.bhpan_list_complete(&parent.handle).await.is_err());
-        assert_eq!(client.bhpan.items.len(), 1);
+        assert_eq!(client.lock_bhpan().items.len(), 1);
         script.done();
         drop(client);
         std::fs::remove_dir_all(root).unwrap();
@@ -135,7 +135,7 @@ async fn 路径缺失等待全部分页而同名歧义和中间文件明确失�
                 br#"{"dirs":[],"files":[],"next_marker":""}"#,
             );
         }
-        let (mut client, root) = client(script.clone());
+        let (client, root) = client(script.clone());
         let result = client
             .bhpan_lookup_personal_path_complete(&["UBAA".into(), "agenda_snapshots".into()])
             .await;

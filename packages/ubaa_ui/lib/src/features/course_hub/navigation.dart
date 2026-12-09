@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../write_callbacks.dart'
     show SigninCourseQrFetcher, SigninStatusChecker;
+import '../agenda/format.dart' show AgendaAccess;
 import '../coursework/signin_qr_sheet.dart' show SigninQrImageSaver;
 import '../coursework/spoc_classroom_access.dart';
 import '../coursework/spoc_files_access.dart';
@@ -19,6 +21,8 @@ final class CourseHubCallbacks {
     this.onFetchSigninQr,
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
+    this.agendaAccess,
+    this.courseHub,
   });
 
   final ValueChanged<FeatureReadNavigation> onOpenAssignment;
@@ -30,6 +34,8 @@ final class CourseHubCallbacks {
   final SigninCourseQrFetcher? onFetchSigninQr;
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
+  final AgendaAccess? agendaAccess;
+  final ValueListenable<CourseHubSnapshot>? courseHub;
 }
 
 enum CourseHubPage {
@@ -70,11 +76,15 @@ enum CourseHubPage {
       onFetchSigninQr: callbacks.onFetchSigninQr,
       onSaveSigninQr: callbacks.onSaveSigninQr,
       onCheckSigninStatus: callbacks.onCheckSigninStatus,
+      agendaAccess: callbacks.agendaAccess,
+      courseHub: callbacks.courseHub,
     ),
     assignments => CourseHubAssignmentsPage(
       snapshot: snapshot,
       onOpenAssignment: callbacks.onOpenAssignment,
       onRefresh: callbacks.onRefresh,
+      agendaAccess: callbacks.agendaAccess,
+      courseHub: callbacks.courseHub,
     ),
     sources => CourseHubSourcesPage(
       snapshot: snapshot,

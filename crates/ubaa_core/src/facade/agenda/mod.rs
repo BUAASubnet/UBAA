@@ -75,9 +75,20 @@ impl From<&CacheRecord> for AgendaCacheObservation {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgendaSourceState {
+    /// 尚未观测到本地缓存（如首次离线或未访问过的来源）。
+    Unobserved,
+    /// 已有完整可用缓存。
+    Cached,
+    /// 已有缓存但存在缺失子作用域、部分结果或投影异常。
+    Degraded,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgendaSourceAvailability {
     pub feature: ReadonlyFeature,
+    pub state: AgendaSourceState,
     pub observations: Vec<AgendaCacheObservation>,
     pub missing_scopes: Vec<CacheScope>,
     /// 仅课表有值；零散周缓存不能成为完整导入证明。
@@ -114,6 +125,7 @@ impl AgendaStore {
         .into_iter()
         .map(|feature| AgendaSourceAvailability {
             feature,
+            state: AgendaSourceState::Unobserved,
             observations: Vec::new(),
             missing_scopes: Vec::new(),
             semester_imported: (feature == ReadonlyFeature::Schedule).then_some(false),
@@ -169,6 +181,7 @@ impl OfflineCache {
                 ] {
                     let mut state = AgendaSourceAvailability {
                         feature,
+                        state: AgendaSourceState::Unobserved,
                         observations: Vec::new(),
                         missing_scopes: Vec::new(),
                         semester_imported: None,
@@ -194,10 +207,44 @@ impl OfflineCache {
         )?;
         for state in &mut sources {
             state.unprojectable_count += unavailable.get(&state.feature).copied().unwrap_or(0);
+            state.state = resolve_source_state(state);
         }
         Ok((school, sources))
     }
 }
+pub(crate) fn home_sources_in_batch(
+    batch: &mut crate::cache::ReadBatch<'_>,
+    term: String,
+    now: AgendaTime,
+) -> CacheResult<(Vec<CacheRecord>, Vec<AgendaSourceAvailability>)> {
+    let today = now.datetime.date_naive();
+    let query = AgendaQuery::new(ConnectionMode::Direct, term, today, today, now);
+    let mut records = Vec::new();
+    let mut sources = Vec::new();
+    for feature in [
+        ReadonlyFeature::Bykc,
+        ReadonlyFeature::Spoc,
+        ReadonlyFeature::Judge,
+        ReadonlyFeature::Cgyy,
+        ReadonlyFeature::Signin,
+        ReadonlyFeature::Exam,
+        ReadonlyFeature::Ygdk,
+    ] {
+        let mut state = AgendaSourceAvailability {
+            feature,
+            state: AgendaSourceState::Unobserved,
+            observations: Vec::new(),
+            missing_scopes: Vec::new(),
+            semester_imported: None,
+            unprojectable_count: 0,
+        };
+        agenda_source_in_batch(batch, &query, &mut state, &mut records)?;
+        state.state = resolve_source_state(&state);
+        sources.push(state);
+    }
+    Ok((records, sources))
+}
+
 fn agenda_source_in_batch(
     batch: &mut crate::cache::ReadBatch<'_>,
     q: &AgendaQuery,
@@ -386,6 +433,21 @@ fn collect(
         records.push(record);
     } else {
         state.missing_scopes.push(missing);
+    }
+}
+
+fn resolve_source_state(state: &AgendaSourceAvailability) -> AgendaSourceState {
+    if state.observations.is_empty() {
+        return AgendaSourceState::Unobserved;
+    }
+    let any_partial_or_failed = state
+        .observations
+        .iter()
+        .any(|obs| obs.completeness != CacheCompleteness::Complete || !obs.last_attempt_succeeded);
+    if any_partial_or_failed || !state.missing_scopes.is_empty() || state.unprojectable_count > 0 {
+        AgendaSourceState::Degraded
+    } else {
+        AgendaSourceState::Cached
     }
 }
 fn current_week(weeks: &[Week], term: &str, now: AgendaTime) -> Option<Week> {

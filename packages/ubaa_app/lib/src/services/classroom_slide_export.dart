@@ -9,6 +9,7 @@ import 'package:ubaa_platform/ubaa_platform.dart'
     show BhpanFileSaver, createClassroomSlideStagingDir;
 
 import '../bridge/support/mapping.dart' show bridgeMapError;
+import '../controller/error_mapper.dart' show UbaaErrorMapper;
 
 typedef ClassroomSlideProgressCallback =
     void Function(ClassroomSlideExportProgress progress);
@@ -88,7 +89,10 @@ Future<ClassroomSlideExportSession> prepareClassroomSlideExport({
     }
   } on BridgeError catch (error, stack) {
     await _deleteDirSafely(stagingDir);
-    Error.throwWithStackTrace(bridgeMapError(error), stack);
+    Error.throwWithStackTrace(
+      UbaaErrorMapper.fromObject(bridgeMapError(error)),
+      stack,
+    );
   } on Object {
     await _deleteDirSafely(stagingDir);
     rethrow;

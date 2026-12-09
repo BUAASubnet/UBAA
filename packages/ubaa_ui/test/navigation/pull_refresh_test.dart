@@ -1,3 +1,6 @@
+import 'package:ubaa_ui/src/app/home.dart';
+import 'package:ubaa_ui/src/shared/layout/refresh_shortcuts.dart';
+import 'package:ubaa_ui/src/shared/sync_status.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +12,115 @@ import 'package:ubaa_ui/src/shared/refresh.dart';
 import '../support/home_shell_harness.dart';
 
 void main() {
+  testWidgets('缓存功能页的 Cmd+R 在请求期间显示顶栏刷新', (tester) async {
+    final gate = Completer<void>();
+    await mount(
+      tester,
+      FeatureId.exam,
+      FeatureLoadStatus.success,
+      () => gate.future,
+      platform: TargetPlatform.macOS,
+    );
+    await _refreshKey(tester, LogicalKeyboardKey.metaLeft);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(
+      tester.widget<UiSyncStatus>(find.byType(UiSyncStatus).first).activity,
+      SyncActivity.userRefreshing,
+    );
+    gate.complete();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('输入框聚焦时刷新快捷键交由编辑控件处理', (tester) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: withRefreshShortcuts(
+            const TextField(autofocus: true),
+            () async {
+              calls++;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText))
+          .focusNode
+          .hasPrimaryFocus,
+      isTrue,
+    );
+    await _refreshKey(tester, LogicalKeyboardKey.controlLeft);
+    expect(calls, 0);
+  });
+
+  testWidgets('首页刷新共享同一请求并显示顶栏刷新状态', (tester) async {
+    final gate = Completer<void>();
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: ShellFixture(
+          initialDestination: UiDestination.home,
+          snapshots: const {
+            FeatureId.schedule: FeatureSnapshot(
+              feature: FeatureId.schedule,
+              status: FeatureLoadStatus.success,
+            ),
+          },
+          onRefreshHome: () {
+            calls++;
+            return gate.future;
+          },
+        ).build(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 450));
+    final pending = tester.widget<HomeView>(find.byType(HomeView)).onRefresh();
+    await _refreshKey(tester, LogicalKeyboardKey.metaLeft);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(calls, 1);
+    expect(
+      tester.widget<UiSyncStatus>(find.byType(UiSyncStatus).first).activity,
+      SyncActivity.userRefreshing,
+    );
+    gate.complete();
+    await pending;
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(
+      tester.widget<UiSyncStatus>(find.byType(UiSyncStatus).first).activity,
+      SyncActivity.idle,
+    );
+  });
+
+  testWidgets('学习页连续快捷键刷新合并为一次', (tester) async {
+    final gate = Completer<void>();
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: ShellFixture(
+          initialDestination: UiDestination.study,
+          onRefreshCourseHub: () {
+            calls++;
+            return gate.future;
+          },
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _refreshKey(tester, LogicalKeyboardKey.metaLeft);
+    await _refreshKey(tester, LogicalKeyboardKey.metaLeft);
+    expect(calls, 1);
+    gate.complete();
+    await tester.pumpAndSettle();
+  });
+
   for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
     testWidgets('桌面快捷键沿当前查询刷新：$platform', (tester) async {
       var calls = 0;
@@ -142,34 +254,50 @@ Future<void> mount(
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(platform: platform),
-      home: ShellFixture(
-        initialDestination: UiDestination.forFeature(feature),
-        user: const UserSummary(username: 'synthetic-refresh'),
-        snapshots: {
-          for (final id in FeatureId.values)
-            id: FeatureSnapshot(
-              feature: id,
-              status: id == feature ? status : FeatureLoadStatus.empty,
-              details: id == feature && status == FeatureLoadStatus.success
-                  ? const [FeatureDetail(title: '合成短列表')]
-                  : const [],
-              error: id == feature && status == FeatureLoadStatus.failure
-                  ? const UiError(
-                      code: UbaaErrorCode.networkError,
-                      title: '读取失败',
-                      message: '合成失败',
-                      retryable: true,
-                    )
-                  : null,
-            ),
-        },
-        onRetryFeature: (id) {
-          expect(id, feature);
-          return refresh();
-        },
-      ).build(),
+      home: AccountScopeScope(
+        controls: AccountScopeControls(
+          scope: feature == FeatureId.hangzhouCgyy
+              ? const AccountScope(campusPreference: CampusPreference.hangzhou)
+              : AccountScope.initial,
+        ),
+        child: ShellFixture(
+          initialDestination: UiDestination.forFeature(feature),
+          user: const UserSummary(username: 'synthetic-refresh'),
+          snapshots: {
+            for (final id in FeatureId.values)
+              id: FeatureSnapshot(
+                feature: id,
+                status: id == feature ? status : FeatureLoadStatus.empty,
+                details: id == feature && status == FeatureLoadStatus.success
+                    ? const [FeatureDetail(title: '合成短列表')]
+                    : const [],
+                error: id == feature && status == FeatureLoadStatus.failure
+                    ? const UiError(
+                        code: UbaaErrorCode.networkError,
+                        title: '读取失败',
+                        message: '合成失败',
+                        retryable: true,
+                      )
+                    : null,
+              ),
+          },
+          onRetryFeature: (id) {
+            expect(id, feature);
+            return refresh();
+          },
+        ).build(),
+      ),
     ),
   );
   await tester.pumpAndSettle();
   await openFeature(tester, feature);
+}
+
+Future<void> _refreshKey(
+  WidgetTester tester,
+  LogicalKeyboardKey modifier,
+) async {
+  await tester.sendKeyDownEvent(modifier);
+  await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+  await tester.sendKeyUpEvent(modifier);
 }

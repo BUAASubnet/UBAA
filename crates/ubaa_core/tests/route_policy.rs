@@ -1,14 +1,14 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ubaa_core::facade::testing::RouteConfig;
-use ubaa_core::facade::{ReadonlyFeature, RoutePolicy, UbaaClient};
+use ubaa_core::facade::{ConnectionMode, RoutePolicy, UbaaClient};
 
 #[test]
-fn facade_route_policy_save_clears_feature_overrides_and_updates_the_client() {
+fn facade_production_open_uses_pure_auto_and_ignores_legacy_config_file() {
     static NEXT_DIRECTORY: AtomicUsize = AtomicUsize::new(0);
 
     let config_dir = std::env::temp_dir().join(format!(
-        "ubaa-route-policy-save-{}-{}",
+        "ubaa-route-policy-auto-{}-{}",
         std::process::id(),
         NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
     ));
@@ -26,24 +26,13 @@ cgyy = "direct"
     .expect("parse route config");
     original.save(&config_dir).expect("save route config");
 
-    let mut client = UbaaClient::open(&config_dir).expect("open aggregate client");
-    client
-        .set_default_route_policy(RoutePolicy::Direct)
-        .expect("replace default route policy");
-    assert_eq!(client.default_route_policy(), RoutePolicy::Direct);
+    let client = UbaaClient::open(&config_dir).expect("open aggregate client");
+    assert_eq!(client.default_route_policy(), RoutePolicy::Auto);
 
-    let saved = RouteConfig::load(&config_dir).expect("reload route config");
-    assert_eq!(saved.default, RoutePolicy::Direct);
-    assert_eq!(
-        saved.feature(ReadonlyFeature::Schedule),
-        RoutePolicy::Direct
-    );
-    assert_eq!(saved.feature(ReadonlyFeature::Cgyy), RoutePolicy::Direct);
-    let stored =
-        std::fs::read_to_string(config_dir.join("config.toml")).expect("read saved route config");
-    assert!(!stored.contains("schedule ="));
-    assert!(!stored.contains("cgyy ="));
+    let pinned = UbaaClient::open_with_route_pin(&config_dir, Some(ConnectionMode::WebVpn))
+        .expect("open pinned client");
+    assert_eq!(pinned.default_route_policy(), RoutePolicy::WebVpn);
 
-    drop(client);
+    drop((client, pinned));
     let _ = std::fs::remove_dir_all(config_dir);
 }

@@ -103,7 +103,7 @@ impl LoginFixture {
         stdout: &mut impl Write,
         stderr: &mut impl Write,
     ) -> i32 {
-        execute_auth_attempt(prepared, &mut self.client, control)
+        execute_auth_attempt(prepared, &self.client, control)
             .await
             .into_result()
             .render(control, stdout, stderr)

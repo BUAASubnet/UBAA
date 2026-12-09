@@ -27,7 +27,7 @@ async fn signin_qr_两条路线单独取时且均生成直连二维码() {
     std::fs::create_dir_all(root.parent().unwrap()).unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     let config = RouteConfig::parse("[route]\ndefault = 'direct'\n").unwrap();
-    let mut client =
+    let client =
         UbaaClient::with_routing(direct.clone(), vpn.clone(), store.clone(), config, NoProbe)
             .unwrap();
 
@@ -55,7 +55,7 @@ async fn signin_qr_两条路线单独取时且均生成直连二维码() {
         ))
         .unwrap();
     let config = RouteConfig::parse("[route]\ndefault = 'direct'\n").unwrap();
-    let mut client =
+    let client =
         UbaaClient::with_routing(direct.clone(), vpn.clone(), store.clone(), config, NoProbe)
             .unwrap();
     for (course, offset) in [(" ", 0), ("course-1", 60_001)] {
@@ -76,7 +76,7 @@ async fn signin_qr_两条路线单独取时且均生成直连二维码() {
     assert_eq!(saved.data.timestamp, 1_700_000_003_000);
 
     let config = RouteConfig::parse("[route]\ndefault = 'webvpn'\n").unwrap();
-    let mut client =
+    let client =
         UbaaClient::with_routing(direct.clone(), vpn.clone(), store, config, NoProbe).unwrap();
     let wrapped = client.signin_qr(course, 2_000).await.unwrap();
     assert_eq!(wrapped.resolution.mode, ConnectionMode::WebVpn);

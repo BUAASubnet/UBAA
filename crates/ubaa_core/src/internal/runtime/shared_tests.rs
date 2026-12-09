@@ -1,6 +1,6 @@
 use super::ClientRuntime;
 use crate::domain::ConnectionMode;
-use crate::error::{ErrorCode, Result};
+use crate::error::Result;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::session::FileSessionStore;
 use async_trait::async_trait;
@@ -26,6 +26,8 @@ struct SharedRevokingTransport {
 impl HttpTransport for SharedRevokingTransport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        // 首次 poll 模拟交给传输层。发送已交付后，撤销方应能取得材料锁。
+        tokio::task::yield_now().await;
         let lock = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -57,13 +59,14 @@ async fn 共享身份在发送后撤销保留结果未知且旧资格不可再�
         FileSessionStore::new(root.join("session")).unwrap(),
     )
     .unwrap();
-    runtime.shared_account = Some(crate::facade::SharedAccountGuard::new(&root, 1).unwrap());
+    *runtime.shared.shared_account.write().unwrap() =
+        Some(crate::facade::SharedAccountGuard::new(&root, 1).unwrap());
     runtime.begin_non_idempotent_operation();
     let first = runtime
         .request_non_idempotent(HttpRequest::get("https://synthetic.invalid/write"))
         .await
         .unwrap_err();
-    assert_eq!(first.code, ErrorCode::OutcomeUnknown);
+    assert!(first.is_shared_account_conflict());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     runtime.begin_non_idempotent_operation();
     let second = runtime
@@ -104,13 +107,13 @@ async fn 普通关闭只撤销本进程发送资格并区分发送前后终态()
         store.clone(),
     )
     .unwrap();
-    runtime.consumer_closed = closed.clone();
+    *runtime.shared.consumer_closed.write().unwrap() = closed.clone();
     runtime.begin_non_idempotent_operation();
     let error = runtime
         .request_non_idempotent(HttpRequest::get("https://synthetic.invalid/write"))
         .await
         .unwrap_err();
-    assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+    assert!(error.is_client_closed());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     runtime.begin_non_idempotent_operation();
     assert!(
@@ -154,7 +157,7 @@ async fn waiting_stop(stop: &'static str) {
         FileSessionStore::new(root.join("session")).unwrap(),
     )
     .unwrap();
-    runtime.consumer_closed = closed.clone();
+    *runtime.shared.consumer_closed.write().unwrap() = closed.clone();
     let control = crate::domain::RequiredRecoveryControl::new(if stop == "写入期限" {
         std::time::Duration::ZERO
     } else {
@@ -193,7 +196,7 @@ async fn waiting_stop(stop: &'static str) {
             release.send(()).unwrap();
         }
     }));
-    runtime.shared_account = Some(scope);
+    *runtime.shared.shared_account.write().unwrap() = Some(scope);
     runtime.begin_non_idempotent_operation();
     let result = if stop == "读取关闭" {
         start.send(()).unwrap();
@@ -202,12 +205,16 @@ async fn waiting_stop(stop: &'static str) {
             .request(HttpRequest::get("https://synthetic.invalid/read"))
             .await
     } else {
+        let before_permit = std::sync::Once::new();
+        let wait_locked = std::sync::Mutex::new(wait_locked);
         runtime
             .request_non_idempotent_with_pre_send_check(
                 HttpRequest::post("https://synthetic.invalid/write", vec![]),
                 |_| {
-                    start.send(()).unwrap();
-                    wait_locked.recv().unwrap();
+                    before_permit.call_once(|| {
+                        start.send(()).unwrap();
+                        wait_locked.lock().unwrap().recv().unwrap();
+                    });
                     Ok(())
                 },
             )
@@ -270,7 +277,7 @@ async fn single_http_request_does_not_double_acquire_shared_account_guard() {
     .unwrap();
     let guard = crate::facade::SharedAccountGuard::new(&root, 1).unwrap();
     let acquire_calls = guard.acquire_calls.clone();
-    runtime.shared_account = Some(guard);
+    *runtime.shared.shared_account.write().unwrap() = Some(guard);
     let mut readonly = runtime.fork_parallel_readonly();
 
     let response = readonly
@@ -287,4 +294,70 @@ async fn single_http_request_does_not_double_acquire_shared_account_guard() {
     drop(readonly);
     drop(runtime);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+struct DelayedWriteHandoff {
+    entered: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+    requests: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl HttpTransport for DelayedWriteHandoff {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.requests.fetch_add(1, Ordering::SeqCst);
+        Ok(HttpResponse::new(200, request.url, vec![]))
+    }
+
+    async fn execute_write_checked(
+        &self,
+        request: HttpRequest,
+        permit: &crate::ports::WritePermit<'_>,
+    ) -> Result<HttpResponse> {
+        self.entered.notify_one();
+        self.release.notified().await;
+        let _permit = permit()?;
+        self.execute(request).await
+    }
+}
+
+#[tokio::test]
+async fn 写连接池等待期间账号失效时保持零发送() {
+    let root = crate::test_tmp::test_temp_dir("write_handoff_account").unwrap();
+    for (name, content) in [
+        ("materials.lock", ""),
+        ("transaction.v1", "UBAA1:C"),
+        ("account-generation.v1", "UBAA1:1"),
+    ] {
+        std::fs::write(root.join(name), content).unwrap();
+    }
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let transport = DelayedWriteHandoff {
+        entered: entered.clone(),
+        release: release.clone(),
+        requests: requests.clone(),
+    };
+    let mut runtime = ClientRuntime::new(
+        ConnectionMode::Direct,
+        transport,
+        crate::session::FileSessionStore::new(root.join("session")).unwrap(),
+    )
+    .unwrap();
+    *runtime.shared.shared_account.write().unwrap() =
+        Some(crate::facade::SharedAccountGuard::new(&root, 1).unwrap());
+    let revoke = async {
+        entered.notified().await;
+        std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+        release.notify_one();
+    };
+    let (result, ()) = tokio::join!(
+        runtime
+            .request_non_idempotent(HttpRequest::post("https://synthetic.invalid/write", vec![])),
+        revoke
+    );
+    assert!(result.unwrap_err().is_shared_account_conflict());
+    assert!(!runtime.has_sent_write());
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
 }

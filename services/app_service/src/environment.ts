@@ -8,6 +8,7 @@ export class RateLimit {
   constructor(
     private readonly maximum: number,
     private readonly period = 60_000,
+    private readonly maxEntries = 10_000,
   ) {}
   async limit({ key }: { key: string }) {
     const now = Date.now();
@@ -19,6 +20,11 @@ export class RateLimit {
     if (!entry || entry.start + this.period <= now) {
       entry = { start: now, count: 0 };
       this.windows.delete(key);
+      while (this.windows.size >= this.maxEntries) {
+        const oldest = this.windows.keys().next().value;
+        if (oldest === undefined) break;
+        this.windows.delete(oldest);
+      }
       this.windows.set(key, entry);
     }
     return { success: ++entry.count <= this.maximum };
@@ -51,7 +57,9 @@ export interface Environment {
   DB: Database;
   USER_KEY_SECRET: string;
   TELEMETRY_LIMIT: Pick<RateLimit, "limit">;
+  TELEMETRY_IP_LIMIT?: Pick<RateLimit, "limit">;
   ERASE_LIMIT: Pick<RateLimit, "limit">;
+  ERASE_IP_LIMIT?: Pick<RateLimit, "limit">;
   BOOTSTRAP_LIMIT: Pick<RateLimit, "limit">;
   APP_CONFIG: { get(key: string, type: "json"): Promise<unknown> };
   CACHE: ResponseCache;

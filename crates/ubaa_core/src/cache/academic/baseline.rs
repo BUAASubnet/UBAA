@@ -1,6 +1,14 @@
 //! 成绩变化比较只需的派生值，与学校写入及认证完全无关。
 use serde::{Deserialize, Serialize};
 
+/// 成绩来源的学段，作为独立于学期的缓存键。
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GradeBaselineDegree {
+    Undergraduate,
+    Graduate,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CachedGradeScoreEntry {
     pub key: String,
@@ -16,9 +24,14 @@ pub struct CachedGradeScoreBaseline {
     pub scores: Vec<CachedGradeScoreEntry>,
 }
 
+pub(crate) fn valid_grade_baseline_term(term: &str) -> bool {
+    crate::features::grades::parse_term_code(term).is_ok()
+        || crate::features::academic::is_term(term)
+}
+
 impl CachedGradeScoreBaseline {
     pub(crate) fn valid(&self) -> bool {
-        crate::features::grades::parse_term_code(&self.term_code).is_ok()
+        valid_grade_baseline_term(&self.term_code)
             && self.term_name.len() <= 1024
             && !self.scores.is_empty()
             && self.scores.len() <= 4096

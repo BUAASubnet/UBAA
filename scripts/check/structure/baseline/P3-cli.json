@@ -138,7 +138,7 @@
                 "const": true
               },
               "schemaVersion": {
-                "const": 20
+                "const": 25
               }
             },
             "required": [
@@ -232,7 +232,7 @@
                 "const": false
               },
               "schemaVersion": {
-                "const": 20
+                "const": 25
               }
             },
             "required": [
@@ -258,6 +258,18 @@
                 "type": "boolean"
               },
               "color": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "course_key": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "course_name": {
                 "type": [
                   "null",
                   "string"
@@ -346,6 +358,18 @@
                   "type": "boolean"
                 },
                 "color": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "course_key": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "course_name": {
                   "type": [
                     "null",
                     "string"
@@ -701,7 +725,7 @@
             "const": true
           },
           "schemaVersion": {
-            "const": 20
+            "const": 25
           }
         },
         "required": [
@@ -902,7 +926,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 20
+            "const": 25
           }
         },
         "required": [
@@ -1142,7 +1166,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 20
+            "const": 25
           }
         },
         "required": [
@@ -1182,7 +1206,7 @@
             "const": true
           },
           "schemaVersion": {
-            "const": 20
+            "const": 25
           }
         },
         "required": [
@@ -1252,15 +1276,11 @@
               }
             ],
             "type": "array"
-          },
-          "routePolicy": {
-            "$ref": "#/$defs/routePolicy"
           }
         },
         "required": [
           "feature",
-          "resolvedRoutes",
-          "routePolicy"
+          "resolvedRoutes"
         ],
         "type": "object"
       },
@@ -2818,6 +2838,9 @@
           }
         ],
         "properties": {
+          "adminRemark": {
+            "$ref": "#/$defs/nullableString"
+          },
           "alreadyNum": {
             "anyOf": [
               {
@@ -3234,57 +3257,6 @@
         "additionalProperties": false,
         "allOf": [
           {
-            "else": {
-              "properties": {
-                "items": {
-                  "items": {
-                    "properties": {
-                      "outcome": {
-                        "enum": [
-                          "failure",
-                          "success",
-                          "unattempted"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "outcome"
-                    ]
-                  }
-                }
-              }
-            },
-            "if": {
-              "properties": {
-                "outcomeUnknown": {
-                  "const": true
-                }
-              },
-              "required": [
-                "outcomeUnknown"
-              ]
-            },
-            "then": {
-              "properties": {
-                "items": {
-                  "contains": {
-                    "properties": {
-                      "outcome": {
-                        "const": "outcomeUnknown"
-                      }
-                    },
-                    "required": [
-                      "outcome"
-                    ]
-                  }
-                },
-                "success": {
-                  "const": false
-                }
-              }
-            }
-          },
-          {
             "if": {
               "properties": {
                 "success": {
@@ -3308,9 +3280,6 @@
                       "outcome"
                     ]
                   }
-                },
-                "outcomeUnknown": {
-                  "const": false
                 }
               }
             }
@@ -3324,16 +3293,12 @@
             "minItems": 1,
             "type": "array"
           },
-          "outcomeUnknown": {
-            "type": "boolean"
-          },
           "success": {
             "type": "boolean"
           }
         },
         "required": [
           "items",
-          "outcomeUnknown",
           "success"
         ],
         "type": "object"
@@ -3408,7 +3373,7 @@
       "evaluationCourseOutcome": {
         "enum": [
           "failure",
-          "outcomeUnknown",
+          "outcome_unknown",
           "success",
           "unattempted"
         ]
@@ -3443,6 +3408,12 @@
           "courses": {
             "items": {
               "$ref": "#/$defs/evaluationCourse"
+            },
+            "type": "array"
+          },
+          "failedScopes": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -3492,9 +3463,6 @@
                     }
                   }
                 }
-              },
-              "outcomeUnknown": {
-                "const": false
               }
             }
           },
@@ -4875,10 +4843,24 @@
         "additionalProperties": false,
         "properties": {
           "billableRemaining": {
-            "$ref": "#/$defs/campusAmount"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/campusAmount"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "freeRemaining": {
-            "$ref": "#/$defs/campusAmount"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/campusAmount"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "productName": {
             "maxLength": 512,
@@ -5045,28 +5027,48 @@
                               "contains": {
                                 "properties": {
                                   "outcome": {
+                                    "const": "outcome_unknown"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "const": "outcome_unknown"
+                            },
+                            "retryable": {
+                              "const": false
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "items": {
+                              "contains": {
+                                "properties": {
+                                  "outcome": {
                                     "const": "unattempted"
                                   }
                                 }
                               },
-                              "prefixItems": [
-                                {
-                                  "properties": {
-                                    "outcome": {
-                                      "enum": [
-                                        "failure",
-                                        "success"
-                                      ]
-                                    }
+                              "items": {
+                                "properties": {
+                                  "outcome": {
+                                    "enum": [
+                                      "failure",
+                                      "success",
+                                      "unattempted"
+                                    ]
                                   }
                                 }
-                              ]
-                            },
-                            "outcomeUnknown": {
-                              "const": false
-                            },
-                            "success": {
-                              "const": false
+                              }
                             }
                           }
                         },
@@ -5086,15 +5088,26 @@
                       "properties": {
                         "data": {
                           "properties": {
-                            "outcomeUnknown": {
-                              "const": true
+                            "items": {
+                              "not": {
+                                "contains": {
+                                  "properties": {
+                                    "outcome": {
+                                      "const": "outcome_unknown"
+                                    }
+                                  }
+                                }
+                              }
                             }
                           }
                         },
                         "error": {
                           "properties": {
                             "code": {
-                              "const": "outcome_unknown"
+                              "enum": [
+                                "network_error",
+                                "timeout"
+                              ]
                             }
                           }
                         }
@@ -5103,7 +5116,25 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/$defs/evaluationBatchResult"
+                      "$ref": "#/$defs/evaluationBatchResult",
+                      "properties": {
+                        "items": {
+                          "contains": {
+                            "properties": {
+                              "outcome": {
+                                "enum": [
+                                  "failure",
+                                  "outcome_unknown",
+                                  "unattempted"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "success": {
+                          "const": false
+                        }
+                      }
                     },
                     "meta": {
                       "properties": {
@@ -5531,7 +5562,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 20
+            "const": 25
           }
         },
         "required": [
@@ -5556,9 +5587,6 @@
           "resolvedRoute": {
             "$ref": "#/$defs/route"
           },
-          "routePolicy": {
-            "$ref": "#/$defs/routePolicy"
-          },
           "usedFallback": {
             "type": "boolean"
           }
@@ -5568,7 +5596,6 @@
           "initialRoute",
           "networkState",
           "resolvedRoute",
-          "routePolicy",
           "usedFallback"
         ],
         "type": "object"
@@ -5592,13 +5619,6 @@
           }
         ],
         "type": "array"
-      },
-      "routePolicy": {
-        "enum": [
-          "auto",
-          "direct",
-          "webvpn"
-        ]
       },
       "routeResult": {
         "additionalProperties": false,
@@ -6181,7 +6201,7 @@
             "const": false
           },
           "schemaVersion": {
-            "const": 20
+            "const": 25
           }
         },
         "required": [
@@ -6732,5 +6752,5 @@
       }
     ]
   },
-  "version": 20
+  "version": 25
 }

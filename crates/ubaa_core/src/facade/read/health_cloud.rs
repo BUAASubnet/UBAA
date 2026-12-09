@@ -7,14 +7,19 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 所选路线、业务认证或页面结构不可用时返回带路线的错误。
-    pub async fn health_cloud_page(&mut self, year: Option<&str>) -> RoutedResult<HealthCloudPage> {
+    pub async fn health_cloud_page(&self, year: Option<&str>) -> RoutedResult<HealthCloudPage> {
+        let _l2 = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::HealthCloud)
+            .lock()
+            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::HealthCloud))
             .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            health_cloud::get(self.runtime_for(route.mode), year).await
+            health_cloud::get(&mut self.runtime_for(route.mode), year).await
         );
         self.finish_routed(route, result)
     }

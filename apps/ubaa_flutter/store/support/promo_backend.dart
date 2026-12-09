@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'promo_agenda.dart';
 import 'promo_data.dart';
@@ -32,77 +33,122 @@ final class PromoAccountStore implements LocalAccountStore {
   Future<void> signOut() => _readOnly();
 
   @override
+  Future<void> resetAccountCacheKey(String accountId) async {}
+
+  @override
   Future<void> removeAccount(String accountId) => _readOnly();
 
   Future<T> _readOnly<T>() async => throw UnsupportedError('示例账号仅供读取');
 }
 
 /// 宣传图从应用宿主进入正常页面，所有账号与查询均在内存中替换为示例数据。
-final class PromoBackend
-    implements
-        UbaaBackend,
-        FeatureQueryBackend,
-        HomeTodoBackend,
-        AgendaProvider {
-  @override
-  final agenda = AgendaService(PromoAgenda());
-
-  @override
-  Future<AuthStatus> authStatus() async => AuthStatus.signedIn;
-
-  @override
-  Future<UserSummary> userInfo() async => const UserSummary(
-    username: storeUsername,
-    displayName: storeDisplayName,
-    department: '计算机学院',
-  );
-
-  @override
-  Future<void> prepareLogin(RoutePolicy policy) async {}
-
-  @override
-  Future<void> login(LoginInput input) async =>
-      throw const BackendException(UbaaErrorCode.unsupported);
-
-  @override
-  Future<void> logout() async {}
-
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) =>
-      loadFeatureQuery(feature, const FeatureQuery());
-
-  @override
-  Future<FeatureResult> loadFeatureQuery(
-    FeatureId feature,
-    FeatureQuery query,
-  ) async => switch (feature) {
-    FeatureId.schedule => _schedule(query),
-    FeatureId.grades => _grades(query),
-    FeatureId.exam => _exams(query),
-    FeatureId.spoc => _spoc(query),
-    _ => _result([]),
-  };
-
-  @override
-  Future<HomeTodoProjection> projectHomeTodos(HomeTodoRequest request) async {
-    final assignmentIds = request.snapshots[FeatureId.spoc]?.details
-        .map((row) => row.presentation)
-        .whereType<SpocAssignmentPresentation>()
-        .map((row) => row.assignmentId)
-        .toSet();
-    final todos = <HomeTodo>[
-      for (final assignment in storeAssignments)
-        if (!assignment.submitted &&
-            (assignmentIds?.contains(assignment.id) ?? false))
-          formatHomeTodo(
-            storeAssignmentAgenda(assignment),
-            now: homeCampusTime(request.now),
-            navigation: assignment.navigation,
-          ),
-    ];
-    todos.sort((a, b) => a.sortTime.compareTo(b.sortTime));
-    return HomeTodoProjection(todos);
+final class PromoBackend implements BridgeAdapter {
+  PromoBackend() {
+    _client = _buildClient();
   }
+
+  late final FakeBridgeSessionClient _client;
+
+  FakeBridgeSessionClient _buildClient() {
+    final client = FakeBridgeSessionClient(accountId: storeUsername);
+    client.localCoreData[CoreSlotId.scheduleToday] = _scheduleDay(
+      storeTerm,
+      storeNow,
+    );
+    client.remoteCoreData[CoreSlotId.scheduleToday] =
+        client.localCoreData[CoreSlotId.scheduleToday];
+    client.localCoreData[CoreSlotId.scheduleWeeks] = _result(_weeks);
+    client.remoteCoreData[CoreSlotId.scheduleWeeks] = _result(_weeks);
+    client.localCoreData[CoreSlotId.scheduleTerms] = _result(_terms);
+    client.remoteCoreData[CoreSlotId.scheduleTerms] = _result(_terms);
+    client.localCoreData[CoreSlotId.spocAssignments] = _spoc(
+      const FeatureQuery(),
+    );
+    client.remoteCoreData[CoreSlotId.spocAssignments] =
+        client.localCoreData[CoreSlotId.spocAssignments];
+    client.localCoreData[CoreSlotId.grades] = _grades(const FeatureQuery());
+    client.remoteCoreData[CoreSlotId.grades] =
+        client.localCoreData[CoreSlotId.grades];
+    client.localCoreData[CoreSlotId.exams] = _exams(const FeatureQuery());
+    client.remoteCoreData[CoreSlotId.exams] =
+        client.localCoreData[CoreSlotId.exams];
+    client.localCoreData[CoreSlotId.homeTodos] = _homeTodos();
+    client.remoteCoreData[CoreSlotId.homeTodos] = _homeTodos();
+    client.onFetchDynamicSlot = (key, forceRefresh, cancellation) async =>
+        switch (key) {
+          ScheduleWeekKey(:final term, :final week) => _schedule(
+            FeatureQuery(
+              view: FeatureQueryView.scheduleWeek,
+              term: term,
+              week: week,
+            ),
+          ),
+          GradesTermKey(:final term) => _grades(FeatureQuery(term: term)),
+          ExamArrangementKey(:final term) => _exams(FeatureQuery(term: term)),
+          SpocDetailKey(:final assignmentId) => _spoc(
+            FeatureQuery(
+              view: FeatureQueryView.spocDetail,
+              assignmentId: assignmentId,
+            ),
+          ),
+          _ => _result([]),
+        };
+    return client;
+  }
+
+  @override
+  Future<BridgeSessionClient> open({
+    required String configDir,
+    Object? appService,
+  }) async => _client;
+
+  @override
+  ({BridgeSessionClient client, BootstrapData snapshot}) openAccount({
+    required String configDir,
+    Object? appService,
+    required String accountId,
+    required String expectedIdentity,
+    required List<int> cacheKey,
+  }) => (
+    client: _client,
+    snapshot: BootstrapData(
+      todaySchedule: _scheduleDay(storeTerm, storeNow),
+      weekSchedule: _result(_weeks),
+      homeTodos: _homeTodos(),
+      maskedProfile: const UserSummary(
+        username: storeUsername,
+        displayName: storeDisplayName,
+        department: '计算机学院',
+      ),
+      displayProfile: const UserSummary(
+        username: storeUsername,
+        displayName: storeDisplayName,
+        department: '计算机学院',
+      ),
+      campusProfile: PortalIdentity(
+        identity: '本科生',
+        department: '计算机学院',
+        fetchedAt: storeNow,
+      ),
+      mutationSeq: 1,
+      accountEpoch: 1,
+      fetchedAt: storeNow,
+    ),
+  );
+}
+
+List<HomeTodo> _homeTodos() {
+  final todos = <HomeTodo>[
+    for (final assignment in storeAssignments)
+      if (!assignment.submitted)
+        formatHomeTodo(
+          storeAssignmentAgenda(assignment),
+          now: homeCampusTime(storeNow),
+          navigation: assignment.navigation,
+        ),
+  ];
+  todos.sort((a, b) => a.sortTime.compareTo(b.sortTime));
+  return todos;
 }
 
 FeatureResult _schedule(FeatureQuery query) {

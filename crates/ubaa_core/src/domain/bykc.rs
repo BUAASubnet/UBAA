@@ -59,6 +59,8 @@ pub enum BykcCourseStatus {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcCoursePage {
+    #[serde(skip)]
+    pub complete: bool,
     pub content: Vec<BykcCourse>,
     pub total_elements: i32,
     pub total_pages: i32,
@@ -82,6 +84,8 @@ pub struct BykcCourseCatalogItem {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcCourseCatalogPage {
+    #[serde(skip)]
+    pub complete: bool,
     pub content: Vec<BykcCourseCatalogItem>,
     pub total_elements: i32,
     pub total_pages: i32,

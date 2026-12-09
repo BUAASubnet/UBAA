@@ -132,7 +132,7 @@ async fn 释放共享绑定只凭当前撤销票据清理旧账号票据() {
     let ticket = root.join("core/ibuaa_ticket.enc");
     std::fs::write(&ticket, b"synthetic sealed bytes").unwrap();
     let previous = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
-    client.bind_shared_account(&previous, None).await.unwrap();
+    client.bind_shared_account(&previous, None).unwrap();
     advance(&root);
 
     for error in [
@@ -157,10 +157,7 @@ async fn 释放共享绑定只凭当前撤销票据清理旧账号票据() {
     assert!(!ticket.exists());
     assert!(
         client
-            .inner
-            .lock()
-            .await
-            .as_ref()
+            .current_client()
             .unwrap()
             .shared_account_guard()
             .is_none()
@@ -178,7 +175,6 @@ async fn 旧撤销票据不撤销新绑定中的交互登录() {
     let current = BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, true).unwrap();
     client
         .bind_shared_account(&current, Some("fixture-user".into()))
-        .await
         .unwrap();
     let login = client
         .begin_interactive_login("fixture-user".into())
@@ -192,10 +188,7 @@ async fn 旧撤销票据不撤销新绑定中的交互登录() {
     );
     assert!(login.inner.is_active());
     client
-        .inner
-        .lock()
-        .await
-        .as_ref()
+        .current_client()
         .unwrap()
         .shared_account_guard()
         .unwrap()
@@ -220,7 +213,7 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
         HttpResponse::new(200, &routed, Vec::new()),
     )]);
     let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             direct.clone(),
             web.clone(),
@@ -231,30 +224,39 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
         .unwrap(),
     );
     let original = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
-    bridge.bind_shared_account(&original, None).await.unwrap();
-    let cache = BridgeOfflineCache::open_shared(
-        root.to_string_lossy().into(),
-        "0123456789abcdef0123456789abcdef".into(),
-        "synthetic-user".into(),
-        vec![7; 32],
-        &original,
-    )
-    .await
-    .unwrap();
-    assert_eq!(cache.usage().await.unwrap().entry_count, 0);
+    bridge.bind_shared_account(&original, None).unwrap();
+    bridge
+        .activate_account_shared(
+            "0123456789abcdef0123456789abcdef".into(),
+            "synthetic-user".into(),
+            vec![7; 32],
+            &original,
+        )
+        .await
+        .unwrap();
+    assert_eq!(bridge.cache_usage().await.unwrap().entry_count, 0);
     advance(&root);
     let revoked = BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, false).unwrap();
     bridge.logout_with_shared_account(&revoked).await.unwrap();
+    let mut cache = core::OfflineRepository::open(
+        &root.join("core"),
+        "0123456789abcdef0123456789abcdef",
+        core::CacheKey::new([7; 32]),
+        core::CacheLimits::default(),
+    )
+    .unwrap();
+    assert!(matches!(
+        cache.begin_fence(),
+        Err(core::CacheError::Inactive)
+    ));
+    drop(cache);
     assert_eq!(direct.requests().unwrap().len(), 1);
     assert_eq!(web.requests().unwrap().len(), 1);
     direct.assert_exhausted().unwrap();
     web.assert_exhausted().unwrap();
     assert!(
         bridge
-            .inner
-            .lock()
-            .await
-            .as_ref()
+            .current_client()
             .unwrap()
             .shared_account_guard()
             .unwrap()
@@ -262,38 +264,28 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
             .is_err()
     );
     let before = direct.requests().unwrap().len();
-    assert!(
-        bridge
-            .bykc_chosen_courses_on_route(super::super::client::BridgeConnectionMode::Direct)
-            .await
-            .is_err()
-    );
+    assert!(bridge.bykc_chosen_courses().await.is_err());
     assert_eq!(direct.requests().unwrap().len(), before);
-    assert!(cache.usage().await.is_err());
+    assert!(bridge.cache_usage().await.is_err());
     // 受限 RPC 结束后，普通客户端仍持旧票据，不能重新打开实际缓存。
     let restored = BridgeSharedAccount {
         guard: bridge
-            .inner
-            .lock()
-            .await
-            .as_ref()
+            .current_client()
             .unwrap()
             .shared_account_guard()
             .unwrap(),
     };
     assert!(
-        BridgeOfflineCache::open_shared(
-            root.to_string_lossy().into(),
-            "0123456789abcdef0123456789abcdef".into(),
-            "synthetic-user".into(),
-            vec![7; 32],
-            &restored,
-        )
-        .await
-        .is_err()
+        bridge
+            .activate_account_shared(
+                "0123456789abcdef0123456789abcdef".into(),
+                "synthetic-user".into(),
+                vec![7; 32],
+                &restored,
+            )
+            .await
+            .is_err()
     );
-    cache.close().await.unwrap();
-    drop(cache);
     bridge.dispose().await.unwrap();
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
@@ -303,7 +295,7 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
     let root = fixture();
     let entered = Arc::new(tokio::sync::Notify::new());
     let bridge = Arc::new(BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap());
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             WaitingTransport(entered.clone()),
             MockTransport::new([]),
@@ -314,17 +306,17 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
         .unwrap(),
     );
     let original = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
-    bridge.bind_shared_account(&original, None).await.unwrap();
-    let cache = BridgeOfflineCache::open_shared(
-        root.to_string_lossy().into(),
-        "0123456789abcdef0123456789abcdef".into(),
-        "synthetic-user".into(),
-        vec![7; 32],
-        &original,
-    )
-    .await
-    .unwrap();
-    assert_eq!(cache.usage().await.unwrap().entry_count, 0);
+    bridge.bind_shared_account(&original, None).unwrap();
+    bridge
+        .activate_account_shared(
+            "0123456789abcdef0123456789abcdef".into(),
+            "synthetic-user".into(),
+            vec![7; 32],
+            &original,
+        )
+        .await
+        .unwrap();
+    assert_eq!(bridge.cache_usage().await.unwrap().entry_count, 0);
     advance(&root);
     let revoked = BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, false).unwrap();
     let worker = bridge.clone();
@@ -334,41 +326,33 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
     assert!(task.await.unwrap_err().is_cancelled());
     assert!(
         bridge
-            .inner
-            .lock()
-            .await
-            .as_ref()
+            .current_client()
             .unwrap()
             .shared_account_guard()
             .unwrap()
             .check()
             .is_err()
     );
-    assert!(cache.usage().await.is_err());
+    assert!(bridge.cache_usage().await.is_err());
     // 受限 RPC 结束后，普通客户端仍持旧票据，不能重新打开实际缓存。
     let restored = BridgeSharedAccount {
         guard: bridge
-            .inner
-            .lock()
-            .await
-            .as_ref()
+            .current_client()
             .unwrap()
             .shared_account_guard()
             .unwrap(),
     };
     assert!(
-        BridgeOfflineCache::open_shared(
-            root.to_string_lossy().into(),
-            "0123456789abcdef0123456789abcdef".into(),
-            "synthetic-user".into(),
-            vec![7; 32],
-            &restored,
-        )
-        .await
-        .is_err()
+        bridge
+            .activate_account_shared(
+                "0123456789abcdef0123456789abcdef".into(),
+                "synthetic-user".into(),
+                vec![7; 32],
+                &restored,
+            )
+            .await
+            .is_err()
     );
-    cache.close().await.unwrap();
-    drop(cache);
     bridge.dispose().await.unwrap();
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
@@ -408,19 +392,19 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
             )
         }
         .unwrap();
-        *bridge.inner.lock().await = Some(client);
+        bridge.replace_core_for_test(client);
         let original =
             BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
-        bridge.bind_shared_account(&original, None).await.unwrap();
-        let cache = BridgeOfflineCache::open_shared(
-            root.to_string_lossy().into(),
-            "0123456789abcdef0123456789abcdef".into(),
-            "synthetic-user".into(),
-            vec![7; 32],
-            &original,
-        )
-        .await
-        .unwrap();
+        bridge.bind_shared_account(&original, None).unwrap();
+        bridge
+            .activate_account_shared(
+                "0123456789abcdef0123456789abcdef".into(),
+                "synthetic-user".into(),
+                vec![7; 32],
+                &original,
+            )
+            .await
+            .unwrap();
         advance(&root);
         let revoked =
             BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, false).unwrap();
@@ -428,29 +412,24 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
         assert_eq!(result.is_err(), panic); // 原注销合同忽略远端错误，panic 映射安全错误。
         let restored = BridgeSharedAccount {
             guard: bridge
-                .inner
-                .lock()
-                .await
-                .as_ref()
+                .current_client()
                 .unwrap()
                 .shared_account_guard()
                 .unwrap(),
         };
         assert!(restored.guard.check().is_err());
-        assert!(cache.usage().await.is_err());
+        assert!(bridge.cache_usage().await.is_err());
         assert!(
-            BridgeOfflineCache::open_shared(
-                root.to_string_lossy().into(),
-                "0123456789abcdef0123456789abcdef".into(),
-                "synthetic-user".into(),
-                vec![7; 32],
-                &restored
-            )
-            .await
-            .is_err()
+            bridge
+                .activate_account_shared(
+                    "0123456789abcdef0123456789abcdef".into(),
+                    "synthetic-user".into(),
+                    vec![7; 32],
+                    &restored
+                )
+                .await
+                .is_err()
         );
-        cache.close().await.unwrap();
-        drop(cache);
         bridge.dispose().await.unwrap();
         drop(bridge);
         std::fs::remove_dir_all(root).unwrap();
@@ -471,7 +450,7 @@ impl HttpTransport for RevokeTransport {
 async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
     let root = fixture();
     let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             RevokeTransport(root.clone()),
             MockTransport::new([]),
@@ -482,7 +461,7 @@ async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
         .unwrap(),
     );
     let original = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
-    bridge.bind_shared_account(&original, None).await.unwrap();
+    bridge.bind_shared_account(&original, None).unwrap();
     advance(&root);
     let revoked = BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, false).unwrap();
     assert!(bridge.logout_with_shared_account(&revoked).await.is_err());
@@ -490,10 +469,7 @@ async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
     std::fs::write(root.join("account-generation.v1"), "UBAA1:1").unwrap();
     assert!(
         bridge
-            .inner
-            .lock()
-            .await
-            .as_ref()
+            .current_client()
             .unwrap()
             .shared_account_guard()
             .unwrap()

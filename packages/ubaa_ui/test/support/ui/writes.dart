@@ -2,14 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import '../write_harness.dart';
 import '../navigation.dart';
+import '../write_harness.dart';
 
-Future<int> fixturePumpBykcCommitError(
-  WidgetTester tester,
-  Object error,
-) async {
-  var refreshCalls = 0;
+Future<int> fixturePumpBykcError(WidgetTester tester, Object error) async {
+  var writeCompletedCalls = 0;
   final snapshots = <FeatureId, FeatureSnapshot>{
     for (final feature in FeatureId.values)
       feature: FeatureSnapshot(
@@ -31,30 +28,18 @@ Future<int> fixturePumpBykcCommitError(
             : const <FeatureDetail>[],
       ),
   };
-  final intent = WriteIntent(
-    intentId: 'throwing-intent',
-    operation: WriteOperation.bykcSelectCourse,
-    targetSummary: '选择课程 42',
-    resolvedRoute: ConnectionMode.direct,
-    warnings: const <String>[],
-    expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-    requestDigest: 'digest',
-  );
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
       home: coordinatedShell(
         user: const UserSummary(username: 'student'),
         snapshots: snapshots,
-        routePolicy: RoutePolicy.auto,
         onRefresh: () async {},
         onRetryFeature: (_) async {},
-        onPrepareBykcWrite: (_, __) async => intent,
-        onCommitWrite: (_) async => throw error,
-        onWriteSuccess: (_, __) async => refreshCalls++,
+        onBykcCourseAction: (_, __) async => throw error,
+        onWriteCompleted: (_) async => writeCompletedCalls++,
         onLogout: () async {},
         onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
       ),
     ),
   );
@@ -62,5 +47,10 @@ Future<int> fixturePumpBykcCommitError(
   await tester.pumpAndSettle();
   await tester.tap(find.text('选课'));
   await tester.pumpAndSettle();
-  return refreshCalls;
+  final confirm = find.widgetWithText(FilledButton, '确认');
+  if (confirm.evaluate().isNotEmpty) {
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+  }
+  return writeCompletedCalls;
 }

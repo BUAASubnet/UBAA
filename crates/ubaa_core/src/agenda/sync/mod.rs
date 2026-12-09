@@ -21,7 +21,7 @@ mod process_tests;
 mod storage_tests;
 
 pub(crate) mod coordinator;
-pub use coordinator::{AgendaSyncAction, AgendaSyncReport, AgendaSyncStatus};
+pub use coordinator::{AgendaSyncAction, AgendaSyncPhase, AgendaSyncReport, AgendaSyncStatus};
 mod error;
 pub use error::AgendaSyncError;
 #[cfg(test)]

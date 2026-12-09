@@ -1,69 +1,22 @@
-//! 一次性 typed 写入意图。
+//! 直接领域写入绑定（单阶段 `CommandExecutor`，无 `WriteIntent` / `OutcomeUnknown` 包装）。
 
-#![allow(
-    clippy::missing_errors_doc,
-    clippy::similar_names,
-    clippy::too_many_lines
-)]
+#![allow(clippy::missing_errors_doc, clippy::similar_names)]
 
-pub mod cache;
-pub(crate) mod command;
-mod commit;
-pub(crate) mod dispatch;
-mod lifecycle;
-pub(crate) mod preparation_error;
-mod prepare;
-pub mod readback;
 pub mod signin;
 pub mod spoc;
-mod support;
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) mod validation;
 
 use std::fmt;
 
-use super::client::BridgeConnectionMode;
+use super::client::{BridgeClient, BridgeConnectionMode, BridgeError, catch_panic, map_route};
 use super::read::{BridgeEvaluationSubmitTarget, BridgeYgdkSubmitTarget};
-
-#[derive(Clone, Copy, Debug)]
-pub enum BridgeWriteOperation {
-    BykcSelectCourse,
-    BykcDeselectCourse,
-    BykcSignCourse,
-    SigninPerform,
-    LibbookReserve,
-    LibbookCancelBooking,
-    LibraryLoanRenew,
-    YgdkSubmit,
-    CgyySubmitReservation,
-    CgyyCancelOrder,
-    EvaluationSubmitCourses,
-    SpocSubmitAssignment,
-}
-
-#[derive(Clone, Debug)]
-pub struct BridgeWriteIntent {
-    pub intent_id: String,
-    pub operation: BridgeWriteOperation,
-    pub target_summary: String,
-    pub resolved_route: BridgeConnectionMode,
-    pub warnings: Vec<String>,
-    pub expires_at: i64,
-    pub request_digest: String,
-    pub library_loan_renew_target: Option<BridgeLibraryLoanRenewTarget>,
-    pub spoc_summary: Option<spoc::BridgeSpocSubmitSummary>,
-}
-
-/// 续借预检读取的同一条记录，用于写后核对。
-#[derive(Clone, Debug)]
-pub struct BridgeLibraryLoanRenewTarget {
-    pub loan_id: String,
-    pub due_date: Option<String>,
-    pub renew_times: Option<u32>,
-}
 
 #[derive(Clone, Debug)]
 pub struct BridgeBykcCourseRequest {
     pub course_id: i64,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeBykcSignCourseRequest {
     pub course_id: i64,
@@ -71,10 +24,12 @@ pub struct BridgeBykcSignCourseRequest {
     pub lng: Option<f64>,
     pub sign_type: i32,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeSigninPerformRequest {
     pub course_id: String,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeLibbookReserveRequest {
     pub area_id: String,
@@ -84,25 +39,32 @@ pub struct BridgeLibbookReserveRequest {
     pub start_time: String,
     pub end_time: String,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeLibbookCancelBookingRequest {
     pub id: String,
     pub page: i32,
     pub limit: i32,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeLibraryLoanRenewRequest {
     pub loan_id: String,
+    pub due_date: Option<String>,
+    pub renew_times: Option<u32>,
+    pub can_renew_times: Option<u32>,
 }
+
 #[derive(Clone)]
 pub struct BridgePhotoUpload {
     pub bytes: Vec<u8>,
     pub file_name: String,
     pub mime_type: String,
 }
+
 impl fmt::Debug for BridgePhotoUpload {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mime_type = if support::is_valid_photo_mime_type(&self.mime_type) {
+        let mime_type = if validation::is_valid_photo_mime_type(&self.mime_type) {
             self.mime_type.as_str()
         } else {
             "[INVALID]"
@@ -115,6 +77,7 @@ impl fmt::Debug for BridgePhotoUpload {
             .finish()
     }
 }
+
 #[derive(Clone)]
 pub struct BridgeYgdkSubmitRequest {
     pub target: BridgeYgdkSubmitTarget,
@@ -124,6 +87,7 @@ pub struct BridgeYgdkSubmitRequest {
     pub share_to_square: bool,
     pub photo: BridgePhotoUpload,
 }
+
 impl fmt::Debug for BridgeYgdkSubmitRequest {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -137,12 +101,14 @@ impl fmt::Debug for BridgeYgdkSubmitRequest {
             .finish()
     }
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeCgyyReservationSelection {
     pub space_id: i32,
     pub time_id: i32,
     pub venue_space_group_id: Option<i32>,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeCgyySubmitReservationRequest {
     pub venue_site_id: i32,
@@ -157,10 +123,44 @@ pub struct BridgeCgyySubmitReservationRequest {
     pub is_philosophy_social_sciences: bool,
     pub is_off_school_joiner: bool,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeCgyyCancelOrderRequest {
     pub order_id: i32,
 }
+
+/// 杭州空间预约提交：滑块位移由用户亲手拖动，点击坐标来自用户真实点击“提交”。
+#[derive(Clone)]
+pub struct BridgeHangzhouCgyyReservationRequest {
+    pub venue_site_id: i32,
+    pub reservation_date: String,
+    pub selections: Vec<BridgeCgyyReservationSelection>,
+    pub phone: String,
+    pub challenge_id: String,
+    pub slider_offset_x: f64,
+    pub tap_x: i32,
+    pub tap_y: i32,
+}
+
+impl fmt::Debug for BridgeHangzhouCgyyReservationRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BridgeHangzhouCgyyReservationRequest")
+            .field("venue_site_id", &self.venue_site_id)
+            .field("reservation_date", &self.reservation_date)
+            .field("selections", &self.selections)
+            .field("phone", &"[REDACTED]")
+            .field("challenge_id", &"[REDACTED]")
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BridgeHangzhouCgyyCancelRequest {
+    /// “我的预约”中的订单 id；场馆订单号只在 Core 内按 id 解析，不跨 FFI。
+    pub order_id: i32,
+    pub reason: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct BridgeCgyyReservationReceipt {
     pub order_id: i32,
@@ -168,14 +168,25 @@ pub struct BridgeCgyyReservationReceipt {
     pub reservation_date: Option<String>,
     pub order_status: Option<i32>,
 }
+
+#[derive(Clone, Debug)]
+pub struct BridgeHangzhouCgyyReservationReceipt {
+    pub order_id: i64,
+    pub trade_no: String,
+    pub reservation_start_date: Option<String>,
+    pub reservation_end_date: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct BridgeYgdkSubmitReceipt {
     pub record_id: i32,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeEvaluationSubmitCoursesRequest {
     pub targets: Vec<BridgeEvaluationSubmitTarget>,
 }
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeEvaluationCourseOutcome {
     Success,
@@ -183,6 +194,7 @@ pub enum BridgeEvaluationCourseOutcome {
     OutcomeUnknown,
     Unattempted,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeEvaluationCourseResult {
     pub target: BridgeEvaluationSubmitTarget,
@@ -190,177 +202,309 @@ pub struct BridgeEvaluationCourseResult {
     pub outcome: BridgeEvaluationCourseOutcome,
     pub message: String,
 }
+
 #[derive(Clone, Debug)]
 pub struct BridgeEvaluationBatchResult {
     pub items: Vec<BridgeEvaluationCourseResult>,
     pub success: bool,
     pub outcome_unknown: bool,
+    pub stopped_for_update: bool,
 }
 
+/// 统一直接写入结果；无两阶段意图或全局 `outcome_unknown` 语义。
 #[derive(Clone, Debug)]
-pub struct BridgeWriteCommitResult {
-    pub operation: BridgeWriteOperation,
+pub struct BridgeActionResult {
     pub success: bool,
     pub message: String,
-    pub outcome_unknown: bool,
     pub resolved_route: Option<BridgeConnectionMode>,
     pub cgyy_receipt: Option<BridgeCgyyReservationReceipt>,
+    pub hangzhou_receipt: Option<BridgeHangzhouCgyyReservationReceipt>,
     pub ygdk_receipt: Option<BridgeYgdkSubmitReceipt>,
     pub evaluation_result: Option<BridgeEvaluationBatchResult>,
     pub spoc_receipt: Option<spoc::BridgeSpocSubmitReceipt>,
 }
 
-/// Bridge 内部的一次性写入载荷；不得进入 FRB 公共合同。
-#[flutter_rust_bridge::frb(ignore)]
-pub(crate) enum PendingWrite {
-    BykcSelect(BridgeBykcCourseRequest),
-    BykcDeselect(BridgeBykcCourseRequest),
-    BykcSign(BridgeBykcSignCourseRequest),
-    Signin(BridgeSigninPerformRequest),
-    LibbookReserve(BridgeLibbookReserveRequest),
-    LibbookCancel(BridgeLibbookCancelBookingRequest),
-    LibraryLoanRenew(ubaa_core::facade::LibraryLoanRenewRequest),
-    Ygdk(ubaa_core::facade::YgdkClockinSubmitRequest),
-    CgyyReserve(ubaa_core::facade::CgyyReservationSubmitRequest),
-    CgyyCancel(BridgeCgyyCancelOrderRequest),
-    Evaluation(ubaa_core::facade::EvaluationSubmitCoursesRequest),
-    Spoc(ubaa_core::facade::SpocPreparedSubmission),
-}
-
-/// Bridge 内部的待确认条目；不得向 Dart 暴露载荷或自动字段访问器。
-#[flutter_rust_bridge::frb(ignore)]
-pub(crate) struct PendingEntry {
-    pub request: PendingWrite,
-    pub expires_at: i64,
-    pub(crate) resolution: ubaa_core::facade::RouteResolution,
-    pub resolved_route: BridgeConnectionMode,
-    pub conflict_key: String,
-}
-
-impl PendingWrite {
-    fn operation(&self) -> BridgeWriteOperation {
-        match self {
-            Self::BykcSelect(_) => BridgeWriteOperation::BykcSelectCourse,
-            Self::BykcDeselect(_) => BridgeWriteOperation::BykcDeselectCourse,
-            Self::BykcSign(_) => BridgeWriteOperation::BykcSignCourse,
-            Self::Signin(_) => BridgeWriteOperation::SigninPerform,
-            Self::LibbookReserve(_) => BridgeWriteOperation::LibbookReserve,
-            Self::LibbookCancel(_) => BridgeWriteOperation::LibbookCancelBooking,
-            Self::LibraryLoanRenew(_) => BridgeWriteOperation::LibraryLoanRenew,
-            Self::Ygdk(_) => BridgeWriteOperation::YgdkSubmit,
-            Self::CgyyReserve(_) => BridgeWriteOperation::CgyySubmitReservation,
-            Self::CgyyCancel(_) => BridgeWriteOperation::CgyyCancelOrder,
-            Self::Evaluation(_) => BridgeWriteOperation::EvaluationSubmitCourses,
-            Self::Spoc(_) => BridgeWriteOperation::SpocSubmitAssignment,
-        }
-    }
-
-    fn conflict_key(&self) -> String {
-        match self {
-            Self::Spoc(request) => format!("spoc-submit:{}", request.assignment_id()),
-            Self::BykcSelect(request) => format!("bykc-select:{}", request.course_id),
-            Self::BykcDeselect(request) => format!("bykc-deselect:{}", request.course_id),
-            Self::BykcSign(request) => {
-                format!("bykc-sign:{}:{}", request.course_id, request.sign_type)
-            }
-            Self::Signin(request) => format!("signin:{}", request.course_id.trim()),
-            Self::LibbookReserve(request) => format!(
-                "libbook-reserve:{}:{}:{}:{}:{}:{}",
-                request.area_id,
-                request.seat_id,
-                request.day,
-                request.segment,
-                request.start_time,
-                request.end_time,
-            ),
-            Self::LibbookCancel(request) => format!("libbook-cancel:{}", request.id.trim()),
-            Self::LibraryLoanRenew(request) => {
-                format!("library-loan-renew:{}", request.loan_id.trim())
-            }
-            Self::Ygdk(request) => format!(
-                "ygdk:{}:{}:{}:{}",
-                request.target.classify_id,
-                request.target.item_id,
-                request.start_time,
-                request.end_time,
-            ),
-            Self::CgyyReserve(request) => {
-                let first = request
-                    .selections
-                    .first()
-                    .expect("场馆预约意图只保存已验证的非空时段");
-                format!(
-                    "cgyy-reserve:{}:{}:{}:{:?}",
-                    request.venue_site_id,
-                    request.reservation_date,
-                    first.space_id,
-                    first.venue_space_group_id,
-                )
-            }
-            Self::CgyyCancel(request) => format!("cgyy-cancel:{}", request.order_id),
-            Self::Evaluation(request) => {
-                let mut targets = request
-                    .targets
-                    .iter()
-                    .map(evaluation_target_conflict_key)
-                    .collect::<Vec<_>>();
-                targets.sort_unstable();
-                format!("evaluation:{}", targets.join("|"))
-            }
-        }
-    }
-
-    fn conflicts_with(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Evaluation(left), Self::Evaluation(right)) => left.targets.iter().any(|left| {
-                let left = evaluation_target_conflict_key(left);
-                right
-                    .targets
-                    .iter()
-                    .any(|right| left == evaluation_target_conflict_key(right))
-            }),
-            _ => self.conflict_key() == other.conflict_key(),
+impl BridgeActionResult {
+    fn simple(success: bool, message: String, route: BridgeConnectionMode) -> Self {
+        Self {
+            success,
+            message,
+            resolved_route: Some(route),
+            cgyy_receipt: None,
+            hangzhou_receipt: None,
+            ygdk_receipt: None,
+            evaluation_result: None,
+            spoc_receipt: None,
         }
     }
 }
 
-fn evaluation_target_conflict_key(target: &ubaa_core::facade::EvaluationSubmitTarget) -> String {
-    fn segment(value: &str) -> String {
-        let value = value.trim();
-        format!("{}:{value}", value.len())
+impl BridgeClient {
+    pub async fn bykc_select_course(
+        &self,
+        request: BridgeBykcCourseRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let course_id = validation::validate_bykc_course(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .bykc_select_course(course_id)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            Ok(BridgeActionResult::simple(true, res.data.message, route))
+        })
+        .await
     }
-    let bpdm = target
-        .bpdm
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or_default();
-    format!(
-        "{}:{}:{}:{}",
-        segment(&target.rwid),
-        segment(&target.wjid),
-        segment(&target.kcdm),
-        segment(bpdm),
-    )
+
+    pub async fn bykc_deselect_course(
+        &self,
+        request: BridgeBykcCourseRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let course_id = validation::validate_bykc_course(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .bykc_deselect_course(course_id)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            Ok(BridgeActionResult::simple(true, res.data.message, route))
+        })
+        .await
+    }
+
+    pub async fn bykc_sign_course(
+        &self,
+        request: BridgeBykcSignCourseRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::validate_bykc_sign_request(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .bykc_sign_course(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            Ok(BridgeActionResult::simple(true, res.data.message, route))
+        })
+        .await
+    }
+
+    pub async fn signin_perform(
+        &self,
+        request: BridgeSigninPerformRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let course_id = validation::validate_signin_perform(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .signin_perform(&course_id)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            Ok(BridgeActionResult::simple(
+                res.data.success,
+                res.data.message,
+                route,
+            ))
+        })
+        .await
+    }
+
+    pub async fn libbook_reserve(
+        &self,
+        request: BridgeLibbookReserveRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::validate_libbook_reserve(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .libbook_reserve(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            Ok(BridgeActionResult::simple(
+                res.data.success,
+                res.data.message,
+                route,
+            ))
+        })
+        .await
+    }
+
+    pub async fn libbook_cancel_booking(
+        &self,
+        request: BridgeLibbookCancelBookingRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::validate_libbook_cancel(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .libbook_cancel_booking(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            Ok(BridgeActionResult::simple(
+                res.data.success,
+                res.data.message,
+                route,
+            ))
+        })
+        .await
+    }
+
+    pub async fn library_loan_renew(
+        &self,
+        request: BridgeLibraryLoanRenewRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::validate_library_loan_renew(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .library_loan_renew(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            let message = if res.data.success {
+                "续借成功".to_owned()
+            } else {
+                "学校未接受本次续借，请刷新后查看借阅记录".to_owned()
+            };
+            Ok(BridgeActionResult::simple(res.data.success, message, route))
+        })
+        .await
+    }
+
+    pub async fn ygdk_submit(
+        &self,
+        request: BridgeYgdkSubmitRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::validate_ygdk_request(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .ygdk_submit(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            let mut action = BridgeActionResult::simple(res.data.success, res.data.message, route);
+            action.ygdk_receipt = validation::map_ygdk_receipt(res.data.record_id);
+            Ok(action)
+        })
+        .await
+    }
+
+    pub async fn cgyy_submit_reservation(
+        &self,
+        request: BridgeCgyySubmitReservationRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::validate_cgyy_submit(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .cgyy_submit_reservation(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            let mut action = BridgeActionResult::simple(res.data.success, res.data.message, route);
+            action.cgyy_receipt = validation::map_cgyy_receipt(res.data.receipt);
+            Ok(action)
+        })
+        .await
+    }
+
+    pub async fn cgyy_cancel_order(
+        &self,
+        request: BridgeCgyyCancelOrderRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::validate_cgyy_cancel(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .cgyy_cancel_order(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            Ok(BridgeActionResult::simple(
+                res.data.success,
+                res.data.message,
+                route,
+            ))
+        })
+        .await
+    }
+
+    pub async fn hangzhou_cgyy_submit_reservation(
+        &self,
+        request: BridgeHangzhouCgyyReservationRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::map_hangzhou_cgyy_request(&request, &self.hangzhou_challenges)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .hangzhou_cgyy_submit_reservation(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            let mut action = BridgeActionResult::simple(true, "预约成功".to_owned(), route);
+            action.hangzhou_receipt = Some(BridgeHangzhouCgyyReservationReceipt {
+                order_id: res.data.order_id,
+                trade_no: res.data.trade_no,
+                reservation_start_date: res.data.reservation_start_date,
+                reservation_end_date: res.data.reservation_end_date,
+            });
+            Ok(action)
+        })
+        .await
+    }
+
+    pub async fn hangzhou_cgyy_cancel_order(
+        &self,
+        request: BridgeHangzhouCgyyCancelRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::validate_hangzhou_cgyy_cancel(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .hangzhou_cgyy_cancel_order(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            Ok(BridgeActionResult::simple(
+                res.data.success,
+                res.data.message,
+                route,
+            ))
+        })
+        .await
+    }
+
+    pub async fn evaluation_submit_courses(
+        &self,
+        request: BridgeEvaluationSubmitCoursesRequest,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        let req = validation::validate_evaluation_request(&request)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let res = client
+                .evaluation_submit_courses(req)
+                .await
+                .map_err(BridgeError::from_routed)?;
+            let route = map_route(res.resolution).resolved_route;
+            let batch = validation::map_evaluation_batch(res.data);
+            let message = if batch.success {
+                "评教提交完成".to_owned()
+            } else {
+                "部分或全部评教未提交成功".to_owned()
+            };
+            let mut action = BridgeActionResult::simple(batch.success, message, route);
+            action.evaluation_result = Some(batch);
+            Ok(action)
+        })
+        .await
+    }
 }
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-pub(crate) fn testing_resolution(
-    route: BridgeConnectionMode,
-) -> ubaa_core::facade::RouteResolution {
-    use ubaa_core::facade::{
-        ConnectionMode, NetworkState, RouteDiagnostic, RoutePolicy, RouteResolution,
-    };
-    let mode = route.into();
-    RouteResolution {
-        mode,
-        policy: match mode {
-            ConnectionMode::Direct => RoutePolicy::Direct,
-            ConnectionMode::WebVpn => RoutePolicy::WebVpn,
-        },
-        diagnostic: RouteDiagnostic::new(NetworkState::Unknown, mode),
-    }
-}

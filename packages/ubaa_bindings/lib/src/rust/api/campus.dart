@@ -5,10 +5,10 @@
 
 import '../frb_generated.dart';
 import 'client.dart';
-import 'offline.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `cached_amount`, `cached_count`, `map_library_loans`, `merged_metrics`, `metrics`, `network_usage`, `profile`
+// These functions are ignored because they are not marked as `pub`: `cached_amount`, `cached_count`, `merged_metrics`, `metrics`, `network_usage`, `profile`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BridgeCampusRefresh`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// 当前账号的学段、校区及生效的校区。
@@ -216,41 +216,6 @@ class BridgeCampusMetricsResult {
 /// 用户选择的校区。
 enum BridgeCampusPreference { auto, beijing, hangzhou }
 
-class BridgeCampusRefresh {
-  final BridgeCampusSection data;
-  final BridgeRouteDecision route;
-  final PlatformInt64 fetchedAt;
-  final bool savedForOffline;
-  final BridgeCacheFailure? saveError;
-
-  const BridgeCampusRefresh({
-    required this.data,
-    required this.route,
-    required this.fetchedAt,
-    required this.savedForOffline,
-    this.saveError,
-  });
-
-  @override
-  int get hashCode =>
-      data.hashCode ^
-      route.hashCode ^
-      fetchedAt.hashCode ^
-      savedForOffline.hashCode ^
-      saveError.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCampusRefresh &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          route == other.route &&
-          fetchedAt == other.fetchedAt &&
-          savedForOffline == other.savedForOffline &&
-          saveError == other.saveError;
-}
-
 /// “我的”页三组数据之一的本地快照或在线刷新结果；恰有一个字段存在，与查询范围对应。
 class BridgeCampusSection {
   final BridgePortalProfile? profile;
@@ -365,17 +330,18 @@ class BridgeLibraryLoansResult {
 }
 
 /// 一个网络产品的流量；免费剩余是否包含套餐由结果标志说明。
+/// 杭州认证网关只给已用流量，两个剩余项为空。
 class BridgeNetworkProductUsage {
   final String productName;
   final BridgeCampusAmount used;
-  final BridgeCampusAmount freeRemaining;
-  final BridgeCampusAmount billableRemaining;
+  final BridgeCampusAmount? freeRemaining;
+  final BridgeCampusAmount? billableRemaining;
 
   const BridgeNetworkProductUsage({
     required this.productName,
     required this.used,
-    required this.freeRemaining,
-    required this.billableRemaining,
+    this.freeRemaining,
+    this.billableRemaining,
   });
 
   @override

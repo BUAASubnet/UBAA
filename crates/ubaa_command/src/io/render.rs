@@ -4,16 +4,16 @@ use std::io::Write;
 
 use serde_json::Value;
 use ubaa_core::facade::ConnectionMode;
-use ubaa_core::facade::{EvaluationBatchResult, EvaluationCourseOutcome, UbaaError};
+use ubaa_core::facade::{ErrorCode, UbaaError};
 use ubaa_core::facade::{RouteResolution, Routed, RoutedError, RoutedResult};
 
-use crate::io::error::{CliJsonError, EVALUATION_OUTCOME_UNKNOWN_MESSAGE};
+use crate::io::error::CliJsonError;
 use crate::io::exit_code::{ExitCode, exit_code};
 use crate::io::human::render_human;
 use crate::io::input::write_json;
 use crate::io::schema::{
-    CliFeature, CommandOutput, ResolvedRoutedJsonMeta, RoutedJsonEnvelope,
-    UnresolvedRoutedJsonMeta, command_output_value,
+    CliEvaluationBatchResult, CliEvaluationCourseOutcome, CliFeature, CommandOutput,
+    ResolvedRoutedJsonMeta, RoutedJsonEnvelope, UnresolvedRoutedJsonMeta, command_output_value,
 };
 
 pub(crate) fn render_routed_result<O: Write, E: Write>(
@@ -27,10 +27,22 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
         Ok(Routed {
             data: CommandOutput::EvaluationBatch { data, route },
             resolution,
-        }) if evaluation_batch_incomplete(&data) => {
+        }) if data.interruption.is_some() || evaluation_outcome_unknown(&data) => {
             render_incomplete_evaluation_batch(json_mode, data, route, resolution, stdout, stderr)
         }
         Ok(Routed { data, resolution }) => {
+            if let CommandOutput::Readonly {
+                incomplete: Some(scopes),
+                ..
+            } = &data
+            {
+                let _ = writeln!(
+                    stderr,
+                    "部分读取失败（{}）：{}",
+                    feature.as_str(),
+                    scopes.join("、")
+                );
+            }
             if json_mode {
                 let value = match command_output_value(data) {
                     Ok(value) => value,
@@ -50,6 +62,7 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
                         data,
                         route,
                         feature,
+                        ..
                     } => {
                         if write_readonly(stdout, &data, feature, route).is_err() {
                             return ExitCode::Internal as i32;
@@ -75,28 +88,26 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
     }
 }
 
-fn evaluation_batch_incomplete(data: &EvaluationBatchResult) -> bool {
-    data.outcome_unknown
-        || data
-            .items
-            .iter()
-            .any(|item| item.outcome == EvaluationCourseOutcome::Unattempted)
+fn evaluation_outcome_unknown(data: &CliEvaluationBatchResult) -> bool {
+    data.items
+        .iter()
+        .any(|item| item.outcome == CliEvaluationCourseOutcome::OutcomeUnknown)
 }
 
 fn render_incomplete_evaluation_batch<O: Write, E: Write>(
     json_mode: bool,
-    data: EvaluationBatchResult,
+    data: CliEvaluationBatchResult,
     route: ConnectionMode,
     resolution: RouteResolution,
     stdout: &mut O,
     stderr: &mut E,
 ) -> i32 {
-    let error = if data.outcome_unknown {
-        UbaaError::outcome_unknown(EVALUATION_OUTCOME_UNKNOWN_MESSAGE)
-    } else {
-        // 已发送结果确定，只有更新门控会让剩余课程处于未尝试状态。
-        UbaaError::update_required()
-    };
+    let outcome_unknown = evaluation_outcome_unknown(&data);
+    let error = data
+        .interruption
+        .clone()
+        .filter(|error| !outcome_unknown || error.code == ErrorCode::OutcomeUnknown)
+        .unwrap_or_else(|| UbaaError::outcome_unknown("评教提交结果未知，请刷新课程后核对"));
     let code = exit_code(error.code) as i32;
     if json_mode {
         let Ok(data) = serde_json::to_value(data) else {

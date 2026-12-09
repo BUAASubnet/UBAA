@@ -1,6 +1,8 @@
 //! 协议和会话代码使用的可注入宿主端口。
 
 pub(crate) mod diagnostics;
+#[cfg(feature = "ux-sim")]
+pub(crate) mod loopback_sim;
 mod object_transfer;
 mod stream_download;
 pub(crate) use stream_download::StreamDownload;
@@ -141,6 +143,27 @@ impl HttpResponse {
     }
 }
 
+/// 写入端口只在同步交付请求时持有本地许可。
+#[doc(hidden)]
+pub type WritePermit<'a> = dyn Fn() -> Result<Option<Box<dyn Send>>> + Sync + 'a;
+
+async fn start_checked_write<F: std::future::Future>(
+    future: F,
+    permit: &WritePermit<'_>,
+) -> Result<F::Output> {
+    let mut future = std::pin::pin!(future);
+    let mut first_poll = true;
+    std::future::poll_fn(|cx| {
+        let _permit = if std::mem::take(&mut first_poll) {
+            permit()?
+        } else {
+            None
+        };
+        future.as_mut().poll(cx).map(Ok)
+    })
+    .await
+}
+
 /// 可替换的 HTTP 传输。重定向和 Cookie 仍由 Core 负责。
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
@@ -159,6 +182,19 @@ pub trait HttpTransport: Send + Sync {
     /// 校外首次直连读取使用较短连接预算，响应正文仍保留普通请求预算。
     async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.execute(request).await
+    }
+    /// 写入专用单发通道（`reqwest::retry::never()`），禁止自动重发。
+    async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.execute(request).await
+    }
+    /// 在连接池初始化后取得许可，并持有至请求首次交给传输层。
+    #[doc(hidden)]
+    async fn execute_write_checked(
+        &self,
+        request: HttpRequest,
+        permit: &WritePermit<'_>,
+    ) -> Result<HttpResponse> {
+        start_checked_write(self.execute_write(request), permit).await?
     }
     /// 上传只发送一次，并以有界缓冲读取文件区间。
     async fn upload(

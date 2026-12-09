@@ -8,4 +8,3 @@ mod evaluation;
 mod services;
 mod spoc_classroom;
 mod spoc_files;
-mod write_readback;

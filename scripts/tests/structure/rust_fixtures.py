@@ -61,6 +61,23 @@ edition = "2024"
         with patch.object(gate, 'ROOT', self.root):
             gate.main()
 
+    def test_直接构造请求视图仅允许在标准管道内(self):
+        path = 'crates/ubaa_core/src/facade/read/sample.rs'
+        source = """
+fn read(&self) {
+    read_with_fallback!(self, route, self.runtime_for(route.mode));
+    // self.runtime_for(route.mode);
+    let _ = "self.open_call(route, false)";
+    self /* 注释 */ . runtime_for (route);
+    self.open_call(route, false);
+    read_with_fallback!(self, route, self.runtime_for(other.mode));
+    read_with_fallback!(self, route, self.open_call(route.mode, false));
+}
+"""
+        result = gate.facade_runtime_bypasses(path, gate.Source(source.encode()))
+        self.assertEqual([method for _, method in result], ['runtime_for', 'open_call', 'runtime_for', 'open_call'])
+        self.assertEqual(gate.facade_runtime_bypasses(self.source, gate.Source(source.encode())), [])
+
     def test_新增通配和无理由抑制阻断且存量不变通过(self):
         source = '''
 pub enum Kind { First, Second, Third }
@@ -134,6 +151,15 @@ pub const TEXT: &str = r#"#[allow(unused_variables)]"#;
         self.write(self.source, source)
         with self.assertRaisesRegex(ValueError, r'F1 index .*:appended:allow:dead_code'):
             self.check()
+
+    def test_generic_default_equals_does_not_truncate_terminator(self):
+        parsed = gate.Source(
+            b'pub fn generic<T = i32>() { let _x = 1; }\n'
+            b'impl<const N: usize = 4> Foo<N> { pub fn m() {} }\n'
+        )
+        labels = set(parsed.items.values())
+        self.assertIn(('fn', 'generic'), labels)
+        self.assertIn(('impl', 'Foo'), labels)
 
 
 if __name__ == '__main__':

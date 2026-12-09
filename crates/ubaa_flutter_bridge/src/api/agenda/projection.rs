@@ -216,7 +216,7 @@ impl From<core::SchoolAgendaItem> for BridgeSchoolAgendaItem {
 pub(super) fn result(
     v: core::AgendaQueryResult,
     now: core::AgendaTime,
-    school_cache_failure: Option<crate::api::offline::BridgeCacheFailure>,
+    school_cache_failure: Option<crate::api::cache::BridgeCacheFailure>,
 ) -> BridgeAgendaQueryResult {
     BridgeAgendaQueryResult {
         entries: v.entries.into_iter().map(|e| entry(e, now)).collect(),
@@ -225,7 +225,7 @@ pub(super) fn result(
     }
 }
 
-pub(super) fn entry(e: core::AgendaEntry, now: core::AgendaTime) -> BridgeAgendaEntry {
+pub(crate) fn entry(e: core::AgendaEntry, now: core::AgendaTime) -> BridgeAgendaEntry {
     let timing = e.timing();
     let sort_time = e.sort_time().map(Into::into);
     let soon = timing.is_soon_at(now);

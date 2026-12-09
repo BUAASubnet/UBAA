@@ -123,9 +123,12 @@ fn isolated(runtime: &ClientRuntime) -> ClientRuntime {
     })
 }
 fn observe(parent: &mut ClientRuntime, lane: &mut ClientRuntime) {
-    parent.reached_domains.append(&mut lane.reached_domains);
-    if let Some(domain) = lane.network_failure_domain.take() {
-        parent.network_failure_domain = Some(domain);
+    parent
+        .ctx
+        .reached_domains
+        .extend(std::mem::take(&mut lane.ctx.reached_domains));
+    if let Some(domain) = lane.ctx.network_failure_domain.take() {
+        parent.ctx.network_failure_domain = Some(domain);
     }
 }
 pub(super) async fn isolated_get(

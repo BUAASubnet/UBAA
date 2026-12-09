@@ -225,9 +225,9 @@ void main() {
         calls++;
         return _purposes;
       },
-      prepare: (value) async {
+      submit: (value) async {
         input = value;
-        throw StateError('仅捕获准备参数');
+        throw StateError('仅捕获提交参数');
       },
     );
     await _form(tester);
@@ -435,7 +435,7 @@ Future<void> _open(
   double scale = 1,
   ValueNotifier<int>? epoch,
   bool clearContent = false,
-  Future<WriteIntent> Function(CgyySubmitInput)? prepare,
+  CgyyReservationExecutor? submit,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 874);
@@ -480,12 +480,8 @@ Future<void> _open(
           },
           cgyyAccess: CgyyDetailAccess(
             loadPurposes: loadPurposes,
-            prepareSubmit: prepare ?? (_) async => throw StateError('本用例禁止写准备'),
+            submit: submit ?? (_) async => throw StateError('本用例禁止直接提交'),
           ),
-          onRunWritePrepare: (prepare, {required expectedOperation}) async =>
-              prepare(),
-          onCancelWrite: () async {},
-          onConfirmWrite: () async => null,
         ).build(),
       ),
     ),

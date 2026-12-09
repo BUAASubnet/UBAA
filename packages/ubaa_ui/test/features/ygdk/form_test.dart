@@ -19,12 +19,9 @@ void _registerYgdkFormTests() {
     await fixturePumpYgdkShell(
       tester,
       key: const ValueKey('阳光表单'),
-      prepare: (_) async => throw StateError('不应准备'),
+      submit: (_) async => throw StateError('不应提交'),
       picker: picker,
       camera: camera,
-      commit: (_) async => throw StateError('不应提交'),
-      discard: (_) async {},
-      refresh: ({required expectedRoute}) async {},
     );
   }
 

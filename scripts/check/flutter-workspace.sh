@@ -53,20 +53,25 @@ fi
 
 format_targets=()
 for package_dir in "${packages[@]}"; do
-  for candidate in lib test integration_test; do
+  for candidate in lib test integration_test test_ux store; do
     if [[ -d "$package_dir/$candidate" ]]; then
       format_targets+=("$package_dir/$candidate")
     fi
   done
 done
 printf '格式检查 %s 个包\n' "${#packages[@]}"
-"$dart_bin" format --output=none --set-exit-if-changed "${format_targets[@]}"
+fmt_status=0
+"$dart_bin" format --output=none --set-exit-if-changed "${format_targets[@]}" || fmt_status=$?
 
 # 一个分析服务按各包自己的 analysis_options 分析全部目录，共享依赖只解析一次。
 # flutter_lints 当前会把既有风格提示作为 info 输出；只让 error 阻断门禁，
 # implementation_imports 等 analyzer error 仍然严格失败。
 printf '静态分析 %s 个包\n' "${#packages[@]}"
-"$flutter_bin" analyze --no-fatal-infos "${packages[@]}"
+analyze_status=0
+"$flutter_bin" analyze --no-fatal-infos "${packages[@]}" || analyze_status=$?
+if ((fmt_status != 0 || analyze_status != 0)); then
+  exit 1
+fi
 
 if [[ "$check_mode" == analyze ]]; then
   exit 0

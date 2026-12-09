@@ -31,8 +31,14 @@ pub fn set_captcha_recognizer(
     recognize: impl Fn(&crate::domain::CaptchaFrame) -> Option<String> + Send + Sync + 'static,
 ) {
     let recognize = std::sync::Arc::new(recognize);
-    client.direct_auth.captcha_recognizer = Some(recognize.clone());
-    client.webvpn_auth.captcha_recognizer = Some(recognize);
+    for route in [
+        crate::domain::ConnectionMode::Direct,
+        crate::domain::ConnectionMode::WebVpn,
+    ] {
+        if let Ok(mut wf) = client.auth_tree.l1_gate(route).workflow.try_lock() {
+            wf.captcha_recognizer = Some(recognize.clone());
+        }
+    }
 }
 
 /// 在合成配置目录中使用可注入传输和探测器，验证原子策略保存。
@@ -60,8 +66,34 @@ where
         probe,
     )?;
     client.config_dir = Some(directory.to_path_buf());
-    client.domain_routes = std::sync::Arc::new(std::sync::Mutex::new(
-        super::routing::domains::DomainRoutes::load(directory),
-    ));
     Ok(client)
+}
+
+/// 仅供测试使用的显式路线钉扎与路由配置更新入口。
+pub fn set_route_pin(client: &super::UbaaClient, pin: Option<crate::domain::ConnectionMode>) {
+    client.routing.set_route_pin(pin);
+    client
+        .route_generation
+        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
+/// 仅供测试使用的路由配置覆盖更新入口。
+pub fn set_test_route_config(client: &super::UbaaClient, config: RouteConfig) {
+    client.routing.set_test_config(Some(config));
+    client
+        .route_generation
+        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
+/// 构造标记为 0 字节 TCP 未建连失败的测试网络错误。
+#[must_use]
+pub fn zero_byte_connect_error(message: impl Into<String>) -> crate::error::UbaaError {
+    crate::error::UbaaError::new(
+        crate::error::ErrorCode::NetworkError,
+        crate::error::ErrorKind::Network,
+        true,
+        message,
+    )
+    .with_diagnostic("send", "connect")
+    .with_zero_byte_connect_failure()
 }

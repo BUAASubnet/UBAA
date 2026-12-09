@@ -241,4 +241,213 @@ void main() {
       expect(hub.allAssignments.length, 6);
     }
   });
+
+  test('课程中心聚合关联课程的自建待办，忽略自建日程、未关联和已隐藏项并感知变更', () {
+    AgendaEntry localEntry({
+      required String id,
+      required AgendaKind kind,
+      required String title,
+      String? courseKey,
+      String? courseName,
+      bool hidden = false,
+      bool completed = false,
+      String? due,
+    }) {
+      final dueTime = due == null
+          ? null
+          : AgendaTime(rfc3339: due, timezone: 'Asia/Shanghai');
+      return AgendaEntry(
+        local: AgendaOccurrence(
+          itemId: id,
+          recurrenceId: due ?? 'undated',
+          content: AgendaContent(
+            kind: kind,
+            title: title,
+            courseKey: courseKey,
+            courseName: courseName,
+            allDay: false,
+            due: dueTime,
+          ),
+          completedAt: completed
+              ? AgendaTime(
+                  rfc3339: '2026-09-07T12:00:00+08:00',
+                  timezone: 'Asia/Shanghai',
+                )
+              : null,
+          overridden: false,
+        ),
+        timing: dueTime == null
+            ? AgendaTiming(kind: AgendaTimingKind.undated)
+            : AgendaTiming(kind: AgendaTimingKind.deadline, due: dueTime),
+        sortTime: dueTime,
+        soon: false,
+        completed: completed,
+        hidden: hidden,
+      );
+    }
+
+    final taskA = localEntry(
+      id: 't1',
+      kind: AgendaKind.task,
+      title: '完成实验报告',
+      courseKey: 'code:A',
+      courseName: name,
+      due: '2026-09-10T23:59:00+08:00',
+    );
+    final taskOtherCourse = localEntry(
+      id: 't2',
+      kind: AgendaKind.task,
+      title: '旧学期课程待办',
+      courseKey: 'code:OLD',
+      courseName: '旧课程',
+    );
+    final eventA = localEntry(
+      id: 'e1',
+      kind: AgendaKind.event,
+      title: '课程复习日程',
+      courseKey: 'code:A',
+      courseName: name,
+    );
+    final unlinkedTask = localEntry(
+      id: 't3',
+      kind: AgendaKind.task,
+      title: '未关联课程待办',
+      courseKey: '  ',
+    );
+    final hiddenTask = localEntry(
+      id: 't4',
+      kind: AgendaKind.task,
+      title: '已隐藏待办',
+      courseKey: 'code:A',
+      hidden: true,
+    );
+
+    final hub1 = buildCourseHub(
+      termCode: term,
+      graduate: true,
+      now: DateTime.parse('2026-09-07T10:00:00+08:00'),
+      data: CourseHubSourceData(
+        spocCourses: catalog,
+        localTodos: [taskA, taskOtherCourse, eventA, unlinkedTask, hiddenTask],
+      ),
+    );
+    expect(hub1.allLocalTodos.map((e) => e.local!.itemId), ['t1', 't2']);
+    final courseA = hub1.courses.singleWhere((c) => c.key == 'code:A');
+    expect(courseA.localTodos.map((e) => e.local!.itemId), ['t1']);
+
+    final taskAUpdated = localEntry(
+      id: 't1',
+      kind: AgendaKind.task,
+      title: '完成实验报告',
+      courseKey: 'code:A',
+      courseName: name,
+      due: '2026-09-10T23:59:00+08:00',
+      completed: true,
+    );
+    final hub2 = buildCourseHub(
+      termCode: term,
+      graduate: true,
+      now: DateTime.parse('2026-09-07T10:00:00+08:00'),
+      data: CourseHubSourceData(
+        spocCourses: catalog,
+        localTodos: [taskAUpdated, taskOtherCourse],
+      ),
+    );
+    expect(courseHubSameContent(hub1, hub1), isTrue);
+    expect(courseHubSameContent(hub1, hub2), isFalse);
+  });
+
+  test('spocCourses 未就绪时 SPOC 作业按规范化课程名匹配唯一课程，就绪后恢复按 courseId 匹配', () {
+    final pendingHub = buildCourseHub(
+      termCode: term,
+      graduate: false,
+      now: DateTime.parse('2026-09-07T10:00:00+08:00'),
+      schedule: CourseHubScheduleData(
+        weeks: [
+          CourseHubWeek(
+            startDate: '2026-09-07',
+            endDate: '2026-09-13',
+            slots: [slot('A', 1)],
+          ),
+        ],
+      ),
+      data: CourseHubSourceData(
+        spocCourses: const [],
+        spocAssignments: [spoc('unmapped-id')],
+        statuses: const {
+          CourseHubSource.spocCourses: CourseHubSourceStatus(
+            CourseHubSourceState.loading,
+          ),
+        },
+      ),
+    );
+    expect(
+      pendingHub.courses
+          .singleWhere((c) => c.key == 'code:A')
+          .assignments
+          .length,
+      1,
+    );
+
+    final readyHub = buildCourseHub(
+      termCode: term,
+      graduate: false,
+      now: DateTime.parse('2026-09-07T10:00:00+08:00'),
+      schedule: CourseHubScheduleData(
+        weeks: [
+          CourseHubWeek(
+            startDate: '2026-09-07',
+            endDate: '2026-09-13',
+            slots: [slot('A', 1)],
+          ),
+        ],
+      ),
+      data: CourseHubSourceData(
+        spocCourses: catalog,
+        spocAssignments: [spoc('missing')],
+        statuses: const {
+          CourseHubSource.spocCourses: CourseHubSourceStatus(
+            CourseHubSourceState.ready,
+          ),
+        },
+      ),
+    );
+    expect(
+      readyHub.courses.singleWhere((c) => c.key == 'code:A').assignments,
+      isEmpty,
+    );
+  });
+
+  test('assignmentCompletionOverrides 透传至 CourseHubAssignment 且参与内容变更比较', () {
+    final spocKey = courseHubAssignmentAgendaKey(FeatureId.spoc, spoc('k1'))!;
+    final judgeItem = judge('c1', '', '2026-09-20 23:59:59');
+    final judgeKey = courseHubAssignmentAgendaKey(FeatureId.judge, judgeItem)!;
+    final hubBase = buildCourseHub(
+      termCode: term,
+      graduate: false,
+      now: DateTime.parse('2026-09-07T10:00:00+08:00'),
+      data: CourseHubSourceData(
+        spocCourses: catalog,
+        spocAssignments: [spoc('k1')],
+        judgeAssignments: [judgeItem],
+      ),
+    );
+    final hubDone = buildCourseHub(
+      termCode: term,
+      graduate: false,
+      now: DateTime.parse('2026-09-07T10:00:00+08:00'),
+      data: CourseHubSourceData(
+        spocCourses: catalog,
+        spocAssignments: [spoc('k1')],
+        judgeAssignments: [judgeItem],
+        assignmentCompletionOverrides: {
+          (spocKey.source, spocKey.upstreamId): true,
+          (judgeKey.source, judgeKey.upstreamId): false,
+        },
+      ),
+    );
+    expect(hubDone.allAssignments[0].agendaCompleted, isTrue);
+    expect(hubDone.allAssignments[1].agendaCompleted, isFalse);
+    expect(courseHubSameContent(hubBase, hubDone), isFalse);
+  });
 }

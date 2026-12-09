@@ -6,6 +6,7 @@ import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../../support/ygdk/backend.dart';
 
@@ -18,7 +19,7 @@ void main() {
     expect(find.text('合成运动记录 1'), findsOneWidget);
     await tapVisible(tester, find.byTooltip('返回'));
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.onRefresh();
+    await shell.reads.onRefresh();
     await tester.pumpAndSettle();
     expect(backend.queries, hasLength(1));
   });
@@ -50,21 +51,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('合成运动记录 1'), findsOneWidget);
   });
-  testWidgets('阳光写后固定路线回读直接更新首页记录，不触发额外Auto查询', (tester) async {
-    final backend = await _mount(tester);
-    await tapVisible(tester, find.widgetWithText(Card, FeatureId.ygdk.title));
-    backend.recordVersion = 2;
-    final reads = backend.queries.length;
-    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.ygdkAccess.refreshAfterWrite!(
-      expectedRoute: ConnectionMode.direct,
-    );
-    await tester.pumpAndSettle();
-    expect(backend.queries, hasLength(reads));
-    expect(backend.pinnedReads, ['overview:direct', 'records:direct:1:20']);
-    expect(find.text('合成运动记录 1 更新2'), findsOneWidget);
-    expect(backend.commitCalls, 0);
-  });
 }
 
 Future<SportsBackend> _mount(
@@ -80,6 +66,12 @@ Future<SportsBackend> _mount(
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(
+          id: 'synthetic',
+          username: 'synthetic',
+        ),
+      ),
       credentialVault: MemoryCredentialVault(),
       media: UbaaHostMedia(
         photoPicker: MemoryPhotoPicker(),

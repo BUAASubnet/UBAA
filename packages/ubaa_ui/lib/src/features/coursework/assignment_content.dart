@@ -209,6 +209,7 @@ class AssignmentCard extends StatelessWidget {
     this.onSpocSubmitWrite,
     this.pickSpocSubmitFile,
     this.writesEnabled = true,
+    this.agendaCompleted,
   });
   final FeatureDetail detail;
   final bool wide;
@@ -216,20 +217,27 @@ class AssignmentCard extends StatelessWidget {
   final SpocSubmitStarter? onSpocSubmitWrite;
   final SpocSubmitFilePicker? pickSpocSubmitFile;
   final bool writesEnabled;
+  final bool? agendaCompleted;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
 
   @override
   Widget build(BuildContext context) {
     final p = detail.presentation;
-    final (status, due) = switch (p) {
-      SpocAssignmentPresentation p => (p.statusText, p.dueTime),
-      JudgeAssignmentPresentation p => (p.statusText, p.dueTime),
-      _ => ('', null),
-    };
-    final summary = switch (p) {
-      SpocAssignmentPresentation p => !p.isDetail,
-      JudgeAssignmentPresentation p => !p.isDetail,
-      _ => false,
+    final (status, due, state, summary) = switch (p) {
+      SpocAssignmentPresentation p => (
+        p.statusText,
+        p.dueTime,
+        p.status,
+        !p.isDetail,
+      ),
+      JudgeAssignmentPresentation p => (
+        p.statusText,
+        p.dueTime,
+        p.status,
+        !p.isDetail,
+      ),
+      // structure: open-set 作业卡片只消费 SPOC 与希冀作业表现类型
+      _ => ('', null, AssignmentSubmissionStatus.unknown, false),
     };
     if (!summary) {
       return _AssignmentDetail(
@@ -245,35 +253,8 @@ class AssignmentCard extends StatelessWidget {
     final canOpen = target != null && onNavigate != null;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final state = switch (p) {
-      SpocAssignmentPresentation p => p.status,
-      JudgeAssignmentPresentation p => p.status,
-      _ => AssignmentSubmissionStatus.unknown,
-    };
-    final label = switch (state) {
-      AssignmentSubmissionStatus.submitted => '已提交',
-      AssignmentSubmissionStatus.partial => '部分提交',
-      AssignmentSubmissionStatus.unsubmitted => '未提交',
-      AssignmentSubmissionStatus.unknown => uiNonBlank(status),
-    };
-    final deadline = uiParseCampusTime(due);
-    final now = uiCampusNow();
-    final hint = deadline == null ? null : uiDeadlineHint(deadline, now: now);
-    final pending = state != AssignmentSubmissionStatus.submitted;
-    // 已过截止仍未提交用错误色；三天内到期用警示橙色。
-    final overdue = deadline != null && pending && !deadline.isAfter(now);
-    final dueSoon =
-        deadline != null &&
-        pending &&
-        deadline.isAfter(now) &&
-        deadline.difference(now) <= const Duration(days: 3);
-    final tone = switch (state) {
-      AssignmentSubmissionStatus.submitted => UiTagTone.primary,
-      AssignmentSubmissionStatus.partial => UiTagTone.warning,
-      AssignmentSubmissionStatus.unsubmitted =>
-        overdue || dueSoon ? UiTagTone.error : UiTagTone.neutral,
-      AssignmentSubmissionStatus.unknown => UiTagTone.neutral,
-    };
+    final (:label, :tone, :deadline, :now, :hint, :overdue, :dueSoon) =
+        _cardStatus(state, status, due);
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
@@ -357,6 +338,63 @@ class AssignmentCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  ({
+    String? label,
+    UiTagTone tone,
+    DateTime? deadline,
+    DateTime now,
+    String? hint,
+    bool overdue,
+    bool dueSoon,
+  })
+  _cardStatus(AssignmentSubmissionStatus state, String status, String? due) {
+    final label = switch (state) {
+      AssignmentSubmissionStatus.submitted =>
+        agendaCompleted == false ? '本地待办' : '已提交',
+      AssignmentSubmissionStatus.partial =>
+        agendaCompleted == true ? '已完成' : '部分提交',
+      AssignmentSubmissionStatus.unsubmitted =>
+        agendaCompleted == true ? '已完成' : '未提交',
+      AssignmentSubmissionStatus.unknown =>
+        agendaCompleted == true ? '已完成' : uiNonBlank(status),
+    };
+    final deadline = uiParseCampusTime(due);
+    final now = uiCampusNow();
+    final hint = deadline == null ? null : uiDeadlineHint(deadline, now: now);
+    final pending =
+        agendaCompleted != true &&
+        (agendaCompleted == false ||
+            state != AssignmentSubmissionStatus.submitted);
+    // 已过截止仍未提交用错误色；三天内到期用警示橙色。
+    final overdue = deadline != null && pending && !deadline.isAfter(now);
+    final dueSoon =
+        deadline != null &&
+        pending &&
+        deadline.isAfter(now) &&
+        deadline.difference(now) <= const Duration(days: 3);
+    final tone = switch (state) {
+      AssignmentSubmissionStatus.submitted =>
+        agendaCompleted == false ? UiTagTone.warning : UiTagTone.primary,
+      AssignmentSubmissionStatus.partial =>
+        agendaCompleted == true ? UiTagTone.primary : UiTagTone.warning,
+      AssignmentSubmissionStatus.unsubmitted =>
+        agendaCompleted == true
+            ? UiTagTone.primary
+            : (overdue || dueSoon ? UiTagTone.error : UiTagTone.neutral),
+      AssignmentSubmissionStatus.unknown =>
+        agendaCompleted == true ? UiTagTone.primary : UiTagTone.neutral,
+    };
+    return (
+      label: label,
+      tone: tone,
+      deadline: deadline,
+      now: now,
+      hint: hint,
+      overdue: overdue,
+      dueSoon: dueSoon,
     );
   }
 }

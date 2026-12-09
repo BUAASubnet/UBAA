@@ -87,8 +87,17 @@ class _TabPagerState extends State<TabPager>
 class CompactNavigationBar extends StatelessWidget {
   const CompactNavigationBar({super.key, required this.child});
 
-  static const double _topGap = 8;
+  static const double topGap = 8;
   static const double _maxIosBottomInset = 20;
+
+  static double effectiveBottomInset(BuildContext context) {
+    final theme = Theme.of(context);
+    final padding = MediaQuery.paddingOf(context);
+    return theme.platform == TargetPlatform.iOS &&
+            padding.bottom > _maxIosBottomInset
+        ? _maxIosBottomInset
+        : padding.bottom;
+  }
 
   final Widget child;
 
@@ -96,7 +105,8 @@ class CompactNavigationBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final padding = MediaQuery.paddingOf(context);
-    final trim =
+    final trimTop = padding.top > 0;
+    final trimBottom =
         theme.platform == TargetPlatform.iOS &&
         padding.bottom > _maxIosBottomInset;
     return DecoratedBox(
@@ -111,11 +121,14 @@ class CompactNavigationBar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.only(top: _topGap),
-        child: trim
+        padding: const EdgeInsets.only(top: topGap),
+        child: trimTop || trimBottom
             ? MediaQuery(
                 data: MediaQuery.of(context).copyWith(
-                  padding: padding.copyWith(bottom: _maxIosBottomInset),
+                  padding: padding.copyWith(
+                    top: trimTop ? 0 : padding.top,
+                    bottom: trimBottom ? _maxIosBottomInset : padding.bottom,
+                  ),
                 ),
                 child: child,
               )

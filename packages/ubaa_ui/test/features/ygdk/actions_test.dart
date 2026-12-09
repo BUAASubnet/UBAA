@@ -1,29 +1,25 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart'
     show CoreErrorPayload, UiErrorMapper;
 import 'package:ubaa_ui/ubaa_ui.dart';
-import '../../support/write_harness.dart';
 import '../../support/ui/ygdk_writes.dart'
     show
-        fixtureYgdkSnapshots,
         fixtureOpenAndFillYgdkForm,
         fixtureOpenYgdkDetails,
         fixturePumpYgdkShell,
-        fixtureValidYgdkPhoto;
+        fixtureValidYgdkPhoto,
+        fixtureYgdkSnapshots;
+import '../../support/write_harness.dart';
 
 void _registerYgdkWriteResultTests() {
   testWidgets('阳光表单底部按钮不被上一操作的SnackBar遮挡', (tester) async {
     await fixturePumpYgdkShell(
       tester,
       key: const ValueKey('snackbar-footer'),
-      prepare: (_) async => _validYgdkIntent(),
+      submit: (_) async => throw StateError('不应提交'),
       picker: fixtureValidYgdkPhoto,
-      commit: (_) async => throw StateError('不应提交'),
-      discard: (_) async {},
-      refresh: ({required ConnectionMode expectedRoute}) async {},
     );
     await tester.pumpAndSettle();
     await fixtureOpenYgdkDetails(tester);
@@ -38,299 +34,124 @@ void _registerYgdkWriteResultTests() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets(
-    '''阳光打卡缺少 prepare picker readback commit 或 discard
-任一能力时隐藏入口''',
-    (tester) async {
-      final prepare = (YgdkSubmitInput _) async => _validYgdkIntent();
-      final commit = (String _) async => const WriteCommitResult(
-        operation: WriteOperation.ygdkSubmit,
-        success: true,
-        message: '阳光打卡已提交',
-        outcomeUnknown: false,
-      );
-      final discard = (String _) async {};
-      final refresh = ({required ConnectionMode expectedRoute}) async {};
-      final cases =
-          <
-            ({
-              String missing,
-              YgdkSubmitPreparer? prepare,
-              YgdkPhotoPicker? picker,
-              Future<WriteCommitResult> Function(String intentId)? commit,
-              WriteIntentDiscarder? discard,
-              YgdkSubmissionRefresher? refresh,
-            })
-          >[
-            (
-              missing: 'prepare',
-              prepare: null,
-              picker: fixtureValidYgdkPhoto,
-              commit: commit,
-              discard: discard,
-              refresh: refresh,
-            ),
-            (
-              missing: 'picker',
-              prepare: prepare,
-              picker: null,
-              commit: commit,
-              discard: discard,
-              refresh: refresh,
-            ),
-            (
-              missing: 'readback',
-              prepare: prepare,
-              picker: fixtureValidYgdkPhoto,
-              commit: commit,
-              discard: discard,
-              refresh: null,
-            ),
-            (
-              missing: 'commit',
-              prepare: prepare,
-              picker: fixtureValidYgdkPhoto,
-              commit: null,
-              discard: discard,
-              refresh: refresh,
-            ),
-            (
-              missing: 'discard',
-              prepare: prepare,
-              picker: fixtureValidYgdkPhoto,
-              commit: commit,
-              discard: null,
-              refresh: refresh,
-            ),
-          ];
-
-      for (final item in cases) {
-        await fixturePumpYgdkShell(
-          tester,
-          key: ValueKey<String>('missing-${item.missing}'),
-          prepare: item.prepare,
-          picker: item.picker,
-          commit: item.commit,
-          discard: item.discard,
-          refresh: item.refresh,
-        );
-        await fixtureOpenYgdkDetails(tester);
-        expect(
-          find.widgetWithText(OutlinedButton, '阳光打卡'),
-          findsNothing,
-          reason: '缺少 ${item.missing} 时必须 fail-closed',
-        );
-      }
-    },
-  );
-
-  testWidgets(
-    '''阳光表单提交前 prepare picker readback commit 或 discard
-任一能力丢失都失败关闭''',
-    (tester) async {
-      for (final missing in <String>[
-        'prepare',
-        'picker',
-        'readback',
-        'commit',
-        'discard',
-      ]) {
-        final missingCapability = ValueNotifier<String?>(null);
-        var commitCalls = 0;
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: UbaaTheme.light(),
-            home: ValueListenableBuilder<String?>(
-              valueListenable: missingCapability,
-              builder: (context, unavailable, _) => coordinatedShell(
-                key: ValueKey<String>('confirm-missing-$missing'),
-                user: const UserSummary(username: 'student'),
-                snapshots: fixtureYgdkSnapshots(),
-                routePolicy: RoutePolicy.auto,
-                onRefresh: () async {},
-                onRetryFeature: (_) async {},
-                onPrepareYgdkSubmitWrite: unavailable == 'prepare'
-                    ? null
-                    : (_) async => _validYgdkIntent(),
-                onPickYgdkPhoto: unavailable == 'picker'
-                    ? null
-                    : fixtureValidYgdkPhoto,
-                onCommitWrite: unavailable == 'commit'
-                    ? null
-                    : (_) async {
-                        commitCalls++;
-                        return const WriteCommitResult(
-                          operation: WriteOperation.ygdkSubmit,
-                          success: true,
-                          message: '不应提交',
-                          outcomeUnknown: false,
-                        );
-                      },
-                onRefreshYgdkAfterWrite: unavailable == 'readback'
-                    ? null
-                    : ({required expectedRoute}) async {},
-                onDiscardWriteIntent: unavailable == 'discard'
-                    ? null
-                    : (_) async {},
-                onLogout: () async {},
-                onLogoutAndClearAccount: () async {},
-                onRoutePolicyChanged: (_) {},
-              ),
-            ),
-          ),
-        );
-
-        await fixtureOpenAndFillYgdkForm(tester);
-        missingCapability.value = missing;
-        await tester.pump();
-        await tester.tap(find.text('提交打卡'));
-        await tester.pumpAndSettle();
-
-        expect(commitCalls, 0, reason: '缺少 $missing 时不得调用 commit');
-        await tester.pumpWidget(const SizedBox.shrink());
-        missingCapability.dispose();
-      }
-    },
-  );
-
-  testWidgets('阳光打卡 prepare 返回异领域意图时丢弃并失败关闭', (tester) async {
-    final discardedIntentIds = <String>[];
-    var commitCalls = 0;
-    await fixturePumpYgdkShell(
-      tester,
-      key: const ValueKey<String>('mismatched-prepared-operation'),
-      prepare: (_) async => WriteIntent(
-        intentId: 'wrong-domain-intent',
-        operation: WriteOperation.bykcSelectCourse,
-        targetSummary: '不可信的异领域意图',
-        resolvedRoute: ConnectionMode.direct,
-        warnings: const <String>[],
-        expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-        requestDigest: 'digest',
-      ),
-      picker: fixtureValidYgdkPhoto,
-      commit: (_) async {
-        commitCalls++;
-        return const WriteCommitResult(
-          operation: WriteOperation.bykcSelectCourse,
-          success: true,
-          message: '不应提交',
-          outcomeUnknown: false,
-        );
-      },
-      discard: (intentId) async => discardedIntentIds.add(intentId),
-      refresh: ({required expectedRoute}) async {},
+  testWidgets('阳光打卡缺少 submit 或 picker 任一能力时隐藏入口', (tester) async {
+    final submit = (YgdkSubmitInput _) async => const ActionResult(
+      operation: WriteOperation.ygdkSubmit,
+      success: true,
+      message: '阳光打卡已提交',
     );
+    final cases =
+        <
+          ({
+            String missing,
+            YgdkSubmitExecutor? submit,
+            YgdkPhotoPicker? picker,
+          })
+        >[
+          (missing: 'submit', submit: null, picker: fixtureValidYgdkPhoto),
+          (missing: 'picker', submit: submit, picker: null),
+        ];
 
-    await fixtureOpenAndFillYgdkForm(tester);
-    await tester.tap(find.text('提交打卡'));
-    await tester.pumpAndSettle();
-
-    expect(discardedIntentIds, const <String>['wrong-domain-intent']);
-    expect(commitCalls, 0);
-    expect(find.text('确认提交'), findsNothing);
-    expect(find.text('打卡失败，请重试'), findsOneWidget);
+    for (final item in cases) {
+      await fixturePumpYgdkShell(
+        tester,
+        key: ValueKey<String>('missing-${item.missing}'),
+        submit: item.submit,
+        picker: item.picker,
+      );
+      await fixtureOpenYgdkDetails(tester);
+      expect(
+        find.widgetWithText(OutlinedButton, '阳光打卡'),
+        findsNothing,
+        reason: '缺少 ${item.missing} 时必须 fail-closed',
+      );
+    }
   });
 
-  testWidgets('阳光打卡回读能力在提交期间丢失时不虚称已尝试', (tester) async {
-    final readbackAvailable = ValueNotifier<bool>(true);
-    final commitResult = Completer<WriteCommitResult>();
-    addTearDown(readbackAvailable.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: ValueListenableBuilder<bool>(
-          valueListenable: readbackAvailable,
-          builder: (context, available, _) => coordinatedShell(
-            user: const UserSummary(username: 'student'),
-            snapshots: fixtureYgdkSnapshots(),
-            routePolicy: RoutePolicy.auto,
-            onRefresh: () async {},
-            onRetryFeature: (_) async {},
-            onPrepareYgdkSubmitWrite: (_) async => _validYgdkIntent(),
-            onPickYgdkPhoto: fixtureValidYgdkPhoto,
-            onCommitWrite: (_) => commitResult.future,
-            onRefreshYgdkAfterWrite: available
-                ? ({required expectedRoute}) async {}
-                : null,
-            onDiscardWriteIntent: (_) async {},
-            onLogout: () async {},
-            onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
+  testWidgets('阳光表单提交前 submit 或 picker 能力丢失都失败关闭', (tester) async {
+    for (final missing in <String>['submit', 'picker']) {
+      final missingCapability = ValueNotifier<String?>(null);
+      var submitCalls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          home: ValueListenableBuilder<String?>(
+            valueListenable: missingCapability,
+            builder: (context, unavailable, _) => coordinatedShell(
+              key: ValueKey<String>('confirm-missing-$missing'),
+              user: const UserSummary(username: 'student'),
+              snapshots: fixtureYgdkSnapshots(),
+              onRefresh: () async {},
+              onRetryFeature: (_) async {},
+              onSubmitYgdk: unavailable == 'submit'
+                  ? null
+                  : (_) async {
+                      submitCalls++;
+                      return const ActionResult(
+                        operation: WriteOperation.ygdkSubmit,
+                        success: true,
+                        message: '不应提交',
+                      );
+                    },
+              onPickYgdkPhoto: unavailable == 'picker'
+                  ? null
+                  : fixtureValidYgdkPhoto,
+              onLogout: () async {},
+              onLogoutAndClearAccount: () async {},
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    await fixtureOpenAndFillYgdkForm(tester);
-    await tester.tap(find.text('提交打卡'));
-    await tester.pump();
-    readbackAvailable.value = false;
-    await tester.pump();
-    commitResult.complete(
-      const WriteCommitResult(
-        operation: WriteOperation.ygdkSubmit,
-        success: true,
-        message: '阳光打卡已提交',
-        outcomeUnknown: false,
-        resolvedRoute: ConnectionMode.direct,
-      ),
-    );
-    await tester.pumpAndSettle();
+      await fixtureOpenAndFillYgdkForm(tester);
+      missingCapability.value = missing;
+      await tester.pump();
+      await tester.tap(find.text('提交打卡'));
+      await tester.pumpAndSettle();
 
-    expect(find.textContaining('已尝试'), findsNothing);
-    expect(find.text('阳光打卡已提交'), findsOneWidget);
+      expect(submitCalls, 0, reason: '缺少 $missing 时不得调用 submit');
+      await tester.pumpWidget(const SizedBox.shrink());
+      missingCapability.dispose();
+    }
   });
 
-  testWidgets('阳光打卡真实抛出 OutcomeUnknown 时只按原路线回读一次', (tester) async {
-    var refreshCalls = 0;
-    ConnectionMode? refreshedRoute;
+  testWidgets('阳光打卡直写超时失败时直接提示错误且不触发完成回调', (tester) async {
+    var completedCalls = 0;
     await fixturePumpYgdkShell(
       tester,
-      key: const ValueKey<String>('thrown-outcome-unknown'),
-      prepare: (_) async => _validYgdkIntent(route: ConnectionMode.webvpn),
+      key: const ValueKey<String>('thrown-direct-timeout'),
       picker: fixtureValidYgdkPhoto,
-      commit: (_) async => throw const UiError(
-        code: UbaaErrorCode.outcomeUnknown,
-        title: '提交结果不确定',
-        message: '不得展示的上游错误',
+      submit: (_) async => throw const UiError(
+        code: UbaaErrorCode.timeout,
+        title: '提交超时',
+        message: '请求超时，请刷新确认后再试',
         retryable: false,
       ),
-      discard: (_) async {},
-      refresh: ({required expectedRoute}) async {
-        refreshCalls++;
-        refreshedRoute = expectedRoute;
-      },
+      onWriteCompleted: (_) async => completedCalls++,
     );
 
     await fixtureOpenAndFillYgdkForm(tester);
     await tester.tap(find.text('提交打卡'));
     await tester.pumpAndSettle();
 
-    expect(refreshCalls, 1);
-    expect(refreshedRoute, ConnectionMode.webvpn);
-    expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
+    expect(completedCalls, 0);
+    expect(find.text('请求超时，请刷新确认后再试'), findsOneWidget);
     expect(find.textContaining('已核对'), findsNothing);
   });
 
-  testWidgets('阳光打卡 commit 结果操作错配时按原 intent 收敛为结果不确定', (tester) async {
-    var refreshCalls = 0;
-    ConnectionMode? refreshedRoute;
+  testWidgets('阳光打卡照片上传不可用时明确不自动重试且提示失败', (tester) async {
+    var submitCalls = 0;
     await fixturePumpYgdkShell(
       tester,
-      key: const ValueKey<String>('mismatched-operation'),
-      prepare: (_) async => _validYgdkIntent(route: ConnectionMode.webvpn),
+      key: const ValueKey<String>('upload-unavailable'),
       picker: fixtureValidYgdkPhoto,
-      commit: (_) async => const WriteCommitResult(
-        operation: WriteOperation.bykcSelectCourse,
-        success: true,
-        message: '不可信的异领域成功',
-        outcomeUnknown: false,
-      ),
-      discard: (_) async {},
-      refresh: ({required expectedRoute}) async {
-        refreshCalls++;
-        refreshedRoute = expectedRoute;
+      submit: (_) async {
+        submitCalls++;
+        return const ActionResult(
+          operation: WriteOperation.ygdkSubmit,
+          success: false,
+          message: '照片上传失败，打卡未提交，请重试',
+        );
       },
     );
 
@@ -338,39 +159,12 @@ void _registerYgdkWriteResultTests() {
     await tester.tap(find.text('提交打卡'));
     await tester.pumpAndSettle();
 
-    expect(refreshCalls, 1);
-    expect(refreshedRoute, ConnectionMode.webvpn);
-    expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
-    expect(find.textContaining('不可信的异领域成功'), findsNothing);
-  });
-
-  testWidgets('阳光打卡照片上传不可用时明确不自动重试且未最终提交', (tester) async {
-    await fixturePumpYgdkShell(
-      tester,
-      key: const ValueKey<String>('upload-unavailable'),
-      prepare: (_) async => _validYgdkIntent(),
-      picker: fixtureValidYgdkPhoto,
-      commit: (_) async => throw const UiError(
-        code: UbaaErrorCode.upstreamUnavailable,
-        title: '学校服务暂时不可用',
-        message: '请稍后重试；其他功能可能仍然可以使用。',
-        actionLabel: '重试',
-        retryable: true,
-      ),
-      discard: (_) async {},
-      refresh: ({required expectedRoute}) async {},
-    );
-
-    await fixtureOpenAndFillYgdkForm(tester);
-    await tester.tap(find.text('提交打卡'));
-    await tester.pumpAndSettle();
-
+    expect(submitCalls, 1);
     expect(find.text('照片上传失败，打卡未提交，请重试'), findsOneWidget);
-    expect(find.textContaining('请稍后重试'), findsNothing);
   });
 
   testWidgets('照片上传业务认证拒绝提示刷新打卡页面', (tester) async {
-    var commitCalls = 0;
+    var submitCalls = 0;
     final error = const UiErrorMapper().fromCore(
       CoreErrorPayload(
         code: 'authentication_required',
@@ -385,46 +179,38 @@ void _registerYgdkWriteResultTests() {
     await fixturePumpYgdkShell(
       tester,
       key: const ValueKey<String>('upload-authentication'),
-      prepare: (_) async => _validYgdkIntent(),
       picker: fixtureValidYgdkPhoto,
-      commit: (_) async {
-        commitCalls++;
+      submit: (_) async {
+        submitCalls++;
         throw error;
       },
-      discard: (_) async {},
-      refresh: ({required expectedRoute}) async {},
     );
 
     await fixtureOpenAndFillYgdkForm(tester);
     await tester.tap(find.text('提交打卡'));
     await tester.pumpAndSettle();
 
-    expect(commitCalls, 1);
+    expect(submitCalls, 1);
     expect(find.text('阳光打卡会话已失效，打卡未提交，请刷新打卡页面后重新操作'), findsOneWidget);
     expect(error.actionLabel, isNull);
   });
 
   testWidgets('阳光打卡表单不洗白时间文件名或 MIME 原始输入', (tester) async {
-    YgdkSubmitInput? preparedInput;
+    YgdkSubmitInput? submittedInput;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: fixtureYgdkSnapshots(),
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareYgdkSubmitWrite: (input) async {
-            preparedInput = input;
-            return WriteIntent(
-              intentId: 'ygdk-raw-input',
+          onSubmitYgdk: (input) async {
+            submittedInput = input;
+            return const ActionResult(
               operation: WriteOperation.ygdkSubmit,
-              targetSummary: '阳光打卡',
-              resolvedRoute: ConnectionMode.direct,
-              warnings: const <String>[],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'digest',
+              success: true,
+              message: '已提交',
             );
           },
           onPickYgdkPhoto: () async => const YgdkPhotoInput(
@@ -432,12 +218,8 @@ void _registerYgdkWriteResultTests() {
             fileName: ' photo.png ',
             mimeType: ' IMAGE/PNG ',
           ),
-          onCommitWrite: (_) async => throw StateError('不应 commit'),
-          onRefreshYgdkAfterWrite: ({required expectedRoute}) async {},
-          onDiscardWriteIntent: (_) async {},
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -454,51 +236,31 @@ void _registerYgdkWriteResultTests() {
     await tester.tap(find.text('提交打卡'));
     await tester.pumpAndSettle();
 
-    expect(preparedInput?.startTime, ' 2026-09-01 08:00 ');
-    expect(preparedInput?.endTime, ' 2026-09-01 09:00 ');
-    expect(preparedInput?.photo.fileName, ' photo.png ');
-    expect(preparedInput?.photo.mimeType, ' IMAGE/PNG ');
+    expect(submittedInput?.startTime, ' 2026-09-01 08:00 ');
+    expect(submittedInput?.endTime, ' 2026-09-01 09:00 ');
+    expect(submittedInput?.photo.fileName, ' photo.png ');
+    expect(submittedInput?.photo.mimeType, ' IMAGE/PNG ');
   });
 
-  testWidgets('OutcomeUnknown 打卡只按原路线刷新且绝不升级为已核对', (tester) async {
-    ConnectionMode? refreshedRoute;
-    var refreshCalls = 0;
+  testWidgets('打卡失败结果不触发完成刷新回调', (tester) async {
+    var completedCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: fixtureYgdkSnapshots(),
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareYgdkSubmitWrite: (_) async => WriteIntent(
-            intentId: 'ygdk-unknown',
-            operation: WriteOperation.ygdkSubmit,
-            targetSummary: '阳光打卡',
-            resolvedRoute: ConnectionMode.webvpn,
-            warnings: const <String>[],
-            expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-            requestDigest: 'digest',
-          ),
-          onPickYgdkPhoto: fixtureValidYgdkPhoto,
-          onCommitWrite: (_) async => const WriteCommitResult(
+          onSubmitYgdk: (_) async => const ActionResult(
             operation: WriteOperation.ygdkSubmit,
             success: false,
-            message: '不应展示的成功文案',
-            outcomeUnknown: true,
-            resolvedRoute: ConnectionMode.webvpn,
-            // 防御性用例：即使边界误带收据，unknown 也不得用它核对。
-            ygdkReceipt: YgdkSubmitReceipt(recordId: 41),
+            message: '结果未确认，请刷新后查看，勿重复提交',
           ),
-          onRefreshYgdkAfterWrite: ({required expectedRoute}) async {
-            refreshCalls++;
-            refreshedRoute = expectedRoute;
-          },
-          onDiscardWriteIntent: (_) async {},
+          onPickYgdkPhoto: fixtureValidYgdkPhoto,
+          onWriteCompleted: (_) async => completedCalls++,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -507,8 +269,7 @@ void _registerYgdkWriteResultTests() {
     await tester.tap(find.text('提交打卡'));
     await tester.pumpAndSettle();
 
-    expect(refreshCalls, 1);
-    expect(refreshedRoute, ConnectionMode.webvpn);
+    expect(completedCalls, 0);
     expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
     expect(find.textContaining('已核对'), findsNothing);
   });
@@ -520,17 +281,12 @@ void _registerYgdkWriteResultTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: fixtureYgdkSnapshots(),
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareYgdkSubmitWrite: (_) async => throw StateError('不应 prepare'),
+          onSubmitYgdk: (_) async => throw StateError('不应 submit'),
           onPickYgdkPhoto: fixtureValidYgdkPhoto,
-          onCommitWrite: (_) async => throw StateError('不应 commit'),
-          onRefreshYgdkAfterWrite: ({required expectedRoute}) async {},
-          onDiscardWriteIntent: (_) async {},
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -563,17 +319,6 @@ void _registerYgdkWriteResultTests() {
     );
   });
 }
-
-WriteIntent _validYgdkIntent({ConnectionMode route = ConnectionMode.direct}) =>
-    WriteIntent(
-      intentId: 'ygdk-intent',
-      operation: WriteOperation.ygdkSubmit,
-      targetSummary: '阳光打卡',
-      resolvedRoute: route,
-      warnings: const <String>[],
-      expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-      requestDigest: 'digest',
-    );
 
 void main() {
   _registerYgdkWriteResultTests();

@@ -167,3 +167,40 @@ it("启动配置按 IP 限流，其他 IP 不受影响", async () => {
     ["192.0.2.26", 1],
   ]);
 });
+
+it("遥测上报与擦除在配置 IP 限流时先按 X-Real-IP 限流", async () => {
+  const { reportTelemetry } = await import("../src/telemetry");
+  const { eraseTelemetry } = await import("../src/erase");
+  const { RateLimit } = await import("../src/environment");
+  const limitedEnv = {
+    ...env,
+    TELEMETRY_IP_LIMIT: new RateLimit(1),
+    ERASE_IP_LIMIT: new RateLimit(1),
+  };
+  const telemetryReq = () =>
+    new Request("https://app-service.invalid/v1/telemetry", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Real-IP": "198.51.100.1",
+      },
+      body: JSON.stringify(createBatch()),
+    });
+  expect((await reportTelemetry(telemetryReq(), limitedEnv)).status).toBe(204);
+  expect((await reportTelemetry(telemetryReq(), limitedEnv)).status).toBe(429);
+
+  const eraseReq = () =>
+    new Request("https://app-service.invalid/v1/telemetry/erase", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Real-IP": "198.51.100.2",
+      },
+      body: JSON.stringify({
+        schema: APP_SERVICE_SCHEMA_VERSION,
+        install_id: crypto.randomUUID(),
+      }),
+    });
+  expect((await eraseTelemetry(eraseReq(), limitedEnv)).status).toBe(204);
+  expect((await eraseTelemetry(eraseReq(), limitedEnv)).status).toBe(429);
+});

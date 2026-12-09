@@ -10,7 +10,7 @@ use crate::command::{
     JudgeArgs, JudgeAssignmentCommand, JudgeCommand, SigninArgs, SigninCommand, SpocArgs,
     SpocAssignmentCommand, SpocCommand,
 };
-use crate::execute::routed_readonly;
+use crate::execute::{routed_readonly, routed_readonly_observed};
 use crate::io::input::invalid_input;
 use crate::io::schema::CommandOutput;
 
@@ -37,8 +37,8 @@ pub(in crate::execute) async fn run_routed_judge<B: RoutedCliBackend + Send>(
     backend: &mut B,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
-        JudgeCommand::Assignments { include_expired } => routed_readonly(
-            backend.judge_assignments(include_expired).await,
+        JudgeCommand::Assignments { include_expired } => routed_readonly_observed(
+            backend.judge_assignments_observed(include_expired).await,
             CliFeature::Judge,
         ),
         JudgeCommand::Diagnostics { include_expired } => routed_readonly(

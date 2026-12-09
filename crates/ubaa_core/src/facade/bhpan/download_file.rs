@@ -79,7 +79,7 @@ impl UbaaClient {
     /// # Errors
     /// 授权、对象响应、文件、取消或账号路线变化时停止并移除未交付正文。
     pub async fn bhpan_download(
-        &mut self,
+        &self,
         handles: &[String],
         name: &str,
         destination: PathBuf,
@@ -104,7 +104,7 @@ impl UbaaClient {
         result
     }
     async fn download_inner(
-        &mut self,
+        &self,
         handles: &[String],
         name: &str,
         destination: &Path,
@@ -122,7 +122,7 @@ impl UbaaClient {
         self.bhpan_scope()?;
         crate::facade::operation_control::check()?;
         transfer.ensure_active()?;
-        if self.bhpan.binding.as_ref() != Some(&binding) {
+        if self.lock_bhpan().binding.as_ref() != Some(&binding) {
             return Err(UbaaError::invalid_input("下载所属账号或路线已变化"));
         }
         self.finish_download(
@@ -139,7 +139,7 @@ impl UbaaClient {
         .await
     }
     pub(super) async fn download_authorized(
-        &mut self,
+        &self,
         authorized: AuthorizedDownload,
         destination: PathBuf,
         overwrite: bool,
@@ -161,7 +161,7 @@ impl UbaaClient {
         result
     }
     async fn finish_download(
-        &mut self,
+        &self,
         authorized: AuthorizedDownload,
         destination: &Path,
         overwrite: bool,
@@ -175,8 +175,9 @@ impl UbaaClient {
         } = authorized;
         transfer.set(BhpanTransferPhase::Downloading, 0, expected.unwrap_or(0));
         let original = request.clone();
+        let rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
         let response = self
-            .direct_runtime
+            .runtime_for(crate::domain::ConnectionMode::Direct)
             .object_download(
                 request,
                 pending.file.try_clone().map_err(|_| local())?,
@@ -188,11 +189,11 @@ impl UbaaClient {
         if expected.is_some_and(|expected| expected != bytes) || response.status != 200 {
             return Err(parse::invalid());
         }
-        self.direct_runtime.ensure_session_revision()?;
+        rt.ensure_session_revision()?;
         crate::facade::operation_control::check()?;
         transfer.ensure_active()?;
         let deliver = || {
-            self.direct_runtime.ensure_session_revision()?;
+            rt.ensure_session_revision()?;
             crate::facade::operation_control::check()?;
             transfer.ensure_active()?;
             pending.deliver(destination, overwrite)

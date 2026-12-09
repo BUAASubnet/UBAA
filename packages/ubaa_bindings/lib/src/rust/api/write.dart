@@ -9,9 +9,56 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read.dart';
 import 'write/spoc.dart';
 
-// These functions are ignored because they are not marked as `pub`: `conflict_key`, `conflicts_with`, `evaluation_target_conflict_key`, `operation`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingEntry`, `PendingWrite`
+// These functions are ignored because they are not marked as `pub`: `simple`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+
+/// 统一直接写入结果；无两阶段意图或全局 `outcome_unknown` 语义。
+class BridgeActionResult {
+  final bool success;
+  final String message;
+  final BridgeConnectionMode? resolvedRoute;
+  final BridgeCgyyReservationReceipt? cgyyReceipt;
+  final BridgeHangzhouCgyyReservationReceipt? hangzhouReceipt;
+  final BridgeYgdkSubmitReceipt? ygdkReceipt;
+  final BridgeEvaluationBatchResult? evaluationResult;
+  final BridgeSpocSubmitReceipt? spocReceipt;
+
+  const BridgeActionResult({
+    required this.success,
+    required this.message,
+    this.resolvedRoute,
+    this.cgyyReceipt,
+    this.hangzhouReceipt,
+    this.ygdkReceipt,
+    this.evaluationResult,
+    this.spocReceipt,
+  });
+
+  @override
+  int get hashCode =>
+      success.hashCode ^
+      message.hashCode ^
+      resolvedRoute.hashCode ^
+      cgyyReceipt.hashCode ^
+      hangzhouReceipt.hashCode ^
+      ygdkReceipt.hashCode ^
+      evaluationResult.hashCode ^
+      spocReceipt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeActionResult &&
+          runtimeType == other.runtimeType &&
+          success == other.success &&
+          message == other.message &&
+          resolvedRoute == other.resolvedRoute &&
+          cgyyReceipt == other.cgyyReceipt &&
+          hangzhouReceipt == other.hangzhouReceipt &&
+          ygdkReceipt == other.ygdkReceipt &&
+          evaluationResult == other.evaluationResult &&
+          spocReceipt == other.spocReceipt;
+}
 
 class BridgeBykcCourseRequest {
   final PlatformInt64 courseId;
@@ -192,16 +239,21 @@ class BridgeEvaluationBatchResult {
   final List<BridgeEvaluationCourseResult> items;
   final bool success;
   final bool outcomeUnknown;
+  final bool stoppedForUpdate;
 
   const BridgeEvaluationBatchResult({
     required this.items,
     required this.success,
     required this.outcomeUnknown,
+    required this.stoppedForUpdate,
   });
 
   @override
   int get hashCode =>
-      items.hashCode ^ success.hashCode ^ outcomeUnknown.hashCode;
+      items.hashCode ^
+      success.hashCode ^
+      outcomeUnknown.hashCode ^
+      stoppedForUpdate.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -210,7 +262,8 @@ class BridgeEvaluationBatchResult {
           runtimeType == other.runtimeType &&
           items == other.items &&
           success == other.success &&
-          outcomeUnknown == other.outcomeUnknown;
+          outcomeUnknown == other.outcomeUnknown &&
+          stoppedForUpdate == other.stoppedForUpdate;
 }
 
 enum BridgeEvaluationCourseOutcome {
@@ -265,6 +318,107 @@ class BridgeEvaluationSubmitCoursesRequest {
       other is BridgeEvaluationSubmitCoursesRequest &&
           runtimeType == other.runtimeType &&
           targets == other.targets;
+}
+
+class BridgeHangzhouCgyyCancelRequest {
+  /// “我的预约”中的订单 id；场馆订单号只在 Core 内按 id 解析，不跨 FFI。
+  final int orderId;
+  final String reason;
+
+  const BridgeHangzhouCgyyCancelRequest({
+    required this.orderId,
+    required this.reason,
+  });
+
+  @override
+  int get hashCode => orderId.hashCode ^ reason.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeHangzhouCgyyCancelRequest &&
+          runtimeType == other.runtimeType &&
+          orderId == other.orderId &&
+          reason == other.reason;
+}
+
+class BridgeHangzhouCgyyReservationReceipt {
+  final PlatformInt64 orderId;
+  final String tradeNo;
+  final String? reservationStartDate;
+  final String? reservationEndDate;
+
+  const BridgeHangzhouCgyyReservationReceipt({
+    required this.orderId,
+    required this.tradeNo,
+    this.reservationStartDate,
+    this.reservationEndDate,
+  });
+
+  @override
+  int get hashCode =>
+      orderId.hashCode ^
+      tradeNo.hashCode ^
+      reservationStartDate.hashCode ^
+      reservationEndDate.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeHangzhouCgyyReservationReceipt &&
+          runtimeType == other.runtimeType &&
+          orderId == other.orderId &&
+          tradeNo == other.tradeNo &&
+          reservationStartDate == other.reservationStartDate &&
+          reservationEndDate == other.reservationEndDate;
+}
+
+/// 杭州空间预约提交：滑块位移由用户亲手拖动，点击坐标来自用户真实点击“提交”。
+class BridgeHangzhouCgyyReservationRequest {
+  final int venueSiteId;
+  final String reservationDate;
+  final List<BridgeCgyyReservationSelection> selections;
+  final String phone;
+  final String challengeId;
+  final double sliderOffsetX;
+  final int tapX;
+  final int tapY;
+
+  const BridgeHangzhouCgyyReservationRequest({
+    required this.venueSiteId,
+    required this.reservationDate,
+    required this.selections,
+    required this.phone,
+    required this.challengeId,
+    required this.sliderOffsetX,
+    required this.tapX,
+    required this.tapY,
+  });
+
+  @override
+  int get hashCode =>
+      venueSiteId.hashCode ^
+      reservationDate.hashCode ^
+      selections.hashCode ^
+      phone.hashCode ^
+      challengeId.hashCode ^
+      sliderOffsetX.hashCode ^
+      tapX.hashCode ^
+      tapY.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeHangzhouCgyyReservationRequest &&
+          runtimeType == other.runtimeType &&
+          venueSiteId == other.venueSiteId &&
+          reservationDate == other.reservationDate &&
+          selections == other.selections &&
+          phone == other.phone &&
+          challengeId == other.challengeId &&
+          sliderOffsetX == other.sliderOffsetX &&
+          tapX == other.tapX &&
+          tapY == other.tapY;
 }
 
 class BridgeLibbookCancelBookingRequest {
@@ -332,43 +486,33 @@ class BridgeLibbookReserveRequest {
 
 class BridgeLibraryLoanRenewRequest {
   final String loanId;
+  final String? dueDate;
+  final int? renewTimes;
+  final int? canRenewTimes;
 
-  const BridgeLibraryLoanRenewRequest({required this.loanId});
+  const BridgeLibraryLoanRenewRequest({
+    required this.loanId,
+    this.dueDate,
+    this.renewTimes,
+    this.canRenewTimes,
+  });
 
   @override
-  int get hashCode => loanId.hashCode;
+  int get hashCode =>
+      loanId.hashCode ^
+      dueDate.hashCode ^
+      renewTimes.hashCode ^
+      canRenewTimes.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeLibraryLoanRenewRequest &&
           runtimeType == other.runtimeType &&
-          loanId == other.loanId;
-}
-
-/// 续借预检读取的同一条记录，用于写后核对。
-class BridgeLibraryLoanRenewTarget {
-  final String loanId;
-  final String? dueDate;
-  final int? renewTimes;
-
-  const BridgeLibraryLoanRenewTarget({
-    required this.loanId,
-    this.dueDate,
-    this.renewTimes,
-  });
-
-  @override
-  int get hashCode => loanId.hashCode ^ dueDate.hashCode ^ renewTimes.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeLibraryLoanRenewTarget &&
-          runtimeType == other.runtimeType &&
           loanId == other.loanId &&
           dueDate == other.dueDate &&
-          renewTimes == other.renewTimes;
+          renewTimes == other.renewTimes &&
+          canRenewTimes == other.canRenewTimes;
 }
 
 class BridgePhotoUpload {
@@ -409,123 +553,6 @@ class BridgeSigninPerformRequest {
       other is BridgeSigninPerformRequest &&
           runtimeType == other.runtimeType &&
           courseId == other.courseId;
-}
-
-class BridgeWriteCommitResult {
-  final BridgeWriteOperation operation;
-  final bool success;
-  final String message;
-  final bool outcomeUnknown;
-  final BridgeConnectionMode? resolvedRoute;
-  final BridgeCgyyReservationReceipt? cgyyReceipt;
-  final BridgeYgdkSubmitReceipt? ygdkReceipt;
-  final BridgeEvaluationBatchResult? evaluationResult;
-  final BridgeSpocSubmitReceipt? spocReceipt;
-
-  const BridgeWriteCommitResult({
-    required this.operation,
-    required this.success,
-    required this.message,
-    required this.outcomeUnknown,
-    this.resolvedRoute,
-    this.cgyyReceipt,
-    this.ygdkReceipt,
-    this.evaluationResult,
-    this.spocReceipt,
-  });
-
-  @override
-  int get hashCode =>
-      operation.hashCode ^
-      success.hashCode ^
-      message.hashCode ^
-      outcomeUnknown.hashCode ^
-      resolvedRoute.hashCode ^
-      cgyyReceipt.hashCode ^
-      ygdkReceipt.hashCode ^
-      evaluationResult.hashCode ^
-      spocReceipt.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeWriteCommitResult &&
-          runtimeType == other.runtimeType &&
-          operation == other.operation &&
-          success == other.success &&
-          message == other.message &&
-          outcomeUnknown == other.outcomeUnknown &&
-          resolvedRoute == other.resolvedRoute &&
-          cgyyReceipt == other.cgyyReceipt &&
-          ygdkReceipt == other.ygdkReceipt &&
-          evaluationResult == other.evaluationResult &&
-          spocReceipt == other.spocReceipt;
-}
-
-class BridgeWriteIntent {
-  final String intentId;
-  final BridgeWriteOperation operation;
-  final String targetSummary;
-  final BridgeConnectionMode resolvedRoute;
-  final List<String> warnings;
-  final PlatformInt64 expiresAt;
-  final String requestDigest;
-  final BridgeLibraryLoanRenewTarget? libraryLoanRenewTarget;
-  final BridgeSpocSubmitSummary? spocSummary;
-
-  const BridgeWriteIntent({
-    required this.intentId,
-    required this.operation,
-    required this.targetSummary,
-    required this.resolvedRoute,
-    required this.warnings,
-    required this.expiresAt,
-    required this.requestDigest,
-    this.libraryLoanRenewTarget,
-    this.spocSummary,
-  });
-
-  @override
-  int get hashCode =>
-      intentId.hashCode ^
-      operation.hashCode ^
-      targetSummary.hashCode ^
-      resolvedRoute.hashCode ^
-      warnings.hashCode ^
-      expiresAt.hashCode ^
-      requestDigest.hashCode ^
-      libraryLoanRenewTarget.hashCode ^
-      spocSummary.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeWriteIntent &&
-          runtimeType == other.runtimeType &&
-          intentId == other.intentId &&
-          operation == other.operation &&
-          targetSummary == other.targetSummary &&
-          resolvedRoute == other.resolvedRoute &&
-          warnings == other.warnings &&
-          expiresAt == other.expiresAt &&
-          requestDigest == other.requestDigest &&
-          libraryLoanRenewTarget == other.libraryLoanRenewTarget &&
-          spocSummary == other.spocSummary;
-}
-
-enum BridgeWriteOperation {
-  bykcSelectCourse,
-  bykcDeselectCourse,
-  bykcSignCourse,
-  signinPerform,
-  libbookReserve,
-  libbookCancelBooking,
-  libraryLoanRenew,
-  ygdkSubmit,
-  cgyySubmitReservation,
-  cgyyCancelOrder,
-  evaluationSubmitCourses,
-  spocSubmitAssignment,
 }
 
 class BridgeYgdkSubmitReceipt {

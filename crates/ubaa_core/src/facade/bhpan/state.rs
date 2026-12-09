@@ -51,12 +51,51 @@ struct ItemKey {
     root_id: String,
     context: String,
 }
-#[derive(Eq, PartialEq)]
-pub(super) struct Binding {
+#[derive(Clone, Eq, PartialEq)]
+pub(in crate::facade) struct Binding {
     pub authentication: uuid::Uuid,
     pub route: u64,
     pub lifecycle: u64,
     pub account: Option<String>,
+}
+/// 在同一客户终端与各并发通道之间共享已校验作用域的云盘 Bearer Token。
+#[derive(Clone, Default)]
+pub(in crate::facade) struct SharedBhpanToken {
+    inner: std::sync::Arc<std::sync::Mutex<Option<(Binding, SecretValue)>>>,
+}
+impl SharedBhpanToken {
+    pub(in crate::facade) fn get(&self, binding: &Binding) -> Option<SecretValue> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .filter(|(saved, _)| saved == binding)
+            .map(|(_, token)| token.clone())
+    }
+    pub(in crate::facade) fn set(&self, binding: Binding, token: SecretValue) {
+        *self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((binding, token));
+    }
+    pub(in crate::facade) fn clear(&self) {
+        *self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+    pub(super) fn clear_if_matches(&self, token: &SecretValue) {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard
+            .as_ref()
+            .is_some_and(|(_, saved)| saved.expose_secret() == token.expose_secret())
+        {
+            *guard = None;
+        }
+    }
 }
 impl BhpanState {
     pub(super) fn item(&self, handle: &str) -> Result<Authority> {

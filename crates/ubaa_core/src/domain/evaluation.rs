@@ -63,6 +63,9 @@ impl EvaluationProgress {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvaluationCoursesResponse {
+    /// 未能完整观测的任务或问卷范围。空列表表示读取完整。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_scopes: Vec<String>,
     pub courses: Vec<EvaluationCourse>,
     pub progress: EvaluationProgress,
 }
@@ -94,4 +97,6 @@ pub struct EvaluationBatchResult {
     pub items: Vec<EvaluationCourseResult>,
     pub success: bool,
     pub outcome_unknown: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interruption: Option<crate::error::UbaaError>,
 }

@@ -1,53 +1,64 @@
-//! 图书馆当前借阅的续借写入口。
+//! 图书馆当前借阅的续借写入口（`&self` + `CommandExecutor`）。
 
-use crate::connection::RouteResolution;
+use crate::cache::CacheInvalidation;
 use crate::domain::{
     ConnectionMode, LibraryLoanRenewRequest, LibraryLoanRenewResult, ReadonlyFeature,
 };
+use crate::routing::domains::RouteTarget;
 
 use super::super::client::UbaaClient;
+use super::super::command_executor::WriteCommandSpec;
 use super::super::types::RoutedResult;
 
 impl UbaaClient {
-    /// 续借一条当前借阅。
+    /// 续借一条当前借阅（纯 `DIRECT_ONLY`，绝不切 WebVPN；写前 401 重放 1 次，写后推进 `mutation_seq`）。
     ///
     /// # Errors
-    /// 路线、会话、目标或学校写结果失败时返回带路线信息的安全错误。
+    /// 未认证、路线非直连或续借请求失败时返回错误。
     pub async fn library_loan_renew(
-        &mut self,
+        &self,
         request: LibraryLoanRenewRequest,
     ) -> RoutedResult<LibraryLoanRenewResult> {
-        let resolution = self
-            .resolve_write_route(ReadonlyFeature::Library, None)
-            .await?;
-        self.library_loan_renew_resolved(request, resolution).await
+        self.library_loan_renew_inner(request, None).await
     }
 
     /// 仅在本次权威路由解析仍匹配确认路线时执行单次续借。
     ///
     /// # Errors
-    /// 路线、会话、目标或学校写结果失败时返回带路线信息的安全错误。
+    /// 路线不匹配、未认证或续借请求失败时返回错误。
     pub async fn library_loan_renew_if_route_matches(
-        &mut self,
+        &self,
         request: LibraryLoanRenewRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<LibraryLoanRenewResult> {
-        let resolution = self
-            .resolve_write_route(ReadonlyFeature::Library, Some(expected_route))
-            .await?;
-        self.library_loan_renew_resolved(request, resolution).await
+        self.library_loan_renew_inner(request, Some(expected_route))
+            .await
     }
 
-    async fn library_loan_renew_resolved(
-        &mut self,
+    async fn library_loan_renew_inner(
+        &self,
         request: LibraryLoanRenewRequest,
-        resolution: RouteResolution,
+        expected_route: Option<ConnectionMode>,
     ) -> RoutedResult<LibraryLoanRenewResult> {
-        let result = {
-            let runtime = self.runtime_for(resolution.mode);
-            runtime.begin_non_idempotent_operation();
-            crate::features::campus::renew(runtime, request).await
-        };
-        self.finish_routed_write(resolution, result)
+        let req = request.clone();
+        self.execute_command_write_opt_route(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Library),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
+                impacts: vec![CacheInvalidation::Library],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["library"],
+                resource_name: "library_loans",
+            },
+            expected_route,
+            move |rt| {
+                let req = req.clone();
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::campus::renew(rt, req).await
+                })
+            },
+        )
+        .await
     }
 }

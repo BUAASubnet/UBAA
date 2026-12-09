@@ -46,8 +46,6 @@ void main() {
             for (final id in FeatureId.values)
               id: FeatureSnapshot(feature: id, status: FeatureLoadStatus.empty),
           },
-          routePolicy: RoutePolicy.direct,
-          activeRoutes: const [ConnectionMode.direct],
         ).build(),
       ),
     );
@@ -70,6 +68,57 @@ void main() {
       files.reads.where((q) => q.view == BhpanReadView.personalRoot).length,
       2,
     );
+  });
+
+  testWidgets('触控平台下云盘子目录停用外层侧滑返回，左缘侧滑退回根目录后恢复', (tester) async {
+    tester.view.physicalSize = const Size(500, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final files = Files();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light().copyWith(platform: TargetPlatform.iOS),
+        home: ShellFixture(
+          initialDestination: UiDestination.campus,
+          bhpanService: files,
+          snapshots: {
+            for (final id in FeatureId.values)
+              id: FeatureSnapshot(feature: id, status: FeatureLoadStatus.empty),
+          },
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('云盘'));
+    await tester.pumpAndSettle();
+    expect(find.text('报告.txt'), findsOneWidget);
+    expect(find.byKey(const ValueKey('edge-back-layer')), findsOneWidget);
+
+    await tester.tap(find.text('课程资料'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('edge-back-layer')),
+      findsNothing,
+      reason: '云盘子目录内不应由外层截获左缘侧滑',
+    );
+
+    await tester.timedDragFrom(
+      const Offset(4, 400),
+      const Offset(350, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('报告.txt'), findsOneWidget, reason: '左缘侧滑应退回云盘根目录');
+    expect(find.byKey(const ValueKey('edge-back-layer')), findsOneWidget);
+
+    await tester.timedDragFrom(
+      const Offset(4, 400),
+      const Offset(350, 0),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('报告.txt'), findsNothing, reason: '根目录左缘侧滑退出云盘');
   });
 }
 

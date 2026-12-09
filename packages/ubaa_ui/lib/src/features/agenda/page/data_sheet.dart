@@ -57,11 +57,9 @@ class AgendaDataSheet extends StatelessWidget {
           AgendaCacheStatus(sources: data.sources, now: now),
           if (data.schoolCacheFailure != null ||
               data.sources.any(
-                (s) =>
-                    s.feature != AgendaFeature.schedule &&
-                    s.missingScopes.isNotEmpty,
+                (s) => s.observations.any((o) => !o.lastAttemptSucceeded),
               ))
-            note(Icons.info_outline, '部分学校数据未加载，已有事项仍可查看。'),
+            note(Icons.info_outline, '部分学校数据加载失败，已有事项仍可查看。'),
           if (data.sources.any(
             (s) =>
                 s.feature == AgendaFeature.schedule &&
@@ -173,19 +171,17 @@ class AgendaDataNotice extends StatelessWidget {
     final data = this.data;
     final noSchool =
         data != null && data.sources.every((s) => s.observations.isEmpty);
-    // 课表同步进度在数据面板显示，已有日程继续可用。
-    final partial =
+    // 只有发生真实缓存故障或请求失败时视为降级；未观测/假日/未翻页不误报。
+    final degraded =
         data != null &&
         (data.schoolCacheFailure != null ||
             data.sources.any(
-              (s) =>
-                  s.feature != AgendaFeature.schedule &&
-                  s.missingScopes.isNotEmpty,
+              (s) => s.observations.any((o) => !o.lastAttemptSucceeded),
             ));
-    // 正常状态不占位；只有学校事项需要处理时提示，详情在「数据与同步」里。
-    final warn = noSchool || partial;
+    // 正常状态与未观测/仅缓存状态不占位提示，详情在「数据与同步」里。
+    final warn = noSchool || degraded;
     if (!warn) return const SizedBox.shrink();
-    final text = noSchool ? '学校事项待刷新' : '部分学校数据未加载';
+    final text = noSchool ? '学校事项待刷新' : '部分学校数据更新失败';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
       child: Material(

@@ -8,7 +8,7 @@ import 'package:ubaa_ui/src/app/home.dart';
 import '../../app/shell_parity_test.dart' as shell;
 
 void main() {
-  testWidgets('远期同课程待办合并预览，近期和不同来源分别保留且可查看全部', (tester) async {
+  testWidgets('远期同课程待办合并预览，可原地展开收起并单独跳日程管理', (tester) async {
     final now = DateTime(2026, 11, 11, 8);
     final tasks = [
       for (final (id, feature, days, course) in [
@@ -73,8 +73,25 @@ void main() {
     await tester.tap(find.text('远期首项'));
     expect(opened, same(tasks[1]));
     final button = find.byKey(const ValueKey('home-todos-toggle'));
+    expect(find.text('展开其余 1 项'), findsOneWidget);
     await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
     await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(all, isFalse, reason: '展开其余待办应留在首页，不跳转到日程');
+    expect(find.text('远期后项'), findsOneWidget);
+    expect(find.text('另有 1 项'), findsNothing);
+    expect(find.text('收起'), findsOneWidget);
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('远期后项'), findsNothing);
+    expect(find.text('另有 1 项'), findsOneWidget);
+    final agendaButton = find.byKey(const ValueKey('home-todos-agenda'));
+    await tester.ensureVisible(agendaButton);
+    await tester.pumpAndSettle();
+    await tester.tap(agendaButton);
     expect(all, isTrue);
     expect(tasks.map((item) => item.id), [
       '近期',
@@ -86,7 +103,7 @@ void main() {
   });
 
   for (final width in [1100.0, 390.0]) {
-    testWidgets('首页待办预览随页面滚动，查看全部进入日程且保留预览，宽度 $width', (tester) async {
+    testWidgets('首页待办预览随页面滚动，可原地展开收起并支持去日程，宽度 $width', (tester) async {
       tester.view.physicalSize = Size(width, 400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -161,15 +178,29 @@ void main() {
       // 宽屏课表与待办并排，待办单列预览六项；窄屏上下排列预览四项。
       final preview = width >= 840 ? 6 : 4;
       expect(find.text('任务$preview'), findsNothing, reason: '首页先展示时间最临近的几项');
+      expect(find.text('展开其余 ${12 - preview} 项'), findsOneWidget);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      expect(viewedAll, isTrue);
+      expect(viewedAll, isFalse);
+      expect(find.text('任务$preview'), findsOneWidget);
+      expect(find.text('任务11'), findsOneWidget);
+      expect(find.text('收起'), findsOneWidget);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
       expect(find.text('任务$preview'), findsNothing);
+      final agendaLink = find.byKey(const ValueKey('home-todos-agenda'));
+      await tester.ensureVisible(agendaLink);
+      await tester.pumpAndSettle();
+      await tester.tap(agendaLink);
+      await tester.pumpAndSettle();
+      expect(viewedAll, isTrue);
       await tester.ensureVisible(find.text('任务3'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('任务3'));
       expect(opened?.title, '任务3');
-      position.jumpTo(0);
+      tester.state<ScrollableState>(outer).position.jumpTo(0);
       await tester.pumpAndSettle();
       await tester.drag(find.text('任务0'), const Offset(0, 400));
       await tester.pumpAndSettle();

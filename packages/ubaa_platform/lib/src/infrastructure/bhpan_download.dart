@@ -164,12 +164,7 @@ final class SystemBhpanFileSaver implements BhpanFileSaver {
           }
           return null;
         }
-        return _NativeDestination(
-          '${folder.path}/download',
-          folder,
-          selection,
-          os == 'ohos',
-        );
+        return _NativeDestination('${folder.path}/download', folder, selection);
       }
       final path = selectLocation == null
           ? (await selector.getSaveLocation(suggestedName: name))?.path
@@ -202,12 +197,11 @@ final class _DesktopDestination implements BhpanDownloadDestination {
 }
 
 final class _NativeDestination implements BhpanDownloadDestination {
-  _NativeDestination(this.path, this.folder, this.selection, this.ohos);
+  _NativeDestination(this.path, this.folder, this.selection);
   @override
   final String path;
   final Directory folder;
   final String selection;
-  final bool ohos;
   static const _sessionChanged = UiError(
     code: UbaaErrorCode.operationConflict,
     title: '登录状态已变化',
@@ -223,16 +217,12 @@ final class _NativeDestination implements BhpanDownloadDestination {
     if (!current()) throw _sessionChanged;
     consumed = true;
     try {
-      if (ohos) {
-        await _deliverOhos(current);
-      } else {
-        await withAgendaFileCapability(
-          SystemBhpanFileSaver.channel.invokeMethod<void>('writeFile', {
-            'selection': selection,
-            'path': path,
-          }),
-        );
-      }
+      await withAgendaFileCapability(
+        SystemBhpanFileSaver.channel.invokeMethod<void>('writeFile', {
+          'selection': selection,
+          'path': path,
+        }),
+      );
     } on UiError {
       rethrow;
     } on PlatformException catch (error) {
@@ -254,54 +244,6 @@ final class _NativeDestination implements BhpanDownloadDestination {
         title: '文件未保存',
         message: '文件保存失败，请检查保存位置和权限',
       );
-    }
-  }
-
-  Future<void> _deliverOhos(bool Function() current) async {
-    final target = await withAgendaFileCapability(
-      SystemBhpanFileSaver.channel.invokeMethod<String>('resolveFile', {
-        'selection': selection,
-      }),
-    );
-    if (target == null)
-      throw PlatformException(code: 'unsupported_destination');
-    if (!current()) throw _sessionChanged;
-    final output = File(target);
-    try {
-      await output.create(exclusive: true);
-    } on PathExistsException {
-      throw PlatformException(code: 'exists');
-    }
-    try {
-      if (!current()) throw _sessionChanged;
-      await _writeOhosFile(output);
-    } on Object {
-      try {
-        await output.delete();
-      } on PathNotFoundException {
-        // 目标已不存在，无需清理。
-      } on FileSystemException {
-        throw PlatformException(code: 'cleanup_failed');
-      }
-      rethrow;
-    }
-  }
-
-  Future<void> _writeOhosFile(File output) async {
-    final source = await File(path).open();
-    try {
-      final writer = await output.open(mode: FileMode.writeOnly);
-      try {
-        while (true) {
-          final chunk = await source.read(64 * 1024);
-          if (chunk.isEmpty) break;
-          await writer.writeFrom(chunk);
-        }
-      } finally {
-        await writer.close();
-      }
-    } finally {
-      await source.close();
     }
   }
 

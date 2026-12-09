@@ -6,6 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../common/tag.dart' show UiTag;
+import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../theme.dart' show UbaaTheme;
 import 'classroom_format.dart' show mediaClock;
 
@@ -86,7 +87,7 @@ class _LoadView<T> extends StatelessWidget {
             ],
           );
         }
-        return const Center(child: CircularProgressIndicator());
+        return const LoadingPlaceholder();
       },
     );
   }

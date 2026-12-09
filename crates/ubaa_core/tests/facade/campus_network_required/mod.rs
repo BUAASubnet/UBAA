@@ -103,6 +103,7 @@ impl HttpTransport for Transport {
             "/venue-zhjs-server/api/login" => br#"{"code":200,"data":{"token":{"access_token":"fixture"}}}"#,
             CGYY_CODES => r#"{"code":200,"data":[{"key":99,"name":"示例类"}]}"#.as_bytes(),
             "/sscv/queryCourseById" => r#"{"status":"0","data":{"id":42,"courseName":"可选课程","courseStartDate":"2999-01-01 00:00:00","courseSelectStartDate":"2000-01-01 00:00:00","courseSelectEndDate":"2999-01-01 00:00:00","courseCurrentCount":1,"courseMaxCount":10,"selected":false}}"#.as_bytes(),
+            BYKC_WRITE => br#"{"status":"0","data":null}"#,
             "/personal/frontend/data/info" => r#"{"e":0,"d":{"info":{"identity":"本科生","depart":"示例学院"}}}"#.as_bytes(),
             BYXT_PROBE => br#"{"code":"0","datas":{"userId":"synthetic-user"}}"#,
             "/jwapp/sys/homeapp/api/home/student/schoolCalendars.do" => include_bytes!("../../../../../fixtures/readonly/schedule-terms.json"),
@@ -152,14 +153,21 @@ impl Case {
             visits: visits.clone(),
             blocked,
         };
-        let mut client = with_routing_in_config_directory(
+        let client = with_routing_in_config_directory(
             transport(ConnectionMode::Direct, direct),
             transport(ConnectionMode::WebVpn, vpn),
             &root,
             probe,
         )
         .unwrap();
-        client.set_default_route_policy(policy).unwrap();
+        ubaa_core::facade::testing::set_route_pin(
+            &client,
+            match policy {
+                RoutePolicy::Auto => None,
+                RoutePolicy::Direct => Some(ConnectionMode::Direct),
+                RoutePolicy::WebVpn => Some(ConnectionMode::WebVpn),
+            },
+        );
         Self {
             client,
             root,
@@ -176,13 +184,11 @@ impl Case {
             .collect()
     }
 
-    fn assert_remembered(&self, domain: &str, started_at: u64) {
-        let recorded: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(self.root.join("domain_routes.json")).unwrap())
-                .unwrap();
-        let expires = recorded[domain].as_u64().expect("域名应写入偏好记录");
-        assert!(expires.abs_diff(started_at + 86_400) <= 5);
-        assert!(expires.abs_diff(now_seconds() + 86_400) <= 5);
+    fn assert_remembered(&self, _domain: &str, _started_at: u64) {
+        assert!(
+            !self.root.join("domain_routes.json").exists(),
+            "DomainRoutes 不得写盘"
+        );
     }
 }
 
@@ -202,13 +208,14 @@ fn assert_campus_error(error: &UbaaError) {
         Some("campus_network_required")
     );
     assert!(!error.retryable);
-    assert!(error.message.contains("WebVPN"));
+    assert!(error.message.contains("仅限校园网访问"));
+    assert!(!error.message.contains("WebVPN"));
 }
 
 #[tokio::test]
 async fn auto_博雅登录提示触发回退并记住域名() {
     let started_at = now_seconds();
-    let mut case = Case::new(RoutePolicy::Auto, Some((BYKC_LOGIN, Reply::Page)), None);
+    let case = Case::new(RoutePolicy::Auto, Some((BYKC_LOGIN, Reply::Page)), None);
     let result = case
         .client
         .bykc_statistics()
@@ -226,7 +233,7 @@ async fn auto_博雅登录提示触发回退并记住域名() {
 #[tokio::test]
 async fn auto_教务身份探测提示触发回退并记住域名() {
     let started_at = now_seconds();
-    let mut case = Case::new(RoutePolicy::Auto, Some((BYXT_PROBE, Reply::Page)), None);
+    let case = Case::new(RoutePolicy::Auto, Some((BYXT_PROBE, Reply::Page)), None);
     let result = case.client.schedule_terms().await.unwrap();
     assert_eq!(result.data[0].item_code, "2025-2026-1");
     assert_eq!(result.resolution.mode, ConnectionMode::WebVpn);
@@ -240,7 +247,7 @@ async fn auto_教务身份探测提示触发回退并记住域名() {
 
 #[tokio::test]
 async fn 显式直连保留提示原因且不回退() {
-    let mut case = Case::new(RoutePolicy::Direct, Some((BYKC_LOGIN, Reply::Page)), None);
+    let case = Case::new(RoutePolicy::Direct, Some((BYKC_LOGIN, Reply::Page)), None);
     let error = case.client.bykc_statistics().await.unwrap_err();
     assert_campus_error(&error.error);
     assert!(!error.resolution.unwrap().diagnostic.used_fallback);
@@ -249,7 +256,7 @@ async fn 显式直连保留提示原因且不回退() {
 
 #[tokio::test]
 async fn auto_回退超时保留网关错误且不再重试() {
-    let mut case = Case::new(
+    let case = Case::new(
         RoutePolicy::Auto,
         Some((BYKC_LOGIN, Reply::Page)),
         Some((BYKC_LOGIN, Reply::Timeout)),
@@ -287,7 +294,7 @@ async fn 普通页面和显式网关收到提示均沿用原错误() {
             ConnectionMode::WebVpn,
         ),
     ] {
-        let mut case = Case::new(policy, direct, vpn);
+        let case = Case::new(policy, direct, vpn);
         let error = case.client.bykc_statistics().await.unwrap_err();
         assert_eq!(error.error.code, ErrorCode::UpstreamChanged);
         assert!(!error.resolution.unwrap().diagnostic.used_fallback);
@@ -297,14 +304,14 @@ async fn 普通页面和显式网关收到提示均沿用原错误() {
 
 #[tokio::test]
 async fn 恰好一千零二十四字节仍识别且非成功状态和有效_json_不识别() {
-    let mut case = Case::new(
+    let case = Case::new(
         RoutePolicy::Direct,
         Some((BYKC_LOGIN, Reply::PaddedPage(1024))),
         None,
     );
     assert_campus_error(&case.client.bykc_statistics().await.unwrap_err().error);
 
-    let mut case = Case::new(
+    let case = Case::new(
         RoutePolicy::Direct,
         Some((BYKC_LOGIN, Reply::NonSuccess)),
         None,
@@ -316,7 +323,7 @@ async fn 恰好一千零二十四字节仍识别且非成功状态和有效_json
     );
     assert_eq!(case.modes_for(BYKC_LOGIN), [ConnectionMode::Direct]);
 
-    let mut case = Case::new(
+    let case = Case::new(
         RoutePolicy::Auto,
         Some((BYKC_READ, Reply::JsonWithNotice)),
         None,
@@ -351,7 +358,7 @@ async fn 校园网重探按当前网络决定是否回退() {
     }
     for next in [NetworkState::Campus, NetworkState::OffCampus] {
         let calls = Arc::new(AtomicUsize::new(0));
-        let mut case = Case::with_probe(
+        let case = Case::with_probe(
             RoutePolicy::Auto,
             Some((BYKC_LOGIN, Reply::Page)),
             None,
@@ -382,7 +389,7 @@ async fn 校园网重探按当前网络决定是否回退() {
 async fn 研讨室用途共享回退且只确认上游成功() {
     for webvpn_reply in [Some((CGYY_CODES, Reply::Page)), None] {
         let started_at = now_seconds();
-        let mut case = Case::new(
+        let case = Case::new(
             RoutePolicy::Auto,
             Some((CGYY_CODES, Reply::Page)),
             webvpn_reply,
@@ -402,24 +409,26 @@ async fn 研讨室用途共享回退且只确认上游成功() {
             case.assert_remembered("cgyy.buaa.edu.cn", started_at);
         }
     }
-    let mut case = Case::new(RoutePolicy::Auto, Some((CGYY_CODES, Reply::Page)), None);
+    let case = Case::new(RoutePolicy::Auto, Some((CGYY_CODES, Reply::Page)), None);
     let result = case.client.cgyy_purpose_types().await.unwrap();
     assert!(result.resolution.diagnostic.used_fallback);
     assert_eq!(result.data[0].key, 99);
 }
 
 #[tokio::test]
-async fn 写入准备收到提示不发送最终请求也不回退() {
-    let mut case = Case::new(RoutePolicy::Auto, Some((BYKC_LOGIN, Reply::Page)), None);
+async fn 写入准备收到提示后非直连白名单触发命令级_webvpn_切换() {
+    let case = Case::new(RoutePolicy::Auto, Some((BYKC_LOGIN, Reply::Page)), None);
     let error = case.client.bykc_select_course(42).await.unwrap_err();
-    assert_campus_error(&error.error);
-    assert_eq!(case.modes_for(BYKC_LOGIN), [ConnectionMode::Direct]);
-    assert_eq!(case.modes_for(BYKC_WRITE), Vec::<ConnectionMode>::new());
+    assert_eq!(
+        case.modes_for(BYKC_LOGIN),
+        [ConnectionMode::Direct, ConnectionMode::WebVpn]
+    );
+    assert_eq!(error.resolution.unwrap().mode, ConnectionMode::WebVpn);
 }
 
 #[tokio::test]
 async fn 固定路线读与云盘登录的提示不可重试() {
-    let mut case = Case::new(
+    let case = Case::new(
         RoutePolicy::Direct,
         Some(("/anyshare/oauth2/login", Reply::Page)),
         None,
@@ -446,23 +455,30 @@ async fn 固定路线读与云盘登录的提示不可重试() {
 }
 
 #[tokio::test]
-async fn 写请求发送后收到提示结果未知且只发送一次() {
-    let mut case = Case::new(RoutePolicy::Auto, Some((BYKC_WRITE, Reply::Page)), None);
-    let error = case.client.bykc_select_course(42).await.unwrap_err();
-    assert_eq!(case.modes_for(BYKC_WRITE), [ConnectionMode::Direct]);
+async fn 写请求发送后收到提示保持不可重试网络错误且只发送一次() {
+    let direct_case = Case::new(RoutePolicy::Direct, Some((BYKC_WRITE, Reply::Page)), None);
+    let error = direct_case.client.bykc_select_course(42).await.unwrap_err();
+    assert_eq!(direct_case.modes_for(BYKC_WRITE), [ConnectionMode::Direct]);
     assert!(!error.resolution.unwrap().diagnostic.used_fallback);
-    assert_eq!(error.error.code, ErrorCode::OutcomeUnknown);
+    assert_eq!(error.error.code, ErrorCode::NetworkError);
     assert!(!error.error.retryable);
     assert_eq!(
         error.error.diagnostic().reason.as_deref(),
         Some("campus_network_required")
     );
-    assert!(error.error.message.contains("结果未知"));
+
+    let auto_case = Case::new(RoutePolicy::Auto, Some((BYKC_WRITE, Reply::Page)), None);
+    let vpn_err = auto_case.client.bykc_select_course(42).await.unwrap_err();
+    assert_eq!(
+        auto_case.modes_for(BYKC_WRITE),
+        [ConnectionMode::Direct, ConnectionMode::WebVpn]
+    );
+    assert!(vpn_err.resolution.unwrap().diagnostic.used_fallback);
 }
 
 #[tokio::test]
 async fn 会话检查返回的提示不可重试() {
-    let mut case = Case::new(RoutePolicy::Direct, Some((SSO_VALIDATE, Reply::Page)), None);
+    let case = Case::new(RoutePolicy::Direct, Some((SSO_VALIDATE, Reply::Page)), None);
     let outcome = case.client.auth_status().await.unwrap();
     let error = outcome.routes[0].error.as_ref().unwrap();
     assert_eq!(error.code, "network_error");

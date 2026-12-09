@@ -3,6 +3,7 @@ import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -61,6 +62,7 @@ void main() {
 
   testWidgets('预约记录滚动续载保留零基请求，刷新从首页重新开始', (tester) async {
     final backend = await _open(tester, state: 'paged');
+    final before = backend.roomReads.length;
     await tapVisible(tester, find.text('我的预约'));
     expect(backend.roomReads.last.page, 0);
     final scroll = find
@@ -76,6 +78,7 @@ void main() {
       maxScrolls: 100,
     );
     final reads = backend.roomReads
+        .skip(before)
         .where((q) => q.view == FeatureQueryView.cgyyOrders)
         .toList();
     expect(reads.map((q) => q.page), [0, 1, 2]);
@@ -151,6 +154,12 @@ Future<RoomBackend> _open(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
       credentialVault: MemoryCredentialVault(),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(
+          id: 'synthetic',
+          username: 'synthetic',
+        ),
+      ),
       initialDestination: UiDestination.campus,
     ),
   );

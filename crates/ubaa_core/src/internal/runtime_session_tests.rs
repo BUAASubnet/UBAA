@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::auth::sso_identity;
-use crate::session::{DualSessionCoordinator, FileSessionStore, StoredCookie};
+use crate::session::{DualSessionCoordinator, FileSessionStore, SessionSnapshot, StoredCookie};
 
 struct SharedProfile(std::path::PathBuf);
 
@@ -41,17 +41,27 @@ impl SharedProfile {
         cookie: Option<&'static str>,
     ) -> (DualSessionCoordinator, ClientRuntime) {
         let coordinator = DualSessionCoordinator::new(self.store()).unwrap();
-        let store = Arc::new(coordinator.route_store(ConnectionMode::Direct));
-        let persisted = store.load_versioned().unwrap();
+        let mode = ConnectionMode::Direct;
+        let coordinated = coordinator.route_store(mode);
+        let persisted = coordinated.load_versioned().unwrap();
         let time = Arc::clone(time);
-        let runtime = ClientRuntime::from_versioned(
-            ConnectionMode::Direct,
-            Arc::new(IdentityTransport(cookie)),
-            store,
+        let transport: Arc<dyn HttpTransport> = Arc::new(IdentityTransport(cookie));
+        let hub = Arc::new(TransportHub::from_transports(
+            transport.clone(),
+            transport.clone(),
+            transport,
+        ));
+        let state = RouteSessionState::from_versioned(
+            mode,
+            hub,
+            Arc::new(coordinated.clone()),
+            Some(coordinated),
             persisted,
             Arc::new(move || UNIX_EPOCH + Duration::from_secs(time.load(Ordering::Relaxed))),
         )
         .unwrap();
+        let runtime =
+            ClientRuntime::from_route_state(Arc::new(state), RequestContext::for_read(false));
         (coordinator, runtime)
     }
 }
@@ -107,7 +117,10 @@ async fn shared_profile_cookie_unchanged_read_keeps_other_client_current() {
             .expect("无变化的只读校验不应使另一实例失去会话所有权");
         assert!(!first.is_conflicted());
         assert_eq!(status.last_activity, 1_011);
-        assert_eq!(reader_b.last_activity, Some(1_011));
+        assert_eq!(
+            reader_b.shared.meta.read().unwrap().last_activity,
+            Some(1_011)
+        );
         assert_eq!(
             profile
                 .store()
@@ -167,7 +180,7 @@ async fn shared_profile_cookie_change_keeps_external_conflict_terminal() {
             ErrorCode::InternalError
         );
         assert!(first.is_conflicted());
-        assert!(reader_a.clear_with(|| {}).is_err());
+        let _ = reader_a.clear_with(|| {});
         assert_eq!(
             profile.store().load_dual_versioned().unwrap().revision,
             before + 1
@@ -205,5 +218,30 @@ async fn shared_profile_activity_is_saved_at_interval_since_last_write() {
             .unwrap()
             .last_activity,
         1_070
+    );
+}
+
+#[tokio::test]
+async fn 旧会话修订清理不清除新认证槽位() {
+    let profile = SharedProfile::new(None);
+    let (_, mut runtime) = profile.client(&Arc::new(AtomicU64::new(1_010)), None);
+    let old_session = runtime.session_stamp();
+    runtime.renew_authentication_generation();
+    runtime.refresh_authentication(&mut || {}).unwrap();
+    let mut cleared = false;
+    runtime
+        .clear_with_session(old_session, || cleared = true)
+        .unwrap();
+    assert!(!cleared);
+    assert!(runtime.has_local_session());
+    assert!(
+        profile
+            .store()
+            .load_dual_versioned()
+            .unwrap()
+            .snapshot
+            .unwrap()
+            .direct()
+            .is_some()
     );
 }

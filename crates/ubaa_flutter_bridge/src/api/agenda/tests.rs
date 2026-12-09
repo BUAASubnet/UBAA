@@ -178,8 +178,8 @@ fn unknown_endpoints_and_allday_preserve_shape() {
 async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate() {
     let (root, h) = open().await;
     h.create(draft(), now()).await.unwrap();
-    let cache = school_cache(&root);
-    let result = h.query_with_cache(&cache, q()).await.unwrap();
+    let cache = school_client(&root);
+    let result = h.query_with_client(&cache, q()).await.unwrap();
     let school = result
         .entries
         .iter()
@@ -200,7 +200,7 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
     .await
     .unwrap();
     assert!(
-        h.query_with_cache(&cache, q())
+        h.query_with_client(&cache, q())
             .await
             .unwrap()
             .entries
@@ -209,7 +209,7 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
     );
     let mut query = q();
     query.include_hidden = true;
-    let result = h.query_with_cache(&cache, query).await.unwrap();
+    let result = h.query_with_client(&cache, query).await.unwrap();
     let entry = result.entries.iter().find(|e| e.school.is_some()).unwrap();
     assert!(!entry.completed);
     assert!(entry.hidden);
@@ -237,37 +237,39 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
     let mut vpn = q();
     vpn.route = crate::api::client::BridgeConnectionMode::WebVpn;
     assert_eq!(
-        h.query_with_cache(&cache, vpn).await.unwrap().entries.len(),
+        h.query_with_client(&cache, vpn)
+            .await
+            .unwrap()
+            .entries
+            .len(),
         3
     );
-    cache.cache.deactivate().unwrap();
-    let fallback = h.query_with_cache(&cache, q()).await.unwrap();
+    cache.local_cache().unwrap().unwrap().deactivate().unwrap();
+    let fallback = h.query_with_client(&cache, q()).await.unwrap();
     assert_eq!(
         fallback.school_cache_failure,
-        Some(crate::api::offline::BridgeCacheFailure::Inactive)
+        Some(crate::api::cache::BridgeCacheFailure::Inactive)
     );
     assert_eq!(fallback.entries.len(), 3);
-    let other = BridgeOfflineCache {
-        cache: core::OfflineCache::open(
-            &root,
-            "00000000000000000000000000000002",
-            "other",
-            core::CacheKey::new([4; 32]),
-            core::CacheLimits::default(),
-        )
-        .unwrap(),
-    };
+    let other = crate::api::client::BridgeClient::open_account(
+        root.to_string_lossy().into(),
+        "00000000000000000000000000000002".into(),
+        "other".into(),
+        vec![4; 32],
+    )
+    .unwrap()
+    .client;
     let mut empty_term = q();
     empty_term.term.clear();
     assert_eq!(
-        h.query_with_cache(&other, empty_term)
+        h.query_with_client(&other, empty_term)
             .await
             .unwrap_err()
             .failure,
         BridgeAgendaFailure::InvalidInput
     );
-    drop(other);
-    drop(cache);
+    other.dispose().await.unwrap();
+    cache.dispose().await.unwrap();
     drop(h);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -339,7 +341,7 @@ async fn edits_and_deletes_three_scopes_and_teaching_weeks() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-fn school_cache(root: &std::path::Path) -> BridgeOfflineCache {
+fn school_client(root: &std::path::Path) -> crate::api::client::BridgeClient {
     let mut repository = core::OfflineRepository::open(
         root,
         ACCOUNT,
@@ -378,7 +380,7 @@ fn school_cache(root: &std::path::Path) -> BridgeOfflineCache {
                 query,
             })
             .unwrap();
-        repository
+        let _ = repository
             .publish(
                 &ticket,
                 payload,
@@ -388,16 +390,14 @@ fn school_cache(root: &std::path::Path) -> BridgeOfflineCache {
             .unwrap();
     }
     drop(repository);
-    BridgeOfflineCache {
-        cache: core::OfflineCache::open(
-            root,
-            ACCOUNT,
-            "synthetic",
-            core::CacheKey::new([3; 32]),
-            core::CacheLimits::default(),
-        )
-        .unwrap(),
-    }
+    crate::api::client::BridgeClient::open_account(
+        root.to_string_lossy().into(),
+        ACCOUNT.into(),
+        "synthetic".into(),
+        vec![3; 32],
+    )
+    .unwrap()
+    .client
 }
 
 #[tokio::test]
@@ -407,16 +407,16 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
     let result = h.export_ics(q(), true).await.unwrap();
     assert_eq!(result.exported_count, 3);
     assert!(result.ics.contains("BEGIN:VEVENT\r\n"));
-    let cache = school_cache(&root);
+    let cache = school_client(&root);
     assert_eq!(
-        h.export_with_cache(&cache, q(), true)
+        h.export_with_client(&cache, q(), true)
             .await
             .unwrap()
             .exported_count,
         4
     );
     assert_eq!(
-        h.export_with_cache(&cache, q(), false)
+        h.export_with_client(&cache, q(), false)
             .await
             .unwrap()
             .exported_count,
@@ -425,21 +425,21 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
     let mut vpn = q();
     vpn.route = crate::api::client::BridgeConnectionMode::WebVpn;
     assert_eq!(
-        h.export_with_cache(&cache, vpn, true)
+        h.export_with_client(&cache, vpn, true)
             .await
             .unwrap()
             .exported_count,
         4
     );
-    cache.cache.deactivate().unwrap();
+    cache.local_cache().unwrap().unwrap().deactivate().unwrap();
     assert_eq!(
-        h.export_with_cache(&cache, q(), true)
+        h.export_with_client(&cache, q(), true)
             .await
             .unwrap_err()
             .failure,
         BridgeAgendaFailure::Inactive
     );
-    drop(cache);
+    cache.dispose().await.unwrap();
     h.deactivate().await.unwrap();
     assert_eq!(
         h.export_ics(q(), true).await.unwrap_err().failure,

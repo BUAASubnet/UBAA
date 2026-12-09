@@ -24,10 +24,6 @@ impl From<CliConnectionMode> for ConnectionMode {
 /// 登录参数。
 #[derive(Clone, Args)]
 pub struct LoginArgs {
-    /// 每个请求使用的网络路由；省略时复用已保存的模式。
-    #[arg(long, value_enum, hide = true)]
-    pub mode: Option<CliConnectionMode>,
-
     /// SSO 用户名；人类可读模式下省略时会交互询问。
     #[arg(long)]
     pub username: Option<String>,
@@ -45,7 +41,6 @@ impl std::fmt::Debug for LoginArgs {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("LoginArgs")
-            .field("mode", &self.mode)
             .field("username", &self.username.as_ref().map(|_| "[REDACTED]"))
             .field("username_stdin", &self.username_stdin)
             .field("password_stdin", &self.password_stdin)

@@ -3,8 +3,6 @@
 use std::fmt;
 use std::sync::atomic::Ordering;
 
-use flutter_rust_bridge::BaseAsyncRuntime;
-
 use ubaa_core::facade::{
     CaptchaAnswer, CaptchaChallenge, DualLoginInput, InteractiveLoginHandle,
     InteractiveLoginOutcome, InteractiveRouteState, LoginReadiness, SecretValue,
@@ -12,8 +10,8 @@ use ubaa_core::facade::{
 
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeLoginOutcome, BridgeLoginReadiness,
-    BridgeRouteSettings, BridgeSafeError, BridgeUserProfile, catch_panic, disposed_error,
-    map_login_outcome, map_profile, map_safe_error,
+    BridgeSafeError, BridgeUserProfile, catch_panic, disposed_error, map_login_outcome,
+    map_profile, map_safe_error,
 };
 
 /// Core 绑定到客户端和账号代次的 opaque 登录上下文。
@@ -111,10 +109,9 @@ impl fmt::Debug for BridgeInteractiveLoginOutcome {
     }
 }
 
-/// 继续成功时在同一 Core 锁内取得的身份与实际策略。
+/// 继续成功时在同一 Core 锁内取得的身份结果。
 pub struct BridgeInteractiveLoginCompletion {
     pub outcome: BridgeLoginOutcome,
-    pub settings: BridgeRouteSettings,
 }
 
 impl fmt::Debug for BridgeInteractiveLoginCompletion {
@@ -135,9 +132,8 @@ impl BridgeClient {
         password: String,
     ) -> Result<BridgeInteractiveLoginOutcome, BridgeError> {
         self.cancel_bhpan_transfers();
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             client
                 .prepare_quiet_login_for(&login.inner)
                 .await
@@ -153,7 +149,7 @@ impl BridgeClient {
                 .await
                 .map(map_interactive_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));
-            self.write_intents.lock().await.clear();
+            self.hangzhou_challenges.clear();
             client.discard_cancelled_interactive_login();
             if !login.inner.is_active() {
                 return Err(cancelled_login_error());
@@ -172,9 +168,8 @@ impl BridgeClient {
         login: &BridgeInteractiveLogin,
         route: BridgeConnectionMode,
     ) -> Result<BridgeInteractiveLoginOutcome, BridgeError> {
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let result = client
                 .resume_required_captcha(&login.inner, route.into())
                 .await
@@ -220,15 +215,9 @@ impl BridgeClient {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .cancel();
-        let inner = self.inner.clone();
-        crate::frb_generated::FLUTTER_RUST_BRIDGE_HANDLER
-            .async_runtime()
-            .spawn(async move {
-                let mut guard = inner.lock().await;
-                if let Some(client) = guard.as_mut() {
-                    client.discard_cancelled_interactive_login();
-                }
-            });
+        if let Ok(client) = self.current_client() {
+            client.discard_cancelled_interactive_login();
+        }
     }
 
     /// 准备同步登记的两路验证状态。
@@ -240,15 +229,14 @@ impl BridgeClient {
         &self,
         login: &BridgeInteractiveLogin,
     ) -> Result<BridgeInteractiveLoginOutcome, BridgeError> {
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let result = client
                 .prepare_interactive_login_for(&login.inner)
                 .await
                 .map(map_interactive_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));
-            self.write_intents.lock().await.clear();
+            self.hangzhou_challenges.clear();
             client.discard_cancelled_interactive_login();
             if !login.inner.is_active() {
                 return Err(cancelled_login_error());
@@ -271,9 +259,8 @@ impl BridgeClient {
         answers: Vec<BridgeCaptchaAnswer>,
     ) -> Result<BridgeInteractiveLoginOutcome, BridgeError> {
         self.cancel_bhpan_transfers();
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let input = DualLoginInput {
                 username,
                 password: SecretValue::new(password),
@@ -290,7 +277,7 @@ impl BridgeClient {
                 .await
                 .map(map_interactive_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));
-            self.write_intents.lock().await.clear();
+            self.hangzhou_challenges.clear();
             client.discard_cancelled_interactive_login();
             if !login.inner.is_active() {
                 return Err(cancelled_login_error());
@@ -310,9 +297,8 @@ impl BridgeClient {
         login: &BridgeInteractiveLogin,
         route: BridgeConnectionMode,
     ) -> Result<BridgeInteractiveLoginOutcome, BridgeError> {
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let result = client
                 .refresh_interactive_captcha(&login.inner, route.into())
                 .await
@@ -338,25 +324,19 @@ impl BridgeClient {
         selected_route: BridgeConnectionMode,
         pin_ready_route: bool,
     ) -> Result<BridgeInteractiveLoginCompletion, BridgeError> {
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let result = client
                 .continue_interactive_login_for_host(
                     &login.inner,
                     selected_route.into(),
                     pin_ready_route,
                 )
+                .await
                 .map_err(|error| BridgeError::from_core(error, None));
             client.discard_cancelled_interactive_login();
             let outcome = map_login_outcome(result?);
-            Ok(BridgeInteractiveLoginCompletion {
-                outcome,
-                settings: BridgeRouteSettings {
-                    default_policy: client.default_route_policy().into(),
-                    active_routes: client.active_routes().into_iter().map(Into::into).collect(),
-                },
-            })
+            Ok(BridgeInteractiveLoginCompletion { outcome })
         })
         .await
     }
@@ -367,9 +347,10 @@ impl BridgeClient {
         login: &BridgeInteractiveLogin,
         accepted: bool,
     ) {
-        let mut guard = self.inner.lock().await;
-        if let Some(client) = guard.as_mut() {
-            client.finish_interactive_login_diagnostics(&login.inner, accepted);
+        if let Ok(client) = self.current_client() {
+            client
+                .finish_interactive_login_diagnostics(&login.inner, accepted)
+                .await;
         }
     }
 }

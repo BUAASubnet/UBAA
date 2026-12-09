@@ -95,7 +95,7 @@ fn 记录读取在项目响应期间代次变化后重新完整读取权威() {
         .enable_all()
         .build()
         .unwrap()
-        .block_on(get_records(&mut runtime, 1, 20))
+        .block_on(get_records(&mut runtime, 1, 20, None))
         .expect("只读链可从新代次完整重取后继续");
 
     assert_eq!(page.content.len(), 0);
@@ -398,7 +398,8 @@ async fn 两个同路线读组的迟到业务凭据不能覆盖已经发布的�
     let route = ConnectionMode::Direct;
     let mut parent = ClientRuntime::new(route, transport.clone(), store.clone()).unwrap();
     parent.remember_account_name(Some("fixture-ygdk-account"));
-    parent.business_sessions = Some(Arc::new(BusinessSessionCache::new(&store)));
+    *parent.shared.business_sessions.write().unwrap() =
+        Some(Arc::new(BusinessSessionCache::new(&store)));
     let mut old = parent.fork_parallel_readonly();
     let mut new = parent.fork_parallel_readonly();
     let release = ReleaseBusinessLogin(&transport.release);
@@ -424,7 +425,8 @@ async fn 两个同路线读组的迟到业务凭据不能覆盖已经发布的�
     drop((next, new, old, parent));
     let mut reopened = ClientRuntime::new(route, transport.clone(), store.clone()).unwrap();
     reopened.remember_account_name(Some("fixture-ygdk-account"));
-    reopened.business_sessions = Some(Arc::new(BusinessSessionCache::new(&store)));
+    *reopened.shared.business_sessions.write().unwrap() =
+        Some(Arc::new(BusinessSessionCache::new(&store)));
     let restored = reopened.fork_parallel_readonly();
     assert_eq!(
         (
@@ -551,13 +553,9 @@ fn 最终发送后的传输失败归一为阳光打卡固定未知文案() {
         ))
         .expect_err("最终传输失败必须保持未知结果");
 
-    assert_eq!(error.code, crate::error::ErrorCode::OutcomeUnknown);
-    assert_eq!(error.kind, crate::error::ErrorKind::Upstream);
+    assert_eq!(error.code, crate::error::ErrorCode::NetworkError);
+    assert_eq!(error.kind, crate::error::ErrorKind::Network);
     assert!(!error.retryable);
-    assert_eq!(
-        error.message,
-        "阳光打卡提交结果未知，请刷新概览和记录后核对"
-    );
     assert!(!error.message.contains("secret"));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     let _ = std::fs::remove_dir_all(root);

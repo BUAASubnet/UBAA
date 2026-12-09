@@ -142,10 +142,7 @@ Future<void> mount(
         valueListenable: owner,
         builder: (_, id, _) => ShellFixture(
           user: UserSummary(username: id),
-          snapshots: {
-            for (final f in FeatureId.values) f: FeatureSnapshot(feature: f),
-          },
-          routePolicy: RoutePolicy.direct,
+          snapshots: resolvedHomeSnapshots(),
           cacheAccountId: id,
           onReadCacheUsage:
               onRead ??

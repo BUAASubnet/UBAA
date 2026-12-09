@@ -22,15 +22,39 @@ jobs:
       worker: ${{ steps.paths.outputs.worker }}
       build_targets: ${{ steps.paths.outputs.build_targets }}
       codegen: ${{ steps.paths.outputs.codegen }}
+      cargokit: ${{ steps.paths.outputs.cargokit }}
+      structure_base: ${{ steps.structure-base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - id: structure-base
+        name: 解析结构检查的比较基线
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          candidate=${PR_BASE_SHA:-$BEFORE_SHA}
+          event_sha=
+          if [[ -n "$candidate" ]]; then
+            event_sha=$(git rev-parse --verify --quiet --end-of-options "$candidate^{commit}" || true)
+          fi
+          base=$event_sha
+          if [[ -z "$base" ]]; then
+            head=$(git rev-parse HEAD)
+            base=$(git merge-base origin/main HEAD 2>/dev/null || true)
+            if [[ -z "$base" || "$base" == "$head" ]]; then
+              base=$(git rev-parse HEAD~1)
+            fi
+          fi
+          printf 'sha=%s\nevent_sha=%s\n' "$base" "$event_sha" >> "$GITHUB_OUTPUT"
       - id: paths
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ steps.structure-base.outputs.event_sha }}
         run: python3 scripts/check/ci/changes.py
   scripts:
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,7 +63,7 @@ jobs:
       - id: toolchain
         uses: ./.github/actions/toolchain
       - &setup_node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           cache: npm
@@ -54,7 +78,7 @@ jobs:
       - name: 检查脚本、合同和敏感材料
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          UBAA_STRUCTURE_BASE: ${{ needs.changes.outputs.structure_base }}
         run: |-
           just check-sensitive
           just script-check
@@ -74,10 +98,10 @@ jobs:
       - name: 检查 Rust 格式、Clippy 和测试
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          UBAA_STRUCTURE_BASE: ${{ needs.changes.outputs.structure_base }}
         run: |-
           cargo fmt --all -- --check
-          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
           just structure-rust-check
           just core-test-contract
           cargo test --locked --workspace --exclude ubaa-core
@@ -94,17 +118,38 @@ jobs:
           rust: false
       - name: 安装固定 Flutter
         uses: ./.github/actions/flutter
+      - name: 测试 Cargokit 构建工具
+        if: needs.changes.outputs.cargokit == 'true'
+        run: just cargokit-test
       - name: 检查 Dart 格式和静态分析
         run: bash scripts/check/flutter-workspace.sh analyze
       - name: 检查 Dart AST 结构额度
         env:
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          UBAA_STRUCTURE_BASE: ${{ needs.changes.outputs.structure_base }}
         run: just structure-dart-check
       - name: 测试受影响的 Flutter 包（排除 golden）
         env:
           FLUTTER_PACKAGES: ${{ needs.changes.outputs.flutter_packages }}
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: bash scripts/check/flutter-workspace.sh test-non-golden "$FLUTTER_PACKAGES"
+
+  ux-e2e:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.flutter == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/rust_cache
+        with:
+          kind: ux-e2e
+      - name: 安装固定 Flutter
+        uses: ./.github/actions/flutter
+      - run: just flutter-dependencies
+      - name: 运行真实 FFI 全栈用户体验与视觉不变量测试
+        env:
+          UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
+        run: just ux-e2e
 
   worker:
     needs: changes
@@ -117,7 +162,7 @@ jobs:
         with:
           rust: false
       - *setup_node
-      - name: 检查 Worker 与发布内容
+      - name: 检查应用服务与发布内容
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: |-

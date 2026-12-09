@@ -197,6 +197,18 @@ fn 预约分页缺少总数时回退为当前条数() {
 }
 
 #[test]
+fn 独立回退缺失的分页字段并保留另一侧错配() {
+    for (body, expected) in [
+        (r#"{"code":0,"data":{"data":[],"current_page":3}}"#, (3, 10)),
+        (r#"{"code":0,"data":{"data":[],"per_page":30}}"#, (2, 30)),
+    ] {
+        let page = parse_bookings_for_request(body, 2, 10).unwrap();
+        assert_eq!((page.page, page.limit), expected);
+        assert!(!page.complete);
+    }
+}
+
+#[test]
 fn 分区详情缺少区域编号时回退请求编号() {
     let detail = parse_area_detail_for(
         "area-42",

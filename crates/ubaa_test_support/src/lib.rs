@@ -13,6 +13,6 @@ pub use ubaa_core::facade::testing::{
     DualSessionMutation, DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpMethod,
     HttpRequest, HttpResponse, HttpTransport, RouteConfig, RouteSessionSnapshot, RouteSessions,
     SessionMutation, SessionSnapshot, SessionStore, StoredCookie, VersionedDualSession,
-    VersionedSession, from_webvpn_url, to_webvpn_url,
+    VersionedSession, from_webvpn_url, to_webvpn_url, zero_byte_connect_error,
 };
 pub use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, Result, UbaaError};

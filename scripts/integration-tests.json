@@ -163,6 +163,21 @@
       ]
     },
     {
+      "path": "synthetic/cache/material_reconciliation_test.dart",
+      "kind": "synthetic",
+      "domain": "shared-account",
+      "platforms": [
+        "macos",
+        "linux",
+        "windows"
+      ],
+      "ci": true,
+      "inspection": false,
+      "runner": "test",
+      "environment": [],
+      "defines": []
+    },
+    {
       "path": "synthetic/cache/shared_lifecycle_test.dart",
       "kind": "synthetic",
       "domain": "shared-account",

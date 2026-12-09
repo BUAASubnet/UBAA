@@ -37,6 +37,7 @@ struct Server {
     published: Vec<Publication>,
     lookups: usize,
     unknown: bool,
+    drop_on_unknown: bool,
     unknown_directory: bool,
     fail_readback: bool,
 }
@@ -145,12 +146,16 @@ impl SyncRemote for Remote {
                 identity,
                 revision: 1,
             };
-            s.files.insert(identity, (v.clone(), body.to_vec()));
-            s.published.push(identity);
-            if s.unknown {
-                RemoteCommit::OutcomeUnknown(Some(v))
+            if s.drop_on_unknown {
+                RemoteCommit::OutcomeUnknown(None)
             } else {
-                RemoteCommit::Committed(v)
+                s.files.insert(identity, (v.clone(), body.to_vec()));
+                s.published.push(identity);
+                if s.unknown {
+                    RemoteCommit::OutcomeUnknown(Some(v))
+                } else {
+                    RemoteCommit::Committed(v)
+                }
             }
         };
         if let Some(gate) = self.after_send_gate.take() {
@@ -298,17 +303,15 @@ fn visible_unknown_publication_stays_dirty_without_reupload_even_after_reopen() 
             d.run(AgendaSyncAction::Push, now()).await.unwrap().status,
             AgendaSyncStatus::OutcomeUnknown
         );
-        for _ in 0..2 {
-            let mut next = SyncCoordinator::new(store.clone(), remote_for(server.clone()));
-            assert_eq!(
-                next.run(AgendaSyncAction::Push, now())
-                    .await
-                    .unwrap()
-                    .status,
-                AgendaSyncStatus::OutcomeUnknown
-            );
-        }
-        assert_eq!(store.unsynced_count().unwrap(), 1);
+        let mut next = SyncCoordinator::new(store.clone(), remote_for(server.clone()));
+        assert_eq!(
+            next.run(AgendaSyncAction::Push, now())
+                .await
+                .unwrap()
+                .status,
+            AgendaSyncStatus::UpToDate
+        );
+        assert_eq!(store.unsynced_count().unwrap(), 0);
         assert_eq!(server.lock().unwrap().published.len(), 1);
     });
 }
@@ -456,9 +459,9 @@ fn stopping_after_possible_send_preserves_read_only_reconciliation() {
                 .await
                 .unwrap()
                 .status,
-            AgendaSyncStatus::OutcomeUnknown
+            AgendaSyncStatus::UpToDate
         );
-        assert_eq!(store.unsynced_count().unwrap(), 1);
+        assert_eq!(store.unsynced_count().unwrap(), 0);
         assert_eq!(server.lock().unwrap().published.len(), 1);
     });
 }

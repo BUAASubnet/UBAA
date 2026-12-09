@@ -172,7 +172,7 @@ fn publish(cache: &OfflineCache, query: CacheQuery, payload: CachePayload, fetch
         route: ConnectionMode::Direct,
         query,
     };
-    cache
+    let _ = cache
         .repository(|r| {
             let ticket = r.begin_read(scope)?;
             r.publish(&ticket, payload, fetched_at, CacheCompleteness::Complete)
@@ -431,9 +431,13 @@ fn missing_cached_page_and_stale_observation_are_reported_without_network() {
         .find(|s| s.feature == ReadonlyFeature::Cgyy)
         .unwrap();
     assert_eq!(
-        room.missing_scopes[0].query,
-        CacheQuery::CgyyOrders { page: 1, size: 20 }
+        room.missing_scopes,
+        [CacheScope {
+            route: q.route,
+            query: CacheQuery::CgyyOrders { page: 1, size: 20 },
+        }]
     );
+    assert_eq!(room.state, AgendaSourceState::Degraded);
     let source = &room.observations[0];
     assert_eq!(source.fetched_at, record.fetched_at);
     assert!(!source.is_fresh(q.now.datetime.timestamp(), 1));
@@ -487,7 +491,7 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
         100,
     )
     .unwrap();
-    cache
+    let _ = cache
         .repository(|r| {
             let ticket = r.begin_read(CacheScope {
                 route: q.route,
@@ -789,15 +793,13 @@ fn ambiguous_keys_are_reported_and_do_not_apply_an_overlay_to_a_different_item()
             .iter()
             .any(|e| matches!(&e.item, AgendaEntryItem::School(v) if v.key.source=="spoc"))
     );
-    assert_eq!(
-        result
-            .sources
-            .iter()
-            .find(|s| s.feature == ReadonlyFeature::Spoc)
-            .unwrap()
-            .unprojectable_count,
-        2
-    );
+    let spoc_source = result
+        .sources
+        .iter()
+        .find(|s| s.feature == ReadonlyFeature::Spoc)
+        .unwrap();
+    assert_eq!(spoc_source.unprojectable_count, 2);
+    assert_eq!(spoc_source.state, AgendaSourceState::Degraded);
 }
 
 #[test]
@@ -850,7 +852,7 @@ fn query_agenda_decrypts_imported_schedules_at_most_once() {
         100,
     )
     .unwrap();
-    cache
+    let _ = cache
         .repository(|r| {
             let ticket = r.begin_read(CacheScope {
                 route: q.route,

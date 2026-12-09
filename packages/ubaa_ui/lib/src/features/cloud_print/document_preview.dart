@@ -116,6 +116,7 @@ class _DocumentPreviewState extends State<_DocumentPreview> {
             onPressed: _busy ? null : () => Navigator.of(context).pop(),
             icon: const Icon(Icons.arrow_back),
           ),
+          titleSpacing: 4,
           title: Text(
             widget.title,
             maxLines: 1,

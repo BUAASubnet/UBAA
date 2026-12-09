@@ -3,7 +3,7 @@ use super::*;
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 use ubaa_core::facade::testing::{
-    set_captcha_recognizer, sso_fixture_response, sso_fixture_ticket,
+    set_captcha_recognizer, set_route_pin, sso_fixture_response, sso_fixture_ticket,
     with_routing_in_config_directory,
 };
 use ubaa_core::facade::{NetworkState, Result, SecretValue};
@@ -131,10 +131,11 @@ async fn exercise(
     };
     let mut client =
         with_routing_in_config_directory(transport.clone(), transport, &root, NoProbe).unwrap();
+    set_route_pin(&client, Some(mode));
     set_captcha_recognizer(&mut client, |_| Some("a2b3c4".into()));
     let mut evidence = Evidence::new("synthetic");
     let ready = login(
-        &mut client,
+        &client,
         mode,
         LoginInput {
             username: USER.into(),
@@ -203,6 +204,7 @@ async fn 本机诊断只有显式启用且账号已核验时写入原文() {
         let mut client =
             with_routing_in_config_directory(transport.clone(), transport, &config_dir, NoProbe)
                 .unwrap();
+        set_route_pin(&client, Some(ConnectionMode::Direct));
         set_captcha_recognizer(&mut client, |_| Some("a2b3c4".into()));
         let recorder = client.raw_diagnostics();
         let args = crate::args::Args {
@@ -221,7 +223,7 @@ async fn 本机诊断只有显式启用且账号已核验时写入原文() {
             .map(|path| crate::diagnostics::prepare_path(&root, path).unwrap());
         let result = crate::steps::run_with_client(
             &args,
-            &mut client,
+            &client,
             ConnectionMode::Direct,
             LoginInput {
                 username: USER.into(),

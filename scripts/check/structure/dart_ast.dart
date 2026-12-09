@@ -230,12 +230,22 @@ class TestConstructorCheck extends RecursiveAstVisitor<void> {
   final Map<String, String> constructors;
   final errors = <String>[];
 
-  void check(ConstructorElement? constructor, int offset) {
-    final declaration = constructor?.enclosingElement;
+  void check(ConstructorName constructor, int offset) {
+    final declaration = constructor.element?.enclosingElement;
     final name = declaration?.name;
     if (declaration == null ||
         constructors[name] != declaration.enclosingElement.uri.toString()) {
       return;
+    }
+    // 平台宿主公开入口保留真实装配覆盖，测试自己定义的别名仍解析到受限构造器。
+    if (constructor.type.element case final TypeAliasElement alias) {
+      final uri = alias.enclosingElement.uri.toString();
+      if ((uri == 'package:ubaa_flutter/main.dart' &&
+              alias.name == 'UbaaFlutterApp') ||
+          (uri == 'package:ubaa_ohos/main.dart' &&
+              alias.name == 'UbaaOhosApp')) {
+        return;
+      }
     }
     final line = lines.getLocation(offset).lineNumber;
     errors.add('$path:$line：请通过测试装配构造 $name');
@@ -243,13 +253,13 @@ class TestConstructorCheck extends RecursiveAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    check(node.constructorName.element, node.offset);
+    check(node.constructorName, node.offset);
     super.visitInstanceCreationExpression(node);
   }
 
   @override
   void visitConstructorReference(ConstructorReference node) {
-    check(node.constructorName.element, node.offset);
+    check(node.constructorName, node.offset);
     super.visitConstructorReference(node);
   }
 }

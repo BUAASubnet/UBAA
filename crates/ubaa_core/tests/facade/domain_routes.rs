@@ -3,8 +3,8 @@ use std::sync::Mutex;
 use ubaa_core::facade::testing::from_webvpn_url;
 use ubaa_core::facade::{ErrorKind, UbaaError};
 
-#[test]
-fn 校外名单直接选择网关且校园网和显式策略保持原选择() {
+#[tokio::test]
+async fn 校外名单直接选择网关且校园网和显式策略保持原选择() {
     for (policy, network, expected) in [
         (
             RoutePolicy::Auto,
@@ -51,7 +51,7 @@ fn 校外名单直接选择网关且校园网和显式策略保持原选择() {
         let calls = Arc::new(AtomicUsize::new(0));
         let mut config = RouteConfig::default();
         config.default = policy;
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             CountingTransport(calls.clone()),
             CountingTransport(calls.clone()),
             store,
@@ -65,7 +65,7 @@ fn 校外名单直接选择网关且校园网和显式策略保持原选择() {
             ReadonlyFeature::Ihome,
             ReadonlyFeature::Finance,
         ] {
-            let resolved = client.resolve_route_for_feature(feature).unwrap();
+            let resolved = client.resolve_route_for_feature(feature).await;
             assert_eq!(
                 resolved.mode, expected,
                 "{policy:?}/{network:?}/{feature:?}"
@@ -79,7 +79,7 @@ fn 校外名单直接选择网关且校园网和显式策略保持原选择() {
                 ReadonlyFeature::Portal,
             ] {
                 assert_eq!(
-                    client.resolve_route_for_feature(feature).unwrap().mode,
+                    client.resolve_route_for_feature(feature).await.mode,
                     ConnectionMode::Direct
                 );
             }
@@ -103,7 +103,7 @@ async fn 名单域名缺少网关会话时直接请求恢复且不发送直连()
         })
         .unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(calls.clone()),
         CountingTransport(calls.clone()),
         store,
@@ -154,16 +154,12 @@ impl HttpTransport for DomainTransport {
             } else {
                 self.vpn_error
             } {
-                return Err(UbaaError::new(
-                    error,
-                    if matches!(error, ErrorCode::NetworkError | ErrorCode::Timeout) {
-                        ErrorKind::Network
-                    } else {
-                        ErrorKind::Upstream
-                    },
-                    true,
-                    "合成失败",
-                ));
+                if matches!(error, ErrorCode::NetworkError | ErrorCode::Timeout) {
+                    return Err(ubaa_core::facade::testing::zero_byte_connect_error(
+                        "合成失败",
+                    ));
+                }
+                return Err(UbaaError::new(error, ErrorKind::Upstream, true, "合成失败"));
             }
             response.body =
                 include_bytes!("../../../../fixtures/readonly/campus/profile.json").to_vec();
@@ -195,7 +191,7 @@ async fn 换网也取消回退前的网关会话核验() {
         .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
         .unwrap();
     let started = Arc::new(tokio::sync::Notify::new());
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         DomainTransport {
             route: ConnectionMode::Direct,
             visits: Arc::default(),
@@ -217,7 +213,9 @@ async fn 换网也取消回退前的网关会话核验() {
         () = started.notified() => {},
         result = &mut read => panic!("必须等待网关核验：{:?}", result.err()),
     }
-    let change = control.begin_change(true, Duration::from_secs(30)).unwrap();
+    let change = control
+        .begin_change(false, Duration::from_secs(30))
+        .unwrap();
     let result = tokio::time::timeout(crate::test_timeout::TEST_HANG_TIMEOUT, read)
         .await
         .expect("核验属于只读回退，不应阻塞换网");
@@ -251,7 +249,7 @@ async fn 校外先直连且只在网络错误后回退并复用同域名记录()
             direct_error: error,
             vpn_error: None,
         };
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             transport(ConnectionMode::Direct),
             transport(ConnectionMode::WebVpn),
             store,
@@ -290,60 +288,91 @@ async fn 校外先直连且只在网络错误后回退并复用同域名记录()
 
 #[tokio::test]
 async fn 已记录的网关路线网络失败后下次重新判断域名() {
+    #[derive(Clone)]
+    struct FlipVpnTransport {
+        route: ConnectionMode,
+        visits: Arc<Mutex<Vec<ConnectionMode>>>,
+        vpn_ok: Arc<std::sync::atomic::AtomicBool>,
+    }
+    #[async_trait::async_trait]
+    impl HttpTransport for FlipVpnTransport {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+            self.visits.lock().unwrap().push(self.route);
+            match self.route {
+                ConnectionMode::Direct => Err(ubaa_core::facade::testing::zero_byte_connect_error(
+                    "synthetic",
+                )),
+                ConnectionMode::WebVpn => {
+                    if self.vpn_ok.load(Ordering::SeqCst) {
+                        Ok(HttpResponse::new(
+                            200,
+                            request.url,
+                            r#"{"e":0,"d":{"info":{"identity":"本科生","depart":"示例学院","uid":"1","id":"23060001","name":"测试","username":"u"}}}"#.as_bytes().to_vec(),
+                        ))
+                    } else {
+                        Err(UbaaError::new(
+                            ErrorCode::NetworkError,
+                            ErrorKind::Network,
+                            true,
+                            "synthetic",
+                        ))
+                    }
+                }
+            }
+        }
+    }
     let root = test_root("domain-vpn-failure");
     let store = FileSessionStore::new(&root).unwrap();
     let slot = RouteSessionSnapshot {
-        cookies: vec![],
+        cookies: Vec::new(),
         authenticated_at: 1000,
         last_activity: 1000,
     };
     store
         .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
         .unwrap();
-    let expires = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        + 86400;
-    std::fs::write(
-        root.join("domain_routes.json"),
-        format!("{{\"it.buaa.edu.cn\":{expires}}}"),
-    )
-    .unwrap();
     let visits = Arc::new(Mutex::new(Vec::new()));
-    let transport = |route| DomainTransport {
-        route,
-        visits: visits.clone(),
-        direct_error: ErrorCode::NetworkError,
-        vpn_error: Some(ErrorCode::NetworkError),
-    };
-    let mut client = ubaa_core::facade::testing::with_routing_in_config_directory(
-        transport(ConnectionMode::Direct),
-        transport(ConnectionMode::WebVpn),
+    let vpn_ok = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let client = ubaa_core::facade::testing::with_routing_in_config_directory(
+        FlipVpnTransport {
+            route: ConnectionMode::Direct,
+            visits: visits.clone(),
+            vpn_ok: vpn_ok.clone(),
+        },
+        FlipVpnTransport {
+            route: ConnectionMode::WebVpn,
+            visits: visits.clone(),
+            vpn_ok: vpn_ok.clone(),
+        },
         &root,
         CountingProbe(Arc::default()),
     )
     .unwrap();
+    // 首次 Direct 失败回退 WebVPN 成功，在内存中记住域名。
+    client.portal_profile().await.unwrap();
+    assert_eq!(
+        *visits.lock().unwrap(),
+        [ConnectionMode::Direct, ConnectionMode::WebVpn]
+    );
+    // WebVPN 失败后，内存域名记录失效，下次重新探测 Direct。
+    vpn_ok.store(false, Ordering::SeqCst);
+    visits.lock().unwrap().clear();
     client.portal_profile().await.unwrap_err();
     assert_eq!(*visits.lock().unwrap(), [ConnectionMode::WebVpn]);
+    visits.lock().unwrap().clear();
     client.portal_profile().await.unwrap_err();
     assert_eq!(
         *visits.lock().unwrap(),
-        [
-            ConnectionMode::WebVpn,
-            ConnectionMode::Direct,
-            ConnectionMode::WebVpn
-        ]
+        [ConnectionMode::Direct, ConnectionMode::WebVpn]
     );
-    let saved: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join("domain_routes.json")).unwrap()).unwrap();
-    assert!(saved.get("it.buaa.edu.cn").is_none());
+    assert!(!root.join("domain_routes.json").exists());
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[tokio::test]
-async fn 域名记录重启后复用且到期重新直连_两路失败不记录() {
+async fn 内存域名记录不写盘且重开重新直连_两路失败不记录() {
     for vpn_error in [None, Some(ErrorCode::NetworkError)] {
-        let root = test_root("domain-persistence");
+        let root = test_root("domain-memory-only");
         let slot = RouteSessionSnapshot {
             cookies: Vec::new(),
             authenticated_at: 1000,
@@ -369,11 +398,9 @@ async fn 域名记录重启后复用且到期重新直连_两路失败不记录(
             )
             .unwrap()
         };
-        let mut client = open();
+        let client = open();
         assert_eq!(client.portal_profile().await.is_ok(), vpn_error.is_none());
-        drop(client);
         visits.lock().unwrap().clear();
-        let mut client = open();
         assert_eq!(client.portal_profile().await.is_ok(), vpn_error.is_none());
         assert_eq!(
             *visits.lock().unwrap(),
@@ -384,17 +411,15 @@ async fn 域名记录重启后复用且到期重新直连_两路失败不记录(
             }
         );
         drop(client);
-        if vpn_error.is_none() {
-            std::fs::write(root.join("domain_routes.json"), br#"{"it.buaa.edu.cn":0}"#).unwrap();
-            visits.lock().unwrap().clear();
-            open().portal_profile().await.unwrap();
-            assert_eq!(
-                *visits.lock().unwrap(),
-                [ConnectionMode::Direct, ConnectionMode::WebVpn]
-            );
-        } else {
-            assert!(!root.join("domain_routes.json").exists());
-        }
+        assert!(!root.join("domain_routes.json").exists());
+        visits.lock().unwrap().clear();
+        let reopened = open();
+        assert_eq!(reopened.portal_profile().await.is_ok(), vpn_error.is_none());
+        assert_eq!(
+            *visits.lock().unwrap(),
+            [ConnectionMode::Direct, ConnectionMode::WebVpn]
+        );
+        assert!(!root.join("domain_routes.json").exists());
         let _ = std::fs::remove_dir_all(root);
     }
 }
@@ -420,7 +445,7 @@ async fn 校内单路线会话移到校外后恢复实际缺失的_webvpn() {
         direct_error: ErrorCode::NetworkError,
         vpn_error: None,
     };
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         transport(ConnectionMode::Direct),
         transport(ConnectionMode::WebVpn),
         store,
@@ -437,6 +462,13 @@ async fn 校内单路线会话移到校外后恢复实际缺失的_webvpn() {
         .unwrap_err();
     assert_eq!(failed.error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(failed.resolution.unwrap().mode, ConnectionMode::WebVpn);
+    assert_eq!(
+        client
+            .resolve_route_for_feature(ReadonlyFeature::Portal)
+            .await
+            .mode,
+        ConnectionMode::Direct,
+    );
     let recovery = client
         .recover_required_session(ReadonlyFeature::Portal)
         .await;
@@ -484,7 +516,7 @@ async fn 直连失败后重新检测并推翻尚未过期的校内判断() {
         direct_error: ErrorCode::Timeout,
         vpn_error: None,
     };
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         transport(ConnectionMode::Direct),
         transport(ConnectionMode::WebVpn),
         store,
@@ -529,7 +561,7 @@ async fn 网络恢复撤销校内探测缓存并保留显式路线() {
         };
         let mut config = RouteConfig::default();
         config.default = policy;
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             transport(ConnectionMode::Direct),
             transport(ConnectionMode::WebVpn),
             store,
@@ -560,4 +592,59 @@ async fn 网络恢复撤销校内探测缓存并保留显式路线() {
         assert!(visits.lock().unwrap().is_empty(), "准备会话不读取业务网站");
         let _ = std::fs::remove_dir_all(root);
     }
+}
+
+struct UnknownNetworkProbe;
+impl GatewayProbe for UnknownNetworkProbe {
+    fn probe(&self, _: Duration) -> NetworkState {
+        NetworkState::Unknown
+    }
+}
+
+#[tokio::test]
+async fn unknown网络下直连回退缺失_webvpn后恢复解析到_webvpn() {
+    let root = test_root("unknown-fallback-recovery");
+    let store = FileSessionStore::new(&root).unwrap();
+    store
+        .save_dual(&DualSessionSnapshot::new(
+            Some(RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1000,
+            }),
+            None,
+        ))
+        .unwrap();
+    let visits = Arc::new(Mutex::new(Vec::new()));
+    let transport = |route| DomainTransport {
+        route,
+        visits: visits.clone(),
+        direct_error: ErrorCode::NetworkError,
+        vpn_error: None,
+    };
+    let client = UbaaClient::with_routing(
+        transport(ConnectionMode::Direct),
+        transport(ConnectionMode::WebVpn),
+        store,
+        RouteConfig::default(),
+        UnknownNetworkProbe,
+    )
+    .unwrap();
+    let failed = client.portal_profile().await.unwrap_err();
+    assert_eq!(failed.error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(failed.resolution.unwrap().mode, ConnectionMode::WebVpn);
+    assert_eq!(
+        client
+            .resolve_route_for_feature(ReadonlyFeature::Portal)
+            .await
+            .mode,
+        ConnectionMode::Direct,
+    );
+    let recovery = client
+        .recover_required_session(ReadonlyFeature::Portal)
+        .await;
+    let error = recovery.expect_err("Unknown 网络下回退后仍需按 WebVPN 恢复，不能退回 Direct");
+    assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(error.resolution.unwrap().mode, ConnectionMode::WebVpn);
+    let _ = std::fs::remove_dir_all(root);
 }

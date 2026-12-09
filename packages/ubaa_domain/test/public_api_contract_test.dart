@@ -1,12 +1,14 @@
 import 'package:test/test.dart';
-import 'package:ubaa_domain/src/write/state.dart' as write_state;
+import 'package:ubaa_domain/src/store/slot_state.dart' as store_state;
+import 'package:ubaa_domain/src/write/models.dart' as write_models;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 void main() {
   test('关键领域对象保持 barrel 类型身份', () {
-    expect(WritePhase, same(write_state.WritePhase));
-    expect(WriteState, same(write_state.WriteState));
-    expect(WriteOutcome, same(write_state.WriteOutcome));
+    expect(SyncActivity, same(store_state.SyncActivity));
+    expect(SlotState, same(store_state.SlotState));
+    expect(AppPhase, same(store_state.AppPhase));
+    expect(ActionResult, same(write_models.ActionResult));
   });
 
   test('公开枚举与功能常量保持封闭顺序', () {
@@ -15,9 +17,9 @@ void main() {
       RoutePolicy.direct,
       RoutePolicy.webvpn,
     ]);
-    expect(FeatureId.values, hasLength(12));
+    expect(FeatureId.values, hasLength(13));
     expect(FeatureId.values.first, FeatureId.schedule);
-    expect(FeatureId.values.last, FeatureId.evaluation);
+    expect(FeatureId.values.last, FeatureId.hangzhouCgyy);
     expect(UbaaErrorCode.values, hasLength(19));
     expect(UbaaErrorCode.values.first, UbaaErrorCode.invalidInput);
     expect(UbaaErrorCode.businessRejected.wireName, 'business_rejected');
@@ -37,14 +39,18 @@ void main() {
       ConnectionMode.direct,
       ConnectionMode.webvpn,
     ]);
-    expect(WritePhase.values, <WritePhase>[
-      WritePhase.idle,
-      WritePhase.preparing,
-      WritePhase.ready,
-      WritePhase.cancelling,
-      WritePhase.committing,
-      WritePhase.readingBack,
-      WritePhase.invalidating,
+    expect(SyncActivity.values, <SyncActivity>[
+      SyncActivity.idle,
+      SyncActivity.initialLoading,
+      SyncActivity.silentRevalidating,
+      SyncActivity.userRefreshing,
+    ]);
+    expect(AppPhase.values, <AppPhase>[
+      AppPhase.splash,
+      AppPhase.checkingSession,
+      AppPhase.login,
+      AppPhase.loggingIn,
+      AppPhase.home,
     ]);
 
     expect(ordinaryFeatureIds, <FeatureId>[
@@ -60,6 +66,7 @@ void main() {
     expect(advancedFeatureIds, <FeatureId>[
       FeatureId.signin,
       FeatureId.cgyy,
+      FeatureId.hangzhouCgyy,
       FeatureId.ygdk,
       FeatureId.evaluation,
     ]);

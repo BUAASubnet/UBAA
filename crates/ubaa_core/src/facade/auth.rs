@@ -1,31 +1,31 @@
-//! 聚合认证、状态与注销流程。
+//! 聚合门面的全部 `&self` 认证、会话恢复与安全登出入口。
+
+use std::sync::{Arc, atomic::Ordering};
 
 use crate::domain::{
     AuthStatus, ConnectionMode, DualLoginInput, DualLoginPreparation, InteractiveLoginHandle,
-    LoginInput, LoginOutcome, LoginReadiness, RouteLoginResult, RouteLoginState, SafeError,
-    UserProfile,
+    LoginInput, LoginOutcome, LoginReadiness, RequiredRecoveryControl, RouteLoginResult,
+    RouteLoginState, SafeError, UserProfile,
 };
-use crate::error::{AuthReason, ErrorCode, Result, UbaaError};
-use crate::features::user;
-use crate::session::DualSessionCoordinator;
+use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::events::CoreEvent;
 
 use super::client::UbaaClient;
-use super::routing::routed_error;
-use super::types::{Operation, RoutedError, RoutedResult};
+use super::types::{CallerPinned, Operation, RoutedError, RoutedResult};
 
+#[derive(Clone, Copy)]
 pub(super) enum RequiredLoginKind<'a> {
     Explicit(Option<&'a InteractiveLoginHandle>),
     BoundRecovery,
 }
 
 impl UbaaClient {
-    /// 校验当前任务所需路线。会话失效时可使用宿主已绑定且允许恢复的原生票据。
+    /// 校验当前任务所需路线。会话失效时自动使用 L0a iBUAA / L0b 单向凭据通道或 L1 单飞重认证。
     ///
     /// # Errors
-    ///
-    /// 路线无本地会话、校验失败或会话所有权冲突时返回带实际路线的错误。
+    /// 当路线无法满足或重认证失败时返回安全路由错误。
     pub async fn recover_required_session(
-        &mut self,
+        &self,
         feature: crate::domain::ReadonlyFeature,
     ) -> RoutedResult<AuthStatus> {
         let resolved = self
@@ -35,188 +35,303 @@ impl UbaaClient {
     }
 
     pub(super) async fn recover_session_for_resolution(
-        &mut self,
+        &self,
         resolved: std::result::Result<super::RouteResolution, RoutedError>,
     ) -> RoutedResult<AuthStatus> {
+        self.recover_session_for_resolution_with_control(resolved, None)
+            .await
+    }
+
+    pub(super) async fn recover_session_for_resolution_with_control(
+        &self,
+        resolved: std::result::Result<super::RouteResolution, RoutedError>,
+        control: Option<&RequiredRecoveryControl>,
+    ) -> RoutedResult<AuthStatus> {
         match resolved {
-            Ok(resolution) => self.recover_resolved_session(resolution).await,
+            Ok(resolution) => {
+                self.recover_resolved_session_with_control(resolution, control)
+                    .await
+            }
             Err(RoutedError {
                 error,
                 resolution: Some(resolution),
-            }) if error.code == ErrorCode::AuthenticationRequired => {
-                self.finish_session_recovery(
-                    resolution,
-                    Err(error),
-                    self.read_recovery_batch.active_epoch(),
-                )
-                .await
-            }
+            }) if error.code == ErrorCode::AuthenticationRequired => self.finish_session_recovery(
+                resolution,
+                Err(error),
+                self.read_recovery_batch.active_epoch(),
+            ),
             Err(error) => Err(error),
         }
     }
 
     pub(super) async fn recover_resolved_session(
-        &mut self,
+        &self,
         resolution: super::RouteResolution,
     ) -> RoutedResult<AuthStatus> {
-        let route = resolution.mode;
-        if let Some(status) = self.cached_recovery_status(route) {
-            return self.finish_routed(resolution, Ok(status));
-        }
-        if crate::facade::operation_control::current().is_some() {
-            return Box::pin(self.recover_resolved_session_inner(resolution)).await;
-        }
-        let fast_connect = resolution.policy == crate::domain::RoutePolicy::Auto
-            && route == ConnectionMode::Direct
-            && resolution.diagnostic.network == crate::connection::NetworkState::OffCampus;
-        let network = self.network_control();
-        Box::pin(network.run_read(route, fast_connect, async {
-            self.recover_resolved_session_inner(resolution)
-                .await
-                .map_err(|error| error.error)
-        }))
-        .await
-        .map_err(|error| routed_error(error, resolution))
-    }
-
-    async fn recover_resolved_session_inner(
-        &mut self,
-        resolution: super::RouteResolution,
-    ) -> RoutedResult<AuthStatus> {
-        let route = resolution.mode;
-        let route_probe = match self.read_recovery_batch.route_probe_lock(route) {
-            Some(lock) => Some(lock.lock_owned().await),
-            None => None,
-        };
-        let batch_epoch = if route_probe.is_some() {
-            self.guard_latest_session_ownership()
-                .map_err(|error| routed_error(error, resolution))?;
-            if let Some(status) = self.cached_recovery_status(route) {
-                return self.finish_routed(resolution, Ok(status));
-            }
-            self.read_recovery_batch.active_epoch()
-        } else {
-            None
-        };
-        let result = self.auth_status_route(route).await;
-        self.finish_session_recovery(resolution, result, batch_epoch)
+        self.recover_resolved_session_with_control(resolution, None)
             .await
     }
 
-    async fn finish_session_recovery(
-        &mut self,
+    async fn recover_resolved_session_with_control(
+        &self,
         resolution: super::RouteResolution,
-        result: Result<AuthStatus>,
-        batch_epoch: Option<u64>,
+        control: Option<&RequiredRecoveryControl>,
     ) -> RoutedResult<AuthStatus> {
-        let result = match result {
-            Err(error)
-                if error.code == ErrorCode::AuthenticationRequired
-                    && !error.auth_diagnostic().is_some_and(|diagnostic| {
-                        diagnostic.reason == Some(AuthReason::IdentityMismatch)
-                    }) =>
-            {
-                let ibuaa = self.ibuaa.clone();
-                let (runtime, auth) = self.route_parts_for(resolution.mode);
-                match Box::pin(ibuaa.recover_bound_ticket(runtime, auth)).await {
-                    Ok(Some(recovered)) => Ok(recovered),
-                    Ok(None) => Err(error),
-                    Err(stopped) => Err(stopped),
-                }
-            }
-            result => result,
-        };
-        let recovered = self.finish_routed(resolution, result)?;
-        if let Some(epoch) = batch_epoch {
-            self.guard_latest_session_ownership()
-                .map_err(|error| routed_error(error, resolution))?;
-            self.remember_recovery_status(resolution.mode, epoch, &recovered.data);
+        let epoch = self.read_recovery_batch.active_epoch();
+        if crate::facade::operation_control::current().is_some() {
+            return self
+                .recover_resolved_session_inner(resolution, epoch, control)
+                .await;
         }
-        Ok(recovered)
+        let fast_connect = resolution.policy == super::RoutePolicy::Auto
+            && resolution.mode == ConnectionMode::Direct
+            && resolution.diagnostic.network != crate::connection::NetworkState::Campus;
+        let network = self.network_control();
+        match network
+            .run_read(
+                resolution.mode,
+                fast_connect,
+                Box::pin(async {
+                    Ok(self
+                        .recover_resolved_session_inner(resolution, epoch, control)
+                        .await)
+                }),
+            )
+            .await
+        {
+            Ok(inner) => inner,
+            Err(error) => Err(RoutedError {
+                error,
+                resolution: Some(resolution),
+            }),
+        }
     }
 
-    /// 登录校验结果指定的所需路线，不附带另一条路线的认证。
+    async fn recover_resolved_session_inner(
+        &self,
+        resolution: super::RouteResolution,
+        epoch: Option<u64>,
+        control: Option<&RequiredRecoveryControl>,
+    ) -> RoutedResult<AuthStatus> {
+        if let Some(status) = self.cached_recovery_status(resolution.mode) {
+            return self.finish_routed(resolution, Ok(status));
+        }
+        let lock = self.read_recovery_batch.route_probe_lock(resolution.mode);
+        let _probe_guard = match &lock {
+            Some(lock) => Some(lock.lock().await),
+            None => None,
+        };
+        if let Some(status) = self.cached_recovery_status(resolution.mode) {
+            return self.finish_routed(resolution, Ok(status));
+        }
+        let fast_connect = resolution.policy == super::RoutePolicy::Auto
+            && resolution.mode == ConnectionMode::Direct
+            && resolution.diagnostic.network != crate::connection::NetworkState::Campus;
+        let mut rt = self.open_call(resolution.mode, fast_connect);
+        rt.set_required_recovery_scope(control.cloned());
+        let observed_gen = self.auth_tree.l1_gate(resolution.mode).current_gen();
+        let status_res = crate::facade::operation_control::with_fast_connect(fast_connect, async {
+            let mut clear = || ();
+            crate::features::user::auth_status_for(
+                &mut rt,
+                &mut clear,
+                self.expected_route_owner().as_deref(),
+            )
+            .await
+        })
+        .await;
+        let result = match status_res {
+            Ok(status) => Ok(status),
+            Err(err) if err.permits_primary_reauth() => {
+                if self.is_readonly_fork
+                    || self.forked_direct_auth_gen.is_some()
+                    || self.guard_latest_session_ownership().is_err()
+                {
+                    Err(err)
+                } else if let Err(reauth_err) =
+                    self.auth_tree.ensure_l1_reauth(&mut rt, observed_gen).await
+                {
+                    Err(reauth_err)
+                } else {
+                    crate::facade::operation_control::with_fast_connect(fast_connect, async {
+                        let mut workflow = self
+                            .auth_tree
+                            .l1_gate(resolution.mode)
+                            .workflow
+                            .lock()
+                            .await;
+                        let mut clear = || workflow.clear();
+                        crate::features::user::auth_status_for(
+                            &mut rt,
+                            &mut clear,
+                            self.expected_route_owner().as_deref(),
+                        )
+                        .await
+                    })
+                    .await
+                }
+            }
+            Err(err) => Err(err),
+        };
+        self.finish_session_recovery(resolution, result, epoch)
+    }
+
+    fn finish_session_recovery(
+        &self,
+        resolution: super::RouteResolution,
+        result: Result<AuthStatus>,
+        epoch: Option<u64>,
+    ) -> RoutedResult<AuthStatus> {
+        let result = result.and_then(|status| {
+            if self
+                .expected_route_owner()
+                .is_some_and(|name| !status.user.matches_account(&name))
+            {
+                return Err(
+                    UbaaError::authentication_required("恢复路线的账号与当前账号不一致")
+                        .with_main_session_invalidated()
+                        .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+                );
+            }
+            Ok(status)
+        });
+        let mut result = self.finish_routed(resolution, result);
+        if let Ok(routed) = &result
+            && let Some(epoch) = epoch
+        {
+            self.remember_recovery_status(routed.resolution.mode, epoch, &routed.data);
+        }
+        if let Err(err) = &mut result
+            && err.error.code == ErrorCode::AuthenticationRequired
+            && err.resolution.is_none()
+        {
+            err.resolution = Some(resolution);
+        }
+        result
+    }
+
+    /// 只登录明确指定的路线。
     ///
     /// # Errors
-    /// 双槽所有权冲突或所选路线的原认证流程失败时返回稳定错误。
+    /// 当认证失败、账号冲突或网络不可达时返回错误。
     pub async fn login_required_route(
-        &mut self,
+        &self,
         route: ConnectionMode,
         input: LoginInput,
-    ) -> Result<super::types::CallerPinned<UserProfile>> {
+    ) -> Result<CallerPinned<UserProfile>> {
         self.login_required_route_with_kind(route, input, RequiredLoginKind::Explicit(None))
             .await
     }
 
-    /// 使用宿主在排队前登记的登录意图认证固定路线。
+    /// 在交互登录意图下只登录明确指定的路线。
     ///
     /// # Errors
-    /// 排队期间被撤销或认证失败时返回稳定错误。
+    /// 当交互句柄失效、认证失败或网络不可达时返回错误。
     pub async fn login_required_route_for(
-        &mut self,
+        &self,
         login: &InteractiveLoginHandle,
         route: ConnectionMode,
         input: LoginInput,
-    ) -> Result<super::types::CallerPinned<UserProfile>> {
+    ) -> Result<CallerPinned<UserProfile>> {
         self.login_required_route_with_kind(route, input, RequiredLoginKind::Explicit(Some(login)))
             .await
     }
 
     pub(super) async fn login_required_route_with_kind(
-        &mut self,
+        &self,
         route: ConnectionMode,
         input: LoginInput,
         kind: RequiredLoginKind<'_>,
-    ) -> Result<super::types::CallerPinned<UserProfile>> {
-        let scope = match &kind {
-            RequiredLoginKind::Explicit(login) => *login,
-            RequiredLoginKind::BoundRecovery => None,
-        };
-        let generation = match kind {
-            RequiredLoginKind::Explicit(login) => self.begin_explicit_login_diagnostics(login)?,
-            RequiredLoginKind::BoundRecovery => self.raw_diagnostics.generation(),
-        };
-        self.verified_login = None;
-        self.guard_latest_session_ownership()?;
-        self.runtime_for(route).check_school_requests()?;
-        self.invalidate_read_recovery_batch();
-        let expected = input.username.trim().to_owned();
-        if matches!(kind, RequiredLoginKind::Explicit(_)) {
-            self.reset_campus_preference_for_login(&expected);
-        }
-        let ibuaa = self.ibuaa.clone();
-        let (runtime, auth) = self.route_parts_for(route);
-        let attempt = runtime.begin_diagnostic_verification(generation);
-        runtime.set_interactive_login_scope(scope.cloned());
-        let result = attempt
-            .scope(Box::pin(ibuaa.login(runtime, auth, input, true, None)))
+    ) -> Result<CallerPinned<UserProfile>> {
+        self.login_required_route_with_kind_and_control(route, input, kind, None)
             .await
-            .and_then(std::convert::identity);
-        runtime.set_interactive_login_scope(None);
-        self.clear_on_session_conflict()?;
-        if let Ok(profile) = &result
-            && login_profile_matches(profile, &expected, false)
-        {
-            self.runtime_for(route)
-                .confirm_diagnostic_identity(attempt, profile, || true);
-        }
-        result
-            .map(|data| super::types::CallerPinned {
-                data,
-                pinned_route: route,
-            })
-            .map_err(UbaaError::for_facade)
     }
 
-    /// 按固定 Direct、`WebVPN` 顺序准备两条路线并返回安全路线状态。
-    pub async fn prepare_login(&mut self) -> DualLoginPreparation {
+    pub(super) async fn login_required_route_with_kind_and_control(
+        &self,
+        route: ConnectionMode,
+        input: LoginInput,
+        kind: RequiredLoginKind<'_>,
+        control: Option<&RequiredRecoveryControl>,
+    ) -> Result<CallerPinned<UserProfile>> {
+        if let RequiredLoginKind::Explicit(Some(login)) = kind {
+            login.ensure_owner(&self.interactive.cancellation)?;
+            login.ensure_active()?;
+        }
+        self.guard_latest_session_ownership()?;
+        self.check_school_requests()?;
+        if self.login_changes_account(&input.username) {
+            return Err(
+                UbaaError::authentication_required("指定路线登录与当前账号不一致")
+                    .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+            );
+        }
+        let mut rt = self.open_call(route, false);
+        rt.set_required_recovery_scope(control.cloned());
+        if let RequiredLoginKind::Explicit(Some(login)) = kind {
+            rt.set_interactive_login_scope(Some(login.clone()));
+        }
+        let attempt = rt.begin_diagnostic_verification(self.raw_diagnostics.generation());
+        let mut workflow = self.auth_tree.l1_gate(route).workflow.lock().await;
+        let automatic = workflow.has_captcha_recognizer();
+        let ibuaa = Arc::clone(&self.auth_tree.ibuaa);
+        let outcome = attempt
+            .scope(ibuaa.login(&mut rt, &mut workflow, input.clone(), automatic, None))
+            .await;
+        drop(workflow);
+        match outcome {
+            Ok(Ok(profile)) => {
+                if self
+                    .validate_login_profile(route, &profile, &input.username)
+                    .is_none()
+                {
+                    let mut workflow = self.auth_tree.l1_gate(route).workflow.lock().await;
+                    rt.clear_with(|| workflow.clear())?;
+                    return Err(
+                        UbaaError::authentication_required("SSO 身份与当前账号不一致")
+                            .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+                    );
+                }
+                rt.confirm_diagnostic_identity(attempt, &profile, || {
+                    let explicit_ok = match kind {
+                        RequiredLoginKind::Explicit(Some(login)) => login.is_active(),
+                        RequiredLoginKind::Explicit(None) | RequiredLoginKind::BoundRecovery => {
+                            true
+                        }
+                    };
+                    explicit_ok && control.is_none_or(|c| c.check().is_ok())
+                });
+                if let Some(school_id) = profile.school_id.as_deref() {
+                    self.repository.identify_bound_sqlite(school_id);
+                }
+                self.auth_tree.l1_gate(route).bump_gen();
+                self.auth_tree.clear_l0_cooldown();
+                self.auth_tree.remember_username(
+                    profile.school_id.as_deref().or(profile.username.as_deref()),
+                );
+                self.events.emit(CoreEvent::SessionChanged {
+                    route: Some(route),
+                    authenticated: true,
+                });
+                self.finish_caller_pinned(route, Ok(profile))
+            }
+            Ok(Err(error)) => self.finish_caller_pinned(route, Err(error)),
+            Err(error) => Err(error.for_facade()),
+        }
+    }
+
+    /// 预取两条路线的 SSO 登录页，清除先前未完成的待提交状态。
+    pub async fn prepare_login(&self) -> DualLoginPreparation {
+        if self.is_readonly_fork || self.forked_direct_auth_gen.is_some() {
+            return failed_preparation(&UbaaError::invalid_input("只读实例不能执行登录"));
+        }
         if let Err(error) = self
             .guard_latest_session_ownership()
             .and_then(|()| self.check_school_requests())
         {
             return failed_preparation(&error);
         }
-        self.clear_interactive_context();
+        self.clear_interactive_context().await;
         let mut routes = Vec::with_capacity(2);
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
             let preparation = self.prepare_route(route).await;
@@ -239,18 +354,17 @@ impl UbaaClient {
     /// 分别向 Direct 和 `WebVPN` 提交凭据，并保留部分成功结果。
     ///
     /// # Errors
-    ///
-    /// 双路线会话所有权或协调状态发生冲突时返回错误；单路线认证失败保留在返回结果中。
-    pub async fn login(&mut self, input: DualLoginInput) -> Result<LoginOutcome> {
+    /// 宿主权限受限、操作已停止、会话冲突或全部路线均无法完成且参数非法时返回错误。
+    pub async fn login(&self, input: DualLoginInput) -> Result<LoginOutcome> {
         self.login_explicit(input, None).await
     }
 
     /// 使用宿主在排队前登记的登录意图执行双路线登录。
     ///
     /// # Errors
-    /// 排队期间被撤销或认证流程失败时返回稳定错误。
+    /// 交互句柄失效、会话冲突或登录失败时返回错误。
     pub async fn login_for(
-        &mut self,
+        &self,
         login: &InteractiveLoginHandle,
         input: DualLoginInput,
     ) -> Result<LoginOutcome> {
@@ -276,48 +390,74 @@ impl UbaaClient {
     }
 
     async fn login_explicit(
-        &mut self,
+        &self,
         input: DualLoginInput,
         login: Option<&InteractiveLoginHandle>,
     ) -> Result<LoginOutcome> {
+        if self.is_readonly_fork || self.forked_direct_auth_gen.is_some() {
+            return Err(UbaaError::invalid_input("只读实例不能执行登录"));
+        }
         let generation = self.begin_explicit_login_diagnostics(login)?;
         self.guard_latest_session_ownership()?;
         self.check_school_requests()?;
         self.invalidate_read_recovery_batch();
         self.reset_campus_preference_for_login(&input.username);
         if login.is_some() {
-            self.clear_interactive_state();
+            self.clear_interactive_state().await;
         } else {
-            self.clear_interactive_context();
+            self.clear_interactive_context().await;
+        }
+        if self.login_changes_account(&input.username) {
+            self.clear_account_for_login().await?;
         }
         let mut routes = Vec::with_capacity(2);
         let mut profile = None;
-        let mut identities = Vec::new();
+        let mut verified_identity: Option<String> = None;
+
+        let shared_attempt = crate::auth::ibuaa::SharedAttempt::default();
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-            let login = self
-                .login_route(
-                    route,
-                    generation,
-                    login,
-                    LoginInput {
-                        username: input.username.clone(),
-                        password: input.password.clone(),
-                    },
-                )
-                .await;
-            self.clear_on_session_conflict()?;
-            let login = login.map_err(UbaaError::for_facade)?;
-            if let Ok(ref current) = login {
-                identities.push(super::verified_identity::login_identity(
-                    current,
-                    &input.username,
-                ));
+            let single = LoginInput {
+                username: input.username.trim().to_owned(),
+                password: input.password.clone(),
+            };
+            match self
+                .login_route_with_attempt(route, single, generation, login, &shared_attempt)
+                .await
+            {
+                Ok(user) => {
+                    let candidate = self.validate_login_profile(route, &user, &input.username);
+                    let Some(identity) = candidate else {
+                        let error = self.reject_route_identity(route).await?;
+                        routes.push(RouteLoginResult {
+                            route,
+                            state: RouteLoginState::Failed,
+                            error: Some(safe_error(&error)),
+                        });
+                        continue;
+                    };
+                    verified_identity = Some(identity);
+                    if profile.is_none() {
+                        profile = Some(user);
+                    }
+                    routes.push(RouteLoginResult {
+                        route,
+                        state: RouteLoginState::Ready,
+                        error: None,
+                    });
+                }
+                Err(error) => {
+                    if error.is_client_closed()
+                        || crate::facade::operation_control::check().is_err()
+                    {
+                        return Err(error.for_facade());
+                    }
+                    routes.push(RouteLoginResult {
+                        route,
+                        state: RouteLoginState::Failed,
+                        error: Some(safe_error(&error)),
+                    });
+                }
             }
-            let (route_result, current) = Self::finish_route_login(route, login);
-            if profile.is_none() {
-                profile = current;
-            }
-            routes.push(route_result);
             if self.sessions.is_conflicted() {
                 break;
             }
@@ -332,19 +472,8 @@ impl UbaaClient {
             1 => LoginReadiness::Partial,
             _ => LoginReadiness::NoneReady,
         };
-        if let Some(Some(identity)) = identities.first()
-            && self.active_routes().len() == ready
-            && identities
-                .iter()
-                .all(|value| value.as_ref() == Some(identity))
-        {
-            self.verified_login_generations = Some(self.login_generations());
-            self.verified_login = Some((
-                identity.clone(),
-                uuid::Uuid::new_v4(),
-                false,
-                std::time::Instant::now(),
-            ));
+        if ready > 0 {
+            self.record_explicit_login_success(&input.username, verified_identity);
         }
         Ok(LoginOutcome {
             readiness,
@@ -353,72 +482,182 @@ impl UbaaClient {
         })
     }
 
+    pub(super) fn login_changes_account(&self, username: &str) -> bool {
+        self.expected_route_owner()
+            .is_some_and(|expected| !expected.eq_ignore_ascii_case(username.trim()))
+            && ![&self.direct_state, &self.webvpn_state]
+                .into_iter()
+                .any(|state| state.verified_owner_matches(username.trim()) == Some(true))
+    }
+
+    pub(super) async fn clear_account_for_login(&self) -> Result<()> {
+        let _direct = self.auth_tree.l1_gate(ConnectionMode::Direct).lock().await;
+        let _webvpn = self.auth_tree.l1_gate(ConnectionMode::WebVpn).lock().await;
+        let _l0 = self.auth_tree.lock_l0().await;
+        self.deactivate_bound_repository()?;
+        self.auth_tree.ibuaa.clear_now()?;
+        self.clear_login_routes()?;
+        self.repository.unbind_sqlite();
+        self.route_generation.fetch_add(1, Ordering::AcqRel);
+        self.invalidate_read_recovery_batch();
+        self.reset_campus_preference();
+        self.bhpan_token.clear();
+        Ok(())
+    }
+
+    fn deactivate_bound_repository(&self) -> Result<()> {
+        self.repository.deactivate_sqlite().map_err(|error| {
+            UbaaError::new(
+                ErrorCode::InternalError,
+                ErrorKind::Internal,
+                false,
+                error.to_string(),
+            )
+        })
+    }
+
+    pub(super) fn validate_login_profile(
+        &self,
+        route: ConnectionMode,
+        profile: &UserProfile,
+        requested: &str,
+    ) -> Option<String> {
+        let other = match route {
+            ConnectionMode::Direct => ConnectionMode::WebVpn,
+            ConnectionMode::WebVpn => ConnectionMode::Direct,
+        };
+        let established = self.state_for(other).account_name();
+        super::verified_identity::compatible_login_identity(
+            profile,
+            requested,
+            established.as_deref(),
+        )
+    }
+
+    pub(super) fn clear_login_routes(&self) -> Result<()> {
+        let revisions = self.sessions.clear_both()?;
+        self.direct_state.clear_memory();
+        self.webvpn_state.clear_memory();
+        self.auth_tree.clear_all();
+        self.business_sessions.discard_seeds();
+        self.direct_state.set_session_revision(revisions.direct);
+        self.webvpn_state.set_session_revision(revisions.webvpn);
+        Ok(())
+    }
+
+    async fn reject_route_identity(&self, route: ConnectionMode) -> Result<UbaaError> {
+        let mut workflow = self.auth_tree.l1_gate(route).workflow.lock().await;
+        self.runtime_for(route).clear_with(|| workflow.clear())?;
+        Ok(
+            UbaaError::authentication_required("SSO 身份与所请求账号不一致")
+                .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+        )
+    }
+
+    fn record_explicit_login_success(&self, username: &str, verified_identity: Option<String>) {
+        self.auth_tree.clear_l0_cooldown();
+        self.auth_tree.remember_username(Some(username));
+        if let Some(identity) = verified_identity {
+            self.repository.identify_bound_sqlite(&identity);
+            *self
+                .verified_login_generations
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(self.login_generations());
+            *self
+                .verified_login
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((
+                identity,
+                uuid::Uuid::new_v4(),
+                false,
+                std::time::Instant::now(),
+            ));
+        }
+        self.events.emit(CoreEvent::SessionChanged {
+            route: None,
+            authenticated: true,
+        });
+    }
+
     /// 清理两条路线流程及两个持久化槽位。
     ///
     /// # Errors
-    ///
-    /// 会话所有权已失效或无法原子清理持久化槽位时返回错误。
-    pub async fn logout(&mut self) -> Result<()> {
-        self.direct_runtime.ensure_primary_client()?;
+    /// 只读衍生实例拒绝注销，或清除凭据票据存储失败时返回错误。
+    pub async fn logout(&self) -> Result<()> {
+        if self.is_readonly_fork || self.forked_direct_auth_gen.is_some() {
+            return Err(UbaaError::invalid_input("只读实例不能执行注销"));
+        }
         self.raw_diagnostics.end_local_session();
         self.guard_latest_session_ownership()?;
         self.invalidate_read_recovery_batch();
+        let cache_result = self.deactivate_bound_repository();
+        let shared = self.shared_account_guard();
         let ticket_result = {
-            let _permit = self
-                .shared_account_guard()
+            let _permit = shared
                 .as_ref()
                 .map(super::SharedAccountGuard::acquire)
                 .transpose()?;
-            if self
-                .sessions
-                .revoke_business_for_logout(
-                    crate::session::business_cache::Invalidation::RevokeAll,
-                )?
-                .is_err()
-            {
-                tracing::warn!("注销前撤销业务会话缓存失败");
+            if let Err(error) = self.sessions.revoke_business_for_logout(
+                crate::session::business_cache::Invalidation::RevokeAll,
+            )? {
+                tracing::warn!(code = ?error.code, "注销轮换业务会话缓存撤销令牌失败");
             }
-            self.ibuaa.clear_now()
+            if let Some(dir) = &self.config_dir
+                && let Ok(store) = crate::session::FileSessionStore::new(dir)
+            {
+                let _ = crate::session::business_cache::revoke_disk(
+                    &store,
+                    crate::session::business_cache::Invalidation::RevokeAll,
+                );
+            } else {
+                self.business_sessions.discard_seeds();
+            }
+            self.auth_tree.ibuaa.clear_now()
         };
-        self.reset_campus_preference();
-        self.cloud_print = None;
-        self.clear_interactive_context();
-        self.direct_auth
-            .remote_logout(&mut self.direct_runtime)
-            .await;
-        self.webvpn_auth
-            .remote_logout(&mut self.webvpn_runtime)
-            .await;
-        self.direct_runtime.clear_memory();
-        self.webvpn_runtime.clear_memory();
-        self.direct_auth.clear();
-        self.webvpn_auth.clear();
-        let _permit = self
-            .direct_runtime
-            .shared_account
-            .as_ref()
-            .map(super::SharedAccountGuard::acquire)
-            .transpose()?;
+        self.clear_interactive_context().await;
+        // 持 L1/L0 认证锁并推进代次，阻断登出瞬间在途 401 重建会话；并清除云打印隔离会话。
+        let _direct_l1_guard = self.auth_tree.l1_gate(ConnectionMode::Direct).lock().await;
+        let _webvpn_l1_guard = self.auth_tree.l1_gate(ConnectionMode::WebVpn).lock().await;
+        let _l0_guard = self.auth_tree.lock_l0().await;
+        self.auth_tree.l1_gate(ConnectionMode::Direct).bump_gen();
+        self.auth_tree.l1_gate(ConnectionMode::WebVpn).bump_gen();
+        *self
+            .cloud_print
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let mut rt = self.open_call(route, false);
+            let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
+            let () = wf.remote_logout(&mut rt).await;
+            rt.clear_memory();
+            wf.clear();
+        }
         let revisions = self.sessions.clear_both()?;
-        self.business_sessions.discard_seeds();
-        self.direct_runtime.set_session_revision(revisions.direct);
-        self.webvpn_runtime.set_session_revision(revisions.webvpn);
+        self.direct_state.set_session_revision(revisions.direct);
+        self.webvpn_state.set_session_revision(revisions.webvpn);
+        self.reset_campus_preference();
+        self.auth_tree.clear_all();
+        self.repository.unbind_sqlite();
+        self.events.emit(CoreEvent::SessionChanged {
+            route: None,
+            authenticated: false,
+        });
+        cache_result?;
         ticket_result
     }
 
-    /// 校验两条持久化路线会话，并保留部分成功结果。
+    /// 检验两条路线的现有持久化会话并聚合状态。
     ///
     /// # Errors
-    ///
-    /// 双路线协调器已进入冲突终态时返回错误；单路线校验失败保留在返回结果中。
-    pub async fn auth_status(&mut self) -> Result<LoginOutcome> {
+    /// 操作被停止门控阻断、会话所有权冲突或检查状态失败时返回错误。
+    pub async fn auth_status(&self) -> Result<LoginOutcome> {
         self.clear_on_session_conflict()?;
         self.check_school_requests()?;
-        // 仅清交互准备状态前增加所有权预检，普通 status 保留既有首路线校验顺序。
-        if self.interactive.current_login.is_some() {
+        if self.interactive.inner.lock().await.current_login.is_some() {
             self.guard_latest_session_ownership()?;
         }
-        self.clear_interactive_context();
+        self.clear_interactive_context().await;
         let mut routes = Vec::with_capacity(2);
         let mut profile = None;
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
@@ -433,11 +672,18 @@ impl UbaaClient {
                         error: None,
                     });
                 }
-                Err(error) => routes.push(RouteLoginResult {
-                    route,
-                    state: RouteLoginState::Failed,
-                    error: Some(safe_error(&error)),
-                }),
+                Err(error) => {
+                    if error.is_client_closed()
+                        || crate::facade::operation_control::check().is_err()
+                    {
+                        return Err(error.for_facade());
+                    }
+                    routes.push(RouteLoginResult {
+                        route,
+                        state: RouteLoginState::Failed,
+                        error: Some(safe_error(&error)),
+                    });
+                }
             }
             if self.sessions.is_conflicted() {
                 break;
@@ -459,105 +705,80 @@ impl UbaaClient {
         })
     }
 
-    async fn prepare_route(&mut self, route: ConnectionMode) -> Result<()> {
-        let (runtime, auth) = self.route_parts_for(route);
-        let attempt = runtime.begin_diagnostic_verification(runtime.diagnostics.generation());
-        attempt
-            .scope(auth.prepare_login(runtime))
-            .await
-            .map_err(|error| error.with_auth_stage(crate::error::AuthStage::LoginPage))
+    async fn prepare_route(&self, route: ConnectionMode) -> Result<()> {
+        let mut rt = self.open_call(route, false);
+        let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
+        wf.prepare_login(&mut rt).await
     }
 
-    fn finish_route_login(
+    async fn login_route_with_attempt(
+        &self,
         route: ConnectionMode,
-        login: Result<UserProfile>,
-    ) -> (RouteLoginResult, Option<UserProfile>) {
-        match login {
-            Ok(profile) => (ready_route(route), Some(profile)),
-            Err(error) => (
-                RouteLoginResult {
-                    route,
-                    state: RouteLoginState::Failed,
-                    error: Some(safe_error(
-                        &error.with_auth_stage(crate::error::AuthStage::Submission),
-                    )),
-                },
-                None,
-            ),
-        }
-    }
-
-    async fn login_route(
-        &mut self,
-        route: ConnectionMode,
-        generation: u64,
-        scope: Option<&InteractiveLoginHandle>,
         input: LoginInput,
-    ) -> Result<Result<UserProfile>> {
-        let expected = input.username.trim().to_owned();
-        let ibuaa = self.ibuaa.clone();
-        let (runtime, auth) = self.route_parts_for(route);
-        let attempt = runtime.begin_diagnostic_verification(generation);
-        runtime.set_interactive_login_scope(scope.cloned());
-        let result = attempt
-            .scope(Box::pin(ibuaa.login(runtime, auth, input, false, None)))
+        generation: u64,
+        login: Option<&InteractiveLoginHandle>,
+        shared: &crate::auth::ibuaa::SharedAttempt,
+    ) -> Result<UserProfile> {
+        let mut rt = self.open_call(route, false);
+        rt.set_interactive_login_scope(login.cloned());
+        let attempt = rt.begin_diagnostic_verification(generation);
+        let gate = self.auth_tree.l1_gate(route);
+        let mut wf = gate.workflow.lock().await;
+        let ibuaa = Arc::clone(&self.auth_tree.ibuaa);
+        let outcome = attempt
+            .scope(ibuaa.login(&mut rt, &mut wf, input, false, Some(shared)))
             .await;
-        runtime.set_interactive_login_scope(None);
-        let result = result?;
-        if let Ok(profile) = &result
-            && login_profile_matches(profile, &expected, false)
-        {
-            runtime.confirm_diagnostic_identity(attempt, profile, || true);
-        }
-        Ok(result)
+        drop(wf);
+        let user = outcome??;
+        gate.bump_gen();
+        rt.confirm_diagnostic_identity(attempt, &user, || {
+            login.is_none_or(InteractiveLoginHandle::is_active)
+        });
+        Ok(user)
     }
 
-    pub(super) async fn auth_status_route(&mut self, route: ConnectionMode) -> Result<AuthStatus> {
-        let (runtime, auth) = self.route_parts_for(route);
-        let generation = runtime.authentication_generation();
-        let mut clear_workflow = || auth.clear();
-        let result = user::auth_status(runtime, &mut clear_workflow).await;
-        if runtime.authentication_generation() == generation {
-            self.invalidate_recovery_on_error(&result);
-        } else {
-            self.invalidate_read_recovery_batch();
-        }
-        result
+    pub(super) async fn auth_status_route(&self, route: ConnectionMode) -> Result<AuthStatus> {
+        let mut rt = self.open_call(route, false);
+        let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
+        let mut clear = || wf.clear();
+        crate::features::user::auth_status_for(
+            &mut rt,
+            &mut clear,
+            self.expected_route_owner().as_deref(),
+        )
+        .await
     }
 
-    pub(super) fn clear_on_session_conflict(&mut self) -> Result<()> {
+    pub(super) fn clear_on_session_conflict(&self) -> Result<()> {
         if self.sessions.is_conflicted() {
-            if !std::mem::replace(&mut self.session_conflict_seen, true) {
-                self.clear_runtime_memory();
+            if !self.session_conflict_seen.swap(true, Ordering::AcqRel) {
+                self.clear_all_memory();
             }
-            Err(DualSessionCoordinator::conflict_error())
-        } else {
-            Ok(())
+            return Err(crate::session::DualSessionCoordinator::conflict_error());
         }
+        Ok(())
     }
-}
-pub(super) fn login_profile_matches(user: &UserProfile, expected: &str, ignore_case: bool) -> bool {
-    [user.school_id.as_deref(), user.username.as_deref()]
-        .into_iter()
-        .flatten()
-        .any(|name| name == expected || (ignore_case && name.eq_ignore_ascii_case(expected)))
 }
 
 fn failed_preparation(error: &UbaaError) -> DualLoginPreparation {
-    let error = safe_error(error);
     DualLoginPreparation {
-        routes: [ConnectionMode::Direct, ConnectionMode::WebVpn].map(|route| RouteLoginResult {
-            route,
-            state: RouteLoginState::Failed,
-            error: Some(error.clone()),
-        }),
+        routes: [
+            failed_route(ConnectionMode::Direct, error),
+            failed_route(ConnectionMode::WebVpn, error),
+        ],
     }
 }
 
 fn fixed_route_results(routes: Vec<RouteLoginResult>) -> [RouteLoginResult; 2] {
-    routes
-        .try_into()
-        .expect("completed aggregate operations always produce Direct and WebVPN results")
+    let mut iter = routes.into_iter();
+    [
+        iter.next().unwrap_or_else(|| {
+            failed_route(ConnectionMode::Direct, &UbaaError::session_conflict())
+        }),
+        iter.next().unwrap_or_else(|| {
+            failed_route(ConnectionMode::WebVpn, &UbaaError::session_conflict())
+        }),
+    ]
 }
 
 fn ready_route(route: ConnectionMode) -> RouteLoginResult {

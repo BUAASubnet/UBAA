@@ -25,6 +25,7 @@ class ContractVersionsTest(unittest.TestCase):
             'services/app_service/src/schema.ts':
                 'export const APP_SERVICE_SCHEMA_VERSION = 1;\n',
             'docs/contracts/cli-json.schema.json': json.dumps({
+                '$id': 'urn:ubaa:cli:json:schema:18',
                 'properties': {'schemaVersion': {'const': 18}},
             }, indent=2),
             'docs/contracts/app-service.schema.json': json.dumps({'$defs': {
@@ -84,6 +85,16 @@ class ContractVersionsTest(unittest.TestCase):
                 root = self.fixture()
                 (root / relative).write_text(contents)
                 self.assert_rejected(root, relative)
+
+    def test_cli_schema_id_must_match(self):
+        for schema_id in (None, 'urn:ubaa:cli:json:schema:17'):
+            with self.subTest(schema_id=schema_id):
+                root = self.fixture()
+                path = root / 'docs/contracts/cli-json.schema.json'
+                schema = json.loads(path.read_text())
+                schema['$id'] = schema_id
+                path.write_text(json.dumps(schema))
+                self.assert_rejected(root, '$id')
 
     def test_app_service_schema_versions_and_references_must_match(self):
         for definition, field in (

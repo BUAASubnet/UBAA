@@ -207,12 +207,7 @@ impl HttpTransport for Script {
         res.final_url = Url::parse(&req.url).unwrap().into();
         tokio::task::yield_now().await;
         if res.status == 0 {
-            return Err(ubaa_test_support::UbaaError::new(
-                ErrorCode::Timeout,
-                ubaa_test_support::ErrorKind::Network,
-                true,
-                "合成网络超时",
-            ));
+            return Err(ubaa_test_support::zero_byte_connect_error("合成网络超时"));
         }
         Ok(res)
     }
@@ -317,7 +312,7 @@ async fn 两条路线从冷启动读取同名课程与全部课堂数据且导�
             steps.push(business(vpn,format!("{YJ}/courseapi/v3/multi-search/get-course-detail?course_id={id}&student=91024683"),&detail));
         }
         steps.extend([session(vpn,"100001","200001",&fixture!("sub-recording")),session(vpn,"100002","200003",&fixture!("sub-live")),transcript(vpn,&fixture!("transcript")), business(vpn,format!("{CLASS}/courseapi/v2/intelligent-summary/detail?sub_id=200001&resource_guid={TEACHER}"),&fixture!("summary")),business(vpn,format!("{CLASS}/pptnote/v1/schedule/search-ppt?course_id=100001&sub_id=200001&page=1&per_page=100&resource_guid={PPT}"),&fixture!("ppt"))]);
-        let (mut client, script, root) = setup(vpn, steps);
+        let (client, script, root) = setup(vpn, steps);
         let diagnostics = client.raw_diagnostics();
         diagnostics.enable();
         client.recover_connection_session().await.unwrap();
@@ -422,9 +417,9 @@ async fn 两个并发读取只认证一次并拒绝不合法输入() {
         let empty = json!({"code":0,"list":[]});
         let mut steps = auth(vpn);
         steps.extend([transcript(vpn, &empty), transcript(vpn, &empty)]);
-        let (mut parent, script, _root) = setup(vpn, steps);
-        let mut first = parent.fork_parallel_readonly().unwrap();
-        let mut second = parent.fork_parallel_readonly().unwrap();
+        let (parent, script, _root) = setup(vpn, steps);
+        let first = parent.fork_parallel_readonly().unwrap();
+        let second = parent.fork_parallel_readonly().unwrap();
         let (left, right) = tokio::join!(
             first.spoc_classroom_transcript("200001", TEACHER),
             second.spoc_classroom_transcript("200001", TEACHER)

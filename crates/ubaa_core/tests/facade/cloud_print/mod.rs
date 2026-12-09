@@ -75,7 +75,7 @@ async fn cloud_print_uses_the_selected_route_and_its_existing_session() {
     for default in [RoutePolicy::WebVpn, RoutePolicy::Direct] {
         let mut config = RouteConfig::default();
         config.default = default;
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             PrintTransport(ConnectionMode::Direct),
             PrintTransport(ConnectionMode::WebVpn),
             store.clone(),

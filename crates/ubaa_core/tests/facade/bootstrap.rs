@@ -36,7 +36,7 @@ schedule = "direct"
 "#,
     )
     .unwrap();
-    let mut client = UbaaClient::open(&root).unwrap();
+    let client = UbaaClient::open(&root).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -45,13 +45,12 @@ schedule = "direct"
     let user = runtime.block_on(client.get_user_info()).unwrap_err();
     assert_eq!(user.error.code, ErrorCode::AuthenticationRequired);
     let user_resolution = user.resolution.expect("user route was resolved");
-    assert_eq!(user_resolution.policy, RoutePolicy::WebVpn);
-    assert_eq!(user_resolution.mode, ConnectionMode::WebVpn);
+    assert_eq!(user_resolution.policy, RoutePolicy::Auto);
 
     let schedule = runtime.block_on(client.schedule_terms()).unwrap_err();
     assert_eq!(schedule.error.code, ErrorCode::AuthenticationRequired);
     let schedule_resolution = schedule.resolution.expect("schedule route was resolved");
-    assert_eq!(schedule_resolution.policy, RoutePolicy::Direct);
+    assert_eq!(schedule_resolution.policy, RoutePolicy::Auto);
     assert_eq!(schedule_resolution.mode, ConnectionMode::Direct);
     let _ = std::fs::remove_dir_all(root);
 }
@@ -62,7 +61,7 @@ fn aggregate_facade_owns_one_cached_auto_probe() {
     let _ = std::fs::remove_dir_all(&root);
     let calls = Arc::new(AtomicUsize::new(0));
     let requests = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(requests.clone()),
         CountingTransport(requests.clone()),
         FileSessionStore::new(&root).unwrap(),
@@ -102,7 +101,7 @@ fn routed_success_contains_the_core_default_resolution() {
         })
         .unwrap();
     let config = RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap();
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         StaticTransport(HttpResponse::new(
             200,
             "https://uc.buaa.edu.cn/api/uc/userinfo",
@@ -145,7 +144,7 @@ fn aggregate_facade_exposes_safe_judge_diagnostics_with_route_resolution() {
         .unwrap();
     let config = RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap();
     let requests = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         EmptyJudgeTransport(requests.clone()),
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         FileSessionStore::new(&root).unwrap(),
@@ -180,15 +179,13 @@ fn aggregate_facade_resolves_spoc_diagnostics_before_session_preflight() {
     let root = test_root("spoc-diagnostics-route");
     let _ = std::fs::remove_dir_all(&root);
     let requests = Arc::new(AtomicUsize::new(0));
-    let config =
-        RouteConfig::parse("[route]\ndefault = \"webvpn\"\n[route.features]\nspoc = \"direct\"\n")
-            .unwrap();
-    let mut client = UbaaClient::with_routing(
+    let config = RouteConfig::default();
+    let client = UbaaClient::with_routing(
         CountingTransport(requests.clone()),
         CountingTransport(requests.clone()),
         FileSessionStore::new(&root).unwrap(),
         config,
-        NeverProbe,
+        CountingProbe(Arc::new(AtomicUsize::new(0))),
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -202,7 +199,7 @@ fn aggregate_facade_resolves_spoc_diagnostics_before_session_preflight() {
 
     assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
     let resolution = error.resolution.expect("SPOC route was resolved");
-    assert_eq!(resolution.policy, RoutePolicy::Direct);
+    assert_eq!(resolution.policy, RoutePolicy::Auto);
     assert_eq!(resolution.mode, ConnectionMode::Direct);
     assert_eq!(requests.load(Ordering::SeqCst), 0);
     let _ = std::fs::remove_dir_all(root);

@@ -6,6 +6,7 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BridgeSpocSubmitSummary`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
 
 class BridgeSpocSubmitReceipt {
@@ -31,51 +32,4 @@ class BridgeSpocSubmitReceipt {
           submittedAt == other.submittedAt &&
           fileName == other.fileName &&
           fileId == other.fileId;
-}
-
-class BridgeSpocSubmitSummary {
-  final String title;
-  final String courseName;
-  final String fileName;
-  final BigInt byteLen;
-  final String? dueTime;
-  final bool? pastDue;
-  final String? lateSubmissionDeadline;
-  final int? submissionCount;
-
-  const BridgeSpocSubmitSummary({
-    required this.title,
-    required this.courseName,
-    required this.fileName,
-    required this.byteLen,
-    this.dueTime,
-    this.pastDue,
-    this.lateSubmissionDeadline,
-    this.submissionCount,
-  });
-
-  @override
-  int get hashCode =>
-      title.hashCode ^
-      courseName.hashCode ^
-      fileName.hashCode ^
-      byteLen.hashCode ^
-      dueTime.hashCode ^
-      pastDue.hashCode ^
-      lateSubmissionDeadline.hashCode ^
-      submissionCount.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeSpocSubmitSummary &&
-          runtimeType == other.runtimeType &&
-          title == other.title &&
-          courseName == other.courseName &&
-          fileName == other.fileName &&
-          byteLen == other.byteLen &&
-          dueTime == other.dueTime &&
-          pastDue == other.pastDue &&
-          lateSubmissionDeadline == other.lateSubmissionDeadline &&
-          submissionCount == other.submissionCount;
 }

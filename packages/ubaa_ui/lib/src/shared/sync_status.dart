@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:clock/clock.dart' show clock;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'loading.dart' show LoadingGlyph;
+import 'package:ubaa_domain/ubaa_domain.dart' show SyncActivity;
+import 'loading.dart'
+    show LoadingGlyph, UiBodyLoadingScope, UiBodyLoadingTracker;
 
 /// 触屏平台用下拉刷新；鸿蒙版 Flutter 的平台枚举值为 `ohos`，官方 SDK 没有该常量，按名称识别。
 bool uiIsTouchPlatform(BuildContext context) =>
@@ -14,21 +16,23 @@ bool uiIsTouchPlatform(BuildContext context) =>
 bool uiIsTouchPlatformName(String platform) =>
     platform == 'iOS' || platform == 'android' || platform == 'ohos';
 
-/// 标题栏右侧的统一刷新状态：刷新时转圈并显示“更新中”；内容较旧时显示“更新于”时间，刚更新过则留空。
-///
-/// 页面内容区不再显示刷新转圈。已有更新时间时，短暂的刷新（如会话恢复）在 [_showDelay]
-/// 内结束时不显示，避免与时间文字来回闪烁；首次读取没有时间可显示，只等 [_firstShowDelay]。桌面端另有刷新按钮，触屏端用下拉刷新。
+/// 标题栏右侧的统一刷新状态：仅在首次加载或用户主动刷新时转圈并显示“更新中”；
+/// 后台静默重验证 (`silentRevalidating`) 不转圈；内容较旧时显示“更新于”时间，刚更新过则留空。
 class UiSyncStatus extends StatefulWidget {
   const UiSyncStatus({
     super.key,
-    required this.busy,
+    this.activity,
+    this.busy = false,
     this.updatedAt,
     this.notice,
     this.onShowDetails,
     this.onRefresh,
     this.refreshTooltip = '刷新',
+    this.minShowDuration = const Duration(milliseconds: 600),
+    this.cooldown = const Duration(milliseconds: 500),
   });
 
+  final SyncActivity? activity;
   final bool busy;
   final DateTime? updatedAt;
 
@@ -39,6 +43,8 @@ class UiSyncStatus extends StatefulWidget {
   /// 为空时不显示刷新按钮（触屏端或当前页面不可刷新）。
   final Future<void> Function()? onRefresh;
   final String refreshTooltip;
+  final Duration minShowDuration;
+  final Duration cooldown;
 
   @override
   State<UiSyncStatus> createState() => _UiSyncStatusState();
@@ -51,12 +57,26 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
   /// 刚更新过的内容不显示时间；超过这段时间才提示“更新于”。
   static const _staleAfter = Duration(minutes: 10);
 
-  Timer? _timer;
+  Timer? _delayTimer;
+  Timer? _minShowTimer;
+  Timer? _cooldownTimer;
   bool _showBusy = false;
+  bool _minShowElapsed = true;
   bool _manual = false;
   bool _tickerEnabled = true;
+  UiBodyLoadingTracker? _bodyTracker;
 
-  bool get _busy => widget.busy || _manual;
+  bool get _bodyLoading => _bodyTracker?.hasActive ?? false;
+
+  bool get _wantsSpinner {
+    if (_bodyLoading) return false;
+    if (_manual) return true;
+    if (widget.activity case final activity?) {
+      return activity == SyncActivity.initialLoading ||
+          activity == SyncActivity.userRefreshing;
+    }
+    return widget.busy;
+  }
 
   @override
   void initState() {
@@ -67,11 +87,22 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final tracker = UiBodyLoadingScope.maybeOf(context);
+    if (tracker != _bodyTracker) {
+      _bodyTracker?.removeListener(_onBodyLoadingChanged);
+      _bodyTracker = tracker;
+      _bodyTracker?.addListener(_onBodyLoadingChanged);
+    }
     final enabled = TickerMode.valuesOf(context).enabled;
     if (enabled != _tickerEnabled) {
       _tickerEnabled = enabled;
-      _sync();
     }
+    _sync();
+  }
+
+  void _onBodyLoadingChanged() {
+    if (!mounted) return;
+    setState(_sync);
   }
 
   @override
@@ -81,30 +112,95 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
   }
 
   void _sync() {
-    if (!_busy || !_tickerEnabled) {
-      _timer?.cancel();
-      _timer = null;
+    if (!_tickerEnabled) {
+      _delayTimer?.cancel();
+      _delayTimer = null;
+      _minShowTimer?.cancel();
+      _minShowTimer = null;
+      _cooldownTimer?.cancel();
+      _cooldownTimer = null;
       _showBusy = false;
+      _minShowElapsed = true;
       return;
     }
-    if (_showBusy || _timer != null) return;
-    // 首次读取右上角原本是空的，只需略过缓存秒开的情况；已有时间时等待更久，避免与时间文字来回闪烁。
-    _timer = Timer(widget.updatedAt == null ? _firstShowDelay : _showDelay, () {
-      _timer = null;
-      if (mounted && _busy) setState(() => _showBusy = true);
+    if (_bodyLoading) {
+      _delayTimer?.cancel();
+      _delayTimer = null;
+      _minShowTimer?.cancel();
+      _minShowTimer = null;
+      _showBusy = false;
+      _minShowElapsed = true;
+      return;
+    }
+    if (!_wantsSpinner) {
+      _delayTimer?.cancel();
+      _delayTimer = null;
+      if (_showBusy && _minShowElapsed) {
+        _hideBusy();
+      }
+      return;
+    }
+    if (_showBusy) return;
+    if (_cooldownTimer != null) return;
+    if (_delayTimer != null) return;
+    _delayTimer = Timer(
+      widget.updatedAt == null ? _firstShowDelay : _showDelay,
+      () {
+        _delayTimer = null;
+        if (mounted && _wantsSpinner && _tickerEnabled) {
+          setState(_startShowing);
+        }
+      },
+    );
+  }
+
+  void _startShowing() {
+    _showBusy = true;
+    _minShowElapsed = false;
+    _minShowTimer?.cancel();
+    _minShowTimer = Timer(widget.minShowDuration, () {
+      _minShowTimer = null;
+      _minShowElapsed = true;
+      if (mounted && _showBusy && !_wantsSpinner) {
+        setState(_hideBusy);
+      }
+    });
+  }
+
+  void _hideBusy() {
+    _showBusy = false;
+    _minShowElapsed = true;
+    _cooldownTimer?.cancel();
+    _cooldownTimer = Timer(widget.cooldown, () {
+      _cooldownTimer = null;
+      if (mounted && _wantsSpinner && _tickerEnabled) {
+        setState(_sync);
+      }
     });
   }
 
   Future<void> _refresh() async {
     final refresh = widget.onRefresh;
-    // 只拦截本按钮发起的刷新；页面自身刷新时重复请求由调用方合并。
     if (refresh == null || _manual) return;
     setState(() {
       _manual = true;
-      // 用户主动点按时立即反馈，不等待延迟。
-      _timer?.cancel();
-      _timer = null;
-      _showBusy = true;
+      _delayTimer?.cancel();
+      _delayTimer = null;
+      _cooldownTimer?.cancel();
+      _cooldownTimer = null;
+      if (!_showBusy) {
+        _startShowing();
+      } else {
+        _minShowElapsed = false;
+        _minShowTimer?.cancel();
+        _minShowTimer = Timer(widget.minShowDuration, () {
+          _minShowTimer = null;
+          _minShowElapsed = true;
+          if (mounted && _showBusy && !_wantsSpinner) {
+            setState(_hideBusy);
+          }
+        });
+      }
     });
     try {
       await refresh();
@@ -120,7 +216,10 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _bodyTracker?.removeListener(_onBodyLoadingChanged);
+    _delayTimer?.cancel();
+    _minShowTimer?.cancel();
+    _cooldownTimer?.cancel();
     super.dispose();
   }
 
@@ -133,8 +232,8 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
     final style = theme.textTheme.labelMedium?.copyWith(color: color);
     final updatedAt = widget.updatedAt;
     final Widget label;
-    // 登录或筛选面板覆盖当前路由、或子树离屏（TickerMode 关闭）时暂停不可见的忙碌动画。
     if (_showBusy &&
+        !_bodyLoading &&
         _tickerEnabled &&
         (ModalRoute.of(context)?.isCurrent ?? true)) {
       label = Row(
@@ -169,7 +268,6 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
     } else {
       label = const SizedBox.shrink(key: ValueKey('sync-none'));
     }
-    // 状态是次要信息：大字号下限制放大倍数，把标题栏宽度留给页面标题。
     final status = MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: Semantics(liveRegion: true, child: label),

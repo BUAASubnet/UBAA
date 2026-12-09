@@ -1,12 +1,11 @@
 //! 与客户端登录按钮共用 Core 静默认证，批处理不接收人工验证码。
 use crate::evidence::Evidence;
 use ubaa_core::facade::{
-    ConnectionMode, DualLoginInput, ErrorCode, InteractiveRouteState, LoginInput, RoutePolicy,
-    UbaaClient,
+    ConnectionMode, DualLoginInput, ErrorCode, InteractiveRouteState, LoginInput, UbaaClient,
 };
 
 pub(crate) async fn login(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     mode: ConnectionMode,
     input: LoginInput,
     evidence: &mut Evidence,
@@ -67,7 +66,7 @@ pub(crate) async fn login(
                 .expect("固定路线结果必须存在");
             match route.state {
                 InteractiveRouteState::Ready => {
-                    match client.continue_interactive_login(&login, mode, false) {
+                    match client.continue_interactive_login(&login, mode, false).await {
                         Ok(_) => {
                             evidence.pass("auth", "login", None);
                             true
@@ -104,14 +103,10 @@ pub(crate) async fn login(
 }
 
 async fn prepare(
-    client: &mut UbaaClient,
-    mode: ConnectionMode,
+    client: &UbaaClient,
+    _mode: ConnectionMode,
     username: &str,
 ) -> ubaa_core::facade::Result<ubaa_core::facade::InteractiveLoginOutcome> {
-    client.set_default_route_policy(match mode {
-        ConnectionMode::Direct => RoutePolicy::Direct,
-        ConnectionMode::WebVpn => RoutePolicy::WebVpn,
-    })?;
     let login = client.interactive_login_cancellation().begin(username)?;
     client.prepare_quiet_login_for(&login).await
 }

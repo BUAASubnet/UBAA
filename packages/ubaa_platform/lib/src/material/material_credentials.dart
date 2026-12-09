@@ -4,7 +4,8 @@ import 'secure_material_core.dart';
 import '../local_accounts.dart';
 
 /// 保留旧 autoLogin 授权值；升级不会将关闭状态改为允许提交密码。
-final class MaterialCredentialStore implements PlatformSecureCredentialStore {
+final class MaterialCredentialStore
+    implements PlatformSecureCredentialStore, CoordinatedCredentialStore {
   MaterialCredentialStore(this.materials);
   final SecureMaterialStore materials;
   Future<void> _revoke(String namespace) async {
@@ -61,32 +62,56 @@ final class MaterialCredentialStore implements PlatformSecureCredentialStore {
   Future<void> write(String namespace, Credential credential) =>
       materials.coordinate(() async {
         CredentialVault.validate(credential);
-        try {
-          await _revoke(namespace);
-          await materials.write(
-            'credentials.$namespace',
-            jsonEncode({
-              'username': credential.username,
-              'password': credential.password,
-              'autoLogin': credential.autoLogin,
-            }),
-          );
-        } on Object {
-          throw const CredentialVaultException(
-            CredentialVaultErrorCode.storageFailure,
-          );
-        }
+        await _revoke(namespace);
+        await writeForAccountTransition(namespace, credential);
       });
 
   @override
   Future<void> clear(String namespace) => materials.coordinate(() async {
+    await _revoke(namespace);
+    await clearForAccountTransition(namespace);
+  });
+
+  @override
+  Future<void> writeForAccountTransition(
+    String namespace,
+    Credential credential,
+  ) async {
+    CredentialVault.validate(credential);
+    _requireTransaction();
     try {
-      await _revoke(namespace);
+      await materials.write(
+        'credentials.$namespace',
+        jsonEncode({
+          'username': credential.username,
+          'password': credential.password,
+          'autoLogin': credential.autoLogin,
+        }),
+      );
+    } on Object {
+      throw const CredentialVaultException(
+        CredentialVaultErrorCode.storageFailure,
+      );
+    }
+  }
+
+  @override
+  Future<void> clearForAccountTransition(String namespace) async {
+    _requireTransaction();
+    try {
       await materials.delete('credentials.$namespace');
     } on Object {
       throw const CredentialVaultException(
         CredentialVaultErrorCode.storageFailure,
       );
     }
-  });
+  }
+
+  void _requireTransaction() {
+    if (!materials.coordinator.isCoordinating) {
+      throw const CredentialVaultException(
+        CredentialVaultErrorCode.storageFailure,
+      );
+    }
+  }
 }

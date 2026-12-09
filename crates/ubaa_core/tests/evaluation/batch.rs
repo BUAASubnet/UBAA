@@ -58,9 +58,21 @@ fn topic_failure_is_a_course_failure_and_the_next_course_continues() {
 
 #[test]
 fn ambiguous_or_transport_final_stops_the_remaining_batch() {
-    for (label, reply) in [
-        ("ambiguous-stops", FinalReply::Ambiguous),
-        ("transport-stops", FinalReply::TransportFailure),
+    for (label, reply, expected_first, expected_unknown, expected_msg) in [
+        (
+            "ambiguous-stops",
+            FinalReply::Ambiguous,
+            EvaluationCourseOutcome::OutcomeUnknown,
+            true,
+            "评教提交结果未知，请刷新课程后核对",
+        ),
+        (
+            "transport-stops",
+            FinalReply::TransportFailure,
+            EvaluationCourseOutcome::Failure,
+            false,
+            "评教未提交，请刷新课程后重试",
+        ),
     ] {
         let mut scenario = two_courses();
         scenario.final_replies = vec![reply];
@@ -72,21 +84,22 @@ fn ambiguous_or_transport_final_stops_the_remaining_batch() {
             .unwrap()
             .data;
 
-        assert_eq!(
-            result.items[0].outcome,
-            EvaluationCourseOutcome::OutcomeUnknown
-        );
+        assert_eq!(result.items[0].outcome, expected_first);
         assert_eq!(
             result.items[1].outcome,
             EvaluationCourseOutcome::Unattempted
         );
-        assert_eq!(
-            result.items[0].message,
-            "评教提交结果未知，请刷新课程后核对"
-        );
-        assert_eq!(result.items[1].message, "前序课程结果未知，本课程未尝试");
+        assert_eq!(result.items[0].message, expected_msg);
         assert!(!result.success);
-        assert!(result.outcome_unknown);
+        assert_eq!(result.outcome_unknown, expected_unknown);
+        assert_eq!(
+            result.interruption.unwrap().code,
+            if expected_unknown {
+                ErrorCode::OutcomeUnknown
+            } else {
+                ErrorCode::Timeout
+            }
+        );
         assert_eq!(count_path(&transport, "reviseQuestionnairePattern"), 1);
         assert_eq!(count_path(&transport, "submitSaveEvaluation"), 1);
         let _ = std::fs::remove_dir_all(root);
@@ -178,6 +191,7 @@ fn 门控拒绝首门时保留错误而在提交一门后保留已确认结果()
             );
             assert!(!result.success);
             assert!(!result.outcome_unknown);
+            assert_eq!(result.interruption.unwrap().code, ErrorCode::UpdateRequired);
         } else {
             let error = result.unwrap_err();
             assert_eq!(error.code, ErrorCode::UpdateRequired);
@@ -198,7 +212,7 @@ fn 门控拒绝首门时保留错误而在提交一门后保留已确认结果()
 
 #[test]
 fn 校园网提示按每门课程的最终提交边界停止批次() {
-    use EvaluationCourseOutcome::{OutcomeUnknown, Success, Unattempted};
+    use EvaluationCourseOutcome::{Success, Unattempted};
     for (topic, expected, topic_count, sent) in [
         (
             Some("course-1"),
@@ -207,7 +221,7 @@ fn 校园网提示按每门课程的最终提交边界停止批次() {
             0,
         ),
         (Some("course-2"), [Success, Unattempted, Unattempted], 2, 1),
-        (None, [Success, OutcomeUnknown, Unattempted], 2, 2),
+        (None, [Success, Unattempted, Unattempted], 2, 2),
     ] {
         let mut scenario = two_courses();
         scenario.course_rounds[0].push(course_row("course-3", Some("teacher-3"), &json!(0)));
@@ -235,7 +249,7 @@ fn 校园网提示按每门课程的最终提交边界停止批次() {
                 assert!(item.message.contains("未尝试") || item.message.contains("结果未知"));
             }
         }
-        assert_eq!(result.outcome_unknown, topic.is_none());
+        assert!(!result.outcome_unknown);
         assert_eq!(count_path(&transport, "getQuestionnaireTopic"), topic_count);
         assert_eq!(count_path(&transport, "submitSaveEvaluation"), sent);
         std::fs::remove_dir_all(root).unwrap();

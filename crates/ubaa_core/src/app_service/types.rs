@@ -124,6 +124,7 @@ wire_enum! {
         Libbook,
         Signin,
         Cgyy,
+        HangzhouCgyy,
         Ygdk,
         Evaluation,
         CloudPrint,
@@ -133,6 +134,7 @@ wire_enum! {
         Network,
         Finance,
         HealthCloud,
+        LibraryLoans,
     }
 }
 

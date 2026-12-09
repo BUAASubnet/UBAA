@@ -1,4 +1,5 @@
 import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'dart:async';
 
@@ -20,10 +21,28 @@ Future<void> mount(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
       credentialVault: MemoryCredentialVault(),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(
+          id: 'synthetic',
+          username: 'synthetic',
+        ),
+      ),
       initialDestination: UiDestination.study,
     ),
   );
-  await tester.pumpAndSettle();
+  if (backend.weekGate != null) {
+    // 周次请求仍被挂起时，学习页的课程加载动画会持续出帧。
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byKey(const PageStorageKey('course-hub-landing')),
+        matching: find.byType(LinearProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+  } else {
+    await tester.pumpAndSettle();
+  }
   await tester.tap(find.byKey(const ValueKey('course-hub-quick-schedule')));
   if (backend.weekGate != null) {
     await tester.pump();
@@ -48,6 +67,11 @@ void main() {
     await mount(tester, backend);
     final selected = backend.scheduleReads.last;
     final before = backend.scheduleReads.length;
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    expect(
+      shell.details.scheduleAccess.imports[selected.term]?.status,
+      ScheduleImportStatus.saved,
+    );
     await tester.dragFrom(const Offset(190, 300), const Offset(0, 330));
     await tester.pumpAndSettle();
     expect(backend.scheduleReads.length, before + 1);
@@ -118,7 +142,7 @@ void main() {
     final backend = ScheduleNavigationBackend();
     await mount(tester, backend);
     backend.fail = true;
-    await tap(tester, find.byTooltip('刷新当前查询'));
+    await tap(tester, find.byTooltip('刷新'));
     expect(find.text('7日'), findsOneWidget);
     expect(find.text('合成教学第4周'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
@@ -139,7 +163,7 @@ void main() {
     // 页面退出后不推进查询；登录更新仍可填充共享周课表。
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(
-      shell.snapshots[FeatureId.schedule]?.readContext?.query?.view,
+      shell.reads.snapshots[FeatureId.schedule]?.readContext?.query?.view,
       isNot(FeatureQueryView.scheduleWeek),
     );
     expect(backend.scheduleReads.map((q) => (q.term, q.week)), [

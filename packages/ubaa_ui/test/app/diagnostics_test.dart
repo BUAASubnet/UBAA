@@ -130,19 +130,14 @@ void main() {
           child: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
-                onPressed: () => UbaaFeedback.showOutcome(
+                onPressed: () => UbaaFeedback.showActionResult(
                   context,
-                  const WriteOutcome(
+                  const ActionResult(
                     operation: WriteOperation.bykcSelectCourse,
+                    success: false,
                     message: '请先核对结果',
-                    result: WriteCommitResult(
-                      operation: WriteOperation.bykcSelectCourse,
-                      success: false,
-                      message: '请先核对结果',
-                      outcomeUnknown: true,
-                    ),
-                    resultError: error,
                   ),
+                  error: error,
                 ),
                 child: const Text('模拟写入'),
               ),
@@ -164,5 +159,51 @@ void main() {
   test('错误说明只是重复标题时不再显示', () {
     expect(uiErrorMessageRestatesTitle('服务暂不可用', '服务暂时不可用，请稍后重试'), isTrue);
     expect(uiErrorMessageRestatesTitle('读取失败', '请检查网络后重试'), isFalse);
+  });
+
+  testWidgets('诊断弹窗不显示公开分享警告，并提供反馈页面与用户群入口', (tester) async {
+    final opened = <AppLink>[];
+    var shouldOpen = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UiDiagnosticsScope(
+          exportLabel: '分享完整诊断',
+          exportReport: (_) async => null,
+          openAppLink: (link) async {
+            opened.add(link);
+            return shouldOpen;
+          },
+          child: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => uiShowDiagnosticsDialog(context, () => '{}'),
+                child: const Text('打开诊断'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开诊断'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('请勿公开分享'), findsNothing);
+    expect(find.textContaining('不要附上完整诊断'), findsNothing);
+    expect(find.textContaining('不要发到群聊'), findsNothing);
+    expect(find.text('打开反馈页面'), findsOneWidget);
+    expect(find.text('加入用户群'), findsOneWidget);
+
+    await tester.tap(find.text('打开反馈页面'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('加入用户群'));
+    await tester.pumpAndSettle();
+    expect(opened, [AppLink.feedback, AppLink.userGroup]);
+
+    shouldOpen = false;
+    await tester.tap(find.text('加入用户群'));
+    await tester.pumpAndSettle();
+    expect(find.text('链接未能打开'), findsOneWidget);
+    expect(find.text('https://qm.qq.com/q/CrGh68jCvY'), findsOneWidget);
+    expect(find.text('复制地址'), findsOneWidget);
   });
 }

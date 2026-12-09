@@ -157,14 +157,17 @@ fn bykc_room_boundaries_and_raw_cancellation_states_match_home() {
 fn signin_today_and_ten_minute_window_never_restore_write_authority() {
     let (mut records, ctx) = fixture();
     let original = records[4].clone();
-    for (start, end, status, visible) in [
-        ("12:10", "13:00", Some(0), true),
-        ("12:11", "13:00", Some(0), false),
-        ("11:00", "12:00", Some(0), true),
-        ("11:00", "11:59", Some(0), false),
-        ("11:00", "12:00", Some(1), false),
-        ("12:05", "13:00", None, false),
-        ("25:00", "26:00", Some(0), false),
+    for (start, end, status, visible, expected_label) in [
+        ("12:10", "13:00", Some(0), true, Some("状态待更新")),
+        ("12:11", "13:00", Some(0), false, None),
+        ("11:00", "12:00", Some(0), true, Some("状态待更新")),
+        ("11:00", "11:59", Some(0), false, None),
+        ("11:00", "12:00", Some(1), true, Some("已签到")),
+        ("12:10", "13:00", Some(1), true, Some("已签到")),
+        ("12:11", "13:00", Some(1), false, None),
+        ("11:00", "11:59", Some(1), false, None),
+        ("12:05", "13:00", None, false, None),
+        ("25:00", "26:00", Some(0), false, None),
     ] {
         records[4] = original.clone();
         if let CachePayload::SigninToday(v) = &mut records[4].payload {
@@ -186,7 +189,7 @@ fn signin_today_and_ten_minute_window_never_restore_write_authority() {
         });
         assert_eq!(
             signin.map(|item| item.status_label.as_str()),
-            visible.then_some("状态待更新"),
+            expected_label,
             "{start}–{end}，状态 {status:?}"
         );
     }
@@ -520,7 +523,7 @@ fn home_reopened_submission_keeps_local_intent() {
     ));
 }
 
-fn home_reads(records: &[CacheRecord]) -> Vec<HomeAgendaRead> {
+pub(crate) fn home_reads(records: &[CacheRecord]) -> Vec<HomeAgendaRead> {
     records
         .iter()
         .filter_map(|r| {
@@ -674,4 +677,162 @@ fn home_local_completed_hidden_deleted_and_reopened_keep_upstream_status() {
         Err(CacheError::Inactive)
     );
     assert_eq!(project_home_agenda(&[], &ctx, None).unwrap(), []);
+}
+
+#[test]
+fn home_projects_local_tasks_events_undated_far_future_and_sorts_with_school() {
+    let (_, ctx) = fixture();
+    let now = t("2026-03-24T12:00:00+08:00");
+    let ctx = SchoolAgendaContext { now, ..ctx };
+    let root = super::tests::root();
+    let store = AgendaStore::open(&root, super::tests::ACCOUNT).unwrap();
+
+    let make_task = |title: &str, due: Option<&str>| {
+        AgendaItem::new(
+            AgendaContent {
+                kind: AgendaKind::Task,
+                title: title.into(),
+                location: None,
+                notes: None,
+                color: None,
+                start: None,
+                end: None,
+                all_day: false,
+                due: due.map(t),
+                course_key: None,
+                course_name: None,
+            },
+            now,
+        )
+    };
+    let make_event = |title: &str, start: &str, end: &str| {
+        AgendaItem::new(
+            AgendaContent {
+                kind: AgendaKind::Event,
+                title: title.into(),
+                location: None,
+                notes: None,
+                color: None,
+                start: Some(t(start)),
+                end: Some(t(end)),
+                all_day: false,
+                due: None,
+                course_key: None,
+                course_name: None,
+            },
+            now,
+        )
+    };
+
+    // 1. 今天截止的自建待办，应排在明天截止的学校作业前面
+    store
+        .create(make_task("今天待办", Some("2026-03-24T18:00:00+08:00")))
+        .unwrap();
+    // 2. 60 天后截止的远期自建待办，应被包含
+    store
+        .create(make_task("远期待办", Some("2026-05-23T20:00:00+08:00")))
+        .unwrap();
+    // 3. 无日期自建待办，应被包含且排在所有有时间事项之后
+    store.create(make_task("无日期待办", None)).unwrap();
+    // 4. 已过期和已完成待办，应被排除
+    store
+        .create(make_task("已过期待办", Some("2026-03-24T12:00:00+08:00")))
+        .unwrap();
+    let mut done_task = make_task("已完成待办", Some("2026-03-25T10:00:00+08:00"));
+    done_task
+        .completions
+        .insert("2026-03-25T10:00:00+08:00".into(), Some(now));
+    store.create(done_task).unwrap();
+    // 5. 未来 8 天内自建日程包含，第 8 天及以后排除
+    store
+        .create(make_event(
+            "近期日程",
+            "2026-03-26T09:00:00+08:00",
+            "2026-03-26T10:00:00+08:00",
+        ))
+        .unwrap();
+    store
+        .create(make_event(
+            "第8天日程",
+            "2026-04-01T09:00:00+08:00",
+            "2026-04-01T10:00:00+08:00",
+        ))
+        .unwrap();
+    // 6. 重复待办：8 天内无未完成实例时，取未来 1 年内最早的一个实例
+    let mut recurring_far = make_task("每周远期重复待办", Some("2026-04-10T10:00:00+08:00"));
+    recurring_far.rrule = Some("FREQ=WEEKLY;COUNT=5".into());
+    store.create(recurring_far).unwrap();
+
+    // 学校待办：明天截止
+    let spoc = HomeAgendaRead::Spoc(vec![SpocAssignmentSummary {
+        course_id: "c1".into(),
+        course_name: "高等数学".into(),
+        teacher_name: None,
+        assignment_id: "a1".into(),
+        title: "明天学校作业".into(),
+        start_time: None,
+        due_time: Some("2026-03-25 12:00".into()),
+        score: None,
+        submission_status: SpocSubmissionStatus::Unsubmitted,
+        submission_status_text: "未提交".into(),
+    }]);
+
+    let rows = project_home_agenda(&[spoc], &ctx, Some(&store)).unwrap();
+    let titles: Vec<&str> = rows.iter().map(AgendaEntry::title).collect();
+    assert_eq!(
+        titles,
+        vec![
+            "今天待办",
+            "明天学校作业",
+            "近期日程",
+            "每周远期重复待办",
+            "远期待办",
+            "无日期待办",
+        ]
+    );
+}
+
+#[test]
+fn home_recurring_task_prefers_near_window_and_falls_back_to_next_year() {
+    let (_, ctx) = fixture();
+    let now = t("2026-03-24T12:00:00+08:00");
+    let ctx = SchoolAgendaContext { now, ..ctx };
+    let root = super::tests::root();
+    let store = AgendaStore::open(&root, super::tests::ACCOUNT).unwrap();
+
+    // 8 天内有多个实例时全部保留 8 天内的未完成未截止实例
+    let mut near_task = AgendaItem::new(
+        AgendaContent {
+            kind: AgendaKind::Task,
+            title: "每日打卡待办".into(),
+            location: None,
+            notes: None,
+            color: None,
+            start: None,
+            end: None,
+            all_day: false,
+            due: Some(t("2026-03-24T10:00:00+08:00")),
+            course_key: None,
+            course_name: None,
+        },
+        now,
+    );
+    near_task.rrule = Some("FREQ=DAILY;COUNT=4".into());
+    // 25 日已完成，24 日已过期，应剩 26、27 两条
+    near_task
+        .completions
+        .insert("2026-03-25T10:00:00+08:00".into(), Some(now));
+    store.create(near_task).unwrap();
+
+    let rows = project_home_agenda(&[], &ctx, Some(&store)).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.sort_time().unwrap())
+            .collect::<Vec<_>>(),
+        vec![
+            t("2026-03-26T10:00:00+08:00"),
+            t("2026-03-27T10:00:00+08:00"),
+        ]
+    );
 }

@@ -8,8 +8,8 @@ import 'agenda/export.dart';
 import 'agenda/home.dart';
 import 'agenda/models.dart';
 import 'agenda/school.dart';
+import 'cache.dart';
 import 'client.dart';
-import 'offline.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read.dart';
 import 'shared_account.dart';
@@ -123,8 +123,8 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 身份、范围、缓存或日程无效时返回稳定日程错误，不生成残缺成功文件。
-  Future<BridgeAgendaExport> exportWithCache({
-    required BridgeOfflineCache cache,
+  Future<BridgeAgendaExport> exportWithClient({
+    required BridgeClient client,
     required BridgeAgendaQuery query,
     required bool includeCompleted,
   });
@@ -187,8 +187,8 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-  Future<BridgeAgendaQueryResult> queryWithCache({
-    required BridgeOfflineCache cache,
+  Future<BridgeAgendaQueryResult> queryWithClient({
+    required BridgeClient client,
     required BridgeAgendaQuery query,
   });
 

@@ -79,7 +79,8 @@ class _DocumentsState extends State<_Documents> {
   Future<void> _run(String label, Future<void> Function() action) async {
     if (_busy) return;
     setState(() => _activity = label);
-    widget.onBusy(true);
+    final onBusy = widget.onBusy;
+    onBusy(true);
     try {
       await action();
     } on Object catch (error) {
@@ -94,9 +95,19 @@ class _DocumentsState extends State<_Documents> {
           _activity = null;
           _progress = null;
         });
-        widget.onBusy(false);
       }
+      onBusy(false);
     }
+  }
+
+  @override
+  void dispose() {
+    if (_busy) {
+      final onBusy = widget.onBusy;
+      // 子树卸载时，等框架完成当前帧再通知仍挂载的父页面。
+      scheduleMicrotask(() => onBusy(false));
+    }
+    super.dispose();
   }
 
   void _results(List<_Transfer> results) {
@@ -193,13 +204,16 @@ class _DocumentsState extends State<_Documents> {
           _progress = i / targets.length;
         });
         try {
-          final bytes = doc.merged
-              ? await widget.service.scanPdf([
-                  for (final file in doc.files) file.id,
-                ])
-              : await widget.service.scan(doc.id);
+          final saved = await folder.saveFrom(
+            doc.name,
+            (outputPath) => doc.merged
+                ? widget.service.scanPdfToFile([
+                    for (final file in doc.files) file.id,
+                  ], outputPath)
+                : widget.service.scanToFile(doc.id, outputPath),
+            _current,
+          );
           if (!_current()) return;
-          final saved = await folder.save(doc.name, bytes, _current);
           results.add((
             name: doc.name,
             ok: true,
@@ -283,12 +297,17 @@ class _DocumentsState extends State<_Documents> {
     );
   }
 
+  Future<void> _refresh() {
+    _reload();
+    return _read.then<void>((_) {}, onError: (Object _) {});
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!_selecting) _toolbar(),
+        if (!_selecting) _toolbar(context),
         if (_activity?.isNotEmpty == true)
           Padding(
             padding: UbaaTheme.pageInsets(context, top: 4, bottom: 4),
@@ -318,49 +337,80 @@ class _DocumentsState extends State<_Documents> {
     );
   }
 
-  Widget _toolbar() => Padding(
-    padding: UbaaTheme.pageInsets(context, top: 4, bottom: 4),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        IconButton(
-          tooltip: '选择文件',
-          onPressed: _busy || !_canSelect
-              ? null
-              : () => setState(() => _selecting = true),
-          icon: const Icon(Icons.checklist),
-        ),
-        PopupMenuButton<bool>(
-          tooltip: '排序',
-          enabled: !_busy,
-          icon: const Icon(Icons.sort),
-          onSelected: (value) => setState(() => _newestFirst = value),
-          itemBuilder: (_) => [
-            CheckedPopupMenuItem(
-              value: true,
-              checked: _newestFirst,
-              child: const Text('从新到旧'),
+  Widget _toolbar(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = _loading
+        ? (widget.scans ? '正在读取扫描文档…' : '正在读取待打印任务…')
+        : (widget.scans ? '扫描文档列表' : '待打印任务列表');
+    return Padding(
+      padding: UbaaTheme.pageInsets(context, top: 0, bottom: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-            CheckedPopupMenuItem(
-              value: false,
-              checked: !_newestFirst,
-              child: const Text('从旧到新'),
-            ),
-          ],
-        ),
-        IconButton(
-          tooltip: '刷新列表',
-          onPressed: _busy || _loading ? null : _reload,
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-    ),
-  );
+          ),
+          IconButton(
+            tooltip: '选择文件',
+            onPressed: _busy || !_canSelect
+                ? null
+                : () => setState(() => _selecting = true),
+            icon: const Icon(Icons.checklist),
+          ),
+          PopupMenuButton<bool>(
+            tooltip: '排序',
+            enabled: !_busy,
+            icon: const Icon(Icons.sort),
+            onSelected: (value) => setState(() => _newestFirst = value),
+            itemBuilder: (_) => [
+              CheckedPopupMenuItem(
+                value: true,
+                checked: _newestFirst,
+                child: const Text('从新到旧'),
+              ),
+              CheckedPopupMenuItem(
+                value: false,
+                checked: !_newestFirst,
+                child: const Text('从旧到新'),
+              ),
+            ],
+          ),
+          IconButton(
+            tooltip: '刷新列表',
+            onPressed: _busy || _loading ? null : _reload,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+    );
+  }
 
   void _toggle(_DocumentEntry entry) => setState(() {
     _selecting = true;
     if (!_selected.remove(entry.id)) _selected.add(entry.id);
   });
+
+  Widget _emptyListBody() => PullToRefresh(
+    onRefresh: _refresh,
+    child: RefreshViewport(
+      child: UiStatePanel(
+        icon: widget.scans
+            ? Icons.document_scanner_outlined
+            : Icons.print_outlined,
+        title: widget.scans ? '暂无扫描文档' : '暂无待打印任务',
+        detail: widget.scans
+            ? '在图书馆一体机扫描后，文档会显示在这里'
+            : '上传 PDF、Office 或图片后即可前往图书馆打印',
+        action: _showUpload ? '上传文件' : null,
+        actionIcon: _showUpload ? Icons.upload_file : null,
+        onAction: _showUpload && !_busy ? _upload : null,
+      ),
+    ),
+  );
 
   Widget _listBody(List<PrintDocument> input) {
     final documents =
@@ -385,20 +435,22 @@ class _DocumentsState extends State<_Documents> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (documents.isEmpty)
-          Expanded(
-            child: Center(child: Text(widget.scans ? '暂无扫描文档' : '暂无待打印任务')),
-          )
+          Expanded(child: _emptyListBody())
         else
           Expanded(
-            child: ListView.separated(
-              padding: UbaaTheme.pageInsets(
-                context,
-                top: 0,
-                bottom: _showUpload ? 96 : null,
+            child: PullToRefresh(
+              onRefresh: _refresh,
+              child: ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: UbaaTheme.pageInsets(
+                  context,
+                  top: 0,
+                  bottom: _showUpload ? 96 : null,
+                ),
+                itemCount: documents.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) => _entryTile(documents[index]),
               ),
-              itemCount: documents.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (context, index) => _entryTile(documents[index]),
             ),
           ),
         if (_selecting)

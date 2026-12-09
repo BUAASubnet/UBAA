@@ -12,6 +12,7 @@ pub use bykc::{
 pub(crate) mod crypto;
 pub(crate) mod files;
 mod home;
+pub(crate) use home::retain_ygdk_counts;
 pub use home::{CachedSigninClass, CachedYgdkItem, CachedYgdkOverview};
 mod store;
 mod types;
@@ -19,7 +20,7 @@ mod types;
 pub use crypto::CacheKey;
 pub use store::{
     CacheClearReport, CacheInvalidation, CacheInvalidationReport, CacheRecovery, CacheUsage,
-    OfflineRepository, WriteReadbackHint, WriteReadbackOperation, WriteReadbackTicket,
+    OfflineRepository,
 };
 pub(crate) use store::{ReadBatch, SharedReadRecovery};
 pub use types::*;
@@ -54,4 +55,5 @@ pub(crate) use schedule::project_imported_schedule;
 
 #[path = "academic/baseline.rs"]
 mod grade_baseline;
-pub use grade_baseline::{CachedGradeScoreBaseline, CachedGradeScoreEntry};
+pub(crate) use grade_baseline::valid_grade_baseline_term;
+pub use grade_baseline::{CachedGradeScoreBaseline, CachedGradeScoreEntry, GradeBaselineDegree};

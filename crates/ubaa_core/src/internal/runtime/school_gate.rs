@@ -1,16 +1,20 @@
-use std::sync::Arc;
-
 use super::{ClientRuntime, Result, UbaaError};
 
 impl ClientRuntime {
     pub(crate) fn has_sent_write(&self) -> bool {
-        self.non_idempotent_boundary_crossed
+        self.ctx.non_idempotent_boundary_crossed
     }
 
     /// 仅用于将访问学校的操作或请求交给网络之前。
     pub(crate) fn check_school_requests(&self) -> Result<()> {
         self.check_operation_controls()?;
-        if let Some(service) = &self.app_service {
+        let service = self
+            .shared
+            .app_service
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(service) = service {
             let active = service.update_gate_active();
             self.check_operation_controls()?;
             return Self::finish_school_gate_check(active);
@@ -21,8 +25,13 @@ impl ClientRuntime {
     /// 异步路径下在阻塞线程池查询应用服务门控，不阻塞 Tokio 工作线程。
     pub(crate) async fn check_school_requests_async(&self) -> Result<()> {
         self.check_operation_controls()?;
-        if let Some(service) = &self.app_service {
-            let service = Arc::clone(service);
+        let service = self
+            .shared
+            .app_service
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(service) = service {
             let active = if tokio::runtime::Handle::try_current().is_ok() {
                 tokio::task::spawn_blocking(move || service.update_gate_active())
                     .await

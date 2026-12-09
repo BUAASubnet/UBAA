@@ -49,7 +49,7 @@ async fn 校外自动课表直连使用快速入口且显式直连使用普通�
         store
             .save(&session_store().snapshot().unwrap().unwrap())
             .unwrap();
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             direct.clone(),
             webvpn.clone(),
             store,

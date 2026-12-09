@@ -1,9 +1,6 @@
 //! iHome 的类型化绑定，白名单 DTO 与固定路线操作。
 #![allow(clippy::missing_errors_doc, clippy::needless_pass_by_value)]
-use super::client::{
-    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic,
-    disposed_error, map_route,
-};
+use super::client::{BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, map_route};
 use ubaa_core::facade as domain;
 #[derive(Clone, Copy, Debug)]
 pub enum BridgeIhomeScope {
@@ -250,12 +247,8 @@ impl BridgeClient {
         &self,
         query: BridgeIhomeQuery,
     ) -> Result<BridgeIhomePageResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .ihome_page(query.into())
                 .await
@@ -280,12 +273,8 @@ impl BridgeClient {
         id: i64,
         mine: bool,
     ) -> Result<BridgeIhomeDetailResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .ihome_detail(id, mine)
                 .await
@@ -306,12 +295,8 @@ pub struct BridgeIhomeConfigResult {
 }
 impl BridgeClient {
     pub async fn ihome_config(&self) -> Result<BridgeIhomeConfigResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .ihome_config()
                 .await
@@ -332,12 +317,8 @@ pub struct BridgeIhomeNoticesResult {
 }
 impl BridgeClient {
     pub async fn ihome_notices(&self) -> Result<BridgeIhomeNoticesResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .ihome_notices()
                 .await
@@ -358,12 +339,8 @@ pub struct BridgeIhomeNoticeResult {
 }
 impl BridgeClient {
     pub async fn ihome_notice(&self, id: i64) -> Result<BridgeIhomeNoticeResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .ihome_notice(id)
                 .await
@@ -388,15 +365,11 @@ impl BridgeClient {
         id: i64,
         reaction: BridgeIhomeReaction,
         enabled: bool,
-        expected_route: BridgeConnectionMode,
     ) -> Result<BridgeIhomeReactionResult, BridgeError> {
-        let mut observation = None;
-        let result = catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            observation = Some(client.observe_write_boundary());
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
-                .ihome_set_reaction(id, reaction.into(), enabled, expected_route.into())
+                .ihome_set_reaction_auto(id, reaction.into(), enabled)
                 .await
                 .map_err(BridgeError::from_routed)?;
             Ok(BridgeIhomeReactionResult {
@@ -404,21 +377,6 @@ impl BridgeClient {
                 route: map_route(value.resolution),
             })
         })
-        .await;
-        if let Err(error) = &result
-            && error.code == super::client::BridgeErrorCode::InternalError
-            && observation.is_some_and(|value| value.may_have_been_sent())
-        {
-            return Err(BridgeError::from_core(
-                domain::UbaaError::new(
-                    domain::ErrorCode::OutcomeUnknown,
-                    domain::ErrorKind::Upstream,
-                    false,
-                    "操作结果未确认，请刷新诉求详情后核对",
-                ),
-                Some(expected_route),
-            ));
-        }
-        result
+        .await
     }
 }

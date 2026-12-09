@@ -295,20 +295,13 @@ fn ihome_切换丢失响应后回查且相同目标不重复提交() {
                 },
             );
             runtime.begin_non_idempotent_operation();
-            assert_eq!(
-                set_reaction(&mut runtime, 42, IhomeReaction::Follow, true)
-                    .await
-                    .unwrap()
-                    .is_followed,
-                Some(true)
-            );
-            assert_eq!(
-                set_reaction(&mut runtime, 42, IhomeReaction::Follow, true)
-                    .await
-                    .unwrap()
-                    .is_followed,
-                Some(true)
-            );
+            let first = set_reaction(&mut runtime, 42, IhomeReaction::Follow, true)
+                .await
+                .unwrap_err();
+            assert_eq!(first.code, ErrorCode::NetworkError);
+            assert!(!first.retryable);
+            let detail = get_detail(&mut runtime, 42, false).await.unwrap();
+            assert_eq!(detail.is_followed, Some(true));
             assert_eq!(state.lock().unwrap().posts, 1);
         });
 }
@@ -333,7 +326,7 @@ fn ihome_写后回查失败保持未知且不重发() {
                     .await
                     .unwrap_err()
                     .code,
-                ErrorCode::OutcomeUnknown
+                ErrorCode::NetworkError
             );
             assert_eq!(state.lock().unwrap().posts, 1);
         });

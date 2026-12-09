@@ -3,11 +3,11 @@ part of 'shell.dart';
 extension _ShellCourseHub on _UbaaMainShellState {
   /// 课程主页的标题用课程名；找不到课程时退回页面名。
   String? get _hubTitle =>
-      _hubPage?.pageTitle(widget.courseHub?.value, _courseKey);
+      _hubPage?.pageTitle(widget.hub.courseHub?.value, _courseKey);
 
   void _openHub(CourseHubPage page, [String? key]) {
-    if (_writeBusy || widget.courseHub == null) return;
-    final snapshot = widget.courseHub!.value;
+    if (_writeBusy || widget.hub.courseHub == null) return;
+    final snapshot = widget.hub.courseHub!.value;
     if (key != null && !snapshot.courses.any((item) => item.key == key)) return;
     _selectTab(UiDestination.study.index);
     _changeNavigation(() {
@@ -17,19 +17,32 @@ extension _ShellCourseHub on _UbaaMainShellState {
     });
   }
 
+  Future<void> Function()? get _courseHubRefreshAction {
+    final refresh = widget.hub.onRefreshCourseHub;
+    return refresh == null
+        ? null
+        : () => _joinRefresh(UiDestination.study, refresh);
+  }
+
   Widget _buildStudyRoot() {
-    final grid = FeatureGridView(
+    Widget buildGrid(HomeState? homeState) => FeatureGridView(
       features: UiDestination.study.features,
-      homeState: widget.homeState,
-      snapshots: widget.snapshots,
+      homeState: homeState,
+      snapshots: widget.reads.snapshots,
       onFeatureTap: _openFeatureList,
-      onRetryFeature: widget.onRetryFeature,
+      onRetryFeature: widget.reads.onRetryFeature,
     );
+    final grid = widget.home.homeStateListenable != null
+        ? ValueListenableBuilder<HomeState>(
+            valueListenable: widget.home.homeStateListenable!,
+            builder: (_, homeState, _) => buildGrid(homeState),
+          )
+        : buildGrid(widget.home.homeState);
     return buildStudyRoot(
       grid: grid,
-      courseHub: widget.courseHub,
+      courseHub: widget.hub.courseHub,
       onOpenFeature: _openFeatureList,
-      onRefresh: widget.onRefreshCourseHub,
+      onRefresh: _courseHubRefreshAction,
       onCourse: (key) => _openHub(CourseHubPage.course, key),
       onAssignments: () => _openHub(CourseHubPage.assignments),
       onSources: () => _openHub(CourseHubPage.sources),
@@ -37,7 +50,7 @@ extension _ShellCourseHub on _UbaaMainShellState {
   }
 
   Widget _buildHubPage() => ValueListenableBuilder(
-    valueListenable: widget.courseHub!,
+    valueListenable: widget.hub.courseHub!,
     builder: (_, snapshot, _) => _hubPage!.build(
       snapshot,
       courseKey: _courseKey,
@@ -45,13 +58,15 @@ extension _ShellCourseHub on _UbaaMainShellState {
       callbacks: CourseHubCallbacks(
         onOpenAssignment: _openHomeNavigation,
         onOpenFeature: _openFeatureList,
-        onRefresh: widget.onRefreshCourseHub,
-        onSetJudgeLink: widget.onSetJudgeLink,
-        classroomAccess: widget.assignmentAccess.classroom,
-        filesAccess: widget.assignmentAccess.files,
-        onFetchSigninQr: widget.signinAccess.fetchQr,
-        onSaveSigninQr: widget.signinAccess.saveQr,
-        onCheckSigninStatus: widget.signinAccess.checkStatus,
+        onRefresh: _courseHubRefreshAction,
+        onSetJudgeLink: widget.hub.onSetJudgeLink,
+        classroomAccess: widget.details.assignmentAccess.classroom,
+        filesAccess: widget.details.assignmentAccess.files,
+        onFetchSigninQr: widget.details.signinAccess.fetchQr,
+        onSaveSigninQr: widget.details.signinAccess.saveQr,
+        onCheckSigninStatus: widget.details.signinAccess.checkStatus,
+        agendaAccess: widget.details.agenda,
+        courseHub: widget.hub.courseHub,
       ),
     ),
   );
@@ -61,10 +76,10 @@ extension _ShellCourseHub on _UbaaMainShellState {
   }
 
   Widget _courseEntries(String? term, Widget child) => CourseHubEntries.wrap(
-    widget.courseHub,
+    widget.hub.courseHub,
     term,
     child,
     _openCourseEntry,
-    ensureLoaded: widget.onNeedCourseHub,
+    ensureLoaded: widget.hub.onNeedCourseHub,
   );
 }

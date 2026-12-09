@@ -5,17 +5,17 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 
 enum _HostPhaseBucket { splash, login, home }
 
+/// 只监听 [AppSession.phase]、[AppSession.needsInteraction] 与 [AppSession.offline]；
+/// 业务槽位数据由各页面内部通过局部 [ValueListenableBuilder] 订阅，避免整棵树重建。
 class HostPhaseHome extends StatefulWidget {
   const HostPhaseHome({
-    required this.controller,
-    required this.gradeWatch,
+    required this.session,
     required this.buildLogin,
     required this.buildShell,
     super.key,
   });
 
-  final AppController controller;
-  final GradeScoreWatch gradeWatch;
+  final AppSession session;
   final Widget Function() buildLogin;
   final Widget Function() buildShell;
 
@@ -25,69 +25,71 @@ class HostPhaseHome extends StatefulWidget {
 
 class _HostPhaseHomeState extends State<HostPhaseHome> {
   late _HostPhaseBucket _bucket;
-  GradeScoreNotice? _lastNotice;
-  ConnectionMode? _lastCheckedRoute;
 
-  static _HostPhaseBucket _bucketFor(AppPhase phase) => switch (phase) {
+  static _HostPhaseBucket _bucketFor(
+    AppPhase phase, {
+    _HostPhaseBucket? current,
+  }) => switch (phase) {
     AppPhase.splash || AppPhase.checkingSession => _HostPhaseBucket.splash,
-    AppPhase.login || AppPhase.loggingIn => _HostPhaseBucket.login,
+    AppPhase.login => _HostPhaseBucket.login,
+    AppPhase.loggingIn =>
+      current == _HostPhaseBucket.home
+          ? _HostPhaseBucket.home
+          : _HostPhaseBucket.login,
     AppPhase.home => _HostPhaseBucket.home,
   };
 
   @override
   void initState() {
     super.initState();
-    _bucket = _bucketFor(widget.controller.phase);
-    _lastNotice = widget.gradeWatch.notice;
-    _lastCheckedRoute = widget.gradeWatch.checkedRoute;
-    widget.controller.addListener(_onControllerChanged);
-    widget.gradeWatch.addListener(_onGradeWatchChanged);
+    _bucket = _bucketFor(widget.session.phase.value);
+    widget.session.phase.addListener(_onSessionStateChanged);
+    widget.session.needsInteraction.addListener(_onSessionStateChanged);
+    widget.session.offline.addListener(_onSessionStateChanged);
+    widget.session.user.addListener(_onSessionStateChanged);
+    widget.session.mutationEpochListenable.addListener(_onSessionStateChanged);
   }
 
   @override
   void didUpdateWidget(covariant HostPhaseHome oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-      _bucket = _bucketFor(widget.controller.phase);
-    }
-    if (!identical(oldWidget.gradeWatch, widget.gradeWatch)) {
-      oldWidget.gradeWatch.removeListener(_onGradeWatchChanged);
-      widget.gradeWatch.addListener(_onGradeWatchChanged);
-      _lastNotice = widget.gradeWatch.notice;
-      _lastCheckedRoute = widget.gradeWatch.checkedRoute;
+    if (!identical(oldWidget.session, widget.session)) {
+      oldWidget.session.phase.removeListener(_onSessionStateChanged);
+      oldWidget.session.needsInteraction.removeListener(_onSessionStateChanged);
+      oldWidget.session.offline.removeListener(_onSessionStateChanged);
+      oldWidget.session.user.removeListener(_onSessionStateChanged);
+      oldWidget.session.mutationEpochListenable.removeListener(
+        _onSessionStateChanged,
+      );
+      _bucket = _bucketFor(widget.session.phase.value);
+      widget.session.phase.addListener(_onSessionStateChanged);
+      widget.session.needsInteraction.addListener(_onSessionStateChanged);
+      widget.session.offline.addListener(_onSessionStateChanged);
+      widget.session.user.addListener(_onSessionStateChanged);
+      widget.session.mutationEpochListenable.addListener(
+        _onSessionStateChanged,
+      );
     }
   }
 
-  void _onControllerChanged() {
+  void _onSessionStateChanged() {
     if (!mounted) return;
-    final next = _bucketFor(widget.controller.phase);
-    if (next == _HostPhaseBucket.splash && _bucket == _HostPhaseBucket.splash) {
-      return;
-    }
+    final next = _bucketFor(widget.session.phase.value, current: _bucket);
     if (_bucket == _HostPhaseBucket.home && next != _HostPhaseBucket.home) {
       Navigator.maybeOf(context)?.popUntil((route) => route.isFirst);
     }
     setState(() => _bucket = next);
   }
 
-  void _onGradeWatchChanged() {
-    if (!mounted) return;
-    final notice = widget.gradeWatch.notice;
-    final route = widget.gradeWatch.checkedRoute;
-    if (notice == _lastNotice && route == _lastCheckedRoute) return;
-    _lastNotice = notice;
-    _lastCheckedRoute = route;
-    if (_bucket == _HostPhaseBucket.home) {
-      setState(() {});
-    }
-  }
-
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    widget.gradeWatch.removeListener(_onGradeWatchChanged);
+    widget.session.phase.removeListener(_onSessionStateChanged);
+    widget.session.needsInteraction.removeListener(_onSessionStateChanged);
+    widget.session.offline.removeListener(_onSessionStateChanged);
+    widget.session.user.removeListener(_onSessionStateChanged);
+    widget.session.mutationEpochListenable.removeListener(
+      _onSessionStateChanged,
+    );
     super.dispose();
   }
 

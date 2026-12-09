@@ -1,305 +1,457 @@
 use super::*;
+use std::time::Duration;
+use tokio::sync::Notify;
 use ubaa_core::facade::{
-    CacheError, CachePublication, CacheScope, OfflineReadError, SpocScanCancellation,
+    CacheScope, CoreEvent, CoreEventReceiver, LoginInput, OfflineRepository, SecretValue,
 };
+
+const TERM: &str = "2025-20262";
+
 #[derive(Clone)]
 struct Pages {
     base: HomeTransport,
-    flags: Arc<AtomicUsize>,
     page: Arc<AtomicUsize>,
-    cancel: Arc<std::sync::Mutex<Option<SpocScanCancellation>>>,
+    flags: Arc<AtomicUsize>,
+    pause: Arc<(Notify, Notify)>,
 }
-impl Default for Pages {
-    fn default() -> Self {
+
+impl Pages {
+    fn new() -> Self {
         Self {
             base: HomeTransport {
-                mode: Arc::new(AtomicUsize::new(0)),
-                requests: Arc::new(std::sync::Mutex::new(Vec::new())),
+                mode: Arc::default(),
+                requests: Arc::default(),
             },
-            flags: Arc::new(AtomicUsize::new(0)),
-            page: Arc::new(AtomicUsize::new(0)),
-            cancel: Arc::new(std::sync::Mutex::new(None)),
+            page: Arc::default(),
+            flags: Arc::default(),
+            pause: Arc::default(),
         }
     }
 }
+
 #[async_trait]
 impl HttpTransport for Pages {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        if request.url.contains("/queryKczyInfoByid?")
-            && let Some(cancel) = self.cancel.lock().unwrap().take()
-        {
-            cancel.cancel();
+        if request.url == "https://sso.buaa.edu.cn/login" {
+            let mut response = HttpResponse::new(302, request.url, vec![]);
+            response
+                .headers
+                .insert("Location".into(), vec!["https://uc.buaa.edu.cn/".into()]);
+            return Ok(response);
         }
-        let flags = self.flags.load(Ordering::SeqCst);
-        let term = if flags & 8 != 0 {
-            "synthetic-new-term"
-        } else {
-            "2025-20262"
-        };
-        let body = if request.url.ends_with("/queryOne") {
-            self.page.store(0, Ordering::SeqCst);
-            serde_json::json!({"code":200,"content":{"mrxq":term,"dqxq":"合成学期"}})
-        } else if request.url.ends_with("/queryListByPage") {
-            let page = self.page.fetch_add(1, Ordering::SeqCst) + 1;
-            if let Some(cancel) = self.cancel.lock().unwrap().take() {
-                cancel.cancel();
-            }
-            if flags & 1 != 0 && page == 2 {
-                return Ok(HttpResponse::new(503, request.url, Vec::new()));
-            }
-            serde_json::json!({"code":200,"content":{
-                "pageNum":page,"pageSize":if flags & 32 != 0 { 30 } else { 15 },"pages":2,"hasNextPage":page == 1 && flags & 64 == 0,
-                "list":[{"zyid": if flags & 16 != 0 { "a1".to_string() } else { format!("a{page}") }, "zymc":"合成作业","sskcid":"course-1", "xnxq":if flags & 4 != 0 { "wrong-term" } else {term}}]
-            }})
-        } else {
+        if !request.url.ends_with("/queryListByPage") {
             return self.base.execute(request).await;
-        };
-        self.base.requests.lock().unwrap().push(request.clone());
-        Ok(HttpResponse::new(
+        }
+        let page = self.page.fetch_add(1, Ordering::SeqCst) + 1;
+        let flags = self.flags.load(Ordering::SeqCst);
+        if page == 1 && flags & 4 != 0 || page > 1 && flags & 8 != 0 {
+            self.pause.0.notify_one();
+            self.pause.1.notified().await;
+        }
+        if page == 2 && flags & 16 != 0 {
+            return Ok(sso_fixture_response(503, request.url, Vec::new()));
+        }
+        let id = if flags & 1 == 0 { page } else { 1 };
+        let mut content = serde_json::json!({
+            "pageNum": page, "pageSize": 15, "pages": 3, "hasNextPage": page < 3,
+            "list": [{"zyid":format!("a{id}"),"zymc":"合成作业","sskcid":"course-1","xnxq":TERM}]
+        });
+        if page == 3 && flags & 2 != 0 {
+            content.as_object_mut().unwrap().remove("pageNum");
+        }
+        Ok(sso_fixture_response(
             200,
             request.url,
-            serde_json::to_vec(&body).unwrap(),
+            serde_json::to_vec(&serde_json::json!({"code":200,"content":content})).unwrap(),
         ))
     }
 }
-fn rt() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-}
-fn scope(term: &str, page: u32) -> CacheScope {
+
+fn term_scope() -> CacheScope {
     CacheScope {
         route: ConnectionMode::Direct,
-        query: CacheQuery::SpocPage {
-            term: term.into(),
-            page,
-            size: 15,
-        },
+        query: CacheQuery::SpocTerm { term: TERM.into() },
     }
 }
 
-#[test]
-fn spoc_逐页读取之间可读取签到_精确页和学期持久化_部分新学期保留旧选择() {
-    let root = test_root("spoc-page-interleave");
-    let transport = Pages::default();
-    let (mut client, cache) = setup(&root, transport.clone());
-    rt().block_on(async {
-        let mut plan = client
-            .begin_spoc_scan(Some(&cache), Some("fixture-user"))
-            .await
-            .unwrap();
-        assert_eq!(transport.page.load(Ordering::SeqCst), 0);
-        assert_eq!(
-            client
-                .next_spoc_scan(&mut plan)
-                .await
-                .unwrap()
-                .completed_pages,
-            0
-        );
-        assert_eq!(
-            client
-                .next_spoc_scan(&mut plan)
-                .await
-                .unwrap()
-                .completed_pages,
-            0
-        );
-        let first = client.next_spoc_scan(&mut plan).await.unwrap();
-        assert_eq!(first.data.assignments.len(), 1);
-        assert!(!first.finished);
-        assert!(!first.complete);
-        assert!(
-            cache
-                .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-                .unwrap()
-                .is_none()
-        );
-        let page = cache
-            .read(&scope("2025-20262", 1), first.fetched_at)
-            .unwrap()
-            .unwrap();
-        assert_eq!(page.completeness, CacheCompleteness::Complete);
-        client.signin_today().await.unwrap();
-        assert_eq!(transport.page.load(Ordering::SeqCst), 1);
-        let last = client.next_spoc_scan(&mut plan).await.unwrap();
-        assert!(last.finished && last.complete);
-        assert_eq!(last.data.assignments.len(), 2);
-        assert_eq!(last.publication, Some(CachePublication::Stored));
-        assert_eq!(last.fetched_at, first.fetched_at);
-        let old = cache
-            .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            old.scope.query,
-            CacheQuery::SpocTerm {
-                term: "2025-20262".into()
-            }
-        );
-        transport.flags.store(8 | 16, Ordering::SeqCst);
-        let partial = client
-            .refresh_cached_home(&cache, HomeQuery::SpocAssignments)
-            .await
-            .unwrap();
-        assert!(!partial.complete);
-        assert_eq!(
-            cache
-                .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-                .unwrap()
-                .unwrap()
-                .payload,
-            old.payload
-        );
-        transport.flags.store(8, Ordering::SeqCst);
-        let new = client
-            .refresh_cached_home(&cache, HomeQuery::SpocAssignments)
-            .await
-            .unwrap();
-        assert!(new.complete);
-        assert_ne!(new.result.scope, old.scope);
-        assert!(
-            cache
-                .read(&old.scope, new.result.fetched_at)
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            cache
-                .read(&scope("synthetic-new-term", 2), new.result.fetched_at)
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            cache
-                .read_home(ConnectionMode::WebVpn, &HomeQuery::SpocAssignments)
-                .unwrap()
-                .is_some()
-        );
-    });
-    drop(cache);
-    drop(client);
-    std::fs::remove_dir_all(root).unwrap();
+fn read_count(repo: &mut OfflineRepository) -> (usize, CacheCompleteness) {
+    let record = repo.read(&term_scope(), 1).unwrap().unwrap();
+    let CachePayload::SpocAssignments(data) = record.payload else {
+        panic!("应为 SPOC 学期作业")
+    };
+    (data.assignments.len(), record.completeness)
 }
-#[test]
-fn spoc_中途网络失败不清空_错学期错页大小拒绝_矛盾页尾只算部分() {
-    let root = test_root("spoc-page-failures");
-    let transport = Pages::default();
-    let (mut client, cache) = setup(&root, transport.clone());
-    rt().block_on(async {
+
+fn open_repo(root: &std::path::Path) -> OfflineRepository {
+    OfflineRepository::open(
+        root,
+        "0123456789abcdef0123456789abcdef",
+        CacheKey::new([4; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap()
+}
+
+async fn wait_for_page(pages: &Pages) {
+    tokio::time::timeout(Duration::from_secs(30), pages.pause.0.notified())
+        .await
+        .unwrap();
+}
+
+fn event_batches(events: &mut CoreEventReceiver) -> Vec<bool> {
+    let mut batches = Vec::new();
+    while let Some(event) = events.try_recv() {
+        if let CoreEvent::ResourceUpdated {
+            resource,
+            batch_final,
+            ..
+        } = event
+        {
+            assert_eq!(resource, "spoc");
+            batches.push(batch_final);
+        }
+    }
+    batches
+}
+
+#[tokio::test]
+async fn 冷启动逐批回读且不完整终态覆盖首批_热启动保护显式学期() {
+    let root = test_root("spoc-progress");
+    let pages = Pages::new();
+    pages.flags.store(2 | 8, Ordering::SeqCst);
+    let (client, cache) = setup(&root, pages.clone());
+    client.bind_offline_cache(&cache).unwrap();
+    let client = Arc::new(client);
+    let mut events = client.subscribe_events();
+    let query = CacheQuery::SpocSelection;
+    let scan = tokio::spawn({
+        let client = client.clone();
+        async move { client.scan_spoc(None).await.unwrap() }
+    });
+    wait_for_page(&pages).await;
+    let mut reader = open_repo(&root);
+    assert_eq!(read_count(&mut reader), (1, CacheCompleteness::Partial));
+    assert_eq!(
         client
-            .refresh_cached_home(&cache, HomeQuery::SpocAssignments)
-            .await
-            .unwrap();
-        let old = cache
-            .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
+            .read_cached_query(query.clone())
             .unwrap()
-            .unwrap();
-        for flags in [1, 4, 32] {
-            transport.flags.store(flags, Ordering::SeqCst);
-            assert!(
-                client
-                    .refresh_cached_home(&cache, HomeQuery::SpocAssignments)
-                    .await
-                    .is_err()
-            );
-            let saved = cache
-                .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-                .unwrap()
-                .unwrap();
-            assert_eq!(saved.payload, old.payload);
-            assert_eq!(saved.fetched_at, old.fetched_at);
-        }
-        transport.flags.store(64, Ordering::SeqCst);
-        let partial = client
-            .refresh_cached_home(&cache, HomeQuery::SpocAssignments)
-            .await
-            .unwrap();
-        assert!(!partial.complete, "总页数为2而第一页宣告结束不能宣称完整");
-    });
-    drop(cache);
-    drop(client);
-    std::fs::remove_dir_all(root).unwrap();
+            .unwrap()
+            .completeness,
+        CacheCompleteness::Partial
+    );
+    assert_eq!(event_batches(&mut events), [false]);
+    tokio::time::sleep(Duration::from_millis(810)).await;
+    pages.pause.1.notify_one();
+    wait_for_page(&pages).await;
+    assert_eq!(read_count(&mut reader), (2, CacheCompleteness::Partial));
+    assert_eq!(event_batches(&mut events), [false]);
+    pages.pause.1.notify_one();
+    assert_eq!(scan.await.unwrap().data.assignments.len(), 3);
+    assert_eq!(read_count(&mut reader), (3, CacheCompleteness::Partial));
+    assert_eq!(event_batches(&mut events), [true]);
+
+    // 显式学期扫描先建立完整条目，当前选择仍为部分结果。
+    pages.page.store(0, Ordering::SeqCst);
+    pages.flags.store(1, Ordering::SeqCst);
+    let deduped = client.scan_spoc(Some(TERM)).await.unwrap();
+    assert_eq!(deduped.data.assignments[0].assignment_id, "a1");
+    assert_eq!(read_count(&mut reader), (1, CacheCompleteness::Complete));
+    assert_eq!(event_batches(&mut events), [false, true]);
+
+    pages.page.store(0, Ordering::SeqCst);
+    pages.flags.store(2, Ordering::SeqCst);
+    let incomplete = client.scan_spoc(Some(TERM)).await.unwrap();
+    assert_eq!(incomplete.data.assignments.len(), 3);
+    assert_eq!(read_count(&mut reader), (1, CacheCompleteness::Complete));
+    assert_eq!(event_batches(&mut events), [true]);
 }
-#[test]
-fn spoc_取消退出清理和客户端替换拒绝旧计划且不发新页() {
-    for reason in 1..5 {
-        let root = test_root(&format!("spoc-stale-{reason}"));
-        let transport = Pages::default();
-        let (mut client, cache) = setup(&root, transport.clone());
-        rt().block_on(async {
-            let mut plan = client.begin_spoc_scan(Some(&cache), None).await.unwrap();
-            client.next_spoc_scan(&mut plan).await.unwrap();
-            client.next_spoc_scan(&mut plan).await.unwrap();
-            match reason {
-                1 => plan.cancellation().cancel(),
-                2 => cache.clear().unwrap(),
-                3 => cache.deactivate().unwrap(),
-                _ => {
-                    client = setup(&root.join("replacement"), transport.clone()).0;
-                }
-            }
-            assert!(client.next_spoc_scan(&mut plan).await.is_err());
-            assert_eq!(transport.page.load(Ordering::SeqCst), 0);
+
+#[tokio::test]
+async fn spoc扫描启动后清缓存或绑定新库均不落盘也不广播() {
+    for begin_bound in [false, true] {
+        let root = test_root("spoc-fence");
+        let pages = Pages::new();
+        pages.flags.store(4, Ordering::SeqCst);
+        let (client, cache) = setup(&root, pages.clone());
+        if begin_bound {
+            client.bind_offline_cache(&cache).unwrap();
+        }
+        let client = Arc::new(client);
+        let mut events = client.subscribe_events();
+        let scan = tokio::spawn({
+            let client = client.clone();
+            async move { client.scan_spoc(None).await.unwrap() }
         });
-        drop(cache);
-        drop(client);
-        std::fs::remove_dir_all(root).unwrap();
+        wait_for_page(&pages).await;
+        if begin_bound {
+            cache.clear().unwrap();
+        } else {
+            let new_account = OfflineRepository::open(
+                &root,
+                "abcdef0123456789abcdef0123456789",
+                CacheKey::new([5; 32]),
+                CacheLimits::default(),
+            )
+            .unwrap();
+            client.bind_sqlite_repository(new_account);
+        }
+        pages.pause.1.notify_one();
+        assert_eq!(scan.await.unwrap().data.assignments.len(), 3);
+        assert!(
+            client
+                .read_cached_query(CacheQuery::SpocSelection)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            client
+                .read_cached_query(term_scope().query)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(event_batches(&mut events), [] as [bool; 0]);
     }
 }
-#[test]
-fn spoc_请求期间取消拒绝回写_无缓存仍核对身份并按页返回() {
-    let root = test_root("spoc-online-cancel");
-    let transport = Pages::default();
-    let (mut client, cache) = setup(&root, transport.clone());
-    rt().block_on(async {
-        assert!(matches!(
-            client.begin_spoc_scan(None, Some("different-user")).await,
-            Err(OfflineReadError::IdentityMismatch { .. })
-        ));
-        assert_eq!(transport.page.load(Ordering::SeqCst), 0);
-        let mut plan = client.begin_spoc_scan(Some(&cache), None).await.unwrap();
-        client.next_spoc_scan(&mut plan).await.unwrap();
-        client.next_spoc_scan(&mut plan).await.unwrap();
-        *transport.cancel.lock().unwrap() = Some(plan.cancellation());
-        assert!(matches!(
-            client.next_spoc_scan(&mut plan).await,
-            Err(OfflineReadError::Cache(CacheError::Superseded))
-        ));
-        assert!(
-            cache
-                .read(&scope("2025-20262", 1), chrono::Utc::now().timestamp())
-                .unwrap()
-                .is_none()
-        );
-        let mut online = client
-            .begin_spoc_scan(None, Some("fixture-user"))
-            .await
-            .unwrap();
-        loop {
-            let batch = client.next_spoc_scan(&mut online).await.unwrap();
-            assert!(batch.publication.is_none());
-            if batch.finished {
-                assert!(batch.complete);
-                assert_eq!(batch.data.assignments.len(), 2);
-                break;
-            }
-        }
-        assert!(
-            cache
-                .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-                .unwrap()
-                .is_none()
-        );
+
+#[tokio::test]
+async fn 新学期扫描失败保留旧学期选择及其完整数据() {
+    use ubaa_core::facade::{CacheObservation, CacheWriteMode, SpocAssignments};
+
+    const PREVIOUS_TERM: &str = "2025-20261";
+    let root = test_root("spoc-term-switch");
+    let pages = Pages::new();
+    pages.flags.store(8 | 16, Ordering::SeqCst);
+    let (client, cache) = setup(&root, pages.clone());
+    client.bind_offline_cache(&cache).unwrap();
+    let mut reader = open_repo(&root);
+    let fence = reader.begin_fence().unwrap();
+    let observation = CacheObservation {
+        source_at: 1,
+        attempted_at: 1,
+    };
+    let selection = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::SpocSelection,
+    };
+    let previous = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::SpocTerm {
+            term: PREVIOUS_TERM.into(),
+        },
+    };
+    // 当前学期先渐进发布，随后显式学期扫描补齐了该学期的数据。
+    let _ = reader
+        .commit_with_fence(
+            &fence,
+            &selection,
+            CachePayload::SpocSelection {
+                term: PREVIOUS_TERM.into(),
+            },
+            observation,
+            CacheWriteMode::StagePartial,
+        )
+        .unwrap();
+    let _ = reader
+        .commit_with_fence(
+            &fence,
+            &previous,
+            CachePayload::SpocAssignments(SpocAssignments {
+                term_code: PREVIOUS_TERM.into(),
+                term_name: None,
+                assignments: Vec::new(),
+            }),
+            observation,
+            CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
+
+    let client = Arc::new(client);
+    let scan = tokio::spawn({
+        let client = client.clone();
+        async move { client.scan_spoc(None).await }
     });
-    drop(cache);
-    drop(client);
-    std::fs::remove_dir_all(root).unwrap();
+    wait_for_page(&pages).await;
+    let staged = read_count(&mut reader);
+    pages.pause.1.notify_one();
+    assert!(scan.await.unwrap().is_err());
+    assert_eq!(staged, (1, CacheCompleteness::Partial));
+    let saved = cache
+        .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.completeness, CacheCompleteness::Complete);
+    assert!(
+        matches!(saved.payload, CachePayload::SpocAssignments(data) if data.term_code == PREVIOUS_TERM)
+    );
+
+    pages.page.store(0, Ordering::SeqCst);
+    pages.flags.store(0, Ordering::SeqCst);
+    client.scan_spoc(None).await.unwrap();
+    let saved = cache
+        .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.completeness, CacheCompleteness::Complete);
+    assert!(matches!(saved.payload, CachePayload::SpocAssignments(data) if data.term_code == TERM));
 }
 
-#[path = "spoc_detail.rs"]
-mod detail;
+#[tokio::test]
+async fn spoc单条详情只写入对应作业缓存() {
+    let root = test_root("spoc-detail-v2");
+    let pages = Pages::new();
+    let (client, cache) = setup(&root, pages.clone());
+    client.bind_offline_cache(&cache).unwrap();
+    let result = client.spoc_assignment("a1").await.unwrap();
+    assert_eq!(result.resolution.mode, ConnectionMode::Direct);
+    let saved = cache
+        .read_home(
+            ConnectionMode::WebVpn,
+            &HomeQuery::SpocDetail {
+                assignment_id: "a1".into(),
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.scope.route, ConnectionMode::Direct);
+    let CachePayload::SpocDetail(detail) = saved.payload else {
+        panic!("应保存 SPOC 详情");
+    };
+    assert_eq!(detail.assignment_id, result.data.assignment_id);
+    assert_eq!(detail.content_plain_text, result.data.content_plain_text);
+    assert!(detail.submit_action.is_none());
+    assert!(detail.submit_unavailable_reason.is_none());
+    assert_eq!(pages.page.load(Ordering::SeqCst), 3);
+    assert!(
+        cache
+            .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
+            .unwrap()
+            .is_none()
+    );
+}
 
-#[path = "spoc_scan/concurrent.rs"]
-mod concurrent;
+#[tokio::test]
+async fn spoc学期指针提交失败时对应聚合也回滚() {
+    let root = test_root("spoc-selection-rollback");
+    let (client, cache) = setup(&root, Pages::new());
+    client.bind_offline_cache(&cache).unwrap();
+    let reader = open_repo(&root);
+    let db = rusqlite::Connection::open(reader.path()).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_selection BEFORE INSERT ON entries
+         WHEN EXISTS (SELECT 1 FROM entries WHERE key != NEW.key)
+         BEGIN SELECT RAISE(FAIL, 'synthetic'); END;",
+    )
+    .unwrap();
+
+    let mut events = client.subscribe_events();
+    assert_eq!(
+        client.scan_spoc(None).await.unwrap().data.assignments.len(),
+        3
+    );
+    assert!(
+        client
+            .read_cached_query(term_scope().query)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        client
+            .read_cached_query(CacheQuery::SpocSelection)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(event_batches(&mut events), [] as [bool; 0]);
+}
+
+#[tokio::test]
+async fn 同号重登后旧spoc扫描不提交部分结果或广播终态() {
+    let root = test_root("spoc-auth-fence");
+    let pages = Pages::new();
+    pages.flags.store(4, Ordering::SeqCst);
+    let (client, cache) = setup(&root, pages.clone());
+    client.bind_offline_cache(&cache).unwrap();
+    let client = Arc::new(client);
+    let mut events = client.subscribe_events();
+    let reader = client.clone();
+    let scan = tokio::spawn(async move { reader.scan_spoc(None).await });
+    wait_for_page(&pages).await;
+    client
+        .login_required_route(
+            ConnectionMode::Direct,
+            LoginInput {
+                username: "fixture-user".into(),
+                password: SecretValue::new("fixture-password"),
+            },
+        )
+        .await
+        .unwrap();
+    pages.pause.1.notify_one();
+    assert_eq!(
+        scan.await.unwrap().unwrap_err().error.code,
+        ErrorCode::AuthenticationRequired
+    );
+    assert!(
+        client
+            .read_cached_query(CacheQuery::SpocSelection)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        client
+            .read_cached_query(term_scope().query)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(event_batches(&mut events), [] as [bool; 0]);
+}
+
+#[tokio::test]
+async fn 新学期部分扫描终态保留旧完整学期的选择() {
+    let root = test_root("spoc-partial-keeps-selected");
+    let pages = Pages::new();
+    pages.flags.store(2, Ordering::SeqCst);
+    let (client, cache) = setup(&root, pages);
+    client.bind_offline_cache(&cache).unwrap();
+    let mut repo = open_repo(&root);
+    let old_term = "2024-20252";
+    for (query, payload) in [
+        (
+            CacheQuery::SpocTerm {
+                term: old_term.into(),
+            },
+            CachePayload::SpocAssignments(ubaa_core::facade::SpocAssignments {
+                term_code: old_term.into(),
+                term_name: None,
+                assignments: Vec::new(),
+            }),
+        ),
+        (
+            CacheQuery::SpocSelection,
+            CachePayload::SpocSelection {
+                term: old_term.into(),
+            },
+        ),
+    ] {
+        let ticket = repo
+            .begin_read(CacheScope {
+                route: ConnectionMode::Direct,
+                query,
+            })
+            .unwrap();
+        let _ = repo
+            .publish(&ticket, payload, 1, CacheCompleteness::Complete)
+            .unwrap();
+    }
+    let result = client.scan_spoc_observed(None).await.unwrap().data;
+    assert!(!result.complete);
+    assert_eq!(result.data.term_code, TERM);
+    assert_eq!(result.selected_term.as_deref(), Some(old_term));
+    let cached = client.read_cached_spoc().unwrap().unwrap();
+    assert_eq!(cached.completeness, CacheCompleteness::Complete);
+    assert_eq!(
+        cached.scope.query,
+        CacheQuery::SpocTerm {
+            term: old_term.into()
+        }
+    );
+}

@@ -45,10 +45,6 @@ class CourseHubLanding extends StatelessWidget {
       for (final course in hub.courses)
         if (!course.scheduleLinked) course,
     ];
-    final waitingForSchedule =
-        linked.isEmpty &&
-        hub.sources[CourseHubSource.schedule]?.state ==
-            CourseHubSourceState.loading;
     return PullToRefresh(
       onRefresh: onRefresh,
       child: ListView(
@@ -66,7 +62,7 @@ class CourseHubLanding extends StatelessWidget {
           const SizedBox(height: 20),
           _coursesHeader(hub, theme),
           ..._warnings(context, hub),
-          if ((hub.courses.isEmpty && _loading(hub)) || waitingForSchedule)
+          if (hub.courses.isEmpty && _loading(hub))
             const LoadingPlaceholder(compact: true)
           else if (hub.courses.isEmpty)
             const _EmptyCourses()
@@ -160,10 +156,11 @@ class CourseHubLanding extends StatelessWidget {
   /// 还没读到任何来源（启动时）或仍在读取时显示占位，不先说“没有课程”。
   static bool _loading(CourseHubSnapshot hub) =>
       hub.sources.isEmpty ||
-      hub.sources[CourseHubSource.schedule]?.state ==
-          CourseHubSourceState.loading ||
-      hub.sources[CourseHubSource.spocCourses]?.state ==
-          CourseHubSourceState.loading;
+      [CourseHubSource.schedule, CourseHubSource.spocCourses].any((source) {
+        final state = hub.sources[source]?.state;
+        return state == CourseHubSourceState.notLoaded ||
+            state == CourseHubSourceState.loading;
+      });
 
   static bool _assignmentsComplete(CourseHubSnapshot hub) =>
       [
@@ -189,7 +186,12 @@ class CourseHubLanding extends StatelessWidget {
     for (final course in hub.courses) {
       count += course.assignments
           .where(
-            (a) => courseHubBucket(a.detail, now) == CourseHubBucket.pending,
+            (a) => courseHubAssignmentBucket(a, now) == CourseHubBucket.pending,
+          )
+          .length;
+      count += course.localTodos
+          .where(
+            (e) => courseHubLocalTodoBucket(e, now) == CourseHubBucket.pending,
           )
           .length;
     }
@@ -341,9 +343,19 @@ class _CourseRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final pending = course.assignments
-        .where((a) => courseHubBucket(a.detail, now) == CourseHubBucket.pending)
-        .length;
+    final pending =
+        course.assignments
+            .where(
+              (a) =>
+                  courseHubAssignmentBucket(a, now) == CourseHubBucket.pending,
+            )
+            .length +
+        course.localTodos
+            .where(
+              (e) =>
+                  courseHubLocalTodoBucket(e, now) == CourseHubBucket.pending,
+            )
+            .length;
     final next = course.nextClass;
     final subtitle = next != null
         ? [courseHubWhen(next.start, now), ?next.place].join(' · ')

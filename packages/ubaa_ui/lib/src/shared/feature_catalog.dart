@@ -195,6 +195,15 @@ final _registrations = _validateRegistrations(const {
     ),
     pagination: UiFeaturePagination(FeatureQueryView.cgyyOrders, firstPage: 0),
   ),
+  FeatureId.hangzhouCgyy: UiFeatureRegistration(
+    icon: Icons.stadium_outlined,
+    destination: UiDestination.campus,
+    toolbar: UiFeatureToolbar(
+      searchHint: '搜索场馆或日期',
+      listActions: {FeatureQueryView.cgyyOrders: UiFeatureListActions.search},
+    ),
+    pagination: UiFeaturePagination(FeatureQueryView.cgyyOrders, firstPage: 0),
+  ),
   FeatureId.ygdk: UiFeatureRegistration(
     icon: Icons.wb_sunny,
     destination: UiDestination.campus,

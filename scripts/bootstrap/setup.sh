@@ -55,4 +55,8 @@ just flutter-dependencies
 if ! command -v "${UBAA_SHELLCHECK_BIN:-shellcheck}" >/dev/null 2>&1; then
   printf 'ShellCheck %s 需用系统包管理器安装，或在 .env 设置 UBAA_SHELLCHECK_BIN\n' "$SHELLCHECK_VERSION"
 fi
+if git -C "$repo_root" rev-parse --git-dir >/dev/null 2>&1; then
+  git -C "$repo_root" config core.hooksPath .githooks
+  chmod +x "$repo_root/.githooks/pre-commit" "$repo_root/.githooks/pre-push"
+fi
 python3 scripts/bootstrap/doctor.py

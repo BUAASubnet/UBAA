@@ -139,7 +139,7 @@ impl RouteClient {
 
     /// 返回此客户端固定的连接模式。
     #[must_use]
-    pub const fn mode(&self) -> ConnectionMode {
+    pub fn mode(&self) -> ConnectionMode {
         self.runtime.mode()
     }
 
@@ -655,7 +655,7 @@ impl RouteClient {
         size: i32,
     ) -> Result<FeatureResult<YgdkRecordsPage>> {
         self.guard_session_ownership()?;
-        let result = crate::features::ygdk::get_records(&mut self.runtime, page, size).await;
+        let result = crate::features::ygdk::get_records(&mut self.runtime, page, size, None).await;
         let data = self.finish_readonly_operation(result)?;
         Ok(crate::features::feature_result(&self.runtime, data))
     }
@@ -823,7 +823,6 @@ impl RouteClient {
 
     /// 写请求跨越发送边界后，收尾检查只负责使失效会话进入安全状态，不能覆盖写结果。
     fn finish_write_operation<T>(&mut self, result: Result<T>) -> Result<T> {
-        let result = self.runtime.finish_non_idempotent_result(result);
         if !RouteExecution::new(&mut self.runtime, &mut self.auth).cleanup_sent_write(&result) {
             return self.finish_readonly_operation(result);
         }

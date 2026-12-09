@@ -169,12 +169,7 @@ class _HarnessState extends State<_Harness> {
   Widget build(BuildContext context) => HomeShellHarness(
     project: homeTodoFixture,
     fixture: ShellFixture(
-      snapshots: {
-        for (final feature in FeatureId.values)
-          feature: feature == widget.feature
-              ? snapshot
-              : FeatureSnapshot(feature: feature),
-      },
+      snapshots: resolvedHomeSnapshots({widget.feature: snapshot}),
       onRetryFeature: (feature) => query(feature, const FeatureQuery()),
       onFeatureQuery: query,
     ),

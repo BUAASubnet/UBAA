@@ -14,7 +14,7 @@ import '../features/home/todo_card.dart';
 
 export '../features/home/shortcuts.dart' show uiQuickEntryLabel;
 import '../features/home/todo_grid.dart';
-import '../shared/loading.dart' show LoadingPlaceholder, UiSkeleton;
+import '../shared/loading.dart' show LoadingPlaceholder;
 import '../features/grades/notice.dart' show GradeScoreBanner;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'app_service/notices.dart' show AppServiceNoticeList, AppServiceNotices;
@@ -34,14 +34,13 @@ class HomeView extends StatefulWidget {
     this.signinAccess = const SigninDetailAccess(),
     this.onObserveProgress,
     this.gradeScoreNotice,
-    this.gradeCheckRoute,
     this.onOpenGradeNotice,
     this.onDismissGradeNotice,
-    this.writeReadbackNotice,
     this.appNotices,
     this.homeClock,
     this.onViewAllTodos,
     this.recentFeatures = const [],
+    this.ygdkReminderEnabled = true,
     this.onPullRefresh,
   });
   final HomeState state;
@@ -54,14 +53,13 @@ class HomeView extends StatefulWidget {
   final SigninDetailAccess signinAccess;
   final void Function(WeekPresentation, YgdkOverview)? onObserveProgress;
   final GradeScoreNotice? gradeScoreNotice;
-  final ConnectionMode? gradeCheckRoute;
   final VoidCallback? onOpenGradeNotice, onDismissGradeNotice, onViewAllTodos;
-  final Widget? writeReadbackNotice;
 
   /// 应用服务的更新与公告横幅，排在首页最前。
   final AppServiceNotices? appNotices;
   final Clock? homeClock;
   final List<FeatureId> recentFeatures;
+  final bool ygdkReminderEnabled;
   final Future<void> Function(Future<void> Function() refresh)? onPullRefresh;
   @override
   State<HomeView> createState() => HomeViewState();
@@ -78,6 +76,12 @@ class HomeViewState extends State<HomeView> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _observeProgress();
+  }
+
+  @override
   void didUpdateWidget(covariant HomeView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.visible != widget.visible) {
@@ -87,6 +91,7 @@ class HomeViewState extends State<HomeView> {
     if (oldWidget.onObserveProgress != widget.onObserveProgress) {
       _lastObservedProgress = null;
     }
+    _observeProgress();
   }
 
   Future<void> refresh() => widget.onRefresh();
@@ -94,6 +99,7 @@ class HomeViewState extends State<HomeView> {
   bool _signinQrOpen = false;
   String? _refreshingSignin;
   (WeekPresentation, YgdkOverview)? _lastObservedProgress;
+  bool _todosExpanded = false;
 
   Future<void> _openSigninQr(HomeTodo item) async {
     if (_signinQrOpen || !widget.visible) return;
@@ -156,7 +162,6 @@ class HomeViewState extends State<HomeView> {
     final sources = widget.state.sources;
 
     final scope = AccountScopeScope.effectiveScopeOf(context);
-    _observeProgress(sources, scope);
     final courseSection = HomeScheduleSection(
       state: widget.state.schedule,
       weekResult: widget.state.week,
@@ -167,7 +172,11 @@ class HomeViewState extends State<HomeView> {
     // 最近使用不足四个时用常用功能补齐，入口位置保持稳定。
     final quickEntries = _buildQuickEntries(context, scope);
     final tasks = widget.state.todos
-        .where((task) => featureAudience(task.feature).matches(scope))
+        .where(
+          (task) =>
+              featureAudience(task.feature).matches(scope) &&
+              !(task.feature == FeatureId.ygdk && !widget.ygdkReminderEnabled),
+        )
         .toList(growable: false);
     final preview = _todoPreview(tasks, campusNow);
     return PullToRefresh(
@@ -274,10 +283,6 @@ class HomeViewState extends State<HomeView> {
   List<Widget> _buildNotices() => [
     if (widget.appNotices case final notices? when !notices.isEmpty)
       AppServiceNoticeList(notices: notices),
-    if (widget.writeReadbackNotice case final notice?) ...[
-      notice,
-      const SizedBox(height: 12),
-    ],
     if (widget.gradeScoreNotice case final notice?) ...[
       GradeScoreBanner(
         notice: notice,
@@ -286,12 +291,20 @@ class HomeViewState extends State<HomeView> {
       ),
       const SizedBox(height: 12),
     ],
+    if (widget.state.sources.values.any(
+      (s) =>
+          s.status != FeatureLoadStatus.loading &&
+          s.evidence?.cacheFailure == CacheMaintenanceFailure.capacity,
+    ))
+      const Padding(
+        padding: EdgeInsets.only(bottom: 12),
+        child: Text('手机存储空间不足，本次内容未能保存。'),
+      ),
   ];
 
-  void _observeProgress(
-    Map<FeatureId, FeatureSnapshot> sources,
-    AccountScope scope,
-  ) {
+  void _observeProgress() {
+    final scope = AccountScopeScope.effectiveScopeOf(context);
+    final sources = widget.state.sources;
     if (!featureAudience(FeatureId.ygdk).matches(scope)) return;
     final weeks =
         widget.state.week?.details
@@ -361,198 +374,192 @@ class HomeViewState extends State<HomeView> {
       FeatureId.ygdk,
       FeatureId.exam,
     ].where((f) => featureAudience(f).matches(scope)).toList(growable: false);
-    final failed = features
-        .where(
-          (f) =>
-              sources[f]?.status == FeatureLoadStatus.failure ||
-              (sources[f]?.status == FeatureLoadStatus.stale &&
-                  sources[f]?.error != null),
-        )
-        .toList();
+    final hasFailed =
+        widget.state.projectionFailure != null ||
+        features.any(
+          (feature) =>
+              sources[feature]?.error != null ||
+              sources[feature]?.status == FeatureLoadStatus.failure,
+        );
+    final loading =
+        !widget.state.hasCachedTodos &&
+        features.any(
+          (feature) => sources[feature]?.status == FeatureLoadStatus.loading,
+        );
+    final showingTodoSkeleton =
+        tasks.isEmpty && (!widget.state.projected || loading);
+    final judgeRefining =
+        !widget.state.offline && (sources[FeatureId.judge]?.refining ?? false);
+    final showJudgeRefiningBar =
+        judgeRefining && !showingTodoSkeleton && !_showsScheduleSkeleton();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 与课表同一分节标题；刷新状态统一显示在标题栏右侧。
-        UiSectionHeader(
-          title: '待办',
-          subtitle: tasks.isEmpty ? '近期截止与提醒' : null,
-          trailing: tasks.length > limit || preview.length < tasks.length
-              ? TextButton(
-                  key: const ValueKey('home-todos-toggle'),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 36),
-                  ),
-                  onPressed: widget.onViewAllTodos,
-                  child: Text('查看全部（${tasks.length}）'),
-                )
-              : null,
+        // 与课表同一分节标题；刷新状态统一显示在标题栏右侧，渐进更新条叠入底部留白不推移待办。
+        Stack(
+          children: [
+            UiSectionHeader(
+              title: '待办',
+              subtitle: tasks.isEmpty ? '近期截止与提醒' : null,
+              trailing: widget.onViewAllTodos != null && tasks.isNotEmpty
+                  ? TextButton.icon(
+                      key: const ValueKey('home-todos-agenda'),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 36),
+                      ),
+                      onPressed: widget.onViewAllTodos,
+                      iconAlignment: IconAlignment.end,
+                      icon: const Icon(Icons.chevron_right, size: 18),
+                      label: const Text('去日程'),
+                    )
+                  : null,
+            ),
+            if (showJudgeRefiningBar)
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 4,
+                child: LoadingPlaceholder(
+                  key: ValueKey('home-todos-refining'),
+                  compact: true,
+                  padding: EdgeInsets.zero,
+                ),
+              ),
+          ],
         ),
-        AnimatedSwitcher(
-          duration: widget.state.projected
-              ? const Duration(milliseconds: 200)
-              : Duration.zero,
-          layoutBuilder: (currentChild, previousChildren) => Stack(
-            alignment: Alignment.topCenter,
-            children: [
-              if (widget.state.projected) ...previousChildren,
-              ?currentChild,
-            ],
-          ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          alignment: Alignment.topCenter,
           child: _buildTodoBody(
             campusNow: campusNow,
             tasks: tasks,
             preview: preview,
             limit: limit,
-            sources: sources,
-            features: features,
-            hasFailed: failed.isNotEmpty,
+            loading: loading,
+            hasFailed: hasFailed,
           ),
         ),
-        if (widget.state.projectionFailure != null)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text('完成状态暂时无法显示，请刷新'),
+        if (hasFailed && (tasks.isNotEmpty || _hasConfirmedEmptyCache))
+          Row(
+            children: [
+              const Expanded(child: Text('部分待办暂时无法刷新。')),
+              TextButton(onPressed: widget.onRefresh, child: const Text('重试')),
+            ],
           ),
-        if (failed.isNotEmpty) _sourceWarning(context, failed),
-        for (final feature in features)
-          if (sources[feature]?.evidence?.cacheFailure case final failure?
-              when !failed.contains(feature) &&
-                  sources[feature]?.status != FeatureLoadStatus.loading)
-            if (uiCacheReadFailureText(failure) case final message?)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text('${uiHomeFeatureLabel(feature)}：$message'),
-              ),
-        if (featureAudience(FeatureId.ygdk).matches(scope))
-          if (widget.state.week case final result?
-              when result.error != null && !widget.state.busy)
-            Row(
-              children: [
-                const Expanded(child: Text('当前周次未确定，暂不显示阳光打卡提醒')),
-                TextButton(
-                  onPressed: widget.onRefresh,
-                  child: const Text('重试'),
-                ),
-              ],
-            ),
       ],
     );
   }
+
+  bool _showsScheduleSkeleton() {
+    final schedule = widget.state.schedule;
+    final snapshot = schedule.snapshot;
+    if (snapshot.details.any(
+      (d) => d.presentation is TodayCoursePresentation,
+    )) {
+      return false;
+    }
+    final loading =
+        snapshot.status == FeatureLoadStatus.loading &&
+        snapshot.evidence == null &&
+        snapshot.updatedAt == null;
+    return loading ||
+        (!schedule.remote &&
+            snapshot.evidence == null &&
+            snapshot.updatedAt == null &&
+            snapshot.status == FeatureLoadStatus.idle);
+  }
+
+  bool get _hasConfirmedEmptyCache =>
+      widget.state.hasCachedTodos && widget.state.todos.isEmpty;
 
   Widget _buildTodoBody({
     required DateTime campusNow,
     required List<HomeTodo> tasks,
     required List<(HomeTodo, int)> preview,
     required int limit,
-    required Map<FeatureId, FeatureSnapshot> sources,
-    required List<FeatureId> features,
+    required bool loading,
     required bool hasFailed,
   }) {
     if (tasks.isNotEmpty) {
-      return KeyedSubtree(
-        key: const ValueKey('home-todos-ready'),
-        child: _buildTodoGrid(preview, limit, campusNow),
-      );
+      return _buildTodoList(tasks, preview, limit, campusNow);
     }
-    final loading = features
-        .where((f) => sources[f]?.status == FeatureLoadStatus.loading)
-        .toList();
-    // 首次加载才占位；刷新时保留已有结果，进度只在标题栏右侧显示。
-    // 还没算出过待办（如启动时等待会话恢复）时同样占位，不先说“没有待办”。
-    final showLoading =
-        !widget.state.projected ||
-        (loading.isNotEmpty &&
-            loading.every(
-              (f) =>
-                  sources[f]?.updatedAt == null && sources[f]?.evidence == null,
-            ));
-    if (showLoading) {
+    if (!widget.state.projected || loading) {
       return const LoadingPlaceholder(
-        key: ValueKey('home-todos-loading'),
+        key: ValueKey('home-todos-skeleton'),
         compact: true,
       );
     }
-    if (features.any((f) => sources[f]?.status == FeatureLoadStatus.idle)) {
-      return const SizedBox(
-        key: ValueKey('home-todos-prestart'),
-        height: 120,
-        child: UiSkeleton(compact: true),
-      );
-    }
-    return Card(
-      key: const ValueKey('home-todos-empty'),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(hasFailed ? '暂无近期待办' : '当前没有待办'),
-      ),
-    );
-  }
-
-  Widget _buildTodoGrid(
-    List<(HomeTodo, int)> preview,
-    int limit,
-    DateTime campusNow,
-  ) => HomeTodoGrid(
-    key: const ValueKey('home-todos'),
-    children: [
-      for (final (task, more) in preview.take(limit))
-        HomeTodoCard(
-          key: ValueKey(task.id),
-          item: task,
-          moreCount: more,
-          now: campusNow,
-          onTap: () => widget.onTodoTap(task),
-          refreshingSignin: _refreshingSignin == task.id,
-          onOpenSigninQr: widget.signinAccess.fetchQr != null
-              ? () => _openSigninQr(task)
-              : null,
-          onScanSignin: widget.signinAccess.scan == null
-              ? null
-              : (confirmMismatch) => _scanSignin(task, confirmMismatch),
-          onRefreshSignin: _refreshingSignin == null
-              ? () => _refreshSignin(task)
-              : null,
-        ),
-    ],
-  );
-
-  Widget _sourceWarning(BuildContext context, List<FeatureId> failed) =>
-      Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Material(
-          key: const ValueKey('home-source-warning'),
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.only(left: 12, right: 4),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  size: 20,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${failed.map(uiHomeFeatureLabel).join('、')}暂未加载',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-                TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
-                  onPressed: () => Future.wait([
-                    for (final feature in failed)
-                      widget.onRetryFeature(feature),
-                  ]),
-                  child: const Text('重试'),
-                ),
-              ],
-            ),
+    if (hasFailed && !_hasConfirmedEmptyCache) {
+      return Card(
+        key: const ValueKey('home-todos-failed'),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Expanded(child: Text('部分待办来源加载失败，暂时无法确认待办列表。')),
+              TextButton(onPressed: widget.onRefresh, child: const Text('重试')),
+            ],
           ),
         ),
       );
+    }
+    return const Card(
+      key: ValueKey('home-todos-empty'),
+      child: Padding(padding: EdgeInsets.all(16), child: Text('当前没有待办')),
+    );
+  }
+
+  Widget _buildTodoList(
+    List<HomeTodo> tasks,
+    List<(HomeTodo, int)> preview,
+    int limit,
+    DateTime campusNow,
+  ) {
+    final visiblePreview = preview.take(limit).toList(growable: false);
+    final hiddenCount = tasks.length - visiblePreview.length;
+    final expanded = _todosExpanded && hiddenCount > 0;
+    final shown = expanded
+        ? [for (final task in tasks) (task, 0)]
+        : visiblePreview;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HomeTodoGrid(
+          key: const ValueKey('home-todos'),
+          children: [
+            for (final (task, more) in shown)
+              HomeTodoCard(
+                key: ValueKey(task.id),
+                item: task,
+                moreCount: more,
+                now: campusNow,
+                onTap: () => widget.onTodoTap(task),
+                refreshingSignin: _refreshingSignin == task.id,
+                onOpenSigninQr: widget.signinAccess.fetchQr != null
+                    ? () => _openSigninQr(task)
+                    : null,
+                onScanSignin: widget.signinAccess.scan == null
+                    ? null
+                    : (confirmMismatch) => _scanSignin(task, confirmMismatch),
+                onRefreshSignin: _refreshingSignin == null
+                    ? () => _refreshSignin(task)
+                    : null,
+              ),
+          ],
+        ),
+        if (hiddenCount > 0) ...[
+          const SizedBox(height: 8),
+          HomeTodoExpandButton(
+            key: const ValueKey('home-todos-toggle'),
+            expanded: expanded,
+            hiddenCount: hiddenCount,
+            onPressed: () => setState(() => _todosExpanded = !expanded),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 /// 提示存储空间不足或刷新已被替代，其他保存失败不影响已显示内容。

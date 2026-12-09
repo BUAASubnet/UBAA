@@ -69,7 +69,6 @@ export default defineConfig({
           { text: '下载 UBAA', link: '/download' },
           { text: '安装与首次登录', link: '/guide/start' },
           { text: '登录与连接方式', link: '/features/auth-and-connection' },
-          { text: 'v2.0 新变化', link: '/guide/ubaa2' },
         ],
       },
       {

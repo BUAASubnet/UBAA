@@ -134,14 +134,23 @@ async fn overview_with_credential(
         .await,
     )?;
     ensure_active_credential(runtime, generation, credential)?;
-    let overview = parse_overview(&classify, &items, &count, &term)?;
-    let complete = count_complete && term_complete && !overview.summary.term_count_unobserved;
+    let mut overview = parse_overview(&classify, &items, &count, &term)?;
+    let complete = overview_complete(count_complete, term_complete, &overview.summary);
+    overview.complete = complete;
     Ok(YgdkOverviewContext {
         overview,
         complete,
         generation,
         credential: credential.clone(),
     })
+}
+
+fn overview_complete(
+    count_complete: bool,
+    term_complete: bool,
+    summary: &crate::domain::YgdkTermSummary,
+) -> bool {
+    count_complete && term_complete && (summary.term_id.is_none() || !summary.term_count_unobserved)
 }
 
 fn optional_success_response(response: Result<String>) -> Result<(String, bool)> {
@@ -169,6 +178,7 @@ pub(crate) async fn get_records(
     runtime: &mut ClientRuntime,
     page: i32,
     size: i32,
+    classify_id: Option<i32>,
 ) -> Result<YgdkRecordsPage> {
     if page <= 0 || size <= 0 {
         return Err(UbaaError::new(
@@ -178,7 +188,20 @@ pub(crate) async fn get_records(
             "分页参数无效",
         ));
     }
-    let context = get_overview_context(runtime).await?;
+    let context = if let Some(classify_id) = classify_id {
+        let credential = ensure_login(runtime).await?;
+        YgdkOverviewContext {
+            overview: YgdkOverview {
+                classify_id,
+                ..YgdkOverview::default()
+            },
+            complete: true,
+            generation: runtime.feature_state().ygdk.generation(),
+            credential,
+        }
+    } else {
+        get_overview_context(runtime).await?
+    };
     get_records_in_context(runtime, &context, page, size)
         .await
         .map(|(data, _)| data)
@@ -239,6 +262,35 @@ pub(super) fn reject_credential(runtime: &mut ClientRuntime, credential: &YgdkCr
 mod tests {
     use super::optional_success_response;
     use crate::error::{ErrorCode, ErrorKind, UbaaError};
+
+    #[test]
+    fn 假期无学期时_term_count_unobserved_仍判定为完整() {
+        let overview = super::parse_overview(
+            r#"{"code":1,"result":{"list":[{"classify_id":1,"name":"体育"}]}}"#,
+            r#"{"code":1,"result":{"list":[{"item_id":2,"name":"跑步"}]}}"#,
+            r#"{"code":1,"result":{}}"#,
+            r#"{"code":1,"result":{}}"#,
+        )
+        .unwrap();
+        assert!(overview.summary.term_id.is_none());
+        assert!(overview.summary.term_count_unobserved);
+        assert!(super::overview_complete(true, true, &overview.summary));
+
+        let active_term_overview = super::parse_overview(
+            r#"{"code":1,"result":{"list":[{"classify_id":1,"name":"体育"}]}}"#,
+            r#"{"code":1,"result":{"list":[{"item_id":2,"name":"跑步"}]}}"#,
+            r#"{"code":1,"result":{}}"#,
+            r#"{"code":1,"result":{"term_id":7,"name":"春季学期"}}"#,
+        )
+        .unwrap();
+        assert!(active_term_overview.summary.term_id.is_some());
+        assert!(active_term_overview.summary.term_count_unobserved);
+        assert!(!super::overview_complete(
+            true,
+            true,
+            &active_term_overview.summary
+        ));
+    }
 
     #[test]
     fn 可选请求不得吞掉发送入口的代次或会话_guard_失败() {

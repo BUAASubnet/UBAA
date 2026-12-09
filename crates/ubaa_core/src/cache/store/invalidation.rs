@@ -39,6 +39,62 @@ pub struct CacheInvalidationReport {
     pub cancelled_reads: u64,
 }
 impl CacheInvalidation {
+    fn watermark_tags(&self) -> Vec<String> {
+        match self {
+            Self::Signin { .. } | Self::Evaluation => Vec::new(),
+            Self::Library => vec!["__library:loans".into()],
+            Self::Bykc { course_id } => {
+                vec!["__bykc:lists".into(), format!("__bykc:detail:{course_id}")]
+            }
+            Self::LibBook { day, area_id } => {
+                let mut tags = vec!["__libbook:bookings".into()];
+                match (day, area_id) {
+                    (None, None) => tags.push("__libbook:all".into()),
+                    (Some(d), None) => tags.push(format!("__libbook:day:{d}")),
+                    (None, Some(a)) => tags.push(format!("__libbook:area:{a}")),
+                    (Some(d), Some(a)) => {
+                        tags.push(format!("__libbook:area_day:{a}:{d}"));
+                        tags.push(format!("__libbook:day_only:{d}"));
+                        tags.push(format!("__libbook:area_only:{a}"));
+                        tags.push("__libbook:areas_any".into());
+                    }
+                }
+                tags
+            }
+            Self::Cgyy {
+                site_id,
+                date,
+                order_id,
+            } => {
+                let mut tags = vec!["__cgyy:orders".into()];
+                if let Some(id) = order_id {
+                    tags.push(format!("__cgyy:order:{id}"));
+                } else {
+                    tags.push("__cgyy:details_all".into());
+                }
+                match (site_id, date) {
+                    (None, None) => tags.push("__cgyy:days_all".into()),
+                    (Some(s), None) => tags.push(format!("__cgyy:site:{s}")),
+                    (None, Some(d)) => tags.push(format!("__cgyy:date:{d}")),
+                    (Some(s), Some(d)) => tags.push(format!("__cgyy:site_date:{s}:{d}")),
+                }
+                tags
+            }
+            Self::Ygdk { classify_id } => {
+                vec![
+                    "__ygdk:overview".into(),
+                    format!("__ygdk:classify:{classify_id}"),
+                ]
+            }
+            Self::Spoc { assignment_id } => {
+                vec![
+                    "__spoc:lists".into(),
+                    format!("__spoc:detail:{assignment_id}"),
+                ]
+            }
+        }
+    }
+
     fn exact_entry_query(&self) -> Option<CacheQuery> {
         match self {
             Self::Signin { date } => Some(CacheQuery::SigninToday { date: date.clone() }),
@@ -53,7 +109,7 @@ impl CacheInvalidation {
     }
 
     const fn matches_no_entries(&self) -> bool {
-        matches!(self, Self::Library)
+        matches!(self, Self::Library | Self::LibBook { .. })
     }
 
     /// 沿原课堂读取的校园日期确定关联范围，不从宿主时区或展示名称推断。
@@ -112,6 +168,7 @@ impl CacheInvalidation {
             (
                 Self::Bykc { .. },
                 CacheQuery::BykcCourses { .. }
+                | CacheQuery::BykcProfile
                 | CacheQuery::BykcChosen
                 | CacheQuery::BykcStatistics,
             )
@@ -178,84 +235,104 @@ pub(in crate::cache) fn invalidate_entry_decrypt_calls() -> usize {
     TEST_ENTRY_DECRYPTS.with(std::cell::Cell::get)
 }
 
-pub(super) fn scope_aad(key: &[u8]) -> Vec<u8> {
-    [b"ubaa.cache.request.scope.v1\0".as_slice(), key].concat()
-}
 impl OfflineRepository {
-    /// 原子失效关联范围，包括尚无旧数据的在途读取；不影响无关票据。
+    /// 原子失效关联范围并写入 `scope_watermarks` 单调水位，阻断先发慢读回填旧数据。
     ///
     /// # Errors
-    /// 已退出、旧句柄、参数/密文损坏或事务失败时原数据和读取票据均保持。
+    /// 已退出、旧句柄、参数/密文损坏或事务失败时均回滚。
     pub fn invalidate(
         &mut self,
         _route: ConnectionMode,
         impact: &CacheInvalidation,
     ) -> CacheResult<CacheInvalidationReport> {
+        self.invalidate_batch(std::slice::from_ref(impact), &[])
+            .map(|(_, report)| report)
+    }
+
+    pub(crate) fn invalidate_batch(
+        &mut self,
+        impacts: &[CacheInvalidation],
+        queries: &[CacheQuery],
+    ) -> CacheResult<(u64, CacheInvalidationReport)> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(CacheError::from)?;
-        require_active(&load_current_control(
-            &tx,
-            &self.crypto,
-            &self.account,
-            self.generation,
-        )?)?;
-        impact.validate()?;
-        let mut report = CacheInvalidationReport {
-            removed_entries: 0,
-            cancelled_reads: 0,
-        };
-        if let Some(target_query) = impact.exact_entry_query() {
-            let key = self.crypto.index(&(&self.account, &target_query))?;
-            if let Some(body) = super::load_body(&tx, &key)? {
+        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
+        require_active(&control)?;
+        control.mutation_seq = control
+            .mutation_seq
+            .checked_add(1)
+            .ok_or(CacheError::Capacity)?;
+        let seq = i64::try_from(control.mutation_seq).map_err(|_| CacheError::Capacity)?;
+        super::save_control(&tx, &self.crypto, &self.account, &control)?;
+        let mut keys = std::collections::BTreeSet::new();
+        let mut scan = false;
+        for impact in impacts {
+            impact.validate()?;
+            if let Some(query) = impact.exact_entry_query() {
+                keys.insert(self.crypto.index(&(&self.account, query))?);
+            } else {
+                scan |= !impact.matches_no_entries();
+            }
+            for tag in impact.watermark_tags() {
+                upsert_watermark(&tx, &self.crypto.index(&(&self.account, tag))?, seq)?;
+            }
+        }
+        for query in queries {
+            keys.insert(self.crypto.index(&(&self.account, query))?);
+            for tag in query.watermark_tags() {
+                upsert_watermark(&tx, &self.crypto.index(&(&self.account, tag))?, seq)?;
+            }
+        }
+        if scan {
+            for (key, body) in read_rows(&tx, "SELECT key, body FROM entries")? {
                 #[cfg(test)]
                 TEST_ENTRY_DECRYPTS.with(|count| count.set(count.get() + 1));
                 if let Ok(record) = self.crypto.open::<StoredScope>(&body, &key)
+                    && impacts
+                        .iter()
+                        .any(|impact| impact.affects(&record.scope.query))
                     && self.crypto.index(&(&self.account, &record.scope.query))? == key
-                    && impact.affects(&record.scope.query)
                 {
-                    tx.execute("DELETE FROM entries WHERE key=?1", [&key])
-                        .map_err(CacheError::from)?;
-                    self.pending_accessed.remove(&key);
-                    report.removed_entries += 1;
-                }
-            }
-        } else if !impact.matches_no_entries() {
-            let entries = read_rows(&tx, "SELECT key, body FROM entries")?;
-            for (key, body) in entries {
-                #[cfg(test)]
-                TEST_ENTRY_DECRYPTS.with(|count| count.set(count.get() + 1));
-                // 无法读取的旧条目仍由原单条读取隔离，不妨碍其他合法范围失效。
-                let Ok(record) = self.crypto.open::<StoredScope>(&body, &key) else {
-                    continue;
-                };
-                if self.crypto.index(&(&self.account, &record.scope.query))? != key {
-                    continue;
-                }
-                if impact.affects(&record.scope.query) {
-                    tx.execute("DELETE FROM entries WHERE key=?1", [&key])
-                        .map_err(CacheError::from)?;
-                    self.pending_accessed.remove(&key);
-                    report.removed_entries += 1;
+                    keys.insert(key);
                 }
             }
         }
-        let requests = read_rows(&tx, "SELECT key, scope FROM requests")?;
-        for (key, body) in requests {
-            let scope: CacheScope = self.crypto.open(&body, &scope_aad(&key))?;
-            if self.crypto.index(&(&self.account, &scope.query))? != key {
-                return Err(CacheError::Corrupt);
-            }
-            if impact.affects(&scope.query) {
-                tx.execute("DELETE FROM requests WHERE key=?1", [&key])
-                    .map_err(CacheError::from)?;
-                report.cancelled_reads += 1;
-            }
+        let mut removed = 0;
+        for key in &keys {
+            removed += tx
+                .execute("DELETE FROM entries WHERE key=?1", [key])
+                .map_err(CacheError::from)? as u64;
+            upsert_watermark(&tx, key, seq)?;
         }
         tx.commit().map_err(CacheError::from)?;
-        Ok(report)
+        for key in &keys {
+            self.pending_accessed.remove(key);
+        }
+        removed += self.memory_entries.retain_matching(|record| {
+            !queries.contains(&record.scope.query)
+                && !impacts
+                    .iter()
+                    .any(|impact| impact.affects(&record.scope.query))
+        });
+        Ok((
+            control.mutation_seq,
+            CacheInvalidationReport {
+                removed_entries: removed,
+                cancelled_reads: 0,
+            },
+        ))
     }
+}
+
+pub(super) fn upsert_watermark(db: &rusqlite::Connection, key: &[u8], seq: i64) -> CacheResult<()> {
+    db.execute(
+        "INSERT INTO scope_watermarks(key, invalidated_seq) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET invalidated_seq = MAX(invalidated_seq, excluded.invalidated_seq)",
+        rusqlite::params![key, seq],
+    )
+    .map_err(CacheError::from)?;
+    Ok(())
 }
 #[derive(serde::Deserialize)]
 struct StoredScope {

@@ -38,7 +38,7 @@ async fn stopped_while_waiting(write: bool, cancel: bool, transfer_cancel: bool)
         .unwrap();
     let transfer = crate::domain::bhpan::transfer::BhpanTransfer::new();
     let stop_transfer = transfer.clone();
-    let closed = runtime.consumer_closed.clone();
+    let closed = runtime.shared.consumer_closed.read().unwrap().clone();
     let control =
         crate::domain::RequiredRecoveryControl::new(std::time::Duration::from_secs(30)).unwrap();
     runtime.set_required_recovery_scope(Some(control.clone()));
@@ -73,8 +73,9 @@ async fn stopped_while_waiting(write: bool, cancel: bool, transfer_cancel: bool)
             release.send(()).unwrap();
         }
     }));
-    runtime.shared_account = Some(guard);
+    *runtime.shared.shared_account.write().unwrap() = Some(guard);
     let started_once = AtomicBool::new(false);
+    let wait_locked = std::sync::Mutex::new(wait_locked);
     let result = runtime
         .request_bearer_only_checked(
             HttpRequest::get("https://synthetic.invalid/bearer"),
@@ -82,7 +83,7 @@ async fn stopped_while_waiting(write: bool, cancel: bool, transfer_cancel: bool)
             |_| {
                 if !started_once.swap(true, Ordering::SeqCst) {
                     start.send(()).unwrap();
-                    wait_locked.recv().unwrap();
+                    wait_locked.lock().unwrap().recv().unwrap();
                 }
                 transfer.ensure_active()
             },

@@ -49,7 +49,7 @@ impl UbaaClient {
     /// # Errors
     /// 名称非法、路径歧义、非目录或任一页失败时拒绝。
     pub async fn bhpan_lookup_personal_path_complete(
-        &mut self,
+        &self,
         components: &[String],
     ) -> Result<BhpanPathLookup> {
         for name in components {
@@ -82,36 +82,32 @@ impl UbaaClient {
     /// 只列举已签发的个人目录，全部分页结束后才交付条目。
     /// # Errors
     /// 标记重复、条目冲突、字段缺失或任一页失败时不返回部分目录。
-    pub async fn bhpan_list_complete(&mut self, parent: &str) -> Result<Vec<BhpanItem>> {
+    pub async fn bhpan_list_complete(&self, parent: &str) -> Result<Vec<BhpanItem>> {
         self.bhpan_scope()?;
-        let authority = self.bhpan.item(parent)?;
+        let authority = self.lock_bhpan().item(parent)?;
         authority.personal()?;
         authority.folder()?;
-        let token = self.bhpan_ready().await?;
         let path = format!(
             "{EFAST}/folders/{}/sub_objects?limit=1000",
             wire::segment(&authority.item.id)
         );
+        let binding = self.bhpan_binding();
         let mut marker = None;
         let mut markers = HashSet::new();
         let mut known = HashMap::<String, (Entry, BhpanItemKind)>::new();
         let mut items = Vec::new();
         loop {
-            self.bhpan_scope()?;
+            self.guard_bhpan_read_binding(&binding)?;
             let path = marker.as_ref().map_or_else(
                 || path.clone(),
                 |marker: &String| format!("{path}&marker={}", wire::segment(marker)),
             );
-            let bytes = wire::api(
-                &mut self.direct_runtime,
-                &token,
-                HttpMethod::Get,
-                &path,
-                None,
-                None,
-                false,
-            )
-            .await?;
+            let path = path.as_str();
+            let bytes = self
+                .bhpan_call_read(None, |mut rt, token| async move {
+                    wire::api(&mut rt, &token, HttpMethod::Get, path, None, None, false).await
+                })
+                .await?;
             self.guard_latest_session_ownership()?;
             let page: Page = parse::json(&bytes)?;
             for (entries, kind) in [
@@ -140,7 +136,7 @@ impl UbaaClient {
         }
         Ok(self
             .bhpan_page(
-                items,
+                (items, binding),
                 authority.scope,
                 authority.root_kind,
                 Some(&authority.root_id),

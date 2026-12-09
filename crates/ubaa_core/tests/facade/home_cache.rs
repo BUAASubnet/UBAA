@@ -19,7 +19,6 @@ impl HttpTransport for HomeTransport {
         self.requests.lock().unwrap().push(request.clone());
         let path = url::Url::parse(&request.url).unwrap().path().to_owned();
         let mode = self.mode.load(Ordering::SeqCst);
-        let failed = expected_failure(mode, &path);
         if mode & 128 != 0 && path.ends_with("queryListByPage") {
             return Ok(sso_fixture_response(200, request.url, br#"{"code":200,"content":{"pageNum":2,"pageSize":15,"pages":2,"hasNextPage":false,"list":[]}}"#.to_vec()));
         }
@@ -40,7 +39,7 @@ impl HttpTransport for HomeTransport {
                 br#"{"code":1,"result":{}}"#.to_vec(),
             ));
         }
-        if failed {
+        if expected_failure(mode, &path) {
             return Ok(sso_fixture_response(
                 503,
                 request.url,
@@ -67,6 +66,7 @@ impl HttpTransport for HomeTransport {
             "/app/user/login.action" => {
                 r#"{"STATUS":"0","result":{"id":"synthetic-user","sessionId":"synthetic-session"}}"#
             }
+            "/app/course/get_stu_course_sched.action" if mode & 512 != 0 => r#"{"STATUS":"0"}"#,
             "/app/course/get_stu_course_sched.action" => {
                 r#"{"STATUS":"0","result":[{"id":"synthetic-course","courseName":"合成课堂","classBeginTime":"08:00","classEndTime":"09:40","signStatus":0}]}"#
             }
@@ -158,7 +158,7 @@ fn setup(
 fn 首页缓存保留实时资格但持久内容不可恢复资格且日期等于请求日期() {
     let root = test_root("home-cache-complete");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let (mut client, cache) = setup(
+    let (client, cache) = setup(
         &root,
         HomeTransport {
             mode: Arc::new(AtomicUsize::new(0)),
@@ -207,7 +207,7 @@ fn 首页缓存保留实时资格但持久内容不可恢复资格且日期等�
 fn 首页可选步骤失败不能覆盖原完整缓存() {
     let root = test_root("home-cache-partial");
     let mode = Arc::new(AtomicUsize::new(0));
-    let (mut client, cache) = setup(
+    let (client, cache) = setup(
         &root,
         HomeTransport {
             mode: mode.clone(),
@@ -219,14 +219,6 @@ fn 首页可选步骤失败不能覆盖原完整缓存() {
         .build()
         .unwrap();
     for (query, failure) in [
-        (HomeQuery::SpocAssignments, 1),
-        (HomeQuery::SpocAssignments, 32),
-        (
-            HomeQuery::SpocDetail {
-                assignment_id: "a1".into(),
-            },
-            2,
-        ),
         (HomeQuery::YgdkOverview, 4),
         (HomeQuery::YgdkOverview, 8),
         (HomeQuery::YgdkOverview, 64),
@@ -247,21 +239,21 @@ fn 首页可选步骤失败不能覆盖原完整缓存() {
         assert!(!partial.complete);
         assert_eq!(
             partial.publication,
-            Some(if failure == 8 {
-                // 学期读取失败只保存未知学期部分，不能覆盖或标记旧已知学期。
-                ubaa_core::facade::CachePublication::Stored
-            } else {
-                ubaa_core::facade::CachePublication::Preserved
-            })
+            Some(ubaa_core::facade::CachePublication::Stored)
         );
-        let preserved = cache
-            .read(&full.result.scope, full.result.fetched_at)
+        let retained = cache
+            .read(&full.result.scope, partial.result.fetched_at)
             .unwrap()
             .unwrap();
-        assert_eq!(preserved.payload, old.payload);
-        assert_eq!(preserved.fetched_at, old.fetched_at);
-        assert_eq!(preserved.completeness, CacheCompleteness::Complete);
-        assert_eq!(preserved.last_attempt_succeeded, failure == 8);
+        assert_eq!(retained.payload, old.payload);
+        if failure == 8 {
+            assert_eq!(retained.fetched_at, old.fetched_at);
+            assert_eq!(retained.completeness, CacheCompleteness::Complete);
+            assert!(retained.last_attempt_succeeded);
+        } else {
+            assert_eq!(retained.completeness, CacheCompleteness::Partial);
+            assert!(!retained.last_attempt_succeeded);
+        }
         if failure == 8 {
             assert_ne!(partial.result.scope, full.result.scope);
             let home = cache
@@ -272,12 +264,6 @@ fn 首页可选步骤失败不能覆盖原完整缓存() {
             assert_eq!(home.payload, old.payload);
         }
     }
-    mode.store(16, Ordering::SeqCst);
-    assert!(
-        runtime
-            .block_on(client.refresh_cached_home(&cache, HomeQuery::SpocAssignments))
-            .is_err()
-    );
     cache.clear().unwrap();
     mode.store(4, Ordering::SeqCst);
     let partial = runtime
@@ -308,7 +294,7 @@ fn 首页可选步骤失败不能覆盖原完整缓存() {
 fn spoc_错页必须拒绝且缺少分页观察不能清空完整快照() {
     let root = test_root("spoc-observed-scope");
     let mode = Arc::new(AtomicUsize::new(0));
-    let (mut client, cache) = setup(
+    let (client, cache) = setup(
         &root,
         HomeTransport {
             mode: mode.clone(),
@@ -319,25 +305,18 @@ fn spoc_错页必须拒绝且缺少分页观察不能清空完整快照() {
         .enable_all()
         .build()
         .unwrap();
-    let full = runtime
-        .block_on(client.refresh_cached_home(&cache, HomeQuery::SpocAssignments))
-        .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
+    runtime.block_on(client.scan_spoc(None)).unwrap();
     let old = cache
-        .read(&full.result.scope, full.result.fetched_at)
+        .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
         .unwrap()
         .unwrap();
-    mode.store(128, Ordering::SeqCst);
-    assert!(
-        runtime
-            .block_on(client.refresh_cached_home(&cache, HomeQuery::SpocAssignments))
-            .is_err(),
-        "不能接受请求第1页却返回第2页"
-    );
+    for mode_value in [128, 16] {
+        mode.store(mode_value, Ordering::SeqCst);
+        assert!(runtime.block_on(client.scan_spoc(None)).is_err());
+    }
     mode.store(256, Ordering::SeqCst);
-    let partial = runtime
-        .block_on(client.refresh_cached_home(&cache, HomeQuery::SpocAssignments))
-        .unwrap();
-    assert!(!partial.complete, "缺字段不等于完整空页");
+    runtime.block_on(client.scan_spoc(None)).unwrap();
     let preserved = cache
         .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
         .unwrap()
@@ -351,3 +330,69 @@ fn spoc_错页必须拒绝且缺少分页观察不能清空完整快照() {
 
 #[path = "home_cache/spoc_scan.rs"]
 mod spoc_scan;
+
+#[tokio::test]
+async fn 普通读入口拒绝未观测签到和课程列表并保留原作业详情() {
+    let root = test_root("home-ordinary-observation");
+    let mode = Arc::new(AtomicUsize::new(0));
+    let (client, cache) = setup(
+        &root,
+        HomeTransport {
+            mode: mode.clone(),
+            requests: Arc::default(),
+        },
+    );
+    client.bind_offline_cache(&cache).unwrap();
+    assert_eq!(client.signin_today().await.unwrap().data.len(), 1);
+    mode.store(512, Ordering::SeqCst);
+    assert!(client.signin_today().await.is_err());
+    assert!(
+        client
+            .refresh_cached_home(&cache, HomeQuery::SigninToday)
+            .await
+            .is_err()
+    );
+    let signin = cache
+        .read_home(ConnectionMode::Direct, &HomeQuery::SigninToday)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(signin.payload, CachePayload::SigninToday(classes) if classes.len() == 1));
+
+    mode.store(1, Ordering::SeqCst);
+    assert!(
+        !client
+            .spoc_assignments_diagnostics()
+            .await
+            .unwrap()
+            .data
+            .complete
+    );
+    assert!(
+        client
+            .refresh_cached_home(&cache, HomeQuery::SpocAssignments)
+            .await
+            .is_err()
+    );
+    mode.store(256, Ordering::SeqCst);
+    assert!(
+        !client
+            .spoc_assignments_diagnostics()
+            .await
+            .unwrap()
+            .data
+            .complete
+    );
+
+    mode.store(0, Ordering::SeqCst);
+    assert!(client.spoc_assignment_observed("a1").await.unwrap().data.1);
+    let query = CacheQuery::SpocDetail {
+        assignment_id: "a1".into(),
+    };
+    let old = client.read_cached_query(query.clone()).unwrap().unwrap();
+    mode.store(2, Ordering::SeqCst);
+    assert!(!client.spoc_assignment_observed("a1").await.unwrap().data.1);
+    let stored = client.read_cached_query(query).unwrap().unwrap();
+    assert_eq!(stored.payload, old.payload);
+    assert_eq!(stored.completeness, CacheCompleteness::Complete);
+    assert!(!stored.last_attempt_succeeded);
+}

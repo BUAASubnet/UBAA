@@ -22,16 +22,12 @@ Widget app({
   final shell = ShellFixture(
     user: null,
     cacheAccountId: account,
-    routePolicy: policy,
-    activeRoutes: [route],
-    agendaSchoolRoute: route,
     agenda: AgendaAccess(service: agenda, term: term),
     agendaEpoch: agendaEpoch,
     cloudPrintService: print,
     onFeatureOpened: onFeatureOpened,
     connecting: connecting,
     initialDestination: destination,
-    onRoutePolicyChanged: (_) async {},
   );
   return MaterialApp(
     theme: UbaaTheme.light(),

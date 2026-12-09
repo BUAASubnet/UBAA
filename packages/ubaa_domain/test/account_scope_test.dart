@@ -49,6 +49,8 @@ void main() {
         expect(visible, [
           for (final feature in FeatureId.values)
             if ((feature != FeatureId.cgyy || campus == CampusArea.beijing) &&
+                (feature != FeatureId.hangzhouCgyy ||
+                    campus == CampusArea.hangzhou) &&
                 ((feature != FeatureId.bykc && feature != FeatureId.ygdk) ||
                     academic == StudentKind.undergraduate))
               feature,

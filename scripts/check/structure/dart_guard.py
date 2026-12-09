@@ -15,7 +15,7 @@ sys.path[:0] = [str(CHECK_DIR), str(CHECK_DIR.parent / 'lib')]
 from dart_sources import SourceClosure, dart_snapshot
 from ratchet import compare_snapshots, comparison_ref
 from repo import ROOT as REPO
-from source_files import classify
+from source_files import classify, dart_ui_test
 
 ROOT = REPO
 CONFIG = REPO / '.dart_tool/package_config.json'
@@ -24,18 +24,20 @@ LIMITS = {'A3': 100, 'B1': 7, 'B2': 15, 'B2-params': 0}
 DISPATCH = 'C1-Dart-dispatch'
 # 集中接线，避免生产签名变化时逐个修改测试场景。
 TEST_CONSTRUCTORS = {
-    'UbaaMainShell': ('package:ubaa_ui/src/app/shell.dart',
-                      'packages/ubaa_ui/test/support/home_shell_harness.dart'),
-    'UbaaAppHost': ('package:ubaa_host/src/ubaa_app_host.dart',
-                     'packages/ubaa_host/test/support/host_harness.dart'),
+    'UbaaMainShell': ('package:ubaa_ui/src/app/shell.dart', {
+        'packages/ubaa_ui/test/support/home_shell_harness.dart',
+    }),
+    'UbaaAppHost': ('package:ubaa_host/src/ubaa_app_host.dart', {
+        'packages/ubaa_host/test/support/host_harness.dart',
+        'apps/ubaa_flutter/test_ux/support/real_stack_app.dart',
+    }),
 }
-TEST_ROOTS = ('packages/ubaa_ui/test/', 'packages/ubaa_host/test/')
 
 
 def test_constructors(path):
-    if not path.startswith(TEST_ROOTS):
+    if not dart_ui_test(path):
         return {}
-    return {name: uri for name, (uri, harness) in TEST_CONSTRUCTORS.items() if path != harness}
+    return {name: uri for name, (uri, harnesses) in TEST_CONSTRUCTORS.items() if path not in harnesses}
 
 
 def package_config(snapshot, packages, temp):

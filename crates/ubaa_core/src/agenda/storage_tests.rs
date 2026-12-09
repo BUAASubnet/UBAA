@@ -478,3 +478,32 @@ fn course_link_roundtrips_through_store_and_deserializes_legacy_json() {
     drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn wal_mode_does_not_trust_header_change_counter_across_connections() {
+    let root = root();
+    let store = open(&root);
+    let first = event();
+    store.create(first.clone()).unwrap();
+    drop(store);
+
+    // 切到 WAL 模式并开启一个连接写入第二条记录但保留 WAL 不 checkpoint。
+    let writer = Connection::open(path(&root)).unwrap();
+    let mode: String = writer
+        .pragma_query_value(None, "journal_mode", |r| r.get(0))
+        .unwrap();
+    assert_ne!(mode.to_ascii_lowercase(), "wal");
+    writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+    let store2 = open(&root);
+    let second = event();
+    let second_id = second.id;
+    store2.create(second).unwrap();
+    drop(store2);
+    drop(writer);
+
+    let reopened = open(&root);
+    assert!(reopened.get(first.id).unwrap().is_some());
+    assert!(reopened.get(second_id).unwrap().is_some());
+    drop(reopened);
+    std::fs::remove_dir_all(root).unwrap();
+}

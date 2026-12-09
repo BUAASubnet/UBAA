@@ -4,13 +4,11 @@ pub(crate) mod convert;
 pub mod models;
 mod transfer;
 use crate::api::client::{BridgeClient, BridgeError, catch_panic, disposed_error};
-use futures_util::FutureExt;
 use models::{
-    BridgeBhpanCapabilities, BridgeBhpanDownloadPreparation, BridgeBhpanPage, BridgeBhpanPrepared,
-    BridgeBhpanQuery, BridgeBhpanReadView, BridgeBhpanReceipt, BridgeBhpanShare, BridgeBhpanSize,
+    BridgeBhpanCapabilities, BridgeBhpanDownloadPreparation, BridgeBhpanPage, BridgeBhpanQuery,
+    BridgeBhpanReadView, BridgeBhpanReceipt, BridgeBhpanShare, BridgeBhpanSize,
     BridgeBhpanTransferProgress, BridgeBhpanWrite,
 };
-use std::panic::AssertUnwindSafe;
 use ubaa_core::facade as c;
 
 /// 进度与取消不等待主客户端网络锁。
@@ -51,30 +49,21 @@ impl BridgeClient {
             .bhpan_transfers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for control in controls.drain(..) {
+        for (_, control) in controls.drain(..) {
             control.cancel();
         }
     }
-    fn register_bhpan_transfer(&self, control: c::bhpan::BhpanTransfer) -> Result<(), BridgeError> {
-        let mut controls = self
-            .bhpan_transfers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.is_disposed.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(disposed_error());
-        }
-        controls.retain(|c| {
-            !matches!(
-                c.progress().phase,
-                c::BhpanTransferPhase::Completed
-                    | c::BhpanTransferPhase::Cancelled
-                    | c::BhpanTransferPhase::Failed
-                    | c::BhpanTransferPhase::OutcomeUnknown
-                    | c::BhpanTransferPhase::Blocked
-            )
-        });
-        controls.push(control);
-        Ok(())
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) fn register_bhpan_transfer(
+        &self,
+        control: c::bhpan::BhpanTransfer,
+    ) -> Result<crate::bhpan_transfers::BhpanTransferRegistration, BridgeError> {
+        crate::bhpan_transfers::BhpanTransferRegistration::register(
+            &self.bhpan_transfers,
+            &self.is_disposed,
+            control,
+        )
+        .ok_or_else(disposed_error)
     }
 
     pub async fn bhpan_download_preparation(
@@ -82,14 +71,9 @@ impl BridgeClient {
         handles: Vec<String>,
         name: String,
     ) -> Result<BridgeBhpanDownloadPreparation, BridgeError> {
-        catch_panic(async {
-            let mut g = self
-                .inner
-                .lane(crate::api::read_pool::PrimaryLane::Bhpan)
-                .await?;
-            let p = g
-                .as_mut()
-                .ok_or_else(|| disposed_error())?
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let p = client
                 .bhpan_download_preparation(&handles, &name)
                 .await
                 .map_err(error)?;
@@ -105,46 +89,10 @@ impl BridgeClient {
         .await
     }
 
-    pub async fn bhpan_prepare_fast_upload(
-        &self,
-        parent: String,
-        path: String,
-        name: String,
-        transfer: &BridgeBhpanTransfer,
-    ) -> Result<BridgeBhpanPrepared, BridgeError> {
-        self.register_bhpan_transfer(transfer.control.clone())?;
-        catch_panic(async {
-            let mut g=tokio::select! {
-                biased;
-                interruption=transfer.control.cancelled()=>return Err(if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst){disposed_error()}else{error(interruption)}),
-                guard=self.inner.lane(crate::api::read_pool::PrimaryLane::Bhpan)=>guard?,
-            };
-            let p = g
-                .as_mut()
-                .ok_or_else(|| disposed_error())?
-                .bhpan_prepare_fast_upload(
-                    &parent,
-                    std::path::PathBuf::from(path),
-                    &name,
-                    transfer.control.clone(),
-                )
-                .await
-                .map_err(error)?;
-            Ok(BridgeBhpanPrepared {
-                handle: p.handle,
-                description: p.description,
-                route: p.route.into(),
-            })
-        })
-        .await
-    }
     pub async fn bhpan_capabilities(&self) -> Result<BridgeBhpanCapabilities, BridgeError> {
-        catch_panic(async {
-            let guard = self.inner.read_primary().await;
-            let c = guard
-                .as_ref()
-                .ok_or_else(|| disposed_error())?
-                .bhpan_capabilities();
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let c = client.bhpan_capabilities();
             Ok(BridgeBhpanCapabilities {
                 direct_metadata: c.direct_metadata.into(),
                 fast_upload: c.fast_upload.into(),
@@ -158,18 +106,13 @@ impl BridgeClient {
     }
     pub async fn bhpan_login(&self) -> Result<(), BridgeError> {
         self.cancel_bhpan_transfers();
-        catch_panic(Box::pin(async {
-            let mut g = self.inner.lock().await;
-            let result = {
-                let client = g.as_mut().ok_or_else(|| disposed_error())?;
-                client
-                    .network_control()
-                    .run_read(c::ConnectionMode::Direct, false, client.bhpan_login())
-                    .await
-                    .map_err(error)
-            };
-            self.inner.clear_readers().await;
-            result
+        let client = self.current_client()?;
+        catch_panic(Box::pin(async move {
+            client
+                .network_control()
+                .run_read(c::ConnectionMode::Direct, false, client.bhpan_login())
+                .await
+                .map_err(error)
         }))
         .await
     }
@@ -177,12 +120,8 @@ impl BridgeClient {
         &self,
         query: BridgeBhpanQuery,
     ) -> Result<BridgeBhpanPage, BridgeError> {
-        catch_panic(async {
-            let mut g = self
-                .inner
-                .lane(crate::api::read_pool::PrimaryLane::Bhpan)
-                .await?;
-            let client = g.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let network = client.network_control();
             let p = network
                 .run_read(
@@ -229,12 +168,8 @@ impl BridgeClient {
         .await
     }
     pub async fn bhpan_size(&self, item: String) -> Result<BridgeBhpanSize, BridgeError> {
-        catch_panic(async {
-            let mut g = self
-                .inner
-                .lane(crate::api::read_pool::PrimaryLane::Bhpan)
-                .await?;
-            let client = g.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let s = client
                 .network_control()
                 .run_read(
@@ -257,12 +192,8 @@ impl BridgeClient {
         parent: String,
         name: String,
     ) -> Result<String, BridgeError> {
-        catch_panic(async {
-            let mut g = self
-                .inner
-                .lane(crate::api::read_pool::PrimaryLane::Bhpan)
-                .await?;
-            let client = g.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             client
                 .network_control()
                 .run_read(
@@ -279,21 +210,17 @@ impl BridgeClient {
         &self,
         item: Option<String>,
     ) -> Result<Vec<BridgeBhpanShare>, BridgeError> {
-        catch_panic(async {
-            let mut g = self
-                .inner
-                .lane(crate::api::read_pool::PrimaryLane::Bhpan)
-                .await?;
-            let c = g.as_mut().ok_or_else(|| disposed_error())?;
-            let network = c.network_control();
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let network = client.network_control();
             let s = network
                 .run_read(
                     c::ConnectionMode::Direct,
                     false,
                     Box::pin(async {
                         match item {
-                            Some(item) => c.bhpan_share_records(&item).await,
-                            None => c.bhpan_share_history().await,
+                            Some(item) => client.bhpan_share_records(&item).await,
+                            None => client.bhpan_share_history().await,
                         }
                     }),
                 )
@@ -304,12 +231,8 @@ impl BridgeClient {
         .await
     }
     pub async fn bhpan_share_link(&self, share: String) -> Result<String, BridgeError> {
-        catch_panic(Box::pin(async {
-            let mut g = self
-                .inner
-                .lane(crate::api::read_pool::PrimaryLane::Bhpan)
-                .await?;
-            let client = g.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(Box::pin(async move {
             client
                 .network_control()
                 .run_read(
@@ -322,70 +245,49 @@ impl BridgeClient {
         }))
         .await
     }
-    pub async fn bhpan_prepare(
+    /// 直接执行云盘写操作（新建目录、重命名、移动、复制、删除、还原、分享等），不经过两阶段意图或 `OutcomeUnknown` 包装。
+    pub async fn bhpan_write(
         &self,
         request: BridgeBhpanWrite,
-    ) -> Result<BridgeBhpanPrepared, BridgeError> {
-        catch_panic(async {
-            let mut g = self
-                .inner
-                .lane(crate::api::read_pool::PrimaryLane::Bhpan)
-                .await?;
-            let p = g
-                .as_mut()
-                .ok_or_else(|| disposed_error())?
-                .bhpan_prepare_write(request.try_into().map_err(error)?)
+    ) -> Result<BridgeBhpanReceipt, BridgeError> {
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let r = client
+                .bhpan_execute_write(request.try_into().map_err(error)?)
                 .await
                 .map_err(error)?;
-            Ok(BridgeBhpanPrepared {
-                handle: p.handle,
-                description: p.description,
-                route: p.route.into(),
-            })
-        })
-        .await
-    }
-    pub async fn bhpan_commit(&self, handle: String) -> Result<BridgeBhpanReceipt, BridgeError> {
-        let mut observation = None;
-        let result = AssertUnwindSafe(async {
-            let mut g = self
-                .inner
-                .lane(crate::api::read_pool::PrimaryLane::Bhpan)
-                .await?;
-            if self.is_disposed.load(std::sync::atomic::Ordering::Acquire) {
-                return Err(disposed_error());
-            }
-            let client = g.as_mut().ok_or_else(|| disposed_error())?;
-            observation = Some(client.observe_write_boundary());
-            let r = client.bhpan_commit_write(&handle).await.map_err(error)?;
             Ok(BridgeBhpanReceipt {
                 item: r.item.map(Into::into),
                 share: r.share.map(Into::into),
             })
         })
-        .catch_unwind()
-        .await;
-        match result {
-            Ok(result) => result,
-            Err(_) => Err(if observation.is_some_and(|o| o.may_have_been_sent()) {
-                error(c::UbaaError::outcome_unknown(
-                    "云盘操作结果待核对，请在原账号与路线刷新目标，不要重复提交",
-                ))
-            } else {
-                crate::api::client::panic_error()
-            }),
-        }
+        .await
     }
-    pub async fn bhpan_discard(&self, handle: String) -> Result<(), BridgeError> {
-        catch_panic(async {
-            let mut g = self
-                .inner
-                .lane(crate::api::read_pool::PrimaryLane::Bhpan)
-                .await?;
-            g.as_mut()
-                .ok_or_else(|| disposed_error())?
-                .bhpan_discard_write(&handle);
-            Ok(())
+    /// 直接上传文件到云盘（含分片上传与取消），不经过两阶段确认意图。
+    pub async fn bhpan_upload(
+        &self,
+        parent: String,
+        path: String,
+        name: String,
+        transfer: &BridgeBhpanTransfer,
+    ) -> Result<BridgeBhpanReceipt, BridgeError> {
+        let _guard = self.register_bhpan_transfer(transfer.control.clone())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let r = tokio::select! {
+                biased;
+                interruption = transfer.control.cancelled() => return Err(error(interruption)),
+                res = client.bhpan_upload_file(
+                    &parent,
+                    std::path::PathBuf::from(path),
+                    &name,
+                    transfer.control.clone(),
+                ) => res.map_err(error)?,
+            };
+            Ok(BridgeBhpanReceipt {
+                item: r.item.map(Into::into),
+                share: r.share.map(Into::into),
+            })
         })
         .await
     }

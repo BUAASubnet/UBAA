@@ -24,6 +24,14 @@ android_spec.loader.exec_module(android_runner)
 
 
 class CatalogTest(unittest.TestCase):
+    def test_默认桌面回归执行中断后的安全材料对账(self):
+        entries = catalog.validate(json.loads(catalog.MANIFEST.read_text())["tests"])
+        for platform in ("macos", "linux", "windows"):
+            with self.subTest(platform=platform):
+                selected = catalog.select(entries, "ci", platform)
+                self.assertIn("synthetic/cache/material_reconciliation_test.dart",
+                              [entry["path"] for entry in selected])
+
     def test_实际集成入口共用Bash及平台SDK执行文件(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

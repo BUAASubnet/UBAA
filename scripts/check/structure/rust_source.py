@@ -63,8 +63,18 @@ class Source:
             yield start, end
 
     def terminator(self, position):
+        angle = 0
         while position < len(self.tokens):
-            if self.tokens[position] in ('{', ';', '}', '='):
+            token = self.tokens[position]
+            if token == '<' and not (
+                position + 1 < len(self.tokens)
+                and self.tokens[position + 1] == '='
+                and self.offsets[position + 1] == self.offsets[position] + 1
+            ):
+                angle += 1
+            elif token == '>':
+                angle = max(0, angle - 1)
+            elif angle == 0 and token in ('{', ';', '}', '='):
                 return position
             position = self.pairs.get(position, position) + 1
         return position

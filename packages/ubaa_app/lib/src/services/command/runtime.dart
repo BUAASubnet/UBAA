@@ -1,18 +1,14 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart' show LoginInput, UserSummary;
 import 'package:ubaa_platform/shared_accounts.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../contracts/backend.dart';
-import '../../contracts/lifecycle.dart';
-import '../../contracts/recovery.dart';
-import '../../contracts/session_recovery.dart';
-import '../../bridge/auth/ibuaa_ticket.dart';
-import '../../bridge/auth/required_session.dart';
+
 import '../../bridge/contract_version.dart';
-import '../session_recovery.dart';
-import '../shared_consumer.dart';
+import '../../session/account_lifecycle.dart';
 
 /// 只有实际写入和刷新完成才确认输出块；原生负责停止阻塞的终端操作。
 abstract interface class CommandIO {
@@ -36,12 +32,21 @@ typedef CommandAppServiceContext = ({
   ({BridgeSharedAccount scope, String expectedUsername})? account,
 });
 
-typedef _CommandAccount = ({
-  _CommandBackend backend,
-  SecureLocalAccountStore accounts,
-  SharedAccountConsumer consumer,
-  RequiredSessionRecovery recovery,
-});
+enum _StopReason { deadline, cancelled, closed }
+
+final class _CommandInterrupted implements Exception {
+  const _CommandInterrupted(this.reason);
+  final _StopReason reason;
+}
+
+final class _BridgeIncompatibleException implements Exception {
+  const _BridgeIncompatibleException();
+}
+
+final class _LocalFailure implements Exception {
+  const _LocalFailure(this.failure);
+  final BridgeCommandFailure failure;
+}
 
 /// 命令只调度既有服务。参数、业务执行、错误信封和最终输出都保留在 Rust。
 final class CommandRuntime {
@@ -53,6 +58,7 @@ final class CommandRuntime {
     this.uploadAppService,
     Duration Function()? monotonicNow,
   }) : _monotonicNow = monotonicNow;
+
   final Duration Function()? _monotonicNow;
   final CommandIO io;
 
@@ -66,8 +72,8 @@ final class CommandRuntime {
     required int remainingMillis,
   })
   parse;
+
   BridgeCommand? _command;
-  final _cancellation = RecoveryCancellation();
   final _stopped = Completer<void>();
   bool _closed = false;
   bool _deadline = false;
@@ -75,8 +81,10 @@ final class CommandRuntime {
   bool _progressOutputFailed = false;
   static const _appServiceBudget = Duration(seconds: 2);
   Stopwatch? _sinceOutput;
+
   Future<void> get stopped => _stopped.future;
   int get stoppedExitCode => _deadline && !_local ? 5 : 7;
+
   void expire() {
     if (_closed || _stopped.isCompleted) return;
     _deadline = true;
@@ -86,29 +94,24 @@ final class CommandRuntime {
   void cancel() {
     if (_closed) return;
     _command?.cancel();
-    _cancellation.cancel();
     if (!_stopped.isCompleted) _stopped.complete();
   }
 
   Future<T> _wait<T>(Future<T> work) => Future.any([
     work,
     _stopped.future.then<T>(
-      (_) => throw RecoveryInterrupted(
-        _deadline ? RecoveryStopReason.deadline : RecoveryStopReason.cancelled,
+      (_) => throw _CommandInterrupted(
+        _deadline ? _StopReason.deadline : _StopReason.cancelled,
       ),
     ),
   ]);
 
-  BridgeCommandFailure _stopFailure(RecoveryStopReason reason) =>
-      switch (reason) {
-        RecoveryStopReason.deadline => BridgeCommandFailure.timeout,
-        RecoveryStopReason.cancelled =>
-          _deadline
-              ? BridgeCommandFailure.timeout
-              : BridgeCommandFailure.cancelled,
-        RecoveryStopReason.closed => BridgeCommandFailure.cancelled,
-        RecoveryStopReason.superseded => BridgeCommandFailure.authentication,
-      };
+  BridgeCommandFailure _stopFailure(_StopReason reason) => switch (reason) {
+    _StopReason.deadline => BridgeCommandFailure.timeout,
+    _StopReason.cancelled =>
+      _deadline ? BridgeCommandFailure.timeout : BridgeCommandFailure.cancelled,
+    _StopReason.closed => BridgeCommandFailure.cancelled,
+  };
 
   static const _maxBudget = Duration(minutes: 2);
 
@@ -129,7 +132,6 @@ final class CommandRuntime {
     final timer = Timer(remainingAfterParse, expire);
     if (remainingAfterParse <= Duration.zero) expire();
     _CommandBackend? backend;
-    SharedAccountConsumer? consumer;
     String? appServiceDirectory;
     try {
       final requirements = command.requirements();
@@ -144,37 +146,25 @@ final class CommandRuntime {
       );
       appServiceDirectory = environment.directory;
       final accounts = SecureLocalAccountStore(environment.materials);
-      if (!environment.materials.isAvailable)
+      if (!environment.materials.isAvailable) {
         return await _deliver(await command.fail(authentication: false));
+      }
       final snapshot = await _wait(accounts.capture());
-      final activeBackend = _CommandBackend(environment.directory, openClient);
-      backend = activeBackend;
-      final recovery = RequiredSessionRecovery(
-        backend: backend,
-        credentials: PlatformCredentialVault(
-          store: MaterialCredentialStore(environment.materials),
-        ),
-        rebuildBackend: activeBackend.rebuild,
-      );
-      consumer = SharedAccountConsumer(
-        backend: backend,
-        accounts: backend,
-        recovery: recovery,
+      backend = _CommandBackend(
+        environment.directory,
+        environment.materials,
+        openClient,
+        isStopped: () => _closed || _stopped.isCompleted,
       );
       return await _executeWithAccount(
         command,
         requirements,
-        (
-          backend: backend,
-          accounts: accounts,
-          consumer: consumer,
-          recovery: recovery,
-        ),
+        backend,
+        accounts,
         environment,
         snapshot,
-        remaining,
       );
-    } on RecoveryInterrupted catch (error) {
+    } on _CommandInterrupted catch (error) {
       return await _deliver(
         await command.failure(failure: _stopFailure(error.reason)),
       );
@@ -182,8 +172,8 @@ final class CommandRuntime {
       return await _deliver(await command.fail(authentication: true));
     } on _LocalFailure catch (error) {
       return await _deliver(await command.failure(failure: error.failure));
-    } on InitializationException catch (error) {
-      return await _initializationFailed(command, error);
+    } on _BridgeIncompatibleException {
+      return await _initializationFailed(command);
     } on BridgeError catch (error) {
       return await _deliver(
         await command.failure(
@@ -201,39 +191,29 @@ final class CommandRuntime {
     } finally {
       _closed = true;
       timer.cancel();
-      await _finish(backend, consumer, appServiceDirectory, remaining);
+      await _finish(backend, appServiceDirectory, remaining);
     }
   }
 
-  Future<int> _initializationFailed(
-    BridgeCommand command,
-    InitializationException error,
-  ) async {
-    if (error.failure == InitializationFailure.bridgeIncompatible) {
-      try {
-        await _wait(
-          io.writeStderr(
-            utf8.encode('命令宿主与原生 Bridge 的合同版本不一致，请使用同一命令包中的原生库。\n'),
-          ),
-        );
-      } on Object {
-        cancel();
-        return stoppedExitCode;
-      }
+  Future<int> _initializationFailed(BridgeCommand command) async {
+    try {
+      await _wait(
+        io.writeStderr(utf8.encode('命令宿主与原生 Bridge 的合同版本不一致，请使用同一命令包中的原生库。\n')),
+      );
+    } on Object {
+      cancel();
+      return stoppedExitCode;
     }
     return await _deliver(await command.fail(authentication: false));
   }
 
   Future<void> _finish(
     _CommandBackend? backend,
-    SharedAccountConsumer? consumer,
     String? appServiceDirectory,
     Duration Function() remaining,
   ) async {
     final appServiceAccount = backend?.appServiceAccount;
-    if (consumer != null) {
-      await consumer.close(grace: const Duration(seconds: 1));
-    } else if (backend != null) {
+    if (backend != null) {
       await backend.dispose().timeout(
         const Duration(seconds: 1),
         onTimeout: () {},
@@ -259,8 +239,9 @@ final class CommandRuntime {
     while (true) {
       final request = await _wait(command.inputRequest(input: input, eof: eof));
       if (request.kind == BridgeCommandInputKind.ready) break;
-      if (request.prompt.isNotEmpty)
+      if (request.prompt.isNotEmpty) {
         await _wait(io.writeStderr(utf8.encode(request.prompt)));
+      }
       if (request.kind == BridgeCommandInputKind.body) {
         input = List<int>.of(await _wait(io.readBody()));
         eof = true;
@@ -282,21 +263,13 @@ final class CommandRuntime {
   Future<int> _executeWithAccount(
     BridgeCommand command,
     BridgeCommandRequirements requirements,
-    _CommandAccount account,
+    _CommandBackend backend,
+    SecureLocalAccountStore accounts,
     CommandMaterials environment,
     LocalAccountSnapshot? snapshot,
-    Duration Function() remaining,
   ) async {
-    final (:backend, :accounts, :consumer, recovery: _) = account;
     if (requirements.auth == BridgeCommandAuth.login) {
-      return await _login(
-        command,
-        backend,
-        accounts,
-        consumer,
-        environment.materials,
-        snapshot,
-      );
+      return await _login(command, backend, accounts, snapshot);
     }
     if (requirements.auth == BridgeCommandAuth.status &&
         snapshot?.state.account == null) {
@@ -306,21 +279,19 @@ final class CommandRuntime {
       return await _deliver(attempt.result);
     }
     if (requirements.auth == BridgeCommandAuth.logout) {
-      return await _logout(
-        command,
-        backend,
-        accounts,
-        environment.materials,
-        snapshot,
-      );
+      return await _logout(command, backend, accounts, snapshot);
     }
-    if (snapshot == null || snapshot.state.account == null)
+    if (snapshot == null || snapshot.state.account == null) {
       return await _deliver(await command.fail(authentication: true));
+    }
     if (!snapshot.state.canRestore &&
         requirements.class_ != BridgeCommandClass.local &&
-        requirements.auth != BridgeCommandAuth.status)
+        requirements.auth != BridgeCommandAuth.status) {
       return await _deliver(await command.fail(authentication: true));
-    await _wait(consumer.bind(accounts, snapshot, requireRestore: false));
+    }
+    await _wait(
+      backend.bindSnapshot(accounts, snapshot, requireRestore: false),
+    );
     if (requirements.class_ == BridgeCommandClass.local) {
       return await _executeLocalAgenda(
         command,
@@ -341,16 +312,16 @@ final class CommandRuntime {
           configDir: environment.directory,
         ),
       );
+      backend.confirmAppServiceAccount();
       return await _deliver(result);
     }
 
     return await _executeOnline(
       command,
       requirements,
-      account,
+      backend,
+      accounts,
       client,
-      snapshot,
-      remaining,
     );
   }
 
@@ -361,80 +332,116 @@ final class CommandRuntime {
     SecureLocalAccountStore accounts,
   ) async {
     final agenda = await _wait(backend.openAgenda());
-    BridgeOfflineCache? cache;
-    if (requirements.schoolCache)
-      cache = await _wait(backend.openCache(accounts));
-    final result = await _wait(
-      cache == null
-          ? command.executeAgenda(agenda: agenda, scope: backend.native!)
-          : command.executeCachedAgenda(
-              agenda: agenda,
-              cache: cache,
-              scope: backend.native!,
-            ),
+    if (!requirements.schoolCache) {
+      final result = await _wait(
+        command.executeAgenda(agenda: agenda, scope: backend.native!),
+      );
+      return await _deliver(result);
+    }
+    final account = backend.binding!.account;
+    final key = await _wait(
+      _readCacheKey(
+        backend.directory,
+        accounts,
+        account,
+        requireExisting: true,
+      ),
     );
-    return await _deliver(result);
+    BridgeClient? client;
+    try {
+      final opened = BridgeClient.openAccount(
+        configDir: backend.directory,
+        accountId: account.id,
+        expectedIdentity: account.username,
+        cacheKey: key!,
+      );
+      client = opened.client;
+      final result = await _wait(
+        command.executeAgenda(
+          agenda: agenda,
+          scope: backend.native!,
+          client: client,
+        ),
+      );
+      return await _deliver(result);
+    } on BridgeInitializationError catch (error) {
+      throw _LocalFailure(_mapInitFailure(error));
+    } on BridgeError catch (error) {
+      throw _LocalFailure(
+        error.code == BridgeErrorCode.cacheIdentityMismatch
+            ? BridgeCommandFailure.authentication
+            : _mapCacheFailure(error.cacheFailure),
+      );
+    } finally {
+      key?.fillRange(0, key.length, 0);
+      await client?.dispose();
+    }
   }
+
+  AccountLifecycle _lifecycle(
+    _CommandBackend backend,
+    SecureLocalAccountStore accounts,
+  ) => AccountLifecycle(
+    directory: backend.directory,
+    store: accounts,
+    vault: PlatformCredentialVault(
+      store: MaterialCredentialStore(accounts.materials),
+    ),
+    useNativeAgenda: true,
+  );
 
   Future<int> _login(
     BridgeCommand command,
     _CommandBackend backend,
     SecureLocalAccountStore accounts,
-    SharedAccountConsumer consumer,
-    SecureMaterialStore materials,
     LocalAccountSnapshot? snapshot,
   ) async {
     final client = await _wait(backend.ensureClient());
     await _wait(client.releaseSharedAccountForLogin());
-    if (snapshot?.state.account != null) {
-      final revoked = await _wait(accounts.revokeBinding(snapshot!));
-      await _wait(backend.releaseSharedAccount(revoked));
-      snapshot = revoked.snapshot;
-    } else {
-      snapshot = await _wait(
-        materials.coordinate(() async {
-          final current = await accounts.capture();
-          if (snapshot == null
-              ? current != null
-              : !await accounts.validate(snapshot!, requireRestore: false))
-            throw const LocalAccountConflict();
-          await accounts.signOut();
-          return accounts.capture();
-        }),
-      );
-    }
     final attempt = await _wait(client.executeCommand(command: command));
     try {
       final identity = await _wait(client.takeCommandLoginIdentity());
-      await _wait(
-        materials.coordinate(() async {
-          if (snapshot == null ||
-              !await accounts.validate(snapshot!, requireRestore: false))
-            throw const LocalAccountConflict();
-          final username = await client.commandLoginUsername(
-            identity: identity,
-          );
-          await accounts.retain(username, retainSession: true);
-          final retained = (await accounts.capture())!;
-          try {
-            await client.consumeCommandLoginIdentity(identity: identity);
-          } on Object {
-            await accounts.revokeIfCurrent(retained);
-            rethrow;
-          }
-          snapshot = retained;
-        }),
-      );
+      try {
+        final username = await _wait(
+          client.commandLoginUsername(identity: identity),
+        );
+        await _wait(
+          _lifecycle(backend, accounts).completeLoginAndActivate(
+            LoginInput(
+              username: username,
+              password: '',
+              rememberPassword: true,
+            ),
+            UserSummary(username: username),
+            (activation) async {
+              final (:account, :key, :binding) = activation;
+              final native = await captureNativeAccount(binding!);
+              try {
+                await client.activateAccountShared(
+                  accountId: account.id,
+                  expectedIdentity: account.username,
+                  cacheKey: key,
+                  scope: native,
+                );
+              } finally {
+                native.dispose();
+              }
+              await backend.bindSnapshot(accounts, binding.snapshot);
+              backend.confirmAppServiceAccount();
+            },
+            previous: snapshot,
+            confirmIdentity: () =>
+                client.consumeCommandLoginIdentity(identity: identity),
+          ),
+        );
+      } finally {
+        identity.dispose();
+      }
     } on BridgeError {
-      // 学校认证结果由原聚合信封交付；缺少登记身份时不能建立本机映射。
       final succeeded = await attempt.result.authenticationSucceeded();
       return await _deliver(
         succeeded ? await attempt.result.registrationFailed() : attempt.result,
       );
-    }
-    if (snapshot != null) {
-      await _wait(consumer.bind(accounts, snapshot!, requireRestore: false));
-      backend.confirmAppServiceAccount();
     }
     return await _deliver(await attempt.result.registrationSucceeded());
   }
@@ -443,175 +450,177 @@ final class CommandRuntime {
     BridgeCommand command,
     _CommandBackend backend,
     SecureLocalAccountStore accounts,
-    SecureMaterialStore materials,
     LocalAccountSnapshot? snapshot,
   ) async {
-    if (snapshot == null) {
-      snapshot = await _wait(
-        materials.coordinate(() async {
-          if (await accounts.capture() != null)
-            throw const LocalAccountConflict();
-          await accounts.signOut();
-          return accounts.capture();
-        }),
-      );
-    }
-    final client = await _wait(backend.ensureClient());
-    final revoked = await _wait(accounts.revokeBinding(snapshot!));
-    final ticket = await _wait(
-      BridgeSharedAccount.capture(
-        directory: revoked.directory,
-        generation: BigInt.from(revoked.generation),
-        retainSession: revoked.snapshot.state.canRestore,
+    BridgeCommandAttempt? attempt;
+    await _wait(
+      _lifecycle(backend, accounts).logoutAccount(
+        account: snapshot?.state.account,
+        snapshot: snapshot,
+        clearAccount: false,
+        logout: (revoked) async {
+          final client = await backend.ensureClient();
+          final ticket = await captureNativeAccount(revoked!);
+          try {
+            if (revoked.snapshot.state.account != null) {
+              await _attachCacheForLogout(client, backend, revoked, ticket);
+            }
+            attempt = await client.executeCommandLogout(
+              command: command,
+              scope: ticket,
+            );
+          } finally {
+            ticket.dispose();
+          }
+        },
       ),
     );
-    final attempt = await _wait(
-      client.executeCommandLogout(command: command, scope: ticket),
-    );
-    return await _deliver(attempt.result);
+    if (attempt case final result?) return _deliver(result.result);
+    throw const LocalAccountConflict();
+  }
+
+  Future<void> _attachCacheForLogout(
+    BridgeClient client,
+    _CommandBackend backend,
+    SharedAccountBinding revoked,
+    BridgeSharedAccount ticket,
+  ) async {
+    final account = revoked.account;
+    if (!await File(
+      '${backend.directory}/business-cache/${account.id}.sqlite',
+    ).exists())
+      return;
+    final key = await revoked.accounts.cacheKey(account);
+    try {
+      await client.bindSharedAccount(
+        scope: ticket,
+        expectedDiagnosticsUsername: account.username,
+      );
+      await client.attachAccountCache(
+        accountId: account.id,
+        expectedIdentity: account.username,
+        cacheKey: key,
+      );
+    } on BridgeError catch (error) {
+      if (error.cacheFailure != BridgeCacheFailure.inactive) rethrow;
+    } finally {
+      key.fillRange(0, key.length, 0);
+    }
   }
 
   Future<int> _executeOnline(
     BridgeCommand command,
     BridgeCommandRequirements requirements,
-    _CommandAccount account,
+    _CommandBackend backend,
+    SecureLocalAccountStore accounts,
     BridgeClient client,
-    LocalAccountSnapshot snapshot,
-    Duration Function() remaining,
   ) async {
-    final (:backend, :accounts, :consumer, :recovery) = account;
-    Future<void> restore(BridgeRecoveryFeature target) => _restoreSession(
-      backend,
-      client,
-      accounts,
-      snapshot,
-      recovery,
-      target,
-      remaining,
-    );
-
-    if (requirements.class_ == BridgeCommandClass.schoolWrite) {
-      try {
-        await restore(requirements.recoveryTarget!);
-        await _wait(consumer.bind(accounts, backend.binding!.snapshot));
-      } on RecoveryInterrupted catch (error) {
-        return await _deliver(
-          await command.failure(failure: _stopFailure(error.reason)),
-        );
-      } on BackendException catch (error) {
-        return await _deliver(
-          await command.failure(failure: _recoveryFailure(error)),
-        );
-      }
+    final binding = backend.binding!;
+    final isWrite = requirements.class_ == BridgeCommandClass.schoolWrite;
+    if (isWrite) {
+      await _wait(binding.validate());
     }
-
-    var onlineCache = await _openOnlineCache(
-      backend,
-      accounts,
-      required: requirements.class_ == BridgeCommandClass.schoolWrite,
+    final account = binding.account;
+    final key = await _wait(
+      _readCacheKey(
+        backend.directory,
+        accounts,
+        account,
+        requireExisting: false,
+        required: isWrite,
+      ),
     );
-    Future<BridgeCommandAttempt> execute(BridgeClient current) {
-      final work = onlineCache == null
-          ? current.executeCommand(
-              command: command,
-              expectedIdentity: backend.binding!.account.username,
-            )
-          : current.executeCachedCommand(
-              command: command,
-              expectedIdentity: backend.binding!.account.username,
-              cache: onlineCache,
-            );
+    Future<BridgeCommandAttempt> runCommand() {
+      final work = client.executeCommand(
+        command: command,
+        expectedIdentity: account.username,
+      );
       return requirements.hasTransfer
           ? _withTransferProgress(command, work)
           : work;
     }
 
-    BridgeCommandAttempt attempt;
-    if (requirements.class_ == BridgeCommandClass.schoolWrite) {
-      attempt = await _wait(
-        consumer.schoolWrite(() async => execute(await backend.ensureClient())),
-      );
-    } else {
-      attempt = await _wait(execute(client));
-    }
-    if (requirements.class_ == BridgeCommandClass.readonly &&
-        attempt.recoveryTarget != null) {
-      try {
-        await restore(attempt.recoveryTarget!);
-        onlineCache = null;
-        onlineCache = await _openOnlineCache(
-          backend,
-          accounts,
-          required: false,
-        );
-        attempt = await _wait(execute(await backend.ensureClient()));
-      } on RecoveryInterrupted catch (error) {
-        return await _deliver(
-          await command.failure(failure: _stopFailure(error.reason)),
-        );
-      } on LocalAccountConflict {
-        return await _deliver(await command.fail(authentication: true));
-      } on BackendException catch (error) {
-        return await _deliver(
-          await attempt.result.recoveryFailed(failure: _recoveryFailure(error)),
-        );
-      }
-    }
-    await _wait(backend.binding!.validate());
-    return await _deliver(attempt.result);
-  }
-
-  Future<BridgeOfflineCache?> _openOnlineCache(
-    _CommandBackend backend,
-    SecureLocalAccountStore accounts, {
-    required bool required,
-  }) async {
     try {
-      return await _wait(backend.openCache(accounts, requireExisting: false));
-    } on _LocalFailure {
-      if (required) rethrow;
-    } on BridgeError {
-      if (required) rethrow;
+      if (key != null) {
+        try {
+          await _wait(
+            client.attachAccountCache(
+              accountId: account.id,
+              expectedIdentity: account.username,
+              cacheKey: key,
+            ),
+          );
+        } on BridgeError catch (error) {
+          if (isWrite ||
+              error.code == BridgeErrorCode.cacheIdentityMismatch ||
+              error.cacheFailure == BridgeCacheFailure.inactive ||
+              error.cacheFailure == BridgeCacheFailure.superseded) {
+            rethrow;
+          }
+        }
+      }
+      final attempt = await _wait(runCommand());
+      if (isWrite) {
+        backend.confirmAppServiceAccount();
+      }
+      await _wait(binding.validate());
+      return await _deliver(attempt.result);
+    } on BridgeError catch (error) {
+      if (error.code == BridgeErrorCode.cacheIdentityMismatch) {
+        throw const _LocalFailure(BridgeCommandFailure.authentication);
+      }
+      if (error.cacheFailure != null) {
+        throw _LocalFailure(_mapCacheFailure(error.cacheFailure));
+      }
+      rethrow;
+    } finally {
+      key?.fillRange(0, key.length, 0);
     }
-    return null;
   }
 
-  Future<void> _restoreSession(
-    _CommandBackend backend,
-    BridgeClient client,
+  Future<Uint8List?> _readCacheKey(
+    String directory,
     SecureLocalAccountStore accounts,
-    LocalAccountSnapshot snapshot,
-    RequiredSessionRecovery recovery,
-    BridgeRecoveryFeature target,
-    Duration Function() remaining,
-  ) async {
-    final settings = await _wait(client.routeSettings());
-    final scope = await _wait(
-      RecoveryScope.capture(
-        accounts: accounts,
-        snapshot: snapshot,
-        routeGeneration: 1,
-        backendGeneration: 1,
-        credentialGeneration: 1,
-        routePolicy: switch (settings.defaultPolicy) {
-          BridgeRoutePolicy.auto => RoutePolicy.auto,
-          BridgeRoutePolicy.direct => RoutePolicy.direct,
-          BridgeRoutePolicy.webVpn => RoutePolicy.webvpn,
-        },
-        allowAutomaticLogin: true,
-        isCurrent: () => !_closed && !_stopped.isCompleted,
-      ),
-    );
-    final recovered = await _wait(
-      recovery.ensureTargetSession(
-        target: _target(target),
-        scope: scope,
-        deadline: DateTime.now().add(remaining()),
-        cancellation: _cancellation,
-      ),
-    );
-    await _wait((recovered.scope ?? scope).validatePersistent());
-    backend.confirmAppServiceAccount();
+    LocalAccount account, {
+    required bool requireExisting,
+    bool required = true,
+  }) async {
+    if (requireExisting &&
+        !await File(
+          '$directory/business-cache/${account.id}.sqlite',
+        ).exists()) {
+      throw const _LocalFailure(BridgeCommandFailure.cacheMissing);
+    }
+    try {
+      return await accounts.cacheKey(account);
+    } on SecureMaterialException {
+      if (required) {
+        throw const _LocalFailure(BridgeCommandFailure.cacheKeyMissing);
+      }
+      return null;
+    }
+  }
+
+  BridgeCommandFailure _mapInitFailure(BridgeInitializationError error) {
+    if (error.code == BridgeErrorCode.cacheIdentityMismatch ||
+        error.failure == BridgeInitializationFailure.session) {
+      return BridgeCommandFailure.authentication;
+    }
+    return BridgeCommandFailure.cacheCorrupt;
+  }
+
+  BridgeCommandFailure _mapCacheFailure(BridgeCacheFailure? failure) {
+    if (failure == null) return BridgeCommandFailure.storage;
+    return switch (failure) {
+      BridgeCacheFailure.corrupt || BridgeCacheFailure.unsupportedVersion =>
+        BridgeCommandFailure.cacheCorrupt,
+      BridgeCacheFailure.inactive ||
+      BridgeCacheFailure.superseded => BridgeCommandFailure.authentication,
+      BridgeCacheFailure.unavailable ||
+      BridgeCacheFailure.invalidInput ||
+      BridgeCacheFailure.capacity ||
+      BridgeCacheFailure.busy => BridgeCommandFailure.storage,
+    };
   }
 
   Future<void> _uploadAfterOutput(
@@ -654,7 +663,7 @@ final class CommandRuntime {
             await _wait(io.writeStderr(utf8.encode(line)));
           }
         }
-      } on RecoveryInterrupted {
+      } on _CommandInterrupted {
         // 原命令保留首次取消或期限原因。
       } on Object {
         _progressOutputFailed = true;
@@ -703,45 +712,26 @@ final class CommandRuntime {
   }
 }
 
-RecoveryTarget _target(BridgeRecoveryFeature value) => switch (value) {
-  BridgeRecoveryFeature.libBook => RecoveryTarget.libbook,
-  BridgeRecoveryFeature.library_ => RecoveryTarget.library,
-  _ => RecoveryTarget.values.byName(value.name),
-};
-BridgeCommandFailure _recoveryFailure(
-  BackendException error,
-) => switch (error.code) {
-  UbaaErrorCode.authenticationRequired => BridgeCommandFailure.authentication,
-  UbaaErrorCode.updateRequired => BridgeCommandFailure.updateRequired,
-  UbaaErrorCode.invalidCredentials => BridgeCommandFailure.invalidCredentials,
-  UbaaErrorCode.permissionDenied => BridgeCommandFailure.permissionDenied,
-  UbaaErrorCode.networkError ||
-  UbaaErrorCode.upstreamUnavailable ||
-  UbaaErrorCode.businessUnavailable => BridgeCommandFailure.network,
-  UbaaErrorCode.timeout => BridgeCommandFailure.timeout,
-  UbaaErrorCode.upstreamChanged ||
-  UbaaErrorCode.parseError => BridgeCommandFailure.upstreamChanged,
-  _ => BridgeCommandFailure.storage,
-};
+final class _CommandBackend {
+  _CommandBackend(
+    this.directory,
+    this.materials,
+    this.open, {
+    required this.isStopped,
+  });
 
-final class _LocalFailure implements Exception {
-  const _LocalFailure(this.failure);
-  final BridgeCommandFailure failure;
-}
-
-final class _CommandBackend
-    implements
-        ControlledRequiredTargetSessionBackend,
-        SharedAccountBackend,
-        SharedAccountReleaseBackend,
-        BackendLifecycle {
-  _CommandBackend(this.directory, this.open);
   final String directory;
+  final SecureMaterialStore materials;
   final Future<BridgeClient> Function({required String configDir}) open;
+  final bool Function() isStopped;
+
   BridgeClient? _client;
+  StreamSubscription<BridgeEvent>? _events;
   BridgeSharedAccount? native;
   SharedAccountBinding? binding;
   ({BridgeSharedAccount scope, String expectedUsername})? appServiceAccount;
+  BridgeAgendaStore? _agenda;
+  bool closed = false;
 
   void confirmAppServiceAccount() {
     if ((native, binding) case (final scope?, final confirmed?)) {
@@ -752,22 +742,17 @@ final class _CommandBackend
     }
   }
 
-  BridgeAgendaStore? _agenda;
-  BridgeOfflineCache? _cache;
-  bool closed = false;
   Future<BridgeClient> ensureClient() async {
-    if (closed) throw const RecoveryInterrupted(RecoveryStopReason.closed);
+    if (closed) throw const _CommandInterrupted(_StopReason.closed);
     if (_client == null) {
       final client = await open(configDir: directory);
       if (closed) {
         await client.dispose();
-        throw const RecoveryInterrupted(RecoveryStopReason.closed);
+        throw const _CommandInterrupted(_StopReason.closed);
       }
       if (!isCurrentBridgeContractVersion(client.contractVersion())) {
         await disposeIncompatibleBridgeClient(client);
-        throw const InitializationException(
-          InitializationFailure.bridgeIncompatible,
-        );
+        throw const _BridgeIncompatibleException();
       }
       try {
         if ((native, binding) case (final scope?, final account?)) {
@@ -779,12 +764,54 @@ final class _CommandBackend
         rethrow;
       }
       _client = client;
+      _events = client.subscribeEvents().listen((event) {
+        if (event.kind == BridgeEventKind.requestL0BCredential) {
+          final requestId = event.requestId;
+          if (requestId != null) {
+            unawaited(_handleL0bCredential(client, requestId));
+          }
+        }
+      });
     }
     return _client!;
   }
 
+  Future<void> _handleL0bCredential(
+    BridgeClient client,
+    String requestId,
+  ) async {
+    if (closed || isStopped()) return;
+    final snapshot = binding?.snapshot;
+    if (snapshot == null) {
+      try {
+        client.declineL0BCredential(requestId: requestId);
+      } on Object {}
+      return;
+    }
+    try {
+      final credential = await MaterialCredentialStore(
+        materials,
+      ).readForRestore(snapshot);
+      if (closed || isStopped()) return;
+      if (credential != null && credential.isUsable) {
+        client.supplyL0BCredential(
+          requestId: requestId,
+          password: credential.password,
+        );
+      } else {
+        client.declineL0BCredential(requestId: requestId);
+      }
+    } on Object {
+      if (!closed && !isStopped()) {
+        try {
+          client.declineL0BCredential(requestId: requestId);
+        } on Object {}
+      }
+    }
+  }
+
   void _checkOpen() {
-    if (closed) throw const RecoveryInterrupted(RecoveryStopReason.closed);
+    if (closed) throw const _CommandInterrupted(_StopReason.closed);
   }
 
   Future<void> _bindClient(
@@ -798,37 +825,60 @@ final class _CommandBackend
       scope: scope,
       expectedDiagnosticsUsername: value.account.username,
     );
-    await bridgeBindIbuaaTicketKey(client, value, checkOpen: _checkOpen);
+    await _bindIbuaaTicketKey(client, value);
   }
 
-  @override
-  Future<void> bindSharedAccount(SharedAccountBinding value) async {
+  Future<void> _bindIbuaaTicketKey(
+    BridgeClient client,
+    SharedAccountBinding value,
+  ) async {
+    await value.validate();
+    _checkOpen();
+    Uint8List? key;
+    try {
+      try {
+        key = await value.accounts.cacheKey(value.account);
+      } on Object {
+        key = null;
+      }
+      await value.validate();
+      _checkOpen();
+      await client.bindIbuaaTicketKey(
+        accountId: key == null ? null : value.account.username,
+        key: key,
+      );
+    } finally {
+      key?.fillRange(0, key.length, 0);
+    }
+  }
+
+  Future<void> bindSnapshot(
+    SecureLocalAccountStore store,
+    LocalAccountSnapshot snapshot, {
+    bool requireRestore = true,
+  }) async {
+    final value = await store.bindSnapshot(
+      snapshot,
+      requireRestore: requireRestore,
+    );
     await value.validate();
     final captured = await BridgeSharedAccount.capture(
       directory: value.directory,
       generation: BigInt.from(value.generation),
       retainSession: value.snapshot.state.canRestore,
     );
-    if (closed) throw const RecoveryInterrupted(RecoveryStopReason.closed);
+    if (closed) {
+      captured.dispose();
+      throw const _CommandInterrupted(_StopReason.closed);
+    }
     if (_client case final client?) {
       await _bindClient(client, captured, value);
     }
     await value.validate();
     if (binding?.generation != value.generation) appServiceAccount = null;
+    native?.dispose();
     native = captured;
     binding = value;
-  }
-
-  @override
-  Future<void> releaseSharedAccount(SharedAccountBinding revoked) async {
-    final previous = binding;
-    await bridgeReleaseRevokedAccount(await ensureClient(), revoked);
-    if (identical(binding, previous)) {
-      binding = null;
-      native?.dispose();
-      native = null;
-      appServiceAccount = null;
-    }
   }
 
   Future<BridgeAgendaStore> openAgenda() async {
@@ -840,94 +890,14 @@ final class _CommandBackend
     );
   }
 
-  Future<BridgeOfflineCache> openCache(
-    SecureLocalAccountStore accounts, {
-    bool requireExisting = true,
-  }) async {
-    final account = binding!.account;
-    if (requireExisting &&
-        !await File('$directory/business-cache/${account.id}.sqlite').exists())
-      throw const _LocalFailure(BridgeCommandFailure.cacheMissing);
-    final List<int> key;
-    try {
-      key = await accounts.cacheKey(account);
-    } on SecureMaterialException {
-      throw const _LocalFailure(BridgeCommandFailure.cacheKeyMissing);
-    }
-    try {
-      return _cache ??= await BridgeOfflineCache.openShared(
-        configDir: directory,
-        accountId: account.id,
-        expectedIdentity: account.username,
-        key: key,
-        scope: native!,
-      );
-    } on BridgeError catch (error) {
-      throw _LocalFailure(switch (error.cacheFailure) {
-        BridgeCacheFailure.corrupt || BridgeCacheFailure.unsupportedVersion =>
-          BridgeCommandFailure.cacheCorrupt,
-        BridgeCacheFailure.inactive ||
-        BridgeCacheFailure.superseded => BridgeCommandFailure.authentication,
-        _ => BridgeCommandFailure.storage,
-      });
-    } finally {
-      key.fillRange(0, key.length, 0);
-    }
-  }
-
-  Future<RequiredSessionBackend> rebuild(RecoveryScope scope) async {
-    await scope.validatePersistent();
-    final old = _client;
-    _client = null;
-    if (_cache != null) {
-      await _cache!.close();
-      _cache = null;
-    }
-    if (old != null) await old.dispose();
-    final value = await scope.sharedBinding();
-    if (value == null)
-      throw const RecoveryInterrupted(RecoveryStopReason.superseded);
-    await bindSharedAccount(value);
-    await ensureClient();
-    await scope.validatePersistent();
-    return this;
-  }
-
-  BridgeRequiredSessionBackend get _recovery =>
-      BridgeRequiredSessionBackend(_client!);
-  @override
-  RequiredRecoveryOperation startTargetRecovery(
-    RecoveryTarget target,
-    Duration limit,
-  ) => _recovery.startTargetRecovery(target, limit);
-  @override
-  RequiredRecoveryOperation startRequiredRecovery(
-    FeatureId feature,
-    Duration limit,
-  ) => _recovery.startRequiredRecovery(feature, limit);
-  @override
-  RequiredRecoveryOperation startRequiredLogin(
-    ConnectionMode route,
-    LoginInput input,
-    Duration limit,
-  ) => _recovery.startRequiredLogin(route, input, limit);
-  @override
-  Future<RecoveredRouteSession> recoverTargetSession(RecoveryTarget target) =>
-      _recovery.recoverTargetSession(target);
-  @override
-  Future<RecoveredRouteSession> recoverRequiredSession(FeatureId feature) =>
-      _recovery.recoverRequiredSession(feature);
-  @override
-  Future<RecoveredRouteSession> loginRequiredRoute(
-    ConnectionMode route,
-    LoginInput input,
-  ) => _recovery.loginRequiredRoute(route, input);
-  @override
   Future<void> dispose() async {
     if (closed) return;
     closed = true;
-    if (_cache != null) await _cache!.close();
+    await _events?.cancel();
+    _events = null;
     _agenda?.dispose();
+    native?.dispose();
+    native = null;
     if (_client != null) await _client!.dispose();
   }
 }

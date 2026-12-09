@@ -264,7 +264,7 @@ fn eviction_of_old_readonly_data_keeps_agenda() {
         },
     };
     let ticket = cache.begin_read(old.clone()).unwrap();
-    cache
+    let _ = cache
         .publish(
             &ticket,
             CachePayload::Today(vec![TodayClass {
@@ -284,7 +284,7 @@ fn eviction_of_old_readonly_data_keeps_agenda() {
         },
     };
     let ticket = cache.begin_read(current).unwrap();
-    cache
+    let _ = cache
         .publish(
             &ticket,
             CachePayload::Today(Vec::new()),

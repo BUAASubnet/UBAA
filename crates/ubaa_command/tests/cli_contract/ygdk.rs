@@ -6,9 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use clap::Parser;
 use serde_json::{Value, json};
 use ubaa_command::{CLI_JSON_SCHEMA_VERSION, Cli};
-use ubaa_core::facade::{
-    ActionEligibility, ConnectionMode, YgdkOverview, YgdkRecord, YgdkRecordsPage,
-};
+use ubaa_core::facade::{ActionEligibility, YgdkOverview, YgdkRecord, YgdkRecordsPage};
 
 use crate::common::{FakeRoutedBackend, YgdkSubmitFixtureResult, assert_cli_schema};
 
@@ -188,7 +186,6 @@ fn cli_阳光打卡合同接受当前_schema并拒绝旧v9() {
         "ok": true,
         "data": {"success": true, "message": "阳光打卡已提交", "recordId": 77},
         "meta": {
-            "routePolicy": "direct",
             "networkState": "unknown",
             "initialRoute": "direct",
             "resolvedRoute": "direct",
@@ -456,16 +453,6 @@ async fn 阳光打卡提交构造typed请求且仅输出固定安全收据() {
     assert_eq!(value["meta"]["feature"], "ygdk");
     assert_eq!(value["meta"]["resolvedRoute"], "direct");
     assert_eq!(backend.ygdk_submit_calls, 1);
-    assert_eq!(backend.ygdk_readback_overview_calls, 1);
-    assert_eq!(
-        backend.ygdk_readback_overview_routes,
-        vec![ConnectionMode::Direct]
-    );
-    assert_eq!(backend.ygdk_readback_records_calls, 1);
-    assert_eq!(
-        backend.ygdk_readback_records_requests,
-        vec![(ConnectionMode::Direct, 1, 20)]
-    );
     let request = backend
         .ygdk_last_submit_request
         .as_ref()
@@ -513,8 +500,6 @@ async fn 阳光打卡成功收据丢弃非正record_id而不泄露原始结果()
     assert_cli_schema(&value);
     assert_eq!(value["data"]["recordId"], Value::Null);
     assert_eq!(backend.ygdk_submit_calls, 1);
-    assert_eq!(backend.ygdk_readback_overview_calls, 1);
-    assert_eq!(backend.ygdk_readback_records_calls, 1);
     assert_eq!(stderr.len(), 0);
 }
 
@@ -558,109 +543,7 @@ async fn 阳光打卡不可信false与上游变化均固定安全失败且不重
 }
 
 #[tokio::test]
-async fn 阳光打卡outcome_unknown退出5且提示双刷新并只调用一次() {
-    let photo = TestPhoto::new("safe.jpg", b"safe-photo");
-    let cli = Cli::try_parse_from(submit_arguments(
-        photo.path(),
-        11,
-        22,
-        "2026-04-01 08:00",
-        "2026-04-01 09:00",
-    ))
-    .unwrap();
-    let mut backend = FakeRoutedBackend {
-        ygdk_submit_result: YgdkSubmitFixtureResult::OutcomeUnknown,
-        ..FakeRoutedBackend::default()
-    };
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-
-    let exit = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
-    let value: Value = serde_json::from_slice(&stdout).unwrap();
-    let serialized = String::from_utf8(stdout).unwrap();
-
-    assert_eq!(exit, 5);
-    assert_cli_schema(&value);
-    assert_eq!(value["error"]["code"], "outcome_unknown");
-    assert_eq!(
-        value["error"]["message"],
-        "阳光打卡提交结果未知，请刷新概览与记录核对后再操作"
-    );
-    assert_eq!(value["error"]["retryable"], false);
-    assert_eq!(backend.ygdk_submit_calls, 1);
-    assert_eq!(backend.ygdk_readback_overview_calls, 1);
-    assert_eq!(
-        backend.ygdk_readback_overview_routes,
-        vec![ConnectionMode::Direct]
-    );
-    assert_eq!(backend.ygdk_readback_records_calls, 1);
-    assert_eq!(
-        backend.ygdk_readback_records_requests,
-        vec![(ConnectionMode::Direct, 1, 20)]
-    );
-    for forbidden in ["RAW-UPSTREAM", "PRIVATE", "Set-Cookie", "photo", "token"] {
-        assert!(!serialized.contains(forbidden));
-    }
-    assert_eq!(stderr.len(), 0);
-}
-
-#[tokio::test]
-async fn 阳光打卡双回读彼此独立且失败不覆盖原提交结论() {
-    let photo = TestPhoto::new("safe.jpg", b"safe-photo");
-    for (fixture, overview_fails, records_fails, expected_exit, expected_code) in [
-        (YgdkSubmitFixtureResult::Success, true, false, 0, None),
-        (
-            YgdkSubmitFixtureResult::OutcomeUnknown,
-            false,
-            true,
-            5,
-            Some("outcome_unknown"),
-        ),
-    ] {
-        let cli = Cli::try_parse_from(submit_arguments(
-            photo.path(),
-            11,
-            22,
-            "2026-04-01 08:00",
-            "2026-04-01 09:00",
-        ))
-        .unwrap();
-        let mut backend = FakeRoutedBackend {
-            ygdk_submit_result: fixture,
-            ygdk_readback_overview_fails: overview_fails,
-            ygdk_readback_records_fails: records_fails,
-            ..FakeRoutedBackend::default()
-        };
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-
-        let exit = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
-        let value: Value = serde_json::from_slice(&stdout).unwrap();
-
-        assert_eq!(exit, expected_exit);
-        assert_cli_schema(&value);
-        assert_eq!(backend.ygdk_submit_calls, 1);
-        assert_eq!(backend.ygdk_readback_overview_calls, 1);
-        assert_eq!(backend.ygdk_readback_records_calls, 1);
-        assert_eq!(
-            backend.ygdk_readback_overview_routes,
-            vec![ConnectionMode::Direct]
-        );
-        assert_eq!(
-            backend.ygdk_readback_records_requests,
-            vec![(ConnectionMode::Direct, 1, 20)]
-        );
-        if let Some(expected_code) = expected_code {
-            assert_eq!(value["error"]["code"], expected_code);
-        } else {
-            assert_eq!(value["data"]["message"], "阳光打卡已提交");
-        }
-        assert_eq!(stderr.len(), 0);
-    }
-}
-
-#[tokio::test]
-async fn direct_成功后只在原route执行双回读() {
+async fn 阳光打卡成功不触发额外回读且只调用一次() {
     let photo = TestPhoto::new("safe.jpg", b"safe-photo");
     let cli = Cli::try_parse_from(submit_arguments(
         photo.path(),
@@ -681,54 +564,6 @@ async fn direct_成功后只在原route执行双回读() {
     assert_cli_schema(&value);
     assert_eq!(value["data"]["message"], "阳光打卡已提交");
     assert_eq!(backend.ygdk_submit_calls, 1);
-    assert_eq!(backend.ygdk_readback_overview_calls, 1);
-    assert_eq!(
-        backend.ygdk_readback_overview_routes,
-        vec![ConnectionMode::Direct]
-    );
-    assert_eq!(backend.ygdk_readback_records_calls, 1);
-    assert_eq!(
-        backend.ygdk_readback_records_requests,
-        vec![(ConnectionMode::Direct, 1, 20)]
-    );
-    assert_eq!(stderr.len(), 0);
-}
-
-#[tokio::test]
-async fn direct_outcome_unknown只在原route执行双回读() {
-    let photo = TestPhoto::new("safe.jpg", b"safe-photo");
-    let cli = Cli::try_parse_from(submit_arguments(
-        photo.path(),
-        11,
-        22,
-        "2026-04-01 08:00",
-        "2026-04-01 09:00",
-    ))
-    .unwrap();
-    let mut backend = FakeRoutedBackend {
-        ygdk_submit_result: YgdkSubmitFixtureResult::OutcomeUnknown,
-        ..FakeRoutedBackend::default()
-    };
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-
-    let exit = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
-    let value: Value = serde_json::from_slice(&stdout).unwrap();
-
-    assert_eq!(exit, 5);
-    assert_cli_schema(&value);
-    assert_eq!(value["error"]["code"], "outcome_unknown");
-    assert_eq!(backend.ygdk_submit_calls, 1);
-    assert_eq!(backend.ygdk_readback_overview_calls, 1);
-    assert_eq!(
-        backend.ygdk_readback_overview_routes,
-        vec![ConnectionMode::Direct]
-    );
-    assert_eq!(backend.ygdk_readback_records_calls, 1);
-    assert_eq!(
-        backend.ygdk_readback_records_requests,
-        vec![(ConnectionMode::Direct, 1, 20)]
-    );
     assert_eq!(stderr.len(), 0);
 }
 

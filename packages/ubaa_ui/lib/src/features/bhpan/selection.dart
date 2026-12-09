@@ -56,7 +56,7 @@ enum BhpanBatchStatus {
 /// 逐项执行；结果未知或用户中途取消后停止发送，其余条目标为尚未执行。
 Future<List<(String, BhpanBatchStatus)>?> bhpanRunBatch(
   List<BhpanItem> items,
-  Future<WriteOutcome?> Function(BhpanItem) run, {
+  Future<ActionResult?> Function(BhpanItem) run, {
   required bool Function() isCurrent,
 }) async {
   final results = <(String, BhpanBatchStatus)>[];
@@ -67,20 +67,28 @@ Future<List<(String, BhpanBatchStatus)>?> bhpanRunBatch(
       results.add((item.name, BhpanBatchStatus.skipped));
       continue;
     }
-    final result = await run(item);
-    if (!isCurrent()) return null;
-    final unknown =
-        result?.error?.code == UbaaErrorCode.outcomeUnknown ||
-        result?.result?.outcomeUnknown == true;
-    final status = unknown
-        ? BhpanBatchStatus.unknown
-        : result == null
-        ? BhpanBatchStatus.skipped
-        : result.error != null || result.result?.success != true
-        ? BhpanBatchStatus.failed
-        : BhpanBatchStatus.done;
+    ActionResult? result;
+    BhpanBatchStatus status;
+    try {
+      result = await run(item);
+      if (!isCurrent()) return null;
+      status = result == null
+          ? BhpanBatchStatus.skipped
+          : !result.success
+          ? BhpanBatchStatus.failed
+          : BhpanBatchStatus.done;
+      stopped = result == null;
+    } on UiError catch (error) {
+      if (!isCurrent()) return null;
+      final isUnknown = error.code == UbaaErrorCode.outcomeUnknown;
+      status = isUnknown ? BhpanBatchStatus.unknown : BhpanBatchStatus.failed;
+      stopped = isUnknown;
+    } on Object {
+      if (!isCurrent()) return null;
+      status = BhpanBatchStatus.unknown;
+      stopped = true;
+    }
     results.add((item.name, status));
-    stopped = unknown || result == null;
   }
   return results;
 }

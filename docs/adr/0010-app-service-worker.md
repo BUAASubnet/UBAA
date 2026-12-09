@@ -2,9 +2,11 @@
 
 日期：2026-11-10
 状态：已实施
-服务端实现已迁移到 Node.js + PostgreSQL，现行说明见[应用服务部署手册](../runbooks/app-service.md)和[应用服务合同](../contracts/app-service.md)。
 取代：无。本记录取代[统计开关对照](../protocol/parity/app-service.md)中“不新增网络接收端”的单轮范围限制，该记录的“无可用客户端时不得误报开启”规则继续有效。
 被取代：部分被取代
+
+> [!NOTE]
+> 本 ADR 保留 2026-11-10 初期选型记录。正文关于 **Cloudflare Worker、D1 境外数据出境风险**以及**设置页“删除已上传的统计数据”按钮**的内容均已被后续迁移与产品精简取代；现行实现为自有中国大陆服务器上的 Node.js + PostgreSQL，且界面已移除统计删除按钮，请以[应用服务合同](../contracts/app-service.md)、[应用服务部署手册](../runbooks/app-service.md)和[隐私政策](../site/tech/privacy-policy.md)为准。
 
 ## 问题与证据
 

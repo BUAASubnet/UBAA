@@ -95,7 +95,6 @@ void main() {
                 ),
                 if (detail != null) FeatureId.spoc: detail!,
               },
-              routePolicy: RoutePolicy.direct,
               onFeatureQuery: (_, query) async {
                 queries.add(query);
                 redraw(
@@ -117,7 +116,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final all = find.byKey(const ValueKey('home-todos-toggle'));
+    final toggle = find.byKey(const ValueKey('home-todos-toggle'));
+    expect(find.text('任务4'), findsNothing);
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text('任务4'), findsOneWidget);
+    final all = find.byKey(const ValueKey('home-todos-agenda'));
     AgendaViewState agenda() =>
         tester.state<AgendaViewState>(find.byType(AgendaView));
     await tester.ensureVisible(all);
@@ -125,7 +130,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find
-          .descendant(of: find.byType(AgendaView), matching: find.text('日程'))
+          .descendant(
+            of: find.byType(AgendaView),
+            matching: find.byKey(const ValueKey('agenda-range-picker')),
+          )
           .hitTestable(),
       findsOneWidget,
     );
@@ -161,7 +169,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find
-          .descendant(of: find.byType(AgendaView), matching: find.text('日程'))
+          .descendant(
+            of: find.byType(AgendaView),
+            matching: find.byKey(const ValueKey('agenda-range-picker')),
+          )
           .hitTestable(),
       findsOneWidget,
     );

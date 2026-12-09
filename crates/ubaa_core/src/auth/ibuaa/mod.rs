@@ -158,13 +158,13 @@ impl IbuaaCoordinator {
             state
                 .account
                 .as_ref()
-                .filter(|account| account.verified && account.matches(current))
+                .filter(|account| account.verified && account.matches(&current))
                 .map(|account| account.id.clone())
                 .or_else(|| {
                     state
                         .binding
                         .as_ref()
-                        .filter(|binding| binding.account.eq_ignore_ascii_case(current))
+                        .filter(|binding| binding.account.eq_ignore_ascii_case(&current))
                         .map(|binding| binding.account.clone())
                 })
         }
@@ -188,6 +188,11 @@ impl IbuaaCoordinator {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_ticket_binding(&self) -> bool {
+        self.state.lock().unwrap().binding.is_some()
+    }
+
     pub(crate) fn bind_ticket_key(&self, account: Option<String>, key: Option<CacheKey>) {
         let mut state = self.state.lock().expect("i 北航会话锁");
         state.binding = account
@@ -206,6 +211,13 @@ impl IbuaaCoordinator {
             state.account = None;
         }
         state.revision = state.revision.wrapping_add(1);
+    }
+
+    pub(crate) fn discard_ticket_binding(&self) -> Result<()> {
+        let mut state = self.state.lock().expect("i 北航会话锁");
+        state.binding = None;
+        state.revision = state.revision.wrapping_add(1);
+        self.store.as_ref().map_or(Ok(()), TicketStore::delete)
     }
 
     pub(crate) fn clear_now(&self) -> Result<()> {
@@ -255,13 +267,17 @@ impl IbuaaCoordinator {
         let _establish = self.establish.lock().await;
         check_scope(runtime).map_err(NativeError::Stopped)?;
         let account = credential.account().to_ascii_uppercase();
+        let verify_password = runtime.isolated_login_username().is_some()
+            && matches!(credential, Credential::Password(_));
         let (revision, ticket) = {
             let state = self.state.lock().expect("i 北航会话锁");
             let owned = state
                 .account
                 .as_ref()
                 .filter(|owner| owner.matches(&account));
-            if let Some(session) = owned.and_then(|owner| owner.session.as_ref()) {
+            if !verify_password
+                && let Some(session) = owned.and_then(|owner| owner.session.as_ref())
+            {
                 return Ok(SessionAttempt {
                     session: session.clone(),
                     cached: true,
@@ -277,7 +293,7 @@ impl IbuaaCoordinator {
             });
             (state.revision, ticket)
         };
-        let renewed = if let Some(ticket) = ticket {
+        let renewed = if !verify_password && let Some(ticket) = ticket {
             native.renew_with_tgt(runtime, ticket).await
         } else {
             Err(NativeError::TicketUnavailable)
@@ -290,8 +306,13 @@ impl IbuaaCoordinator {
             (result, _) => result?,
         };
         check_scope(runtime).map_err(NativeError::Stopped)?;
-        let _permit = runtime
+        let shared_account = runtime
+            .shared
             .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let _permit = shared_account
             .as_ref()
             .map(crate::facade::SharedAccountGuard::acquire)
             .transpose()
@@ -391,12 +412,14 @@ impl IbuaaCoordinator {
         runtime: &mut ClientRuntime,
         auth: &mut AuthWorkflow,
     ) -> Result<Option<AuthStatus>> {
-        if runtime.ensure_primary_client().is_err()
-            || !runtime
-                .shared_account
-                .as_ref()
-                .is_some_and(crate::facade::SharedAccountGuard::retains_session)
-        {
+        let retains_session = runtime
+            .shared
+            .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(crate::facade::SharedAccountGuard::retains_session);
+        if runtime.ensure_primary_client().is_err() || !retains_session {
             return Ok(None);
         }
         let account = self
@@ -409,7 +432,7 @@ impl IbuaaCoordinator {
         let Some(account) = account else {
             return Ok(None);
         };
-        let attempt = runtime.begin_diagnostic_verification(runtime.diagnostics.generation());
+        let attempt = runtime.begin_diagnostic_verification(runtime.diagnostics().generation());
         let status = attempt
             .scope(login_via_ibuaa(
                 runtime,
@@ -445,6 +468,16 @@ impl IbuaaCoordinator {
         } else {
             auth.login(runtime, input).await
         };
+        if result
+            .as_ref()
+            .is_ok_and(|profile| !profile.matches_account(&account))
+        {
+            runtime.clear_with(|| auth.clear())?;
+            return Ok(Err(UbaaError::authentication_required(
+                "SSO 身份与所请求账号不一致",
+            )
+            .with_auth_reason(crate::error::AuthReason::IdentityMismatch)));
+        }
         if self.enabled()
             && let Err(error) = &result
         {
@@ -452,9 +485,16 @@ impl IbuaaCoordinator {
             if is_terminal(error) {
                 return Err(error.clone());
             }
-            if error.code == ErrorCode::InvalidCredentials {
-                let _permit = runtime
-                    .shared_account
+            let shared_account = runtime
+                .shared
+                .shared_account
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            if error.code == ErrorCode::InvalidCredentials
+                && runtime.isolated_login_username().is_none()
+            {
+                let _permit = shared_account
                     .as_ref()
                     .map(crate::facade::SharedAccountGuard::acquire)
                     .transpose()?;

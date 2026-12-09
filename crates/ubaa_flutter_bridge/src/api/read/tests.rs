@@ -7,9 +7,6 @@ use ubaa_core::facade as domain;
 #[path = "tests/bykc_catalog.rs"]
 mod bykc_catalog;
 
-#[path = "tests/business_session.rs"]
-mod business_session;
-
 #[path = "tests/concurrency.rs"]
 mod concurrency;
 
@@ -103,6 +100,7 @@ fn course(
 #[test]
 fn 评教读取只投影安全展示字段与一致的typed目标() {
     let projected = map_evaluation(domain::EvaluationCoursesResponse {
+        failed_scopes: Vec::new(),
         courses: vec![
             course(
                 "rw-1_wj-1_kc-1_bp-1",
@@ -190,6 +188,7 @@ fn 评教读取对跨字段矛盾和整批重复目标失败关闭() {
     );
     blank_teacher.bpmc = String::new();
     let projected = map_evaluation(domain::EvaluationCoursesResponse {
+        failed_scopes: Vec::new(),
         courses: vec![
             course(
                 canonical_id,
@@ -227,6 +226,7 @@ fn 评教重复计数归并非canonical空白身份但公开投影仍严格拒�
     let canonical = target("rw-1", "wj-1", "kc-1", None);
     let whitespace_alias = target(" rw-1 ", "wj-1 ", " kc-1", Some("   "));
     let projected = map_evaluation(domain::EvaluationCoursesResponse {
+        failed_scopes: Vec::new(),
         courses: vec![
             course(
                 "rw-1_wj-1_kc-1_",

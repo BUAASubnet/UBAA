@@ -157,7 +157,11 @@ class CampusAccountLoader {
         section = CampusSection.ready(await read());
       } on UiError catch (error) {
         if (!current()) return;
-        section = CampusSection.failed(error.message, old(_campusOverview!));
+        section = CampusSection.failed(
+          error.message,
+          old(_campusOverview!),
+          error.code,
+        );
       } on Object {
         if (!current()) return;
         section = CampusSection.failed('读取失败，请稍后重试。', old(_campusOverview!));

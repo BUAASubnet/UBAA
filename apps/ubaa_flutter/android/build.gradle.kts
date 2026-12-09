@@ -1,8 +1,15 @@
 import com.android.build.gradle.BaseExtension
 import java.util.Properties
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
 
 allprojects {
     repositories {
+        withType<MavenArtifactRepository>().configureEach {
+            // Flutter 引擎由 SDK 仓库提供，避免 Central 限流中断后续仓库解析。
+            if (url.host == "repo.maven.apache.org") {
+                content { excludeGroup("io.flutter") }
+            }
+        }
         google()
         mavenCentral()
     }

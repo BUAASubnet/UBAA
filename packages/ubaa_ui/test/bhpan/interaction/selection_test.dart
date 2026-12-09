@@ -107,15 +107,10 @@ void main() {
           service: files,
           runWrite: (request, [_ = const BhpanWriteStyle()]) async {
             requests.add(request);
-            return const WriteOutcome(
+            return const ActionResult(
               operation: WriteOperation.bhpan,
+              success: true,
               message: '已完成',
-              result: WriteCommitResult(
-                operation: WriteOperation.bhpan,
-                success: true,
-                outcomeUnknown: false,
-                message: '已完成',
-              ),
             );
           },
         ),

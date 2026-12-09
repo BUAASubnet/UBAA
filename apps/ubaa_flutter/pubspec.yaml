@@ -2,11 +2,11 @@ name: ubaa_flutter
 description: "UBAA 跨平台客户端"
 publish_to: 'none'
 resolution: workspace
-version: 2.2.0+2200
+version: 2.3.0+2300
 
 environment:
   sdk: ^3.14.0
-  flutter: ">=3.50.0"
+  flutter: ">=3.50.1"
 
 dependencies:
   flutter_rust_bridge: 2.13.0

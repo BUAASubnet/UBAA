@@ -8,18 +8,21 @@ import '../../theme.dart';
 import 'todo_grid.dart' show HomeTodoGridScope;
 
 /// 首页待办和加载提示使用的来源短名。
-String uiHomeFeatureLabel(FeatureId feature, {bool local = false}) =>
-    switch ((feature, local)) {
-      (FeatureId.schedule, true) => '我的日程',
-      (FeatureId.exam, _) => '考试',
-      (FeatureId.bykc, _) => '博雅',
-      (FeatureId.spoc, _) => 'SPOC',
-      (FeatureId.judge, _) => '希冀',
-      (FeatureId.cgyy, _) => '研讨室',
-      (FeatureId.signin, _) => '每日课程',
-      (FeatureId.ygdk, _) => '阳光打卡',
-      (_, _) => feature.title,
-    };
+String uiHomeFeatureLabel(
+  FeatureId feature, {
+  bool local = false,
+  AgendaKind? localKind,
+}) => switch ((feature, local)) {
+  (FeatureId.schedule, true) => localKind == AgendaKind.task ? '待办' : '日程',
+  (FeatureId.exam, _) => '考试',
+  (FeatureId.bykc, _) => '博雅',
+  (FeatureId.spoc, _) => 'SPOC',
+  (FeatureId.judge, _) => '希冀',
+  (FeatureId.cgyy, _) => '研讨室',
+  (FeatureId.signin, _) => '每日课程',
+  (FeatureId.ygdk, _) => '阳光打卡',
+  (_, _) => feature.title,
+};
 
 /// 首页待办卡片：来源标签与课程等补充信息同处一行，标题单独占行。
 class HomeTodoCard extends StatelessWidget {
@@ -49,11 +52,13 @@ class HomeTodoCard extends StatelessWidget {
     final theme = Theme.of(context);
     final isSignin = item.feature == FeatureId.signin;
     final course = item.signin;
+    final cachedCompleted =
+        isSignin && course == null && item.statusLabel == '已签到';
     final phase = course == null
-        ? SigninPhase.unknown
+        ? (cachedCompleted ? SigninPhase.completed : SigninPhase.unknown)
         : signinPhase(course, now);
     final trailing = _trailing(isSignin, phase, theme.colorScheme);
-    final signinTap = phase == SigninPhase.unknown ? onRefreshSignin : null;
+    final signinTap = course == null ? onRefreshSignin : null;
     final status = refreshingSignin
         ? '正在刷新'
         : switch (phase) {
@@ -100,45 +105,7 @@ class HomeTodoCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // 元信息行：来源、课程或地点、非“待××”状态；标题单独占行。
-                        Row(
-                          children: [
-                            UiTag(
-                              uiHomeFeatureLabel(
-                                item.feature,
-                                local: item.local,
-                              ),
-                              icon: uiFeatureIcon(item.feature),
-                              color: uiAgendaSourceColor(
-                                item.local ? null : item.feature,
-                                theme.colorScheme,
-                                title: item.title,
-                                customColor: item.color,
-                              ),
-                            ),
-                            if (subtitle.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              Flexible(
-                                // 不截断：窄屏大字时课程名或地点换行保留全文。
-                                child: Text(
-                                  subtitle,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            if (moreCount > 0) ...[
-                              const SizedBox(width: 6),
-                              UiTag('另有 $moreCount 项'),
-                            ],
-                            // “待××”与时间信息重复，不显示。
-                            if (!phase.isCompleted &&
-                                !status.startsWith('待')) ...[
-                              const SizedBox(width: 6),
-                              UiTag(status),
-                            ],
-                          ],
-                        ),
+                        _buildMetaRow(theme, phase, status, subtitle),
                         const SizedBox(height: 4),
                         Text(
                           item.title,
@@ -151,28 +118,7 @@ class HomeTodoCard extends StatelessWidget {
                         const SizedBox(height: 2),
                       ],
                     ),
-                    Text.rich(
-                      TextSpan(
-                        text: item.timeLabel,
-                        children: [
-                          if (remaining != null)
-                            TextSpan(
-                              text: ' · $remaining',
-                              style: TextStyle(
-                                color: urgent
-                                    ? null
-                                    : theme.colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                        ],
-                      ),
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: urgent
-                            ? UbaaTheme.warning(theme.colorScheme)
-                            : theme.colorScheme.onPrimaryContainer,
-                      ),
-                    ),
+                    _buildTimeText(theme, remaining, urgent),
                   ],
                 ),
               ),
@@ -183,6 +129,77 @@ class HomeTodoCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildTimeText(ThemeData theme, String? remaining, bool urgent) =>
+      Text.rich(
+        TextSpan(
+          text: item.timeLabel,
+          children: [
+            if (remaining != null)
+              TextSpan(
+                text: ' · $remaining',
+                style: TextStyle(
+                  color: urgent ? null : theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+          ],
+        ),
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: urgent
+              ? UbaaTheme.warning(theme.colorScheme)
+              : theme.colorScheme.onPrimaryContainer,
+        ),
+      );
+
+  Widget _buildMetaRow(
+    ThemeData theme,
+    SigninPhase phase,
+    String status,
+    String subtitle,
+  ) => Row(
+    children: [
+      UiTag(
+        uiHomeFeatureLabel(
+          item.feature,
+          local: item.local,
+          localKind: item.localKind,
+        ),
+        icon: item.local && item.localKind == AgendaKind.task
+            ? Icons.check_circle_outline
+            : uiFeatureIcon(item.feature),
+        color: uiAgendaSourceColor(
+          item.local ? null : item.feature,
+          theme.colorScheme,
+          title: item.title,
+          customColor: item.color,
+        ),
+      ),
+      if (subtitle.isNotEmpty) ...[
+        const SizedBox(width: 8),
+        Flexible(
+          // 不截断：窄屏大字时课程名或地点换行保留全文。
+          child: Text(
+            subtitle,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+      if (moreCount > 0) ...[
+        const SizedBox(width: 6),
+        UiTag('另有 $moreCount 项'),
+      ],
+      // “待××”与时间信息重复，不显示。
+      if ((!phase.isCompleted || refreshingSignin) &&
+          status.isNotEmpty &&
+          !status.startsWith('待')) ...[
+        const SizedBox(width: 6),
+        UiTag(status),
+      ],
+    ],
+  );
 
   Widget? _trailing(bool isSignin, SigninPhase phase, ColorScheme colors) {
     if (!isSignin) {

@@ -12,23 +12,24 @@
 
 用户获取诊断信息的方式：
 
-- 在错误卡、行内提示或写入提示打开“错误详情”，查看错误编号和代码。分享报告时进入“设置 › 诊断信息”。
+- 在错误卡、行内提示或写入提示打开“错误详情”，查看错误编号和代码。分享报告时进入“设置 › 数据与隐私 › 诊断信息”。
 - 登录页和启动失败页提供“诊断信息”入口。
-- Android、iOS、HarmonyOS 和 macOS 打开系统分享面板，Windows 和 Linux 提供“保存完整诊断”。在 [GitHub Issues](https://github.com/BUAASubnet/UBAA/issues) 反馈时只描述问题现象。
+- Android、iOS、HarmonyOS 和 macOS 打开系统分享面板，Windows 和 Linux 提供“保存完整诊断”。报告默认已遮蔽敏感内容，用户可按需附在 [GitHub Issues](https://github.com/BUAASubnet/UBAA/issues)、[用户群](https://qm.qq.com/q/CrGh68jCvY)或私下提供给维护者；如无法确认脱敏状态，请优先提供诊断编号并私下沟通。
 
 诊断的边界：
 
-- 分享和保存均由用户主动操作。完整报告不会自动上传。界面不展示或复制报告内容；错误现场只显示错误编号和代码，并指引到“设置 › 诊断信息”分享完整诊断。登录页和启动失败页无法进入设置，直接提供“诊断信息”入口。
+- 分享和保存均由用户主动操作。完整报告不会自动上传。界面不展示或复制报告内容；错误现场只显示错误编号和代码，并指引到“设置 › 诊断信息”导出完整诊断。登录页和启动失败页无法进入设置，直接提供“诊断信息”入口。
 - 分享附件使用 UTF-8 JSON，文件名为 `UBAA-report-<时间戳>.json`。系统缓存中的分享附件在后续分享时清理七天前的文件，已交付给接收方的文件由接收方管理。
 - 报告保留本次运行及此前七天内最近 100 项错误。宿主将安全字段保存到本机偏好存储，重启后通过 `previous_events` 导出历史记录。启动失败记录能取得的平台和应用版本（含构建号），并以 `initialization_stage` 区分 SDK、Bridge 校验、平台能力、后端打开、应用装配和会话恢复阶段。
-- 普通摘要不读取凭据或会话文件，不保存原始 HTTP 数据。设置中的“分享完整诊断”（桌面为“保存完整诊断”）在用户操作时附加当前客户端的响应记录。
+- 普通摘要不读取凭据或会话文件，不保存原始 HTTP 数据。设置中的“分享完整诊断”（Windows / Linux 为“保存完整诊断”，macOS 同移动端使用系统分享）在用户操作时附加当前客户端的响应记录。
 - 普通摘要使用 `schema_version=3`，完整诊断使用 `schema_version=5` 和 `report_type=full_diagnostics`，与 CLI 和 Bridge 合同版本无关。
+- 完整诊断保留宿主摘要的错误编号、当前和历史事件，并把客户端的 HTTP 记录放入 `raw_http`。客户端不可用时可以导出普通摘要。平台启动时完成的材料对账或重置也会记入宿主诊断。
 
 ## 完整诊断
 
-设置中的“诊断信息”提供“分享完整诊断”（桌面为“保存完整诊断”）。附件的 `raw_http` 记录学校请求的方法、实际路线、请求编号、开始时间、耗时、HTTP 状态，以及遮蔽后的请求地址和响应。成功响应、重定向、认证和内部重试按请求开始顺序排列。错误摘要仍可按错误编号查找关联记录。
+设置中的“诊断信息”提供“分享完整诊断”（Windows / Linux 为“保存完整诊断”，macOS 同移动端使用系统分享）。附件的 `raw_http` 记录学校请求的方法、实际路线、请求编号、开始时间、耗时、HTTP 状态，以及遮蔽后的请求地址和响应。成功响应、重定向、认证和内部重试按请求开始顺序排列。错误摘要仍可按错误编号查找关联记录。
 
-`redacted=true` 与 `redaction_scope="allowlisted_fields"` 表示记录在写入缓冲前经过默认遮蔽。报告仍包含操作时间、连接方式和错误信息，因此 `contains_sensitive_data=true`。只私下发给你信任的维护者，不要发到群聊、论坛或 GitHub Issues 等公开场所。旧版 `schema_version=4` 的 `selected_fields` 表示当时只遮蔽指定字段。
+`redacted=true` 与 `redaction_scope="allowlisted_fields"` 表示记录在写入缓冲前经过默认遮蔽，仅保留排查所需的字段结构、操作时间、连接方式和错误信息；`contains_sensitive_data=true` 是格式级保守标记，提示用户仍应避免在无法确认脱敏时直接上传或附带个人数据截图。旧版 `schema_version=4` 的 `selected_fields` 表示当时只遮蔽指定字段。
 
 - **地址。** 请求、响应和跳转地址都删除用户信息、查询和片段。Core 固定构造的学校主机可以显示。未知主机和路径整体显示为 `[已隐藏]`。已知主机只保留以字母开头、由 ASCII 字母、下划线或连字符构成且不超过 40 字符的路径段，`v1` 至 `v99`，以及上述字母段加 `action`、`do`、`html`、`htm`、`jsp`、`php`、`aspx`、`ashx` 或 `json` 扩展名。其他段使用同一个占位符。WebVPN 包装显示为 `WebVPN(d.buaa.edu.cn) → https://uc.buaa.edu.cn/api/uc/userinfo` 这样的形式，网关固定路径按同样规则显示。相对跳转先解析成绝对地址，解析失败时使用占位符。
 - **头。** 请求头和请求正文不采集。响应头只保留 `Content-Type`、`Location`、`Content-Location` 和 `Content-Encoding`。媒体类型保留有限的固定值，丢弃全部参数，其他类型显示为“其他”。两个位置头均使用地址投影并保留多值，编码只保留 `gzip`。
@@ -55,10 +56,10 @@
 
    | 阶段 | 查看 |
    |---|---|
-   | 初始化、登录、路线切换 | app/controller |
-   | 读取 | 对应的 bridge/read 与 Core feature |
-   | 写入准备、提交、丢弃 | WriteCoordinator |
-   | 回读 | ReceiptVerifier 和对应的 controller/readback |
+   | 初始化、登录、会话与网络重置 | `packages/ubaa_app/lib/src/session/` 与 `store/` |
+   | 读取 | `live_bridge_reads.dart`、`live_bridge_dynamic_reads.dart` 与 Core feature |
+   | 单阶段写入与发后不重试 | `packages/ubaa_ui/lib/src/app/shell_write.dart`、`app_session_writes.dart` 与 Core `CommandExecutor` |
+   | 写后刷新与评教核对 | `ResourceStore`、`repo.invalidate`、`ResourceUpdated` / `ResourceNeedsRefresh` |
 
 4. 查看 `diagnostic.source` 指向的 Rust 判定分支，并结合 `stage`、`reason`、HTTP 状态和响应结构定位。发送或接收失败的安全原因已进入报告；需要额外耗时日志时，再取得下文的 stderr 证据。
 
@@ -87,7 +88,7 @@
 
 字段校验的原因码可以包含固定字段名、预期类型和实际类型，例如 `rows_expected_array_got_string` 表示 `rows` 需要数组，实际返回字符串；`xnxqdm_expected_text_got_missing` 表示学期字段缺失。字段名来自源码常量，字段值不导出。
 
-财务中 `je_type_invalid` 表示金额字段类型不符，`lsh_missing` 表示流水号缺失，`record_duplicate` 表示分页中出现重复记录。成绩读取前的待确认写操作报告 `write_confirmation_pending`；固定路线返回不符报告 `pinned_route_mismatch`。先依据应用版本找到对应源码，再查看诊断位置，不能把公共 helper 的名称当作最终根因。
+财务中 `je_type_invalid` 表示金额字段类型不符，`lsh_missing` 表示流水号缺失，`record_duplicate` 表示分页中出现重复记录。固定路线返回不符报告 `pinned_route_mismatch`。先依据应用版本找到对应源码，再查看诊断位置，不能把公共 helper 的名称当作最终根因。
 
 ## 已知边界
 

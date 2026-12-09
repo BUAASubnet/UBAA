@@ -37,7 +37,7 @@ impl UbaaClient {
     /// # Errors
     /// 原认证与业务错误保留；资料身份不符、退出或票据被替代不降级。
     pub async fn refresh_cached_profile(
-        &mut self,
+        &self,
         cache: &OfflineCache,
     ) -> Result<OfflineRefresh<UserProfile>, OfflineReadError> {
         cache
@@ -59,9 +59,9 @@ impl UbaaClient {
         };
         let (mut ticket, mut save_error) = super::begin_refresh_async(cache, scope.clone()).await?;
         let (resolution, read) = crate::facade::routing::read_with_fallback!(self, resolution, {
-            let (runtime, auth) = self.route_parts_for(resolution.mode);
-            let mut clear_workflow = || auth.clear();
-            crate::features::user::read_user_info(runtime, &mut clear_workflow).await
+            let mut runtime = self.open_call(resolution.mode, false);
+            let mut clear_workflow = || ();
+            crate::features::user::read_user_info(&mut runtime, &mut clear_workflow).await
         });
         scope.route = resolution.mode;
         if let Some(ticket) = &mut ticket {

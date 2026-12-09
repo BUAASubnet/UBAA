@@ -1,4 +1,4 @@
-import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
 
 import 'dart:io';
@@ -34,6 +34,12 @@ void main() {
           preferenceValues: acceptedPrivacyPreferences(),
           backend: backend,
           credentialVault: MemoryCredentialVault(),
+          localAccountStore: MemoryLocalAccountStore(
+            initialAccount: const LocalAccount(
+              id: 'synthetic',
+              username: 'synthetic',
+            ),
+          ),
           media: UbaaHostMedia(
             photoPicker: capabilities.picker,
             permissionGateway: capabilities.permissions,

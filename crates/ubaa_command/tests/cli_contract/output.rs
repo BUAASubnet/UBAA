@@ -35,8 +35,6 @@ async fn json_login_outputs_one_parseable_redacted_envelope() {
         "--json",
         "auth",
         "login",
-        "--mode",
-        "direct",
         "--username-stdin",
         "--password-stdin",
     ])
@@ -61,8 +59,8 @@ async fn json_login_outputs_one_parseable_redacted_envelope() {
     assert_eq!(value["ok"], true);
     assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
     assert_eq!(value["meta"]["feature"], "auth");
-    assert_eq!(value["meta"]["routePolicy"], "direct");
-    assert_eq!(value["data"]["schoolId"], "TEST-0001");
+    assert!(value["meta"].get("routePolicy").is_none());
+    assert_eq!(value["data"]["profile"]["schoolId"], "TEST-0001");
     assert!(!String::from_utf8_lossy(&stdout).contains("fixture-password"));
     assert_eq!(stderr.len(), 0);
 }
@@ -82,6 +80,23 @@ async fn human_user_output_masks_phone_and_identity_number() {
     assert!(output.contains("TEST-0001"));
     assert!(!output.contains("PHONE-FIXTURE-VALUE"));
     assert!(!output.contains("TEST-ID-0001"));
+}
+
+#[tokio::test]
+async fn 希冀部分作业仍输出_v25_列表与失败范围() {
+    let cli = Cli::try_parse_from(["ubaa-cli", "--json", "judge", "assignments"]).unwrap();
+    let mut backend = FakeRoutedBackend {
+        partial_judge: true,
+        ..Default::default()
+    };
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let exit = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
+    assert_eq!(exit, 0);
+    let value: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+    assert_cli_schema(&value);
+    assert_eq!(value["data"][0]["assignmentId"], "101");
+    assert!(String::from_utf8_lossy(&stderr).contains("course:202"));
 }
 
 #[tokio::test]
@@ -219,12 +234,10 @@ async fn serialized_envelopes_match_the_cli_json_schema() {
         ],
         profile: Some(masked_profile()),
     };
-    let aggregate = serde_json::to_value(
-        AggregateJsonEnvelope::auth_success(aggregate_outcome, RoutePolicy::Auto).unwrap(),
-    )
-    .unwrap();
-    let logout =
-        serde_json::to_value(AggregateJsonEnvelope::logout_success(RoutePolicy::Auto)).unwrap();
+    let aggregate =
+        serde_json::to_value(AggregateJsonEnvelope::auth_success(aggregate_outcome).unwrap())
+            .unwrap();
+    let logout = serde_json::to_value(AggregateJsonEnvelope::logout_success()).unwrap();
     let unresolved = serde_json::to_value(unresolved).unwrap();
     let mut resolved_missing_network = serde_json::to_value(&success).unwrap();
     resolved_missing_network["meta"]
@@ -378,7 +391,6 @@ fn success_json_envelope_has_version_data_and_resolved_route_metadata() {
     assert_eq!(
         value["meta"],
         serde_json::json!({
-            "routePolicy": "direct",
             "networkState": "unknown",
             "initialRoute": "direct",
             "resolvedRoute": "direct",
@@ -439,10 +451,7 @@ fn aggregate_auth_envelope_requires_direct_then_webvpn_and_has_fixed_meta_routes
         routes: [direct.clone(), webvpn.clone()],
         profile: Some(masked_profile()),
     };
-    let value = serde_json::to_value(
-        AggregateJsonEnvelope::auth_success(valid, RoutePolicy::Auto).unwrap(),
-    )
-    .unwrap();
+    let value = serde_json::to_value(AggregateJsonEnvelope::auth_success(valid).unwrap()).unwrap();
 
     assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
     assert_eq!(value["ok"], true);
@@ -456,7 +465,6 @@ fn aggregate_auth_envelope_requires_direct_then_webvpn_and_has_fixed_meta_routes
     assert_eq!(
         value["meta"],
         serde_json::json!({
-            "routePolicy": "auto",
             "resolvedRoutes": ["direct", "webvpn"],
             "feature": "auth"
         })
@@ -468,7 +476,7 @@ fn aggregate_auth_envelope_requires_direct_then_webvpn_and_has_fixed_meta_routes
         routes: [webvpn, direct],
         profile: None,
     };
-    assert!(AggregateJsonEnvelope::auth_success(reversed, RoutePolicy::Auto).is_err());
+    assert!(AggregateJsonEnvelope::auth_success(reversed).is_err());
 }
 
 #[test]
@@ -496,13 +504,11 @@ fn aggregate_failure_constructor_keeps_ok_data_error_consistent() {
     };
     let error = route_error;
     assert!(
-        AggregateJsonEnvelope::auth_success(outcome.clone(), RoutePolicy::Direct).is_err(),
+        AggregateJsonEnvelope::auth_success(outcome.clone()).is_err(),
         "none_ready must not be emitted with ok=true"
     );
-    let failure = serde_json::to_value(
-        AggregateJsonEnvelope::auth_failure(outcome, error, RoutePolicy::Direct).unwrap(),
-    )
-    .unwrap();
+    let failure =
+        serde_json::to_value(AggregateJsonEnvelope::auth_failure(outcome, error).unwrap()).unwrap();
     assert_eq!(failure["ok"], false);
     assert!(failure.get("data").is_some());
     assert_eq!(failure["error"]["code"], "authentication_required");
@@ -510,10 +516,9 @@ fn aggregate_failure_constructor_keeps_ok_data_error_consistent() {
 
 #[test]
 fn aggregate_logout_constructor_names_both_routes() {
-    let logout = serde_json::to_value(
-        AggregateJsonEnvelope::<AggregateLogoutData>::logout_success(RoutePolicy::WebVpn),
-    )
-    .unwrap();
+    let logout =
+        serde_json::to_value(AggregateJsonEnvelope::<AggregateLogoutData>::logout_success())
+            .unwrap();
     assert_eq!(logout["ok"], true);
     assert!(logout.get("error").is_none());
     assert_eq!(
@@ -556,7 +561,7 @@ fn aggregate_auth_constructors_reject_inconsistent_route_states() {
         message: "should not be emitted".into(),
     };
     assert!(
-        AggregateJsonEnvelope::auth_failure(ready, impossible_error, RoutePolicy::Auto).is_err(),
+        AggregateJsonEnvelope::auth_failure(ready, impossible_error).is_err(),
         "all_ready must not be emitted with ok=false"
     );
 
@@ -585,8 +590,7 @@ fn aggregate_auth_constructors_reject_inconsistent_route_states() {
         message: "route error is missing".into(),
     };
     assert!(
-        AggregateJsonEnvelope::auth_failure(missing_route_error, top_error, RoutePolicy::Auto)
-            .is_err(),
+        AggregateJsonEnvelope::auth_failure(missing_route_error, top_error).is_err(),
         "failed routes must carry a safe error"
     );
 }
@@ -607,7 +611,7 @@ fn aggregate_auth_constructors_bind_profile_presence_to_route_readiness() {
         profile: None,
     };
     assert!(
-        AggregateJsonEnvelope::auth_success(ready_without_profile, RoutePolicy::Auto).is_err(),
+        AggregateJsonEnvelope::auth_success(ready_without_profile).is_err(),
         "ready routes must carry the profile returned by authentication"
     );
 
@@ -633,12 +637,7 @@ fn aggregate_auth_constructors_bind_profile_presence_to_route_readiness() {
         profile: Some(masked_profile()),
     };
     assert!(
-        AggregateJsonEnvelope::auth_failure(
-            none_ready_with_profile,
-            route_error,
-            RoutePolicy::Auto,
-        )
-        .is_err(),
+        AggregateJsonEnvelope::auth_failure(none_ready_with_profile, route_error).is_err(),
         "a profile must not be emitted when no route is ready"
     );
 }

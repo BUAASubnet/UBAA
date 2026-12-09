@@ -44,6 +44,47 @@ def clippy(root, target_dir):
             raise ValueError(f'Clippy 枚举通配专项失败，退出码 {process.returncode}')
 
 
+def facade_runtime_bypasses(path, source):
+    if not path.startswith(('crates/ubaa_core/src/facade/read/',
+                            'crates/ubaa_core/src/facade/write/')):
+        return []
+    tokens = source.tokens
+    read_arguments = []
+    for index, word in enumerate(tokens):
+        if word == 'read_with_fallback' and tokens[index + 1:index + 2] == ['!']:
+            start = index + 2
+            arguments = list(source.parts(start + 1, source.pairs[start]))
+            if len(arguments) in (3, 4):
+                route_start, route_end = arguments[1]
+                first, last = arguments[-1]
+                if route_end == route_start + 1:
+                    read_arguments.append((first, last, tokens[route_start]))
+    return [
+        (source.text.count('\n', 0, source.offsets[index]) + 1, tokens[index + 2])
+        for index in range(len(tokens) - 3)
+        if tokens[index:index + 2] == ['self', '.']
+        and tokens[index + 2].removeprefix('r#') in {'runtime_for', 'open_call'}
+        and tokens[index + 3] == '('
+        and not (tokens[index + 2] == 'runtime_for' and any(
+            start <= index < end and tokens[index + 4:index + 8] == [route, '.', 'mode', ')']
+            for start, end, route in read_arguments
+        ))
+    ]
+
+
+def check_facade_runtime(root, paths):
+    violations = []
+    for path in paths:
+        if (path.startswith(('crates/ubaa_core/src/facade/read/',
+                             'crates/ubaa_core/src/facade/write/'))
+                and path.endswith('.rs') and (root / path).is_file()):
+            source = Source((root / path).read_bytes())
+            violations.extend(f'{path}:{line} 直接调用 self.{method}，请走 facade 执行管道'
+                              for line, method in facade_runtime_bypasses(path, source))
+    if violations:
+        raise ValueError('\n'.join(violations))
+
+
 def measure(root, paths, target_dir=None):
     contents, scopes, owned = {}, {}, defaultdict(list)
     visible = {}
@@ -128,7 +169,9 @@ def snapshot_measure(root, tree):
 def main(reference=None):
     root = ROOT.resolve()
     reference = comparison_ref(root, reference)
-    worktree = measure(root, worktree_paths(root))
+    paths = worktree_paths(root)
+    check_facade_runtime(root, paths)
+    worktree = measure(root, paths)
     untracked = git(root, 'ls-files', '--others', '--exclude-standard', '-z', '--', *INPUTS)
     changed = untracked or git(root, 'diff', '--name-only', '-z', '--', *INPUTS)
     index = snapshot_measure(root, git(root, 'write-tree').decode().strip()) if changed else worktree

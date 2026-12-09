@@ -8,6 +8,8 @@
     clippy::similar_names
 )]
 
+pub mod cached;
+pub mod cached_services;
 pub mod graduate;
 pub use graduate::{
     BridgeGradeOverview, BridgeGradeStatistics, BridgeGradeTermStatistics,
@@ -15,29 +17,12 @@ pub use graduate::{
 };
 mod evaluation;
 mod mappers;
-pub(super) use mappers::{
-    map_bykc_catalog, map_bykc_category, map_bykc_chosen_courses, map_bykc_course,
-    map_bykc_course_page, map_bykc_full_detail, map_bykc_profile, map_bykc_statistics,
-    map_bykc_status, map_bykc_subcategory,
-};
-pub(super) use mappers::{
-    map_cgyy_day_info, map_cgyy_order, map_cgyy_orders, map_cgyy_purpose_types, map_cgyy_sites,
-    map_cgyy_time_slot,
-};
-pub(super) use mappers::{
-    map_classroom_query, map_exam_arrangement, map_grade_data, map_terms, map_weekly_schedule,
-    map_weeks,
-};
-pub(super) use mappers::{map_judge_detail, map_judge_summaries};
-pub(super) use mappers::{
-    map_signin_classes, map_spoc_assignments, map_spoc_detail, map_ygdk_overview, map_ygdk_summary,
-};
+pub(crate) use mappers::{map_today_classes, map_week, map_weekly_schedule};
 mod methods;
 pub mod spoc_classroom;
 #[cfg(test)]
 mod spoc_classroom_tests;
 pub mod spoc_files;
-mod write_readback;
 
 use super::client::BridgeRouteDecision;
 
@@ -136,6 +121,7 @@ pub struct BridgeGrade {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeGradeData {
+    pub complete: bool,
     pub statistics: Option<BridgeGradeStatistics>,
     pub term_code: String,
     pub grades: Vec<BridgeGrade>,
@@ -322,6 +308,7 @@ pub struct BridgeBykcCourse {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeBykcCoursePage {
+    pub complete: bool,
     pub content: Vec<BridgeBykcCourse>,
     pub total_elements: i32,
     pub total_pages: i32,
@@ -338,6 +325,7 @@ pub struct BridgeBykcCourseCatalogItem {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeBykcCourseCatalogPage {
+    pub complete: bool,
     pub content: Vec<BridgeBykcCourseCatalogItem>,
     pub total_elements: i32,
     pub total_pages: i32,
@@ -517,6 +505,7 @@ pub struct BridgeLibBookBooking {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeLibBookBookingsPage {
+    pub complete: bool,
     pub bookings: Vec<BridgeLibBookBooking>,
     pub page: i32,
     pub limit: i32,
@@ -552,6 +541,8 @@ pub struct BridgeYgdkTermSummary {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeYgdkOverview {
+    pub complete: bool,
+    pub retained_counts: bool,
     pub summary: BridgeYgdkTermSummary,
     pub classify_id: i32,
     pub classify_name: String,
@@ -592,6 +583,21 @@ pub struct BridgeCallerPinnedYgdkOverview {
 pub struct BridgeCallerPinnedYgdkRecords {
     pub data: BridgeYgdkRecordsPage,
     pub pinned_route: super::client::BridgeConnectionMode,
+}
+
+/// 杭州滑块验证码：原图、拼图与一次性本地标识。
+#[derive(Clone)]
+pub struct BridgeHangzhouCgyyCaptcha {
+    pub challenge_id: String,
+    pub original_image: Vec<u8>,
+    pub jigsaw_image: Vec<u8>,
+}
+impl std::fmt::Debug for BridgeHangzhouCgyyCaptcha {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BridgeHangzhouCgyyCaptcha")
+            .field("challenge_id", &"[REDACTED]")
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -645,6 +651,11 @@ pub struct BridgeCgyySlotStatus {
     pub reservation_target: Option<BridgeCgyyReservationTarget>,
     pub start_date: Option<String>,
     pub end_date: Option<String>,
+    /// 管理员占用说明（如“教学使用”），只用于展示。
+    pub admin_remark: Option<String>,
+    /// 剩余名额（`reservation_total_num` 减已约人数，下限 0）；只在当天有总名额时给出，
+    /// 杭州按人数预约的场地据此显示“已约/总数”。与图书馆 `free_num` 同为派生计数，不透传上游原始字段。
+    pub free_num: Option<i32>,
 }
 #[derive(Clone, Debug)]
 pub struct BridgeCgyySpaceAvailability {
@@ -690,6 +701,7 @@ pub struct BridgeCgyyOrder {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeCgyyOrdersPage {
+    pub complete: bool,
     pub content: Vec<BridgeCgyyOrder>,
     pub total_elements: i32,
     pub total_pages: i32,
@@ -737,6 +749,7 @@ pub struct BridgeEvaluationProgress {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeEvaluationCoursesResponse {
+    pub failed_scopes: Vec<String>,
     pub courses: Vec<BridgeEvaluationCourse>,
     pub progress: BridgeEvaluationProgress,
 }
@@ -756,12 +769,26 @@ routed!(BridgeRoutedGrades, BridgeGradeData);
 routed!(BridgeRoutedClassroomQuery, BridgeClassroomQuery);
 routed!(BridgeRoutedSigninClasses, Vec<BridgeSigninClass>);
 routed!(BridgeRoutedSigninQr, BridgeSigninQr);
-routed!(BridgeRoutedSpocAssignments, BridgeSpocAssignments);
-routed!(BridgeRoutedSpocAssignmentDetail, BridgeSpocAssignmentDetail);
-routed!(
-    BridgeRoutedJudgeSummaries,
-    Vec<BridgeJudgeAssignmentSummary>
-);
+#[derive(Clone, Debug)]
+pub struct BridgeRoutedSpocAssignments {
+    pub data: BridgeSpocAssignments,
+    pub route: BridgeRouteDecision,
+    pub complete: bool,
+    pub selected_term: Option<String>,
+}
+#[derive(Clone, Debug)]
+pub struct BridgeRoutedSpocAssignmentDetail {
+    pub data: BridgeSpocAssignmentDetail,
+    pub route: BridgeRouteDecision,
+    pub complete: bool,
+}
+#[derive(Clone, Debug)]
+pub struct BridgeRoutedJudgeSummaries {
+    pub data: Vec<BridgeJudgeAssignmentSummary>,
+    pub route: BridgeRouteDecision,
+    pub complete: bool,
+    pub failed_subscopes: Vec<String>,
+}
 routed!(
     BridgeRoutedJudgeAssignmentDetail,
     BridgeJudgeAssignmentDetail
@@ -785,25 +812,22 @@ routed!(BridgeRoutedLibBookSeats, Vec<BridgeLibBookSeat>);
 routed!(BridgeRoutedLibBookBookings, BridgeLibBookBookingsPage);
 routed!(BridgeRoutedYgdkOverview, BridgeYgdkOverview);
 routed!(BridgeRoutedYgdkRecords, BridgeYgdkRecordsPage);
-routed!(BridgeRoutedCgyySites, Vec<BridgeCgyyVenueSite>);
+#[derive(Clone, Debug)]
+pub struct BridgeRoutedCgyySites {
+    pub data: Vec<BridgeCgyyVenueSite>,
+    pub route: BridgeRouteDecision,
+    pub complete: bool,
+}
 routed!(BridgeRoutedCgyyPurposeTypes, BridgeCgyyPurposeTypes);
 routed!(BridgeRoutedCgyyDayInfo, BridgeCgyyDayInfo);
 routed!(BridgeRoutedCgyyOrders, BridgeCgyyOrdersPage);
 routed!(BridgeRoutedCgyyOrder, BridgeCgyyOrder);
 routed!(BridgeRoutedCgyyLockCode, BridgeCgyyLockCode);
+routed!(BridgeRoutedHangzhouCgyyCaptcha, BridgeHangzhouCgyyCaptcha);
 routed!(BridgeRoutedEvaluation, BridgeEvaluationCoursesResponse);
 
 #[cfg(test)]
 mod tests;
-
-pub(super) use mappers::{
-    map_libbook_area_detail, map_libbook_area_schedule, map_libbook_areas, map_libbook_bookings,
-    map_libbook_libraries, map_libbook_seats,
-};
-
-pub(super) use evaluation::map_evaluation;
-
-pub(super) use mappers::map_ygdk_records;
 
 #[derive(Clone, Debug)]
 pub struct BridgePinnedBykcChosen {

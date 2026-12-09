@@ -355,8 +355,6 @@ void main() {
         for (final id in FeatureId.values)
           id: FeatureSnapshot(feature: id, status: FeatureLoadStatus.empty),
       },
-      routePolicy: RoutePolicy.direct,
-      activeRoutes: const [ConnectionMode.direct],
     ).build(),
   );
 

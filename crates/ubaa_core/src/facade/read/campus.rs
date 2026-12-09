@@ -1,8 +1,10 @@
 //! 门户资料与校园账户的在线只读入口。
 use super::super::types::Operation;
+use crate::cache::{CacheCompleteness, CachePayload, CacheQuery, CachedCampusMetrics};
 use crate::domain::{
     CampusMetrics, LibraryLoan, LibraryLoans, NetworkUsage, PortalProfile, ReadonlyFeature,
 };
+use crate::facade::routing::read_with_fallback;
 use crate::facade::{RoutedResult, UbaaClient};
 
 impl UbaaClient {
@@ -10,48 +12,137 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 路线、会话、业务登录、网络或解析错误时返回安全错误。
-    pub async fn portal_profile(&mut self) -> RoutedResult<PortalProfile> {
+    pub async fn portal_profile(&self) -> RoutedResult<PortalProfile> {
+        let _l2 = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Portal)
+            .lock()
+            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Portal))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::campus::get_profile(self.runtime_for(route.mode)).await
+            crate::features::campus::get_profile(&mut self.runtime_for(route.mode)).await
         );
-        self.finish_routed(route, result)
+        let routed = self.finish_routed(route, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::CampusProfile,
+            CachePayload::CampusProfile(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 查询五项校园账户指标，业务错误分别保留在对应项中。
     ///
     /// # Errors
     /// 公共配置、业务登录、会话所有权或路线失败时返回整体错误。
-    pub async fn campus_metrics(&mut self) -> RoutedResult<CampusMetrics> {
+    pub async fn campus_metrics(&self) -> RoutedResult<CampusMetrics> {
+        let _l2 = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Portal)
+            .lock()
+            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Portal))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::campus::get_metrics(self.runtime_for(route.mode)).await
+            crate::features::campus::get_metrics(&mut self.runtime_for(route.mode)).await
         );
-        self.finish_routed(route, result)
+        let routed = self.finish_routed(route, result)?;
+        let previous = self
+            .read_cached_query(CacheQuery::CampusMetrics)
+            .ok()
+            .flatten()
+            .and_then(|record| {
+                if let CachePayload::CampusMetrics(metrics) = record.payload {
+                    Some(metrics)
+                } else {
+                    None
+                }
+            });
+        let snapshot = CachedCampusMetrics::merge(previous.as_ref(), &routed.data);
+        if snapshot.valid() {
+            let mut failed_subscopes = Vec::new();
+            let mut push_failure = |scope: &str, err: &crate::error::UbaaError| {
+                failed_subscopes.push(crate::cache::SubscopeFailure {
+                    scope: scope.to_owned(),
+                    code: format!("{:?}", err.code),
+                    message: err.message.clone(),
+                });
+            };
+            if let crate::domain::CampusMetric::Failure { error, .. } = &routed.data.network_balance
+            {
+                push_failure("network_balance", error);
+            }
+            if let crate::domain::CampusMetric::Failure { error, .. } = &routed.data.card_balance {
+                push_failure("card_balance", error);
+            }
+            if let crate::domain::CampusMetric::Failure { error, .. } = &routed.data.unread_mail {
+                push_failure("unread_mail", error);
+            }
+            if let crate::domain::CampusMetric::Failure { error, .. } = &routed.data.borrowed_books
+            {
+                push_failure("borrowed_books", error);
+            }
+            if let crate::domain::CampusMetric::Failure { error, .. } =
+                &routed.data.cloud_storage_remaining
+            {
+                push_failure("cloud_storage_remaining", error);
+            }
+            let completeness = if failed_subscopes.is_empty() && snapshot.is_complete() {
+                CacheCompleteness::Complete
+            } else {
+                CacheCompleteness::Partial
+            };
+            self.persist_read_cache_with_failures(
+                fence.as_ref(),
+                routed.resolution.mode,
+                CacheQuery::CampusMetrics,
+                CachePayload::CampusMetrics(snapshot),
+                completeness,
+                failed_subscopes,
+            );
+        }
+        Ok(routed)
     }
 
     /// 查询网络产品的已用及剩余流量，保留原始单位。
     ///
     /// # Errors
     /// 路线、会话、业务登录、网络或 HTML 结构错误时返回安全错误。
-    pub async fn network_usage(&mut self) -> RoutedResult<NetworkUsage> {
-        let route = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Network))
-            .await?;
+    pub async fn network_usage(&self) -> RoutedResult<NetworkUsage> {
+        let is_hangzhou =
+            self.account_scope().effective_campus() == crate::domain::CampusArea::Hangzhou;
+        let operation = if is_hangzhou {
+            Operation::HangzhouCgyy
+        } else {
+            Operation::Feature(ReadonlyFeature::Network)
+        };
+        let route = self.resolve_operation(operation).await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::campus::get_usage(self.runtime_for(route.mode)).await
+            operation => crate::features::campus::get_usage(&mut self.runtime_for(route.mode)).await
         );
-        self.finish_routed(route, result)
+        let routed = self.finish_routed(route, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::NetworkUsage,
+            CachePayload::NetworkUsage(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 }
 
@@ -60,20 +151,15 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 路线、会话、网络或借阅响应无效时返回错误。
-    pub async fn current_library_loans(&mut self) -> RoutedResult<LibraryLoans> {
+    pub async fn current_library_loans(&self) -> RoutedResult<LibraryLoans> {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Library))
             .await?;
-        let result = self
-            .network_control()
-            .run_read(
-                route.mode,
-                false,
-                Box::pin(crate::features::campus::current_loans(
-                    self.runtime_for(route.mode),
-                )),
-            )
-            .await;
+        let (route, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            route,
+            Operation::Feature(ReadonlyFeature::Library) => crate::features::campus::current_loans(&mut self.runtime_for(route.mode)).await
+        );
         self.finish_routed(route, result)
     }
 
@@ -81,16 +167,17 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 路线、会话、目标已变化或借阅响应无效时返回带路线信息的错误。
-    pub async fn preflight_library_loan_renew(
-        &mut self,
-        loan_id: &str,
-    ) -> RoutedResult<LibraryLoan> {
+    pub async fn preflight_library_loan_renew(&self, loan_id: &str) -> RoutedResult<LibraryLoan> {
         self.guard_latest_routed()?;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Library))
             .await?;
-        let result =
-            crate::features::campus::renew_preflight(self.runtime_for(route.mode), loan_id).await;
+        let (route, result) = read_with_fallback!(
+            self,
+            route,
+            Operation::Feature(ReadonlyFeature::Library) => crate::features::campus::renew_preflight(&mut self.runtime_for(route.mode), loan_id)
+                .await
+        );
         self.finish_routed(route, result)
     }
 }

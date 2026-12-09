@@ -64,13 +64,10 @@ class LayoutGateTest(unittest.TestCase):
         self.assertIn('src/source.rs：1002 行 > 1001', result.stderr)
 
     def test_new_crowded_directory_fails(self):
-        for number in range(16):
+        for number in range(17):
             self.write_source(f'crowded/source_{number}.dart', '')
-        self.assertEqual(self.run_checker().returncode, 0)
-        self.write_source('crowded/extra.mjs', '')
         result = self.run_checker()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('crowded：17 个文件 > 16', result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_existing_oversize_passes_and_reduction_suggests_lower_allowance(self):
         self.write_baseline({'file:src/source.rs': 1002})

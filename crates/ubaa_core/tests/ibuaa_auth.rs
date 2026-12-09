@@ -15,7 +15,7 @@ use ubaa_core::facade::ConnectionMode;
 async fn 原生密码拒绝由普通统一认证核实() {
     let fixture = Fixture::new();
     fixture.native.reject_password();
-    let mut client = fixture.client();
+    let client = fixture.client();
     let result = client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
@@ -38,7 +38,7 @@ async fn 固定路线通过原生登录及验票() {
         if route == ConnectionMode::WebVpn {
             fixture.sso.use_html_callback();
         }
-        let mut client = fixture.client();
+        let client = fixture.client();
         let result = client
             .login_required_route(route, Fixture::input())
             .await
@@ -70,7 +70,7 @@ async fn 固定路线通过原生登录及验票() {
 #[tokio::test]
 async fn 显式双路线登录共享原生票据() {
     let fixture = Fixture::new();
-    let mut client = fixture.client();
+    let client = fixture.client();
     let result = client.login(Fixture::dual_input()).await.unwrap();
     assert_eq!(result.readiness, LoginReadiness::AllReady);
     assert_eq!(fixture.native.commands(), [5006, 3004, 10, 2251, 131, 131]);
@@ -84,7 +84,7 @@ async fn 静默登录两条路线各自授权且只交换一次原生会话() {
         (RoutePolicy::Auto, &[5006, 3004, 10, 2251, 131, 131][..]),
     ] {
         let fixture = Fixture::new();
-        let mut client = fixture.client_for(policy);
+        let client = fixture.client_for(policy);
         let login = client
             .interactive_login_cancellation()
             .begin(ACCOUNT)
@@ -182,7 +182,7 @@ async fn 续期超时保留票据并回退普通登录() {
 #[tokio::test]
 async fn 缓存原生会话过期时复用内存票据续期并重新授权() {
     let fixture = Fixture::new();
-    let mut client = fixture.client();
+    let client = fixture.client();
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
@@ -207,7 +207,7 @@ async fn 缓存原生会话过期时复用内存票据续期并重新授权() {
 async fn 缓存原生会话和票据均被拒后只作一次原生密码认证() {
     for rejects in [1, 2] {
         let fixture = Fixture::new();
-        let mut client = fixture.client();
+        let client = fixture.client();
         client
             .login_required_route(ConnectionMode::Direct, Fixture::input())
             .await
@@ -274,7 +274,7 @@ async fn 缓存原生会话过期且续期超时后仍可使用原票据() {
 async fn 缓存原生会话授权期间取消或会话冲突均不会续期或提交密码() {
     for canceled in [false, true] {
         let fixture = Fixture::new();
-        let mut client = fixture.client();
+        let client = fixture.client();
         client
             .login_required_route(ConnectionMode::Direct, Fixture::input())
             .await
@@ -308,7 +308,7 @@ async fn 缓存原生会话授权期间取消或会话冲突均不会续期或�
 #[tokio::test]
 async fn 并行静默登录共享缓存原生会话过期后的续期() {
     let fixture = Fixture::new();
-    let mut client = fixture.client_for(RoutePolicy::Auto);
+    let client = fixture.client_for(RoutePolicy::Auto);
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
@@ -420,7 +420,7 @@ async fn direct_拒绝网关包装的桥接地址() {
 #[tokio::test]
 async fn 原生请求期间取消或会话冲突均终止认证() {
     let fixture = Fixture::new();
-    let mut client = fixture.client();
+    let client = fixture.client();
     let cancel = client.interactive_login_cancellation();
     let login = cancel.begin(ACCOUNT).unwrap();
     fixture.native.hook(move |command| {
@@ -436,7 +436,7 @@ async fn 原生请求期间取消或会话冲突均终止认证() {
     assert_eq!(fixture.sso.requests(), []);
 
     let fixture = Fixture::new();
-    let mut client = fixture.client();
+    let client = fixture.client();
     let other = FileSessionStore::new(&fixture.root).unwrap();
     fixture.native.hook(move |command| {
         if command == 5006 {

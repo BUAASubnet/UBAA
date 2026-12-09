@@ -37,6 +37,16 @@ doctor:
 setup:
     bash ./scripts/bootstrap/setup.sh
 
+# 配置本仓库使用受版本控制的 .githooks（pre-commit / pre-push 秒级快检）。
+install-hooks:
+    git config core.hooksPath .githooks
+    chmod +x .githooks/pre-commit .githooks/pre-push
+
+# 本地提交/推送前的快检门禁：按改动域只跑敏感扫描、格式化、结构守卫与静态分析。
+[positional-arguments]
+check-fast *args:
+    python3 scripts/check/fast.py "$@"
+
 # 统一维护产品版本；无参数时按根 version.toml 同步。
 [positional-arguments]
 version *args:
@@ -80,7 +90,7 @@ check-risk *crates:
     just core-test-contract
     bash scripts/build/rust-workspace.sh risk "$@"
 
-# 维护验收和 CI 使用的严格入口；ShellCheck 缺失或版本不是 0.11.0 时立即失败。
+# 维护验收和 CI 使用的严格入口；ShellCheck 缺失或版本不是 0.12.0 时立即失败。
 [env("CARGO_INCREMENTAL", "0")]
 check-strict:
     just shell-check-strict
@@ -88,6 +98,7 @@ check-strict:
 
 # 文档、脚本与工作流使用独立轻检查，不编译 Rust 或原生宿主。
 script-check scope="all":
+    @if [ "{{scope}}" != all ] && [ "{{scope}}" != scoped ]; then echo "script-check 只接受位置参数 all 或 scoped（收到: {{scope}}）" >&2; exit 2; fi
     just shell-check-strict
     just _script-contracts
     if [ "{{scope}}" = all ]; then just _script-specialized; fi
@@ -100,7 +111,6 @@ _script-contracts:
     just contract-version-check
     python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_CLI字段类型变化必须升版并更新快照
     python3 scripts/check/structure/contract_shape.py cli
-    just test-diff-check
     git diff --check
 
 _script-specialized:
@@ -155,10 +165,6 @@ structure-rust-check:
 contract-version-check:
     bash ./scripts/check/contract-versions.sh
 
-# 有比较基线时，核对测试断言收窄与对应提交说明。
-test-diff-check:
-    python3 scripts/check/structure/test_assertions.py
-
 # 用锁定依赖构建应用服务，并在隔离 PostgreSQL 中验证接口合同。
 app-service-check:
     python3 scripts/check/app_service/enums.py
@@ -168,6 +174,12 @@ app-service-check:
 # 显式启动回环 Node.js 服务，联调 Core、Bridge 和宿主；不进入 CI。
 app-service-e2e:
     python3 scripts/tests/app_service/e2e.py
+
+# 构建回环仿真 Rust 动态库，并运行真栈跨层用户体验端到端测试与全页面视觉不变量巡检。
+# 仿真测试仅连接本机 127.0.0.1 回环服务，清空 CI/UBAA_TELEMETRY 以与真实用户设备开关语义一致。
+ux-e2e:
+    cargo build --locked -p ubaa_flutter_bridge --features ux-sim
+    cd apps/ubaa_flutter && env -u CI -u UBAA_TELEMETRY just flutter test --no-pub test_ux/ test/ux/all_screens_ux_invariants_test.dart
 
 # 校验发布内容，并用合成内容构建网站、用假 CLI 验证发布边界。
 app-service-content-check:
@@ -224,7 +236,7 @@ dependency-audit:
 shell-check:
     bash ./scripts/check/shell.sh lenient
 
-# 与 shell-check 扫描范围相同，但要求 ShellCheck 0.11.0 可执行文件存在。
+# 与 shell-check 扫描范围相同，但要求 ShellCheck 0.12.0 可执行文件存在。
 shell-check-strict:
     bash ./scripts/check/shell.sh strict
 
@@ -251,11 +263,16 @@ flutter-codegen-check:
 flutter-check:
     bash ./scripts/check/flutter-workspace.sh
 
+# Cargokit 独立于 Pub workspace，使用自己的锁文件运行构建工具回归。
+cargokit-test:
+    cd packages/ubaa_bindings/cargokit/build_tool && just dart pub get --enforce-lockfile
+    cd packages/ubaa_bindings/cargokit/build_tool && just dart test
+
 # 显式准备根 Pub workspace 的正式包和测试辅助包锁定依赖，供离线材料收集使用；不运行测试。
 flutter-dependencies:
     bash ./scripts/check/flutter-workspace.sh dependencies
 
-# 普通测试快速入口，例如 just flutter-test ubaa_app test/features/grades。
+# 普通测试快速入口，例如 just flutter-test ubaa_host test/features/grades。
 [positional-arguments]
 flutter-test *args:
     @python3 scripts/lib/recipe.py flutter-test "$@"

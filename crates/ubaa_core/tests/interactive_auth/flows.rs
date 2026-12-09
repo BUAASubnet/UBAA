@@ -213,7 +213,7 @@ pub(super) fn run(future: impl std::future::Future<Output = ()>) {
 #[test]
 fn eight_fields_prepared_page_and_route_local_cookies_are_exact() {
     run(async {
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let prepared = fixture
             .client
             .prepare_interactive_login(SYNTHETIC_USERNAME.into())
@@ -322,7 +322,7 @@ fn assert_exact_captcha_form(post: &HttpRequest) {
 fn rejected_submission_replaces_challenge_and_refuses_the_old_handle() {
     run(async {
         for replace in ["execution", "captcha"] {
-            let mut fixture = Fixture::new(RoutePolicy::Auto);
+            let fixture = Fixture::new(RoutePolicy::Auto);
             let prepared = fixture
                 .client
                 .prepare_interactive_login(SYNTHETIC_USERNAME.into())
@@ -399,7 +399,7 @@ fn invalid_or_oversized_images_stay_required_and_never_become_plain_login() {
             vec![0; 512 * 1024 + 1],
             large.into_inner(),
         ] {
-            let mut fixture = Fixture::new(RoutePolicy::Auto);
+            let fixture = Fixture::new(RoutePolicy::Auto);
             fixture.direct.state.lock().unwrap().image = bytes;
             let result = fixture
                 .client
@@ -430,7 +430,7 @@ fn invalid_or_oversized_images_stay_required_and_never_become_plain_login() {
 #[test]
 fn jpeg_is_decoded_from_real_bytes_and_unknown_final_host_is_closed() {
     run(async {
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let mut jpeg = Cursor::new(Vec::new());
         DynamicImage::new_rgb8(2, 1)
             .write_to(&mut jpeg, ImageFormat::Jpeg)
@@ -461,7 +461,7 @@ fn unknown_interactions_send_neither_images_nor_credentials() {
             "<select name=verification></select>",
             "<script>config.mfa = {}</script>",
         ] {
-            let mut fixture = Fixture::new(RoutePolicy::Auto);
+            let fixture = Fixture::new(RoutePolicy::Auto);
             fixture.direct.state.lock().unwrap().page =
                 SYNTHETIC_PAGE.replace("</form>", &format!("{extra}</form>"));
             fixture.webvpn.state.lock().unwrap().page =
@@ -491,7 +491,7 @@ fn unknown_interactions_send_neither_images_nor_credentials() {
 #[test]
 fn captcha_failure_never_claims_invalid_credentials_or_leaks_material() {
     run(async {
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         fixture.direct.state.lock().unwrap().post_body =
             format!("<div class=tip-text>{ANSWER} synthetic-captcha-1 synthetic-execution-1</div>");
         let prepared = fixture

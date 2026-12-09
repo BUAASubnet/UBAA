@@ -45,7 +45,6 @@ void main() {
                           : null,
                     ),
                 },
-                routePolicy: RoutePolicy.direct,
                 onFeatureQuery: (feature, query) async {
                   queries.add(query);
                 },

@@ -5,11 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_test_support/demo_backend.dart';
 import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart'
     show MemoryMaterials, pumpRecoveryUntil;
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/host_harness.dart';
@@ -27,7 +27,7 @@ void main() {
       await accounts.retain('fixture-user', retainSession: true);
       await tester.pumpWidget(
         buildTestHost(
-          backend: _Backend(),
+          backend: _schoolBackend(),
           localAccountStore: accounts,
           preferenceValues: values,
           initialDestination: UiDestination.campus,
@@ -38,7 +38,7 @@ void main() {
       expect(await store.read('fixture-user'), CampusPreference.hangzhou);
       expect(await store.read('fixture-school'), CampusPreference.auto);
 
-      await _shell(tester).onLogoutAndClearAccount();
+      await _shell(tester).session.onLogoutAndClearAccount();
       await tester.pumpAndSettle();
       expect(find.byType(UbaaLoginView), findsOneWidget);
       expect(await store.read('fixture-user'), CampusPreference.auto);
@@ -55,7 +55,16 @@ void main() {
       await store.write('other-fixture', CampusPreference.hangzhou);
       await tester.pumpWidget(
         buildTestHost(
-          backend: _Backend(),
+          backend: _schoolBackend(
+            initialAccount: 'fixture-user',
+            otherAccount: 'other-fixture',
+          ),
+          localAccountStore: MemoryLocalAccountStore(
+            initialAccount: const LocalAccount(
+              id: 'fixture-user',
+              username: 'fixture-user',
+            ),
+          ),
           preferenceValues: values,
           initialDestination: UiDestination.campus,
         ),
@@ -72,12 +81,13 @@ void main() {
       expect(find.text('研讨室预约'), findsOneWidget);
       await change(CampusPreference.auto);
       await _waitForCampus(tester, CampusPreference.auto);
-      expect(await store.read('fixture-school'), CampusPreference.auto);
+      expect(await store.read('fixture-user'), CampusPreference.auto);
       expect(find.text('研讨室预约'), findsOneWidget);
       await change(CampusPreference.beijing);
 
-      await _shell(tester).onLogout();
+      await _shell(tester).session.onLogout();
       await tester.pumpAndSettle();
+
       final login = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
       login.onUsernameChanged('other-fixture');
       login.onPasswordChanged('fixture-password');
@@ -85,7 +95,7 @@ void main() {
       await _waitForCampus(tester, CampusPreference.hangzhou);
       expect(find.text('研讨室预约'), findsNothing);
       await expectLater(change(CampusPreference.auto), throwsA(isA<UiError>()));
-      expect(await store.read('fixture-school'), CampusPreference.beijing);
+      expect(await store.read('fixture-user'), CampusPreference.beijing);
       expect(await store.read('other-fixture'), CampusPreference.hangzhou);
       await tester.pumpWidget(const SizedBox());
     });
@@ -109,7 +119,7 @@ void main() {
       await accounts.retain('fixture-user', retainSession: true);
       await tester.pumpWidget(
         buildTestHost(
-          backend: _Backend(),
+          backend: _schoolBackend(),
           localAccountStore: accounts,
           preferenceValues: values,
           initialDestination: UiDestination.campus,
@@ -121,7 +131,7 @@ void main() {
             find.byType(UbaaMainShell).evaluate().isNotEmpty &&
             _shell(tester).user?.schoolId == 'fixture-school',
       );
-      await _shell(tester).onLoadRecentFeatures!();
+      await _shell(tester).home.onLoadRecentFeatures!();
       expect(await store.read('fixture-user'), CampusPreference.hangzhou);
       await _waitForCampus(tester, CampusPreference.hangzhou);
       expect(find.text('研讨室预约'), findsNothing);
@@ -136,9 +146,18 @@ void main() {
       await store.write('other-fixture', CampusPreference.hangzhou);
       final gate = Completer<void>();
       values.readGate = gate;
-      final backend = _Backend(username: 'other-fixture');
+      final backend = _schoolBackend(initialAccount: 'other-fixture');
       await tester.pumpWidget(
-        buildTestHost(backend: backend, preferenceValues: values),
+        buildTestHost(
+          backend: backend,
+          localAccountStore: MemoryLocalAccountStore(
+            initialAccount: const LocalAccount(
+              id: 'other-fixture',
+              username: 'other-fixture',
+            ),
+          ),
+          preferenceValues: values,
+        ),
       );
       await pumpRecoveryUntil(
         tester,
@@ -152,13 +171,12 @@ void main() {
       gate.complete();
       await selection;
       await _waitForCampus(tester, CampusPreference.beijing);
-      expect(backend.appliedPreferences, [CampusPreference.beijing]);
       expect(await store.read('other-fixture'), CampusPreference.beijing);
       await tester.pumpWidget(const SizedBox());
     });
   });
 
-  testWidgets('自动识别选择清除晚到账号别名中的旧偏好', (tester) async {
+  testWidgets('自动识别选择清除账号别名中的旧偏好', (tester) async {
     await tester.runAsync(() async {
       final values = acceptedPrivacyPreferences();
       final store = _store(values);
@@ -168,10 +186,9 @@ void main() {
       await materials.probe();
       final accounts = SecureLocalAccountStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
-      final profile = Completer<UserSummary?>();
       await tester.pumpWidget(
         buildTestHost(
-          backend: _Backend(profile: profile.future),
+          backend: _schoolBackend(),
           localAccountStore: accounts,
           preferenceValues: values,
         ),
@@ -180,12 +197,10 @@ void main() {
       await _controls(tester)!.onCampusPreferenceChanged!(
         CampusPreference.auto,
       );
-      profile.complete(
-        const UserSummary(username: 'fixture-user', schoolId: 'fixture-school'),
-      );
       await pumpRecoveryUntil(
         tester,
-        () => _shell(tester).user?.schoolId == 'fixture-school',
+        () =>
+            _controls(tester)?.scope.campusPreference == CampusPreference.auto,
       );
       expect(await store.read('fixture-user'), CampusPreference.auto);
       expect(await store.read('fixture-school'), CampusPreference.auto);
@@ -215,57 +230,35 @@ Future<void> _waitForCampus(WidgetTester tester, CampusPreference preference) =>
           _controls(tester)?.scope.campusPreference == preference,
     );
 
-class _Backend extends DemoBackend implements AccountScopeBackend {
-  _Backend({String username = 'fixture-user', this.profile})
-    : _username = username,
-      super(loginDelay: Duration.zero);
-
-  String? _username;
-  final Future<UserSummary?>? profile;
-  AccountScope _scope = AccountScope.initial;
-  final appliedPreferences = <CampusPreference>[];
-
-  @override
-  Future<AuthStatus> authStatus() async =>
-      _username == null ? AuthStatus.signedOut : AuthStatus.signedIn;
-
-  @override
-  Future<UserSummary?> userInfo() async {
-    if (profile case final pending?) return pending;
-    return switch (_username) {
-      null => null,
-      'fixture-user' => const UserSummary(
-        username: 'fixture-user',
-        schoolId: 'fixture-school',
-      ),
-      final username => UserSummary(username: username),
-    };
+FakeBridgeAdapter _schoolBackend({
+  String initialAccount = 'fixture-user',
+  String otherAccount = 'other-fixture',
+}) {
+  BootstrapData bootstrapFor(String username, {String? schoolId}) {
+    final base = sampleBootstrapData(accountId: username);
+    final profile = UserSummary(username: username, schoolId: schoolId);
+    return BootstrapData(
+      todaySchedule: base.todaySchedule,
+      weekSchedule: base.weekSchedule,
+      homeTodos: base.homeTodos,
+      maskedProfile: profile,
+      displayProfile: profile,
+      campusProfile: base.campusProfile,
+      mutationSeq: base.mutationSeq,
+      accountEpoch: base.accountEpoch,
+      fetchedAt: base.fetchedAt,
+    );
   }
 
-  @override
-  Future<void> login(LoginInput input) async {
-    _username = input.username;
-    _scope = AccountScope.initial;
-  }
-
-  @override
-  Future<void> logout() async {
-    _username = null;
-    _scope = AccountScope.initial;
-  }
-
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) async =>
-      const FeatureResult.empty();
-
-  @override
-  Future<AccountScope> accountScope() async => _scope;
-
-  @override
-  Future<AccountScope> setCampusPreference(CampusPreference preference) async {
-    appliedPreferences.add(preference);
-    return _scope = _scope.copyWith(campusPreference: preference);
-  }
+  return FakeBridgeAdapter(
+    openClientFactory: () => FakeBridgeSessionClient(accountId: initialAccount),
+    accountClientFactory: (accountId, _) =>
+        FakeBridgeSessionClient(accountId: accountId),
+    bootstrapByAccount: {
+      'fixture-user': bootstrapFor('fixture-user', schoolId: 'fixture-school'),
+      otherAccount: bootstrapFor(otherAccount),
+    },
+  );
 }
 
 class _DelayedPreferences implements PreferenceValues {

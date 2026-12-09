@@ -25,9 +25,17 @@ pub fn open_installation(
 
 impl UbaaClient {
     /// 将宿主打开的安装服务绑定到两条学校路线，派生客户端继续使用同一门控。
-    pub fn bind_app_service(&mut self, service: Arc<AppService>) {
-        self.direct_runtime.app_service = Some(service.clone());
-        self.webvpn_runtime.app_service = Some(service);
+    pub fn bind_app_service(&self, service: Arc<AppService>) {
+        *self
+            .direct_state
+            .app_service
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(&service));
+        *self
+            .webvpn_state
+            .app_service
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(service);
     }
 
     /// 宿主在为学校操作撤销旧绑定前，可先检查取消状态和已保存的更新门控。
@@ -35,11 +43,8 @@ impl UbaaClient {
     /// # Errors
     /// 操作已停止或确认门控生效时返回错误。安装存储读取失败只记诊断。
     pub fn check_school_requests(&self) -> crate::error::Result<()> {
-        self.direct_runtime.check_school_requests()
-    }
-
-    pub(crate) async fn check_school_requests_async(&self) -> crate::error::Result<()> {
-        self.direct_runtime.check_school_requests_async().await
+        self.runtime_for(crate::domain::ConnectionMode::Direct)
+            .check_school_requests()
     }
 
     /// 从本客户端的宿主配置目录打开应用服务数据库。

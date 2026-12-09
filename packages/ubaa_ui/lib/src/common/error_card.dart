@@ -10,13 +10,13 @@ class UiDiagnosticsScope extends InheritedWidget {
   const UiDiagnosticsScope({
     this.exportReport,
     this.exportLabel = '分享诊断报告',
-    this.openFeedback,
+    this.openAppLink,
     required super.child,
     super.key,
   });
   final Future<String?> Function(String report)? exportReport;
   final String exportLabel;
-  final Future<bool> Function()? openFeedback;
+  final Future<bool> Function(AppLink)? openAppLink;
 
   static UiDiagnosticsScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<UiDiagnosticsScope>();
@@ -25,7 +25,7 @@ class UiDiagnosticsScope extends InheritedWidget {
   bool updateShouldNotify(UiDiagnosticsScope oldWidget) =>
       exportReport != oldWidget.exportReport ||
       exportLabel != oldWidget.exportLabel ||
-      openFeedback != oldWidget.openFeedback;
+      openAppLink != oldWidget.openAppLink;
 }
 
 /// 错误现场只给出编号，反馈统一从「设置 › 诊断信息」分享完整诊断。
@@ -240,43 +240,29 @@ Future<void> uiShowDiagnosticsDialog(
           null => null,
         },
         children: [
-          const Text('遇到问题时，可以把完整诊断发给维护者，帮助定位原因。'),
+          const Text('遇到问题时，可以把完整诊断附在反馈中或发到用户群，帮助定位原因。'),
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: colors.errorContainer,
+              color: colors.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
-                  Icons.warning_amber_rounded,
+                  Icons.info_outline,
                   size: 20,
-                  color: colors.onErrorContainer,
+                  color: colors.onSurfaceVariant,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '请勿公开分享',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: colors.onErrorContainer,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '完整诊断默认遮蔽地址、响应头和正文，只保留排查所需的字段和结构。报告仍包含操作时间、连接方式和错误信息。'
-                        '只私下发给你信任的维护者，不要发到群聊、论坛或 GitHub Issues 等公开场所。',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onErrorContainer,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    '完整诊断已默认遮蔽地址、响应头和正文中的敏感信息，仅保留排查所需的字段结构、操作时间、连接方式和错误信息。',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurface,
+                    ),
                   ),
                 ),
               ],
@@ -284,17 +270,29 @@ Future<void> uiShowDiagnosticsDialog(
           ),
           const SizedBox(height: 12),
           Text('分享或保存文件不会自动上传，也不会提交反馈。', style: muted),
-          if (scope?.openFeedback case final openFeedback?) ...[
+          if (scope?.openAppLink case final openAppLink?) ...[
             const SizedBox(height: 12),
-            Text('反馈页面是公开的，只描述问题现象，不要附上完整诊断。', style: muted),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: () =>
-                    unawaited(_openFeedback(context, openFeedback)),
-                icon: const Icon(Icons.open_in_new, size: 18),
-                label: const Text('打开反馈页面'),
-              ),
+            Text('反馈时可说明设备系统、连接方式和复现步骤，也可附上诊断文件。', style: muted),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                TextButton.icon(
+                  onPressed: () => unawaited(
+                    _openAppLink(context, openAppLink, AppLink.feedback),
+                  ),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('打开反馈页面'),
+                ),
+                TextButton.icon(
+                  onPressed: () => unawaited(
+                    _openAppLink(context, openAppLink, AppLink.userGroup),
+                  ),
+                  icon: const Icon(Icons.groups_outlined, size: 18),
+                  label: const Text('加入用户群'),
+                ),
+              ],
             ),
           ],
           if (scope?.exportReport == null) ...[
@@ -307,16 +305,17 @@ Future<void> uiShowDiagnosticsDialog(
   );
 }
 
-Future<void> _openFeedback(
+Future<void> _openAppLink(
   BuildContext context,
-  Future<bool> Function() open,
+  Future<bool> Function(AppLink) open,
+  AppLink link,
 ) async {
   try {
-    if (await open()) return;
+    if (await open(link)) return;
   } on Object {
     // 系统浏览器不可用时提供可复制的地址。
   }
-  if (context.mounted) await uiShowAppLinkFailure(context, AppLink.feedback);
+  if (context.mounted) await uiShowAppLinkFailure(context, link);
 }
 
 /// 一次只打开一个系统面板；失败后可重试。

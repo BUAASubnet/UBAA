@@ -1,9 +1,8 @@
 //! 只为精确查询的跨仓库竞争补发本地票据。
 use super::{
     CacheCompleteness, CacheError, CachePayload, CacheQuery, CacheReadTicket, CacheRecord,
-    CacheResult, CacheScope, Connection, Crypto, OfflineRepository, OptionalExtension,
-    TransactionBehavior, allocate_read, invalidation, load_body, load_current_control,
-    require_active,
+    CacheResult, CacheScope, Connection, Crypto, OfflineRepository, TransactionBehavior,
+    allocate_read, load_body, load_current_control, require_active,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -18,25 +17,41 @@ pub(crate) enum SharedReadRecovery {
 }
 
 #[derive(Default)]
-pub(super) struct LocalReaders(HashMap<Vec<u8>, Weak<()>>);
+pub(super) struct LocalReaders {
+    latest: HashMap<Vec<u8>, Weak<()>>,
+    latest_rev: HashMap<Vec<u8>, i64>,
+    consumed: std::collections::HashSet<i64>,
+}
 
 impl LocalReaders {
     pub(super) fn register(&mut self, key: Vec<u8>, ticket: &mut CacheReadTicket) {
+        self.latest_rev
+            .entry(key.clone())
+            .and_modify(|rev| *rev = (*rev).max(ticket.revision))
+            .or_insert(ticket.revision);
         if !eligible(&ticket.scope.query) {
             return;
         }
-        self.0.retain(|_, reader| reader.strong_count() > 0);
+        self.latest.retain(|_, reader| reader.strong_count() > 0);
         let marker = Arc::new(());
-        self.0.insert(key, Arc::downgrade(&marker));
+        self.latest.insert(key, Arc::downgrade(&marker));
         ticket.local = Some(marker);
     }
 
-    fn is_latest(&self, key: &[u8], ticket: &CacheReadTicket) -> bool {
-        ticket.local.as_ref().is_some_and(|marker| {
-            self.0
-                .get(key)
-                .is_some_and(|current| current.as_ptr() == Arc::as_ptr(marker))
-        })
+    pub(super) fn is_latest(&self, key: &[u8], ticket: &CacheReadTicket) -> bool {
+        if self.consumed.contains(&ticket.revision) {
+            return false;
+        }
+        self.latest_rev
+            .get(key)
+            .is_none_or(|&rev| rev <= ticket.revision)
+    }
+
+    pub(super) fn mark_consumed(&mut self, revision: i64) {
+        if self.consumed.len() > 8192 {
+            self.consumed.clear();
+        }
+        self.consumed.insert(revision);
     }
 }
 
@@ -97,16 +112,6 @@ impl ReadStamp {
     }
 }
 
-fn request(db: &Connection, key: &[u8]) -> CacheResult<Option<(i64, Vec<u8>)>> {
-    db.query_row(
-        "SELECT revision,scope FROM requests WHERE key=?1",
-        [key],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )
-    .optional()
-    .map_err(CacheError::from)
-}
-
 pub(super) fn scope_lineage(
     db: &Connection,
     crypto: &Crypto,
@@ -116,39 +121,10 @@ pub(super) fn scope_lineage(
     if !needs_lineage(query) {
         return Ok(None);
     }
-    if let Some((_, body)) = request(db, key)? {
-        return crypto
-            .open::<Scoped<CacheScope>>(&body, &invalidation::scope_aad(key))
-            .map(|value| value.stamp.read_lineage);
-    }
-    // 旧缓存或坏条目继续由原读取/发布路径处理。
     Ok(
         load_body(db, key)?
             .and_then(|body| crypto.open::<ReadStamp>(&body, key).ok()?.read_lineage),
     )
-}
-
-pub(super) fn seal_scope(
-    crypto: &Crypto,
-    key: &[u8],
-    scope: &CacheScope,
-    lineage: Option<i64>,
-) -> CacheResult<Vec<u8>> {
-    let aad = invalidation::scope_aad(key);
-    if lineage.is_some() {
-        crypto.seal(
-            &Scoped {
-                value: scope,
-                stamp: ReadStamp {
-                    read_lineage: lineage,
-                    ..ReadStamp::default()
-                },
-            },
-            &aad,
-        )
-    } else {
-        crypto.seal(scope, &aad)
-    }
 }
 
 pub(super) fn seal_record(
@@ -171,38 +147,6 @@ pub(super) fn seal_record(
 }
 
 impl OfflineRepository {
-    /// 父查询被跨仓库替代后，按原账号代次读取指定的子查询；不补发任何票据。
-    pub(crate) fn read_after_shared_superseded(
-        &mut self,
-        ticket: &CacheReadTicket,
-        query: &CacheQuery,
-    ) -> CacheResult<Option<CacheRecord>> {
-        let parent_key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
-        let key = self.crypto.index(&(&self.account, query))?;
-        let tx = self.db.transaction().map_err(CacheError::from)?;
-        let control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-        require_active(&control)?;
-        if ticket.account != self.account
-            || ticket.database_id != control.database_id
-            || ticket.epoch != control.epoch
-            || ticket.generation != control.generation
-            || !self.shared_reads.is_latest(&parent_key, ticket)
-        {
-            return Err(CacheError::Superseded);
-        }
-        let record = load_body(&tx, &key)?
-            .map(|body| self.crypto.open::<CacheRecord>(&body, &key))
-            .transpose()?;
-        if record
-            .as_ref()
-            .is_some_and(|record| record.scope.query != *query || !record.payload.matches(query))
-        {
-            return Err(CacheError::Corrupt);
-        }
-        tx.commit().map_err(CacheError::from)?;
-        Ok(record)
-    }
-
     pub(crate) fn recover_shared_read(
         &mut self,
         ticket: &CacheReadTicket,
@@ -238,21 +182,6 @@ impl OfflineRepository {
         }
 
         let mut competing_request = false;
-        if let Some((revision, body)) = request(&tx, &key)? {
-            // 复合查询可能在父票据仍有效时因子票据失败，不能在这里恢复父票据。
-            if revision <= ticket.revision {
-                return Err(CacheError::Superseded);
-            }
-            let scope: Scoped<CacheScope> =
-                self.crypto.open(&body, &invalidation::scope_aad(&key))?;
-            if scope.value.query != ticket.scope.query {
-                return Err(CacheError::Corrupt);
-            }
-            if scope.stamp.read_lineage != ticket.lineage {
-                return Err(CacheError::Superseded);
-            }
-            competing_request = true;
-        }
         let record_key = if *record_query == ticket.scope.query {
             key.clone()
         } else {
@@ -290,7 +219,22 @@ impl OfflineRepository {
             .as_ref()
             .is_some_and(|record| record.revision > ticket.revision);
         let record = record
-            .map(|value| project_shared_record(&tx, &self.crypto, &self.account, value))
+            .map(|value| {
+                project_shared_record(value, chrono::Utc::now().timestamp(), |scope| {
+                    let key = self.crypto.index(&(&self.account, &scope.query))?;
+                    load_body(&tx, &key)?
+                        .map(|body| {
+                            let child = self.crypto.open::<CacheRecord>(&body, &key)?;
+                            if child.scope.query != scope.query
+                                || !child.payload.matches(&scope.query)
+                            {
+                                return Err(CacheError::Corrupt);
+                            }
+                            Ok(child)
+                        })
+                        .transpose()
+                })
+            })
             .transpose()?
             .flatten();
         let newer = record
@@ -356,6 +300,7 @@ fn read_imported_candidate(
         CacheQuery::ScheduleTerms
             | CacheQuery::ScheduleWeeks { .. }
             | CacheQuery::ScheduleWeek { .. }
+            | CacheQuery::ScheduleImport { .. }
     ) {
         return Ok(None);
     }
@@ -368,6 +313,18 @@ fn read_imported_candidate(
     if record.scope.query != query || !record.payload.matches(&query) {
         return Err(CacheError::Corrupt);
     }
+    if let CacheQuery::ScheduleImport { term } = &scope.query {
+        let CachePayload::ImportedSchedules(values) = &record.payload else {
+            return Err(CacheError::Corrupt);
+        };
+        let Some(value) = values.iter().find(|value| value.term_code == *term) else {
+            return Ok(None);
+        };
+        let revision = value.import_revision.unwrap_or(record.revision);
+        let mut projected = record;
+        projected.revision = revision;
+        return Ok(Some(projected));
+    }
     crate::cache::schedule::project_imported_schedule(
         &record,
         scope.clone(),
@@ -376,11 +333,10 @@ fn read_imported_candidate(
 }
 
 // 选择索引和实际展示的聚合必须从同一个快照读取。
-fn project_shared_record(
-    db: &Connection,
-    crypto: &Crypto,
-    account: &str,
+pub(super) fn project_shared_record(
     index: CacheRecord,
+    now: i64,
+    read: impl FnOnce(&CacheScope) -> CacheResult<Option<CacheRecord>>,
 ) -> CacheResult<Option<CacheRecord>> {
     let query = match (&index.scope.query, &index.payload) {
         (CacheQuery::SpocSelection, CachePayload::SpocSelection { term }) => {
@@ -399,22 +355,45 @@ fn project_shared_record(
         },
         _ => return Ok(Some(index)),
     };
-    let key = crypto.index(&(account, &query))?;
-    let Some(body) = load_body(db, &key)? else {
+    let scope = CacheScope {
+        route: index.scope.route,
+        query,
+    };
+    let Some(mut child) = read(&scope)? else {
         return Ok(None);
     };
-    let mut child = crypto.open::<CacheRecord>(&body, &key)?;
-    if child.scope.query != query || !child.payload.matches(&query) {
-        return Err(CacheError::Corrupt);
-    }
     child.revision = index.revision;
     if index.completeness != CacheCompleteness::Complete {
         child.completeness = CacheCompleteness::Partial;
     }
     if let CachePayload::YgdkOverview(value) = &mut child.payload {
-        value.trim_to_source_date(child.fetched_at, chrono::Utc::now().timestamp())?;
+        value.trim_to_source_date(child.fetched_at, now)?;
     }
     Ok(Some(child))
+}
+
+pub(super) fn has_newer_saved_or_imported(
+    db: &Connection,
+    crypto: &Crypto,
+    account: &str,
+    key: &[u8],
+    scope: &CacheScope,
+    revision: i64,
+) -> CacheResult<bool> {
+    if let Some((saved, stamp)) = read_saved_record(db, crypto, key, &scope.query)?
+        && (saved.revision >= revision
+            || stamp
+                .last_read_revision
+                .is_some_and(|last| last >= revision))
+    {
+        return Ok(true);
+    }
+    if let Some(imported) = read_imported_candidate(db, crypto, account, scope)?
+        && imported.revision > revision
+    {
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 #[cfg(test)]

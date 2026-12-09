@@ -24,6 +24,24 @@
 
 本机会话过期恢复与账号材料接线使用合成测试验证。本次 Direct 和 WebVPN 真实验证均未获授权。复测需明确授权两条路线，在已建立原生会话及应用重启后分别观察续期、授权与 CAS 验票。
 
+### 2026-12-04 登录提交后响应分类（图像挑战转接与非凭据页区分）
+
+本次修复沿用本页既有[2026-11-06 SSO 图像验证码静默处理](#sso-图像验证码静默处理)中已采集的 WebVPN HAR（第 39 项：POST `/login` 返回 401 且正文带新 `captchaId`、`execution` 与 `#errorDiv` 文案）以及冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 的 `LocalConnectionAuth.kt` 对照依据，仅修正 POST `/login` 响应在 `follow_login_response` 与 `login_automatically` 中的本地状态分类边界，不新增上游端点、表单字段或加密逻辑。
+
+| 对照项 | 证据与当前行为 |
+| --- | --- |
+| CAS/引导 URL 与 service | 完全沿用既有 HTTPS `https://sso.buaa.edu.cn/login`、`https://sso.buaa.edu.cn/captcha` 与 `https://uc.buaa.edu.cn/api/login?target=...`，不新增或改写 URL 与 `service`。 |
+| 重定向与最终 URL | 继续沿用既有重定向跟跳、密码风险页单次继续以及 `uc.buaa.edu.cn` 停跳规则；非重定向正文仅在响应本身呈失败/重新登录/挑战信号（HTTP 401、已知错误容器文本、表单 `execution` 令牌或 `config.captcha` 等 `config.*` 校验标记）时进入挑战与登录错误判别。 |
+| Cookie/Session/Token 作用域 | Direct 与 WebVPN 各自沿用原路线 Cookie jar；无验证码初次提交返回已证图像挑战时，仅在同路线内存 `LoginState` 记住最新正文与 `execution`，不覆盖已持久化主会话或 `ibuaa` TGT。 |
+| HTTP 方法与参数 | 完全沿用既有 `GET /login`、`POST /login`（基础 6 字段或带验证码 8 字段）及 `GET /captcha?captchaId=...`，不新增或删减任何参数。 |
+| 请求头与正文编码 | 完全沿用 `application/x-www-form-urlencoded` 表单提交与既有请求头。 |
+| 加密与签名常量 | 不涉及加密或签名修改。 |
+| DTO 与解析字段类型 | 沿用 `parse_image_captcha`（`config.captcha {type, id}` + 唯一 `input[name=execution]`）、`find_login_error` 与 `extract_execution`，不向外部公开挑战字段或原始错误正文。 |
+| 缓存、并发、重试 | 无验证码准备页提交 `POST /login` 后若响应返回已证图像挑战，转入既有静默图像验证码识别流程并与后续尝试共享总计最多 3 次登录提交预算；WebVPN 下普通 `invalid_credentials` / 网络 / 5xx 仍保留原有单次重试，收到图像挑战或非凭据状态错误时不触发 WebVPN 无验证码盲目重试。 |
+| 错误、退出与产品语义 | 未支持的二次校验（如非 `image` 类型验证码、`config.mfa`、额外非标准控件）返回 `upstream_changed`（`login_page_invalid`）；HTTP 200 且不含错误容器文案但重新返回带 `execution` 的登录重置页返回 `upstream_changed`（`verification_incomplete`）；两者均不映射为 `invalid_credentials`，不撤销 `canRestore`、不删除已保存密码、也不清理 `ibuaa` 原生 TGT。仅含普通门户按钮/退出表单、无失败或登录表单特征的 HTTP 200 响应按正常已登录分支继续走 `validate_status`。 |
+
+本次仅完成 `ubaa-core` 与 `ubaa-test-support` 的本地确定性合成测试，Direct 与 WebVPN 两条路线的真实账号验证均未获授权且未执行。复测须获维护者明确授权后，在两条路线上分别验证普通自动登录中途触发图像挑战时的静默识别/恢复与真实凭据错误分支。
+
 ### 2026-12-04 扫码签到前的 i 北航原生会话重建（不触碰 CAS）
 
 因上游为同端互斥，另一台 Windows 端登录后会使本机已持久化的 i 北航原生会话与 TGT 一起失效，而所在路线的 CAS 会话仍有效。此时扫码准备 `prepare_signin_scan` 执行 `131` 与 `3004` 续期会先后被拒，但仅校验 CAS 的 `recover_required_session` 会视为已就绪。为此新增受控入口 `reauthenticate_ibuaa` 仅重建原生会话，不修改已有 CAS 会话。
@@ -104,7 +122,10 @@
 | UC 资料读取 | 原 UC 激活链及 userinfo 地址不变，按需激活 UC。 | 保留原 GET、service、重定向和参数。 | UC 不可达只影响资料读取。UC 自身失效不直接注销 SSO；SSO 状态通过独立验票确认。 |
 | WebVPN 网关认证 | 固定 buaa-api `api/sso/auth.rs::login_vpn` 的 service 为 `https://d.buaa.edu.cn/login?cas_login=true`，验证落地为网关根地址。旧版通过 UC 链间接完成网关激活，没有独立等价入口。 | 在已有 WebVPN 路线 SSO Cookie 下 GET 同一 service，不重新提交密码。2026-11-06 真实链依次返回包装后的网关 `/login`、`/wengine-vpn-token-login`、网关 `/token-login`。 | 网关自指回调保留真实 Location 的 WebVPN 包装路径。网关 token 回调写入 Cookie 后可能跳回此前业务地址。主登录改为读取网关根地址确认，不依赖该业务站点；随后 SSO 验票确认账号并保存该路线会话。网关 Cookie 与 SSO Cookie 仍保留各自路径，不复制到 Direct。 |
 
-域名路线记录、24 小时期限及业务缓存去除路线分区是本机编排规则，两份冻结参考没有相同操作，CAS、方法、请求参数、加密和 DTO 列不适用。业务请求继续使用本索引各功能已有的逐操作协议；回退只重放读取及其必要业务认证，不改变参数、日期和分页，不重放业务写入。旧版 `LocalWebVpnSupport.kt`、`LocalConnectionAuth.kt` 与固定 buaa-api `api/sso/auth.rs`、`utils/net.rs`、`store/cookies.rs` 分别提供 URL 包装、独立 SSO 和校园网探测依据。路线记录按实际失败的上游域名保存，仅在同域名 WebVPN 读取成功后生效；同域名功能共用记录。
+> [!NOTE]
+> 2026-11-06 至 2026-11-10 期间曾采用“24 小时落盘域名路线偏好”和“显式路线切换”，已在 [ADR 0011](../../adr/0011-network-architecture-v2.md) 被纯 `Auto` 软路由与纯内存 15 分钟 `DomainRoutes` 取代；以下原始观测证据保留原文，现行规则以[路由策略合同](../../contracts/route-policy.md)为准。
+
+当时（v1，现已改为纯内存 15 分钟 `DomainRoutes`）的域名路线记录、24 小时期限及业务缓存去除路线分区是本机编排规则，两份冻结参考没有相同操作，CAS、方法、请求参数、加密和 DTO 列不适用。业务请求继续使用本索引各功能已有的逐操作协议；回退只重放读取及其必要业务认证，不改变参数、日期和分页，不重放业务写入。旧版 `LocalWebVpnSupport.kt`、`LocalConnectionAuth.kt` 与固定 buaa-api `api/sso/auth.rs`、`utils/net.rs`、`store/cookies.rs` 分别提供 URL 包装、独立 SSO 和校园网探测依据。路线记录按实际失败的上游域名保存，仅在同域名 WebVPN 读取成功后生效；同域名功能共用记录。
 
 ### 校园网变化后的会话准备
 
@@ -113,8 +134,8 @@
 | 操作 | 两份来源与当前行为 |
 | --- | --- |
 | 网络重新检测 | buaa-api 使用 `gw.buaa.edu.cn:80` 与 500 ms TCP 探测；旧版本地按选择路线认证，没有同等双槽位网络恢复。Core 沿现有探测目标、私网地址过滤与总预算，前台连接恢复撤销旧探测缓存。此操作不提交凭据，没有 CAS、正文编码、加密或业务 DTO。 |
-| 校外会话准备 | 两源的普通 SSO、WebVPN 网关 service、重定向、方法、表单字段、Cookie、验证码和错误来源沿本页前两节。只改变本机调用时机：Auto 校外准备 WebVPN，校内准备 Direct，显式路线保持原选择。凭据仍由共同恢复服务按已有自动登录许可取得，账号、取消、写意图、验证码预算及退出规则不变。 |
-| 读取失败后的恢复 | 两源没有同等的双运行时按域名回退恢复，新增协议列不适用。Core 只在内存共享已发生网络回退的域名，按该域名恢复 WebVPN；成功读取后才保存原有 24 小时偏好。临时恢复需求不写入持久配置，业务请求、参数、响应解析、身份核验和一次只读重试保持原合同。 |
+| 校外会话准备 | 两源的普通 SSO、WebVPN 网关 service、重定向、方法、表单字段、Cookie、验证码和错误来源沿本页前两节。2026-11-10 当时按所选策略调用：Auto 校外准备 WebVPN，校内准备 Direct，显式路线保持原选择（现行生产全线使用纯 `Auto`）。凭据仍由共同恢复服务按已有自动登录许可取得，账号、取消、验证码预算及退出规则不变。 |
+| 读取失败后的恢复 | 两源没有同等的按域名回退恢复，新增协议列不适用。Core 只在内存共享已发生网络回退的域名，按该域名恢复 WebVPN；2026-11-10 原记录为 24 小时偏好（现已改为纯内存 15 分钟 TTL）。临时恢复需求不写入持久配置，业务请求、参数、响应解析、身份核验和一次只读重试保持原合同。 |
 
 ### SSO 图像验证码静默处理
 
@@ -633,3 +654,5 @@ RustCrypto、rand 和 tract 更新沿用各业务现有九列对照。冻结版�
 博雅请求与响应使用 AES-128-ECB/PKCS#7、原公钥的 RSA PKCS#1 v1.5 和小写十六进制 SHA-1；场馆保留 AES-ECB 与 MD5 签名；图书馆保留日期派生密钥、固定 IV 与 CBC/PKCS#7；SPOC 保留固定密钥、IV 与零填充；WebVPN 保留 AES-CFB 主机转换。新版依赖的 trait、方法名和摘要编码接口按上述字节格式接入。各操作的 CAS/service、重定向、会话作用域、HTTP 方法和参数、请求头和正文、DTO、缓存与重试、错误语义均继续采用对应功能文件的逐操作矩阵。
 
 本地缓存继续采用系统随机源、AES-256-GCM、12 字节 nonce 和原 HMAC-SHA256 索引格式。验证码模型、输入尺寸与字符表保持原值。依赖升级复用既有密文向量、缓存读写与合成验证码回归，不触发学校请求。
+
+执行账号绑定的业务读取或写入前，Core 按实际路线核对 SSO 学工号或登录别名。冷启动提供的用户名只确定期望身份。路线初选、固定路线和自动回退各自复用本认证代次的核验结果。确认异号时撤销该路线，保留其他已核实路线。身份只保存在内存，持久会话格式保持不变。

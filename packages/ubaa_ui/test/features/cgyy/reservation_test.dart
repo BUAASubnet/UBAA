@@ -44,7 +44,7 @@ void _registerCgyyReservationWriteTests() {
       details: const [
         FeatureDetail(title: '合成时段', actions: [_cgyyUiFirstAction]),
       ],
-      onPrepare: (_) async => _cgyyIntent(),
+      onSubmit: (_) async => _cgyyResult(),
     );
     await tester.tap(_cgyyButtonFor('合成时段'));
     await tester.pumpAndSettle();
@@ -103,9 +103,9 @@ void _registerCgyyReservationWriteTests() {
           ],
         ),
       ],
-      onPrepare: (_) async {
+      onSubmit: (_) async {
         prepareCalls++;
-        throw StateError('非 Allowed action 不应进入研讨室预约 prepare');
+        throw StateError('非 Allowed action 不应进入研讨室预约提交');
       },
     );
 
@@ -193,9 +193,9 @@ void _registerCgyyReservationWriteTests() {
           ],
         ),
       ],
-      onPrepare: (input) async {
+      onSubmit: (input) async {
         captured = input;
-        return _cgyyIntent();
+        return _cgyyResult();
       },
     );
 
@@ -248,10 +248,10 @@ void _registerCgyyReservationWriteTests() {
           actions: <FeatureAction>[_cgyyUiFirstAction],
         ),
       ],
-      onPrepare: (input) async {
+      onSubmit: (input) async {
         prepareCalls++;
         captured = input;
-        return _cgyyIntent();
+        return _cgyyResult();
       },
     );
 
@@ -274,7 +274,7 @@ void _registerCgyyReservationWriteTests() {
 Future<void> _pumpCgyyShell(
   WidgetTester tester, {
   required List<FeatureDetail> details,
-  required CgyyReservationPreparer onPrepare,
+  required CgyyReservationExecutor onSubmit,
 }) async {
   await tester.binding.setSurfaceSize(const Size(900, 1600));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -294,13 +294,11 @@ Future<void> _pumpCgyyShell(
                   : const <FeatureDetail>[],
             ),
         },
-        routePolicy: RoutePolicy.auto,
         onRefresh: () async {},
         onRetryFeature: (_) async {},
-        onPrepareCgyySubmitWrite: onPrepare,
+        onSubmitCgyy: onSubmit,
         onLogout: () async {},
         onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
       ),
     ),
   );
@@ -330,14 +328,10 @@ Finder _cgyyChip(int timeId) =>
       _ => '时段 $timeId',
     });
 
-WriteIntent _cgyyIntent() => WriteIntent(
-  intentId: 'cgyy-reserve-red',
+ActionResult _cgyyResult() => const ActionResult(
   operation: WriteOperation.cgyySubmitReservation,
-  targetSummary: '研讨室预约',
-  resolvedRoute: ConnectionMode.direct,
-  warnings: const <String>[],
-  expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-  requestDigest: 'digest',
+  success: true,
+  message: '研讨室预约已提交',
 );
 
 void main() {

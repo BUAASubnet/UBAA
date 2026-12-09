@@ -33,52 +33,36 @@ pub(crate) async fn get_assignments(
 pub(crate) async fn get_assignments_diagnostics(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> crate::error::Result<crate::domain::SpocAssignmentsDiagnostics> {
-    let term = current_term(runtime).await?;
-    let term_code = term.mrxq.unwrap_or_default();
-    if term_code.is_empty() {
-        return Err(crate::error::UbaaError::new(
-            crate::error::ErrorCode::UpstreamChanged,
-            crate::error::ErrorKind::Upstream,
-            false,
-            "SPOC 当前学期缺失",
-        ));
-    }
-    let courses = match course_map(runtime, &term_code).await {
+    let mut result = super::scan::term(runtime).await?;
+    let (courses, courses_complete) = match course_map(runtime, &result.term_code).await {
         Err(error) if error.code == crate::error::ErrorCode::UpdateRequired => return Err(error),
-        result => result.unwrap_or_default(),
+        Ok(map) => (super::scan::Courses(map), true),
+        Err(_) => (super::scan::Courses::default(), false),
     };
-
-    let mut assignments = Vec::new();
-    let mut page_num = 1;
-    let mut global_page_count = 0u32;
-    loop {
-        let page_term_code = term_code.clone();
-        let page_result = with_spoc_auth_retry(runtime, move |runtime, credential| {
-            Box::pin(fetch_assignment_page_as::<AssignmentPage>(
-                runtime,
-                page_term_code.clone(),
-                page_num,
-                credential,
-            ))
-        })
-        .await;
-        let page = resolve_required_spoc_result(runtime, page_result).await?;
-        global_page_count = global_page_count.saturating_add(1);
-        let finished = page_finished(&page, page_num);
-        assignments.extend(assignment_summaries(page.list, &courses));
-        if finished {
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut complete = courses_complete;
+    let mut reached_end = false;
+    let mut global_page_count = 0;
+    for page_num in 1..=200 {
+        let page = super::scan::page(runtime, &result, page_num, &courses).await?;
+        global_page_count = page_num;
+        complete &= page.complete;
+        result.assignments.extend(
+            page.data
+                .assignments
+                .into_iter()
+                .filter(|item| seen_ids.insert(item.assignment_id.clone())),
+        );
+        if page.has_next != Some(true) {
+            reached_end = page.has_next == Some(false);
             break;
         }
-        page_num += 1;
     }
-    sort_assignments(&mut assignments);
+    sort_assignments(&mut result.assignments);
     Ok(crate::domain::SpocAssignmentsDiagnostics {
         global_page_count,
-        result: crate::domain::SpocAssignments {
-            term_code,
-            term_name: term.dqxq,
-            assignments,
-        },
+        result,
+        complete: complete && reached_end,
     })
 }
 
@@ -253,5 +237,106 @@ impl<'a> AssignmentPageRequest<'a> {
             kcid: "",
             yzwz: "",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+
+    use crate::domain::ConnectionMode;
+    use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
+    use crate::runtime::ClientRuntime;
+    use crate::session::{FileSessionStore, SessionSnapshot, SessionStore};
+
+    struct DuplicateSpocTransport {
+        page_calls: Arc<AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl HttpTransport for DuplicateSpocTransport {
+        async fn execute(&self, request: HttpRequest) -> crate::error::Result<HttpResponse> {
+            let url = url::Url::parse(&request.url).unwrap();
+            let path = url.path();
+            if path.ends_with("/spocnewht/cas") {
+                let mut resp = HttpResponse::new(302, request.url, Vec::new());
+                resp.headers.insert(
+                    "Location".into(),
+                    vec!["https://spoc.buaa.edu.cn/spocnew/cas?token=synthetic".into()],
+                );
+                return Ok(resp);
+            }
+            let body = match path {
+                "/spocnewht/sys/casLogin" => r#"{"code":200,"content":{"jsdm":"01"}}"#.to_owned(),
+                "/spocnewht/inco/ht/queryOne" => {
+                    r#"{"code":200,"content":{"mrxq":"2025-20262","dqxq":"合成学期"}}"#
+                        .to_owned()
+                }
+                "/spocnewht/jxkj/queryKclb" => {
+                    r#"{"code":200,"content":[{"kcid":"c1","kcmc":"课程一","skjs":"教师","jw_kcdm":"CS01"}]}"#
+                        .to_owned()
+                }
+                "/spocnewht/inco/ht/queryListByPage" => {
+                    let call = self.page_calls.fetch_add(1, Ordering::SeqCst);
+                    if call == 0 {
+                        r#"{"code":200,"content":{"pageNum":1,"pageSize":15,"pages":2,"hasNextPage":true,"list":[{"zyid":"dup-1","zymc":"作业一","sskcid":"c1","tjzt":"未做"},{"zyid":"dup-1","zymc":"作业一","sskcid":"c1","tjzt":"未做"}]}}"#.to_owned()
+                    } else {
+                        r#"{"code":200,"content":{"pageNum":2,"pageSize":15,"pages":2,"hasNextPage":false,"list":[{"zyid":"dup-1","zymc":"作业一","sskcid":"c1","tjzt":"未做"},{"zyid":"unique-2","zymc":"作业二","sskcid":"c1","tjzt":"未做"}]}}"#.to_owned()
+                    }
+                }
+                _ => "{}".to_owned(),
+            };
+            Ok(HttpResponse::new(200, request.url, body.into_bytes()))
+        }
+    }
+
+    #[test]
+    fn spoc_list_deduplicates_duplicate_assignment_ids_across_pages() {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "ubaa-spoc-dedup-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = FileSessionStore::new(&root).unwrap();
+        let current = store.load_versioned().unwrap();
+        let _ = store
+            .compare_exchange(
+                current.revision,
+                Some(&SessionSnapshot {
+                    mode: ConnectionMode::Direct,
+                    cookies: Vec::new(),
+                    authenticated_at: 1000,
+                    last_activity: 1000,
+                }),
+            )
+            .unwrap();
+        let mut runtime = ClientRuntime::new(
+            ConnectionMode::Direct,
+            DuplicateSpocTransport {
+                page_calls: Arc::new(AtomicUsize::new(0)),
+            },
+            store,
+        )
+        .unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let diag = rt
+            .block_on(super::get_assignments_diagnostics(&mut runtime))
+            .unwrap();
+        let ids: Vec<&str> = diag
+            .result
+            .assignments
+            .iter()
+            .map(|a| a.assignment_id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["dup-1", "unique-2"]);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

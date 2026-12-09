@@ -22,6 +22,32 @@ mod gateway;
 pub(crate) mod ibuaa;
 pub(crate) mod interactive;
 pub(crate) mod sso_identity;
+pub(crate) mod tree;
+
+pub(crate) enum PlainLoginOutcome {
+    Complete(UserProfile),
+    Captcha(crate::upstream::interactive_auth::ImageCaptchaPage),
+}
+
+enum LoginResponseOutcome {
+    Complete,
+    ImageCaptcha {
+        page: crate::upstream::interactive_auth::ImageCaptchaPage,
+        body: String,
+    },
+}
+
+fn should_retry_webvpn_login(error: &UbaaError) -> bool {
+    matches!(
+        (error.code, error.kind),
+        (ErrorCode::InvalidCredentials, ErrorKind::Authentication)
+            | (
+                ErrorCode::NetworkError | ErrorCode::Timeout,
+                ErrorKind::Network
+            )
+            | (ErrorCode::UpstreamUnavailable, ErrorKind::Upstream)
+    )
+}
 
 /// 绑定到单个客户端实例的待处理登录页面。
 #[derive(Clone, Default)]
@@ -65,10 +91,6 @@ impl LoginState {
         self.execution.as_deref()
     }
 
-    pub(crate) const fn authenticated_ready(&self) -> bool {
-        self.authenticated_profile.is_some()
-    }
-
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }
@@ -87,6 +109,23 @@ pub(crate) struct AuthWorkflow {
 type CaptchaRecognizer = dyn Fn(&crate::domain::CaptchaFrame) -> Option<String> + Send + Sync;
 
 impl AuthWorkflow {
+    #[cfg(all(test, feature = "test-contract"))]
+    pub(crate) fn has_pending_login(&self) -> bool {
+        self.state.page().is_some() || self.state.execution().is_some()
+    }
+
+    pub(crate) fn has_captcha_recognizer(&self) -> bool {
+        #[cfg(feature = "test-contract")]
+        {
+            self.captcha_recognizer.is_some()
+        }
+        #[cfg(not(feature = "test-contract"))]
+        {
+            let _ = self;
+            false
+        }
+    }
+
     pub(crate) async fn prepare_login(&mut self, runtime: &mut ClientRuntime) -> Result<()> {
         runtime.ensure_primary_client()?;
         self.state.clear();
@@ -122,17 +161,7 @@ impl AuthWorkflow {
         runtime.check_authentication_scope()?;
         let result = self.login_once(runtime, input.clone()).await;
         if runtime.mode() == ConnectionMode::WebVpn
-            && result.as_ref().is_err_and(|error| {
-                matches!(
-                    (error.code, error.kind),
-                    (ErrorCode::InvalidCredentials, ErrorKind::Authentication)
-                        | (
-                            ErrorCode::NetworkError | ErrorCode::Timeout,
-                            ErrorKind::Network
-                        )
-                        | (ErrorCode::UpstreamUnavailable, ErrorKind::Upstream)
-                )
-            })
+            && result.as_ref().is_err_and(should_retry_webvpn_login)
         {
             runtime.check_authentication_scope()?;
             // 重新取当前登录页，保留同路线 Cookie，不复用已提交的 execution。
@@ -142,11 +171,43 @@ impl AuthWorkflow {
         result
     }
 
+    pub(crate) async fn login_plain_for_automatic(
+        &mut self,
+        runtime: &mut ClientRuntime,
+        input: LoginInput,
+    ) -> Result<PlainLoginOutcome> {
+        runtime.check_authentication_scope()?;
+        let result = self.login_once_outcome(runtime, input.clone()).await;
+        if runtime.mode() == ConnectionMode::WebVpn
+            && result.as_ref().is_err_and(should_retry_webvpn_login)
+        {
+            runtime.check_authentication_scope()?;
+            // 重新取当前登录页，保留同路线 Cookie，不复用已提交的 execution。
+            self.state.clear();
+            return self.login_once_outcome(runtime, input).await;
+        }
+        result
+    }
+
     async fn login_once(
         &mut self,
         runtime: &mut ClientRuntime,
         input: LoginInput,
     ) -> Result<UserProfile> {
+        match self.login_once_outcome(runtime, input).await? {
+            PlainLoginOutcome::Complete(profile) => Ok(profile),
+            PlainLoginOutcome::Captcha(_) => {
+                Err(upstream_changed("登录状态需要验证码，请刷新后重试")
+                    .with_auth_reason(crate::error::AuthReason::VerificationIncomplete))
+            }
+        }
+    }
+
+    async fn login_once_outcome(
+        &mut self,
+        runtime: &mut ClientRuntime,
+        input: LoginInput,
+    ) -> Result<PlainLoginOutcome> {
         runtime.ensure_primary_client()?;
         if input.username.trim().is_empty() || input.password.expose_secret().is_empty() {
             return Err(UbaaError::new(
@@ -157,14 +218,18 @@ impl AuthWorkflow {
             ));
         }
         if let Some(profile) = self.state.authenticated_profile.take() {
-            return Ok(self.finish_successful_login(runtime, profile));
+            return Ok(PlainLoginOutcome::Complete(
+                self.finish_successful_login(runtime, profile),
+            ));
         }
         if self.state.page().is_none() {
             self.prepare_login(runtime)
                 .await
                 .map_err(|error| error.with_auth_stage(crate::error::AuthStage::LoginPage))?;
             if let Some(profile) = self.state.authenticated_profile.take() {
-                return Ok(self.finish_successful_login(runtime, profile));
+                return Ok(PlainLoginOutcome::Complete(
+                    self.finish_successful_login(runtime, profile),
+                ));
             }
         }
         let page = self
@@ -187,9 +252,18 @@ impl AuthWorkflow {
         let request = HttpRequest::post(runtime.url(SSO_LOGIN_URL)?, encode_form(&form))
             .with_header("Content-Type", "application/x-www-form-urlencoded");
         let response = runtime.request(request).await?;
-        follow_login_response(runtime, response).await?;
-        let profile = self.validate_status(runtime).await?;
-        Ok(self.finish_successful_login(runtime, profile))
+        match follow_login_response_inner(runtime, response).await? {
+            LoginResponseOutcome::Complete => {
+                let profile = self.validate_status(runtime).await?;
+                Ok(PlainLoginOutcome::Complete(
+                    self.finish_successful_login(runtime, profile),
+                ))
+            }
+            LoginResponseOutcome::ImageCaptcha { page, body } => {
+                self.state.remember(body, page.execution.clone());
+                Ok(PlainLoginOutcome::Captcha(page))
+            }
+        }
     }
 
     fn finish_successful_login(
@@ -200,7 +274,7 @@ impl AuthWorkflow {
         self.manual_captcha = None;
         runtime.renew_authentication_generation();
         runtime.clear_feature_state();
-        runtime.remember_account_name(profile.school_id.as_deref().or(profile.username.as_deref()));
+        runtime.confirm_route_identity(&profile);
         self.state.clear();
         profile
     }
@@ -220,10 +294,6 @@ impl AuthWorkflow {
     pub(crate) fn clear(&mut self) {
         self.state.clear();
         self.manual_captcha = None;
-    }
-
-    pub(crate) fn has_pending_login(&self) -> bool {
-        self.state.page().is_some() || self.state.authenticated_ready()
     }
 
     async fn validate_status(&mut self, runtime: &mut ClientRuntime) -> Result<UserProfile> {
@@ -253,10 +323,20 @@ impl AuthWorkflow {
     }
 }
 
-async fn follow_login_response(
+async fn follow_login_response(runtime: &mut ClientRuntime, response: HttpResponse) -> Result<()> {
+    match follow_login_response_inner(runtime, response).await? {
+        LoginResponseOutcome::Complete => Ok(()),
+        LoginResponseOutcome::ImageCaptcha { .. } => {
+            Err(upstream_changed("登录状态需要验证码，请刷新后重试")
+                .with_auth_reason(crate::error::AuthReason::VerificationIncomplete))
+        }
+    }
+}
+
+async fn follow_login_response_inner(
     runtime: &mut ClientRuntime,
     mut response: HttpResponse,
-) -> Result<()> {
+) -> Result<LoginResponseOutcome> {
     let mut redirects = 0_usize;
     let mut risk_ignored = false;
     loop {
@@ -274,7 +354,7 @@ async fn follow_login_response(
                 crate::connection::resolve_redirect(&response.final_url, location, runtime.mode())?;
             let direct = crate::connection::from_webvpn_url(&next)?;
             if Url::parse(&direct).is_ok_and(|url| url.host_str() == Some("uc.buaa.edu.cn")) {
-                return Ok(());
+                return Ok(LoginResponseOutcome::Complete);
             }
             response = runtime.request(HttpRequest::get(next)).await?;
         }
@@ -306,22 +386,58 @@ async fn follow_login_response(
                 .await?;
             continue;
         }
-        if response.status >= 500 {
-            return Err(status_error(response.status, "SSO 不可用"));
-        }
-        if response.status == 401
-            || find_login_error(&body).is_some()
-            || extract_execution(&body).is_some()
-        {
-            return Err(UbaaError::new(
-                ErrorCode::InvalidCredentials,
-                ErrorKind::Authentication,
-                false,
-                find_login_error(&body).unwrap_or_else(|| "用户名或密码错误".into()),
-            ));
-        }
-        return Ok(());
+        return classify_login_page(response.status, body);
     }
+}
+
+fn classify_login_page(status: u16, body: String) -> Result<LoginResponseOutcome> {
+    if status >= 500 {
+        return Err(status_error(status, "SSO 不可用"));
+    }
+    let login_error = find_login_error(&body);
+    let has_execution = extract_execution(&body).is_some();
+    let lower = body.to_ascii_lowercase();
+    let has_challenge_config = [
+        "config.captcha",
+        "config.mfa",
+        "config.otp",
+        "config.verification",
+        "config.verify",
+        "config.challenge",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker));
+    if status != 401 && login_error.is_none() && !has_execution && !has_challenge_config {
+        return Ok(LoginResponseOutcome::Complete);
+    }
+    match crate::upstream::interactive_auth::parse_image_captcha(&body) {
+        Ok(Some(page)) => return Ok(LoginResponseOutcome::ImageCaptcha { page, body }),
+        Ok(None) => {}
+        Err(error) => {
+            return Err(error.with_auth_reason(crate::error::AuthReason::LoginPageInvalid));
+        }
+    }
+    if let Some(message) = login_error {
+        return Err(UbaaError::new(
+            ErrorCode::InvalidCredentials,
+            ErrorKind::Authentication,
+            false,
+            message,
+        ));
+    }
+    if status == 401 {
+        return Err(UbaaError::new(
+            ErrorCode::InvalidCredentials,
+            ErrorKind::Authentication,
+            false,
+            "用户名或密码错误",
+        ));
+    }
+    if has_execution || has_challenge_config {
+        return Err(upstream_changed("登录状态未完成，请重试")
+            .with_auth_reason(crate::error::AuthReason::VerificationIncomplete));
+    }
+    Ok(LoginResponseOutcome::Complete)
 }
 
 pub(crate) async fn activate_user_center(runtime: &mut ClientRuntime) -> Result<()> {

@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/features/agenda/format.dart' show AgendaAccess;
 import 'package:ubaa_ui/src/features/course_hub/entries.dart';
 import 'package:ubaa_ui/src/features/course_hub/pages.dart';
 import 'package:ubaa_ui/src/features/course_hub/study_landing.dart';
 import 'package:ubaa_ui/src/features/coursework/assignment_content.dart';
 import 'package:ubaa_ui/src/shared/loading.dart';
 import 'package:ubaa_ui/src/write_callbacks.dart';
+import '../../agenda/support.dart';
 
 CourseHubAssignment assignment(
   String title, {
@@ -307,7 +309,8 @@ void main() {
     expect(find.text('已交练习'), findsNothing);
     await page([], partial: true);
     expect(find.text('没有待交作业'), findsNothing);
-    expect(find.text('希冀作业未加载完整'), findsOneWidget);
+    expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
+    expect(find.text('希冀作业未加载完整'), findsNothing);
     await tester.tap(find.text('信息'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('course-hub-judge-judge')));
@@ -349,7 +352,8 @@ void main() {
       ),
     );
     expect(find.text('没有待交作业'), findsNothing);
-    expect(find.textContaining('未加载完整'), findsOneWidget);
+    expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
+    expect(find.textContaining('未加载完整'), findsNothing);
   });
 
   testWidgets('全部作业按课程筛选，未归属项使用来源课程名', (tester) async {
@@ -420,13 +424,18 @@ void main() {
     expect(opened, ['课程键', '课程键']);
   });
 
-  testWidgets('SPOC 原详情保留文件提交确认，取消不调用提交回调', (tester) async {
+  testWidgets('SPOC 原详情保留文件提交确认，取消与完成后都释放暂存文件句柄', (tester) async {
     const action = SpocSubmitAction(
       courseId: 'spoc',
       assignmentId: 'task',
       allowedExtensions: ['pdf'],
     );
-    const file = SpocSubmitFile(path: 'synthetic.pdf', name: '合成作业.pdf');
+    var released = 0;
+    final file = SpocSubmitFile(
+      path: 'selected_uuid',
+      name: '合成作业.pdf',
+      release: () async => released++,
+    );
     final submitted = <SpocSubmitInput>[];
     await show(
       tester,
@@ -454,6 +463,38 @@ void main() {
     }
     expect(submitted.single.action, same(action));
     expect(submitted.single.file, same(file));
+    expect(released, 2);
+
+    var throwingSubmit = false;
+    await show(
+      tester,
+      AssignmentContent(
+        details: [
+          FeatureDetail(
+            title: '文件练习',
+            presentation: assignment('task', detail: true).detail.presentation,
+            actions: const [action],
+          ),
+        ],
+        pickSpocSubmitFile: () async => file,
+        onSpocSubmitWrite: (_) async {
+          throwingSubmit = true;
+          throw const UiError(
+            code: UbaaErrorCode.networkError,
+            title: '网络异常',
+            message: '提交失败',
+          );
+        },
+      ),
+    );
+    final button = find.widgetWithText(FilledButton, '提交作业');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认提交'));
+    await tester.pumpAndSettle();
+    expect(throwingSubmit, isTrue);
+    expect(released, 3);
   });
 
   testWidgets('课程作业页区分加载中与未加载完整，加载中不弹重试告警', (tester) async {
@@ -508,13 +549,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('正在更新希冀作业'), findsOneWidget);
-    expect(find.text('SPOC 作业未加载完整'), findsOneWidget);
+    expect(find.textContaining('SPOC 作业加载失败'), findsOneWidget);
+    expect(find.textContaining('希冀作业加载失败'), findsNothing);
     expect(find.text('重试'), findsOneWidget);
     expect(find.text('没有待交作业'), findsNothing);
     expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
   });
 
-  testWidgets('课表仍在加载且暂无已关联课程时显示占位，不把 SPOC 课程闪收进其他课程', (tester) async {
+  testWidgets('课表仍在加载时可浏览其他课程，关联完成后移入课表课程列表', (tester) async {
     Future<void> landing(CourseHubSnapshot hub) => show(
       tester,
       CourseHubLanding(
@@ -540,8 +582,10 @@ void main() {
         },
       ),
     );
-    expect(find.byType(LoadingPlaceholder), findsOneWidget);
-    expect(find.textContaining('其他课程'), findsNothing);
+    expect(find.byType(LoadingPlaceholder), findsNothing);
+    await tester.tap(find.text('其他课程（1）'));
+    await tester.pumpAndSettle();
+    expect(find.text('仅SPOC课程'), findsOneWidget);
 
     await landing(
       CourseHubSnapshot(
@@ -558,5 +602,326 @@ void main() {
     );
     expect(find.byType(LoadingPlaceholder), findsNothing);
     expect(find.text('仅SPOC课程'), findsOneWidget);
+  });
+
+  group('课程中心自建待办展示与交互', () {
+    AgendaEntry localTodo(
+      String id,
+      String title, {
+      required String courseKey,
+      String courseName = '合成',
+      String? due,
+      bool completed = false,
+      String? location,
+    }) {
+      final dueTime = due == null
+          ? null
+          : AgendaTime(rfc3339: due, timezone: 'Asia/Shanghai');
+      return AgendaEntry(
+        local: AgendaOccurrence(
+          itemId: id,
+          recurrenceId: due ?? 'undated',
+          content: AgendaContent(
+            kind: AgendaKind.task,
+            title: title,
+            location: location,
+            courseKey: courseKey,
+            courseName: courseName,
+            allDay: false,
+            due: dueTime,
+          ),
+          completedAt: completed
+              ? AgendaTime(
+                  rfc3339: '2026-09-07T10:00:00+08:00',
+                  timezone: 'Asia/Shanghai',
+                )
+              : null,
+          overridden: false,
+        ),
+        timing: dueTime == null
+            ? AgendaTiming(kind: AgendaTimingKind.undated)
+            : AgendaTiming(kind: AgendaTimingKind.deadline, due: dueTime),
+        sortTime: dueTime,
+        soon: false,
+        completed: completed,
+        hidden: false,
+      );
+    }
+
+    CourseHubCourse courseWithLocal(
+      String name, {
+      List<CourseHubAssignment> items = const [],
+      List<AgendaEntry> localTodos = const [],
+    }) => CourseHubCourse(
+      key: name,
+      name: name,
+      courseCode: null,
+      credit: null,
+      teachers: const [],
+      slots: const [FeatureDetail(title: '排课')],
+      nextClass: null,
+      spocCourses: const [SpocCourse(courseId: 'spoc', name: '来源课程')],
+      judgeLinks: const [],
+      assignments: items,
+      exams: const [],
+      grades: const [],
+      localTodos: localTodos,
+    );
+
+    testWidgets('课程主页展示自建待办分组、计数、折叠区，并支持直接勾选完成与详情编辑', (tester) async {
+      final memory = MemoryAgenda();
+      final service = AgendaService(memory);
+      await service.openAccount('synthetic');
+
+      final pendingDue = AgendaTime(
+        rfc3339: '2099-01-05T20:00:00+08:00',
+        timezone: 'Asia/Shanghai',
+      );
+      memory.items['t-pending'] = AgendaItem(
+        id: 't-pending',
+        content: AgendaContent(
+          kind: AgendaKind.task,
+          title: '复习笔记',
+          location: '图书馆',
+          courseKey: '合成',
+          courseName: '合成',
+          allDay: false,
+          due: pendingDue,
+        ),
+        exdates: const [],
+        overrides: const [],
+        completions: const [],
+        createdAt: pendingDue,
+        updatedAt: pendingDue,
+        locallyModified: true,
+      );
+
+      final localItems = [
+        localTodo(
+          't-pending',
+          '复习笔记',
+          courseKey: '合成',
+          due: '2099-01-05T20:00:00+08:00',
+          location: '图书馆',
+        ),
+        localTodo(
+          't-overdue',
+          '过期自建待办',
+          courseKey: '合成',
+          due: '2000-01-01T08:00:00+08:00',
+        ),
+        localTodo('t-done', '已完成自建待办', courseKey: '合成', completed: true),
+      ];
+      var changed = 0;
+      final hub = snapshot([
+        courseWithLocal(
+          '合成',
+          items: [assignment('SPOC作业')],
+          localTodos: localItems,
+        ),
+      ]);
+      final hubNotifier = ValueNotifier(hub);
+      addTearDown(hubNotifier.dispose);
+
+      await show(
+        tester,
+        CourseHubCoursePage(
+          snapshot: hub,
+          courseKey: '合成',
+          onOpenAssignment: (_) {},
+          onOpenFeature: (_) {},
+          agendaAccess: AgendaAccess(
+            service: service,
+            onChanged: () => changed++,
+          ),
+          courseHub: hubNotifier,
+        ),
+      );
+
+      expect(find.text('作业 2'), findsOneWidget);
+      expect(find.text('SPOC 作业 · 1'), findsOneWidget);
+      expect(find.text('自建待办 · 1'), findsOneWidget);
+      expect(find.text('复习笔记'), findsOneWidget);
+      expect(find.text('已截止未完成（1）'), findsOneWidget);
+      expect(find.text('已完成（1）'), findsOneWidget);
+      expect(find.text('过期自建待办'), findsNothing);
+      expect(find.text('已完成自建待办'), findsNothing);
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey(
+            'course-hub-local-todo-check-t-pending:2099-01-05T20:00:00+08:00',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(changed, 1);
+      expect(
+        memory.items['t-pending']!.completions.single.completedAt,
+        isNotNull,
+      );
+
+      await tester.tap(find.text('复习笔记'));
+      await tester.pumpAndSettle();
+      expect(find.text('编辑事项'), findsOneWidget);
+      await tester.tap(find.text('编辑事项'));
+      await tester.pumpAndSettle();
+      expect(find.text('编辑事项'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('agenda-editor-course'), skipOffstage: false),
+        findsOneWidget,
+      );
+      await service.dispose();
+    });
+
+    testWidgets('全部作业页展示自建待办并支持按课程筛选，学习页统计待完成自建待办数量', (tester) async {
+      final localA = localTodo(
+        'ta',
+        '课程甲待办',
+        courseKey: '课程甲',
+        courseName: '课程甲',
+        due: '2099-01-02T12:00:00+08:00',
+      );
+      final localB = localTodo(
+        'tb',
+        '课程乙待办',
+        courseKey: '课程乙',
+        courseName: '课程乙',
+      );
+      final spocA = assignment('SPOC作业甲', courseName: '课程甲');
+      final courses = [
+        courseWithLocal('课程甲', items: [spocA], localTodos: [localA]),
+        courseWithLocal('课程乙', localTodos: [localB]),
+      ];
+      final hub = CourseHubSnapshot(
+        courses: courses,
+        allAssignments: [spocA],
+        allLocalTodos: [localA, localB],
+        sources: {
+          for (final s in CourseHubSource.values)
+            s: const CourseHubSourceStatus(CourseHubSourceState.ready),
+        },
+      );
+
+      await show(
+        tester,
+        CourseHubLanding(
+          snapshot: hub,
+          onOpenFeature: (_) {},
+          onOpenCourse: (_) {},
+          onOpenAssignments: () {},
+          onOpenSources: () {},
+          onRefresh: () async {},
+        ),
+      );
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('2 项待交'), findsOneWidget);
+      expect(find.text('1 项待交'), findsOneWidget);
+
+      await show(
+        tester,
+        CourseHubAssignmentsPage(snapshot: hub, onOpenAssignment: (_) {}),
+      );
+      expect(find.text('自建待办 · 2'), findsOneWidget);
+      expect(find.text('课程甲 · 自建待办'), findsOneWidget);
+      expect(find.text('课程乙 · 自建待办'), findsOneWidget);
+      expect(find.text('课程甲待办'), findsOneWidget);
+      expect(find.text('课程乙待办'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, '课程乙'));
+      await tester.pump();
+      expect(find.text('课程甲待办'), findsNothing);
+      expect(find.text('课程乙待办'), findsOneWidget);
+    });
+
+    testWidgets('日程标记完成的作业在学习页、课程主页与全部作业中不再计为待交且显示已完成', (tester) async {
+      final doneSpoc = CourseHubAssignment(
+        feature: FeatureId.spoc,
+        courseKey: '课程甲',
+        courseName: '课程甲',
+        agendaCompleted: true,
+        detail: const FeatureDetail(
+          title: '已完成SPOC作业',
+          presentation: SpocAssignmentPresentation(
+            courseId: 'spoc',
+            courseName: '课程甲',
+            assignmentId: 's-done',
+            dueTime: '2099-01-03 23:59:00',
+            status: AssignmentSubmissionStatus.unsubmitted,
+            statusText: '未提交',
+          ),
+        ),
+      );
+      final pendingJudge = CourseHubAssignment(
+        feature: FeatureId.judge,
+        courseKey: '课程甲',
+        courseName: '课程甲',
+        detail: FeatureDetail(
+          title: '未完成希冀作业',
+          presentation: JudgeAssignmentPresentation(
+            courseId: 'j-1',
+            courseName: '课程甲',
+            assignmentId: 'j-open',
+            dueTime: '2099-01-04 23:59:00',
+            totalProblems: 1,
+            submittedCount: 0,
+            status: AssignmentSubmissionStatus.unsubmitted,
+            statusText: '未提交',
+          ),
+        ),
+      );
+      final hub = CourseHubSnapshot(
+        courses: [
+          courseWithLocal('课程甲', items: [doneSpoc, pendingJudge]),
+        ],
+        allAssignments: [doneSpoc, pendingJudge],
+        sources: {
+          for (final s in CourseHubSource.values)
+            s: const CourseHubSourceStatus(CourseHubSourceState.ready),
+        },
+      );
+
+      await show(
+        tester,
+        CourseHubLanding(
+          snapshot: hub,
+          onOpenFeature: (_) {},
+          onOpenCourse: (_) {},
+          onOpenAssignments: () {},
+          onOpenSources: () {},
+          onRefresh: () async {},
+        ),
+      );
+      expect(find.text('1'), findsOneWidget);
+      expect(find.text('1 项待交'), findsOneWidget);
+
+      await show(
+        tester,
+        CourseHubCoursePage(
+          snapshot: hub,
+          courseKey: '课程甲',
+          onOpenAssignment: (_) {},
+          onOpenFeature: (_) {},
+        ),
+      );
+      expect(find.text('作业 1'), findsOneWidget);
+      expect(find.text('未完成希冀作业'), findsOneWidget);
+      expect(find.text('已完成SPOC作业'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('course-hub-done')));
+      await tester.pumpAndSettle();
+      expect(find.text('已完成SPOC作业'), findsOneWidget);
+      expect(find.text('已完成'), findsOneWidget);
+
+      await show(
+        tester,
+        CourseHubAssignmentsPage(snapshot: hub, onOpenAssignment: (_) {}),
+      );
+      expect(find.text('未完成希冀作业'), findsOneWidget);
+      expect(find.text('已完成SPOC作业'), findsNothing);
+      await tester.tap(find.text('已提交与其他（1）'));
+      await tester.pumpAndSettle();
+      expect(find.text('已完成SPOC作业'), findsOneWidget);
+      expect(find.text('已完成'), findsOneWidget);
+    });
   });
 }

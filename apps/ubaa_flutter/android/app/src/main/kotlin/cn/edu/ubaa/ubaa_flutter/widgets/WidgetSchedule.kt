@@ -1,6 +1,8 @@
 package cn.edu.ubaa.ubaa_flutter.widgets
 
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.json.JSONObject
 
 internal data class WidgetCourse(
@@ -23,7 +25,50 @@ internal data class WidgetWeek(
     val endDate: String,
     val arrangedList: List<WidgetCourse>,
     val times: List<WidgetTime>,
+    val launchLink: String? = null,
 )
+
+internal val widgetCampusZone = ZoneId.of("Asia/Shanghai")
+
+internal data class WeekTimeMarker(val day: Int, val rowOffset: Float)
+
+internal data class WeekTimeline(val marker: WeekTimeMarker?, val nextRefresh: Long)
+
+internal fun WidgetWeek.timeline(now: ZonedDateTime): WeekTimeline {
+    val today = now.toLocalDate()
+    val day = today.dayOfWeek.value
+    val midnight = today.atStartOfDay(widgetCampusZone)
+    val overnight = WeekTimeline(null, midnight.plusDays(1).toEpochSecond())
+    if (today.toString() !in startDate..endDate) return overnight
+
+    val minute = now.hour * 60 + now.minute
+    var afterFirst = false
+    for ((index, time) in times.sortedBy { it.section }.withIndex()) {
+        val start = minutes(time.start) ?: continue
+        val end = minutes(time.end)?.takeIf { it > start } ?: continue
+        if (minute < start) {
+            val marker = if (afterFirst) WeekTimeMarker(day, index.toFloat()) else null
+            // At the next bell the marker is still at the row's top.
+            val next = start + if (marker == null) 0 else 1
+            return WeekTimeline(marker, midnight.plusMinutes(next.toLong()).toEpochSecond())
+        }
+        if (minute <= end) {
+            val offset = index + (minute - start).toFloat() / (end - start)
+            return WeekTimeline(WeekTimeMarker(day, offset), midnight.plusMinutes(minute + 1L).toEpochSecond())
+        }
+        afterFirst = true
+    }
+    return overnight
+}
+
+private val widgetTimePattern = Regex("^([0-9]{1,2}):([0-9]{2})(?::[0-9]{2})?$")
+
+private fun minutes(value: String?): Int? {
+    val match = widgetTimePattern.matchEntire(value ?: return null) ?: return null
+    val hour = match.groupValues[1].toInt()
+    val minute = match.groupValues[2].toInt()
+    return if (hour in 0..23 && minute in 0..59) hour * 60 + minute else null
+}
 
 internal data class WidgetSemester(
     val termCode: String,
@@ -55,7 +100,17 @@ internal data class WidgetSnapshot(
     }
 }
 
-internal data class SelectedWeek(val semester: WidgetSemester, val week: WidgetWeek)
+internal data class SelectedWeek(val semester: WidgetSemester, val week: WidgetWeek) {
+    fun adjacent(step: Int): WidgetWeek? {
+        val start = LocalDate.parse(week.startDate).plusWeeks(step.toLong()).toString()
+        return semester.weeks.firstOrNull {
+            it.serialNumber == week.serialNumber + step && it.startDate == start
+        }
+    }
+
+    fun containing(date: LocalDate): WidgetWeek? =
+        semester.weeks.firstOrNull { date.toString() in it.startDate..it.endDate }
+}
 
 internal fun parseWidgetSnapshot(raw: JSONObject): WidgetSnapshot {
     val version = raw.opt("version")
@@ -122,6 +177,9 @@ internal fun parseWidgetSnapshot(raw: JSONObject): WidgetSnapshot {
                             end.toString(),
                             classes,
                             slots,
+                            (week.opt("link") as? String)?.takeIf {
+                                it.length <= 4096 && it.startsWith(WIDGET_LINK_PREFIX)
+                            },
                         )
                     }
                     .sortedBy { it.serialNumber }

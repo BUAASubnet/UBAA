@@ -345,6 +345,21 @@ void uiSelectCgyyAction(
     ..add(nextKey);
 }
 
+/// 杭州空间预约按官网规则选择：同一房间可多选、不要求相邻；换房间时重新开始。
+/// 单次最多 48 个时段。
+void uiSelectHangzhouCgyyAction(
+  Set<String> selectedKeys,
+  Map<String, CgyyReserveAction> actionsByKey,
+  String nextKey,
+) {
+  final next = actionsByKey[nextKey]!;
+  final sameTarget = selectedKeys.every(
+    (key) => actionsByKey[key]!.sameReservationTarget(next),
+  );
+  if (!sameTarget) selectedKeys.clear();
+  if (selectedKeys.length < 48) selectedKeys.add(nextKey);
+}
+
 String uiCgyyActionKey(CgyyReserveAction action) =>
     '${action.venueSiteId}:${action.reservationDate.trim()}:${action.spaceId}:'
     '${action.venueSpaceGroupId ?? ''}:${action.timeId}:${action.timeOrdinal}';

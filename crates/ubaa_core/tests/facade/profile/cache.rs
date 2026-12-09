@@ -65,7 +65,7 @@ impl HttpTransport for ProfileTransport {
 async fn 用户中心资料匹配才导出资料和激活链() {
     for mode in [0, 9] {
         let root = test_root(&format!("profile-diagnostic-identity-{mode}"));
-        let (mut client, cache, transport) = setup(&root);
+        let (client, cache, transport) = setup(&root);
         transport.mode.store(mode, Ordering::SeqCst);
         let diagnostics = client.raw_diagnostics();
         diagnostics.enable();
@@ -128,7 +128,7 @@ fn 离线资料保留在线展示字段() {
         .unwrap();
     runtime.block_on(async {
         let root = test_root("profile-display");
-        let (mut client, cache, _) = setup(&root);
+        let (client, cache, _) = setup(&root);
         let fresh = client.refresh_cached_profile(&cache).await.unwrap();
         let record = cache.read_profile(ConnectionMode::Direct).unwrap().unwrap();
         let payload = serde_json::to_value(&record.payload).unwrap();
@@ -151,7 +151,7 @@ fn 资料缓存保留展示字段且失败保留成功范围() {
         .unwrap();
     runtime.block_on(async {
         let root = test_root("profile-cache");
-        let (mut client, cache, transport) = setup(&root);
+        let (client, cache, transport) = setup(&root);
         let fresh = client.refresh_cached_profile(&cache).await.unwrap();
         assert_eq!(fresh.data.username.as_deref(), Some("fixture-user"));
         assert_eq!(fresh.data.phone.as_deref(), Some("PHONE-REDACTED"));
@@ -209,7 +209,7 @@ fn 资料状态和响应均需身份核对且退出阻止迟到回写() {
     runtime.block_on(async {
         for mode in [2, 3, 0] {
             let root = test_root(&format!("profile-fence-{mode}"));
-            let (mut client, cache, transport) = setup(&root);
+            let (client, cache, transport) = setup(&root);
             transport.mode.store(mode, Ordering::SeqCst);
             if mode == 0 {
                 *transport.close.lock().unwrap() = Some(cache.clone());
@@ -287,13 +287,14 @@ fn 资料持久入口拒绝未遮罩载荷且重开保留原范围() {
         username: Some("fixture-user".into()),
         ..Default::default()
     });
-    repo.publish(
-        &ticket,
-        CachePayload::MaskedProfile(good.clone()),
-        101,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &ticket,
+            CachePayload::MaskedProfile(good.clone()),
+            101,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     let _new = repo.begin_read(scope.clone()).unwrap();
     assert_eq!(
         repo.publish(
@@ -328,7 +329,7 @@ fn 资料缺少身份不能冒认另一账号或清除既有缓存() {
     runtime.block_on(async {
         for mode in [7,8] {
             let root = test_root(&format!("profile-missing-{mode}"));
-            let (mut client, cache, transport) = setup(&root);
+            let (client, cache, transport) = setup(&root);
             client.refresh_cached_profile(&cache).await.unwrap();
             let old = cache.read_profile(ConnectionMode::Direct).unwrap().unwrap();
             transport.mode.store(mode, Ordering::SeqCst);

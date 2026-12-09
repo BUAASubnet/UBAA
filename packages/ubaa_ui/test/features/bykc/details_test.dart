@@ -728,21 +728,19 @@ Future<_Scenario> _mount(WidgetTester tester, {bool home = false}) async {
                         status: FeatureLoadStatus.success,
                       ),
             },
-            routePolicy: RoutePolicy.direct,
             onRefresh: () async {},
             onRetryFeature: (_) async {},
             onFeatureQuery: (_, query) => state.load(query),
-            onPrepareBykcWrite: (operation, id) async {
+            onBykcCourseAction: (operation, id) async {
               state.preparedCourses.add((operation, id));
-              throw StateError('仅观察准备入口');
+              throw StateError('仅观察操作入口');
             },
-            onPrepareBykcSignWrite: (action) async {
+            onBykcSign: (action, {double? lat, double? lng}) async {
               state.prepared.add(action);
-              throw StateError('仅观察准备入口');
+              throw StateError('仅观察操作入口');
             },
             onLogout: () async {},
             onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
           );
         },
       ),

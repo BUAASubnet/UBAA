@@ -1,7 +1,7 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
-import '../contracts/backend.dart';
+import '../bridge/bridge_exceptions.dart';
 
 /// 兼容应用入口；展示模板和恢复策略只由 platform 的映射器拥有。
 class UbaaErrorMapper {

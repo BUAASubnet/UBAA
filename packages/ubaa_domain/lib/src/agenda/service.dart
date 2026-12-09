@@ -12,6 +12,10 @@ final class AgendaException implements Exception {
   String toString() => '本机日程操作失败（${failure.name}）';
 }
 
+abstract interface class AgendaLocalQueryBackend {
+  Future<AgendaQueryResult> queryLocal(AgendaQuery query);
+}
+
 abstract interface class AgendaProvider {
   AgendaService get agenda;
 }
@@ -20,6 +24,8 @@ abstract interface class AgendaProvider {
 /// 写方法的 Future 必须等持久副作用收尾后再完成，不能另留后台写入。
 abstract interface class AgendaBackend {
   Future<void> openAccount(String accountId);
+
+  /// 释放当前进程的日程句柄，持久失活由显式账号退出负责。
   Future<void> deactivate();
   Future<AgendaQueryResult> query(AgendaQuery query);
   Future<AgendaItem> create(AgendaDraft draft, AgendaTime now);
@@ -55,11 +61,25 @@ abstract interface class AgendaBackend {
 /// 服务的账号代次独立于路线和缓存。关闭同步撤销访问，并等待已交付写入收尾。
 /// 排队的旧写入与迟到结果不能流入新账号，挂起读取不阻塞关闭。
 final class AgendaService {
-  AgendaService(this._backend);
+  AgendaService(this._backend, {Duration syncDebounce = Duration.zero})
+    : _syncDebounce = syncDebounce;
 
   /// 当前账号操作失败时交给宿主记录，回调不接收业务参数。
   void Function(Object error, StackTrace stack)? onFailure;
+
+  /// 云端同步因认证失败时交给宿主尝试一次恢复；返回 true 表示已恢复并可重做一次。
+  Future<bool> Function(
+    Object error,
+    AgendaSyncAction action,
+    void Function() onStart,
+  )?
+  onRecoverAuth;
   final AgendaBackend _backend;
+  final Duration _syncDebounce;
+  Timer? _debounceTimer;
+  AgendaTime? _debouncedNow;
+  bool _pushQueued = false;
+  AgendaTime? _queuedPushNow;
   AgendaSyncState _syncState = const AgendaSyncState();
   AgendaSyncState get syncState => _syncState;
   final _syncUpdates = StreamController<AgendaSyncState>.broadcast();
@@ -73,11 +93,18 @@ final class AgendaService {
     _syncState = AgendaSyncState(
       report: state.report,
       running: state.running,
+      phase: state.running ? state.phase : null,
       error: state.error,
       localPendingCount:
           state.localPendingCount ?? _syncState.localPendingCount,
     );
     if (!_disposed && !_syncUpdates.isClosed) _syncUpdates.add(_syncState);
+  }
+
+  void _cancelDebounce() {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    _debouncedNow = null;
   }
 
   Future<AgendaSyncReport> sync(AgendaSyncAction action, AgendaTime now) =>
@@ -89,14 +116,23 @@ final class AgendaService {
     AgendaTime now, {
     void Function(Object)? onRejected,
   }) {
+    _cancelDebounce();
     final backend = _backend;
     if (backend is! AgendaSyncBackend) {
       throw const AgendaException(AgendaFailure.unavailable);
     }
     final generation = _generation;
+    void Function(AgendaSyncPhase)? emitPhase;
+    AgendaSyncJob prepareWork() => backend is AgendaSyncProgressBackend
+        ? (backend as AgendaSyncProgressBackend).prepareSyncWithProgress(
+            action,
+            now,
+            onPhase: (phase) => emitPhase?.call(phase),
+          )
+        : (backend as AgendaSyncBackend).prepareSync(action, now);
     AgendaSyncJob work;
     try {
-      work = (backend as AgendaSyncBackend).prepareSync(action, now);
+      work = prepareWork();
     } on Object catch (error) {
       if (action == AgendaSyncAction.createConfirmed &&
           error is AgendaException &&
@@ -115,57 +151,141 @@ final class AgendaService {
       final result = _syncTail.then((_) {
         if (generation != _generation || _disposed)
           throw const AgendaException(AgendaFailure.superseded);
-        return _run(() async {
-          _setSync(AgendaSyncState(report: _syncState.report, running: true));
-          try {
-            Future<void> refreshPermission() async {
-              if (action != AgendaSyncAction.createConfirmed ||
-                  generation != _generation ||
-                  _disposed)
-                return;
-              final enabled = await (backend as AgendaSyncBackend)
-                  .syncEnabled();
-              if (generation == _generation && !_disposed)
-                _syncEnabled = enabled;
-            }
-
-            final AgendaSyncReport report;
-            try {
-              report = await work();
-            } on Object {
-              // 许可核对失败不能掩盖原云端操作的错误。
-              try {
-                await refreshPermission();
-              } on Object {
-                /* 保留原错误。 */
-              }
-              rethrow;
-            }
-            await refreshPermission();
-            if (generation != _generation || _disposed)
-              throw const AgendaException(AgendaFailure.superseded);
-            _pendingCountRequest++;
-            _setSync(
-              AgendaSyncState(
-                report: report,
-                localPendingCount: report.pendingCount,
-              ),
-            );
-            return report;
-          } on Object catch (error) {
-            if (generation == _generation && !_disposed) {
-              _setSync(
-                AgendaSyncState(report: _syncState.report, error: error),
-              );
-              onRejected?.call(error);
-            }
-            rethrow;
-          }
-        });
+        return _executeSyncBody(
+          backend: backend as AgendaSyncBackend,
+          generation: generation,
+          action: action,
+          prepareWork: prepareWork,
+          initialWork: work,
+          setEmitPhase: (fn) => emitPhase = fn,
+          onRejected: onRejected,
+        );
       });
       _syncTail = result.then<void>((_) {}, onError: (Object _) {});
       return result;
     };
+  }
+
+  Future<AgendaSyncReport> _executeSyncBody({
+    required AgendaSyncBackend backend,
+    required int generation,
+    required AgendaSyncAction action,
+    required AgendaSyncJob Function() prepareWork,
+    required AgendaSyncJob initialWork,
+    required void Function(void Function(AgendaSyncPhase)?) setEmitPhase,
+    void Function(Object)? onRejected,
+  }) => _run(() async {
+    var active = true;
+    void updatePhase(AgendaSyncPhase next) {
+      if (!active || generation != _generation || _disposed) return;
+      if (_syncState.running && _syncState.phase == next) return;
+      _setSync(
+        AgendaSyncState(report: _syncState.report, running: true, phase: next),
+      );
+    }
+
+    setEmitPhase(updatePhase);
+    _setSync(AgendaSyncState(report: _syncState.report, running: true));
+    try {
+      final report = await _runSyncWithRecovery(
+        backend: backend,
+        generation: generation,
+        action: action,
+        prepareWork: prepareWork,
+        initialWork: initialWork,
+        updatePhase: updatePhase,
+      );
+      await _refreshSyncPermission(backend, action, generation);
+      if (generation != _generation || _disposed) {
+        throw const AgendaException(AgendaFailure.superseded);
+      }
+      _pendingCountRequest++;
+      _setSync(
+        AgendaSyncState(report: report, localPendingCount: report.pendingCount),
+      );
+      return report;
+    } on Object catch (error) {
+      if (generation == _generation && !_disposed) {
+        _setSync(AgendaSyncState(report: _syncState.report, error: error));
+        onRejected?.call(error);
+      }
+      rethrow;
+    } finally {
+      active = false;
+      setEmitPhase(null);
+    }
+  });
+
+  Future<void> _refreshSyncPermission(
+    AgendaSyncBackend backend,
+    AgendaSyncAction action,
+    int generation,
+  ) async {
+    if (action != AgendaSyncAction.createConfirmed ||
+        generation != _generation ||
+        _disposed) {
+      return;
+    }
+    final enabled = await backend.syncEnabled();
+    if (generation == _generation && !_disposed) _syncEnabled = enabled;
+  }
+
+  Future<void> _tryRefreshSyncPermission(
+    AgendaSyncBackend backend,
+    AgendaSyncAction action,
+    int generation,
+  ) async {
+    // 许可核对失败不能掩盖原云端操作或恢复错误。
+    try {
+      await _refreshSyncPermission(backend, action, generation);
+    } on Object {
+      /* 保留原错误。 */
+    }
+  }
+
+  Future<AgendaSyncReport> _runSyncWithRecovery({
+    required AgendaSyncBackend backend,
+    required int generation,
+    required AgendaSyncAction action,
+    required AgendaSyncJob Function() prepareWork,
+    required AgendaSyncJob initialWork,
+    required void Function(AgendaSyncPhase) updatePhase,
+  }) async {
+    try {
+      return await initialWork();
+    } on Object catch (error) {
+      final recover = onRecoverAuth;
+      if (recover == null || generation != _generation || _disposed) {
+        await _tryRefreshSyncPermission(backend, action, generation);
+        rethrow;
+      }
+      final bool recovered;
+      try {
+        recovered = await recover(
+          error,
+          action,
+          () => updatePhase(AgendaSyncPhase.recovering),
+        );
+      } on Object {
+        await _tryRefreshSyncPermission(backend, action, generation);
+        rethrow;
+      }
+      if (!recovered) {
+        await _tryRefreshSyncPermission(backend, action, generation);
+        rethrow;
+      }
+      if (generation != _generation || _disposed) {
+        throw const AgendaException(AgendaFailure.superseded);
+      }
+      updatePhase(AgendaSyncPhase.connecting);
+      try {
+        final freshWork = prepareWork();
+        return await freshWork();
+      } on Object {
+        await _tryRefreshSyncPermission(backend, action, generation);
+        rethrow;
+      }
+    }
   }
 
   void _syncAfterWrite(AgendaTime now) {
@@ -174,12 +294,77 @@ final class AgendaService {
       _refreshLocalPendingCount().then<void>((_) {}, onError: (Object _) {}),
     );
     if (!_syncEnabled) return;
-    unawaited(
-      sync(
-        AgendaSyncAction.push,
-        now,
-      ).then<void>((_) {}, onError: (Object _) {}),
-    );
+    if (_syncDebounce > Duration.zero) {
+      final generation = _generation;
+      _debounceTimer?.cancel();
+      _debouncedNow = now;
+      _debounceTimer = Timer(_syncDebounce, () {
+        _debounceTimer = null;
+        final scheduledNow = _debouncedNow;
+        _debouncedNow = null;
+        if (scheduledNow == null ||
+            generation != _generation ||
+            _disposed ||
+            !_syncEnabled) {
+          return;
+        }
+        _enqueueAutoPush(scheduledNow);
+      });
+      return;
+    }
+    _enqueueAutoPush(now);
+  }
+
+  void _enqueueAutoPush(AgendaTime now) {
+    if (_pushQueued) {
+      _queuedPushNow = now;
+      return;
+    }
+    _pushQueued = true;
+    _queuedPushNow = now;
+    final generation = _generation;
+    final backend = _backend;
+    if (backend is! AgendaSyncBackend) {
+      _pushQueued = false;
+      _queuedPushNow = null;
+      return;
+    }
+    final next = _syncTail.then((_) async {
+      final pushNow = _queuedPushNow ?? now;
+      _pushQueued = false;
+      _queuedPushNow = null;
+      if (generation != _generation || _disposed || !_syncEnabled) return;
+      void Function(AgendaSyncPhase)? emitPhase;
+      AgendaSyncJob prepareWork() => backend is AgendaSyncProgressBackend
+          ? (backend as AgendaSyncProgressBackend).prepareSyncWithProgress(
+              AgendaSyncAction.push,
+              pushNow,
+              onPhase: (phase) => emitPhase?.call(phase),
+            )
+          : (backend as AgendaSyncBackend).prepareSync(
+              AgendaSyncAction.push,
+              pushNow,
+            );
+      final AgendaSyncJob work;
+      try {
+        work = prepareWork();
+      } on Object catch (error) {
+        if (generation == _generation && !_disposed) {
+          _setSync(AgendaSyncState(report: _syncState.report, error: error));
+        }
+        return;
+      }
+      await _executeSyncBody(
+        backend: backend as AgendaSyncBackend,
+        generation: generation,
+        action: AgendaSyncAction.push,
+        prepareWork: prepareWork,
+        initialWork: work,
+        setEmitPhase: (fn) => emitPhase = fn,
+      );
+    });
+    _syncTail = next.then<void>((_) {}, onError: (Object _) {});
+    unawaited(next.then<void>((_) {}, onError: (Object _) {}));
   }
 
   Future<void> _refreshLocalPendingCount() async {
@@ -218,6 +403,9 @@ final class AgendaService {
       return Future.error(const AgendaException(AgendaFailure.inactive));
     }
     final generation = ++_generation;
+    _cancelDebounce();
+    _pushQueued = false;
+    _queuedPushNow = null;
     _syncTail = Future<void>.value();
     _syncEnabled = false;
     _setSync(const AgendaSyncState(localPendingCount: 0));
@@ -251,6 +439,9 @@ final class AgendaService {
     _generation++;
     _account = null;
     _syncEnabled = false;
+    _cancelDebounce();
+    _pushQueued = false;
+    _queuedPushNow = null;
     _syncTail = Future<void>.value();
     _setSync(const AgendaSyncState(localPendingCount: 0));
     return _serial(_backend.deactivate);
@@ -259,6 +450,9 @@ final class AgendaService {
   Future<void>? _disposal;
   Future<void> dispose() {
     _disposed = true;
+    _cancelDebounce();
+    _pushQueued = false;
+    _queuedPushNow = null;
     return _disposal ??= close().then((_) => _syncUpdates.close());
   }
 
@@ -314,6 +508,12 @@ final class AgendaService {
   });
   Future<AgendaQueryResult> query(AgendaQuery query) =>
       _run(() => _backend.query(query));
+  Future<AgendaQueryResult> queryLocal(AgendaQuery query) => _run(() {
+    final backend = _backend;
+    return backend is AgendaLocalQueryBackend
+        ? (backend as AgendaLocalQueryBackend).queryLocal(query)
+        : backend.query(query);
+  });
   Future<AgendaItem> create(AgendaDraft draft, AgendaTime now) =>
       _run(() => _backend.create(draft, now), write: true, syncNow: now);
   Future<AgendaItem?> get(String itemId) => _run(() => _backend.get(itemId));
@@ -380,7 +580,11 @@ final class AgendaService {
   Future<int> unsyncedCount() => _run(_backend.unsyncedCount);
   Future<int> clearLocalData() {
     final generation = _generation;
+    _cancelDebounce();
+    _pushQueued = false;
     return _run(() async {
+      _cancelDebounce();
+      _pushQueued = false;
       final count = await _backend.clearLocalData();
       if (generation == _generation && !_disposed) {
         _pendingCountRequest++;

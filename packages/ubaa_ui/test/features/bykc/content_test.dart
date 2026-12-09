@@ -294,7 +294,8 @@ void main() {
     );
 
     expect(error.retryable, isFalse);
-    expect(find.text('请切换到 WebVPN 后重试'), findsOneWidget);
+    expect(find.text('请连接校园网或在可用网络环境下重试'), findsOneWidget);
+    expect(find.text('请切换到 WebVPN 后重试'), findsNothing);
     queries.clear();
     await tester.tap(find.widgetWithText(FilledButton, '重试'));
     await tester.pumpAndSettle();
@@ -467,7 +468,6 @@ Future<void> _open(
                     : null,
               ),
           },
-          routePolicy: RoutePolicy.direct,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onFeatureQuery: (_, q) async {
@@ -477,10 +477,9 @@ Future<void> _open(
               revision++;
             });
           },
-          onPrepareBykcWrite: (_, __) async => throw StateError('本用例禁止准备写入'),
+          onBykcCourseAction: (_, __) async => throw StateError('本用例禁止写入'),
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     ),

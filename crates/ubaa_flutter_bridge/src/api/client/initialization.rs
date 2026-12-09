@@ -51,6 +51,38 @@ pub(super) fn open(config_dir: &str) -> Result<UbaaClient, BridgeInitializationE
         })
 }
 
+pub(super) fn map_cache_init_error(
+    error: ubaa_core::facade::CacheError,
+) -> BridgeInitializationError {
+    use ubaa_core::facade::CacheError;
+    match error {
+        CacheError::InvalidInput => BridgeInitializationError {
+            code: BridgeErrorCode::InvalidInput,
+            failure: BridgeInitializationFailure::Configuration,
+        },
+        CacheError::Inactive => BridgeInitializationError {
+            code: BridgeErrorCode::AuthenticationRequired,
+            failure: BridgeInitializationFailure::Session,
+        },
+        CacheError::Superseded => BridgeInitializationError {
+            code: BridgeErrorCode::OperationConflict,
+            failure: BridgeInitializationFailure::Session,
+        },
+        CacheError::Corrupt | CacheError::UnsupportedVersion => BridgeInitializationError {
+            code: BridgeErrorCode::InternalError,
+            failure: BridgeInitializationFailure::Session,
+        },
+        CacheError::Busy => BridgeInitializationError {
+            code: BridgeErrorCode::OperationConflict,
+            failure: BridgeInitializationFailure::ResourceBusy,
+        },
+        CacheError::Unavailable | CacheError::Capacity => BridgeInitializationError {
+            code: BridgeErrorCode::InternalError,
+            failure: BridgeInitializationFailure::ComponentUnavailable,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,14 +1,11 @@
+use super::write_unpoisoned;
 use super::{Body, BridgeCommand, BridgeCommandResult, command, core, stopped};
-use super::{lock_unpoisoned, write_unpoisoned};
 use crate::api::{
     agenda::BridgeAgendaStore,
-    client::{BridgeClient, BridgeError, disposed_error},
+    client::{BridgeClient, BridgeError},
     shared_account::BridgeSharedAccount,
 };
-use std::{
-    path::PathBuf,
-    sync::{Arc, atomic::Ordering},
-};
+use std::{path::PathBuf, sync::atomic::Ordering};
 impl BridgeCommand {
     /// 复用 GUI 的 Core 同步服务，作业内不进入会话恢复重跑器。
     /// # Errors
@@ -23,9 +20,8 @@ impl BridgeCommand {
         if !self.requirements().agenda_sync || self.attempts.fetch_add(1, Ordering::SeqCst) != 0 {
             return Err(stopped());
         }
-        if self.prepared.lock().await.is_none() {
-            return Err(stopped());
-        }
+        let prepared = self.prepared.lock().await;
+        prepared.as_ref().ok_or_else(stopped)?;
         let plan = self.plan.as_ref().ok_or_else(stopped)?;
         let command::Command::Agenda(command::AgendaArgs {
             command: command::AgendaCommand::Sync { pull, create, .. },
@@ -40,26 +36,40 @@ impl BridgeCommand {
         } else {
             core::AgendaSyncAction::Push
         };
-        let mut guard = client
-            .inner
-            .lane(crate::api::read_pool::PrimaryLane::AgendaSync)
-            .await?;
-        if client.is_disposed.load(Ordering::SeqCst) {
-            return Err(disposed_error());
-        }
-        let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = client.current_client()?;
         *write_unpoisoned(&self.close) = Some(client.close_control());
-        let capabilities = client.bhpan_capabilities();
-        if capabilities.direct_metadata == core::BhpanCapability::Available
-            && capabilities.object_transfer == core::BhpanCapability::Available
-        {
-            let resolution = match client.resolve_bhpan_route() {
-                Ok(routed) => Some(routed.resolution),
-                Err(error) => error.resolution,
-            };
-            if let Some(resolution) = resolution {
-                *lock_unpoisoned(&self.sent) =
-                    Some((Arc::new(client.observe_write_boundary()), resolution));
+        let expected_identity = client.known_account_username();
+        let verification = self
+            .control
+            .run(async {
+                let expected = expected_identity
+                    .as_deref()
+                    .ok_or_else(|| core::RoutedError {
+                        error: super::failure_error(super::BridgeCommandFailure::Authentication),
+                        resolution: None,
+                    })?;
+                client.verify_bhpan_owner(expected).await
+            })
+            .await;
+        match verification {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
+                let mut result = self.result(Body::AgendaSync {
+                    json: plan.cli().json,
+                    result: command::agenda::sync::AgendaSyncCommandResult(Err(
+                        core::AgendaSyncError::Remote(error.error),
+                    )),
+                });
+                result.scope = Some(scope.guard.clone());
+                return Ok(result);
+            }
+            Err(reason) => {
+                client.close_control().close();
+                return Ok(self.failure(if reason == command::StopReason::Deadline {
+                    super::BridgeCommandFailure::Timeout
+                } else {
+                    super::BridgeCommandFailure::Cancelled
+                }));
             }
         }
         let store = agenda.store.clone();
@@ -71,7 +81,7 @@ impl BridgeCommand {
                 .ok_or_else(stopped)?
                 .fixed_offset(),
         );
-        let result = self.control.run(service.run(client, action, now)).await;
+        let result = self.control.run(service.run(&client, action, now)).await;
         let result = match result {
             Ok(result) => result,
             Err(reason) => {

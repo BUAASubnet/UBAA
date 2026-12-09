@@ -129,7 +129,7 @@ async fn webvpn普通登录首次失败后使用新页面和相同凭据重试�
         Failure::Network,
         Failure::Unavailable,
     ] {
-        let mut fixture = Fixture::new(vec![failure]);
+        let fixture = Fixture::new(vec![failure]);
         let result = fixture
             .client
             .login_required_route(ConnectionMode::WebVpn, credentials())
@@ -155,7 +155,7 @@ async fn webvpn普通登录首次失败后使用新页面和相同凭据重试�
 
 #[tokio::test]
 async fn webvpn两次凭据拒绝后停止并返回第二次错误() {
-    let mut fixture = Fixture::new(vec![
+    let fixture = Fixture::new(vec![
         Failure::Credentials("第一次合成拒绝"),
         Failure::Credentials("第二次合成拒绝"),
     ]);
@@ -175,7 +175,7 @@ async fn webvpn两次凭据拒绝后停止并返回第二次错误() {
 
 #[tokio::test]
 async fn direct普通登录失败只提交一次() {
-    let mut fixture = Fixture::new(vec![Failure::Credentials("合成凭据拒绝")]);
+    let fixture = Fixture::new(vec![Failure::Credentials("合成凭据拒绝")]);
     let error = fixture
         .client
         .login_required_route(ConnectionMode::Direct, credentials())
@@ -187,7 +187,7 @@ async fn direct普通登录失败只提交一次() {
 
 #[tokio::test]
 async fn webvpn首次成功只提交一次() {
-    let mut fixture = Fixture::new(vec![]);
+    let fixture = Fixture::new(vec![]);
     fixture
         .client
         .login_required_route(ConnectionMode::WebVpn, credentials())
@@ -199,11 +199,11 @@ async fn webvpn首次成功只提交一次() {
 #[tokio::test]
 async fn 应用普通页面登录共用webvpn一次重试() {
     for quiet in [false, true] {
-        let mut fixture = Fixture::new(vec![]);
-        fixture
-            .client
-            .set_default_route_policy(RoutePolicy::WebVpn)
-            .unwrap();
+        let fixture = Fixture::new(vec![]);
+        ubaa_core::facade::testing::set_route_pin(
+            &fixture.client,
+            Some(ubaa_core::facade::ConnectionMode::WebVpn),
+        );
         let login = fixture
             .client
             .interactive_login_cancellation()
@@ -241,11 +241,11 @@ async fn 应用普通页面登录共用webvpn一次重试() {
 
 #[tokio::test]
 async fn webvpn首次失败时取消登录不再重试() {
-    let mut fixture = Fixture::new(vec![Failure::Network]);
-    fixture
-        .client
-        .set_default_route_policy(RoutePolicy::WebVpn)
-        .unwrap();
+    let fixture = Fixture::new(vec![Failure::Network]);
+    ubaa_core::facade::testing::set_route_pin(
+        &fixture.client,
+        Some(ubaa_core::facade::ConnectionMode::WebVpn),
+    );
     let cancellation = fixture.client.interactive_login_cancellation();
     let login = cancellation.begin("fixture-account").unwrap();
     fixture
@@ -266,7 +266,7 @@ async fn webvpn首次失败时取消登录不再重试() {
 
 #[tokio::test]
 async fn 聚合登录仅重试失败的webvpn路线() {
-    let mut fixture = Fixture::new(vec![
+    let fixture = Fixture::new(vec![
         Failure::Credentials("Direct 合成拒绝"),
         Failure::Credentials("WebVPN 合成拒绝"),
     ]);

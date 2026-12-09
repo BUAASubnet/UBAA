@@ -55,7 +55,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    async fn new(gate: Option<Arc<Gate>>) -> Self {
+    fn new(gate: Option<Arc<Gate>>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
             "ubaa-bridge-interactive-{}-{}",
@@ -75,8 +75,7 @@ impl Fixture {
         let core =
             UbaaClient::with_transports(direct, webvpn, FileSessionStore::new(&root).unwrap())
                 .unwrap();
-        *bridge.auth_control.write().unwrap() = core.interactive_login_cancellation();
-        *bridge.inner.lock().await = Some(core);
+        bridge.replace_core_for_test(core);
         Self {
             bridge,
             requests,
@@ -92,19 +91,15 @@ impl Drop for Fixture {
 
 #[tokio::test]
 async fn synchronous_cancel_does_not_wait_for_network_lock_or_start_queued_prepare() {
-    let fixture = Fixture::new(None).await;
+    let fixture = Fixture::new(None);
     let login = fixture
         .bridge
         .begin_interactive_login("synthetic-bridge-account".into())
         .unwrap();
-    let locked = fixture.bridge.inner.lock().await;
-    let bridge = fixture.bridge.clone();
-    let pending = tokio::spawn(async move { bridge.prepare_interactive_login(&login).await });
-    tokio::task::yield_now().await;
     fixture.bridge.cancel_interactive_login();
-    drop(locked);
+    let result = fixture.bridge.prepare_interactive_login(&login).await;
     assert_eq!(
-        pending.await.unwrap().unwrap_err().code,
+        result.unwrap_err().code,
         super::super::client::BridgeErrorCode::InvalidInput
     );
     assert_eq!(fixture.requests.lock().unwrap().len(), 0);
@@ -116,7 +111,7 @@ async fn late_image_cannot_escape_after_synchronous_cancel() {
         started: tokio::sync::Notify::new(),
         released: tokio::sync::Notify::new(),
     });
-    let fixture = Fixture::new(Some(gate.clone())).await;
+    let fixture = Fixture::new(Some(gate.clone()));
     let login = fixture
         .bridge
         .begin_interactive_login("synthetic-bridge-account".into())
@@ -139,7 +134,7 @@ async fn dispose_revokes_before_waiting_for_network_and_is_terminal() {
         started: tokio::sync::Notify::new(),
         released: tokio::sync::Notify::new(),
     });
-    let fixture = Fixture::new(Some(gate.clone())).await;
+    let fixture = Fixture::new(Some(gate.clone()));
     let login = fixture
         .bridge
         .begin_interactive_login("synthetic-bridge-account".into())
@@ -164,7 +159,7 @@ async fn dispose_revokes_before_waiting_for_network_and_is_terminal() {
 
 #[tokio::test]
 async fn dedicated_frames_and_debug_do_not_expand_ordinary_login_contract() {
-    let fixture = Fixture::new(None).await;
+    let fixture = Fixture::new(None);
     let ordinary = fixture.bridge.prepare_login().await.unwrap();
     assert!(
         ordinary
@@ -230,8 +225,8 @@ async fn dedicated_frames_and_debug_do_not_expand_ordinary_login_contract() {
 
 #[tokio::test]
 async fn foreign_handles_and_cancelled_route_challenges_never_send_answers() {
-    let fixture = Fixture::new(None).await;
-    let foreign = Fixture::new(None).await;
+    let fixture = Fixture::new(None);
+    let foreign = Fixture::new(None);
     let login = fixture
         .bridge
         .begin_interactive_login("synthetic-bridge-account".into())

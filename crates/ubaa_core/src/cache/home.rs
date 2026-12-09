@@ -43,6 +43,7 @@ impl From<YgdkItem> for CachedYgdkItem {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CachedYgdkOverview {
+    #[serde(with = "cached_ygdk_summary")]
     pub summary: YgdkTermSummary,
     pub classify_id: i32,
     pub classify_name: String,
@@ -61,6 +62,34 @@ impl From<YgdkOverview> for CachedYgdkOverview {
             items: value.items.into_iter().map(Into::into).collect(),
         }
     }
+}
+
+/// 仅从同分类、学期和观察周内的已知字段补齐缺失次数。
+pub(crate) fn retain_ygdk_counts(
+    incoming: &mut YgdkTermSummary,
+    previous: &YgdkTermSummary,
+) -> bool {
+    let mut retained = false;
+    if incoming.term_count_unobserved
+        && !previous.term_count_unobserved
+        && incoming.term_id.is_some()
+    {
+        incoming.term_count = previous.term_count;
+        incoming.term_count_unobserved = false;
+        retained = true;
+    }
+    for (field, old) in [
+        (&mut incoming.week_count, previous.week_count),
+        (&mut incoming.month_count, previous.month_count),
+        (&mut incoming.day_count, previous.day_count),
+        (&mut incoming.good_count, previous.good_count),
+    ] {
+        if field.is_none() && old.is_some() {
+            *field = old;
+            retained = true;
+        }
+    }
+    retained
 }
 
 impl CachedYgdkOverview {
@@ -85,5 +114,41 @@ impl CachedYgdkOverview {
             self.summary.month_count = None;
         }
         Ok(())
+    }
+}
+
+mod cached_ygdk_summary {
+    use crate::domain::YgdkTermSummary;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct StoredSummary {
+        #[serde(flatten)]
+        summary: YgdkTermSummary,
+        #[serde(
+            default,
+            rename = "termCountUnobserved",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        unobserved: bool,
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        value: &YgdkTermSummary,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        StoredSummary {
+            summary: value.clone(),
+            unobserved: value.term_count_unobserved,
+        }
+        .serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<YgdkTermSummary, D::Error> {
+        let mut stored = StoredSummary::deserialize(deserializer)?;
+        stored.summary.term_count_unobserved = stored.unobserved;
+        Ok(stored.summary)
     }
 }

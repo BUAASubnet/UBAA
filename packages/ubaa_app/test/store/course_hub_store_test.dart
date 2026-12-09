@@ -1,0 +1,229 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+void main() {
+  test('本科生 CourseHub 解析学期与学段并构建课程、6 源状态及希冀关联切换', () async {
+    final clock = DateTime.utc(2026, 9, 21, 9, 0);
+    final client = FakeBridgeSessionClient(accountId: 'undergrad-1');
+    client.localCoreData[CoreSlotId.scheduleTerms] = FeatureResult.success(
+      summary: '1个学期',
+      details: const [
+        FeatureDetail(
+          title: '2026年秋季',
+          presentation: TermPresentation(
+            code: '2026-2027-1',
+            selected: true,
+            index: 0,
+          ),
+        ),
+      ],
+    );
+    client.remoteCoreData[CoreSlotId.scheduleWeeks] = FeatureResult.success(
+      summary: '1个教学周',
+      details: const [
+        FeatureDetail(
+          title: '第1周',
+          presentation: WeekPresentation(
+            requestTerm: '2026-2027-1',
+            responseTerm: '2026-2027-1',
+            number: 1,
+            current: true,
+            startDate: '2026-09-21',
+            endDate: '2026-09-27',
+          ),
+        ),
+      ],
+    );
+    client.remoteCoreData[CoreSlotId.importedSchedule] = <CourseHubWeek>[
+      CourseHubWeek(
+        startDate: '2026-09-21',
+        endDate: '2026-09-27',
+        slots: const [
+          FeatureDetail(
+            title: '编译原理',
+            presentation: ScheduleCoursePresentation(
+              courseCode: 'B3I001',
+              dayOfWeek: 1,
+              beginTime: '08:00',
+              endTime: '09:35',
+            ),
+          ),
+        ],
+      ),
+    ];
+    client.remoteCoreData[CoreSlotId.spocCourses] = const <SpocCourse>[
+      SpocCourse(
+        courseId: 'spoc-c1',
+        name: '编译原理',
+        courseCode: 'B3I001',
+        teacher: '王老师',
+      ),
+    ];
+    client.remoteCoreData[CoreSlotId.spocAssignments] =
+        const FeatureResult.empty();
+    client.remoteCoreData[CoreSlotId.judgeSummaries] = FeatureResult.success(
+      summary: '1项希冀作业',
+      details: [
+        FeatureDetail(
+          title: '词法分析',
+          presentation: JudgeAssignmentPresentation(
+            assignmentId: 'j-1',
+            courseId: 'judge-c1',
+            courseName: '编译原理',
+            dueTime: '2026-09-25 23:59:00',
+            totalProblems: 1,
+            submittedCount: 0,
+            status: AssignmentSubmissionStatus.unsubmitted,
+            statusText: '未提交',
+          ),
+        ),
+      ],
+    );
+
+    final store = ResourceStore(client: client, now: () => clock);
+    addTearDown(store.dispose);
+    store.setAccountScope(
+      const AccountScope(academic: StudentKind.undergraduate),
+    );
+
+    await store.ensureCourseHubLoaded();
+    final hub = store.courseHub.value.data!;
+    expect(hub.graduate, isFalse);
+    expect(hub.termCode, '2026-2027-1');
+    expect(hub.termName, '2026年秋季');
+    expect(hub.courses.map((c) => c.name), contains('编译原理'));
+    expect(hub.sources.keys, containsAll(CourseHubSource.values));
+    expect(
+      hub.sources[CourseHubSource.schedule]?.state,
+      CourseHubSourceState.ready,
+    );
+    expect(
+      hub.sources[CourseHubSource.spocCourses]?.state,
+      CourseHubSourceState.ready,
+    );
+    expect(hub.courses.single.judgeLinks.single.linked, isTrue);
+
+    await store.setCourseHubJudgeLink('code:B3I001', 'judge-c1', false);
+    final unlinked = store.courseHub.value.data!;
+    expect(unlinked.courses.single.judgeLinks.single.linked, isFalse);
+    expect(client.judgeOverridesByTerm['2026-2027-1'], contains('judge-c1'));
+  });
+
+  test('研究生 CourseHub 从 spocCourses 聚合课程并将本科专属来源标为 notApplicable', () async {
+    final clock = DateTime.utc(2026, 9, 21, 9, 0);
+    final client = FakeBridgeSessionClient(accountId: 'grad-1');
+    client.remoteCoreData[CoreSlotId.spocCourses] = const <SpocCourse>[
+      SpocCourse(
+        courseId: 'spoc-g1',
+        name: '高级机器学习',
+        courseCode: 'G5I002',
+        teacher: '李老师',
+      ),
+    ];
+
+    final store = ResourceStore(client: client, now: () => clock);
+    addTearDown(store.dispose);
+    store.setAccountScope(const AccountScope(academic: StudentKind.graduate));
+
+    await store.ensureCourseHubLoaded();
+    final hub = store.courseHub.value.data!;
+    expect(hub.graduate, isTrue);
+    expect(hub.courses.map((c) => c.name), ['高级机器学习']);
+    expect(
+      hub.sources[CourseHubSource.schedule]?.state,
+      CourseHubSourceState.notApplicable,
+    );
+    expect(
+      hub.sources[CourseHubSource.exams]?.state,
+      CourseHubSourceState.notApplicable,
+    );
+    expect(
+      hub.sources[CourseHubSource.grades]?.state,
+      CourseHubSourceState.notApplicable,
+    );
+  });
+
+  test('CourseHub 刷新本地日程覆盖状态时同步作业完成标记', () async {
+    final clock = DateTime.utc(2026, 9, 21, 9, 0);
+    final client = FakeBridgeSessionClient(accountId: 'undergrad-overlay');
+    client.localCoreData[CoreSlotId.spocAssignments] = FeatureResult.success(
+      summary: '1项 SPOC 作业',
+      details: const [
+        FeatureDetail(
+          title: '词法分析作业',
+          presentation: SpocAssignmentPresentation(
+            courseId: 'spoc-c1',
+            courseName: '编译原理',
+            assignmentId: 's-1',
+            dueTime: '2026-09-25 23:59:00',
+            status: AssignmentSubmissionStatus.unsubmitted,
+            statusText: '未提交',
+          ),
+        ),
+      ],
+    );
+    client.remoteCoreData[CoreSlotId.spocCourses] = const <SpocCourse>[
+      SpocCourse(courseId: 'spoc-c1', name: '编译原理', courseCode: 'B3I001'),
+    ];
+
+    final store = ResourceStore(client: client, now: () => clock);
+    addTearDown(store.dispose);
+    store.setAccountScope(
+      const AccountScope(academic: StudentKind.undergraduate),
+    );
+
+    final agendaService = AgendaService(_OverlayOnlyAgendaBackend());
+    addTearDown(agendaService.dispose);
+    await agendaService.openAccount('undergrad-overlay');
+    final nowTime = AgendaTime(
+      rfc3339: '2026-09-21T09:00:00+08:00',
+      timezone: 'Asia/Shanghai',
+    );
+    await agendaService.setOverlay(
+      AgendaOverlayDraft(
+        key: SchoolAgendaKey(source: 'spoc', upstreamId: 's-1'),
+        completedAt: nowTime,
+        completionOverride: true,
+        hidden: false,
+      ),
+      nowTime,
+    );
+    store.agendaService = agendaService;
+
+    await store.ensureCourseHubLoaded(agendaService: agendaService);
+    final hub = store.courseHub.value.data!;
+    expect(hub.allAssignments.single.agendaCompleted, isTrue);
+  });
+}
+
+final class _OverlayOnlyAgendaBackend implements AgendaBackend {
+  final Map<(String, String), AgendaOverlay> _overlays = {};
+
+  @override
+  Future<void> openAccount(String accountId) async {}
+
+  @override
+  Future<void> deactivate() async {}
+
+  @override
+  Future<AgendaQueryResult> query(AgendaQuery query) async =>
+      AgendaQueryResult(entries: const [], sources: const []);
+
+  @override
+  Future<AgendaOverlay?> overlay(SchoolAgendaKey key) async =>
+      _overlays[(key.source, key.upstreamId)];
+
+  @override
+  Future<void> setOverlay(AgendaOverlayDraft value, AgendaTime now) async {
+    _overlays[(value.key.source, value.key.upstreamId)] = AgendaOverlay(
+      value: value,
+      updatedAt: now,
+      locallyModified: true,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

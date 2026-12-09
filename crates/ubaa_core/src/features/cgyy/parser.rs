@@ -111,7 +111,12 @@ fn int(map: &Map<String, Value>, key: &str) -> Option<i32> {
 }
 
 /// 解析研讨室站点列表。
-pub fn parse_sites(body: &str) -> Result<Vec<CgyyVenueSite>> {
+#[cfg(test)]
+pub(super) fn parse_sites(body: &str) -> Result<Vec<CgyyVenueSite>> {
+    parse_sites_observed(body).map(|(sites, _)| sites)
+}
+
+pub(super) fn parse_sites_observed(body: &str) -> Result<(Vec<CgyyVenueSite>, bool)> {
     let value = data(body)?;
     let values = value
         .as_array()
@@ -123,13 +128,16 @@ pub fn parse_sites(body: &str) -> Result<Vec<CgyyVenueSite>> {
         })
         .ok_or_else(|| error("研讨室站点响应结构无效"))?;
     let mut flattened = Vec::new();
+    let mut complete = true;
     for item in values {
         let Some(map) = item.as_object() else {
+            complete = false;
             continue;
         };
         if let Some(site_list) = map.get("siteList").and_then(Value::as_array) {
             for site in site_list {
                 let Some(site_map) = site.as_object() else {
+                    complete = false;
                     continue;
                 };
                 let mut merged = site_map.clone();
@@ -143,23 +151,48 @@ pub fn parse_sites(body: &str) -> Result<Vec<CgyyVenueSite>> {
                 flattened.push(merged);
             }
         } else {
+            complete &= !map.contains_key("siteList");
             flattened.push(map.clone());
         }
     }
-    Ok(flattened
+    let sites: Vec<_> = flattened.iter().map(site_from_map).collect();
+    complete &= sites.iter().all(|site| site.id > 0);
+    Ok((sites, complete))
+}
+
+/// 解析杭州 `venue_information` 响应：场地平铺在 `data.siteList`，项字段与北京站点一致。
+pub(super) fn parse_hangzhou_sites(body: &str) -> Result<Vec<CgyyVenueSite>> {
+    let value = data(body)?;
+    let sites = value
+        .get("siteList")
+        .and_then(Value::as_array)
+        .ok_or_else(|| error("杭州场地列表响应结构无效"))?;
+    Ok(sites
         .iter()
-        .map(|item| CgyyVenueSite {
-            id: int(item, "id").unwrap_or_default(),
-            site_name: string(item, "siteName").unwrap_or_default(),
-            venue_name: string(item, "venueName").unwrap_or_default(),
-            campus_name: string(item, "campusName").unwrap_or_default(),
-            seat_count: int(item, "seatCount"),
-            reservation_space_count: int(item, "reservationSpaceCount"),
-            site_telephone: string(item, "siteTelephone"),
-            open_start_date: string(item, "openStartDate"),
-            open_end_date: string(item, "openEndDate"),
+        .filter_map(Value::as_object)
+        .map(|item| {
+            // 真机 `venue_information.siteList` 项只有 `siteId`，没有北京的 `id`。
+            let mut site = site_from_map(item);
+            if let Some(id) = int(item, "siteId").filter(|id| *id > 0) {
+                site.id = id;
+            }
+            site
         })
         .collect())
+}
+
+fn site_from_map(item: &Map<String, Value>) -> CgyyVenueSite {
+    CgyyVenueSite {
+        id: int(item, "id").unwrap_or_default(),
+        site_name: string(item, "siteName").unwrap_or_default(),
+        venue_name: string(item, "venueName").unwrap_or_default(),
+        campus_name: string(item, "campusName").unwrap_or_default(),
+        seat_count: int(item, "seatCount"),
+        reservation_space_count: int(item, "reservationSpaceCount"),
+        site_telephone: string(item, "siteTelephone"),
+        open_start_date: string(item, "openStartDate"),
+        open_end_date: string(item, "openEndDate"),
+    }
 }
 
 pub(super) fn parse_purpose_types_with_source(
@@ -462,7 +495,22 @@ fn parse_slot(
         already_num: int(raw, "alreadyNum"),
         take_up,
         take_up_explain: string(raw, "takeUpExplain"),
+        admin_remark: admin_remark(raw),
     }
+}
+
+/// 只在 `adminTake` 严格为 true 时取场馆公开的占用说明，过长或含控制字符时丢弃。
+fn admin_remark(raw: &Map<String, Value>) -> Option<String> {
+    if raw.get("adminTake") != Some(&Value::Bool(true)) {
+        return None;
+    }
+    string(raw, "adminRemark")
+        .map(|remark| remark.trim().to_owned())
+        .filter(|remark| {
+            !remark.is_empty()
+                && remark.chars().count() <= 20
+                && !remark.chars().any(char::is_control)
+        })
 }
 
 fn strict_i32(map: &Map<String, Value>, key: &str) -> Option<i32> {
@@ -530,6 +578,7 @@ pub(super) fn parse_orders_at(body: &str, now: NaiveDateTime) -> Result<CgyyOrde
         .or_else(|| value.is_null().then(Map::new))
         .ok_or_else(|| error("研讨室订单响应结构无效"))?;
     Ok(CgyyOrdersPage {
+        complete: false,
         content: root
             .get("content")
             .and_then(Value::as_array)
@@ -575,11 +624,14 @@ pub(super) fn parse_orders_for_cache(
             _ => false,
         };
     let metadata_complete = object.is_none_or(|v| {
-        (!v.contains_key("number") || number.is_some())
+        int(v, "totalElements").is_some_and(|total| total >= 0)
+            && int(v, "totalPages").is_some_and(|pages| pages >= 0)
+            && (!v.contains_key("number") || number.is_some())
             && (!v.contains_key("size") || response_size.is_some())
     });
     let complete =
         collection_complete && metadata_complete && orders.number == page && orders.size == size;
+    orders.complete = complete;
     Ok((orders, complete))
 }
 
@@ -740,4 +792,39 @@ pub fn parse_lock_code(body: &str) -> Result<CgyyLockCode> {
     Ok(CgyyLockCode {
         available: !root.get("data").is_none_or(Value::is_null),
     })
+}
+
+/// 杭州官网的日期按钮：从今天起 `advanceReservationDays` 天（实录为 3）；缺失或越界时不推断。
+pub(super) fn hangzhou_advance_dates(body: &str, today: chrono::NaiveDate) -> Option<Vec<String>> {
+    let days = data(body)
+        .ok()?
+        .as_object()
+        .and_then(|root| strict_i32(root, "advanceReservationDays"))
+        .filter(|days| (1..=14).contains(days))?;
+    Some(
+        (0..i64::from(days))
+            .filter_map(|offset| today.checked_add_signed(chrono::Duration::days(offset)))
+            .map(|date| date.format("%Y-%m-%d").to_string())
+            .collect(),
+    )
+}
+
+/// 杭州官网只在 `alreadyNum < reservationTotalNum` 时允许选择（hzsm 前端 `reserveHandler`）；
+/// 已约满的“空闲”时段改为不可预约。北京不经过这里。
+pub(super) fn hangzhou_apply_capacity(info: &mut crate::domain::CgyyDayInfo) {
+    let Some(total) = info.reservation_total_num.filter(|total| *total > 0) else {
+        return;
+    };
+    for slot in info
+        .spaces
+        .iter_mut()
+        .flat_map(|space| space.slots.iter_mut())
+    {
+        if slot.reservation_eligibility == ActionEligibility::Allowed
+            && slot.already_num.unwrap_or(0) >= total
+        {
+            slot.reservation_eligibility = ActionEligibility::Denied;
+            slot.reservation_target = None;
+        }
+    }
 }

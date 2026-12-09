@@ -3,11 +3,9 @@
 use std::io::{self, Write};
 
 use serde_json::{Value, json};
-use ubaa_core::facade::{
-    CgyyLockCode, EvaluationBatchResult, EvaluationCourseOutcome, UserProfile,
-};
+use ubaa_core::facade::{CgyyLockCode, UserProfile};
 
-use super::schema::CommandOutput;
+use super::schema::{CliEvaluationBatchResult, CliEvaluationCourseOutcome, CommandOutput};
 
 pub(crate) fn safe_lock_code_value(data: &CgyyLockCode) -> Value {
     json!({"available": data.available})
@@ -32,11 +30,9 @@ pub(crate) fn render_human<O: Write>(output: CommandOutput, stdout: &mut O) -> i
 
 fn write_evaluation_batch<W: Write>(
     stdout: &mut W,
-    batch: &EvaluationBatchResult,
+    batch: &CliEvaluationBatchResult,
 ) -> io::Result<()> {
-    let summary = if batch.outcome_unknown {
-        "结果未知"
-    } else if batch.success {
+    let summary = if batch.success {
         "全部成功"
     } else {
         "部分失败"
@@ -44,10 +40,10 @@ fn write_evaluation_batch<W: Write>(
     writeln!(stdout, "评教批量提交：{summary}")?;
     for item in &batch.items {
         let outcome = match item.outcome {
-            EvaluationCourseOutcome::Success => "成功",
-            EvaluationCourseOutcome::Failure => "失败",
-            EvaluationCourseOutcome::OutcomeUnknown => "结果未知",
-            EvaluationCourseOutcome::Unattempted => "未尝试",
+            CliEvaluationCourseOutcome::Success => "成功",
+            CliEvaluationCourseOutcome::Failure => "失败",
+            CliEvaluationCourseOutcome::OutcomeUnknown => "结果未知",
+            CliEvaluationCourseOutcome::Unattempted => "未尝试",
         };
         writeln!(
             stdout,

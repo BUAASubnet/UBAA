@@ -350,7 +350,7 @@ fn accounts_routes_logout_and_cache_rebuild_are_independent() {
                 },
             })
             .unwrap();
-        cache
+        let _ = cache
             .publish(
                 &ticket,
                 CachePayload::Today(Vec::new()),

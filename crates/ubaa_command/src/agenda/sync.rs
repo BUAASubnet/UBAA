@@ -17,12 +17,10 @@ impl AgendaSyncCommandResult {
         stderr: &mut impl Write,
     ) -> i32 {
         let mut result = self.0;
-        // 宿主确认总期限后也会发出取消通知。写入结果未知时仍需提示只读核对。
+        // 宿主确认总期限后也会发出取消通知。超时时仍需提示只读核对。
         let keep_result = match &result {
-            Ok(report) => report.status == AgendaSyncStatus::OutcomeUnknown,
-            Err(AgendaSyncError::Remote(error)) => {
-                matches!(error.code, ErrorCode::Timeout | ErrorCode::OutcomeUnknown)
-            }
+            Err(AgendaSyncError::Remote(error)) => error.code == ErrorCode::Timeout,
+            Ok(_) => true,
             Err(AgendaSyncError::Local(_)) => false,
         };
         if !keep_result && let Err(reason) = control.check() {
@@ -117,9 +115,9 @@ fn status(value: AgendaSyncStatus) -> &'static str {
         AgendaSyncStatus::NeedsCreation => "needs_creation",
         AgendaSyncStatus::LocationUnknown => "location_unknown",
         AgendaSyncStatus::Unverified => "unverified",
+        AgendaSyncStatus::OutcomeUnknown => "outcome_unknown",
         AgendaSyncStatus::Failed => "failed",
         AgendaSyncStatus::Conflict => "conflict",
-        AgendaSyncStatus::OutcomeUnknown => "outcome_unknown",
     }
 }
 
@@ -134,13 +132,13 @@ fn outcome(value: AgendaSyncStatus) -> (i32, &'static str, &'static str) {
             "sync_location_unknown",
             "尚未找到可确认的云端日程，修改保存在本机",
         ),
+        AgendaSyncStatus::OutcomeUnknown => {
+            (5, "outcome_unknown", "云端提交结果未知，请先同步核对")
+        }
         AgendaSyncStatus::Unverified => {
             (6, "sync_unverified", "云端同步能力尚未验证，修改保存在本机")
         }
         AgendaSyncStatus::Failed => (5, "sync_failed", "同步未完成，修改保存在本机"),
         AgendaSyncStatus::Conflict => (6, "sync_conflict", "云端日程已更新，请重新合并"),
-        AgendaSyncStatus::OutcomeUnknown => {
-            (5, "outcome_unknown", "云端操作结果未知，请先只读核对")
-        }
     }
 }

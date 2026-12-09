@@ -6,12 +6,10 @@ final class GradesDetailAccess {
   const GradesDetailAccess({
     this.loadAllGrades,
     this.scoreNotice,
-    this.checkRoute,
     this.consumeNotice,
   });
 
   final GradesAggregateLoader? loadAllGrades;
   final GradeScoreNotice? scoreNotice;
-  final ConnectionMode? checkRoute;
   final VoidCallback? consumeNotice;
 }

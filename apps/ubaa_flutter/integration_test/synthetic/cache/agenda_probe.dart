@@ -1,13 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 
-/// 在真实 FFI 上验证独立日程句柄和生产适配器，全部数据为合成值。
+import '_bridge_agenda.dart';
+
+/// 在真实 FFI 上验证独立日程句柄和离线缓存，全部数据为合成值。
 Future<void> probeAgenda(String directory) async {
   const alias = '00000000000000000000000000000003';
-  final backend = await BridgeBackend.open(directory);
-  final agenda = backend.agenda;
+  final backend = BridgeAgendaBackend(directory);
+  final agenda = AgendaService(backend);
   AgendaTime time(String value) =>
       AgendaTime(rfc3339: value, timezone: 'Asia/Shanghai');
   final now = time('2026-03-24T12:00:00+08:00');
@@ -23,6 +24,7 @@ Future<void> probeAgenda(String directory) async {
         ygdkWeekDone: false,
         ygdkTermDone: false,
       );
+  BridgeClient? client;
   try {
     await agenda.openAccount(alias);
     final item = await agenda.create(
@@ -71,15 +73,15 @@ Future<void> probeAgenda(String directory) async {
         ),
       ),
     );
-    // 未打开缓存不能宣称完成清理，且日程仍可读取。
-    await expectLater(
-      backend.clearOfflineAccount(accountId: alias),
-      throwsA(isA<BackendException>()),
+    final cacheKey = List<int>.filled(32, 9);
+    final opened = BridgeClient.openAccount(
+      configDir: directory,
+      accountId: alias,
+      expectedIdentity: 'synthetic',
+      cacheKey: cacheKey,
     );
-    await backend.openOfflineAccount(
-      const LocalAccount(id: alias, username: 'synthetic'),
-      List.filled(32, 9),
-    );
+    client = opened.client;
+    backend.bindClient(client);
     for (final route in ConnectionMode.values) {
       final localQuery = query(route, term: '');
       expect(
@@ -90,12 +92,20 @@ Future<void> probeAgenda(String directory) async {
       expect(file.exportedCount, 1);
       expect(file.ics, contains('SUMMARY:合成全天事项'));
     }
-    await backend.clearBusinessCache(accountId: alias);
+    await client.clearCache();
     expect((await agenda.get(item.id))!.content.title, '合成全天事项');
-    await backend.clearOrRebuildBusinessCache(
-      account: const LocalAccount(id: alias, username: 'synthetic'),
-      key: List.filled(32, 9),
+    backend.bindClient(null);
+    await client.dispose();
+    client = null;
+
+    final reopened = BridgeClient.openAccount(
+      configDir: directory,
+      accountId: alias,
+      expectedIdentity: 'synthetic',
+      cacheKey: cacheKey,
     );
+    client = reopened.client;
+    backend.bindClient(client);
     expect(
       (await agenda.query(query(ConnectionMode.webvpn)))
           .entries
@@ -109,6 +119,9 @@ Future<void> probeAgenda(String directory) async {
     expect((await agenda.get(item.id))!.id, item.id);
     expect(await agenda.clearLocalData(), 2);
   } finally {
+    await agenda.dispose();
+    backend.bindClient(null);
+    await client?.dispose();
     await backend.dispose();
   }
 }

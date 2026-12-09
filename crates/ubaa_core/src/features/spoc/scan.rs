@@ -15,13 +15,11 @@ use crate::{
 use std::collections::HashMap;
 
 #[derive(Default)]
-pub(crate) struct Courses(HashMap<String, CourseRaw>);
+pub(crate) struct Courses(pub(super) HashMap<String, CourseRaw>);
 pub(crate) struct Page {
     pub data: SpocAssignments,
     pub complete: bool,
-    pub finished: bool,
     pub has_next: Option<bool>,
-    pub pages: Option<u32>,
 }
 pub(crate) async fn term(runtime: &mut ClientRuntime) -> Result<SpocAssignments> {
     let term = current_term(runtime).await?;
@@ -80,10 +78,6 @@ pub(crate) async fn page(
             .is_some()
         && raw.get("list").is_some_and(serde_json::Value::is_array);
     let has_next = raw.get("hasNextPage").and_then(serde_json::Value::as_bool);
-    let pages = raw
-        .get("pages")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|value| u32::try_from(value).ok());
     let data: AssignmentPage = serde_json::from_value(raw).map_err(|_| changed())?;
     if data.list.iter().any(|item| {
         item.zyid.trim().is_empty()
@@ -103,14 +97,13 @@ pub(crate) async fn page(
         && !(empty && page > 1);
     let result = SpocAssignments {
         assignments: assignment_summaries(data.list, &courses.0).collect(),
-        ..term.clone()
+        term_code: term.term_code.clone(),
+        term_name: term.term_name.clone(),
     };
     Ok(Page {
         data: result,
         complete,
-        finished,
         has_next,
-        pages,
     })
 }
 pub(crate) fn sort(data: &mut SpocAssignments) {

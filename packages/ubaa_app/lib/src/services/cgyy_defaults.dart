@@ -1,7 +1,7 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart'
     show CgyyReservationDefaultsStore;
-import '../controller/state/state.dart' show LocalDataOwnerScope;
+import '../bridge/bridge_exceptions.dart' show LocalDataOwnerScope;
 
 /// 在偏好迁移后，按预约表单打开时的账号读取和保存研讨室默认值。
 final class CgyyDefaultPreferences {

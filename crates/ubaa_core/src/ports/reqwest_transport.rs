@@ -35,6 +35,7 @@ const MAX_JUDGE_DETAIL_BODY_BYTES: usize = 16 * 1024 * 1024;
 pub(in crate::ports) struct TransportClients {
     client: tokio::sync::OnceCell<reqwest::Client>,
     fast_connect_client: tokio::sync::OnceCell<reqwest::Client>,
+    fast_single_attempt_client: tokio::sync::OnceCell<reqwest::Client>,
     signin_client: tokio::sync::OnceCell<reqwest::Client>,
     object_client: tokio::sync::OnceCell<reqwest::Client>,
     #[cfg(test)]
@@ -44,7 +45,7 @@ pub(in crate::ports) struct TransportClients {
 #[derive(Clone, Copy)]
 enum ClientKind {
     Ordinary {
-        connect_seconds: u64,
+        connect_timeout: std::time::Duration,
         single_attempt: bool,
     },
     Object,
@@ -54,14 +55,14 @@ impl ClientKind {
     fn build(self) -> Result<reqwest::Client> {
         match self {
             Self::Ordinary {
-                connect_seconds,
+                connect_timeout,
                 single_attempt,
             } => {
                 let mut builder = reqwest::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
                     // 只协商响应压缩；正文上限继续由流式解压后的累计字节数检查。
                     .gzip(true)
-                    .connect_timeout(std::time::Duration::from_secs(connect_seconds))
+                    .connect_timeout(connect_timeout)
                     .timeout(std::time::Duration::from_secs(30))
                     .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0");
                 if single_attempt {
@@ -78,6 +79,7 @@ impl ClientKind {
             }
             Self::Object => reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never())
                 .gzip(false)
                 .connect_timeout(std::time::Duration::from_secs(10))
                 .timeout(std::time::Duration::from_mins(10))
@@ -99,6 +101,7 @@ impl TransportClients {
         Self {
             client: tokio::sync::OnceCell::new(),
             fast_connect_client: tokio::sync::OnceCell::new(),
+            fast_single_attempt_client: tokio::sync::OnceCell::new(),
             signin_client: tokio::sync::OnceCell::new(),
             object_client: tokio::sync::OnceCell::new(),
             #[cfg(test)]
@@ -133,7 +136,7 @@ impl TransportClients {
         self.slot(
             &self.client,
             ClientKind::Ordinary {
-                connect_seconds: 10,
+                connect_timeout: std::time::Duration::from_secs(10),
                 single_attempt: false,
             },
         )
@@ -144,18 +147,33 @@ impl TransportClients {
         self.slot(
             &self.fast_connect_client,
             ClientKind::Ordinary {
-                connect_seconds: 2,
+                connect_timeout: std::time::Duration::from_millis(1500),
                 single_attempt: false,
             },
         )
         .await
     }
 
+    async fn single_attempt_client(&self, fast_connect: bool) -> Result<&reqwest::Client> {
+        if fast_connect {
+            self.slot(
+                &self.fast_single_attempt_client,
+                ClientKind::Ordinary {
+                    connect_timeout: std::time::Duration::from_millis(1500),
+                    single_attempt: true,
+                },
+            )
+            .await
+        } else {
+            self.signin_client().await
+        }
+    }
+
     pub(in crate::ports) async fn signin_client(&self) -> Result<&reqwest::Client> {
         self.slot(
             &self.signin_client,
             ClientKind::Ordinary {
-                connect_seconds: 10,
+                connect_timeout: std::time::Duration::from_secs(10),
                 single_attempt: true,
             },
         )
@@ -212,6 +230,7 @@ impl ReqwestTransport {
                 clients: Arc::new(TransportClients {
                     client: tokio::sync::OnceCell::new_with(Some(client)),
                     fast_connect_client: tokio::sync::OnceCell::new_with(Some(fast_connect_client)),
+                    fast_single_attempt_client: tokio::sync::OnceCell::new(),
                     signin_client: tokio::sync::OnceCell::new_with(Some(signin_client)),
                     object_client: tokio::sync::OnceCell::new_with(Some(object_client)),
                     builds: std::sync::atomic::AtomicUsize::new(0),
@@ -249,8 +268,8 @@ impl ReqwestTransport {
         use_fast_connect: bool,
         request: HttpRequest,
     ) -> Result<HttpResponse> {
-        let client = if is_single_use_signin_request(&request.url) {
-            clients.signin_client().await?
+        let client = if uses_single_attempt(request.method, &request.url) {
+            clients.single_attempt_client(use_fast_connect).await?
         } else if use_fast_connect {
             clients.fast_connect_client().await?
         } else {
@@ -259,6 +278,10 @@ impl ReqwestTransport {
         let body_limit = response_body_limit(request.method, &request.url);
         execute_with_client(client, request, body_limit).await
     }
+}
+
+fn uses_single_attempt(method: HttpMethod, url: &str) -> bool {
+    is_single_use_signin_request(url) || method != HttpMethod::Get
 }
 
 #[async_trait]
@@ -275,15 +298,23 @@ impl HttpTransport for ReqwestTransport {
             _ => return Err(UbaaError::invalid_input("下载只支持 GET 或 POST")),
         };
         let clients = self.current_clients();
-        let mut builder = clients.client().await?.request(method, request.url);
+        let client = if uses_single_attempt(request.method, &request.url) {
+            clients.signin_client().await?
+        } else {
+            clients.client().await?
+        };
+        let mut builder = client.request(method, request.url);
         for (name, value) in request.headers {
             builder = builder.header(name, value);
         }
-        let response = builder
-            .body(request.body)
-            .send()
-            .await
-            .map_err(|error| transport_error(&error))?;
+        let response = builder.body(request.body).send().await.map_err(|error| {
+            let err = transport_error(&error);
+            if error.is_connect() {
+                err.with_zero_byte_connect_failure()
+            } else {
+                err
+            }
+        })?;
         let mut head = HttpResponse {
             status: response.status().as_u16(),
             final_url: response.url().to_string(),
@@ -332,6 +363,23 @@ impl HttpTransport for ReqwestTransport {
         self.execute_school_request(&clients, false, request).await
     }
 
+    async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.execute_write_checked(request, &|| Ok(None)).await
+    }
+
+    async fn execute_write_checked(
+        &self,
+        request: HttpRequest,
+        permit: &super::WritePermit<'_>,
+    ) -> Result<HttpResponse> {
+        let clients = self.current_clients();
+        let client = clients
+            .single_attempt_client(crate::facade::operation_control::fast_connect())
+            .await?;
+        let body_limit = response_body_limit(request.method, &request.url);
+        super::start_checked_write(execute_with_client(client, request, body_limit), permit).await?
+    }
+
     fn reset_connections(&self) {
         self.desired_generation.fetch_add(1, Ordering::AcqRel);
     }
@@ -370,7 +418,13 @@ pub(crate) async fn execute_with_client(
             &error,
             started.elapsed(),
         );
-        transport_error(&error).with_diagnostic("send", diagnostic::classify(&error).as_str())
+        let err =
+            transport_error(&error).with_diagnostic("send", diagnostic::classify(&error).as_str());
+        if error.is_connect() {
+            err.with_zero_byte_connect_failure()
+        } else {
+            err
+        }
     })?;
     let status = response.status().as_u16();
     let final_url = response.url().to_string();

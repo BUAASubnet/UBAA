@@ -72,13 +72,13 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
     }
   }
 
-  Future<WriteOutcome?> _run(
+  Future<ActionResult?> _run(
     BhpanAction action,
     BhpanItem item, [
     BhpanWriteStyle style = const BhpanWriteStyle(),
   ]) async {
     final run = widget.runWrite;
-    if (run == null) return null;
+    if (run == null || _working) return null;
     final generation = _generation;
     setState(() => _working = true);
     try {
@@ -254,7 +254,7 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('回收站')),
+      appBar: AppBar(titleSpacing: 4, title: const Text('回收站')),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

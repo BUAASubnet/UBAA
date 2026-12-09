@@ -250,6 +250,17 @@ pub(crate) fn parse_profile(value: &Value) -> Result<BykcUserProfile> {
     })
 }
 
+pub(super) fn page_observed(map: &Map<String, Value>) -> bool {
+    [
+        ("totalElements", 0),
+        ("totalPages", 0),
+        ("size", 1),
+        ("number", 0),
+    ]
+    .into_iter()
+    .all(|(key, minimum)| int(map, key).is_some_and(|value| value >= minimum))
+}
+
 pub(super) fn parse_courses_at(
     value: &Value,
     all: bool,
@@ -275,6 +286,7 @@ pub(super) fn parse_courses_at(
         })
         .collect();
     Ok(BykcCoursePage {
+        complete: page_observed(m),
         content,
         total_elements: int(m, "totalElements").unwrap_or_default(),
         total_pages: int(m, "totalPages").unwrap_or_default(),

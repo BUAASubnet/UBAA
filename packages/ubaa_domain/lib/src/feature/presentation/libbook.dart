@@ -19,19 +19,6 @@ final class LibbookLibraryPresentation extends FeaturePresentation {
   final List<LibbookStoreyPresentation> storeys;
 }
 
-final class LibbookStoreyPresentation {
-  const LibbookStoreyPresentation({
-    required this.id,
-    required this.name,
-    required this.freeNum,
-    required this.totalNum,
-  });
-  final String id;
-  final String name;
-  final int freeNum;
-  final int totalNum;
-}
-
 final class LibbookAreaPresentation extends FeaturePresentation {
   const LibbookAreaPresentation({
     required this.id,
@@ -68,19 +55,6 @@ final class LibbookAreaDetailPresentation extends FeaturePresentation {
   final List<LibbookTimeSlotPresentation> timeSlots;
 }
 
-final class LibbookTimeSlotPresentation {
-  const LibbookTimeSlotPresentation({
-    required this.id,
-    required this.start,
-    required this.end,
-    required this.label,
-  });
-  final String id;
-  final String start;
-  final String end;
-  final String label;
-}
-
 /// 同一次分区读取的逐日日程，日期与时段的关联由 Core 保留。
 final class LibbookAreaSchedulePresentation extends FeaturePresentation {
   const LibbookAreaSchedulePresentation({
@@ -91,21 +65,6 @@ final class LibbookAreaSchedulePresentation extends FeaturePresentation {
   final String id;
   final String name;
   final List<LibbookDaySchedulePresentation> days;
-}
-
-final class LibbookDaySchedulePresentation {
-  const LibbookDaySchedulePresentation({
-    this.bookStart,
-    this.bookEnd,
-    this.bookClose,
-    required this.day,
-    required this.timeSlots,
-  });
-  final String? bookStart;
-  final String? bookEnd;
-  final String? bookClose;
-  final String day;
-  final List<LibbookTimeSlotPresentation> timeSlots;
 }
 
 final class LibbookSeatPresentation extends FeaturePresentation {

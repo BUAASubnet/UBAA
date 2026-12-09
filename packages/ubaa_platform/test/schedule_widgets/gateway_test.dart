@@ -60,6 +60,7 @@ void main() {
   for (final (name, gateway) in [
     ('iOS', IOSScheduleWidgetGateway()),
     ('Android', AndroidScheduleWidgetGateway()),
+    ('OHOS', OhosScheduleWidgetGateway()),
   ]) {
     test('$name 网关在同一通道发布课表快照', () async {
       final scope = await gateway.begin('owner-1');
@@ -87,4 +88,26 @@ void main() {
       );
     });
   }
+
+  test('按平台选择桌面卡片网关与启动通道', () {
+    expect(
+      platformScheduleWidgetGateway('ios'),
+      isA<IOSScheduleWidgetGateway>(),
+    );
+    expect(
+      platformScheduleWidgetGateway('android'),
+      isA<AndroidScheduleWidgetGateway>(),
+    );
+    expect(
+      platformScheduleWidgetGateway('ohos'),
+      isA<OhosScheduleWidgetGateway>(),
+    );
+    for (final os in const ['macos', 'windows', 'linux']) {
+      expect(platformScheduleWidgetGateway(os), isNull);
+      expect(platformWidgetLaunchChannel(os), isNull);
+    }
+    for (final os in const ['ios', 'android', 'ohos']) {
+      expect(platformWidgetLaunchChannel(os), isNotNull);
+    }
+  });
 }

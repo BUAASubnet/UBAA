@@ -1,7 +1,7 @@
 //! 学期导入在同一事务内合并完整快照，保留其他学期。
 use super::{
     CacheCompleteness, CacheError, CachePayload, CachePublication, CacheQuery, CacheReadTicket,
-    CacheRecord, CacheResult, CacheScope, OfflineRepository, TransactionBehavior, load_body,
+    CacheRecord, CacheResult, CacheScope, OfflineRepository, TransactionBehavior, load_body_for,
     load_current_control, retention, save_control, validate_ticket, write_record,
 };
 use crate::cache::{CachedSemesterSchedule, schedule::valid_collection};
@@ -16,11 +16,12 @@ impl OfflineRepository {
         ticket: &CacheReadTicket,
         mut value: CachedSemesterSchedule,
     ) -> CacheResult<CachePublication> {
+        let ticket_key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
+        self.ensure_local_ticket(&ticket_key, ticket, None)?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(CacheError::from)?;
-        let ticket_key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
         validate_ticket(
             &tx,
             &self.crypto,
@@ -39,7 +40,7 @@ impl OfflineRepository {
         }
         let query = CacheQuery::ImportedSchedules;
         let key = self.crypto.index(&(&self.account, &query))?;
-        let mut values = if let Some(body) = load_body(&tx, &key)? {
+        let mut values = if let Some(body) = load_body_for(&tx, &key, true)? {
             match self.crypto.open::<CacheRecord>(&body, &key) {
                 Ok(CacheRecord {
                     scope,
@@ -47,7 +48,7 @@ impl OfflineRepository {
                     ..
                 }) if scope.query == query && valid_collection(&values) => values,
                 _ => {
-                    tx.execute("DELETE FROM entries WHERE key=?1", [&key])
+                    tx.execute("DELETE FROM user_state WHERE key=?1", [&key])
                         .map_err(CacheError::from)?;
                     tx.commit().map_err(CacheError::from)?;
                     return Err(CacheError::Corrupt);
@@ -94,12 +95,14 @@ impl OfflineRepository {
                 last_attempt_succeeded: true,
                 revision,
                 completeness: CacheCompleteness::Complete,
+                failed_subscopes: Vec::new(),
             },
             super::shared_read::ReadStamp::default(),
         )?;
         self.pending_accessed.remove(&key);
         super::flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
         tx.commit().map_err(CacheError::from)?;
+        self.shared_reads.mark_consumed(ticket.revision);
         Ok(CachePublication::Stored)
     }
 }

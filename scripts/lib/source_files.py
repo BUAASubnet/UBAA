@@ -97,6 +97,14 @@ def classify(path, read):
     return 'handwritten'
 
 
+def dart_ui_test(path):
+    parts = Path(path).parts
+    return len(parts) >= 4 and path.endswith('.dart') and (
+        path.startswith(('packages/ubaa_ui/test/', 'packages/ubaa_host/test/'))
+        or (parts[0] == 'apps' and parts[2] in {'test', 'test_ux', 'integration_test'})
+    )
+
+
 def handwritten_paths(root):
     for path in worktree_paths(root):
         absolute = root / path

@@ -1,7 +1,5 @@
 import 'package:meta/meta.dart';
 
-import '../../common/route.dart';
-
 /// 图书馆对一条在借记录给出的业务状态；未识别的值保持为 unknown。
 enum LibraryLoanStatus { normal, soon, overdue, other }
 
@@ -31,39 +29,27 @@ class LibraryLoan {
   final String? location;
 }
 
-typedef LibraryLoansReader = Future<List<LibraryLoan>> Function();
+typedef LibraryLoansReader =
+    Future<List<LibraryLoan>> Function({bool forceRefresh});
 
-/// 一次续借意图的只读核对基线，来自 Core 预检期间重新读取的记录。
+/// 续借请求携带用户查看借阅记录时的应还日期和续借次数。
 @immutable
-class LibraryLoanRenewTarget {
-  const LibraryLoanRenewTarget({
+final class LibraryLoanRenewRequest {
+  const LibraryLoanRenewRequest({
     required this.loanId,
     this.dueDate,
     this.renewTimes,
+    this.canRenewTimes,
   });
+
+  LibraryLoanRenewRequest.fromLoan(LibraryLoan loan)
+    : loanId = loan.id,
+      dueDate = loan.dueDate,
+      renewTimes = loan.renewTimes,
+      canRenewTimes = loan.canRenewTimes;
 
   final String loanId;
   final String? dueDate;
   final int? renewTimes;
-}
-
-enum LibraryRenewStatus { applied, unchanged, unknown }
-
-/// 续借后在意图原路线读取的完整借阅范围及核对结论。
-@immutable
-class LibraryLoanRenewReadback {
-  const LibraryLoanRenewReadback({
-    required this.loanId,
-    required this.loans,
-    required this.route,
-    required this.status,
-  });
-
-  final String loanId;
-  final List<LibraryLoan> loans;
-  final ConnectionMode route;
-
-  /// 同一记录的应还日期延后，或续借次数增加时为 true。
-  bool get verified => status == LibraryRenewStatus.applied;
-  final LibraryRenewStatus status;
+  final int? canRenewTimes;
 }

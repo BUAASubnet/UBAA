@@ -154,7 +154,8 @@ async fn 下载返回不同版本时不请求对象() {
 }
 #[tokio::test]
 async fn 首次创建保持不覆盖参数并返回开始授权的新版本() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
+    let (events, before) = f.bind_cache_for_write_event();
     let path = f.source(5);
     f.begin(5);
     f.end(b"{}");
@@ -178,5 +179,6 @@ async fn 首次创建保持不覆盖参数并返回开始授权的新版本() {
     };
     assert_eq!(version.docid, "gns://fixture/created");
     assert_eq!(version.rev, "upload-revision");
+    f.assert_write_event(events, before);
     f.finish();
 }

@@ -31,7 +31,7 @@ class _CgyyLockDisplayState extends State<UbaaCgyyLockDisplayView>
   StreamSubscription<void>? _subscription;
   Timer? _timer;
   int _generation = 0;
-  bool _busy = false, _foreground = true;
+  bool _busy = false, _pulling = false, _foreground = true;
   String? _error;
   bool get _visible => mounted && widget.visible && _foreground;
   @override
@@ -146,15 +146,24 @@ class _CgyyLockDisplayState extends State<UbaaCgyyLockDisplayView>
     final theme = Theme.of(context);
     final code = value?.code;
     return PullToRefresh(
-      onRefresh: () => _refresh(userInitiated: true),
+      onRefresh: () async {
+        _pulling = true;
+        try {
+          await _refresh(userInitiated: true);
+        } finally {
+          _pulling = false;
+        }
+      },
       child: ListView(
         padding: UbaaTheme.pageInsets(context, top: 8),
         children: [
-          // 桌面顶栏已有刷新（同样刷新密码），页内按钮只留给触屏。
+          // 桌面顶栏已有刷新，触屏由下拉刷新触发；不在页内叠加重复转圈。
           UiSectionTitle(
             '密码状态',
             action: !uiIsTouchPlatform(context)
                 ? (_busy ? const LoadingGlyph() : null)
+                : _pulling
+                ? null
                 : IconButton(
                     tooltip: '刷新密码',
                     onPressed: _busy

@@ -9,6 +9,7 @@ final class LocalNetworkMonitor {
   LocalNetworkMonitor({
     Future<Set<String>> Function()? readState,
     Stream<Set<String>>? events,
+    Duration debounceDuration = defaultDebounceDuration,
   }) : _readState =
            readState ??
            (_android
@@ -23,29 +24,55 @@ final class LocalNetworkMonitor {
                      .map((value) => _identity(value as String?))
                : ConnectivityPlatform.instance.onConnectivityChanged.map(
                    _types,
-                 )) {
+                 )),
+       _debounceDuration = debounceDuration {
+    if (_debounceDuration.isNegative) {
+      throw ArgumentError.value(
+        debounceDuration,
+        'debounceDuration',
+        'must not be negative',
+      );
+    }
     _controller = StreamController<bool>.broadcast(
       onListen: _start,
       onCancel: _stop,
     );
   }
+
+  static const Duration defaultDebounceDuration = Duration(milliseconds: 800);
   static bool get _android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   static const _methods = MethodChannel('cn.edu.ubaa/default_network');
-  static Set<String> _identity(String? value) => value == null ? {} : {value};
-  final Future<Set<String>> Function() _readState;
-  final Stream<Set<String>> _events;
-  late final StreamController<bool> _controller;
-  StreamSubscription<Set<String>>? _subscription;
-  Set<String>? _previous;
-  int _epoch = 0;
-  int _revision = 0;
-  Stream<bool> get changes => _controller.stream;
+
+  static Set<String> _identity(String? value) =>
+      value == null || value.isEmpty ? const <String>{} : <String>{value};
+
   static Set<String> _types(List<ConnectivityResult> values) => {
     for (final value in values)
       if (value != ConnectivityResult.none) value.name,
   };
+
+  static Set<String> _normalize(Set<String> values) => {
+    for (final value in values)
+      if (value.isNotEmpty) value,
+  };
+
+  final Future<Set<String>> Function() _readState;
+  final Stream<Set<String>> _events;
+  final Duration _debounceDuration;
+  late final StreamController<bool> _controller;
+  StreamSubscription<Set<String>>? _subscription;
+  Timer? _debounceTimer;
+  Set<String>? _committed;
+  Set<String>? _pending;
+  int _epoch = 0;
+  int _revision = 0;
+  bool _disposed = false;
+
+  Stream<bool> get changes => _controller.stream;
+
   void _start() {
+    if (_disposed || _controller.isClosed) return;
     final epoch = ++_epoch;
     final revision = _revision;
     _subscription = _events.listen((state) {
@@ -58,26 +85,84 @@ final class LocalNetworkMonitor {
   Future<void> _read(int epoch, int revision) async {
     try {
       final state = await _readState();
-      if (revision == _revision) _accept(state, epoch, event: false);
+      if (_disposed || epoch != _epoch || revision != _revision) return;
+      _accept(state, epoch);
     } on Object {
       /* 临时失败交给既有退避及手动重试。 */
     }
   }
 
-  void _accept(Set<String> state, int epoch, {bool event = true}) {
-    if (epoch != _epoch || !_controller.hasListener) return;
-    final previous = _previous;
-    _previous = Set.of(state);
-    if ((previous == null && state.isEmpty) ||
-        (previous != null &&
-            ((event && !_android) || !setEquals(previous, state))))
-      _controller.add(state.isNotEmpty);
+  void _accept(Set<String> rawState, int epoch) {
+    if (_disposed || epoch != _epoch || !_controller.hasListener) return;
+    final state = _normalize(rawState);
+
+    if (state.isEmpty) {
+      _cancelDebounce();
+      final committed = _committed;
+      if (committed == null || committed.isNotEmpty) {
+        _committed = const <String>{};
+        _controller.add(false);
+      }
+      return;
+    }
+
+    final committed = _committed;
+    if (committed == null) {
+      _cancelDebounce();
+      _committed = Set<String>.unmodifiable(state);
+      return;
+    }
+
+    if (setEquals(committed, state)) {
+      _cancelDebounce();
+      return;
+    }
+
+    final pending = _pending;
+    if (_debounceTimer != null &&
+        pending != null &&
+        setEquals(pending, state)) {
+      return;
+    }
+
+    _scheduleDebounce(state, epoch);
+  }
+
+  void _scheduleDebounce(Set<String> state, int epoch) {
+    _cancelDebounce();
+    final target = Set<String>.unmodifiable(state);
+    _pending = target;
+    _debounceTimer = Timer(_debounceDuration, () {
+      if (_disposed || epoch != _epoch || !_controller.hasListener) return;
+      _debounceTimer = null;
+      _pending = null;
+      final committed = _committed;
+      if (committed != null && setEquals(committed, target)) return;
+      _committed = target;
+      _controller.add(true);
+    });
+  }
+
+  void _cancelDebounce() {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    _pending = null;
   }
 
   void _stop() {
     _epoch++;
+    _cancelDebounce();
     final subscription = _subscription;
     _subscription = null;
     if (subscription != null) unawaited(subscription.cancel());
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _stop();
+    if (!_controller.isClosed) {
+      unawaited(_controller.close());
+    }
   }
 }

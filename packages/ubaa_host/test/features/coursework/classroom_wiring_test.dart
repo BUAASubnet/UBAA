@@ -1,28 +1,39 @@
-import 'package:ubaa_test_support/navigation.dart';
-import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_test_support/demo_backend.dart';
+import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('宿主使用 SPOC 课程列表的精确标识打开课堂目录', (tester) async {
-    final backend = _Backend();
-    await tester.runAsync(
-      () => backend.login(
-        const LoginInput(username: 'fixture', password: 'fixture'),
-      ),
+    final service = _ClassroomAndFilesService();
+    final client = FakeBridgeSessionClient(
+      accountId: 'fixture',
+      classroom: service,
+      spocFiles: service,
     );
     Uri? opened;
     final playback = MemoryVideoPlaybackCapability();
     final saver = _Saver();
     await tester.pumpWidget(
       buildTestHost(
-        backend: backend,
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'fixture',
+            username: 'fixture',
+          ),
+        ),
+        preferenceValues: acceptedPrivacyPreferences(),
         credentialVault: MemoryCredentialVault(),
         videoPlayback: playback,
         bhpanFileSaver: saver,
@@ -35,9 +46,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final access = shell.assignmentAccess.classroom!;
-    final files = shell.assignmentAccess.files!;
-    expect(backend.selectedCourseId, isNull);
+    final access = shell.details.assignmentAccess.classroom!;
+    final files = shell.details.assignmentAccess.files!;
+    expect(service.selectedCourseId, isNull);
     expect(
       (await files.service?.courses())?.data.map((course) => course.courseId),
       ['fixture-001', 'fixture-002'],
@@ -58,7 +69,7 @@ void main() {
     ], reason: 'classroom.courses');
     expect(courses.first.name, courses.last.name);
     final catalog = await access.service.catalog(courses.last.courseId);
-    expect(backend.selectedCourseId, 'fixture-002');
+    expect(service.selectedCourseId, 'fixture-002');
     expect(catalog.data.courseId, '102');
     final external = Uri.parse('https://example.invalid/video');
     await access.openExternal(external);
@@ -88,17 +99,28 @@ void main() {
 
   for (final feature in [FeatureId.spoc, FeatureId.judge]) {
     testWidgets('生产宿主将${feature.title}接到作业专属页', (tester) async {
-      final backend = _Backend();
-      await tester.runAsync(
-        () => backend.login(
-          const LoginInput(username: 'fixture', password: 'fixture'),
-        ),
+      final service = _ClassroomAndFilesService();
+      final client = FakeBridgeSessionClient(
+        accountId: 'fixture',
+        classroom: service,
+        spocFiles: service,
       );
+      final picker = _Picker();
       await tester.pumpWidget(
         buildTestHost(
-          backend: backend,
+          backend: FakeBridgeAdapter(
+            openClientFactory: () => client,
+            accountClientFactory: (_, _) => client,
+          ),
+          localAccountStore: MemoryLocalAccountStore(
+            initialAccount: const LocalAccount(
+              id: 'fixture',
+              username: 'fixture',
+            ),
+          ),
+          preferenceValues: acceptedPrivacyPreferences(),
           credentialVault: MemoryCredentialVault(),
-          bhpanFilePicker: const _Picker(),
+          bhpanFilePicker: picker,
           initialDestination: UiDestination.study,
         ),
       );
@@ -110,34 +132,31 @@ void main() {
       expect(page.feature, feature);
       if (feature == FeatureId.spoc) {
         final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-        expect(page.access, same(shell.assignmentAccess));
+        expect(page.access, same(shell.details.assignmentAccess));
         expect(page.access.files, isNotNull, reason: 'files');
         expect(page.access.classroom, isNotNull, reason: 'classroom');
-        expect(page.access.prepare, isNotNull, reason: 'prepare');
+        expect(page.access.submit, isNotNull, reason: 'submit');
         expect(page.access.pickFile, isNotNull, reason: 'pickFile');
         final file = await page.access.pickFile!();
-        expect(file?.path, _Picker.file.path);
-        expect(file?.name, _Picker.file.name);
-        expect(page.onSubmit, isNotNull);
+        expect(file?.path, picker.file.path);
+        expect(file?.name, picker.file.name);
+        await file?.release?.call();
+        expect(picker.released, 1);
       } else {
         expect(page.onQuery, isNotNull);
         expect(page.access.files, isNull);
         expect(page.access.classroom, isNull);
-        expect(page.access.prepare, isNull);
+        expect(page.access.submit, isNull);
         expect(page.access.pickFile, isNull);
       }
     });
   }
 
-  test('作业附件和课件下载清理暂存后仍向页面抛出 UiError', () async {
-    final app = AppController(backend: _Backend());
-    addTearDown(app.dispose);
+  test('作业附件和课件下载清理暂存后仍向调用方抛出异常', () async {
+    final service = _ClassroomAndFilesService();
     final saver = _Saver();
-    final delivery = SpocFilesDelivery(
-      service: app.spocFilesService!,
-      saver: saver,
-    );
-    final expected = isA<UiError>()
+    final delivery = SpocFilesDelivery(service: service, saver: saver);
+    final expected = isA<BackendException>()
         .having((error) => error.code, 'code', UbaaErrorCode.timeout)
         .having((error) => error.kind, 'kind', UbaaErrorKind.network);
     await expectLater(
@@ -164,9 +183,13 @@ void main() {
 }
 
 final class _Picker implements BhpanFilePicker {
-  const _Picker();
+  int released = 0;
 
-  static const file = BhpanLocalFile(path: 'fixture.pdf', name: '合成作业.pdf');
+  late final file = BhpanLocalFile(
+    path: 'selected_uuid',
+    name: '合成作业.pdf',
+    release: () async => released++,
+  );
 
   @override
   Future<BhpanLocalFile?> pick() async => file;
@@ -199,21 +222,9 @@ class _Destination implements BhpanDownloadDestination {
   Future<void> discard() async => discarded = true;
 }
 
-class _Backend extends DemoBackend
-    implements
-        ClassroomBackend,
-        ClassroomService,
-        SpocFilesBackend,
-        SpocFilesService {
-  _Backend() : super(loginDelay: Duration.zero);
-
+class _ClassroomAndFilesService implements ClassroomService, SpocFilesService {
+  static const _base = DemoClassroomService();
   String? selectedCourseId;
-
-  @override
-  ClassroomService get classroom => this;
-
-  @override
-  SpocFilesService get spocFiles => this;
 
   @override
   Future<SpocRead<List<SpocCourse>>> courses() async => (
@@ -257,5 +268,33 @@ class _Backend extends DemoBackend
   ) async => throw _downloadFailure;
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Future<ClassroomRead<ClassroomSession>> session(
+    String courseId,
+    String subId,
+  ) => _base.session(courseId, subId);
+
+  @override
+  Future<ClassroomRead<ClassroomTranscript>> transcript(
+    String subId,
+    String resourceGuid,
+  ) => _base.transcript(subId, resourceGuid);
+
+  @override
+  Future<ClassroomRead<ClassroomSummary>> summary(
+    String subId,
+    String resourceGuid,
+  ) => _base.summary(subId, resourceGuid);
+
+  @override
+  Future<ClassroomRead<ClassroomSlides>> slides(
+    String courseId,
+    String subId,
+    String resourceGuid,
+  ) => _base.slides(courseId, subId, resourceGuid);
+
+  @override
+  Future<SpocRead<List<SpocCourseFile>>> courseFiles(
+    String courseId, {
+    String? folderId,
+  }) => _base.courseFiles(courseId, folderId: folderId);
 }

@@ -163,7 +163,7 @@ pub(super) async fn credential(
     rejected: Option<&Arc<SecretValue>>,
 ) -> Result<Arc<SecretValue>> {
     crate::features::require_session(runtime)?;
-    let state = Arc::clone(&runtime.msa);
+    let state = runtime.msa();
     let _guard = state.login_guard().await;
     runtime.ensure_session_revision()?;
     if runtime.authentication_revoked() {
@@ -176,8 +176,12 @@ pub(super) async fn credential(
         state.clear_credential();
     }
     let generation = state.generation();
-    let fresh = login(runtime).await?;
+    let fresh = login(runtime).await;
     runtime.ensure_session_revision()?;
+    if runtime.authentication_revoked() {
+        return Err(missing());
+    }
+    let fresh = fresh?;
     if runtime.authentication_revoked() || !state.store_credential(generation, Arc::clone(&fresh)) {
         return Err(missing());
     }
@@ -185,13 +189,13 @@ pub(super) async fn credential(
 }
 pub(super) async fn reject(runtime: &ClientRuntime, old: &Arc<SecretValue>) -> Result<()> {
     runtime.ensure_session_revision()?;
-    let _guard = runtime.msa.login_guard().await;
-    if runtime
-        .msa
+    let msa = runtime.msa();
+    let _guard = msa.login_guard().await;
+    if msa
         .credential()
         .is_some_and(|current| Arc::ptr_eq(old, &current))
     {
-        runtime.msa.clear_credential();
+        msa.clear_credential();
     }
     Ok(())
 }

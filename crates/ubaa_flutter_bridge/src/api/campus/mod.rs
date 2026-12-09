@@ -1,11 +1,9 @@
 //! 账号作用域、门户资料、校园账户指标与网费流量的类型化绑定。
 #![allow(clippy::missing_errors_doc)]
+use super::cache::{BridgeCacheFailure, cache_error, local_task};
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeRouteDecision,
     catch_panic, disposed_error, map_route,
-};
-use super::offline::{
-    BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
 };
 use ubaa_core::facade as domain;
 
@@ -225,20 +223,21 @@ impl From<domain::CampusMetrics> for BridgeCampusMetrics {
 }
 
 /// 一个网络产品的流量；免费剩余是否包含套餐由结果标志说明。
+/// 杭州认证网关只给已用流量，两个剩余项为空。
 #[derive(Clone, Debug)]
 pub struct BridgeNetworkProductUsage {
     pub product_name: String,
     pub used: BridgeCampusAmount,
-    pub free_remaining: BridgeCampusAmount,
-    pub billable_remaining: BridgeCampusAmount,
+    pub free_remaining: Option<BridgeCampusAmount>,
+    pub billable_remaining: Option<BridgeCampusAmount>,
 }
 impl From<domain::NetworkProductUsage> for BridgeNetworkProductUsage {
     fn from(v: domain::NetworkProductUsage) -> Self {
         Self {
             product_name: v.product_name,
             used: v.used.into(),
-            free_remaining: v.free_remaining.into(),
-            billable_remaining: v.billable_remaining.into(),
+            free_remaining: v.free_remaining.map(Into::into),
+            billable_remaining: v.billable_remaining.map(Into::into),
         }
     }
 }
@@ -278,12 +277,8 @@ pub struct BridgeNetworkUsageResult {
 impl BridgeClient {
     /// 读取当前账号的学段与校区作用域。
     pub async fn account_scope(&self) -> Result<BridgeAccountScope, BridgeError> {
-        catch_panic(async {
-            let guard = self.inner.read_primary().await;
-            let client = guard.as_ref().ok_or_else(disposed_error)?;
-            Ok(client.account_scope().into())
-        })
-        .await
+        let client = self.current_client()?;
+        catch_panic(async move { Ok(client.account_scope().into()) }).await
     }
 
     /// 更新当前账号的校区偏好并返回更新后的作用域。
@@ -291,22 +286,22 @@ impl BridgeClient {
         &self,
         preference: BridgeCampusPreference,
     ) -> Result<BridgeAccountScope, BridgeError> {
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
-            Ok(client.set_campus_preference(preference.into()).into())
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let previous = client.account_scope().effective_campus();
+            let scope = client.set_campus_preference(preference.into());
+            if previous != scope.effective_campus() {
+                self.hangzhou_challenges.clear();
+            }
+            Ok(scope.into())
         })
         .await
     }
 
     /// 在线读取门户身份与学院，不写业务缓存。
     pub async fn portal_profile(&self) -> Result<BridgePortalProfileResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .portal_profile()
                 .await
@@ -320,21 +315,29 @@ impl BridgeClient {
         .await
     }
 
-    /// 在线读取五项校园账户指标；单项失败保留在对应项中。
+    /// 在线读取五项校园账户指标；单项失败保留在对应项中，并在网络失败时合并本地最近成功缓存。
     pub async fn campus_metrics(&self) -> Result<BridgeCampusMetricsResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .campus_metrics()
                 .await
                 .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
+            let cached = client
+                .read_cached_query(domain::CacheQuery::CampusMetrics)
+                .ok()
+                .flatten()
+                .and_then(|record| {
+                    if let domain::CachePayload::CampusMetrics(metrics) = record.payload {
+                        Some(metrics)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default();
             Ok(BridgeCampusMetricsResult {
-                data: value.data.into(),
+                data: merged_metrics(value.data, cached),
                 route: map_route(value.resolution),
             })
         })
@@ -343,12 +346,8 @@ impl BridgeClient {
 
     /// 在线读取网络产品流量，保留原始单位。
     pub async fn network_usage(&self) -> Result<BridgeNetworkUsageResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .network_usage()
                 .await
@@ -407,38 +406,40 @@ impl From<domain::CachedCampusMetrics> for BridgeCampusMetrics {
     }
 }
 
-/// 在线指标与合并快照的展示投影：本次成功取在线值，本次失败但有旧值时显示旧值。
+/// 仅在网络失败时显示上次成功值，保留认证与上游协议错误。
 fn merged_metrics(
     online: domain::CampusMetrics,
     snapshot: domain::CachedCampusMetrics,
 ) -> BridgeCampusMetrics {
-    fn amount(
-        online: domain::CampusMetric<domain::CampusAmount>,
-        cached: Option<domain::CachedCampusItem<domain::CampusAmount>>,
-    ) -> BridgeCampusAmountMetric {
+    fn merge<T>(
+        online: domain::CampusMetric<T>,
+        cached: Option<domain::CachedCampusItem<T>>,
+    ) -> domain::CampusMetric<T> {
         match (&online, cached) {
-            (domain::CampusMetric::Failure { .. }, Some(item)) => cached_amount(Some(item)),
-            _ => online.into(),
-        }
-    }
-    fn count(
-        online: domain::CampusMetric<u64>,
-        cached: Option<domain::CachedCampusItem<u64>>,
-    ) -> BridgeCampusCountMetric {
-        match (&online, cached) {
-            (domain::CampusMetric::Failure { .. }, Some(item)) => cached_count(Some(item)),
-            _ => online.into(),
+            (domain::CampusMetric::Failure { error, .. }, Some(item))
+                if matches!(
+                    error.code,
+                    domain::ErrorCode::NetworkError | domain::ErrorCode::Timeout
+                ) =>
+            {
+                domain::CampusMetric::Success {
+                    value: item.value,
+                    fetched_at: item.fetched_at,
+                }
+            }
+            _ => online,
         }
     }
     BridgeCampusMetrics {
-        network_balance: amount(online.network_balance, snapshot.network_balance),
-        card_balance: amount(online.card_balance, snapshot.card_balance),
-        unread_mail: count(online.unread_mail, snapshot.unread_mail),
-        borrowed_books: count(online.borrowed_books, snapshot.borrowed_books),
-        cloud_storage_remaining: amount(
+        network_balance: merge(online.network_balance, snapshot.network_balance).into(),
+        card_balance: merge(online.card_balance, snapshot.card_balance).into(),
+        unread_mail: merge(online.unread_mail, snapshot.unread_mail).into(),
+        borrowed_books: merge(online.borrowed_books, snapshot.borrowed_books).into(),
+        cloud_storage_remaining: merge(
             online.cloud_storage_remaining,
             snapshot.cloud_storage_remaining,
-        ),
+        )
+        .into(),
     }
 }
 
@@ -505,21 +506,43 @@ pub struct BridgeCampusRefresh {
     pub save_error: Option<BridgeCacheFailure>,
 }
 
-impl BridgeOfflineCache {
-    /// 读取本地快照，不等待网络锁；没有记录时返回 None。
-    ///
-    /// # Errors
-    /// 账号关闭或存储损坏返回稳定错误。
-    pub async fn read_campus(
+impl BridgeClient {
+    /// 读取统一 `UbaaClient` 仓储中的校园本地快照（无需独立 `BridgeOfflineCache` 句柄）。
+    pub async fn read_campus_cached(
         &self,
-        route: BridgeConnectionMode,
         query: BridgeCampusCacheQuery,
     ) -> Result<Option<BridgeCachedCampusSection>, BridgeError> {
-        let cache = self.cache.clone();
+        let cache = self.local_cache()?;
+        let client = if cache.is_some() {
+            None
+        } else {
+            Some(self.current_client()?)
+        };
         local_task(move || {
-            cache
-                .read_campus(route.into(), query.into())
-                .map_err(cache_error)?
+            let cache_query = match query {
+                BridgeCampusCacheQuery::Profile => domain::CacheQuery::CampusProfile,
+                BridgeCampusCacheQuery::Metrics => domain::CacheQuery::CampusMetrics,
+                BridgeCampusCacheQuery::NetworkUsage => domain::CacheQuery::NetworkUsage,
+            };
+            let record = if let Some(cache) = cache {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                cache
+                    .read(
+                        &domain::CacheScope {
+                            route: domain::ConnectionMode::Direct,
+                            query: cache_query,
+                        },
+                        now,
+                    )
+                    .map_err(cache_error)?
+            } else if let Some(client) = client {
+                client.read_cached_query(cache_query).map_err(cache_error)?
+            } else {
+                return Err(disposed_error());
+            };
+            record
                 .map(|record| {
                     let data = match (query, record.payload) {
                         (
@@ -543,50 +566,6 @@ impl BridgeOfflineCache {
                     })
                 })
                 .transpose()
-        })
-        .await
-    }
-}
-
-impl BridgeClient {
-    /// 在线读取并保存快照；保存失败只在结果中报告，不影响在线数据。
-    ///
-    /// # Errors
-    /// 原认证/业务与账号/退出屏障保持。
-    pub async fn campus_cached(
-        &self,
-        cache: &BridgeOfflineCache,
-        query: BridgeCampusCacheQuery,
-    ) -> Result<BridgeCampusRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
-            let value = client
-                .refresh_cached_campus(&cache.cache, query.into())
-                .await
-                .map_err(offline_read_error)?;
-            client.persist_business_session(value.result.resolution.mode);
-            let data = match value.result.data {
-                domain::CampusReadData::Profile(v) => BridgeCampusSection::profile(v.into()),
-                domain::CampusReadData::Metrics(read) => {
-                    let read = *read;
-                    BridgeCampusSection::metrics(merged_metrics(read.online, read.snapshot))
-                }
-                domain::CampusReadData::NetworkUsage(v) => {
-                    BridgeCampusSection::network_usage(v.into())
-                }
-            };
-            Ok(BridgeCampusRefresh {
-                data,
-                route: map_route(value.result.resolution),
-                fetched_at: value.result.fetched_at,
-                saved_for_offline: value.result.save_error.is_none() && value.publication.is_some(),
-                save_error: value.result.save_error.map(Into::into),
-            })
         })
         .await
     }
@@ -705,49 +684,47 @@ mod tests {
                     value: "36.42".to_owned(),
                     unit: "G".to_owned(),
                 },
-                free_remaining: domain::CampusAmount {
+                free_remaining: Some(domain::CampusAmount {
                     value: "13.58".to_owned(),
                     unit: "G".to_owned(),
-                },
-                billable_remaining: domain::CampusAmount {
+                }),
+                billable_remaining: Some(domain::CampusAmount {
                     value: "0".to_owned(),
                     unit: "M".to_owned(),
-                },
+                }),
             }],
             remaining_excludes_packages: true,
             fetched_at: 7,
         });
         assert_eq!(usage.products.len(), 1);
-        assert_eq!(usage.products[0].billable_remaining.unit, "M");
+        assert_eq!(
+            usage.products[0].billable_remaining.as_ref().unwrap().unit,
+            "M"
+        );
         assert!(usage.remaining_excludes_packages);
         assert_eq!(usage.fetched_at, 7);
     }
 
     #[test]
-    fn 本次失败的项显示上次成功值且没有旧值时保留失败() {
-        fn failure<T>() -> domain::CampusMetric<T> {
+    fn 仅网络失败时使用旧值且没有旧值时保留错误() {
+        fn failure<T>(code: domain::ErrorCode) -> domain::CampusMetric<T> {
             domain::CampusMetric::Failure {
-                error: domain::UbaaError::new(
-                    domain::ErrorCode::UpstreamUnavailable,
-                    domain::ErrorKind::Upstream,
-                    true,
-                    "合成失败",
-                ),
+                error: domain::UbaaError::new(code, domain::ErrorKind::Upstream, true, "合成失败"),
                 fetched_at: 20,
             }
         }
         let online = domain::CampusMetrics {
-            network_balance: failure(),
+            network_balance: failure(domain::ErrorCode::NetworkError),
             card_balance: domain::CampusMetric::Success {
                 value: amount("6.17"),
                 fetched_at: 20,
             },
-            unread_mail: failure(),
+            unread_mail: failure(domain::ErrorCode::AuthenticationRequired),
             borrowed_books: domain::CampusMetric::Success {
                 value: 0,
                 fetched_at: 20,
             },
-            cloud_storage_remaining: failure(),
+            cloud_storage_remaining: failure(domain::ErrorCode::NetworkError),
         };
         let snapshot = domain::CachedCampusMetrics {
             network_balance: Some(domain::CachedCampusItem {
@@ -765,7 +742,11 @@ mod tests {
         assert_eq!(fee.value, "10.66");
         assert_eq!(merged.network_balance.fetched_at, 10);
         assert!(merged.network_balance.failure.is_none());
-        assert_eq!(merged.unread_mail.value, Some(11));
+        assert_eq!(merged.unread_mail.value, None);
+        assert_eq!(
+            merged.unread_mail.failure.unwrap().code,
+            BridgeErrorCode::AuthenticationRequired
+        );
         assert_eq!(merged.card_balance.fetched_at, 20);
         assert!(merged.cloud_storage_remaining.value.is_none());
         assert!(merged.cloud_storage_remaining.failure.is_some());
@@ -790,63 +771,53 @@ mod tests {
                 query: domain::CacheQuery::CampusMetrics,
             })
             .unwrap();
-        repo.publish(
-            &ticket,
-            domain::CachePayload::CampusMetrics(domain::CachedCampusMetrics {
-                unread_mail: Some(domain::CachedCampusItem {
-                    value: 0,
-                    fetched_at: 100,
+        let _ = repo
+            .publish(
+                &ticket,
+                domain::CachePayload::CampusMetrics(domain::CachedCampusMetrics {
+                    unread_mail: Some(domain::CachedCampusItem {
+                        value: 0,
+                        fetched_at: 100,
+                    }),
+                    ..Default::default()
                 }),
-                ..Default::default()
-            }),
-            100,
-            domain::CacheCompleteness::Partial,
-        )
-        .unwrap();
+                100,
+                domain::CacheCompleteness::Partial,
+            )
+            .unwrap();
         drop(repo);
-        let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
-        let cache = BridgeOfflineCache::open(
+        let opened = BridgeClient::open_account(
             root.to_string_lossy().into(),
             account.into(),
             "synthetic-user".into(),
             vec![9; 32],
         )
-        .await
         .unwrap();
-        let guard = client.inner.lock().await;
+        let client = opened.client;
         let value = tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
-            cache.read_campus(
-                BridgeConnectionMode::Direct,
-                BridgeCampusCacheQuery::Metrics,
-            ),
+            client.read_campus_cached(BridgeCampusCacheQuery::Metrics),
         )
         .await
         .unwrap()
         .unwrap()
         .expect("应读到指标快照");
-        drop(guard);
         let metrics = value.data.metrics.expect("类型不符");
         // 有效零值保留；缺失项既无值也无失败。
         assert_eq!(metrics.unread_mail.value, Some(0));
         assert!(metrics.card_balance.value.is_none());
         assert!(metrics.card_balance.failure.is_none());
         assert_eq!(value.fetched_at, 100);
-        for (route, query) in [
-            (
-                BridgeConnectionMode::WebVpn,
-                BridgeCampusCacheQuery::Metrics,
-            ),
-            (
-                BridgeConnectionMode::Direct,
-                BridgeCampusCacheQuery::Profile,
-            ),
+        for query in [
+            BridgeCampusCacheQuery::Metrics,
+            BridgeCampusCacheQuery::Profile,
         ] {
             assert_eq!(
-                cache.read_campus(route, query).await.unwrap().is_some(),
+                client.read_campus_cached(query).await.unwrap().is_some(),
                 matches!(query, BridgeCampusCacheQuery::Metrics)
             );
         }
+        client.dispose().await.unwrap();
         let _ = std::fs::remove_dir_all(root);
     }
 }
@@ -904,9 +875,6 @@ pub struct BridgeLibraryLoans {
     pub entries: Vec<BridgeLibraryLoan>,
     pub total: u32,
 }
-pub(crate) fn map_library_loans(value: domain::LibraryLoans) -> BridgeLibraryLoans {
-    value.into()
-}
 impl From<domain::LibraryLoans> for BridgeLibraryLoans {
     fn from(value: domain::LibraryLoans) -> Self {
         Self {
@@ -925,12 +893,8 @@ pub struct BridgeLibraryLoansResult {
 impl BridgeClient {
     /// 在线读取当前账号、当前路线的完整当前借阅范围。
     pub async fn current_library_loans(&self) -> Result<BridgeLibraryLoansResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .current_library_loans()
                 .await

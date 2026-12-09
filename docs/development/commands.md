@@ -14,7 +14,8 @@ just flutter-ohos --version
 
 | 命令 | 实际作用 |
 |---|---|
-| `just setup` | 显式联网准备本机环境：依次安装缺失的锁定工具并执行下列准备命令，已一致项跳过；不改写已有 SDK 或 `.env` |
+| `just setup` | 显式联网准备本机环境：依次安装缺失的锁定工具、启用 `.githooks` 并执行下列准备命令，已一致项跳过；不改写已有 SDK 或 `.env` |
+| `just install-hooks` | 配置本仓库 `core.hooksPath=.githooks`，在 `pre-commit` / `pre-push` 自动执行 `just check-fast`（紧急跳过可设 `UBAA_SKIP_FAST_HOOK=1`） |
 | `just doctor` | 只读对照本机工具与 `versions.env`，不联网；必需项不符时退出 1 |
 | `just quality-tools-bootstrap` | 显式安装带版本与哈希锁的 Python 质量依赖 |
 | `cargo fetch --locked` | 显式预取锁定 Cargo 依赖 |
@@ -22,7 +23,7 @@ just flutter-ohos --version
 
 ## 检查选择与完成条件
 
-本地只运行开发所需的聚焦测试，并在提交前检查敏感信息、审阅差异。代码验收由远端 CI 承担，本地不强制执行按改动检查或完整验收，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。
+本地开发运行所需的聚焦测试；提交前运行 `just check-fast`，推送前运行 `just check-fast push`（或通过 `.githooks` 自动拦截）以提前拦住敏感信息、格式、结构守卫与静态分析问题。全量单测、多端构建与完整验收由远端 CI 承担，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。
 
 以下入口用于按需查看检查范围或复现 CI。基线传入开始工作时的提交，这样即使工作树已干净，已提交的改动也会被纳入：
 
@@ -80,11 +81,12 @@ just check-changed base=<阶段开始提交> mode=full
 
 | 入口 | 实际范围和失败条件 |
 |---|---|
+| `just check-fast [commit\|push]` | 按改动域执行本地快检：`commit` 覆盖敏感扫描、差异空白、格式检查、布局/目录/模块/Dart AST 守卫与文档/Shell 轻检查；`push` 追加 `flutter analyze`、`cargo clippy --locked` 与 `rust_guard`，不跑全量单测与原生构建 |
 | `just structure-check` | 运行源码布局、Dart 依赖图、Dart AST 和 Rust 结构检查 |
 | `just structure-source-check` | 运行 `layout-check` 和 `module-check` |
 | `just structure-dart-check` | 用根 Pub 工作区的 analyzer 核对手写生产 Dart 的函数行数、参数数、构造参数数和自有枚举或 sealed 类型的 switch 兜底 |
 | `just structure-rust-check` | 离线运行 Clippy 枚举通配专项，检查 Rust lint 抑制属性的理由 |
-| `just layout-check` | 手写源码 1000 行、每目录直属源码 16 个，以及目录命名。现有超限由 A1 baseline 限定 |
+| `just layout-check` | 手写源码 1000 行以及目录命名。现有超限由 A1 baseline 限定 |
 | `just check-sensitive` | 分别扫描 index blob 与未忽略工作区候选；读取或工具失败非零 |
 | `just docs-link-check` | 只读检查 Markdown 相对目标、站内路由及标题锚点；历史范围见下文 |
 | `just tool-version-check` | 校验版本镜像及全部第三方 Action 的 SHA 锁定 |
@@ -96,7 +98,7 @@ just check-changed base=<阶段开始提交> mode=full
 | `just privacy-policy-check` | 使用固定 Python 工具只读核对网站政策的版本、正文摘要、变更要点和应用内生成物；由按改动检查、`script-check` 与 `check-strict` 调用 |
 | `just privacy-policy-generate` | 更新应用内的 Dart 政策常量，供各宿主编译使用。修改正文后按校验提示更新来源摘要，按[合同第 3.1 节](../contracts/app-service.md#31-状态)判断是否升版，再生成并提交。正文使用标题、段落、无序列表及普通行内标记；加粗样式和外部链接的可读地址均保留 |
 | `just app-service-e2e` | 显式联调 Core、真实 Dart FFI 与宿主。先准备锁定 Node 主版本、应用服务依赖（`just app-service-check`）和 Flutter 依赖（`just flutter-dependencies`）。用 Debug 构建、回环 HTTP 和隔离的本地 PostgreSQL/JSON 配置验证上传、丢响应重试、关闭清理、删除交错、跨进程重启、更新门控及公告已读；用本机 `openssl` 生成自签证书检查 TLS 拒绝。`CI` 非空或 `UBAA_TELEMETRY=0` 时直接失败，普通检查和 CI 不调用 |
-| `just shell-check` / `just shell-check-strict` | 全部候选 Shell 运行 bash -n；严格模式必须存在 ShellCheck 0.11.0，宽松模式缺失时明确 SKIP |
+| `just shell-check` / `just shell-check-strict` | 全部候选 Shell 运行 bash -n；严格模式必须存在 ShellCheck 0.12.0，宽松模式缺失时明确 SKIP |
 | `just cargo-lock-check` | 静态扫描文档、Shell、workflow 与 justfile 中的 Cargo 命令锁定要求，与 CLI 二进制合同使用相同范围和规则，无需编译 Rust |
 | `just script-check` | 严格 ShellCheck、脚本自测、原生清单、源码布局和依赖图、合同版本。默认还执行文档、版本、Cargo 命令锁定和脚本专项，`scoped` 由选择器按变更补专项 |
 | `just check` | Rust 格式、选定 crate 的 Clippy 和测试 |
@@ -116,8 +118,6 @@ Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊�
 
 P3 通过 `just script-check` 核对 CLI JSON Schema，通过 `just structure-dart-check` 核对已生成的 Bridge Dart 公开 DTO 与签名。任何快照形状变化均须提升对应合同版本。按 [Bridge 合同](../contracts/flutter-bridge.md)更新 Rust 和 Dart 后，用 `python3 scripts/check/structure/contract_shape.py bridge --write` 更新快照。CLI 用同一命令的 `cli --write` 参数。合并验收另用 FRB 重新生成检查核对 Rust 源码和 Dart 绑定。
 
-T4 通过 `just test-diff-check` 检查比较基线到 HEAD 的测试提交。本地用 `just check-changed base=<基线>` 执行，dev 推送使用推送前提交，PR 使用目标提交。检测到 Rust 或 Dart 常见断言反转、新增跳过或删除具名测试时，在对应提交正文写 `覆盖由哪里保留：…`，指出保留行为的用例或已变更的合同。合并提交检查相对于各父提交均新增的改动。
-
 live launcher 合同使用假程序和虚构凭据，不请求学校。
 
 `just dependency-audit`（由 `scripts/release/dependency-audit.sh` 实现）是独立的联网入口：
@@ -133,7 +133,7 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 | 命令 | 用途 |
 |---|---|
 | `just source-files` | 列出 Git 跟踪和未被忽略的手写源码，包括 `tools/` 与 `.mjs`。排除 FRB 生成文件和 Cargokit |
-| `just flutter-test ubaa_app test/features/grades` | 固定 SDK 的包内普通测试，不解析依赖或选择设备 |
+| `just flutter-test ubaa_host test/features/grades` | 固定 SDK 的包内普通测试，不解析依赖或选择设备 |
 | `cargo test --locked -p ubaa-command --all-targets` | 公共命令、输入、JSON/退出码与共享日程回归 |
 | `cargo test --locked -p ubaa-core-live --all-targets` | Core-live 参数、真实子进程拒绝路径与 facade 分层 |
 | `just command-build host debug` | 构建桌面命令；Linux AOT 只需 Dart、Rust 与 libsecret 开发依赖 |
@@ -143,7 +143,8 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 | `just integration-check` / `just integration-list` | 校验并查看保留的原生能力和宿主 smoke 入口 |
 | `just integration-test` | 默认 macOS：宿主 smoke、网络恢复、插件、FFI 缓存、共享账号生命周期、命令输入边界。按清单生成一个临时聚合入口，一次构建、一次启动依次运行，`suite=ci-isolated` 改为逐文件运行以便定位 |
 | `just integration-test suite=synthetic/cache/bridge_test.dart platform=macos` | 按精确路径与平台执行；device 未填时回退为平台 |
-| `just script-test` | Python 门禁及离线分析的合成合同 |
+| `just script-test` | 运行 `scripts/tests/` 中以 `_test.py` 结尾的 Python 测试，以及离线启动分析测试 |
+| `just cargokit-test` | 使用独立锁文件运行 Cargokit 构建工具测试 |
 
 集成清单 `scripts/integration-tests.json` 的字段：
 
@@ -165,14 +166,14 @@ CI 分为三层：
 
 | 层级 | 工作流 | 当前作用 |
 |---|---|---|
-| dev 推送检查 | [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行；按改动检查脚本、Rust、受影响 Flutter 包和应用服务 |
+| dev 推送检查 | [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行；按改动检查脚本、Rust、受影响 Flutter 包、真实 FFI 用户体验测试（`ux-e2e`）和应用服务 |
 | dev 夜间完整验收 | [dev-nightly.yml](../../.github/workflows/dev-nightly.yml) | 定时或手动固定 dev 候选；未通过时调用完整验收工作流 |
-| main 完整验收 | [ci.yml](../../.github/workflows/ci.yml) | main PR、手动调用、发布和 dev 夜间复用；执行完整 Rust/Flutter、FRB、依赖、应用服务、文档和原生矩阵，并由 `main-required` 汇总 |
+| main 完整验收 | [ci.yml](../../.github/workflows/ci.yml) | main PR、手动调用、发布和 dev 夜间复用；执行完整 Rust/Flutter、真实 FFI 用户体验测试（`ux-e2e`）、FRB、依赖、应用服务、文档和原生矩阵，并由 `main-required` 汇总 |
 
 | 工作流 / 作业 | 当前触发与实际执行 |
 |---|---|
-| [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行。执行脚本和敏感材料检查，按改动选择 Rust 格式、Clippy 与测试，Dart 格式、分析与受影响包的非 golden 测试，以及应用服务内容与合同检查 |
-| [ci.yml](../../.github/workflows/ci.yml) | 目标为 main 的所有 PR、手动调用、发布和 dev 夜间完整验收复用：完整 Rust/Flutter、按生成输入选择 FRB、依赖审计、应用服务合同、文档构建和原生矩阵。main-required 要求全部必要作业成功，FRB 仅在计划明确不需要时允许跳过，不使用顶层路径过滤 |
+| [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行。执行脚本和敏感材料检查，按改动选择 Rust 格式、Clippy 与测试，Dart 格式、分析与受影响包的非 golden 测试，真实 FFI 全栈用户体验与视觉不变量测试（`just ux-e2e`），以及应用服务内容与合同检查 |
+| [ci.yml](../../.github/workflows/ci.yml) | 目标为 main 的所有 PR、手动调用、发布和 dev 夜间完整验收复用：完整 Rust/Flutter、真实 FFI 全栈用户体验与视觉不变量测试（`just ux-e2e`）、按生成输入选择 FRB、依赖审计、应用服务合同、文档构建和原生矩阵。main-required 要求全部必要作业成功，FRB 仅在计划明确不需要时允许跳过，不使用顶层路径过滤 |
 | [flutter-platforms.yml](../../.github/workflows/flutter-platforms.yml) | 由完整验收调用或手动运行；构建 Linux/Windows/macOS/iOS simulator，Android 的三个 ABI 分别构建 APK。macOS 执行原生能力与 FFI 集成，Linux 执行隔离安全存储，HarmonyOS 使用托管 Linux runner 构建无签名 Debug HAP |
 | [dev-nightly.yml](../../.github/workflows/dev-nightly.yml) | 定时或手动运行。固定 dev 候选，若该提交尚未通过完整验收，则调用 `ci.yml` 验收 |
 | [worker.yml](../../.github/workflows/worker.yml) | 推送 main 的服务相关改动、目标为 main 的 PR 或手动运行。PR 只运行检查作业。main 的部署作业在 `app-service-production` 环境通过 SSH 通知服务器下载本次产物，更新 Node.js 应用与 PostgreSQL Schema |
@@ -227,8 +228,8 @@ Android/OHOS 构建的签名参数统一从根 `.env` 或同名进程变量读�
 
 认证、读取或写入功能变更先按[协议依据目录](../protocol/README.md)完成对照，补齐来源差异并通过失败反例和聚焦回归。之后：
 
-1. 提交前完成本页的完整确定性验收，敏感扫描和严格 Rust/CLI 检查不能省略。
-2. 取得 CLI 二进制端到端证据，它已包含在严格入口的 CLI 测试中。
+1. 本地提交与推送按 [AGENTS.md](../../AGENTS.md#验收)执行 `just check-fast` / `just check-fast push`（含敏感扫描、`flutter analyze`、`cargo clippy --locked` 与结构守卫）；完整确定性验收交给远端 CI，或仅在维护者明确要求时于本地运行 `just check-changed mode=full`。
+2. 桌面产品 CLI 二进制端到端证据由平台构建流程与桌面命令验收测试（`.github/workflows/flutter-platforms.yml`、`scripts/tests/platform/desktop_command.py`）覆盖，不包含在 `just check-strict` 内。
 3. 取得 Direct/WebVPN 两条路线的真实只读证据，按 [来源对照与真实验证](commands.md#来源对照与真实验证)执行：
 
 ```bash
@@ -266,6 +267,6 @@ just verify-live mode=webvpn
 `docs-link-check` 检查当前 Markdown 的本地文件、站内路由和标题锚点，不请求外站。
 
 - 锁定的 Cargokit 上游文档不纳入检查。
-- 协议对照中的旧来源路径和待更新的 `AGENTS.md` 来源索引保留原文。检查器跳过这些已删除的历史目标。
+- 协议对照中的旧来源路径保留原文，检查器跳过这些已删除的历史目标。
 
-带参数的项目 recipe 同时接受位置参数和 `key=value`，关键字可换序，重复或未知参数失败；例如 `just flutter-build mode=debug platform=linux`。Dart/Flutter 的自由参数仍原样透传。
+仅经 `scripts/lib/recipe.py` 规范化的带参数 recipe（如 `flutter-build`、`flutter-test`、`check-plan`、`check-changed`、`ohos-check`、`integration-test`、`release-preflight`、`version`、`docs-download-sync`）同时接受位置参数和 `key=value`（关键字可换序，重复或未知参数失败，例如 `just flutter-build mode=debug platform=linux`）。`check-fast`、`script-check` 等直接位置参数入口只接受位置参数（例如 `just check-fast push`、`just script-check scoped`）。Dart/Flutter 的自由参数仍原样透传。

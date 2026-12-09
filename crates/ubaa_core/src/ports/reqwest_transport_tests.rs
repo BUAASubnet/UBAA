@@ -492,3 +492,211 @@ fn new_and_reset_connections_do_not_eagerly_build_tls_clients() {
         "using ordinary client slot must construct only 1 TLS client"
     );
 }
+
+#[test]
+fn non_get_requests_use_single_attempt_client_and_do_not_retry_on_closed_keepalive() {
+    use super::super::HttpMethod;
+    assert!(super::uses_single_attempt(
+        HttpMethod::Post,
+        "https://byxt.buaa.edu.cn/select"
+    ));
+    assert!(super::uses_single_attempt(
+        HttpMethod::Put,
+        "https://bhpan.buaa.edu.cn/upload"
+    ));
+    assert!(super::uses_single_attempt(
+        HttpMethod::Delete,
+        "https://cgyy.buaa.edu.cn/cancel"
+    ));
+    assert!(!super::uses_single_attempt(
+        HttpMethod::Get,
+        "https://byxt.buaa.edu.cn/courses"
+    ));
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let accept_count = Arc::new(AtomicU64::new(0));
+    let accepted = Arc::clone(&accept_count);
+    let server = std::thread::spawn(move || {
+        // 第一个连接处理一次 POST /warm 后，等待同一池内复用的第二次请求到达并立即断开。
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+        accepted.fetch_add(1, Ordering::SeqCst);
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        let _ = stream.flush();
+        let _ = stream.read(&mut buf);
+        drop(stream);
+        // 若底层重发 POST，则会建立第二条 TCP 连接；短等待看是否发生。
+        let _ = listener.set_nonblocking(true);
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        if listener.accept().is_ok() {
+            accepted.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    let no_proxy_client = |single_attempt: bool| {
+        let mut builder = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none());
+        if single_attempt {
+            builder = builder.retry(reqwest::retry::never());
+        }
+        builder.build().unwrap()
+    };
+    let transport = ReqwestTransport::from_clients(
+        no_proxy_client(false),
+        no_proxy_client(false),
+        no_proxy_client(true),
+        no_proxy_client(true),
+    );
+    let rt = runtime();
+    rt.block_on(async {
+        let warm = transport
+            .execute(HttpRequest::post(
+                format!("http://{address}/warm"),
+                b"w=1".to_vec(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(warm.status, 200);
+        let err = transport
+            .execute(HttpRequest::post(
+                format!("http://{address}/write"),
+                b"x=1".to_vec(),
+            ))
+            .await
+            .expect_err("POST 在复用连接被对端关闭时不能自动重发");
+        assert_eq!(err.code, ErrorCode::NetworkError);
+    });
+    server.join().unwrap();
+    assert_eq!(
+        accept_count.load(Ordering::SeqCst),
+        1,
+        "POST 不得重连发送第二次请求"
+    );
+}
+
+#[test]
+fn zero_byte_connect_failure_only_for_unreached_peer_not_midstream_drop() {
+    let unused_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let refused_addr = unused_listener.local_addr().unwrap();
+    drop(unused_listener);
+
+    let midstream_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let midstream_addr = midstream_listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = midstream_listener.accept().unwrap();
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+        let mut buf = [0u8; 512];
+        let n = stream.read(&mut buf).unwrap();
+        assert!(n > 0, "midstream drop 场景必须先收到请求字节再断开");
+        drop(stream);
+    });
+
+    let no_proxy_client = || {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+    };
+    let transport = ReqwestTransport::from_clients(
+        no_proxy_client(),
+        no_proxy_client(),
+        no_proxy_client(),
+        no_proxy_client(),
+    );
+
+    let rt = runtime();
+    rt.block_on(async {
+        let refused_err = transport
+            .execute_with_fast_connect(HttpRequest::get(format!("http://{refused_addr}/probe")))
+            .await
+            .expect_err("未监听端口必须返回连接错误");
+        assert_eq!(refused_err.code, ErrorCode::NetworkError);
+        assert!(
+            refused_err.is_zero_byte_connect_failure(),
+            "TCP 未建连失败必须标记为 zero_byte_connect_failure: {refused_err:?}"
+        );
+
+        let midstream_err = transport
+            .execute(HttpRequest::get(format!(
+                "http://{midstream_addr}/midstream"
+            )))
+            .await
+            .expect_err("建连并发送请求后对端直接断流必须返回网络错误");
+        assert_eq!(midstream_err.code, ErrorCode::NetworkError);
+        assert!(
+            !midstream_err.is_zero_byte_connect_failure(),
+            "TCP 已发字节后的断流严禁标记为 zero_byte_connect_failure: {midstream_err:?}"
+        );
+    });
+    server.join().unwrap();
+}
+
+#[test]
+fn redirect_policy_none_returns_302_without_following_location() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let accepted = Arc::new(AtomicU64::new(0));
+    let accepted_count = Arc::clone(&accepted);
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        accepted_count.fetch_add(1, Ordering::SeqCst);
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        stream
+            .write_all(
+                b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/never-follow\r\nContent-Length: 0\r\n\r\n",
+            )
+            .unwrap();
+    });
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let transport =
+        ReqwestTransport::from_clients(client.clone(), client.clone(), client.clone(), client);
+    let rt = runtime();
+    let resp = rt
+        .block_on(transport.execute(HttpRequest::get(format!("http://{addr}/judge"))))
+        .expect("302 应作为普通响应直接返回而不跟随 Location");
+    server.join().unwrap();
+    assert_eq!(resp.status, 302);
+    assert_eq!(
+        resp.headers
+            .get("location")
+            .and_then(|values| values.first())
+            .map(String::as_str),
+        Some("http://127.0.0.1:1/never-follow")
+    );
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn 快速写通道为非幂等请求选用短建连单发客户端() {
+    let transport = ReqwestTransport::new();
+    let (address, requests, server) = serve_once(
+        0,
+        b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+    );
+    let result = crate::facade::operation_control::with_fast_connect(
+        true,
+        transport.execute_write(HttpRequest::get(format!("http://{address}/test"))),
+    )
+    .await;
+    assert_eq!(result.unwrap().status, 200);
+    assert!(requests.recv().is_ok());
+    server.join().unwrap();
+    assert!(
+        transport
+            .current_clients()
+            .fast_single_attempt_client
+            .initialized()
+    );
+    assert!(!transport.current_clients().signin_client.initialized());
+}

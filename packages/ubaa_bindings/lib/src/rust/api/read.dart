@@ -4,13 +4,13 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
-import 'campus.dart';
 import 'client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read/graduate.dart';
 import 'read/spoc_files.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BridgePinnedBykcChosen`, `BridgePinnedLibbookBookings`, `BridgePinnedLibraryLoans`, `BridgePinnedSigninClasses`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
 
 enum BridgeActionEligibility { allowed, denied, unknown }
 
@@ -244,6 +244,7 @@ class BridgeBykcCourseCatalogItem {
 }
 
 class BridgeBykcCourseCatalogPage {
+  final bool complete;
   final List<BridgeBykcCourseCatalogItem> content;
   final int totalElements;
   final int totalPages;
@@ -251,6 +252,7 @@ class BridgeBykcCourseCatalogPage {
   final int number;
 
   const BridgeBykcCourseCatalogPage({
+    required this.complete,
     required this.content,
     required this.totalElements,
     required this.totalPages,
@@ -260,6 +262,7 @@ class BridgeBykcCourseCatalogPage {
 
   @override
   int get hashCode =>
+      complete.hashCode ^
       content.hashCode ^
       totalElements.hashCode ^
       totalPages.hashCode ^
@@ -271,6 +274,7 @@ class BridgeBykcCourseCatalogPage {
       identical(this, other) ||
       other is BridgeBykcCourseCatalogPage &&
           runtimeType == other.runtimeType &&
+          complete == other.complete &&
           content == other.content &&
           totalElements == other.totalElements &&
           totalPages == other.totalPages &&
@@ -336,6 +340,7 @@ class BridgeBykcCourseFullDetail {
 }
 
 class BridgeBykcCoursePage {
+  final bool complete;
   final List<BridgeBykcCourse> content;
   final int totalElements;
   final int totalPages;
@@ -343,6 +348,7 @@ class BridgeBykcCoursePage {
   final int number;
 
   const BridgeBykcCoursePage({
+    required this.complete,
     required this.content,
     required this.totalElements,
     required this.totalPages,
@@ -352,6 +358,7 @@ class BridgeBykcCoursePage {
 
   @override
   int get hashCode =>
+      complete.hashCode ^
       content.hashCode ^
       totalElements.hashCode ^
       totalPages.hashCode ^
@@ -363,6 +370,7 @@ class BridgeBykcCoursePage {
       identical(this, other) ||
       other is BridgeBykcCoursePage &&
           runtimeType == other.runtimeType &&
+          complete == other.complete &&
           content == other.content &&
           totalElements == other.totalElements &&
           totalPages == other.totalPages &&
@@ -840,6 +848,7 @@ class BridgeCgyyOrder {
 }
 
 class BridgeCgyyOrdersPage {
+  final bool complete;
   final List<BridgeCgyyOrder> content;
   final int totalElements;
   final int totalPages;
@@ -847,6 +856,7 @@ class BridgeCgyyOrdersPage {
   final int number;
 
   const BridgeCgyyOrdersPage({
+    required this.complete,
     required this.content,
     required this.totalElements,
     required this.totalPages,
@@ -856,6 +866,7 @@ class BridgeCgyyOrdersPage {
 
   @override
   int get hashCode =>
+      complete.hashCode ^
       content.hashCode ^
       totalElements.hashCode ^
       totalPages.hashCode ^
@@ -867,6 +878,7 @@ class BridgeCgyyOrdersPage {
       identical(this, other) ||
       other is BridgeCgyyOrdersPage &&
           runtimeType == other.runtimeType &&
+          complete == other.complete &&
           content == other.content &&
           totalElements == other.totalElements &&
           totalPages == other.totalPages &&
@@ -959,6 +971,13 @@ class BridgeCgyySlotStatus {
   final String? startDate;
   final String? endDate;
 
+  /// 管理员占用说明（如“教学使用”），只用于展示。
+  final String? adminRemark;
+
+  /// 剩余名额（`reservation_total_num` 减已约人数，下限 0）；只在当天有总名额时给出，
+  /// 杭州按人数预约的场地据此显示“已约/总数”。与图书馆 `free_num` 同为派生计数，不透传上游原始字段。
+  final int? freeNum;
+
   const BridgeCgyySlotStatus({
     required this.timeId,
     this.reservationStatus,
@@ -966,6 +985,8 @@ class BridgeCgyySlotStatus {
     this.reservationTarget,
     this.startDate,
     this.endDate,
+    this.adminRemark,
+    this.freeNum,
   });
 
   @override
@@ -975,7 +996,9 @@ class BridgeCgyySlotStatus {
       reservationEligibility.hashCode ^
       reservationTarget.hashCode ^
       startDate.hashCode ^
-      endDate.hashCode;
+      endDate.hashCode ^
+      adminRemark.hashCode ^
+      freeNum.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -987,7 +1010,9 @@ class BridgeCgyySlotStatus {
           reservationEligibility == other.reservationEligibility &&
           reservationTarget == other.reservationTarget &&
           startDate == other.startDate &&
-          endDate == other.endDate;
+          endDate == other.endDate &&
+          adminRemark == other.adminRemark &&
+          freeNum == other.freeNum;
 }
 
 class BridgeCgyySpaceAvailability {
@@ -1284,22 +1309,26 @@ class BridgeEvaluationCourse {
 }
 
 class BridgeEvaluationCoursesResponse {
+  final List<String> failedScopes;
   final List<BridgeEvaluationCourse> courses;
   final BridgeEvaluationProgress progress;
 
   const BridgeEvaluationCoursesResponse({
+    required this.failedScopes,
     required this.courses,
     required this.progress,
   });
 
   @override
-  int get hashCode => courses.hashCode ^ progress.hashCode;
+  int get hashCode =>
+      failedScopes.hashCode ^ courses.hashCode ^ progress.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeEvaluationCoursesResponse &&
           runtimeType == other.runtimeType &&
+          failedScopes == other.failedScopes &&
           courses == other.courses &&
           progress == other.progress;
 }
@@ -1491,27 +1520,60 @@ class BridgeGrade {
 }
 
 class BridgeGradeData {
+  final bool complete;
   final BridgeGradeStatistics? statistics;
   final String termCode;
   final List<BridgeGrade> grades;
 
   const BridgeGradeData({
+    required this.complete,
     this.statistics,
     required this.termCode,
     required this.grades,
   });
 
   @override
-  int get hashCode => statistics.hashCode ^ termCode.hashCode ^ grades.hashCode;
+  int get hashCode =>
+      complete.hashCode ^
+      statistics.hashCode ^
+      termCode.hashCode ^
+      grades.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeGradeData &&
           runtimeType == other.runtimeType &&
+          complete == other.complete &&
           statistics == other.statistics &&
           termCode == other.termCode &&
           grades == other.grades;
+}
+
+/// 杭州滑块验证码：原图、拼图与一次性本地标识。
+class BridgeHangzhouCgyyCaptcha {
+  final String challengeId;
+  final Uint8List originalImage;
+  final Uint8List jigsawImage;
+
+  const BridgeHangzhouCgyyCaptcha({
+    required this.challengeId,
+    required this.originalImage,
+    required this.jigsawImage,
+  });
+
+  @override
+  int get hashCode =>
+      challengeId.hashCode ^ originalImage.hashCode ^ jigsawImage.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeHangzhouCgyyCaptcha &&
+          runtimeType == other.runtimeType &&
+          challengeId == other.challengeId &&
+          originalImage == other.originalImage &&
+          jigsawImage == other.jigsawImage;
 }
 
 class BridgeJudgeAssignmentDetail {
@@ -1865,12 +1927,14 @@ class BridgeLibBookBooking {
 }
 
 class BridgeLibBookBookingsPage {
+  final bool complete;
   final List<BridgeLibBookBooking> bookings;
   final int page;
   final int limit;
   final int total;
 
   const BridgeLibBookBookingsPage({
+    required this.complete,
     required this.bookings,
     required this.page,
     required this.limit,
@@ -1879,13 +1943,18 @@ class BridgeLibBookBookingsPage {
 
   @override
   int get hashCode =>
-      bookings.hashCode ^ page.hashCode ^ limit.hashCode ^ total.hashCode;
+      complete.hashCode ^
+      bookings.hashCode ^
+      page.hashCode ^
+      limit.hashCode ^
+      total.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeLibBookBookingsPage &&
           runtimeType == other.runtimeType &&
+          complete == other.complete &&
           bookings == other.bookings &&
           page == other.page &&
           limit == other.limit &&
@@ -2059,87 +2128,6 @@ class BridgeLibBookTimeSlot {
           start == other.start &&
           end == other.end &&
           label == other.label;
-}
-
-class BridgePinnedBykcChosen {
-  final List<BridgeBykcChosenCourse> data;
-  final BridgeConnectionMode pinnedRoute;
-
-  const BridgePinnedBykcChosen({required this.data, required this.pinnedRoute});
-
-  @override
-  int get hashCode => data.hashCode ^ pinnedRoute.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgePinnedBykcChosen &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          pinnedRoute == other.pinnedRoute;
-}
-
-class BridgePinnedLibbookBookings {
-  final BridgeLibBookBookingsPage data;
-  final BridgeConnectionMode pinnedRoute;
-
-  const BridgePinnedLibbookBookings({
-    required this.data,
-    required this.pinnedRoute,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ pinnedRoute.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgePinnedLibbookBookings &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          pinnedRoute == other.pinnedRoute;
-}
-
-class BridgePinnedLibraryLoans {
-  final BridgeLibraryLoans data;
-  final BridgeConnectionMode pinnedRoute;
-
-  const BridgePinnedLibraryLoans({
-    required this.data,
-    required this.pinnedRoute,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ pinnedRoute.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgePinnedLibraryLoans &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          pinnedRoute == other.pinnedRoute;
-}
-
-class BridgePinnedSigninClasses {
-  final List<BridgeSigninClass> data;
-  final BridgeConnectionMode pinnedRoute;
-
-  const BridgePinnedSigninClasses({
-    required this.data,
-    required this.pinnedRoute,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ pinnedRoute.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgePinnedSigninClasses &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          pinnedRoute == other.pinnedRoute;
 }
 
 class BridgeRoutedBykcChosenCourses {
@@ -2370,11 +2358,16 @@ class BridgeRoutedCgyyPurposeTypes {
 class BridgeRoutedCgyySites {
   final List<BridgeCgyyVenueSite> data;
   final BridgeRouteDecision route;
+  final bool complete;
 
-  const BridgeRoutedCgyySites({required this.data, required this.route});
+  const BridgeRoutedCgyySites({
+    required this.data,
+    required this.route,
+    required this.complete,
+  });
 
   @override
-  int get hashCode => data.hashCode ^ route.hashCode;
+  int get hashCode => data.hashCode ^ route.hashCode ^ complete.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2382,7 +2375,8 @@ class BridgeRoutedCgyySites {
       other is BridgeRoutedCgyySites &&
           runtimeType == other.runtimeType &&
           data == other.data &&
-          route == other.route;
+          route == other.route &&
+          complete == other.complete;
 }
 
 class BridgeRoutedClassroomQuery {
@@ -2457,6 +2451,27 @@ class BridgeRoutedGrades {
           route == other.route;
 }
 
+class BridgeRoutedHangzhouCgyyCaptcha {
+  final BridgeHangzhouCgyyCaptcha data;
+  final BridgeRouteDecision route;
+
+  const BridgeRoutedHangzhouCgyyCaptcha({
+    required this.data,
+    required this.route,
+  });
+
+  @override
+  int get hashCode => data.hashCode ^ route.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeRoutedHangzhouCgyyCaptcha &&
+          runtimeType == other.runtimeType &&
+          data == other.data &&
+          route == other.route;
+}
+
 class BridgeRoutedJudgeAssignmentDetail {
   final BridgeJudgeAssignmentDetail data;
   final BridgeRouteDecision route;
@@ -2502,11 +2517,22 @@ class BridgeRoutedJudgeAssignmentDetails {
 class BridgeRoutedJudgeSummaries {
   final List<BridgeJudgeAssignmentSummary> data;
   final BridgeRouteDecision route;
+  final bool complete;
+  final List<String> failedSubscopes;
 
-  const BridgeRoutedJudgeSummaries({required this.data, required this.route});
+  const BridgeRoutedJudgeSummaries({
+    required this.data,
+    required this.route,
+    required this.complete,
+    required this.failedSubscopes,
+  });
 
   @override
-  int get hashCode => data.hashCode ^ route.hashCode;
+  int get hashCode =>
+      data.hashCode ^
+      route.hashCode ^
+      complete.hashCode ^
+      failedSubscopes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2514,7 +2540,9 @@ class BridgeRoutedJudgeSummaries {
       other is BridgeRoutedJudgeSummaries &&
           runtimeType == other.runtimeType &&
           data == other.data &&
-          route == other.route;
+          route == other.route &&
+          complete == other.complete &&
+          failedSubscopes == other.failedSubscopes;
 }
 
 class BridgeRoutedLibBookAreaDetail {
@@ -2670,14 +2698,16 @@ class BridgeRoutedSigninQr {
 class BridgeRoutedSpocAssignmentDetail {
   final BridgeSpocAssignmentDetail data;
   final BridgeRouteDecision route;
+  final bool complete;
 
   const BridgeRoutedSpocAssignmentDetail({
     required this.data,
     required this.route,
+    required this.complete,
   });
 
   @override
-  int get hashCode => data.hashCode ^ route.hashCode;
+  int get hashCode => data.hashCode ^ route.hashCode ^ complete.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2685,17 +2715,29 @@ class BridgeRoutedSpocAssignmentDetail {
       other is BridgeRoutedSpocAssignmentDetail &&
           runtimeType == other.runtimeType &&
           data == other.data &&
-          route == other.route;
+          route == other.route &&
+          complete == other.complete;
 }
 
 class BridgeRoutedSpocAssignments {
   final BridgeSpocAssignments data;
   final BridgeRouteDecision route;
+  final bool complete;
+  final String? selectedTerm;
 
-  const BridgeRoutedSpocAssignments({required this.data, required this.route});
+  const BridgeRoutedSpocAssignments({
+    required this.data,
+    required this.route,
+    required this.complete,
+    this.selectedTerm,
+  });
 
   @override
-  int get hashCode => data.hashCode ^ route.hashCode;
+  int get hashCode =>
+      data.hashCode ^
+      route.hashCode ^
+      complete.hashCode ^
+      selectedTerm.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2703,7 +2745,9 @@ class BridgeRoutedSpocAssignments {
       other is BridgeRoutedSpocAssignments &&
           runtimeType == other.runtimeType &&
           data == other.data &&
-          route == other.route;
+          route == other.route &&
+          complete == other.complete &&
+          selectedTerm == other.selectedTerm;
 }
 
 class BridgeRoutedTerms {
@@ -3249,6 +3293,8 @@ class BridgeYgdkItem {
 }
 
 class BridgeYgdkOverview {
+  final bool complete;
+  final bool retainedCounts;
   final BridgeYgdkTermSummary summary;
   final int classifyId;
   final String classifyName;
@@ -3257,6 +3303,8 @@ class BridgeYgdkOverview {
   final List<BridgeYgdkItem> items;
 
   const BridgeYgdkOverview({
+    required this.complete,
+    required this.retainedCounts,
     required this.summary,
     required this.classifyId,
     required this.classifyName,
@@ -3267,6 +3315,8 @@ class BridgeYgdkOverview {
 
   @override
   int get hashCode =>
+      complete.hashCode ^
+      retainedCounts.hashCode ^
       summary.hashCode ^
       classifyId.hashCode ^
       classifyName.hashCode ^
@@ -3279,6 +3329,8 @@ class BridgeYgdkOverview {
       identical(this, other) ||
       other is BridgeYgdkOverview &&
           runtimeType == other.runtimeType &&
+          complete == other.complete &&
+          retainedCounts == other.retainedCounts &&
           summary == other.summary &&
           classifyId == other.classifyId &&
           classifyName == other.classifyName &&

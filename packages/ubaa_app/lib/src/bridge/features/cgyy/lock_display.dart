@@ -1,18 +1,24 @@
 import 'dart:async';
+
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_app/src/backend.dart';
+
+import '../../bridge_exceptions.dart';
 import '../../support/mapping.dart' show bridgeMapError;
 
-class BridgeLockDisplaySession implements CgyyLockDisplaySession {
-  BridgeLockDisplaySession(this.client, this.lease);
-  final BridgeClient client;
-  final BridgeCgyyLockDisplayLease lease;
+/// 研讨室密码锁短期显示会话：租约由 Rust 端托管，取消或释放时清零敏感字段。
+final class BridgeLockDisplaySession implements CgyyLockDisplaySession {
+  BridgeLockDisplaySession(this._client, this._lease);
+
+  final BridgeClient _client;
+  final BridgeCgyyLockDisplayLease _lease;
   final _cancelled = StreamController<void>.broadcast(sync: true);
   bool _closed = false;
   CgyyLockDisplay? _last;
+
   @override
   Stream<void> get cancelled => _cancelled.stream;
+
   @override
   Future<CgyyLockDisplay> read() async {
     if (_closed) throw const BackendException(UbaaErrorCode.invalidInput);
@@ -20,7 +26,7 @@ class BridgeLockDisplaySession implements CgyyLockDisplaySession {
     _last = null;
     final BridgeCgyyLockDisplay value;
     try {
-      value = await client.readCgyyLockDisplay(lease: lease);
+      value = await _client.readCgyyLockDisplay(lease: _lease);
     } on BridgeError catch (error, stack) {
       Error.throwWithStackTrace(bridgeMapError(error), stack);
     }
@@ -44,7 +50,7 @@ class BridgeLockDisplaySession implements CgyyLockDisplaySession {
   void cancel() {
     if (_closed) return;
     _closed = true;
-    lease.cancel();
+    _lease.cancel();
     _last?.release();
     _last = null;
     _cancelled.add(null);

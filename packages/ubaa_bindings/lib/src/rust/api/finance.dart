@@ -5,7 +5,6 @@
 
 import '../frb_generated.dart';
 import 'client.dart';
-import 'offline.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `from`, `from`
@@ -117,41 +116,6 @@ class BridgeFinanceIncomes {
           runtimeType == other.runtimeType &&
           entries == other.entries &&
           total == other.total;
-}
-
-class BridgeFinanceRefresh {
-  final BridgeFinanceIncomes data;
-  final BridgeRouteDecision route;
-  final PlatformInt64 fetchedAt;
-  final bool savedForOffline;
-  final BridgeCacheFailure? saveError;
-
-  const BridgeFinanceRefresh({
-    required this.data,
-    required this.route,
-    required this.fetchedAt,
-    required this.savedForOffline,
-    this.saveError,
-  });
-
-  @override
-  int get hashCode =>
-      data.hashCode ^
-      route.hashCode ^
-      fetchedAt.hashCode ^
-      savedForOffline.hashCode ^
-      saveError.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeFinanceRefresh &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          route == other.route &&
-          fetchedAt == other.fetchedAt &&
-          savedForOffline == other.savedForOffline &&
-          saveError == other.saveError;
 }
 
 class BridgeFinanceResult {

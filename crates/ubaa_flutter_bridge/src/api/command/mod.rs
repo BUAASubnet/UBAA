@@ -2,7 +2,8 @@
 pub(crate) mod backend;
 mod cache;
 pub mod output;
-use super::client::{BridgeClient, BridgeConnectionMode, BridgeError, disposed_error};
+use super::client::{BridgeClient, BridgeError};
+use super::shared_account::LogoutRestore;
 pub use output::BridgeCommandDelivery;
 use std::{
     io::Cursor,
@@ -49,7 +50,6 @@ pub struct BridgeCommandRequirements {
     pub school_cache: bool,
     pub agenda_sync: bool,
     pub has_transfer: bool,
-    pub recovery_target: Option<super::recovery::BridgeRecoveryFeature>,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeCommandInputKind {
@@ -88,7 +88,6 @@ pub struct BridgeCommand {
     attempts: AtomicUsize,
     pub(crate) transfer: Mutex<Option<core::bhpan::BhpanTransfer>>,
     close: RwLock<Option<core::ClientCloseControl>>,
-    pub(crate) sent: Mutex<Option<(Arc<core::WriteBoundaryObservation>, core::RouteResolution)>>,
 }
 pub(super) enum Body {
     AgendaSync {
@@ -118,12 +117,9 @@ pub struct BridgeCommandResult {
     pub(super) body: Arc<Mutex<Option<Body>>>,
     control: command::CommandControl,
     pub(super) scope: Option<core::SharedAccountGuard>,
-    pub(super) hints: Arc<Mutex<Vec<super::write::command::CommandHint>>>,
 }
 pub struct BridgeCommandAttempt {
     pub result: BridgeCommandResult,
-    pub recovery_target: Option<super::recovery::BridgeRecoveryFeature>,
-    pub route: Option<BridgeConnectionMode>,
 }
 impl BridgeCommand {
     /// argv 包含程序名；剩余预算由原生入口扣除 Engine 启动时间后传入。
@@ -145,7 +141,6 @@ impl BridgeCommand {
             attempts: AtomicUsize::new(0),
             transfer: Mutex::new(None),
             close: RwLock::new(None),
-            sent: Mutex::new(None),
         };
         if let Some(error) = command
             .plan
@@ -166,7 +161,6 @@ impl BridgeCommand {
                 school_cache: false,
                 agenda_sync: false,
                 has_transfer: false,
-                recovery_target: None,
             };
         };
         let req = plan.requirements();
@@ -206,7 +200,6 @@ impl BridgeCommand {
                     command: command::AgendaCommand::Sync { .. }
                 })
             ),
-            recovery_target: req.recovery_target.map(target_to_bridge),
             has_transfer: req.has_transfer,
         }
     }
@@ -317,7 +310,6 @@ impl BridgeCommand {
             body: Arc::new(Mutex::new(Some(body))),
             control: self.control.clone(),
             scope: None,
-            hints: Arc::new(Mutex::new(Vec::new())),
         }
     }
     fn set_error(&self, error: UbaaError) {
@@ -415,19 +407,8 @@ impl BridgeCommand {
                 error,
             });
         }
-        let mut error = failure_error(failure);
-        let mut resolution = None;
-        if let Some((observation, known)) = lock_unpoisoned(&self.sent).as_ref()
-            && observation.may_have_been_sent()
-        {
-            error = UbaaError::new(
-                ErrorCode::OutcomeUnknown,
-                ErrorKind::Network,
-                false,
-                "学校写入可能已经发送，结果未知，请先只读核对，禁止自动重试",
-            );
-            resolution = Some(*known);
-        }
+        let error = failure_error(failure);
+        let resolution = None;
         let plan = self.plan.as_ref();
         if self.requirements().agenda_sync {
             return self.result(Body::AgendaSync {
@@ -461,31 +442,14 @@ impl BridgeCommand {
             .as_ref()
             .map(|transfer| ubaa_command::bhpan::progress_line(&transfer.progress()))
     }
-    /// 本机命令独立于学校客户端，使用同账号的现有日程与可选加密缓存。
+    /// 本机命令独立于学校客户端，使用同账号的现有日程与已绑定的账号缓存。
     /// # Errors
     /// 计划已消费、句柄不可用或执行任务失败时返回错误。
     pub async fn execute_agenda(
         &self,
         agenda: &super::agenda::BridgeAgendaStore,
         scope: &super::shared_account::BridgeSharedAccount,
-    ) -> Result<BridgeCommandResult, BridgeError> {
-        self.execute_agenda_scoped(agenda, None, scope).await
-    }
-    /// # Errors
-    /// 计划已消费、缓存或日程句柄不可用时返回错误。
-    pub async fn execute_cached_agenda(
-        &self,
-        agenda: &super::agenda::BridgeAgendaStore,
-        cache: &super::offline::BridgeOfflineCache,
-        scope: &super::shared_account::BridgeSharedAccount,
-    ) -> Result<BridgeCommandResult, BridgeError> {
-        self.execute_agenda_scoped(agenda, Some(cache), scope).await
-    }
-    async fn execute_agenda_scoped(
-        &self,
-        agenda: &super::agenda::BridgeAgendaStore,
-        cache: Option<&super::offline::BridgeOfflineCache>,
-        scope: &super::shared_account::BridgeSharedAccount,
+        client: Option<BridgeClient>,
     ) -> Result<BridgeCommandResult, BridgeError> {
         if self.requirements().class != BridgeCommandClass::Local
             || self.attempts.fetch_add(1, Ordering::SeqCst) != 0
@@ -501,16 +465,20 @@ impl BridgeCommand {
             .clone();
         let json = self.plan.as_ref().is_some_and(|p| p.cli().json);
         let store = agenda.store.clone();
-        let cache = cache.map(|value| value.cache.clone());
         let delivery_scope = scope.guard.clone();
-        let scope = delivery_scope.clone();
+        let scope_for_task = delivery_scope.clone();
         let control = self.control.clone();
+        let cache = client
+            .as_ref()
+            .map(BridgeClient::local_cache)
+            .transpose()?
+            .flatten();
         let result = tokio::task::spawn_blocking(move || {
             command::agenda::execute_shared_agenda(
                 &prepared,
                 &store,
                 cache.as_ref(),
-                scope,
+                scope_for_task,
                 &control,
             )
         })
@@ -528,19 +496,6 @@ impl BridgeCommandResult {
         matches!(lock_unpoisoned(&self.body).as_ref(),Some(Body::Result(result)) if result.authentication_succeeded())
     }
     #[must_use]
-    pub fn recovery_failed(&self, failure: BridgeCommandFailure) -> Self {
-        let body = lock_unpoisoned(&self.body).take().map(|body| match body {
-            Body::Result(result) => Body::Result(result.replace_error(failure_error(failure))),
-            other => other,
-        });
-        Self {
-            body: Arc::new(Mutex::new(body)),
-            control: self.control.clone(),
-            scope: None,
-            hints: self.hints.clone(),
-        }
-    }
-    #[must_use]
     pub fn registration_succeeded(&self) -> Self {
         let body = lock_unpoisoned(&self.body).take().map(|body| match body {
             Body::Result(result) => Body::Result(result.registration_succeeded()),
@@ -550,7 +505,6 @@ impl BridgeCommandResult {
             body: Arc::new(Mutex::new(body)),
             control: self.control.clone(),
             scope: None,
-            hints: self.hints.clone(),
         }
     }
     #[must_use]
@@ -563,7 +517,6 @@ impl BridgeCommandResult {
             body: Arc::new(Mutex::new(body)),
             control: self.control.clone(),
             scope: None,
-            hints: self.hints.clone(),
         }
     }
 }
@@ -620,7 +573,7 @@ fn stopped() -> BridgeError {
     )
 }
 impl BridgeClient {
-    /// 每次读取借用当前 Core；学校写入使用共享的一次性意图，最多重跑一次只读命令。
+    /// 每次读取与写入直接借用当前 Core（内置 L0a/L0b/L1 自动认证）。
     /// # Errors
     /// 客户端已关闭、次数已用尽或命令已停止时返回错误。
     pub async fn execute_command(
@@ -628,18 +581,7 @@ impl BridgeClient {
         command: &BridgeCommand,
         expected_identity: Option<String>,
     ) -> Result<BridgeCommandAttempt, BridgeError> {
-        self.execute_command_scoped(command, expected_identity, None, None)
-            .await
-    }
-    /// # Errors
-    /// 客户端或缓存不可用、次数已用尽或命令已停止时返回错误。
-    pub async fn execute_cached_command(
-        &self,
-        command: &BridgeCommand,
-        expected_identity: String,
-        cache: &super::offline::BridgeOfflineCache,
-    ) -> Result<BridgeCommandAttempt, BridgeError> {
-        self.execute_command_scoped(command, Some(expected_identity), None, Some(cache))
+        self.execute_command_scoped(command, expected_identity, None)
             .await
     }
     /// 条件撤销票据只供本次显式退出，结束后恢复原固定归属。
@@ -653,7 +595,7 @@ impl BridgeClient {
         if command.requirements().auth != Some(BridgeCommandAuth::Logout) {
             return Err(stopped());
         }
-        self.execute_command_scoped(command, None, Some(scope), None)
+        self.execute_command_scoped(command, None, Some(scope))
             .await
     }
     async fn execute_command_scoped(
@@ -661,156 +603,122 @@ impl BridgeClient {
         command: &BridgeCommand,
         expected_identity: Option<String>,
         logout: Option<&super::shared_account::BridgeSharedAccount>,
-        cache: Option<&super::offline::BridgeOfflineCache>,
     ) -> Result<BridgeCommandAttempt, BridgeError> {
         let requirements = command.requirements();
-        let max = if requirements.class == BridgeCommandClass::Readonly {
-            2
-        } else {
-            1
-        };
-        if command.attempts.fetch_add(1, Ordering::SeqCst) >= max {
+        if command.attempts.fetch_add(1, Ordering::SeqCst) >= 1 {
             return Err(stopped());
         }
         let prepared = command.prepared.lock().await;
         let prepared = prepared.as_ref().ok_or_else(stopped)?;
-        let (outcome, scope, hints) = command
+        let (outcome, scope) = command
             .control
             .run(Box::pin(async {
-                let mut inner = self.inner.lock().await;
-                let client = inner.as_mut().ok_or_else(|| disposed_error())?;
+                let client = self.current_client()?;
                 *write_unpoisoned(&command.close) = Some(client.close_control());
                 if let Some(logout) = logout {
                     logout
                         .guard
                         .check()
                         .map_err(|error| BridgeError::from_core(error, None))?;
-                    let previous = client.shared_account_guard();
-                    client.bind_shared_account(Some(logout.guard.clone()));
-                    let restore = super::shared_account::LogoutRestore { client, previous };
+                    let cache_result = LogoutRestore::deactivate_cache(self, logout).await;
+                    let restore = LogoutRestore::bind(&client, logout)?;
                     let outcome =
                         command::execute_auth_attempt(prepared, restore.client, &command.control)
                             .await;
-                    return Ok((outcome, Some(logout.guard.clone()), Vec::new()));
+                    let outcome = cache_result.err().map_or(outcome, |error| {
+                        command::runtime::preflight_failure(
+                            prepared,
+                            core::RoutedError {
+                                error: core::UbaaError::new(
+                                    core::ErrorCode::InternalError,
+                                    core::ErrorKind::Internal,
+                                    false,
+                                    error.to_string(),
+                                ),
+                                resolution: None,
+                            },
+                        )
+                    });
+                    return Ok((outcome, Some(logout.guard.clone())));
                 }
                 let scope = client.shared_account_guard();
+                let expected = expected_identity
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty());
                 if matches!(
                     requirements.class,
                     BridgeCommandClass::Readonly | BridgeCommandClass::SchoolWrite
-                ) {
-                    let target = command
-                        .plan
-                        .as_ref()
-                        .and_then(|p| p.requirements().recovery_target)
-                        .ok_or_else(stopped)?;
-                    let verification = verify_identity(
-                        client,
-                        target,
-                        expected_identity.as_deref(),
-                        command.control.remaining(),
-                    )
-                    .await;
-                    if let Err(error) = verification {
-                        return Ok((
-                            command::runtime::preflight_failure(prepared, error),
-                            scope,
-                            Vec::new(),
-                        ));
-                    }
+                ) && (expected.is_none()
+                    || self.expected_identity().as_deref().is_some_and(|bound| {
+                        expected.is_some_and(|name| !bound.eq_ignore_ascii_case(name))
+                    }))
+                {
+                    return Ok((
+                        command::runtime::preflight_failure(
+                            prepared,
+                            core::RoutedError {
+                                error: failure_error(BridgeCommandFailure::Authentication),
+                                resolution: None,
+                            },
+                        ),
+                        scope,
+                    ));
                 }
                 if requirements.class == BridgeCommandClass::ExplicitAuth {
                     let outcome =
-                        command::execute_auth_attempt(prepared, client, &command.control).await;
-                    return Ok((outcome, scope, Vec::new()));
+                        command::execute_auth_attempt(prepared, &client, &command.control).await;
+                    return Ok((outcome, scope));
                 }
-                drop(inner);
-                let mut backend = backend::CommandBackend {
-                    client: self,
-                    cache,
-                    command: Some(command),
-                    hints: Vec::new(),
+                let run = self.run_school_command(&client, command, prepared);
+                let outcome = match expected {
+                    Some(expected) => {
+                        core::with_command_route_owner(expected.to_owned(), run).await?
+                    }
+                    None => run.await?,
                 };
-                let outcome =
-                    command::execute_attempt(prepared, &mut backend, &command.control).await;
-                Ok::<_, BridgeError>((outcome, scope, backend.hints))
+                Ok::<_, BridgeError>((outcome, scope))
             }))
             .await
             .map_err(|_| stopped())??;
-        let (target, route, result) = match outcome {
-            command::AttemptOutcome::Completed(result) => (None, None, result),
-            command::AttemptOutcome::AuthExpired {
-                target,
-                route,
-                result,
-            } => (Some(target_to_bridge(target)), Some(route.into()), result),
-            command::AttemptOutcome::SharedStateChanged { target, result } => {
-                (Some(target_to_bridge(target)), None, result)
-            }
-        };
-        let mut result = command.result(Body::Result(result));
+        let result_handle = outcome.into_result();
+        let mut result = command.result(Body::Result(result_handle));
         result.scope = scope;
-        *lock_unpoisoned(&result.hints) = hints;
-        Ok(BridgeCommandAttempt {
-            result,
-            recovery_target: target,
-            route,
-        })
+        Ok(BridgeCommandAttempt { result })
     }
-}
-async fn verify_identity(
-    client: &mut core::UbaaClient,
-    target: command::RecoveryTarget,
-    expected: Option<&str>,
-    remaining: Duration,
-) -> core::RoutedResult<()> {
-    let Some(expected) = expected.filter(|s| !s.trim().is_empty()) else {
-        return Err(core::RoutedError {
-            error: failure_error(BridgeCommandFailure::Authentication),
-            resolution: None,
-        });
-    };
-    let control =
-        core::RequiredRecoveryControl::new(remaining).map_err(|error| core::RoutedError {
-            error,
-            resolution: None,
-        })?;
-    let operation = control.claim().map_err(|error| core::RoutedError {
-        error,
-        resolution: None,
-    })?;
-    let recovered = match target {
-        command::RecoveryTarget::Bhpan => {
-            client.recover_bhpan_session_controlled(operation).await?
-        }
-        _ => match target_to_bridge(target).feature() {
-            Some(feature) => {
-                client
-                    .recover_required_session_controlled(feature, operation)
-                    .await?
+
+    async fn run_school_command(
+        &self,
+        client: &core::UbaaClient,
+        command: &BridgeCommand,
+        prepared: &command::PreparedCommand,
+    ) -> Result<command::AttemptOutcome, BridgeError> {
+        let cache = self.local_cache()?;
+        let mut backend = backend::CommandBackend {
+            client: self,
+            cache,
+            command: Some(command),
+        };
+        let outcome = command::execute_attempt(prepared, &mut backend, &command.control).await;
+        let outcome = match outcome {
+            command::AttemptOutcome::SharedStateChanged { .. } => {
+                if client.auth_status().await.is_ok() {
+                    command::execute_attempt(prepared, &mut backend, &command.control).await
+                } else {
+                    outcome
+                }
             }
-            None => client.recover_user_session_controlled(operation).await?,
-        },
-    };
-    let profile = &recovered.data.user;
-    if ![profile.username.as_deref(), profile.school_id.as_deref()]
-        .into_iter()
-        .flatten()
-        .any(|s| s.trim() == expected.trim())
-    {
-        return Err(core::RoutedError {
-            error: core::UbaaError::new(
-                ErrorCode::PermissionDenied,
-                ErrorKind::Authentication,
-                false,
-                "本机会话与已核实账号不一致",
-            ),
-            resolution: Some(recovered.resolution),
-        });
+            command::AttemptOutcome::AuthExpired { target, .. } => {
+                if backend::recover_target(client, target).await.is_ok() {
+                    command::execute_attempt(prepared, &mut backend, &command.control).await
+                } else {
+                    outcome
+                }
+            }
+            other @ command::AttemptOutcome::Completed(_) => other,
+        };
+        Ok::<_, BridgeError>(outcome)
     }
-    Ok(core::Routed {
-        data: (),
-        resolution: recovered.resolution,
-    })
 }
 
 /// 显式登录能力由 Core 签发，宿主在共享材料事务内核实并消费。
@@ -820,13 +728,9 @@ pub struct BridgeCommandLoginIdentity {
 impl BridgeClient {
     /// # Errors
     /// 本次认证没有可交付的身份凭证时返回错误。
-    pub async fn take_command_login_identity(
-        &self,
-    ) -> Result<BridgeCommandLoginIdentity, BridgeError> {
-        let mut inner = self.inner.lock().await;
-        let identity = inner
-            .as_mut()
-            .ok_or_else(|| disposed_error())?
+    pub fn take_command_login_identity(&self) -> Result<BridgeCommandLoginIdentity, BridgeError> {
+        let client = self.current_client()?;
+        let identity = client
             .take_verified_login_identity()
             .map_err(|e| BridgeError::from_core(e, None))?;
         Ok(BridgeCommandLoginIdentity {
@@ -835,58 +739,29 @@ impl BridgeClient {
     }
     /// # Errors
     /// 身份凭证已消费或不属于当前认证代次时返回错误。
-    pub async fn command_login_username(
+    pub fn command_login_username(
         &self,
         identity: &BridgeCommandLoginIdentity,
     ) -> Result<String, BridgeError> {
-        let mut inner = self.inner.lock().await;
+        let client = self.current_client()?;
         let identity = lock_unpoisoned(&identity.identity);
-        inner
-            .as_mut()
-            .ok_or_else(|| disposed_error())?
+        client
             .validate_login_identity(identity.as_ref().ok_or_else(stopped)?)
-            .map(str::to_owned)
             .map_err(|e| BridgeError::from_core(e, None))
     }
     /// # Errors
     /// 身份凭证已消费或认证代次已变化时返回错误。
-    pub async fn consume_command_login_identity(
+    pub fn consume_command_login_identity(
         &self,
         identity: &BridgeCommandLoginIdentity,
     ) -> Result<(), BridgeError> {
-        let mut inner = self.inner.lock().await;
+        let client = self.current_client()?;
         let mut identity = lock_unpoisoned(&identity.identity);
-        inner
-            .as_mut()
-            .ok_or_else(|| disposed_error())?
+        client
             .consume_login_identity(identity.as_ref().ok_or_else(stopped)?)
             .map_err(|e| BridgeError::from_core(e, None))?;
         *identity = None;
         Ok(())
-    }
-}
-fn target_to_bridge(target: command::RecoveryTarget) -> super::recovery::BridgeRecoveryFeature {
-    use super::recovery::BridgeRecoveryFeature as B;
-    use command::RecoveryTarget as T;
-    match target {
-        T::Bhpan => B::Bhpan,
-        T::User => B::User,
-        T::Portal => B::Portal,
-        T::Network => B::Network,
-        T::Finance => B::Finance,
-        T::Ihome => B::Ihome,
-        T::Schedule => B::Schedule,
-        T::Exam => B::Exam,
-        T::Grades => B::Grades,
-        T::Classroom => B::Classroom,
-        T::Spoc => B::Spoc,
-        T::Judge => B::Judge,
-        T::Signin => B::Signin,
-        T::LibBook => B::LibBook,
-        T::Bykc => B::Bykc,
-        T::Cgyy => B::Cgyy,
-        T::Ygdk => B::Ygdk,
-        T::Evaluation => B::Evaluation,
     }
 }
 

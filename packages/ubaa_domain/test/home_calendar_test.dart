@@ -142,8 +142,78 @@ void main() {
         todoEntry(courseName: '', location: ''),
         now: now,
       ).subtitle,
-      '我的日程',
+      '',
     );
+    final task = formatHomeTodo(
+      todoEntry(courseName: '', location: ''),
+      now: now,
+    );
+    expect(task.local, isTrue);
+    expect(task.localKind, AgendaKind.task);
+    expect(task.statusLabel, '待办');
+    expect(task.timeLabel, '今天 10:00 截止');
+    expect(task.withoutSigninAction().localKind, AgendaKind.task);
+
+    final undatedTask = formatHomeTodo(
+      AgendaEntry(
+        local: AgendaOccurrence(
+          itemId: 'item-2',
+          recurrenceId: 'undated',
+          content: AgendaContent(
+            kind: AgendaKind.task,
+            title: '无日期待办',
+            allDay: false,
+          ),
+          overridden: false,
+        ),
+        timing: AgendaTiming(kind: AgendaTimingKind.undated),
+        soon: false,
+        completed: false,
+        hidden: false,
+      ),
+      now: now,
+    );
+    expect(undatedTask.localKind, AgendaKind.task);
+    expect(undatedTask.timeLabel, '无日期');
+    expect(undatedTask.sortTime, DateTime.utc(9999));
+
+    final start = AgendaTime(
+      rfc3339: '2026-11-05T14:00:00+08:00',
+      timezone: 'Asia/Shanghai',
+    );
+    final end = AgendaTime(
+      rfc3339: '2026-11-05T15:00:00+08:00',
+      timezone: 'Asia/Shanghai',
+    );
+    final eventTodo = formatHomeTodo(
+      AgendaEntry(
+        local: AgendaOccurrence(
+          itemId: 'item-3',
+          recurrenceId: start.rfc3339,
+          content: AgendaContent(
+            kind: AgendaKind.event,
+            title: '小组讨论',
+            start: start,
+            end: end,
+            allDay: false,
+          ),
+          overridden: false,
+        ),
+        timing: AgendaTiming(
+          kind: AgendaTimingKind.period,
+          start: start,
+          end: end,
+        ),
+        sortTime: start,
+        soon: true,
+        completed: false,
+        hidden: false,
+      ),
+      now: now,
+    );
+    expect(eventTodo.localKind, AgendaKind.event);
+    expect(eventTodo.statusLabel, '');
+    expect(eventTodo.timeLabel, '今天 14:00–15:00');
   });
 }
 

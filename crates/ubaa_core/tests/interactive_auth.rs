@@ -76,7 +76,7 @@ fn old_api_still_rejects_captcha_without_images_or_submissions() {
         .build()
         .unwrap()
         .block_on(async {
-            let (mut client, requests, root) = test_client();
+            let (client, requests, root) = test_client();
             let result = client.prepare_login().await;
             assert!(
                 result
@@ -101,7 +101,7 @@ fn interactive_prepare_returns_two_same_route_synthetic_frames() {
         .build()
         .unwrap()
         .block_on(async {
-            let (mut client, requests, root) = test_client();
+            let (client, requests, root) = test_client();
             let result = client
                 .prepare_interactive_login(SYNTHETIC_USERNAME.into())
                 .await

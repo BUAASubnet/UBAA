@@ -1,12 +1,14 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../contracts/backend.dart';
-import '../contracts/offline.dart';
+
+import '../bridge/bridge_exceptions.dart';
+
+typedef ScheduleWidgetCacheReader =
+    Future<CachedFeatureProjection?> Function(FeatureQuery query);
 
 /// 只读取当前账号已加密保存的完整课表，不触发在线恢复。
 Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
-  required OfflineQueryBackend backend,
+  required ScheduleWidgetCacheReader readCache,
   required String owner,
-  required RoutePolicy policy,
   required bool Function() isCurrent,
   String agendaTerm = '',
   DateTime? now,
@@ -28,13 +30,8 @@ Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
 
   Future<CachedFeatureProjection?> read(FeatureQuery query) async {
     check();
-    final result = await backend.readCachedQuery(
-      FeatureId.schedule,
-      query,
-      policy,
-    );
+    final value = await readCache(query);
     check();
-    final value = result.projection;
     if (value == null ||
         !value.complete ||
         value.accountId != owner ||
@@ -159,73 +156,6 @@ List<WeekPresentation> _weekIndex(CachedFeatureProjection? value) =>
         .whereType<WeekPresentation>()
         .toList() ??
     [];
-
-Future<WeekPresentation?> readWidgetDateWeek({
-  required OfflineQueryBackend backend,
-  required String owner,
-  required RoutePolicy policy,
-  required DateTime date,
-  required String term,
-  required bool Function() isCurrent,
-}) async {
-  Future<CachedFeatureProjection?> read(FeatureQuery query) async {
-    if (!isCurrent()) return null;
-    final value = (await backend.readCachedQuery(
-      FeatureId.schedule,
-      query,
-      policy,
-    )).projection;
-    return isCurrent() &&
-            value != null &&
-            value.complete &&
-            value.accountId == owner &&
-            value.feature == FeatureId.schedule &&
-            value.readContext.hasSameQuery(query)
-        ? value
-        : null;
-  }
-
-  if (term.isNotEmpty) {
-    final direct = _weekIndex(
-      await read(
-        FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
-      ),
-    ).where((week) => week.requestTerm == term).toList();
-    final hit = homeWeekOn(direct, date);
-    if (hit != null) return hit;
-  }
-  final terms = await read(
-    const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-  );
-  final codes = [
-    for (final detail in terms?.details ?? <FeatureDetail>[])
-      if (detail.presentation case TermPresentation(
-        :final code,
-      ) when code.isNotEmpty && code != term)
-        code,
-  ];
-  final seen = <String>{};
-  final uniqueCodes = [
-    for (final c in codes)
-      if (seen.add(c)) c,
-  ];
-  final results = uniqueCodes.isEmpty
-      ? const <CachedFeatureProjection?>[]
-      : await Future.wait([
-          for (final code in uniqueCodes)
-            read(
-              FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: code),
-            ),
-        ]);
-  final weeks = <WeekPresentation>[];
-  for (var i = 0; i < uniqueCodes.length; i++) {
-    final code = uniqueCodes[i];
-    weeks.addAll(
-      _weekIndex(results[i]).where((week) => week.requestTerm == code),
-    );
-  }
-  return homeWeekOn(weeks, date);
-}
 
 typedef _ParsedWidgetWeek = ({
   String title,
@@ -362,7 +292,8 @@ Map<String, Object?>? _exportWidgetSemester(
   for (var w = 0; w < slice.length; w++) {
     final parsed = item.weeks[w];
     final schedule = schedules[slice.start + w];
-    if (schedule == null || schedule.details.length > 512) return null;
+    if (schedule == null) continue;
+    if (schedule.details.length > 512) return null;
     final courses = <Map<String, Object?>>[];
     final presentations = <ScheduleCoursePresentation>[];
     for (final course in schedule.details) {
@@ -392,6 +323,11 @@ Map<String, Object?>? _exportWidgetSemester(
     );
     exported.add({
       'number': parsed.week.number,
+      'link': widgetLink(
+        schedule.accountId,
+        'schedule',
+        scheduleWeek: (term: item.candidate.code, number: parsed.week.number),
+      ),
       'name': parsed.title,
       'start': _day(parsed.start),
       'end': _day(parsed.end),

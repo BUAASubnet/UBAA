@@ -8,7 +8,7 @@ use ubaa_core::facade::{
     ActionEligibility, ConnectionMode, ErrorCode, ErrorKind, EvaluationBatchResult,
     EvaluationCourse, EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse,
     EvaluationProgress, EvaluationSubmitCoursesRequest, EvaluationSubmitTarget,
-    NetworkState, Result, RouteDiagnostic, RoutePolicy, RouteResolution, Routed,
+    NetworkState, RouteDiagnostic, RoutePolicy, RouteResolution, Routed,
     RoutedResult, UbaaError, UserProfile,
 };
 
@@ -19,22 +19,20 @@ enum BatchFixture {
     #[default]
     Success,
     Partial,
-    OutcomeUnknown,
     UpdateRequired,
+    OutcomeUnknown,
+    Network,
 }
 
 #[derive(Default)]
 struct EvaluationBackend {
     courses: Vec<EvaluationCourse>,
+    failed_scopes: Vec<String>,
     batch: BatchFixture,
     route: Option<ConnectionMode>,
     read_calls: usize,
     submit_calls: usize,
-    readback_calls: usize,
-    readback_routes: Vec<ConnectionMode>,
     submitted: Option<EvaluationSubmitCoursesRequest>,
-    expected_submit_route: Option<ConnectionMode>,
-    readback_fails: bool,
     commit_auth_fails: bool,
 }
 
@@ -46,47 +44,31 @@ impl RoutedCliBackend for EvaluationBackend {
     async fn evaluation_all(&mut self) -> RoutedResult<EvaluationCoursesResponse> {
         self.read_calls += 1;
         Ok(Routed {
-            data: response(self.courses.clone()),
+            data: EvaluationCoursesResponse {
+                failed_scopes: self.failed_scopes.clone(),
+                ..response(self.courses.clone())
+            },
             resolution: resolution(self.route.unwrap_or(ConnectionMode::Direct)),
         })
     }
 
-    async fn evaluation_submit_courses_if_route_matches(
+    async fn evaluation_submit_courses(
         &mut self,
         request: EvaluationSubmitCoursesRequest,
-        expected_route: ConnectionMode,
     ) -> RoutedResult<EvaluationBatchResult> {
         self.submit_calls += 1;
         self.submitted = Some(request.clone());
-        self.expected_submit_route = Some(expected_route);
+        let route = self.route.unwrap_or(ConnectionMode::Direct);
         if self.commit_auth_fails {
             return Err(ubaa_core::facade::RoutedError {
                 error: authentication_required(),
-                resolution: Some(resolution(expected_route)),
+                resolution: Some(resolution(route)),
             });
         }
         Ok(Routed {
             data: batch(self.batch, &request.targets),
-            resolution: resolution(expected_route),
+            resolution: resolution(route),
         })
-    }
-
-    async fn evaluation_all_on_route(
-        &mut self,
-        route: ConnectionMode,
-    ) -> Result<EvaluationCoursesResponse> {
-        self.readback_calls += 1;
-        self.readback_routes.push(route);
-        if self.readback_fails {
-            Err(UbaaError::new(
-                ErrorCode::UpstreamUnavailable,
-                ErrorKind::Upstream,
-                false,
-                "fixture readback unavailable",
-            ))
-        } else {
-            Ok(response(self.courses.clone()))
-        }
     }
 
     async fn ihome_page(&mut self, _query: IhomeQuery) -> RoutedResult<IhomePage> {
@@ -257,19 +239,6 @@ impl RoutedCliBackend for EvaluationBackend {
         _request: YgdkClockinSubmitRequest,
     ) -> RoutedResult<YgdkClockinSubmitResult> {
         Err(crate::common::test_routed_unavailable())
-    }
-
-    async fn ygdk_overview_on_route(&mut self, _route: ConnectionMode) -> Result<YgdkOverview> {
-        Err(crate::common::test_unavailable())
-    }
-
-    async fn ygdk_records_on_route(
-        &mut self,
-        _route: ConnectionMode,
-        _page: i32,
-        _size: i32,
-    ) -> Result<YgdkRecordsPage> {
-        Err(crate::common::test_unavailable())
     }
 
     async fn get_user_info(&mut self) -> RoutedResult<UserProfile> {

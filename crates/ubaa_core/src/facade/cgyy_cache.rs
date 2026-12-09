@@ -79,7 +79,7 @@ impl UbaaClient {
     /// # Errors
     /// 原认证/业务失败保持分类；账号不符、退出和请求被替代不可降级。
     pub async fn refresh_cached_cgyy(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         query: CgyyCacheQuery,
     ) -> Result<CgyyRefresh, OfflineReadError> {
@@ -90,7 +90,11 @@ impl UbaaClient {
         let (resolution, read) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            query.clone().read(self.runtime_for(resolution.mode)).await
+            owner = refresh.school_id.as_str(),
+            query
+                .clone()
+                .read(&mut self.runtime_for(resolution.mode))
+                .await
         );
         let (data, complete) = refresh
             .read_result_async(self.finish_routed(resolution, read))
@@ -116,6 +120,7 @@ fn orders_from_cache(payload: CachePayload) -> super::CacheResult<CgyyReadData> 
         return Err(super::CacheError::Corrupt);
     };
     Ok(CgyyReadData::Orders(CgyyOrdersPage {
+        complete: true,
         content: value
             .content
             .into_iter()
@@ -151,9 +156,9 @@ impl CgyyCacheQuery {
         runtime: &mut crate::runtime::ClientRuntime,
     ) -> crate::error::Result<(CgyyReadData, bool)> {
         match self {
-            CgyyCacheQuery::Sites => crate::features::cgyy::get_sites(runtime)
+            CgyyCacheQuery::Sites => crate::features::cgyy::get_sites_observed(runtime)
                 .await
-                .map(|data| (CgyyReadData::Sites(data), true)),
+                .map(|(data, complete)| (CgyyReadData::Sites(data), complete)),
             CgyyCacheQuery::Purposes => {
                 crate::features::cgyy::get_purpose_types_with_source(runtime)
                     .await

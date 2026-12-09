@@ -15,12 +15,25 @@ pub(crate) async fn validate_status(
     runtime: &mut ClientRuntime,
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<AuthStatus> {
+    validate_status_for(runtime, clear_workflow, None).await
+}
+
+pub(crate) async fn validate_status_for(
+    runtime: &mut ClientRuntime,
+    clear_workflow: &mut (dyn FnMut() + Send),
+    expected: Option<&str>,
+) -> Result<AuthStatus> {
     let attempt = runtime
-        .diagnostics
-        .pending(runtime.diagnostics.generation());
+        .diagnostics()
+        .pending(runtime.diagnostics().generation());
     let mut diagnostics = runtime.stage_status_diagnostics();
     match attempt
-        .scope(validate(diagnostics.runtime, clear_workflow, false))
+        .scope(validate(
+            diagnostics.runtime,
+            clear_workflow,
+            false,
+            expected,
+        ))
         .await
     {
         Ok(status) => {
@@ -46,7 +59,7 @@ pub(super) async fn validate_login(
     runtime: &mut ClientRuntime,
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<AuthStatus> {
-    validate(runtime, clear_workflow, true).await
+    validate(runtime, clear_workflow, true, None).await
 }
 
 pub(super) async fn validate_ibuaa_login(
@@ -56,16 +69,10 @@ pub(super) async fn validate_ibuaa_login(
 ) -> Result<AuthStatus> {
     let user = identity(runtime).await?;
     super::ibuaa::check_scope(runtime)?;
-    let matches = |expected: &str| {
-        [user.school_id.as_deref(), user.username.as_deref()]
-            .into_iter()
-            .flatten()
-            .any(|id| id.eq_ignore_ascii_case(expected))
-    };
-    if !matches(account)
+    if !user.matches_account(account)
         || runtime
             .account_name()
-            .is_some_and(|previous| !matches(previous))
+            .is_some_and(|previous| !user.matches_account(&previous))
     {
         return Err(
             UbaaError::authentication_required("i 北航桥接身份与登录账号不匹配")
@@ -76,6 +83,7 @@ pub(super) async fn validate_ibuaa_login(
         clear_workflow,
         user.school_id.as_deref().or(user.username.as_deref()),
     )?;
+    runtime.confirm_route_identity(&user);
     Ok(AuthStatus {
         user,
         authenticated_at,
@@ -87,20 +95,34 @@ async fn validate(
     runtime: &mut ClientRuntime,
     clear_workflow: &mut (dyn FnMut() + Send),
     login: bool,
+    expected: Option<&str>,
 ) -> Result<AuthStatus> {
+    let session = runtime.session_stamp();
     let result = identity(runtime).await;
+    let isolated_login = runtime.isolated_login_username();
     let user = match result {
-        Err(error) if error.code == ErrorCode::AuthenticationRequired => {
-            runtime.clear_with(clear_workflow)?;
+        Err(error)
+            if isolated_login.is_none() && error.code == ErrorCode::AuthenticationRequired =>
+        {
+            runtime.clear_with_session(session, clear_workflow)?;
             return Err(error.with_main_session_invalidated());
         }
         result => result?,
     };
-    if runtime.account_name().is_some_and(|expected| {
-        user.school_id.as_deref() != Some(expected) && user.username.as_deref() != Some(expected)
-    }) {
+    let bound_account = runtime.account_name();
+    if isolated_login
+        .or(bound_account.as_deref())
+        .is_some_and(|id| !user.matches_account(id))
+        || expected.is_some_and(|id| !user.matches_account(id))
+    {
+        if isolated_login.is_some() {
+            return Err(
+                UbaaError::authentication_required("SSO 身份与当前账号不一致")
+                    .with_auth_reason(AuthReason::IdentityMismatch),
+            );
+        }
         runtime
-            .clear_with(clear_workflow)
+            .clear_with_session(session, clear_workflow)
             .map_err(|error| error.with_auth_reason(AuthReason::IdentityMismatch))?;
         return Err(
             UbaaError::authentication_required("SSO 身份已变化，请重新登录")
@@ -116,7 +138,7 @@ async fn validate(
     } else {
         runtime.refresh_authentication(clear_workflow)?
     };
-    runtime.remember_account_name(user.school_id.as_deref());
+    runtime.confirm_route_identity(&user);
     Ok(AuthStatus {
         user,
         authenticated_at,

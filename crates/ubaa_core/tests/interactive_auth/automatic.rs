@@ -278,3 +278,171 @@ async fn 登录响应丢失时停止且不重放已发送答案() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[derive(Clone)]
+struct PostLoginResponseTransport {
+    posts: Arc<AtomicUsize>,
+    requests: Arc<Mutex<Vec<HttpRequest>>>,
+    post_responses: Arc<Mutex<Vec<(u16, String)>>>,
+}
+
+#[async_trait]
+impl HttpTransport for PostLoginResponseTransport {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        if let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
+            return Ok(response);
+        }
+        self.requests.lock().unwrap().push(request.clone());
+        let direct = from_webvpn_url(&request.url).unwrap();
+        let url = url::Url::parse(&direct).unwrap();
+        let mut status = 200;
+        let body = match (request.method, url.path()) {
+            (HttpMethod::Get, "/login") => {
+                r#"<form id="loginForm" action="login"><input name="execution" value="synthetic-execution-0"><input name="type" value="username_password"><input name="_eventId" value="submit"></form>"#
+                    .to_string()
+                    .into_bytes()
+            }
+            (HttpMethod::Get, "/captcha") => synthetic_image(ImageFormat::Png),
+            (HttpMethod::Post, "/login") => {
+                let index = self.posts.fetch_add(1, Ordering::SeqCst);
+                let planned = self.post_responses.lock().unwrap();
+                if let Some((next_status, next_body)) = planned.get(index) {
+                    status = *next_status;
+                    next_body.as_bytes().to_vec()
+                } else {
+                    b"synthetic-authenticated".to_vec()
+                }
+            }
+            (_, "/api/login") => Vec::new(),
+            (_, "/serviceValidate" | "/api/uc/userinfo") => format!(
+                r#"{{"code":0,"data":{{"username":"{SYNTHETIC_USERNAME}","schoolid":"{SYNTHETIC_USERNAME}","name":"合成用户"}}}}"#
+            )
+            .into_bytes(),
+            _ => panic!("出现未授权的合成测试路径"),
+        };
+        Ok(ubaa_core::facade::testing::sso_fixture_response(
+            status,
+            request.url,
+            body,
+        ))
+    }
+}
+
+async fn run_post_login_sequence(
+    route: ConnectionMode,
+    post_responses: Vec<(u16, String)>,
+) -> (Result<()>, Vec<HttpRequest>) {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "ubaa-post-login-seq-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let transport = PostLoginResponseTransport {
+        posts: Arc::new(AtomicUsize::new(0)),
+        requests: requests.clone(),
+        post_responses: Arc::new(Mutex::new(post_responses)),
+    };
+    let mut client = UbaaClient::with_transports(
+        transport.clone(),
+        transport,
+        FileSessionStore::new(&root).unwrap(),
+    )
+    .unwrap();
+    set_captcha_recognizer(&mut client, |_| Some("a2b3c4".into()));
+    let result = client
+        .login_required_route(
+            route,
+            LoginInput {
+                username: SYNTHETIC_USERNAME.into(),
+                password: SecretValue::new("synthetic-password"),
+            },
+        )
+        .await
+        .map(|_| ());
+    let recorded = requests.lock().unwrap().clone();
+    let _ = std::fs::remove_dir_all(root);
+    (result, recorded)
+}
+
+#[tokio::test]
+async fn 无验证码登录提交后返回图像挑战时转入静默验证码并在预算内恢复_超预算不清除恢复资格() {
+    let (result, requests) =
+        run_post_login_sequence(ConnectionMode::WebVpn, vec![(401, page(1, true))]).await;
+    assert!(
+        result.is_ok(),
+        "首次无验证码提交返回图像挑战后应转入静默识别并在预算内成功: {result:?}"
+    );
+    let post_bodies: Vec<String> = requests
+        .iter()
+        .filter(|request| request.method == HttpMethod::Post)
+        .map(|request| String::from_utf8_lossy(&request.body).into_owned())
+        .collect();
+    assert_eq!(post_bodies.len(), 2);
+    assert!(!post_bodies[0].contains("captcha=a2b3c4"));
+    assert!(post_bodies[1].contains("captcha=a2b3c4"));
+    assert!(
+        requests.iter().any(|request| request
+            .url
+            .contains("/captcha?captchaId=synthetic-captcha-1")),
+        "应拉取首次 POST 返回的新图像挑战"
+    );
+
+    let (budget_error, budget_requests) = run_post_login_sequence(
+        ConnectionMode::WebVpn,
+        vec![
+            (401, page(1, true)),
+            (401, page(2, true)),
+            (401, page(3, true)),
+        ],
+    )
+    .await;
+    let err = budget_error.expect_err("静默验证码用尽后不应成功");
+    assert_eq!(
+        err.code,
+        ErrorCode::AuthenticationRequired,
+        "连续图像挑战用尽预算后应返回 AuthenticationRequired 而非 InvalidCredentials: {err:?}"
+    );
+    assert_eq!(
+        budget_requests
+            .iter()
+            .filter(|request| request.method == HttpMethod::Post)
+            .count(),
+        3,
+        "无验证码转图像挑战应共享总计 3 次提交预算"
+    );
+}
+
+#[tokio::test]
+async fn 无错误文案的重置登录页与未支持二次校验不误判为凭据错误() {
+    let reset_page = r#"<form id="loginForm" action="login"><input name="execution" value="synthetic-execution-reset"><input name="type" value="username_password"><input name="_eventId" value="submit"></form>"#.to_string();
+    let (reset_result, _) =
+        run_post_login_sequence(ConnectionMode::Direct, vec![(200, reset_page)]).await;
+    let reset_err = reset_result.expect_err("无错误文案的重置登录页不应算作成功");
+    assert_eq!(
+        reset_err.code,
+        ErrorCode::UpstreamChanged,
+        "HTTP 200 重置登录页无错误文案时应报 UpstreamChanged 而非 InvalidCredentials: {reset_err:?}"
+    );
+
+    let slider_page = r#"<form id="loginForm" action="login"><input name="execution" value="synthetic-execution-slider"></form><div id="errorDiv"><p>请完成滑动验证</p></div><script>config.captcha = { type: 'slider', id: 'synthetic-slider-1' };</script>"#.to_string();
+    let (slider_result, _) =
+        run_post_login_sequence(ConnectionMode::Direct, vec![(401, slider_page)]).await;
+    let slider_err = slider_result.expect_err("未支持的验证步骤不应算作成功");
+    assert_eq!(
+        slider_err.code,
+        ErrorCode::UpstreamChanged,
+        "未支持的验证步骤应报 UpstreamChanged 而非 InvalidCredentials: {slider_err:?}"
+    );
+
+    let portal_success_page =
+        r#"<html><body><form action="/logout"><button>退出</button></form></body></html>"#
+            .to_string();
+    let (portal_result, _) =
+        run_post_login_sequence(ConnectionMode::Direct, vec![(200, portal_success_page)]).await;
+    assert!(
+        portal_result.is_ok(),
+        "普通成功登录后页带退出表单和按钮时不应误判为未支持校验步骤: {portal_result:?}"
+    );
+}

@@ -13,11 +13,7 @@ pub enum HomeQuery {
     YgdkOverview,
 }
 pub(super) mod spoc;
-mod spoc_scan;
 pub(super) mod ygdk;
-pub use spoc_scan::{
-    SpocDetailScan, SpocDetailScanBatch, SpocScan, SpocScanBatch, SpocScanCancellation,
-};
 
 impl HomeQuery {
     fn cache_query(&self, now: i64) -> super::CacheResult<CacheQuery> {
@@ -81,6 +77,8 @@ impl HomeReadData {
                     .collect(),
             )),
             CachePayload::YgdkOverview(value) => Ok(Self::YgdkOverview(YgdkOverview {
+                complete: true,
+                retained_counts: false,
                 summary: value.summary,
                 classify_id: value.classify_id,
                 classify_name: value.classify_name,
@@ -136,15 +134,15 @@ impl UbaaClient {
     /// # Errors
     /// 原认证/业务失败保持分类；账号不符、退出和请求被替代不可降级。
     pub async fn refresh_cached_home(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         query: HomeQuery,
     ) -> Result<HomeRefresh, OfflineReadError> {
-        if matches!(query, HomeQuery::SpocAssignments) {
-            return self.refresh_spoc_scan(cache).await;
-        }
-        if let HomeQuery::SpocDetail { assignment_id } = &query {
-            return self.refresh_spoc_detail_scan(cache, assignment_id).await;
+        if matches!(
+            query,
+            HomeQuery::SpocAssignments | HomeQuery::SpocDetail { .. }
+        ) {
+            return Err(OfflineReadError::Cache(super::CacheError::InvalidInput));
         }
         let began_at = chrono::Utc::now().timestamp();
         let cache_query = query
@@ -154,27 +152,36 @@ impl UbaaClient {
             .prepare_cached_refresh(cache, query.feature(), cache_query.clone())
             .await?;
         let resolution = refresh.resolution;
-        let (resolution, read) = crate::facade::routing::read_with_fallback!(self, resolution, {
-            let runtime = self.runtime_for(resolution.mode);
-            if let CacheQuery::SigninToday { date } = cache_query.clone() {
-                crate::features::signin::get_today_for_date(runtime, &date)
-                    .await
-                    .map(|data| (HomeReadData::Signin(data), true))
-            } else {
-                crate::features::ygdk::get_overview_observed(runtime)
-                    .await
-                    .map(|(data, complete)| (HomeReadData::YgdkOverview(data), complete))
+        let (resolution, read) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            owner = refresh.school_id.as_str(),
+            {
+                let mut runtime = self.runtime_for(resolution.mode);
+                if let CacheQuery::SigninToday { date } = cache_query.clone() {
+                    crate::features::signin::get_today_for_date(&mut runtime, &date)
+                        .await
+                        .map(|data| (HomeReadData::Signin(data), true))
+                } else {
+                    crate::features::ygdk::get_overview_observed(&mut runtime)
+                        .await
+                        .map(|(data, complete)| (HomeReadData::YgdkOverview(data), complete))
+                }
             }
-        });
-        let (data, mut complete) = refresh
+        );
+        let (mut data, mut complete) = refresh
             .read_result_async(self.finish_routed(resolution, read))
             .await?;
-        if let HomeReadData::YgdkOverview(value) = &data {
-            complete &= value.summary.term_id.is_some_and(|id| id > 0);
-        }
         let fetched_at = chrono::Utc::now().timestamp();
-        let recover = !matches!(data, HomeReadData::YgdkOverview(_))
-            || ygdk::same_campus_day(began_at, fetched_at).map_err(OfflineReadError::Cache)?;
+        if let HomeReadData::YgdkOverview(value) = &mut data
+            && let Ok(parent) = ygdk::selection_scope(resolution.mode, began_at)
+            && let Ok(scope) = ygdk::period_scope(&parent, &value.clone().into())
+            && let Ok(previous) = cache.read(&scope, fetched_at)
+        {
+            ygdk::merge_counts(value, previous, fetched_at).map_err(OfflineReadError::Cache)?;
+            complete = value.complete;
+        }
+        let recover = true;
         refresh
             .finish_with_async(
                 data,

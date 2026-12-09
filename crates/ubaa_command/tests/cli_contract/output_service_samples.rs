@@ -8,13 +8,12 @@ use ubaa_core::facade::{
     BhpanDownloadPreparation, BhpanItemKind, BhpanListRange, BhpanPermission, BhpanScope,
     BhpanSize, BykcActionResult, BykcCourse, BykcCoursePage, BykcStatistic, BykcStatistics,
     CgyyDayInfo, CgyyOrder, CgyyOrdersPage, CgyyPurposeType, CgyyReservationResult, CgyySlotStatus,
-    CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite, EvaluationBatchResult, EvaluationCourse,
-    EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress,
-    EvaluationSubmitTarget, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation,
-    IhomeHistory, IhomeNotice, IhomePage, IhomeReply, LibBookArea, LibBookAreaDetail,
-    LibBookBooking, LibBookBookingsPage, LibBookCancelResult, LibBookLibrary, LibBookReserveResult,
-    LibBookSeat, LibBookStorey, LibBookTimeSlot, SigninActionResult, SigninClass,
-    YgdkClockinSubmitResult, YgdkItem, YgdkOverview,
+    CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite, EvaluationCourse,
+    EvaluationCoursesResponse, EvaluationProgress, IhomeAppeal, IhomeCategory, IhomeConfig,
+    IhomeEntry, IhomeEvaluation, IhomeHistory, IhomeNotice, IhomePage, IhomeReply, LibBookArea,
+    LibBookAreaDetail, LibBookBooking, LibBookBookingsPage, LibBookCancelResult, LibBookLibrary,
+    LibBookReserveResult, LibBookSeat, LibBookStorey, LibBookTimeSlot, SigninActionResult,
+    SigninClass, YgdkClockinSubmitResult, YgdkItem, YgdkOverview,
 };
 
 use super::RoutedSample;
@@ -103,6 +102,7 @@ fn bykc_samples() -> [RoutedSample; 3] {
             "courses",
             &["/data/content"],
             BykcCoursePage {
+                complete: true,
                 content: vec![BykcCourse::default()],
                 total_elements: 1,
                 total_pages: 1,
@@ -185,6 +185,7 @@ fn cgyy_samples() -> [RoutedSample; 6] {
             "orders",
             &["/data/content"],
             CgyyOrdersPage {
+                complete: true,
                 content: vec![CgyyOrder {
                     id: 1,
                     ..Default::default()
@@ -276,6 +277,7 @@ fn libbook_samples() -> [RoutedSample; 7] {
             "bookings",
             &["/data/bookings"],
             LibBookBookingsPage {
+                complete: true,
                 bookings: vec![booking.clone()],
                 page: 1,
                 limit: 1,
@@ -319,6 +321,7 @@ fn evaluation_samples() -> [RoutedSample; 3] {
             "all",
             &["/data/courses"],
             EvaluationCoursesResponse {
+                failed_scopes: Vec::new(),
                 courses: vec![course.clone()],
                 progress: EvaluationProgress {
                     total_courses: 1,
@@ -332,21 +335,20 @@ fn evaluation_samples() -> [RoutedSample; 3] {
             Evaluation,
             "submit-pending",
             &["/data/items"],
-            EvaluationBatchResult {
-                success: true,
-                outcome_unknown: false,
-                items: vec![EvaluationCourseResult {
-                    target: EvaluationSubmitTarget {
-                        rwid: "synthetic-task".into(),
-                        wjid: "synthetic-questionnaire".into(),
-                        kcdm: "synthetic-course".into(),
-                        bpdm: None,
+            serde_json::json!({
+                "items": [{
+                    "target": {
+                        "rwid": "synthetic-task",
+                        "wjid": "synthetic-questionnaire",
+                        "kcdm": "synthetic-course",
+                        "bpdm": null
                     },
-                    course_name: "合成课程".into(),
-                    outcome: EvaluationCourseOutcome::Success,
-                    message: "评教完成".into(),
+                    "courseName": "合成课程",
+                    "outcome": "success",
+                    "message": "评教完成"
                 }],
-            },
+                "success": true
+            }),
         ),
     ]
 }

@@ -30,15 +30,24 @@ impl HttpTransport for CacheTransport {
             "/api/Front/Clockin/User/campusAppLogin" => r#"{"code":1,"result":{"uid":1,"token":"synthetic"}}"#.into(),
             "/api/Front/Clockin/Classify/getList" => serde_json::json!({"code":1,"result":{"list":[{"classify_id":classify,"name":"合成体育"}]}}).to_string(),
             "/api/Front/Clockin/Item/getList" => r#"{"code":1,"result":{"list":[{"item_id":2,"name":"合成跑步"}]}}"#.into(),
-            "/api/Front/Clockin/Clockin/getCount" => r#"{"code":1,"result":{"term_count":3}}"#.into(),
+            "/api/Front/Clockin/Clockin/getCount" if mode == 8 => return Ok(HttpResponse::new(503, request.url, vec![])),
+            "/api/Front/Clockin/Clockin/getCount" if mode == 9 => r#"{"code":1,"result":{"week_count":0}}"#.into(),
+            "/api/Front/Clockin/Clockin/getCount" => r#"{"code":1,"result":{"term_count":3,"week_count":2}}"#.into(),
             "/api/Front/Clockin/Term/get" => r#"{"code":1,"result":{"term_id":7,"name":"合成学期"}}"#.into(),
             "/api/Front/Clockin/Clockin/getList" => {
                 self.records_calls.fetch_add(1, Ordering::SeqCst);
                 if mode == 6 || mode == 7 {
-                    let mut repo = ubaa_core::facade::OfflineRepository::open(&self.cache_root,
-                        "0123456789abcdef0123456789abcdef", CacheKey::new([4; 32]), CacheLimits::default()).unwrap();
-                    repo.begin_read(ubaa_core::facade::CacheScope { route: ConnectionMode::Direct,
-                        query: ubaa_core::facade::CacheQuery::YgdkRecordsSelection }).unwrap();
+                    let mut repo = ubaa_core::facade::OfflineRepository::open(
+                        &self.cache_root,
+                        "0123456789abcdef0123456789abcdef",
+                        CacheKey::new([4; 32]),
+                        CacheLimits::default(),
+                    )
+                    .unwrap();
+                    let _ = repo.invalidate(
+                        ConnectionMode::Direct,
+                        &ubaa_core::facade::CacheInvalidation::Ygdk { classify_id: 1 },
+                    );
                 }
 
                 let query: std::collections::HashMap<_, _> = url.query_pairs().collect();
@@ -98,7 +107,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
 #[test]
 fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地址() {
     let root = test_root("ygdk-record-cache");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -201,7 +210,7 @@ fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地�
 #[test]
 fn 阳光分类索引被替代后旧请求不能发布数据页() {
     let root = test_root("ygdk-record-parent-fence");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -209,7 +218,7 @@ fn 阳光分类索引被替代后旧请求不能发布数据页() {
     runtime
         .block_on(client.refresh_cached_ygdk_records(&cache, 2, 5))
         .unwrap();
-    let old = cache
+    let _old = cache
         .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
         .unwrap()
         .unwrap();
@@ -228,10 +237,8 @@ fn 阳光分类索引被替代后旧请求不能发布数据页() {
         }
         let current = cache
             .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
-            .unwrap()
             .unwrap();
-        assert_eq!(current.revision, old.revision);
-        assert_eq!(current.last_attempt_succeeded, old.last_attempt_succeeded);
+        assert!(current.is_none());
     }
     drop(cache);
     drop(client);
@@ -241,7 +248,7 @@ fn 阳光分类索引被替代后旧请求不能发布数据页() {
 #[test]
 fn 阳光概览记录匹配入口在路线或分类变化时拒绝业务记录请求() {
     let root = test_root("ygdk-overview-matching");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -291,4 +298,56 @@ fn 阳光概览记录匹配入口在路线或分类变化时拒绝业务记录�
     drop(cache);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 普通读取统计不可用时保留已核实的阳光次数() {
+    use chrono::Datelike;
+    use ubaa_core::facade::CacheQuery;
+    let root = test_root("ygdk-observed-read");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    client.ygdk_overview().await.unwrap();
+    let day = chrono::Utc::now()
+        .with_timezone(&chrono_tz::Asia::Shanghai)
+        .date_naive();
+    let week_start =
+        (day - chrono::Days::new(u64::from(day.weekday().num_days_from_monday()))).to_string();
+    let query = CacheQuery::YgdkOverviewPeriod {
+        classify_id: 1,
+        term_id: Some(7),
+        week_start,
+    };
+    transport.mode.store(8, Ordering::SeqCst);
+    let online = client.ygdk_overview().await.unwrap().data;
+    assert!(!online.complete);
+    assert!(online.retained_counts);
+    assert_eq!(online.summary.term_count, 3);
+    assert_eq!(online.summary.week_count, Some(2));
+
+    transport.mode.store(9, Ordering::SeqCst);
+    let online = client.ygdk_overview().await.unwrap().data;
+    assert!(!online.complete);
+    assert_eq!(online.summary.term_count, 3);
+    assert_eq!(online.summary.week_count, Some(0));
+    let persisted = client.read_cached_query(query.clone()).unwrap().unwrap();
+    assert_eq!(
+        persisted.completeness,
+        ubaa_core::facade::CacheCompleteness::Partial
+    );
+    let CachePayload::YgdkOverview(persisted) = persisted.payload else {
+        panic!("阳光概览缓存类型不符");
+    };
+    assert_eq!(persisted.summary, online.summary);
+    cache.clear().unwrap();
+    client.ygdk_overview().await.unwrap();
+    let partial = client.read_cached_query(query).unwrap().unwrap();
+    assert_eq!(
+        partial.completeness,
+        ubaa_core::facade::CacheCompleteness::Partial
+    );
+    let CachePayload::YgdkOverview(overview) = partial.payload else {
+        panic!("阳光概览缓存类型不符");
+    };
+    assert!(overview.summary.term_count_unobserved);
 }

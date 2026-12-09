@@ -38,6 +38,7 @@ class SpocSubmitBlock extends StatefulWidget {
 }
 
 class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
+  var _picking = false;
   var _busy = false;
 
   bool get _canSubmit =>
@@ -50,31 +51,47 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
     final action = widget.action;
     final pick = widget.pickFile;
     final start = widget.onSubmit;
-    if (action == null || pick == null || start == null || _busy) return;
-    SpocSubmitFile? file;
-    try {
-      file = await pick();
-    } on Object catch (error) {
-      if (!mounted) return;
-      _fail(error);
+    if (action == null || pick == null || start == null || _picking || _busy) {
       return;
     }
-    if (file == null || !mounted) return;
-    // 选完文件只是选定目标，落盘与提交都在确认之后；取消则一次请求都不发。
-    final confirmed = await uiConfirmIrreversible(
-      context,
-      title: '确认提交这份作业？',
-      message: _confirmMessage(file),
-      action: '确认提交',
-    );
-    if (!confirmed || !mounted) return;
-    setState(() => _busy = true);
+    setState(() => _picking = true);
+    SpocSubmitFile? file;
     try {
-      await start(SpocSubmitInput(action: action, file: file));
-    } on Object catch (error) {
-      if (mounted) _fail(error);
+      try {
+        file = await pick();
+      } on Object catch (error) {
+        if (!mounted) return;
+        _fail(error);
+        return;
+      }
+      if (file == null || !mounted) return;
+      // 选完文件只是选定目标，落盘与提交都在确认之后；取消则一次请求都不发。
+      final confirmed = await uiConfirmIrreversible(
+        context,
+        title: '确认提交这份作业？',
+        message: _confirmMessage(file),
+        action: '确认提交',
+      );
+      if (!confirmed || !mounted) return;
+      setState(() => _busy = true);
+      try {
+        await start(SpocSubmitInput(action: action, file: file));
+      } on Object catch (error) {
+        if (mounted) _fail(error);
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      final release = file?.release;
+      if (release != null) {
+        try {
+          await release();
+        } on Object {}
+      }
+      if (mounted) {
+        setState(() {
+          _picking = false;
+          _busy = false;
+        });
+      }
     }
   }
 
@@ -90,14 +107,12 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
   }
 
   void _fail(Object error) {
-    // 写入流程本身会展示结果与失败提示；这里只保证界面不残留进行中状态。
+    // 写入流程本身会展示结果与失败提示；这里保证界面不残留进行中状态，并兜底非 UiError 异常。
     setState(() => _busy = false);
-    if (error is UiError) {
-      // 选择文件失败没有进入写入流程，需要就地提示。
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(error.message)));
-    }
+    final message = error is UiError ? error.message : '提交失败，请稍后重试';
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -130,7 +145,7 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
             ),
             const SizedBox(width: 12),
             FilledButton.icon(
-              onPressed: _canSubmit && !_busy ? _submit : null,
+              onPressed: _canSubmit && !_picking && !_busy ? _submit : null,
               icon: _busy
                   ? const SizedBox(
                       width: 16,

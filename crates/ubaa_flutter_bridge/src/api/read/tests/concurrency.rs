@@ -12,34 +12,6 @@ use ubaa_test_support::{
 
 const VERIFIED_RESPONSE: &str = "https://sso.buaa.edu.cn/serviceValidate";
 
-#[tokio::test]
-async fn 只读在途时仍可开始作废和结束首页恢复批次() {
-    use crate::api::read_pool::ReadGroup;
-    use futures_util::FutureExt;
-
-    let root = ubaa_test_support::test_temp_dir("ubaa_recovery_batch_concurrency").unwrap();
-    let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
-    let worker = bridge.inner.read(Some(ReadGroup::Academic)).await.unwrap();
-    let batch = bridge
-        .begin_read_recovery_batch()
-        .now_or_never()
-        .expect("开始恢复批次不应等待读组")
-        .unwrap();
-    bridge
-        .invalidate_read_recovery_batch()
-        .now_or_never()
-        .expect("作废恢复批次不应等待读组")
-        .unwrap();
-    bridge
-        .end_read_recovery_batch(batch)
-        .now_or_never()
-        .expect("结束恢复批次不应等待读组")
-        .unwrap();
-    drop(worker);
-    bridge.dispose().await.unwrap();
-    std::fs::remove_dir_all(root).unwrap();
-}
-
 struct NoProbe;
 impl GatewayProbe for NoProbe {
     fn probe(&self, _: std::time::Duration) -> NetworkState {
@@ -119,6 +91,7 @@ impl HttpTransport for Transport {
             let _pending = PendingExam(self.exam_dropped.clone());
             self.exam_started.notify_one();
             self.finish_exam.notified().await;
+            std::mem::forget(_pending);
             r#"{"code":"0","datas":[]}"#
         } else if request.url.contains("teachingSchedule/detail.do") {
             r#"{"code":"0","datas":[]}"#
@@ -178,7 +151,7 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
         );
         transport.verification_failure.store(0, Ordering::SeqCst);
         bridge.schedule_today().await.unwrap();
-        let report = bridge.export_raw_diagnostics();
+        let report = bridge.export_raw_diagnostics().await;
         assert!(report.contains(VERIFIED_RESPONSE));
         assert!(!report.contains("fixture-user"));
         let decoded: serde_json::Value = serde_json::from_str(&report).unwrap();
@@ -236,6 +209,7 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
     assert!(
         bridge
             .export_raw_diagnostics()
+            .await
             .contains("teachingSchedule/detail.do")
     );
     let exam = bridge.exam_arrangement("synthetic-term".into());
@@ -252,19 +226,22 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
         }
     };
     tokio::pin!(logout);
-    assert!(logout.as_mut().now_or_never().is_none());
-    let empty = || {
+    if closing {
+        logout.as_mut().await.unwrap();
+    } else {
+        assert!(logout.as_mut().now_or_never().is_none());
+    }
+    let empty = async || {
         let report: serde_json::Value =
-            serde_json::from_str(&bridge.export_raw_diagnostics()).unwrap();
+            serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
         assert_eq!(report["records"], serde_json::json!([]));
         assert_eq!(report["started_requests"], 0);
     };
-    empty();
+    empty().await;
     transport.finish_exam.notify_one();
     let result = exam.await;
     if closing {
-        logout.await.unwrap();
-        empty();
+        empty().await;
         return;
     }
     result.unwrap();
@@ -272,16 +249,16 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
         () = transport.logout_started.as_ref().unwrap().notified() => {},
         result = &mut logout => panic!("远端退出应等待响应：{result:?}"),
     }
-    empty();
+    empty().await;
     transport.finish_logout.notify_one();
     logout.await.unwrap();
-    empty();
+    empty().await;
     std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn 撤销门锁租约后课表可以在门锁响应前完成() {
-    use crate::api::client::{BridgeErrorCode, BridgeRoutePolicy};
+    use crate::api::client::BridgeErrorCode;
 
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_lock_display").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
@@ -304,7 +281,6 @@ async fn 撤销门锁租约后课表可以在门锁响应前完成() {
         )
         .unwrap(),
     );
-    let before = bridge.route_settings().await.unwrap();
     let lease = bridge.open_cgyy_lock_display().await.unwrap();
     let lock_display = bridge.read_cgyy_lock_display(&lease);
     tokio::pin!(lock_display);
@@ -326,9 +302,6 @@ async fn 撤销门锁租约后课表可以在门锁响应前完成() {
     .await;
     transport.finish_lock.notify_one();
     schedule.expect("撤销门锁租约后课表不应等待门锁响应");
-    let after = bridge.route_settings().await.unwrap();
-    assert_eq!(after.default_policy, BridgeRoutePolicy::Direct);
-    assert_eq!(after.active_routes, before.active_routes);
     bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -369,10 +342,11 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
     let lock = bridge.read_cgyy_lock_display(&lease);
     tokio::pin!(lock);
     assert!(lock.as_mut().now_or_never().is_none());
-    assert!(
-        bridge.schedule_today().now_or_never().is_none(),
-        "租约仍有效时，排队的独占读取应阻止新课表插队"
-    );
+    // M2 下 `&self` 普通读取不阻塞在门锁读取之后，直接与在途考试并发完成。
+    tokio::time::timeout(crate::TEST_HANG_TIMEOUT, bridge.schedule_today())
+        .await
+        .expect("普通课表读取不应被门锁读取阻塞")
+        .unwrap();
 
     lease.cancel();
     let error = lock
@@ -382,10 +356,6 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
         .unwrap_err();
     assert_eq!(error.code, BridgeErrorCode::InvalidInput);
     assert_eq!(error.message, "门锁页面已失效，请重新打开");
-    tokio::time::timeout(crate::TEST_HANG_TIMEOUT, bridge.schedule_today())
-        .await
-        .expect("撤销后新课表不应等待考试响应")
-        .unwrap();
     assert!(!transport.exam_dropped.load(Ordering::SeqCst));
     transport.finish_exam.notify_one();
     exam.await.unwrap();
@@ -394,10 +364,17 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
 }
 
 #[tokio::test]
-async fn 换网与手动切换丢弃在途网络读取并立即释放客户端锁() {
-    use crate::api::client::{BridgeErrorCode, BridgeRoutePolicy};
+async fn 换网与重置路由不取消健康在途读取并保持客户端可用() {
     use std::time::Duration;
-    for manual in [false, true] {
+
+    struct OffCampusProbe;
+    impl GatewayProbe for OffCampusProbe {
+        fn probe(&self, _: Duration) -> NetworkState {
+            NetworkState::OffCampus
+        }
+    }
+
+    for reset in [false, true] {
         let root =
             ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_read_concurrency").unwrap();
         std::fs::write(root.join("config.toml"), "[route]\ndefault = \"direct\"\n").unwrap();
@@ -415,42 +392,34 @@ async fn 换网与手动切换丢弃在途网络读取并立即释放客户端�
             transport.clone(),
             transport.clone(),
             &root,
-            NoProbe,
+            OffCampusProbe,
         )
         .unwrap();
         let bridge = BridgeClient::from_core(core);
-        let exam = bridge.exam_arrangement("synthetic-term".into());
-        tokio::pin!(exam);
-        tokio::select! {
-            () = transport.exam_started.notified() => {},
-            result = &mut exam => panic!("考试必须已发送且等待响应：{:?}", result.err()),
-        }
-        if manual {
-            let switching = bridge.set_default_route_policy(BridgeRoutePolicy::WebVpn);
-            let (read, switched) = tokio::time::timeout(Duration::from_secs(1), async {
-                tokio::join!(exam, switching)
-            })
-            .await
-            .expect("切换不应等待原请求超时");
-            assert_eq!(read.unwrap_err().code, BridgeErrorCode::NetworkError);
-            assert_eq!(switched.unwrap().default_policy, BridgeRoutePolicy::WebVpn);
-        } else {
-            let change = bridge.begin_network_change(true, 30_000).unwrap();
-            assert_eq!(
-                tokio::time::timeout(Duration::from_secs(1), exam)
-                    .await
-                    .unwrap()
-                    .unwrap_err()
-                    .code,
-                BridgeErrorCode::NetworkError
-            );
-            tokio::time::timeout(crate::TEST_HANG_TIMEOUT, bridge.route_settings())
+        if reset {
+            bridge.reset_network_routing().await.unwrap();
+            tokio::time::timeout(Duration::from_secs(1), bridge.schedule_today())
                 .await
                 .unwrap()
                 .unwrap();
-            change.finish();
+        } else {
+            let exam = bridge.exam_arrangement("synthetic-term".into());
+            tokio::pin!(exam);
+            tokio::select! {
+                () = transport.exam_started.notified() => {},
+                result = &mut exam => panic!("考试必须已发送且等待响应：{:?}", result.err()),
+            }
+            bridge.on_network_changed(true).unwrap();
+            transport.finish_exam.notify_one();
+            assert!(
+                tokio::time::timeout(Duration::from_secs(1), exam)
+                    .await
+                    .unwrap()
+                    .is_ok(),
+                "健康在途请求不得因 on_network_changed 被取消"
+            );
+            assert!(!transport.exam_dropped.load(Ordering::SeqCst));
         }
-        assert!(transport.exam_dropped.load(Ordering::SeqCst));
         bridge.dispose().await.unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -471,7 +440,7 @@ async fn 慢考试在途时签到和课表仍可完成() {
         })
         .unwrap();
     let transport = Transport::default();
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         UbaaClient::with_routing(
             transport.clone(),
             transport.clone(),
@@ -520,7 +489,12 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
         .unwrap(),
     ));
     bridge.auth_status().await.unwrap();
-    assert!(bridge.export_raw_diagnostics().contains(VERIFIED_RESPONSE));
+    assert!(
+        bridge
+            .export_raw_diagnostics()
+            .await
+            .contains(VERIFIED_RESPONSE)
+    );
     let login = bridge
         .begin_interactive_login("fixture-user".into())
         .unwrap();
@@ -536,7 +510,11 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     });
     // 旧记录清空说明准备已领取资格，文件锁仍阻止清理槽位完成。
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while bridge.export_raw_diagnostics().contains(VERIFIED_RESPONSE) {
+        while bridge
+            .export_raw_diagnostics()
+            .await
+            .contains(VERIFIED_RESPONSE)
+        {
             tokio::task::yield_now().await;
         }
     })
@@ -547,84 +525,69 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     bridge.end_local_session();
     lock.unlock().unwrap();
     assert!(pending.await.unwrap().is_err());
-    let report: serde_json::Value = serde_json::from_str(&bridge.export_raw_diagnostics()).unwrap();
+    let report: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
     assert_eq!(report["records"], serde_json::json!([]));
     assert_eq!(report["enabled"], false);
     assert_eq!(report["started_requests"], 0);
 }
 
 #[tokio::test]
-async fn pure_getters_and_read_groups_do_not_block_behind_inflight_read() {
-    use crate::api::read_pool::{PrimaryLane, ReadGroup};
+async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
     use futures_util::FutureExt;
 
     let root = ubaa_test_support::test_temp_dir("ubaa_getters_no_block").unwrap();
     let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
-    let worker = bridge.inner.read(Some(ReadGroup::Academic)).await.unwrap();
-    let bhpan_lane = bridge.inner.lane(PrimaryLane::Bhpan).await.unwrap();
+    let _client = bridge.current_client().unwrap();
 
     assert!(
-        bridge.has_saved_session().now_or_never().is_some(),
-        "has_saved_session must not block behind in-flight read"
-    );
-    assert!(
-        bridge.route_settings().now_or_never().is_some(),
-        "route_settings must not block behind in-flight read"
+        bridge.has_saved_session().is_ok(),
+        "has_saved_session must not block"
     );
     assert!(
         bridge.account_scope().now_or_never().is_some(),
-        "account_scope must not block behind in-flight read"
+        "account_scope must not block"
     );
     assert!(
         bridge.bhpan_capabilities().now_or_never().is_some(),
-        "bhpan_capabilities must not block behind in-flight read or bhpan lane"
+        "bhpan_capabilities must not block"
     );
     let wait = std::time::Duration::from_secs(2);
     assert!(
         tokio::time::timeout(wait, bridge.ihome_config())
             .await
             .is_ok(),
-        "ihome_config must not block behind Academic ReadGroup or Bhpan lane"
+        "ihome_config must complete without blocking"
     );
     assert!(
         tokio::time::timeout(wait, bridge.portal_profile())
             .await
             .is_ok(),
-        "portal_profile must not block behind Academic ReadGroup or Bhpan lane"
+        "portal_profile must complete without blocking"
     );
     assert!(
         tokio::time::timeout(wait, bridge.finance_incomes())
             .await
             .is_ok(),
-        "finance_incomes must not block behind Academic ReadGroup or Bhpan lane"
+        "finance_incomes must complete without blocking"
     );
     assert!(
         tokio::time::timeout(wait, bridge.health_cloud_page(None))
             .await
             .is_ok(),
-        "health_cloud_page must not block behind Academic ReadGroup or Bhpan lane"
+        "health_cloud_page must complete without blocking"
     );
     assert!(
         tokio::time::timeout(wait, bridge.user_info()).await.is_ok(),
-        "user_info must not block behind Academic ReadGroup or Bhpan lane"
+        "user_info must complete without blocking"
     );
     assert!(
         tokio::time::timeout(wait, bridge.cloud_print_documents(false))
             .await
             .is_ok(),
-        "cloud_print_documents must not block behind Academic ReadGroup or Bhpan lane"
-    );
-    assert!(
-        bridge
-            .inner
-            .lane(PrimaryLane::AgendaSync)
-            .now_or_never()
-            .is_some(),
-        "AgendaSync lane must not block behind Academic ReadGroup or Bhpan lane"
+        "cloud_print_documents must complete without blocking"
     );
 
-    drop(bhpan_lane);
-    drop(worker);
     bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

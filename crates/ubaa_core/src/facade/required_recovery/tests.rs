@@ -174,8 +174,8 @@ async fn 每个登录阶段取消都中止传输并清除准备状态且允许�
             .webvpn;
         let sibling_generation = fixture
             .client
-            .webvpn_runtime
-            .feature_state()
+            .state_for(ConnectionMode::WebVpn)
+            .feature_state
             .lifecycle_generation();
         {
             let mut call = Box::pin(fixture.client.login_required_route_controlled(
@@ -195,12 +195,21 @@ async fn 每个登录阶段取消都中止传输并清除准备状态且允许�
         }
         assert_eq!(fixture.transport.gate.dropped.load(Ordering::SeqCst), 1);
         assert_eq!(fixture.transport.requests.lock().unwrap().len(), stage);
-        assert!(!fixture.client.direct_auth.has_pending_login());
+        assert!(
+            !fixture
+                .client
+                .auth_tree
+                .l1_gate(ConnectionMode::Direct)
+                .workflow
+                .try_lock()
+                .expect("L1门锁已释放")
+                .has_pending_login()
+        );
         assert_eq!(
             fixture
                 .client
-                .webvpn_runtime
-                .feature_state()
+                .state_for(ConnectionMode::WebVpn)
+                .feature_state
                 .lifecycle_generation(),
             sibling_generation
         );
@@ -279,7 +288,7 @@ async fn 断言中断后重新校验或获取新页面(fixture: &mut Fixture, st
 #[tokio::test]
 async fn 永挂校验在取消和期限到达后释放传输且保留原会话() {
     for deadline in [false, true] {
-        let mut fixture = Fixture::new(1, true, None);
+        let fixture = Fixture::new(1, true, None);
         let control = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
         let mut call = Box::pin(fixture.client.recover_required_session_controlled(
             ReadonlyFeature::Schedule,
@@ -331,7 +340,7 @@ async fn 永挂校验在取消和期限到达后释放传输且保留原会话()
 #[tokio::test]
 async fn 登录页响应交付时撤销会阻止密码提交() {
     let control = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
-    let mut fixture = Fixture::new(0, false, Some(control.clone()));
+    let fixture = Fixture::new(0, false, Some(control.clone()));
     let result = fixture
         .client
         .login_required_route_controlled(ConnectionMode::Direct, input(), control.claim().unwrap())
@@ -344,7 +353,7 @@ async fn 登录页响应交付时撤销会阻止密码提交() {
 
 #[tokio::test]
 async fn 控制柄单次使用且零期限在网络前拒绝() {
-    let mut fixture = Fixture::new(0, true, None);
+    let fixture = Fixture::new(0, true, None);
     let immediate = RequiredRecoveryControl::new(Duration::ZERO).unwrap();
     assert_eq!(immediate.claim().unwrap_err().code, ErrorCode::Timeout);
     let control = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
@@ -368,15 +377,15 @@ async fn 控制柄单次使用且零期限在网络前拒绝() {
 
 #[tokio::test]
 async fn 普通临时故障保留原会话和业务计划代次() {
-    let mut fixture = Fixture::new(0, true, None);
+    let fixture = Fixture::new(0, true, None);
     fixture
         .transport
         .response_status
         .store(503, Ordering::SeqCst);
     let generation = fixture
         .client
-        .direct_runtime
-        .feature_state()
+        .state_for(ConnectionMode::Direct)
+        .feature_state
         .lifecycle_generation();
     let snapshot = fixture.store.load_dual_versioned().unwrap();
     let control = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
@@ -390,8 +399,8 @@ async fn 普通临时故障保留原会话和业务计划代次() {
     assert_eq!(
         fixture
             .client
-            .direct_runtime
-            .feature_state()
+            .state_for(ConnectionMode::Direct)
+            .feature_state
             .lifecycle_generation(),
         generation
     );
@@ -400,7 +409,7 @@ async fn 普通临时故障保留原会话和业务计划代次() {
 
 #[tokio::test]
 async fn 丢弃受控登录也解除范围并在下一次请求新execution() {
-    let mut fixture = Fixture::new(2, false, None);
+    let fixture = Fixture::new(2, false, None);
     let control = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
     let mut call = Box::pin(fixture.client.login_required_route_controlled(
         ConnectionMode::Direct,
@@ -413,7 +422,16 @@ async fn 丢弃受控登录也解除范围并在下一次请求新execution() {
     }
     drop(call);
     assert_eq!(fixture.transport.gate.dropped.load(Ordering::SeqCst), 1);
-    assert!(!fixture.client.direct_auth.has_pending_login());
+    assert!(
+        !fixture
+            .client
+            .auth_tree
+            .l1_gate(ConnectionMode::Direct)
+            .workflow
+            .try_lock()
+            .expect("L1门锁已释放")
+            .has_pending_login()
+    );
     control.cancel();
     let next = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
     fixture
@@ -429,7 +447,7 @@ async fn 丢弃受控登录也解除范围并在下一次请求新execution() {
 #[tokio::test]
 async fn 登录各阶段到期都中止请求且不发布迟到结果() {
     for stage in 1..=4 {
-        let mut fixture = Fixture::new(stage, false, None);
+        let fixture = Fixture::new(stage, false, None);
         // 先确认目标请求已挂起，再验证自然到期；为完整并行回归保留准备预算。
         let control = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
         let mut call = Box::pin(fixture.client.login_required_route_controlled(
@@ -447,13 +465,22 @@ async fn 登录各阶段到期都中止请求且不发布迟到结果() {
         assert_eq!(result.unwrap_err().code, ErrorCode::Timeout);
         assert_eq!(fixture.transport.gate.dropped.load(Ordering::SeqCst), 1);
         assert_eq!(fixture.transport.requests.lock().unwrap().len(), stage);
-        assert!(!fixture.client.direct_auth.has_pending_login());
+        assert!(
+            !fixture
+                .client
+                .auth_tree
+                .l1_gate(ConnectionMode::Direct)
+                .workflow
+                .try_lock()
+                .expect("L1门锁已释放")
+                .has_pending_login()
+        );
     }
 }
 
 #[tokio::test]
 async fn 中断收尾遇到会话文件锁竞争仍有限且保留原中断() {
-    let mut fixture = Fixture::new(2, false, None);
+    let fixture = Fixture::new(2, false, None);
     let control = RequiredRecoveryControl::new(Duration::from_secs(10)).unwrap();
     let mut call = Box::pin(fixture.client.login_required_route_controlled(
         ConnectionMode::Direct,
@@ -488,13 +515,22 @@ async fn 中断收尾遇到会话文件锁竞争仍有限且保留原中断() {
     );
     assert_eq!(fixture.transport.gate.dropped.load(Ordering::SeqCst), 1);
     locked.unlock().unwrap();
-    assert!(!fixture.client.direct_auth.has_pending_login());
+    assert!(
+        !fixture
+            .client
+            .auth_tree
+            .l1_gate(ConnectionMode::Direct)
+            .workflow
+            .try_lock()
+            .expect("L1门锁已释放")
+            .has_pending_login()
+    );
 }
 
 #[tokio::test]
 async fn 外部修订在中断收尾后保持且旧客户端不再请求学校() {
     for drop_call in [false, true] {
-        let mut fixture = Fixture::new(2, false, None);
+        let fixture = Fixture::new(2, false, None);
         let control = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
         let mut call = Box::pin(fixture.client.login_required_route_controlled(
             ConnectionMode::Direct,
@@ -520,7 +556,16 @@ async fn 外部修订在中断收尾后保持且旧客户端不再请求学校()
             assert!(call.await.is_err());
         }
         assert_eq!(external.load_dual_versioned().unwrap(), expected);
-        assert!(!fixture.client.direct_auth.has_pending_login());
+        assert!(
+            !fixture
+                .client
+                .auth_tree
+                .l1_gate(ConnectionMode::Direct)
+                .workflow
+                .try_lock()
+                .expect("L1门锁已释放")
+                .has_pending_login()
+        );
         let requests = fixture.transport.requests.lock().unwrap().len();
         let next = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
         let error = fixture
@@ -572,12 +617,19 @@ async fn 固定路线的会话检查撤销优先于同步解析失败() {
         control: control.clone(),
         armed: Arc::default(),
     };
-    fixture.client.direct_runtime = crate::runtime::ClientRuntime::new(
-        ConnectionMode::Direct,
-        fixture.transport.clone(),
-        store.clone(),
-    )
-    .unwrap();
+    let direct_store: Arc<dyn crate::session::SessionStore> = Arc::new(store.clone());
+    let persisted = direct_store.load_versioned().unwrap();
+    fixture.client.direct_state = Arc::new(
+        crate::internal::runtime::session_state::RouteSessionState::from_versioned(
+            ConnectionMode::Direct,
+            Arc::clone(&fixture.client.transport_hub),
+            direct_store,
+            None,
+            persisted,
+            Arc::new(std::time::SystemTime::now),
+        )
+        .unwrap(),
+    );
     store.armed.store(true, Ordering::SeqCst);
     let error = fixture
         .client
@@ -638,7 +690,7 @@ async fn 换网通知触发两条路线的连接池重置() {
 
 #[tokio::test]
 async fn 读取前置会话校验在换网时立即取消在途请求() {
-    let mut fixture = Fixture::new(1, true, None);
+    let fixture = Fixture::new(1, true, None);
     let network = fixture.client.network_control();
     let gate = fixture.transport.gate.clone();
     let (result, change) = tokio::time::timeout(Duration::from_secs(2), async {
@@ -694,7 +746,7 @@ async fn 校外直连前置会话校验使用快速连接超时() {
         resets: Arc::default(),
         fast_connects: Arc::default(),
     };
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         transport.clone(),
         transport.clone(),
         store,

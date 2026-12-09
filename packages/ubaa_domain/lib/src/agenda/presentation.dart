@@ -1,4 +1,3 @@
-import '../common/route.dart';
 import '../feature/query.dart';
 import '../feature/read_navigation.dart';
 import '../feature/catalog.dart';
@@ -121,22 +120,6 @@ FeatureReadNavigation agendaNavigation(AgendaNavigation n) {
     query: query,
   );
 }
-
-ConnectionMode agendaRoute(
-  RoutePolicy policy,
-  List<ConnectionMode> active, {
-  ConnectionMode? schoolRoute,
-}) => switch (policy) {
-  RoutePolicy.direct => ConnectionMode.direct,
-  RoutePolicy.webvpn => ConnectionMode.webvpn,
-  RoutePolicy.auto =>
-    schoolRoute ??
-        (active.contains(ConnectionMode.direct)
-            ? ConnectionMode.direct
-            : active.contains(ConnectionMode.webvpn)
-            ? ConnectionMode.webvpn
-            : ConnectionMode.direct),
-};
 
 /// 最近一次成功向学校确认的时间：内容未变化时核验时间不前进，但确认已完成。
 int agendaCheckedAt(Iterable<AgendaObservation> observations) => observations

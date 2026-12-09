@@ -85,11 +85,16 @@ pub struct UbaaError {
     auth_diagnostic: Option<AuthDiagnostic>,
     #[serde(skip)]
     private_display_message: Option<String>,
+    #[serde(skip)]
+    zero_byte_connect: bool,
+    #[serde(skip)]
+    invalid_session: Option<(u64, uuid::Uuid)>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ErrorCause {
     NetworkChanged,
+    SessionReplaced,
     SessionConflict,
     SharedAccountConflict,
     ClientClosed,
@@ -144,7 +149,7 @@ impl UbaaError {
             ErrorCode::NetworkError,
             ErrorKind::Network,
             false,
-            "该服务当前仅限校园网访问，可切换到 WebVPN 后重试",
+            "该服务当前仅限校园网访问，请连接校园网或在可用网络环境下重试",
         )
         .with_diagnostic("network", "campus_network_required")
         .with_http_status(status)
@@ -155,22 +160,13 @@ impl UbaaError {
             ErrorCode::NetworkError,
             ErrorKind::Network,
             false,
-            "未发送：该服务当前仅限校园网访问，可切换到 WebVPN 后重试",
+            "未发送：该服务当前仅限校园网访问，请连接校园网或在可用网络环境下重试",
         )
         .with_diagnostic("network", "campus_network_required")
         .with_http_status(status)
     }
 
-    pub(crate) fn write_unattempted() -> Self {
-        Self::new(
-            ErrorCode::NetworkError,
-            ErrorKind::Network,
-            false,
-            "未尝试：前一项结果待核对，本批次已停止",
-        )
-        .with_diagnostic("write", "operation_not_attempted")
-    }
-
+    #[cfg(test)]
     pub(crate) fn campus_network_write_unknown(status: u16) -> Self {
         Self::new(
             ErrorCode::OutcomeUnknown,
@@ -184,6 +180,16 @@ impl UbaaError {
 
     pub(crate) fn is_campus_network_required(&self) -> bool {
         self.diagnostic.reason.as_deref() == Some("campus_network_required")
+    }
+
+    pub(crate) fn with_zero_byte_connect_failure(mut self) -> Self {
+        self.zero_byte_connect = true;
+        self
+    }
+
+    #[must_use]
+    pub(crate) const fn is_zero_byte_connect_failure(&self) -> bool {
+        self.zero_byte_connect
     }
 
     pub(crate) fn facade_retryable(&self) -> bool {
@@ -294,6 +300,26 @@ impl UbaaError {
         self.auth_diagnostic
     }
 
+    pub(crate) fn replaced_session() -> Self {
+        Self {
+            cause: Some(ErrorCause::SessionReplaced),
+            ..Self::authentication_required("读取所属会话已被替换")
+                .with_diagnostic("session", "authentication_generation_changed")
+        }
+    }
+
+    pub(crate) fn permits_primary_reauth(&self) -> bool {
+        self.code == ErrorCode::AuthenticationRequired
+            && !self.is_identity_mismatch()
+            && self.cause != Some(ErrorCause::SessionReplaced)
+            && !self.is_business_authentication()
+            && !self.is_ibuaa_native_session_unavailable()
+    }
+
+    pub(crate) fn is_identity_mismatch(&self) -> bool {
+        self.auth_diagnostic().and_then(|value| value.reason) == Some(AuthReason::IdentityMismatch)
+    }
+
     pub(crate) fn with_auth_reason(mut self, reason: AuthReason) -> Self {
         self.diagnostic.stage = Some(reason.diagnostic().stage.wire_name().into());
         self.diagnostic.reason = Some(reason.wire_name().into());
@@ -326,6 +352,10 @@ impl UbaaError {
             )
             .with_diagnostic("network", "network_revision_changed")
         }
+    }
+
+    pub(crate) fn network_error(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NetworkError, ErrorKind::Network, true, message)
     }
 
     /// 本机换网取消，与学校认证失败区分。
@@ -411,6 +441,16 @@ impl UbaaError {
         self
     }
 
+    pub(crate) fn record_invalid_session(&mut self, session: (u64, uuid::Uuid)) {
+        if self.is_main_session_invalidated() && self.invalid_session.is_none() {
+            self.invalid_session = Some(session);
+        }
+    }
+
+    pub(crate) fn invalid_session(&self) -> Option<(u64, uuid::Uuid)> {
+        self.invalid_session
+    }
+
     pub(crate) fn with_business_authentication(mut self) -> Self {
         if self.code == ErrorCode::AuthenticationRequired && self.cause.is_none() {
             self.cause = Some(ErrorCause::BusinessAuthentication);
@@ -424,6 +464,11 @@ impl UbaaError {
 
     pub(crate) fn is_business_authentication(&self) -> bool {
         self.cause == Some(ErrorCause::BusinessAuthentication)
+    }
+
+    pub(crate) fn is_ibuaa_native_session_unavailable(&self) -> bool {
+        self.diagnostic.stage.as_deref() == Some("ibuaa_native")
+            && self.diagnostic.reason.as_deref() == Some("native_session_unavailable")
     }
 
     pub(crate) fn captcha_required() -> Self {
@@ -551,6 +596,8 @@ impl UbaaError {
             cause: None,
             auth_diagnostic: None,
             private_display_message: None,
+            zero_byte_connect: false,
+            invalid_session: None,
         }
     }
 

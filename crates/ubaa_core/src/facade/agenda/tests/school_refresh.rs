@@ -80,7 +80,7 @@ fn incomplete_refresh_preserves_saved_school_items_and_verification_time() {
         .read(&scope, q.now.datetime.timestamp())
         .unwrap()
         .unwrap();
-    cache
+    let _ = cache
         .repository(|repository| {
             let ticket = repository.begin_read(scope.clone())?;
             repository.publish(

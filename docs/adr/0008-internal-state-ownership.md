@@ -1,6 +1,6 @@
 # ADR 0008：应用活动、恢复结果与内部流程状态的所有权
 
-日期：2026-11-09。状态：已实施。承接 [ADR 0007](0007-operation-scopes-and-verification.md)。
+日期：2026-11-09。状态：已被 [ADR 0011](0011-network-architecture-v2.md) 取代。承接 [ADR 0007](0007-operation-scopes-and-verification.md)。
 
 ## 问题与证据
 

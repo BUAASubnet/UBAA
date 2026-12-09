@@ -13,30 +13,32 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'callback_cache.dart';
+import 'coordinators/app_service_popups.dart';
+import 'coordinators/app_service_sync.dart';
+import 'coordinators/appearance.dart';
+import 'coordinators/feature_access.dart';
+import 'coordinators/grade_score_watch.dart';
+import 'coordinators/home_feedback.dart';
+import 'coordinators/host_stores.dart';
+import 'coordinators/login_presenter.dart';
+import 'coordinators/place_preferences.dart';
+import 'coordinators/schedule_widgets.dart';
 import 'crash_handlers.dart';
 import 'host_config.dart';
 import 'local_data.dart';
 import 'phase_home.dart';
-import 'spoc_files.dart';
+import 'session_bindings.dart';
 import 'startup_feedback.dart';
 
 export 'startup_feedback.dart' show UbaaBootSplash;
 
-part 'app_service.dart';
 part 'callbacks.dart';
 part 'lifecycle.dart';
 part 'startup.dart';
-part 'session.dart';
-part 'schedule_widgets.dart';
 
 const _expectedBridgeHello = 'UBAA FRB 2.13.0 ready';
 
-final _resolvedStartupAppearances = Expando<Object>();
-
 /// 按固定顺序初始化平台边界并启动共享宿主。
-///
-/// SDK 初始化、平台能力创建失败时，错误原样向上传播；debug 构建还会断言
-/// hello。失败后不会继续执行，也不会用演示数据伪造可用状态。
 Future<void> bootstrapUbaaHost({
   required void Function() ensureFlutterInitialized,
   required Future<void> Function() initializeSdk,
@@ -60,7 +62,7 @@ Future<void> bootstrapUbaaHost({
     readThemeMode,
     readAccent,
   );
-  if (resolvedAppearance) _resolvedStartupAppearances[diagnostics] = Object();
+  if (resolvedAppearance) markStartupAppearanceResolved(diagnostics);
   final navigatorKey = GlobalKey<NavigatorState>();
   var stage = DiagnosticInitializationStage.sdk;
   Future<void> openPlatform() async {
@@ -125,7 +127,6 @@ Future<void> bootstrapUbaaHost({
     );
   }
 
-  // 先画启动页再做 SDK 与钥匙串等初始化，避免原生启动图长时间停留。
   showSplash();
   try {
     await initializeSdk();
@@ -139,7 +140,6 @@ Future<void> bootstrapUbaaHost({
   }
 }
 
-/// 首帧前有限等待保存的主题，启动页与宿主使用同一初值。
 Future<(ThemeMode, UbaaAccent, bool)> _readStartupAppearance(
   PreferenceValues preferences,
   Future<ThemeMode> Function()? readThemeMode,
@@ -160,7 +160,6 @@ Future<(ThemeMode, UbaaAccent, bool)> _readStartupAppearance(
   return (theme.value, accent.value, theme.resolved && accent.resolved);
 }
 
-/// 有限等待偏好读取；超时或失败时使用默认外观，继续启动首帧。
 Future<({T value, bool resolved})> _readStartupPreference<T>(
   Future<T> Function() read,
   T fallback,
@@ -181,9 +180,6 @@ Future<({T value, bool resolved})> _readStartupPreference<T>(
 }
 
 /// Flutter 与 HarmonyOS 共用的应用组合根。
-///
-/// 页面、主题、controller 生命周期和 UI callback 均由此处统一接线。生产
-/// 默认使用 FRB backend；widget 测试可以显式注入脱敏 backend。
 class UbaaAppHost extends StatefulWidget {
   const UbaaAppHost({
     this.backend,
@@ -211,7 +207,6 @@ class UbaaAppHost extends StatefulWidget {
     this.appInformation,
     this.startupDiagnostics,
     this.materialRecovery,
-    this.onReadSchedulerTrace,
     this.onGradeCheckComplete,
     this.scheduleWidgetGateway,
     this.widgetLaunchChannel,
@@ -220,15 +215,9 @@ class UbaaAppHost extends StatefulWidget {
     super.key,
   });
 
-  final UbaaBackend? backend;
-
-  /// 可注入的本地网络变化提示；显式脱敏backend默认不观察真实系统接口。
+  final BridgeAdapter? backend;
   final Stream<bool>? networkChanges;
-
-  /// 仅在没有显式 [backend] 时使用；同一工厂也负责宿主恢复后的 backend
-  /// 重建。为空时打开生产后端和应用服务。
-  final BackendFactory? backendFactory;
-
+  final FutureOr<BridgeAdapter> Function()? backendFactory;
   final CredentialVault? credentialVault;
   final LocalAccountStore? localAccountStore;
   final UbaaHostMedia media;
@@ -238,8 +227,6 @@ class UbaaAppHost extends StatefulWidget {
   final BhpanFilePicker bhpanFilePicker;
   final BhpanFileSaver bhpanFileSaver;
   final BhpanFilePreviewer bhpanFilePreviewer;
-
-  /// 启动时已读出的主题；未在引导阶段读出时，宿主仍从偏好复核。
   final ThemeMode initialThemeMode;
   final UbaaAccent initialAccent;
   final NativeThemeSync? nativeThemeSync;
@@ -253,13 +240,10 @@ class UbaaAppHost extends StatefulWidget {
   final PlatformAppInformation? appInformation;
   final LocalDiagnostics? startupDiagnostics;
   final MaterialTransactionRecovery? materialRecovery;
-  final void Function(ReadSchedulerTrace trace)? onReadSchedulerTrace;
   final void Function(bool persisted)? onGradeCheckComplete;
   final ScheduleWidgetGateway? scheduleWidgetGateway;
   final WidgetLaunchChannel? widgetLaunchChannel;
   final GlobalKey<NavigatorState>? navigatorKey;
-
-  /// 打开更新和公告链接；测试可以注入，默认只接受 HTTPS 并交给系统浏览器。
   final Future<bool> Function(Uri url)? urlOpener;
 
   Future<bool> openExternalUrl(Uri url) =>

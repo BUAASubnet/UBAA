@@ -11,14 +11,14 @@ impl UbaaClient {
     /// 读取当前学期的 SPOC 课程。
     /// # Errors
     /// 路线、认证或课程读取失败时返回错误。
-    pub async fn spoc_courses(&mut self) -> RoutedResult<Vec<SpocCourse>> {
+    pub async fn spoc_courses(&self) -> RoutedResult<Vec<SpocCourse>> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            course_files::courses(self.runtime_for(resolution.mode)).await
+            course_files::courses(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -26,7 +26,7 @@ impl UbaaClient {
     /// # Errors
     /// 路线、认证、分页或目录标识无效时返回错误。
     pub async fn spoc_course_files(
-        &mut self,
+        &self,
         course_id: &str,
         folder_id: Option<&str>,
     ) -> RoutedResult<Vec<SpocCourseFile>> {
@@ -36,7 +36,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            course_files::list(self.runtime_for(resolution.mode), course_id, folder_id).await
+            course_files::list(&mut self.runtime_for(resolution.mode), course_id, folder_id).await
         );
         self.finish_routed(resolution, result)
     }
@@ -44,7 +44,7 @@ impl UbaaClient {
     /// # Errors
     /// 认证、上游下载、大小检查或本机交付失败时返回错误。
     pub async fn spoc_download(
-        &mut self,
+        &self,
         target: &SpocDownloadTarget,
         dest_path: &Path,
     ) -> RoutedResult<SpocDownloadReceipt> {
@@ -54,7 +54,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            files::download(self.runtime_for(resolution.mode), target, dest_path).await
+            files::download(&mut self.runtime_for(resolution.mode), target, dest_path).await
         );
         self.finish_routed(resolution, result)
     }

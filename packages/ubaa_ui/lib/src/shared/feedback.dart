@@ -10,17 +10,15 @@ export '../common/feedback_notice.dart' show UbaaFeedbackKind;
 class UbaaFeedback {
   const UbaaFeedback._();
 
-  static void showOutcome(BuildContext context, WriteOutcome outcome) => show(
+  static void showActionResult(
+    BuildContext context,
+    ActionResult result, {
+    UiError? error,
+  }) => show(
     context,
-    outcome.message,
-    error: outcome.error ?? outcome.resultError,
-    kind:
-        outcome.result?.outcomeUnknown == true ||
-            outcome.error?.code == UbaaErrorCode.outcomeUnknown
-        ? UbaaFeedbackKind.warning
-        : outcome.result?.success == true
-        ? UbaaFeedbackKind.success
-        : UbaaFeedbackKind.error,
+    result.message,
+    error: error,
+    kind: result.success ? UbaaFeedbackKind.success : UbaaFeedbackKind.error,
   );
 
   static void show(
@@ -42,10 +40,10 @@ class UbaaFeedback {
 
   static String writeFailure(Object error, String fallback, bool attempted) =>
       switch (error) {
-        _ when attempted => '结果未确认，请刷新后查看，勿重复提交',
-        UiError(:final message, :final diagnostic)
-            when diagnostic?.reason == 'library_renew_unavailable' =>
+        UiError(:final code, :final message)
+            when code != UbaaErrorCode.outcomeUnknown =>
           message,
+        _ when attempted => '结果未确认，请刷新后查看，勿重复提交',
         _ => fallback,
       };
 

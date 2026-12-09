@@ -40,8 +40,10 @@ pub(super) fn prepare_control(
         return Err(CacheError::Corrupt);
     }
     let control = Control {
+        schema_version: super::CACHE_SCHEMA_VERSION,
         epoch: 0,
         revision: 0,
+        mutation_seq: 0,
         active: true,
         generation: 0,
         database_id: database_id()?,
@@ -74,7 +76,7 @@ impl OfflineRepository {
         )?)?;
         let (entry_count, content_bytes): (i64, i64) = tx
             .query_row(
-                "SELECT COUNT(*), COALESCE(SUM(length(body)),0) FROM (SELECT body FROM entries UNION ALL SELECT body FROM readback_hints)",
+                "SELECT COUNT(*), COALESCE(SUM(length(body)),0) FROM entries",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -132,14 +134,18 @@ impl OfflineRepository {
             .generation
             .checked_add(1)
             .ok_or(CacheError::Capacity)?;
+        control.mutation_seq = control
+            .mutation_seq
+            .checked_add(1)
+            .ok_or(CacheError::Capacity)?;
         save_control(&tx, &self.crypto, &self.account, &control)?;
         tx.execute("DELETE FROM entries", [])
             .map_err(CacheError::from)?;
-        tx.execute("DELETE FROM requests", [])
+        tx.execute("DELETE FROM scope_watermarks", [])
             .map_err(CacheError::from)?;
-        tx.execute("DELETE FROM readback_hints", [])
-            .map_err(CacheError::from)?;
+        // user_state（JudgeLinkOverrides / GradeScoreBaseline / ImportedSchedules）永久保留，不随业务缓存清理淘汰。
         tx.commit().map_err(CacheError::from)?;
+        self.memory_entries.clear();
         self.generation = control.handle_generation();
         let maintenance_error = compact(&self.db).err();
         let compacted = maintenance_error.is_none();

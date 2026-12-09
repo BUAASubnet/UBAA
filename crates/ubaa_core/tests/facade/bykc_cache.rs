@@ -55,6 +55,8 @@ impl HttpTransport for BykcCacheTransport {
             r#"{"courseList":[]}"#
         } else if state == 3 && path == "/sscv/queryCourseById" {
             r#"{"id":99,"courseName":"其他合成课程"}"#
+        } else if state == 4 && path == "/sscv/queryStudentSemesterCourseByPage" {
+            r#"{"content":[{"id":42,"courseName":"合成课程"}],"size":20,"number":0,"totalElements":"未知"}"#
         } else {
             data
         };
@@ -246,7 +248,7 @@ fn check_replacement(
 #[test]
 fn 完整博雅读取与缓存保留展示字段且不落盘资格() {
     let root = test_root("bykc-catalog-cache");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -322,4 +324,36 @@ fn 完整博雅读取与缓存保留展示字段且不落盘资格() {
     drop(cache);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 普通博雅目录缺统计时保留原完整页() {
+    use ubaa_core::facade::{CacheCompleteness, CacheQuery};
+    let root = test_root("bykc-catalog-observed");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    assert!(
+        client
+            .bykc_courses(1, 20, true)
+            .await
+            .unwrap()
+            .data
+            .complete
+    );
+    transport.fail.store(4, Ordering::SeqCst);
+    let page = client.bykc_courses(1, 20, true).await.unwrap().data;
+    assert!(!page.complete);
+    assert_eq!(page.content.len(), 1);
+    let catalog = client.bykc_course_catalog(1, 20, true).await.unwrap().data;
+    assert!(!catalog.complete);
+    let record = client
+        .read_cached_query(CacheQuery::BykcCourses {
+            page: 1,
+            size: 20,
+            all: true,
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.completeness, CacheCompleteness::Complete);
+    assert!(!record.last_attempt_succeeded);
 }

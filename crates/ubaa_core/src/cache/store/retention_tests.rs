@@ -49,7 +49,8 @@ fn detail(id: &str, due: Option<&str>) -> (CacheScope, CachePayload) {
 }
 fn put(repo: &mut OfflineRepository, scope: CacheScope, payload: CachePayload, now: i64) {
     let ticket = repo.begin_read(scope).unwrap();
-    repo.publish(&ticket, payload, now, CacheCompleteness::Complete)
+    let _ = repo
+        .publish(&ticket, payload, now, CacheCompleteness::Complete)
         .unwrap();
 }
 fn bytes(repo: &OfflineRepository) -> u64 {
@@ -136,6 +137,7 @@ fn 规范时间边界未知日期和旧开始时间不等于已结束() {
             last_attempt_succeeded: true,
             revision: 1,
             completeness: CacheCompleteness::Complete,
+            failed_subscopes: Vec::new(),
         };
         assert_eq!(classify(&record, &context, now), expected);
     }
@@ -168,6 +170,7 @@ fn 当前学期使用账号唯一新鲜选择且索引不因旧课程而降为�
         last_attempt_succeeded: true,
         revision: 1,
         completeness: CacheCompleteness::Complete,
+        failed_subscopes: Vec::new(),
     };
     assert_eq!(classify(&record, &context, now), Priority::Active);
     let mut other = record.clone();
@@ -221,6 +224,7 @@ fn record(query: super::super::CacheQuery, payload: CachePayload, now: i64) -> C
         last_attempt_succeeded: true,
         revision: 1,
         completeness: CacheCompleteness::Complete,
+        failed_subscopes: Vec::new(),
     }
 }
 #[test]

@@ -7,6 +7,7 @@ import 'package:ubaa_ui/src/common/tag.dart';
 import 'package:ubaa_ui/src/shared/feedback.dart';
 import 'package:ubaa_ui/src/shared/loading.dart';
 import 'package:ubaa_ui/src/shared/refresh.dart';
+import 'package:ubaa_ui/src/shared/sync_status.dart' show uiIsTouchPlatform;
 import 'package:ubaa_ui/src/shared/text.dart' show uiNonBlank;
 import 'package:ubaa_ui/src/shared/when.dart' show uiShortDateTime;
 import 'package:ubaa_ui/src/theme.dart';
@@ -16,18 +17,10 @@ import 'package:ubaa_ui/src/write_callbacks.dart';
 ///
 /// 页面只消费 facade 投影；账号、路线与写入确认由外层保存和协调。
 class LibraryLoansView extends StatefulWidget {
-  const LibraryLoansView({
-    required this.read,
-    this.renew,
-    this.pending = const {},
-    this.recheck,
-    super.key,
-  });
+  const LibraryLoansView({required this.read, this.renew, super.key});
 
   final LibraryLoansReader read;
   final LibraryLoanRenewStarter? renew;
-  final Set<String> pending;
-  final LibraryLoanRenewStarter? recheck;
 
   @override
   State<LibraryLoansView> createState() => _LibraryLoansViewState();
@@ -40,6 +33,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
   int _loadRevision = 0;
   int _readerRevision = 0;
   String? _renewing;
+  bool _needsRenewalReadback = false;
 
   @override
   void initState() {
@@ -53,13 +47,14 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     if (oldWidget.read != widget.read) {
       _readerRevision++;
       _loans = null;
+      _needsRenewalReadback = false;
       _error = null;
       _renewing = null;
       unawaited(_load());
     }
   }
 
-  Future<bool> _load() async {
+  Future<bool> _load({bool forceRefresh = false}) async {
     final revision = ++_loadRevision;
     if (mounted) {
       setState(() {
@@ -68,10 +63,12 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
       });
     }
     try {
-      final loans = await widget.read();
+      final fresh = forceRefresh || _needsRenewalReadback;
+      final loans = await widget.read(forceRefresh: fresh);
       if (!mounted || revision != _loadRevision) return false;
       setState(() {
         _loans = loans;
+        if (fresh) _needsRenewalReadback = false;
         _error = null;
         _loading = false;
       });
@@ -92,82 +89,37 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     }
   }
 
-  Future<void> _refresh() async {
-    await _load();
+  Future<bool> _refresh() => _load(forceRefresh: true);
+
+  Future<void> _renew(LibraryLoan loan) async {
+    final renew = widget.renew;
+    if (renew == null || _renewing != null || _needsRenewalReadback) return;
+    final readerRevision = _readerRevision;
+    setState(() => _renewing = loan.id);
+    bool current() => mounted && readerRevision == _readerRevision;
+    try {
+      final result = await renew(LibraryLoanRenewRequest.fromLoan(loan));
+      if (!current() || result == null) return;
+      UbaaFeedback.showActionResult(context, result);
+      if (result.success) await _readBackRenewal();
+    } on UiError catch (error) {
+      if (!current()) return;
+      UbaaFeedback.showWarning(context, error.message, error);
+      if (error.code == UbaaErrorCode.outcomeUnknown) await _readBackRenewal();
+    } finally {
+      if (current()) setState(() => _renewing = null);
+    }
   }
 
-  Future<void> _renew(String loanId, {bool checkOnly = false}) async {
-    final renew = checkOnly ? widget.recheck : widget.renew;
-    if (renew == null || _renewing != null) return;
-    final readerRevision = _readerRevision;
-    setState(() => _renewing = loanId);
-    WriteOutcome? outcome;
-    try {
-      outcome = await renew(loanId);
-    } finally {
-      if (mounted && readerRevision == _readerRevision) {
-        final readback = outcome?.libraryLoanRenewReadback;
-        setState(() {
-          _renewing = null;
-          if (readback != null) {
-            // 核对结果生效后，忽略仍在途的普通读取及其错误。
-            _loadRevision++;
-            _loans = readback.loans;
-            _error = null;
-            _loading = false;
-          }
-        });
-      }
-    }
-    if (!mounted || readerRevision != _readerRevision || outcome == null) {
-      return;
-    }
-    final readback = outcome.libraryLoanRenewReadback;
-    final after = readback?.loans
-        .where((value) => value.id == loanId)
-        .firstOrNull;
-    final unknown =
-        outcome.result?.outcomeUnknown == true ||
-        outcome.error?.code == UbaaErrorCode.outcomeUnknown;
-    if (readback?.verified == true) {
-      final dueDate = after?.dueDate;
-      final detail = dueDate == null ? '' : '，应还日期 ${uiShortDateTime(dueDate)}';
-      UbaaFeedback.show(context, '续借成功$detail', kind: UbaaFeedbackKind.success);
-    } else if (unknown && readback?.status == LibraryRenewStatus.unchanged) {
-      UbaaFeedback.show(context, '续借未生效，如需再次续借请重新确认');
-    } else if (unknown) {
-      UbaaFeedback.showWarning(
-        context,
-        '续借结果未确认，请稍后核对，勿重复提交',
-        outcome.error ?? outcome.resultError,
-      );
-    } else if (outcome.result?.success == true) {
-      UbaaFeedback.show(
-        context,
-        '续借已提交，借阅记录暂未更新',
-        kind: UbaaFeedbackKind.warning,
-      );
-    } else {
-      UbaaFeedback.showOutcome(context, outcome);
-    }
+  Future<void> _readBackRenewal() async {
+    setState(() => _needsRenewalReadback = true);
+    await _refresh();
   }
 
   List<Widget> _headerItems(List<LibraryLoan>? loans, UiError? error) => [
     if (loans != null)
-      _Header(total: loans.length, loading: _loading, onRefresh: _load),
-    if (error != null) _ErrorBanner(error: error, onRetry: _load),
-    for (final id in widget.pending.where(
-      (id) => !(loans?.any((loan) => loan.id == id) ?? false),
-    ))
-      ListTile(
-        title: const Text('续借待核对'),
-        trailing: TextButton(
-          onPressed: _renewing == null && widget.recheck != null
-              ? () => _renew(id, checkOnly: true)
-              : null,
-          child: const Text('核对'),
-        ),
-      ),
+      _Header(total: loans.length, loading: _loading, onRefresh: _refresh),
+    if (error != null) _ErrorBanner(error: error, onRetry: _refresh),
     if (loans != null && loans.isEmpty)
       const SizedBox(
         height: 280,
@@ -182,7 +134,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
   @override
   Widget build(BuildContext context) {
     final loans = _loans;
-    if (loans == null && widget.pending.isEmpty) {
+    if (loans == null) {
       return PullToRefresh(
         onRefresh: _refresh,
         child: RefreshViewport(
@@ -196,7 +148,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
                   detail: _error!.message,
                   action: '重试',
                   actionIcon: Icons.refresh,
-                  onAction: _load,
+                  onAction: _refresh,
                   error: _error,
                 )
               : const LoadingPlaceholder(),
@@ -205,7 +157,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     }
     final error = _error;
     final insets = UbaaTheme.pageInsets(context, top: 8);
-    final hasLoans = loans != null && loans.isNotEmpty;
+    final hasLoans = loans.isNotEmpty;
     return PullToRefresh(
       onRefresh: _refresh,
       child: CustomScrollView(
@@ -233,13 +185,10 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
                     renewEnabled:
                         widget.renew != null &&
                         _renewing == null &&
-                        (loan.canRenewTimes ?? 0) > 0 &&
-                        !widget.pending.contains(loan.id),
-                    pending: widget.pending.contains(loan.id),
-                    onRecheck: _renewing == null && widget.recheck != null
-                        ? () => _renew(loan.id, checkOnly: true)
-                        : null,
-                    onRenew: () => _renew(loan.id),
+                        !_needsRenewalReadback &&
+                        _error == null &&
+                        (loan.canRenewTimes ?? 0) > 0,
+                    onRenew: () => _renew(loan),
                   );
                 },
               ),
@@ -286,11 +235,12 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: loading ? null : onRefresh,
-            icon: loading ? const LoadingGlyph() : const Icon(Icons.refresh),
-          ),
+          if (!uiIsTouchPlatform(context))
+            IconButton(
+              tooltip: '刷新',
+              onPressed: loading ? null : onRefresh,
+              icon: loading ? const LoadingGlyph() : const Icon(Icons.refresh),
+            ),
         ],
       ),
     );
@@ -322,16 +272,12 @@ class _LoanCard extends StatelessWidget {
     required this.renewing,
     required this.renewEnabled,
     required this.onRenew,
-    required this.pending,
-    required this.onRecheck,
   });
 
   final LibraryLoan loan;
   final bool renewing;
   final bool renewEnabled;
   final VoidCallback onRenew;
-  final bool pending;
-  final VoidCallback? onRecheck;
 
   @override
   Widget build(BuildContext context) {
@@ -395,31 +341,18 @@ class _LoanCard extends StatelessWidget {
                     children: [
                       UiTag('续借 ${_count(loan.renewTimes)} 次'),
                       UiTag(_renewable(loan.canRenewTimes)),
-                      if (pending) const UiTag('待核对', tone: UiTagTone.warning),
                     ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                if (pending)
-                  FilledButton.tonalIcon(
-                    onPressed: onRecheck,
-                    icon: Icon(
-                      renewing
-                          ? Icons.hourglass_top
-                          : Icons.fact_check_outlined,
-                      size: 18,
-                    ),
-                    label: Text(renewing ? '核对中' : '核对'),
-                  )
-                else
-                  FilledButton.tonalIcon(
-                    onPressed: renewEnabled ? onRenew : null,
-                    icon: Icon(
-                      renewing ? Icons.hourglass_top : Icons.autorenew,
-                      size: 18,
-                    ),
-                    label: Text(renewing ? '处理中' : '续借'),
+                FilledButton.tonalIcon(
+                  onPressed: renewEnabled ? onRenew : null,
+                  icon: Icon(
+                    renewing ? Icons.hourglass_top : Icons.autorenew,
+                    size: 18,
                   ),
+                  label: Text(renewing ? '处理中' : '续借'),
+                ),
               ],
             ),
           ],

@@ -101,9 +101,7 @@ class _BhpanSharesPageState extends State<BhpanSharesPage> {
       final result = await run(request);
       if (!_current(generation) || result == null) return;
       bhpanShowOutcome(context, request.kind, result);
-      if (result.error == null ||
-          result.error?.code == UbaaErrorCode.outcomeUnknown)
-        await _load();
+      if (result.success) await _load();
     } on Object catch (e) {
       if (_current(generation))
         UbaaFeedback.show(
@@ -239,6 +237,7 @@ class _BhpanSharesPageState extends State<BhpanSharesPage> {
     }
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 4,
         title: Text(
           widget.item == null ? '分享管理' : '「${widget.item!.name}」的分享',
           maxLines: 1,

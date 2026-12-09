@@ -1,8 +1,7 @@
 part of 'backend.dart';
 
 // 单元合同与原生旋转测试共用的合成数据，不创建真实客户端。
-final class _InspectionBackend extends _AllWritesIntegrationBackend
-    implements CgyyLockDisplayBackend {
+final class _InspectionBackend extends AllWritesIntegrationBackend {
   _InspectionBackend({
     this.failingReads,
     this.beforeRead,
@@ -12,14 +11,17 @@ final class _InspectionBackend extends _AllWritesIntegrationBackend
     ),
   }) : _state = state;
 
-  @override
-  Future<CgyyLockDisplaySession> openLockDisplay() async =>
-      _InspectionLockSession();
-
   final String _state;
   final Set<FeatureId>? failingReads;
   final Future<void> Function()? beforeRead;
   final Map<String, int> _inspectionLoads = <String, int>{};
+
+  @override
+  BootstrapData bootstrapSnapshot(String accountId) => sampleBootstrapData(
+    accountId: accountId,
+    todayDetails: const [],
+    mutationSeq: 0,
+  );
 
   @override
   Future<FeatureResult> loadFeature(FeatureId feature) =>
@@ -143,6 +145,8 @@ final class _InspectionBackend extends _AllWritesIntegrationBackend
   ) {
     final v = q.view;
     switch (feature) {
+      case FeatureId.hangzhouCgyy:
+        return original;
       case FeatureId.schedule:
       case FeatureId.exam:
       case FeatureId.grades:
@@ -230,9 +234,9 @@ final class _InspectionBackend extends _AllWritesIntegrationBackend
             _item('题目二：递归边界', {'状态': '未通过', '得分': '0', '满分': '20'}),
         ];
       case FeatureId.signin:
-        final completed = committedOperations.contains(
-          WriteOperation.signinPerform,
-        );
+        final completed =
+            committedOperations.contains(WriteOperation.signinPerform) ||
+            committedOperations.contains(WriteOperation.signinCommitScan);
         if ((v == FeatureQueryView.signinCompleted && !completed) ||
             (v == FeatureQueryView.signinPending && completed)) {
           return [];
@@ -284,7 +288,7 @@ final class _InspectionBackend extends _AllWritesIntegrationBackend
             {
               '课程 ID': '42',
               '地点': '合成报告厅',
-              '状态': _bykcSelected ? '已选' : '可选',
+              '状态': bykcSelected ? '已选' : '可选',
               '已选人数': '36',
               '容量': '80',
               '开始': '2026-09-12 14:00',

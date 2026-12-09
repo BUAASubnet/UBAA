@@ -1,7 +1,10 @@
-part of 'backend.dart';
+import 'dart:async';
+
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
 
 /// 独立合成短期显示，不访问网络，也不把密码放进普通读取结果。
-class _InspectionLockSession implements CgyyLockDisplaySession {
+class InspectionLockSession implements CgyyLockDisplaySession {
   final _events = StreamController<void>.broadcast(sync: true);
   bool _closed = false;
 

@@ -59,6 +59,7 @@ void main() {
       expect(tester.state(find.byType(UbaaMainShell)), same(shell));
       final query = tester
           .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+          .reads
           .snapshots[FeatureId.schedule]!
           .readContext!
           .query!;

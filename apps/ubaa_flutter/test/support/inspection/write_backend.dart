@@ -1,61 +1,23 @@
-part of 'backend.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-final class _AllWritesIntegrationBackend
-    implements
-        UbaaBackend,
-        FeatureQueryBackend,
-        CgyyCancellationReadbackBackend,
-        YgdkSubmissionReadbackBackend,
-        EvaluationSubmissionReadbackBackend,
-        RouteSettingsBackend,
-        BykcWriteBackend,
-        SigninWriteBackend,
-        CancellationWriteBackend,
-        LibbookWriteBackend,
-        YgdkWriteBackend,
-        CgyyWriteBackend,
-        EvaluationWriteBackend {
-  bool _signedIn = false;
+import '../synthetic_bridge.dart';
+
+class AllWritesIntegrationBackend extends SyntheticBridgeBackend {
   bool _bykcSelected = false;
-  int _nextIntent = 0;
-  final Map<String, WriteOperation> _pending = <String, WriteOperation>{};
   final List<WriteOperation> committedOperations = <WriteOperation>[];
   final Map<FeatureId, int> featureLoads = <FeatureId, int>{};
-  int commitCalls = 0;
 
-  @override
-  Future<AuthStatus> authStatus() async =>
-      _signedIn ? AuthStatus.signedIn : AuthStatus.signedOut;
+  bool get bykcSelected => _bykcSelected;
 
   @override
   Future<UserSummary?> userInfo() async =>
-      _signedIn ? const UserSummary(username: '2020000099') : null;
-
-  @override
-  Future<void> prepareLogin(RoutePolicy policy) async {}
-
-  @override
-  Future<void> login(LoginInput input) async {
-    _signedIn = true;
-  }
-
-  @override
-  Future<void> logout() async {
-    _signedIn = false;
-    _pending.clear();
-  }
-
-  @override
-  Future<BackendRouteSettings> routeSettings() async => BackendRouteSettings(
-    defaultPolicy: RoutePolicy.auto,
-    activeRoutes: _signedIn
-        ? const <ConnectionMode>[ConnectionMode.direct]
-        : const <ConnectionMode>[],
-  );
+      signedIn ? const UserSummary(username: '2020000099') : null;
 
   @override
   Future<FeatureResult> loadFeature(FeatureId feature) async {
-    if (!_signedIn) {
+    if (!signedIn) {
       throw const BackendException(UbaaErrorCode.authenticationRequired);
     }
     featureLoads.update(feature, (count) => count + 1, ifAbsent: () => 1);
@@ -259,213 +221,65 @@ final class _AllWritesIntegrationBackend
     return loadFeature(feature);
   }
 
-  @override
-  Future<FeatureResult> loadCgyyOrdersOnRoute({
-    required ConnectionMode route,
-    required int page,
-    required int size,
-  }) async {
-    if (page != 0 || size != 20) {
-      throw const BackendException(UbaaErrorCode.invalidInput);
-    }
-    return _cgyyCancellationReadback(route: route, orderId: 17);
-  }
-
-  @override
-  Future<FeatureResult> loadCgyyOrderDetailOnRoute({
-    required ConnectionMode route,
-    required int orderId,
-  }) => _cgyyCancellationReadback(route: route, orderId: orderId);
-
-  Future<FeatureResult> _cgyyCancellationReadback({
-    required ConnectionMode route,
-    required int orderId,
-  }) async {
-    if (!_signedIn) {
-      throw const BackendException(UbaaErrorCode.authenticationRequired);
-    }
-    if (orderId <= 0) {
-      throw const BackendException(UbaaErrorCode.invalidInput);
-    }
-    featureLoads.update(
-      FeatureId.cgyy,
-      (count) => count + 1,
-      ifAbsent: () => 1,
-    );
-    return FeatureResult.success(
-      summary: '集成研讨室取消回读',
-      resolvedRoute: route,
-      details: <FeatureDetail>[
-        FeatureDetail(
-          title: '已取消研讨室订单',
-          actions: <FeatureAction>[
-            CgyyCancelAction(
-              orderId: orderId,
-              orderStatus: 2,
-              checkStatus: 1,
-              targetOrderId: null,
-              cancelledTargetOrderId: orderId,
-              eligibility: ActionEligibility.denied,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  @override
-  Future<FeatureResult> loadYgdkOverviewOnRoute({
-    required ConnectionMode route,
-  }) async {
-    featureLoads.update(
-      FeatureId.ygdk,
-      (count) => count + 1,
-      ifAbsent: () => 1,
-    );
-    return FeatureResult.success(summary: '集成阳光打卡概览', resolvedRoute: route);
-  }
-
-  @override
-  Future<FeatureResult> loadEvaluationOnRoute({
-    required ConnectionMode route,
-  }) async {
-    if (route != ConnectionMode.direct) {
-      throw const BackendException(UbaaErrorCode.invalidInput);
-    }
-    return loadFeature(FeatureId.evaluation);
-  }
-
-  @override
-  Future<FeatureResult> loadYgdkRecordsOnRoute({
-    required ConnectionMode route,
-    required int page,
-    required int size,
-  }) async {
-    if (page != 1 || size != 20) {
-      throw const BackendException(UbaaErrorCode.invalidInput);
-    }
-    featureLoads.update(
-      FeatureId.ygdk,
-      (count) => count + 1,
-      ifAbsent: () => 1,
-    );
-    return FeatureResult.success(
-      summary: '集成阳光打卡记录',
-      resolvedRoute: route,
-      details: const <FeatureDetail>[FeatureDetail(title: '集成打卡记录')],
-    );
-  }
-
-  @override
-  Future<WriteIntent> prepareBykcSelectCourse({required int courseId}) =>
-      _prepare(WriteOperation.bykcSelectCourse);
-
-  @override
-  Future<WriteIntent> prepareBykcDeselectCourse({required int courseId}) =>
-      _prepare(WriteOperation.bykcDeselectCourse);
-
-  @override
-  Future<WriteIntent> prepareBykcSignCourse({
-    required int courseId,
-    double? lat,
-    double? lng,
-    required int signType,
-  }) => _prepare(WriteOperation.bykcSignCourse);
-
-  @override
-  Future<WriteIntent> prepareSigninPerform({required String courseId}) =>
-      _prepare(WriteOperation.signinPerform);
-
-  @override
-  Future<WriteIntent> prepareLibbookCancelBooking({
-    required String id,
-    required int page,
-    required int limit,
-  }) => _prepare(
-    WriteOperation.libbookCancelBooking,
-    readbackQuery: FeatureQuery(
-      view: FeatureQueryView.libbookBookings,
-      page: page,
-      size: limit,
-    ),
-  );
-
-  @override
-  Future<WriteIntent> prepareCgyyCancelOrder({required int id}) => _prepare(
-    WriteOperation.cgyyCancelOrder,
-    readbackQuery: FeatureQuery(
-      view: FeatureQueryView.cgyyOrderDetail,
-      orderId: id,
-    ),
-  );
-
-  @override
-  Future<WriteIntent> prepareLibbookReserve({
-    required String areaId,
-    required String seatId,
-    required String day,
-    required String segment,
-    required String startTime,
-    required String endTime,
-  }) => _prepare(WriteOperation.libbookReserve);
-
-  @override
-  Future<WriteIntent> prepareYgdkSubmit(YgdkSubmitInput input) =>
-      _prepare(WriteOperation.ygdkSubmit);
-
-  @override
-  Future<WriteIntent> prepareCgyySubmitReservation(CgyySubmitInput input) =>
-      _prepare(WriteOperation.cgyySubmitReservation);
-
-  @override
-  Future<WriteIntent> prepareEvaluationSubmitCourses(
-    List<EvaluationSubmitTarget> targets,
-  ) => _prepare(WriteOperation.evaluationSubmitCourses);
-
-  Future<WriteIntent> _prepare(
-    WriteOperation operation, {
-    FeatureQuery? readbackQuery,
-  }) {
-    final intentId = 'all-writes-${_nextIntent++}';
-    _pending[intentId] = operation;
-    return Future<WriteIntent>.value(
-      WriteIntent(
-        intentId: intentId,
-        operation: operation,
-        targetSummary: '脱敏集成测试目标',
-        resolvedRoute: ConnectionMode.direct,
-        warnings: const <String>['集成测试不访问真实账号'],
-        expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-        requestDigest: 'all-writes-digest',
-        readbackQuery: readbackQuery,
-      ),
-    );
-  }
-
-  @override
-  Future<WriteCommitResult> commitWrite(String intentId) async {
-    final operation = _pending.remove(intentId);
-    if (operation == null) {
-      throw const BackendException(UbaaErrorCode.invalidInput);
-    }
+  ActionResult _record(WriteOperation operation) {
     commitCalls++;
     committedOperations.add(operation);
     if (operation == WriteOperation.bykcSelectCourse) _bykcSelected = true;
     if (operation == WriteOperation.bykcDeselectCourse) _bykcSelected = false;
-    return WriteCommitResult(
+    return ActionResult(
       operation: operation,
       success: true,
-      message: '${operation.title}结果已提交，请刷新确认',
-      outcomeUnknown: false,
-      resolvedRoute: ConnectionMode.direct,
-      ygdkReceipt: operation == WriteOperation.ygdkSubmit
-          ? const YgdkSubmitReceipt(recordId: 41)
-          : null,
+      message: '${operation.title}结果已提交',
     );
   }
 
   @override
-  Future<void> discardWriteIntent(String intentId) async {
-    _pending.remove(intentId);
-  }
+  Future<ActionResult> handleBykcSelect(int courseId) async =>
+      _record(WriteOperation.bykcSelectCourse);
+
+  @override
+  Future<ActionResult> handleBykcDeselect(int courseId) async =>
+      _record(WriteOperation.bykcDeselectCourse);
+
+  @override
+  Future<ActionResult> handleBykcSign({
+    required int courseId,
+    required BykcSignKind kind,
+    double? lat,
+    double? lng,
+  }) async => _record(WriteOperation.bykcSignCourse);
+
+  @override
+  Future<SigninScanHandle> handlePrepareSigninScan() async =>
+      FakeSigninScanHandle(
+        onCommit: (_) async => _record(WriteOperation.signinCommitScan),
+      );
+
+  @override
+  Future<ActionResult> handleLibbookReserve(
+    LibbookReserveAction action,
+  ) async => _record(WriteOperation.libbookReserve);
+
+  @override
+  Future<ActionResult> handleLibbookCancelBooking(
+    LibbookCancelAction action,
+  ) async => _record(WriteOperation.libbookCancelBooking);
+
+  @override
+  Future<ActionResult> handleYgdkSubmit(YgdkSubmitInput input) async =>
+      _record(WriteOperation.ygdkSubmit);
+
+  @override
+  Future<ActionResult> handleCgyySubmitReservation(
+    CgyySubmitInput input,
+  ) async => _record(WriteOperation.cgyySubmitReservation);
+
+  @override
+  Future<ActionResult> handleCgyyCancelOrder(int orderId) async =>
+      _record(WriteOperation.cgyyCancelOrder);
+
+  @override
+  Future<ActionResult> handleEvaluationSubmitCourses(
+    List<EvaluationSubmitTarget> targets,
+  ) async => _record(WriteOperation.evaluationSubmitCourses);
 }

@@ -21,6 +21,7 @@ import 'create_menu.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/form_page.dart' show showUiPage;
 import '../../shared/feedback.dart';
+import '../../shared/layout/page_transition.dart' show UiPageTransition;
 import '../../shared/refresh.dart';
 import '../../shared/sync_status.dart';
 import '../../common/state_panel.dart';
@@ -59,6 +60,34 @@ class BhpanAccess {
 /// 外壳的返回按钮和系统返回先交给云盘处理：逐级回到上一层，到顶后才退出。
 class BhpanBackHandle {
   bool Function()? _handler;
+  bool _hasInnerBack = false;
+  final _revision = ValueNotifier<int>(0);
+
+  Listenable get revision => _revision;
+  bool get hasInnerBack => _hasInnerBack;
+
+  void _attach(bool Function() handler, bool hasInnerBack) {
+    _handler = handler;
+    _hasInnerBack = hasInnerBack;
+  }
+
+  void _detach(bool Function() handler) {
+    if (identical(_handler, handler)) {
+      _handler = null;
+      _hasInnerBack = false;
+    }
+  }
+
+  void _syncInnerBack(bool value) {
+    if (_hasInnerBack == value) return;
+    _hasInnerBack = value;
+    _revision.value++;
+  }
+
+  void dispose() {
+    _handler = null;
+    _revision.dispose();
+  }
 
   /// 云盘消费了这次返回时为 true。
   bool handleBack() => _handler?.call() ?? false;
@@ -126,10 +155,19 @@ class _BhpanViewState extends State<BhpanView> {
   bool get _busy => _loading || _working || widget.connecting;
   bool get _received => _base.view == BhpanReadView.receivedShare;
 
+  bool get _hasInnerBack =>
+      _selected.isNotEmpty || _searchVisible || _trail.length > _baseDepth;
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    widget.backHandle?._syncInnerBack(_hasInnerBack);
+  }
+
   @override
   void initState() {
     super.initState();
-    widget.backHandle?._handler = _handleBack;
+    widget.backHandle?._attach(_handleBack, _hasInnerBack);
     if (!widget.connecting) unawaited(_load());
   }
 
@@ -137,9 +175,8 @@ class _BhpanViewState extends State<BhpanView> {
   void didUpdateWidget(covariant BhpanView old) {
     super.didUpdateWidget(old);
     if (!identical(old.backHandle, widget.backHandle)) {
-      if (identical(old.backHandle?._handler, _handleBack))
-        old.backHandle?._handler = null;
-      widget.backHandle?._handler = _handleBack;
+      old.backHandle?._detach(_handleBack);
+      widget.backHandle?._attach(_handleBack, _hasInnerBack);
     }
     if (!identical(old.access.service, _service) ||
         old.scopeKey != widget.scopeKey ||
@@ -165,14 +202,19 @@ class _BhpanViewState extends State<BhpanView> {
         _rootKind = BhpanRootKind.personal;
         _base = _query = const BhpanRead(BhpanReadView.personalRoot);
       }
+      final innerBack = _hasInnerBack;
+      if (widget.backHandle?.hasInnerBack != innerBack) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.backHandle?._syncInnerBack(_hasInnerBack);
+        });
+      }
       if (!widget.connecting) unawaited(_load(keep: sameAccount));
     }
   }
 
   @override
   void dispose() {
-    if (identical(widget.backHandle?._handler, _handleBack))
-      widget.backHandle?._handler = null;
+    widget.backHandle?._detach(_handleBack);
     _scope.value++;
     _scope.dispose();
     _search.dispose();
@@ -401,7 +443,7 @@ class _BhpanViewState extends State<BhpanView> {
     );
   }
 
-  Future<WriteOutcome?> _mutate(
+  Future<ActionResult?> _mutate(
     BhpanMutation request, [
     BhpanWriteStyle style = const BhpanWriteStyle(),
     bool rethrowErrors = false,
@@ -416,7 +458,7 @@ class _BhpanViewState extends State<BhpanView> {
       final result = await run(request, style);
       if (!_current(generation) || result == null) return null;
       bhpanShowOutcome(context, request.kind, result);
-      final share = result.result?.bhpanReceipt?.share;
+      final share = result.bhpanReceipt?.share;
       if (share != null) {
         await bhpanShowShareLink(
           context,
@@ -425,8 +467,7 @@ class _BhpanViewState extends State<BhpanView> {
           boundary: _dialogScope,
           isCurrent: () => _current(generation),
         );
-      } else if (result.error == null ||
-          result.error?.code == UbaaErrorCode.outcomeUnknown) {
+      } else if (result.success) {
         _mutationActivity = null;
         _working = false;
         await _load(keep: true);
@@ -476,7 +517,7 @@ class _BhpanViewState extends State<BhpanView> {
     _ => _writable,
   };
 
-  Future<WriteOutcome?> _action(
+  Future<ActionResult?> _action(
     BhpanAction action,
     BhpanItem item, {
     BhpanWriteStyle style = const BhpanWriteStyle(),
@@ -700,6 +741,7 @@ class _BhpanViewState extends State<BhpanView> {
           destination: destination?.handle,
         ),
         const BhpanWriteStyle(confirmed: true),
+        true,
       ),
       isCurrent: () => mounted && identical(service, _service),
     );
@@ -747,81 +789,6 @@ class _BhpanViewState extends State<BhpanView> {
     return _ascending ? order : -order;
   }
 
-  Widget _sortButton() => PopupMenuButton<Object>(
-    tooltip: '排序',
-    icon: const Icon(Icons.sort),
-    onSelected: (value) => setState(() {
-      if (value is BhpanSortKey) {
-        if (value != _sort) {
-          _sort = value;
-          // 时间和大小默认从新到旧、从大到小。
-          _ascending = value == BhpanSortKey.name;
-        }
-      } else if (value is bool) {
-        _ascending = value;
-      }
-    }),
-    itemBuilder: (_) => [
-      for (final (key, label) in const [
-        (BhpanSortKey.name, '名称'),
-        (BhpanSortKey.modified, '修改时间'),
-        (BhpanSortKey.size, '大小'),
-      ])
-        CheckedPopupMenuItem<Object>(
-          value: key,
-          checked: _sort == key,
-          child: Text(label),
-        ),
-      const PopupMenuDivider(),
-      CheckedPopupMenuItem<Object>(
-        value: true,
-        checked: _ascending,
-        child: Text(switch (_sort) {
-          BhpanSortKey.name => 'A → Z',
-          BhpanSortKey.modified => '从旧到新',
-          BhpanSortKey.size => '从小到大',
-        }),
-      ),
-      CheckedPopupMenuItem<Object>(
-        value: false,
-        checked: !_ascending,
-        child: Text(switch (_sort) {
-          BhpanSortKey.name => 'Z → A',
-          BhpanSortKey.modified => '从新到旧',
-          BhpanSortKey.size => '从大到小',
-        }),
-      ),
-    ],
-  );
-
-  Widget _locationBar() => BhpanLocationBar(
-    rootLabel: _rootLabel,
-    rootIcon: _received
-        ? Icons.move_to_inbox_outlined
-        : bhpanLibraryIcons[_rootKind]!,
-    names: [for (final f in _trail.skip(_baseDepth)) f.name],
-    enabled: !_busy,
-    onPlaces: _places,
-    onRoot: _goRoot,
-    onIndex: (index) => _goTo(index + _baseDepth),
-    actions: [
-      IconButton(
-        tooltip: '搜索',
-        isSelected: _searchVisible,
-        onPressed: () =>
-            _searchVisible ? setState(_clearSearch) : _openSearch(),
-        icon: const Icon(Icons.search),
-      ),
-      _sortButton(),
-      if (!uiIsTouchPlatform(context))
-        IconButton(
-          tooltip: '刷新',
-          onPressed: _busy ? null : _refresh,
-          icon: const Icon(Icons.refresh),
-        ),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
     if (_service == null) {
@@ -833,60 +800,7 @@ class _BhpanViewState extends State<BhpanView> {
     final items = _visibleItems();
     final selecting = _selected.isNotEmpty;
     final all = _page?.items ?? const <BhpanItem>[];
-    final body = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _locationBar(),
-        if (_searchVisible)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: UiSearchField(
-              controller: _search,
-              focusNode: _searchFocus,
-              hintText: '在此文件夹中搜索',
-              clearTooltip: '清除',
-              onChanged: (v) => setState(() => _filter = v),
-            ),
-          ),
-        if (_progress case final progress?)
-          BhpanProgressTile(
-            progress: progress,
-            label: _progressLabel,
-            upload: _progressUpload,
-            onCancel: _transfer?.cancel,
-            onClose: () => setState(() => _progress = null),
-          ),
-        if (_batchResults case final results?)
-          BhpanBatchResults(
-            results: results,
-            onClose: () => setState(() => _batchResults = null),
-          ),
-        Expanded(child: _content(items, selecting)),
-        if (selecting)
-          BhpanSelectionBar(
-            count: _selected.length,
-            allSelected: _selected.length == all.length,
-            actions: _received
-                ? const [BhpanAction.download]
-                : const [
-                    BhpanAction.download,
-                    BhpanAction.move,
-                    BhpanAction.copy,
-                    BhpanAction.recycle,
-                  ],
-            enabled: (a) => a == BhpanAction.download ? !_busy : _writable,
-            onClear: () => setState(_selected.clear),
-            onToggleAll: () => setState(() {
-              if (_selected.length == all.length) {
-                _selected.clear();
-              } else {
-                _selected.addAll(all.map((i) => i.handle));
-              }
-            }),
-            onAction: _batch,
-          ),
-      ],
-    );
+    final body = _buildBody(items, all, selecting);
     final showFab =
         !selecting && _page != null && (_canUpload || _canCreateFolder);
     // 桌面快捷键：⌘/Ctrl+F 打开搜索，Esc 先退出多选、再关闭搜索。
@@ -898,90 +812,40 @@ class _BhpanViewState extends State<BhpanView> {
       }
     }
 
-    // 刷新目录时同样在标题栏右上角显示“更新中”。
-    return UiReportBusy(
-      busy: _loading && _page != null,
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): escape,
-          const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
-              _openSearch,
-          const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-              _openSearch,
-        },
-        child: Focus(
-          focusNode: _keys,
-          autofocus: true,
-          child: Stack(
-            children: [
-              // 云盘行内边距按手机 16 设计；宽屏补齐到页面统一左右边线。
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): escape,
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _openSearch,
+      },
+      child: Focus(
+        focusNode: _keys,
+        autofocus: true,
+        child: Stack(
+          children: [
+            // 云盘行内边距按手机 16 设计；宽屏补齐到页面统一左右边线。
+            Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal:
+                      UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width) -
+                      16,
+                ),
+                child: body,
+              ),
+            ),
+            if (showFab)
               Positioned.fill(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal:
-                        UbaaTheme.pagePadding(
-                          MediaQuery.sizeOf(context).width,
-                        ) -
-                        16,
-                  ),
-                  child: body,
+                child: BhpanCreateMenu(
+                  enabled: !_busy,
+                  onUpload: _canUpload ? _upload : null,
+                  onNewFolder: _canCreateFolder ? _newFolder : null,
                 ),
               ),
-              if (showFab)
-                Positioned.fill(
-                  child: BhpanCreateMenu(
-                    enabled: !_busy,
-                    onUpload: _canUpload ? _upload : null,
-                    onNewFolder: _canCreateFolder ? _newFolder : null,
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
       ),
-    );
-  }
-
-  Widget _footer(int count) => Column(
-    children: [
-      if (_error case final error?) _errorPanel(error),
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Text(
-          _filter.isNotEmpty ? '找到 $count 项' : '共 $count 项',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.outline,
-          ),
-        ),
-      ),
-    ],
-  );
-
-  Widget _row(BhpanItem item, bool selecting) {
-    void toggle() => setState(() {
-      if (!_selected.remove(item.handle)) _selected.add(item.handle);
-    });
-    return BhpanItemTile(
-      item: item,
-      selecting: selecting,
-      selected: _selected.contains(item.handle),
-      enabled: !_busy && !_needsLocationRecovery,
-      onTap: selecting
-          ? toggle
-          : () => item.isFolder ? _open(item) : _tapFile(item),
-      onLongPress: toggle,
-      onMore: () async {
-        final action = await bhpanActionSheet(
-          context,
-          item: item,
-          actions: _actionsFor(item),
-          enabled: _actionEnabled,
-          location: _locationText,
-          boundary: _dialogScope,
-        );
-        if (action != null && mounted) await _action(action, item);
-      },
     );
   }
 }

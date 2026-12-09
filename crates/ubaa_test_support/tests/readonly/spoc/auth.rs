@@ -463,7 +463,7 @@ async fn spoc_invalid_primary_session_clears_only_the_selected_route_slot() {
         ))
         .unwrap();
     let config = RouteConfig::parse("[route]\ndefault = 'direct'\n").unwrap();
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         direct,
         SpocTransport::new([]),
         store.clone(),

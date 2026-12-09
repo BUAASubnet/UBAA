@@ -7,7 +7,7 @@ use ubaa_core::facade::{Result, Routed, RoutedError, RoutedResult, UbaaClient};
 /// # Errors
 /// 本地输入、路线、上游或发送结果未知时保留稳定错误。
 pub async fn execute_bhpan(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     args: &BhpanArgs,
     input: &BhpanPreparedInput,
 ) -> RoutedResult<BhpanOutput> {
@@ -34,7 +34,7 @@ pub async fn execute_bhpan(
         })?;
     Ok(Routed { data, resolution })
 }
-fn entries(client: &mut UbaaClient, page: BhpanPage) -> Result<BhpanOutput> {
+fn entries(client: &UbaaClient, page: BhpanPage) -> Result<BhpanOutput> {
     Ok(BhpanOutput::Entries {
         items: page
             .items
@@ -45,7 +45,7 @@ fn entries(client: &mut UbaaClient, page: BhpanPage) -> Result<BhpanOutput> {
     })
 }
 async fn shares(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     values: Vec<ubaa_core::facade::BhpanShare>,
 ) -> Result<BhpanOutput> {
     let mut result = vec![];
@@ -54,12 +54,18 @@ async fn shares(
     }
     Ok(BhpanOutput::Shares { shares: result })
 }
-async fn commit(client: &mut UbaaClient, intent: BhpanWriteIntent) -> Result<BhpanOutput> {
-    let prepared = client.bhpan_prepare_write(intent).await?;
-    receipt(client, &prepared.handle).await
+async fn commit(client: &UbaaClient, intent: BhpanWriteIntent) -> Result<BhpanOutput> {
+    let value = client.bhpan_execute_write(intent).await?;
+    format_receipt(client, value).await
 }
-async fn receipt(client: &mut UbaaClient, handle: &str) -> Result<BhpanOutput> {
-    let receipt = client.bhpan_commit_write(handle).await?;
+async fn receipt(client: &UbaaClient, handle: &str) -> Result<BhpanOutput> {
+    let value = client.bhpan_commit_write(handle).await?;
+    format_receipt(client, value).await
+}
+async fn format_receipt(
+    client: &UbaaClient,
+    receipt: ubaa_core::facade::BhpanWriteReceipt,
+) -> Result<BhpanOutput> {
     let item = receipt
         .item
         .map(|item| BhpanEntry::from_item(client, item))
@@ -72,7 +78,7 @@ async fn receipt(client: &mut UbaaClient, handle: &str) -> Result<BhpanOutput> {
 }
 #[allow(clippy::too_many_lines)]
 async fn execute(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     args: &BhpanArgs,
     input: &BhpanPreparedInput,
 ) -> Result<BhpanOutput> {
@@ -203,10 +209,10 @@ async fn execute(
                 Some(link) => n::shared_path(client, link, parent, input.password.clone()).await?,
                 None => n::personal_path(client, args, parent).await?,
             };
-            let prepared = client
-                .bhpan_prepare_upload(&parent.handle, source, name, task.0.clone())
+            let value = client
+                .bhpan_upload_file(&parent.handle, source, name, task.0.clone())
                 .await?;
-            return receipt(client, &prepared.handle).await;
+            return format_receipt(client, value).await;
         }
         C::Download {
             paths,

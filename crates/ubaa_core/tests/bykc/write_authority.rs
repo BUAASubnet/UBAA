@@ -339,7 +339,7 @@ fn ubaa_client_发送后会话变化保持确定结果或结果未知() {
             .unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let unused_requests = Arc::new(Mutex::new(Vec::new()));
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             PostSendMutationTransport {
                 inner: CourseActionTransport {
                     requests: Arc::clone(&requests),

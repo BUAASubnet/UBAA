@@ -9,6 +9,13 @@ fn grades_require_verified_term_shape_and_map_e_m_d_payload() {
     let data = parse_scores("2025-2026-1", r#"{"e":0,"m":"ok","d":{"a":{"kcmc":"Fixture","kch":"C-1","xf":"2.0","kccj":95,"fslx":"normal","kclx":"required"}}}"#).unwrap();
     assert_eq!(data.grades[0].course_name.as_deref(), Some("Fixture"));
     assert_eq!(data.grades[0].score.as_deref(), Some("95"));
+    assert!(parse_scores("2025-2026-1", r#"{"e":0}"#).is_err());
+    assert_eq!(
+        parse_scores("2025-2026-1", r#"{"e":0,"d":{}}"#)
+            .unwrap()
+            .grades,
+        []
+    );
 }
 
 #[test]
@@ -27,4 +34,6 @@ fn diagnostics_contract_成绩区分语法类型和业务状态且不保存成�
         assert_eq!(error.diagnostic().upstream_code, code);
         assert!(!error.diagnostic().to_json().unwrap().contains("PRIVATE"));
     }
+    assert!(parse_scores("2025-2026-1", "{}").is_err());
+    assert!(parse_scores("2025-2026-1", r#"{"code":500,"msg":"error"}"#).is_err());
 }

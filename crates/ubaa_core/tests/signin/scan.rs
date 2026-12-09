@@ -32,7 +32,7 @@ async fn 准备只获取签名材料且扫码提交不再授权取密钥() {
         Submit::Business(r#"{"STATUS":0}"#),
     )
     .await;
-    let mut client = case.client;
+    let client = case.client;
     let prepared = client.prepare_signin_scan().await.unwrap().data;
     assert_eq!(
         case.state.lock().unwrap().events,
@@ -51,8 +51,8 @@ async fn 准备只获取签名材料且扫码提交不再授权取密钥() {
 async fn 今日签到读取向主客户端共享内存凭据() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let case = Case::new(route, true, [], Submit::Malformed).await;
-        let mut client = case.client;
-        let mut worker = client.fork_parallel_readonly().unwrap();
+        let client = case.client;
+        let worker = client.fork_parallel_readonly().unwrap();
         worker.signin_today().await.unwrap();
         worker.persist_business_session(route);
 
@@ -68,17 +68,49 @@ async fn 今日签到读取向主客户端共享内存凭据() {
 async fn 准备后切换路线或退出账号均不得提交() {
     for logout in [false, true] {
         let case = Case::new(ConnectionMode::Direct, true, [], Submit::Malformed).await;
-        let mut client = case.client;
+        let client = case.client;
         let prepared = client.prepare_signin_scan().await.unwrap().data;
         if logout {
             client.logout().await.unwrap();
         } else {
-            client
-                .set_default_route_policy(RoutePolicy::WebVpn)
-                .unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
         }
         assert!(client.commit_signin_scan(prepared, QR).await.is_err());
         assert!(!case.state.lock().unwrap().events.contains(&"submit"));
+    }
+}
+
+#[tokio::test]
+async fn 显式重置路由撤销扫码准备而普通换网通知保留准备() {
+    for reset in [false, true] {
+        let case = Case::new(
+            ConnectionMode::Direct,
+            true,
+            [],
+            Submit::Business(r#"{"STATUS":0}"#),
+        )
+        .await;
+        let client = case.client;
+        let prepared = client.prepare_signin_scan().await.unwrap().data;
+        if reset {
+            client.reset_network_routing().await;
+            let error = client.commit_signin_scan(prepared, QR).await.unwrap_err();
+            assert_eq!(error.error.code, ErrorCode::InvalidInput);
+        } else {
+            client.on_network_changed();
+            assert!(
+                client
+                    .commit_signin_scan(prepared, QR)
+                    .await
+                    .unwrap()
+                    .data
+                    .success
+            );
+        }
+        assert_eq!(
+            case.state.lock().unwrap().events.contains(&"submit"),
+            !reset
+        );
     }
 }
 
@@ -256,10 +288,15 @@ async fn 发送后异常结果未知且不会重放() {
         let case = Case::new(ConnectionMode::Direct, true, [], submit).await;
         let mut client = case.client;
         let error = submit_prepared(&mut client).await.unwrap_err().error;
-        assert_eq!(
-            (error.code, error.retryable),
-            (ErrorCode::OutcomeUnknown, false)
-        );
+        let expected_code = match submit {
+            Submit::Network(code) => code,
+            Submit::Business(_)
+            | Submit::Http(_)
+            | Submit::Sso
+            | Submit::Malformed
+            | Submit::Echo => ErrorCode::OutcomeUnknown,
+        };
+        assert_eq!((error.code, error.retryable), (expected_code, false));
         assert_eq!(
             case.state.lock().unwrap().events,
             ["131", "login", "secret", "submit"]
@@ -379,7 +416,7 @@ impl Case {
             state: state.clone(),
             route,
         };
-        let mut client = ubaa_core::facade::testing::with_routing_in_config_directory(
+        let client = ubaa_core::facade::testing::with_routing_in_config_directory(
             transport.clone(),
             transport,
             &fixture.root,
@@ -699,7 +736,7 @@ async fn 原生重认证拒绝账号不匹配且_5006_被拒不报密码错误()
 #[tokio::test]
 async fn 仅_webvpn_有会话时也能执行原生重认证且未登录时拒绝() {
     let fixture = Fixture::new();
-    let mut client = fixture.client_for(RoutePolicy::Auto);
+    let client = fixture.client_for(RoutePolicy::Auto);
     let error = client
         .reauthenticate_ibuaa(Fixture::input())
         .await
@@ -753,5 +790,30 @@ async fn 原生重认证期间共享账号代次变化时拒绝覆盖票据() {
     assert_eq!(
         std::fs::read(case.fixture.ticket()).unwrap(),
         original_ticket
+    );
+}
+
+#[tokio::test]
+async fn 第二次扫码准备轮换凭据后旧准备零发送() {
+    let case = Case::new(
+        ConnectionMode::Direct,
+        true,
+        [SecretReply::Ok, SecretReply::Unauthorized, SecretReply::Ok],
+        Submit::Business(r#"{"STATUS":0}"#),
+    )
+    .await;
+    let old = case.client.prepare_signin_scan().await.unwrap().data;
+    let current = case.client.prepare_signin_scan().await.unwrap().data;
+    assert_eq!(case.state.lock().unwrap().logins, 2);
+    let error = case.client.commit_signin_scan(old, QR).await.unwrap_err();
+    assert_eq!(error.error.code, ErrorCode::InvalidInput);
+    assert!(!case.state.lock().unwrap().events.contains(&"submit"));
+    assert!(
+        case.client
+            .commit_signin_scan(current, QR)
+            .await
+            .unwrap()
+            .data
+            .success
     );
 }

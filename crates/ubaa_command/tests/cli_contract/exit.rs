@@ -16,7 +16,7 @@ struct ExitCase {
     exit: i32,
 }
 
-const CASES: [ExitCase; 13] = [
+const CASES: [ExitCase; 12] = [
     ExitCase {
         error_code: ErrorCode::InvalidInput,
         error_kind: ErrorKind::Input,
@@ -70,13 +70,6 @@ const CASES: [ExitCase; 13] = [
         error_code: ErrorCode::UpstreamUnavailable,
         error_kind: ErrorKind::Upstream,
         wire_code: "upstream_unavailable",
-        wire_kind: "upstream",
-        exit: 5,
-    },
-    ExitCase {
-        error_code: ErrorCode::OutcomeUnknown,
-        error_kind: ErrorKind::Upstream,
-        wire_code: "outcome_unknown",
         wire_kind: "upstream",
         exit: 5,
     },

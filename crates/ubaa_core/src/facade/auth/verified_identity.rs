@@ -21,16 +21,25 @@ impl std::fmt::Debug for VerifiedLoginIdentity {
 impl UbaaClient {
     pub(super) fn login_generations(&self) -> (Uuid, Uuid) {
         (
-            self.direct_runtime.authentication_generation(),
-            self.webvpn_runtime.authentication_generation(),
+            self.direct_state.authentication_generation(),
+            self.webvpn_state.authentication_generation(),
         )
     }
-    fn guard_login_generations(&mut self) {
-        if self.direct_runtime.authentication_revoked()
-            || self.webvpn_runtime.authentication_revoked()
-            || self.verified_login_generations != Some(self.login_generations())
+
+    fn guard_login_generations(&self) {
+        let matches = *self
+            .verified_login_generations
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            == Some(self.login_generations());
+        if self.direct_state.authentication_revoked()
+            || self.webvpn_state.authentication_revoked()
+            || !matches
         {
-            self.verified_login = None;
+            *self
+                .verified_login
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
     }
 
@@ -38,11 +47,14 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 没有一致身份、已消费、过期或会话所有权冲突时失败。
-    pub fn take_verified_login_identity(&mut self) -> Result<VerifiedLoginIdentity> {
+    pub fn take_verified_login_identity(&self) -> Result<VerifiedLoginIdentity> {
         self.guard_latest_session_ownership()?;
         self.guard_login_generations();
-        let (identity, nonce, issued, created) =
-            self.verified_login.as_mut().ok_or_else(unverified)?;
+        let mut guard = self
+            .verified_login
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (identity, nonce, issued, created) = guard.as_mut().ok_or_else(unverified)?;
         if *issued || created.elapsed() > std::time::Duration::from_mins(5) {
             return Err(unverified());
         }
@@ -53,32 +65,41 @@ impl UbaaClient {
             generations: self.login_generations(),
         })
     }
+
     /// 在登记关键段重新验证能力所属的客户端、登录代次及双槽会话所有权。
     ///
     /// # Errors
     /// 旧能力、其他客户端能力或外部会话变更均失败，不能恢复外部会话。
-    pub fn validate_login_identity(&mut self, identity: &VerifiedLoginIdentity) -> Result<&str> {
+    pub fn validate_login_identity(&self, identity: &VerifiedLoginIdentity) -> Result<String> {
         self.guard_latest_session_ownership()?;
         self.guard_login_generations();
-        match &self.verified_login {
+        let guard = self
+            .verified_login
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &*guard {
             Some((value, nonce, true, created))
                 if created.elapsed() <= std::time::Duration::from_mins(5)
                     && *nonce == identity.nonce
                     && *value == identity.identity
                     && identity.generations == self.login_generations() =>
             {
-                Ok(value)
+                Ok(value.clone())
             }
             _ => Err(unverified()),
         }
     }
+
     /// 登记持久化后消费能力，后续撤销不能复用同一票据。
     ///
     /// # Errors
     /// 能力过期、被消费或会话所有权失效时返回错误。
-    pub fn consume_login_identity(&mut self, identity: &VerifiedLoginIdentity) -> Result<()> {
-        self.validate_login_identity(identity)?;
-        self.verified_login = None;
+    pub fn consume_login_identity(&self, identity: &VerifiedLoginIdentity) -> Result<()> {
+        let _ = self.validate_login_identity(identity)?;
+        *self
+            .verified_login
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         Ok(())
     }
 }
@@ -96,6 +117,17 @@ pub(super) fn login_identity(profile: &UserProfile, requested: &str) -> Option<S
     }
     Some(identity.to_owned())
 }
+pub(super) fn compatible_login_identity(
+    profile: &UserProfile,
+    requested: &str,
+    established: Option<&str>,
+) -> Option<String> {
+    let candidate = login_identity(profile, requested)?;
+    established
+        .is_none_or(|identity| candidate.eq_ignore_ascii_case(identity))
+        .then_some(candidate)
+}
+
 #[track_caller]
 fn unverified() -> UbaaError {
     UbaaError::new(
@@ -127,10 +159,10 @@ mod tests {
     fn 过期身份能力拒绝登记() {
         let root =
             crate::test_tmp::test_temp_dir("ubaa_core_facade_auth_verified_identity").unwrap();
-        let mut client = UbaaClient::open(&root).unwrap();
+        let client = UbaaClient::open(&root).unwrap();
         let nonce = Uuid::new_v4();
-        client.verified_login_generations = Some(client.login_generations());
-        client.verified_login = Some((
+        *client.verified_login_generations.write().unwrap() = Some(client.login_generations());
+        *client.verified_login.write().unwrap() = Some((
             "fixture-a".into(),
             nonce,
             false,
@@ -139,7 +171,7 @@ mod tests {
                 .unwrap(),
         ));
         assert!(client.take_verified_login_identity().is_err());
-        client.verified_login.as_mut().unwrap().2 = true;
+        client.verified_login.write().unwrap().as_mut().unwrap().2 = true;
         let token = VerifiedLoginIdentity {
             identity: "fixture-a".into(),
             nonce,

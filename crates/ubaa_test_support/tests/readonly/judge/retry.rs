@@ -358,7 +358,7 @@ async fn judge_invalid_primary_session_clears_only_the_selected_route_slot() {
         ))
         .expect("seed dual sessions");
     let config = RouteConfig::parse("[route]\ndefault = 'direct'\n").expect("route config");
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         direct_transport,
         JudgeRetryTransport::new(Some(4)),
         store.clone(),
@@ -409,7 +409,7 @@ async fn aggregate_judge_invalidation_clears_the_selected_pending_login_workflow
     let observed_direct = direct.clone();
     let webvpn = AggregateJudgeInvalidationTransport::new(ConnectionMode::WebVpn);
     let config = RouteConfig::parse("[route]\ndefault = 'direct'\n").expect("route config");
-    let mut client = UbaaClient::with_routing(direct, webvpn, store, config, UnknownGatewayProbe)
+    let client = UbaaClient::with_routing(direct, webvpn, store, config, UnknownGatewayProbe)
         .expect("aggregate client");
 
     let preparation = client.prepare_login().await;

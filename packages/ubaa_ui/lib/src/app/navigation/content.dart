@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../shared/loading.dart'
+    show UiBodyLoadingScope, UiBodyLoadingTracker;
 import '../../shared/scroll_gutters.dart' show ScrollGutters;
 
 Widget uiShellPane({
@@ -34,7 +36,14 @@ class _UiShellPane extends StatefulWidget {
 }
 
 class _UiShellPaneState extends State<_UiShellPane> {
+  final _bodyLoading = UiBodyLoadingTracker();
   bool _scrolled = false;
+
+  @override
+  void dispose() {
+    _bodyLoading.dispose();
+    super.dispose();
+  }
 
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical || notification.depth != 0) {
@@ -48,51 +57,54 @@ class _UiShellPaneState extends State<_UiShellPane> {
   @override
   Widget build(BuildContext context) {
     final header = widget.header;
-    return Column(
-      children: [
-        if (header != null)
-          Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: widget.maxWidth),
-              child: header,
+    return UiBodyLoadingScope(
+      tracker: _bodyLoading,
+      child: Column(
+        children: [
+          if (header != null)
+            Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: widget.maxWidth),
+                child: header,
+              ),
             ),
-          ),
-        Expanded(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _onScroll,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ScrollGutters(
-                  maxWidth: widget.maxWidth,
-                  child: SafeArea(
-                    top: false,
-                    bottom: widget.wide,
-                    child: widget.body,
-                  ),
-                ),
-                if (header != null && _scrolled)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: SizedBox(
-                      height: 1,
-                      child: ColoredBox(
-                        key: const ValueKey<String>(
-                          'shell-header-scrolled-divider',
-                        ),
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.outlineVariant.withValues(alpha: 0.65),
-                      ),
+          Expanded(
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ScrollGutters(
+                    maxWidth: widget.maxWidth,
+                    child: SafeArea(
+                      top: false,
+                      bottom: widget.wide,
+                      child: widget.body,
                     ),
                   ),
-              ],
+                  if (header != null && _scrolled)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SizedBox(
+                        height: 1,
+                        child: ColoredBox(
+                          key: const ValueKey<String>(
+                            'shell-header-scrolled-divider',
+                          ),
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.outlineVariant.withValues(alpha: 0.65),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

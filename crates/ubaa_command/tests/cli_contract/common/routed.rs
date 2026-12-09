@@ -59,15 +59,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                 },
                 resolution: direct_resolution(),
             }),
-            YgdkSubmitFixtureResult::OutcomeUnknown => Err(RoutedError {
-                error: UbaaError::new(
-                    ErrorCode::OutcomeUnknown,
-                    ErrorKind::Upstream,
-                    false,
-                    "RAW-UPSTREAM photo=PRIVATE token=PRIVATE\nSet-Cookie=PRIVATE",
-                ),
-                resolution: Some(direct_resolution()),
-            }),
             YgdkSubmitFixtureResult::PreSendChanged => Err(RoutedError {
                 error: UbaaError::new(
                     ErrorCode::UpstreamChanged,
@@ -77,32 +68,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                 ),
                 resolution: Some(direct_resolution()),
             }),
-        }
-    }
-
-    async fn ygdk_overview_on_route(&mut self, route: ConnectionMode) -> Result<YgdkOverview> {
-        self.ygdk_readback_overview_calls += 1;
-        self.ygdk_readback_overview_routes.push(route);
-        if self.ygdk_readback_overview_fails {
-            Err(ygdk_readback_error())
-        } else {
-            Ok(YgdkOverview::default())
-        }
-    }
-
-    async fn ygdk_records_on_route(
-        &mut self,
-        route: ConnectionMode,
-        page: i32,
-        size: i32,
-    ) -> Result<YgdkRecordsPage> {
-        self.ygdk_readback_records_calls += 1;
-        self.ygdk_readback_records_requests
-            .push((route, page, size));
-        if self.ygdk_readback_records_fails {
-            Err(ygdk_readback_error())
-        } else {
-            Ok(YgdkRecordsPage::default())
         }
     }
 
@@ -138,15 +103,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                 },
                 resolution: direct_resolution(),
             }),
-            SigninFixtureResult::OutcomeUnknown => Err(RoutedError {
-                error: UbaaError::new(
-                    ErrorCode::OutcomeUnknown,
-                    ErrorKind::Upstream,
-                    false,
-                    "fixture outcome unknown",
-                ),
-                resolution: Some(direct_resolution()),
-            }),
             SigninFixtureResult::PreSendTimeout => Err(RoutedError {
                 error: UbaaError::new(
                     ErrorCode::Timeout,
@@ -181,15 +137,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                     booking: None,
                 },
                 resolution: direct_resolution(),
-            }),
-            LibBookFixtureResult::OutcomeUnknown => Err(RoutedError {
-                error: UbaaError::new(
-                    ErrorCode::OutcomeUnknown,
-                    ErrorKind::Upstream,
-                    false,
-                    "fixture outcome unknown",
-                ),
-                resolution: Some(direct_resolution()),
             }),
             LibBookFixtureResult::PreSendTimeout => Err(RoutedError {
                 error: UbaaError::new(
@@ -230,6 +177,7 @@ impl RoutedCliBackend for FakeRoutedBackend {
         self.libbook_bookings_calls += 1;
         Ok(Routed {
             data: LibBookBookingsPage {
+                complete: true,
                 bookings: vec![
                     libbook_booking("booking-allowed", Some(1), ActionEligibility::Allowed, true),
                     libbook_booking(
@@ -298,15 +246,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                     message: "RAW-UPSTREAM phone=PRIVATE token=PRIVATE".into(),
                 },
                 resolution: direct_resolution(),
-            }),
-            CgyyCancelFixtureResult::OutcomeUnknown => Err(RoutedError {
-                error: UbaaError::new(
-                    ErrorCode::OutcomeUnknown,
-                    ErrorKind::Upstream,
-                    false,
-                    "RAW-UPSTREAM phone=PRIVATE token=PRIVATE\nSet-Cookie=PRIVATE",
-                ),
-                resolution: Some(direct_resolution()),
             }),
             CgyyCancelFixtureResult::PreSendChanged => Err(RoutedError {
                 error: UbaaError::new(
@@ -379,6 +318,7 @@ impl RoutedCliBackend for FakeRoutedBackend {
     async fn spoc_assignments_diagnostics(&mut self) -> RoutedResult<SpocAssignmentsDiagnostics> {
         Ok(Routed {
             data: SpocAssignmentsDiagnostics {
+                complete: true,
                 global_page_count: 2,
                 result: SpocAssignments {
                     term_code: "2025-2026-2".into(),
@@ -418,17 +358,9 @@ impl RoutedCliBackend for FakeRoutedBackend {
         Err(test_routed_unavailable())
     }
 
-    async fn evaluation_all_on_route(
-        &mut self,
-        _route: ConnectionMode,
-    ) -> Result<EvaluationCoursesResponse> {
-        Err(test_unavailable())
-    }
-
-    async fn evaluation_submit_courses_if_route_matches(
+    async fn evaluation_submit_courses(
         &mut self,
         _request: EvaluationSubmitCoursesRequest,
-        _expected_route: ConnectionMode,
     ) -> RoutedResult<EvaluationBatchResult> {
         Err(test_routed_unavailable())
     }
@@ -547,6 +479,26 @@ impl RoutedCliBackend for FakeRoutedBackend {
         _include_expired: bool,
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
         Err(test_routed_unavailable())
+    }
+
+    async fn judge_assignments_observed(
+        &mut self,
+        _include_expired: bool,
+    ) -> RoutedResult<(Vec<JudgeAssignmentSummary>, Option<Vec<String>>)> {
+        if !self.partial_judge {
+            return Err(test_routed_unavailable());
+        }
+        Ok(Routed {
+            data: (
+                vec![JudgeAssignmentSummary {
+                    assignment_id: "101".into(),
+                    course_id: "201".into(),
+                    ..Default::default()
+                }],
+                Some(vec!["course:202".into()]),
+            ),
+            resolution: direct_resolution(),
+        })
     }
 
     async fn judge_assignment(

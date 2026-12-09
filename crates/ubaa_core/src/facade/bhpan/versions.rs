@@ -4,7 +4,7 @@ use crate::{
     domain::bhpan::{
         BhpanFileVersion, BhpanItemKind, BhpanVersionDownloadReceipt, BhpanVersionUploadOutcome,
     },
-    error::{ErrorCode, Result, UbaaError},
+    error::{Result, UbaaError},
     ports::HttpMethod,
 };
 use serde::Deserialize;
@@ -21,14 +21,14 @@ struct Metadata {
 
 impl UbaaClient {
     pub(super) fn publish_bhpan_version(
-        &mut self,
+        &self,
         mut authority: Authority,
         rev: String,
         bytes: u64,
         name: String,
     ) -> BhpanFileVersion {
-        let handle = self
-            .bhpan
+        let mut bhpan = self.lock_bhpan();
+        let handle = bhpan
             .version_handles
             .entry((authority.item.id.clone(), rev.clone()))
             .or_insert_with(|| uuid::Uuid::new_v4().to_string())
@@ -42,14 +42,12 @@ impl UbaaClient {
             name,
             bytes,
         };
-        self.bhpan
-            .versions
-            .insert(handle, (version.clone(), authority));
+        bhpan.versions.insert(handle, (version.clone(), authority));
         version
     }
-    pub(super) fn version_authority(&mut self, version: &BhpanFileVersion) -> Result<Authority> {
+    pub(super) fn version_authority(&self, version: &BhpanFileVersion) -> Result<Authority> {
         self.bhpan_scope()?;
-        self.bhpan
+        self.lock_bhpan()
             .versions
             .get(&version.handle)
             .filter(|(known, _)| known == version)
@@ -60,12 +58,12 @@ impl UbaaClient {
     /// # Errors
     /// 缺少或不匹配 docid/rev/name/size、非个人文件或归属失效时拒绝。
     pub async fn bhpan_file_version(
-        &mut self,
+        &self,
         item: &str,
         revision: Option<&str>,
     ) -> Result<BhpanFileVersion> {
         self.bhpan_scope()?;
-        let authority = self.bhpan.item(item)?;
+        let authority = self.lock_bhpan().item(item)?;
         authority.personal()?;
         if authority.item.kind != BhpanItemKind::File {
             return Err(UbaaError::invalid_input("版本操作需要个人文件"));
@@ -73,21 +71,25 @@ impl UbaaClient {
         if revision.is_some_and(str::is_empty) {
             return Err(UbaaError::invalid_input("指定版本不能为空"));
         }
-        let token = self.bhpan_ready().await?;
         let mut body = json!({"docid":authority.item.id});
         if let Some(rev) = revision {
             body["rev"] = json!(rev);
         }
-        let bytes = wire::api(
-            &mut self.direct_runtime,
-            &token,
-            HttpMethod::Post,
-            &format!("{}/file/metadata", wire::EFAST),
-            Some(body),
-            None,
-            false,
-        )
-        .await?;
+        let body = &body;
+        let bytes = self
+            .bhpan_call_read(None, |mut rt, token| async move {
+                wire::api(
+                    &mut rt,
+                    &token,
+                    HttpMethod::Post,
+                    &format!("{}/file/metadata", wire::EFAST),
+                    Some(body.clone()),
+                    None,
+                    false,
+                )
+                .await
+            })
+            .await?;
         let metadata: Metadata = parse::json(&bytes)?;
         if metadata.docid != authority.item.id
             || metadata.rev.is_empty()
@@ -103,7 +105,7 @@ impl UbaaClient {
     /// # Errors
     /// 快照、响应版本/大小/名称、文件交付或取消失败时拒绝。
     pub async fn bhpan_download_file_version(
-        &mut self,
+        &self,
         version: &BhpanFileVersion,
         destination: PathBuf,
         overwrite: bool,
@@ -125,7 +127,7 @@ impl UbaaClient {
         result
     }
     async fn download_file_version_inner(
-        &mut self,
+        &self,
         version: &BhpanFileVersion,
         destination: PathBuf,
         overwrite: bool,
@@ -133,21 +135,19 @@ impl UbaaClient {
     ) -> Result<BhpanVersionDownloadReceipt> {
         let authority = self.version_authority(version)?;
         authority.personal()?;
-        let token = self.bhpan_ready().await?;
         let url = format!("{}/file/osdownload", wire::EFAST);
-        let bytes = tokio::select! {
-            biased;
-            error=transfer.cancelled()=>return Err(error),
-            result=wire::api(
-            &mut self.direct_runtime,
-            &token,
-            HttpMethod::Post,
-            &url,
-            Some(json!({"docid":version.docid,"rev":version.rev,"authtype":"QUERY_STRING"})),
-            None,
-            false,
-        )=>result?,
-        };
+        let url = url.as_str();
+        let bytes = self.bhpan_call_read(None, |mut rt, token| async move {
+            tokio::select! {
+                biased;
+                error = transfer.cancelled() => Err(error),
+                result = wire::api(
+                    &mut rt, &token, HttpMethod::Post, url,
+                    Some(json!({"docid":version.docid,"rev":version.rev,"authtype":"QUERY_STRING"})),
+                    None, false,
+                ) => result,
+            }
+        }).await?;
         let value: Value = parse::json(&bytes)?;
         if value.get("rev").and_then(Value::as_str) != Some(&version.rev)
             || value.get("size").and_then(Value::as_u64) != Some(version.bytes)
@@ -181,12 +181,12 @@ impl UbaaClient {
     /// # Errors
     /// 未发送前的输入、认证、归属或确认过期错误保留原错误。
     pub async fn bhpan_commit_upload_version(
-        &mut self,
+        &self,
         handle: &str,
     ) -> Result<BhpanVersionUploadOutcome> {
         self.bhpan_scope()?;
         let mutation = self
-            .bhpan
+            .lock_bhpan()
             .pending
             .remove(handle)
             .ok_or_else(|| UbaaError::invalid_input("上传确认已消费或失效"))?;
@@ -201,7 +201,7 @@ impl UbaaClient {
             Ok(()) => Ok(BhpanVersionUploadOutcome::Committed {
                 version: version.ok_or_else(parse::invalid)?,
             }),
-            Err(error) if error.code == ErrorCode::OutcomeUnknown => {
+            Err(_) if version.is_some() => {
                 Ok(BhpanVersionUploadOutcome::OutcomeUnknown { version })
             }
             Err(error) => Err(error),

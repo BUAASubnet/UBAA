@@ -16,7 +16,7 @@ async fn stops_after_materials(stop: Stop) {
     ] {
         std::fs::write(root.join(name), value).unwrap();
     }
-    let mut runtime = ClientRuntime::new(
+    let runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         super::super::bearer_tests::BearerTransport(Arc::default()),
         crate::session::FileSessionStore::new(root.join("session")).unwrap(),
@@ -35,7 +35,7 @@ async fn stops_after_materials(stop: Stop) {
     let path = root.join("materials.lock");
     let wait = control.clone();
     let cancel = transfer.clone();
-    let closed = runtime.consumer_closed.clone();
+    let closed = runtime.shared.consumer_closed.read().unwrap().clone();
     let worker = std::thread::spawn(move || {
         let file = std::fs::OpenOptions::new()
             .read(true)
@@ -64,7 +64,7 @@ async fn stops_after_materials(stop: Stop) {
             release.send(()).unwrap();
         }
     }));
-    runtime.shared_account = Some(guard);
+    *runtime.shared.shared_account.write().unwrap() = Some(guard);
     let check = control.clone();
     let observer = crate::facade::with_operation_control(move || check.check(), async {
         runtime.object_observer(&transfer)

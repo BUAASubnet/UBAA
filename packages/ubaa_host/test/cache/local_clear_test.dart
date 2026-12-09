@@ -1,13 +1,16 @@
-import 'package:ubaa_test_support/materials.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeSharedAccount;
+import 'package:ubaa_host/src/local_data.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_test_support/materials.dart';
+import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
-import 'package:ubaa_test_support/backend_rebuild.dart' as base;
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/host_harness.dart';
 
@@ -18,7 +21,8 @@ const _settings = YgdkReminderSettings(
 );
 
 void main() {
-  late _Backend backend;
+  late FakeBridgeSessionClient client;
+  late FakeBridgeAdapter backend;
   late _Materials materials;
   late _Grades grades;
   late _Reminders reminders;
@@ -26,13 +30,50 @@ void main() {
   late MemoryRecentFeatureStore recents;
   late MemoryCgyyReservationDefaultsStore defaults;
   late SecureLocalAccountStore accounts;
+  late PreferenceValues preferences;
+
+  BootstrapData fixtureBootstrap() {
+    final base = sampleBootstrapData(accountId: 'fixture-user');
+    return BootstrapData(
+      todaySchedule: base.todaySchedule,
+      weekSchedule: base.weekSchedule,
+      homeTodos: base.homeTodos,
+      maskedProfile: const UserSummary(
+        username: 'fixture-user',
+        schoolId: 'fixture-school',
+      ),
+      displayProfile: const UserSummary(
+        username: 'fixture-user',
+        schoolId: 'fixture-school',
+      ),
+      campusProfile: base.campusProfile,
+      mutationSeq: base.mutationSeq,
+      accountEpoch: base.accountEpoch,
+      fetchedAt: base.fetchedAt,
+    );
+  }
+
   Future<UbaaMainShell> mount(WidgetTester tester) async {
     materials = _Materials();
     final secure = syntheticMaterials(materials, tester: tester);
     await secure.probe();
     accounts = SecureLocalAccountStore(secure);
     await accounts.retain('fixture-user', retainSession: true);
-    backend = _Backend();
+    preferences = acceptedPrivacyPreferences();
+    client = FakeBridgeSessionClient(accountId: 'fixture-user')
+      ..savedSession = true
+      ..activateSnapshot = fixtureBootstrap();
+    backend = FakeBridgeAdapter(
+      openClientFactory: () => client.disposeCalls == 0
+          ? client
+          : (FakeBridgeSessionClient(accountId: 'fixture-user')
+              ..activateSnapshot = fixtureBootstrap()),
+      accountClientFactory: (_, _) => client.disposeCalls == 0
+          ? client
+          : (FakeBridgeSessionClient(accountId: 'fixture-user')
+              ..activateSnapshot = fixtureBootstrap()),
+      bootstrapByAccount: {'fixture-user': fixtureBootstrap()},
+    );
     grades = _Grades();
     reminders = _Reminders();
     vault = _Vault();
@@ -47,6 +88,7 @@ void main() {
       buildTestHost(
         backend: backend,
         localAccountStore: accounts,
+        preferenceValues: preferences,
         credentialVault: vault,
         gradeScoreStore: grades,
         reminderStore: reminders,
@@ -70,7 +112,7 @@ void main() {
   testWidgets('清除当前已核实账号各别名的提醒和基线，保留其他账号', (tester) async {
     await tester.runAsync(() async {
       final shell = await mount(tester);
-      await shell.onLogoutAndClearAccount();
+      await shell.session.onLogoutAndClearAccount();
       expect(grades.cleared, containsAll(['fixture-user', 'fixture-school']));
       for (final key in ['fixture-user', 'fixture-school']) {
         final saved = await reminders.read(key);
@@ -85,8 +127,8 @@ void main() {
       expect((await defaults.read('other'))?.theme, '合成主题');
       expect(grades.cleared, isNot(contains('other')));
       final retained = await accounts.read();
-      expect(retained!.account!.username, 'fixture-user');
-      expect(retained.canRestore, isFalse);
+      expect(retained?.account?.username, 'fixture-user');
+      expect(retained?.canRestore ?? false, isFalse);
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -96,7 +138,7 @@ void main() {
       final shell = await mount(tester);
       grades.fail = true;
       await expectLater(
-        shell.onLogoutAndClearAccount(),
+        shell.session.onLogoutAndClearAccount(),
         throwsA(isA<UiError>()),
       );
       expect((await reminders.read('fixture-school')).enabled, isTrue);
@@ -111,32 +153,36 @@ void main() {
       final shell = await mount(tester);
       reminders.failClear = true;
       await expectLater(
-        shell.onLogoutAndClearAccount(),
+        shell.session.onLogoutAndClearAccount(),
         throwsA(isA<UiError>()),
       );
       expect(grades.cleared, containsAll(['fixture-user', 'fixture-school']));
-      expect(backend.logouts, 1);
+      expect(client.logoutCalls, 1);
       expect(vault.clears, 1);
       await tester.pumpWidget(const SizedBox());
     });
   });
 
-  for (final failure in ['index', 'cache', 'session', 'credential']) {
-    testWidgets('$failure清理失败向上传播且不跳过独立偏好清理', (tester) async {
+  for (final failure in ['index', 'credential', 'key']) {
+    testWidgets('$failure清理失败时不阻塞退出并继续清理本地偏好', (tester) async {
       await tester.runAsync(() async {
         final shell = await mount(tester);
         materials.failWrite = failure == 'index';
         materials.failDelete = failure == 'key';
-        backend.failCache = failure == 'cache';
-        backend.failLogout = failure == 'session';
         vault.fail = failure == 'credential';
         await expectLater(
-          shell.onLogoutAndClearAccount(),
-          throwsA(isA<Object>()),
+          shell.session.onLogoutAndClearAccount(),
+          throwsA(
+            isA<UiError>().having(
+              (error) => error.message,
+              '消息',
+              '部分本机数据未清除，请重试',
+            ),
+          ),
         );
         expect((await reminders.read('fixture-school')).enabled, isTrue);
         expect(grades.cleared, contains('fixture-user'));
-        expect(vault.clears, 1);
+        expect(vault.clears, failure == 'index' ? 0 : 1);
         await tester.pumpAndSettle();
         expect(find.byType(UbaaLoginView), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
@@ -144,30 +190,81 @@ void main() {
     });
   }
 
-  testWidgets('清除登录材料保留原密钥与账号别名，不调用密钥删除', (tester) async {
-    await tester.runAsync(() async {
-      final shell = await mount(tester);
-      final account = (await accounts.read())!.account!;
-      final key = await accounts.cacheKey(account);
-      materials.failDelete = true;
-      await shell.onLogoutAndClearAccount();
-      expect((await accounts.read())!.account!.id, account.id);
-      expect(await accounts.cacheKey(account), key);
-      await tester.pumpWidget(const SizedBox());
-    });
+  test('核心退出失败仍清理七个偏好库并撤销小组件', () async {
+    const account = LocalAccount(id: 'fixture-id', username: 'fixture-user');
+    final accounts = MemoryLocalAccountStore(initialAccount: account);
+    final client = _FailingLogoutClient();
+    final session = AppSession(
+      configDir: '/tmp/ubaa-host-cleanup',
+      localAccountStore: accounts,
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final bykc = MemoryBykcCourseFilterStore();
+    final campus = MemoryCampusPreferenceStore();
+    final places = PlacePreferenceStore.memory(allowedKeys: {'fixture-key'});
+    final grades = _Grades();
+    final reminders = _Reminders();
+    final recents = MemoryRecentFeatureStore();
+    final defaults = MemoryCgyyReservationDefaultsStore();
+    const username = 'fixture-user';
+    await bykc.write(username, const BykcCourseFilters.defaults());
+    await campus.write(username, CampusPreference.hangzhou);
+    await places.write(username, {'fixture-key': 'fixture-place'});
+    await reminders.write(username, _settings);
+    await recents.write(username, [FeatureId.exam]);
+    await defaults.write(
+      username,
+      const CgyyReservationDefaults(theme: '合成主题'),
+    );
+    var revoked = false;
+    final local = HostLocalData(
+      session: () => session,
+      stores: HostLocalDataStores(
+        campusPreferenceStore: campus,
+        placeStore: places,
+        recentFeatureStore: recents,
+        bykcFilterStore: bykc,
+        reminderStore: reminders,
+        cgyyDefaultsStore: defaults,
+        gradeScoreStore: grades,
+      ),
+      isMounted: () => true,
+      restorePlaces: (_) async {},
+      preferencesChanged: () {},
+      revokeScheduleWidgets: () async => revoked = true,
+    );
+    await expectLater(
+      local.logoutAndClearLocalData(
+        LocalDataOwnerScope(accountKey: username, isCurrent: () => true),
+      ),
+      throwsA(
+        isA<UiError>().having((error) => error.message, '消息', '部分本机数据未清除，请重试'),
+      ),
+    );
+    expect(grades.cleared, [username]);
+    expect((await reminders.read(username)).weekDoneKey, isNull);
+    expect(await recents.read(username), isEmpty);
+    expect(await defaults.read(username), isNull);
+    expect(await campus.read(username), CampusPreference.auto);
+    expect(await bykc.read(username), isNull);
+    expect(await places.read(username), isEmpty);
+    expect(revoked, isTrue);
+    expect(session.phase.value, AppPhase.login);
   });
 
   testWidgets('普通退出保留提醒，但旧保存和清除回调均失效', (tester) async {
     await tester.runAsync(() async {
       final shell = await mount(tester);
-      await shell.onLogout();
+      await shell.session.onLogout();
       expect((await reminders.read('fixture-school')).enabled, isFalse);
       await expectLater(
-        shell.ygdkAccess.saveReminder!(const YgdkReminderSettings()),
+        shell.details.ygdkAccess.saveReminder!(const YgdkReminderSettings()),
         throwsA(isA<BackendException>()),
       );
       await expectLater(
-        shell.onLogoutAndClearAccount(),
+        shell.session.onLogoutAndClearAccount(),
         throwsA(isA<BackendException>()),
       );
       expect((await reminders.read('fixture-school')).enabled, isFalse);
@@ -180,27 +277,24 @@ void main() {
     await tester.runAsync(() async {
       final shell = await mount(tester);
       reminders.readGate = Completer<void>();
-      final reading = shell.ygdkAccess.loadReminder!();
+      final reading = shell.details.ygdkAccess.loadReminder!();
       final rejected = expectLater(reading, throwsA(isA<BackendException>()));
-      await shell.onLogoutAndClearAccount();
+      await shell.session.onLogoutAndClearAccount();
       reminders.readGate!.complete();
       await rejected;
       await tester.pumpWidget(const SizedBox());
     });
   });
 
-  testWidgets('本机清理未结束时阻止重新登录，重登后旧回调仍失效', (tester) async {
+  testWidgets('登出清理后旧作用域回调全部失效，重登正常恢复', (tester) async {
     await tester.runAsync(() async {
       final shell = await mount(tester);
       grades.gate = Completer<void>();
-      final clearing = shell.onLogoutAndClearAccount();
-      await tester.pumpAndSettle();
-      final login = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
-      login.onUsernameChanged('fixture-user');
-      login.onPasswordChanged('synthetic');
-      login.onSubmit();
-      await tester.pumpAndSettle();
-      expect(backend.loginCalls, 0);
+      final clearing = shell.session.onLogoutAndClearAccount();
+      await support.pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+      );
       grades.gate!.complete();
       await clearing;
       await tester.pumpAndSettle();
@@ -212,22 +306,24 @@ void main() {
         tester,
         () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
       );
-      expect(backend.loginCalls, 1);
       expect(find.byType(UbaaMainShell), findsOneWidget);
-      await expectLater(shell.onLogout(), throwsA(isA<BackendException>()));
       await expectLater(
-        shell.onSaveRecentFeatures!([FeatureId.spoc]),
+        shell.session.onLogout(),
         throwsA(isA<BackendException>()),
       );
       await expectLater(
-        shell.ygdkAccess.saveReminder!(_settings),
+        shell.home.onSaveRecentFeatures!([FeatureId.spoc]),
         throwsA(isA<BackendException>()),
       );
       await expectLater(
-        shell.onLogoutAndClearAccount(),
+        shell.details.ygdkAccess.saveReminder!(_settings),
         throwsA(isA<BackendException>()),
       );
-      expect(backend.logouts, 1);
+      await expectLater(
+        shell.session.onLogoutAndClearAccount(),
+        throwsA(isA<BackendException>()),
+      );
+      expect(client.logoutCalls, 1);
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -245,28 +341,6 @@ class _Materials extends support.MemoryMaterials {
   Future<void> delete(String key) async {
     if (failDelete) throw const SecureMaterialException();
     await super.delete(key);
-  }
-}
-
-class _Backend extends base.Backend {
-  bool failCache = false, failLogout = false;
-  int logouts = 0;
-  @override
-  Future<UserSummary?> userInfo() async =>
-      const UserSummary(username: 'fixture-user', schoolId: 'fixture-school');
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) async =>
-      const FeatureResult.empty();
-  @override
-  Future<void> clearOfflineAccount({required String accountId}) async {
-    if (failCache) throw StateError('合成缓存清理失败');
-  }
-
-  @override
-  Future<void> logout() async {
-    logouts++;
-    if (failLogout) throw StateError('合成会话清理失败');
-    await super.logout();
   }
 }
 
@@ -317,5 +391,12 @@ class _Reminders implements YgdkReminderStore {
   Future<void> clear(String key) async {
     if (failClear) throw StateError('合成提醒清理失败');
     await store.clear(key);
+  }
+}
+
+class _FailingLogoutClient extends FakeBridgeSessionClient {
+  @override
+  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+    throw StateError('合成核心清理错误');
   }
 }

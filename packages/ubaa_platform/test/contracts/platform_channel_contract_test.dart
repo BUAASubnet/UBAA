@@ -8,6 +8,7 @@ const _ios = 'apps/ubaa_flutter/ios/Runner';
 const _macos = 'apps/ubaa_flutter/macos/Runner';
 const _windows = 'apps/ubaa_flutter/windows/runner';
 const _ohos = 'apps/ubaa_ohos/ohos/entry/src/main/ets/platform';
+const _ohosCards = 'apps/ubaa_ohos/ohos/entry/src/main/ets/homecard';
 
 typedef _Host = ({String path, Set<String> methods, Set<String> callbacks});
 
@@ -59,13 +60,15 @@ const _channels = <String, Map<String, _Host>>{
       path: '$_ohos/AgendaFilePlugin.ets',
       methods: {
         'shareReport',
-        'pickFolder',
+        'selectFolder',
+        'writeFolderFile',
+        'discardFolder',
         'pickFile',
         'pickFiles',
         'releaseFile',
         'select',
         'write',
-        'resolveFile',
+        'writeFile',
         'discard',
       },
       callbacks: {},
@@ -100,6 +103,11 @@ const _channels = <String, Map<String, _Host>>{
     ),
   },
   'cn.edu.buaa.ubaa/schedule-widgets': {
+    'OHOS': (
+      path: '$_ohosCards/HomeCardPlugin.ets',
+      methods: {'begin', 'publish'},
+      callbacks: {},
+    ),
     'Android': (
       path: '$_android/widgets/WidgetChannel.kt',
       methods: {'begin', 'publish'},
@@ -112,6 +120,11 @@ const _channels = <String, Map<String, _Host>>{
     ),
   },
   'cn.edu.buaa.ubaa/widget-launch': {
+    'OHOS': (
+      path: '$_ohosCards/HomeCardPlugin.ets',
+      methods: {'take'},
+      callbacks: {'launch'},
+    ),
     'Android': (
       path: '$_android/widgets/WidgetChannel.kt',
       methods: {'take'},
@@ -223,6 +236,33 @@ Set<String> _nativeMethods(String id, String platform, String source) {
     };
   }
   final name = id.split('/').last;
+  if (platform == 'OHOS' && name == 'schedule-widgets') {
+    expect(source, contains('await this.handle(call, result, generation)'));
+    const registration = r'\bthis\.schedule\.setMethodCallHandler\(this\)';
+    final entry = _ohosMethods(
+      source,
+      registration,
+      r'\bonMethodCall\([^{]+\{',
+    );
+    final implemented = _ohosMethods(
+      source,
+      registration,
+      r'\bprivate async handle\([^{]+\{',
+    );
+    expect(entry, implemented, reason: 'OHOS 发布通道入口与实现不一致');
+    return implemented;
+  }
+  if (platform == 'OHOS' && name == 'widget-launch') {
+    final registered = _after(
+      source,
+      'this.launch.setMethodCallHandler(new LaunchChannelHandler())',
+    );
+    return _ohosMethods(
+      registered,
+      r'\bclass LaunchChannelHandler implements MethodCallHandler\s*\{',
+      r'\bonMethodCall\([^{]+\{',
+    );
+  }
   final (registration, handler) = switch ((platform, name)) {
     ('OHOS', _) => (
       r'\bthis\.channel\.setMethodCallHandler\(\s*this\s*\)',
@@ -273,8 +313,20 @@ Set<String> _nativeMethods(String id, String platform, String source) {
   ]);
 }
 
+Set<String> _ohosMethods(String source, String registration, String handler) =>
+    _names(
+      _captures(_methodComparison, _handlerBody(source, registration, handler)),
+    );
+
 Set<String> _nativeCallbacks(String id, String source) {
   if (!id.endsWith('/widget-launch') && !id.endsWith('/command')) return {};
+  if (source.contains(
+    'class LaunchChannelHandler implements MethodCallHandler',
+  )) {
+    return _names(
+      _captures(RegExp(r'\bthis\.launch\?\.invokeMethod\(([^,]*)'), source),
+    );
+  }
   return _names(_captures(RegExp(r'\b[Ii]nvokeMethod\(([^,]*)'), source));
 }
 
@@ -301,7 +353,7 @@ Map<String, String> _dartSources(Directory root) => {
     for (final file in Directory.fromUri(
       root.uri.resolve(subtree),
     ).listSync(recursive: true).whereType<File>())
-      if (file.path.endsWith('.dart')) file.path: file.readAsStringSync(),
+      if (file.path.endsWith('.dart')) file.uri.path: file.readAsStringSync(),
 };
 
 String _dartSource(String id, String path, String source) {
@@ -435,5 +487,50 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('OHOS 卡片的两条通道必须分别注册', () {
+    for (final entry in {
+      'schedule-widgets': 'this.schedule.setMethodCallHandler(this);',
+      'widget-launch':
+          'this.launch.setMethodCallHandler(new LaunchChannelHandler());',
+    }.entries) {
+      final id = 'cn.edu.buaa.ubaa/${entry.key}';
+      final host = _channels[id]!['OHOS']!;
+      final source = _read(root, host.path).replaceFirst(entry.value, '');
+      expect(
+        () => _nativeMethods(id, 'OHOS', source),
+        throwsA(isA<TestFailure>()),
+      );
+    }
+  });
+
+  test('OHOS 启动回调不能发送给发布通道', () {
+    const id = 'cn.edu.buaa.ubaa/widget-launch';
+    final source = _read(root, _channels[id]!['OHOS']!.path).replaceFirst(
+      "this.launch?.invokeMethod('launch', link)",
+      "this.schedule?.invokeMethod('launch', link)",
+    );
+    expect(_nativeCallbacks(id, source), isEmpty);
+  });
+
+  test('OHOS 真实发布入口与实现必须允许相同方法', () {
+    const id = 'cn.edu.buaa.ubaa/schedule-widgets';
+    final source = _read(root, _channels[id]!['OHOS']!.path);
+    for (final changed in [
+      source.replaceFirst(
+        "call.method !== 'publish'",
+        "call.method !== 'other'",
+      ),
+      source.replaceFirst(
+        "call.method !== 'begin' && call.method !== 'publish'",
+        "call.method !== 'begin' && call.method !== 'publish' && call.method !== 'other'",
+      ),
+    ]) {
+      expect(
+        () => _nativeMethods(id, 'OHOS', changed),
+        throwsA(isA<TestFailure>()),
+      );
+    }
   });
 }

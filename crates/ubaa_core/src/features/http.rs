@@ -44,7 +44,16 @@ pub(crate) async fn get_with_redirects(
         for (name, value) in headers {
             request.headers.insert((*name).into(), (*value).into());
         }
-        let response = runtime.request(request).await?;
+        let response = if matches!(feature, "杭州空间预约" | "杭州校园卡") {
+            crate::features::campus_scope::run_isolated_campus_request(
+                runtime,
+                request,
+                crate::features::campus_scope::REGIONAL_TIMEOUT,
+            )
+            .await?
+        } else {
+            runtime.request(request).await?
+        };
         if !(300..400).contains(&response.status) {
             if feature == "研讨室预约" {
                 tracing::debug!(
@@ -115,7 +124,16 @@ fn resolve_feature_redirect(
             | "cgyy.buaa.edu.cn"
             | "d.buaa.edu.cn"
     ) || (matches!(feature, "研究生课表" | "GSMIS")
-        && host.eq_ignore_ascii_case("gsmis.buaa.edu.cn")))
+        && host.eq_ignore_ascii_case("gsmis.buaa.edu.cn"))
+        || (feature == "杭州空间预约"
+            && matches!(
+                host.to_ascii_lowercase().as_str(),
+                "hzsso.buaa.edu.cn" | "hzsm.buaa.edu.cn"
+            ))
+        || (feature == crate::features::campus::HANGZHOU_CARD_FEATURE
+            && (host.eq_ignore_ascii_case("hzsso.buaa.edu.cn")
+                || (host == crate::features::campus::HANGZHOU_CARD_HOST
+                    && target.port() == Some(18080)))))
     {
         return Err(feature_redirect_error(feature));
     }
@@ -192,12 +210,21 @@ pub(crate) fn check_response(response: &HttpResponse, feature: &str) -> Result<(
     let text = body(response);
     let direct_final_url = crate::connection::from_webvpn_url(&response.final_url)
         .unwrap_or_else(|_| response.final_url.clone());
-    let sso_final_url = url::Url::parse(&direct_final_url)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-        .is_some_and(|host| host == "sso.buaa.edu.cn");
+    let direct_parsed = url::Url::parse(&direct_final_url).ok();
+    let direct_host = direct_parsed
+        .as_ref()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase));
+    let sso_final_url = direct_host.as_deref() == Some("sso.buaa.edu.cn");
+    let webvpn_gateway_landing = direct_host.as_deref() == Some("d.buaa.edu.cn")
+        || (url::Url::parse(&response.final_url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+            .as_deref()
+            == Some("d.buaa.edu.cn")
+            && crate::connection::from_webvpn_url(&response.final_url).is_err());
     if response.status == 401
         || sso_final_url
+        || webvpn_gateway_landing
         || text.contains("input name=\"execution\"")
         || text.contains("统一身份认证")
     {
@@ -382,5 +409,14 @@ mod error_classification_tests {
             assert_eq!(error.diagnostic().upstream_code, None);
             assert!(!error.diagnostic().to_json().unwrap().contains("private"));
         }
+        let gateway = HttpResponse::new(
+            200,
+            "https://d.buaa.edu.cn/login",
+            b"<html><body>Gateway Login</body></html>".to_vec(),
+        );
+        assert_eq!(
+            check_response(&gateway, "测试服务").unwrap_err().code,
+            ErrorCode::AuthenticationRequired
+        );
     }
 }

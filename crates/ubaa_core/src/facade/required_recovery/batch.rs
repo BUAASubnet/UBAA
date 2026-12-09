@@ -1,8 +1,8 @@
-//! 在一轮首页读取中，由主客户端和只读实例共享已核验的路线身份。
+//! 在一轮首页读取中，由主客户端和只读实例共享已核验的路线身份（全部 `&self`）。
 use super::super::{AuthStatus, ConnectionMode, UbaaClient};
 use crate::error::{ErrorKind, Result};
-use crate::runtime::ClientRuntime;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use crate::runtime::RouteSessionState;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::Ordering};
 
 #[derive(Clone, Default)]
 pub(in crate::facade) struct ReadRecoveryBatch {
@@ -27,7 +27,6 @@ impl BatchState {
 
 struct VerifiedRoute {
     authentication: uuid::Uuid,
-    session_revision: u64,
     policy: u64,
     status: AuthStatus,
 }
@@ -53,12 +52,12 @@ impl ReadRecoveryBatch {
 
 impl UbaaClient {
     /// 撤销当前轮次内已核验身份，下一次恢复重新访问认证服务。
-    pub fn invalidate_read_recovery_batch(&mut self) {
+    pub fn invalidate_read_recovery_batch(&self) {
         self.read_recovery_batch.state().invalidate();
     }
 
     /// 开始一轮只读加载，各功能仍独立解析实际路线。
-    pub fn begin_read_recovery_batch(&mut self) -> u32 {
+    pub fn begin_read_recovery_batch(&self) -> u32 {
         let mut batch = self.read_recovery_batch.state();
         batch.serial = batch.serial.wrapping_add(1);
         batch.active = true;
@@ -67,7 +66,7 @@ impl UbaaClient {
     }
 
     /// 结束原批次。旧批次收尾不影响后来开始的读取。
-    pub fn end_read_recovery_batch(&mut self, serial: u32) {
+    pub fn end_read_recovery_batch(&self, serial: u32) {
         let mut batch = self.read_recovery_batch.state();
         if serial == batch.serial {
             batch.active = false;
@@ -75,7 +74,7 @@ impl UbaaClient {
         }
     }
 
-    pub(in crate::facade) fn invalidate_recovery_on_error<T>(&mut self, result: &Result<T>) {
+    pub(in crate::facade) fn invalidate_recovery_on_error<T>(&self, result: &Result<T>) {
         if result.as_ref().is_err_and(|error| {
             error.kind == ErrorKind::Authentication
                 || error.is_main_session_invalidated()
@@ -90,20 +89,20 @@ impl UbaaClient {
         &self,
         route: ConnectionMode,
     ) -> Option<AuthStatus> {
-        let runtime = self.recovery_runtime(route);
-        // 修订检查可能访问会话存储，不能持批次状态锁。
+        let state = self.state_for(route);
         let epoch = self.read_recovery_batch.active_epoch()?;
-        if !current_session(runtime) {
+        if !current_session(state) {
             return None;
         }
         let batch = self.read_recovery_batch.state();
         let saved = batch.routes[route_index(route)].as_ref()?;
+        let policy_gen = self.route_generation.load(Ordering::Acquire);
         (batch.active
             && batch.epoch == epoch
-            && !runtime.authentication_revoked()
-            && saved.authentication == runtime.authentication_generation()
-            && saved.session_revision == runtime.current_session_revision()
-            && saved.policy == self.route_generation)
+            && !state.authentication_revoked()
+            && saved.authentication == state.authentication_generation()
+            && state.is_store_revision_current()
+            && saved.policy == policy_gen)
             .then(|| saved.status.clone())
     }
 
@@ -113,35 +112,23 @@ impl UbaaClient {
         epoch: u64,
         status: &AuthStatus,
     ) {
-        let runtime = self.recovery_runtime(route);
-        if !current_session(runtime) {
+        let state = self.state_for(route);
+        if !current_session(state) {
             return;
         }
         let mut batch = self.read_recovery_batch.state();
-        if batch.active && batch.epoch == epoch && !runtime.authentication_revoked() {
+        if batch.active && batch.epoch == epoch && !state.authentication_revoked() {
             batch.routes[route_index(route)] = Some(VerifiedRoute {
-                authentication: runtime.authentication_generation(),
-                session_revision: runtime.current_session_revision(),
-                policy: self.route_generation,
+                authentication: state.authentication_generation(),
+                policy: self.route_generation.load(Ordering::Acquire),
                 status: status.clone(),
             });
         }
     }
-
-    fn recovery_runtime(&self, route: ConnectionMode) -> &ClientRuntime {
-        match route {
-            ConnectionMode::Direct => &self.direct_runtime,
-            ConnectionMode::WebVpn => &self.webvpn_runtime,
-        }
-    }
 }
 
-fn current_session(runtime: &ClientRuntime) -> bool {
-    runtime.has_local_session()
-        && !runtime.authentication_revoked()
-        && runtime.ensure_readonly_generation().is_ok()
-        && runtime.ensure_session_revision().is_ok()
-        && runtime.check_authentication_scope().is_ok()
+fn current_session(state: &RouteSessionState) -> bool {
+    state.has_local_session()
 }
 
 const fn route_index(route: ConnectionMode) -> usize {

@@ -169,8 +169,10 @@ def rust_only_manifest(root, path, previous):
 
 CORE = 'crates/ubaa_core/src/'
 BRIDGE_SRC = 'crates/ubaa_flutter_bridge/src/'
+BRIDGE_GENERATED = BRIDGE_SRC + 'frb_generated.rs'
 PLATFORM_LIB = 'packages/ubaa_platform/lib/'
 APP_LIB = 'packages/ubaa_app/lib/src/'
+HOST_LIB = 'packages/ubaa_host/lib/src/'
 SECURE_STORAGE = (
     *(CORE + path for path in ('session/file_store.rs', 'session/file_safety.rs', 'session/storage.rs',
                                'cache/crypto.rs')),
@@ -179,15 +181,16 @@ SECURE_STORAGE = (
 )
 PROTOCOL = tuple(CORE + path for path in (
     'auth/', 'session/', 'connection/', 'connection.rs', 'connection_codec.rs', 'config.rs',
+    'transport/', 'routing/', 'events.rs',
     'internal/route_state/', 'internal/runtime.rs', 'internal/runtime/main_session.rs',
     'internal/runtime/bearer.rs', 'internal/runtime/school_gate.rs', 'internal/runtime/request_batch.rs',
     'ports/reqwest_transport.rs', 'upstream/mod.rs', 'upstream/interactive_auth.rs',
     'facade/auth.rs', 'facade/auth/', 'facade/interactive_auth/', 'facade/required_recovery/',
-    'facade/routing.rs', 'facade/routing/', 'facade/write/', 'facade/read/write_readback.rs',
+    'facade/routing.rs', 'facade/routing/', 'facade/write/', 'facade/command_executor.rs',
     'facade/agenda_sync/remote.rs',
 ))
 FFI = (
-    BRIDGE_SRC + 'api/', BRIDGE_SRC + 'api.rs', BRIDGE_SRC + 'lib.rs', BRIDGE_SRC + 'android_tls.rs',
+    BRIDGE_SRC,
     'packages/ubaa_bindings/lib/ubaa_bindings.dart', 'packages/ubaa_bindings/lib/src/',
     'packages/ubaa_bindings/cargokit/',
     *(f'packages/ubaa_bindings/{platform}/' for platform in ('android', 'ios', 'macos', 'linux', 'windows', 'ohos')),
@@ -195,35 +198,41 @@ FFI = (
 HIGH_RISK = (
     *PROTOCOL, *SECURE_STORAGE, *FFI,
     *(CORE + path for path in (
-        'error/', 'cache/files.rs', 'cache/mod.rs', 'cache/store.rs', 'cache/store/', 'cache/profile/mod.rs',
+        'error/', 'repository/', 'cache/files.rs', 'cache/mod.rs', 'cache/store.rs', 'cache/store/', 'cache/profile/mod.rs',
         'internal/sqlite.rs', 'agenda/operations.rs', 'agenda/sqlite.rs', 'agenda/store.rs', 'agenda/sync/',
         'app_service/privacy.rs', 'app_service/queue.rs', 'app_service/sqlite.rs', 'app_service/upload.rs',
         'ports/reqwest_object.rs', 'features/libbook/service.rs', 'features/libbook/crypto.rs',
         'facade/mod.rs', 'facade/client.rs', 'facade/client/app_service.rs', 'facade/client/observation.rs',
         'facade/client/readonly.rs', 'facade/client/operation_control.rs',
         'facade/offline.rs', 'facade/offline/grade_baseline.rs', 'facade/offline/refresh.rs',
-        'facade/shared_account/', 'facade/agenda_sync/', 'facade/schedule_import/mod.rs',
+        'facade/shared_account/', 'facade/agenda_sync/',
         'facade/academic_cache.rs', 'facade/bykc_cache.rs', 'facade/cgyy_cache.rs',
-        'facade/evaluation_cache.rs', 'facade/home_cache.rs', 'facade/libbook_cache.rs',
+        'facade/home_cache.rs', 'facade/libbook_cache.rs',
         'facade/ygdk_cache.rs', 'facade/profile_cache/', 'facade/campus/cache.rs',
-        'facade/evaluation_cache/', 'facade/home_cache/', 'facade/ygdk_cache/',
+        'facade/home_cache/', 'facade/ygdk_cache/',
         'facade/sensitive/', 'facade/diagnostic.rs', 'facade/diagnostic/cgyy.rs', 'facade/diagnostic/evaluation.rs',
-        'facade/judge_scan/routing.rs', 'facade/judge_refresh/recovery.rs', 'facade/cloud_print/mod.rs',
+        'facade/cloud_print/mod.rs',
         'facade/bhpan/mod.rs', 'facade/bhpan/state.rs', 'facade/bhpan/write.rs', 'facade/bhpan/object_upload.rs',
         'facade/bhpan/upload.rs', 'facade/bhpan/versions.rs', 'facade/bhpan/download_file.rs',
     )),
     *(APP_LIB + path for path in (
-        'bridge/auth/', 'bridge/write/', 'bridge/cache/account.dart', 'controller/recovery/',
-        'controller/session/', 'controller/reads/session.dart', 'controller/write/', 'write/',
-        'contracts/interactive_auth.dart', 'contracts/recovery.dart', 'contracts/session_recovery.dart',
-        'services/session_recovery.dart',
+        'session/', 'store/',
+        'bridge/live_bridge_adapter.dart', 'bridge/live_bridge_reads.dart',
+        'bridge/live_bridge_dynamic_reads.dart', 'bridge/live_bridge_writes.dart',
+        'bridge/live_bridge_interactive_login.dart',
+        'bridge/agenda/live_agenda_backend.dart', 'services/command/runtime.dart', 'write/',
     )),
+    *(HOST_LIB + path for path in (
+        'session_bindings.dart', 'local_data.dart',
+        'coordinators/login_presenter.dart', 'coordinators/schedule_widgets.dart',
+    )),
+    PLATFORM_LIB + 'src/infrastructure/network_monitor.dart',
     'packages/ubaa_ui/lib/src/write', 'packages/ubaa_ui/lib/src/app/shell_write.dart',
     'packages/ubaa_ui/lib/src/app/cache_settings.dart',
     'crates/ubaa_command/src/execute/', 'crates/ubaa_command/src/backend/',
     'crates/ubaa_command/src/command/', 'crates/ubaa_command/src/runtime/', 'crates/ubaa_command/src/agenda/',
     'crates/ubaa_command/src/io/input.rs', 'crates/ubaa_command/src/routing.rs',
-    'tools/core_live/src/', 'scripts/live/', 'scripts/check/sensitive', 'scripts/lib/sensitive',
+    'tools/core_live/src/', 'scripts/live/', 'scripts/check/sensitive.py', 'scripts/check/sensitive.sh',
     'scripts/lib/environment.py', 'scripts/lib/live-features.sh', 'scripts/release/macos-entitlements.sh',
     'scripts/release/platforms/apple_signing.py', 'scripts/release/platforms/ohos_signing.mjs',
     'Cargo.lock', 'pubspec.lock', 'rust-toolchain.toml', 'packages/ubaa_bindings/flutter_rust_bridge.yaml',
@@ -357,14 +366,14 @@ def rust_test_input(path):
 
 
 def generated_binding_input(path):
-    return path.startswith('packages/ubaa_bindings/lib/src/rust/')
+    return path == BRIDGE_GENERATED or path.startswith('packages/ubaa_bindings/lib/src/rust/')
 
 
 def codegen_input(root, path, previous, full):
     filename = Path(path).name
     if path.startswith(BRIDGE_SRC + 'api/') and not rust_test_input(path):
         return True
-    if path in {BRIDGE_SRC + name for name in ('api.rs', 'lib.rs', 'frb_generated.rs')}:
+    if path in {BRIDGE_SRC + name for name in ('api.rs', 'lib.rs')}:
         return True
     if generated_binding_input(path):
         return True
@@ -376,7 +385,16 @@ def codegen_input(root, path, previous, full):
 
 def feature_protocol_input(path):
     return (path.startswith(CORE + 'features/') and not rust_test_input(path)
-            and Path(path).name in {'auth.rs', 'write.rs', 'upload.rs'})
+            and (Path(path).name in {'auth.rs', 'write.rs', 'upload.rs'}
+                 or path == CORE + 'features/cgyy/hangzhou_write.rs'))
+
+
+def ux_fixture_paths(root):
+    # 真 FFI 场景用 readFixtureText 直接引用夹具路径。
+    ux = root / PACKAGES['ubaa_flutter'] / 'test_ux'
+    literal = re.compile(r'''\breadFixtureText\(\s*['\"]([^'\"]+)['\"]''')
+    return {f'fixtures/{fixture}' for source in ux.rglob('*.dart')
+            for fixture in literal.findall(source.read_text(encoding='utf-8'))}
 
 
 def platform_security_input(path):
@@ -453,6 +471,8 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
     maintenance = any(maintenance_input(path) for path in active_paths)
     full = mode == 'full'
     codegen = False
+    fixture_paths = {path for path in active_paths if path.startswith('fixtures/')}
+    ux_e2e = bool(fixture_paths and fixture_paths & ux_fixture_paths(root))
     protocol = any(feature_protocol_input(path) or path.startswith(PROTOCOL) for path in active_paths)
     host_platform = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, 'linux')
     notes = set()
@@ -477,8 +497,12 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             production.add('ubaa_bindings')
         elif owner:
             relative = path[len(PACKAGES[owner]) + 1:]
-            if relative.startswith(('test/', 'integration_test/')):
+            if relative.startswith(('test/', 'integration_test/', 'test_ux/')):
                 selected.add(owner)
+                if relative.startswith('test_ux/') or relative in {
+                    'test/ux/all_screens_ux_invariants_test.dart', 'test/ux/ux_invariants.dart',
+                }:
+                    ux_e2e = True
                 if relative.startswith('integration_test/'):
                     native_checks.add(('ci', host_platform))
                     risk_paths.add(path)
@@ -548,14 +572,14 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             'app_service': checks['app_service'] or full,
             'app_service_content': checks['app_service_content'] or full,
             'packages': [name for name in PACKAGES if name in selected],
-            'extra': ([CODEGEN] if codegen or full else []) + ([['npm', 'run', 'docs:build']] if site else []),
+            'extra': ([CODEGEN] if codegen or full else [])
+                     + ([['just', 'ux-e2e']] if ux_e2e or full else [])
+                     + ([['npm', 'run', 'docs:build']] if site else []),
             'notes': sorted(notes)}
 
 
-def commands(plan, *, compare_commits=False):
+def commands(plan):
     result = [['just', 'check-sensitive'], ['git', 'diff', '--check']]
-    if compare_commits and not (plan['scripts'] or plan['full']):
-        result.append(['just', 'test-diff-check'])
     if plan['app_service_content']:
         result.append(['just', 'app-service-content-check'])
     if plan['app_service']:
@@ -622,7 +646,7 @@ def main():
     plan = select_checks(ROOT, paths, args.mode, previous_reader(ROOT, args.base),
                          deleted_or_renamed=removed)
     level = 'full' if plan['full'] else 'L1+' if plan['risk'] else 'L1'
-    checks = commands(plan, compare_commits=bool(base))
+    checks = commands(plan)
     print(json.dumps({'级别': level, '改动': paths, '命令': checks, '专项说明': plan['notes']},
                      ensure_ascii=False, indent=2), flush=True)
     if args.run:

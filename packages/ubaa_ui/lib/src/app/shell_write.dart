@@ -1,51 +1,57 @@
 part of 'shell.dart';
 
 extension UbaaShellWriteActions on _UbaaMainShellState {
+  /// 宿主作用域提供的杭州预约能力接到本主壳的直接写入管线。
+  HangzhouCgyyWriteCallbacks? get _hangzhouCgyyWrite {
+    final callbacks = _hasWriteCommands
+        ? widget.details.cgyyAccess.hangzhou
+        : null;
+    if (!identical(_lastHangzhouCallbacks, callbacks)) {
+      _lastHangzhouCallbacks = callbacks;
+      _hangzhouCallbacks = callbacks?.callbacks(_runDirectWrite);
+    }
+    return _hangzhouCallbacks;
+  }
+
   BykcAgendaContext? get _bykcAgendaContext =>
-      widget.agenda.service == null && widget.agenda.failure == null
+      widget.details.agenda.service == null &&
+          widget.details.agenda.failure == null
       ? null
       : BykcAgendaContext(
-          access: widget.agenda,
-          route: agendaRoute(
-            widget.routePolicy,
-            widget.activeRoutes,
-            schoolRoute: widget.agendaSchoolRoute,
+          access: widget.details.agenda,
+          route: ConnectionMode.direct,
+          epoch: (
+            _contentEpoch,
+            widget.cache.readCacheEpoch,
+            widget.reads.agendaEpoch,
           ),
-          epoch: (_contentEpoch, widget.readCacheEpoch, widget.agendaEpoch),
         );
 
-  Future<WriteOutcome?> _runBhpanWrite(
+  Future<ActionResult?> _runBhpanWrite(
     BhpanMutation request, [
     BhpanWriteStyle style = const BhpanWriteStyle(),
   ]) async {
-    final run = widget.onRunWritePrepare,
-        confirm = widget.onConfirmWrite,
-        cancel = widget.onCancelWrite,
-        service = widget.bhpanService;
-    if (run == null ||
-        confirm == null ||
-        cancel == null ||
+    final execute = widget.write.onBhpanWrite;
+    final service = widget.files.bhpanService;
+    if (!_hasWriteCommands ||
+        execute == null ||
         service == null ||
-        _writeBusy)
+        _writeBusy) {
       return null;
-    final generation = _accountGeneration, policy = widget.routePolicy;
+    }
+    final generation = _accountGeneration;
     _setDirectWriteActive(WriteOperation.bhpan);
     try {
       return await runBhpanWriteFlow(
         context: context,
         request: request,
         style: style,
-        service: service,
         generation: _bhpanModalScope,
-        run: run,
-        confirm: confirm,
-        cancel: cancel,
-        state: () => widget.writeState,
+        execute: execute,
         isCurrent: () =>
             mounted &&
             generation == _accountGeneration &&
-            policy == widget.routePolicy &&
-            identical(service, widget.bhpanService) &&
+            identical(service, widget.files.bhpanService) &&
             _utilityPage == '云盘',
       );
     } finally {
@@ -53,42 +59,27 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     }
   }
 
-  bool get _hasWriteCommands =>
-      widget.onRunWritePrepare != null &&
-      widget.onCancelWrite != null &&
-      widget.onConfirmWrite != null;
+  bool get _hasWriteCommands => widget.write.enabled;
 
   bool get _hasYgdkSubmissionCapabilities =>
       _hasWriteCommands &&
-      widget.ygdkAccess.prepareSubmit != null &&
-      widget.ygdkAccess.pickPhoto != null &&
-      widget.ygdkAccess.refreshAfterWrite != null &&
-      widget.onCommitWrite != null &&
-      widget.onDiscardWriteIntent != null;
+      widget.details.ygdkAccess.submit != null &&
+      widget.details.ygdkAccess.pickPhoto != null;
 
-  bool get _writeBusy =>
-      _directWriteActive != null ||
-      _bykcWriteActive != null ||
-      widget.writeState.isSubmitting ||
-      widget.writeState.intent != null;
+  bool get _writeBusy => _directWriteActive != null || _bykcWriteActive != null;
 
   Future<void> _startBykcWrite(WriteOperation operation, int courseId) async {
-    final run = widget.onRunWritePrepare;
-    final prepare = widget.onPrepareBykcWrite;
-    final confirm = widget.onConfirmWrite;
-    if (_bykcWriteActive != null ||
-        widget.writeState.isSubmitting ||
-        widget.writeState.intent != null ||
+    final action = widget.details.onBykcCourseAction;
+    if (_writeBusy ||
         !_hasWriteCommands ||
-        run == null ||
-        prepare == null ||
-        confirm == null ||
+        action == null ||
         courseId <= 0 ||
         !const {
           WriteOperation.bykcSelectCourse,
           WriteOperation.bykcDeselectCourse,
-        }.contains(operation))
+        }.contains(operation)) {
       return;
+    }
     if (operation == WriteOperation.bykcDeselectCourse &&
         !await uiConfirmIrreversible(
           context,
@@ -96,77 +87,51 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
           message: '退选后名额可能被他人选走，无法保证再次选上。',
           action: '确认退选',
           danger: true,
-        ))
+        )) {
       return;
+    }
     if (!mounted || _writeBusy) return;
     final generation = _accountGeneration;
-    final policy = widget.routePolicy;
     final page = _readPageKeys[FeatureId.bykc]?.currentState;
     var attempted = false;
-    WriteOutcome? outcome;
+    ActionResult? result;
     String? failure;
     Object? failureDetails;
-    WriteIntent? intent;
     _setBykcWriteActive((operation, courseId));
     page?.beginBykcCourseWrite();
     try {
-      intent = await run(
-        () => prepare(operation, courseId),
-        expectedOperation: operation,
-      );
-      if (!mounted ||
-          generation != _accountGeneration ||
-          policy != widget.routePolicy ||
-          intent == null)
-        return;
       attempted = true;
-      outcome = await confirm();
+      result = await action(operation, courseId);
     } on Object catch (error) {
       if (mounted && generation == _accountGeneration) {
-        failure = attempted ? '结果未确认，请刷新后查看，勿重复提交' : '提交失败，请刷新后重试';
+        failure = UbaaFeedback.writeFailure(error, '提交失败，请刷新后重试', attempted);
         failureDetails = error;
       }
     } finally {
-      // 过期或失效的准备结果不能在直接操作结束后变成意外确认页。
-      if (mounted &&
-          generation == _accountGeneration &&
-          policy == widget.routePolicy &&
-          intent != null &&
-          (outcome == null ||
-              widget.writeState.intent?.intentId == intent.intentId) &&
-          !widget.writeState.isSubmitting) {
-        await _cancelWrite();
-      }
       try {
-        if (mounted &&
-            generation == _accountGeneration &&
-            policy == widget.routePolicy) {
+        if (mounted && generation == _accountGeneration) {
           final refreshed = await page?.finishBykcCourseWrite(
-            refresh: attempted,
+            refresh: attempted && (result?.success ?? false),
           );
-          if (!mounted ||
-              generation != _accountGeneration ||
-              policy != widget.routePolicy)
-            return;
-          if (failure != null) {
-            UbaaFeedback.showWarning(context, failure, failureDetails);
-          } else if (outcome != null) {
-            final success =
-                outcome.result?.success == true &&
-                outcome.result?.outcomeUnknown != true;
-            final label = operation == WriteOperation.bykcSelectCourse
-                ? '选课'
-                : '退选';
-            UbaaFeedback.show(
-              context,
-              success
-                  ? (refreshed == true ? '$label成功' : '$label成功，列表暂未更新')
-                  : outcome.message,
-              error: outcome.error ?? outcome.resultError,
-              kind: success && refreshed == true
-                  ? UbaaFeedbackKind.success
-                  : UbaaFeedbackKind.warning,
-            );
+          if (mounted && generation == _accountGeneration) {
+            if (failure != null) {
+              UbaaFeedback.showWarning(context, failure, failureDetails);
+            } else if (result != null) {
+              final label = operation == WriteOperation.bykcSelectCourse
+                  ? '选课'
+                  : '退选';
+              UbaaFeedback.show(
+                context,
+                result.success
+                    ? (refreshed == true ? '$label成功' : '$label成功，列表暂未更新')
+                    : result.message,
+                kind: result.success && refreshed == true
+                    ? UbaaFeedbackKind.success
+                    : result.success
+                    ? UbaaFeedbackKind.warning
+                    : UbaaFeedbackKind.error,
+              );
+            }
           }
         }
       } on Object {
@@ -184,202 +149,172 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startBykcSignWrite(BykcSignAction action) async {
-    final prepare = widget.onPrepareBykcSignWrite;
-    if (prepare == null) return;
+    final execute = widget.details.onBykcSign;
+    if (execute == null) return;
     await _runDirectWrite(
-      prepare: () => prepare(action),
+      action: () => execute(action),
       failureMessage: action.kind == BykcSignKind.signOut
           ? '下课失败，请刷新后重试'
           : '提交失败，请刷新后重试',
-      expectedOperation: action.operation,
+      operation: action.operation,
     );
   }
 
   Future<void> _startCgyyCancelWrite(CgyyCancelAction action) async {
-    final prepare = widget.cgyyAccess.prepareCancel;
-    if (prepare == null || _writeBusy) return;
-    if (!await uiConfirmCancelReservation(
-      context,
-      title: '取消这条研讨室预约？',
-      message: '取消后时段可能被他人预约，无法恢复。',
-    ))
-      return;
+    final execute = widget.details.cgyyAccess.cancel;
+    if (execute == null || _writeBusy) return;
     await _runDirectWrite(
-      prepare: () => prepare(action),
+      action: () => execute(action),
       failureMessage: '取消失败，请刷新后重试',
-      expectedOperation: action.operation,
+      operation: action.operation,
+      confirmFirst: () => uiConfirmCancelReservation(
+        context,
+        title: '取消这条研讨室预约？',
+        message: '取消后时段可能被他人预约，无法恢复。',
+      ),
     );
   }
 
   Future<void> _startLibbookReserveWrite(LibbookReserveAction action) async {
-    final prepare = widget.libbookAccess.prepareReserve;
-    if (prepare == null) return;
+    final execute = widget.loans.libbookAccess.reserve;
+    if (execute == null) return;
     await _runDirectWrite(
-      prepare: () => prepare(action),
+      action: () => execute(action),
       failureMessage: '预约失败，请刷新后重试',
-      expectedOperation: action.operation,
+      operation: action.operation,
     );
   }
 
   Future<void> _startLibbookCancelWrite(LibbookCancelAction action) async {
-    final prepare = widget.libbookAccess.prepareCancel;
-    if (prepare == null || _writeBusy) return;
-    if (!await uiConfirmCancelReservation(
-      context,
-      title: '取消这个座位预约？',
-      message: '取消后座位可能被他人预约，无法恢复。',
-    ))
-      return;
+    final execute = widget.loans.libbookAccess.cancel;
+    if (execute == null || _writeBusy) return;
     await _runDirectWrite(
-      prepare: () => prepare(action),
+      action: () => execute(action),
       failureMessage: '取消失败，请刷新后重试',
-      expectedOperation: action.operation,
+      operation: action.operation,
+      confirmFirst: () => uiConfirmCancelReservation(
+        context,
+        title: '取消这个座位预约？',
+        message: '取消后座位可能被他人预约，无法恢复。',
+      ),
     );
   }
 
-  /// 确认后提交单本续借；页面只消费返回的意图原路线核对结果。
-  Future<WriteOutcome?> _startLibraryLoanRenewWrite(String loanId) {
-    final prepare = widget.onPrepareLibraryLoanRenewWrite;
-    if (prepare == null) return Future.value();
+  Future<ActionResult?> _startLibraryLoanRenewWrite(
+    LibraryLoanRenewRequest request,
+  ) {
+    final execute = widget.loans.onLibraryLoanRenew;
+    if (execute == null) return Future.value();
     return _runDirectWrite(
-      prepare: () => prepare(loanId),
+      action: () => execute(request),
       failureMessage: '续借失败，请刷新后重试',
-      expectedOperation: WriteOperation.libraryLoanRenew,
+      operation: WriteOperation.libraryLoanRenew,
       confirmFirst: () => uiConfirmIrreversible(
         context,
         title: '续借这本书？',
         message: '续借会更新应还日期，并消耗一次续借机会。',
         action: '确认续借',
       ),
-      showOutcome: false,
+      showResult: false,
     );
   }
 
   Future<void> _startEvaluation(List<EvaluationSubmitTarget> targets) async {
-    final prepare = widget.evaluationAccess.prepareWrite;
-    if (prepare == null || targets.isEmpty || _writeBusy) return;
-    if (!await uiConfirmIrreversible(
-      context,
-      title: targets.length == 1 ? '提交评教？' : '提交 ${targets.length} 门课程的评教？',
-      message: '评教提交后不可修改。',
-      action: '确认提交',
-    ))
-      return;
+    final execute = widget.details.evaluationAccess.submit;
+    if (execute == null || targets.isEmpty || _writeBusy) return;
     await _runDirectWrite(
-      prepare: () => prepare(targets),
+      action: () => execute(targets),
       failureMessage: '评教失败，请刷新后重试',
-      expectedOperation: WriteOperation.evaluationSubmitCourses,
+      operation: WriteOperation.evaluationSubmitCourses,
+      confirmFirst: () => uiConfirmIrreversible(
+        context,
+        title: targets.length == 1 ? '提交评教？' : '提交 ${targets.length} 门课程的评教？',
+        message: '评教提交后不可修改。',
+        action: '确认提交',
+      ),
     );
   }
 
   Future<void> _startYgdkSubmitWrite(YgdkSubmitInput input) async {
-    final prepare = widget.ygdkAccess.prepareSubmit;
-    if (!_hasYgdkSubmissionCapabilities || prepare == null) return;
+    final execute = widget.details.ygdkAccess.submit;
+    if (!_hasYgdkSubmissionCapabilities || execute == null) return;
     await _runDirectWrite(
-      prepare: () => prepare(input),
+      action: () => execute(input),
       failureMessage: '打卡失败，请重试',
-      expectedOperation: WriteOperation.ygdkSubmit,
+      operation: WriteOperation.ygdkSubmit,
     );
   }
 
   Future<void> _startSpocSubmitWrite(SpocSubmitInput input) async {
-    final prepare = widget.assignmentAccess.prepare;
-    if (!_hasWriteCommands || prepare == null) return;
+    final execute = widget.details.assignmentAccess.submit;
+    if (!_hasWriteCommands || execute == null) return;
     await _runDirectWrite(
-      prepare: () => prepare(input.action, input.file.path),
+      action: () => execute(input.action, input.file.path, input.file.name),
       failureMessage: '作业提交失败，请重试',
-      expectedOperation: WriteOperation.spocSubmitAssignment,
+      operation: WriteOperation.spocSubmitAssignment,
     );
   }
 
   Future<void> _startCgyySubmitWrite(CgyySubmitInput input) async {
-    final prepare = widget.cgyyAccess.prepareSubmit;
-    if (prepare == null) return;
+    final execute = widget.details.cgyyAccess.submit;
+    if (execute == null) return;
     await _runDirectWrite(
-      prepare: () => prepare(input),
+      action: () => execute(input),
       failureMessage: '预约失败，请重试',
-      expectedOperation: WriteOperation.cgyySubmitReservation,
+      operation: WriteOperation.cgyySubmitReservation,
     );
   }
 
-  /// 一次点击完成写入：准备后立即提交，不再停留在确认页。
-  ///
-  /// 一次性意图、过期、冲突和结果不明不重放等保护仍由协调器与 Bridge 负责。
-  Future<WriteOutcome?> _runDirectWrite({
-    required Future<WriteIntent> Function() prepare,
+  /// 前端确认 + 直接提交 + 重入保护，不再使用两段式 Intent/Readback。
+  Future<ActionResult?> _runDirectWrite({
+    required Future<ActionResult> Function() action,
     required String failureMessage,
-    required WriteOperation expectedOperation,
+    required WriteOperation operation,
     Future<bool> Function()? confirmFirst,
-    bool showOutcome = true,
+    bool showResult = true,
   }) async {
-    final run = widget.onRunWritePrepare;
-    final confirm = widget.onConfirmWrite;
-    if (!_hasWriteCommands || run == null || confirm == null || _writeBusy) {
+    if (!_hasWriteCommands || _writeBusy) {
       return null;
     }
     final generation = _accountGeneration;
-    final policy = widget.routePolicy;
     if (confirmFirst != null) {
       if (!await confirmFirst() ||
           !mounted ||
           generation != _accountGeneration ||
-          policy != widget.routePolicy ||
           _writeBusy) {
         return null;
       }
     }
-    var attempted = false;
-    WriteIntent? intent;
-    WriteOutcome? outcome;
+    ActionResult? result;
     String? failure;
     Object? failureDetails;
-    _setDirectWriteActive(expectedOperation);
+    _setDirectWriteActive(operation);
     try {
-      intent = await run(prepare, expectedOperation: expectedOperation);
-      if (mounted &&
-          generation == _accountGeneration &&
-          policy == widget.routePolicy &&
-          intent != null) {
-        attempted = true;
-        outcome = await confirm();
-        if (outcome == null) failure = failureMessage;
-      }
+      result = await action();
     } on Object catch (error) {
-      failure = UbaaFeedback.writeFailure(error, failureMessage, attempted);
+      failure = error is UiError ? error.message : failureMessage;
       failureDetails = error;
     } finally {
-      // 过期等原因未被消费的意图立即释放，避免阻塞下一次操作。
-      if (mounted &&
-          generation == _accountGeneration &&
-          policy == widget.routePolicy &&
-          intent != null &&
-          (outcome == null ||
-              widget.writeState.intent?.intentId == intent.intentId) &&
-          !widget.writeState.isSubmitting) {
-        await _cancelWrite();
-      }
       if (mounted) _setDirectWriteActive(null);
     }
-    if (!mounted ||
-        generation != _accountGeneration ||
-        policy != widget.routePolicy)
+    if (!mounted || generation != _accountGeneration) {
       return null;
+    }
+    if (operation == WriteOperation.libraryLoanRenew &&
+        failureDetails is UiError &&
+        failureDetails.code == UbaaErrorCode.outcomeUnknown) {
+      throw failureDetails;
+    }
     if (failure != null) {
       UbaaFeedback.showWarning(context, failure, failureDetails);
-    } else if (outcome != null && showOutcome) {
-      UbaaFeedback.showOutcome(context, outcome);
+    } else if (result != null) {
+      if (showResult) {
+        UbaaFeedback.showActionResult(context, result);
+      }
+      if (result.success) {
+        await widget.write.onWriteCompleted?.call(operation);
+      }
     }
-    return outcome;
-  }
-
-  Future<void> _cancelWrite() async {
-    final cancel = widget.onCancelWrite;
-    if (cancel == null || widget.writeState.isSubmitting) return;
-    try {
-      await cancel();
-    } on Object catch (error) {
-      if (!mounted) return;
-      UbaaFeedback.showError(context, '操作失败，请重试', error);
-    }
+    return result;
   }
 }

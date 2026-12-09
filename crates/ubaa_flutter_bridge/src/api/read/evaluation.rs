@@ -22,6 +22,7 @@ pub(crate) fn map_evaluation(
         *target_counts.entry(target).or_insert(0_usize) += 1;
     }
     BridgeEvaluationCoursesResponse {
+        failed_scopes: response.failed_scopes,
         courses: response
             .courses
             .into_iter()

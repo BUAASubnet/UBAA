@@ -1,7 +1,11 @@
-//! 单次扫码准备材料，仅在 Core 内存中保留。
+//! 单次扫码准备材料（协议必需柄之一），仅在 Core 内存中保留；全部 `&self` 并发不阻塞全局读取。
+use std::sync::atomic::Ordering;
+
+use super::super::types::Operation;
 use super::super::{
     RouteResolution, Routed, RoutedError, RoutedResult, SharedAccountGuard, UbaaClient,
 };
+use crate::cache::CacheInvalidation;
 use crate::{domain::ReadonlyFeature, error::UbaaError, features::signin};
 
 /// 绑定准备时账号、认证代次及路线的单次扫码材料。丢弃即释放。
@@ -20,23 +24,28 @@ impl std::fmt::Debug for PreparedSigninScan {
 }
 
 impl UbaaClient {
-    /// 打开扫码界面前完成原生授权、业务登录和签名材料准备。
+    /// 打开扫码界面前完成原生授权、业务登录和签名材料准备（不阻塞全局只读请求）。
+    ///
     /// # Errors
-    /// 路线、账号或上游准备失败时不签发材料。
-    pub async fn prepare_signin_scan(&mut self) -> RoutedResult<PreparedSigninScan> {
+    /// 路线不可用、未认证或原生签名材料获取失败时返回错误。
+    pub async fn prepare_signin_scan(&self) -> RoutedResult<PreparedSigninScan> {
+        let route_generation = self.route_generation.load(Ordering::Acquire);
         let resolution = self
-            .resolve_write_route(ReadonlyFeature::Signin, None)
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
             .await?;
-        let ibuaa = self.ibuaa.clone();
-        let runtime = self.runtime_for(resolution.mode);
-        let result = signin::prepare_scan_signin(runtime, &ibuaa).await;
-        let authentication_generation = runtime.authentication_generation();
+        let ibuaa = std::sync::Arc::clone(&self.auth_tree.ibuaa);
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            signin::prepare_scan_signin(&mut self.runtime_for(resolution.mode), &ibuaa).await
+        );
+        let authentication_generation = self.state_for(resolution.mode).authentication_generation();
         let material = self.finish_routed(resolution, result)?.data;
         let prepared = PreparedSigninScan {
             material,
             resolution,
             authentication_generation,
-            route_generation: self.route_generation,
+            route_generation,
             account: self.shared_account_guard(),
         };
         Ok(Routed {
@@ -45,11 +54,12 @@ impl UbaaClient {
         })
     }
 
-    /// 消费本次准备材料，按原账号与路线提交一次；不重新取材料。
+    /// 消费本次准备材料，按原账号与路线提交一次；成功后推进 `SigninToday` 失效水位。
+    ///
     /// # Errors
-    /// 准备后的账号、认证或路线变化会阻止发送。发送后失败不重试。
+    /// 准备材料已过期、账号/路线变更、二维码无效或签到提交失败时返回错误。
     pub async fn commit_signin_scan(
-        &mut self,
+        &self,
         prepared: PreparedSigninScan,
         qr_content: &str,
     ) -> RoutedResult<crate::domain::SigninActionResult> {
@@ -63,7 +73,9 @@ impl UbaaClient {
             (Some(old), Some(current)) => old.same_scope(current),
             _ => false,
         };
-        if self.route_generation != prepared.route_generation || !same_account {
+        if self.route_generation.load(Ordering::Acquire) != prepared.route_generation
+            || !same_account
+        {
             return Err(invalid());
         }
         self.resolve_write_route(ReadonlyFeature::Signin, Some(resolution.mode))
@@ -72,12 +84,24 @@ impl UbaaClient {
             error,
             resolution: Some(resolution),
         })?;
-        let runtime = self.runtime_for(resolution.mode);
-        if runtime.authentication_generation() != prepared.authentication_generation {
-            return Err(invalid());
-        }
-        runtime.begin_non_idempotent_operation();
-        let result = signin::commit_scan_signin(runtime, prepared.material, &qr).await;
-        self.finish_routed_write(resolution, result)
+        self.execute_prepared_write(resolution, async move |runtime| {
+            if self.route_generation.load(Ordering::Acquire) != prepared.route_generation
+                || runtime.authentication_generation() != prepared.authentication_generation
+            {
+                return Err(invalid().error);
+            }
+            let result = signin::commit_scan_signin(runtime, prepared.material, &qr).await;
+            if result.is_ok() {
+                self.invalidate_after_write(
+                    resolution.mode,
+                    "signin",
+                    &[CacheInvalidation::signin_today()],
+                    &[],
+                    &["signin"],
+                );
+            }
+            result
+        })
+        .await
     }
 }

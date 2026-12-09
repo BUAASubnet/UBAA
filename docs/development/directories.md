@@ -15,18 +15,6 @@
 
 `just layout-check` 检查 Git 跟踪文件和非忽略的新文件所在目录。`just script-test` 验证规则，确保例外不会扩展到同级自有目录或资源目录中的任意子目录。构建缓存、临时目录、其他 worktree 和仓库外材料不在检查范围内。
 
-## 已迁移的旧目录
-
-以下目录在 2026-10-26 由连字符改为下划线：
-
-| 原目录 | 当前目录 |
-|---|---|
-| `apps/ubaa-cli` | `apps/ubaa_cli`（后已删除，命令功能移入 `crates/ubaa_command`） |
-| `crates/ubaa-core` | `crates/ubaa_core` |
-| `crates/ubaa-flutter-bridge` | `crates/ubaa_flutter_bridge` |
-| `crates/ubaa-test-support` | `crates/ubaa_test_support` |
-| `scripts/live/offline-startup` | `scripts/live/offline_startup` |
-
-Cargo 包名 `ubaa-core` 等保持原值。历史证据目录及其原始 JSON、哈希清单不改写。
+Cargo 包名（如 `ubaa-core`、`ubaa-command`）保持原值。历史证据目录及其原始 JSON、哈希清单不改写。
 
 较早的本地 checkout 如果 CocoaPods 仍使用旧构建脚本，在 `apps/ubaa_flutter/macos` 或 `apps/ubaa_flutter/ios` 执行 `pod install --no-repo-update`，然后重新构建。

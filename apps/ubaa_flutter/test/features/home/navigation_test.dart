@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../../support/home/backend.dart';
 import '../../support/home/scroll.dart';
@@ -15,6 +16,12 @@ void main() {
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
         backend: backend,
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'coursework-fixture',
+            username: 'coursework-fixture',
+          ),
+        ),
         credentialVault: MemoryCredentialVault(),
         reminderStore: await _enabledReminderStore(backend),
       ),
@@ -77,32 +84,23 @@ void main() {
     expect(find.text('合成下午课程'), findsOneWidget);
     expect(backend.commitCalls, 0);
   });
-  testWidgets('首页每日课程以在线目标打开二维码且不提交，阳光提醒可关闭', (tester) async {
+  testWidgets('首页阳光提醒可关闭且返回不增加额外查询', (tester) async {
     final backend = _PreviewBackend();
     await tester.pumpWidget(
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
         backend: backend,
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'coursework-fixture',
+            username: 'coursework-fixture',
+          ),
+        ),
         credentialVault: MemoryCredentialVault(),
         reminderStore: await _enabledReminderStore(backend),
       ),
     );
     await tester.pumpAndSettle();
-    await ensureHomeTodo(tester, find.byTooltip('上课二维码'));
-    await tester.tap(find.byTooltip('上课二维码'));
-    await tester.pumpAndSettle();
-    final qrPrompt = find.text('打开智慧教室扫码上课');
-    expect(qrPrompt, findsOneWidget);
-    expect(backend.signinQrTargets, ['signin-target']);
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
-    expect(backend.signinQrTargets, ['signin-target', 'signin-target']);
-    expect(backend.preparedSignin, isEmpty);
-    expect(backend.commitCalls, 0);
-    Navigator.of(tester.element(qrPrompt)).pop();
-    await tester.pumpAndSettle();
-    expect(find.text('合成上课待办'), findsOneWidget);
-    expect(find.widgetWithText(AppBar, '首页'), findsOneWidget);
     await ensureHomeTodo(tester, find.text('本周阳光打卡未达标'));
     await tester.tap(find.text('本周阳光打卡未达标'));
     await tester.pumpAndSettle();
@@ -135,10 +133,10 @@ Future<MemoryYgdkReminderStore> _enabledReminderStore(
   return store;
 }
 
-/// 固定预览顺序，分别验收首页的签到操作、提醒设置和作业详情。
+/// 固定预览顺序，分别验收首页的提醒设置和作业详情。
 class _PreviewBackend extends HomeBackend {
   @override
-  Future<HomeTodoProjection> projectHomeTodos(HomeTodoRequest request) async {
+  Future<List<HomeTodo>> projectHomeTodos(HomeTodoRequest request) async {
     final value = await super.projectHomeTodos(request);
     const preview = [
       FeatureId.signin,
@@ -146,10 +144,10 @@ class _PreviewBackend extends HomeBackend {
       FeatureId.spoc,
       FeatureId.bykc,
     ];
-    return HomeTodoProjection([
+    return [
       for (final feature in preview)
-        ...value.todos.where((t) => t.feature == feature),
-      ...value.todos.where((t) => !preview.contains(t.feature)),
-    ]);
+        ...value.where((t) => t.feature == feature),
+      ...value.where((t) => !preview.contains(t.feature)),
+    ];
   }
 }

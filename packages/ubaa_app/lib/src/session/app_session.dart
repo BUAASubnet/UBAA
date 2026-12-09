@@ -1,0 +1,676 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/shared_accounts.dart';
+
+import '../bridge/bridge_adapter.dart';
+import '../bridge/bridge_exceptions.dart';
+import '../bridge/contract_version.dart';
+import '../bridge/live_bridge_adapter.dart';
+import '../store/course_hub_store.dart';
+import '../store/resource_keys.dart';
+import '../store/resource_store.dart';
+import '../store/resource_store_helpers.dart';
+import 'account_lifecycle.dart';
+import 'account_scope_state.dart';
+import 'app_session_helpers.dart';
+import 'app_session_reads.dart';
+import 'app_session_writes.dart';
+import 'session_auth_coordinator.dart';
+
+/// 应用顶层会话协调器：持有最小核心信号量与唯一 [ResourceStore]。
+final class AppSession with AppSessionWrites, AppSessionReads {
+  AppSession({
+    required String configDir,
+    BridgeAdapter? bridge,
+    LocalAccountStore? localAccountStore,
+    CredentialVault? credentialVault,
+    Stream<bool>? networkChanges,
+    BridgeAppService? appService,
+    Duration dynamicEvictionDuration = ResourceStore.defaultEvictionDuration,
+    DateTime Function()? now,
+  }) : _configDir = configDir,
+       _bridge = bridge ?? const LiveBridgeAdapter(),
+       _localAccountStore = localAccountStore,
+       _credentialVault = credentialVault,
+       _networkChanges = networkChanges,
+       _appService = appService,
+       _store = ResourceStore(
+         dynamicEvictionDuration: dynamicEvictionDuration,
+         now: now ?? clock.now,
+       ) {
+    _store.onCoreDataUpdated = _onCoreDataUpdated;
+    _store.onUpdateRequired = reportSchoolError;
+    _store.onLoadCourseHub = ({required forceRefresh}) =>
+        _store.ensureCourseHubLoaded(
+          agendaService: _store.agendaService,
+          forceRefresh: forceRefresh,
+        );
+  }
+
+  final String _configDir;
+  final BridgeAdapter _bridge;
+  final LocalAccountStore? _localAccountStore;
+  final CredentialVault? _credentialVault;
+  final Stream<bool>? _networkChanges;
+  final BridgeAppService? _appService;
+  final ResourceStore _store;
+
+  final ValueNotifier<AppPhase> _phase = ValueNotifier<AppPhase>(
+    AppPhase.splash,
+  );
+  final ValueNotifier<UserSummary?> _user = ValueNotifier<UserSummary?>(null);
+  final ValueNotifier<bool> _offline = ValueNotifier<bool>(false);
+  final ValueNotifier<String?> _needsInteraction = ValueNotifier<String?>(null);
+  final ValueNotifier<UiError?> _error = ValueNotifier<UiError?>(null);
+  final ValueNotifier<AccountScope> _accountScope = ValueNotifier<AccountScope>(
+    AccountScope.initial,
+  );
+  final ValueNotifier<int> _mutationEpoch = ValueNotifier<int>(0);
+  final _featureMutations = <FeatureId, int>{};
+  final _scheduleImportProgress = ValueNotifier<ScheduleImportProgress?>(null);
+  late final _auth = SessionAuthCoordinator(
+    signals: (
+      phase: _phase,
+      error: _error,
+      needsInteraction: _needsInteraction,
+      user: _user,
+    ),
+    isDisposed: () => _disposed,
+    activeScope: () => _activeScope,
+    requireActiveClient: _requireActiveClient,
+    loginClient: () => _unauthenticatedClient,
+    setLoginClient: (client) => _unauthenticatedClient = client,
+    openClient: _openBridgeClient,
+    setAutoLoginEnabled: (enabled) => _autoLoginEnabled = enabled,
+    teardownActiveScope: _teardownActiveScope,
+    activateOpenedScope: _activateOpenedScope,
+    lifecycle: _lifecycle,
+    localAccountStore: _localAccountStore,
+    appService: _appService,
+    revalidateStaleVisible: _store.revalidateStaleVisible,
+  );
+
+  ValueListenable<AppPhase> get phase => _phase;
+  ValueListenable<UserSummary?> get user => _user;
+  ValueListenable<bool> get offline => _offline;
+  ValueListenable<String?> get needsInteraction => _needsInteraction;
+  ValueListenable<UiError?> get error => _error;
+  ValueListenable<AccountScope> get accountScope => _accountScope;
+  ValueListenable<int> get mutationEpochListenable => _mutationEpoch;
+  ValueListenable<LoginVerificationState?> get loginVerification =>
+      _auth.verification;
+  ResourceStore get store => _store;
+
+  AccountSessionScope? _activeScope;
+  BridgeSessionClient? _unauthenticatedClient;
+  StreamSubscription<bool>? _networkSubscription;
+  int _accountGeneration = 0;
+  bool _disposed = false;
+  bool _autoLoginEnabled = true;
+
+  bool get isDisposed => _disposed;
+  int get accountGeneration => _accountGeneration;
+  Map<FeatureId, int> get featureMutations =>
+      Map.unmodifiable(_featureMutations);
+  ValueListenable<ScheduleImportProgress?> get scheduleImportProgress =>
+      _scheduleImportProgress;
+
+  void clearScheduleImportProgress() => _scheduleImportProgress.value = null;
+
+  String? get localAccountId => _activeScope?.account.id;
+  String? get localAccountUsername => _activeScope?.account.username;
+  BridgeSessionClient? get activeClient =>
+      _activeScope?.client ?? _unauthenticatedClient;
+
+  void clearError() {
+    if (_disposed) return;
+    _error.value = null;
+  }
+
+  /// 冷启动引导：有本地可用账号与密钥时同步灌入 [BootstrapData] 后零帧切入主页；
+  /// 存储锁定或无账号时安全进入登录页。
+  Future<void> bootstrap({bool triggerStartupRevalidation = true}) async {
+    if (_disposed) return;
+    _phase.value = AppPhase.checkingSession;
+    _error.value = null;
+    _listenNetwork();
+
+    final accounts = _localAccountStore;
+    if (accounts != null) {
+      LocalAccountState? state;
+      try {
+        state = await accounts.read();
+      } on Object {
+        state = null;
+      }
+      if (_disposed) return;
+      final account = state?.account;
+      if (account != null && state!.canRestore) {
+        final opened = await _tryOpenSavedAccount(
+          accounts,
+          account,
+          triggerStartupRevalidation: triggerStartupRevalidation,
+        );
+        if (opened) return;
+      }
+    }
+    await _openLoginClient();
+  }
+
+  Future<bool> _tryOpenSavedAccount(
+    LocalAccountStore accounts,
+    LocalAccount account, {
+    required bool triggerStartupRevalidation,
+  }) async {
+    Uint8List? cacheKey;
+    try {
+      cacheKey = await accounts.cacheKey(account);
+      if (_disposed) return false;
+      final binding = await captureStoredAccount(accounts, account);
+      final result = _bridge.openAccount(
+        configDir: _configDir,
+        appService: _appService,
+        accountId: account.id,
+        expectedIdentity: account.username,
+        cacheKey: cacheKey,
+      );
+      if (!isCurrentBridgeContractVersion(result.client.contractVersion)) {
+        await result.client.dispose();
+        return false;
+      }
+      try {
+        await binding?.validate();
+        await bindSessionSharedAccountAndIbuaa(
+          client: result.client,
+          binding: binding,
+          username: account.username,
+          cacheKey: cacheKey,
+          appService: _appService,
+        );
+      } on Object {
+        await result.client.dispose();
+        rethrow;
+      }
+      final sharedSnapshot = binding?.snapshot;
+      if (_disposed) {
+        await result.client.dispose();
+        return false;
+      }
+      await _activateOpenedScope(
+        account: account,
+        client: result.client,
+        snapshot: result.snapshot,
+        triggerStartupRevalidation: triggerStartupRevalidation,
+        sharedSnapshot: sharedSnapshot,
+      );
+      return true;
+    } on Object {
+      // 安全存储锁定、密钥失效或库损坏时安全退回登录态，不崩溃。
+      return false;
+    } finally {
+      cacheKey?.fillRange(0, cacheKey.length, 0);
+    }
+  }
+
+  Future<void> _activateOpenedScope({
+    required LocalAccount account,
+    required BridgeSessionClient client,
+    required BootstrapData snapshot,
+    required bool triggerStartupRevalidation,
+    UserSummary? initialProfile,
+    LocalAccountSnapshot? sharedSnapshot,
+  }) async {
+    await _teardownActiveScope();
+    if (_disposed) {
+      await client.dispose();
+      return;
+    }
+    await _disposeUnauthenticatedClient();
+    final gen = ++_accountGeneration;
+    _store.attachClient(client, accountId: account.id);
+    _store.seedFromBootstrap(snapshot);
+    final mergedUser = _mergeUserSummary(
+      base:
+          snapshot.effectiveProfile ??
+          initialProfile ??
+          UserSummary(username: account.username),
+      override: initialProfile,
+      identity: snapshot.campusProfile,
+    );
+    if (mergedUser != null && !_store.campusProfile.value.hasData) {
+      _store.campusProfile.seed(
+        mergedUser,
+        updatedAt: snapshot.fetchedAt ?? DateTime.now(),
+        stale: true,
+      );
+    }
+    final scope = AccountSessionScope(
+      generation: gen,
+      account: account,
+      client: client,
+      store: _store,
+      autoLoginAllowed: _autoLoginEnabled,
+      sharedSnapshot: sharedSnapshot,
+    );
+    _activeScope = scope;
+    _user.value = mergedUser ?? UserSummary(username: account.username);
+    _needsInteraction.value = null;
+    _error.value = null;
+    scope.eventSubscription = client.subscribeEvents().listen(
+      (event) => unawaited(_handleBridgeEvent(scope, event)),
+      onError: (Object _) {},
+    );
+    await refreshAccountScope();
+    if (_disposed || scope.isDisposed || !identical(_activeScope, scope)) {
+      return;
+    }
+    _phase.value = AppPhase.home;
+    if (triggerStartupRevalidation) {
+      unawaited(_store.revalidateHomeOnStartup());
+    }
+  }
+
+  Future<void> refreshAccountScope() async {
+    final scope = _activeScope;
+    if (_disposed || scope == null || scope.isDisposed) return;
+    final gen = scope.generation;
+    try {
+      final value = await scope.client.accountScope();
+      if (_disposed || scope.isDisposed || gen != _accountGeneration) return;
+      _store.setAccountScope(value);
+      _accountScope.value = value;
+    } on Object {
+      // 账户范围获取失败时保留现有状态。
+    }
+  }
+
+  void reportSchoolError(UiError issue) {
+    if (!_disposed && issue.code == UbaaErrorCode.updateRequired)
+      _error.value = issue;
+  }
+
+  void _onCoreDataUpdated(CoreSlotId id, Object data) {
+    if (_disposed || _activeScope == null) return;
+    if (id == CoreSlotId.campusProfile && data is UserSummary) {
+      _user.value = _mergeUserSummary(base: _user.value, override: data);
+      unawaited(refreshAccountScope());
+    } else if (id == CoreSlotId.portalIdentity && data is PortalIdentity) {
+      _user.value = _mergeUserSummary(base: _user.value, identity: data);
+      unawaited(refreshAccountScope());
+    } else if (!homeAccountScopeResolved(_accountScope.value) &&
+        (id == CoreSlotId.scheduleToday ||
+            id == CoreSlotId.scheduleWeeks ||
+            id == CoreSlotId.scheduleTerms ||
+            id == CoreSlotId.exams ||
+            id == CoreSlotId.grades)) {
+      unawaited(refreshAccountScope());
+    }
+  }
+
+  UserSummary? _mergeUserSummary({
+    UserSummary? base,
+    UserSummary? override,
+    PortalIdentity? identity,
+  }) => mergeSessionUserSummary(
+    activeUsername: _activeScope?.account.username,
+    base: base,
+    override: override,
+    identity: identity,
+  );
+
+  Future<BridgeSessionClient> _openBridgeClient() =>
+      _bridge.open(configDir: _configDir, appService: _appService);
+
+  Future<void> _openLoginClient() async {
+    if (_disposed) return;
+    await _teardownActiveScope();
+    if (_disposed) return;
+    if (_unauthenticatedClient == null) {
+      final client = await _openBridgeClient();
+      if (_disposed) {
+        await client.dispose();
+        return;
+      }
+      if (!isCurrentBridgeContractVersion(client.contractVersion)) {
+        await client.dispose();
+        throw const InitializationException(
+          InitializationFailure.bridgeIncompatible,
+        );
+      }
+      _unauthenticatedClient = client;
+    }
+    _phase.value = AppPhase.login;
+  }
+
+  Future<void> login(
+    LoginInput input, {
+    bool triggerStartupRevalidation = true,
+  }) => _auth.login(
+    input,
+    triggerStartupRevalidation: triggerStartupRevalidation,
+  );
+
+  AccountLifecycle _lifecycle(BridgeSessionClient client) => AccountLifecycle(
+    directory: _configDir,
+    store: _localAccountStore,
+    vault: _credentialVault,
+    useNativeAgenda: client is LiveBridgeSessionClient,
+  );
+
+  void setLoginCaptchaAnswer(ConnectionMode route, String answer) =>
+      _auth.setLoginCaptchaAnswer(route, answer);
+
+  Future<void> refreshLoginCaptcha(ConnectionMode route) =>
+      _auth.refreshLoginCaptcha(route);
+
+  void cancelLoginCaptcha() => _auth.cancelLoginCaptcha();
+
+  Future<void> submitLoginCaptcha() => _auth.submitLoginCaptcha();
+
+  /// 显式登出并彻底销毁当前账号作用域与缓存槽位（零跨账号泄漏）。
+  Future<void> logout({bool clearAccount = false}) async {
+    if (_disposed) return;
+    cancelLoginCaptcha();
+    _accountGeneration++;
+    final scope = _activeScope;
+    _activeScope = null;
+
+    try {
+      _appService?.clearAccount();
+      if (scope != null) {
+        await scope.dispose(
+          beforeDisposeClient: () => _lifecycle(scope.client).logoutAccount(
+            account: scope.account,
+            snapshot: scope.sharedSnapshot,
+            clearAccount: clearAccount,
+            logout: (revoked) async {
+              final native =
+                  revoked == null || scope.client is! LiveBridgeSessionClient
+                  ? null
+                  : await captureNativeAccount(revoked);
+              try {
+                await scope.client.logout(sharedScope: native);
+              } finally {
+                native?.dispose();
+              }
+            },
+          ),
+        );
+      } else {
+        _store.resetAll();
+        _store.attachClient(null);
+      }
+    } finally {
+      _user.value = null;
+      _needsInteraction.value = null;
+      _error.value = null;
+      _accountScope.value = AccountScope.initial;
+      await _openLoginClient();
+    }
+  }
+
+  Future<void> _handleBridgeEvent(
+    AccountSessionScope scope,
+    AppBridgeEvent event,
+  ) async {
+    if (_disposed ||
+        scope.isDisposed ||
+        scope.generation != _accountGeneration) {
+      return;
+    }
+    switch (event) {
+      case ResourceNeedsRefreshEvent():
+        if (event.resource == 'evaluation')
+          markMutationCommitted(FeatureId.evaluation);
+        await _store.reconcileAfterWrite(
+          event.resource,
+          mutationSeq: event.mutationSeq,
+        );
+      case ResourceUpdatedEvent():
+        await _store.onResourceUpdated(
+          event.resource,
+          mutationSeq: event.mutationSeq,
+          batchFinal: event.batchFinal,
+          scopeKey: event.scopeKey,
+        );
+      case ScheduleImportProgressEvent():
+        _scheduleImportProgress.value = ScheduleImportProgress(
+          term: event.term,
+          completedWeeks: event.completedWeeks,
+          totalWeeks: event.totalWeeks,
+          finished: false,
+          route: null,
+        );
+      case RequestL0bCredentialEvent():
+        await _handleL0bCredentialRequest(scope, event.requestId);
+      case AuthNeedsInteractionEvent():
+        _needsInteraction.value = formatAuthInteractionReason(event.reason);
+      case SessionChangedEvent():
+        if (event.authenticated) {
+          _needsInteraction.value = null;
+        }
+      case AccountInvalidatedEvent():
+        await _handleAccountInvalidated(scope, event.reason);
+    }
+  }
+
+  Future<void> _handleL0bCredentialRequest(
+    AccountSessionScope scope,
+    String requestId,
+  ) => replyL0bCredentialRequest(
+    client: scope.client,
+    vault: _credentialVault,
+    expectedUsername: scope.account.username,
+    requestId: requestId,
+    autoLoginAllowed: scope.autoLoginAllowed,
+    isCurrent: () =>
+        !_disposed &&
+        !scope.isDisposed &&
+        scope.generation == _accountGeneration,
+  );
+
+  Future<void> _handleAccountInvalidated(
+    AccountSessionScope scope,
+    String reason,
+  ) async {
+    if (_disposed ||
+        scope.isDisposed ||
+        scope.generation != _accountGeneration) {
+      return;
+    }
+    cancelLoginCaptcha();
+    _accountGeneration++;
+    _activeScope = null;
+    _appService?.clearAccount();
+    await scope.dispose(disposeClient: true);
+    _user.value = null;
+    _accountScope.value = AccountScope.initial;
+    _needsInteraction.value = reason;
+    await _openLoginClient();
+  }
+
+  void _listenNetwork() {
+    _networkSubscription ??= _networkChanges?.listen(
+      onNetworkChanged,
+      onError: (Object _) {},
+    );
+  }
+
+  /// 断网 0ms 立即收敛至离线提示；恢复联网仅通知 Core 重置连接池并按 SWR 重验可见过期槽位。
+  void onNetworkChanged(bool online) {
+    if (_disposed) return;
+    _offline.value = !online;
+    if (!online) return;
+    final scope = _activeScope;
+    if (scope == null || scope.isDisposed) return;
+    scope.client.onNetworkChanged(online: true);
+    unawaited(_store.revalidateStaleVisible());
+  }
+
+  /// 前台恢复：先轻量比对 `control.mutation_seq` 同步 CLI 改动，再按 SWR `staleTime` 重验可见超期槽位。
+  Future<void> onForegroundResumed() async {
+    final scope = _activeScope;
+    if (_disposed || scope == null || scope.isDisposed) return;
+    if (_phase.value != AppPhase.home) return;
+    try {
+      await _store.syncMutationSeq();
+    } on Object {
+      // `AccountInvalidated` 事件或下次读取会处理失活态。
+    }
+    if (_disposed || scope.isDisposed || _offline.value) return;
+    await _store.revalidateStaleVisible();
+  }
+
+  /// 诊断排障：显式重置网络连接池与路由状态并重验当前可见槽位。
+  Future<void> resetNetworkRouting() async {
+    final client = activeClient;
+    if (_disposed || client == null) return;
+    await client.resetNetworkRouting();
+    if (_activeScope != null && !_activeScope!.isDisposed) {
+      await _store.revalidateStaleVisible();
+    }
+  }
+
+  Future<void> setCampusPreference(CampusPreference preference) async {
+    final scope = _activeScope;
+    if (_disposed || scope == null || scope.isDisposed) return;
+    final value = await scope.client.setCampusPreference(preference);
+    if (_disposed || scope.isDisposed) return;
+    _store.setAccountScope(value);
+    _accountScope.value = value;
+  }
+
+  /// 主页在位重认证：失败不退出主页、不销毁缓存，校验账号一致并支持验证码交互。
+  Future<void> reauthenticateInPlace(LoginInput input) =>
+      _auth.reauthenticateInPlace(input);
+
+  Future<SigninScanHandle> prepareSigninScan() {
+    final scope = _activeScope;
+    final client = _requireActiveClient();
+    return prepareSigninScanWithRecovery(
+      client: client,
+      vault: _credentialVault,
+      expectedUsername: scope?.account.username ?? '',
+      autoLoginAllowed: scope?.autoLoginAllowed ?? _autoLoginEnabled,
+    );
+  }
+
+  Future<bool> recoverAuthForAgendaSync() async {
+    final scope = _activeScope;
+    if (_disposed || scope == null || scope.isDisposed) return false;
+    try {
+      await _store.refreshCoreSlot(
+        CoreSlotId.campusProfile,
+        userInitiated: false,
+        forceRefresh: true,
+      );
+      return !_disposed &&
+          !scope.isDisposed &&
+          _store.campusProfile.value.issue == null;
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
+  BridgeSessionClient requireActiveWriteClient() => _requireActiveClient();
+
+  @override
+  ResourceStore get writeStore => _store;
+
+  @override
+  void markMutationCommitted(FeatureId? feature) {
+    if (_disposed || feature == null) return;
+    _featureMutations.update(feature, (epoch) => epoch + 1, ifAbsent: () => 1);
+    _mutationEpoch.value++;
+  }
+
+  Future<String> exportRawDiagnostics() async {
+    final client = activeClient;
+    if (client == null) return '{"enabled":false,"records":[]}';
+    return client.exportRawDiagnostics();
+  }
+
+  Future<CacheUsageSummary> cacheUsage() {
+    final client = activeClient;
+    if (_disposed || client == null) {
+      return Future<CacheUsageSummary>.value(emptyCacheUsageSummary);
+    }
+    return client.cacheUsage();
+  }
+
+  Future<CacheClearOutcome> clearBusinessCache() async {
+    final client = _requireActiveClient();
+    final outcome = await client.clearBusinessCache();
+    _store.clearBusinessSlots();
+    return outcome;
+  }
+
+  @override
+  AgendaBackend? get activeAgendaBackend => _activeScope?.client.agendaBackend;
+
+  BridgeSessionClient _requireActiveClient() {
+    final scope = _activeScope;
+    if (_disposed || scope == null || scope.isDisposed) {
+      throw const BackendException(
+        UbaaErrorCode.authenticationRequired,
+        clientDisposed: true,
+      );
+    }
+    return scope.client;
+  }
+
+  Future<void> _teardownActiveScope() async {
+    final scope = _activeScope;
+    _activeScope = null;
+    _featureMutations.clear();
+    _auth.invalidateAttempt(clearPending: false);
+    if (!_disposed) clearScheduleImportProgress();
+    if (scope != null) {
+      if (!_disposed) _auth.clearPendingVerification();
+      _accountGeneration++;
+      await scope.dispose(disposeClient: true);
+    } else {
+      _store.resetAll();
+      _store.attachClient(null);
+    }
+  }
+
+  Future<void> _disposeUnauthenticatedClient() async {
+    final client = _unauthenticatedClient;
+    _unauthenticatedClient = null;
+    if (client != null) {
+      try {
+        await client.dispose();
+      } on Object {}
+    }
+  }
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _accountGeneration++;
+    final netSub = _networkSubscription;
+    _networkSubscription = null;
+    if (netSub != null) {
+      await netSub.cancel();
+    }
+    await _teardownActiveScope();
+    await _disposeUnauthenticatedClient();
+    _auth.dispose();
+    _store.dispose();
+    _phase.dispose();
+    _user.dispose();
+    _offline.dispose();
+    _needsInteraction.dispose();
+    _error.dispose();
+    _accountScope.dispose();
+    _mutationEpoch.dispose();
+    _scheduleImportProgress.dispose();
+  }
+}

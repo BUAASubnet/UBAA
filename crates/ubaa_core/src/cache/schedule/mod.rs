@@ -1,7 +1,6 @@
 //! 完整导入单独保存；不能将零散周缓存拼接成学期覆盖证明。
 use super::{
-    CacheError, CachePayload, CacheQuery, CacheReadTicket, CacheRecord, CacheResult, CacheScope,
-    OfflineRepository, SharedReadRecovery,
+    CacheError, CachePayload, CacheQuery, CacheRecord, CacheResult, CacheScope, OfflineRepository,
 };
 use crate::domain::{ConnectionMode, Term, TodayClass, Week, WeeklySchedule};
 use chrono::{Datelike, NaiveDate};
@@ -279,35 +278,6 @@ pub(super) fn valid_collection(values: &[CachedSemesterSchedule]) -> bool {
         .all(|value| value.is_valid() && terms.insert(&value.term_code))
 }
 impl OfflineRepository {
-    /// 用所选学期的发布修订判断是否可以复用；其他学期更新集合不推进本学期修订。
-    pub(crate) fn recover_schedule_import(
-        &mut self,
-        ticket: &CacheReadTicket,
-        retry: bool,
-    ) -> CacheResult<SharedReadRecovery> {
-        let CacheQuery::ScheduleImport { term } = &ticket.scope.query else {
-            return Err(CacheError::InvalidInput);
-        };
-        self.recover_shared_read_with(
-            ticket,
-            retry,
-            &CacheQuery::ImportedSchedules,
-            |mut record| {
-                let CachePayload::ImportedSchedules(values) = &mut record.payload else {
-                    return Err(CacheError::Corrupt);
-                };
-                values.retain(|value| value.term_code == *term);
-                let Some(value) = values.first() else {
-                    return Ok(None);
-                };
-                record.revision = value
-                    .import_revision
-                    .unwrap_or_else(|| value.observation(&CacheQuery::ScheduleTerms).1);
-                record.fetched_at = value.fetched_at;
-                Ok(Some(record))
-            },
-        )
-    }
     /// 按明确学期/周次或日期投影；返回的时间仍属于原完整导入。
     ///
     /// # Errors
@@ -394,6 +364,7 @@ pub(crate) fn project_imported_schedule(
         last_attempt_succeeded: true,
         revision,
         completeness: record.completeness,
+        failed_subscopes: Vec::new(),
     }))
 }
 #[cfg(test)]

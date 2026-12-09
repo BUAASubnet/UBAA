@@ -39,14 +39,11 @@ void _registerResponsiveAccessibilityTests() {
           child: coordinatedShell(
             user: const UserSummary(username: 'student', displayName: '测试同学'),
             snapshots: snapshots,
-            routePolicy: RoutePolicy.auto,
-            activeRoutes: const <ConnectionMode>[ConnectionMode.direct],
             initialDestination: UiDestination.study,
             onRefresh: () async {},
             onRetryFeature: (_) async {},
             onLogout: () async {},
             onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
           ),
         ),
       ),
@@ -86,7 +83,10 @@ void _registerResponsiveAccessibilityTests() {
         const Offset(0, 2000),
       );
       await tester.pumpAndSettle();
-      await checkSemantics(destination.features);
+      await checkSemantics([
+        for (final feature in destination.features)
+          if (featureAudience(feature).matches(AccountScope.initial)) feature,
+      ]);
     }
     await openFeature(tester, FeatureId.schedule);
     await tester.pumpAndSettle();
@@ -175,13 +175,13 @@ void _registerLayoutMatrix() {
           if (destination == UiDestination.agenda) {
             final title = find.descendant(
               of: find.byType(AgendaView),
-              matching: find.text('日程'),
+              matching: find.byKey(const ValueKey('agenda-range-picker')),
             );
             expect(title.hitTestable(), findsOneWidget);
             final titleSemantics = tester
                 .getSemantics(title)
                 .getSemanticsData();
-            expect(titleSemantics.label.split('\n'), contains('日程'));
+            expect(titleSemantics.label, contains('日程'));
             expect(titleSemantics.flagsCollection.isHeader, isTrue);
             expect(
               tester.widget<AgendaView>(find.byType(AgendaView)).visible,

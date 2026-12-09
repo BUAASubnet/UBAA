@@ -23,4 +23,5 @@
     <string name="widget_week_next">下一周</string>
     <string name="widget_week_current">回到本周</string>
     <string name="widget_week_current_button">本周</string>
+    <string name="widget_week_empty">无课</string>
 </resources>

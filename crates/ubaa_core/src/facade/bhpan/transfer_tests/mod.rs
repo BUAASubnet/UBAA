@@ -181,11 +181,14 @@ impl Fixture {
         )
         .unwrap();
         client
-            .direct_runtime
+            .runtime_for(ConnectionMode::Direct)
             .refresh_authentication(&mut || {})
             .unwrap();
-        client.bhpan.binding = Some(client.bhpan_binding());
-        client.bhpan.token = Some(SecretValue::new("personal-fixture"));
+        {
+            let mut bhpan = client.lock_bhpan();
+            bhpan.binding = Some(client.bhpan_binding());
+            bhpan.token = Some(SecretValue::new("personal-fixture"));
+        }
         let parent = super::tests::item(&mut client, BhpanScope::Personal);
         Self {
             client,
@@ -194,6 +197,36 @@ impl Fixture {
             parent,
         }
     }
+    fn bind_cache_for_write_event(&self) -> (crate::events::CoreEventReceiver, u64) {
+        let repo = crate::cache::OfflineRepository::open(
+            &self.root,
+            "0123456789abcdef0123456789abcdef",
+            crate::cache::CacheKey::new([4; 32]),
+            crate::cache::CacheLimits::default(),
+        )
+        .unwrap();
+        self.client.bind_sqlite_repository(repo);
+        (
+            self.client.subscribe_events(),
+            self.client.check_mutation_seq().unwrap(),
+        )
+    }
+
+    fn assert_write_event(&self, mut events: crate::events::CoreEventReceiver, before: u64) {
+        let seq = self.client.check_mutation_seq().unwrap();
+        assert_eq!(seq, before + 1);
+        assert_eq!(
+            events.try_recv(),
+            Some(crate::events::CoreEvent::ResourceUpdated {
+                resource: "bhpan".into(),
+                scope_key: None,
+                mutation_seq: seq,
+                batch_final: true,
+            })
+        );
+        assert!(events.try_recv().is_none());
+    }
+
     fn source(&self, length: u64) -> PathBuf {
         let path = self.root.join("upload.fixture");
         std::fs::File::create(&path)
@@ -214,11 +247,12 @@ impl Fixture {
         );
     }
     fn file(&mut self, length: u64) -> BhpanItem {
-        let mut authority = self.client.bhpan.item(&self.parent.handle).unwrap();
+        let mut bhpan = self.client.lock_bhpan();
+        let mut authority = bhpan.item(&self.parent.handle).unwrap();
         authority.item.kind = BhpanItemKind::File;
         authority.item.bytes = Some(length);
         authority.item.id = "gns://fixture/file".into();
-        self.client.bhpan.publish(authority)
+        bhpan.publish(authority)
     }
     fn download_auth(&self, bytes: Vec<u8>) {
         self.transport.script.add(

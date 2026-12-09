@@ -136,7 +136,9 @@ extension LibbookReservationSchedule on LibbookReservationFlowState {
   bool _matchesScheduleQuery(FeatureQuery query) =>
       _selectedDay != null &&
       _selectedSlot != null &&
-      _seatDraft.hasSameParameters(query);
+      _seatDraft
+          .copyWith(fullRefresh: query.fullRefresh)
+          .hasSameParameters(query);
 
   void _chooseDay(String? day) {
     _change(() {

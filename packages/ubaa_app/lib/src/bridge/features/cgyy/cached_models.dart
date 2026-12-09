@@ -10,36 +10,6 @@ bool bridgeIsCgyyCacheQuery(FeatureId feature, FeatureQuery query) =>
       FeatureQueryView.cgyyOrderDetail,
     }.contains(query.view);
 
-BridgeCgyySlotStatus _cachedCgyySlotStatus(BridgeCachedCgyySlotStatus v) =>
-    BridgeCgyySlotStatus(
-      timeId: v.timeId,
-      reservationStatus: v.reservationStatus,
-      reservationEligibility: BridgeActionEligibility.unknown,
-      reservationTarget: null,
-      startDate: v.startDate,
-      endDate: v.endDate,
-    );
-
-BridgeCgyySpaceAvailability _cachedCgyySpaceAvailability(
-  BridgeCachedCgyySpaceAvailability v,
-) => BridgeCgyySpaceAvailability(
-  spaceId: v.spaceId,
-  spaceName: v.spaceName,
-  venueSiteId: v.venueSiteId,
-  venueSpaceGroupId: v.venueSpaceGroupId,
-  slots: v.slots.map(_cachedCgyySlotStatus).toList(),
-);
-
-BridgeCgyyDayInfo bridgeCachedCgyyDayInfo(BridgeCachedCgyyDayInfo v) =>
-    BridgeCgyyDayInfo(
-      venueSiteId: v.venueSiteId,
-      reservationDate: v.reservationDate,
-      availableDates: v.availableDates,
-      timeSlots: v.timeSlots,
-      spaces: v.spaces.map(_cachedCgyySpaceAvailability).toList(),
-      reservationTotalNum: v.reservationTotalNum,
-    );
-
 BridgeCgyyOrder bridgeCachedCgyyOrder(BridgeCachedCgyyOrder v) =>
     BridgeCgyyOrder(
       id: v.id,
@@ -64,6 +34,7 @@ BridgeCgyyOrder bridgeCachedCgyyOrder(BridgeCachedCgyyOrder v) =>
 
 BridgeCgyyOrdersPage bridgeCachedCgyyOrdersPage(BridgeCachedCgyyOrdersPage v) =>
     BridgeCgyyOrdersPage(
+      complete: true,
       content: v.content.map(bridgeCachedCgyyOrder).toList(),
       totalElements: v.totalElements,
       totalPages: v.totalPages,

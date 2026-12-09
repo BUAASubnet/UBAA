@@ -115,7 +115,7 @@ class _AboutViewState extends State<AboutView> {
         Card(
           child: Column(
             children: [
-              for (final (i, link) in AppLink.values.indexed) ...[
+              for (final (i, link) in AppLink.aboutLinks.indexed) ...[
                 if (i > 0) const Divider(height: 1),
                 ListTile(
                   enabled: !opening,

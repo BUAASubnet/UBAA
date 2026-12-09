@@ -265,7 +265,7 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
   Widget build(BuildContext context) {
     final session = _session;
     return Scaffold(
-      appBar: AppBar(title: const Text('导出 PPT')),
+      appBar: AppBar(titleSpacing: 4, title: const Text('导出 PPT')),
       body: _body(context, session),
       bottomNavigationBar: session == null
           ? null

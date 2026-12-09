@@ -1,7 +1,5 @@
 //! 独立本地缓存出口与明确绑定账号的在线读取，不持本地事务等待网络。
-use super::{
-    RoutedError, UbaaClient, WriteReadbackHint, WriteReadbackOperation, WriteReadbackTicket,
-};
+use super::{RoutedError, UbaaClient};
 use crate::cache::{
     CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery,
     CacheReadTicket, CacheRecord, CacheResult, CacheScope, OfflineRepository,
@@ -54,9 +52,9 @@ pub(crate) fn begin_refresh(
 pub struct OfflineCache {
     repository: Arc<Mutex<Option<OfflineRepository>>>,
     calendar_refresh_lock: Arc<tokio::sync::Mutex<()>>,
-    expected_identity: Arc<str>,
+    pub(super) expected_identity: Arc<str>,
     account_alias: Arc<str>,
-    guard: Option<super::SharedAccountGuard>,
+    pub(super) guard: Option<super::SharedAccountGuard>,
 }
 impl OfflineCache {
     /// 在固定共享身份的短提交边界内打开缓存。
@@ -439,47 +437,41 @@ impl OfflineCache {
             .map_err(|_| CacheError::Unavailable)?;
         operation(repository.as_mut().ok_or(CacheError::Superseded)?)
     }
-    pub(super) fn fail_scan(&self, parent: &CacheReadTicket, child: Option<&CacheReadTicket>) {
-        let now = chrono::Utc::now().timestamp();
-        let _ = self.repository(|repository| {
-            if let Some(child) = child {
-                let _ = repository.record_failure_guarded(child, parent, now);
-            }
-            repository.record_failure(parent, now)
-        });
-    }
     pub(super) fn matches(&self, profile: &UserProfile) -> bool {
-        [profile.username.as_deref(), profile.school_id.as_deref()]
-            .into_iter()
-            .flatten()
-            .any(|value| value.trim() == self.expected_identity.as_ref())
-    }
-    pub(super) fn validate_read(&self, ticket: &CacheReadTicket) -> CacheResult<()> {
-        self.repository(|repository| repository.validate_read(ticket))
+        profile.matches_account(&self.expected_identity)
     }
     pub(super) fn begin(&self, scope: CacheScope) -> CacheResult<CacheReadTicket> {
         self.repository(|repository| repository.begin_read(scope))
     }
-    pub(super) fn publish(
-        &self,
-        ticket: &CacheReadTicket,
-        payload: CachePayload,
-        now: i64,
-    ) -> CacheResult<()> {
-        self.repository(|repository| {
-            repository
-                .publish(ticket, payload, now, CacheCompleteness::Complete)
-                .map(|_| ())
-        })
-    }
     pub(super) fn failure(&self, ticket: &CacheReadTicket, now: i64) {
         let _ = self.repository(|repository| repository.record_failure(ticket, now));
+    }
+
+    /// 读取完整导入中的精确学期、周次或日期。
+    ///
+    /// # Errors
+    /// 账号不可用、范围无效或缓存损坏时返回缓存错误。
+    pub fn read_imported_schedule(
+        &self,
+        route: ConnectionMode,
+        query: CacheQuery,
+    ) -> CacheResult<Option<crate::cache::CacheRecord>> {
+        self.repository(|repo| {
+            repo.read_imported_schedule(route, query, chrono::Utc::now().timestamp())
+        })
     }
 
     #[cfg(test)]
     pub(crate) fn decrypt_count(&self) -> usize {
         self.repository(|repository| Ok(repository.decrypt_count()))
             .unwrap_or(0)
+    }
+
+    pub(crate) fn attach_to_repository(&self, target: &crate::repository::Repository) {
+        target.attach_shared_sqlite(
+            Arc::clone(&self.repository),
+            Some(Arc::clone(&self.expected_identity)),
+        );
     }
 }
 
@@ -507,55 +499,12 @@ pub enum OfflineReadError {
 }
 
 impl UbaaClient {
-    /// 保存希冀聚合摘要；包含过期项与默认筛选使用不同的持久范围。
-    ///
-    /// # Errors
-    /// 原聚合错误、身份不符或已关闭的本机账号会阻止本次替换。
-    pub async fn refresh_cached_judge(
-        &mut self,
-        cache: &OfflineCache,
-        include_expired: bool,
-    ) -> Result<OfflineRefresh<Vec<crate::domain::JudgeAssignmentSummary>>, OfflineReadError> {
-        let mut refresh = self
-            .prepare_cached_refresh(
-                cache,
-                ReadonlyFeature::Judge,
-                CacheQuery::JudgeSummaries { include_expired },
-            )
-            .await?;
-        let resolution = refresh.resolution;
-        let (resolution, read) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            crate::features::judge::get_assignments(
-                self.runtime_for(resolution.mode),
-                include_expired,
-            )
-            .await
-        );
-        let data = refresh
-            .read_result_async(self.finish_routed(resolution, read))
-            .await?;
-        refresh
-            .finish_shared_async(
-                data,
-                true,
-                |data| CachePayload::JudgeSummaries(data.clone()),
-                |payload| match payload {
-                    CachePayload::JudgeSummaries(items) => Ok(items),
-                    _ => Err(CacheError::Corrupt),
-                },
-            )
-            .await
-            .map(|value| value.result)
-    }
-
     /// 保存今日课表；同一次捕获的日期同时用于精确请求和缓存键。
     ///
     /// # Errors
     /// 原读取错误、账号不匹配或本机账号已关闭时返回明确分类。
     pub async fn refresh_cached_today(
-        &mut self,
+        &self,
         cache: &OfflineCache,
     ) -> Result<OfflineRefresh<Vec<TodayClass>>, OfflineReadError> {
         let campus_date = crate::time::shanghai_date(std::time::SystemTime::now());
@@ -572,8 +521,9 @@ impl UbaaClient {
         let (resolution, read) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
+            owner = refresh.school_id.as_str(),
             crate::features::schedule::get_today_for_date(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 &campus_date,
             )
             .await
@@ -593,41 +543,5 @@ impl UbaaClient {
             )
             .await
             .map(|value| value.result)
-    }
-}
-
-impl OfflineCache {
-    /// 为显式提交保存可供重启核对的线索。
-    ///
-    /// # Errors
-    /// 不可用的账号/仓库、容量和生命周期错误分别返回。
-    pub fn begin_write_readback(
-        &self,
-        operation: WriteReadbackOperation,
-        route: ConnectionMode,
-        started_at: i64,
-    ) -> CacheResult<WriteReadbackTicket> {
-        self.repository(|repo| repo.begin_write_readback(operation, route, started_at))
-    }
-    /// 已得到确定结果时，只移除本轮提示，不更改学校结果。
-    ///
-    /// # Errors
-    /// 旧票据或本地故障保留原提示，不能自动再次提交。
-    pub fn finish_write_readback(&self, ticket: &WriteReadbackTicket) -> CacheResult<()> {
-        self.repository(|repo| repo.finish_write_readback(ticket))
-    }
-    /// 仅读取当前本地账号的核对线索，不取得网络客户端锁。
-    ///
-    /// # Errors
-    /// 账号关闭、损坏或不可用返回稳定缓存错误。
-    pub fn write_readback_hints(&self) -> CacheResult<Vec<WriteReadbackHint>> {
-        self.repository(super::OfflineRepository::write_readback_hints)
-    }
-    /// 用户核对后移除一条本地提示，不推断业务是否成功。
-    ///
-    /// # Errors
-    /// 标识、生命周期或本地事务失败不能显示已移除。
-    pub fn dismiss_write_readback(&self, id: &str) -> CacheResult<()> {
-        self.repository(|repo| repo.dismiss_write_readback(id))
     }
 }

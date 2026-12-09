@@ -6,6 +6,7 @@ import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../../support/bykc/backend.dart';
 
@@ -75,9 +76,12 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, '合成已选课 1'));
     backend.emptyNext = true;
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.onFeatureQuery!(
+    await shell.reads.onFeatureQuery!(
       FeatureId.bykc,
-      const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
+      const FeatureQuery(
+        view: FeatureQueryView.bykcChosenCourses,
+        fullRefresh: true,
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('退选'), findsNothing);
@@ -99,6 +103,12 @@ Future<BoyaBackend> _open(WidgetTester tester, {bool chosen = true}) async {
       preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
       credentialVault: MemoryCredentialVault(),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(
+          id: 'synthetic',
+          username: 'synthetic',
+        ),
+      ),
       initialDestination: UiDestination.study,
     ),
   );

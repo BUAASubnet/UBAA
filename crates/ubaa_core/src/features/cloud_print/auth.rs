@@ -31,6 +31,7 @@ async fn check(runtime: &mut ClientRuntime) -> Result<()> {
     if account.is_none()
         || runtime
             .account_name()
+            .as_deref()
             .is_some_and(|expected| Some(expected) != account)
     {
         return Err(authentication_required());

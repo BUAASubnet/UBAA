@@ -32,23 +32,6 @@ final class CgyyPurposePresentation extends FeaturePresentation {
   final bool isStaticFallback;
 }
 
-/// 上一次研讨室预约填写内容，仅作表单默认值，不含时段与学校写入资格。
-final class CgyyReservationDefaults {
-  const CgyyReservationDefaults({
-    this.phone = '',
-    this.theme = '',
-    this.purposeType,
-    this.joinerNum = '',
-    this.activityContent = '',
-    this.joiners = '',
-    this.isPhilosophySocialSciences = false,
-    this.isOffSchoolJoiner = false,
-  });
-  final String phone, theme, joinerNum, activityContent, joiners;
-  final int? purposeType;
-  final bool isPhilosophySocialSciences, isOffSchoolJoiner;
-}
-
 final class CgyyDayPresentation extends FeaturePresentation {
   const CgyyDayPresentation({
     required this.venueSiteId,
@@ -66,29 +49,6 @@ final class CgyyDayPresentation extends FeaturePresentation {
   final int? reservationTotalNum;
 }
 
-final class CgyyTimePresentation {
-  const CgyyTimePresentation({
-    required this.id,
-    required this.beginTime,
-    required this.endTime,
-    required this.label,
-  });
-  final int id;
-  final String beginTime, endTime, label;
-}
-
-final class CgyySpacePresentation {
-  const CgyySpacePresentation({
-    required this.spaceId,
-    required this.spaceName,
-    required this.venueSiteId,
-    this.venueSpaceGroupId,
-  });
-  final int spaceId, venueSiteId;
-  final String spaceName;
-  final int? venueSpaceGroupId;
-}
-
 /// 仅描述读取到的时段；可点击预约必须另取独立typed action。
 final class CgyySlotPresentation extends FeaturePresentation {
   const CgyySlotPresentation({
@@ -104,11 +64,19 @@ final class CgyySlotPresentation extends FeaturePresentation {
     this.timeLabel,
     this.startDate,
     this.endDate,
+    this.adminRemark,
+    this.alreadyNum,
   });
   final int venueSiteId, spaceId, timeId;
   final String reservationDate, spaceName;
   final int? venueSpaceGroupId, reservationStatus;
   final String? beginTime, endTime, timeLabel, startDate, endDate;
+
+  /// 场馆管理员占用说明（如“教学使用”），只用于展示。
+  final String? adminRemark;
+
+  /// 已约人数；与日表 `reservationTotalNum` 一起显示“已约/总数”。
+  final int? alreadyNum;
 }
 
 final class CgyyOrderPresentation extends FeaturePresentation {

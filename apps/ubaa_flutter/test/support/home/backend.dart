@@ -8,20 +8,67 @@ import '../assignments/backend.dart';
 import 'package:ubaa_test_support/home_todos.dart';
 
 /// 首页七来源合成数据，所有时间围绕本次运行；绝不使用学校账号或网络。
-class HomeBackend extends CourseworkBackend
-    implements HomeTodoBackend, SigninQrBackend {
+class HomeBackend extends CourseworkBackend {
   final signinQrTargets = <String>[];
 
-  @override
   Future<SigninQr> fetchSigninQr(String courseId, Duration offset) async {
     signinQrTargets.add(courseId);
     return const SigninQr(content: '合成二维码', timestamp: 0);
   }
 
   @override
-  Future<HomeTodoProjection> projectHomeTodos(HomeTodoRequest request) async {
+  Future<List<HomeTodo>> projectHomeTodoList() async {
+    FeatureSnapshot snap(
+      FeatureId feature, [
+      FeatureQuery query = const FeatureQuery(),
+    ]) {
+      final res = data(feature, query);
+      return FeatureSnapshot(
+        feature: feature,
+        status: res.isEmpty
+            ? FeatureLoadStatus.empty
+            : FeatureLoadStatus.success,
+        summary: res.summary,
+        overview: res.overview,
+        details: res.details,
+        resolvedRoute: res.resolvedRoute,
+      );
+    }
+
+    final request = HomeTodoRequest(
+      snapshots: {
+        FeatureId.schedule: snap(FeatureId.schedule),
+        FeatureId.spoc: snap(FeatureId.spoc),
+        FeatureId.judge: snap(FeatureId.judge),
+        FeatureId.bykc: snap(
+          FeatureId.bykc,
+          const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
+        ),
+        FeatureId.cgyy: snap(
+          FeatureId.cgyy,
+          const FeatureQuery(view: FeatureQueryView.cgyyOrders),
+        ),
+        FeatureId.signin: snap(FeatureId.signin),
+        FeatureId.ygdk: snap(FeatureId.ygdk),
+        FeatureId.exam: snap(FeatureId.exam),
+      },
+      now: DateTime.now(),
+      currentWeek: const WeekPresentation(
+        requestTerm: 'synthetic-term',
+        responseTerm: 'synthetic-term',
+        number: 12,
+        current: true,
+        startDate: '2026-03-23',
+        endDate: '2026-03-29',
+      ),
+      reminder: const YgdkReminderSettings(enabled: true),
+    );
+    return projectHomeTodos(request);
+  }
+
+  Future<List<HomeTodo>> projectHomeTodos(HomeTodoRequest request) async {
     final projected = await homeTodoFixture(request);
-    return HomeTodoProjection([
+    return [
       ...projected.todos,
       if (request.currentWeek != null && request.reminder.enabled)
         HomeTodo(
@@ -37,7 +84,7 @@ class HomeBackend extends CourseworkBackend
             query: FeatureQuery(),
           ),
         ),
-    ]);
+    ];
   }
 
   HomeBackend({super.state}) {

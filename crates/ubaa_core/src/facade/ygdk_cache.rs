@@ -53,7 +53,7 @@ impl UbaaClient {
     /// # Errors
     /// 原学校错误和账号/退出/替代屏障保持；仅存储失败可降级在线。
     pub async fn refresh_cached_ygdk_records(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         page: i32,
         size: i32,
@@ -67,7 +67,7 @@ impl UbaaClient {
     /// # Errors
     /// 不匹配在对应业务读取前返回 Superseded；不改路由配置或旧固定路线接口。
     pub async fn refresh_cached_ygdk_records_for_overview(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         route: ConnectionMode,
         classify_id: i32,
@@ -82,7 +82,7 @@ impl UbaaClient {
     }
 
     async fn ygdk_records_session(
-        &mut self,
+        &self,
         expected: Option<ConnectionMode>,
     ) -> Result<super::Routed<super::AuthStatus>, OfflineReadError> {
         let resolution = self
@@ -98,7 +98,7 @@ impl UbaaClient {
     }
 
     async fn refresh_ygdk_records_scoped(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         page: i32,
         size: i32,
@@ -288,7 +288,7 @@ fn publish(
                 CacheCompleteness::Partial
             },
         )?;
-        repository.publish(
+        let _ = repository.publish(
             parent,
             CachePayload::YgdkRecordsSelection(selection.clone()),
             fetched_at,

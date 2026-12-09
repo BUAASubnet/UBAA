@@ -1,7 +1,7 @@
 //! 学业只读缓存复用既有协议，持久范围不由宿主序列化任意正文。
 use super::{
     CachePayload, CacheQuery, CacheScope, ConnectionMode, OfflineCache, OfflineReadError,
-    OfflineRefresh, ReadonlyFeature, RouteResolution, Routed, UbaaClient,
+    OfflineRefresh, ReadonlyFeature, UbaaClient,
 };
 use crate::runtime::ClientRuntime;
 
@@ -84,7 +84,7 @@ impl UbaaClient {
     /// # Errors
     /// 参数、身份、认证或学校读取失败保持原边界；账号退出和代次改变仍使票据失效。
     pub async fn refresh_cached_academic(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         query: AcademicQuery,
     ) -> Result<OfflineRefresh<CachePayload>, OfflineReadError> {
@@ -101,46 +101,11 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            query.read(self.runtime_for(resolution.mode)).await
+            owner = refresh.school_id.as_str(),
+            query.read(&mut self.runtime_for(resolution.mode)).await
         );
         let data = refresh
             .read_result_async(self.finish_routed(resolution, result))
-            .await?;
-        refresh
-            .finish_shared_async(data, true, Clone::clone, Ok)
-            .await
-            .map(|value| value.result)
-    }
-
-    // 校历补齐沿已核验的路线读取，教务失败由调用方降级处理。
-    pub(super) async fn refresh_cached_academic_silently(
-        &mut self,
-        cache: &OfflineCache,
-        resolution: RouteResolution,
-        query: AcademicQuery,
-    ) -> Result<OfflineRefresh<CachePayload>, OfflineReadError> {
-        let mut refresh =
-            Self::prepare_resolved_cached_refresh_async(cache, resolution, query.cache_query())
-                .await?;
-        let network = self.network_control();
-        let result = network
-            .run_read(
-                resolution.mode,
-                false,
-                Box::pin(query.read(self.runtime_for(resolution.mode))),
-            )
-            .await;
-        self.invalidate_recovery_on_error(&result);
-        super::operation_control::check().map_err(|error| {
-            OfflineReadError::Read(super::routing::routed_error(error, resolution))
-        })?;
-        self.guard_latest_routed().map_err(OfflineReadError::Read)?;
-        let data = refresh
-            .read_result_async(
-                result
-                    .map(|data| Routed { data, resolution })
-                    .map_err(|error| super::routing::routed_error(error, resolution)),
-            )
             .await?;
         refresh
             .finish_shared_async(data, true, Clone::clone, Ok)

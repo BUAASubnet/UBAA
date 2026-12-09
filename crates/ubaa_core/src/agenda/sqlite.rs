@@ -35,6 +35,7 @@ pub(super) fn open(
     if !created {
         // 先用只读连接检查，旧版、未知版及损坏库不执行配置、建表或写入。
         let mut check = crate::internal::sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        check.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;")?;
         let tx = check.transaction_with_behavior(TransactionBehavior::Deferred)?;
         let data = load_existing(&tx, account)?;
         let result: String = tx
@@ -50,6 +51,8 @@ pub(super) fn open(
         }
     }
     let mut db = crate::internal::sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    // 不改变已有库的 journal_mode；这些设置只作用于当前连接，且必须在查表或迁移前生效。
+    crate::internal::sqlite::configure_private_store(&db)?;
     let data = if created {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch("CREATE TABLE agenda_meta(id INTEGER PRIMARY KEY CHECK(id=1),schema_version INTEGER NOT NULL,account_alias TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)));
@@ -87,8 +90,10 @@ pub(super) fn open(
             Some(load(&tx, account)?)
         } else if version == SCHEMA {
             verify_meta(&tx, account, SCHEMA)?;
-            if let (Some((prev_counter, data)), Some(now_counter)) =
-                (checked, file_change_counter(&path))
+            let journal_mode: String = tx.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+            if !journal_mode.eq_ignore_ascii_case("wal")
+                && let (Some((prev_counter, data)), Some(now_counter)) =
+                    (checked, file_change_counter(&path))
                 && prev_counter == now_counter
             {
                 Some(data)
@@ -102,8 +107,6 @@ pub(super) fn open(
         tx.commit()?;
         data.map(|data| (data_version, data))
     };
-    // 不改变已有库的 journal_mode；这些设置只作用于当前连接。
-    crate::internal::sqlite::configure_private_store(&db)?;
     Ok((db, data))
 }
 

@@ -388,6 +388,30 @@ mod contract {
     }
 
     #[test]
+    fn 研讨室部分场地与缺统计订单保留观测缺失() {
+        let (sites, complete) = super::super::parser::parse_sites_observed(
+            r#"{"code":200,"data":[null,{"siteName":"合成场地"},{"id":101}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            sites.iter().map(|site| site.id).collect::<Vec<_>>(),
+            [0, 101]
+        );
+        assert!(!complete);
+
+        let now = "2026-09-21T12:00:00".parse().unwrap();
+        let (page, observed) = super::super::parser::parse_orders_for_cache(
+            r#"{"code":200,"data":{"content":[{"id":9}],"totalElements":1,"number":0,"size":20}}"#,
+            now,
+            0,
+            20,
+        )
+        .unwrap();
+        assert_eq!(page.content[0].id, 9);
+        assert!(!observed && !page.complete);
+    }
+
+    #[test]
     fn 旧版场馆包装会展开场馆下的站点列表() {
         let body = r#"{"code":200,"data":[{"id":9,"venueName":"沙河研讨室","campusName":"沙河校区","siteList":[{"id":"101","siteName":"一层"}]}]}"#;
         let sites = parse_sites(body).unwrap();
@@ -436,6 +460,40 @@ mod contract {
                 .collect::<Vec<_>>(),
             vec![101, 242]
         );
+    }
+
+    #[test]
+    fn 杭州按人数预约的时段约满后不可预约() {
+        let body = r#"{
+            "code":200,
+            "data":{
+                "reservationTotalNum":200,
+                "spaceTimeInfo":[
+                    {"id":101,"beginTime":"08:00","endTime":"10:00"},
+                    {"id":242,"beginTime":"10:00","endTime":"13:00"}
+                ],
+                "reservationDateSpaceInfo":{
+                    "2026-03-29":[
+                        {"id":6,"spaceName":"合成中心","venueSiteId":4,"venueSpaceGroupId":null,
+                         "101":{"reservationStatus":1,"alreadyNum":200,"tradeNo":null,"orderId":null,"takeUp":false},
+                         "242":{"reservationStatus":1,"alreadyNum":75,"tradeNo":null,"orderId":null,"takeUp":false}}
+                    ]
+                }
+            }
+        }"#;
+        let mut info = parse_day_context(body, 4, "2026-03-29").unwrap().info;
+        super::super::parser::hangzhou_apply_capacity(&mut info);
+        let slots = &info.spaces[0].slots;
+        assert_eq!(
+            slots[0].reservation_eligibility,
+            crate::domain::ActionEligibility::Denied
+        );
+        assert!(slots[0].reservation_target.is_none());
+        assert_eq!(
+            slots[1].reservation_eligibility,
+            crate::domain::ActionEligibility::Allowed
+        );
+        assert_eq!(slots[1].already_num, Some(75));
     }
 
     #[test]

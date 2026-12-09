@@ -14,6 +14,7 @@ class UiPageTransition extends StatefulWidget {
     required this.child,
     this.lane,
     this.onBack,
+    this.active = true,
   });
 
   /// 当前页面的标识；同级切换（底栏分类）传相同的值，不播放过渡。
@@ -25,6 +26,9 @@ class UiPageTransition extends StatefulWidget {
   /// [order] 所属的序列（如视图类型、学期）；换了序列的两个位置不比较前后。
   final Object? lane;
   final VoidCallback? onBack;
+
+  /// 离屏保活页面重新激活时置为 true，避免跨失活期重设深度后播放反向过渡。
+  final bool active;
   final Widget child;
 
   @override
@@ -73,7 +77,9 @@ class _UiPageTransitionState extends State<UiPageTransition>
     if (oldWidget.pageKey != widget.pageKey) {
       _settle.stop();
       _drag.value = 0;
-      if (MediaQuery.disableAnimationsOf(context)) {
+      if (!oldWidget.active ||
+          !widget.active ||
+          MediaQuery.disableAnimationsOf(context)) {
         _enter.value = 1;
         return;
       }
@@ -177,6 +183,8 @@ class UiSecondaryRouteLayer extends StatefulWidget {
     this.persistentActive = false,
     this.resetEpoch = 0,
     this.onBack,
+    this.canBackListenable,
+    this.canBack,
   });
 
   final Widget root;
@@ -186,6 +194,8 @@ class UiSecondaryRouteLayer extends StatefulWidget {
   final bool persistentActive;
   final int resetEpoch;
   final VoidCallback? onBack;
+  final Listenable? canBackListenable;
+  final bool Function()? canBack;
 
   /// 二级页推入动画进行中返回 true，供重型列表避开转场首帧后再完成构建。
   static bool isRouteEnteringOf(BuildContext context) =>
@@ -208,26 +218,42 @@ class _UiRouteTransitionScope extends InheritedWidget {
 }
 
 class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const _edge = 24.0;
   static const _parallax = 24.0;
 
-  late final AnimationController _controller = AnimationController(
+  late final AnimationController _ephemeralController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 200),
     reverseDuration: const Duration(milliseconds: 200),
-    value: _hasTarget(widget) ? 1 : 0,
+    value: widget.secondary != null ? 1 : 0,
   );
-  late final CurvedAnimation _curve = CurvedAnimation(
-    parent: _controller,
+  late final CurvedAnimation _ephemeralCurve = CurvedAnimation(
+    parent: _ephemeralController,
     curve: Curves.easeOutCubic,
     reverseCurve: Curves.easeInCubic,
   );
+  late final AnimationController _persistentController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+    reverseDuration: const Duration(milliseconds: 200),
+    value: widget.persistentActive ? 1 : 0,
+  );
+  late final CurvedAnimation _persistentCurve = CurvedAnimation(
+    parent: _persistentController,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
+  late final Listenable _mergedAnimation = Listenable.merge([
+    _ephemeralController,
+    _persistentController,
+  ]);
 
   Widget? _shownSecondary;
   Object? _shownKey;
   bool _showingPersistent = false;
   bool _dragging = false;
+  AnimationController? _draggingController;
 
   static bool _hasTarget(UiSecondaryRouteLayer w) =>
       w.persistentActive || w.secondary != null;
@@ -236,21 +262,131 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
   void initState() {
     super.initState();
     _showingPersistent = widget.persistentActive;
-    _shownSecondary = widget.persistentActive ? null : widget.secondary;
-    _shownKey = widget.persistentActive ? null : widget.secondaryKey;
-    _controller.addStatusListener(_handleStatus);
+    _shownSecondary = widget.secondary;
+    _shownKey = widget.secondary == null ? null : widget.secondaryKey;
+    _ephemeralController.addStatusListener(_handleEphemeralStatus);
+    _persistentController.addStatusListener(_handlePersistentStatus);
   }
 
-  void _handleStatus(AnimationStatus status) {
+  void _handleEphemeralStatus(AnimationStatus status) {
     if (status == AnimationStatus.dismissed &&
-        !_hasTarget(widget) &&
-        (_shownSecondary != null || _showingPersistent) &&
+        widget.secondary == null &&
+        _shownSecondary != null &&
         mounted) {
       setState(() {
         _shownSecondary = null;
         _shownKey = null;
-        _showingPersistent = false;
       });
+    }
+  }
+
+  void _handlePersistentStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed &&
+        !widget.persistentActive &&
+        _showingPersistent &&
+        mounted) {
+      setState(() => _showingPersistent = false);
+    }
+  }
+
+  void _resetLayerState() {
+    _dragging = false;
+    _draggingController = null;
+    _showingPersistent = widget.persistentActive;
+    _shownSecondary = widget.secondary;
+    _shownKey = widget.secondary == null ? null : widget.secondaryKey;
+    _ephemeralController.value = widget.secondary != null ? 1 : 0;
+    _persistentController.value = widget.persistentActive ? 1 : 0;
+  }
+
+  void _updatePersistentActive(
+    UiSecondaryRouteLayer oldWidget,
+    bool disableAnim,
+  ) {
+    if (widget.secondary != null) {
+      _shownSecondary = widget.secondary;
+      _shownKey = widget.secondaryKey;
+      _ephemeralController.value = 1;
+    } else {
+      _shownSecondary = null;
+      _shownKey = null;
+      _ephemeralController.value = 0;
+    }
+    _showingPersistent = true;
+    if (!oldWidget.persistentActive) {
+      if (disableAnim) {
+        _persistentController.value = 1;
+      } else {
+        _persistentController.forward(from: 0);
+      }
+    } else if (!_dragging && _persistentController.value < 1) {
+      _persistentController.forward();
+    }
+  }
+
+  void _updateEphemeralActive(
+    UiSecondaryRouteLayer oldWidget,
+    bool disableAnim,
+  ) {
+    final sameEphemeral =
+        _shownSecondary != null && widget.secondaryKey == _shownKey;
+    if (sameEphemeral) {
+      _shownSecondary = widget.secondary;
+      if (!_dragging && _ephemeralController.value < 1) {
+        _ephemeralController.forward();
+      }
+      if (oldWidget.persistentActive || _showingPersistent) {
+        if (disableAnim) {
+          _persistentController.value = 0;
+          _showingPersistent = false;
+        } else if (_persistentController.status != AnimationStatus.reverse) {
+          _persistentController.reverse();
+        }
+      }
+      return;
+    }
+    _persistentController.value = 0;
+    _showingPersistent = false;
+    _shownSecondary = widget.secondary;
+    _shownKey = widget.secondaryKey;
+    if (disableAnim) {
+      _ephemeralController.value = 1;
+    } else {
+      _ephemeralController.forward(from: 0);
+    }
+  }
+
+  void _updateAllInactive(UiSecondaryRouteLayer oldWidget, bool disableAnim) {
+    if (oldWidget.persistentActive) {
+      if (_shownSecondary != null) {
+        _shownSecondary = null;
+        _shownKey = null;
+        _ephemeralController.value = 0;
+      }
+      if (disableAnim) {
+        _persistentController.value = 0;
+        _showingPersistent = false;
+      } else if (_persistentController.status != AnimationStatus.reverse) {
+        _persistentController.reverse();
+      }
+      return;
+    }
+    if (oldWidget.secondary != null || _shownSecondary != null) {
+      if (disableAnim) {
+        _ephemeralController.value = 0;
+        _shownSecondary = null;
+        _shownKey = null;
+        _persistentController.value = 0;
+        _showingPersistent = false;
+      } else {
+        if (_showingPersistent) {
+          _persistentController.value = 0;
+          _showingPersistent = false;
+        }
+        if (_ephemeralController.status != AnimationStatus.reverse) {
+          _ephemeralController.reverse();
+        }
+      }
     }
   }
 
@@ -258,86 +394,60 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
   void didUpdateWidget(covariant UiSecondaryRouteLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.resetEpoch != widget.resetEpoch) {
-      _dragging = false;
-      _showingPersistent = widget.persistentActive;
-      _shownSecondary = widget.persistentActive ? null : widget.secondary;
-      _shownKey = widget.persistentActive ? null : widget.secondaryKey;
-      _controller.value = _hasTarget(widget) ? 1 : 0;
+      _resetLayerState();
       return;
     }
     final disableAnim = MediaQuery.disableAnimationsOf(context);
     if (widget.persistentActive) {
-      final wasActive = oldWidget.persistentActive;
-      _showingPersistent = true;
-      _shownSecondary = null;
-      _shownKey = null;
-      if (!wasActive) {
-        if (disableAnim) {
-          _controller.value = 1;
-        } else {
-          _controller.forward(from: 0);
-        }
-      } else if (!_dragging && _controller.value < 1) {
-        _controller.forward();
-      }
-      return;
-    }
-    if (widget.secondary != null) {
-      final keyChanged =
-          _showingPersistent ||
-          _shownSecondary == null ||
-          widget.secondaryKey != _shownKey;
-      _showingPersistent = false;
-      _shownSecondary = widget.secondary;
-      _shownKey = widget.secondaryKey;
-      if (keyChanged) {
-        if (disableAnim) {
-          _controller.value = 1;
-        } else {
-          _controller.forward(from: 0);
-        }
-      } else if (!_dragging && _controller.value < 1) {
-        _controller.forward();
-      }
-      return;
-    }
-    if (_hasTarget(oldWidget)) {
-      if (disableAnim) {
-        _controller.value = 0;
-        _shownSecondary = null;
-        _shownKey = null;
-        _showingPersistent = false;
-      } else if (_controller.status != AnimationStatus.reverse) {
-        _controller.reverse();
-      }
+      _updatePersistentActive(oldWidget, disableAnim);
+    } else if (widget.secondary != null) {
+      _updateEphemeralActive(oldWidget, disableAnim);
+    } else {
+      _updateAllInactive(oldWidget, disableAnim);
     }
   }
 
   @override
   void dispose() {
-    _controller.removeStatusListener(_handleStatus);
-    _curve.dispose();
-    _controller.dispose();
+    _ephemeralController.removeStatusListener(_handleEphemeralStatus);
+    _persistentController.removeStatusListener(_handlePersistentStatus);
+    _ephemeralCurve.dispose();
+    _persistentCurve.dispose();
+    _ephemeralController.dispose();
+    _persistentController.dispose();
     super.dispose();
   }
 
-  void _endDrag(DragEndDetails details, double width) {
+  AnimationController? get _topController {
+    if (widget.persistentActive) return _persistentController;
+    if (widget.secondary != null) return _ephemeralController;
+    return null;
+  }
+
+  void _endDrag(DragEndDetails details) {
+    final controller = _draggingController ?? _topController;
     _dragging = false;
+    _draggingController = null;
+    if (controller == null) return;
     final back = widget.onBack;
     if (back != null &&
-        (_controller.value < 0.67 || (details.primaryVelocity ?? 0) > 600)) {
+        (controller.value < 0.67 || (details.primaryVelocity ?? 0) > 600)) {
+      final wasPersistent = identical(controller, _persistentController);
       back();
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        final stillActive = wasPersistent
+            ? widget.persistentActive
+            : widget.secondary != null && !widget.persistentActive;
         if (mounted &&
-            _hasTarget(widget) &&
-            _controller.value < 1 &&
-            !_controller.isAnimating) {
-          _controller.forward();
+            stillActive &&
+            controller.value < 1 &&
+            !controller.isAnimating) {
+          controller.forward();
         }
       });
       return;
     }
-    _controller.forward();
+    controller.forward();
   }
 
   Widget _wrapSlide(
@@ -345,9 +455,10 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
     double width,
     double t,
     Color outline,
-    Color surface,
-  ) => Transform.translate(
-    offset: Offset(width * (1 - t), 0),
+    Color surface, {
+    double parallaxOffset = 0,
+  }) => Transform.translate(
+    offset: Offset(width * (1 - t) + parallaxOffset, 0),
     child: DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
@@ -362,25 +473,123 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
   );
 
   Widget _buildEdgeDetector(double maxWidth) => GestureDetector(
+    key: const ValueKey<String>('edge-back-layer'),
     behavior: HitTestBehavior.translucent,
     excludeFromSemantics: true,
     onHorizontalDragStart: (_) {
+      final controller = _topController;
+      if (controller == null) return;
       _dragging = true;
-      _controller.stop();
+      _draggingController = controller;
+      controller.stop();
     },
     onHorizontalDragUpdate: (details) {
+      final controller = _draggingController;
+      if (controller == null) return;
       final width = maxWidth <= 0 ? 1.0 : maxWidth;
-      _controller.value = (_controller.value - details.delta.dx / width).clamp(
+      controller.value = (controller.value - details.delta.dx / width).clamp(
         0.0,
         1.0,
       );
     },
-    onHorizontalDragEnd: (details) => _endDrag(details, maxWidth),
+    onHorizontalDragEnd: _endDrag,
     onHorizontalDragCancel: () {
+      final controller = _draggingController;
       _dragging = false;
-      _controller.forward();
+      _draggingController = null;
+      controller?.forward();
     },
   );
+
+  Widget _buildEdgeBackLayer(double maxWidth) {
+    final listenable = widget.canBackListenable;
+    if (listenable == null) {
+      return (widget.canBack?.call() ?? true)
+          ? _buildEdgeDetector(maxWidth)
+          : const SizedBox.shrink();
+    }
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, _) => (widget.canBack?.call() ?? true)
+          ? _buildEdgeDetector(maxWidth)
+          : const SizedBox.shrink(),
+    );
+  }
+
+  Widget _buildEphemeralLayer(
+    double maxWidth,
+    Color outline,
+    Color surface,
+    bool showPersistent,
+    bool l1FullyCovered,
+  ) {
+    final t1 = _ephemeralCurve.value;
+    final t2 = _persistentCurve.value;
+    return Positioned.fill(
+      key: ValueKey<Object>(('ephemeral', _shownKey)),
+      child: Offstage(
+        offstage: l1FullyCovered,
+        child: ExcludeFocus(
+          excluding: showPersistent,
+          child: TickerMode(
+            enabled: !l1FullyCovered,
+            child: IgnorePointer(
+              ignoring: showPersistent,
+              child: _UiRouteTransitionScope(
+                entering:
+                    _ephemeralController.status == AnimationStatus.forward &&
+                    !_dragging &&
+                    !showPersistent,
+                child: _wrapSlide(
+                  _shownSecondary!,
+                  maxWidth,
+                  t1,
+                  outline,
+                  surface,
+                  parallaxOffset: showPersistent ? -_parallax * t2 : 0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPersistentLayer(
+    Widget persistent,
+    double maxWidth,
+    Color outline,
+    Color surface,
+    bool showPersistent,
+  ) {
+    final t2 = _persistentCurve.value;
+    return Positioned.fill(
+      key: const ValueKey<String>('persistent-secondary-layer'),
+      child: _UiRouteTransitionScope(
+        entering:
+            showPersistent &&
+            _persistentController.status == AnimationStatus.forward &&
+            !_dragging,
+        child: Offstage(
+          offstage: !showPersistent,
+          child: ExcludeFocus(
+            excluding: !widget.persistentActive,
+            child: TickerMode(
+              enabled: showPersistent,
+              child: _wrapSlide(
+                persistent,
+                maxWidth,
+                showPersistent ? t2 : 1,
+                outline,
+                surface,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _buildStack(
     double maxWidth,
@@ -388,30 +597,45 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
     Color outline,
     Color surface,
   ) {
-    final t = _curve.value;
-    final showEphemeral = !_showingPersistent && _shownSecondary != null;
+    final t1 = _ephemeralCurve.value;
+    final t2 = _persistentCurve.value;
+    final showEphemeral = _shownSecondary != null;
     final showPersistent =
         _showingPersistent && widget.persistentSecondary != null;
-    final hasOverlay = showEphemeral || showPersistent;
-    final fullyCovered =
-        hasOverlay &&
-        t == 1.0 &&
-        _controller.status != AnimationStatus.reverse &&
-        !_dragging;
+    final rootHasOverlay = showEphemeral || showPersistent;
+    final rootOverlayT = showEphemeral ? t1 : (showPersistent ? t2 : 0.0);
+    final draggingEphemeral =
+        _dragging && identical(_draggingController, _ephemeralController);
+    final draggingPersistent =
+        _dragging && identical(_draggingController, _persistentController);
+    final rootFullyCovered = showEphemeral
+        ? t1 == 1.0 &&
+              _ephemeralController.status != AnimationStatus.reverse &&
+              !draggingEphemeral
+        : showPersistent &&
+              t2 == 1.0 &&
+              _persistentController.status != AnimationStatus.reverse &&
+              !draggingPersistent;
+    final l1HasOverlay = showEphemeral && showPersistent;
+    final l1FullyCovered =
+        l1HasOverlay &&
+        t2 == 1.0 &&
+        _persistentController.status != AnimationStatus.reverse &&
+        !draggingPersistent;
     return Stack(
       children: [
         Positioned.fill(
           key: const ValueKey<String>('root-layer'),
           child: Offstage(
-            offstage: fullyCovered,
+            offstage: rootFullyCovered,
             child: ExcludeFocus(
-              excluding: hasOverlay,
+              excluding: rootHasOverlay,
               child: TickerMode(
-                enabled: !fullyCovered,
+                enabled: !rootFullyCovered,
                 child: IgnorePointer(
-                  ignoring: hasOverlay,
+                  ignoring: rootHasOverlay,
                   child: Transform.translate(
-                    offset: Offset(-_parallax * t, 0),
+                    offset: Offset(-_parallax * rootOverlayT, 0),
                     child: RepaintBoundary(child: widget.root),
                   ),
                 ),
@@ -421,63 +645,47 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
         ),
         Positioned.fill(
           key: const ValueKey<String>('scrim-layer'),
-          child: hasOverlay && t > 0 && !fullyCovered
+          child: rootHasOverlay && rootOverlayT > 0 && !rootFullyCovered
               ? IgnorePointer(
                   child: ColoredBox(
-                    color: Colors.black.withValues(alpha: 0.14 * t),
+                    color: Colors.black.withValues(alpha: 0.14 * rootOverlayT),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+        if (showEphemeral)
+          _buildEphemeralLayer(
+            maxWidth,
+            outline,
+            surface,
+            showPersistent,
+            l1FullyCovered,
+          ),
+        Positioned.fill(
+          key: const ValueKey<String>('secondary-scrim-layer'),
+          child: l1HasOverlay && t2 > 0 && !l1FullyCovered
+              ? IgnorePointer(
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: 0.14 * t2),
                   ),
                 )
               : const SizedBox.shrink(),
         ),
         if (widget.persistentSecondary case final persistent?)
-          Positioned.fill(
-            key: const ValueKey<String>('persistent-secondary-layer'),
-            child: _UiRouteTransitionScope(
-              entering:
-                  showPersistent &&
-                  _controller.status == AnimationStatus.forward &&
-                  !_dragging,
-              child: Offstage(
-                offstage: !showPersistent,
-                child: ExcludeFocus(
-                  excluding: !widget.persistentActive,
-                  child: TickerMode(
-                    enabled: showPersistent,
-                    child: _wrapSlide(
-                      persistent,
-                      maxWidth,
-                      showPersistent ? t : 1,
-                      outline,
-                      surface,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (showEphemeral)
-          Positioned.fill(
-            key: ValueKey<Object>(('ephemeral', _shownKey)),
-            child: _UiRouteTransitionScope(
-              entering:
-                  _controller.status == AnimationStatus.forward && !_dragging,
-              child: _wrapSlide(
-                _shownSecondary!,
-                maxWidth,
-                t,
-                outline,
-                surface,
-              ),
-            ),
+          _buildPersistentLayer(
+            persistent,
+            maxWidth,
+            outline,
+            surface,
+            showPersistent,
           ),
         if (swipe)
           Positioned(
-            key: const ValueKey<String>('edge-back-layer'),
             left: 0,
             top: 0,
             bottom: 0,
             width: _edge,
-            child: _buildEdgeDetector(maxWidth),
+            child: _buildEdgeBackLayer(maxWidth),
           ),
       ],
     );
@@ -492,7 +700,7 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
     final surface = theme.scaffoldBackgroundColor;
     return LayoutBuilder(
       builder: (context, constraints) => AnimatedBuilder(
-        animation: _controller,
+        animation: _mergedAnimation,
         builder: (context, _) =>
             _buildStack(constraints.maxWidth, swipe, outline, surface),
       ),

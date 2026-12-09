@@ -4,18 +4,21 @@ mod required_recovery;
 pub use crate::domain::{
     RequiredRecoveryControl, RequiredRecoveryInterruption, RequiredRecoveryOperation,
 };
+pub use crate::repository::scanners::judge::JudgeScanOutcome;
+pub use crate::repository::scanners::spoc::SpocScanOutcome;
 #[path = "auth/verified_identity.rs"]
 mod verified_identity;
 pub use verified_identity::VerifiedLoginIdentity;
 mod agenda_sync;
 pub mod bhpan;
 pub mod cloud_print;
-pub use crate::agenda::sync::AgendaSyncError;
+pub use crate::agenda::sync::{AgendaSyncError, AgendaSyncPhase};
 #[path = "client/app_service.rs"]
 pub mod app_service;
 pub use crate::app_service::APP_SERVICE_SCHEMA_VERSION;
 pub use agenda_sync::{AgendaSyncScope, AgendaSyncService};
 mod client;
+pub(crate) mod command_executor;
 #[path = "client/operation_control.rs"]
 pub(crate) mod operation_control;
 pub use crate::domain::bhpan::{
@@ -25,36 +28,23 @@ pub use crate::domain::bhpan::{
     BhpanSize, BhpanTransferPhase, BhpanTransferProgress, BhpanVersionDownloadReceipt,
     BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
 };
-pub use operation_control::with_operation_control;
+pub use operation_control::{with_command_route_owner, with_operation_control};
 mod shared_account;
 pub(crate) use shared_account::SharedAccountPermit;
 pub use shared_account::{ClientCloseControl, SharedAccountGuard};
 mod diagnostic;
 pub use crate::ports::diagnostics::RawDiagnostics;
-mod judge_refresh;
-mod judge_scan;
-#[path = "client/readonly.rs"]
-mod readonly_client;
-pub use judge_refresh::{
-    JudgeDetailRefresh, JudgeDetailsRead, JudgeDetailsReadBatch, JudgeRefresh, JudgeRefreshBatch,
-    JudgeRefreshOptions,
-};
 mod academic_cache;
 mod bykc_cache;
 mod cgyy_cache;
+#[path = "client/readonly.rs"]
+mod readonly_client;
 pub use bykc_cache::{BykcCacheQuery, BykcReadData};
 pub use cgyy_cache::{CgyyCacheQuery, CgyyReadData, CgyyRefresh};
 mod home_cache;
 mod offline;
 pub use academic_cache::AcademicQuery;
-pub use home_cache::{
-    HomeQuery, HomeReadData, HomeRefresh, SpocDetailScan, SpocDetailScanBatch, SpocScan,
-    SpocScanBatch, SpocScanCancellation,
-};
-pub use judge_scan::{
-    JudgeOnlineOptions, JudgeOnlineProgress, JudgeOnlineScan, JudgeScan, JudgeScanBatch,
-    JudgeScanCancellation, JudgeScanKind,
-};
+pub use home_cache::{HomeQuery, HomeReadData, HomeRefresh};
 pub(super) use offline::begin_refresh_async;
 pub use offline::{CachedRefresh, OfflineCache, OfflineReadError, OfflineRefresh};
 #[path = "read/health_cloud.rs"]
@@ -89,6 +79,8 @@ pub use crate::domain::{
     CaptchaAnswer, CaptchaChallenge, CaptchaFrame, InteractiveLoginCancellation,
     InteractiveLoginHandle, InteractiveLoginOutcome, InteractiveRouteResult, InteractiveRouteState,
 };
+pub use crate::events::{CoreEvent, CoreEventReceiver};
+pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use client::UbaaClient;
 pub use diagnostic::RouteClient;
 mod sensitive;
@@ -118,20 +110,22 @@ pub use crate::domain::{
     EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress,
     EvaluationSubmitCoursesRequest, EvaluationSubmitPreflight, EvaluationSubmitTarget, Exam,
     ExamArrangement, FeatureResult, Grade, GradeData, GradeOverview, GradeStatistics,
-    GradeTermStatistics, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary,
-    JudgeAssignmentsDiagnostics, JudgeProblem, JudgeSubmissionStatus, LibBookArea,
-    LibBookAreaDetail, LibBookAreaSchedule, LibBookBooking, LibBookBookingsPage,
-    LibBookCancelPreflight, LibBookCancelRequest, LibBookCancelResult, LibBookDaySchedule,
-    LibBookLibrary, LibBookReservePreflight, LibBookReserveRequest, LibBookReserveResult,
-    LibBookSeat, LibBookStorey, LibBookTimeSlot, LoginInput, LoginOutcome, LoginReadiness,
-    ReadonlyFeature, RouteLoginResult, RouteLoginState, RoutePolicy, SafeError, ScannedSigninQr,
-    SecretValue, SectionTime, SigninActionResult, SigninClass, SigninQr, SpocAssignmentDetail,
-    SpocAssignmentSummary, SpocAssignments, SpocAssignmentsDiagnostics, SpocAttachment, SpocCourse,
-    SpocCourseFile, SpocDownloadReceipt, SpocDownloadTarget, SpocSubmissionStatus,
-    SpocSubmitAction, SpocSubmitReceipt, SpocSubmitSummary, SpocSubmittedFile, Term, TodayClass,
-    UserInfoResponse, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
-    YgdkClockinSubmitResult, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
-    YgdkSubmitPreflight, YgdkSubmitTarget, YgdkTermSummary,
+    GradeTermStatistics, HangzhouCgyyCancelPreflight, HangzhouCgyyCancelRequest,
+    HangzhouCgyyCancelResult, HangzhouCgyyCaptchaChallenge, HangzhouCgyyReservationReceipt,
+    HangzhouCgyyReservationRequest, HangzhouCgyyUserInput, JudgeAssignmentDetail,
+    JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics, JudgeProblem,
+    JudgeSubmissionStatus, LibBookArea, LibBookAreaDetail, LibBookAreaSchedule, LibBookBooking,
+    LibBookBookingsPage, LibBookCancelPreflight, LibBookCancelRequest, LibBookCancelResult,
+    LibBookDaySchedule, LibBookLibrary, LibBookReservePreflight, LibBookReserveRequest,
+    LibBookReserveResult, LibBookSeat, LibBookStorey, LibBookTimeSlot, LoginInput, LoginOutcome,
+    LoginReadiness, ReadonlyFeature, RouteLoginResult, RouteLoginState, RoutePolicy, SafeError,
+    ScannedSigninQr, SecretValue, SectionTime, SigninActionResult, SigninClass, SigninQr,
+    SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments, SpocAssignmentsDiagnostics,
+    SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocDownloadTarget,
+    SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt, SpocSubmitSummary,
+    SpocSubmittedFile, Term, TodayClass, UserInfoResponse, UserProfile, Week, WeeklySchedule,
+    YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkItem, YgdkOverview, YgdkPhotoUpload,
+    YgdkRecord, YgdkRecordsPage, YgdkSubmitPreflight, YgdkSubmitTarget, YgdkTermSummary,
 };
 pub use crate::error::{
     ErrorCode, ErrorDiagnostic, ErrorKind, InitializationFailure, Result, UbaaError,
@@ -147,25 +141,20 @@ pub use crate::cache::{
     CACHE_SCHEMA_VERSION, CacheClearReport, CacheCompleteness, CacheError, CacheInvalidation,
     CacheInvalidationReport, CacheKey, CacheLimits, CacheObservation, CachePayload,
     CachePublication, CacheQuery, CacheReadTicket, CacheRecord, CacheRecovery, CacheResult,
-    CacheScope, CacheUsage, CachedBykcChosen, CachedBykcChosenCourse, CachedBykcCourse,
-    CachedBykcCoursePage, CachedBykcSignDisplay, CachedBykcSignWindow, CachedBykcSupplement,
-    CachedCampusItem, CachedCampusMetrics, CachedCgyyDayInfo, CachedCgyyOrder,
-    CachedCgyyOrdersPage, CachedCgyySlotStatus, CachedCgyySpaceAvailability, CachedDisplayProfile,
-    CachedEvaluationCourse, CachedEvaluationCourses, CachedGradeScoreBaseline,
-    CachedGradeScoreEntry, CachedLibBookBooking, CachedLibBookBookingsPage, CachedLibBookSeat,
-    CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass, CachedYgdkItem,
-    CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage, CachedYgdkRecordsSelection,
-    JudgeCourseReview, OfflineRepository, WriteReadbackHint, WriteReadbackOperation,
-    WriteReadbackTicket,
+    CacheScope, CacheUsage, CacheWriteMode, CachedBykcChosen, CachedBykcChosenCourse,
+    CachedBykcCourse, CachedBykcCoursePage, CachedBykcSignDisplay, CachedBykcSignWindow,
+    CachedBykcSupplement, CachedCampusItem, CachedCampusMetrics, CachedCgyyDayInfo,
+    CachedCgyyOrder, CachedCgyyOrdersPage, CachedCgyySlotStatus, CachedCgyySpaceAvailability,
+    CachedDisplayProfile, CachedEvaluationCourse, CachedEvaluationCourses,
+    CachedGradeScoreBaseline, CachedGradeScoreEntry, CachedLibBookBooking,
+    CachedLibBookBookingsPage, CachedLibBookSeat, CachedMaskedProfile, CachedSemesterSchedule,
+    CachedSigninClass, CachedYgdkItem, CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage,
+    CachedYgdkRecordsSelection, CommitOutcome, GradeBaselineDegree, JudgeCourseReview,
+    OfflineRepository, ReadFence, StorageWatermark, SubscopeFailure,
 };
 
 mod libbook_cache;
 pub use libbook_cache::{LibBookCacheQuery, LibBookReadData, LibBookRefresh};
-
-mod evaluation_cache;
-pub use evaluation_cache::{
-    EvaluationRefresh, EvaluationScan, EvaluationScanBatch, EvaluationScanCancellation,
-};
 
 mod ygdk_cache;
 pub use ygdk_cache::YgdkRecordsRefresh;
@@ -178,10 +167,7 @@ mod profile_cache;
 mod campus_cache;
 pub use campus_cache::{CampusCacheQuery, CampusMetricsRead, CampusReadData, CampusRefresh};
 
-mod schedule_import;
-pub use schedule_import::{ScheduleImport, ScheduleImportBatch, ScheduleImportCancellation};
-
-mod agenda;
+pub(crate) mod agenda;
 pub use crate::agenda::{
     AgendaStore, SchoolAgendaContext, expand_agenda, project_school_agenda, teaching_week_rule,
 };
@@ -193,6 +179,7 @@ pub use crate::domain::agenda::{
 };
 pub use agenda::{
     AgendaCacheObservation, AgendaQuery, AgendaQueryResult, AgendaSourceAvailability,
+    AgendaSourceState,
 };
 
 pub use crate::agenda::{AgendaExportOptions, AgendaExportResult};

@@ -512,11 +512,14 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
     let shared_route_execution_reuse = assert_cgyy_cancel_atomic_route_boundary(&facade_dir)
         + assert_ygdk_submit_atomic_route_boundary(&facade_dir)
         + assert_evaluation_submit_atomic_route_boundary(&facade_dir)
-        + assert_shared_write_route_boundary(&facade_dir);
+        + assert_shared_write_route_boundary(&facade_dir)
+        + assert_purpose_read_delegation(&facade_dir)
+        + assert_observed_read_delegation(&facade_dir)
+        + assert_ihome_read_delegation(&facade_dir);
     assert!(observed.entry_points > 0, "必须发现 facade 业务入口");
     assert_eq!(
         observed.entry_points,
-        observed.resolve_operation + observed.caller_pinned,
+        observed.resolve_operation + observed.caller_pinned + shared_route_execution_reuse,
         "每个公开异步业务入口必须恰好选择 routed 或 caller-pinned 路线语义"
     );
     assert_eq!(
@@ -530,8 +533,8 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
         "每个公开异步业务入口都必须经过统一收尾"
     );
     assert_eq!(
-        observed.caller_pinned, 9,
-        "固定路线仅用于逐项审计的九个写后核对入口"
+        observed.caller_pinned, 6,
+        "固定路线仅用于逐项审计的六个公开查询入口"
     );
     assert_eq!(observed.caller_pinned, observed.finish_caller_pinned);
     assert_caller_pinned_route_boundaries(&facade_dir);
@@ -539,17 +542,63 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
     assert_route_algorithm_is_unique(manifest_dir);
 }
 
+fn assert_purpose_read_delegation(facade_dir: &std::path::Path) -> usize {
+    let tokens = rust_tokens(&source(&facade_dir.join("read/services.rs")));
+    let wrapper = function_body(&tokens, "cgyy_purpose_types").expect("研讨室用途入口");
+    let read = function_body(&tokens, "cgyy_purpose_types_diagnostics").expect("含来源的用途读取");
+    assert_eq!(
+        count_sequence(wrapper, &["cgyy_purpose_types_diagnostics", "("]),
+        1
+    );
+    for operation in ["resolve_operation", "runtime_for", "finish_routed"] {
+        assert_eq!(count_sequence(wrapper, &[operation, "("]), 0);
+        assert_eq!(count_sequence(read, &[operation, "("]), 1);
+    }
+    1
+}
+
+fn assert_observed_read_delegation(facade_dir: &std::path::Path) -> usize {
+    for (file, wrapper_name, read_name) in [
+        ("read/services.rs", "cgyy_sites", "cgyy_sites_observed"),
+        (
+            "read/assignments.rs",
+            "spoc_assignment",
+            "spoc_assignment_observed",
+        ),
+    ] {
+        let tokens = rust_tokens(&source(&facade_dir.join(file)));
+        let wrapper = function_body(&tokens, wrapper_name).expect("观察委托包装入口");
+        let read = function_body(&tokens, read_name).expect("含完整度的实际读取");
+        assert_eq!(count_sequence(wrapper, &[read_name, "("]), 1);
+        for operation in ["resolve_operation", "runtime_for", "finish_routed"] {
+            assert_eq!(count_sequence(wrapper, &[operation, "("]), 0);
+            assert_eq!(count_sequence(read, &[operation, "("]), 1);
+        }
+    }
+    2
+}
+
+fn assert_ihome_read_delegation(facade_dir: &std::path::Path) -> usize {
+    let tokens = rust_tokens(&source(&facade_dir.join("read/ihome.rs")));
+    for entry in ["ihome_config", "ihome_notices"] {
+        let body = function_body(&tokens, entry).unwrap();
+        assert_eq!(count_sequence(body, &["ihome_shared_read", "("]), 1);
+    }
+    let shared = function_body(&tokens, "ihome_shared_read").unwrap();
+    for operation in ["resolve_operation", "runtime_for", "finish_routed"] {
+        assert_eq!(count_sequence(shared, &[operation, "("]), 1);
+    }
+    1
+}
+
 fn assert_caller_pinned_route_boundaries(facade_dir: &std::path::Path) {
     for (relative, helper) in [
         ("read/services.rs", "cgyy_orders_on_route"),
+        ("read/services.rs", "hangzhou_cgyy_orders_on_route"),
         ("read/services.rs", "cgyy_order_detail_on_route"),
         ("read/services.rs", "ygdk_overview_on_route"),
         ("read/services.rs", "ygdk_records_on_route"),
         ("read/evaluation.rs", "evaluation_all_on_route"),
-        ("read/write_readback.rs", "bykc_chosen_courses_on_route"),
-        ("read/write_readback.rs", "libbook_bookings_on_route"),
-        ("read/write_readback.rs", "signin_today_on_route"),
-        ("read/write_readback.rs", "library_loans_on_route"),
     ] {
         let tokens = rust_tokens(&source(&facade_dir.join(relative)));
         let body = function_body(&tokens, helper)
@@ -566,14 +615,23 @@ fn assert_caller_pinned_route_boundaries(facade_dir: &std::path::Path) {
         );
         assert_eq!(
             count_sequence(body, &["runtime_for", "("]),
-            1,
-            "{helper} 必须只取得一次固定路线 runtime"
+            0,
+            "{helper} 应委托固定路线管道取得 runtime"
         );
         assert_eq!(
-            count_sequence(body, &["finish_caller_pinned", "("]),
+            count_sequence(body, &["read_on_pinned_route", "("]),
             1,
-            "{helper} 必须以 caller-pinned 语义收尾"
+            "{helper} 必须通过固定路线管道执行并收尾"
         );
+    }
+    let tokens = rust_tokens(&source(&facade_dir.join("routing.rs")));
+    for (helper, finish) in [
+        ("read_on_pinned_route", "finish_caller_pinned"),
+        ("execute_prepared_write", "finish_routed_write"),
+    ] {
+        let body = function_body(&tokens, helper).unwrap();
+        assert_eq!(count_sequence(body, &["self", ".", "open_call", "("]), 1);
+        assert_eq!(count_sequence(body, &[finish, "("]), 1);
     }
 }
 
@@ -589,12 +647,7 @@ fn audited_route_usage(facade_dir: &std::path::Path) -> RouteUsage {
             count_sequence(&tokens, &["match", "resolution", ".", "mode"]) == 0,
             "{relative} 不得自行选择路线 runtime"
         );
-        for field in [
-            "direct_runtime",
-            "direct_auth",
-            "webvpn_runtime",
-            "webvpn_auth",
-        ] {
+        for field in ["direct_state", "webvpn_state"] {
             assert_eq!(
                 count_sequence(&tokens, &[field]),
                 0,
@@ -607,85 +660,88 @@ fn audited_route_usage(facade_dir: &std::path::Path) -> RouteUsage {
 }
 
 fn assert_route_slot_boundaries(facade_dir: &std::path::Path) {
-    let routing_tokens = rust_tokens(&source(&facade_dir.join("routing.rs")));
-    let runtime_for = function_body(&routing_tokens, "runtime_for").expect("定位 runtime_for");
+    let client_tokens = rust_tokens(&source(&facade_dir.join("client.rs")));
+    let runtime_for = function_body(&client_tokens, "runtime_for").expect("定位 runtime_for");
     assert_eq!(
-        count_sequence(runtime_for, &["self", ".", "route_parts_for", "("]),
+        count_sequence(runtime_for, &["self", ".", "open_call", "("]),
         1
     );
-    let route_parts =
-        function_body(&routing_tokens, "route_parts_for").expect("定位 route_parts_for");
-    for field in [
-        "direct_runtime",
-        "direct_auth",
-        "webvpn_runtime",
-        "webvpn_auth",
-    ] {
+    let open_call = function_body(&client_tokens, "open_call").expect("定位 open_call");
+    assert_eq!(
+        count_sequence(open_call, &["self", ".", "state_for", "("]),
+        1
+    );
+    let state_for = function_body(&client_tokens, "state_for").expect("定位 state_for");
+    for field in ["direct_state", "webvpn_state"] {
         assert_eq!(
-            count_sequence(route_parts, &["self", ".", field]),
+            count_sequence(state_for, &["self", ".", field]),
             1,
-            "route_parts_for 必须且只能映射一次 {field}"
+            "state_for 必须且只能映射一次 {field}"
         );
     }
 
     let auth_tokens = rust_tokens(&source(&facade_dir.join("auth.rs")));
-    for helper in ["prepare_route", "login_route", "auth_status_route"] {
+    for helper in [
+        "prepare_route",
+        "login_route_with_attempt",
+        "auth_status_route",
+    ] {
         let body = function_body(&auth_tokens, helper)
             .unwrap_or_else(|| panic!("定位认证路线 helper：{helper}"));
         assert_eq!(
-            count_sequence(body, &["self", ".", "route_parts_for", "("]),
+            count_sequence(body, &["self", ".", "open_call", "("]),
             1,
-            "{helper} 必须委托唯一 runtime/auth 槽位选择器"
+            "{helper} 必须委托唯一 runtime 槽位选择器"
         );
-        for field in [
-            "direct_runtime",
-            "direct_auth",
-            "webvpn_runtime",
-            "webvpn_auth",
-        ] {
+        assert_eq!(
+            count_sequence(body, &["self", ".", "auth_tree", ".", "l1_gate", "("]),
+            1,
+            "{helper} 必须委托唯一 L1 认证门控选择器"
+        );
+        for field in ["direct_state", "webvpn_state"] {
             assert_eq!(
                 count_sequence(body, &[field]),
                 0,
-                "{helper} 不得绕过 route_parts_for 访问 {field}"
+                "{helper} 不得绕过 state_for 访问 {field}"
             );
         }
     }
 }
 
 fn assert_route_algorithm_is_unique(manifest_dir: &std::path::Path) {
-    let connection_tokens = rust_tokens(&source(&manifest_dir.join("src/connection.rs")));
-    let policy_mapping = [
-        "RoutePolicy",
-        ":",
-        ":",
-        "Direct",
-        "=",
-        ">",
-        "ConnectionMode",
-        ":",
-        ":",
-        "Direct",
-    ];
-    let auto_mapping = ["auto_route_override", ".", "unwrap_or", "("];
-    let shared_resolver =
-        function_body(&connection_tokens, "resolve_route").expect("定位共享路线算法");
-    assert_eq!(count_sequence(shared_resolver, &policy_mapping), 1);
-    assert_eq!(count_sequence(shared_resolver, &auto_mapping), 1);
-
-    let (policy_mapping_count, auto_mapping_count) = rust_files_below(&manifest_dir.join("src"))
-        .into_iter()
-        .fold((0, 0), |(policy_total, auto_total), path| {
-            let tokens = rust_tokens(&source(&path));
-            (
-                policy_total + count_sequence(&tokens, &policy_mapping),
-                auto_total + count_sequence(&tokens, &auto_mapping),
-            )
-        });
+    let src = manifest_dir.join("src");
+    let engine = rust_tokens(&source(&src.join("routing/mod.rs")));
+    let facade = rust_tokens(&source(&src.join("facade/client.rs")));
+    let routing = rust_tokens(&source(&src.join("facade/routing.rs")));
     assert_eq!(
-        policy_mapping_count, 1,
-        "RoutePolicy 只能由 connection::resolve_route 解释一次"
+        count_sequence(&facade, &["routing", ":", "Arc", "<", "RoutingEngine", ">"]),
+        1
     );
-    assert_eq!(auto_mapping_count, 1, "Auto 三态算法只能有一个物理实现");
+    for field in ["route_pin", "config", "domain_routes"] {
+        assert_eq!(count_sequence(&facade, &["self", ".", field]), 0);
+    }
+    for helper in ["select_initial_route", "select_initial_route_sync"] {
+        let selection = function_body(&engine, helper).unwrap();
+        assert!(count_sequence(selection, &["self", ".", "auto_selection", "("]) > 0);
+    }
+    assert_eq!(
+        rust_files_below(&src)
+            .into_iter()
+            .map(|path| {
+                count_sequence(&rust_tokens(&source(&path)), &["fn", "auto_selection", "("])
+            })
+            .sum::<usize>(),
+        1,
+        "Auto 三态算法只能有一个物理实现"
+    );
+    for (helper, selection) in [
+        ("resolve_operation", "select_initial_route"),
+        ("resolve_recovery_operation", "select_initial_route"),
+        ("resolve_operation_sync", "select_initial_route_sync"),
+    ] {
+        let resolver = function_body(&routing, helper).unwrap();
+        assert_eq!(count_sequence(resolver, &[selection, "("]), 1);
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -712,16 +768,26 @@ impl RouteUsage {
 }
 
 fn route_usage(tokens: &[String]) -> RouteUsage {
+    let command_writes = count_sequence(tokens, &["execute_command_write", "("])
+        + count_sequence(tokens, &["execute_command_write_if_route_matches", "("])
+        + count_sequence(tokens, &["execute_command_write_opt_route", "("])
+        + count_sequence(tokens, &["execute_command_write_classified", "("]);
     RouteUsage {
         entry_points: count_sequence(tokens, &["pub", "async", "fn"]),
         resolve_operation: count_sequence(tokens, &["resolve_operation", "("])
-            + count_sequence(tokens, &["resolve_write_route", "("]),
+            + count_sequence(tokens, &["resolve_write_route", "("])
+            + command_writes,
         caller_pinned: count_sequence(tokens, &["guard_caller_pinned_route", "("]),
-        runtime_for: count_sequence(tokens, &["runtime_for", "("]),
+        runtime_for: count_sequence(tokens, &["runtime_for", "("])
+            + count_sequence(tokens, &["read_on_pinned_route", "("])
+            + count_sequence(tokens, &["execute_prepared_write", "("])
+            + command_writes,
         route_parts_for: count_sequence(tokens, &["route_parts_for", "("]),
         finish_routed: count_sequence(tokens, &["finish_routed", "("])
-            + count_sequence(tokens, &["finish_routed_write", "("]),
-        finish_caller_pinned: count_sequence(tokens, &["finish_caller_pinned", "("]),
+            + count_sequence(tokens, &["finish_routed_write", "("])
+            + count_sequence(tokens, &["execute_prepared_write", "("])
+            + command_writes,
+        finish_caller_pinned: count_sequence(tokens, &["read_on_pinned_route", "("]),
     }
 }
 
@@ -738,7 +804,7 @@ fn assert_route_case(runtime: &tokio::runtime::Runtime, case: &RouteMatrixCase) 
         .expect("保存路线矩阵会话");
 
     let events = Arc::new(Mutex::new(Vec::new()));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         MatrixTransport {
             mode: ConnectionMode::Direct,
             outcome: case.scripted_outcome,
@@ -838,7 +904,7 @@ fn 门锁专用页面仅打开时解析路线并在读取前后检查租约() {
     let read = function_body(&tokens, "read_cgyy_lock_display").unwrap();
     assert_eq!(count_sequence(read, &["resolve_operation", "("]), 0);
     assert_eq!(count_sequence(read, &["resolve_operation_sync", "("]), 0);
-    assert_eq!(count_sequence(read, &["validate_lock_display", "("]), 2);
+    assert_eq!(count_sequence(read, &["validate_lock_display", "("]), 3);
     assert_eq!(count_sequence(read, &["runtime_for", "("]), 1);
     assert_eq!(count_sequence(read, &["finish_caller_pinned", "("]), 1);
     let validate = function_body(&tokens, "validate_lock_display").unwrap();

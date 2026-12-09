@@ -208,5 +208,5 @@ async fn 课堂登录期间撤销代次后不保存或发送新令牌() {
     let error = result.unwrap_err();
     let revoked = auth::credential(&mut runtime, None).await.unwrap_err();
     assert_eq!(error.code, revoked.code);
-    assert!(runtime.msa.credential().is_none());
+    assert!(runtime.msa().credential().is_none());
 }

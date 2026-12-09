@@ -265,3 +265,29 @@ fn 保留标记_r6_参与归属比较() {
     assert!(!retained.same_scope(&session_only));
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn transient_lock_timeout_does_not_permanently_revoke_shared_account_guard() {
+    let directory = root();
+    let guard = SharedAccountGuard::new(&directory, 1).unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(directory.join("materials.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let err = guard
+        .acquire_with_timeout(std::time::Duration::from_millis(20))
+        .err()
+        .expect("exclusive lock must cause timeout");
+    assert!(err.is_shared_account_conflict());
+    assert_ne!(
+        err.diagnostic().reason.as_deref(),
+        Some("shared_authority_revoked")
+    );
+    drop(lock);
+    guard
+        .check()
+        .expect("releasing exclusive lock must allow subsequent acquire");
+    std::fs::remove_dir_all(directory).unwrap();
+}

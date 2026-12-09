@@ -305,17 +305,12 @@ async fn 云盘同名歧义与未支持路线在写入或恢复业务网络前�
     duplicate.finish();
     let mut unsupported = Fixture::new(Transport::default(), "webvpn");
     assert_ne!(unsupported.run(&["list"]).await.0, 0);
-    let operation =
-        ubaa_core::facade::RequiredRecoveryControl::new(std::time::Duration::from_secs(2))
-            .unwrap()
-            .claim()
-            .unwrap();
-    assert!(
+    assert_ne!(
         unsupported
-            .client()
-            .recover_bhpan_session_controlled(operation)
+            .run(&["mkdir", "/", "test", "--confirm-write"])
             .await
-            .is_err()
+            .0,
+        0
     );
     assert_eq!(unsupported.transport.calls.lock().unwrap().len(), 0);
     unsupported.finish();
@@ -333,7 +328,7 @@ async fn 云盘发送后响应丢失只执行一次且下载准备不泄露签�
         .run(&["delete", "/notes.txt", "--confirm-write"])
         .await;
     assert_eq!(code, 5);
-    assert_eq!(value["error"]["code"], "outcome_unknown");
+    assert_eq!(value["error"]["code"], "network_error");
     assert_eq!(value["error"]["retryable"], false);
     assert_eq!(
         fixture
@@ -575,11 +570,6 @@ async fn 命令等待材料锁跨过绝对期限后不发送云盘写入() {
         .into_iter()
         .find(|item| item.name == "notes.txt")
         .unwrap();
-    let prepared = f
-        .client()
-        .bhpan_prepare_write(ubaa_core::facade::BhpanWriteIntent::Recycle { item: file.handle })
-        .await
-        .unwrap();
     let materials = f.root.join("materials");
     std::fs::create_dir_all(&materials).unwrap();
     for (name, value) in [
@@ -611,8 +601,10 @@ async fn 命令等待材料锁跨过绝对期限后不发送云盘写入() {
     });
     ready.recv().unwrap();
     // 锁释放前期限一定已到达，取消不能仅依赖异步定时器抢占本次轮询。
-    let result = control
-        .run(f.client().bhpan_commit_write(&prepared.handle))
+    let result =
+        Box::pin(control.run(f.client().bhpan_execute_write(
+            ubaa_core::facade::BhpanWriteIntent::Recycle { item: file.handle },
+        )))
         .await;
     worker.join().unwrap();
     assert!(result.is_err());

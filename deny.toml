@@ -1,4 +1,4 @@
-# cargo-deny 0.20.2；仅由显式 dependency-audit 入口联网更新 advisory 数据库。
+# cargo-deny 0.22.3；仅由显式 dependency-audit 入口联网更新 advisory 数据库。
 [graph]
 all-features = true
 
@@ -52,16 +52,18 @@ skip = [
   { crate = "crypto-common", version = "=0.1.7", reason = "FRB 2.13.0 的过程宏仍使用 md-5 0.10，运行时 RustCrypto 已升级，两套主版本约束不兼容" },
   { crate = "digest", version = "=0.10.7", reason = "FRB 2.13.0 的过程宏仍使用 md-5 0.10，运行时 RustCrypto 已升级，两套主版本约束不兼容" },
   { crate = "md-5", version = "=0.10.6", reason = "FRB 2.13.0 的过程宏仍使用 md-5 0.10，运行时 RustCrypto 已升级，两套主版本约束不兼容" },
-  { crate = "lock_api", version = "=0.4.14", reason = "tract-data 0.23.10 使用 parking_lot 0.13，FRB、referencing 与 string_cache 仍依赖 0.12 系列" },
-  { crate = "parking_lot", version = "=0.12.5", reason = "tract-data 0.23.10 使用 parking_lot 0.13，FRB、referencing 与 string_cache 仍依赖 0.12 系列" },
-  { crate = "parking_lot_core", version = "=0.9.12", reason = "tract-data 0.23.10 使用 parking_lot 0.13，FRB、referencing 与 string_cache 仍依赖 0.12 系列" },
-  { crate = "redox_syscall", version = "=0.5.18", reason = "tract-data 0.23.10 使用 parking_lot 0.13，FRB、referencing 与 string_cache 仍依赖 0.12 系列" },
+  { crate = "lock_api", version = "=0.4.14", reason = "tract-data 0.23.11 使用 parking_lot 0.13，FRB、referencing 与 string_cache 仍依赖 0.12 系列" },
+  { crate = "parking_lot", version = "=0.12.5", reason = "tract-data 0.23.11 使用 parking_lot 0.13，FRB、referencing 与 string_cache 仍依赖 0.12 系列" },
+  { crate = "parking_lot_core", version = "=0.9.12", reason = "tract-data 0.23.11 使用 parking_lot 0.13，FRB、referencing 与 string_cache 仍依赖 0.12 系列" },
+  { crate = "redox_syscall", version = "=0.5.18", reason = "tract-data 0.23.11 使用 parking_lot 0.13，FRB、referencing 与 string_cache 仍依赖 0.12 系列" },
   { crate = "core-foundation", reason = "macOS 原生依赖与跨平台 TLS 依赖的目标条件不同" },
   { crate = "hashbrown", reason = "jsonschema 与运行时依赖的版本约束暂不能合并" },
   { crate = "miniz_oxide", reason = "image 与压缩链路的上游版本约束不同" },
   { crate = "phf", reason = "时区数据与解析链路的上游版本约束不同" },
   { crate = "phf_shared", reason = "时区数据与解析链路的上游版本约束不同" },
   { crate = "syn", reason = "过程宏依赖跨 Rust 版本并存，统一会改变生成链" },
+  { crate = "windows-link", version = "=0.2.1", reason = "anstream 1.0.1（clap 4.6.10）已升级到 windows-sys/windows-link 0.101.0，tokio、reqwest、chrono 与 jni 仍依赖 0.61/0.2 系列" },
+  { crate = "windows-sys", version = "=0.61.2", reason = "anstream 1.0.1（clap 4.6.10）已升级到 windows-sys 0.101.0，tokio、reqwest、chrono 与 jni 仍依赖 0.61 系列" },
 ]
 skip-tree = []
 

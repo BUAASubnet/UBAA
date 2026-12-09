@@ -7,7 +7,7 @@ use crate::features::ygdk::{self, YgdkOverviewContext};
 
 impl UbaaClient {
     pub(super) async fn ygdk_records_context(
-        &mut self,
+        &self,
         resolution: crate::connection::RouteResolution,
         pinned: bool,
     ) -> (
@@ -17,18 +17,18 @@ impl UbaaClient {
         if pinned {
             (
                 resolution,
-                ygdk::get_overview_context(self.runtime_for(resolution.mode)).await,
+                ygdk::get_overview_context(&mut self.runtime_for(resolution.mode)).await,
             )
         } else {
             crate::facade::routing::read_with_fallback!(
                 self,
                 resolution,
-                ygdk::get_overview_context(self.runtime_for(resolution.mode)).await
+                ygdk::get_overview_context(&mut self.runtime_for(resolution.mode)).await
             )
         }
     }
     pub(super) async fn ygdk_records_page(
-        &mut self,
+        &self,
         resolution: RouteResolution,
         context: &YgdkOverviewContext,
         page: i32,
@@ -39,7 +39,7 @@ impl UbaaClient {
             return (
                 resolution,
                 ygdk::get_records_in_context(
-                    self.runtime_for(resolution.mode),
+                    &mut self.runtime_for(resolution.mode),
                     context,
                     page,
                     size,
@@ -49,13 +49,13 @@ impl UbaaClient {
         }
         let initial_route = resolution.mode;
         crate::facade::routing::read_with_fallback!(self, resolution, {
-            let runtime = self.runtime_for(resolution.mode);
+            let mut runtime = self.runtime_for(resolution.mode);
             if resolution.mode == initial_route {
-                ygdk::get_records_in_context(runtime, context, page, size).await
+                ygdk::get_records_in_context(&mut runtime, context, page, size).await
             } else {
-                match ygdk::get_overview_context(runtime).await {
+                match ygdk::get_overview_context(&mut runtime).await {
                     Ok(next) if next.overview.classify_id == context.overview.classify_id => {
-                        ygdk::get_records_in_context(runtime, &next, page, size).await
+                        ygdk::get_records_in_context(&mut runtime, &next, page, size).await
                     }
                     Ok(_) => Err(UbaaError::upstream_changed(
                         "阳光打卡分类已变化，请刷新概览",

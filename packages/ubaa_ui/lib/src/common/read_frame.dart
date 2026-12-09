@@ -10,12 +10,10 @@ class ReadFrame {
     this.id,
     this.snapshot,
     this.query, {
-    this.isLanding = false,
-    this.navigationQuery,
     this.bykcChosenKey,
     this.bykcChosenParentId,
     this.bykcCatalog,
-  }) : menuSnapshot = FeatureSnapshot(feature: snapshot.feature);
+  });
   FeatureSnapshot? bykcCatalog;
   BykcCoursePresentation? get bykcListCourse {
     final catalog = bykcCatalog;
@@ -23,11 +21,9 @@ class ReadFrame {
         snapshot.details.isNotEmpty ||
         catalog == null ||
         catalog.status != FeatureLoadStatus.success ||
-        catalog.evidence?.origin == DataOrigin.persisted ||
-        catalog.resolvedRoute == null ||
-        snapshot.resolvedRoute != null &&
-            catalog.resolvedRoute != snapshot.resolvedRoute)
+        catalog.evidence?.origin == DataOrigin.persisted) {
       return null;
+    }
     final matches = catalog.details
         .map((detail) => detail.presentation)
         .whereType<BykcCoursePresentation>()
@@ -36,18 +32,13 @@ class ReadFrame {
     return matches.length == 1 ? matches.single : null;
   }
 
-  final bool isLanding;
-
   /// 进行中的续载被选退课打断。
   bool moreInterrupted = false;
   String? scheduleTitle;
-  final FeatureQuery? navigationQuery;
-  final FeatureSnapshot menuSnapshot;
   (int, int)? bykcChosenKey;
   final int? bykcChosenParentId;
   FeatureSnapshot? _chosenSource, _chosenSnapshot;
   FeatureSnapshot get visibleSnapshot {
-    if (isLanding) return menuSnapshot;
     final key = bykcChosenKey;
     if (key == null) return snapshot;
     if (!identical(_chosenSource, snapshot)) {
@@ -121,7 +112,6 @@ class FeatureReadPage {
   const FeatureReadPage({
     required this.pageKey,
     required this.paging,
-    required this.isLanding,
     required this.isCurrent,
     required this.snapshot,
     required this.query,
@@ -146,7 +136,6 @@ class FeatureReadPage {
   })
   bykc;
   final GlobalKey<FeatureDetailViewState> pageKey;
-  final bool isLanding;
   final bool isCurrent;
   final FeatureSnapshot snapshot;
   final FeatureQuery? query;
