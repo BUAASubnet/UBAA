@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/app/navigation/content.dart';
 import 'package:ubaa_ui/src/app/navigation/sync.dart';
 import 'package:ubaa_ui/src/common/state_panel.dart';
 import 'package:ubaa_ui/src/features/cloud_print/access.dart';
@@ -141,6 +142,97 @@ void main() {
       expect(rect.height, closeTo(4.0, 0.5));
       expect(rect.top, lessThan(140));
     }
+  });
+
+  testWidgets('功能页无缓存且 userRefreshing 或 fullRefresh 为真时顶栏仍不重复转圈', (
+    tester,
+  ) async {
+    final snapshot = FeatureSnapshot(
+      feature: FeatureId.exam,
+      status: FeatureLoadStatus.loading,
+      readContext: FeatureReadContext(
+        query: FeatureQuery(fullRefresh: true),
+        requestRevision: 1,
+      ),
+    );
+    final listenable = ValueNotifier<FeatureSnapshot>(snapshot);
+    final visiblePage = ValueNotifier<(FeatureSnapshot, String)?>(null);
+    addTearDown(listenable.dispose);
+    addTearDown(visiblePage.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => shellSyncStatus(
+              context,
+              state: (
+                pulling: false,
+                userRefreshing: true,
+                home: null,
+                homeListenable: null,
+                homeActivity: null,
+                featureId: FeatureId.exam,
+                canSaveSemester: false,
+                visiblePage: visiblePage,
+                snapshots: {FeatureId.exam: snapshot},
+                snapshotListenables: {FeatureId.exam: listenable},
+                showHome: false,
+                showCampus: false,
+                campus: null,
+                campusListenable: null,
+              ),
+              refresh: null,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final syncWidget = tester.widget<UiSyncStatus>(find.byType(UiSyncStatus));
+    expect(syncWidget.activity, SyncActivity.idle);
+    expect(find.text('更新中'), findsNothing);
+  });
+
+  testWidgets('同一面板内正文存在 LoadingPlaceholder 时自动抑制顶栏 UiSyncStatus 转圈', (
+    tester,
+  ) async {
+    var showBodyBar = true;
+    late StateSetter setHostState;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            setHostState = setState;
+            return Scaffold(
+              body: uiShellPane(
+                maxWidth: 1040,
+                wide: false,
+                header: AppBar(
+                  title: const Text('测试'),
+                  actions: const [
+                    UiSyncStatus(activity: SyncActivity.userRefreshing),
+                  ],
+                ),
+                body: showBodyBar
+                    ? const LoadingPlaceholder()
+                    : const Text('正文已加载'),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('更新中'), findsNothing);
+
+    setHostState(() => showBodyBar = false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('更新中'), findsOneWidget);
   });
 }
 

@@ -4,6 +4,9 @@ import '../presentation/course_hub.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
 
+export '../presentation/course_hub.dart'
+    show readCourseHubAssignmentCompletionOverrides;
+
 const List<CoreSlotId> kHomeStartupSlots = <CoreSlotId>[
   CoreSlotId.campusProfile,
   CoreSlotId.scheduleToday,
@@ -81,6 +84,8 @@ final class CourseHubState {
   String? judgeOverridesTerm;
   bool judgeLinksAvailable = true;
   List<AgendaEntry> localTodos = const <AgendaEntry>[];
+  Map<(String, String), bool> assignmentCompletionOverrides =
+      const <(String, String), bool>{};
 
   Set<CoreSlotId> visibleSources(bool? graduate) => {
     if (visible) ...{
@@ -102,6 +107,7 @@ final class CourseHubState {
     judgeOverridesTerm = null;
     judgeLinksAvailable = true;
     localTodos = const <AgendaEntry>[];
+    assignmentCompletionOverrides = const <(String, String), bool>{};
   }
 }
 
@@ -505,6 +511,7 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
         ),
       },
       localTodos: state.localTodos,
+      assignmentCompletionOverrides: state.assignmentCompletionOverrides,
     ),
   );
 }

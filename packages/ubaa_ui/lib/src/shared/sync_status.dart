@@ -4,7 +4,8 @@ import 'package:clock/clock.dart' show clock;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart' show SyncActivity;
-import 'loading.dart' show LoadingGlyph;
+import 'loading.dart'
+    show LoadingGlyph, UiBodyLoadingScope, UiBodyLoadingTracker;
 
 /// 触屏平台用下拉刷新；鸿蒙版 Flutter 的平台枚举值为 `ohos`，官方 SDK 没有该常量，按名称识别。
 bool uiIsTouchPlatform(BuildContext context) =>
@@ -63,8 +64,12 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
   bool _minShowElapsed = true;
   bool _manual = false;
   bool _tickerEnabled = true;
+  UiBodyLoadingTracker? _bodyTracker;
+
+  bool get _bodyLoading => _bodyTracker?.hasActive ?? false;
 
   bool get _wantsSpinner {
+    if (_bodyLoading) return false;
     if (_manual) return true;
     if (widget.activity case final activity?) {
       return activity == SyncActivity.initialLoading ||
@@ -82,11 +87,22 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final tracker = UiBodyLoadingScope.maybeOf(context);
+    if (tracker != _bodyTracker) {
+      _bodyTracker?.removeListener(_onBodyLoadingChanged);
+      _bodyTracker = tracker;
+      _bodyTracker?.addListener(_onBodyLoadingChanged);
+    }
     final enabled = TickerMode.valuesOf(context).enabled;
     if (enabled != _tickerEnabled) {
       _tickerEnabled = enabled;
-      _sync();
     }
+    _sync();
+  }
+
+  void _onBodyLoadingChanged() {
+    if (!mounted) return;
+    setState(_sync);
   }
 
   @override
@@ -103,6 +119,15 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
       _minShowTimer = null;
       _cooldownTimer?.cancel();
       _cooldownTimer = null;
+      _showBusy = false;
+      _minShowElapsed = true;
+      return;
+    }
+    if (_bodyLoading) {
+      _delayTimer?.cancel();
+      _delayTimer = null;
+      _minShowTimer?.cancel();
+      _minShowTimer = null;
       _showBusy = false;
       _minShowElapsed = true;
       return;
@@ -191,6 +216,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
 
   @override
   void dispose() {
+    _bodyTracker?.removeListener(_onBodyLoadingChanged);
     _delayTimer?.cancel();
     _minShowTimer?.cancel();
     _cooldownTimer?.cancel();
@@ -207,6 +233,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
     final updatedAt = widget.updatedAt;
     final Widget label;
     if (_showBusy &&
+        !_bodyLoading &&
         _tickerEnabled &&
         (ModalRoute.of(context)?.isCurrent ?? true)) {
       label = Row(

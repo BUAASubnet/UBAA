@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -13,6 +14,7 @@ import '../../shared/layout/page_transition.dart'
 import '../../theme.dart';
 import '../../write_callbacks.dart' show LibraryLoanRenewStarter;
 import '../about.dart';
+import 'bottom_bar.dart' show uiShellBottomBarHeight;
 import 'content.dart' show uiShellPane;
 import 'header.dart' show UiShellHeaderSpec;
 
@@ -155,6 +157,62 @@ class UiShellLayers extends StatelessWidget {
     );
   }
 
+  ({Listenable? listenable, bool Function()? canBack}) _edgeBackGate() {
+    final feature = featureStack.openedFeature;
+    if (feature != null) {
+      return (
+        listenable: featureStack.depthRevision,
+        canBack: () => (featureStack.readDepths[feature] ?? 1) <= 1,
+      );
+    }
+    if (ephemeralInnerBack case final inner?) {
+      return (listenable: inner.listenable, canBack: () => !inner.isBlocked());
+    }
+    return (listenable: null, canBack: null);
+  }
+
+  Widget _buildLayerBody(
+    BuildContext context, {
+    required MediaQueryData outerMedia,
+    required Widget rootLayer,
+    required Widget? ephemeralPane,
+  }) {
+    final gate = _edgeBackGate();
+    return Builder(
+      builder: (bodyContext) {
+        final bodyMedia = MediaQuery.of(bodyContext);
+        final restoredBottom = math.max(
+          0.0,
+          outerMedia.padding.bottom - outerMedia.viewInsets.bottom,
+        );
+        return MediaQuery(
+          data: bodyMedia.copyWith(
+            padding: bodyMedia.padding.copyWith(bottom: restoredBottom),
+          ),
+          child: Row(
+            children: <Widget>[
+              if (wide) rail else const SizedBox.shrink(),
+              Expanded(
+                key: const ValueKey<String>('feature-pages'),
+                child: UiSecondaryRouteLayer(
+                  root: rootLayer,
+                  secondary: ephemeralPane,
+                  secondaryKey: ephemeralKey,
+                  persistentSecondary: _buildFeaturePane(context),
+                  persistentActive: featureStack.openedFeature != null,
+                  resetEpoch: resetEpoch,
+                  canBackListenable: gate.listenable,
+                  canBack: gate.canBack,
+                  onBack: onEdgeSwipeBack,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final rootPane = uiShellPane(
@@ -188,41 +246,36 @@ class UiShellLayers extends StatelessWidget {
             ),
             body: ephemeralSpec.body,
           );
-    final feature = featureStack.openedFeature;
-    final Listenable? canBackListenable;
-    final bool Function()? canBack;
-    if (feature != null) {
-      canBackListenable = featureStack.depthRevision;
-      canBack = () => (featureStack.readDepths[feature] ?? 1) <= 1;
-    } else if (ephemeralInnerBack case final inner?) {
-      canBackListenable = inner.listenable;
-      canBack = () => !inner.isBlocked();
-    } else {
-      canBackListenable = null;
-      canBack = null;
-    }
-    return Scaffold(
-      floatingActionButton: createButton,
-      body: Row(
-        children: <Widget>[
-          if (wide) rail else const SizedBox.shrink(),
-          Expanded(
-            key: const ValueKey<String>('feature-pages'),
-            child: UiSecondaryRouteLayer(
-              root: TickerMode(enabled: !secondaryOpen, child: rootPane),
-              secondary: ephemeralPane,
-              secondaryKey: ephemeralKey,
-              persistentSecondary: _buildFeaturePane(context),
-              persistentActive: featureStack.openedFeature != null,
-              resetEpoch: resetEpoch,
-              canBackListenable: canBackListenable,
-              canBack: canBack,
-              onBack: onEdgeSwipeBack,
-            ),
+    final outerMedia = MediaQuery.of(context);
+    final showBottomBar = !wide && bottomBar != null;
+    final rootLayer = Column(
+      children: [
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeBottom: showBottomBar,
+            child: TickerMode(enabled: !secondaryOpen, child: rootPane),
           ),
-        ],
+        ),
+        if (showBottomBar) bottomBar! else const SizedBox.shrink(),
+      ],
+    );
+    return Scaffold(
+      extendBody: true,
+      floatingActionButton: createButton,
+      body: _buildLayerBody(
+        context,
+        outerMedia: outerMedia,
+        rootLayer: rootLayer,
+        ephemeralPane: ephemeralPane,
       ),
-      bottomNavigationBar: wide || secondaryOpen ? null : bottomBar,
+      bottomNavigationBar: !wide && !secondaryOpen && bottomBar != null
+          ? IgnorePointer(
+              child: ExcludeSemantics(
+                child: SizedBox(height: uiShellBottomBarHeight(context)),
+              ),
+            )
+          : null,
     );
   }
 }

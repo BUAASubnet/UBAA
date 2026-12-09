@@ -144,4 +144,86 @@ void main() {
       CourseHubSourceState.notApplicable,
     );
   });
+
+  test('CourseHub 刷新本地日程覆盖状态时同步作业完成标记', () async {
+    final clock = DateTime.utc(2026, 9, 21, 9, 0);
+    final client = FakeBridgeSessionClient(accountId: 'undergrad-overlay');
+    client.localCoreData[CoreSlotId.spocAssignments] = FeatureResult.success(
+      summary: '1项 SPOC 作业',
+      details: const [
+        FeatureDetail(
+          title: '词法分析作业',
+          presentation: SpocAssignmentPresentation(
+            courseId: 'spoc-c1',
+            courseName: '编译原理',
+            assignmentId: 's-1',
+            dueTime: '2026-09-25 23:59:00',
+            status: AssignmentSubmissionStatus.unsubmitted,
+            statusText: '未提交',
+          ),
+        ),
+      ],
+    );
+    client.remoteCoreData[CoreSlotId.spocCourses] = const <SpocCourse>[
+      SpocCourse(courseId: 'spoc-c1', name: '编译原理', courseCode: 'B3I001'),
+    ];
+
+    final store = ResourceStore(client: client, now: () => clock);
+    addTearDown(store.dispose);
+    store.setAccountScope(
+      const AccountScope(academic: StudentKind.undergraduate),
+    );
+
+    final agendaService = AgendaService(_OverlayOnlyAgendaBackend());
+    addTearDown(agendaService.dispose);
+    await agendaService.openAccount('undergrad-overlay');
+    final nowTime = AgendaTime(
+      rfc3339: '2026-09-21T09:00:00+08:00',
+      timezone: 'Asia/Shanghai',
+    );
+    await agendaService.setOverlay(
+      AgendaOverlayDraft(
+        key: SchoolAgendaKey(source: 'spoc', upstreamId: 's-1'),
+        completedAt: nowTime,
+        completionOverride: true,
+        hidden: false,
+      ),
+      nowTime,
+    );
+    store.agendaService = agendaService;
+
+    await store.ensureCourseHubLoaded(agendaService: agendaService);
+    final hub = store.courseHub.value.data!;
+    expect(hub.allAssignments.single.agendaCompleted, isTrue);
+  });
+}
+
+final class _OverlayOnlyAgendaBackend implements AgendaBackend {
+  final Map<(String, String), AgendaOverlay> _overlays = {};
+
+  @override
+  Future<void> openAccount(String accountId) async {}
+
+  @override
+  Future<void> deactivate() async {}
+
+  @override
+  Future<AgendaQueryResult> query(AgendaQuery query) async =>
+      AgendaQueryResult(entries: const [], sources: const []);
+
+  @override
+  Future<AgendaOverlay?> overlay(SchoolAgendaKey key) async =>
+      _overlays[(key.source, key.upstreamId)];
+
+  @override
+  Future<void> setOverlay(AgendaOverlayDraft value, AgendaTime now) async {
+    _overlays[(value.key.source, value.key.upstreamId)] = AgendaOverlay(
+      value: value,
+      updatedAt: now,
+      locallyModified: true,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

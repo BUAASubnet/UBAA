@@ -1,5 +1,66 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:ubaa_ui/src/theme.dart';
+
+/// 追踪当前面板正文区活跃的 [LoadingPlaceholder] 数量，避免顶栏同时转圈。
+class UiBodyLoadingTracker extends ChangeNotifier {
+  int _count = 0;
+  bool _active = false;
+  bool _scheduled = false;
+  bool _disposed = false;
+
+  bool get active => _active;
+  bool get hasActive => _count > 0;
+
+  void _increment() {
+    _count++;
+    _scheduleSync();
+  }
+
+  void _decrement() {
+    if (_count > 0) _count--;
+    _scheduleSync();
+  }
+
+  void _scheduleSync() {
+    if (_disposed || _scheduled || (_count > 0) == _active) return;
+    _scheduled = true;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        _scheduled = false;
+        if (_disposed) return;
+        final next = _count > 0;
+        if (next == _active) return;
+        _active = next;
+        notifyListeners();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+/// 向面板内的顶栏与正文共享 [UiBodyLoadingTracker]。
+class UiBodyLoadingScope extends InheritedWidget {
+  const UiBodyLoadingScope({
+    super.key,
+    required this.tracker,
+    required super.child,
+  });
+
+  final UiBodyLoadingTracker tracker;
+
+  static UiBodyLoadingTracker? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<UiBodyLoadingScope>()?.tracker;
+
+  @override
+  bool updateShouldNotify(UiBodyLoadingScope oldWidget) =>
+      tracker != oldWidget.tracker;
+}
 
 /// 小型读取指示器；默认居中并保持在常规字号缩放范围内，避免在紧凑区域内撑破布局。
 class LoadingGlyph extends StatelessWidget {
@@ -18,9 +79,44 @@ class LoadingGlyph extends StatelessWidget {
 }
 
 /// 首次读取的线性进度条占位。
-class LoadingPlaceholder extends StatelessWidget {
+class LoadingPlaceholder extends StatefulWidget {
   const LoadingPlaceholder({this.compact = false, super.key});
   final bool compact;
+
+  @override
+  State<LoadingPlaceholder> createState() => _LoadingPlaceholderState();
+}
+
+class _LoadingPlaceholderState extends State<LoadingPlaceholder> {
+  UiBodyLoadingTracker? _tracker;
+  bool _registered = false;
+
+  void _updateRegistration(UiBodyLoadingTracker? nextTracker, bool active) {
+    if (_registered && (!active || nextTracker != _tracker)) {
+      _tracker?._decrement();
+      _registered = false;
+    }
+    _tracker = nextTracker;
+    if (active && nextTracker != null && !_registered) {
+      nextTracker._increment();
+      _registered = true;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateRegistration(
+      UiBodyLoadingScope.maybeOf(context),
+      TickerMode.valuesOf(context).enabled,
+    );
+  }
+
+  @override
+  void dispose() {
+    _updateRegistration(null, false);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +137,7 @@ class LoadingPlaceholder extends StatelessWidget {
         alignment: Alignment.topCenter,
         heightFactor: 1,
         child: Padding(
-          padding: compact
+          padding: widget.compact
               ? const EdgeInsets.symmetric(vertical: 12)
               : UbaaTheme.pageInsets(context, top: 8, bottom: 16),
           child: bar,

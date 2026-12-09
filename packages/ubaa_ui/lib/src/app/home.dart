@@ -386,6 +386,12 @@ class HomeViewState extends State<HomeView> {
         features.any(
           (feature) => sources[feature]?.status == FeatureLoadStatus.loading,
         );
+    final showingTodoSkeleton =
+        tasks.isEmpty && (!widget.state.projected || loading);
+    final judgeRefining =
+        !widget.state.offline && (sources[FeatureId.judge]?.refining ?? false);
+    final showJudgeRefiningBar =
+        judgeRefining && !showingTodoSkeleton && !_showsScheduleSkeleton();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -410,13 +416,23 @@ class HomeViewState extends State<HomeView> {
         AnimatedSize(
           duration: const Duration(milliseconds: 200),
           alignment: Alignment.topCenter,
-          child: _buildTodoBody(
-            campusNow: campusNow,
-            tasks: tasks,
-            preview: preview,
-            limit: limit,
-            loading: loading,
-            hasFailed: hasFailed,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showJudgeRefiningBar)
+                const LoadingPlaceholder(
+                  key: ValueKey('home-todos-refining'),
+                  compact: true,
+                ),
+              _buildTodoBody(
+                campusNow: campusNow,
+                tasks: tasks,
+                preview: preview,
+                limit: limit,
+                loading: loading,
+                hasFailed: hasFailed,
+              ),
+            ],
           ),
         ),
         if (hasFailed && (tasks.isNotEmpty || _hasConfirmedEmptyCache))
@@ -428,6 +444,25 @@ class HomeViewState extends State<HomeView> {
           ),
       ],
     );
+  }
+
+  bool _showsScheduleSkeleton() {
+    final schedule = widget.state.schedule;
+    final snapshot = schedule.snapshot;
+    if (snapshot.details.any(
+      (d) => d.presentation is TodayCoursePresentation,
+    )) {
+      return false;
+    }
+    final loading =
+        snapshot.status == FeatureLoadStatus.loading &&
+        snapshot.evidence == null &&
+        snapshot.updatedAt == null;
+    return loading ||
+        (!schedule.remote &&
+            snapshot.evidence == null &&
+            snapshot.updatedAt == null &&
+            snapshot.status == FeatureLoadStatus.idle);
   }
 
   bool get _hasConfirmedEmptyCache =>

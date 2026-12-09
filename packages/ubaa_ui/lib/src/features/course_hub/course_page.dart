@@ -84,7 +84,8 @@ class CourseHubCoursePage extends StatelessWidget {
     final pending =
         course.assignments
             .where(
-              (a) => courseHubBucket(a.detail, now) == CourseHubBucket.pending,
+              (a) =>
+                  courseHubAssignmentBucket(a, now) == CourseHubBucket.pending,
             )
             .length +
         course.localTodos
@@ -294,7 +295,7 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
     final overdue = <CourseHubAssignment>[];
     final other = <CourseHubAssignment>[];
     for (final item in items) {
-      switch (courseHubBucket(item.detail, widget.now)) {
+      switch (courseHubAssignmentBucket(item, widget.now)) {
         case CourseHubBucket.pending:
           pending.putIfAbsent(item.feature, () => []).add(item);
         case CourseHubBucket.overdue:
@@ -362,6 +363,7 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
       child: AssignmentCard(
         detail: a.detail,
         wide: wide,
+        agendaCompleted: a.agendaCompleted,
         onNavigate: (target) async => widget.onOpen(target),
       ),
     );

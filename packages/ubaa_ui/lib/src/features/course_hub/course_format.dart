@@ -13,7 +13,12 @@ final _teacherSplit = RegExp(r'\s*[,，、]\s*');
 /// 其余（已提交、状态未知）→ 其他。
 enum CourseHubBucket { pending, overdue, other }
 
-CourseHubBucket courseHubBucket(FeatureDetail detail, DateTime now) {
+CourseHubBucket courseHubBucket(
+  FeatureDetail detail,
+  DateTime now, {
+  bool? agendaCompleted,
+}) {
+  if (agendaCompleted == true) return CourseHubBucket.other;
   final (status, due, spoc) = switch (detail.presentation) {
     SpocAssignmentPresentation p => (p.status, p.dueTime, true),
     JudgeAssignmentPresentation p => (p.status, p.dueTime, false),
@@ -21,6 +26,7 @@ CourseHubBucket courseHubBucket(FeatureDetail detail, DateTime now) {
     _ => (AssignmentSubmissionStatus.unknown, null, true),
   };
   final unfinished =
+      agendaCompleted == false ||
       status == AssignmentSubmissionStatus.unsubmitted ||
       (!spoc && status == AssignmentSubmissionStatus.partial);
   if (!unfinished) return CourseHubBucket.other;
@@ -30,6 +36,11 @@ CourseHubBucket courseHubBucket(FeatureDetail detail, DateTime now) {
   }
   return CourseHubBucket.pending;
 }
+
+CourseHubBucket courseHubAssignmentBucket(
+  CourseHubAssignment item,
+  DateTime now,
+) => courseHubBucket(item.detail, now, agendaCompleted: item.agendaCompleted);
 
 DateTime? courseHubDue(FeatureDetail detail) =>
     uiParseCampusTime(switch (detail.presentation) {

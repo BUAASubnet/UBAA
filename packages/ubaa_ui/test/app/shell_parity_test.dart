@@ -584,6 +584,24 @@ void main() {
     );
     await tester.pumpAndSettle();
   });
+
+  testWidgets('窄屏从二级页返回过程中二级页纵向位置与高度保持不变', (tester) async {
+    await mount(tester, tab: UiDestination.study);
+    await openGrade(tester);
+    final view = find.byType(GradesDetailView);
+    final beforeRect = tester.getRect(view);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final midRect = tester.getRect(view);
+    expect(midRect.top, beforeRect.top);
+    expect(midRect.bottom, beforeRect.bottom);
+    expect(midRect.height, beforeRect.height);
+
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+  });
 }
 
 Future<void> openGrade(WidgetTester tester) async {

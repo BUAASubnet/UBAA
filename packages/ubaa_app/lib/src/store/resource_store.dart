@@ -353,6 +353,12 @@ final class ResourceStore with CoreResourceSlots {
         id == CoreSlotId.portalIdentity ||
         id == CoreSlotId.campusProfile) {
       rebuildCourseHubSnapshot();
+      if ((id == CoreSlotId.spocAssignments ||
+              id == CoreSlotId.judgeSummaries) &&
+          courseHubState.courseHubEntered &&
+          agendaService != null) {
+        unawaited(refreshCourseHubAssignmentOverrides(agendaService));
+      }
     }
   }
 
@@ -479,6 +485,28 @@ final class ResourceStore with CoreResourceSlots {
         entry.value.cancelInFlight();
         entry.value.markStale();
       }
+    }
+  }
+
+  Future<void> refreshCourseHubAssignmentOverrides(
+    AgendaService? service,
+  ) async {
+    if (_disposed || service == null) return;
+    final epoch = _sessionGeneration;
+    try {
+      final overrides = await readCourseHubAssignmentCompletionOverrides(
+        agendaService: service,
+        spocData: spocAssignments.value.data,
+        judgeData: judgeSummaries.value.data,
+        isCurrent: () => !_disposed && epoch == _sessionGeneration,
+      );
+      if (_disposed || epoch != _sessionGeneration || overrides == null) {
+        return;
+      }
+      courseHubState.assignmentCompletionOverrides = overrides;
+      rebuildCourseHubSnapshot();
+    } on Object {
+      // 日程服务尚未打开或暂时不可用时保留现有完成覆盖状态。
     }
   }
 

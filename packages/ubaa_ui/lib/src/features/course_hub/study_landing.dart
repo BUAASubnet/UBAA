@@ -186,7 +186,7 @@ class CourseHubLanding extends StatelessWidget {
     for (final course in hub.courses) {
       count += course.assignments
           .where(
-            (a) => courseHubBucket(a.detail, now) == CourseHubBucket.pending,
+            (a) => courseHubAssignmentBucket(a, now) == CourseHubBucket.pending,
           )
           .length;
       count += course.localTodos
@@ -346,7 +346,8 @@ class _CourseRow extends StatelessWidget {
     final pending =
         course.assignments
             .where(
-              (a) => courseHubBucket(a.detail, now) == CourseHubBucket.pending,
+              (a) =>
+                  courseHubAssignmentBucket(a, now) == CourseHubBucket.pending,
             )
             .length +
         course.localTodos

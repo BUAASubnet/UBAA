@@ -97,9 +97,11 @@ final class CourseHubAssignment {
     required this.detail,
     this.courseKey,
     this.courseName,
+    this.agendaCompleted,
   });
   final FeatureId feature;
   final FeatureDetail detail;
   final String? courseKey, courseName;
+  final bool? agendaCompleted;
   FeatureReadNavigation? get navigation => detail.readNavigation;
 }

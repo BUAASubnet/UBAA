@@ -21,21 +21,37 @@ typedef UiShellSyncState = ({
   ValueListenable<CampusAccountOverview>? campusListenable,
 });
 
+bool _snapshotHasBodyContent(FeatureSnapshot? snapshot) =>
+    (snapshot?.details.isNotEmpty ?? false) ||
+    snapshot?.overview != null ||
+    snapshot?.updatedAt != null ||
+    snapshot?.evidence != null;
+
 SyncActivity _snapshotActivity(FeatureSnapshot? snapshot, bool pulling) {
   if (pulling || snapshot?.status != FeatureLoadStatus.loading) {
     return SyncActivity.idle;
   }
+  // 首次无缓存加载时正文已展示线性加载条，标题栏不再重复转圈。
+  if (!_snapshotHasBodyContent(snapshot)) return SyncActivity.idle;
   if (snapshot?.readContext?.query?.fullRefresh == true) {
     return SyncActivity.userRefreshing;
   }
-  if (snapshot?.refining ?? false) return SyncActivity.silentRevalidating;
-  final hasData =
-      (snapshot?.details.isNotEmpty ?? false) ||
-      snapshot?.overview != null ||
-      snapshot?.updatedAt != null ||
-      snapshot?.evidence != null;
-  // 首次无缓存加载时正文已展示线性加载条，标题栏不再重复转圈。
-  return hasData ? SyncActivity.silentRevalidating : SyncActivity.idle;
+  return SyncActivity.silentRevalidating;
+}
+
+bool _homeShowsBodyLoader(HomeState? home) {
+  if (home == null) return false;
+  if (home.todos.isEmpty && !home.projected) return true;
+  if (!home.offline && (home.sources[FeatureId.judge]?.refining ?? false)) {
+    return true;
+  }
+  final snap = home.schedule.snapshot;
+  return snap.details.every(
+        (d) => d.presentation is! TodayCoursePresentation,
+      ) &&
+      snap.status == FeatureLoadStatus.loading &&
+      snap.evidence == null &&
+      snap.updatedAt == null;
 }
 
 SyncActivity _homeEffectiveActivity(
@@ -43,7 +59,9 @@ SyncActivity _homeEffectiveActivity(
   SyncActivity? rawActivity,
   bool pulling,
 ) {
-  if (pulling || (home?.offline ?? false)) return SyncActivity.idle;
+  if (pulling || (home?.offline ?? false) || _homeShowsBodyLoader(home)) {
+    return SyncActivity.idle;
+  }
   if (rawActivity != null) {
     return rawActivity == SyncActivity.initialLoading
         ? SyncActivity.idle
@@ -80,9 +98,10 @@ Widget shellSyncStatus(
     DateTime? updatedAt, {
     String? notice,
     VoidCallback? onShowDetails,
+    bool allowUserRefreshing = true,
   }) => UiSyncStatus(
     key: ValueKey(key),
-    activity: userRefreshing && !pulling
+    activity: allowUserRefreshing && userRefreshing && !pulling
         ? SyncActivity.userRefreshing
         : activity,
     updatedAt: updatedAt,
@@ -133,6 +152,7 @@ typedef _StatusBuilder =
       DateTime? updatedAt, {
       String? notice,
       VoidCallback? onShowDetails,
+      bool allowUserRefreshing,
     });
 
 Widget _buildFeatureSyncStatus({
@@ -152,6 +172,7 @@ Widget _buildFeatureSyncStatus({
       ('feature', feature),
       _snapshotActivity(snapshot, pulling),
       snapshot?.updatedAt ?? snapshot?.evidence?.fetchedAt,
+      allowUserRefreshing: _snapshotHasBodyContent(snapshot),
     );
   }
 
@@ -188,6 +209,7 @@ Widget _buildHomeSyncStatus({
         onShowDetails: effectiveHome == null
             ? null
             : () => showHomeSyncDetails(context, effectiveHome),
+        allowUserRefreshing: !_homeShowsBodyLoader(effectiveHome),
       );
 
   if (homeListenable != null) {

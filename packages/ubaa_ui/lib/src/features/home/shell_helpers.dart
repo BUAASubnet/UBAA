@@ -13,9 +13,13 @@ String? homeSyncNotice(HomeState? home) {
       )) {
     return '部分更新失败';
   }
-  if (home.sources[FeatureId.judge]?.refining ?? false) return '正在更新希冀作业';
-  if (home.busy || snapshots.any((s) => s.status == FeatureLoadStatus.loading))
+  if (home.busy ||
+      home.refining ||
+      snapshots.any(
+        (s) => s.refining || s.status == FeatureLoadStatus.loading,
+      )) {
     return null;
+  }
   if (snapshots.any((s) => s.status == FeatureLoadStatus.stale)) {
     final time =
         uiOldestUpdate([

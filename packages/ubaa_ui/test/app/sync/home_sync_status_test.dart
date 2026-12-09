@@ -35,8 +35,65 @@ void main() {
         );
     expect(homeSyncNotice(home(false, true)), isNull);
     expect(homeSyncNotice(home(true, false, offline: true)), '离线，显示已保存数据');
-    expect(homeSyncNotice(home(true, false)), '正在更新希冀作业');
+    expect(homeSyncNotice(home(true, false)), isNull);
     expect(homeSyncNotice(home(false, false)), isNull);
+  });
+
+  testWidgets('首页希冀作业渐进更新时在待办区显示滚动条，顶栏不显示文字提示也不转圈', (tester) async {
+    final now = DateTime(2026, 11, 14, 9);
+    final homeState = HomeState(
+      now: now,
+      busy: true,
+      refining: true,
+      projected: true,
+      sources: {
+        FeatureId.judge: const FeatureSnapshot(
+          feature: FeatureId.judge,
+          status: FeatureLoadStatus.loading,
+          refining: true,
+        ),
+      },
+      schedule: const HomeScheduleState(
+        date: '2026-11-14',
+        remote: true,
+        snapshot: FeatureSnapshot(
+          feature: FeatureId.schedule,
+          status: FeatureLoadStatus.empty,
+        ),
+      ),
+      todos: [
+        HomeTodo(
+          id: 't1',
+          feature: FeatureId.spoc,
+          title: '已有待办',
+          subtitle: '课程甲',
+          statusLabel: '未提交',
+          timeLabel: '明天',
+          sortTime: now.add(const Duration(days: 1)),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShellFixture(
+          user: null,
+          snapshots: homeState.sources,
+          homeState: homeState,
+        ).build(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('正在更新希冀作业'), findsNothing);
+    expect(find.byKey(const ValueKey('home-todos-refining')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-todos-refining')),
+        matching: find.byType(LinearProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('更新中'), findsNothing);
   });
   testWidgets('首页分别显示缓存、失败和恢复状态，刷新期间显示更新中', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -101,6 +158,7 @@ void main() {
               sources: sources,
               schedule: const HomeScheduleState(
                 date: '2026-11-14',
+                remote: true,
                 snapshot: FeatureSnapshot(feature: FeatureId.schedule),
               ),
               week: incomplete

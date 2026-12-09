@@ -106,7 +106,7 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
     final overdue = <CourseHubAssignment>[];
     final other = <CourseHubAssignment>[];
     for (final a in visible) {
-      switch (courseHubBucket(a.detail, now)) {
+      switch (courseHubAssignmentBucket(a, now)) {
         case CourseHubBucket.pending:
           pending.add(a);
         case CourseHubBucket.overdue:
@@ -304,6 +304,7 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
           AssignmentCard(
             detail: a.detail,
             wide: wide,
+            agendaCompleted: a.agendaCompleted,
             onNavigate: (target) async => widget.onOpenAssignment(target),
           ),
         ],

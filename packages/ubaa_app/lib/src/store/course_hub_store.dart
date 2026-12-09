@@ -28,25 +28,35 @@ extension CourseHubResourceStore on ResourceStore {
   Future<void> refreshCourseHubLocalTodos(AgendaService? agendaService) async {
     if (isDisposed || agendaService == null) {
       courseHubState.localTodos = const <AgendaEntry>[];
+      courseHubState.assignmentCompletionOverrides =
+          const <(String, String), bool>{};
       rebuildCourseHubSnapshot();
       return;
     }
     final epoch = sessionGeneration;
     final nowCampus = campusDate(currentTimestamp());
     try {
-      final result = await agendaService.queryLocal(
-        AgendaQuery(
-          route: ConnectionMode.direct,
-          term: activeTermCode ?? '',
-          from: agendaDate(nowCampus.subtract(const Duration(days: 365))),
-          to: agendaDate(nowCampus.add(const Duration(days: 365))),
-          now: agendaTime(nowCampus),
-          includeHidden: false,
-          ygdkEnabled: false,
-          ygdkWeekDone: false,
-          ygdkTermDone: false,
+      final (result, overrides) = await (
+        agendaService.queryLocal(
+          AgendaQuery(
+            route: ConnectionMode.direct,
+            term: activeTermCode ?? '',
+            from: agendaDate(nowCampus.subtract(const Duration(days: 365))),
+            to: agendaDate(nowCampus.add(const Duration(days: 365))),
+            now: agendaTime(nowCampus),
+            includeHidden: false,
+            ygdkEnabled: false,
+            ygdkWeekDone: false,
+            ygdkTermDone: false,
+          ),
         ),
-      );
+        readCourseHubAssignmentCompletionOverrides(
+          agendaService: agendaService,
+          spocData: spocAssignments.value.data,
+          judgeData: judgeSummaries.value.data,
+          isCurrent: () => !isDisposed && epoch == sessionGeneration,
+        ),
+      ).wait;
       if (isDisposed || epoch != sessionGeneration) return;
       courseHubState.localTodos = List<AgendaEntry>.unmodifiable(
         result.entries.where((entry) {
@@ -57,6 +67,9 @@ extension CourseHubResourceStore on ResourceStore {
               local.content.courseKey?.trim().isNotEmpty == true;
         }),
       );
+      if (overrides != null) {
+        courseHubState.assignmentCompletionOverrides = overrides;
+      }
       rebuildCourseHubSnapshot();
     } on Object {
       // 日程服务尚未打开或暂时不可用时保留现有本地待办。
@@ -73,6 +86,7 @@ extension CourseHubResourceStore on ResourceStore {
     courseHubState.courseHubEntered = true;
     await _hydrateCourseHubLocal(client, epoch);
     if (isDisposed || epoch != sessionGeneration) return;
+    rebuildCourseHubSnapshot();
 
     final independentTasks = <Future<void>>[
       for (final id in kCourseHubIndependentSlots)
@@ -114,6 +128,10 @@ extension CourseHubResourceStore on ResourceStore {
     rebuildCourseHubSnapshot();
     await Future.wait<void>([...independentTasks, ...academicTasks]);
     if (isDisposed || epoch != sessionGeneration) return;
+    if (agendaService != null) {
+      await refreshCourseHubAssignmentOverrides(agendaService);
+      if (isDisposed || epoch != sessionGeneration) return;
+    }
     await _loadCourseHubJudgeOverrides(client, epoch);
     if (isDisposed || epoch != sessionGeneration) return;
     rebuildCourseHubSnapshot();
