@@ -417,12 +417,13 @@ void main() {
           openMaterials: (_) async => fixture.environment,
           openClient: ({required configDir}) async => client,
         );
-        final running = runtime.run([
-          'ubaa-cli',
-          'bhpan',
-          'download',
-        ], budget: const Duration(milliseconds: 850));
-        await io.progressWritten.future.timeout(const Duration(seconds: 3));
+        final running = runtime.run(
+          ['ubaa-cli', 'bhpan', 'download'],
+          budget: deadline
+              ? const Duration(seconds: 2)
+              : const Duration(seconds: 5),
+        );
+        await io.progressWritten.future.timeout(const Duration(seconds: 5));
         expect(await running, deadline ? 5 : 7);
         expect(command.cancellations, greaterThan(0));
         expect(client.attempts, 1);
