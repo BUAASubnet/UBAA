@@ -322,7 +322,9 @@ async fn activate_account_and_cross_process_mutation_seq_sync_and_invalidate() {
     let (sink, events, notify) = MockEventSink::new();
     let core_client = bridge.current_client().unwrap();
     bridge.event_pump.start(&core_client, sink).await;
+    drop(core_client);
     external_repo.deactivate().unwrap();
+    drop(external_repo);
     let err = bridge.check_storage_watermark().await.unwrap_err();
     assert_eq!(err.code, BridgeErrorCode::AuthenticationRequired);
     tokio::time::timeout(Duration::from_secs(2), async {
@@ -556,6 +558,7 @@ async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
         OfflineRepository::open(&root, account, CacheKey::new(key), CacheLimits::default())
             .unwrap();
     external.deactivate().unwrap();
+    drop(external);
     let bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
     let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
     bridge
@@ -611,6 +614,7 @@ async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
         core.clear_cache().unwrap_err(),
         ubaa_core::facade::CacheError::Superseded
     );
+    drop(core);
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
             let notified = notify.notified();
