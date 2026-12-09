@@ -208,7 +208,8 @@ fn assert_campus_error(error: &UbaaError) {
         Some("campus_network_required")
     );
     assert!(!error.retryable);
-    assert!(error.message.contains("WebVPN"));
+    assert!(error.message.contains("仅限校园网访问"));
+    assert!(!error.message.contains("WebVPN"));
 }
 
 #[tokio::test]

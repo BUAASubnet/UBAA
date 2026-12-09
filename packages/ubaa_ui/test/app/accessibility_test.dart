@@ -175,13 +175,13 @@ void _registerLayoutMatrix() {
           if (destination == UiDestination.agenda) {
             final title = find.descendant(
               of: find.byType(AgendaView),
-              matching: find.text('日程'),
+              matching: find.byKey(const ValueKey('agenda-range-picker')),
             );
             expect(title.hitTestable(), findsOneWidget);
             final titleSemantics = tester
                 .getSemantics(title)
                 .getSemanticsData();
-            expect(titleSemantics.label.split('\n'), contains('日程'));
+            expect(titleSemantics.label, contains('日程'));
             expect(titleSemantics.flagsCollection.isHeader, isTrue);
             expect(
               tester.widget<AgendaView>(find.byType(AgendaView)).visible,
