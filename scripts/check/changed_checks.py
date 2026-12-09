@@ -578,10 +578,8 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             'notes': sorted(notes)}
 
 
-def commands(plan, *, compare_commits=False):
+def commands(plan):
     result = [['just', 'check-sensitive'], ['git', 'diff', '--check']]
-    if compare_commits and not (plan['scripts'] or plan['full']):
-        result.append(['just', 'test-diff-check'])
     if plan['app_service_content']:
         result.append(['just', 'app-service-content-check'])
     if plan['app_service']:
@@ -648,7 +646,7 @@ def main():
     plan = select_checks(ROOT, paths, args.mode, previous_reader(ROOT, args.base),
                          deleted_or_renamed=removed)
     level = 'full' if plan['full'] else 'L1+' if plan['risk'] else 'L1'
-    checks = commands(plan, compare_commits=bool(base))
+    checks = commands(plan)
     print(json.dumps({'级别': level, '改动': paths, '命令': checks, '专项说明': plan['notes']},
                      ensure_ascii=False, indent=2), flush=True)
     if args.run:

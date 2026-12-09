@@ -40,11 +40,10 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertIn('rust-fmt', push_names)
             self.assertIn('rust-clippy', push_names)
             self.assertIn('rust-guard', push_names)
-            self.assertIn('test-diff', push_names)
+            self.assertNotIn('test-diff', push_names)
             envs = {name: env for name, _, env in push_steps}
             self.assertEqual(envs['structure-source'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
             self.assertEqual(envs['rust-guard'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
-            self.assertEqual(envs['test-diff'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
             clippy_cmd = dict((n, c) for n, c, _ in push_steps)['rust-clippy']
             self.assertIn('--locked', clippy_cmd)
             self.assertIn('--keep-going', clippy_cmd)

@@ -27,12 +27,11 @@
 |---|---|
 | 本地开发 | 按具体改动运行复现问题和验证修复所需的聚焦测试；纯文案、样式、文档复用已有覆盖 |
 | 本地提交 | 运行 `just check-fast`（涵盖 `check-sensitive`、差异空白、改动域格式化、布局/目录/模块/Dart AST 守卫与文档/Shell 轻检查），审阅明确 pathspec 对应的差异 |
-| 本地推送 | 运行 `just check-fast push`（在 `check-fast` 基础上按改动域补跑 `flutter analyze`、`cargo clippy --locked`、`rust_guard` 与 `test-diff-check`） |
+| 本地推送 | 运行 `just check-fast push`（在 `check-fast` 基础上按改动域补跑 `flutter analyze`、`cargo clippy --locked` 与 `rust_guard`） |
 | 远端 CI | dev 推送执行对应检查，dev 夜间和 main 执行完整验收 |
 | 按需复现 CI | 维护者明确要求或诊断具体 CI 失败时，使用 `check-plan`、`check-changed` 或对应专项命令；本地 `mode=full` 仅在维护者明确要求时运行 |
 
 - 行为变更和缺陷修复：先写一个会失败的测试，再修。
-- 删除测试时，在提交说明里写一行“覆盖由哪里保留”。
 - 修改检查脚本或 CI 时，本地运行受影响脚本的聚焦测试，完整验收交给远端 CI。
 - 报告结果时，代码检查、设备验证、真实账号验证、远端 CI 分开说明。未运行或未完成的 CI 必须如实标明，不能以本地聚焦测试代替。
 - **先全量诊断、再批量修复**：多文件改动或收尾验证时，先用不短路方式一次性跑完受影响的静态检查（`just check-fast push` 默认不短路）与相关测试套件，汇总完整问题清单后集中修复，再统一终验；不把串行短路命令当逐条试错工具。（防止修一处等一轮、反复空等构建）

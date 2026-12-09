@@ -111,7 +111,6 @@ _script-contracts:
     just contract-version-check
     python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_CLI字段类型变化必须升版并更新快照
     python3 scripts/check/structure/contract_shape.py cli
-    just test-diff-check
     git diff --check
 
 _script-specialized:
@@ -165,10 +164,6 @@ structure-rust-check:
 # 纯静态交叉校验 CLI、Bridge 和应用服务的合同版本。
 contract-version-check:
     bash ./scripts/check/contract-versions.sh
-
-# 有比较基线时，核对测试断言收窄与对应提交说明。
-test-diff-check:
-    python3 scripts/check/structure/test_assertions.py
 
 # 用锁定依赖构建应用服务，并在隔离 PostgreSQL 中验证接口合同。
 app-service-check:

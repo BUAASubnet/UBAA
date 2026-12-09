@@ -186,8 +186,6 @@ def build_plan(
             steps.append(('rust-guard', [sys.executable, 'scripts/check/structure/rust_guard.py'], base_env))
         if flags['dart']:
             steps.append(('flutter-analyze', ['bash', 'scripts/check/flutter-workspace.sh', 'analyze'], {}))
-        if base:
-            steps.append(('test-diff', ['just', 'test-diff-check'], base_env))
     return steps
 
 

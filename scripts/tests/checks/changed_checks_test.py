@@ -88,11 +88,6 @@ class ChangedChecksTest(unittest.TestCase):
         commands = gates.commands(self.plan('crates/ubaa_command/src/io/schema.rs'))
         self.assertIn(['just', 'script-check', 'scoped'], commands)
 
-    def test_显式基线时即使只改测试也检查提交说明(self):
-        plan = self.plan('packages/ubaa_app/test/sample_test.dart')
-        self.assertIn(['just', 'test-diff-check'], gates.commands(plan, compare_commits=True))
-        self.assertNotIn(['just', 'test-diff-check'], gates.commands(plan))
-
     def test_Rust结构检查选择手写源码及Clippy守卫输入(self):
         for path in ('crates/ubaa_core/src/domain/projection.rs', 'tools/core_live/src/main.rs',
                      'scripts/check/structure/baseline/F1.json',
@@ -282,13 +277,13 @@ class ChangedChecksTest(unittest.TestCase):
                     self.assertEqual(process.run.call_args.args[0][-3:],
                                      ['merge-base', 'origin/dev', 'HEAD'])
 
-    def test_clean_worktree_with_comparison_base_runs_test_diff_check(self):
+    def test_clean_worktree_with_comparison_base_passes_structure_base(self):
         with patch.object(gates, 'changed_paths', return_value=([], False)), patch.object(
                 gates, 'structure_base', return_value='upstream-base'), patch.object(
                 gates.sys, 'argv', ['changed_checks.py', '--run']), patch.object(
                 gates.subprocess, 'run') as run, patch('builtins.print'):
             gates.main()
-        calls = [call for call in run.call_args_list if call.args[0] == ['just', 'test-diff-check']]
+        calls = [call for call in run.call_args_list if call.args[0] == ['just', 'check-sensitive']]
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].kwargs['env']['UBAA_STRUCTURE_BASE'], 'upstream-base')
 

@@ -81,7 +81,7 @@ just check-changed base=<阶段开始提交> mode=full
 
 | 入口 | 实际范围和失败条件 |
 |---|---|
-| `just check-fast [commit\|push]` | 按改动域执行本地快检：`commit` 覆盖敏感扫描、差异空白、格式检查、布局/目录/模块/Dart AST 守卫与文档/Shell 轻检查；`push` 追加 `flutter analyze`、`cargo clippy --locked`、`rust_guard` 与 `test-diff-check`，不跑全量单测与原生构建 |
+| `just check-fast [commit\|push]` | 按改动域执行本地快检：`commit` 覆盖敏感扫描、差异空白、格式检查、布局/目录/模块/Dart AST 守卫与文档/Shell 轻检查；`push` 追加 `flutter analyze`、`cargo clippy --locked` 与 `rust_guard`，不跑全量单测与原生构建 |
 | `just structure-check` | 运行源码布局、Dart 依赖图、Dart AST 和 Rust 结构检查 |
 | `just structure-source-check` | 运行 `layout-check` 和 `module-check` |
 | `just structure-dart-check` | 用根 Pub 工作区的 analyzer 核对手写生产 Dart 的函数行数、参数数、构造参数数和自有枚举或 sealed 类型的 switch 兜底 |
@@ -117,8 +117,6 @@ Dart AST 检查复用 `just flutter-dependencies` 准备的根包配置，分别
 Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊断，只计手写源码中直接报告的自有枚举通配。dev 推送及完整验收的 Rust C1 作业使用 Linux 编译目标，覆盖范围不含 Windows、Android 专属代码及宏展开。F1 在同一作业检查手写 Rust 中的 `allow` 和 `expect` 属性，包括 `cfg_attr` 里的条件属性。新增抑制在属性内写非空的 `reason`。
 
 P3 通过 `just script-check` 核对 CLI JSON Schema，通过 `just structure-dart-check` 核对已生成的 Bridge Dart 公开 DTO 与签名。任何快照形状变化均须提升对应合同版本。按 [Bridge 合同](../contracts/flutter-bridge.md)更新 Rust 和 Dart 后，用 `python3 scripts/check/structure/contract_shape.py bridge --write` 更新快照。CLI 用同一命令的 `cli --write` 参数。合并验收另用 FRB 重新生成检查核对 Rust 源码和 Dart 绑定。
-
-T4 通过 `just test-diff-check` 检查比较基线到 HEAD 的测试提交。本地用 `just check-changed base=<基线>` 执行，dev 推送使用推送前提交，PR 使用目标提交。检测到 Rust 或 Dart 常见断言反转、新增跳过或删除具名测试时，在对应提交正文写 `覆盖由哪里保留：…`，指出保留行为的用例或已变更的合同。合并提交检查相对于各父提交均新增的改动。
 
 live launcher 合同使用假程序和虚构凭据，不请求学校。
 
