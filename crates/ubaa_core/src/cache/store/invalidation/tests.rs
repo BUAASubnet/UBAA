@@ -531,7 +531,7 @@ fn 内存提交在外部连接持有写事务时仍可完成() {
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(repo.mutation_seq().unwrap(), fence.started_seq);
     assert!(repo.read(&scope, 100).unwrap().is_some());
-    drop(repo);
+    drop((writer, repo));
     std::fs::remove_dir_all(root).unwrap();
 }
 
