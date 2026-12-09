@@ -14,7 +14,7 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/BUAASubnet/UBAA"
 rust-version = "1.100"
-version = "2.2.0"
+version = "2.3.0"
 
 [workspace.dependencies]
 async-trait = "0.1.92"
