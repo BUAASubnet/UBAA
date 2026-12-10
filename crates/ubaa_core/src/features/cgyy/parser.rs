@@ -68,12 +68,14 @@ pub(super) fn object(body: &str) -> Result<Map<String, Value>> {
         .map_err(|cause| UbaaError::json_error(&cause, "研讨室预约响应无法解析", body.as_bytes()))
 }
 
+pub(super) fn response_code(root: &Map<String, Value>) -> Option<i64> {
+    root.get("code")
+        .and_then(|value| value.as_i64().or_else(|| value.as_str()?.parse().ok()))
+}
+
 #[track_caller]
 pub(super) fn check_code(root: &Map<String, Value>, body: &str) -> Result<()> {
-    let code = root
-        .get("code")
-        .and_then(|value| value.as_i64().or_else(|| value.as_str()?.parse().ok()));
-    match code {
+    match response_code(root) {
         Some(200) => Ok(()),
         Some(_) => Err(UbaaError::business_rejected("研讨室服务器拒绝了该请求")),
         None => Err(error("研讨室预约响应缺少有效业务状态")

@@ -109,6 +109,16 @@
 - Mock：`crates/ubaa_core/tests/hangzhou_cgyy.rs` 新增 6 项（按实录字段提交并完成 0 元确认、收费场地写前拒绝、滑块失败不提交、发现需付费不代付、路线变化不发请求、取消先读提醒再只发一次）；`hangzhou_write` 单元测试覆盖 `orderPin` 往返与表单 JSON。Dart 侧覆盖写准备参数映射与写后回读入口。全部使用合成值。
 - **真实写入验证未执行**：按 AGENTS.md 第 7 条，需要维护者对具体操作、场地、路线与时间逐次授权后，再用杭州校区账号在 Direct 路线验证一次预约与取消。WebVPN 见上一节决策。
 
+### 2026-12-10 研讨室业务认证码恢复与会话 Cookie 隔离
+
+依据：2026-12-10 脱敏真机诊断报告（Android 直连后台恢复首轮 `POST /api/login` 返回 HTTP 200 非 200 业务码、3 秒后重试恢复）与维护者授权的 Direct/WebVPN 只读实测及公开前端 `chingo.b6b5f918.js` 对照。实测确认：`sso_buaa_zhjs_token` 与 `access_token` 均为 4 小时有效期 JWT；业务接口收到无效/过期 `cgAuthorization` 时返回 HTTP 200、`Content-Type: text/json;charset=utf-8`、`code=401`（前端同时将 `code=408` 判定为 `LOGIN_EXPIRE`）；`POST /api/login` 前置过滤器拒绝时亦返回 HTTP 200、`Content-Type: text/json;charset=utf-8`、`code=403`。
+
+| 操作 | CAS/引导与 service | 重定向与最终 URL | Cookie、Session、Token 作用域 | HTTP 方法与精确参数 | 请求头与正文编码 | 加密与签名 | DTO 与解析 | 缓存、并发与重试 | 错误、退出与产品语义 |
+|---|---|---|---|---|---|---|---|---|---|
+| 研讨室登录恢复与业务认证判定 | 沿用 `manageLogin`、`/api/login` 与杭州 `hzsso` 入口，不改 URL 或 service | 沿基线主机白名单；业务查询仍不跟随重定向 | `session.json` 持久化与历史快照加载均过滤 `cgyy`/`hzsm` 业务 Cookie（`sso_buaa_zhjs_token`、`sso_buaa_h3i_token`、`cgyy.buaa.edu.cn`/`hzsm.buaa.edu.cn` 域 Cookie 及 `buaa.edu.cn` 的 `logout_flag`），避免跨进程复活陈旧会话 | 沿基线方法与精确参数，不新增字段 | 沿基线签名头、`Sso-Token`、`cgAuthorization` 与表单编码 | 沿旧版 MD5 签名，不变 | 业务信封继续要求 `code=200`；业务响应解析出 JSON `code=401\|408` 识别为业务认证失效（保留 `upstream_code` 与 `http_status`） | `ensure_login_at` 在登录单飞锁内收到 HTTP 200 非 200 业务码时，淘汰匹配的业务 SSO Cookie 与北京站内存 `cgyy.buaa.edu.cn` 会话 Cookie，并最多重走一次登录（不触碰不可重放写入提交边界）；业务查询遇 JSON `code=401\|408` 沿既有单次清令牌重登重放 | HTTP 401 登录拒绝保持原单次失败语义与并发换新 Cookie 保留；HTTP 200 登录信封二次仍失败或查询重登后仍失败按原 `authentication_required`/`business_rejected` 上报，不清除主会话、不伪造空列表 |
+
+验证：脱敏单元/集成测试覆盖 HTTP 200 业务码 `401`/`408` 自动清令牌重登、`/api/login` 首次返回 HTTP 200 `code=403` 清旧 Cookie 重试一次成功、连续两次失败停止重试，以及 `session.json` 持久化/兼容加载过滤 `cgyy` 业务 Cookie（先红后绿）。已按授权完成 Direct 与 WebVPN 两条路线的 `cgyy` 只读实测（`sites`/`purposes`/`day`/`orders`/`order_detail`/`lock_code` 全通过，0 写入）。
+
 ### 2026-11-29 北京研讨室业务登录和凭据拒绝
 
 依据[场馆预约逐操作基线](#场馆预约只读查询)中的冻结旧版、WebVPN Cookie 同步记录与 Core 固定路线读取。示例没有等价接口。

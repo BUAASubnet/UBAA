@@ -89,7 +89,13 @@ impl RouteSessionState {
         let mut session_revision = persisted.revision;
         if let Some(snapshot) = persisted.snapshot {
             if snapshot.mode == mode {
-                transport_hub.replace_jar(mode, snapshot.cookies.clone());
+                let loaded_cookies: Vec<_> = snapshot
+                    .cookies
+                    .iter()
+                    .filter(|cookie| !super::main_session::is_cgyy_business_cookie(cookie))
+                    .cloned()
+                    .collect();
+                transport_hub.replace_jar(mode, loaded_cookies);
                 authenticated_at = Some(snapshot.authenticated_at);
                 last_activity = Some(snapshot.last_activity);
                 persisted_authentication = Some(Arc::new(snapshot));

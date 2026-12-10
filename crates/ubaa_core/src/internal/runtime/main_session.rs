@@ -96,7 +96,9 @@ impl ClientRuntime {
         let matches_persisted = persisted_snapshot.as_ref().is_some_and(|saved| {
             authenticated_at == saved.authenticated_at
                 && now.saturating_sub(saved.last_activity) < SESSION_ACTIVITY_SAVE_INTERVAL_SECS
-                && self.with_jar_read(|jar| jar.matches_persisted(&saved.cookies))
+                && self.with_jar_read(|jar| {
+                    cookies_match_persisted(&persistable_cookies(jar), &saved.cookies)
+                })
         });
         if matches_persisted {
             #[cfg(test)]
@@ -133,7 +135,7 @@ impl ClientRuntime {
         authenticated_at: i64,
         now: i64,
     ) -> Result<(i64, i64)> {
-        let cookies = self.with_jar_read(|jar| jar.cookies().to_vec());
+        let cookies = self.with_jar_read(persistable_cookies);
         let snapshot = SessionSnapshot {
             mode: self.mode(),
             cookies,
@@ -271,6 +273,12 @@ impl ClientRuntime {
         self.refresh_authentication(&mut || {}).map(|_| ())
     }
 
+    pub(crate) fn discard_cgyy_beijing_session_cookies(&mut self) {
+        self.with_jar_write(|jar| {
+            jar.retain(|cookie| !cookie.domain.eq_ignore_ascii_case("cgyy.buaa.edu.cn"));
+        });
+    }
+
     pub(crate) fn clear_cookie_if_matches(
         &mut self,
         name: &str,
@@ -336,4 +344,32 @@ impl ClientRuntime {
             SessionMutation::Conflict => Err(session_conflict()),
         }
     }
+}
+
+pub(crate) fn is_cgyy_business_cookie(cookie: &crate::session::StoredCookie) -> bool {
+    matches!(
+        cookie.name.as_str(),
+        "sso_buaa_zhjs_token" | "sso_buaa_h3i_token"
+    ) || (cookie.name == "logout_flag" && cookie.domain.eq_ignore_ascii_case("buaa.edu.cn"))
+        || cookie.domain.eq_ignore_ascii_case("cgyy.buaa.edu.cn")
+        || cookie.domain.eq_ignore_ascii_case("hzsm.buaa.edu.cn")
+}
+
+fn persistable_cookies(jar: &crate::session::CookieJar) -> Vec<crate::session::StoredCookie> {
+    jar.cookies()
+        .iter()
+        .filter(|cookie| !is_cgyy_business_cookie(cookie))
+        .cloned()
+        .collect()
+}
+
+fn cookies_match_persisted(
+    current: &[crate::session::StoredCookie],
+    saved: &[crate::session::StoredCookie],
+) -> bool {
+    current.len() == saved.len()
+        && current
+            .iter()
+            .zip(saved)
+            .all(|(left, right)| left.same_for_persistence(right))
 }

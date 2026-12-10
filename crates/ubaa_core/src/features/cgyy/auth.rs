@@ -15,7 +15,7 @@ use super::http::{
     check_business_response, log_response, method_name_value, operation_name,
     safe_parameter_summary, safe_url, signed_request_at,
 };
-use super::parser::{data, string};
+use super::parser::{check_code, data, object, response_code, string};
 use super::sign::timestamp_millis;
 use super::site::CgyySite;
 
@@ -29,6 +29,20 @@ const HZ_SP_START: &str =
 
 pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<String> {
     ensure_login_at(runtime, CgyySite::Beijing).await
+}
+
+struct LoginAttemptError {
+    error: UbaaError,
+    retryable: bool,
+}
+
+impl LoginAttemptError {
+    const fn fatal(error: UbaaError) -> Self {
+        Self {
+            error,
+            retryable: false,
+        }
+    }
 }
 
 pub(super) async fn ensure_login_at(runtime: &mut ClientRuntime, site: CgyySite) -> Result<String> {
@@ -47,10 +61,38 @@ pub(super) async fn ensure_login_at(runtime: &mut ClientRuntime, site: CgyySite)
     if let Some(token) = slot.token() {
         return Ok(token);
     }
+    for attempt in 0..2 {
+        match attempt_login_at(runtime, site).await {
+            Ok(token) => {
+                slot.set(token.clone());
+                info!(target: "ubaa::cgyy", operation = "business_login", ?site, access_token_len = token.len(), "Cgyy 业务会话建立完成");
+                return Ok(token);
+            }
+            Err(LoginAttemptError { error, retryable }) if retryable && attempt == 0 => {
+                warn!(
+                    target: "ubaa::cgyy",
+                    operation = "business_login.api",
+                    ?site,
+                    attempt = attempt + 1,
+                    error_code = ?error.code,
+                    "Cgyy 业务登录被上游信封拒绝，清理旧凭据后重试一次"
+                );
+            }
+            Err(LoginAttemptError { error, .. }) => return Err(error),
+        }
+    }
+    unreachable!("场馆业务登录重试次数已耗尽")
+}
+
+async fn attempt_login_at(
+    runtime: &mut ClientRuntime,
+    site: CgyySite,
+) -> std::result::Result<String, LoginAttemptError> {
     let sso_token = match site {
-        CgyySite::Beijing => beijing_sso_token(runtime).await?,
-        CgyySite::Hangzhou => hangzhou_sso_token(runtime).await?,
-    };
+        CgyySite::Beijing => beijing_sso_token(runtime).await,
+        CgyySite::Hangzhou => hangzhou_sso_token(runtime).await,
+    }
+    .map_err(LoginAttemptError::fatal)?;
     debug!(target: "ubaa::cgyy", operation = "business_login.sso", ?site, sso_cookie_present = true, sso_cookie_len = sso_token.len(), "已取得 Cgyy SSO Cookie");
     let mut request = signed_request_at(
         runtime,
@@ -59,7 +101,8 @@ pub(super) async fn ensure_login_at(runtime: &mut ClientRuntime, site: CgyySite)
         "/api/login",
         BTreeMap::new(),
         None,
-    )?;
+    )
+    .map_err(LoginAttemptError::fatal)?;
     request
         .headers
         .insert("Sso-Token".into(), sso_token.clone());
@@ -70,37 +113,78 @@ pub(super) async fn ensure_login_at(runtime: &mut ClientRuntime, site: CgyySite)
         body_len = request.body.len(),
         "发送 Cgyy 业务登录请求"
     );
-    let response = site.request(runtime, request).await?;
+    let response = site
+        .request(runtime, request)
+        .await
+        .map_err(LoginAttemptError::fatal)?;
     log_response(runtime, "business_login.api", &response);
     if let Err(error) = super::super::check_response(&response, site.feature_name()) {
         let error = UbaaError::with_business_authentication(error);
         if error.is_business_authentication() {
-            let url = match site {
-                CgyySite::Beijing => LOGIN_URL,
-                CgyySite::Hangzhou => site.base_url(),
-            };
-            runtime.clear_cookie_if_matches(site.sso_cookie(), url, &sso_token)?;
+            clear_cgyy_login_cookies(runtime, site, &sso_token, false)
+                .map_err(LoginAttemptError::fatal)?;
         }
-        return Err(error);
+        return Err(LoginAttemptError::fatal(error));
     }
-    let value = data(&super::super::body(&response))?;
-    let token = value
+    let body = super::super::body(&response);
+    let root = object(&body).map_err(LoginAttemptError::fatal)?;
+    match response_code(&root) {
+        Some(200) => {}
+        Some(code) => {
+            clear_cgyy_login_cookies(runtime, site, &sso_token, true)
+                .map_err(LoginAttemptError::fatal)?;
+            let error = if matches!(code, 401 | 408) {
+                authentication_error(&format!("{}需要认证", site.feature_name()))
+            } else {
+                UbaaError::business_rejected("研讨室服务器拒绝了该请求")
+            }
+            .with_business_response(&response.body, Some(response.status), "code");
+            return Err(LoginAttemptError {
+                error,
+                retryable: true,
+            });
+        }
+        None => {
+            check_code(&root, &body).map_err(LoginAttemptError::fatal)?;
+        }
+    }
+    let value = root.get("data").cloned().unwrap_or(Value::Null);
+    let Some(token) = value
         .get("token")
         .and_then(Value::as_object)
         .and_then(|token| string(token, "access_token"))
         .filter(|token| !token.is_empty())
-        .ok_or_else(|| {
-            authentication_error(&format!("{}登录未返回访问令牌", site.feature_name()))
-        })?;
-    let token = match (site, first_role_id(&value)) {
-        (CgyySite::Hangzhou, Some(role_id)) => {
-            hangzhou_role_login(runtime, site, &token, role_id).await?
-        }
-        _ => token,
+    else {
+        clear_cgyy_login_cookies(runtime, site, &sso_token, false)
+            .map_err(LoginAttemptError::fatal)?;
+        return Err(LoginAttemptError::fatal(authentication_error(&format!(
+            "{}登录未返回访问令牌",
+            site.feature_name()
+        ))));
     };
-    slot.set(token.clone());
-    info!(target: "ubaa::cgyy", operation = "business_login", ?site, access_token_len = token.len(), "Cgyy 业务会话建立完成");
-    Ok(token)
+    match (site, first_role_id(&value)) {
+        (CgyySite::Hangzhou, Some(role_id)) => hangzhou_role_login(runtime, site, &token, role_id)
+            .await
+            .map_err(LoginAttemptError::fatal),
+        _ => Ok(token),
+    }
+}
+
+fn clear_cgyy_login_cookies(
+    runtime: &mut ClientRuntime,
+    site: CgyySite,
+    sso_token: &str,
+    discard_beijing_session: bool,
+) -> Result<()> {
+    let url = match site {
+        CgyySite::Beijing => LOGIN_URL,
+        CgyySite::Hangzhou => site.base_url(),
+    };
+    runtime.clear_cookie_if_matches(site.sso_cookie(), url, sso_token)?;
+    if discard_beijing_session && site == CgyySite::Beijing {
+        runtime.discard_cgyy_beijing_session_cookies();
+    }
+    Ok(())
 }
 
 /// `/api/login` 返回角色列表时取第一个角色编号；hzsm 前端在只有一个角色时自动选择它，

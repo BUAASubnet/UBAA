@@ -12,6 +12,7 @@ mod cancel_authority;
 mod cancel_support;
 mod detail_identity;
 mod hangzhou;
+mod login_recovery;
 mod reservation_authority;
 mod reservation_support;
 

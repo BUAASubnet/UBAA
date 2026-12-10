@@ -51,6 +51,33 @@ fn 场馆三百零二跳转到统一认证时识别为认证失效() {
 }
 
 #[test]
+fn 业务响应200携带401或408业务码时识别为业务认证失效() {
+    for (code, body) in [
+        (
+            401,
+            r#"{"code":401,"data":"","message":"没有权限访问此接口"}"#,
+        ),
+        (408, r#"{"code":408,"data":"","message":"登录已过期"}"#),
+    ] {
+        let mut response = HttpResponse::new(
+            200,
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/orders/mine",
+            body.as_bytes().to_vec(),
+        );
+        response.headers.insert(
+            "Content-Type".into(),
+            vec!["text/json;charset=utf-8".into()],
+        );
+        let error =
+            check_business_response(&response, "研讨室预约").expect_err("应识别业务认证失效");
+        assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+        assert!(error.is_business_authentication());
+        assert_eq!(error.diagnostic().upstream_code, Some(code));
+        assert_eq!(error.diagnostic().status, Some(200));
+    }
+}
+
+#[test]
 fn 日志摘要不包含参数值并隐藏动态路径段() {
     let params = std::collections::BTreeMap::from([
         ("venueSiteId".into(), "123".into()),

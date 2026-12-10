@@ -245,3 +245,84 @@ async fn 旧会话修订清理不清除新认证槽位() {
             .is_some()
     );
 }
+
+#[tokio::test]
+async fn 主会话持久化与加载过滤研讨室业务cookie() {
+    let profile = SharedProfile::new(None);
+    let now = Arc::new(AtomicU64::new(1_100));
+    let (_, mut runtime) = profile.client(&now, None);
+    runtime
+        .set_scoped_cookie(
+            "JSESSIONID=cgyy-jsid; Path=/venue-zhjs-server; HttpOnly",
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/sso/manageLogin",
+        )
+        .unwrap();
+    runtime
+        .set_scoped_cookie(
+            "sso_buaa_zhjs_token=cgyy-sso; Domain=buaa.edu.cn; Path=/",
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/sso/manageLogin",
+        )
+        .unwrap();
+    runtime.refresh_authentication(&mut || {}).unwrap();
+
+    let loaded = profile.store().load_dual_versioned().unwrap();
+    let persisted = loaded
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .direct()
+        .unwrap()
+        .cookies
+        .clone();
+    assert!(
+        persisted
+            .iter()
+            .all(|cookie| cookie.name != "sso_buaa_zhjs_token"
+                && !cookie.domain.eq_ignore_ascii_case("cgyy.buaa.edu.cn")),
+        "cgyy 业务 Cookie 不应持久化进 session.json"
+    );
+
+    // 兼容历史 session.json 已落盘的 cgyy Cookie：重新加载时必须过滤掉。
+    let mut legacy_cookies = persisted;
+    let mut legacy_jsid = StoredCookie::fixture("JSESSIONID", "legacy-jsid");
+    legacy_jsid.domain = "cgyy.buaa.edu.cn".into();
+    legacy_jsid.path = "/venue-zhjs-server".into();
+    let mut legacy_sso = StoredCookie::fixture("sso_buaa_zhjs_token", "legacy-sso");
+    legacy_sso.domain = "buaa.edu.cn".into();
+    legacy_sso.host_only = false;
+    legacy_cookies.push(legacy_jsid);
+    legacy_cookies.push(legacy_sso);
+    let coordinator = DualSessionCoordinator::new(profile.store()).unwrap();
+    let route = coordinator.route_store(ConnectionMode::Direct);
+    route
+        .compare_exchange(
+            loaded.revision,
+            Some(&SessionSnapshot {
+                mode: ConnectionMode::Direct,
+                cookies: legacy_cookies,
+                authenticated_at: 1_000,
+                last_activity: 1_100,
+            }),
+        )
+        .unwrap();
+
+    let (_, mut reopened) = profile.client(&now, None);
+    assert_eq!(
+        reopened
+            .cookie_value(
+                "sso_buaa_zhjs_token",
+                "https://cgyy.buaa.edu.cn/venue-zhjs-server/sso/manageLogin"
+            )
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        reopened
+            .cookie_value(
+                "JSESSIONID",
+                "https://cgyy.buaa.edu.cn/venue-zhjs-server/sso/manageLogin"
+            )
+            .unwrap(),
+        None
+    );
+}
