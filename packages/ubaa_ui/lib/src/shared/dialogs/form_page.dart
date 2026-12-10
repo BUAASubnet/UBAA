@@ -86,6 +86,7 @@ class UiFormScaffold extends StatelessWidget {
     this.hint,
     this.listKey,
     this.flush = false,
+    this.canClose = true,
   });
   final String title;
   final List<Widget> children;
@@ -106,6 +107,9 @@ class UiFormScaffold extends StatelessWidget {
 
   /// 字段自带 16 像素左右边距（如整行的 ListTile），外层不再加页边距。
   final bool flush;
+
+  /// 提交等不可中断阶段为 false，禁用返回与关闭入口。
+  final bool canClose;
 
   @override
   Widget build(BuildContext context) {
@@ -146,7 +150,7 @@ class UiFormScaffold extends StatelessWidget {
                   ),
                   IconButton(
                     tooltip: '关闭',
-                    onPressed: close,
+                    onPressed: canClose ? close : null,
                     icon: const Icon(Icons.close),
                   ),
                 ],
@@ -188,7 +192,7 @@ class UiFormScaffold extends StatelessWidget {
       );
     }
     return Scaffold(
-      appBar: _buildCompactAppBar(close),
+      appBar: _buildCompactAppBar(context, close),
       body: SafeArea(
         top: false,
         bottom: false,
@@ -240,12 +244,19 @@ class UiFormScaffold extends StatelessWidget {
     );
   }
 
-  AppBar _buildCompactAppBar(VoidCallback close) => AppBar(
-    title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-    centerTitle: false,
-    titleSpacing: 4,
-    leading: BackButton(onPressed: close),
-  );
+  AppBar _buildCompactAppBar(BuildContext context, VoidCallback close) =>
+      AppBar(
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        centerTitle: false,
+        titleSpacing: 4,
+        leading: canClose
+            ? BackButton(onPressed: close)
+            : IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const BackButtonIcon(),
+                onPressed: null,
+              ),
+      );
 }
 
 /// 表单里的分组：小标题加字段，不加底色，分组之间靠留白区分。

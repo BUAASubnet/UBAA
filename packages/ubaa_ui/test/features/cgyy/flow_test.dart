@@ -358,6 +358,70 @@ void main() {
     expect(find.widgetWithText(AppBar, '填写预约信息'), findsOneWidget);
     expect(queries, isEmpty);
   });
+
+  testWidgets('研讨室时段表提交期间按钮展示加载动画且禁用返回，完成后立即关闭表单', (tester) async {
+    final submitGate = Completer<ActionResult>();
+    final refreshGate = Completer<void>();
+    var submitCalls = 0;
+    await _open(
+      tester,
+      _dayDetails,
+      [],
+      loadPurposes: (_) async => _purposes,
+      submit: (_) {
+        submitCalls++;
+        return submitGate.future;
+      },
+      onWriteCompleted: (_) => refreshGate.future,
+    );
+    await _form(tester);
+    for (final entry in {
+      '联系电话': 'synthetic-phone',
+      '预约主题': '合成主题',
+      '活动内容': '合成讨论',
+      '参与人说明': '合成人员',
+    }.entries) {
+      final field = find.widgetWithText(TextField, entry.key);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, entry.value);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('提交预约'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(submitCalls, 1);
+    expect(find.text('填写预约信息'), findsOneWidget);
+    expect(find.text('正在提交…'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(FilledButton),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    final backButton = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '返回修改时段'),
+    );
+    expect(backButton.onPressed, isNull);
+    await Navigator.of(tester.element(find.text('填写预约信息'))).maybePop();
+    await tester.pump();
+    expect(find.text('填写预约信息'), findsOneWidget);
+
+    submitGate.complete(
+      const ActionResult(
+        operation: WriteOperation.cgyySubmitReservation,
+        success: true,
+        message: '研讨室预约已提交',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('填写预约信息'), findsNothing);
+    expect(find.text('研讨室预约已提交'), findsOneWidget);
+    refreshGate.complete();
+    await tester.pumpAndSettle();
+  });
 }
 
 const _dayDetails = [
@@ -436,6 +500,7 @@ Future<void> _open(
   ValueNotifier<int>? epoch,
   bool clearContent = false,
   CgyyReservationExecutor? submit,
+  Future<void> Function(WriteOperation)? onWriteCompleted,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 874);
@@ -482,6 +547,7 @@ Future<void> _open(
             loadPurposes: loadPurposes,
             submit: submit ?? (_) async => throw StateError('本用例禁止直接提交'),
           ),
+          onWriteCompleted: onWriteCompleted,
         ).build(),
       ),
     ),

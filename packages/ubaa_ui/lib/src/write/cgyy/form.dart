@@ -79,6 +79,7 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
   String? error;
   CgyyReservationDefaults? defaults;
   bool _submitted = false;
+  bool _submitting = false;
   bool _purposeChosen = false;
 
   @override
@@ -200,8 +201,8 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
     _purposeChosen = true;
   });
 
-  void _continue() {
-    if (generation != draft.generation) return;
+  Future<void> _continue() async {
+    if (_submitting || generation != draft.generation) return;
     final parsedPurpose = draft.purpose;
     final last = defaults ?? const CgyyReservationDefaults();
     final phoneValue = _value(phone, last.phone);
@@ -243,81 +244,124 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
     }
     final actions = selected.map((k) => actionsByKey[k]!).toList()
       ..sort((a, b) => a.timeOrdinal.compareTo(b.timeOrdinal));
-    Navigator.of(context).pop(
-      CgyySubmitInput(
-        actions: actions,
-        phone: phoneValue,
-        theme: themeValue,
-        purposeType: parsedPurpose,
-        joinerNum: count,
-        activityContent: contentValue,
-        joiners: joinersValue,
-        isPhilosophySocialSciences: draft.philosophy,
-        isOffSchoolJoiner: draft.offSchool,
-      ),
+    final input = CgyySubmitInput(
+      actions: actions,
+      phone: phoneValue,
+      theme: themeValue,
+      purposeType: parsedPurpose,
+      joinerNum: count,
+      activityContent: contentValue,
+      joiners: joinersValue,
+      isPhilosophySocialSciences: draft.philosophy,
+      isOffSchoolJoiner: draft.offSchool,
     );
+    final submit = widget.data.submit;
+    if (submit == null) {
+      Navigator.of(context).pop(input);
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _submitting = true;
+      error = null;
+    });
+    try {
+      await submit(input);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+    if (mounted && generation == draft.generation) {
+      Navigator.of(context).pop(input);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return UiFormScaffold(
-      title: '填写预约信息',
-      error: error,
-      secondary: OutlinedButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('返回修改时段'),
-      ),
-      primary: FilledButton(onPressed: _continue, child: const Text('提交预约')),
-      children: [
-        _section('已选时段', [
-          Text(
-            (widget.selectionLabel ??
-                    [
-                      widget.target.reservationDate.trim(),
-                      ?widget.actionLabels[uiCgyyActionKey(widget.target)],
-                    ].join('\n'))
-                .replaceAll('\n', ' · '),
-          ),
-          if (widget.initialSelection == null && actionsByKey.length > 1)
-            Text('选择预约时段（已选 ${selected.length} 个）'),
-          if (widget.initialSelection == null && actionsByKey.length > 1)
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final (index, entry) in actionsByKey.entries.indexed)
-                  FilterChip(
-                    label: Text(
-                      widget.actionLabels[entry.key] ?? '时段 ${index + 1}',
-                    ),
-                    selected: selected.contains(entry.key),
-                    onSelected: (value) => setState(() {
-                      if (!value) {
-                        selected.remove(entry.key);
-                      } else {
-                        uiSelectCgyyAction(selected, actionsByKey, entry.key);
-                      }
-                    }),
-                  ),
-              ],
+    return PopScope(
+      canPop: !_submitting,
+      child: UiFormScaffold(
+        title: '填写预约信息',
+        canClose: !_submitting,
+        error: error,
+        secondary: OutlinedButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('返回修改时段'),
+        ),
+        primary: FilledButton(
+          onPressed: _submitting ? null : _continue,
+          child: _submitting
+              ? const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    LoadingGlyph(dimension: 16),
+                    SizedBox(width: 8),
+                    Text('正在提交…'),
+                  ],
+                )
+              : const Text('提交预约'),
+        ),
+        children: [
+          _section('已选时段', [
+            Text(
+              (widget.selectionLabel ??
+                      [
+                        widget.target.reservationDate.trim(),
+                        ?widget.actionLabels[uiCgyyActionKey(widget.target)],
+                      ].join('\n'))
+                  .replaceAll('\n', ' · '),
             ),
-        ]),
-        _information(),
-        _section('附加选项', [
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: draft.philosophy,
-            title: const Text('哲学社会科学类活动'),
-            onChanged: (v) => setState(() => draft.philosophy = v ?? false),
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: draft.offSchool,
-            title: const Text('含校外参与人'),
-            onChanged: (v) => setState(() => draft.offSchool = v ?? false),
-          ),
-        ]),
-      ],
+            if (widget.initialSelection == null && actionsByKey.length > 1)
+              Text('选择预约时段（已选 ${selected.length} 个）'),
+            if (widget.initialSelection == null && actionsByKey.length > 1)
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final (index, entry) in actionsByKey.entries.indexed)
+                    FilterChip(
+                      label: Text(
+                        widget.actionLabels[entry.key] ?? '时段 ${index + 1}',
+                      ),
+                      selected: selected.contains(entry.key),
+                      onSelected: _submitting
+                          ? null
+                          : (value) => setState(() {
+                              if (!value) {
+                                selected.remove(entry.key);
+                              } else {
+                                uiSelectCgyyAction(
+                                  selected,
+                                  actionsByKey,
+                                  entry.key,
+                                );
+                              }
+                            }),
+                    ),
+                ],
+              ),
+          ]),
+          _information(),
+          _section('附加选项', [
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: draft.philosophy,
+              title: const Text('哲学社会科学类活动'),
+              onChanged: _submitting
+                  ? null
+                  : (v) => setState(() => draft.philosophy = v ?? false),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: draft.offSchool,
+              title: const Text('含校外参与人'),
+              onChanged: _submitting
+                  ? null
+                  : (v) => setState(() => draft.offSchool = v ?? false),
+            ),
+          ]),
+        ],
+      ),
     );
   }
 

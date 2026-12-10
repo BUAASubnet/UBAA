@@ -38,7 +38,11 @@ class CgyyReservationFlow extends StatefulWidget {
     this.onShowAll,
     this.hangzhou,
     this.hangzhouVenue = false,
+    this.writeBusy = false,
   });
+
+  /// 写入进行中时禁用预约流程的提交与清空入口。
+  final bool writeBusy;
 
   /// 杭州空间预约的场馆（篮球、羽毛球、健康中心等），表头与空态不再写“研讨室”，
   /// 并按官网显示“教学使用”“已售”等占用说明。

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/form_page.dart';
+import '../../shared/loading.dart' show LoadingGlyph;
 
 /// 场馆前端按 310 像素宽的原图计算拼图位移。
 const double _captchaBaseWidth = 310;
@@ -19,6 +20,7 @@ Future<HangzhouCgyySubmitInput?> uiCollectHangzhouCgyyReservation(
   required String selectionLabel,
   String initialPhone = '',
   required Future<HangzhouCgyyCaptcha> Function() loadCaptcha,
+  Future<void> Function(HangzhouCgyySubmitInput input)? onSubmit,
 }) => showUiPage<HangzhouCgyySubmitInput>(
   context,
   builder: (_) => _HangzhouCgyyForm(
@@ -26,6 +28,7 @@ Future<HangzhouCgyySubmitInput?> uiCollectHangzhouCgyyReservation(
     selectionLabel: selectionLabel,
     initialPhone: initialPhone,
     loadCaptcha: loadCaptcha,
+    onSubmit: onSubmit,
   ),
 );
 
@@ -35,12 +38,14 @@ class _HangzhouCgyyForm extends StatefulWidget {
     required this.initialPhone,
     required this.selectionLabel,
     required this.loadCaptcha,
+    this.onSubmit,
   });
 
   final List<CgyyReserveAction> actions;
   final String selectionLabel;
   final String initialPhone;
   final Future<HangzhouCgyyCaptcha> Function() loadCaptcha;
+  final Future<void> Function(HangzhouCgyySubmitInput input)? onSubmit;
 
   @override
   State<_HangzhouCgyyForm> createState() => _HangzhouCgyyFormState();
@@ -52,6 +57,7 @@ class _HangzhouCgyyFormState extends State<_HangzhouCgyyForm> {
   double? _offsetX;
   Offset? _tap;
   String? error;
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -59,7 +65,8 @@ class _HangzhouCgyyFormState extends State<_HangzhouCgyyForm> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_submitting) return;
     final value = phone.text.trim();
     final captcha = _captcha;
     final offset = _offsetX;
@@ -76,68 +83,102 @@ class _HangzhouCgyyFormState extends State<_HangzhouCgyyForm> {
       setState(() => error = '请点击“提交预约”按钮提交');
       return;
     }
-    Navigator.of(context).pop(
-      HangzhouCgyySubmitInput(
-        actions: widget.actions,
-        phone: value,
-        challengeId: captcha.challengeId,
-        sliderOffsetX: double.parse(offset.toStringAsFixed(2)),
-        tapX: tap.dx.round(),
-        tapY: tap.dy.round(),
-      ),
+    final input = HangzhouCgyySubmitInput(
+      actions: widget.actions,
+      phone: value,
+      challengeId: captcha.challengeId,
+      sliderOffsetX: double.parse(offset.toStringAsFixed(2)),
+      tapX: tap.dx.round(),
+      tapY: tap.dy.round(),
     );
+    final submit = widget.onSubmit;
+    if (submit == null) {
+      Navigator.of(context).pop(input);
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _submitting = true;
+      error = null;
+    });
+    try {
+      await submit(input);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+    if (mounted) {
+      Navigator.of(context).pop(input);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return UiFormScaffold(
-      title: '填写杭州空间预约',
-      error: error,
-      hint: '仅支持免费场地；提交后会自动完成 0 元确认。',
-      secondary: OutlinedButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('返回修改时段'),
-      ),
-      // Listener 不参与手势竞争，只记录用户真实点击位置供场馆系统校验。
-      primary: Listener(
-        onPointerDown: (event) => _tap = event.position,
-        child: FilledButton(
-          key: const ValueKey('hangzhou-cgyy-submit'),
-          onPressed: _submit,
-          child: const Text('提交预约'),
+    return PopScope(
+      canPop: !_submitting,
+      child: UiFormScaffold(
+        title: '填写杭州空间预约',
+        canClose: !_submitting,
+        error: error,
+        hint: '仅支持免费场地；提交后会自动完成 0 元确认。',
+        secondary: OutlinedButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('返回修改时段'),
         ),
-      ),
-      children: [
-        Text('已选时段', style: theme.textTheme.titleSmall),
-        const SizedBox(height: 4),
-        Text(widget.selectionLabel.replaceAll('\n', ' · ')),
-        const SizedBox(height: 16),
-        TextField(
-          key: const ValueKey('hangzhou-cgyy-phone'),
-          controller: phone,
-          keyboardType: TextInputType.phone,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(11),
-          ],
-          decoration: const InputDecoration(
-            labelText: '联系电话',
-            border: OutlineInputBorder(),
+        // Listener 不参与手势竞争，只记录用户真实点击位置供场馆系统校验。
+        primary: Listener(
+          onPointerDown: (event) => _tap = event.position,
+          child: FilledButton(
+            key: const ValueKey('hangzhou-cgyy-submit'),
+            onPressed: _submitting ? null : _submit,
+            child: _submitting
+                ? const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      LoadingGlyph(dimension: 16),
+                      SizedBox(width: 8),
+                      Text('正在提交…'),
+                    ],
+                  )
+                : const Text('提交预约'),
           ),
         ),
-        const SizedBox(height: 16),
-        Text('拖动滑块，让拼图对准缺口', style: theme.textTheme.titleSmall),
-        const SizedBox(height: 8),
-        _HangzhouSliderCaptcha(
-          load: widget.loadCaptcha,
-          onChanged: (captcha, offset) => setState(() {
-            _captcha = captcha;
-            _offsetX = offset;
-            if (offset != null) error = null;
-          }),
-        ),
-      ],
+        children: [
+          Text('已选时段', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+          Text(widget.selectionLabel.replaceAll('\n', ' · ')),
+          const SizedBox(height: 16),
+          TextField(
+            key: const ValueKey('hangzhou-cgyy-phone'),
+            controller: phone,
+            enabled: !_submitting,
+            keyboardType: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(11),
+            ],
+            decoration: const InputDecoration(
+              labelText: '联系电话',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text('拖动滑块，让拼图对准缺口', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 8),
+          AbsorbPointer(
+            absorbing: _submitting,
+            child: _HangzhouSliderCaptcha(
+              load: widget.loadCaptcha,
+              onChanged: (captcha, offset) => setState(() {
+                _captcha = captcha;
+                _offsetX = offset;
+                if (offset != null) error = null;
+              }),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

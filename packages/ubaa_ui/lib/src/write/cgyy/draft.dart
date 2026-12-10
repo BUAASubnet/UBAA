@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../write_callbacks.dart' show CgyyReservationStarter;
 
 /// 仅当前读取帧内存；不写入账号存储、日志或学校接口。
 class CgyyFormDraft extends ChangeNotifier {
@@ -26,6 +27,7 @@ class CgyyFormContext {
     this.loadDefaults,
     this.saveDefaults,
     this.route,
+    this.submit,
   });
   final CgyyFormDraft draft;
   final Future<FeatureResult> Function(bool forceRefresh)? loadPurposes;
@@ -34,4 +36,16 @@ class CgyyFormContext {
   final Future<CgyyReservationDefaults?> Function()? loadDefaults;
   final Future<void> Function(CgyyReservationDefaults)? saveDefaults;
   final ConnectionMode? route;
+
+  /// 设置后在表单页内等待提交并展示加载态，完成后再关闭表单。
+  final CgyyReservationStarter? submit;
+
+  CgyyFormContext withSubmit(CgyyReservationStarter? submit) => CgyyFormContext(
+    draft: draft,
+    loadPurposes: loadPurposes,
+    loadDefaults: loadDefaults,
+    saveDefaults: saveDefaults,
+    route: route,
+    submit: submit,
+  );
 }

@@ -16,7 +16,10 @@ extension CgyyFormFields on _CgyyReservationFormState {
     if (loadError case final e? when !loading && options.isEmpty)
       FriendlyErrorCard(error: e, onRetry: () => _loadPurposes(true)),
     if (!loading && options.isEmpty && loadError == null)
-      TextButton(onPressed: () => _loadPurposes(true), child: const Text('重试')),
+      TextButton(
+        onPressed: _submitting ? null : () => _loadPurposes(true),
+        child: const Text('重试'),
+      ),
     _purposeField(),
     const SizedBox(height: 12),
     _field(
@@ -63,6 +66,7 @@ extension CgyyFormFields on _CgyyReservationFormState {
         : invalid?.call(value);
     return TextField(
       controller: controller,
+      enabled: !_submitting,
       onChanged: (s) {
         changed(s);
         if (_submitted) _refreshErrors();
@@ -89,7 +93,7 @@ extension CgyyFormFields on _CgyyReservationFormState {
 
   Widget _purposeField() {
     final current = options.where((p) => p.key == draft.purpose).firstOrNull;
-    final enabled = !loading && options.isNotEmpty;
+    final enabled = !_submitting && !loading && options.isNotEmpty;
     return InkWell(
       onTap: enabled ? _choosePurpose : null,
       borderRadius: BorderRadius.circular(4),

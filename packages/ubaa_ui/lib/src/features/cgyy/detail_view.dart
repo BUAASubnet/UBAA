@@ -127,6 +127,7 @@ class _CgyyDetailViewState extends FeatureDetailViewState {
           cacheEpoch: widget.readCacheEpoch,
           fallback: child,
           onRetry: widget.onRetry,
+          writeBusy: widget.writeBusy,
           onSubmit: widget.feature == FeatureId.cgyy ? _page.onSubmit : null,
           hangzhou: _page.hangzhou,
           hangzhouVenue: widget.feature == FeatureId.hangzhouCgyy,

@@ -147,6 +147,7 @@ final class HangzhouCgyyShellCallbacks {
             action: () => submit(input),
             failureMessage: '预约失败，请换一张验证码后重试',
             operation: WriteOperation.hangzhouCgyySubmitReservation,
+            awaitCompletion: false,
           );
         },
         cancel: (action, reason) async {
@@ -167,6 +168,7 @@ typedef UiShellDirectWrite =
       required WriteOperation operation,
       Future<bool> Function()? confirmFirst,
       bool showResult,
+      bool awaitCompletion,
     });
 
 /// 杭州空间预约直接写入回调。

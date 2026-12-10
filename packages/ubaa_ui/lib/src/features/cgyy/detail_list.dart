@@ -221,22 +221,27 @@ class _CgyyDetailListState extends State<CgyyDetailList> {
     CgyyReserveAction target,
   ) async {
     final original = widget.details;
-    final input = await uiCollectCgyyReservation(
+    final submit = widget.onSubmit;
+    await uiCollectCgyyReservation(
       context,
       target,
       _cgyyReserveCandidates(target),
-      formContext: widget.formContext,
+      formContext: widget.formContext.withSubmit(
+        submit == null
+            ? null
+            : (input) async {
+                if (mounted &&
+                    widget.writesEnabled &&
+                    identical(original, widget.details)) {
+                  await submit(input);
+                }
+              },
+      ),
       actionLabels: {
         for (final detail in widget.details)
           if (detail.action<CgyyReserveAction>() case final action?)
             uiCgyyActionKey(action): detail.title,
       },
     );
-    if (input != null &&
-        mounted &&
-        widget.writesEnabled &&
-        identical(original, widget.details)) {
-      await widget.onSubmit?.call(input);
-    }
   }
 }

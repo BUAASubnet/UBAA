@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -268,6 +269,51 @@ void _registerCgyyReservationWriteTests() {
     await tester.pumpAndSettle();
     expect(prepareCalls, 1);
     expect(captured?.joiners, '张三');
+  });
+
+  testWidgets('研讨室预约提交期间表单保持打开并展示加载动画', (tester) async {
+    final gate = Completer<ActionResult>();
+    var calls = 0;
+    await _pumpCgyyShell(
+      tester,
+      details: const <FeatureDetail>[
+        FeatureDetail(
+          title: '可预约时段',
+          actions: <FeatureAction>[_cgyyUiFirstAction],
+        ),
+      ],
+      onSubmit: (_) {
+        calls++;
+        return gate.future;
+      },
+    );
+
+    await tester.tap(_cgyyButtonFor('可预约时段'));
+    await tester.pumpAndSettle();
+    await fixtureFillCgyyForm(tester, joiners: '张三');
+    await tester.tap(find.text('提交预约'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(calls, 1);
+    expect(find.text('填写预约信息'), findsOneWidget);
+    expect(find.text('正在提交…'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(FilledButton),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+
+    gate.complete(_cgyyResult());
+    await tester.pumpAndSettle();
+    expect(find.text('填写预约信息'), findsNothing);
+    expect(find.text('研讨室预约已提交'), findsOneWidget);
   });
 }
 

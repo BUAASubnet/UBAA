@@ -262,6 +262,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       action: () => execute(input),
       failureMessage: '预约失败，请重试',
       operation: WriteOperation.cgyySubmitReservation,
+      awaitCompletion: false,
     );
   }
 
@@ -272,6 +273,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     required WriteOperation operation,
     Future<bool> Function()? confirmFirst,
     bool showResult = true,
+    bool awaitCompletion = true,
   }) async {
     if (!_hasWriteCommands || _writeBusy) {
       return null;
@@ -312,7 +314,18 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
         UbaaFeedback.showActionResult(context, result);
       }
       if (result.success) {
-        await widget.write.onWriteCompleted?.call(operation);
+        final complete = widget.write.onWriteCompleted;
+        if (complete != null) {
+          if (awaitCompletion) {
+            await complete(operation);
+          } else {
+            unawaited(
+              Future<void>.sync(
+                () => complete(operation),
+              ).catchError((Object _) {}),
+            );
+          }
+        }
       }
     }
     return result;

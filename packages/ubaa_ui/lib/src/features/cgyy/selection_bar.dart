@@ -28,12 +28,16 @@ extension CgyyReservationSelection on CgyyReservationFlowState {
       runSpacing: 4,
       children: [
         TextButton(
-          onPressed: () => _change(_selected.clear),
+          onPressed: _busy || widget.writeBusy
+              ? null
+              : () => _change(_selected.clear),
           child: const Text('清空选择'),
         ),
         FilledButton(
           onPressed:
-              _busy || (widget.onSubmit == null && widget.hangzhou == null)
+              _busy ||
+                  widget.writeBusy ||
+                  (widget.onSubmit == null && widget.hangzhou == null)
               ? null
               : () => _continueSelection(context, selected),
           child: const Text('下一步'),
@@ -84,34 +88,41 @@ extension CgyyReservationSelection on CgyyReservationFlowState {
     if (widget.hangzhou case final hangzhou?) {
       final draft = widget.formContext.draft;
       final generation = draft.generation;
-      final input = await uiCollectHangzhouCgyyReservation(
+      await uiCollectHangzhouCgyyReservation(
         context,
         actions: selected,
         selectionLabel: _selectionLabel(selected),
         initialPhone: draft.phone,
         loadCaptcha: hangzhou.loadCaptcha,
+        onSubmit: (input) async {
+          if (mounted &&
+              identical(original, widget.snapshot) &&
+              identical(widget.hangzhou, hangzhou) &&
+              identical(draft, widget.formContext.draft) &&
+              generation == draft.generation) {
+            draft.phone = input.phone;
+            await hangzhou.submit(input);
+          }
+        },
       );
-      if (mounted &&
-          input != null &&
-          identical(original, widget.snapshot) &&
-          identical(widget.hangzhou, hangzhou) &&
-          identical(draft, widget.formContext.draft) &&
-          generation == draft.generation) {
-        draft.phone = input.phone;
-        await hangzhou.submit(input);
-      }
       return;
     }
-    final input = await uiCollectCgyyReservation(
+    final submit = widget.onSubmit;
+    await uiCollectCgyyReservation(
       context,
       selected.first,
       selected,
-      formContext: widget.formContext,
+      formContext: widget.formContext.withSubmit(
+        submit == null
+            ? null
+            : (input) async {
+                if (mounted && identical(original, widget.snapshot)) {
+                  await submit(input);
+                }
+              },
+      ),
       initialSelection: selected,
       selectionLabel: _selectionLabel(selected),
     );
-    if (mounted && input != null && identical(original, widget.snapshot)) {
-      await widget.onSubmit!(input);
-    }
   }
 }
