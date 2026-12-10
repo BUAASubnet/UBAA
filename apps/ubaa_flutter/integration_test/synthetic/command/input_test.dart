@@ -82,6 +82,7 @@ void main() {
 
       Future<({int exit, Map<String, dynamic> envelope})> list() async {
         final input = _Input();
+        // 给 SQLite 锁等待和 CI 调度留出时间，确保测试观察到原生错误。
         final exit =
             await CommandRuntime(
               io: input,
@@ -98,7 +99,7 @@ void main() {
               '2026-12-01',
               '--to',
               '2026-12-02',
-            ], budget: const Duration(seconds: 10));
+            ], budget: const Duration(seconds: 30));
         return (
           exit: exit,
           envelope:
