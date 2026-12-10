@@ -15,6 +15,7 @@ const BOOTSTRAP: &str = "/venue-zhjs-server/sso/manageLogin";
 const LOGIN: &str = "/venue-zhjs-server/api/login";
 const SITES: &str = "/venue-zhjs-server/api/front/website/venues";
 const COOKIE: &str = "sso_buaa_zhjs_token";
+const MAIN_COOKIE: &str = "sso_fixture_session";
 
 type Requests = Arc<Mutex<Vec<(&'static str, String, Option<String>)>>>;
 
@@ -59,6 +60,10 @@ impl HttpTransport for CgyySessionTransport {
             SITES => response.body = r#"{"code":200,"data":[{"id":101,"siteName":"A101","venueName":"沙河研讨室","campusName":"沙河校区"}]}"#.as_bytes().to_vec(),
             "/serviceValidate" => {
                 response.body = br#"{"user":"fixture-user","attributes":{"employeeNumber":["TEST-0001"],"name":["Fixture User"]}}"#.to_vec();
+                response.headers.insert(
+                    "Set-Cookie".into(),
+                    vec![format!("{MAIN_COOKIE}=main-new; Path=/")],
+                );
             }
             path => panic!("未预期的研讨室或验票请求：{path}"),
         }
@@ -110,17 +115,13 @@ async fn 研讨室迟到的业务登录拒绝保留共享槽位的新_cookie() {
         newer.auth_status().await.unwrap();
         let saved = store.load_dual_versioned().unwrap();
         assert_eq!(saved.revision, initial_revision + 1);
+        let cookies = &saved.snapshot.as_ref().unwrap().direct().unwrap().cookies;
         assert!(
-            saved
-                .snapshot
-                .as_ref()
-                .unwrap()
-                .direct()
-                .unwrap()
-                .cookies
+            cookies
                 .iter()
-                .any(|cookie| { cookie.name == COOKIE && cookie.value == "sso-new" })
+                .any(|cookie| { cookie.name == MAIN_COOKIE && cookie.value == "main-new" })
         );
+        assert!(cookies.iter().all(|cookie| cookie.name != COOKIE));
         release.notify_one();
         saved
     };
@@ -132,7 +133,12 @@ async fn 研讨室迟到的业务登录拒绝保留共享槽位的新_cookie() {
     assert_eq!(store.load_dual_versioned().unwrap(), saved);
     assert!(rejected.unwrap_err().is_session_conflict());
     assert_eq!(
-        open("C", None, None).cgyy_sites().await.unwrap().data[0].id,
+        open("C", Some("sso-reopened"), None)
+            .cgyy_sites()
+            .await
+            .unwrap()
+            .data[0]
+            .id,
         101
     );
 
@@ -152,7 +158,7 @@ async fn 研讨室迟到的业务登录拒绝保留共享槽位的新_cookie() {
             ("B", "/login", None),
             ("B", "/serviceValidate", None),
             ("C", BOOTSTRAP, None),
-            ("C", LOGIN, Some("sso-new")),
+            ("C", LOGIN, Some("sso-reopened")),
             ("C", SITES, None),
         ]
     );
