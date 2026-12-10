@@ -44,6 +44,13 @@ post_install do |installer|
       if version.nil? || Gem::Version.new(version) < Gem::Version.new('12.0')
         config.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '12.0'
       end
+      # CocoaPods 默认在 Release 关闭 STRIP_INSTALLED_PRODUCT，导致 Rust 动态框架携带数十 MB 非导出符号表。
+      if config.name == 'Release'
+        config.build_settings['DEAD_CODE_STRIPPING'] = 'YES'
+        config.build_settings['DEPLOYMENT_POSTPROCESSING'] = 'YES'
+        config.build_settings['STRIP_INSTALLED_PRODUCT'] = 'YES'
+        config.build_settings['STRIP_STYLE'] = 'non-global'
+      end
     end
   end
 end

@@ -69,6 +69,14 @@ flutter_rust_bridge = "=2.13.0"
 [profile.dev]
 debug = "line-tables-only"
 
+# 发布构建面向体积优化：开启 LTO、单代码生成单元和尺寸优化以削减单态化膨胀，
+# 并剥离非动态符号表（业务与 FRB 存在 catch_unwind，不切换 panic = "abort"）。
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

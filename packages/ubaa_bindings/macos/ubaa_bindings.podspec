@@ -26,7 +26,6 @@ UBAA Flutter Rust bridge generated bindings.
   s.frameworks = 'SystemConfiguration'
 
   s.platform = :osx, '12.0'
-  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.swift_version = '5.0'
 
   s.script_phase = {
@@ -41,9 +40,17 @@ UBAA Flutter Rust bridge generated bindings.
   }
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
+    'DEAD_CODE_STRIPPING' => 'YES',
     # Flutter.framework does not contain a i386 slice.
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
-    'OTHER_LDFLAGS' => '-force_load ${PODS_CONFIGURATION_BUILD_DIR}/ubaa_flutter_bridge/libubaa_flutter_bridge.a',
+    # 仅导出 FRB C-ABI 符号，避免 -force_load 暴露内部 Rust/C 符号并阻止 ld64 死代码裁剪。
+    'OTHER_LDFLAGS' => [
+      '-force_load ${PODS_CONFIGURATION_BUILD_DIR}/ubaa_flutter_bridge/libubaa_flutter_bridge.a',
+      '-Wl,-exported_symbol,_frb_*',
+      '-Wl,-exported_symbol,_frbgen_*',
+      '-Wl,-exported_symbol,_free_zero_copy_buffer_*',
+      '-Wl,-exported_symbol,_store_dart_post_cobject',
+    ].join(' '),
   }
   # 静态 Rust archive 的系统框架依赖需要传递到最终 Runner target。
   s.user_target_xcconfig = {
