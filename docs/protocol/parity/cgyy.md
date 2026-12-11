@@ -155,7 +155,7 @@
 
 仓库外只读结构探针通过 facade 注入传输，保留 TLS 验证、Core 重定向/Cookie/签名，只接受 GET 和业务认证 POST；输出字段名、类型及相等性，不输出原始值。两笔列表记录独立得到 HTTP200/code200，`data` 包含 `orderInfo`、`venueInfoBean`、`orderDetailList`、`orderBuddyList`、`checkLogList`。`orderInfo` 无 `id`，也没有任何值等于请求数字编号；其 tradeNo/venueSiteId/reservationDate/theme/orderStatus 分别与对应列表记录相等。证据 `cgyy-shape4.log`。
 
-这份实时证据取代旧版对详情平铺结构的假设：只读详情接受已观察的 `orderInfo` 包装，读取既有同名字段；场馆名称、校区和站点从 `venueInfoBean` 同名字段补足。无回传编号时，结果身份绑定本次请求的正数编号（不是把其他字段猜作编号），交易号、站点和状态必须实际存在；空包装仍报错。若响应明确带有不同 id 则拒绝。此包装不授予任何取消资格，`cancel_target`/`cancelled_target` 均为空，取消动作仍走原始 fresh authority 校验。原平铺结构继续要求 id 匹配。真实上游返回内容不能落入 fixture，新增测试全部使用合成值。
+这份实时证据取代旧版对详情平铺结构的假设：只读详情接受已观察的 `orderInfo` 包装，读取既有同名字段；场馆名称、校区和站点从 `venueInfoBean` 同名字段补足。无回传编号时，结果身份绑定本次请求的正数编号（不是把其他字段猜作编号），交易号、站点和状态必须实际存在；空包装仍报错。若响应明确带有不同 id 则拒绝。包装详情的 `cancel_target` 和 `cancelled_target` 均为空。取消入口使用列表订单提供的目标，提交规则见[直接写操作](write-actions.md)。原平铺结构继续要求 id 匹配。真实上游返回内容不能落入 fixture，新增测试全部使用合成值。
 
 修复完成：身份缺失RED为1失败/1通过；包装支持RED为1失败/3通过；研讨室聚焦39项通过。`just check-sensitive`、`just check`（含CLI端到端）退出0；WebVPN研讨室专项9个步骤全部通过，包含实际订单详情；用途仍为static_fallback、锁码仍为空。生产macOS重建后 `desktop-274` 实际显示所选历史订单的场馆、时段、主题及状态，编号0问题已消除；学校业务写入0。日志前缀 `order-wrapper-*` 均在仓库外私有证据目录。图书馆Space/map阻塞与本修复无关，继续保留。
 
