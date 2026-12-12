@@ -11,12 +11,20 @@ import 'chat_consent.dart';
 import 'chat_campus.dart';
 import 'chat_memory.dart';
 import 'chat_message.dart';
+import 'chat_tools.dart';
+import '../../shared/dialogs/confirmation.dart';
 import 'history.dart';
 import 'settings.dart';
 
 class AiChatPage extends StatefulWidget {
-  const AiChatPage({required this.service, this.initialDraft = '', super.key});
+  const AiChatPage({
+    required this.service,
+    this.initialDraft = '',
+    this.allowHalfScreen = false,
+    super.key,
+  });
   final String initialDraft;
+  final bool allowHalfScreen;
   final AiService service;
 
   @override
@@ -24,8 +32,11 @@ class AiChatPage extends StatefulWidget {
 }
 
 class _Turn {
-  _Turn(this.prompt, this.model);
-  final String prompt, model;
+  _Turn(this.prompt, this.profile, this.tools);
+  final String prompt;
+  final AiModelProfile profile;
+  final AiToolProgress tools;
+  String get model => profile.model;
   final answer = StringBuffer();
   final cards = <AiToolCard>[];
   String? error;
@@ -46,6 +57,8 @@ class _AiChatPageState extends State<AiChatPage> {
   bool _loading = true;
   bool _follow = true;
   bool _temporary = false;
+  bool _expanded = false;
+  bool _askingAgain = false;
   String? _conversationId;
   String? _recipient;
   String? _title;
@@ -89,6 +102,7 @@ class _AiChatPageState extends State<AiChatPage> {
     _turns.clear();
     _campus = null;
     _recall = null;
+    _askingAgain = false;
     _input.text = draft;
     _follow = true;
   }
@@ -142,7 +156,16 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void> _settings() async {
     final service = widget.service;
     final chatRoute = ModalRoute.of(context);
-    await _open<void>(AiSettingsPage(service: service));
+    await _open<void>(
+      AiSettingsPage(
+        service: service,
+        onClearing: () {
+          if (mounted && identical(service, widget.service)) {
+            setState(() => _reset());
+          }
+        },
+      ),
+    );
     // 注销时设置页和助手一起退栈，退出动画期间助手仍然挂载。
     if (mounted &&
         chatRoute?.isCurrent == true &&
@@ -197,6 +220,85 @@ class _AiChatPageState extends State<AiChatPage> {
         : title;
   }
 
+  Future<void> _askAgain(String prompt) async {
+    final service = widget.service;
+    if (_input.text.isNotEmpty &&
+        _input.text != prompt &&
+        !await uiConfirmIrreversible(
+          context,
+          title: '替换当前草稿？',
+          message: '仅把原问题放入输入框，不沿用工具授权，也不会自动发送。',
+          action: '替换',
+        )) {
+      return;
+    }
+    if (!mounted ||
+        widget.service != service ||
+        _active != null ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    setState(() {
+      _campus = null;
+      _recall = null;
+      _askingAgain = true;
+      _input.value = TextEditingValue(
+        text: prompt,
+        selection: TextSelection.collapsed(offset: prompt.length),
+      );
+    });
+  }
+
+  Widget _prompt(String text) => AiChatPrompt(
+    text,
+    onAskAgain: _active == null && _profile != null && _profileError == null
+        ? () => _askAgain(text)
+        : null,
+  );
+
+  AiTurnTools _turnTools(
+    _Turn turn,
+    ModalRoute<dynamic>? route,
+    AiService service,
+  ) => AiTurnTools(
+    campusQuery: _campus != null,
+    campus: _campus?.campus,
+    recall: _recall,
+    onCard: (card) {
+      if (mounted && _active == turn) {
+        setState(() {
+          turn.tools.receivedCard = true;
+          turn.cards.add(card);
+        });
+      }
+    },
+    decide: _temporary || (_askingAgain && _recall == null)
+        ? null
+        : (request) async {
+            if (!mounted || _active != turn || route?.isCurrent != true) {
+              return -1;
+            }
+            setState(() {
+              turn.tools.memoryRequested = true;
+              turn.tools.waiting = true;
+            });
+            final result = await decideMemory(
+              context,
+              _scope,
+              service,
+              request,
+            );
+            if (!mounted || _active != turn || route?.isCurrent != true) {
+              return -1;
+            }
+            setState(() {
+              turn.tools.waiting = false;
+              turn.tools.declined = result < 0;
+            });
+            return result;
+          },
+  );
+
   Future<void> _send(AiModelProfile profile) async {
     final prompt = _input.text.trim();
     final route = ModalRoute.of(context);
@@ -221,33 +323,15 @@ class _AiChatPageState extends State<AiChatPage> {
       // 授权可能在回复前已写入。中途停止时不能继续假定原服务已获授权。
       _recipient = null;
     }
-    final turn = _Turn(prompt, profile.model);
-    final tools = AiTurnTools(
-      campusQuery: _campus != null,
-      campus: _campus?.campus,
-      recall: _recall,
-      onCard: (card) {
-        if (mounted && _active == turn) setState(() => turn.cards.add(card));
-      },
-      decide: _temporary
-          ? null
-          : (request) async {
-              if (!mounted || _active != turn || route?.isCurrent != true) {
-                return -1;
-              }
-              final result = await decideMemory(
-                context,
-                _scope,
-                service,
-                request,
-              );
-              return mounted && _active == turn && route?.isCurrent == true
-                  ? result
-                  : -1;
-            },
+    final turn = _Turn(
+      prompt,
+      profile,
+      AiToolProgress(campus: _campus != null, recall: _recall != null),
     );
+    final tools = _turnTools(turn, route, service);
     _campus = null;
     _recall = null;
+    _askingAgain = false;
     _input.clear();
     setState(() {
       _active = turn;
@@ -315,11 +399,37 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (!widget.allowHalfScreen) return _page();
+    final size = MediaQuery.sizeOf(context);
+    final canShrink =
+        size.height >= 640 && MediaQuery.viewInsetsOf(context).bottom == 0;
+    final half = canShrink && !_expanded;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: FractionallySizedBox(
+        heightFactor: half ? .58 : 1,
+        child: ClipRRect(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(half ? 24 : 0),
+          ),
+          child: _page(canShrink: canShrink),
+        ),
+      ),
+    );
+  }
+
+  Widget _page({bool canShrink = false}) => Scaffold(
     appBar: AppBar(
       title: const Text('UBAA 助手', maxLines: 1),
       titleSpacing: 8,
       actions: [
+        if (canShrink)
+          IconButton(
+            tooltip: _expanded ? '切换半屏' : '展开全屏',
+            icon: Icon(_expanded ? Icons.fullscreen_exit : Icons.fullscreen),
+            onPressed: () => setState(() => _expanded = !_expanded),
+          ),
         if (!_loading) ...[
           IconButton(
             tooltip: '新会话',
@@ -508,7 +618,7 @@ class _AiChatPageState extends State<AiChatPage> {
             children: [
               for (final message in _restored)
                 if (message.fromUser)
-                  AiChatPrompt(message.text)
+                  _prompt(message.text)
                 else
                   AiChatMessage(
                     model: '助手',
@@ -517,7 +627,8 @@ class _AiChatPageState extends State<AiChatPage> {
                     stopped: false,
                   ),
               for (final turn in _turns) ...[
-                AiChatPrompt(turn.prompt),
+                _prompt(turn.prompt),
+                ?turn.tools.status(context, turn == _active),
                 for (final card in turn.cards) AiResultCard(card),
                 AiChatMessage(
                   model: turn.model,
@@ -582,9 +693,47 @@ class _AiChatPageState extends State<AiChatPage> {
       ),
   ];
 
+  Widget _modelInfo(AiModelProfile profile) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: '工具能力',
+      child: TextButton.icon(
+        onPressed: _active != null
+            ? null
+            : () {
+                final turns = _turns.where(
+                  (t) =>
+                      t.profile.id == profile.id &&
+                      t.profile.baseUrl == profile.baseUrl &&
+                      t.model == profile.model,
+                );
+                showToolEvidence(
+                  context,
+                  _scope,
+                  campus: turns.any((t) => t.tools.receivedCard),
+                  memory: turns.any((t) => t.tools.memoryRequested),
+                );
+              },
+        icon: const Icon(Icons.info_outline, size: 15),
+        label: Text(
+          '${profile.name} · ${profile.model}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _composer(AiModelProfile profile) {
     final theme = Theme.of(context);
     final generating = _active != null;
+    final compact =
+        MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom <
+        420;
     final hint = switch (theme.platform) {
       TargetPlatform.macOS => '输入消息，⌘ + Enter 发送',
       TargetPlatform.linux || TargetPlatform.windows => '输入消息，Ctrl + Enter 发送',
@@ -631,7 +780,7 @@ class _AiChatPageState extends State<AiChatPage> {
                     keyboardType: TextInputType.multiline,
                     textInputAction: TextInputAction.newline,
                     minLines: 1,
-                    maxLines: 4,
+                    maxLines: compact ? 1 : 4,
                     decoration: InputDecoration(hintText: hint),
                   ),
                 ),
@@ -654,15 +803,15 @@ class _AiChatPageState extends State<AiChatPage> {
                 ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            '${profile.name} · ${profile.model}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
+          if (compact)
+            Text(
+              '${profile.name} · ${profile.model}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
+            )
+          else
+            _modelInfo(profile),
         ],
       ),
     );

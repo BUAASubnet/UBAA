@@ -43,6 +43,99 @@ class _Memories implements AiMemoryService {
 }
 
 void _memoryTests() {
+  testWidgets('撤销编辑恢复类别、主题和原文，不新增重复记忆', (tester) async {
+    final service = _Service();
+    final memory = service.memories..enabled = true;
+    await memory.save(kind: AiMemoryKind.goal, topic: '原主题', text: '原内容');
+    final id = memory.items.single.id;
+    await _mount(tester, service);
+    await _tap(tester, find.text('个人记忆'));
+    await _tap(tester, find.byTooltip('编辑记忆'));
+    await _tap(tester, find.text('偏好'));
+    await _fill(tester, '主题', '新主题');
+    await _fill(tester, '内容', '新内容');
+    await _tap(tester, find.text('保存'));
+    expect(memory.items.single.text, '新内容');
+    await _tap(tester, find.text('撤销编辑'));
+    final restored = memory.items.single;
+    expect(restored.id, id);
+    expect(restored.kind, AiMemoryKind.goal);
+    expect(restored.topic, '原主题');
+    expect(restored.text, '原内容');
+  });
+
+  testWidgets('本机搜索记忆类别和正文，删除可撤销，清空后不允许恢复', (tester) async {
+    final service = _Service();
+    final memory = service.memories..enabled = true;
+    await memory.save(kind: AiMemoryKind.goal, topic: '复习', text: '学完 Dart');
+    await memory.save(kind: AiMemoryKind.preference, topic: '格式', text: '简短');
+    await _mount(tester, service);
+    await _tap(tester, find.text('个人记忆'));
+    await _tap(tester, find.byTooltip('搜索记忆'));
+    await tester.enterText(find.byType(TextField), 'dart');
+    await tester.pumpAndSettle();
+    expect(find.text('格式'), findsNothing);
+    expect(find.text('复习'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '偏好');
+    await tester.pumpAndSettle();
+    expect(find.text('复习'), findsNothing);
+    expect(memory.reads, 1);
+    await _tap(tester, find.byTooltip('删除记忆'));
+    await _tap(tester, find.text('确认删除'));
+    expect(memory.items, hasLength(1));
+    await _tap(tester, find.text('撤销删除'));
+    expect(memory.items.last.text, '简短');
+    expect(memory.items.last.kind, AiMemoryKind.preference);
+    expect(find.text('撤销删除'), findsNothing);
+    await _tap(tester, find.byTooltip('删除记忆'));
+    await _tap(tester, find.text('确认删除'));
+    await _tap(tester, find.byTooltip('清空记忆'));
+    await _tap(tester, find.text('确认清空'));
+    expect(memory.items, isEmpty);
+    expect(find.text('撤销删除'), findsNothing);
+    expect(service.tests, isEmpty);
+  });
+
+  testWidgets('关闭记忆时撤销不自动启用，离开页面后丢弃旧内容', (tester) async {
+    final service = _Service();
+    await service.memories.save(
+      kind: AiMemoryKind.goal,
+      topic: '目标',
+      text: '合成',
+    );
+    await _mount(tester, service);
+    await _tap(tester, find.text('个人记忆'));
+    await _tap(tester, find.byTooltip('删除记忆'));
+    await _tap(tester, find.text('确认删除'));
+    expect(find.textContaining('启用后可撤销'), findsOneWidget);
+    expect(service.memories.enabled, isFalse);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('个人记忆'));
+    expect(find.textContaining('撤销'), findsNothing);
+    expect(service.memories.items, isEmpty);
+  });
+
+  testWidgets('独立清除本机助手数据需确认，失败不声称成功并可重试', (tester) async {
+    final service = _Service()..items.add(_first);
+    await _mount(tester, service);
+    await _tap(tester, find.text('清除本机 AI 数据'));
+    expect(find.textContaining('同步密钥'), findsOneWidget);
+    await _tap(tester, find.text('取消'));
+    expect(service.localClears, 0);
+    service.clearError = StateError('底层异常');
+    await _tap(tester, find.text('清除本机 AI 数据'));
+    await _tap(tester, find.text('确认清除'));
+    expect(find.textContaining('未全部清除'), findsOneWidget);
+    expect(find.textContaining('底层异常'), findsNothing);
+    service.clearError = null;
+    await _tap(tester, find.text('清除本机 AI 数据'));
+    await _tap(tester, find.text('确认清除'));
+    expect(service.localClears, 2);
+    expect(find.text('还没有模型服务'), findsOneWidget);
+    expect(service.tests, isEmpty);
+  });
+
   testWidgets('启用前说明外发范围，取消不生效；手动增改后关闭仍可查看和删除', (tester) async {
     final service = _Service();
     final memory = service.memories;

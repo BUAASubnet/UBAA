@@ -97,7 +97,8 @@ class AiChatMessage extends StatelessWidget {
 }
 
 class AiChatPrompt extends StatelessWidget {
-  const AiChatPrompt(this.text, {super.key});
+  const AiChatPrompt(this.text, {this.onAskAgain, super.key});
+  final VoidCallback? onAskAgain;
   final String text;
 
   @override
@@ -106,19 +107,35 @@ class AiChatPrompt extends StatelessWidget {
     final colors = theme.colorScheme;
     return Align(
       alignment: Alignment.centerRight,
-      child: Container(
-        margin: const EdgeInsets.only(left: 36, bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: colors.primaryContainer,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Text(
-          text,
-          style: theme.textTheme.bodyLarge?.copyWith(
-            color: colors.onPrimaryContainer,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (onAskAgain != null)
+            IconButton(
+              tooltip: '重新提问',
+              onPressed: onAskAgain,
+              icon: const Icon(Icons.edit_note_outlined),
+            ),
+          Flexible(
+            child: Container(
+              margin: EdgeInsets.only(
+                left: onAskAgain == null ? 36 : 0,
+                bottom: 12,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: colors.primaryContainer,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Text(
+                text,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: colors.onPrimaryContainer,
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

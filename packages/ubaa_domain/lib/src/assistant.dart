@@ -107,6 +107,9 @@ abstract interface class AiService {
   Future<void> deleteConversation(String id);
   Future<void> clearConversations();
 
+  /// 清除当前账号的本机模型配置、对话和个人记忆，保留账号及其他业务的密钥。
+  Future<void> clearLocalData();
+
   /// 不传会话 ID 时使用临时上下文，不写入历史记录。
   /// 只有用户同意把历史交给指定接收方时才传 authorize。服务已变更时拒绝发送。
   Stream<String> chat(

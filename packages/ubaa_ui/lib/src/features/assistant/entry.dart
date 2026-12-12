@@ -111,12 +111,24 @@ class _AssistantEntryState extends State<AssistantEntry> {
 
   Future<void> open({bool settings = false, String draft = ''}) async {
     final service = widget.service;
+    final phone = !settings && MediaQuery.sizeOf(context).shortestSide < 600;
+    final page = settings
+        ? AiSettingsPage(service: service)
+        : AiChatPage(
+            service: service,
+            initialDraft: draft,
+            allowHalfScreen: phone,
+          );
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => settings
-            ? AiSettingsPage(service: service)
-            : AiChatPage(service: service, initialDraft: draft),
-      ),
+      phone
+          ? PageRouteBuilder<void>(
+              opaque: false,
+              barrierColor: Colors.black38,
+              pageBuilder: (_, _, _) => page,
+              transitionsBuilder: (_, animation, _, child) =>
+                  FadeTransition(opacity: animation, child: child),
+            )
+          : MaterialPageRoute<void>(builder: (_) => page),
     );
     if (mounted && service == widget.service) {
       await _refreshAvailability();

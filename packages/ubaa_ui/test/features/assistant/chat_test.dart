@@ -7,10 +7,12 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/assistant/chat.dart';
+import 'package:ubaa_ui/src/features/assistant/entry.dart';
 import 'package:ubaa_ui/src/features/assistant/settings.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
 part 'history_cases.dart';
+part 'experience_cases.dart';
 part 'campus_cases.dart';
 
 const _one = AiModelProfile(
@@ -95,6 +97,12 @@ class _Service implements AiService {
   }
 
   @override
+  Future<void> clearLocalData() async {
+    await clearConversations();
+    items = [];
+  }
+
+  @override
   void resetTemporary() => resets++;
 
   @override
@@ -163,6 +171,7 @@ Future<void> _ask(WidgetTester tester, String prompt) async {
 }
 
 void main() {
+  _experienceTests();
   _campusTests();
   _profileTests();
   _streamTests();

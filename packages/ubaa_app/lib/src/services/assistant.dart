@@ -257,6 +257,23 @@ final class AccountAssistant implements AiService {
   Future<void> clearConversations() => _saved((db) => db.clear());
 
   @override
+  Future<void> clearLocalData() async {
+    _cancel();
+    final revision = _revision;
+    // 不移除账号目录或共享密钥。各存储独立提交，失败时由用户决定是否再次清除。
+    await withMemories((handle) async {
+      await handle.setEnabled(enabled: false);
+      await _validateOwner(revision);
+      await handle.clear();
+    });
+    _check(revision);
+    await clearConversations();
+    _check(revision);
+    await _access(_store.clear);
+    _cancel();
+  }
+
+  @override
   void resetTemporary() {
     _page?.dispose();
     _page = null;

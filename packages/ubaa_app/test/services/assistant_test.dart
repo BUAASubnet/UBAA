@@ -79,6 +79,14 @@ class _History implements BridgeAiHistory {
 }
 
 class _Memories implements BridgeAiMemories {
+  bool enabled = true;
+  int clears = 0;
+  @override
+  Future<void> setEnabled({required bool enabled}) async =>
+      this.enabled = enabled;
+  @override
+  Future<void> clear() async => clears++;
+
   bool released = false;
   final reading = Completer<void>();
   Completer<void>? pending;
@@ -212,6 +220,38 @@ void main() {
       accounts.materials,
     ).retain('another-fixture', retainSession: true);
   }
+
+  test('清除本机 AI 数据停止请求、关闭记忆并清空内容，不动账号与其他密钥', () async {
+    final account = (await accounts.read())!.account!;
+    final key = await accounts.cacheKey(account);
+    await accounts.materials.write('fixture-sync', 'unchanged');
+    final output = service.chat('临时', expectedProfile: selected).toList();
+    await turn.started.future;
+    await service.clearLocalData();
+    expect(turn.cancelled, isTrue);
+    expect(await output, isEmpty);
+    expect(history.clears, 1);
+    expect(memories.clears, 1);
+    expect(memories.enabled, isFalse);
+    expect(memoryKey!, everyElement(0));
+    expect(await service.profiles(), isEmpty);
+    expect((await accounts.read())!.account!.id, account.id);
+    expect(await accounts.cacheKey(account), key);
+    expect(await accounts.materials.read('fixture-sync'), 'unchanged');
+    expect(requests, 1);
+  });
+
+  test('清除本机 AI 数据等待开库期间切号，不能清除任何内容', () async {
+    history.delayOpen = Completer<void>();
+    final pending = service.clearLocalData();
+    await history.opening.future;
+    await switchOwner();
+    history.delayOpen!.complete();
+    await expectLater(pending, throwsA(isA<AiException>()));
+    expect(history.clears, 0);
+    expect(memories.clears, 0);
+    expect(requests, 0);
+  });
 
   test('普通对话只绑定本轮核准的记忆主题，卡片不进入回答，账号改变后拒绝确认', () async {
     var decisions = 0;

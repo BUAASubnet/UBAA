@@ -95,6 +95,17 @@ class _Service implements AiService {
   Future<void> deleteConversation(String id) => throw UnimplementedError();
   @override
   Future<void> clearConversations() => throw UnimplementedError();
+  int localClears = 0;
+  Object? clearError;
+  @override
+  Future<void> clearLocalData() async {
+    localClears++;
+    if (clearError case final error?) throw error;
+    items.clear();
+    await memories.setEnabled(false);
+    await memories.clear();
+  }
+
   @override
   void resetTemporary() => throw UnimplementedError();
 }

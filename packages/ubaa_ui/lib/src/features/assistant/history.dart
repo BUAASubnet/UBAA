@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../common/search_field.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
@@ -31,6 +32,82 @@ class AiHistoryPage extends StatefulWidget {
 enum _Menu { rename, delete }
 
 class _AiHistoryPageState extends State<AiHistoryPage> {
+  final _search = TextEditingController();
+  bool _showSearch = false;
+  int _searchId = 0;
+  bool _searching = false;
+  Set<String>? _hits;
+  String? _searchError;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _resetSearch() {
+    _searchId++;
+    _searching = false;
+    _hits = null;
+    _searchError = null;
+  }
+
+  String get _query => _search.text.trim().toLowerCase();
+
+  // 只在用户提交搜索后逐条读取本机消息。换词、离页或删除时停止，不缓存问答副本。
+  Future<void> _searchMessages() async {
+    final query = _query;
+    if (query.isEmpty || _busy || _searching) return;
+    final id = ++_searchId;
+    final service = widget.service;
+    bool current() => mounted && id == _searchId && widget.service == service;
+    final hits = <String>{};
+    setState(() {
+      _searching = true;
+      _searchError = null;
+    });
+    try {
+      for (final item in _items!) {
+        if (!current()) return;
+        if (item.title.toLowerCase().contains(query)) continue;
+        final messages = await service.messages(item.id);
+        if (!current()) return;
+        if (messages.any((m) => m.text.toLowerCase().contains(query))) {
+          hits.add(item.id);
+        }
+      }
+      if (current()) _hits = hits;
+    } on Object {
+      if (current()) _searchError = '未能搜索全部消息，当前仅显示标题匹配项。';
+    } finally {
+      if (current()) setState(() => _searching = false);
+    }
+  }
+
+  Widget _searchBar() => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: UiSearchField(
+            controller: _search,
+            hintText: '搜标题，提交后也搜消息',
+            enabled: !_busy,
+            onChanged: (_) => setState(_resetSearch),
+            onSubmitted: (_) => _searchMessages(),
+          ),
+        ),
+        IconButton(
+          tooltip: '搜索消息正文',
+          icon: const Icon(Icons.manage_search),
+          onPressed: _query.isEmpty || _busy || _searching
+              ? null
+              : _searchMessages,
+        ),
+      ],
+    ),
+  );
+
   final _date = DateFormat('yyyy-MM-dd HH:mm');
   List<AiConversation>? _items;
   bool _busy = false;
@@ -53,6 +130,7 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
   }) async {
     if (_busy) return;
     setState(() {
+      if (writing || _searching) _resetSearch();
       _busy = true;
       _writing = writing;
       _restoring = restoring;
@@ -162,7 +240,16 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final items = _items;
+    final query = _query;
+    final items = query.isEmpty
+        ? _items
+        : _items
+              ?.where(
+                (item) =>
+                    item.title.toLowerCase().contains(query) ||
+                    (_hits?.contains(item.id) ?? false),
+              )
+              .toList();
     return PopScope(
       canPop: !_writing,
       child: Scaffold(
@@ -170,7 +257,19 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
           automaticallyImplyLeading: !_writing,
           title: const Text('历史对话'),
           actions: [
-            if (items != null && items.isNotEmpty)
+            if (_items?.isNotEmpty == true || _showSearch)
+              IconButton(
+                tooltip: _showSearch ? '关闭搜索' : '搜索历史',
+                icon: Icon(_showSearch ? Icons.close : Icons.search),
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _showSearch = !_showSearch;
+                        _search.clear();
+                        _resetSearch();
+                      }),
+              ),
+            if (items != null && items.isNotEmpty && !_showSearch)
               IconButton(
                 tooltip: '清空历史',
                 icon: const Icon(Icons.delete_sweep_outlined),
@@ -184,10 +283,23 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
               constraints: const BoxConstraints(maxWidth: 840),
               child: Column(
                 children: [
-                  if (_busy) const LoadingPlaceholder(compact: true),
+                  if (_showSearch) _searchBar(),
+                  if (_searchError case final warning?) Text(warning),
+                  if (_busy || _searching)
+                    const LoadingPlaceholder(compact: true),
                   if (_error case final message?) _failure(message),
-                  if (items != null && items.isEmpty)
-                    const Expanded(child: Center(child: Text('还没有历史对话'))),
+                  if (items != null && items.isEmpty && !_searching)
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          query.isEmpty
+                              ? '还没有历史对话'
+                              : _hits == null
+                              ? '没有匹配的标题'
+                              : '没有匹配的对话',
+                        ),
+                      ),
+                    ),
                   if (items != null && items.isNotEmpty)
                     Expanded(
                       child: ListView.separated(

@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 10,
+  version: 11,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -109,6 +109,24 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       level: 0,
       text:
           '启用后，您在普通对话中明确要求记住的本人原话可以直接保存。保存推断内容须逐次确认。您在本机选择本轮参考的类别和主题，并在问题中提及该主题后，所选模型服务最多可收到 1 条匹配的最新记忆正文。查看记忆和选择待删除的记录在本机进行，列表不会发给模型。管理记忆本身不会向模型服务发送内容。临时对话不读写个人记忆。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空个人记忆和清空对话互不影响。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '搜索历史对话和个人记忆只在本机进行，搜索词不会发给模型服务。点“重新提问”只把原问题放回输入框，不重放工具调用。您可以修改内容，再决定是否发送。助手根据本轮收到的工具卡片或请求显示调用情况，不会额外联网探测模型能力。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '在个人记忆管理页编辑或删除单条记忆后，为便于撤销，页面会在内存中暂存修改前的内容。离开该页、保存下一次修改或清空记忆后，不能再撤销。撤销时，原内容按您主动保存的记忆处理。清空全部记忆不能撤销。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '在“设置 → 模型服务 → 清除本机 AI 数据”中确认后，应用会关闭个人记忆，清除当前账号在这台设备上的对话、个人记忆、模型服务配置和 API 密钥。此操作不退出账号，不删除本机日程或同步密钥。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -308,5 +326,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>['说明普通对话和临时对话的保存方式、个人记忆的加密与使用范围、校园查询会发送哪些信息，以及更换模型服务时如何授权。'],
+  changes: <String>[
+    '说明助手的本机搜索、重新提问、工具能力判断和单条记忆撤销方式。',
+    '可在不退出账号的情况下单独清除本机 AI 数据。',
+  ],
 );
