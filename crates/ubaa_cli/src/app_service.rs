@@ -12,7 +12,7 @@ use ubaa_core::facade::app_service::{
 };
 use ubaa_runtime::Session;
 
-pub(super) const POLICY: u32 = 10;
+pub(super) const POLICY: u32 = include!(concat!(env!("OUT_DIR"), "/policy_version.rs"));
 
 pub(super) fn open(root: &Path) -> Option<AppService> {
     let url = option_env!("UBAA_APP_SERVICE_URL").filter(|s| !s.is_empty())?;
