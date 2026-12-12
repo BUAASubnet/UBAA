@@ -16,7 +16,7 @@
 | 方法与参数 | GET `uploadFile` 探测第 1 片。顺序 POST `uploadFile` 上传缺片，再 POST `mergeFile(identifier,filename,totalSize)`。仅一次 POST `submitKcz2(kczyid,tjfs=5,scwjid,scwjid_name,tjlx=5,ytjcs=2,sskcid)`；`ytjcs=2` 为前端常量。GET `queryXsSubmitKczyInfo?kczyid=…` 核对。 |
 | 编码 | 探测查询与 multipart 普通字段顺序均为 `chunkNumber,chunkSize,currentChunkSize,totalSize,identifier,filename,relativePath,totalChunks`。multipart 最后一项 `file` 使用原文件名（UTF-8）和按扩展名选择的 MIME，未知用 `application/octet-stream`。只有 PDF 的 `application/pdf` 有直接样本。该值不影响服务器对文件类型的判定，合并按文件名扩展名返回 `wjhzm`。合并与提交均为 URL 编码表单。 |
 | 摘要与分片 | identifier 是整文件的小写 MD5。上限为 100 MiB。每片基准 2048000 字节，片数取整除结果与 1 的较大值，余数并入末片。 |
-| 解析 | `mc=true` 直接从文件对象 `data.id` 取 ID；否则 `data` 为 null 或已有分片号数组。合并取顶层 `id`。回查要求 `scwjid` 匹配且 `tjzt` 非空；`tjsj` 为提交时间。 |
+| 解析 | `mc=true` 直接从文件对象 `data.id` 取 ID；否则 `data` 为 null 或已有分片号数组。合并取顶层 `id`。回查要求 `scwjid` 匹配且 `tjzt` 表示已提交。复用上次文件或预检已提交但缺少文件标识时，还要比较提交次数或时间，见[提交核对](#2026-12-12-spoc-文件作业提交核对)。 |
 | 并发与重试 | 意图只消费一次。确认时核对文件大小、修改时间和摘要。探测允许一次认证刷新；上传、合并和最终提交不重发。用户重新准备时再次探测已有片。 |
 | 结果 | 截止与补交时间仅供确认。上传或合并失败时停止；明确业务拒绝保留业务提示。提交可能已送达时只读核对，以匹配记录确认成功；无法确认时提示刷新详情。 |
 
@@ -341,6 +341,26 @@ Evaluation 原语文本补充：冻结评教本地实现同样通过 `JsonPrimit
 列表读取与资格检查保留原接受的成功值和 `result/content`；分别识别语法错误、信封结构异常和确定的业务拒绝，诊断只保留安全结构。最终提交仍按既有逐课程写入结论处理，未知结果不自动重放。
 
 ## 专项记录
+
+### 2026-12-12 SPOC 文件作业提交核对
+
+依据：[文件提交基线](#spoc-作业文件提交2026-11-24)的脱敏提交记录和官方提交页、[作业附件与文件服务](coursework.md#spoc-作业附件与文件服务)的 Direct 只读记录、[SPOC 认证](coursework.md#spoc-认证)及[详情状态](coursework.md#spoc-详情)。以下路径均相对 `https://spoc.buaa.edu.cn`。文件探测返回 `mc=true` 时直接使用 `data.id`，跳过上传与合并，最终提交仍是一次独立写入。
+
+| 对照项 | 最终提交 | 预检与提交后核对 |
+|---|---|---|
+| CAS 与引导 | GET `/spocnewht/cas`，再 POST `/spocnewht/sys/casLogin` 激活角色。 | 预检沿用同一引导。核对复用提交时的角色。 |
+| 重定向与最终 URL | 当前路线改写下列 URL，不跟随跳转。只有 HTTP 200 且最终地址一致才解析业务拒绝。 | 使用提交路线改写下列 URL，不跟随跳转，不切换路线核对。 |
+| Cookie、会话与令牌 | Cookie、SPOC 令牌和角色限当前账号及路线。WebVPN 使用网关会话。 | 同一账号及路线，不向另一条路线传递凭据。 |
+| 方法与参数 | POST `/spocnewht/kczy/submitKcz2`，依次为 `kczyid,tjfs=5,scwjid,scwjid_name,tjlx=5,ytjcs=2,sskcid`。`ytjcs=2` 是表单常量。 | GET `/spocnewht/kczy/queryXsSubmitKczyInfo?kczyid=…`，使用同一作业标识。 |
+| 请求头与正文 | `Token: Inco-<token>`、`RoleCode`、`X-Requested-With: XMLHttpRequest`，`application/x-www-form-urlencoded` 表单。 | 同样的三项业务头，无正文。 |
+| 加密与签名 | 无。文件 MD5 只用于文件服务。 | 无。 |
+| DTO 与解析 | `code` 为整数，`msg` 为可选字符串。`code != 200` 且消息非空才按明确拒绝处理。 | 取成功信封的 `content`。`scwjid`、`tjzt`、`ytjcs`、`tjsj` 为可选字符串，分别表示文件标识、提交状态、实际次数和时间。 |
+| 缓存、并发与重试 | 自动模式下，仅在此前没有发出写请求且可证实本次建连发送了零字节时，才允许重建提交。最终 POST 收到[校园网提示页](../../contracts/route-policy.md#校园网限定提示页)也不重发。 | 直接读取，不用旧缓存。两种提交入口在成功或结果未知时均失效作业列表和目标详情，推进写入序号与范围水位，拒绝旧读取回填。 |
+| 错误与产品语义 | 未发送时保留原错误处理。明确拒绝时保留业务提示。可能已送达且无明确拒绝时，即使超时、响应超限或返回成功信封，也只读核对一次。 | 仅匹配本次文件且状态为已提交的新记录能确认成功。核对失败或证据不足时返回不可重试的 `OutcomeUnknown`，发送 `ResourceNeedsRefresh`，提示刷新核对。 |
+
+[核对判据](../decision-log.md#2026-12-12-spoc-秒传后的成功判据)属于客户端判断。校园网提示页和响应超限由[确定性传输测试](../../../crates/ubaa_core/tests/m1_network_v2/spoc_submit.rs)模拟，未观察到 SPOC 真实提交出现这些响应。
+
+Direct 与 WebVPN 均未获本次实测授权。获得对应路线的只读授权后，依次运行 `just verify-live feature=spoc route=direct` 和 `just verify-live feature=spoc route=webvpn`。写入须另行逐次授权账号、作业、文件、路线与时间，在应用中按指定路线确认一次，比较提交前后的文件、状态、次数和时间。结果不明只刷新详情，不以重提验证。
 
 ### 2026-11-29 阳光打卡照片上传的业务认证拒绝
 

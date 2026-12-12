@@ -13,7 +13,31 @@ use crate::facade::{RoutedResult, SpocPreparedSubmission, UbaaClient};
 use crate::features::spoc::submit;
 use crate::routing::domains::RouteTarget;
 
-use super::super::command_executor::WriteCommandSpec;
+use super::super::command_executor::{WriteCacheEffect, WriteCommandSpec};
+
+fn submit_spec(assignment_id: String) -> WriteCommandSpec<'static> {
+    WriteCommandSpec {
+        target: RouteTarget::Feature(ReadonlyFeature::Spoc),
+        subsystem: Some(crate::auth::tree::SubsystemKind::Spoc),
+        impacts: vec![CacheInvalidation::Spoc { assignment_id }],
+        extra_queries: Vec::new(),
+        singleflight_domains: &["spoc"],
+        resource_name: "spoc",
+    }
+}
+
+fn submit_cache_effect(
+    result: &crate::error::Result<SpocSubmitReceipt>,
+    sent: bool,
+) -> WriteCacheEffect {
+    match result {
+        Ok(_) => WriteCacheEffect::Invalidate,
+        Err(error) if sent && error.code == crate::error::ErrorCode::OutcomeUnknown => {
+            WriteCacheEffect::Reconcile
+        }
+        Err(_) => WriteCacheEffect::Preserve,
+    }
+}
 
 impl UbaaClient {
     /// 重新读取作业资格并将确认摘要绑定到所选文件。
@@ -41,7 +65,7 @@ impl UbaaClient {
         self.finish_routed(resolution, result)
     }
 
-    /// 消费预检结果提交一次，成功后失效对应 SPOC 作业范围。
+    /// 消费预检结果提交一次，成功或结果未知时失效作业列表和目标详情。
     ///
     /// # Errors
     /// 路线不匹配、预检材料失效或提交请求失败时返回错误。
@@ -52,24 +76,17 @@ impl UbaaClient {
         let resolution = self
             .resolve_write_route(ReadonlyFeature::Spoc, Some(prepared.route()))
             .await?;
-        let assignment_id = prepared.assignment_id().to_owned();
+        let spec = submit_spec(prepared.assignment_id().to_owned());
         self.execute_prepared_write(resolution, async move |rt| {
             let result = submit::confirm(rt, prepared).await;
-            if result.is_ok() {
-                self.invalidate_after_write(
-                    resolution.mode,
-                    "spoc",
-                    &[CacheInvalidation::Spoc { assignment_id }],
-                    &[],
-                    &["spoc"],
-                );
-            }
+            let effect = submit_cache_effect(&result, rt.has_sent_write());
+            self.apply_write_cache_effect(resolution.mode, &spec, effect);
             result
         })
         .await
     }
 
-    /// 直接提交 SPOC 作业（无两阶段调用方持有），自动经历 `CommandExecutor` 401 重放与命令级 `WebVPN` 切换。
+    /// 直接提交 SPOC 作业。仅在写入前允许重认证和切换路线。
     ///
     /// # Errors
     /// 未认证、文件预处理失败或提交失败时返回错误。
@@ -80,17 +97,10 @@ impl UbaaClient {
         name: String,
         transfer: BhpanTransfer,
     ) -> RoutedResult<SpocSubmitReceipt> {
-        let assignment_id = action.assignment_id.clone();
         let attempted = AtomicBool::new(false);
-        self.execute_command_write(
-            WriteCommandSpec {
-                target: RouteTarget::Feature(ReadonlyFeature::Spoc),
-                subsystem: Some(crate::auth::tree::SubsystemKind::Spoc),
-                impacts: vec![CacheInvalidation::Spoc { assignment_id }],
-                extra_queries: Vec::new(),
-                singleflight_domains: &["spoc"],
-                resource_name: "spoc",
-            },
+        self.execute_command_write_classified(
+            submit_spec(action.assignment_id.clone()),
+            None,
             move |rt| {
                 let action = action.clone();
                 let path = path.clone();
@@ -105,6 +115,7 @@ impl UbaaClient {
                     submit::confirm(rt, prepared).await
                 })
             },
+            submit_cache_effect,
         )
         .await
     }
