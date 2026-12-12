@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/widgets.dart'
+    show GlobalKey, ObjectKey, ValueNotifier, Widget;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -108,6 +109,11 @@ final class HostFeatureAccess {
     );
   }
 
+  Future<AiBusinessLocation?> businessLocation() async {
+    final pos = await locationProvider.currentLocation();
+    return pos == null ? null : (lat: pos.lat, lng: pos.lng);
+  }
+
   Future<String?> scanSigninQr() async {
     try {
       return await _inputs().media.qrScanner.scan();
@@ -205,6 +211,28 @@ final class HostFeatureAccess {
     _cache.signin = (key: key, value: value);
     return value;
   }
+
+  /// 助手只允许本轮选中的课程，不在二维码不符时替换用户的目标。
+  Future<ActionResult?> scanBusiness(
+    String target,
+    Future<bool> Function() recheck,
+  ) => _guard(() async {
+    final owner = currentOwnerScope();
+    owner.checkCurrent();
+    final handle = await _session.prepareSigninScan();
+    try {
+      owner.checkCurrent();
+      final qr = await scanSigninQr();
+      if (qr == null) return null;
+      owner.checkCurrent();
+      if (_session.parseSigninScanQr(qr).courseId != target || !await recheck())
+        return null;
+      owner.checkCurrent();
+      return await _commitScan(handle, qr, owner);
+    } finally {
+      handle.cancel();
+    }
+  }, operation: DiagnosticOperation.signinScan);
 
   Future<ActionResult> _commitScan(
     SigninScanHandle handle,
@@ -423,6 +451,58 @@ final class HostFeatureAccess {
   })
   get appInfo => _cache.resolveAppInfo(_inputs().appInformation);
 
+  Widget withAssistant(
+    Widget shell,
+    LocalDataOwnerScope localOwner,
+    GlobalKey<WidgetNavigationState> shellKey,
+  ) {
+    final assistant = _session.assistant;
+    if (assistant == null) return shell;
+    return AssistantEntry(
+      key: ObjectKey(assistant),
+      service: assistant,
+      courseHub: () => _bindings.courseHub.value,
+      links: () => shellKey.currentState?.assistantLinks() ?? const [],
+      files: assistantFiles(assistant),
+      location: businessLocation,
+      scan: scanBusiness,
+      sport: ygdkAccess(localOwner),
+      child: shell,
+    );
+  }
+
+  AiFileAccess? assistantFiles(AiService assistant) {
+    final client = _session.activeClient;
+    if (client == null) return null;
+    final owner = currentOwnerScope();
+    return AiFileAccess(
+      isCurrent: () =>
+          owner.isCurrent() &&
+          identical(_session.activeClient, client) &&
+          identical(_session.assistant, assistant),
+      assignments: assignmentAccess,
+      files: shellFiles,
+      write: shellWrite.onBhpanWrite,
+      readAssignments: (id) => _guard(() async {
+        final data = id == null
+            ? await client.fetchCoreSlot(
+                CoreSlotId.spocAssignments,
+                forceRefresh: true,
+              )
+            : await client.fetchDynamicSlot(
+                SpocDetailKey(id),
+                forceRefresh: true,
+              );
+        if (data is FeatureResult) return data;
+        throw const UiError(
+          code: UbaaErrorCode.upstreamUnavailable,
+          title: '读取作业失败',
+          message: '未取得最新作业，请联网核对。',
+        );
+      }, operation: DiagnosticOperation.spocFiles),
+    );
+  }
+
   AssignmentDetailAccess get assignmentAccess {
     final client = _session.activeClient;
     final assistant = _session.assistant;
@@ -430,6 +510,7 @@ final class HostFeatureAccess {
     final key = (
       client,
       assistant,
+      _session.accountGeneration,
       currentInputs.bhpanFilePicker,
       currentInputs.bhpanFileSaver,
       currentInputs.media.videoPlayback,
@@ -438,24 +519,26 @@ final class HostFeatureAccess {
     return _cache.resolveAssignmentAccess(
       key: key,
       create: () {
+        final owner = currentOwnerScope();
+        final saver = CourseFileSaver(
+          currentInputs.bhpanFileSaver,
+          () => owner.isCurrent() && identical(client, _session.activeClient),
+        );
         final spocFiles = _session.spocFiles;
         final classroom = _session.classroom;
         final delivery = spocFiles == null
             ? null
-            : SpocFilesDelivery(
-                service: spocFiles,
-                saver: currentInputs.bhpanFileSaver,
-              );
+            : SpocFilesDelivery(service: spocFiles, saver: saver);
         final filesAccess = spocFiles == null
             ? null
             : SpocFilesAccess(
                 service: spocFiles,
-                downloadFile: (file) => _guard(
-                  () => delivery!.downloadAssignment(file),
+                downloadFile: (file, current) => _guard(
+                  () => delivery!.downloadAssignment(file, current),
                   operation: DiagnosticOperation.spocDownload,
                 ),
-                downloadCourseFile: (file) => _guard(
-                  () => delivery!.downloadCourse(file),
+                downloadCourseFile: (file, current) => _guard(
+                  () => delivery!.downloadCourse(file, current),
                   operation: DiagnosticOperation.spocDownload,
                 ),
               );
@@ -479,7 +562,7 @@ final class HostFeatureAccess {
                 exportSlides: (slides, {onProgress}) =>
                     prepareClassroomSlideExport(
                       slides: slides,
-                      saver: currentInputs.bhpanFileSaver,
+                      saver: saver,
                       onProgress: onProgress,
                     ),
               );

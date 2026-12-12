@@ -17,6 +17,7 @@ import '../bridge/bridge_exceptions.dart';
 import '../bridge/contract_version.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../services/assistant.dart';
+import '../services/assistant_business.dart';
 import '../services/assistant_campus.dart';
 import '../services/assistant_records.dart';
 import '../store/course_hub_store.dart';
@@ -303,6 +304,12 @@ final class AppSession with AppSessionWrites, AppSessionReads {
                   ? client.assistantSyncClient
                   : null,
               records: AssistantRecords(_store, client),
+              business: AssistantBusiness(
+                client,
+                this,
+                ihome: () => ihome,
+                report: reportSchoolError,
+              ),
               campus: client is LiveBridgeSessionClient
                   ? AssistantCampus(_store, client)
                   : null,

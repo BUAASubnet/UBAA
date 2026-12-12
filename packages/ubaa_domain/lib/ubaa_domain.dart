@@ -9,6 +9,7 @@ export 'src/models.dart';
 
 export 'src/app_link.dart';
 export 'src/assistant.dart';
+export 'src/assistant_business.dart';
 export 'src/feature/schedule/widget_snapshot.dart';
 
 export 'src/feature/ihome.dart';
@@ -35,6 +36,7 @@ export 'src/agenda/sync.dart';
 export 'src/agenda/export.dart';
 
 export 'src/finance/service.dart';
+export 'src/feature/library/booking.dart';
 export 'src/feature/library/loans.dart';
 
 export 'src/privacy/bundled_policy.dart';

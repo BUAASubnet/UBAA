@@ -1,3 +1,4 @@
+import 'assistant_business.dart';
 import 'agenda/models.dart';
 import 'assistant_records.dart';
 export 'assistant_records.dart';
@@ -199,6 +200,7 @@ final class AiToolCard {
 final class AiTurnTools {
   const AiTurnTools({
     required this.onCard,
+    this.business,
     this.campusQuery = false,
     this.agenda,
     this.record,
@@ -207,6 +209,7 @@ final class AiTurnTools {
     this.decide,
   });
   final void Function(AiToolCard) onCard;
+  final AiBusinessInteraction? business;
   final bool campusQuery;
   final AiAgendaTurn? agenda;
   final AiRecordSelection? record;

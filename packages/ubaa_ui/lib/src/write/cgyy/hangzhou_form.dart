@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+import '../../shared/dialogs/scope_boundary.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -19,16 +21,20 @@ Future<HangzhouCgyySubmitInput?> uiCollectHangzhouCgyyReservation(
   required List<CgyyReserveAction> actions,
   required String selectionLabel,
   String initialPhone = '',
+  ValueListenable<int>? generationSignal,
   required Future<HangzhouCgyyCaptcha> Function() loadCaptcha,
   Future<void> Function(HangzhouCgyySubmitInput input)? onSubmit,
 }) => showUiPage<HangzhouCgyySubmitInput>(
   context,
-  builder: (_) => _HangzhouCgyyForm(
-    actions: actions,
-    selectionLabel: selectionLabel,
-    initialPhone: initialPhone,
-    loadCaptcha: loadCaptcha,
-    onSubmit: onSubmit,
+  builder: (_) => UiScopeBoundary.wrap(
+    generationSignal,
+    _HangzhouCgyyForm(
+      actions: actions,
+      selectionLabel: selectionLabel,
+      initialPhone: initialPhone,
+      loadCaptcha: loadCaptcha,
+      onSubmit: onSubmit,
+    ),
   ),
 );
 
@@ -427,11 +433,16 @@ class _HangzhouSliderCaptchaState extends State<_HangzhouSliderCaptcha> {
 }
 
 /// 询问杭州预约的取消原因；场馆系统要求填写原因。返回 null 表示保留预约。
-Future<String?> uiAskHangzhouCgyyCancelReason(BuildContext context) =>
-    showDialog<String>(
-      context: context,
-      builder: (context) => const _HangzhouCancelReasonDialog(),
-    );
+Future<String?> uiAskHangzhouCgyyCancelReason(
+  BuildContext context, {
+  ValueListenable<int>? generationSignal,
+}) => showDialog<String>(
+  context: context,
+  builder: (context) => UiScopeBoundary.wrap(
+    generationSignal,
+    const _HangzhouCancelReasonDialog(),
+  ),
+);
 
 class _HangzhouCancelReasonDialog extends StatefulWidget {
   const _HangzhouCancelReasonDialog();
@@ -460,7 +471,7 @@ class _HangzhouCancelReasonDialogState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('取消后时段可能被他人预约，无法恢复。'),
+          const Text(WriteConsequences.venueCancel),
           const SizedBox(height: 12),
           TextField(
             key: const ValueKey('hangzhou-cgyy-cancel-reason'),

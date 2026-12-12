@@ -460,6 +460,7 @@
       "abstract class BridgeAiTurn implements RustOpaqueInterface": [
         "Future<BridgeAgendaContent> draft ({required String notice, required BridgeAgendaTime now})",
         "Future<BridgeAiAgendaReceipt?> handleAgenda ({required BridgeAiConversation conversation, required BridgeAiAgendaInput input, required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host})",
+        "Future<BridgeAiBusiness> bindBusiness ({required String prompt})",
         "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
         "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
         "Future<void> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
@@ -541,6 +542,53 @@
         "declined",
         "failed",
         "unknown"
+      ]
+    },
+    "ai/business.dart": {
+      "enum BridgeAiBusiness": [
+        "bykcSelect",
+        "bykcDeselect",
+        "bykcSignIn",
+        "bykcSignOut",
+        "loanRenew",
+        "ihomeFollow",
+        "ihomeUnfollow",
+        "ihomeSupport",
+        "ihomeUnsupport",
+        "seatCancel",
+        "venueCancel",
+        "hangzhouCancel",
+        "evaluation",
+        "scanSignin",
+        "seatReserve",
+        "venueReserve",
+        "hangzhouReserve",
+        "ygdk",
+        "courseDownload",
+        "classroomPptExport",
+        "spocSubmit",
+        "bhpanDownload",
+        "bhpanPreview",
+        "bhpanUpload",
+        "bhpanCreateFolder",
+        "bhpanRename",
+        "bhpanMove",
+        "bhpanCopy",
+        "bhpanRecycle",
+        "bhpanRestore",
+        "bhpanDeleteForever",
+        "bhpanCreateShare",
+        "bhpanUpdateShare",
+        "bhpanCancelShare",
+        "bhpanSaveReceived",
+        "bhpanCopyLink",
+        "bhpanDownloadReceived",
+        "printUpload",
+        "scanSave",
+        "printPreview",
+        "scanPreview",
+        "printDelete",
+        "scanDelete"
       ]
     },
     "ai/campus.dart": {
@@ -3569,5 +3617,5 @@
       ]
     }
   },
-  "version": 119
+  "version": 120
 }

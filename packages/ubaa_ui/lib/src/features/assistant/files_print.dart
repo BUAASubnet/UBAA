@@ -1,0 +1,148 @@
+part of 'files.dart';
+
+extension _PrintTasks on _FilesState {
+  CloudPrintService get _printer => _files.cloudPrintService!.service;
+  bool _printCurrent() => _current() && _printer.isCurrent;
+
+  Map<AiFileKind, _Task> _printTasks() => {
+    if (_files.cloudPrintService!.pickFiles != null)
+      AiFileKind.printUpload: _uploadPrint,
+    if (_files.cloudPrintService!.pickFolder != null)
+      AiFileKind.scanSave: () => _document(scans: true, save: true),
+    AiFileKind.printPreview: () => _document(scans: false, preview: true),
+    AiFileKind.scanPreview: () => _document(scans: true, preview: true),
+    AiFileKind.printDelete: () => _document(scans: false),
+    AiFileKind.scanDelete: () => _document(scans: true),
+  };
+
+  _Receipt _printResults(
+    List<String> names,
+    List<UiError?> results,
+    String success,
+  ) {
+    if (names.length != results.length) return _result(_unknown);
+    final statuses = [
+      for (final issue in results)
+        issue == null ? _result(success) : _failure(issue),
+    ];
+    return _result(
+      statuses.map((s) => s.summary).toSet().join('；'),
+      [
+        for (final (index, name) in names.indexed)
+          '$name：${statuses[index].detail}',
+      ].join('\n'),
+    );
+  }
+
+  Future<_Receipt> _uploadPrint() async {
+    if (!_printCurrent()) throw _changed;
+    final sources = await _files.cloudPrintService!.pickFiles!();
+    try {
+      await _check();
+      if (!mounted || !_printCurrent()) throw _changed;
+      if (sources.isEmpty) return _result(_cancelled);
+      if (sources.length > 20) throw const AiException('一次最多上传 20 份文档。');
+      final options = await _required(
+        showDialog<PrintOptions>(
+          context: context,
+          builder: (_) => UiScopeBoundary(
+            generation: widget.scope,
+            child: PrintUploadDialog(files: sources),
+          ),
+        ),
+      );
+      final results = await _dispatch(() {
+        if (!_printCurrent()) throw _changed;
+        return _printer.upload(sources, options);
+      });
+      return _printResults(
+        [for (final source in sources) source.name],
+        results,
+        '已加入待打印，请到设备取件',
+      );
+    } finally {
+      for (final source in sources) {
+        await _release(source.release);
+      }
+    }
+  }
+
+  Future<_Receipt> _document({
+    required bool scans,
+    bool save = false,
+    bool preview = false,
+  }) async {
+    if (!_printCurrent()) throw _changed;
+    final docs = await _printer.documents(scans: scans);
+    if (!_printCurrent()) throw _changed;
+    final entries = printDocumentEntries(docs, scans: scans);
+    final entry = await _choose(
+      _operation!,
+      entries.where(
+        (e) => !e.expired && (!preview || scans || (e.first.pages ?? 0) > 0),
+      ),
+      (e) => e.name,
+      detail: (e) {
+        final doc = e.files.first;
+        return [
+          '${doc.date} ${doc.time}',
+          if (e.files.length > 1) '${e.files.length} 份合并',
+          if (!scans && doc.pages != null) '${doc.pages} 页',
+        ].join(' · ');
+      },
+    );
+    if (!_printCurrent()) throw _changed;
+    if (preview) {
+      if (!mounted) throw _changed;
+      final access = _files.cloudPrintService!;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => UiScopeBoundary(
+            generation: widget.scope,
+            child: entry.preview(
+              service: access.service,
+              scans: scans,
+              isCurrent: _printCurrent,
+              previewPdf: access.previewPdf,
+              renderPdf: access.renderPdf,
+            ),
+          ),
+        ),
+      );
+      return _result('预览已关闭。');
+    }
+    final ids = [for (final doc in entry.files) doc.id];
+    if (!save) {
+      if (ids.length > 20) throw const AiException('一次最多删除 20 份文档。');
+      await _confirm(
+        '确认$_operation？',
+        entry.files.map((e) => '${e.name} · ${e.date} ${e.time}').join('\n'),
+        '删除',
+      );
+      final results = await _dispatch(() {
+        if (!_printCurrent()) throw _changed;
+        return _printer.delete(ids, scans: scans);
+      });
+      return _printResults(
+        [for (final doc in entry.files) doc.name],
+        results,
+        '已删除',
+      );
+    }
+    final folder = await _files.cloudPrintService!.pickFolder!(_printCurrent);
+    if (folder == null) return _result(_cancelled);
+    try {
+      await _check();
+      if (!_printCurrent()) throw _changed;
+      final saved = await folder.saveFrom(entry.name, (path) {
+        if (!_printCurrent()) throw _changed;
+        return ids.length == 1
+            ? _printer.scanToFile(ids.single, path)
+            : _printer.scanPdfToFile(ids, path);
+      }, _printCurrent);
+      return _result('扫描件已保存。', '扫描件已保存为 $saved');
+    } finally {
+      await _release(folder.close);
+    }
+  }
+}

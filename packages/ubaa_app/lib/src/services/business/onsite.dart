@@ -1,0 +1,102 @@
+part of '../assistant_business.dart';
+
+extension on _Job {
+  Future<String> sport() async {
+    final form = ui.sport;
+    if (form == null) return '当前设备无法选择打卡照片，未提交。';
+    final data = await read(CoreSlotId.ygdk);
+    final eligible = data.details
+        .where(
+          (row) => row.action<YgdkSubmitAction>()?.hasCanonicalTarget == true,
+        )
+        .toList();
+    if (eligible.isEmpty) return '暂无允许打卡的项目，未提交。';
+    if (!await current()) return _cancelled;
+    final input = await form(eligible);
+    if (input == null || !await current()) return _cancelled;
+    final selected = eligible.where(
+      (row) => identical(row.action<YgdkSubmitAction>(), input.action),
+    );
+    if (selected.length != 1) return _changed;
+    final row = selected.single;
+    final label = businessLabel([
+      row.title,
+      input.startTime,
+      input.endTime,
+      input.place,
+      input.shareToSquare ? '公开至广场' : '不公开',
+    ]);
+    if (!fullAccess && !await ui.confirm('提交阳光打卡', label)) return _cancelled;
+    final fresh = await read(CoreSlotId.ygdk);
+    final same = fresh.details.where((r) {
+      final a = r.action<YgdkSubmitAction>();
+      return a != null &&
+          a.hasCanonicalTarget &&
+          a.classifyId == input.action.classifyId &&
+          a.itemId == input.action.itemId &&
+          r.title == row.title;
+    });
+    if (same.length != 1 || fresh.resolvedRoute != data.resolvedRoute)
+      return _changed;
+    return commit(
+      () => receipt(writes.ygdkSubmit(input)),
+      verify: () =>
+          records(YgdkRecordsKey(classifyId: input.action.classifyId)),
+    );
+  }
+
+  Future<String> signin() async {
+    final scan = ui.scan;
+    if (scan == null) return '当前设备不能扫码签到，未提交。';
+    final data = await read(CoreSlotId.signinToday);
+    final now = homeCampusTime(clock.now());
+    final date = homeDateKey(now);
+    bool eligible(FeatureDetail row) {
+      final p = row.presentation;
+      return p is SigninPresentation &&
+          p.courseId.isNotEmpty &&
+          signinPhase(p, homeCampusTime(clock.now())) == SigninPhase.open;
+    }
+
+    final target = await pick(
+      '扫码签到',
+      data.details.where(eligible).toList(),
+      _signinLabel,
+    );
+    final course = target.presentation! as SigninPresentation;
+    if (!fullAccess && !await ui.confirm('扫码签到', _signinLabel(target)))
+      return _cancelled;
+    if (!await current()) return _cancelled;
+    Future<bool> recheck() async {
+      final fresh = await read(CoreSlotId.signinToday);
+      final matches = fresh.details.where(
+        (r) =>
+            r.presentation is SigninPresentation &&
+            (r.presentation! as SigninPresentation).courseId == course.courseId,
+      );
+      return await current() &&
+          fresh.resolvedRoute == data.resolvedRoute &&
+          homeDateKey(homeCampusTime(clock.now())) == date &&
+          matches.length == 1 &&
+          eligible(matches.single) &&
+          _signinLabel(matches.single) == _signinLabel(target) &&
+          (matches.single.presentation! as SigninPresentation).actionTarget ==
+              course.actionTarget;
+    }
+
+    return commit(() async {
+      final result = await scan(course.actionTarget!.trim(), recheck);
+      return result == null ? '已取消或课程状态变化，未提交。' : receipt(Future.value(result));
+    });
+  }
+}
+
+String _signinLabel(FeatureDetail row) {
+  final p = row.presentation! as SigninPresentation;
+  return businessLabel([
+    row.title,
+    row.subtitle,
+    p.classBeginTime,
+    p.classEndTime,
+  ]);
+}

@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v119）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 119`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 119`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v120）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 120`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 120`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -38,6 +38,18 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - **宿主遥测。** Dart 崩溃只上报净化后的异常类型和可选仓库内栈帧。功能打开使用已支持的功能标识，当前借阅映射为 `library_loans`。健康云仅接受无路线的打开计数。Core 按共享隐私同意与遥测开关控制入队。
 
 ## 校园助手
+
+### 单笔业务和文件办理
+
+v120 新增 `BridgeAiTurn.bindBusiness(prompt)`。用户点“办理”后在独立输入框发送一条指令。`AiTurnTools.business` 只在本次发送时有效。App 在打开模型前拒绝同时携带会话 ID、历史授权版本、日程、记忆或校园查询的请求。普通提问、从历史重新提问、通知导入和复习计划选择不进入这条路径。
+
+Rig 的 `school_action` 只能提议一种 `BridgeAiBusiness` 操作，不能指定目标、路线或授权。请求只带本条指令，不附带历史、个人记忆或校园资料。候选、表单、位置、照片、验证码、扫码结果和回执不回传模型。办理消息和结果不进入历史库。
+
+宿主使用当前账号的业务入口，用户在本机选择目标。提交前复核账号、服务、权限和目标资格。扫码、定位、选文件和填表须由用户在本机完成。“全部权限”可免去部分重复确认，不能代替目标选择。回执来自实际业务结果，提交结果未知时只读核对，不重放写入。
+
+文件提议通过 `AiBusinessInteraction.files(kind, current)` 交给本机办理页。用户也可以直接打开“文件办理”，不经过模型。`AiFileKind` 列出 25 种操作。文件、路径、目录句柄、分享链接及提取码均由本机处理。提交文件作业、永久删除、取消分享及删除打印任务或扫描件始终要求确认。Android 暂存云盘和作业上传文件时保留完整内容，云打印读取上限另加一个字节供 Core 判断是否超限。取消或复制失败时清理未完成的暂存文件。
+
+### 对话与模型服务
 
 `BridgeAiHistory.open(configDir, accountId)` 按本机账号别名打开 `ai/<accountId>.sqlite`。标题和消息以明文保存，由系统文件权限保护，不使用专用密钥。`list()` 返回本账号的全部对话，每条 `BridgeAiSummary` 的 `service` 是唯一获准接收该对话的服务 ID。同步导入的对话没有获准接收方，`service` 为空字符串。`messages(id)` 返回同一快照中的完整问答和版本号。读取、重命名、删除和清空都不依赖模型配置。App 在操作前和交付结果前用 `AiProfileStore.validateOwner()` 核对账号及代次。
 

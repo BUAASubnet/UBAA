@@ -14,7 +14,7 @@ class _DocumentPreview extends StatefulWidget {
     this.renderPdf,
   });
 
-  final _DocumentEntry entry;
+  final PrintDocumentEntry entry;
   final String title;
   final bool scans;
   // For scans the index identifies an original file; for print jobs it is a page.
@@ -95,7 +95,7 @@ class _DocumentPreviewState extends State<_DocumentPreview> {
     try {
       await action();
     } on Object catch (error) {
-      if (_current()) {
+      if (mounted && _current()) {
         _showError(context, error);
       }
     } finally {

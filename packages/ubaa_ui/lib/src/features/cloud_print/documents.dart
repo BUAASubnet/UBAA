@@ -84,7 +84,7 @@ class _DocumentsState extends State<_Documents> {
     try {
       await action();
     } on Object catch (error) {
-      if (!_current()) return;
+      if (!mounted || !_current()) return;
       _showError(context, error);
       if (error is UiError && error.code == UbaaErrorCode.outcomeUnknown) {
         _reload();
@@ -175,7 +175,7 @@ class _DocumentsState extends State<_Documents> {
       if (files.length > 20) throw _tooMany;
       final options = await showDialog<PrintOptions>(
         context: context,
-        builder: (_) => _UploadDialog(files: files),
+        builder: (_) => PrintUploadDialog(files: files),
       );
       if (options == null || !_current()) return;
       setState(() => _activity = '正在上传 ${files.length} 份文档');
@@ -192,52 +192,53 @@ class _DocumentsState extends State<_Documents> {
     }
   });
 
-  Future<void> _download(List<_DocumentEntry> targets) => _run('', () async {
-    final folder = await widget.pickFolder!(_current);
-    if (folder == null) return;
-    final results = <_Transfer>[];
-    try {
-      for (final (i, doc) in targets.indexed) {
-        if (!mounted) return;
-        setState(() {
-          _activity = '正在保存第 ${i + 1} / ${targets.length} 份';
-          _progress = i / targets.length;
-        });
+  Future<void> _download(List<PrintDocumentEntry> targets) =>
+      _run('', () async {
+        final folder = await widget.pickFolder!(_current);
+        if (folder == null) return;
+        final results = <_Transfer>[];
         try {
-          final saved = await folder.saveFrom(
-            doc.name,
-            (outputPath) => doc.merged
-                ? widget.service.scanPdfToFile([
-                    for (final file in doc.files) file.id,
-                  ], outputPath)
-                : widget.service.scanToFile(doc.id, outputPath),
-            _current,
-          );
-          if (!_current()) return;
-          results.add((
-            name: doc.name,
-            ok: true,
-            message: '已保存为 $saved',
-            error: null,
-          ));
-        } on Object catch (error) {
-          results.add((
-            name: doc.name,
-            ok: false,
-            message: _error(error),
-            error: _asUiError(error),
-          ));
-          if (error is UiError &&
-              error.code == UbaaErrorCode.operationConflict) {
-            break;
+          for (final (i, doc) in targets.indexed) {
+            if (!mounted) return;
+            setState(() {
+              _activity = '正在保存第 ${i + 1} / ${targets.length} 份';
+              _progress = i / targets.length;
+            });
+            try {
+              final saved = await folder.saveFrom(
+                doc.name,
+                (outputPath) => doc.merged
+                    ? widget.service.scanPdfToFile([
+                        for (final file in doc.files) file.id,
+                      ], outputPath)
+                    : widget.service.scanToFile(doc.id, outputPath),
+                _current,
+              );
+              if (!_current()) return;
+              results.add((
+                name: doc.name,
+                ok: true,
+                message: '已保存为 $saved',
+                error: null,
+              ));
+            } on Object catch (error) {
+              results.add((
+                name: doc.name,
+                ok: false,
+                message: _error(error),
+                error: _asUiError(error),
+              ));
+              if (error is UiError &&
+                  error.code == UbaaErrorCode.operationConflict) {
+                break;
+              }
+            }
           }
+        } finally {
+          _results(results);
+          await folder.close();
         }
-      }
-    } finally {
-      _results(results);
-      await folder.close();
-    }
-  });
+      });
 
   Future<void> _delete(List<PrintDocument> targets) => _run('', () async {
     if (targets.length > 20) throw _tooMany;
@@ -269,22 +270,16 @@ class _DocumentsState extends State<_Documents> {
     _writeResults([for (final doc in targets) doc.name], results);
   });
 
-  void _startPreview(_DocumentEntry entry) {
+  void _startPreview(PrintDocumentEntry entry) {
     if (!_current()) return;
     final scans = widget.scans;
     final service = widget.service;
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => _DocumentPreview(
-            entry: entry,
-            title: scans
-                ? _dateTime(entry.first.date, entry.first.time)
-                : entry.name,
+          builder: (_) => entry.preview(
             scans: scans,
-            readSource: (index) => scans
-                ? service.scan(entry.files[index - 1].id)
-                : service.preview(entry.id, index),
+            service: service,
             isCurrent: _current,
             download: scans && widget.pickFolder != null
                 ? () => _download([entry])
@@ -389,7 +384,7 @@ class _DocumentsState extends State<_Documents> {
     );
   }
 
-  void _toggle(_DocumentEntry entry) => setState(() {
+  void _toggle(PrintDocumentEntry entry) => setState(() {
     _selecting = true;
     if (!_selected.remove(entry.id)) _selected.add(entry.id);
   });
@@ -413,19 +408,16 @@ class _DocumentsState extends State<_Documents> {
   );
 
   Widget _listBody(List<PrintDocument> input) {
-    final documents =
-        (widget.scans
-              ? _scanEntries(input)
-              : [for (final file in input) _DocumentEntry.single(file)])
-          ..sort((a, b) {
-            final date = a.first.date.compareTo(b.first.date);
-            final order = date == 0
-                ? a.first.time
-                      .padLeft(6, '0')
-                      .compareTo(b.first.time.padLeft(6, '0'))
-                : date;
-            return _newestFirst ? -order : order;
-          });
+    final documents = printDocumentEntries(input, scans: widget.scans)
+      ..sort((a, b) {
+        final date = a.first.date.compareTo(b.first.date);
+        final order = date == 0
+            ? a.first.time
+                  .padLeft(6, '0')
+                  .compareTo(b.first.time.padLeft(6, '0'))
+            : date;
+        return _newestFirst ? -order : order;
+      });
     final selectable = documents.where((doc) => !doc.expired).toList();
     final selected = selectable
         .where((doc) => _selected.contains(doc.id))
@@ -498,7 +490,7 @@ class _DocumentsState extends State<_Documents> {
   }
 
   Future<void> _entryActions(
-    _DocumentEntry entry,
+    PrintDocumentEntry entry,
     String title,
     String meta, {
     required bool preview,
@@ -542,7 +534,7 @@ class _DocumentsState extends State<_Documents> {
     }
   }
 
-  Widget _entryTile(_DocumentEntry entry) {
+  Widget _entryTile(PrintDocumentEntry entry) {
     final file = entry.first;
     final preview = widget.scans || (file.pages ?? 0) > 0;
     final time = _dateTime(file.date, file.time);

@@ -1,0 +1,42 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeAiBusiness;
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+/// 只把明确列出的文件操作交给宿主，不接受字符串命令或模型提供的参数。
+const _files = {
+  BridgeAiBusiness.courseDownload: AiFileKind.courseDownload,
+  BridgeAiBusiness.classroomPptExport: AiFileKind.classroomPptExport,
+  BridgeAiBusiness.spocSubmit: AiFileKind.spocSubmit,
+  BridgeAiBusiness.bhpanDownload: AiFileKind.bhpanDownload,
+  BridgeAiBusiness.bhpanPreview: AiFileKind.bhpanPreview,
+  BridgeAiBusiness.bhpanUpload: AiFileKind.bhpanUpload,
+  BridgeAiBusiness.bhpanCreateFolder: AiFileKind.bhpanCreateFolder,
+  BridgeAiBusiness.bhpanRename: AiFileKind.bhpanRename,
+  BridgeAiBusiness.bhpanMove: AiFileKind.bhpanMove,
+  BridgeAiBusiness.bhpanCopy: AiFileKind.bhpanCopy,
+  BridgeAiBusiness.bhpanRecycle: AiFileKind.bhpanRecycle,
+  BridgeAiBusiness.bhpanRestore: AiFileKind.bhpanRestore,
+  BridgeAiBusiness.bhpanDeleteForever: AiFileKind.bhpanDeleteForever,
+  BridgeAiBusiness.bhpanCreateShare: AiFileKind.bhpanCreateShare,
+  BridgeAiBusiness.bhpanUpdateShare: AiFileKind.bhpanUpdateShare,
+  BridgeAiBusiness.bhpanCancelShare: AiFileKind.bhpanCancelShare,
+  BridgeAiBusiness.bhpanSaveReceived: AiFileKind.bhpanSaveReceived,
+  BridgeAiBusiness.bhpanCopyLink: AiFileKind.bhpanCopyLink,
+  BridgeAiBusiness.bhpanDownloadReceived: AiFileKind.bhpanDownloadReceived,
+  BridgeAiBusiness.printUpload: AiFileKind.printUpload,
+  BridgeAiBusiness.scanSave: AiFileKind.scanSave,
+  BridgeAiBusiness.printPreview: AiFileKind.printPreview,
+  BridgeAiBusiness.scanPreview: AiFileKind.scanPreview,
+  BridgeAiBusiness.printDelete: AiFileKind.printDelete,
+  BridgeAiBusiness.scanDelete: AiFileKind.scanDelete,
+};
+
+Future<String> handoffFile(
+  BridgeAiBusiness operation,
+  AiBusinessInteraction ui,
+  Future<bool> Function() current,
+) async {
+  final kind = _files[operation];
+  final handoff = ui.files;
+  if (kind == null || handoff == null) return '当前设备不支持这项办理，未执行。';
+  return handoff(kind, current);
+}

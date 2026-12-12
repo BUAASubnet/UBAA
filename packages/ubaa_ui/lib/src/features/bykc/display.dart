@@ -12,18 +12,10 @@ String uiBykcStatusLabel(BykcCourseStatus status) => switch (status) {
   BykcCourseStatus.expired => '已过期',
 };
 
-// 冻结列表的“人数已满”展示规则；不参与任何写资格判断。
-bool _bykcDisplayedFull(BykcCoursePresentation course) =>
-    course.status == BykcCourseStatus.full ||
-    (course.status == BykcCourseStatus.available &&
-        course.courseCurrentCount != null &&
-        (course.courseMaxCount ?? 0) > 0 &&
-        course.courseCurrentCount! >= course.courseMaxCount!);
-
 BykcCourseStatus uiBykcDisplayStatus(BykcCoursePresentation course) =>
     course.selected == true
     ? BykcCourseStatus.selected
-    : _bykcDisplayedFull(course)
+    : bykcDisplayedFull(course)
     ? BykcCourseStatus.full
     : course.status;
 
@@ -194,10 +186,10 @@ bool _matchesBykcStatuses(
     statuses.any(
       (status) => switch (status) {
         BykcCourseStatus.full =>
-          course.selected != true && _bykcDisplayedFull(course),
+          course.selected != true && bykcDisplayedFull(course),
         BykcCourseStatus.available =>
           course.status == BykcCourseStatus.available &&
-              !_bykcDisplayedFull(course),
+              !bykcDisplayedFull(course),
         _ => course.status == status,
       },
     );

@@ -11,6 +11,7 @@ import 'api/agenda/school.dart';
 import 'api/agenda/sync.dart';
 import 'api/ai.dart';
 import 'api/ai/actions.dart';
+import 'api/ai/business.dart';
 import 'api/ai/campus.dart';
 import 'api/ai/cards.dart';
 import 'api/ai/history.dart';
@@ -1131,6 +1132,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiAgendaStatus dco_decode_bridge_ai_agenda_status(dynamic raw);
+
+  @protected
+  BridgeAiBusiness dco_decode_bridge_ai_business(dynamic raw);
 
   @protected
   BridgeAiCampus dco_decode_bridge_ai_campus(dynamic raw);
@@ -4504,6 +4508,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiAgendaStatus sse_decode_bridge_ai_agenda_status(
     SseDeserializer deserializer,
   );
+
+  @protected
+  BridgeAiBusiness sse_decode_bridge_ai_business(SseDeserializer deserializer);
 
   @protected
   BridgeAiCampus sse_decode_bridge_ai_campus(SseDeserializer deserializer);
@@ -8757,6 +8764,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_agenda_status(
     BridgeAiAgendaStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_ai_business(
+    BridgeAiBusiness self,
     SseSerializer serializer,
   );
 

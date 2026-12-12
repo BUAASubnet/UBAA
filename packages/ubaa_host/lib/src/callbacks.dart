@@ -131,15 +131,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       ),
       details: _features.shellDetails(localOwner),
     );
-    final assistant = _session.assistant;
-    return assistant == null
-        ? shell
-        : AssistantEntry(
-            key: ObjectKey(assistant),
-            service: assistant,
-            courseHub: () => _bindings.courseHub.value,
-            links: () => _shellKey.currentState?.assistantLinks() ?? const [],
-            child: shell,
-          );
+    return _features.withAssistant(shell, localOwner, _shellKey);
   }
 }

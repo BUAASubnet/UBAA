@@ -130,3 +130,11 @@ final class BykcProfilePresentation extends FeaturePresentation {
   final int id;
   final String? realName, studentNo, collegeName;
 }
+
+// 列表的“人数已满”展示规则。界面和助手均隐藏选课入口，任何写入仍须通过独立资格判定。
+bool bykcDisplayedFull(BykcCoursePresentation course) =>
+    course.status == BykcCourseStatus.full ||
+    (course.status == BykcCourseStatus.available &&
+        course.courseCurrentCount != null &&
+        (course.courseMaxCount ?? 0) > 0 &&
+        course.courseCurrentCount! >= course.courseMaxCount!);

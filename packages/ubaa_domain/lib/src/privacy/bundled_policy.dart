@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 14,
+  version: 15,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -214,6 +214,25 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
+          '办理学校业务时，模型只提议操作类型。 在普通或临时对话中点“办理”，应用会单独打开一个空白输入框。发送后，所选模型服务会收到这一次输入的文字，不附带原有草稿、历史对话、个人记忆或校园查询结果。请只描述要办的事，不要在消息中填写个人信息、文件路径、分享链接、提取码或验证码。办理消息和回执不写入对话历史，也不参与助手同步。',
+      bold: <(int, int)>[(0, 18)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '您在本机选择目标、填写表单，按提示扫码、提供位置或选择照片。应用按业务需要把相关信息交给学校系统，不把候选列表、表单内容、位置、照片、扫码结果或办理回执传给模型服务。选择“文件办理”可直接操作，不请求模型。下载、预览和保存使用您选择的文件和系统位置。提交文件作业、上传到北航云盘或云打印时，文件会发送到相应的学校服务。文件内容、文件名、路径、分享链接和提取码不会通过这些操作发给模型服务。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '即使开启“全部权限”，也需要您选择本次操作的目标。提交文件作业、永久删除云盘文件、取消分享和删除打印任务或扫描件仍须确认。停止等待不能撤销已提交的操作。结果未知时请先核对，应用不会自动重复提交。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
           '换用其他服务续聊时，应用会显示服务名称、主机和将要发送的消息范围。 您可以查看这些消息。导入的对话也需要确认。若确认前对话内容发生变化，您需要重新查看并确认。同意后，新服务取代原服务成为这段对话的接收方。换回原服务也要再次确认。拒绝时不发起模型请求，不改变授权，也不删除记录。',
       bold: <(int, int)>[(0, 33)],
     ),
@@ -388,5 +407,6 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     '增加可选的助手加密同步，说明北航云盘接收的内容、恢复码和删除范围。',
     '说明目标跟进和跨课程复习使用的学习信息、加密方式及提醒范围。',
     '说明本机资料如何自动查询，以及如何为当前模型服务单独授予和撤销校园查询的持续许可。',
+    '说明单笔业务和文件办理中，哪些信息发给模型服务，哪些由设备直接交给学校或系统。',
   ],
 );

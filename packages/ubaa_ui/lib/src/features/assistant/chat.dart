@@ -1,19 +1,23 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
+import '../ygdk/access.dart';
 import 'chat_agenda.dart';
-import 'chat_consent.dart';
+import 'chat_business.dart';
 import 'chat_campus.dart';
+import 'chat_composer.dart';
+import 'chat_consent.dart';
 import 'chat_memory.dart';
 import 'chat_message.dart';
+import 'chat_toolbar.dart';
 import 'chat_tools.dart';
-import '../../shared/dialogs/confirmation.dart';
+import 'files.dart';
 import 'guide.dart';
 import 'history.dart';
 import 'settings.dart';
@@ -25,11 +29,19 @@ class AiChatPage extends StatefulWidget {
     this.initialDraft = '',
     this.allowHalfScreen = false,
     this.links = const [],
+    this.files,
+    this.location,
+    this.scan,
+    this.sport = const YgdkDetailAccess(),
     super.key,
   });
   final String initialDraft;
   final bool allowHalfScreen;
   final List<AssistantLink> links;
+  final Future<AiBusinessLocation?> Function()? location;
+  final AiBusinessScan? scan;
+  final YgdkDetailAccess sport;
+  final AiFileAccess? files;
   final AiService service;
   final CourseHubSnapshot Function()? courseHub;
 
@@ -38,11 +50,12 @@ class AiChatPage extends StatefulWidget {
 }
 
 class _Turn {
-  _Turn(this.prompt, this.profile, this.tools);
+  _Turn(this.prompt, this.profile, this.tools, {this.business = false});
   final String prompt;
   final AiModelProfile profile;
   final AiToolProgress tools;
   String get model => profile.model;
+  final bool business;
   final answer = StringBuffer();
   final cards = <AiToolCard>[];
   String? error;
@@ -53,6 +66,7 @@ class _Turn {
 
 class _AiChatPageState extends State<AiChatPage> {
   final _input = TextEditingController();
+  final _task = TextEditingController();
   final _scroll = ScrollController();
   final _turns = <_Turn>[];
   final _scope = ValueNotifier(0);
@@ -70,6 +84,7 @@ class _AiChatPageState extends State<AiChatPage> {
   bool _temporary = false;
   bool _expanded = false;
   bool _askingAgain = false;
+  bool _business = false;
   String? _conversationId;
   String? _recipient;
   String? _title;
@@ -98,6 +113,7 @@ class _AiChatPageState extends State<AiChatPage> {
     if (_temporary) widget.service.resetTemporary();
     _scope.dispose();
     _input.dispose();
+    _task.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -113,6 +129,7 @@ class _AiChatPageState extends State<AiChatPage> {
     _agendaSession = Object();
     _availablePlan = null;
     _turns.clear();
+    _exitBusiness();
     _campus = null;
     _recall = null;
     _askingAgain = false;
@@ -156,6 +173,7 @@ class _AiChatPageState extends State<AiChatPage> {
     FocusScope.of(context).unfocus();
     _stop();
     setState(() {
+      _exitBusiness();
       _campus = null;
       _recall = null;
     });
@@ -263,6 +281,27 @@ class _AiChatPageState extends State<AiChatPage> {
         : title;
   }
 
+  AiBusinessInteraction _interaction(
+    _Turn turn,
+    AiService service,
+    AiModelProfile profile,
+  ) {
+    bool active() =>
+        mounted && _active == turn && identical(widget.service, service);
+    final access = widget.files;
+    return businessInteraction(
+      context,
+      _scope,
+      active,
+      location: widget.location,
+      scan: widget.scan,
+      sport: widget.sport,
+      files: access == null
+          ? null
+          : fileHandoff(context, access, service, profile, _scope, active),
+    );
+  }
+
   Future<void> _askAgain(String prompt) async {
     final service = widget.service;
     if (_input.text.isNotEmpty &&
@@ -284,6 +323,7 @@ class _AiChatPageState extends State<AiChatPage> {
     setState(() {
       _campus = null;
       _recall = null;
+      _exitBusiness();
       _askingAgain = true;
       _input.value = TextEditingValue(
         text: prompt,
@@ -308,6 +348,7 @@ class _AiChatPageState extends State<AiChatPage> {
         _profile != profile) {
       return;
     }
+    _exitBusiness();
     _input.text = '把这条通知加入日程：$text';
     await _send(profile);
   }
@@ -319,6 +360,12 @@ class _AiChatPageState extends State<AiChatPage> {
     AiStudySelection? selection,
   ) {
     bool active() => mounted && _active == turn && route?.isCurrent == true;
+    if (turn.business) {
+      return AiTurnTools(
+        business: _interaction(turn, service, turn.profile),
+        onCard: (_) {},
+      );
+    }
     return AiTurnTools(
       agenda: AiAgendaTurn(
         session: _agendaSession,
@@ -380,13 +427,14 @@ class _AiChatPageState extends State<AiChatPage> {
     AiModelProfile profile, {
     AiStudySelection? selection,
   }) async {
+    final business = _business && selection == null;
     final prompt = selection == null
-        ? _input.text.trim()
+        ? (business ? _task : _input).text.trim()
         : '把复习计划第 ${selection.numbers.join('、')} 项加入日程';
     final route = ModalRoute.of(context);
     if (_active != null || prompt.isEmpty || route?.isCurrent != true) return;
     final service = widget.service;
-    final id = _conversationId;
+    final id = business ? null : _conversationId;
     int? authorizedRevision;
     if (id != null && _recipient != profile.id) {
       authorizedRevision = await confirmHistoryRecipient(
@@ -409,20 +457,22 @@ class _AiChatPageState extends State<AiChatPage> {
       prompt,
       profile,
       AiToolProgress(campus: _campus != null, recall: _recall != null),
+      business: business,
     );
     final tools = _turnTools(turn, route, service, selection);
     _availablePlan = null;
+    _exitBusiness();
     _campus = null;
     _recall = null;
     _askingAgain = false;
-    if (selection == null) _input.clear();
+    if (selection == null && !business) _input.clear();
     setState(() {
       _active = turn;
       _turns.add(turn);
       _follow = true;
     });
     try {
-      if (!_temporary && _conversationId == null) {
+      if (!business && !_temporary && _conversationId == null) {
         final title = _firstSentence(prompt);
         final id = await service.createConversation(
           title,
@@ -435,7 +485,7 @@ class _AiChatPageState extends State<AiChatPage> {
           .chat(
             prompt,
             expectedProfile: profile,
-            conversationId: _conversationId,
+            conversationId: business ? null : _conversationId,
             authorizedRevision: authorizedRevision,
             tools: tools,
           )
@@ -464,7 +514,7 @@ class _AiChatPageState extends State<AiChatPage> {
         }
       } else if (turn.answer.toString().trim().isEmpty) {
         turn.error = '没有收到回答，请重新提问';
-      } else if (!_temporary && !turn.historyUnsaved) {
+      } else if (!_temporary && !turn.business && !turn.historyUnsaved) {
         _title ??= _firstSentence(turn.prompt);
         _recipient = _profile!.id;
       }
@@ -488,7 +538,12 @@ class _AiChatPageState extends State<AiChatPage> {
     final turn = _active;
     if (turn == null) return;
     _cancel();
-    setState(() => turn.stopped = true);
+    setState(() {
+      turn.stopped = true;
+      if (turn.business && turn.answer.isEmpty) {
+        turn.answer.write('已停止等待。如果已经提交，请先核对业务结果，不要重复提交。');
+      }
+    });
   }
 
   @override
@@ -512,6 +567,57 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
+  bool get _narrow => MediaQuery.sizeOf(context).width < 520;
+
+  void _openFiles() => _open<void>(
+    AiFilesPage(
+      access: widget.files!,
+      service: widget.service,
+      profile: _profile!,
+      scope: _scope,
+    ),
+  );
+
+  void _newChat() => setState(() => _reset(temporary: _temporary));
+
+  bool get _canRecall => !_temporary && !_business && _campus?.record == null;
+
+  Widget _more() {
+    final service = widget.service;
+    final profile = _profileError == null ? _profile : null;
+    final actions = <(String, IconData, VoidCallback)>[
+      if (widget.files != null && profile != null)
+        ('文件办理', Icons.folder_outlined, _openFiles),
+      ('校园资料与导航', Icons.explore_outlined, _guide),
+      if (profile != null)
+        ('从通知导入', Icons.event_note_outlined, () => _import(profile)),
+      if (profile != null && _canRecall)
+        ('本轮参考记忆', Icons.bookmark_outline, () => _chooseMemory(profile)),
+      ('新会话', Icons.add_comment_outlined, _newChat),
+      ('模型服务', Icons.tune_outlined, _settings),
+    ];
+    return PopupMenuButton<VoidCallback>(
+      tooltip: '更多操作',
+      enabled: !_loading && _active == null,
+      onSelected: (action) {
+        if (mounted &&
+            service == widget.service &&
+            ModalRoute.isCurrentOf(context) == true) {
+          action();
+        }
+      },
+      itemBuilder: (_) => [
+        for (final (label, icon, action) in actions)
+          PopupMenuItem(
+            value: action,
+            child: Row(
+              children: [Icon(icon), const SizedBox(width: 12), Text(label)],
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _page({bool canShrink = false}) => Scaffold(
     appBar: AppBar(
       title: const Text('UBAA 助手', maxLines: 1),
@@ -524,22 +630,35 @@ class _AiChatPageState extends State<AiChatPage> {
             onPressed: () => setState(() => _expanded = !_expanded),
           ),
         if (!_loading) ...[
-          IconButton(
-            tooltip: '新会话',
-            icon: const Icon(Icons.add_comment_outlined),
-            onPressed: () => setState(() => _reset(temporary: _temporary)),
-          ),
+          if (!_narrow &&
+              _profileError == null &&
+              widget.files != null &&
+              _profile != null)
+            IconButton(
+              tooltip: '文件办理',
+              icon: const Icon(Icons.folder_outlined),
+              onPressed: _active == null ? _openFiles : null,
+            ),
+          if (!_narrow)
+            IconButton(
+              tooltip: '新会话',
+              icon: const Icon(Icons.add_comment_outlined),
+              onPressed: _newChat,
+            ),
           IconButton(
             tooltip: '历史对话',
             icon: const Icon(Icons.history),
             onPressed: _history,
           ),
         ],
-        IconButton(
-          tooltip: '模型服务',
-          onPressed: _loading ? null : _settings,
-          icon: const Icon(Icons.tune_outlined),
-        ),
+        if (_narrow)
+          _more()
+        else
+          IconButton(
+            tooltip: '模型服务',
+            onPressed: _loading ? null : _settings,
+            icon: const Icon(Icons.tune_outlined),
+          ),
       ],
     ),
     body: SafeArea(
@@ -628,49 +747,20 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
+  void _toggleTemporary() => setState(
+    () => _reset(temporary: !_temporary, draft: _temporary ? '' : _input.text),
+  );
+
   Widget _conversation(AiModelProfile? profile) => Column(
     children: [
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                _temporary ? '不保存到历史记录' : _title ?? '新会话',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-            ),
-            IconButton(
-              tooltip: '校园资料与导航',
-              onPressed: _active == null ? _guide : null,
-              icon: const Icon(Icons.explore_outlined),
-            ),
-            if (profile != null)
-              IconButton(
-                tooltip: '从通知导入',
-                onPressed: _active == null ? () => _import(profile) : null,
-                icon: const Icon(Icons.event_note_outlined),
-              ),
-            if (profile != null)
-              TextButton.icon(
-                onPressed: () => setState(
-                  () => _reset(
-                    temporary: !_temporary,
-                    draft: _temporary ? '' : _input.text,
-                  ),
-                ),
-                icon: Icon(
-                  _temporary
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 18,
-                ),
-                label: Text(_temporary ? '退出临时对话' : '临时对话'),
-              ),
-          ],
-        ),
+      AiChatToolbar(
+        title: _title ?? '新会话',
+        temporary: _temporary,
+        narrow: _narrow,
+        busy: _active != null,
+        onGuide: _guide,
+        onImport: profile == null ? null : () => _import(profile),
+        onToggleTemporary: profile == null ? null : _toggleTemporary,
       ),
       Expanded(
         child: _turns.isEmpty && _restored.isEmpty
@@ -690,7 +780,8 @@ class _AiChatPageState extends State<AiChatPage> {
               )
             : _messages(),
       ),
-      if (profile?.campusAccess == true &&
+      if (!_business &&
+          profile?.campusAccess == true &&
           _campus?.record == null &&
           _recall == null)
         Text(
@@ -745,27 +836,44 @@ class _AiChatPageState extends State<AiChatPage> {
                     stopped: false,
                   ),
               for (final turn in _turns) ...[
-                _prompt(turn.prompt),
-                ?turn.tools.status(context, turn == _active),
-                for (final card in turn.cards)
-                  AiResultCard(
-                    card,
-                    onSelect: card == _availablePlan && _profile != null
-                        ? (selection) => _send(_profile!, selection: selection)
-                        : null,
+                if (turn.business) ...[
+                  AiChatPrompt(turn.prompt),
+                  if (turn.answer.isNotEmpty)
+                    SelectableText('本机办理结果：\n${turn.answer}')
+                  else
+                    AiChatMessage(
+                      model: '本机办理',
+                      answer: turn.answer.toString(),
+                      generating: turn == _active,
+                      stopped: turn.stopped,
+                      error: turn.error,
+                    ),
+                ] else ...[
+                  _prompt(turn.prompt),
+                  ?turn.tools.status(context, turn == _active),
+                  for (final card in turn.cards)
+                    AiResultCard(
+                      card,
+                      onSelect: card == _availablePlan && _profile != null
+                          ? (selection) =>
+                                _send(_profile!, selection: selection)
+                          : null,
+                    ),
+                  AiChatMessage(
+                    model: turn.receipt == null
+                        ? turn.model
+                        : agendaReceiptLabel(turn.receipt!),
+                    plain: turn.receipt != null,
+                    answer: turn.answer.toString(),
+                    generating: turn == _active,
+                    stopped: turn.stopped,
+                    error: turn.error,
                   ),
-                AiChatMessage(
-                  model: turn.receipt == null
-                      ? turn.model
-                      : agendaReceiptLabel(turn.receipt!),
-                  plain: turn.receipt != null,
-                  answer: turn.answer.toString(),
-                  generating: turn == _active,
-                  stopped: turn.stopped,
-                  error: turn.error,
-                ),
+                ],
               ],
-              if (!_temporary && _turns.lastOrNull?.error != null)
+              if (!_temporary &&
+                  _turns.lastOrNull?.error != null &&
+                  !_turns.last.business)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
@@ -787,167 +895,79 @@ class _AiChatPageState extends State<AiChatPage> {
     },
   );
 
-  List<Widget> _toolButtons(AiModelProfile profile) => [
-    IconButton(
-      tooltip: '校园查询',
-      icon: const Icon(Icons.school_outlined),
-      onPressed: _active != null
-          ? null
-          : () async {
-              final grant = await allowCampus(context, _scope, profile);
-              if (mounted && grant != null && _profile == profile) {
-                setState(() {
-                  _campus = grant;
-                  if (grant.record != null) _recall = null;
-                });
-              }
-            },
-    ),
-    if (!_temporary && _campus?.record == null)
-      IconButton(
-        tooltip: '本轮参考记忆',
-        icon: const Icon(Icons.bookmark_outline),
-        onPressed: _active != null
-            ? null
-            : () async {
-                final item = await chooseRecall(
-                  context,
-                  _scope,
-                  widget.service.memories,
-                  profile,
-                );
-                if (mounted && item != null && _profile == profile) {
-                  setState(() => _recall = item);
-                }
-              },
-      ),
-  ];
+  Future<void> _chooseMemory(AiModelProfile profile) async {
+    final item = await chooseRecall(
+      context,
+      _scope,
+      widget.service.memories,
+      profile,
+    );
+    if (mounted && item != null && _profile == profile) {
+      setState(() => _recall = item);
+    }
+  }
 
-  Widget _modelInfo(AiModelProfile profile) {
-    final theme = Theme.of(context);
-    return Tooltip(
-      message: '工具能力',
-      child: TextButton.icon(
-        onPressed: _active != null
-            ? null
-            : () {
-                final turns = _turns.where(
-                  (t) =>
-                      t.profile.id == profile.id &&
-                      t.profile.baseUrl == profile.baseUrl &&
-                      t.model == profile.model,
-                );
-                showToolEvidence(
-                  context,
-                  _scope,
-                  campus: turns.any((t) => t.tools.receivedCard),
-                  memory: turns.any((t) => t.tools.memoryRequested),
-                );
-              },
-        icon: const Icon(Icons.info_outline, size: 15),
-        label: Text(
-          '${profile.name} · ${profile.model}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ),
+  void _exitBusiness() {
+    _business = false;
+    _task.clear();
+  }
+
+  void _toggleBusiness() => setState(() {
+    _business = !_business;
+    _task.clear();
+    _campus = null;
+    _recall = null;
+  });
+
+  Future<void> _chooseCampus(AiModelProfile profile) async {
+    final grant = await allowCampus(context, _scope, profile);
+    if (!mounted || grant == null || _profile != profile) return;
+    setState(() {
+      _campus = grant;
+      if (grant.record != null) _recall = null;
+    });
+  }
+
+  void _showTools(AiModelProfile profile) {
+    final turns = _turns.where(
+      (t) =>
+          t.profile.id == profile.id &&
+          t.profile.baseUrl == profile.baseUrl &&
+          t.model == profile.model,
+    );
+    showToolEvidence(
+      context,
+      _scope,
+      campus: turns.any((t) => t.tools.receivedCard),
+      memory: turns.any((t) => t.tools.memoryRequested),
     );
   }
 
-  Widget _composer(AiModelProfile profile) {
-    final theme = Theme.of(context);
-    final generating = _active != null;
-    final compact =
+  Widget _composer(AiModelProfile profile) => AiChatComposer(
+    controller: _business ? _task : _input,
+    business: _business,
+    narrow: _narrow,
+    // 在 Scaffold 外读取键盘高度，正文内的 MediaQuery 已扣除键盘区域。
+    compact:
+        (widget.allowHalfScreen && !_expanded) ||
         MediaQuery.sizeOf(context).height -
-            MediaQuery.viewInsetsOf(context).bottom <
-        420;
-    final hint = switch (theme.platform) {
-      TargetPlatform.macOS => '输入消息，⌘ + Enter 发送',
-      TargetPlatform.linux || TargetPlatform.windows => '输入消息，Ctrl + Enter 发送',
-      _ => '输入消息',
-    };
-    void send() => _send(profile);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (_campus != null || _recall != null)
-            Wrap(
-              spacing: 8,
-              children: [
-                if (_campus case final grant?)
-                  InputChip(
-                    label: Text(
-                      grant.record?.topic.label ??
-                          grant.campus?.label ??
-                          '本轮校园查询',
-                    ),
-                    onDeleted: () => setState(() => _campus = null),
-                  ),
-                if (_recall case final item?)
-                  InputChip(
-                    label: Text(item.topic, overflow: TextOverflow.ellipsis),
-                    onDeleted: () => setState(() => _recall = null),
-                  ),
-              ],
-            ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              ..._toolButtons(profile),
-              Expanded(
-                child: CallbackShortcuts(
-                  bindings: {
-                    const SingleActivator(
-                      LogicalKeyboardKey.enter,
-                      control: true,
-                    ): send,
-                    const SingleActivator(LogicalKeyboardKey.enter, meta: true):
-                        send,
-                  },
-                  child: TextField(
-                    controller: _input,
-                    keyboardType: TextInputType.multiline,
-                    textInputAction: TextInputAction.newline,
-                    minLines: 1,
-                    maxLines: compact ? 1 : 4,
-                    decoration: InputDecoration(hintText: hint),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (generating)
-                IconButton.filledTonal(
-                  tooltip: '停止生成',
-                  onPressed: _stop,
-                  icon: const Icon(Icons.stop_rounded),
-                )
-              else
-                ValueListenableBuilder(
-                  valueListenable: _input,
-                  builder: (context, value, _) => IconButton.filled(
-                    tooltip: '发送',
-                    onPressed: value.text.trim().isEmpty ? null : send,
-                    icon: const Icon(Icons.arrow_upward_rounded),
-                  ),
-                ),
-            ],
-          ),
-          if (compact)
-            Text(
-              '${profile.name} · ${profile.model}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall,
-            )
-          else
-            _modelInfo(profile),
-        ],
-      ),
-    );
-  }
+                MediaQuery.viewInsetsOf(context).bottom <
+            420,
+    modelLabel: '${profile.name} · ${profile.model}',
+    selections: [
+      if (_campus case final grant?)
+        (
+          label: grant.record?.topic.label ?? grant.campus?.label ?? '本轮校园查询',
+          remove: () => setState(() => _campus = null),
+        ),
+      if (_recall case final item?)
+        (label: item.topic, remove: () => setState(() => _recall = null)),
+    ],
+    onToggleBusiness: _toggleBusiness,
+    onCampus: () => _chooseCampus(profile),
+    onMemory: _canRecall ? () => _chooseMemory(profile) : null,
+    onModelInfo: () => _showTools(profile),
+    onSend: () => _send(profile),
+    onStop: _active == null ? null : _stop,
+  );
 }

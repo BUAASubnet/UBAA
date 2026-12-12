@@ -19,6 +19,7 @@ const _channels = <String, Map<String, _Host>>{
       path: '$_android/platform/AgendaFileChannel.kt',
       methods: {
         'shareReport',
+        'pickFile',
         'pickFiles',
         'releaseFile',
         'renderScanPdf',

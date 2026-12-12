@@ -7,6 +7,7 @@ import '../frb_generated.dart';
 import 'agenda.dart';
 import 'agenda/models.dart';
 import 'ai/actions.dart';
+import 'ai/business.dart';
 import 'ai/campus.dart';
 import 'ai/cards.dart';
 import 'ai/history.dart';
@@ -30,6 +31,11 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   Future<BridgeRecordingReply> askRecording({
     required BridgeRecordingRequest request,
   });
+
+  /// 当前消息只用于识别业务类型，返回值不能直接执行写入。
+  /// # Errors
+  /// 账号变化、请求取消或未识别出明确的业务时拒绝办理。
+  Future<BridgeAiBusiness> bindBusiness({required String prompt});
 
   /// # Errors
   /// 账号失效、日程与缓存不属于同一个账号或本轮已取消。

@@ -26,6 +26,7 @@ export 'src/rust/api/campus.dart';
 
 export 'src/rust/api/ai.dart';
 export 'src/rust/api/ai/actions.dart';
+export 'src/rust/api/ai/business.dart';
 export 'src/rust/api/ai/campus.dart';
 export 'src/rust/api/ai/cards.dart';
 export 'src/rust/api/ai/history.dart';

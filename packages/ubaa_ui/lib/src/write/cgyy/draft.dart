@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../write_callbacks.dart' show CgyyReservationStarter;
@@ -24,12 +25,14 @@ class CgyyFormContext {
   const CgyyFormContext({
     required this.draft,
     this.loadPurposes,
+    this.generationSignal,
     this.loadDefaults,
     this.saveDefaults,
     this.route,
     this.submit,
   });
   final CgyyFormDraft draft;
+  final ValueListenable<int>? generationSignal;
   final Future<FeatureResult> Function(bool forceRefresh)? loadPurposes;
 
   /// 上一次填写内容：未改动的输入框以灰字显示并按原值提交。
@@ -42,6 +45,7 @@ class CgyyFormContext {
 
   CgyyFormContext withSubmit(CgyyReservationStarter? submit) => CgyyFormContext(
     draft: draft,
+    generationSignal: generationSignal,
     loadPurposes: loadPurposes,
     loadDefaults: loadDefaults,
     saveDefaults: saveDefaults,

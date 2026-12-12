@@ -175,7 +175,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       confirmFirst: () => uiConfirmCancelReservation(
         context,
         title: '取消这条研讨室预约？',
-        message: '取消后时段可能被他人预约，无法恢复。',
+        message: WriteConsequences.venueCancel,
       ),
     );
   }
@@ -200,7 +200,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       confirmFirst: () => uiConfirmCancelReservation(
         context,
         title: '取消这个座位预约？',
-        message: '取消后座位可能被他人预约，无法恢复。',
+        message: WriteConsequences.seatCancel,
       ),
     );
   }
@@ -217,7 +217,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       confirmFirst: () => uiConfirmIrreversible(
         context,
         title: '续借这本书？',
-        message: '续借会更新应还日期，并消耗一次续借机会。',
+        message: WriteConsequences.loanRenew,
         action: '确认续借',
       ),
       showResult: false,

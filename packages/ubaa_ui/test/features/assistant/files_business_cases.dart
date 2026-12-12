@@ -1,0 +1,211 @@
+part of 'files_test.dart';
+
+class _FileProposal extends _Assistant {
+  _FileProposal(this.kind);
+  final AiFileKind kind;
+  final prompts = <String>[];
+  bool authorized = true;
+  late AiBusinessInteraction interaction;
+
+  @override
+  Stream<String> chat(
+    String prompt, {
+    required AiModelProfile expectedProfile,
+    String? conversationId,
+    int? authorizedRevision,
+    AiTurnTools? tools,
+  }) async* {
+    expect(conversationId, isNull);
+    expect(authorizedRevision, isNull);
+    expect(tools?.agenda, isNull);
+    expect(tools?.record, isNull);
+    expect(tools!.decide, isNull);
+    expect(tools.recall, isNull);
+    prompts.add(prompt);
+    interaction = tools.business!;
+    yield await interaction.files!(kind, () async => authorized);
+  }
+}
+
+Future<void> _propose(
+  WidgetTester tester,
+  _FileProposal service,
+  AiFileAccess access, {
+  bool temporary = false,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: AiChatPage(service: service, files: access),
+    ),
+  );
+  await tester.pumpAndSettle();
+  if (temporary) await _tap(tester, '临时对话');
+  await tester.tap(find.byTooltip('办理业务'));
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byType(TextField), '请${service.kind.label}');
+  await tester.pump();
+  await tester.tap(find.byTooltip('发送'));
+  await tester.pumpAndSettle();
+}
+
+void _businessCases() {
+  for (final mode in ['正常', '撤销', '取消', '未知']) {
+    testWidgets('单次提议直达本机作业，目标与文件不回传：$mode', (tester) async {
+      final service = _FileProposal(AiFileKind.spocSubmit)..full = mode != '取消';
+      var sent = 0, released = 0;
+      await _propose(
+        tester,
+        service,
+        AiFileAccess(
+          isCurrent: () => true,
+          readAssignments: (id) async => _assignment(id),
+          assignments: AssignmentDetailAccess(
+            pickFile: () async => SpocSubmitFile(
+              path: '/fixture/local.pdf',
+              name: '报告.pdf',
+              release: () async {
+                released++;
+              },
+            ),
+            submit: (action, path, name) async {
+              sent++;
+              expect(
+                (action.assignmentId, path, name),
+                ('a', '/fixture/local.pdf', '报告.pdf'),
+              );
+              return ActionResult(
+                operation: WriteOperation.spocSubmitAssignment,
+                success: true,
+                message: '',
+                spocReceipt: mode == '未知'
+                    ? null
+                    : const SpocSubmitReceipt(fileId: 'f', fileName: '回执.pdf'),
+              );
+            },
+          ),
+        ),
+        temporary: mode == '正常',
+      );
+      expect(find.text('选择要提交的作业'), findsOneWidget);
+      expect(find.text('文件办理'), findsNothing);
+      await _tap(tester, '实验一');
+      expect(sent, 0);
+      if (mode == '撤销') service.authorized = false;
+      await _tap(tester, mode == '取消' ? '取消' : '确认提交');
+      expect(sent, mode == '正常' || mode == '未知' ? 1 : 0);
+      expect(released, 1);
+      if (mode == '正常') expect(find.textContaining('回执.pdf'), findsOneWidget);
+      await _tap(tester, '返回助手');
+      expect(service.prompts, ['请提交 SPOC 文件作业']);
+      expect(find.textContaining('报告.pdf'), findsNothing);
+      expect(find.textContaining('回执.pdf'), findsNothing);
+      expect(find.textContaining('实验一'), findsNothing);
+      final result = tester
+          .widgetList<SelectableText>(find.byType(SelectableText))
+          .map((t) => t.data ?? '')
+          .join();
+      expect(
+        result,
+        contains(switch (mode) {
+          '正常' => '已提交',
+          '撤销' => '已变化',
+          '未知' => '结果未知',
+          _ => '已取消',
+        }),
+      );
+      if (mode != '正常') expect(result, isNot(contains('已提交')));
+    });
+  }
+  testWidgets('全权恢复也须明确点操作按钮，不能点文件名就提交', (tester) async {
+    final service = _FileProposal(AiFileKind.bhpanRestore)..full = true;
+    final sent = <BhpanMutation>[];
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(bhpanService: _Drive()),
+        write: (request) async {
+          sent.add(request);
+          return const ActionResult(
+            operation: WriteOperation.bhpan,
+            success: true,
+            message: '',
+            bhpanReceipt: BhpanReceipt(),
+          );
+        },
+      ),
+    );
+    await _tap(tester, '旧文档');
+    expect(sent, isEmpty);
+    await _tap(tester, '立即恢复');
+    expect(sent.single.kind, BhpanMutationKind.restore);
+    expect(sent.single.target, 'trash');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已恢复'), findsOneWidget);
+    expect(find.textContaining('旧文档'), findsNothing);
+    expect(service.prompts, hasLength(1));
+  });
+  testWidgets('账号切换关闭删除确认和办理页，不执行删除', (tester) async {
+    final service = _FileProposal(AiFileKind.scanDelete)..full = true;
+    final scanner = _Scanner();
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(
+          cloudPrintService: CloudPrintAccess(service: scanner),
+        ),
+      ),
+    );
+    await _tap(tester, 'Scan202601010000_9.pdf');
+    expect(find.text('删除'), findsOneWidget);
+    service.authorized = false;
+    service.interaction.dismiss!();
+    await tester.pumpAndSettle();
+    expect(find.text('删除'), findsNothing);
+    expect(find.byType(AiFilesPage), findsNothing);
+    expect(scanner.ids, isEmpty);
+  });
+  testWidgets('全权云盘上传仍需明确交付，系统选择文件后可取消', (tester) async {
+    final service = _FileProposal(AiFileKind.bhpanUpload)..full = true;
+    var released = 0;
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(
+          bhpanService: pan.Files(),
+          onPickBhpanFile: () async => BhpanLocalFile(
+            path: '/fixture/private',
+            name: '本机.pdf',
+            release: () async {
+              released++;
+            },
+          ),
+        ),
+        write: (_) async => fail('选取文件不等于提交'),
+      ),
+    );
+    await _tap(tester, '选择此文件夹');
+    expect(find.textContaining('本机.pdf'), findsOneWidget);
+    expect(find.text('上传'), findsOneWidget);
+    await _tap(tester, '取消');
+    await _tap(tester, '返回助手');
+    expect(released, 1);
+    expect(service.prompts, ['请上传到云盘']);
+    expect(find.textContaining('本机.pdf'), findsNothing);
+    expect(find.textContaining('已取消'), findsOneWidget);
+  });
+  testWidgets('未提供平台能力时不展示通用菜单或假回执', (tester) async {
+    final service = _FileProposal(AiFileKind.printUpload);
+    await _propose(tester, service, AiFileAccess(isCurrent: () => true));
+    expect(find.textContaining('不支持'), findsOneWidget);
+    expect(service.prompts, hasLength(1));
+    expect(find.text('文件办理'), findsNothing);
+  });
+}

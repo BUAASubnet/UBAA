@@ -1,6 +1,7 @@
 //! 个人模型服务。与学校客户端分开创建，不共享凭据、路由和重试策略。
 mod agenda;
 pub mod agenda_tools;
+mod business;
 pub mod campus;
 pub mod classrooms;
 mod history;
@@ -10,6 +11,7 @@ pub mod study;
 mod tools;
 pub mod transcript;
 
+pub use business::SchoolAction;
 pub use classrooms::ClassroomTool;
 pub use history::sync;
 pub use history::{ConversationSummary, History, VisibleMessage};

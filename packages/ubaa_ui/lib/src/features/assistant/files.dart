@@ -1,0 +1,365 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../../app/navigation/shell_inputs.dart';
+import '../../shared/dialogs/confirmation.dart';
+import '../../shared/dialogs/scope_boundary.dart';
+import '../bhpan/dialogs.dart';
+import '../bhpan/format.dart';
+import '../bhpan/shares_page.dart';
+import '../bhpan/share_form.dart';
+import '../bhpan/write_flow.dart';
+import '../cloud_print/view.dart';
+import '../coursework/assignment_access.dart';
+import '../spoc_classroom/classroom_format.dart';
+import '../spoc_classroom/slide_export_page.dart';
+
+part 'files_course.dart';
+part 'files_drive.dart';
+part 'files_print.dart';
+
+/// 只随当前账号的助手入口传入。文件、句柄和回执不进入对话或模型工具。
+final class AiFileAccess {
+  const AiFileAccess({
+    required this.isCurrent,
+    this.files = const ShellFileInputs(),
+    this.assignments = const AssignmentDetailAccess(),
+    this.readAssignments,
+    this.write,
+  });
+  final bool Function() isCurrent;
+  final ShellFileInputs files;
+  final AssignmentDetailAccess assignments;
+  final Future<FeatureResult> Function(String? assignmentId)? readAssignments;
+  final Future<ActionResult> Function(BhpanMutation)? write;
+}
+
+typedef _Task = Future<_Receipt> Function();
+typedef _Receipt = ({String summary, String detail});
+_Receipt _result(String summary, [String? detail]) =>
+    (summary: summary, detail: detail ?? summary);
+
+typedef _Proposal = ({
+  AiFileKind kind,
+  Future<bool> Function() current,
+  bool Function() active,
+  void Function(String) report,
+});
+
+/// 等待本次本机操作结束，只向办理轮返回不含目标和文件名的结论。
+AiBusinessFiles fileHandoff(
+  BuildContext context,
+  AiFileAccess access,
+  AiService service,
+  AiModelProfile profile,
+  ValueListenable<int> scope,
+  bool Function() active,
+) => (kind, current) async {
+  if (!active() || !access.isCurrent()) return _changed.message;
+  var summary = _cancelled;
+  final page = AiFilesPage._proposed(
+    access: access,
+    service: service,
+    profile: profile,
+    scope: scope,
+    proposal: (
+      kind: kind,
+      current: current,
+      active: active,
+      report: (value) => summary = value,
+    ),
+  );
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => UiScopeBoundary(generation: scope, child: page),
+    ),
+  );
+  return summary;
+};
+
+class AiFilesPage extends StatefulWidget {
+  const AiFilesPage({
+    required this.access,
+    required this.service,
+    required this.profile,
+    required this.scope,
+    super.key,
+  }) : _proposal = null;
+  const AiFilesPage._proposed({
+    required this.access,
+    required this.service,
+    required this.profile,
+    required this.scope,
+    required _Proposal proposal,
+  }) : _proposal = proposal;
+  final _Proposal? _proposal;
+  final AiFileAccess access;
+  final AiService service;
+  final AiModelProfile profile;
+  final ValueListenable<int> scope;
+
+  @override
+  State<AiFilesPage> createState() => _FilesState();
+}
+
+const _unknown = '结果未知，请先到对应业务页面核对，不要重复提交。';
+const _cancelled = '已取消';
+const _changed = AiException('账号、服务或权限已变化，请返回助手重新选择。');
+
+class _FilesState extends State<AiFilesPage> {
+  late final _generation = widget.scope.value;
+  AiFileAccess get _access => widget.access;
+  ShellFileInputs get _files => _access.files;
+  AssignmentDetailAccess get _assignments => _access.assignments;
+  String? _operation, _receipt;
+  bool _dispatched = false;
+  BhpanTransferTask? _transfer;
+  ModalRoute<dynamic>? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    final proposal = widget._proposal;
+    if (proposal == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _route?.isCurrent != true) return;
+      final kind = proposal.kind;
+      final task = _tasks[kind];
+      if (task == null) {
+        proposal.report('当前设备不支持${kind.label}，未执行。');
+        Navigator.pop(context);
+        return;
+      }
+      _run(kind.label, task);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  @override
+  void dispose() {
+    _transfer?.cancel();
+    super.dispose();
+  }
+
+  bool _current() =>
+      mounted &&
+      _route?.isActive == true &&
+      widget.scope.value == _generation &&
+      (widget._proposal?.active() ?? true) &&
+      _access.isCurrent();
+
+  Future<void> _check() async {
+    if (!_current()) throw _changed;
+    if (widget._proposal case final proposal?) {
+      if (!await proposal.current() || !_current()) throw _changed;
+      return;
+    }
+    final expected = widget.profile;
+    final actual = (await widget.service.profiles()).firstOrNull;
+    if (!_current() ||
+        actual == null ||
+        actual.id != expected.id ||
+        actual.name != expected.name ||
+        actual.model != expected.model ||
+        actual.baseUrl != expected.baseUrl ||
+        actual.fullAccess != expected.fullAccess) {
+      throw _changed;
+    }
+  }
+
+  Future<T> _required<T extends Object>(Future<T?> result) async {
+    final value = await result;
+    if (value == null) throw const AiException(_cancelled);
+    await _check();
+    return value;
+  }
+
+  Future<T> _choose<T extends Object>(
+    String title,
+    Iterable<T> choices,
+    String Function(T) label, {
+    String? Function(T)? detail,
+    String? submit,
+  }) async {
+    await _check();
+    if (choices.isEmpty) throw const AiException('当前没有可选的项目。');
+    if (!mounted) throw _changed;
+    void select(BuildContext c, T choice) {
+      if (ModalRoute.isCurrentOf(c) == true) Navigator.pop(c, choice);
+    }
+
+    return _required(
+      showDialog<T>(
+        context: context,
+        builder: (c) => UiScopeBoundary(
+          generation: widget.scope,
+          child: SimpleDialog(
+            title: Text(title),
+            children: [
+              for (final choice in choices)
+                ListTile(
+                  title: Text(label(choice)),
+                  subtitle: switch (detail?.call(choice)) {
+                    final value? when value.isNotEmpty => Text(value),
+                    _ => null,
+                  },
+                  onTap: submit == null ? () => select(c, choice) : null,
+                  trailing: submit == null
+                      ? null
+                      : FilledButton.tonal(
+                          onPressed: () => select(c, choice),
+                          child: Text(submit),
+                        ),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('取消'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirm(String title, String message, String action) async {
+    final accepted = await uiConfirmIrreversible(
+      context,
+      title: title,
+      message: message,
+      action: action,
+      danger: true,
+      generation: widget.scope,
+    );
+    if (!accepted) throw const AiException(_cancelled);
+    await _check();
+  }
+
+  /// 每次选择只派发一笔。派发后中断不能作为再次提交的依据。
+  Future<T> _dispatch<T>(Future<T> Function() send) async {
+    await _check();
+    if (_dispatched || _route?.isCurrent != true) throw _changed;
+    setState(() => _dispatched = true);
+    widget._proposal?.report(_unknown);
+    return send();
+  }
+
+  _Receipt _failure(UiError? error) {
+    if (_dispatched &&
+        (error == null ||
+            error.action == UiErrorAction.verify ||
+            error.code == UbaaErrorCode.outcomeUnknown ||
+            error.code == UbaaErrorCode.networkError ||
+            error.code == UbaaErrorCode.timeout)) {
+      return _result(_unknown);
+    }
+    return _result('办理未完成。', error?.message ?? '未完成，请检查权限和网络。');
+  }
+
+  Future<void> _run(String title, _Task operation) async {
+    if (_operation != null || _route?.isCurrent != true) return;
+    setState(() => _operation = title);
+    _Receipt result;
+    try {
+      await _check();
+      result = await operation();
+    } on AiException catch (error) {
+      result = _result(error.message);
+    } on Object catch (error) {
+      result = _failure(error is UiError ? error : null);
+    }
+    if (!mounted || _route?.isActive != true) return;
+    if (!_current()) {
+      result = _result(_dispatched ? _unknown : _changed.message);
+    }
+    widget._proposal?.report(result.summary);
+    setState(() => _receipt = result.detail);
+  }
+
+  Map<AiFileKind, _Task> get _tasks => {
+    if (_assignments.files?.service != null &&
+        _assignments.files?.downloadCourseFile != null)
+      AiFileKind.courseDownload: _courseFile,
+    if (_assignments.classroom?.exportSlides != null)
+      AiFileKind.classroomPptExport: _slides,
+    if (_access.readAssignments != null &&
+        _assignments.submit != null &&
+        _assignments.pickFile != null)
+      AiFileKind.spocSubmit: _submit,
+    if (_files.cloudPrintService != null) ..._printTasks(),
+    if (_files.bhpanService != null) ..._driveTasks(),
+  };
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_dispatched || _receipt != null,
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(_operation ?? widget._proposal?.kind.label ?? '文件办理'),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: _operation == null && widget._proposal == null
+                ? SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '${widget.profile.name} · ${widget.profile.fullAccess ? '全权办理，重要操作仍需确认' : '逐条确认'}\n每次只办理所选的一项。文件、选择和回执不发给模型，也不写入对话。',
+                        ),
+                        for (final task in _tasks.entries)
+                          ListTile(
+                            title: Text(task.key.label),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => _run(task.key.label, task.value),
+                          ),
+                      ],
+                    ),
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_receipt case final receipt?) ...[
+                          Text(receipt),
+                          const SizedBox(height: 20),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('返回助手'),
+                          ),
+                        ] else ...[
+                          TickerMode(
+                            enabled: ModalRoute.isCurrentOf(context) == true,
+                            child: const LinearProgressIndicator(),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(_dispatched ? '正在办理，请等待回执…' : '正在读取或等待选择…'),
+                        ],
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _release(Future<void> Function()? release) async {
+  try {
+    await release?.call();
+  } on Object {
+    // 系统清理失败不能把已完成的写入误报为可重试。
+  }
+}

@@ -1,8 +1,10 @@
 part of 'view.dart';
 
-class _DocumentEntry {
-  _DocumentEntry.single(PrintDocument file) : files = [file], name = file.name;
-  _DocumentEntry.group(List<_ScanPage> pages)
+class PrintDocumentEntry {
+  PrintDocumentEntry.single(PrintDocument file)
+    : files = [file],
+      name = file.name;
+  PrintDocumentEntry._group(List<_ScanPage> pages)
     : files = [for (final page in pages) page.file],
       name = '${pages.first.stem}_${pages.first.device}.pdf';
 
@@ -12,6 +14,25 @@ class _DocumentEntry {
   String get id => first.id;
   bool get expired => first.expired;
   bool get merged => files.length > 1;
+
+  Widget preview({
+    required CloudPrintService service,
+    required bool scans,
+    required bool Function() isCurrent,
+    PrintPdfPreview? previewPdf,
+    PrintPdfRenderer? renderPdf,
+    Future<void> Function()? download,
+  }) => _DocumentPreview(
+    entry: this,
+    title: scans ? _dateTime(first.date, first.time) : name,
+    scans: scans,
+    readSource: (index) =>
+        scans ? service.scan(files[index - 1].id) : service.preview(id, index),
+    isCurrent: isCurrent,
+    previewPdf: previewPdf,
+    renderPdf: renderPdf,
+    download: download,
+  );
 
   int? get totalBytes {
     var total = 0;
@@ -62,13 +83,13 @@ class _ScanPage {
   }
 }
 
-List<_DocumentEntry> _scanEntries(List<PrintDocument> files) {
-  final entries = <_DocumentEntry>[];
+List<PrintDocumentEntry> _scanEntries(List<PrintDocument> files) {
+  final entries = <PrintDocumentEntry>[];
   final devices = <String, List<_ScanPage>>{};
   for (final file in files) {
     final page = _ScanPage.parse(file);
     if (page == null) {
-      entries.add(_DocumentEntry.single(file));
+      entries.add(PrintDocumentEntry.single(file));
     } else {
       (devices[page.device] ??= []).add(page);
     }
@@ -83,9 +104,9 @@ List<_DocumentEntry> _scanEntries(List<PrintDocument> files) {
     var group = <_ScanPage>[];
     void finish() {
       if (group.length == 1) {
-        entries.add(_DocumentEntry.single(group.single.file));
+        entries.add(PrintDocumentEntry.single(group.single.file));
       } else if (group.isNotEmpty) {
-        entries.add(_DocumentEntry.group(group));
+        entries.add(PrintDocumentEntry._group(group));
       }
       group = [];
     }
@@ -105,3 +126,11 @@ List<_DocumentEntry> _scanEntries(List<PrintDocument> files) {
   }
   return entries;
 }
+
+/// 下载、预览和删除共用列表里的扫描分组和页序。
+List<PrintDocumentEntry> printDocumentEntries(
+  List<PrintDocument> files, {
+  required bool scans,
+}) => scans
+    ? _scanEntries(files)
+    : [for (final file in files) PrintDocumentEntry.single(file)];

@@ -1,3 +1,4 @@
+import '../../shared/dialogs/scope_boundary.dart';
 import 'dart:async';
 import '../../shared/loading.dart' show LoadingGlyph;
 import 'package:flutter/material.dart';
@@ -21,13 +22,16 @@ Future<CgyySubmitInput?> uiCollectCgyyReservation(
   final generation = data.draft.generation;
   final result = await showUiPage<CgyySubmitInput>(
     context,
-    builder: (_) => _CgyyReservationForm(
-      target: target,
-      availableActions: availableActions,
-      data: data,
-      initialSelection: initialSelection,
-      selectionLabel: selectionLabel,
-      actionLabels: actionLabels,
+    builder: (_) => UiScopeBoundary.wrap(
+      data.generationSignal,
+      _CgyyReservationForm(
+        target: target,
+        availableActions: availableActions,
+        data: data,
+        initialSelection: initialSelection,
+        selectionLabel: selectionLabel,
+        actionLabels: actionLabels,
+      ),
     ),
   );
   final valid = generation == data.draft.generation;

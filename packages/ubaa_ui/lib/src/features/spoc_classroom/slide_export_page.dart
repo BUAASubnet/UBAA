@@ -20,8 +20,11 @@ class ClassroomSlideExportPage extends StatefulWidget {
     required this.sessionTitle,
     required this.slides,
     required this.prepareExport,
+    this.beforeSingleExport,
   });
 
+  /// 单次办理在导出前复核权限，交付后将回执交还调用页。
+  final Future<void> Function()? beforeSingleExport;
   final String courseTitle, sessionTitle;
   final List<ClassroomSlide> slides;
   final Future<ClassroomSlideExportSession> Function(
@@ -193,6 +196,10 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
       _exportProgress = null;
     });
     try {
+      if (widget.beforeSingleExport case final check?) {
+        await check();
+        if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+      }
       final receipt = await session.exportPdf(
         indices,
         suggestedFileName: '${widget.courseTitle}_${widget.sessionTitle}_PPT',
@@ -204,6 +211,10 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
       if (!mounted) return;
       if (receipt == null) {
         UbaaFeedback.show(context, '已取消导出');
+      } else if (widget.beforeSingleExport != null) {
+        if (ModalRoute.isCurrentOf(context) == true) {
+          Navigator.pop(context, receipt);
+        }
       } else {
         UbaaFeedback.show(
           context,

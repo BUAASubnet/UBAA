@@ -1,0 +1,83 @@
+part of '../assistant_business.dart';
+
+extension on _Job {
+  Future<String> react(BridgeAiBusiness op) async {
+    final service = owner.ihome();
+    if (service == null) return '当前账号无法使用 iHome，未提交。';
+    final follow =
+        op == BridgeAiBusiness.ihomeFollow ||
+        op == BridgeAiBusiness.ihomeUnfollow;
+    final enabled =
+        op == BridgeAiBusiness.ihomeFollow ||
+        op == BridgeAiBusiness.ihomeSupport;
+    final kind = follow ? IhomeReaction.follow : IhomeReaction.support;
+    bool? state(IhomeAppeal item) =>
+        follow ? item.isFollowed : item.isSupported;
+    final label = '${enabled ? '' : '取消'}${follow ? '关注' : '支持'}';
+    Future<List<_Choice>> load() async {
+      final config = follow ? null : await service.config();
+      if (config != null && !config.data.supportEnabled) return [];
+      if (!await current()) return [];
+      final listing = await service.page(
+        IhomeQuery(
+          scope: follow && !enabled ? IhomeScope.followed : IhomeScope.public,
+          page: page,
+          limit: IhomeQuery.defaultLimit,
+          keyword: '',
+          filter: IhomeFilter.all,
+          categoryId: null,
+        ),
+      );
+      if (config != null && listing.route != config.route) return [];
+      if (listing.data.page != page) return [];
+      more = page < listing.data.lastPage;
+      final options = <_Choice>[];
+      for (final entry in listing.data.entries) {
+        final item = entry.appeal;
+        if (item.id <= 0 || state(item) != !enabled) continue;
+        final text = businessLabel([
+          item.category,
+          item.publishedAt,
+          item.content,
+        ]);
+        options.add(
+          _Choice(
+            (item.id, listing.route),
+            text,
+            (_, _) async {
+              final check = await service.detail(item.id);
+              if (check.route != listing.route ||
+                  check.data.id != item.id ||
+                  check.data.content != item.content ||
+                  state(check.data) != !enabled)
+                return _changed;
+              if (!await current()) return _cancelled;
+              final result = await service.setReaction(
+                item.id,
+                kind,
+                enabled,
+                check.route,
+              );
+              return result.data.id == item.id && state(result.data) == enabled
+                  ? 'iHome 已$label。'
+                  : _unknown;
+            },
+            verify: () async {
+              final latest = await service.detail(item.id);
+              if (latest.data.id != item.id ||
+                  latest.route != listing.route ||
+                  state(latest.data) == null)
+                return null;
+              return state(latest.data) == true
+                  ? '已${follow ? '关注' : '支持'}'
+                  : '未${follow ? '关注' : '支持'}';
+            },
+          ),
+        );
+      }
+      return options;
+    }
+
+    return choose('iHome $label', load);
+  }
+}

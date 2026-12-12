@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import '../support/test_tmp.dart';
 
 void main() {
@@ -99,22 +98,38 @@ void main() {
     expect(calls, ['select', 'discard']);
     expect(await folder.exists(), false);
   });
-  test('OHOS 文件选择只交付路径并只释放一次缓存副本', () async {
+  for (final os in ['android', 'ohos']) {
+    test('$os 文件选择只交付路径并只释放一次缓存副本', () async {
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method == 'releaseFile') {
+          expect(call.arguments, {'path': '/cache/selected'});
+        }
+        if (call.method == 'pickFile') {
+          return {'path': '/cache/selected', 'name': 'report.txt'};
+        }
+        return null;
+      });
+      final file = (await SystemBhpanFilePicker(operatingSystem: os).pick())!;
+      expect(file.path, '/cache/selected');
+      expect(file.name, 'report.txt');
+      await file.release();
+      await file.release();
+      expect(calls, ['pickFile', 'releaseFile']);
+    });
+  }
+  test('Android 取消选择不读取正文、不发释放请求', () async {
     final calls = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
-      if (call.method == 'pickFile')
-        return {'path': '/cache/selected', 'name': 'report.txt'};
       return null;
     });
-    final file = (await const SystemBhpanFilePicker(
-      operatingSystem: 'ohos',
-    ).pick())!;
-    expect(file.path, '/cache/selected');
-    expect(file.name, 'report.txt');
-    await file.release();
-    await file.release();
-    expect(calls, ['pickFile', 'releaseFile']);
+    expect(
+      await const SystemBhpanFilePicker(operatingSystem: 'android').pick(),
+      isNull,
+    );
+    expect(calls, ['pickFile']);
   });
   test('原生交付拒绝后清理私有正文并保留不可用错误分类', () async {
     for (final code in [

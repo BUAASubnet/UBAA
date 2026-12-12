@@ -1,0 +1,220 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/shared_accounts.dart'
+    show AiProfile, AiProfileStore;
+import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
+
+import '../support/host_harness.dart';
+
+class _Picker implements BhpanFilePicker {
+  int released = 0;
+  @override
+  Future<BhpanLocalFile> pick() async => BhpanLocalFile(
+    path: 'fixture',
+    name: '本机.pdf',
+    release: () async {
+      released++;
+    },
+  );
+}
+
+class _Download implements SpocFilesService {
+  final waiting = Completer<SpocRead<SpocDownloadReceipt>>();
+  bool started = false;
+  @override
+  Future<SpocRead<List<SpocCourse>>> courses() =>
+      const DemoClassroomService().courses();
+  @override
+  Future<SpocRead<List<SpocCourseFile>>> courseFiles(
+    String courseId, {
+    String? folderId,
+  }) async => (
+    route: ConnectionMode.direct,
+    data: const [
+      SpocCourseFile(
+        id: 'file',
+        name: '课件.pdf',
+        isFolder: false,
+        downloadAllowed: true,
+      ),
+    ],
+  );
+  @override
+  Future<SpocRead<SpocDownloadReceipt>> downloadCourseFile(
+    SpocCourseFile file,
+    String destPath,
+  ) {
+    started = true;
+    return waiting.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      fail('意外调用 ${invocation.memberName}');
+}
+
+class _Saver implements BhpanFileSaver, BhpanDownloadDestination {
+  bool delivered = false, discarded = false;
+  @override
+  String get path => 'fixture';
+  @override
+  bool get overwrite => false;
+  @override
+  Future<BhpanDownloadDestination?> select(
+    String name,
+    bool Function() current,
+  ) async => current() ? this : null;
+  @override
+  Future<void> deliver(bool Function() current) async {
+    if (current()) delivered = true;
+  }
+
+  @override
+  Future<void> discard() async {
+    discarded = true;
+  }
+}
+
+Future<void> _tap(WidgetTester tester, Finder target) async {
+  await pumpRecoveryUntil(tester, () => target.evaluate().isNotEmpty);
+  await tester.tap(target);
+}
+
+Future<void> _mount(
+  WidgetTester tester,
+  FakeBridgeSessionClient client, {
+  required BhpanFileSaver saver,
+  required _Picker picker,
+}) async {
+  final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
+  await materials.probe();
+  final accounts = SecureLocalAccountStore(materials);
+  await accounts.retain('fixture-user', retainSession: true);
+  final id = (await accounts.read())!.account!.id;
+  await AiProfileStore(materials, id).save(
+    const AiProfile(
+      id: '',
+      name: '测试',
+      baseUrl: 'https://example.invalid',
+      model: 'demo',
+      apiKey: 'fixture',
+    ),
+  );
+  await tester.pumpWidget(
+    buildTestHost(
+      backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: accounts,
+      bhpanFilePicker: picker,
+      bhpanFileSaver: saver,
+    ),
+  );
+  await _tap(tester, find.byTooltip('打开 UBAA 助手'));
+  await _tap(tester, find.text('临时对话'));
+  await _tap(tester, find.byTooltip('文件办理'));
+}
+
+FeatureResult _task({required bool detail}) => FeatureResult.success(
+  resolvedRoute: ConnectionMode.direct,
+  details: [
+    FeatureDetail(
+      title: '合成作业',
+      presentation: SpocAssignmentPresentation(
+        courseId: 'course',
+        courseName: '合成课程',
+        assignmentId: 'assignment',
+        status: AssignmentSubmissionStatus.unsubmitted,
+        statusText: '未提交',
+        isDetail: detail,
+      ),
+      actions: [
+        if (detail)
+          const SpocSubmitAction(
+            assignmentId: 'assignment',
+            courseId: 'course',
+            allowedExtensions: ['pdf'],
+          ),
+      ],
+    ),
+  ],
+);
+
+void main() {
+  testWidgets('从正式助手临时模式选作业，确认后重新读取并接收宿主回执', (tester) async {
+    await tester.runAsync(() async {
+      final client = FakeBridgeSessionClient()..savedSession = true;
+      client.remoteCoreData[CoreSlotId.spocAssignments] = _task(detail: false);
+      const detail = SpocDetailKey('assignment');
+      client.remoteDynamicData[detail] = _task(detail: true);
+      client.onWrite = (op) async => ActionResult(
+        operation: op,
+        success: true,
+        message: '',
+        spocReceipt: const SpocSubmitReceipt(
+          fileId: 'file',
+          fileName: '最终文件.pdf',
+        ),
+      );
+      final picker = _Picker();
+      await _mount(tester, client, saver: _Saver(), picker: picker);
+      await _tap(tester, find.text('提交 SPOC 文件作业'));
+      await _tap(tester, find.text('合成作业'));
+      await _tap(tester, find.text('确认提交'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.textContaining('最终文件.pdf').evaluate().isNotEmpty,
+      );
+      expect(client.writeOperations, [WriteOperation.spocSubmitAssignment]);
+      expect(
+        client.fetchedDynamicSlots.where((key) => key == detail),
+        hasLength(2),
+      );
+      expect(picker.released, 1);
+    });
+  });
+  for (final logout in [false, true]) {
+    testWidgets('下载期间${logout ? '登出' : '返回助手'}，课件不得再交给系统，释放暂存授权', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final download = _Download();
+        final saver = _Saver();
+        final client = FakeBridgeSessionClient(spocFiles: download)
+          ..savedSession = true;
+        await _mount(tester, client, saver: saver, picker: _Picker());
+        await _tap(tester, find.text('下载课件'));
+        await _tap(tester, find.text('课堂直录播演示'));
+        await _tap(tester, find.text('课件.pdf'));
+        await pumpRecoveryUntil(tester, () => download.started, settle: false);
+        if (logout) {
+          client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
+          await pumpRecoveryUntil(
+            tester,
+            () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+          );
+        } else {
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.binding.handlePopRoute();
+          await pumpRecoveryUntil(
+            tester,
+            () => find.byTooltip('文件办理').evaluate().isNotEmpty,
+          );
+        }
+        download.waiting.complete((
+          route: ConnectionMode.direct,
+          data: const SpocDownloadReceipt('课件.pdf', 42),
+        ));
+        await pumpRecoveryUntil(
+          tester,
+          () => saver.delivered || saver.discarded,
+        );
+        expect(saver.delivered, isFalse);
+        expect(saver.discarded, isTrue);
+      });
+    });
+  }
+}

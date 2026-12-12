@@ -11,35 +11,48 @@ final class SpocFilesDelivery {
   final BhpanFileSaver saver;
 
   /// 作业附件或本人已提交文件。
-  Future<SpocDownloadReceipt?> downloadAssignment(SpocSubmittedFile file) =>
-      _save(
-        file.fileName ?? '作业文件',
-        (path) => service.downloadAssignmentFile(file, path),
-      );
+  Future<SpocDownloadReceipt?> downloadAssignment(
+    SpocSubmittedFile file,
+    bool Function() current,
+  ) => _save(
+    current,
+    file.fileName ?? '作业文件',
+    (path) => service.downloadAssignmentFile(file, path),
+  );
 
   /// 课件（课程文件）。
-  Future<SpocDownloadReceipt?> downloadCourse(SpocCourseFile file) =>
-      _save(file.name, (path) => service.downloadCourseFile(file, path));
+  Future<SpocDownloadReceipt?> downloadCourse(
+    SpocCourseFile file,
+    bool Function() current,
+  ) => _save(
+    current,
+    file.name,
+    (path) => service.downloadCourseFile(file, path),
+  );
 
   Future<SpocDownloadReceipt?> _save(
+    bool Function() current,
     String name,
     Future<SpocRead<SpocDownloadReceipt>> Function(String path) run,
   ) async {
+    if (!current()) return null;
     // 上游文件名只用于建议名，去掉分隔符后再交给系统保存面板。
     final suggested = name.replaceAll(RegExp(r'[\\/\r\n]'), '_').trim();
     final destination = await saver.select(
       suggested.isEmpty ? '作业文件' : suggested,
-      () => true,
+      current,
     );
     if (destination == null) return null;
+    var delivered = false;
     try {
+      if (!current()) return null;
       final read = await run(destination.path);
-      await destination.deliver(() => true);
+      if (!current()) return null;
+      await destination.deliver(current);
+      delivered = true;
       return read.data;
-    } on Object {
-      // 桌面目标的选择是空操作；移动端会清理本次下载的临时目录。
-      await destination.discard();
-      rethrow;
+    } finally {
+      if (!delivered) await destination.discard();
     }
   }
 }

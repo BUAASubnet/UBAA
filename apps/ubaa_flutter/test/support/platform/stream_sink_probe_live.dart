@@ -264,6 +264,31 @@ void main() {
     await expectLater(bind(), throwsA(isA<BridgeAiError>()));
   });
 
+  test('原生业务提议在取消和账号撤销后均不发出模型请求', () async {
+    for (final cancel in [true, false]) {
+      final dir = await Directory.systemTemp.createTemp('ubaa_ai_business_');
+      addTearDown(() => dir.delete(recursive: true));
+      final turn = await openTurn(dir);
+      addTearDown(turn.dispose);
+      if (cancel) {
+        turn.cancel();
+      } else {
+        await File('${dir.path}/account-generation.v1')
+            .writeAsString('UBAA1:2');
+      }
+      await expectLater(
+        turn.bindBusiness(prompt: '帮我办理续借'),
+        throwsA(
+          isA<BridgeAiError>().having(
+            (e) => e.failure,
+            '状态',
+            BridgeAiFailure.cancelled,
+          ),
+        ),
+      );
+    }
+  });
+
   test('已取消的模型请求通过订阅交付终态，不产生未处理异步异常', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_ai_cancel_');
     addTearDown(() => dir.delete(recursive: true));

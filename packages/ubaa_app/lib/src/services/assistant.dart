@@ -11,14 +11,18 @@ import '../bridge/features/spoc/recording.dart';
 import '../session/account_lifecycle.dart' show captureNativeAccount;
 import '../store/resource_store.dart';
 import 'assistant_agenda_host.dart';
+import 'assistant_business.dart';
 import 'assistant_campus.dart';
 import 'assistant_memories.dart';
 import 'assistant_records.dart';
+import 'business/request.dart';
 import 'records/intent.dart';
 
 part 'assistant_agenda.dart';
 part 'assistant_recording.dart';
 part 'assistant_sync.dart';
+
+typedef _ActiveTurn = ({BridgeAiTurn turn, String service, bool campusAccess});
 
 Future<BridgeAiTurn> _openTurn({
   required SharedAccountBinding binding,
@@ -49,6 +53,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     this.syncClient,
     this.openSync = BridgeAiSync.open,
     this.records,
+    this.business,
     this.open = _openTurn,
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = openAccountMemories,
@@ -70,6 +75,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   @override
   late final AiSyncService sync = _AccountSync(this);
   final AssistantRecords? records;
+  final AssistantBusiness? business;
   final Future<BridgeAiMemories> Function({
     required SharedAccountBinding binding,
     required BridgeAiHistory history,
@@ -97,6 +103,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   })
   open;
   final _turns = <BridgeAiTurn>{};
+  final _businessDialogs = <AiBusinessInteraction>{};
   int _revision = 0;
   bool _closed = false;
 
@@ -114,6 +121,9 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     if (!_recordingChanges.isClosed) _recordingChanges.add(null);
     _revision++;
     _dropSavedPage();
+    for (final dialog in _businessDialogs) {
+      dialog.dismiss?.call();
+    }
     resetTemporary();
     for (final turn in _turns) {
       turn.cancel();
@@ -330,7 +340,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     return _page ??= temporary();
   }
 
-  Future<({BridgeAiTurn turn, String service, bool campusAccess})> _begin({
+  Future<_ActiveTurn> _begin({
     AiModelProfile? test,
     AiModelProfile? expectedProfile,
     String? apiKey,
@@ -468,15 +478,20 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   }
 
   Future<void> _bindTools(
-    BridgeAiTurn turn,
+    _ActiveTurn active,
     String prompt,
     String? id,
-    bool persistent,
     AiTurnTools tools,
-    Future<bool> Function() valid,
     bool Function() current,
   ) async {
-    await _bindReads(turn, tools, prompt, persistent, valid, current);
+    final revision = _revision;
+    Future<bool> valid() async {
+      await _validateOwner(revision);
+      return current();
+    }
+
+    final turn = active.turn;
+    await _bindReads(turn, tools, prompt, active.campusAccess, valid, current);
     if (!current() || tools.record != null) return;
     // 关键词只用于跳过无关提问的取钥，授权和否定指令仍由 Rust 按原话判断。
     if (id != null &&
@@ -488,27 +503,74 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     }
   }
 
-  Future<BridgeAiHistory> _prepareHistory(
-    String id,
+  Future<BridgeAiConversation?> _chatPage(
     String service,
+    String? id,
     int? authorizedRevision,
+    Object? session,
     int revision,
     bool Function() current,
   ) async {
+    if (id == null) {
+      _dropSavedPage();
+      return _temporary(service, session);
+    }
     final db = await _database();
     _check(revision);
-    if (authorizedRevision == null || !current()) return db;
-    try {
-      await db.authorize(
-        id: id,
-        service: service,
-        revision: authorizedRevision,
-      );
-    } on BridgeAiError {
-      throw const AiException('对话已变化或无法保存授权，请重新预览并确认');
+    if (!current()) return null;
+    if (authorizedRevision != null) {
+      try {
+        await db.authorize(
+          id: id,
+          service: service,
+          revision: authorizedRevision,
+        );
+      } on BridgeAiError {
+        throw const AiException('对话已变化或无法保存授权，请重新预览并确认');
+      }
+      await _validateOwner(revision);
+      if (!current()) return null;
     }
-    await _validateOwner(revision);
-    return db;
+    return _conversation(db, session, id, service);
+  }
+
+  Future<String> _runBusiness(
+    AiBusinessInteraction interaction,
+    BridgeAiTurn turn,
+    String prompt,
+    AiModelProfile expectedProfile,
+    bool Function() current,
+  ) async {
+    final source = business;
+    if (source == null) throw const AiException('本账号暂时无法办理业务');
+    final operation = await turn.bindBusiness(prompt: prompt);
+    Future<bool> authorized() async {
+      if (!current()) return false;
+      try {
+        final selected = (await _store.loadBound()).profiles.firstOrNull;
+        return current() &&
+            selected != null &&
+            selected.id == expectedProfile.id &&
+            selected.name == expectedProfile.name &&
+            selected.model == expectedProfile.model &&
+            selected.baseUrl == expectedProfile.baseUrl &&
+            selected.fullAccess == expectedProfile.fullAccess;
+      } on Object {
+        return false;
+      }
+    }
+
+    _businessDialogs.add(interaction);
+    try {
+      return await source.run(
+        operation,
+        interaction,
+        fullAccess: expectedProfile.fullAccess,
+        current: authorized,
+      );
+    } finally {
+      _businessDialogs.remove(interaction);
+    }
   }
 
   @override
@@ -526,38 +588,40 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     Future<void> start() async {
       try {
         _check(revision);
+        final task = businessRequest(
+          tools,
+          prompt,
+          conversationId,
+          authorizedRevision,
+        );
         final active = await _begin(expectedProfile: expectedProfile);
         turn = active.turn;
         if (!output.hasListener) return;
         bool current() =>
             !_closed && revision == _revision && output.hasListener;
-        Future<bool> valid() async {
-          await _validateOwner(revision);
-          return current();
-        }
-
-        final agenda = tools?.agenda;
-        final BridgeAiConversation page;
-        if (conversationId != null) {
-          final db = await _prepareHistory(
-            conversationId,
-            active.service,
-            authorizedRevision,
-            revision,
+        if (task != null) {
+          final result = await _runBusiness(
+            task,
+            active.turn,
+            prompt,
+            expectedProfile,
             current,
           );
-          if (!current()) return;
-          page = _conversation(
-            db,
-            agenda?.session,
-            conversationId,
-            active.service,
-          );
-          if (agenda == null) saved = page;
-        } else {
-          _dropSavedPage();
-          page = _temporary(active.service, agenda?.session);
+          if (current()) output.add(result);
+          return;
         }
+        final agenda = tools?.agenda;
+        final page = await _chatPage(
+          active.service,
+          conversationId,
+          authorizedRevision,
+          agenda?.session,
+          revision,
+          current,
+        );
+        if (page == null) return;
+        if (conversationId != null && agenda == null) saved = page;
+        if (!current()) return;
         if (agenda != null) {
           final receipt = await _handleAgenda(
             active.turn,
@@ -574,15 +638,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
           }
         }
         if (tools != null) {
-          await _bindTools(
-            active.turn,
-            prompt,
-            conversationId,
-            active.campusAccess,
-            tools,
-            valid,
-            current,
-          );
+          await _bindTools(active, prompt, conversationId, tools, current);
           if (!current()) return;
         }
         await for (final text in _reply(

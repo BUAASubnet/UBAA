@@ -196,6 +196,40 @@ final class _DesktopDestination implements BhpanDownloadDestination {
   Future<void> discard() async {}
 }
 
+/// 课件由 Core 直接写入传入的路径。桌面先放在所选位置的同一文件系统，
+/// 页面与账号仍有效才改名交付；移动端已经使用原生暂存。
+extension CourseFileSelection on BhpanFileSaver {
+  Future<BhpanDownloadDestination?> selectCourseFile(
+    String name,
+    bool Function() current,
+  ) async {
+    final selected = await select(name, current);
+    if (selected is! _DesktopDestination) return selected;
+    final folder = await File(selected.path).parent.createTemp('.ubaa-course-');
+    return _PendingCourseFile(folder, selected.path);
+  }
+}
+
+final class _PendingCourseFile implements BhpanDownloadDestination {
+  const _PendingCourseFile(this.folder, this.target);
+  final Directory folder;
+  final String target;
+  @override
+  String get path => File.fromUri(folder.uri.resolve('download')).path;
+  @override
+  bool get overwrite => false;
+  @override
+  Future<void> deliver(bool Function() current) async {
+    if (!current()) throw _previewSessionChanged;
+    await File(path).rename(target);
+  }
+
+  @override
+  Future<void> discard() async {
+    if (await folder.exists()) await folder.delete(recursive: true);
+  }
+}
+
 final class _NativeDestination implements BhpanDownloadDestination {
   _NativeDestination(this.path, this.folder, this.selection);
   @override

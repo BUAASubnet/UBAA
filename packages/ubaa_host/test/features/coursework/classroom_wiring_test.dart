@@ -3,7 +3,6 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/navigation.dart';
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -115,7 +114,10 @@ void main() {
       UbaaErrorCode.timeout,
     );
     await expectLater(
-      files.downloadFile!(const SpocSubmittedFile(fileId: 'fixture')),
+      files.downloadFile!(
+        const SpocSubmittedFile(fileId: 'fixture'),
+        () => true,
+      ),
       throwsA(timeout),
     );
     await expectLater(
@@ -126,6 +128,7 @@ void main() {
           isFolder: false,
           downloadAllowed: true,
         ),
+        () => true,
       ),
       throwsA(timeout),
     );
@@ -195,7 +198,10 @@ void main() {
         .having((error) => error.code, 'code', UbaaErrorCode.timeout)
         .having((error) => error.kind, 'kind', UbaaErrorKind.network);
     await expectLater(
-      delivery.downloadAssignment(const SpocSubmittedFile(fileId: 'fixture')),
+      delivery.downloadAssignment(
+        const SpocSubmittedFile(fileId: 'fixture'),
+        () => true,
+      ),
       throwsA(expected),
     );
     await expectLater(
@@ -206,6 +212,7 @@ void main() {
           isFolder: false,
           downloadAllowed: true,
         ),
+        () => true,
       ),
       throwsA(expected),
     );

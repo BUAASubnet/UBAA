@@ -89,7 +89,8 @@ void _guideTests() {
       matching: find.byType(TextField),
     );
     await tester.enterText(input, '未发送的草稿');
-    await tap(tester, find.byTooltip('校园资料与导航'));
+    await tap(tester, find.byTooltip('更多操作'));
+    await tap(tester, find.text('校园资料与导航'));
     await tap(tester, find.text('自备公开资料'));
     await tester.enterText(field('资料来源'), '示例公告');
     await tester.enterText(field('适用范围'), '示例课程');
@@ -102,7 +103,8 @@ void _guideTests() {
     await tap(tester, find.text('取消'));
     expect(opened, 0);
     expect(tester.widget<TextField>(input).controller!.text, '未发送的草稿');
-    await tap(tester, find.byTooltip('校园资料与导航'));
+    await tap(tester, find.byTooltip('更多操作'));
+    await tap(tester, find.text('校园资料与导航'));
     await tap(tester, find.text('打开页面'));
     await tap(tester, find.text('设置'));
     await tap(tester, find.text('离开'));

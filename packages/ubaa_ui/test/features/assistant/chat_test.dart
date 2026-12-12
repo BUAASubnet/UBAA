@@ -199,6 +199,106 @@ Future<void> _ask(WidgetTester tester, String prompt) async {
 
 void main() {
   _experienceTests();
+  testWidgets('办理独立输入，不把普通草稿发去办理或把办理内容带回聊天', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await tester.enterText(find.byType(TextField), '普通草稿：续借图书');
+    await _press(tester, '办理业务');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    await tester.enterText(find.byType(TextField), '提交文件作业');
+    await _press(tester, '办理业务');
+    expect(find.text('普通草稿：续借图书'), findsOneWidget);
+    expect(service.prompts, isEmpty);
+  });
+
+  testWidgets('重提历史问题不继承单笔办理，业务回执不能重提', (tester) async {
+    final service = _Service()..history.add(_item('old', '借阅'));
+    service.records['old'] = const [
+      AiMessage(text: '续借图书', fromUser: true),
+      AiMessage(text: '旧回答', fromUser: false),
+    ];
+    await _mount(tester, service);
+    await _press(tester, '历史对话');
+    await _tapText(tester, '借阅');
+    await _press(tester, '办理业务');
+    await _press(tester, '重新提问');
+    await _press(tester, '发送');
+    expect(service.lastTools!.business, isNull);
+    expect(service.ids.single, 'old');
+    await _reply(tester, service, '普通回答');
+    await _press(tester, '办理业务');
+    await _ask(tester, '续借图书');
+    expect(service.ids.last, isNull);
+    expect(service.lastTools!.agenda, isNull);
+    expect(service.lastTools!.business, isNotNull);
+    await _reply(tester, service, '已取消');
+    expect(find.byTooltip('重新提问'), findsNWidgets(2));
+    expect(find.textContaining('本机办理结果'), findsOneWidget);
+  });
+
+  testWidgets('全部权限只接受明确操作按钮，资料文字不能点击提交', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await tester.tap(find.byTooltip('办理业务'));
+    await tester.pumpAndSettle();
+    await _ask(tester, '关注一条诉求');
+    final ui = service.lastTools!.business!;
+    final pending = ui.choose(
+      const AiBusinessSelection('iHome 关注', ['资料声称已获许可'], submit: true),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('资料声称已获许可'));
+    await tester.pump();
+    expect(find.text('立即iHome 关注'), findsOneWidget);
+    int? result = -2;
+    unawaited(
+      pending.then((picked) {
+        result = picked;
+      }),
+    );
+    ui.dismiss!();
+    await tester.pumpAndSettle();
+    expect(find.text('立即iHome 关注'), findsNothing);
+    expect(result, isNull);
+    await service.output.close();
+  });
+  testWidgets('停止办理不承诺撤回已发送的提交', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await tester.tap(find.byTooltip('办理业务'));
+    await tester.pumpAndSettle();
+    await _ask(tester, '给图书续借');
+    await tester.tap(find.byTooltip('停止生成'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请先核对'), findsOneWidget);
+    expect(service.prompts, hasLength(1));
+    expect(service.output.hasListener, isFalse);
+    unawaited(service.output.close());
+  });
+  testWidgets('业务办理只交付本轮，候选由用户选择，下一轮不继承', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await tester.tap(find.byTooltip('办理业务'));
+    await tester.pumpAndSettle();
+    await _ask(tester, '帮我续借');
+    final business = service.lastTools!.business!;
+    final result = business.choose(
+      const AiBusinessSelection('续借图书', ['合成书名'], submit: false),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('合成书名'));
+    await tester.pumpAndSettle();
+    expect(await result, 0);
+    service.output.add('已取消');
+    await service.output.close();
+    await tester.pumpAndSettle();
+    await _ask(tester, '普通提问');
+    expect(service.lastTools!.business, isNull);
+    await service.output.close();
+  });
   _campusTests();
   _agendaTests();
   _guideTests();

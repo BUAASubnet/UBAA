@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../agenda/view.dart' show AgendaNoticeScope;
+import '../ygdk/access.dart';
 import 'chat.dart';
+import 'files.dart';
 import 'guide.dart';
 import 'settings.dart';
 import 'suggestions.dart';
@@ -15,12 +17,20 @@ class AssistantEntry extends StatefulWidget {
     this.courseHub,
     required this.child,
     this.links,
+    this.files,
+    this.location,
+    this.scan,
+    this.sport = const YgdkDetailAccess(),
     super.key,
   });
   final AiService service;
   final CourseHubSnapshot Function()? courseHub;
   final Widget child;
   final List<AssistantLink> Function()? links;
+  final Future<AiBusinessLocation?> Function()? location;
+  final AiBusinessScan? scan;
+  final YgdkDetailAccess sport;
+  final AiFileAccess? files;
 
   static Widget home(BuildContext context) {
     final entry = context.findAncestorStateOfType<_AssistantEntryState>();
@@ -127,6 +137,10 @@ class _AssistantEntryState extends State<AssistantEntry> {
             service: service,
             courseHub: widget.courseHub,
             initialDraft: draft,
+            files: widget.files,
+            location: widget.location,
+            scan: widget.scan,
+            sport: widget.sport,
             allowHalfScreen: phone,
             links: widget.links?.call() ?? const [],
           );
