@@ -136,7 +136,7 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 | `just flutter-test ubaa_host test/features/grades` | 固定 SDK 的包内普通测试，不解析依赖或选择设备 |
 | `cargo test --locked -p ubaa-command --all-targets` | 公共命令、输入、JSON/退出码与共享日程回归 |
 | `cargo test --locked -p ubaa-core-live --all-targets` | Core-live 参数、真实子进程拒绝路径与 facade 分层 |
-| `just command-build host debug` | 构建桌面命令；Linux AOT 只需 Dart、Rust 与 libsecret 开发依赖 |
+| `just command-build host debug` | 单独构建当前平台的 Rust 命令，不需要 Flutter、Dart 或 FRB。打包和输出位置见[桌面命令构建](#桌面命令构建) |
 | `just core-test-contract` | 默认 Core 编译/Rustdoc、启用 test-contract 的全目标测试，以及注入关闭时的预期编译失败合同 |
 | `just test` / `just fmt` | 前者执行 Core test-contract 合同及其余 workspace 测试；后者仅执行 Cargo 格式检查，不写文件 |
 | `just module-check` | 全量自有 Dart library 聚合行数与 part 归属，生产包依赖方向，以及全部自有 Dart library 的依赖环。依赖环零容忍。使用锁定的 Python 质量工具 |
@@ -191,6 +191,18 @@ CI 分为三层：
 Rust 的静态检查、生产宿主编译和完整测试分别在 Linux、Windows 和 macOS 的独立运行器执行，通用格式与文档检查只执行一次。Flutter 统一格式与分析后按包分配独立运行器，UI 普通测试分为两组，visual/golden 组保持 macOS。分组脚本枚举所有测试文件，测试验证每个文件恰好进入一组。FRB 选择复用按改动检查的生成输入规则，工作流、工具版本或生成脚本变化同样触发生成检查，手动完整验收始终执行生成检查。
 
 Rust 编译缓存按操作系统、架构、工具链、锁文件和检查用途隔离。固定版本 cargo-expand 与 cargo-deny 使用预编译工具，FRB 安装结果按工具版本缓存。Flutter SDK 按精确提交缓存，Pub 下载按锁文件缓存。缓存命中后仍核对锁定工具版本，所有正式编译与测试照常执行。
+
+## 桌面命令构建
+
+在目标系统运行 `just command-build host release`。构建脚本使用根 `Cargo.lock` 和 `version.toml`，将应用版本、构建号及已配置的公开应用服务地址和渠道传给 Rust。`just flutter-build` 构建桌面 App 时也调用同一脚本。
+
+| 平台 | 独立构建输出 | App 内位置 |
+|---|---|---|
+| Linux | `dist/command/linux/ubaa-cli`，可用 `UBAA_COMMAND_BUILD_DIR` 指定 SSH 包目录 | `bundle/ubaa-cli` |
+| macOS | `dist/command/macos/ubaa-cli` | `UBAA.app/Contents/MacOS/ubaa-cli` |
+| Windows x64 | `apps/ubaa_flutter/build/windows/x64/runner/Release/ubaa-cli.exe`，调试模式为 `Debug` | 与 `UBAA.exe` 同目录 |
+
+Linux 需要 `pkg-config`、`g++`、`libsecret-1-dev` 和 `libglib2.0-dev`。Windows 使用 Visual Studio C++ 桌面工具和 Windows SDK 的 `rc.exe`。macOS 单独构建使用本机 Rust 目标，App 内的命令按 Xcode 的架构列表构建。
 
 ## 构建与发布命令
 

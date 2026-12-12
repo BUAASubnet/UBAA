@@ -14,21 +14,16 @@ default = []
 ux-sim = ["ubaa-core/ux-sim"]
 
 [dependencies]
-async-trait.workspace = true
 base64.workspace = true
 chrono.workspace = true
 uuid.workspace = true
 futures-util.workspace = true
 flutter_rust_bridge.workspace = true
-rand.workspace = true
-hex.workspace = true
-sha2.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["fmt"] }
 ubaa-ai = { path = "../ubaa_ai" }
 ubaa-core = { path = "../ubaa_core" }
-ubaa-command = { path = "../ubaa_command" }
 zeroize.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
@@ -36,6 +31,7 @@ jni.workspace = true
 rustls-platform-verifier.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 log.workspace = true
 serde_json.workspace = true
 ubaa-test-support = { path = "../ubaa_test_support" }

@@ -1,13 +1,10 @@
 import Cocoa
 import Darwin
-import FlutterMacOS
 
 let commandArguments = Array(CommandLine.arguments.dropFirst())
 let invokedAsCommand = (CommandLine.arguments.first! as NSString).lastPathComponent == "ubaa-cli"
 if invokedAsCommand || commandArguments.first == "--command" {
-  let arguments = invokedAsCommand ? commandArguments : Array(commandArguments.dropFirst())
-  runCommand(arguments)
-  exit(7)
+  runCommand(invokedAsCommand: invokedAsCommand)
 }
 
 // GUI 独占角色锁；命令消费者不参与 GUI 单实例判断。

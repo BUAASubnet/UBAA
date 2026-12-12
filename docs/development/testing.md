@@ -12,7 +12,7 @@
 |---|---|---|
 | Core/Fixture/Mock | Core src、tests、ubaa-test-support | 精确请求、解析、加密、认证、路线、缓存与并发 |
 | 公共命令 | crates/ubaa_command/tests、src/agenda | 参数、schema、退出码、协议 Mock 与共享日程 |
-| App 命令调度 | packages/ubaa_app/test/command | 输入边界、恢复预算、一次完整重跑、账号变化、断管和关闭 |
+| 桌面命令调度 | `crates/ubaa_cli`、`crates/ubaa_runtime` | 输入边界、恢复预算、一次完整重跑、账号变化、断管和关闭 |
 | Core-live | tools/core_live/tests | 独立开发工具的子进程与只读边界 |
 | FRB/Bindings | Rust Bridge、ubaa_bindings/test、codegen checker | typed DTO、错误、版本、句柄与生成零漂移 |
 | App/Domain/Platform | 各包 `test/` 下的领域、session、store、bridge、write | 边界、账号代次、槽位并发和单阶段写入 |
@@ -57,7 +57,7 @@ Host 与 Flutter 宿主需要同时覆盖真实账号集成和虚拟业务时钟
 
 ## 原生能力与覆盖边界
 
-原生测试保留以下入口：`integration_test/platform/`、`synthetic/cache/`、`synthetic/command/` 的真实 FRB 输入边界，以及一个 `synthetic/app/` 宿主 smoke。它们覆盖真实安全存储、私有目录、网络、照片、包信息、系统方向，以及真实 Rust FFI 的离线启动、缺会话处理和缓存。
+原生测试保留以下入口：`integration_test/platform/`、`synthetic/cache/`，以及一个 `synthetic/app/` 宿主 smoke。它们覆盖真实安全存储、私有目录、网络、照片、包信息、系统方向，以及真实 Rust FFI 的离线启动、缺会话处理和缓存。
 
 替身后端驱动的登录到首页流程由 `apps/ubaa_flutter/test/app/smoke_test.dart` 覆盖，因为原生集成绑定不注册测试输入法，应用未取得前台时文本输入不可靠。
 
@@ -105,15 +105,15 @@ Golden 保留既有 macOS 基准，变更基准必须审阅实际差异。`ubaa_
 
 | 删除的旧入口或测试 | 保留覆盖 |
 |---|---|
-| Rust 二进制宿主的 help、参数、stdin 和进程输出用例 | 公共 parser/prepare 和输出队列测试，Dart 命令调度，以及 macOS Engine/Linux AOT 的真实进程验收 |
+| Dart 命令入口、FRB 命令适配和输入测试 | `ubaa-cli` 的标准流、信号、超时、库锁忙及版本错误测试，`ubaa-command` 的输入准备、执行与输出队列测试，三端安装包命令分流检查 |
 | 旧 CLI 独立索引、Keychain worker、路径锁与登记测试 | Platform 共享账号/材料事务的进程测试，Core 身份能力测试，Bridge 固定共享代次和生命周期测试 |
 | 旧本机取消适配 | `agenda::tests::本机取消与期限均保留_v13_storage退出码` |
 | 旧原生 Keychain 索引加本机日程读取 | 独立合成材料的 GUI/命令进程互通，实际平台安全材料测试分别报告 |
 | 旧宿主自行拥有路线和 Session 的结构断言 | 公共命令使用 facade 的分层检查、固定路线协议 Mock 和受限注销能力测试 |
 
-原生进程验收覆盖普通关闭、外部撤销、两个进程修改同库、重复范围和 ICS 文件交付。Linux 专用隔离 Secret Service 另验证原插件和新传输双向兼容、无显示运行、无服务及锁定失败。Windows 原生运行和真实已有材料连续性单独登记，合成进程通过不填补这些缺口。
+`just ux-e2e` 分别构建回环 Bridge 和 `account_command_worker`，通过 `UBAA_UX_COMMAND_WORKER` 将本次构建的绝对路径传给 [GUI 与命令跨进程测试](../../apps/ubaa_flutter/test_ux/shared_account_process_e2e_test.dart)。两个进程共享临时目录、合成材料和真实文件锁。测试核对登录代次、原账号日程恢复、前台水位、退出撤销和换号隔离。回环入口需要 `ux-sim`，合成 Vault 只由测试依赖开启。生产命令的 `--config-dir` 只覆盖业务目录，不能用来隔离平台材料。
 
-隔离命令 target 位于 `apps/ubaa_flutter/integration_test/synthetic/command/entry.dart`。构建必须提供私有 `UBAA_COMMAND_EVIDENCE_DIR`，材料、协调锁和业务数据库都位于该目录。普通 `--config-dir` 只覆盖业务目录，不能代替材料隔离。运行日志与媒体继续放 `.ubaa_local/`。
+[桌面安装包测试](../../scripts/tests/platform/desktop_command.py) 分别运行独立命令与 App 的 `--command` 入口，检查帮助、输入错误、标准流和退出码。Linux 另在隔离的 Secret Service 会话中检查材料兼容性。平台安全存储、真实已有材料的连续性与合成进程测试分别验收。
 
 命令输入边界通过真实 parser/prepare 和生产 Runtime 核对空密码、错误阳光时间及缺失照片，材料工厂和学校客户端调用均为零。阳光照片准备后删除原文件的回归继续使用已准备的字节。恢复调度覆盖同账号外部继任后的新客户端单次执行，以及 cancelled、deadline、superseded 的独立结果。
 

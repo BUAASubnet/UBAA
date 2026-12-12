@@ -4,6 +4,9 @@ inputs:
   rust:
     description: 是否需要 Rust 编译器
     default: 'true'
+  linux_vault:
+    description: 是否为编译桌面 Vault 安装 Linux 系统依赖
+    default: 'false'
 outputs:
   node:
     value: ${{ steps.versions.outputs.node }}
@@ -13,6 +16,12 @@ runs:
   steps:
     - id: versions
       uses: ./.github/actions/versions
+    - name: 准备 Linux 共享凭据存储编译依赖
+      if: runner.os == 'Linux' && inputs.linux_vault == 'true'
+      shell: bash
+      run: >-
+        sudo apt-get update --error-on=any && sudo apt-get install -y
+        libsecret-1-dev libglib2.0-dev pkg-config g++
     - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
       if: inputs.rust == 'true'
       with:

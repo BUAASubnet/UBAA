@@ -81,6 +81,14 @@ target_link_libraries(ubaa_command_materials PRIVATE PkgConfig::COMMAND_SECRET)
 target_compile_features(ubaa_command_materials PRIVATE cxx_std_17)
 
 
+# 独立控制台程序不链接 Flutter；安装步骤将它与图形入口放在同一目录。
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(COMMAND_OUTPUT "${CMAKE_BINARY_DIR}/command/$<CONFIG>")
+add_custom_target(ubaa_command ALL
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/../../../scripts/build/command.py"
+          linux-bundle "$<IF:$<CONFIG:Debug>,debug,release>" "${COMMAND_OUTPUT}"
+  VERBATIM)
+
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build
 # directory.
@@ -96,6 +104,8 @@ install(CODE "
 
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
+install(PROGRAMS "${COMMAND_OUTPUT}/ubaa-cli" DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  COMPONENT Runtime)
 install(TARGETS ubaa_command_materials LIBRARY DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 

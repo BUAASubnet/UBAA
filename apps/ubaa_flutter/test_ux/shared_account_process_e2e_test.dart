@@ -10,22 +10,24 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'support/real_stack_app.dart';
-import 'support/rust_sim_lib.dart';
 
 const _username = 'TEST-0001';
 const _title = '跨进程自建日程';
 
-Future<String> _command(
+Future<Map<String, dynamic>> _command(
   RealStackTestEnv stack,
   List<String> args, {
   String? input,
+  int expectedExit = 0,
 }) async {
-  final child = await Process.start('just', [
-    'dart',
-    'apps/ubaa_flutter/test_ux/support/account_command_worker.dart',
-    stack.configDir.path,
-    ...args,
-  ], workingDirectory: locateRepoRoot().path);
+  final worker = Platform.environment['UBAA_UX_COMMAND_WORKER'];
+  if (worker == null ||
+      worker.isEmpty ||
+      !File(worker).isAbsolute ||
+      !File(worker).existsSync()) {
+    throw StateError('缺少本次构建的 Rust 合成命令，请通过 just ux-e2e 运行');
+  }
+  final child = await Process.start(worker, [stack.configDir.path, ...args]);
   final output = utf8.decoder.bind(child.stdout).join();
   final errors = utf8.decoder.bind(child.stderr).join();
   if (input != null) child.stdin.write(input);
@@ -33,11 +35,19 @@ Future<String> _command(
   try {
     final code = await child.exitCode.timeout(const Duration(seconds: 15));
     final result = await output;
-    expect(code, 0, reason: '$args\n$result\n${await errors}');
-    return result;
+    final diagnostic = await errors;
+    expect(code, expectedExit, reason: '${args.first} ${args[1]}：$diagnostic');
+    final envelope = jsonDecode(result) as Map<String, dynamic>;
+    expect(envelope['ok'], expectedExit == 0);
+    return envelope;
   } finally {
     child.kill();
   }
+}
+
+Future<int> _unsynced(RealStackTestEnv stack) async {
+  final result = await _command(stack, ['agenda', 'unsynced']);
+  return result['data']['count'] as int;
 }
 
 AppSession _session(RealStackTestEnv stack) => AppSession(
@@ -114,11 +124,9 @@ void main() {
         ], input: 'fixture-password\n');
         expect((await stack.localAccountStore.read())!.account?.id, accountId);
         expect((await stack.localAccountStore.read())!.generation, before + 3);
-        expect(
-          await _command(stack, ['user', 'show']),
-          contains('Fixture User'),
-        );
-        expect(await _command(stack, ['agenda', 'unsynced']), contains('1'));
+        final profile = await _command(stack, ['user', 'show']);
+        expect(profile['data']['name'], 'Fixture User');
+        expect(await _unsynced(stack), 1);
       } finally {
         await session.dispose();
       }
@@ -143,7 +151,7 @@ void main() {
       } finally {
         await restarted.dispose();
       }
-      expect(await _command(stack, ['agenda', 'unsynced']), contains('2'));
+      expect(await _unsynced(stack), 2);
     });
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -169,7 +177,15 @@ void main() {
       expect(widgets.owners.last, isNull);
     }
 
-    await tester.runAsync(() => _command(stack, ['auth', 'logout']));
+    await tester.runAsync(() async {
+      await _command(stack, ['auth', 'logout']);
+      final revoked = await _command(stack, [
+        'agenda',
+        'unsynced',
+      ], expectedExit: 3);
+      expect(revoked['error']['code'], 'registration_required');
+      expect(revoked.containsKey('data'), isFalse);
+    });
     await expectForegroundInvalidation();
 
     await tester.enterText(find.byType(TextField).at(0), _username);
@@ -196,6 +212,7 @@ void main() {
         (await stack.localAccountStore.read())?.account?.username,
         'TEST-0002',
       );
+      expect(await _unsynced(stack), 0);
     });
     await expectForegroundInvalidation();
   }, timeout: const Timeout(Duration(minutes: 2)));

@@ -9,7 +9,10 @@
 | `crates/ubaa_core` | 协议、认证、自动软路由、会话、缓存、解析和业务资格；宿主只使用 facade |
 | `crates/ubaa_flutter_bridge` | 单槽 `BridgeClient`、typed FRB 映射、单向事件流和直接写入绑定 |
 | `crates/ubaa_test_support` | 脱敏协议夹具与 Mock transport |
-| `crates/ubaa_command` | 公共命令定义、参数、human/JSON 输出与退出码，供桌面命令模式经 Bridge 使用 |
+| `crates/ubaa_command` | 公共命令定义、参数、human/JSON 输出与退出码 |
+| `crates/ubaa_cli` | 桌面控制台程序、标准流、信号与命令调度 |
+| `crates/ubaa_runtime` | 桌面命令的账号绑定、会话恢复与缓存访问 |
+| `crates/ubaa_vault` | 与 GUI 兼容的系统安全存储、材料事务和进程间锁 |
 | `tools/core_live` | 独立的只读真实验证程序 |
 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | 官方五平台与 OHOS 薄宿主、原生 runner；官方宿主同时提供桌面命令模式入口 |
 | `packages/ubaa_domain` | 不可变展示、查询、结果和隐私模型 |

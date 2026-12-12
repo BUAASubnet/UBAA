@@ -258,7 +258,11 @@ void main() {
       final events2 = <BridgeEvent>[];
       final sub2 = client.subscribeEvents().listen(events2.add);
 
+      // 两个订阅由原生任务异步注册。等重订阅关闭其中一个流，再验证销毁会关闭剩余流。
+      final closed = [sub1.asFuture<void>(), sub2.asFuture<void>()];
+      await Future.any(closed);
       await client.dispose();
+      await Future.wait(closed);
       await sub1.cancel();
       await sub2.cancel();
       client = null;

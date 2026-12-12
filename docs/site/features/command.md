@@ -15,10 +15,10 @@ Windows、macOS 和 Linux 的官方安装包都附带 `ubaa-cli`，不需要另�
 | 平台 | 命令位置 | 加入 PATH 的方式 |
 | --- | --- | --- |
 | Windows | 安装目录中的 `ubaa-cli.exe`，默认在 `%LOCALAPPDATA%\Programs\UBAA` | 把安装目录加入 PATH，或直接运行完整路径 |
-| macOS | `UBAA.app/Contents/MacOS/UBAA --command` | 按下文创建名为 `ubaa-cli` 的脚本 |
-| Linux | 解压目录 `bundle/` 中的 `ubaa-cli` | 把它链接到 PATH 中的目录，保留原目录和其中的 `lib/` |
+| macOS | `UBAA.app/Contents/MacOS/ubaa-cli` | 把该文件链接到 PATH 中的目录，或使用下面的脚本 |
+| Linux | 解压目录 `bundle/` 中的 `ubaa-cli` | 把它链接到 PATH 中的目录 |
 
-Windows 的 `ubaa-cli.exe` 需要与同目录的 DLL 和 `data/` 一起使用，不要单独复制。
+三端的 `ubaa-cli` 都可以独立运行，无需启动图形界面。也可以在应用主程序后加 `--command`，例如 `./UBAA --command --help`。Windows 脚本请直接调用 `ubaa-cli.exe`，便于等待命令结束并读取退出码。
 
 macOS 可以在 PATH 中的目录创建名为 `ubaa-cli` 的脚本，路径改为实际安装位置，再添加执行权限：
 
@@ -57,6 +57,8 @@ JSON 输出的完整格式见开发者文档中的 [命令 JSON 格式](https://
 
 ## 平台说明
 
-Linux 命令需要当前系统用户可用且已解锁的 Secret Service（如 GNOME 钥匙环）。通过 SSH 登录、没有可用安全存储时，命令会说明原因。
+通过 SSH 使用 Linux 命令时，可以只复制匹配系统和架构的 `bundle/ubaa-cli`，保留执行权限。目标机需要 libsecret 和 GLib 运行库，不需要图形会话。访问账号时，当前系统用户必须有可用且已解锁的 Secret Service（如 GNOME 钥匙环）。远程主机不会继承本机登录状态。
+
+随应用安装的命令会随应用一起更新、卸载。手动创建的 PATH 链接或脚本和单独复制的命令需要自行维护。
 
 想自己从源码构建，见[参与开发](/tech/contributing)。

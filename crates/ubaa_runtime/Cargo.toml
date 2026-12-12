@@ -1,0 +1,34 @@
+[package]
+name = "ubaa-runtime"
+description = "UBAA 桌面共享账号与本机会话运行时"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+base64.workspace = true
+hex.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+ubaa-core = { path = "../ubaa_core" }
+ubaa-vault = { path = "../ubaa_vault" }
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", features = ["user"] }
+
+[target.'cfg(windows)'.dependencies]
+winsafe = { version = "=0.0.29", features = ["shell"] }
+
+[dev-dependencies]
+ubaa-vault = { path = "../ubaa_vault", features = ["test-support"] }
+async-trait.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+ubaa-test-support = { path = "../ubaa_test_support" }
+
+[lints]
+workspace = true

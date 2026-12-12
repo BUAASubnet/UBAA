@@ -9,14 +9,16 @@ flowchart TD
   GUI[Flutter / OHOS 界面<br/>apps/*] --> Host[宿主接线<br/>HostPhaseHome · ubaa_host]
   Host --> UI[零路线领域界面<br/>ubaa_ui · ValueListenableBuilder]
   UI --> Session[AppSession & ResourceStore<br/>ComputedListenable · ubaa_app]
-  CMD[桌面命令模式<br/>CommandRuntime · 纯 Dart AOT] --> Bindings
+  CMD[桌面命令入口<br/>ubaa_cli] --> Runtime[账号与恢复<br/>ubaa_runtime]
+  Runtime --> Vault[系统安全存储与协调锁<br/>ubaa_vault]
+  Runtime --> Facade
   Host --> Session
   Host --> Platform[平台能力<br/>LocalNetworkMonitor 0ms/800ms · ubaa_platform]
   Session --> Platform
   Session --> Adapter[LiveBridgeAdapter<br/>BootstrapSnapshot + StreamSink]
   Adapter --> Bindings[FRB 2.13.0 生成绑定<br/>ubaa_bindings]
   Bindings --> Bridge[单槽 BridgeClient<br/>ubaa_flutter_bridge]
-  Bridge --> Commands[公共命令与 CLI JSON<br/>ubaa_command]
+  CMD --> Commands[公共命令与 CLI JSON<br/>ubaa_command]
   Bridge --> Facade[Core facade &UbaaClient]
   Commands --> Facade
   Live[Core-live 只读验证<br/>tools/core_live] --> Facade
@@ -31,7 +33,7 @@ flowchart TD
 图中的规则：
 
 - 所有生产调用都经过 `&self` 并发安全的 Core facade。Dart 和平台宿主不读取 Core 内部状态，不拼接学校 URL，不维护路线策略，也不处理原始响应。
-- GUI 和桌面命令模式复用同一套 [Bridge](../contracts/flutter-bridge.md) 与 Core 能力；两者通过双槽 `session.json` CAS 与 SQLite v9 `control.mutation_seq` 协调账号与写后缓存同步，设计见[桌面共享状态](../design/desktop-shared-state.md)。
+- GUI 经 [Bridge](../contracts/flutter-bridge.md) 调用 Core，桌面命令直接使用 Core facade。两个进程通过双槽 `session.json` CAS 与 SQLite v9 `control.mutation_seq` 协调账号与写后缓存同步，设计见[桌面共享状态](../design/desktop-shared-state.md)。
 - 应用服务（遥测、更新、公告）由独立的 Node.js 服务提供，未在图中列出，它与学校服务无关，见[应用服务合同](../contracts/app-service.md)。
 
 ## 各层职责
@@ -39,9 +41,10 @@ flowchart TD
 | 层 | 位置 | 负责 | 不负责 |
 |---|---|---|---|
 | Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、SQLite v9 仓储（`user_state` + `ReadFence` + `scope_watermarks` + 子作用域合并 + `QuerySingleflight`）、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）与独立 `agenda` 存储 | 进程输出、界面状态 |
+| 桌面命令宿主 | `crates/ubaa_cli`、`crates/ubaa_runtime`、`crates/ubaa_vault` | 终端与管道、取消和期限、共享账号、会话和本机材料 | Flutter 初始化、学校协议 |
 | 公共命令 | `crates/ubaa_command` | 命令参数、执行、human/JSON 输出（见[CLI 合同](../contracts/auth-and-user.md)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
 | Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（无 `ClientPool`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
-| 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、唯一 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `mutation_seq` 前台同步）、`ComputedListenable<T>` 与纯 Dart `CommandRuntime` | 路线选择、两阶段写协调、上游字段推断 |
+| 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、唯一 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `mutation_seq` 前台同步）、`ComputedListenable<T>` | 路线选择、两阶段写协调、上游字段推断 |
 | 宿主与平台 | `apps/*`、`packages/ubaa_host`、`packages/ubaa_platform` | `HostPhaseHome` 顶层阶段接线、`LocalNetworkMonitor`（全平台去重、0ms 断网收敛、800ms 防抖）、安全存储、路径、文件与照片选择 | 业务状态机、全树业务重建 |
 | 界面 | `packages/ubaa_ui` | 消费原生 `ValueListenable<T>` 的局部订阅组件、`UiSyncStatus`（600ms/500ms）、零闪动骨架、`AnimatedSize`、确认弹窗 + `_submitting` 防重入与诊断路由重置按钮 | 路线开关、从文案推断写资格 |
 
@@ -77,7 +80,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 | 想了解 | 先读 |
 |---|---|
 | App 如何启动与阶段隔离 | `apps/ubaa_flutter/lib/main.dart`、`packages/ubaa_host/lib/src/ubaa_app_host.dart`、`phase_home.dart` |
-| 桌面命令模式 | `apps/ubaa_flutter/lib/command_main.dart`、`packages/ubaa_app/lib/src/services/command/runtime.dart`、`crates/ubaa_command` |
+| 桌面命令模式 | `crates/ubaa_cli`、`crates/ubaa_command`、`crates/ubaa_runtime`、`crates/ubaa_vault` |
 | 会话协调与资源槽位 | `packages/ubaa_app/lib/src/session/app_session.dart`、`store/resource_store.dart`、`store/computed_listenable.dart` |
 | 断网 0ms 收敛与防抖 | `packages/ubaa_platform/lib/src/infrastructure/network_monitor.dart` |
 | Dart 如何调用 Bridge | `packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart`、`crates/ubaa_flutter_bridge/src/api/client.rs` |

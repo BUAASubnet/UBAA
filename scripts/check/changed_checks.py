@@ -133,7 +133,7 @@ def bridge_closure(lock_text):
 
 
 def rust_only_manifest(root, path, previous):
-    if path == 'tools/core_live/Cargo.toml':
+    if path == 'tools/core_live/Cargo.toml' or path in rust_workspace.DESKTOP_MANIFESTS:
         return True
     if path not in {'Cargo.lock', 'Cargo.toml'} or previous is None:
         return False
@@ -220,7 +220,7 @@ HIGH_RISK = (
         'bridge/live_bridge_adapter.dart', 'bridge/live_bridge_reads.dart',
         'bridge/live_bridge_dynamic_reads.dart', 'bridge/live_bridge_writes.dart',
         'bridge/live_bridge_interactive_login.dart',
-        'bridge/agenda/live_agenda_backend.dart', 'services/command/runtime.dart', 'write/',
+        'bridge/agenda/live_agenda_backend.dart', 'write/',
     )),
     *(HOST_LIB + path for path in (
         'session_bindings.dart', 'local_data.dart',
@@ -242,8 +242,9 @@ MANIFESTS = {'pubspec.yaml', 'pubspec.lock', 'Cargo.toml', 'Cargo.lock', 'rust-t
              'flutter_rust_bridge.yaml'}
 OHOS = ('apps/ubaa_ohos/', 'packages/ubaa_bindings/ohos/', 'packages/flutter_secure_storage_ohos/',
         'packages/connectivity_plus_ohos/', 'packages/package_info_plus_ohos/')
-NATIVE_RUST_CRATES = ('crates/ubaa_core/', 'crates/ubaa_ai/', 'crates/ubaa_command/', 'crates/ubaa_flutter_bridge/')
-DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, 'tools/core_live/', 'crates/ubaa_test_support/',
+NATIVE_RUST_CRATES = ('crates/ubaa_core/', 'crates/ubaa_ai/', 'crates/ubaa_flutter_bridge/')
+DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, 'crates/ubaa_command/', *rust_workspace.DESKTOP_CRATES,
+                  'tools/core_live/', 'crates/ubaa_test_support/',
                   *OHOS, *(folder + '/' for folder in PACKAGES.values()))
 SCRIPT_EXTENSIONS = {'.dart', '.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl', '.yml', '.yaml', '.json', '.txt', '.env'}
 DART_STRUCTURE_FILES = {
@@ -252,13 +253,15 @@ DART_STRUCTURE_FILES = {
     'scripts/check/structure/baseline/P3-bridge.json',
     'scripts/tests/structure/contract_shape_fixtures.py',
     'crates/ubaa_flutter_bridge/src/api/client.rs',
-    'scripts/check/structure/dart_guard.py', 'scripts/check/structure/cli_guard.py',
-    'scripts/tests/structure/dart_fixtures.py', 'scripts/tests/structure/cli_guard_fixtures.py',
+    'scripts/check/structure/dart_guard.py',
+    'scripts/tests/structure/dart_fixtures.py',
     'scripts/check/structure/ratchet.py', 'scripts/lib/source_files.py',
     *(f'scripts/check/structure/baseline/{rule}.json'
       for rule in ('A3', 'B1', 'B2', 'B2-params', 'C1-Dart-dispatch')),
 }
 RUST_STRUCTURE_FILES = {
+    'scripts/check/structure/cli_guard.py', 'scripts/tests/structure/cli_guard_fixtures.py',
+    *rust_workspace.DESKTOP_MANIFESTS, *rust_workspace.VAULT_NATIVE_INPUTS, 'scripts/lib/rust_workspace.py',
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
     'scripts/check/structure/rust_guard.py', 'scripts/check/structure/rust_source.py',
     'scripts/check/structure/ratchet.py', 'scripts/lib/source_files.py',
@@ -408,6 +411,11 @@ def maintenance_input(path):
 
 
 def risk_input(path):
+    # 桌面凭据、账号恢复及命令输入处理沿用存储和命令执行的验收范围。
+    if path.startswith(rust_workspace.DESKTOP_CRATES) and path.endswith('.rs'):
+        return not rust_test_input(path)
+    if path in rust_workspace.VAULT_NATIVE_INPUTS:
+        return True
     return ((path.startswith(HIGH_RISK) and not generated_binding_input(path))
             or feature_protocol_input(path) or platform_security_input(path))
 
@@ -426,8 +434,6 @@ def native_suites(path, host_platform):
         return set()
     filename = Path(path).name
     platforms = platform_scope(path) or {host_platform}
-    if path == APP_LIB + 'services/command/runtime.dart':
-        return {('synthetic/command/input_test.dart', platform) for platform in platforms}
     if path.startswith(SECURE_STORAGE):
         if filename.startswith('linux_'):
             platforms = {'linux'}
@@ -472,7 +478,8 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
     full = mode == 'full'
     codegen = False
     fixture_paths = {path for path in active_paths if path.startswith('fixtures/')}
-    ux_e2e = bool(fixture_paths and fixture_paths & ux_fixture_paths(root))
+    ux_e2e = bool(rust_workspace.UX_COMMAND_INPUTS.intersection(paths) or 'scripts/tests/ux_e2e.py' in paths
+                  or (fixture_paths and fixture_paths & ux_fixture_paths(root)))
     protocol = any(feature_protocol_input(path) or path.startswith(PROTOCOL) for path in active_paths)
     host_platform = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, 'linux')
     notes = set()
@@ -490,6 +497,11 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
         native_checks.update(native_suites(path, host_platform))
         if risk_input(path):
             risk_paths.add(path)
+        if path in rust_workspace.VAULT_NATIVE_INPUTS:
+            # GUI 与 Vault 共用禁弹窗实现，仍需继续选择原有平台检查。
+            rust_paths.add('crates/ubaa_vault/Cargo.toml')
+            if path.startswith('crates/'):
+                continue
         if path.startswith(OHOS) or script_input(path):
             continue
         owner = next((name for name, folder in PACKAGES.items() if path.startswith(folder + '/')), None)

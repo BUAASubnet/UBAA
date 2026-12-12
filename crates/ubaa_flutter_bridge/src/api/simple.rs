@@ -53,7 +53,7 @@ mod tests {
         assert!(stderr.contains("reason=\"timeout\""));
         assert!(stderr.contains("elapsed_ms=7"));
         assert!(stderr.contains("无法读取应用服务门控状态，本次学校请求继续"));
-        assert!(stderr.contains(r#"reason="cache_read_superseded""#));
+        assert!(!stderr.contains("cache_read_superseded"));
         for forbidden in [
             "core-secret",
             "third-party-secret",

@@ -58,6 +58,14 @@ add_subdirectory("runner")
 include(flutter/generated_plugins.cmake)
 
 
+# 独立控制台程序不链接 Flutter；安装步骤将它与图形入口放在同一目录。
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(COMMAND_OUTPUT "${CMAKE_BINARY_DIR}/command/$<CONFIG>")
+add_custom_target(ubaa_command ALL
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/../../../scripts/build/command.py"
+          windows-bundle "$<IF:$<CONFIG:Debug>,debug,release>" "${COMMAND_OUTPUT}"
+  VERBATIM)
+
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
 # run in place. This is done instead of making a separate bundle (as on Linux)
@@ -74,7 +82,7 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
-install(TARGETS ubaa_command RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+install(PROGRAMS "${COMMAND_OUTPUT}/ubaa-cli.exe" DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"

@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -6,6 +6,24 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
+
+Future<void> _version() async {
+  final cli = Platform.environment['UBAA_APP_SERVICE_TEST_CLI']!;
+  final result = await Process.run(cli, ['--version']);
+  expect(result.exitCode, 0);
+  expect(result.stdout, startsWith('ubaa-cli '));
+  expect(result.stderr, isEmpty);
+}
+
+Future<void> _verifyGate(String directory) async {
+  final worker = Platform.environment['UBAA_UX_COMMAND_WORKER']!;
+  final result = await Process.run(worker, [directory, 'auth', 'status']);
+  expect(result.exitCode, 8);
+  final output = jsonDecode(result.stdout as String) as Map;
+  expect(output['ok'], isFalse);
+  expect(output['error']['code'], 'update_required');
+  expect(output['error']['retryable'], isFalse);
+}
 
 void main() {
   final directory = Platform.environment['UBAA_CONFIG_DIR'];
@@ -38,15 +56,10 @@ void main() {
         expect(reopenedState.update, isNull);
         expect(reopenedState.announcements, isEmpty);
         expect((await command.state()).erasePending, isTrue);
-        await Future.wait([
-          gui.upload(force: true, budgetMillis: 2000),
-          uploadConfiguredCommandAppService(
-            resolveDirectory: () async => directory,
-            budget: const Duration(seconds: 2),
-            release: false,
-            readVersion: readVersion,
-          ),
-        ]);
+        // 基础模式下，命令不能绕过安装级发送间隔。GUI 仍可立即重试删除。
+        await _version();
+        expect((await gui.state()).erasePending, isTrue);
+        await gui.upload(force: true, budgetMillis: 2000);
         expect((await gui.state()).erasePending, isFalse);
         expect((await command.state()).erasePending, isFalse);
         // 只恢复 SQLite 中的同意，读取上次启动配置，不触发控制器重新拉取。
@@ -64,15 +77,6 @@ void main() {
       expect(agreed.telemetryEnabled, isTrue);
       expect((await command.state()).consent, BridgeAppServiceConsent.agreed);
       var guiState = await gui.refreshBootstrap(force: true);
-      expect(
-        await gui.enqueueCounter(
-          event: BridgeTelemetryCounter.appStarted,
-          feature: BridgeTelemetryFeature.app,
-          route: BridgeTelemetryRoute.none,
-          result: BridgeTelemetryResult.success,
-        ),
-        isTrue,
-      );
       expect(
         await gui.enqueueCounter(
           event: BridgeTelemetryCounter.featureOpened,
@@ -106,7 +110,8 @@ void main() {
         ),
         isTrue,
       );
-      await gui.upload(force: true);
+      // 首批必须由正式命令在完成标准输出后补入启动事件并实际发送。
+      await _version();
       guiState = await gui.state();
       if (guiState.update == null) {
         guiState = await gui.refreshBootstrap(force: true);
@@ -121,28 +126,8 @@ void main() {
       expect(commandState.update?.status, BridgeAppUpdateStatus.updateRequired);
       expect(commandState.update?.gateActive, isTrue);
       expect(commandState.announcements.single.id, notice.id);
-      // 隔离目录从未登录。即使门控失效，无本机会话的状态检查也不会访问学校。
-      final schoolClient = await openConfiguredCommandClient(
-        configDirectory: directory,
-        release: false,
-        readVersion: readVersion,
-      );
-      try {
-        await expectLater(
-          schoolClient.authStatus(),
-          throwsA(
-            isA<BridgeError>()
-                .having(
-                  (error) => error.code,
-                  '错误码',
-                  BridgeErrorCode.updateRequired,
-                )
-                .having((error) => error.retryable, '可重试', isFalse),
-          ),
-        );
-      } finally {
-        await schoolClient.dispose();
-      }
+      // 只有材料与学校传输使用合成装配，门控由命令本身从共享目录绑定。
+      await _verifyGate(directory);
       final afterRead = await gui.markAnnouncementRead(id: notice.id);
       expect(afterRead.announcements, isEmpty);
       expect((await command.state()).announcements, isEmpty);

@@ -13,7 +13,6 @@ import 'bhpan/models.dart';
 import 'cache.dart';
 import 'campus.dart';
 import 'cloud_print.dart';
-import 'command.dart';
 import 'finance.dart';
 import 'health_cloud.dart';
 import 'ihome.dart';
@@ -296,12 +295,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgePrintOptions options,
   });
 
-  /// # Errors
-  /// 身份凭证已消费或不属于当前认证代次时返回错误。
-  Future<String> commandLoginUsername({
-    required BridgeCommandLoginIdentity identity,
-  });
-
   /// 提交宿主已确认的签到二维码，消费准备时固定账号与路线的材料。
   ///
   /// # Errors
@@ -309,12 +302,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeSigninActionResult> commitSigninScan({
     required BridgeSigninScanPreparation preparation,
     required String qrContent,
-  });
-
-  /// # Errors
-  /// 身份凭证已消费或认证代次已变化时返回错误。
-  Future<void> consumeCommandLoginIdentity({
-    required BridgeCommandLoginIdentity identity,
   });
 
   /// 明确进入已就绪路线；Core 原子保存所需策略，保留真实认证槽位。
@@ -382,22 +369,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeRoutedExamArrangement> examArrangement({required String term});
 
   Future<BridgeRoutedTerms> examTerms();
-
-  /// 每次读取与写入直接借用当前 Core（内置 L0a/L0b/L1 自动认证）。
-  /// # Errors
-  /// 客户端已关闭、次数已用尽或命令已停止时返回错误。
-  Future<BridgeCommandAttempt> executeCommand({
-    required BridgeCommand command,
-    String? expectedIdentity,
-  });
-
-  /// 条件撤销票据只供本次显式退出，结束后恢复原固定归属。
-  /// # Errors
-  /// 计划不是退出、撤销票据不可用或客户端已关闭时返回错误。
-  Future<BridgeCommandAttempt> executeCommandLogout({
-    required BridgeCommand command,
-    required BridgeSharedAccount scope,
-  });
 
   static Future<BridgeClassroomSlidePdfReceipt> exportClassroomSlidesPdf({
     required List<String> imagePaths,
@@ -997,10 +968,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeAgendaSyncAction action,
     required BridgeAgendaTime now,
   });
-
-  /// # Errors
-  /// 本次认证没有可交付的身份凭证时返回错误。
-  Future<BridgeCommandLoginIdentity> takeCommandLoginIdentity();
 
   /// 更新当前账号指定学期的成绩变化基线（持久保存在 `user_state`）。
   ///

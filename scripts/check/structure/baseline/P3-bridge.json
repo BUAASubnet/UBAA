@@ -1180,9 +1180,6 @@
         "Future<BridgeCampusMetricsResult> campusMetrics ()",
         "Future<BridgeCgyyLockDisplay> readCgyyLockDisplay ({required BridgeCgyyLockDisplayLease lease})",
         "Future<BridgeCgyyLockDisplayLease> openCgyyLockDisplay ()",
-        "Future<BridgeCommandAttempt> executeCommand ({required BridgeCommand command, String? expectedIdentity})",
-        "Future<BridgeCommandAttempt> executeCommandLogout ({required BridgeCommand command, required BridgeSharedAccount scope})",
-        "Future<BridgeCommandLoginIdentity> takeCommandLoginIdentity ()",
         "Future<BridgeCourseHubScheduleResult> scanScheduleImport ({required String term})",
         "Future<BridgeFinanceResult> financeIncomes ()",
         "Future<BridgeGradeScoreBaseline?> readGradeScoreBaseline ({required String term, BridgeGradeBaselineDegree? degree})",
@@ -1275,7 +1272,6 @@
         "Future<List<String>> readJudgeOverrides ({required String term})",
         "Future<String> bhpanShareLink ({required String share})",
         "Future<String> bhpanSuggestName ({required String parent, required String name})",
-        "Future<String> commandLoginUsername ({required BridgeCommandLoginIdentity identity})",
         "Future<String> exportRawDiagnostics ()",
         "Future<Uint8List> cloudPrintPreview ({required String id, required int page})",
         "Future<Uint8List> cloudPrintScan ({required String id})",
@@ -1291,7 +1287,6 @@
         "Future<void> clearIbuaaTicket ()",
         "Future<void> cloudPrintScanPdfToFile ({required List<String> ids, required String outputPath})",
         "Future<void> cloudPrintScanToFile ({required String id, required String outputPath})",
-        "Future<void> consumeCommandLoginIdentity ({required BridgeCommandLoginIdentity identity})",
         "Future<void> dispose ()",
         "Future<void> finishInteractiveLoginDiagnostics ({required BridgeInteractiveLogin login, required bool accepted})",
         "Future<void> logout ()",
@@ -1558,91 +1553,6 @@
         "print",
         "copy",
         "scan"
-      ]
-    },
-    "command.dart": {
-      "abstract class BridgeCommand implements RustOpaqueInterface": [
-        "BridgeCommandRequirements requirements ()",
-        "Future<BridgeCommandInput> inputRequest ({required List<int> input, required bool eof})",
-        "Future<BridgeCommandResult> agendaOpenFailure ({required BridgeAgendaFailure failure})",
-        "Future<BridgeCommandResult> executeAgenda ({required BridgeAgendaStore agenda, required BridgeSharedAccount scope, BridgeClient? client})",
-        "Future<BridgeCommandResult> executeAgendaSync ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeSharedAccount scope, required String configDir})",
-        "Future<BridgeCommandResult> fail ({required bool authentication})",
-        "Future<BridgeCommandResult> failure ({required BridgeCommandFailure failure})",
-        "Future<BridgeCommandResult?> earlyResult ()",
-        "Future<void> prepare ({required List<int> input})",
-        "String? transferProgressLine ()",
-        "static BridgeCommand parse ({required List<String> argv, required int remainingMillis})",
-        "void cancel ()"
-      ],
-      "abstract class BridgeCommandAttempt implements RustOpaqueInterface": [
-        "BridgeCommandResult get result",
-        "set result (BridgeCommandResult result)"
-      ],
-      "abstract class BridgeCommandLoginIdentity implements RustOpaqueInterface": [],
-      "abstract class BridgeCommandResult implements RustOpaqueInterface": [
-        "Future<BridgeCommandDelivery> deliver ()",
-        "Future<BridgeCommandResult> registrationFailed ()",
-        "Future<BridgeCommandResult> registrationSucceeded ()",
-        "Future<bool> authenticationSucceeded ()"
-      ],
-      "class BridgeCommandInput": [
-        "const new ({required this.kind, required this.prompt})",
-        "final BridgeCommandInputKind kind",
-        "final String prompt"
-      ],
-      "class BridgeCommandRequirements": [
-        "const new ({required this.class_, this.auth, this.configDirectory, required this.schoolCache, required this.agendaSync, required this.hasTransfer})",
-        "final BridgeCommandAuth? auth",
-        "final BridgeCommandClass class_",
-        "final String? configDirectory",
-        "final bool agendaSync",
-        "final bool hasTransfer",
-        "final bool schoolCache"
-      ],
-      "enum BridgeCommandAuth": [
-        "login",
-        "status",
-        "logout"
-      ],
-      "enum BridgeCommandClass": [
-        "early",
-        "local",
-        "readonly",
-        "explicitAuth",
-        "schoolWrite"
-      ],
-      "enum BridgeCommandFailure": [
-        "authentication",
-        "invalidCredentials",
-        "permissionDenied",
-        "network",
-        "timeout",
-        "upstreamChanged",
-        "cancelled",
-        "materialUnavailable",
-        "storage",
-        "cacheKeyMissing",
-        "cacheMissing",
-        "cacheCorrupt",
-        "agendaCorrupt",
-        "updateRequired"
-      ],
-      "enum BridgeCommandInputKind": [
-        "ready",
-        "line",
-        "secret",
-        "body"
-      ]
-    },
-    "command/output.dart": {
-      "abstract class BridgeCommandDelivery implements RustOpaqueInterface": [
-        "Future<Uint8List?> nextStderr ()",
-        "Future<Uint8List?> nextStdout ()",
-        "Future<int> finish ()",
-        "Future<void> acknowledgeStderr ()",
-        "Future<void> acknowledgeStdout ()",
-        "Future<void> fail ()"
       ]
     },
     "finance.dart": {
@@ -3463,5 +3373,5 @@
       ]
     }
   },
-  "version": 114
+  "version": 115
 }

@@ -80,7 +80,7 @@ just release-preflight /项目绝对路径/UBAA2/dist/release/license_report
 - Rust 依赖的许可与安全公告由 `just dependency-audit`（cargo-deny）检查，发布前单独运行。
 - 源码以提交 SHA 标识，不另生成逐文件源码清单或 SBOM。
 
-产物结构检查覆盖宿主入口、Flutter 资源和 Rust 动态库，macOS 还核验实际签名权限。无签名 Debug 包和 HAP 不能证明商店签名、安装升级、设备 HUKS 或正式发布。
+产物结构检查覆盖宿主入口、桌面 Rust 命令、Flutter 资源和 Rust 动态库，macOS 还核验实际签名权限。无签名 Debug 包和 HAP 不能证明商店签名、安装升级、设备 HUKS 或正式发布。
 
 共享的日志、报告和工件不包含凭据、Cookie、Token、原始响应、完整个人资料或本机敏感路径；本地原始调试材料与 UI 媒体保存在被忽略的 `.ubaa_local/` 任务子目录。
 
@@ -148,7 +148,9 @@ iOS 合并验收、正式归档和上传使用 GitHub 的 `xcode-27` 镜像，�
 | iOS / iPadOS | App Store IPA，上传后等待 Apple 处理完成 |
 | HarmonyOS | arm64 发布 APP 包，上传后等待 AppGallery 软件包解析完成 |
 
-Linux 构建需要 `libmpv-dev` 和 `libepoxy-dev`。图形应用动态链接系统库，tar.gz 不自带这些库；在 Ubuntu 24.04 上运行需要 `libmpv2` 和 `libepoxy0`。Windows 安装器递归打包 Release 目录，其中包含播放器插件和随构建产出的 libmpv DLL。
+桌面命令随 App 一起构建，位置及系统依赖见[桌面命令构建](../development/commands.md#桌面命令构建)。macOS 的 `ubaa-cli` 与主程序架构一致，使用同一 Developer ID 先签命令，再签整个 App。不得在外层签名后替换命令。
+
+Linux 图形应用还需要 `libmpv-dev` 和 `libepoxy-dev`。图形应用动态链接系统库，tar.gz 不自带这些库；在 Ubuntu 24.04 上运行需要 `libmpv2` 和 `libepoxy0`。Windows 安装器递归打包 Release 目录，其中包含播放器插件和随构建产出的 libmpv DLL。
 
 HarmonyOS 播放器 fork 的 Git LFS 文件都是示例视频，应用构建不需要这些文件。CI 在解析依赖时跳过 LFS 下载；启用了 Git LFS 过滤器的本机可用 `GIT_LFS_SKIP_SMUDGE=1 UBAA_OHOS_NO_CODESIGN=1 just ohos-check mode=debug` 构建无签名调试 HAP。
 

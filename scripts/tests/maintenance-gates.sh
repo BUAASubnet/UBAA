@@ -115,6 +115,7 @@ pass '严格 Shell 门禁传播 ShellCheck 的真实失败'
 
 mkdir -p "$test_root/artifacts/macos.app/Contents/MacOS"
 mkdir -p "$test_root/artifacts/macos.app/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets"
+printf '%s\n' 'fixture command' >"$test_root/artifacts/macos.app/Contents/MacOS/ubaa-cli"
 printf '%s\n' 'fixture executable' >"$test_root/artifacts/macos.app/Contents/MacOS/UBAA"
 printf '%s\n' 'fixture assets' \
   >"$test_root/artifacts/macos.app/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets/AssetManifest.bin"

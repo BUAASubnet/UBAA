@@ -30,6 +30,22 @@ target 'Runner' do
   use_frameworks!
 
   flutter_install_all_macos_pods File.dirname(File.realpath(__FILE__))
+  # 在 Xcode 签署外层 App 之前嵌入同架构命令。Cargo 自行判断增量输入。
+  script_phase :name => '构建桌面命令', :execution_position => :after_compile,
+               :always_out_of_date => '1', :show_env_vars_in_log => '0',
+               :output_files => ['$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/ubaa-cli'],
+               :script => <<~'SCRIPT'
+    set -eu
+    export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+    mode=release
+    if [ "$CONFIGURATION" = Debug ]; then mode=debug; fi
+    output="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH"
+    python3 "$SRCROOT/../../../scripts/build/command.py" macos-bundle "$mode" "$output"
+    if [ "${CODE_SIGNING_ALLOWED:-}" != NO ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+      /usr/bin/codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$output/ubaa-cli"
+    fi
+  SCRIPT
+
   target 'RunnerTests' do
     inherit! :search_paths
   end
