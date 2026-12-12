@@ -1,0 +1,29 @@
+[package]
+name = "ubaa-ai"
+description = "UBAA 校园助手与用户自选模型服务"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+chrono.workspace = true
+chrono-tz.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+rig-agent = { version = "=0.47.2", default-features = false }
+rig-core = { version = "=0.47.2", default-features = false }
+rig-reqwest = { version = "=0.47.2", default-features = false, features = ["rustls"] }
+schemars = "1.2.3"
+serde.workspace = true
+ubaa-core = { path = "../ubaa_core" }
+url.workspace = true
+
+[dev-dependencies]
+rig-http = { version = "=0.47.2", features = ["test-utils"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

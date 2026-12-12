@@ -242,8 +242,8 @@ MANIFESTS = {'pubspec.yaml', 'pubspec.lock', 'Cargo.toml', 'Cargo.lock', 'rust-t
              'flutter_rust_bridge.yaml'}
 OHOS = ('apps/ubaa_ohos/', 'packages/ubaa_bindings/ohos/', 'packages/flutter_secure_storage_ohos/',
         'packages/connectivity_plus_ohos/', 'packages/package_info_plus_ohos/')
-DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', 'crates/ubaa_command/', 'tools/core_live/',
-                  'crates/ubaa_core/', 'crates/ubaa_flutter_bridge/', 'crates/ubaa_test_support/',
+NATIVE_RUST_CRATES = ('crates/ubaa_core/', 'crates/ubaa_ai/', 'crates/ubaa_command/', 'crates/ubaa_flutter_bridge/')
+DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, 'tools/core_live/', 'crates/ubaa_test_support/',
                   *OHOS, *(folder + '/' for folder in PACKAGES.values()))
 SCRIPT_EXTENSIONS = {'.dart', '.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl', '.yml', '.yaml', '.json', '.txt', '.env'}
 DART_STRUCTURE_FILES = {

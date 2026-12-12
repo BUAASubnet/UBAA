@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
-from changed_checks import (BRIDGE_SRC, CORE, NATIVE_PARTS, OHOS, PACKAGES, dependents,
+from changed_checks import (BRIDGE_SRC, CORE, NATIVE_PARTS, NATIVE_RUST_CRATES, OHOS, PACKAGES, dependents,
                             generated_binding_input, git_paths, rust_test_input)
 from plan import codegen_required
 from repo import ROOT
@@ -28,7 +28,7 @@ NATIVE_SOURCE_SUFFIXES = {'.kt', '.java', '.swift', '.m', '.mm', '.c', '.cc', '.
 
 COMMON_BUILD_INPUTS = (
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'version.toml',
-    'crates/ubaa_core/', 'crates/ubaa_command/', 'crates/ubaa_flutter_bridge/',
+    *NATIVE_RUST_CRATES,
     'packages/ubaa_bindings/flutter_rust_bridge.yaml',
     'justfile', 'scripts/lib/', 'scripts/tools/versions.env',
     '.github/actions/toolchain/', '.github/actions/versions/',

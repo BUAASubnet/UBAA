@@ -58,6 +58,14 @@ class SelectionTest(unittest.TestCase):
             'android-apk', 'ios-simulator', 'linux', 'macos', 'windows', 'ohos', 'cli', 'linux-bundle',
         ])
 
+    def test_dev单独修改AI源码选择Rust和所有原生构建(self):
+        selected = changes.select(['crates/ubaa_ai/src/lib.rs'])
+        self.assertTrue(selected['rust'])
+        self.assertFalse(selected['codegen'])
+        self.assertEqual(selected['build_targets'], changes.build_targets(None))
+        self.assertIn('ohos', selected['build_targets'])
+        self.assertEqual(changes.build_targets(['crates/ubaa_test_support/src/lib.rs']), [])
+
     def test_平台手写文件必须有构建目标(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
