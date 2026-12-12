@@ -404,3 +404,34 @@ async fn temporary_page_sends_only_ten_recent_turns() {
     }
     assert_recent(&client.requests()[11].body, 12);
 }
+
+#[test]
+fn search_returns_only_current_account_matching_conversation_ids() {
+    let root = test_temp_dir("ubaa_ai_search").unwrap();
+    let history = History::open(&root, ALIAS).unwrap();
+    let id = history.create("one", "合成标题").unwrap();
+    history
+        .append(&id, "one", 0, "Dart École 进度 50%_", "课程安排", 1)
+        .unwrap();
+    history
+        .append(&id, "one", 1, "另一条课程安排", "进度已更新", 1)
+        .unwrap();
+    let other = history.create("one", "课程安排").unwrap();
+    history
+        .append(&other, "one", 0, "50分", "不匹配", 1)
+        .unwrap();
+    for query in ["  dart ", "école", "课程安排", "50%_"] {
+        assert_eq!(
+            history.search_messages(query).unwrap(),
+            std::slice::from_ref(&id)
+        );
+    }
+    let empty = Vec::<String>::new();
+    for query in [" ", "合成标题", "' OR 1=1"] {
+        assert_eq!(history.search_messages(query).unwrap(), empty);
+    }
+    let second = History::open(&root, OTHER).unwrap();
+    assert_eq!(second.search_messages("进度").unwrap(), empty);
+    history.delete(&id).unwrap();
+    assert_eq!(history.search_messages("进度").unwrap(), empty);
+}

@@ -12,8 +12,8 @@ import '../session/account_lifecycle.dart' show captureNativeAccount;
 import '../store/resource_store.dart';
 import 'assistant_agenda_host.dart';
 import 'assistant_campus.dart';
+import 'assistant_memories.dart';
 
-part 'assistant_memories.dart';
 part 'assistant_agenda.dart';
 part 'assistant_recording.dart';
 part 'assistant_sync.dart';
@@ -48,7 +48,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     this.openSync = BridgeAiSync.open,
     this.open = _openTurn,
     this.openHistory = BridgeAiHistory.open,
-    this.openMemories = _openMemories,
+    this.openMemories = openAccountMemories,
     this.temporary = BridgeAiConversation.temporary,
   });
   final String configDir;
@@ -73,7 +73,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   })
   openMemories;
   @override
-  late final AiMemoryService memories = _AccountMemories(this);
+  late final AccountMemories memories = AccountMemories(withMemories);
 
   final Future<BridgeAiHistory> Function({
     required String configDir,
@@ -285,6 +285,10 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   });
 
   @override
+  Future<List<String>> searchMessages(String query) =>
+      _saved((db) => db.searchMessages(query: query));
+
+  @override
   Future<void> renameConversation(String id, String title) =>
       _saved((db) => db.rename(id: id, title: title));
 
@@ -429,7 +433,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
         (tools.recall != null ||
             prompt.contains('记') ||
             prompt.contains('忘'))) {
-      await _bindMemory(turn, tools, valid, current);
+      await memories.bind(turn, tools, valid, current);
     }
   }
 

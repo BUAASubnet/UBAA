@@ -68,8 +68,9 @@ Future<int> decideMemory(
   BuildContext context,
   ValueListenable<int> generation,
   AiService service,
-  AiMemoryRequest request,
-) async {
+  AiMemoryRequest request, {
+  CourseHubSnapshot Function()? courseHub,
+}) async {
   if (request.action == AiMemoryAction.show) {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -77,6 +78,7 @@ Future<int> decideMemory(
           generation: generation,
           child: AiMemoriesPage(
             service: service.memories,
+            courseHub: courseHub,
             generation: generation,
           ),
         ),

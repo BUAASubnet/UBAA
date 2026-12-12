@@ -75,6 +75,11 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// 对话已删除或标题保存失败。
   Future<void> rename({required String id, required String title});
 
+  /// 搜索本账号的普通对话正文，不跨桥传递问答。
+  /// # Errors
+  /// 本机历史数据库不可用。
+  Future<List<String>> searchMessages({required String query});
+
   /// # Errors
   /// 本机历史不可用。
   Future<bool> syncEnabled();

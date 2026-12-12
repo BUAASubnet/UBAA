@@ -76,8 +76,22 @@ class _Service implements AiService {
     return id;
   }
 
+  int messageReads = 0;
+  final searchTerms = <String>[];
+  Completer<List<String>>? searching;
+  @override
+  Future<List<String>> searchMessages(String query) async {
+    searchTerms.add(query);
+    if (searching case final pending?) return pending.future;
+    return [
+      for (final e in records.entries)
+        if (e.value.any((m) => m.text.toLowerCase().contains(query))) e.key,
+    ];
+  }
+
   @override
   Future<AiPreview> messages(String id) async {
+    messageReads++;
     if (messagesError case final error?) throw error;
     return (
       revision: revision,

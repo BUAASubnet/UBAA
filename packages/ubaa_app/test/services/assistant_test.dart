@@ -26,6 +26,15 @@ class _Page implements BridgeAiConversation {
 }
 
 class _History implements BridgeAiHistory {
+  final searches = <String>[];
+  @override
+  Future<List<String>> searchMessages({required String query}) async {
+    searches.add(query);
+    reading.complete();
+    await delayRead?.future;
+    return ['local-id'];
+  }
+
   int clears = 0;
   final authorized = <(String, String)>[];
   final receivers = <(String, String)>[];
@@ -86,6 +95,18 @@ class _History implements BridgeAiHistory {
 }
 
 class _Memories implements BridgeAiMemories {
+  BridgeAiMemoryStudy? study;
+  @override
+  Future<void> save({
+    String? id,
+    required BridgeAiMemoryKind kind,
+    required String topic,
+    required String text,
+    BridgeAiMemoryStudy? study,
+  }) async {
+    this.study = study;
+  }
+
   bool enabled = true;
   int clears = 0;
   @override
@@ -108,12 +129,15 @@ class _Memories implements BridgeAiMemories {
   Future<BridgeAiMemorySnapshot> snapshot() async {
     reading.complete();
     await pending?.future;
-    return const BridgeAiMemorySnapshot(
+    return BridgeAiMemorySnapshot(
       enabled: false,
       items: [
         BridgeAiMemory(
           id: 'one',
-          kind: BridgeAiMemoryKind.preference,
+          kind: study == null
+              ? BridgeAiMemoryKind.preference
+              : BridgeAiMemoryKind.goal,
+          study: study,
           topic: '回答',
           text: '尽量简短',
           inferred: false,
@@ -245,6 +269,39 @@ void main() {
       accounts.materials,
     ).retain('another-fixture', retainSession: true);
   }
+
+  test('只交付本账号搜索命中的 ID，切号丢弃在途结果', () async {
+    history.delayRead = Completer<void>();
+    final pending = service.searchMessages('预习');
+    await history.reading.future;
+    await switchOwner();
+    history.delayRead!.complete();
+    await expectLater(pending, throwsA(isA<AiException>()));
+    expect(history.searches, ['预习']);
+    expect(requests, 0);
+  });
+
+  test('目标学习字段按类型往返，旧记忆未设置的字段保持为空', () async {
+    await service.memories.save(
+      kind: AiMemoryKind.goal,
+      topic: '高数',
+      text: '原文',
+      study: const AiMemoryStudy(
+        dueDate: '2028-03-05',
+        progress: 60,
+        status: AiGoalStatus.paused,
+        followUp: true,
+      ),
+    );
+    expect(memories.study?.status, BridgeAiGoalStatus.paused);
+    final study = (await service.memories.read()).items.single.study!;
+    expect(study.progress, 60);
+    expect(study.status, AiGoalStatus.paused);
+    expect(study.dueDate, '2028-03-05');
+    expect(study.followUp, isTrue);
+    expect(study.course, isNull);
+    expect(requests, 0);
+  });
 
   test('清除本机 AI 数据停止请求、关闭记忆并清空内容，不动账号与其他密钥', () async {
     final account = (await accounts.read())!.account!;

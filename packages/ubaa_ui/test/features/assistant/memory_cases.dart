@@ -22,6 +22,7 @@ class _Memories implements AiMemoryService {
     required AiMemoryKind kind,
     required String topic,
     required String text,
+    AiMemoryStudy? study,
   }) async {
     items.removeWhere((e) => e.id == id);
     items.add(
@@ -32,6 +33,7 @@ class _Memories implements AiMemoryService {
         text: text,
         updatedAt: DateTime(2026),
         inferred: false,
+        study: study,
       ),
     );
   }

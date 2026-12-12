@@ -8,6 +8,7 @@ import 'package:ubaa_ui/src/theme.dart';
 
 part 'memory_cases.dart';
 part 'sync_cases.dart';
+part 'study_cases.dart';
 
 const _first = AiModelProfile(
   id: 'one',
@@ -90,6 +91,9 @@ class _Service implements AiService {
     required String serviceId,
   }) => throw UnimplementedError();
   @override
+  Future<List<String>> searchMessages(String query) =>
+      throw UnimplementedError();
+  @override
   Future<AiPreview> messages(String id) => throw UnimplementedError();
   @override
   Future<void> renameConversation(String id, String title) =>
@@ -145,6 +149,7 @@ Future<void> _fill(WidgetTester tester, String label, String value) async {
 
 void main() {
   _memoryTests();
+  _studyTests();
   _syncTests();
   testWidgets('启用前说明同步范围，取消不访问云盘', (tester) async {
     final service = _Service();
@@ -152,6 +157,7 @@ void main() {
     await _tap(tester, find.text('助手加密同步'));
     await _tap(tester, find.text('启用同步'));
     expect(find.textContaining('临时对话'), findsWidgets);
+    expect(find.textContaining('目标进度'), findsOneWidget);
     await _tap(tester, find.text('取消'));
     expect(find.text('手动同步'), findsNothing);
     expect(service.sync.actions, isEmpty);

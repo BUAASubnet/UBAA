@@ -611,6 +611,7 @@
         "BridgeAiConversation conversation ({required String service, required String id})",
         "Future<BridgeAiPreview> messages ({required String id})",
         "Future<List<BridgeAiSummary>> list ()",
+        "Future<List<String>> searchMessages ({required String query})",
         "Future<String> create ({required String service, required String title})",
         "Future<bool> syncEnabled ()",
         "Future<void> authorize ({required String id, required String service, required PlatformInt64 revision})",
@@ -644,13 +645,14 @@
         "Future<void> clear ()",
         "Future<void> clearLocalData ()",
         "Future<void> delete ({required String id})",
-        "Future<void> save ({String? id, required BridgeAiMemoryKind kind, required String topic, required String text})",
+        "Future<void> save ({String? id, required BridgeAiMemoryKind kind, required String topic, required String text, BridgeAiMemoryStudy? study})",
         "Future<void> setEnabled ({required bool enabled})",
         "static Future<BridgeAiMemories> open ({required BridgeAiHistory history, required BridgeSharedAccount scope, required List<int> accountKey})"
       ],
       "class BridgeAiMemory": [
-        "const new ({required this.id, required this.kind, required this.topic, required this.text, required this.inferred, required this.updatedAtMs})",
+        "const new ({required this.id, required this.kind, required this.topic, required this.text, required this.inferred, this.study, required this.updatedAtMs})",
         "final BridgeAiMemoryKind kind",
+        "final BridgeAiMemoryStudy? study",
         "final PlatformInt64 updatedAtMs",
         "final String id",
         "final String text",
@@ -670,10 +672,25 @@
         "final List<BridgeAiMemory> items",
         "final bool enabled"
       ],
+      "class BridgeAiMemoryStudy": [
+        "const new ({this.dueDate, this.progress, this.status, required this.followUp, this.course, this.term, required this.favorite})",
+        "final BridgeAiGoalStatus? status",
+        "final String? course",
+        "final String? dueDate",
+        "final String? term",
+        "final bool favorite",
+        "final bool followUp",
+        "final int? progress"
+      ],
       "class BridgeAiRecall": [
         "const new ({required this.kind, required this.topic})",
         "final BridgeAiMemoryKind kind",
         "final String topic"
+      ],
+      "enum BridgeAiGoalStatus": [
+        "active",
+        "paused",
+        "completed"
       ],
       "enum BridgeAiMemoryAction": [
         "confirm",
@@ -3504,5 +3521,5 @@
       ]
     }
   },
-  "version": 117
+  "version": 118
 }

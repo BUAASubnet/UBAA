@@ -3,7 +3,9 @@ use super::{
     BridgeAiError, BridgeSharedAccount,
     history::{BridgeAiHistory, task},
 };
-use ubaa_ai::{AiError, MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
+use ubaa_ai::{
+    AiError, GoalStatus, MemoryKind, MemorySource, MemoryStudy, PersonalMemories, PersonalMemory,
+};
 use ubaa_core::facade::SharedAccountGuard;
 use zeroize::Zeroizing;
 
@@ -24,12 +26,66 @@ impl From<BridgeAiMemoryKind> for MemoryKind {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum BridgeAiGoalStatus {
+    Active,
+    Paused,
+    Completed,
+}
+
+pub struct BridgeAiMemoryStudy {
+    pub due_date: Option<String>,
+    pub progress: Option<u8>,
+    pub status: Option<BridgeAiGoalStatus>,
+    pub follow_up: bool,
+    pub course: Option<String>,
+    pub term: Option<String>,
+    pub favorite: bool,
+}
+
+impl From<BridgeAiMemoryStudy> for MemoryStudy {
+    fn from(value: BridgeAiMemoryStudy) -> Self {
+        Self {
+            due_date: value.due_date,
+            progress: value.progress,
+            status: value.status.map(|status| match status {
+                BridgeAiGoalStatus::Active => GoalStatus::Active,
+                BridgeAiGoalStatus::Paused => GoalStatus::Paused,
+                BridgeAiGoalStatus::Completed => GoalStatus::Completed,
+            }),
+            follow_up: value.follow_up,
+            course: value.course,
+            term: value.term,
+            favorite: value.favorite,
+        }
+    }
+}
+
+impl From<MemoryStudy> for BridgeAiMemoryStudy {
+    fn from(value: MemoryStudy) -> Self {
+        Self {
+            due_date: value.due_date,
+            progress: value.progress,
+            status: value.status.map(|status| match status {
+                GoalStatus::Active => BridgeAiGoalStatus::Active,
+                GoalStatus::Paused => BridgeAiGoalStatus::Paused,
+                GoalStatus::Completed => BridgeAiGoalStatus::Completed,
+            }),
+            follow_up: value.follow_up,
+            course: value.course,
+            term: value.term,
+            favorite: value.favorite,
+        }
+    }
+}
+
 pub struct BridgeAiMemory {
     pub id: String,
     pub kind: BridgeAiMemoryKind,
     pub topic: String,
     pub text: String,
     pub inferred: bool,
+    pub study: Option<BridgeAiMemoryStudy>,
     pub updated_at_ms: i64,
 }
 
@@ -40,6 +96,7 @@ impl From<PersonalMemory> for BridgeAiMemory {
             kind: item.kind.into(),
             topic: item.topic,
             text: item.text,
+            study: item.study.map(Into::into),
             inferred: matches!(item.source, MemorySource::Inferred { .. }),
             updated_at_ms: item.updated_at_ms,
         }
@@ -127,18 +184,19 @@ impl BridgeAiMemories {
         kind: BridgeAiMemoryKind,
         topic: String,
         text: String,
+        study: Option<BridgeAiMemoryStudy>,
     ) -> Result<(), BridgeAiError> {
-        self.access(move |store| match id {
-            Some(id) => store.update_memory(
-                &id,
-                kind.into(),
-                &topic,
-                &text,
-                MemorySource::ExplicitRequest,
-            ),
-            None => store
-                .add_memory(kind.into(), &topic, &text, MemorySource::ExplicitRequest)
-                .map(drop),
+        self.access(move |store| {
+            store
+                .save_memory(
+                    id.as_deref(),
+                    kind.into(),
+                    &topic,
+                    &text,
+                    MemorySource::ExplicitRequest,
+                    study.map(Into::into),
+                )
+                .map(drop)
         })
         .await
     }
@@ -281,5 +339,93 @@ impl From<MemoryKind> for BridgeAiMemoryKind {
             MemoryKind::Goal => BridgeAiMemoryKind::Goal,
             MemoryKind::LearningExperience => BridgeAiMemoryKind::LearningExperience,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[tokio::test]
+    async fn edit_and_restore_study_through_account_bound_handle() {
+        let root = ubaa_test_support::test_temp_dir("bridge_ai_study").unwrap();
+        for (name, value) in [
+            ("materials.lock", ""),
+            ("transaction.v1", "UBAA1:C"),
+            ("account-generation.v1", "UBAA1:1"),
+        ] {
+            fs::write(root.join(name), value).unwrap();
+        }
+        let dir = root.to_string_lossy().into_owned();
+        let scope = BridgeSharedAccount::capture(dir.clone(), 1, false).unwrap();
+        let history = BridgeAiHistory::open(dir, "a".repeat(32)).await.unwrap();
+        let memories = BridgeAiMemories::open(&history, &scope, vec![7; 32])
+            .await
+            .unwrap();
+        memories.set_enabled(true).await.unwrap();
+        memories
+            .save(
+                None,
+                BridgeAiMemoryKind::LearningExperience,
+                "极限".into(),
+                "复习笔记".into(),
+                Some(BridgeAiMemoryStudy {
+                    due_date: None,
+                    progress: None,
+                    status: None,
+                    follow_up: false,
+                    course: Some("微积分".into()),
+                    term: Some("春季".into()),
+                    favorite: true,
+                }),
+            )
+            .await
+            .unwrap();
+        let old = memories.snapshot().await.unwrap().items.pop().unwrap();
+        memories
+            .save(
+                Some(old.id.clone()),
+                BridgeAiMemoryKind::Goal,
+                "练习".into(),
+                "练习题".into(),
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(memories.snapshot().await.unwrap().items[0].study.is_none());
+        memories
+            .save(
+                Some(old.id.clone()),
+                old.kind,
+                old.topic,
+                old.text,
+                old.study,
+            )
+            .await
+            .unwrap();
+        let reopened = BridgeAiMemories::open(&history, &scope, vec![7; 32])
+            .await
+            .unwrap();
+        let mut snapshot = reopened.snapshot().await.unwrap();
+        assert_eq!(snapshot.items.len(), 1);
+        let item = snapshot.items.pop().unwrap();
+        assert_eq!(item.id, old.id);
+        let study = item.study.unwrap();
+        assert!(study.favorite);
+        assert_eq!(study.course.as_deref(), Some("微积分"));
+        assert_eq!(study.term.as_deref(), Some("春季"));
+        assert_eq!(
+            history.search_messages("复习笔记".into()).await.unwrap(),
+            Vec::<String>::new()
+        );
+        fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+        assert!(reopened.snapshot().await.is_err());
+        assert!(
+            memories
+                .save(Some(item.id), item.kind, item.topic, item.text, Some(study))
+                .await
+                .is_err()
+        );
     }
 }

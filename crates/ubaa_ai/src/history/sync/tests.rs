@@ -582,3 +582,4 @@ async fn clear_does_not_claim_success_or_recycle_a_concurrent_device_upload() {
 }
 
 mod lifecycle;
+mod study;

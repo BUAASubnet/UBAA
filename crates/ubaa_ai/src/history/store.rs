@@ -49,6 +49,13 @@ pub(super) fn open(path: &Path, alias: &str) -> Result<Connection, AiError> {
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
+    // SQLite 内置 lower 只处理 ASCII。沿用标题筛选的 Unicode 大小写语义。
+    conn.create_scalar_function(
+        "history_lower",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(ctx.get_raw(0).as_str()?.to_lowercase()),
+    )?;
     conn.execute_batch(
         "PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;",
     )?;

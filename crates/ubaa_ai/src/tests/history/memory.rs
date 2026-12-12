@@ -355,3 +355,168 @@ fn derived_memory_key_is_distinct_from_the_cache_key_and_bound_to_alias() {
         .unwrap();
     assert!(matches!(other.list_memories(), Err(AiError::History)));
 }
+
+#[test]
+fn study_fields_round_trip_in_encrypted_labels_without_changing_recall() {
+    use crate::{GoalStatus, MemoryStudy};
+    let root = test_temp_dir("ubaa_ai_study").unwrap();
+    let memory = memories(&root, ALIAS);
+    memory.set_memory_enabled(true).unwrap();
+    let goal = MemoryStudy {
+        due_date: Some("2031-11-19".into()),
+        progress: Some(35),
+        status: Some(GoalStatus::Active),
+        follow_up: true,
+        ..MemoryStudy::default()
+    };
+    let experience = MemoryStudy {
+        course: Some("合成计算方法".into()),
+        term: Some("合成学期".into()),
+        favorite: true,
+        ..MemoryStudy::default()
+    };
+    let legacy = memory
+        .add_memory(MemoryKind::Goal, "旧目标", "原内容", REQUEST)
+        .unwrap();
+    assert!(memory.list_memories().unwrap()[0].study.is_none());
+    memory
+        .save_memory(
+            Some(&legacy),
+            MemoryKind::Goal,
+            "旧目标",
+            "原内容",
+            REQUEST,
+            Some(goal.clone()),
+        )
+        .unwrap();
+    let id = memory
+        .save_memory(
+            None,
+            MemoryKind::LearningExperience,
+            "求导",
+            "笔记",
+            REQUEST,
+            Some(experience.clone()),
+        )
+        .unwrap();
+    drop(memory);
+    let memory = memories(&root, ALIAS);
+    let items = memory.list_memories().unwrap();
+    assert!(
+        items
+            .iter()
+            .any(|m| m.id == legacy && m.study.as_ref() == Some(&goal))
+    );
+    assert!(
+        items
+            .iter()
+            .any(|m| m.id == id && m.study.as_ref() == Some(&experience))
+    );
+    assert_eq!(
+        memory
+            .recall_memories(MemoryKind::Goal, "旧目标", 1)
+            .unwrap(),
+        ["原内容"]
+    );
+    let bytes = std::fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    for label in ["合成计算方法", "合成学期", "2031-11-19"] {
+        assert!(!bytes.windows(label.len()).any(|w| w == label.as_bytes()));
+    }
+}
+
+#[test]
+fn invalid_study_updates_leave_original_contents_untouched() {
+    use crate::MemoryStudy;
+    let root = test_temp_dir("ubaa_ai_study_invalid").unwrap();
+    let memory = memories(&root, ALIAS);
+    memory.set_memory_enabled(true).unwrap();
+    let legacy = memory
+        .add_memory(MemoryKind::Goal, "旧目标", "原内容", REQUEST)
+        .unwrap();
+    let goal = MemoryStudy::default();
+    let experience = MemoryStudy {
+        favorite: true,
+        ..MemoryStudy::default()
+    };
+    for invalid in [
+        MemoryStudy {
+            progress: Some(101),
+            ..goal.clone()
+        },
+        MemoryStudy {
+            due_date: Some("2031-02-29".into()),
+            ..goal.clone()
+        },
+        experience,
+    ] {
+        assert!(
+            memory
+                .save_memory(
+                    Some(&legacy),
+                    MemoryKind::Goal,
+                    "旧目标",
+                    "不可覆盖",
+                    REQUEST,
+                    Some(invalid)
+                )
+                .is_err()
+        );
+    }
+    memory.set_memory_enabled(false).unwrap();
+    assert!(
+        memory
+            .save_memory(
+                Some(&legacy),
+                MemoryKind::Goal,
+                "旧目标",
+                "不可覆盖",
+                REQUEST,
+                Some(goal)
+            )
+            .is_err()
+    );
+    assert!(
+        memory
+            .list_memories()
+            .unwrap()
+            .iter()
+            .any(|m| m.id == legacy && m.text == "原内容")
+    );
+}
+
+#[test]
+fn text_only_edits_preserve_study_but_full_edits_can_remove_it() {
+    let root = test_temp_dir("ubaa_ai_study_edit").unwrap();
+    let memory = memories(&root, ALIAS);
+    memory.set_memory_enabled(true).unwrap();
+    let kind = MemoryKind::LearningExperience;
+    let study = crate::MemoryStudy {
+        term: Some("秋季".into()),
+        course: Some("线性代数".into()),
+        favorite: true,
+        ..crate::MemoryStudy::default()
+    };
+    let id = memory
+        .save_memory(None, kind, "矩阵", "初稿", REQUEST, Some(study.clone()))
+        .unwrap();
+    memory
+        .update_memory(&id, kind, "矩阵", "补充例题", REQUEST)
+        .unwrap();
+    assert!(memory.list_memories().unwrap()[0].study == Some(study));
+    memory
+        .save_memory(Some(&id), kind, "矩阵", "补充例题", REQUEST, None)
+        .unwrap();
+    assert!(memory.list_memories().unwrap()[0].study.is_none());
+    assert!(
+        memory
+            .save_memory(
+                Some(&id),
+                kind,
+                "矩阵",
+                "伪造来源",
+                MemorySource::Synced,
+                None
+            )
+            .is_err()
+    );
+}

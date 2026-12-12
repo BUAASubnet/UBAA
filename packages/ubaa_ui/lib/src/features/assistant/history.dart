@@ -54,29 +54,21 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
 
   String get _query => _search.text.trim().toLowerCase();
 
-  // 只在用户提交搜索后逐条读取本机消息。换词、离页或删除时停止，不缓存问答副本。
+  // 提交后仅接收匹配的会话 ID。换词、离页或删除时丢弃旧结果。
   Future<void> _searchMessages() async {
     final query = _query;
     if (query.isEmpty || _busy || _searching) return;
     final id = ++_searchId;
     final service = widget.service;
     bool current() => mounted && id == _searchId && widget.service == service;
-    final hits = <String>{};
     setState(() {
+      _hits = null;
       _searching = true;
       _searchError = null;
     });
     try {
-      for (final item in _items!) {
-        if (!current()) return;
-        if (item.title.toLowerCase().contains(query)) continue;
-        final preview = await service.messages(item.id);
-        if (!current()) return;
-        if (preview.messages.any((m) => m.text.toLowerCase().contains(query))) {
-          hits.add(item.id);
-        }
-      }
-      if (current()) _hits = hits;
+      final ids = await service.searchMessages(query);
+      if (current()) _hits = ids.toSet();
     } on Object {
       if (current()) _searchError = '未能搜索全部消息，当前仅显示标题匹配项。';
     } finally {

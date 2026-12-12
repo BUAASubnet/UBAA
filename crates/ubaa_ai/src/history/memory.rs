@@ -36,6 +36,50 @@ pub enum MemorySource {
     Synced,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GoalStatus {
+    Active,
+    Paused,
+    Completed,
+}
+
+/// 与主题一起加密，模型按主题召回时仍只返回正文。日期为校园日历日期。
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MemoryStudy {
+    pub due_date: Option<String>,
+    pub progress: Option<u8>,
+    pub status: Option<GoalStatus>,
+    pub follow_up: bool,
+    pub course: Option<String>,
+    pub term: Option<String>,
+    pub favorite: bool,
+}
+
+impl MemoryStudy {
+    pub(super) fn valid_for(&self, kind: MemoryKind) -> bool {
+        match kind {
+            MemoryKind::Preference => false,
+            MemoryKind::Goal => {
+                self.course.is_none()
+                    && self.term.is_none()
+                    && !self.favorite
+                    && self.progress.is_none_or(|value| value <= 100)
+                    && self.due_date.as_deref().is_none_or(|raw| {
+                        raw.parse::<chrono::NaiveDate>()
+                            .is_ok_and(|day| day.to_string() == raw)
+                    })
+            }
+            MemoryKind::LearningExperience => {
+                self.due_date.is_none()
+                    && self.progress.is_none()
+                    && self.status.is_none()
+                    && !self.follow_up
+            }
+        }
+    }
+}
+
 /// 本地管理所需的完整记录。
 #[derive(Clone, PartialEq, Eq)]
 pub struct PersonalMemory {
@@ -44,7 +88,13 @@ pub struct PersonalMemory {
     pub topic: String,
     pub text: String,
     pub source: MemorySource,
+    pub study: Option<MemoryStudy>,
     pub updated_at_ms: i64,
+}
+
+enum StudyEdit {
+    Keep,
+    Replace(Option<MemoryStudy>),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -52,6 +102,8 @@ struct Labels {
     kind: MemoryKind,
     topic: String,
     source: MemorySource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    study: Option<MemoryStudy>,
 }
 
 fn enabled(conn: &Connection) -> Result<bool, AiError> {
@@ -149,10 +201,10 @@ impl PersonalMemories {
         text: &str,
         source: MemorySource,
     ) -> Result<String, AiError> {
-        self.write_memory(None, kind, topic, text, source)
+        self.save_memory(None, kind, topic, text, source, None)
     }
 
-    /// 替换指定记忆的类别、主题和正文，不重建已删除的记录。
+    /// 修改类别、主题和正文。类别不变时保留学习信息，不重建已删除的记录。
     ///
     /// # Errors
     /// 保存条件同 [`Self::add_memory`]，找不到记录时返回 `AiError::History`。
@@ -164,8 +216,31 @@ impl PersonalMemories {
         text: &str,
         source: MemorySource,
     ) -> Result<(), AiError> {
-        self.write_memory(Some(id), kind, topic, text, source)
+        self.write_memory(Some(id), kind, topic, text, source, StudyEdit::Keep)
             .map(|_| ())
+    }
+
+    /// 新增或更新一条完整记忆。更新必须指向仍存在的记录，传入 `None` 可移除学习信息。
+    ///
+    /// # Errors
+    /// 保存条件同 [`Self::add_memory`]，学习信息须与记忆类别匹配。
+    pub fn save_memory(
+        &self,
+        existing: Option<&str>,
+        kind: MemoryKind,
+        topic: &str,
+        text: &str,
+        source: MemorySource,
+        study: Option<MemoryStudy>,
+    ) -> Result<String, AiError> {
+        self.write_memory(
+            existing,
+            kind,
+            topic,
+            text,
+            source,
+            StudyEdit::Replace(study),
+        )
     }
 
     fn write_memory(
@@ -175,6 +250,7 @@ impl PersonalMemories {
         topic: &str,
         text: &str,
         source: MemorySource,
+        edit: StudyEdit,
     ) -> Result<String, AiError> {
         let topic = topic.trim();
         let text = text.trim();
@@ -194,7 +270,22 @@ impl PersonalMemories {
             return Err(AiError::Configuration);
         }
         let id = existing.map_or_else(|| Uuid::new_v4().simple().to_string(), str::to_owned);
-        let (sealed, body) = self.seal_record(&id, kind, topic, text, source)?;
+        let study = match edit {
+            StudyEdit::Replace(study) => study,
+            StudyEdit::Keep => {
+                let sealed: Vec<u8> = tx.query_row(
+                    "SELECT labels FROM personal_memories WHERE id=?1",
+                    [&id],
+                    |row| row.get(0),
+                )?;
+                let old = self.open_labels(&id, &sealed)?;
+                if old.kind == kind { old.study } else { None }
+            }
+        };
+        if study.as_ref().is_some_and(|s| !s.valid_for(kind)) {
+            return Err(AiError::Configuration);
+        }
+        let (sealed, body) = self.seal_record(&id, kind, topic, text, source, study)?;
         let sql = if existing.is_some() {
             "UPDATE personal_memories SET updated=?2,labels=?3,body=?4 WHERE id=?1"
         } else {
@@ -211,6 +302,11 @@ impl PersonalMemories {
         Ok(id)
     }
 
+    fn open_labels(&self, id: &str, sealed: &[u8]) -> Result<Labels, AiError> {
+        let bytes = self.cipher.open(id.as_bytes(), sealed)?;
+        serde_json::from_slice(&bytes).map_err(|_| AiError::History)
+    }
+
     pub(super) fn seal_record(
         &self,
         id: &str,
@@ -218,11 +314,13 @@ impl PersonalMemories {
         topic: &str,
         text: &str,
         source: MemorySource,
+        study: Option<MemoryStudy>,
     ) -> Result<(Vec<u8>, Vec<u8>), AiError> {
         let labels = Labels {
             kind,
             topic: topic.to_owned(),
             source,
+            study,
         };
         let bytes = Zeroizing::new(serde_json::to_vec(&labels).map_err(|_| AiError::History)?);
         let sealed = self.cipher.seal(id.as_bytes(), &bytes)?;
@@ -287,8 +385,7 @@ impl PersonalMemories {
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
             let sealed: Vec<u8> = row.get(2)?;
-            let bytes = self.cipher.open(id.as_bytes(), &sealed)?;
-            let labels: Labels = serde_json::from_slice(&bytes).map_err(|_| AiError::History)?;
+            let labels = self.open_labels(&id, &sealed)?;
             if filter.is_some_and(|(kind, topic)| kind != labels.kind || topic != labels.topic) {
                 continue;
             }
@@ -298,6 +395,7 @@ impl PersonalMemories {
                 kind: labels.kind,
                 topic: labels.topic,
                 source: labels.source,
+                study: labels.study,
                 text: std::str::from_utf8(&body)
                     .map_err(|_| AiError::History)?
                     .to_owned(),

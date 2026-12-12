@@ -137,6 +137,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         : AssistantEntry(
             key: ObjectKey(assistant),
             service: assistant,
+            courseHub: () => _bindings.courseHub.value,
             child: shell,
           );
   }

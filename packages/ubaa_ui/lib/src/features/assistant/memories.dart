@@ -10,14 +10,17 @@ import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
 import 'memory_editor.dart';
+import 'study.dart';
 
 class AiMemoriesPage extends StatefulWidget {
   const AiMemoriesPage({
     required this.service,
+    this.courseHub,
     required this.generation,
     super.key,
   });
   final AiMemoryService service;
+  final CourseHubSnapshot Function()? courseHub;
   final ValueListenable<int> generation;
   @override
   State<AiMemoriesPage> createState() => _AiMemoriesPageState();
@@ -161,6 +164,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                           kind: old.kind,
                           topic: old.topic,
                           text: old.text,
+                          study: old.study,
                         );
                         _undoable = null;
                       }, '已恢复记忆'),
@@ -174,7 +178,11 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
       context,
       builder: (_) => UiScopeBoundary(
         generation: widget.generation,
-        child: AiMemoryEditor(service: widget.service, item: item),
+        child: AiMemoryEditor(
+          service: widget.service,
+          item: item,
+          courseHub: widget.courseHub,
+        ),
       ),
     );
     if (_current && saved == true) {
@@ -250,6 +258,17 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     );
   }
 
+  void _review(List<AiMemory> notes) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => UiScopeBoundary(
+          generation: widget.generation,
+          child: StudyReviewPage(notes: notes),
+        ),
+      ),
+    );
+  }
+
   Widget _list(AiMemorySnapshot data) {
     final query = _search.text.trim().toLowerCase();
     final items = query.isEmpty
@@ -259,9 +278,13 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                 (item) =>
                     item.kind.label.contains(query) ||
                     item.topic.toLowerCase().contains(query) ||
+                    item.studyLabel.toLowerCase().contains(query) ||
                     item.text.toLowerCase().contains(query),
               )
               .toList();
+    final notes = items
+        .where((item) => item.kind == AiMemoryKind.learningExperience)
+        .toList();
     return ListView(
       padding: EdgeInsets.all(
         UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
@@ -294,9 +317,19 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
         if (_showSearch)
           UiSearchField(
             controller: _search,
-            hintText: '搜索类别、主题或内容',
+            hintText: '搜索主题、内容、课程或学期',
             onChanged: (_) => setState(() {}),
           ),
+        if (data.enabled && notes.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _busy ? null : () => _review(notes),
+              icon: const Icon(Icons.style_outlined),
+              label: const Text('跨课程复习'),
+            ),
+          ),
+        if (data.enabled) ?goalReminder(items, _busy ? null : _edit),
         if (_undoable case final undo?)
           _undo(undo.item, deleted: undo.deleted, enabled: data.enabled),
         if (_busy) const LinearProgressIndicator(),
@@ -328,7 +361,15 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                   ),
                 ),
               ),
-              if (enabled)
+              if (enabled && item.kind == AiMemoryKind.goal)
+                Tooltip(
+                  message: '编辑记忆',
+                  child: TextButton(
+                    onPressed: _busy ? null : () => _edit(item),
+                    child: const Text('跟进目标'),
+                  ),
+                )
+              else if (enabled)
                 IconButton(
                   tooltip: '编辑记忆',
                   onPressed: _busy ? null : () => _edit(item),
@@ -341,6 +382,14 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
               ),
             ],
           ),
+          if (item.studyLabel.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                item.studyLabel,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           Text(item.topic, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 6),
           Text(item.text),

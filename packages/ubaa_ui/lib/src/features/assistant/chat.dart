@@ -20,6 +20,7 @@ import 'settings.dart';
 class AiChatPage extends StatefulWidget {
   const AiChatPage({
     required this.service,
+    this.courseHub,
     this.initialDraft = '',
     this.allowHalfScreen = false,
     super.key,
@@ -27,6 +28,7 @@ class AiChatPage extends StatefulWidget {
   final String initialDraft;
   final bool allowHalfScreen;
   final AiService service;
+  final CourseHubSnapshot Function()? courseHub;
 
   @override
   State<AiChatPage> createState() => _AiChatPageState();
@@ -168,6 +170,7 @@ class _AiChatPageState extends State<AiChatPage> {
     await _open<void>(
       AiSettingsPage(
         service: service,
+        courseHub: widget.courseHub,
         onSync: () {
           if (mounted &&
               identical(service, widget.service) &&
@@ -334,6 +337,7 @@ class _AiChatPageState extends State<AiChatPage> {
                 _scope,
                 service,
                 request,
+                courseHub: widget.courseHub,
               );
               if (!active()) {
                 return -1;

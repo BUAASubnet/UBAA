@@ -4,7 +4,9 @@ mod memory;
 mod store;
 pub mod sync;
 
-pub use memory::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
+pub use memory::{
+    GoalStatus, MemoryKind, MemorySource, MemoryStudy, PersonalMemories, PersonalMemory,
+};
 
 use std::{
     collections::HashMap,
@@ -121,6 +123,26 @@ impl History {
                 service: r.get(3)?,
             })
         })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// 在当前账号内按字面子串搜索已保存的问答，一个会话只返回一次 ID。
+    ///
+    /// # Errors
+    /// 历史数据库不可用。
+    pub fn search_messages(&self, query: &str) -> Result<Vec<String>, AiError> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let db = self.db()?;
+        let mut stmt = db.conn.prepare(
+            "SELECT id FROM conversations WHERE EXISTS (
+               SELECT 1 FROM turns WHERE conversation = conversations.id
+               AND (instr(history_lower(prompt), ?1) OR instr(history_lower(answer), ?1))
+             )",
+        )?;
+        let rows = stmt.query_map([query], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

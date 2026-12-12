@@ -15,6 +15,7 @@ import 'sync.dart';
 class AiSettingsPage extends StatefulWidget {
   const AiSettingsPage({
     required this.service,
+    this.courseHub,
     this.onClearing,
     this.onSync,
     super.key,
@@ -22,6 +23,7 @@ class AiSettingsPage extends StatefulWidget {
   final VoidCallback? onClearing;
   final VoidCallback? onSync;
   final AiService service;
+  final CourseHubSnapshot Function()? courseHub;
 
   @override
   State<AiSettingsPage> createState() => _AiSettingsPageState();
@@ -149,7 +151,11 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       MaterialPageRoute(
         builder: (_) => UiScopeBoundary(
           generation: _scope,
-          child: AiMemoriesPage(service: memories, generation: _scope),
+          child: AiMemoriesPage(
+            service: memories,
+            generation: _scope,
+            courseHub: widget.courseHub,
+          ),
         ),
       ),
     );

@@ -1,6 +1,12 @@
-part of 'assistant.dart';
+import 'dart:typed_data';
 
-Future<BridgeAiMemories> _openMemories({
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/shared_accounts.dart';
+
+import '../session/account_lifecycle.dart' show captureNativeAccount;
+
+Future<BridgeAiMemories> openAccountMemories({
   required SharedAccountBinding binding,
   required BridgeAiHistory history,
   required Uint8List accountKey,
@@ -17,12 +23,15 @@ Future<BridgeAiMemories> _openMemories({
   }
 }
 
-final class _AccountMemories implements AiMemoryService {
-  const _AccountMemories(this.owner);
-  final AccountAssistant owner;
+final class AccountMemories implements AiMemoryService {
+  const AccountMemories(this._withMemories);
+
+  // 每次借用句柄都由账号服务核对代次、取钥和释放，不能缓存已打开的记忆。
+  final Future<T> Function<T>(Future<T> Function(BridgeAiMemories) action)
+  _withMemories;
 
   @override
-  Future<AiMemorySnapshot> read() => owner.withMemories((handle) async {
+  Future<AiMemorySnapshot> read() => _withMemories((handle) async {
     final result = await handle.snapshot();
     return (
       enabled: result.enabled,
@@ -34,6 +43,7 @@ final class _AccountMemories implements AiMemoryService {
             topic: item.topic,
             text: item.text,
             inferred: item.inferred,
+            study: item.study?.toDomain(),
             updatedAt: DateTime.fromMillisecondsSinceEpoch(
               item.updatedAtMs.toInt(),
             ),
@@ -44,7 +54,7 @@ final class _AccountMemories implements AiMemoryService {
 
   @override
   Future<void> setEnabled(bool enabled) =>
-      owner.withMemories((handle) => handle.setEnabled(enabled: enabled));
+      _withMemories((handle) => handle.setEnabled(enabled: enabled));
 
   @override
   Future<void> save({
@@ -52,39 +62,32 @@ final class _AccountMemories implements AiMemoryService {
     required AiMemoryKind kind,
     required String topic,
     required String text,
-  }) => owner.withMemories(
-    (handle) =>
-        handle.save(id: id, kind: _bridgeKind(kind), topic: topic, text: text),
+    AiMemoryStudy? study,
+  }) => _withMemories(
+    (handle) => handle.save(
+      id: id,
+      kind: _bridgeKind(kind),
+      topic: topic,
+      text: text,
+      study: study?.toBridge(),
+    ),
   );
 
   @override
   Future<void> delete(String id) =>
-      owner.withMemories((handle) => handle.delete(id: id));
+      _withMemories((handle) => handle.delete(id: id));
 
   @override
-  Future<void> clear() => owner.withMemories((handle) => handle.clear());
-}
+  Future<void> clear() => _withMemories((handle) => handle.clear());
 
-AiMemoryKind _memoryKind(BridgeAiMemoryKind kind) => switch (kind) {
-  BridgeAiMemoryKind.preference => AiMemoryKind.preference,
-  BridgeAiMemoryKind.goal => AiMemoryKind.goal,
-  BridgeAiMemoryKind.learningExperience => AiMemoryKind.learningExperience,
-};
-BridgeAiMemoryKind _bridgeKind(AiMemoryKind kind) => switch (kind) {
-  AiMemoryKind.preference => BridgeAiMemoryKind.preference,
-  AiMemoryKind.goal => BridgeAiMemoryKind.goal,
-  AiMemoryKind.learningExperience => BridgeAiMemoryKind.learningExperience,
-};
-
-extension on AccountAssistant {
-  Future<void> _bindMemory(
+  Future<void> bind(
     BridgeAiTurn turn,
     AiTurnTools tools,
     Future<bool> Function() valid,
     bool Function() current,
   ) async {
     final scope = tools.recall;
-    await withMemories((handle) async {
+    await _withMemories((handle) async {
       if (!current()) return;
       await turn.bindMemories(
         memories: handle,
@@ -115,3 +118,48 @@ extension on AccountAssistant {
     });
   }
 }
+
+extension on BridgeAiMemoryStudy {
+  AiMemoryStudy toDomain() => AiMemoryStudy(
+    dueDate: dueDate,
+    progress: progress,
+    followUp: followUp,
+    status: switch (status) {
+      BridgeAiGoalStatus.active => AiGoalStatus.active,
+      BridgeAiGoalStatus.paused => AiGoalStatus.paused,
+      BridgeAiGoalStatus.completed => AiGoalStatus.completed,
+      null => null,
+    },
+    course: course,
+    term: term,
+    favorite: favorite,
+  );
+}
+
+extension on AiMemoryStudy {
+  BridgeAiMemoryStudy toBridge() => BridgeAiMemoryStudy(
+    dueDate: dueDate,
+    progress: progress,
+    followUp: followUp,
+    status: switch (status) {
+      AiGoalStatus.active => BridgeAiGoalStatus.active,
+      AiGoalStatus.paused => BridgeAiGoalStatus.paused,
+      AiGoalStatus.completed => BridgeAiGoalStatus.completed,
+      null => null,
+    },
+    course: course,
+    term: term,
+    favorite: favorite,
+  );
+}
+
+AiMemoryKind _memoryKind(BridgeAiMemoryKind kind) => switch (kind) {
+  BridgeAiMemoryKind.preference => AiMemoryKind.preference,
+  BridgeAiMemoryKind.goal => AiMemoryKind.goal,
+  BridgeAiMemoryKind.learningExperience => AiMemoryKind.learningExperience,
+};
+BridgeAiMemoryKind _bridgeKind(AiMemoryKind kind) => switch (kind) {
+  AiMemoryKind.preference => BridgeAiMemoryKind.preference,
+  AiMemoryKind.goal => BridgeAiMemoryKind.goal,
+  AiMemoryKind.learningExperience => BridgeAiMemoryKind.learningExperience,
+};

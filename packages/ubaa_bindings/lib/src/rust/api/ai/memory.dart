@@ -11,7 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `access`, `decision`, `memory_tool`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingMemory`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiMemories>>
 abstract class BridgeAiMemories implements RustOpaqueInterface {
@@ -49,6 +49,7 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
     required BridgeAiMemoryKind kind,
     required String topic,
     required String text,
+    BridgeAiMemoryStudy? study,
   });
 
   /// # Errors
@@ -61,12 +62,15 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
   Future<BridgeAiMemorySnapshot> snapshot();
 }
 
+enum BridgeAiGoalStatus { active, paused, completed }
+
 class BridgeAiMemory {
   final String id;
   final BridgeAiMemoryKind kind;
   final String topic;
   final String text;
   final bool inferred;
+  final BridgeAiMemoryStudy? study;
   final PlatformInt64 updatedAtMs;
 
   const BridgeAiMemory({
@@ -75,6 +79,7 @@ class BridgeAiMemory {
     required this.topic,
     required this.text,
     required this.inferred,
+    this.study,
     required this.updatedAtMs,
   });
 
@@ -85,6 +90,7 @@ class BridgeAiMemory {
       topic.hashCode ^
       text.hashCode ^
       inferred.hashCode ^
+      study.hashCode ^
       updatedAtMs.hashCode;
 
   @override
@@ -97,6 +103,7 @@ class BridgeAiMemory {
           topic == other.topic &&
           text == other.text &&
           inferred == other.inferred &&
+          study == other.study &&
           updatedAtMs == other.updatedAtMs;
 }
 
@@ -155,6 +162,49 @@ class BridgeAiMemorySnapshot {
           runtimeType == other.runtimeType &&
           enabled == other.enabled &&
           items == other.items;
+}
+
+class BridgeAiMemoryStudy {
+  final String? dueDate;
+  final int? progress;
+  final BridgeAiGoalStatus? status;
+  final bool followUp;
+  final String? course;
+  final String? term;
+  final bool favorite;
+
+  const BridgeAiMemoryStudy({
+    this.dueDate,
+    this.progress,
+    this.status,
+    required this.followUp,
+    this.course,
+    this.term,
+    required this.favorite,
+  });
+
+  @override
+  int get hashCode =>
+      dueDate.hashCode ^
+      progress.hashCode ^
+      status.hashCode ^
+      followUp.hashCode ^
+      course.hashCode ^
+      term.hashCode ^
+      favorite.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiMemoryStudy &&
+          runtimeType == other.runtimeType &&
+          dueDate == other.dueDate &&
+          progress == other.progress &&
+          status == other.status &&
+          followUp == other.followUp &&
+          course == other.course &&
+          term == other.term &&
+          favorite == other.favorite;
 }
 
 class BridgeAiRecall {

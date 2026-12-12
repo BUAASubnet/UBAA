@@ -1,5 +1,5 @@
 use super::{SyncError, Uuid};
-use crate::MemoryKind;
+use crate::{MemoryKind, MemoryStudy};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,6 +56,8 @@ pub(super) enum Value {
     },
     Memory {
         kind: MemoryKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        study: Option<MemoryStudy>,
         topic: String,
         text: String,
         updated: i64,
@@ -77,8 +79,16 @@ impl Document {
                 return Err(SyncError::InvalidData);
             }
             let valid = match &item.value {
-                Some(Value::Memory { topic, text, .. }) => {
-                    !topic.trim().is_empty() && !text.trim().is_empty()
+                Some(Value::Memory {
+                    kind,
+                    study,
+                    topic,
+                    text,
+                    ..
+                }) => {
+                    !topic.trim().is_empty()
+                        && !text.trim().is_empty()
+                        && study.as_ref().is_none_or(|data| data.valid_for(*kind))
                 }
                 Some(Value::Conversation { turns, .. }) => !turns.is_empty(),
                 None => item.version.parents.is_empty(),

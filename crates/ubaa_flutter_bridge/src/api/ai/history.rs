@@ -98,6 +98,14 @@ impl BridgeAiHistory {
         .await
     }
 
+    /// 搜索本账号的普通对话正文，不跨桥传递问答。
+    /// # Errors
+    /// 本机历史数据库不可用。
+    pub async fn search_messages(&self, query: String) -> Result<Vec<String>, BridgeAiError> {
+        let db = self.inner.clone();
+        task(move || db.search_messages(&query)).await
+    }
+
     /// # Errors
     /// 对话不存在或无法读取。
     pub async fn messages(&self, id: String) -> Result<BridgeAiPreview, BridgeAiError> {

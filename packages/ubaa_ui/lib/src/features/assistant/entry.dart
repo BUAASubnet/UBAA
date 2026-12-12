@@ -9,8 +9,14 @@ import 'suggestions.dart';
 
 /// 只在已绑定账号的主界面提供助手，导航与日程使用同一模型服务。
 class AssistantEntry extends StatefulWidget {
-  const AssistantEntry({required this.service, required this.child, super.key});
+  const AssistantEntry({
+    required this.service,
+    this.courseHub,
+    required this.child,
+    super.key,
+  });
   final AiService service;
+  final CourseHubSnapshot Function()? courseHub;
   final Widget child;
 
   static Widget home(BuildContext context) {
@@ -113,9 +119,10 @@ class _AssistantEntryState extends State<AssistantEntry> {
     final service = widget.service;
     final phone = !settings && MediaQuery.sizeOf(context).shortestSide < 600;
     final page = settings
-        ? AiSettingsPage(service: service)
+        ? AiSettingsPage(service: service, courseHub: widget.courseHub)
         : AiChatPage(
             service: service,
+            courseHub: widget.courseHub,
             initialDraft: draft,
             allowHalfScreen: phone,
           );

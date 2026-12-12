@@ -53,6 +53,25 @@ typedef AgendaNoticeTarget = ({
 
 enum AiMemoryKind { preference, goal, learningExperience }
 
+enum AiGoalStatus { active, paused, completed }
+
+/// 仅供用户管理和复习。独立于允许模型召回的记忆正文。
+final class AiMemoryStudy {
+  const AiMemoryStudy({
+    this.dueDate,
+    this.progress,
+    this.status,
+    this.followUp = false,
+    this.course,
+    this.term,
+    this.favorite = false,
+  });
+  final String? dueDate, course, term;
+  final int? progress;
+  final AiGoalStatus? status;
+  final bool followUp, favorite;
+}
+
 final class AiMemory {
   const AiMemory({
     required this.id,
@@ -61,6 +80,7 @@ final class AiMemory {
     required this.text,
     required this.updatedAt,
     required this.inferred,
+    this.study,
   });
   final String id;
   final AiMemoryKind kind;
@@ -68,6 +88,7 @@ final class AiMemory {
   final String text;
   final DateTime updatedAt;
   final bool inferred;
+  final AiMemoryStudy? study;
 }
 
 typedef AiMemorySnapshot = ({bool enabled, List<AiMemory> items});
@@ -81,6 +102,7 @@ abstract interface class AiMemoryService {
     required AiMemoryKind kind,
     required String topic,
     required String text,
+    AiMemoryStudy? study,
   });
   Future<void> delete(String id);
   Future<void> clear();
@@ -119,6 +141,7 @@ abstract interface class AiService {
   Future<List<AiConversation>> conversations();
   Future<String> createConversation(String title, {required String serviceId});
   Future<AiPreview> messages(String id);
+  Future<List<String>> searchMessages(String query);
   Future<void> renameConversation(String id, String title);
   Future<void> deleteConversation(String id);
   Future<void> clearConversations();

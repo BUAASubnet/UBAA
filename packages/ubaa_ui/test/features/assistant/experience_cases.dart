@@ -5,7 +5,7 @@ void _experienceTests() {
     final service = _Service()..items = [];
     service.history.addAll([_item('1', '旧话题'), _item('2', '新话题')]);
     service.records['1'] = const [AiMessage(text: '原文', fromUser: true)];
-    service.restoring = Completer<List<AiMessage>>();
+    service.searching = Completer<List<String>>();
     await _mount(tester, service);
     await _press(tester, '历史对话');
     await _press(tester, '搜索历史');
@@ -13,7 +13,7 @@ void _experienceTests() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
     await tester.enterText(find.byType(TextField), '新话题');
-    service.restoring!.complete(service.records['1']);
+    service.searching!.complete(['1']);
     await tester.pumpAndSettle();
     expect(find.text('旧话题'), findsNothing);
     expect(find.widgetWithText(ListTile, '新话题'), findsOneWidget);
@@ -49,8 +49,11 @@ void _experienceTests() {
     await tester.enterText(find.byType(TextField), 'dart');
     await tester.pumpAndSettle();
     expect(find.text('复习'), findsNothing);
+    expect(service.searchTerms, isEmpty);
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
+    expect(service.searchTerms, ['dart']);
+    expect(service.messageReads, 0);
     expect(find.text('课表'), findsNothing);
     await _tapText(tester, '复习');
     await _press(tester, '重新提问');

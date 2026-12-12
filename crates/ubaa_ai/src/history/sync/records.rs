@@ -32,6 +32,7 @@ pub(super) fn read(conn: &Connection, mem: &PersonalMemories) -> Result<Rows, Sy
     for item in mem.read_in(conn, None, usize::MAX)? {
         let value = Value::Memory {
             kind: item.kind,
+            study: item.study,
             topic: item.topic,
             text: item.text,
             updated: item.updated_at_ms,
@@ -134,6 +135,7 @@ fn replace(
         }
         Some(Value::Memory {
             kind,
+            study,
             topic,
             text,
             updated,
@@ -141,7 +143,8 @@ fn replace(
             if matches!(old, Some(Value::Conversation { .. })) {
                 return Err(SyncError::InvalidData);
             }
-            let (labels, body) = mem.seal_record(id, *kind, topic, text, MemorySource::Synced)?;
+            let (labels, body) =
+                mem.seal_record(id, *kind, topic, text, MemorySource::Synced, study.clone())?;
             conn.execute(
                 "INSERT INTO personal_memories(id,updated,labels,body) VALUES(?1,?2,?3,?4)
                 ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,labels=excluded.labels,body=excluded.body",
