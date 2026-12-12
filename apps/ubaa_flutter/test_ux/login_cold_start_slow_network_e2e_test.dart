@@ -42,6 +42,11 @@ void main() {
 
     final env = await tester.runAsync(RealStackTestEnv.create);
     final stack = env!;
+    final cachedExam = stack.server.examCourseTitle;
+    Finder exam(String title) => find.descendant(
+      of: find.byKey(const ValueKey('home-todos')),
+      matching: find.text(title),
+    );
     addTearDown(() async {
       stack.server.releaseAll();
       await tester.pumpWidget(const SizedBox());
@@ -62,7 +67,7 @@ void main() {
 
     await pumpUntilReal(
       tester,
-      () => find.textContaining('Fixture Course').evaluate().isNotEmpty,
+      () => exam(cachedExam).evaluate().isNotEmpty,
       reason: '首次登录后首页应从真实仿真校园服加载并展示考试安排',
     );
     expectCleanSettledExperience(tester, screen: '首次登录首页');
@@ -79,7 +84,7 @@ void main() {
     await tester.pumpWidget(stack.buildHost(key: const ValueKey('cold')));
     await pumpUntilReal(
       tester,
-      () => find.textContaining('Fixture Course').evaluate().isNotEmpty,
+      () => exam(cachedExam).evaluate().isNotEmpty,
       reason: '慢网冷启动网络未返回前，首页必须从真实加密 SQLite 立即秒出上次缓存的考试',
     );
     expectCleanSettledExperience(tester, screen: '慢网冷启动首帧缓存首页');
@@ -96,9 +101,10 @@ void main() {
     stack.server.releasePath('/exams.do');
     await pumpUntilReal(
       tester,
-      () => find.textContaining('SWR Fresh Exam 2026').evaluate().isNotEmpty,
+      () => exam('SWR Fresh Exam 2026').evaluate().isNotEmpty,
       reason: '慢网返回后，首页应自动由 SWR 无缝更新为最新考试安排',
     );
+    expect(exam(cachedExam), findsNothing);
     expectCleanSettledExperience(tester, screen: 'SWR 刷新完成首页');
 
     // 模拟业务会话过期（BYXT currentUser.do 302 回 SSO），验证静默重认恢复。
@@ -109,7 +115,7 @@ void main() {
     await tester.runAsync(() => shell.home.onRefreshHome!());
     await pumpUntilReal(
       tester,
-      () => find.textContaining('Reauthed Exam 2026').evaluate().isNotEmpty,
+      () => exam('Reauthed Exam 2026').evaluate().isNotEmpty,
       timeout: const Duration(seconds: 6),
       reason: '业务会话过期后刷新首页应由 Rust 自动静默重认并拉回最新数据，不踢回登录页',
       debugInfo: () =>

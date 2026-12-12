@@ -235,7 +235,7 @@ final class SimCampusRoutes {
             <String, Object?>{
               'courseName': _server.examCourseTitle,
               'courseNo': 'FIX-1',
-              'examDate': '2026-12-10',
+              'examDate': _server.examDate,
               'examPlace': _server.examRoom,
             },
           ],

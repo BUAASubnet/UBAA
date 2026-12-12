@@ -101,7 +101,7 @@ void main() {
     await _loginToHome(tester, stack);
     await pumpUntilReal(
       tester,
-      () => find.textContaining('Fixture Course').evaluate().isNotEmpty,
+      () => find.text(stack.server.examCourseTitle).evaluate().isNotEmpty,
       reason: '首页应成功拉取并落盘真实考试缓存',
     );
     expectCleanSettledExperience(tester, screen: '主壳首页');
