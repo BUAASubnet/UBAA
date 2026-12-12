@@ -189,6 +189,7 @@ class _ClassroomSessionListState extends State<ClassroomSessionList> {
           access: access,
           courseId: catalog.courseId,
           courseTitle: title,
+          term: uiNonBlank(catalog.termName),
           session: session,
         ),
       ),

@@ -1,4 +1,4 @@
-//! 个人记忆按账号管理，独立于 Rig 会话。只有调用方指定类别和主题时才检索正文。
+//! 个人记忆按账号管理，独立于 Rig 会话。本机规划只读取加密标签，不解密记忆正文。
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -47,6 +47,9 @@ pub enum GoalStatus {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MemoryStudy {
+    /// 学习时段偏好，北京时间距零点的分钟数，左闭右开。只用于本机规划。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub study_window: Option<(u16, u16)>,
     pub due_date: Option<String>,
     pub progress: Option<u8>,
     pub status: Option<GoalStatus>,
@@ -54,16 +57,29 @@ pub struct MemoryStudy {
     pub course: Option<String>,
     pub term: Option<String>,
     pub favorite: bool,
+    /// 本人明确提及或逐项确认的课程薄弱点。
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub difficulty: bool,
 }
 
 impl MemoryStudy {
     pub(super) fn valid_for(&self, kind: MemoryKind) -> bool {
         match kind {
-            MemoryKind::Preference => false,
+            MemoryKind::Preference => {
+                self.study_window
+                    .is_some_and(|(start, end)| start < end && end <= 1440)
+                    && self
+                        == &Self {
+                            study_window: self.study_window,
+                            ..Self::default()
+                        }
+            }
             MemoryKind::Goal => {
-                self.course.is_none()
+                self.study_window.is_none()
+                    && self.course.is_none()
                     && self.term.is_none()
                     && !self.favorite
+                    && !self.difficulty
                     && self.progress.is_none_or(|value| value <= 100)
                     && self.due_date.as_deref().is_none_or(|raw| {
                         raw.parse::<chrono::NaiveDate>()
@@ -71,7 +87,10 @@ impl MemoryStudy {
                     })
             }
             MemoryKind::LearningExperience => {
-                self.due_date.is_none()
+                self.study_window.is_none()
+                    && (!self.difficulty
+                        || self.course.as_ref().is_some_and(|s| !s.trim().is_empty()))
+                    && self.due_date.is_none()
                     && self.progress.is_none()
                     && self.status.is_none()
                     && !self.follow_up
@@ -406,6 +425,27 @@ impl PersonalMemories {
             }
         }
         Ok(result)
+    }
+
+    /// 规划只读取最近的相关标签。回调返回 true 后停止，不读取正文列。
+    pub(crate) fn visit_study_labels(
+        &self,
+        mut accept: impl FnMut(MemoryKind, &str, Option<MemoryStudy>) -> bool,
+    ) -> Result<(), AiError> {
+        let db = self.history.db()?;
+        let mut stmt = db.conn.prepare(
+            "SELECT id,labels FROM personal_memories
+             WHERE (SELECT enabled FROM memory_settings WHERE id=1)
+             ORDER BY updated DESC, rowid DESC",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let label = self.open_labels(&row.get::<_, String>(0)?, &row.get::<_, Vec<u8>>(1)?)?;
+            if accept(label.kind, &label.topic, label.study) {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// 删除本账号的一条记忆，重复删除不产生影响。

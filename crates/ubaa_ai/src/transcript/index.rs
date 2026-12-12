@@ -9,7 +9,23 @@ impl Source {
             Self::Chapter => "chapter",
             Self::QuestionAnswer => "qa",
             Self::Summary => "summary",
+            Self::Slide(_) => "slide",
         }
+    }
+}
+
+impl super::SlideText {
+    fn index_body(&self) -> Result<String, SearchError> {
+        if self.page == 0 || self.text.chars().count() > 16000 {
+            return Err(SearchError::InvalidQuery);
+        }
+        // 页脚链接不随引文发送，也不应遮掉其他行的正文。凭据仍按整页排除。
+        Ok(self
+            .text
+            .lines()
+            .filter(|line| !line.contains("://"))
+            .collect::<Vec<_>>()
+            .join("\n"))
     }
 }
 
@@ -17,7 +33,8 @@ pub(super) fn load(
     transcript: Option<&Transcript>,
     summary: Option<&ClassSummary>,
     recording: &Recording,
-) -> Result<(Connection, Coverage), SearchError> {
+    slide: Option<&super::SlideText>,
+) -> Result<(Connection, Coverage, usize), SearchError> {
     let mut db = Connection::open_in_memory()?;
     db.execute_batch(
         "PRAGMA temp_store=MEMORY;
@@ -29,9 +46,7 @@ pub(super) fn load(
     let mut insert = tx.prepare("INSERT INTO passages VALUES (?1,?2,?3,?4,?5)")?;
     let mut skipped = false;
     // 先排除带媒体地址或资源标识的原段，防止截取窗口把地址拆开后外发。
-    let usable = |text: &str| {
-        !text.trim().is_empty() && !text.contains("://") && !text.contains(&recording.resource_guid)
-    };
+    let usable = |text: &str| !text.trim().is_empty() && !super::private(text, recording);
     let mut add = |source: Source,
                    body: &str,
                    answer: Option<&str>,
@@ -54,17 +69,20 @@ pub(super) fn load(
             end.map(u64::cast_signed)
         ])
     };
-    let mut segments = 0;
+    let mut transcript_bytes = 0;
     let mut chapters = 0;
     if let Some(transcript) = transcript {
         for s in &transcript.segments {
-            segments += add(
+            if add(
                 Source::Transcript,
                 &s.text,
                 None,
                 Some(s.begin_ms),
                 Some(s.end_ms),
-            )?;
+            )? != 0
+            {
+                transcript_bytes += s.text.len();
+            }
         }
     }
     if let Some(summary) = summary {
@@ -91,16 +109,26 @@ pub(super) fn load(
             add(Source::Summary, text, None, None, None)?;
         }
     }
+    if let Some(slide) = slide {
+        let body = slide.index_body()?;
+        add(
+            Source::Slide(slide.page),
+            &body,
+            None,
+            Some(slide.begin_ms),
+            None,
+        )?;
+    }
     drop(insert);
     tx.commit()?;
-    let coverage = if segments == 0 {
+    let coverage = if transcript_bytes == 0 {
         Coverage::NoTranscript
     } else if skipped || chapters == 0 {
         Coverage::Partial
     } else {
         Coverage::Available
     };
-    Ok((db, coverage))
+    Ok((db, coverage, transcript_bytes))
 }
 
 impl TranscriptIndex {
@@ -116,7 +144,7 @@ impl TranscriptIndex {
         )
     }
 
-    // 普通时间轴只接受有完整区间的转写和章节。问答及复习按来源各取一条。
+    // 普通时间轴只接受有完整区间的转写和章节。课堂问答可从同一来源选取不同位置。
     pub(super) fn lookup(
         &self,
         query: &str,
@@ -130,14 +158,12 @@ impl TranscriptIndex {
         let mut values = Vec::new();
         let mut filters = Vec::new();
         let mut phrases = Vec::new();
-        let limit = if let Some(source) = source {
+        if let Some(source) = source {
             filters.push("source = ?");
             values.push(source.key().to_owned());
-            1
         } else {
             filters.push("end_ms IS NOT NULL");
-            3
-        };
+        }
         // trigram 不索引一、二字词；长短词混合时先用 FTS5 筛选候选行。
         for &term in &terms {
             if term.chars().count() < 3 {
@@ -154,7 +180,7 @@ impl TranscriptIndex {
         let db = self.db.lock().map_err(|_| SearchError::Unavailable)?;
         let mut statement = db.prepare(&format!(
             "SELECT source, begin_ms, end_ms, body, answer
-             FROM passages WHERE {} ORDER BY rank, rowid LIMIT {limit}",
+             FROM passages WHERE {} ORDER BY rank, rowid LIMIT 3",
             filters.join(" AND "),
         ))?;
         let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
@@ -164,6 +190,7 @@ impl TranscriptIndex {
                 "chapter" => Source::Chapter,
                 "qa" => Source::QuestionAnswer,
                 "summary" => Source::Summary,
+                "slide" => Source::Slide(self.page.ok_or(rusqlite::Error::InvalidQuery)?),
                 _ => return Err(rusqlite::Error::InvalidQuery),
             };
             Ok(Citation {

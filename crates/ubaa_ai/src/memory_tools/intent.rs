@@ -1,92 +1,105 @@
-//! 授权只看宿主传入的本轮用户原话。模型提供的参数只用于匹配，不补充授权。
+//! 语义动作由 Rig 提取。本机只核实证据是否来自本轮本人、是否允许直接执行。
 use crate::{MemoryKind, PersonalMemory};
 
-pub(super) enum Intent {
-    Task,
-    Blocked,
-    Remember(Option<String>),
-    Show,
-    Forget(String),
+#[derive(Clone)]
+pub(super) struct Evidence {
+    pub user: String,
+    pub reference: Option<String>,
 }
 
 pub(super) fn sentence(text: &str) -> &str {
     text.trim().trim_end_matches(['。', '！', '!']).trim_end()
 }
 
-impl Intent {
-    pub(super) fn user_turn(user: &str, reference: Option<&str>) -> Self {
-        let user = sentence(user);
-        let request = user.strip_prefix('请').unwrap_or(user).trim_start();
-        let request = request.strip_prefix("帮我").unwrap_or(request).trim_start();
-        // 否定的是保存动作时连确认也不发起；「我不喜欢早八」中的否定属于记忆正文。
-        if request
-            .split(['，', ',', '。', '；', ';', '\n'])
-            .any(|clause| {
-                let clause = clause.trim_start().trim_start_matches('请').trim_start();
-                let command = clause.strip_prefix("以后").unwrap_or(clause).trim_start();
-                command.starts_with(['不', '别', '勿']) && command.contains(['记', '存'])
+pub(super) fn direct_input(user: &str) -> bool {
+    plain(user) && !user.contains(['“', '”', '「', '」', '"', '《', '》', '`'])
+}
+
+fn affirmative(instruction: &str) -> bool {
+    !instruction.contains(['不', '别', '勿', '？', '?', '吗']) && !instruction.contains("是否")
+}
+
+// Rig 决定意图。本机只允许以独立的动作谓词作为直接授权证据，礼貌词和普通请求不算。
+// 不能从第一人称经历或已完成陈述中截取同形动词冒充本轮委托。
+fn action_evidence(user: &str, action: &str) -> bool {
+    if action.chars().count() < 2 || action.trim() != action {
+        return false;
+    }
+    let Some((before, after)) = user.split_once(action) else {
+        return false;
+    };
+    let lead = before
+        .rsplit(['，', ',', '。', '；', ';'])
+        .next()
+        .unwrap_or_default()
+        .trim();
+    !after.starts_with(['了', '过'])
+        && !lead.ends_with("已经")
+        && lead != "我"
+        && !after.contains(action)
+}
+
+impl Evidence {
+    pub fn stated(&self, text: &str) -> bool {
+        self.user.contains(text)
+            || self
+                .reference
+                .as_deref()
+                .is_some_and(|r| sentence(r) == text)
+    }
+
+    /// 指令与要保存的陈述必须分别有据，不能只靠模型声明“用户已同意”。
+    pub fn explicit(
+        &self,
+        statement: &str,
+        topic: &str,
+        directive: Option<&str>,
+        study: Option<&crate::MemoryStudy>,
+    ) -> bool {
+        if !direct_input(&self.user)
+            || !self.stated(statement)
+            || statement.starts_with('请')
+            || statement.contains(['。', '？', '?', '！', '!', '；', ';'])
+            || statement.split(['，', ',']).skip(1).any(|part| {
+                !study.is_some_and(|goal| {
+                    goal.progress
+                        .is_some_and(|progress| part.contains(&format!("{progress}%")))
+                        || goal
+                            .due_date
+                            .as_ref()
+                            .is_some_and(|date| part.contains(date))
+                })
             })
+            || !self.user.contains(topic_name(topic)) && !statement.contains(topic_name(topic))
         {
-            return Self::Blocked;
+            return false;
         }
-        if let Some(target) = request
-            .strip_prefix("忘掉")
-            .or_else(|| request.strip_prefix("忘记"))
-        {
-            return Self::Forget(target.trim().to_owned());
-        }
-        if request.contains("记忆") || request.contains("记住了什么") || request.contains("记得我")
-        {
-            return Self::Show;
-        }
-        if let Some(text) = request.strip_prefix("记住") {
-            return Self::statement(text.trim_start_matches([' ', '：', ':']), true);
-        }
-        // 指代必须是完整的肯定指令，不能从「以后……记住这点」中略去任意修饰语。
-        let (statement, instruction) = request
-            .split_once(['，', ',', '。'])
-            .map_or((None, request), |(text, tail)| (Some(text), tail.trim()));
-        if matches!(instruction, "以后记住这点" | "以后安排自习记住这点") {
-            return statement
-                .or(reference)
-                .map_or(Self::Remember(None), |text| Self::statement(text, false));
-        }
-        // 引用中的指令只能提出待确认的推断。其余未匹配的记忆指令（包括否定）不得转入推断写入。
-        if request.contains("记住") {
-            if let Some((lead, quote)) = request.split_once(['：', ':'])
-                && !lead.contains("记住")
-                && quote.trim_start().starts_with("请记住")
-            {
-                return Self::Remember(None);
-            }
-            return Self::Blocked;
-        }
-        Self::Task
+        let instruction = self.user.replacen(statement, "", 1);
+        affirmative(&instruction)
+            && directive
+                .is_some_and(|verb| instruction.contains(verb) && action_evidence(&self.user, verb))
     }
 
-    fn statement(text: &str, direct: bool) -> Self {
-        let statement = sentence(text);
-        if statement.contains("记住")
-            || statement.contains(['，', ',', '。', '！', '!', '；', ';', '？', '?', '\n', '\r'])
-        {
-            return Self::Blocked;
-        }
-        // 直接说“记住不喜欢早八”时可以省略主语。指代上一句时仍须明确是本人陈述。
-        let preference = direct
-            && statement
-                .strip_prefix('不')
-                .unwrap_or(statement)
-                .strip_prefix("喜欢")
-                .is_some_and(|object| !object.trim().is_empty());
-        let personal = (statement.starts_with('我') || preference)
-            && !statement.ends_with(['吗', '么'])
-            && plain(statement);
-        Self::Remember(personal.then(|| statement.to_owned()))
+    pub fn denied(&self, statement: &str) -> bool {
+        let rest = self.user.replacen(statement, "", 1);
+        !affirmative(&rest)
     }
 
-    pub(super) fn explicit(&self, text: &str, topic: &str) -> bool {
-        // 逐字引用也不能让模型把用户的话自行归到另一个任务下。
-        matches!(self, Self::Remember(Some(original)) if original == sentence(text) && original.contains(topic_name(topic)))
+    pub fn refuses_suggestion(&self, statement: &str) -> bool {
+        let rest = self.user.replacen(statement, "", 1);
+        rest.split(['，', ',', '。', '；', ';'])
+            .any(|part| !affirmative(part) && part.contains(['记', '存']))
+    }
+
+    pub fn deletion(&self, topic: &str, directive: Option<&str>) -> bool {
+        let name = topic_name(topic);
+        direct_input(&self.user)
+            && concrete(topic)
+            && self.user.contains(name)
+            && affirmative(&self.user)
+            && directive.is_some_and(|verb| {
+                self.user.replacen(name, "", 1).contains(verb) && action_evidence(&self.user, verb)
+            })
     }
 }
 
@@ -107,6 +120,7 @@ pub(super) fn plain(text: &str) -> bool {
             "token",
             "bearer",
             "api_key",
+            "api-key",
             "api key",
             "apikey",
             "sk-",
@@ -147,5 +161,21 @@ pub(super) fn matches_target(target: &str, entry: &PersonalMemory) -> bool {
         MemoryKind::Goal | MemoryKind::LearningExperience => {
             !target.ends_with("偏好") && entry.topic == target
         }
+    }
+}
+
+/// 保留本轮逐字证据。选座习惯按统一主题保存，避免跨轮要求复述原话。
+#[derive(Clone, Copy)]
+pub(super) struct Topic<'a> {
+    pub literal: &'a str,
+    pub seating: bool,
+}
+
+impl<'a> Topic<'a> {
+    pub fn name(self) -> &'a str {
+        if self.seating { "选座" } else { self.literal }
+    }
+    pub fn grouped(self) -> bool {
+        self.seating && topic_name(self.literal) != self.name()
     }
 }

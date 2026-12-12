@@ -1,13 +1,65 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/src/features/spoc_classroom/player_page.dart';
 import 'fixture.dart';
 
+// 单页上游下载替身；Vision 的像素识别另用原生合成图验证。
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+);
+
+class _Slides extends Fake implements ClassroomSlideExportSession {
+  _Slides(this.slides, {this.qr = false});
+  final List<ClassroomSlide> slides;
+  final bool qr;
+  final done = Completer<void>();
+  bool disposed = false;
+  @override
+  List<ClassroomSlideExportItem> get items => [
+    for (final (i, s) in slides.indexed)
+      ClassroomSlideExportItem(
+        index: i,
+        offsetMs: s.offsetMs,
+        imageUrl: s.imageUrl,
+        thumbUrl: s.thumbUrl,
+        isAvailable: true,
+        width: 1,
+        height: 1,
+        byteLen: _png.length,
+        isIclassSignin: qr,
+        hasOtherQr: false,
+        isDarkBlank: false,
+        duplicateOfNext: false,
+      ),
+  ];
+  @override
+  Future<Uint8List> readPreviewBytes(int index) async => _png;
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+    done.complete();
+  }
+}
+
 class _Study implements RecordingStudyService {
   final calls = <RecordingStudyRequest>[];
+  final images = <Uint8List>[];
+  @override
+  Stream<String> recognizeSlide(
+    Uint8List png, {
+    required AiModelProfile expectedProfile,
+  }) async* {
+    expect(expectedProfile.id, 'fixture');
+    images.add(png);
+    yield '图上专有的光栅常数';
+  }
+
   final changes = StreamController<void>.broadcast();
   @override
   Stream<void> get recordingInvalidated => changes.stream;
@@ -27,6 +79,21 @@ class _Study implements RecordingStudyService {
   }) async* {
     expect(expectedProfile.id, 'fixture');
     calls.add(request);
+    if (request.slide case final slide?) {
+      yield RecordingStudyReply(
+        answer: '图片内容 [1]',
+        citations: [
+          (
+            number: 1,
+            source: 'PPT 识别 · 第 ${slide.page} 页',
+            beginMs: slide.beginMs,
+            excerpt: slide.text,
+            answer: null,
+          ),
+        ],
+      );
+      return;
+    }
     yield RecordingStudyReply(
       answer: request.task == RecordingStudyTask.question ? '答案 [1]' : null,
       citations: request.task == RecordingStudyTask.question
@@ -55,8 +122,31 @@ void main() {
   late ClassroomFixture fixture;
   late _Study study;
   late MemoryVideoPlaybackCapability playback;
-  Future<void> open(WidgetTester tester, ClassroomStatus status) async {
+  final sessions = <_Slides>[];
+  Future<void> open(
+    WidgetTester tester,
+    ClassroomStatus status, {
+    bool remote = false,
+    bool qr = false,
+  }) async {
+    sessions.clear();
     fixture = await ClassroomFixture.load();
+    if (remote) {
+      fixture.overrideSlides = const ClassroomSlides(
+        slides: [
+          ClassroomSlide(
+            offsetMs: 0,
+            imageUrl: 'https://example.invalid/a.png',
+            thumbUrl: 'https://example.invalid/a-thumb.png',
+          ),
+          ClassroomSlide(
+            offsetMs: 3000,
+            imageUrl: 'https://example.invalid/b.png',
+            thumbUrl: 'https://example.invalid/b-thumb.png',
+          ),
+        ],
+      );
+    }
     study = _Study();
     addTearDown(study.changes.close);
     playback = MemoryVideoPlaybackCapability();
@@ -64,7 +154,21 @@ void main() {
     await pumpClassroom(
       tester,
       ClassroomPlayerPage(
-        access: fixture.access(playback: playback, study: study),
+        access: fixture.access(
+          playback: playback,
+          study: study,
+          localOcr: remote
+              ? null
+              : (bytes) async {
+                  expect(bytes, _png);
+                  return '光栅常数是相邻狭缝间距';
+                },
+          exportSlides: (slides, {onProgress}) async {
+            final session = _Slides(slides, qr: qr);
+            sessions.add(session);
+            return session;
+          },
+        ),
         courseId: fixture.data.courseId,
         courseTitle: fixture.data.title,
         session: fixture.period(status),
@@ -116,6 +220,109 @@ void main() {
     study.changes.add(null);
     await tester.pumpAndSettle();
     expect(find.text('同意并发送'), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('图上独有文字可自动命中 PPT 页码，按页提问后能点引用定位', (tester) async {
+    await open(tester, ClassroomStatus.replay);
+    await tapAndSettle(tester, find.byTooltip('本机学习'));
+    await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'PPT'));
+    await tester.enterText(find.byType(TextField).last, '光栅常数');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('第 1 页 · 00:03'), findsNothing);
+    await tapAndSettle(tester, find.text('本机识别全部'));
+    expect(find.textContaining('第 1 页 · 00:03'), findsOneWidget);
+    expect(find.textContaining('光栅常数是相邻狭缝间距'), findsOneWidget);
+    expect(sessions.single.disposed, isTrue);
+    expect(study.images, isEmpty);
+    expect(study.calls, isEmpty);
+    await tapAndSettle(tester, find.text('问这一页'));
+    expect(find.textContaining('demo.example.org'), findsOneWidget);
+    expect(find.textContaining('识别文字'), findsWidgets);
+    await tester.enterText(find.byType(TextField).last, '光栅常数是什么？');
+    await tapAndSettle(tester, find.text('同意并发送'));
+    final request = study.calls.single;
+    expect(request.slide!.page, 1);
+    expect(request.slide!.text, '光栅常数是相邻狭缝间距');
+    expect(request.transcript!.segments.single.beginMs, 3000);
+    expect(request.summary!.summary, isNull);
+    expect(request.summary!.chapters, isEmpty);
+    final citation = find.textContaining('[1] PPT 识别');
+    await tester.ensureVisible(citation);
+    final teacher = playback.lastPlayback;
+    await tapAndSettle(tester, citation);
+    expect(playback.lastPlayback, isNot(same(teacher)));
+    expect(
+      playback.lastPlayback!.state.value.position,
+      const Duration(seconds: 3),
+    );
+    await tapAndSettle(tester, find.byTooltip('本机学习'));
+    expect(find.textContaining('光栅常数是相邻狭缝间距'), findsOneWidget);
+    study.changes.add(null);
+    await tester.pumpAndSettle();
+    await tapAndSettle(tester, find.byTooltip('本机学习'));
+    expect(find.textContaining('光栅常数是相邻狭缝间距'), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('回答正文中的引用编号可以直接点击定位', (tester) async {
+    await open(tester, ClassroomStatus.replay);
+    await tapAndSettle(tester, find.byTooltip('课堂问答'));
+    await tester.enterText(find.byType(TextField).last, '如何点击时间点？');
+    await tapAndSettle(tester, find.text('同意并发送'));
+    final answer = find.text('答案 [1]');
+    await tester.ensureVisible(answer);
+    final paragraph = tester.renderObject<RenderParagraph>(answer);
+    final box = paragraph
+        .getBoxesForSelection(
+          const TextSelection(baseOffset: 3, extentOffset: 6),
+        )
+        .single;
+    await tester.tapAt(paragraph.localToGlobal(box.toRect().center));
+    await tester.pumpAndSettle();
+    expect(
+      playback.lastPlayback!.state.value.position,
+      const Duration(seconds: 3),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('没有本机识别时只预览选中页，拒绝不外发，确认仅发一次且不启动对话', (tester) async {
+    await open(tester, ClassroomStatus.replay, remote: true);
+    await tapAndSettle(tester, find.byTooltip('本机学习'));
+    await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'PPT'));
+    expect(study.images, isEmpty);
+    expect(sessions, isEmpty);
+    for (final send in [false, true]) {
+      final action = find.text('预览并授权此页').last;
+      await tester.ensureVisible(action);
+      // 编解码由引擎异步完成，等原图会话实际释放后再断言预览。
+      await tester.runAsync(() async {
+        await tester.tap(action);
+        await Future<void>.value();
+        await sessions.last.done.future.timeout(const Duration(seconds: 10));
+      });
+      await tester.pumpAndSettle();
+      expect(sessions.last.slides.single.offsetMs, 3000);
+      expect(sessions.last.disposed, isTrue);
+      expect(find.textContaining('demo.example.org'), findsOneWidget);
+      expect(study.images, isEmpty);
+      await tapAndSettle(tester, find.text(send ? '同意发送这一页' : '不发送'));
+      expect(study.images, hasLength(send ? 1 : 0));
+    }
+    expect(study.calls, isEmpty);
+    expect(find.textContaining('图上专有的光栅常数'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+  });
+  testWidgets('签到二维码不对外提供预览或识别', (tester) async {
+    await open(tester, ClassroomStatus.replay, remote: true, qr: true);
+    await tapAndSettle(tester, find.byTooltip('本机学习'));
+    await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'PPT'));
+    await tapAndSettle(tester, find.text('预览并授权此页').first);
+    expect(find.textContaining('跳过二维码 1 页'), findsOneWidget);
+    expect(find.text('同意发送这一页'), findsNothing);
+    expect(study.images, isEmpty);
+    expect(sessions.single.disposed, isTrue);
     await tester.pump(const Duration(seconds: 4));
   });
 }

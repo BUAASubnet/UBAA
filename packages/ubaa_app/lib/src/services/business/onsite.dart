@@ -1,32 +1,32 @@
 part of '../assistant_business.dart';
 
-extension on _Job {
+extension on BusinessJob {
   Future<String> sport() async {
     final form = ui.sport;
     if (form == null) return '当前设备无法选择打卡照片，未提交。';
     final data = await read(CoreSlotId.ygdk);
     final eligible = data.details
         .where(
-          (row) => row.action<YgdkSubmitAction>()?.hasCanonicalTarget == true,
+          (row) =>
+              row.action<YgdkSubmitAction>()?.hasCanonicalTarget == true &&
+              criteria.matches(row.title),
         )
         .toList();
     if (eligible.isEmpty) return '暂无允许打卡的项目，未提交。';
-    if (!await current()) return _cancelled;
+    if (!await current()) return businessCancelled;
     final input = await form(eligible);
-    if (input == null || !await current()) return _cancelled;
+    if (input == null || !await current()) return businessCancelled;
     final selected = eligible.where(
       (row) => identical(row.action<YgdkSubmitAction>(), input.action),
     );
-    if (selected.length != 1) return _changed;
+    if (selected.length != 1 ||
+        !inTime(
+          day: homeDateKey(homeCampusTime(clock.now())),
+          start: input.startTime,
+          end: input.endTime,
+        ))
+      return businessChanged;
     final row = selected.single;
-    final label = businessLabel([
-      row.title,
-      input.startTime,
-      input.endTime,
-      input.place,
-      input.shareToSquare ? '公开至广场' : '不公开',
-    ]);
-    if (!fullAccess && !await ui.confirm('提交阳光打卡', label)) return _cancelled;
     final fresh = await read(CoreSlotId.ygdk);
     final same = fresh.details.where((r) {
       final a = r.action<YgdkSubmitAction>();
@@ -37,7 +37,7 @@ extension on _Job {
           r.title == row.title;
     });
     if (same.length != 1 || fresh.resolvedRoute != data.resolvedRoute)
-      return _changed;
+      return businessChanged;
     return commit(
       () => receipt(writes.ygdkSubmit(input)),
       verify: () =>
@@ -55,6 +55,8 @@ extension on _Job {
       final p = row.presentation;
       return p is SigninPresentation &&
           p.courseId.isNotEmpty &&
+          criteria.matches(_signinLabel(row)) &&
+          inTime(day: date, start: p.classBeginTime, end: p.classEndTime) &&
           signinPhase(p, homeCampusTime(clock.now())) == SigninPhase.open;
     }
 
@@ -65,8 +67,8 @@ extension on _Job {
     );
     final course = target.presentation! as SigninPresentation;
     if (!fullAccess && !await ui.confirm('扫码签到', _signinLabel(target)))
-      return _cancelled;
-    if (!await current()) return _cancelled;
+      return businessCancelled;
+    if (!await current()) return businessCancelled;
     Future<bool> recheck() async {
       final fresh = await read(CoreSlotId.signinToday);
       final matches = fresh.details.where(

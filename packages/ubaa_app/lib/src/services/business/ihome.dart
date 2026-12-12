@@ -1,8 +1,8 @@
 part of '../assistant_business.dart';
 
-extension on _Job {
+extension on BusinessJob {
   Future<String> react(BridgeAiBusiness op) async {
-    final service = owner.ihome();
+    final service = ihome();
     if (service == null) return '当前账号无法使用 iHome，未提交。';
     final follow =
         op == BridgeAiBusiness.ihomeFollow ||
@@ -14,7 +14,7 @@ extension on _Job {
     bool? state(IhomeAppeal item) =>
         follow ? item.isFollowed : item.isSupported;
     final label = '${enabled ? '' : '取消'}${follow ? '关注' : '支持'}';
-    Future<List<_Choice>> load() async {
+    Future<List<BusinessChoice>> load() async {
       final config = follow ? null : await service.config();
       if (config != null && !config.data.supportEnabled) return [];
       if (!await current()) return [];
@@ -31,7 +31,7 @@ extension on _Job {
       if (config != null && listing.route != config.route) return [];
       if (listing.data.page != page) return [];
       more = page < listing.data.lastPage;
-      final options = <_Choice>[];
+      final options = <BusinessChoice>[];
       for (final entry in listing.data.entries) {
         final item = entry.appeal;
         if (item.id <= 0 || state(item) != !enabled) continue;
@@ -41,7 +41,7 @@ extension on _Job {
           item.content,
         ]);
         options.add(
-          _Choice(
+          BusinessChoice(
             (item.id, listing.route),
             text,
             (_, _) async {
@@ -50,8 +50,8 @@ extension on _Job {
                   check.data.id != item.id ||
                   check.data.content != item.content ||
                   state(check.data) != !enabled)
-                return _changed;
-              if (!await current()) return _cancelled;
+                return businessChanged;
+              if (!await current()) return businessCancelled;
               final result = await service.setReaction(
                 item.id,
                 kind,
@@ -60,7 +60,7 @@ extension on _Job {
               );
               return result.data.id == item.id && state(result.data) == enabled
                   ? 'iHome 已$label。'
-                  : _unknown;
+                  : businessUnknown;
             },
             verify: () async {
               final latest = await service.detail(item.id);

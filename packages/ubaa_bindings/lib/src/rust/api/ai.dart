@@ -78,13 +78,11 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeAgendaTime now,
   });
 
-  /// 仅无日程指令时返回空，交回普通聊天。宿主不得根据错误或取消重发。
+  /// 只消费本轮实际收到的提议，普通文字回答没有后续操作。
   /// # Errors
-  /// 用户意图不完整、账号失效、消息已消费或提取失败。
-  Future<BridgeAiAgendaReceipt?> handleAgenda({
+  /// 会话、账号或授权失效，原话与提议不匹配，或本轮已结束。
+  Future<BridgeAiNext> finishActions({
     required BridgeAiConversation conversation,
-    required BridgeAiAgendaInput input,
-    required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host,
   });
 
   /// 创建时绑定已核实的共享账号代次，后续请求不能更换身份。
@@ -101,6 +99,28 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     model: model,
     apiKey: apiKey,
   );
+
+  /// 手工选择的复习时段直接核对；普通聊天仅绑定提议工具，不提前请求模型。
+  /// # Errors
+  /// 用户意图不完整、账号失效、消息已消费或提取失败。
+  Future<BridgeAiAgendaReceipt?> prepareActions({
+    required BridgeAiConversation conversation,
+    required BridgeAiAgendaInput input,
+    required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host,
+  });
+
+  /// 单次选页授权，仅接收当前预览过的 PNG 像素。
+  /// # Errors
+  /// 图片不合法、账号或接收方失效、服务不支持识别。
+  Future<String> recognizeRecordingSlide({required List<int> png});
+
+  /// 仅发送本轮用户原话。提议不一致、查询推荐或证据不足时不交付办理计划。
+  /// # Errors
+  /// 账号变化、取消或模型提取失败。
+  Future<BridgeAiBusinessDecision?> verifyBusiness({
+    required String prompt,
+    required BridgeAiBusiness proposed,
+  });
 }
 
 class BridgeAiChunk {

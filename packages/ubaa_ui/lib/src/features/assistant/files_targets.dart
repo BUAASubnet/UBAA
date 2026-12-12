@@ -1,0 +1,69 @@
+part of 'files.dart';
+
+extension on _FilesState {
+  Future<BhpanPage> _pageOf(BhpanRead query) async {
+    await _check();
+    final page = await _drive.read(query);
+    await _check();
+    _bindRoute(page.route);
+    return page;
+  }
+
+  /// 目录、回收站、收到的分享只接受本轮在线读取产生的句柄。
+  void _track(BhpanRead query, BhpanItem expected) {
+    if (_criteria == null) return;
+    _rechecks.add(() async {
+      final rows = (await _pageOf(
+        query,
+      )).items.where((i) => i.handle == expected.handle);
+      if (rows.length != 1 ||
+          rows.single.kind != expected.kind ||
+          rows.single.scope != expected.scope ||
+          rows.single.name != expected.name ||
+          rows.single.modifiedAt != expected.modifiedAt ||
+          rows.single.bytes != expected.bytes) {
+        throw const AiException('云盘目标已变化，未提交。');
+      }
+    });
+  }
+
+  Future<BhpanItem?> _namedFolder(String? name) async {
+    if (name == null) return null;
+    const query = BhpanRead(BhpanReadView.personalRoot);
+    final roots = await _pageOf(query);
+    final root = roots.items.singleOrNull;
+    if (root == null || !root.isFolder || root.scope != BhpanScope.personal)
+      throw const AiException('无法确定个人云盘根目录。');
+    if (name == root.name || name == '根目录') {
+      _track(query, root);
+      return root;
+    }
+    final directory = BhpanRead(BhpanReadView.directory, target: root.handle);
+    final entries = await _pageOf(directory);
+    final folder = entries.items
+        .where(
+          (i) => i.name == name && i.scope == BhpanScope.personal && i.isFolder,
+        )
+        .singleOrNull;
+    if (folder != null) _track(directory, folder);
+    return folder;
+  }
+
+  void _trackShare(BhpanShare expected) {
+    if (_criteria == null) return;
+    _rechecks.add(() async {
+      await _check();
+      final item = (await _drive.shares())
+          .where((s) => s.handle == expected.handle)
+          .singleOrNull;
+      if (item == null ||
+          item.canUpdate != expected.canUpdate ||
+          item.title != expected.title ||
+          item.expiresAt != expected.expiresAt ||
+          item.limitedTimes != expected.limitedTimes ||
+          item.passwordRequired != expected.passwordRequired ||
+          !listEquals(item.permissions, expected.permissions))
+        throw const AiException('分享状态已变化，未提交。');
+    });
+  }
+}

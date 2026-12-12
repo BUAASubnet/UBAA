@@ -4,50 +4,22 @@ import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_test_support/recovery.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_business.dart';
-import 'package:ubaa_app/src/session/app_session_writes.dart';
 import 'package:ubaa_app/src/store/resource_keys.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
 
+import 'business_fixture.dart';
+import 'assistant_storage_fakes.dart';
+
 part 'business_handoff.dart';
 part 'business_access.dart';
-part 'business_reactions.dart';
-
-class _Writes implements AppSessionWrites {
-  final sent = <Object>[];
-  bool unknown = false;
-  @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) async {
-    sent.add(request);
-    if (unknown) throw StateError('不能显示的异常正文');
-    return const ActionResult(
-      operation: WriteOperation.libraryLoanRenew,
-      success: true,
-      message: '续借到合成日期',
-    );
-  }
-
-  @override
-  Future<ActionResult> bykcDeselectCourse(BykcDeselectAction action) async {
-    sent.add(action.courseId);
-    return const ActionResult(
-      operation: WriteOperation.bykcDeselectCourse,
-      success: true,
-      message: '已退选',
-    );
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外写入');
-}
 
 void main() {
   handoffTests();
   _accessTests();
-  _reactions();
   late FakeBridgeSessionClient client;
-  late _Writes writes;
+  late LoanWrites writes;
   late AssistantBusiness business;
   late bool current, confirm;
   late int picks, confirmations;
@@ -64,7 +36,7 @@ void main() {
       book,
       LibraryLoan(id: 'b', title: '不可续借', canRenewTimes: 0),
     ];
-    writes = _Writes();
+    writes = LoanWrites();
     business = AssistantBusiness(
       client,
       writes,
@@ -78,8 +50,9 @@ void main() {
   Future<String> run({
     bool full = false,
     BridgeAiBusiness action = BridgeAiBusiness.loanRenew,
-  }) => business.run(
-    action,
+  }) => business.runVerified(
+    decisionFor(action),
+    prompt: action.name,
     AiBusinessInteraction(
       choose: (request) async {
         picks++;
@@ -90,6 +63,7 @@ void main() {
       },
       confirm: (label, title) async {
         confirmations++;
+        afterPick();
         return confirm;
       },
     ),
@@ -102,17 +76,18 @@ void main() {
     expect(confirmations, 1);
     expect(client.fetchedDynamicSlots.length, greaterThanOrEqualTo(2));
   });
-  test('全部权限仍要选择目标且不能在取消或服务权限变更后提交', () async {
+  test('唯一目标无需手选，取消或服务权限变化后不提交', () async {
     confirm = false;
     await run();
     expect(writes.sent, isEmpty);
     afterPick = () {
       current = false;
     };
-    await run(full: true);
+    confirm = true;
+    await run();
     expect(writes.sent, isEmpty);
-    expect(picks, 2);
-    expect(confirmations, 1);
+    expect(picks, 0);
+    expect(confirmations, 2);
   });
   test('同名目标换号或续借次数变化均失效', () async {
     afterPick = () {
@@ -120,7 +95,7 @@ void main() {
         LibraryLoan(id: 'b', title: '借阅一', dueDate: '合成日期', canRenewTimes: 1),
       ];
     };
-    expect(await run(full: true), contains('变化'));
+    expect(await run(), contains('变化'));
     expect(writes.sent, isEmpty);
   });
   test('提交失联不重放、不泄露异常、不假报成功', () async {
@@ -165,7 +140,7 @@ void main() {
     expect(writes.sent, [24]);
   });
 
-  test('第一页无资格仍可翻页，提交前只重查选中页', () async {
+  test('第一页无资格仍查下一页，提交前重查全局唯一性', () async {
     const first = BykcCoursesKey(all: true);
     const second = BykcCoursesKey(all: true, page: 2);
     client.remoteDynamicData[first] = const FeatureResult.empty(
@@ -176,7 +151,7 @@ void main() {
       courseId: 7,
       eligibility: ActionEligibility.allowed,
     );
-    client.remoteDynamicData[second] = _page(const [
+    client.remoteDynamicData[second] = businessPage(const [
       FeatureDetail(
         title: '第二页',
         presentation: BykcCoursePresentation(
@@ -187,15 +162,16 @@ void main() {
         actions: [action],
       ),
     ]);
-    final executor = _Handoff();
+    final executor = HandoffWrites();
     final job = AssistantBusiness(
       client,
       executor,
       ihome: () => null,
       report: (_) {},
     );
-    await job.run(
-      BridgeAiBusiness.bykcSelect,
+    await job.runVerified(
+      decisionFor(BridgeAiBusiness.bykcSelect),
+      prompt: '帮我选课',
       AiBusinessInteraction(
         choose: (r) async =>
             r.choices.isEmpty ? AiBusinessSelection.nextPage : 0,
@@ -205,6 +181,6 @@ void main() {
       current: () async => true,
     );
     expect(executor.sent, [action]);
-    expect(client.fetchedDynamicSlots, [first, second, second]);
+    expect(client.fetchedDynamicSlots, [first, second, first, second]);
   });
 }

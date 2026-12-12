@@ -1,25 +1,23 @@
 part of 'assistant.dart';
 
-Stream<RecordingStudyReply> _askRecording(
+Stream<T> _recordingTurn<T>(
   AccountAssistant owner,
-  RecordingStudyRequest request,
   AiModelProfile profile,
+  Future<T> Function(BridgeAiTurn) run,
 ) {
   final revision = owner._revision;
   BridgeAiTurn? turn;
-  late final StreamController<RecordingStudyReply> output;
+  late final StreamController<T> output;
   Future<void> start() async {
     try {
       owner._check(revision);
       final active = await owner._begin(expectedProfile: profile);
       turn = active.turn;
       if (!output.hasListener) return;
-      final result = await active.turn.askRecording(
-        request: toRecordingRequest(request),
-      );
+      final result = await run(active.turn);
       await owner._validateOwner(revision);
       if (!output.hasListener) return;
-      output.add(fromRecordingReply(result));
+      output.add(result);
     } on Object catch (e) {
       if (output.hasListener) output.addError(_safe(e));
     } finally {

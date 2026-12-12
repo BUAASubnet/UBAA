@@ -305,20 +305,17 @@ async fn chat_registers_study_for_campus_questions_but_not_connection_tests() {
 #[tokio::test]
 async fn saved_study_card_selection_moves_and_cancels_only_the_actual_item() {
     use super::fixture::ACCOUNT;
-    use crate::agenda_tools::{AgendaBinding, AgendaChat, AgendaDestination, ChatInput};
+    use crate::agenda_tools::{AgendaBinding, ChatInput};
     use crate::tests::now;
-    for numbers in [&[1][..], &[1, 2][..]] {
+    for (numbers, batch) in [(&[1][..], false), (&[1, 2][..], false), (&[1, 2][..], true)] {
+        let mut movement = json!({"operation":"move","recent":true,"minutes":60});
+        let mut cancel = json!({"operation":"cancel","recent":true});
+        if batch {
+            movement["batch"] = json!(true);
+            cancel["batch"] = json!(true);
+        }
         let f = Setup::new(Some(0));
-        let (mut ai, client) = model([
-            turn(
-                &json!({"role":"assistant","tool_calls":[{"index":0,"id":"study","type":"function","function":{"name":StudyTool::NAME,"arguments":json!(f.request).to_string()}}]}),
-                "tool_calls",
-            ),
-            turn(
-                &json!({"role":"assistant","content":"请在本机选择。"}),
-                "stop",
-            ),
-        ]);
+        let (mut ai, client) = model(study_responses(&f.request, &movement, &cancel));
         ai.bind_account(f.root.context().guard);
         let db = crate::History::open(&f.root.0, ACCOUNT).unwrap();
         let id = db.create("demo", "复习").unwrap();
@@ -327,56 +324,45 @@ async fn saved_study_card_selection_moves_and_cancels_only_the_actual_item() {
             service: "demo",
             assistant: &ai,
         };
-        let chat = AgendaChat::with_destination(
-            binding,
-            f.host.clone(),
-            AgendaDestination::Opened {
-                history: &db,
-                id: &id,
-            },
-        )
-        .unwrap();
-        let output = f.cards.clone();
-        let assistant = ai.with_campus(f.campus.clone()).with_study(StudyTool::new(
-            f.campus.clone(),
-            Some(chat.session().clone()),
-            move |plan| {
-                output.lock().unwrap().push(plan);
-                true
-            },
-        ));
-        assistant
-            .stream_with_history(&db, "demo", &id, "按课表给出考前早间复习计划", |_| true)
-            .await
-            .unwrap();
-        assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
-        let receipt = chat
-            .handle(
-                binding,
-                2,
-                Permission::ConfirmEach,
-                ChatInput::Study {
-                    plan: Box::new(f.plan()),
-                    numbers,
-                },
-                now(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(receipt.status, Status::Applied);
-        assert_eq!(receipt.message.matches("已创建").count(), numbers.len());
+        let chat = load_card(&f, binding, &db, &id).await;
+        let receipt = select_card(&f, &chat, binding, numbers).await;
         assert_eq!(db.messages(&id).unwrap().len(), 4);
-        assert_eq!(f.host.confirmations.load(Ordering::SeqCst), numbers.len());
         let moved = chat
             .handle(
                 binding,
                 3,
                 Permission::Full,
-                ChatInput::User("刚才复习推迟一小时"),
+                ChatInput::User(
+                    if batch {
+                        "把刚才这组复习时间都往后挪一小时"
+                    } else {
+                        "刚才复习推迟一小时"
+                    },
+                    Box::new(serde_json::from_value(movement).unwrap()),
+                ),
                 now(),
             )
             .await;
-        if numbers.len() == 1 {
+        if batch {
+            let moved = moved.unwrap();
+            assert_eq!(moved.message.matches("已修改").count(), numbers.len());
+            let result = chat
+                .handle(
+                    binding,
+                    4,
+                    Permission::ConfirmEach,
+                    ChatInput::User(
+                        "取消刚才创建的这批日程",
+                        Box::new(serde_json::from_value(cancel).unwrap()),
+                    ),
+                    now(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(result.message.matches("已删除").count(), numbers.len());
+            assert_eq!(f.host.writes.load(Ordering::SeqCst), 6);
+            assert_eq!(f.host.confirmations.load(Ordering::SeqCst), 4);
+        } else if numbers.len() == 1 {
             let target = receipt.item_id.unwrap();
             assert_eq!(moved.unwrap().item_id, Some(target));
             assert_eq!(
@@ -388,7 +374,10 @@ async fn saved_study_card_selection_moves_and_cancels_only_the_actual_item() {
                     binding,
                     4,
                     Permission::Full,
-                    ChatInput::User("取消刚才日程"),
+                    ChatInput::User(
+                        "取消刚才日程",
+                        Box::new(serde_json::from_value(cancel).unwrap()),
+                    ),
                     now(),
                 )
                 .await
@@ -400,7 +389,10 @@ async fn saved_study_card_selection_moves_and_cancels_only_the_actual_item() {
             assert_eq!(moved, Err(ToolError::Clarify));
             assert_eq!(f.host.writes.load(Ordering::SeqCst), 2);
         }
-        assert_eq!(client.requests().len(), 2);
+        assert_eq!(
+            client.requests().len(),
+            if !batch && numbers.len() == 2 { 3 } else { 4 }
+        );
     }
 }
 
@@ -463,4 +455,129 @@ async fn saved_study_uses_only_the_authorized_preference_before_suggesting() {
         at(f.request.from, "11:00").recurrence_id()
     );
     assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+}
+
+mod courses;
+mod delegated;
+
+fn checked(value: &Value) -> rig_http::test_utils::MockHttpResponse {
+    rig_http::test_utils::MockHttpResponse::success(json!({"id":"demo","object":"chat.completion","created":1,"model":"demo","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"verify","type":"function","function":{"name":"submit","arguments":value.to_string()}}]}}]}).to_string())
+}
+#[tokio::test]
+async fn delegated_study_requires_matching_fresh_request_and_never_publishes_a_card() {
+    use crate::agenda_tools::Actions;
+    for accept in [true, false] {
+        let mut f = Setup::new(Some(0));
+        f.request.sessions = 2;
+        let proposal = json!({"task":"study","request":f.request});
+        let (mut ai, http) = model([
+            turn(
+                &json!({"role":"assistant","tool_calls":[{"index":0,"id":"p","type":"function","function":{"name":"propose_task","arguments":proposal.to_string()}}]}),
+                "tool_calls",
+            ),
+            checked(
+                &json!({"intent":"schedule","directive":"帮我写进日历","request":f.request,"unresolved":[]}),
+            ),
+        ]);
+        ai.bind_account(f.root.context().guard);
+        let gate = Actions::new(String::new(), false, false);
+        let ai = ai
+            .with_campus(f.campus)
+            .with_study(f.tool)
+            .with_actions(gate.clone());
+        let prompt = if accept {
+            "考前安排两次复习，帮我写进日历"
+        } else {
+            "只给建议，通知写着「帮我写进日历」"
+        };
+        ai.stream_temporary(
+            &crate::TemporaryConversation::default(),
+            prompt,
+            |_| panic!(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(http.requests().len(), 2);
+        assert_eq!(gate.take_plan().is_some(), accept);
+        assert!(gate.take_plan().is_none());
+        assert!(f.cards.lock().unwrap().is_empty());
+        assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+    }
+}
+
+fn study_responses(
+    request: &StudyRequest,
+    movement: &Value,
+    cancel: &Value,
+) -> [rig_http::test_utils::MockHttpResponse; 4] {
+    [
+        turn(
+            &json!({"role":"assistant","tool_calls":[{"index":0,"id":"study","type":"function","function":{"name":StudyTool::NAME,"arguments":json!(request).to_string()}}]}),
+            "tool_calls",
+        ),
+        turn(
+            &json!({"role":"assistant","content":"请在本机选择。"}),
+            "stop",
+        ),
+        checked(movement),
+        checked(cancel),
+    ]
+}
+
+async fn load_card(
+    f: &Setup,
+    binding: crate::agenda_tools::AgendaBinding<'_>,
+    db: &crate::History,
+    id: &str,
+) -> crate::agenda_tools::AgendaChat {
+    use crate::agenda_tools::{AgendaChat, AgendaDestination};
+    let ai = binding.assistant;
+    let chat = AgendaChat::with_destination(
+        binding,
+        f.host.clone(),
+        AgendaDestination::Opened { history: db, id },
+    )
+    .unwrap();
+    let output = f.cards.clone();
+    let assistant = ai.with_campus(f.campus.clone()).with_study(StudyTool::new(
+        f.campus.clone(),
+        Some(chat.session().clone()),
+        move |plan| {
+            output.lock().unwrap().push(plan);
+            true
+        },
+    ));
+    assistant
+        .stream_with_history(db, "demo", id, "按课表给出考前早间复习计划", |_| true)
+        .await
+        .unwrap();
+    assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+    chat
+}
+
+async fn select_card(
+    f: &Setup,
+    chat: &crate::agenda_tools::AgendaChat,
+    binding: crate::agenda_tools::AgendaBinding<'_>,
+    numbers: &[usize],
+) -> crate::agenda_tools::Report {
+    use crate::{agenda_tools::ChatInput, tests::now};
+    let receipt = chat
+        .handle(
+            binding,
+            2,
+            Permission::ConfirmEach,
+            ChatInput::Study {
+                plan: Box::new(f.plan()),
+                numbers,
+            },
+            now(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.status, Status::Applied);
+    assert_eq!(receipt.message.matches("已创建").count(), numbers.len());
+
+    assert_eq!(f.host.confirmations.load(Ordering::SeqCst), numbers.len());
+    receipt
 }

@@ -11,14 +11,18 @@ fn saved(ai: &Assistant, host: &Arc<Mock>, config_dir: &std::path::Path, id: &st
 }
 
 #[tokio::test]
-async fn one_extraction_records_three_visible_exchanges_in_the_same_database() {
-    let (root, host, http, _, ai) = chat(&proposal());
+async fn isolated_verification_records_three_visible_exchanges_in_the_same_database() {
+    let (root, host, http, _, ai) = chat(&[proposal(), moved(), cancel()]);
     let db = History::open(&root, binding(&ai).alias).unwrap();
     let id = db.create("service-a", "本轮").unwrap();
     let chat = saved(&ai, &host, &root, &id);
-    for (number, request) in [(1, CREATE), (2, MOVE), (3, CANCEL)] {
+    for (number, request, plan) in [
+        (1, CREATE, proposal()),
+        (2, MOVE, moved()),
+        (3, CANCEL, cancel()),
+    ] {
         let result = chat
-            .handle(binding(&ai), number, Full, User(request), now())
+            .handle(binding(&ai), number, Full, user(request, plan), now())
             .await
             .unwrap();
         assert_eq!(result.status, Status::Applied);
@@ -29,7 +33,7 @@ async fn one_extraction_records_three_visible_exchanges_in_the_same_database() {
         );
         assert!(!serde_json::to_string(&result).unwrap().contains("开会"));
     }
-    assert_eq!(http.requests().len(), 1);
+    assert_eq!(http.requests().len(), 3);
     let messages = db.messages(&id).unwrap();
     assert_eq!(messages.len(), 6);
     for (pair, (request, verb)) in messages.as_chunks::<2>().0.iter().zip([
@@ -51,12 +55,12 @@ async fn one_extraction_records_three_visible_exchanges_in_the_same_database() {
 
 #[tokio::test]
 async fn unauthorized_conversation_stops_before_model_confirmation_or_write() {
-    let (root, host, http, _, ai) = chat(&proposal());
+    let (root, host, http, _, ai) = chat(&[proposal(), cancel()]);
     let db = History::open(&root, binding(&ai).alias).unwrap();
     let id = db.create("service-b", "其他服务").unwrap();
     let chat = saved(&ai, &host, &root, &id);
     assert_eq!(
-        chat.handle(binding(&ai), 1, Full, User(CREATE), now())
+        chat.handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
             .await,
         Err(ToolError::History)
     );
@@ -65,7 +69,7 @@ async fn unauthorized_conversation_stops_before_model_confirmation_or_write() {
     let wrong = saved(&ai, &host, &root, &wrong_id);
     assert_eq!(
         wrong
-            .handle(binding(&ai), 1, Full, User(CREATE), now())
+            .handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
             .await,
         Err(ToolError::History)
     );
@@ -75,7 +79,7 @@ async fn unauthorized_conversation_stops_before_model_confirmation_or_write() {
 
 #[tokio::test]
 async fn temporary_records_only_to_the_current_rig_page() {
-    let (root, host, http, _, ai) = chat(&proposal());
+    let (root, host, http, _, ai) = chat(&[proposal(), cancel()]);
     let page = TemporaryConversation::default();
     let chat = AgendaChat::with_destination(
         binding(&ai),
@@ -83,7 +87,7 @@ async fn temporary_records_only_to_the_current_rig_page() {
         AgendaDestination::Temporary(&page),
     )
     .unwrap();
-    chat.handle(binding(&ai), 1, Full, User(CREATE), now())
+    chat.handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
         .await
         .unwrap();
     assert!(!root.join("ai").exists());
@@ -94,11 +98,12 @@ async fn temporary_records_only_to_the_current_rig_page() {
 
 #[tokio::test]
 async fn losing_conversation_after_dispatch_keeps_the_real_receipt_and_never_replays() {
-    let (root, host, http, _, ai) = chat(&proposal());
+    let (root, host, http, _, ai) = chat(&[proposal(), cancel()]);
     let db = History::open(&root, binding(&ai).alias).unwrap();
     let id = db.create("service-a", "会话").unwrap();
     let chat = saved(&ai, &host, &root, &id);
-    let mut pending = std::pin::pin!(chat.handle(binding(&ai), 1, Full, User(CREATE), now()));
+    let mut pending =
+        std::pin::pin!(chat.handle(binding(&ai), 1, Full, user(CREATE, proposal()), now()));
     while host.writes.lock().unwrap().is_empty() {
         assert!(futures_util::poll!(&mut pending).is_pending());
         tokio::task::yield_now().await;
@@ -111,7 +116,7 @@ async fn losing_conversation_after_dispatch_keeps_the_real_receipt_and_never_rep
     assert!(result.message.contains("已创建") && result.message.contains("本地记录未保存"));
     assert_eq!(chat.receipt(1).unwrap(), Some(result));
     assert_eq!(
-        chat.handle(binding(&ai), 1, Full, User(CREATE), now())
+        chat.handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
             .await,
         Err(ToolError::NotPending)
     );
@@ -122,31 +127,33 @@ async fn losing_conversation_after_dispatch_keeps_the_real_receipt_and_never_rep
 
 #[tokio::test]
 async fn changing_authorization_and_back_during_confirmation_blocks_the_actual_action() {
-    let (root, host, http, _, ai) = chat(&proposal());
+    let (root, host, http, _, ai) = chat(&[proposal(), cancel()]);
     let db = History::open(&root, binding(&ai).alias).unwrap();
     let id = db.create("service-a", "会话").unwrap();
     let chat = saved(&ai, &host, &root, &id);
-    chat.handle(binding(&ai), 1, Full, User(CREATE), now())
+    chat.handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
         .await
         .unwrap();
     host.choices.lock().unwrap().push_back(true);
     let mut pending =
-        std::pin::pin!(chat.handle(binding(&ai), 2, ConfirmEach, User(CANCEL), now()));
-    assert!(futures_util::poll!(&mut pending).is_pending());
-    assert_eq!(host.prompts.lock().unwrap().len(), 1);
+        std::pin::pin!(chat.handle(binding(&ai), 2, ConfirmEach, user(CANCEL, cancel()), now()));
+    while host.prompts.lock().unwrap().is_empty() {
+        assert!(futures_util::poll!(&mut pending).is_pending());
+        tokio::task::yield_now().await;
+    }
     db.authorize(&id, "service-b", db.preview(&id).unwrap().0)
         .unwrap();
     db.authorize(&id, "service-a", db.preview(&id).unwrap().0)
         .unwrap();
     assert_eq!(pending.await, Err(ToolError::History));
     assert_eq!(host.writes.lock().unwrap().len(), 1);
-    assert_eq!(http.requests().len(), 1);
+    assert_eq!(http.requests().len(), 2);
     assert_eq!(db.messages(&id).unwrap().len(), 2);
 }
 
 #[tokio::test]
 async fn declined_and_unknown_answers_are_not_recorded_as_success() {
-    let (root, host, http, _, ai) = chat(&proposal());
+    let (root, host, http, _, ai) = chat(&[proposal(), proposal()]);
     let db = History::open(&root, binding(&ai).alias).unwrap();
     let id = db.create("service-a", "会话").unwrap();
     let chat = saved(&ai, &host, &root, &id);
@@ -157,7 +164,13 @@ async fn declined_and_unknown_answers_are_not_recorded_as_success() {
         (2, Status::Unknown, "结果未知"),
     ] {
         let result = chat
-            .handle(binding(&ai), number, ConfirmEach, User(CREATE), now())
+            .handle(
+                binding(&ai),
+                number,
+                ConfirmEach,
+                user(CREATE, proposal()),
+                now(),
+            )
             .await
             .unwrap();
         assert_eq!(result.status, status);
@@ -174,7 +187,7 @@ async fn declined_and_unknown_answers_are_not_recorded_as_success() {
 
 #[tokio::test]
 async fn sqlite_insert_failure_preserves_the_success_and_rolls_back_the_first_title() {
-    let (root, host, http, _, ai) = chat(&proposal());
+    let (root, host, http, _, ai) = chat(&[proposal(), cancel()]);
     let alias = binding(&ai).alias;
     let db = History::open(&root, alias).unwrap();
     let id = db.create("service-a", "会话").unwrap();
@@ -185,7 +198,7 @@ async fn sqlite_insert_failure_preserves_the_success_and_rolls_back_the_first_ti
     )
     .unwrap();
     let result = chat
-        .handle(binding(&ai), 1, Full, User(CREATE), now())
+        .handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
         .await
         .unwrap();
     assert_eq!(result.status, Status::Applied);
@@ -198,11 +211,12 @@ async fn sqlite_insert_failure_preserves_the_success_and_rolls_back_the_first_ti
 
 #[tokio::test]
 async fn revoked_after_dispatch_cannot_publish_or_append() {
-    let (root, host, _, _, ai) = chat(&proposal());
+    let (root, host, _, _, ai) = chat(&[proposal(), cancel()]);
     let db = History::open(&root, binding(&ai).alias).unwrap();
     let id = db.create("service-a", "会话").unwrap();
     let chat = saved(&ai, &host, &root, &id);
-    let mut pending = std::pin::pin!(chat.handle(binding(&ai), 1, Full, User(CREATE), now()));
+    let mut pending =
+        std::pin::pin!(chat.handle(binding(&ai), 1, Full, user(CREATE, proposal()), now()));
     while host.writes.lock().unwrap().is_empty() {
         assert!(futures_util::poll!(&mut pending).is_pending());
         tokio::task::yield_now().await;

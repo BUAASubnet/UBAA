@@ -1,4 +1,6 @@
-use super::{Recording, SearchError, Source, TranscriptAnswer, TranscriptIndex, TranscriptScope};
+use super::{
+    Citation, Recording, SearchError, Source, TranscriptAnswer, TranscriptIndex, TranscriptScope,
+};
 use rig_core::{
     completion::ToolAnnotations,
     serde_json::Value,
@@ -32,6 +34,7 @@ pub struct TranscriptQuery {
 pub struct TranscriptCard {
     pub recording: Recording,
     pub result: TranscriptAnswer,
+    pub(super) sent: Vec<usize>,
 }
 
 /// 每次提问单独注册到只含课堂检索的 Agent；索引可在同节回放内复用。
@@ -84,7 +87,15 @@ impl TranscriptTool {
         if self.used.swap(true, Ordering::Relaxed) {
             return Err(ToolExecutionError::permission_denied("本轮已查询课堂资料"));
         }
-        let mut result = self.evidence(words).map_err(failure)?;
+        let result = self.evidence(words).map_err(failure)?;
+        let mut wire = result.clone();
+        self.limit_transcript(&mut wire, words);
+        let sent = wire
+            .untrusted_evidence
+            .iter()
+            .filter(|c| !c.excerpt.is_empty())
+            .map(|c| c.number)
+            .collect();
         let delivered = self
             .scope
             .account
@@ -92,7 +103,8 @@ impl TranscriptTool {
                 !(self.cancelled)()
                     && (self.receive)(TranscriptCard {
                         recording: self.scope.recording.clone(),
-                        result: result.clone(),
+                        result,
+                        sent,
                     })
             })
             .map_err(|_| failure(SearchError::ScopeMismatch))?;
@@ -100,43 +112,132 @@ impl TranscriptTool {
             return Err(cancelled());
         }
         self.index.check(&self.scope).map_err(failure)?;
-        // 仅有一段且命中窗口覆盖全文时，模型只拿引用，正文留在本机卡片。
-        for item in &mut result.untrusted_evidence {
-            if item.source == Source::Transcript
-                && self.index.sole_segment_bytes == Some(item.excerpt.len())
-            {
-                item.excerpt.clear();
+        Ok(wire)
+    }
+
+    // 极短录像可能在三条以内全部命中。卡片仍展示原文，外发只保留命中词附近的短句。
+    fn limit_transcript(&self, wire: &mut TranscriptAnswer, words: &str) {
+        let mut quotes: Vec<_> = wire
+            .untrusted_evidence
+            .iter_mut()
+            .filter(|c| c.source == Source::Transcript)
+            .collect();
+        if quotes.iter().map(|c| c.excerpt.len()).sum::<usize>() < self.index.transcript_bytes {
+            return;
+        }
+        if let [only] = quotes.as_mut_slice() {
+            only.excerpt.clear();
+            return;
+        }
+        for quote in quotes {
+            let lower = quote.excerpt.to_ascii_lowercase();
+            let Some((start, end)) = words.split_whitespace().find_map(|word| {
+                lower
+                    .find(&word.to_ascii_lowercase())
+                    .map(|i| (i, i + word.len()))
+            }) else {
+                quote.excerpt.clear();
+                continue;
+            };
+            let before = quote.excerpt[..start].chars().count();
+            let after = quote.excerpt[end..].chars().count();
+            if before + after == 0 {
+                quote.excerpt.clear();
+                continue;
+            }
+            quote.excerpt = quote
+                .excerpt
+                .chars()
+                .skip(before.div_ceil(2))
+                .take(before / 2 + lower[start..end].chars().count() + after / 2)
+                .collect();
+        }
+    }
+
+    fn matches(&self, words: &str) -> Result<Vec<Citation>, SearchError> {
+        let mut best = Vec::new();
+        let mut more = Vec::new();
+        for source in self.index.page.map(Source::Slide).into_iter().chain([
+            Source::Transcript,
+            Source::QuestionAnswer,
+            Source::Chapter,
+        ]) {
+            if best.len() == 3 {
+                break;
+            }
+            let mut rows = self.index.lookup(words, Some(source))?.into_iter();
+            best.extend(rows.next());
+            more.extend(rows);
+        }
+        best.extend(more.into_iter().take(3 - best.len()));
+        Ok(best)
+    }
+
+    fn question(&self, words: &str) -> Result<Vec<Citation>, SearchError> {
+        let mut hits = self.matches(words)?;
+        let terms: Vec<_> = words.split_whitespace().collect();
+        // 单行没有全部关键词时，分别找出比较对象。不能以其中一项代替另一项。
+        if hits.is_empty() && (2..=3).contains(&terms.len()) {
+            for term in terms {
+                let Some(hit) = self.matches(term)?.into_iter().next() else {
+                    return Ok(Vec::new());
+                };
+                if !hits.iter().any(|c| {
+                    (c.source, c.begin_ms, c.end_ms) == (hit.source, hit.begin_ms, hit.end_ms)
+                }) {
+                    hits.push(hit);
+                }
             }
         }
-        Ok(result)
+        for (i, item) in hits.iter_mut().enumerate() {
+            item.number = i + 1;
+        }
+        Ok(hits)
     }
 
     fn evidence(&self, keywords: &str) -> Result<TranscriptAnswer, SearchError> {
-        let sources = match self.task {
-            TranscriptTask::Question(_) | TranscriptTask::Weakness(_) => {
-                [Source::Transcript, Source::QuestionAnswer, Source::Chapter]
-            }
-            TranscriptTask::Review(_) => [Source::QuestionAnswer, Source::Chapter, Source::Summary],
-        };
+        if !matches!(self.task, TranscriptTask::Review(_)) {
+            return Ok(TranscriptAnswer {
+                coverage: self.index.coverage,
+                untrusted_evidence: self.question(keywords)?,
+            });
+        }
+        let sources = [Source::QuestionAnswer, Source::Chapter, Source::Summary];
         let mut evidence = Vec::new();
-        for source in sources {
-            if let Some(mut item) = self.index.lookup(keywords, Some(source))?.pop() {
+        for source in self
+            .index
+            .page
+            .map(Source::Slide)
+            .into_iter()
+            .chain(sources)
+        {
+            if evidence.len() == 3 {
+                break;
+            }
+            if let Some(mut item) = self
+                .index
+                .lookup(keywords, Some(source))?
+                .into_iter()
+                .next()
+            {
                 item.number = evidence.len() + 1;
-                if matches!(self.task, TranscriptTask::Review(_)) {
-                    item.hint = match source {
-                        Source::QuestionAnswer => Some("先独立作答，再对照课堂回答。"),
-                        Source::Chapter => Some("回看本章，复述要点。"),
-                        Source::Summary => Some("根据课堂摘要回忆本节主题。"),
-                        Source::Transcript => None,
-                    };
-                }
+                item.hint = match source {
+                    Source::QuestionAnswer => Some("先独立作答，再对照课堂回答。"),
+                    Source::Chapter => Some("回看本章，复述要点。"),
+                    Source::Summary => Some("根据课堂摘要回忆本节主题。"),
+                    Source::Slide(_) => Some("对照 PPT 原图核对识别文字。"),
+                    Source::Transcript => None,
+                };
                 evidence.push(item);
             }
         }
         // 没有带时间的复习材料时才补一条转写，仍不超过三条。
-        if matches!(self.task, TranscriptTask::Review(_))
-            && !evidence.iter().any(|item| item.begin_ms.is_some())
-            && let Some(mut item) = self.index.lookup(keywords, Some(Source::Transcript))?.pop()
+        if !evidence.iter().any(|item| item.begin_ms.is_some())
+            && let Some(mut item) = self
+                .index
+                .lookup(keywords, Some(Source::Transcript))?
+                .into_iter()
+                .next()
         {
             item.number = evidence.len() + 1;
             item.hint = Some("回放这段原话，尝试用自己的话解释。");
@@ -166,7 +267,7 @@ impl Tool for TranscriptTool {
     fn description(&self) -> String {
         let task = match self.task {
             TranscriptTask::Question(_) | TranscriptTask::Weakness(_) => {
-                "检索本节课堂证据。关键词只用用户问题的原词。"
+                "检索本节课堂证据。只用用户问题的原词。比较不同内容时将两到三个关键词用空格分开。"
             }
             TranscriptTask::Review(Some(_)) => "提取本节复习提示。关键词原样填写完整指定主题。",
             TranscriptTask::Review(None) => "提取本节复习提示。关键词传空字符串。",

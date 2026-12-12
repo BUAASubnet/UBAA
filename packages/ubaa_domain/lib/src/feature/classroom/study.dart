@@ -1,5 +1,10 @@
+import 'dart:typed_data';
+
 import '../../assistant.dart';
 import 'models.dart';
+import 'transcript.dart';
+
+export 'transcript.dart';
 
 enum RecordingStudyTask { question, review, weakness }
 
@@ -13,11 +18,13 @@ final class RecordingStudyRequest {
     required this.prompt,
     this.transcript,
     this.summary,
+    this.slide,
   });
   final String courseId, subId, resourceGuid, prompt;
   final RecordingStudyTask task;
   final ClassroomTranscript? transcript;
   final ClassroomSummary? summary;
+  final RecordingSlideText? slide;
 }
 
 typedef RecordingCitation = ({
@@ -41,6 +48,12 @@ final class RecordingStudyReply {
 abstract interface class RecordingStudyService {
   Future<List<AiModelProfile>> profiles();
   Stream<void> get recordingInvalidated;
+
+  /// 仅用户在预览中确认的单页 PNG。取消订阅即停止请求。
+  Stream<String> recognizeSlide(
+    Uint8List png, {
+    required AiModelProfile expectedProfile,
+  });
 
   /// 每轮只交付一次核对过引用的结果。取消订阅即停止生成。
   Stream<RecordingStudyReply> askRecording(

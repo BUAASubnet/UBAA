@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart' show Widget;
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -15,11 +17,13 @@ final class SpocClassroomAccess {
     required this.openExternal,
     this.playback,
     this.study,
+    this.localOcr,
     this.exportSlides,
   });
 
   final ClassroomService service;
   final RecordingStudyService? study;
+  final Future<String> Function(Uint8List)? localOcr;
   final Future<SpocRead<List<SpocCourse>>> Function() courses;
   final Future<void> Function(Uri url) openExternal;
   final ClassroomPlayerCapability? playback;

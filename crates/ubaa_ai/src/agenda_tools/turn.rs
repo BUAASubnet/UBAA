@@ -32,6 +32,7 @@ struct Progress {
     // 提交回调有可能已生效。只有拿到真实成功收据，才开放下一项。
     stopped: bool,
     reports: Vec<Report>,
+    snapshots: Vec<Arc<AgendaItem>>,
 }
 
 type CreateCheck = dyn Fn(AgendaTime, AgendaTime) -> futures_util::future::BoxFuture<'static, Result<(), ToolError>>
@@ -45,7 +46,7 @@ pub struct AgendaTool {
     permission: Permission,
     plan: Arc<[(Step, Change)]>,
     progress: Arc<Mutex<Progress>>,
-    previous: Option<Uuid>,
+    previous: Vec<Uuid>,
     pub(crate) before_create: Option<Arc<CreateCheck>>,
     pub(super) recording: Option<super::record::Recording>,
 }
@@ -55,7 +56,7 @@ impl AgendaTool {
         turn: Uuid,
         permission: Permission,
         changes: Vec<Change>,
-        previous: Option<&AgendaItem>,
+        previous: &[Arc<AgendaItem>],
     ) -> Result<Self, ToolError> {
         if changes.is_empty() {
             return Err(ToolError::Clarify);
@@ -65,7 +66,7 @@ impl AgendaTool {
             if let Change::Edit(target, _) | Change::Delete(target) = &mut change {
                 if target.session != session.id
                     || (target.implicit
-                        && !previous.is_some_and(|item| target.matches_receipt(item)))
+                        && !previous.iter().any(|item| target.matches_receipt(item)))
                 {
                     return Err(ToolError::Clarify);
                 }
@@ -90,7 +91,7 @@ impl AgendaTool {
             permission,
             plan: plan.into(),
             progress: Arc::default(),
-            previous: previous.map(|item| item.id),
+            previous: previous.iter().map(|item| item.id).collect(),
             before_create: None,
             recording: None,
         })
@@ -108,7 +109,7 @@ impl AgendaTool {
             && state.active == Some(self.turn)
         {
             state.active = None;
-            state.created = None;
+            state.created.clear();
         }
     }
 
@@ -139,7 +140,7 @@ impl AgendaTool {
             {
                 return Err(ToolError::Clarify);
             }
-            state.created.clone()
+            state.created.first().cloned()
         };
         self.session
             .just_created(self.turn, receipt.as_deref())
@@ -185,7 +186,7 @@ impl AgendaTool {
     ) -> Result<Option<Arc<AgendaItem>>, ToolError> {
         let content = match change {
             Change::Create(content) => content,
-            Change::Edit(_, content) if Some(id) == self.previous => content,
+            Change::Edit(_, content) if self.previous.contains(&id) => content,
             Change::Edit(..) | Change::Delete(_) => return Ok(None),
         };
         self.session.check_turn(self.turn)?;
@@ -205,6 +206,7 @@ impl AgendaTool {
 
     // 批量选择共享一条用户消息。逐项执行，保留失败前已经收到的真实回执。
     pub(super) async fn execute_selected(&self) -> Result<Report, ToolError> {
+        self.session.host.begin_batch(self.plan.len());
         let mut messages = Vec::new();
         let mut last: Option<Report> = None;
         for step in self.steps() {
@@ -250,11 +252,16 @@ impl AgendaTool {
 
     async fn apply(&self, change: &Change) -> Result<(Status, Option<Uuid>), ToolError> {
         let host = &self.session.host;
-        if self.permission == Permission::ConfirmEach {
-            if !host.confirm(change).await {
-                return Ok((Status::Declined, None));
+        let accepted = match self.permission {
+            Permission::ConfirmEach => host.confirm(change).await,
+            Permission::Full if !matches!(change, Change::Delete(_)) => {
+                host.review_conflicts(change).await
             }
-            self.current(|_, _| Ok(()))?;
+            Permission::Full => true,
+        };
+        self.current(|_, _| Ok(()))?;
+        if !accepted {
+            return Ok((Status::Declined, None));
         }
         if let (Change::Create(item), Some(check)) = (change, &self.before_create) {
             check(
@@ -328,11 +335,17 @@ impl Tool for AgendaTool {
         let change = self.claim(&step)?;
         let (status, item_id) = self.apply(change).await?;
         let created = match item_id {
-            Some(id) if self.plan.len() == 1 => self.snapshot(change, id).await?,
+            Some(id) => self.snapshot(change, id).await?,
             _ => None,
         };
         self.current(|state, turn| {
-            turn.created = created;
+            if let Some(snapshot) = created {
+                state.snapshots.push(snapshot);
+            }
+            // 只有整批都实际落库且逐项回读一致，才允许后续整批指代。
+            if state.snapshots.len() == self.plan.len() {
+                turn.created = std::mem::take(&mut state.snapshots);
+            }
             let mut report = Report {
                 step: step.step,
                 operation: change.operation(),

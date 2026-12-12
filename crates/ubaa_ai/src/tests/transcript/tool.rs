@@ -400,3 +400,206 @@ async fn missing_tool_call_is_unavailable_and_empty_material_stays_local() {
     assert!(empty.answer.is_none() && empty.evidence.untrusted_evidence.is_empty());
     assert_eq!(client.requests().len(), 1);
 }
+
+#[tokio::test]
+async fn comparison_uses_distinct_timed_passages_instead_of_requiring_one_row() {
+    let (_dir, current) = scope();
+    let (mut text, _) = fixture(&current);
+    text.segments.push(TranscriptSegment {
+        begin_ms: 9000,
+        end_ms: 10000,
+        text: "第三段补充第一段的结论。".into(),
+    });
+    text.segments.push(TranscriptSegment {
+        begin_ms: 11000,
+        end_ms: 12000,
+        text: "无关内容不能随问题发送。".into(),
+    });
+    let index = Arc::new(TranscriptIndex::build(&current, Some(&text), None).unwrap());
+    for words in ["第一段 第二段", "第一段"] {
+        let tool = TranscriptTool::new(
+            index.clone(),
+            current.clone(),
+            TranscriptTask::Question("比较第一段和第二段".into()),
+            || false,
+            |_| true,
+        );
+        let result = tool
+            .call(&mut ToolContext::new(), query(words))
+            .await
+            .unwrap();
+        let quotes = &result.untrusted_evidence;
+        assert!((2..=3).contains(&quotes.len()));
+        for (n, quote) in quotes.iter().enumerate() {
+            assert_eq!(quote.number, n + 1);
+            assert!(!quote.excerpt.contains("无关内容"));
+        }
+        assert!(quotes.iter().any(|q| q.begin_ms == Some(0)));
+        let other = if words.contains(' ') { 4000 } else { 9000 };
+        assert!(quotes.iter().any(|q| q.begin_ms == Some(other)));
+    }
+}
+
+#[tokio::test]
+async fn multiple_matches_do_not_export_the_entire_short_recording_or_credentials() {
+    let (_dir, current) = scope();
+    let (mut text, _) = fixture(&current);
+    for extra in [None, Some("转写 Cookie: demo=private")] {
+        if let Some(secret) = extra {
+            text.segments.push(TranscriptSegment {
+                begin_ms: 8100,
+                end_ms: 9000,
+                text: secret.into(),
+            });
+        }
+        let tool = TranscriptTool::new(
+            Arc::new(TranscriptIndex::build(&current, Some(&text), None).unwrap()),
+            current.clone(),
+            TranscriptTask::Question("比较转写".into()),
+            || false,
+            |_| true,
+        );
+        let result = tool
+            .call(&mut ToolContext::new(), query("转写"))
+            .await
+            .unwrap();
+        let wire = json!(result).to_string();
+        assert!(!wire.contains("private"));
+        assert_eq!(result.untrusted_evidence.len(), 2);
+        assert!(!text.segments[..2].iter().all(|s| wire.contains(&s.text)));
+    }
+}
+
+#[tokio::test]
+async fn credentials_in_a_question_never_reach_the_model() {
+    let (_dir, scope) = scope();
+    let (text, _) = fixture(&scope);
+    let client = SequencedHttpClient::new([]);
+    let mut ai =
+        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    ai.bind_account((*scope.account).clone());
+    for question in [
+        "比较第一段和第二段，密码: 示例",
+        "口令：示例",
+        "Token: demo",
+        "API Key：demo",
+    ] {
+        let result = ai
+            .ask_recording(
+                scope.recording.clone(),
+                Some(&text),
+                None,
+                TranscriptTask::Question(question.into()),
+            )
+            .await;
+        assert!(matches!(result, Err(crate::AiError::Configuration)));
+    }
+    assert_eq!(client.requests().len(), 0);
+}
+
+#[tokio::test]
+async fn image_only_term_finds_the_ocr_page_and_its_actual_timestamp() {
+    use crate::transcript::SlideText;
+    let (_dir, scope) = scope();
+    let (text, summary) = fixture(&scope);
+    let client = SequencedHttpClient::new([
+        turn(
+            &json!({"role":"assistant","tool_calls":[{"index":0,"id":"page","type":"function","function":{
+            "name":TranscriptTool::NAME,"arguments":json!({"keywords":"光栅常数"}).to_string()}}]}),
+            "tool_calls",
+        ),
+        turn(
+            &json!({"role":"assistant","content":"光栅常数是相邻狭缝间距。[1]"}),
+            "stop",
+        ),
+    ]);
+    let mut ai =
+        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    ai.bind_account((*scope.account).clone());
+    let page = SlideText {
+        page: 7,
+        begin_ms: 8123,
+        text: format!(
+            "光栅常数是相邻狭缝间距。\nhttps://example.invalid/slide\n{}页脚不外发",
+            "甲".repeat(180)
+        ),
+    };
+    let result = ai
+        .ask_recording_page(
+            scope.recording.clone(),
+            Some(&text),
+            Some(&summary),
+            Some(&page),
+            TranscriptTask::Question("什么是光栅常数？".into()),
+        )
+        .await
+        .unwrap();
+    let [hit] = result.evidence.untrusted_evidence.as_slice() else {
+        panic!("应只命中图片")
+    };
+    assert_eq!(hit.source, Source::Slide(7));
+    assert_eq!(hit.begin_ms, Some(8123));
+    assert!(result.answer.is_some());
+    for r in client.requests() {
+        let body: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(body["tools"].as_array().unwrap().len(), 1);
+        assert!(!body.to_string().contains("页脚不外发"));
+        assert!(!body.to_string().contains("example.invalid"));
+        assert!(!body.to_string().contains("image_url"));
+    }
+}
+
+#[tokio::test]
+async fn vision_turn_has_only_png_data_and_never_registers_tools_or_history() {
+    let (_dir, scope) = scope();
+    let client = SequencedHttpClient::new([turn(
+        &json!({"role":"assistant","content":"{\"text\":\"光栅常数\"}"}),
+        "stop",
+    )]);
+    let mut ai =
+        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    ai.bind_account((*scope.account).clone());
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==";
+    assert_eq!(
+        ai.recognize_slide(png.to_owned()).await.unwrap(),
+        "光栅常数"
+    );
+    let requests = client.requests();
+    assert_eq!(requests.len(), 1);
+    let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
+    assert!(
+        body.get("tools")
+            .is_none_or(|t| t.as_array().unwrap().is_empty())
+    );
+    let messages = body["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(
+        messages[1]["content"][1]["image_url"]["url"],
+        format!("data:image/png;base64,{png}")
+    );
+    assert!(!body.to_string().contains(&scope.recording.resource_guid));
+    assert!(!body.to_string().contains("https://"));
+}
+
+#[tokio::test]
+async fn unsupported_vision_is_not_accepted_as_slide_text_or_retried() {
+    let (dir, scope) = scope();
+    let client = SequencedHttpClient::new([turn(
+        &json!({"role":"assistant","content":"无法查看图片"}),
+        "stop",
+    )]);
+    let mut ai =
+        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    ai.bind_account((*scope.account).clone());
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==";
+    assert_eq!(
+        ai.recognize_slide(png.into()).await,
+        Err(crate::AiError::InvalidResponse)
+    );
+    fs::write(dir.join("account-generation.v1"), "UBAA1:2").unwrap();
+    assert_eq!(
+        ai.recognize_slide(png.into()).await,
+        Err(crate::AiError::Cancelled)
+    );
+    assert_eq!(client.requests().len(), 1);
+}

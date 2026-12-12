@@ -51,3 +51,41 @@ fn adjoining_sections_are_candidates_not_a_guarantee() {
     assert!(card.note.unwrap().contains("不完整"));
     assert!(card.rows[0].timing.contains("08:45"));
 }
+
+#[test]
+fn delegated_study_shows_checked_intervals_without_a_second_submission_handle() {
+    use ubaa_ai::{
+        campus::Interval,
+        study::{StudyOption, StudyResult, StudyState},
+    };
+    let plan = StudyResult {
+        state: StudyState::Ready,
+        exam_start: None,
+        conflicts: Some(0),
+        sources: vec![SourceStatus {
+            source: Source::Schedule,
+            state: Coverage::Complete,
+        }],
+        options: vec![StudyOption {
+            number: 1,
+            title: "复习 · 数据结构".to_owned(),
+            course: Some("数据结构".into()),
+            deadline: None,
+            source: Source::Schedule,
+            interval: Interval {
+                start: "2026-12-13T09:00:00+08:00".into(),
+                end: "2026-12-13T10:00:00+08:00".into(),
+            },
+        }],
+    };
+    let review = BridgeAiCard::study(&plan, None);
+    assert_eq!(review.study_id, None);
+    assert!(review.rows[0].title.contains("数据结构"));
+    assert!(review.rows[0].timing.contains("09:00"));
+    assert_eq!(
+        BridgeAiCard::study(&plan, Some("选项".into()))
+            .study_id
+            .as_deref(),
+        Some("选项")
+    );
+}

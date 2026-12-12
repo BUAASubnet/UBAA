@@ -1,4 +1,6 @@
-//! 学校业务只让模型提议操作类型。账号、候选、确认和真实结果始终留在本机。
+//! 学校业务只让模型提议操作及原文中的筛选条件。账号、候选、确认和真实结果始终留在本机。
+pub(crate) mod review;
+
 use crate::{AiError, Assistant, tools::TurnGuard};
 use futures_util::StreamExt;
 use rig_agent::{AgentBuilder, agent::MultiTurnStreamItem};
@@ -22,6 +24,7 @@ pub enum SchoolAction {
     IhomeUnfollow,
     IhomeSupport,
     IhomeUnsupport,
+    BookingCancel,
     SeatCancel,
     VenueCancel,
     HangzhouCancel,
@@ -58,26 +61,95 @@ pub enum SchoolAction {
     ScanDelete,
 }
 
-#[derive(Deserialize, JsonSchema)]
+/// 模型只能摘录当前用户给出的限制。授权模式、可否代选、候选号和提交参数均不在工具内。
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Proposal {
-    operation: SchoolAction,
+pub struct SchoolPlan {
+    pub operation: SchoolAction,
+    /// 每个名称、地点、类别或编号单独摘录，所有条件必须同时满足。
+    #[serde(default)]
+    pub terms: Vec<String>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    /// 原文日期，不换算相对日期。
+    pub day: Option<String>,
+    /// 原文时段，例如下午、14:00 或 14:00-16:00。
+    pub period: Option<String>,
+    /// 云盘源目录、目标目录和新名称。仅接受单个名称，不能传路径。
+    pub folder: Option<String>,
+    pub destination: Option<String>,
+    pub new_name: Option<String>,
 }
 
+impl SchoolPlan {
+    /// 校验只针对当前用户输入，不拼接历史、系统提示、工具响应或第三方资料。
+    #[must_use]
+    pub fn grounded(&self, prompt: &str) -> bool {
+        let fields = [
+            &self.period,
+            &self.folder,
+            &self.destination,
+            &self.new_name,
+        ];
+        self.day.as_ref().is_none_or(|day| {
+            !day.trim().is_empty()
+                && prompt.contains(day)
+                && !day.contains(['\n', '\r', '\\'])
+                && (!day.contains('/')
+                    || day.split_once('/').is_some_and(|(m, d)| {
+                        m.parse::<u8>().is_ok_and(|v| (1..=12).contains(&v))
+                            && d.parse::<u8>().is_ok_and(|v| (1..=31).contains(&v))
+                    }))
+        }) && self
+            .terms
+            .iter()
+            .chain(&self.exclude)
+            .chain(fields.into_iter().flatten())
+            .all(|s| {
+                !s.trim().is_empty() && !s.contains(['\n', '\r', '/', '\\']) && prompt.contains(s)
+            })
+            && (matches!(
+                self.operation,
+                SchoolAction::BhpanCreateFolder | SchoolAction::BhpanRename
+            ) || self.new_name.is_none())
+            && (matches!(
+                self.operation,
+                SchoolAction::BhpanMove | SchoolAction::BhpanCopy | SchoolAction::BhpanSaveReceived
+            ) || self.destination.is_none())
+            && (self.folder.is_none()
+                || matches!(
+                    self.operation,
+                    SchoolAction::BhpanCreateFolder
+                        | SchoolAction::BhpanRename
+                        | SchoolAction::BhpanMove
+                        | SchoolAction::BhpanCopy
+                        | SchoolAction::BhpanUpload
+                        | SchoolAction::BhpanDownload
+                        | SchoolAction::BhpanPreview
+                        | SchoolAction::BhpanRecycle
+                        | SchoolAction::BhpanCreateShare
+                ))
+    }
+}
+
+pub(crate) const OPERATIONS: &str = "bykc 为博雅选退和上下课，loan 为续借，ihome 为诉求关注和支持，seat 为图书馆座位，venue 为场馆或研讨室，hangzhou 为杭州场馆，evaluation 为评教，scan_signin 为课堂扫码，ygdk 为阳光打卡。course_download 下载课件，classroom_ppt_export 导出课堂 PPT，spoc_submit 提交文件作业，bhpan 为云盘（recycle 移入回收站，delete_forever 仅限明确永久删除，received 为收到的分享），print 为待打印文档，scan_save、scan_preview、scan_delete 为扫描件。未限定预约类别的取消用 booking_cancel。";
+
 #[derive(Clone, Default)]
-struct Propose(Arc<Mutex<Option<SchoolAction>>>);
+pub struct Propose(Arc<Mutex<Option<SchoolPlan>>>);
 
 impl Tool for Propose {
     const NAME: &'static str = "school_action";
-    type Args = Proposal;
+    type Args = SchoolPlan;
     type Output = ();
     type Error = ToolExecutionError;
 
     fn description(&self) -> String {
-        "只提议用户明确要求的一项业务，不代表已经授权或执行。bykc 为博雅选退和上下课，loan 为续借，ihome 为诉求关注和支持，seat 为图书馆座位，venue 为场馆或研讨室，hangzhou 为杭州场馆，evaluation 为评教，scan_signin 为课堂扫码，ygdk 为阳光打卡。course_download 下载课件，classroom_ppt_export 导出课堂 PPT，spoc_submit 提交文件作业，bhpan 为云盘（recycle 移入回收站，delete_forever 仅限明确永久删除，received 为收到的分享），print 为待打印文档，scan_save、scan_preview、scan_delete 为扫描件。只传操作类型，文件和参数由用户在本机选择。".into()
+        format!(
+            "只提议用户明确要求的一项业务，不代表已经授权或执行。{OPERATIONS}逐字摘录全部限制，不补写编号、时段、文件路径或权限。无法表达条件时追问。"
+        )
     }
     fn parameters(&self) -> serde_json::Value {
-        schemars::schema_for!(Proposal).to_value()
+        schemars::schema_for!(SchoolPlan).to_value()
     }
     fn annotations(&self) -> ToolAnnotations {
         ToolAnnotations::default()
@@ -87,14 +159,26 @@ impl Tool for Propose {
     fn call(
         &self,
         _: &mut ToolContext,
-        request: Proposal,
+        request: SchoolPlan,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send {
-        std::future::ready(self.record(request.operation))
+        std::future::ready(self.record(request))
     }
 }
 
 impl Propose {
-    fn record(&self, operation: SchoolAction) -> Result<(), ToolExecutionError> {
+    /// 普通对话和快捷入口均在单笔工具调用完成后取走提议。调用方另行核实操作授权。
+    /// # Errors
+    /// 未提议、条件不属于本轮原话或本次提议已交付。
+    pub fn take(&self, prompt: &str) -> Result<SchoolPlan, AiError> {
+        self.0
+            .lock()
+            .map_err(|_| AiError::Cancelled)?
+            .take()
+            .filter(|plan| plan.grounded(prompt))
+            .ok_or(AiError::InvalidResponse)
+    }
+
+    fn record(&self, operation: SchoolPlan) -> Result<(), ToolExecutionError> {
         let mut action = self
             .0
             .lock()
@@ -112,6 +196,13 @@ impl Assistant {
     /// # Errors
     /// 账号已撤销、模型未给出有效操作或请求失败。
     pub async fn business(&self, prompt: &str) -> Result<SchoolAction, AiError> {
+        self.business_plan(prompt).await.map(|p| p.operation)
+    }
+
+    /// 只取本轮的操作及筛选条件，候选和实际回执均不进入模型。
+    /// # Errors
+    /// 账号撤销、无唯一合法提议或服务失败。
+    pub async fn business_plan(&self, prompt: &str) -> Result<SchoolPlan, AiError> {
         if self.account.is_none() || prompt.trim().is_empty() {
             return Err(AiError::Configuration);
         }
@@ -124,17 +215,17 @@ impl Assistant {
             .default_max_turns(1)
             .build();
         let mut stream = agent.prompt(prompt).stream();
+        let mut called = false;
         while let Some(item) = stream.next().await {
             self.check_account()?;
             match item {
-                Ok(MultiTurnStreamItem::ToolResult { .. }) => {
-                    return proposal
-                        .0
-                        .lock()
-                        .map_err(|_| AiError::Cancelled)?
-                        .take()
-                        .ok_or(AiError::InvalidResponse);
+                Ok(MultiTurnStreamItem::ToolCall { .. }) => {
+                    if called {
+                        return Err(AiError::InvalidResponse);
+                    }
+                    called = true;
                 }
+                Ok(MultiTurnStreamItem::ToolResult { .. }) => return proposal.take(prompt),
                 Ok(MultiTurnStreamItem::FinalResponse(_)) => break,
                 Err(error) => {
                     return Err(error

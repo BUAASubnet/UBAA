@@ -1,7 +1,8 @@
 //! 只接收当前回放已加载的时间轴资料，接口中不传递播放地址和历史句柄。
 use super::{BridgeAiError, BridgeAiTurn};
 use crate::api::read::spoc_classroom::{BridgeClassroomSummary, BridgeClassroomTranscript};
-use ubaa_ai::transcript::{Coverage, Recording, RecordingReply, Source, TranscriptTask};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ubaa_ai::transcript::{Coverage, Recording, RecordingReply, SlideText, Source, TranscriptTask};
 use ubaa_core::facade as core;
 
 pub enum BridgeRecordingTask {
@@ -10,7 +11,14 @@ pub enum BridgeRecordingTask {
     Weakness,
 }
 
+pub struct BridgeRecordingSlide {
+    pub page: u32,
+    pub begin_ms: u64,
+    pub text: String,
+}
+
 pub struct BridgeRecordingRequest {
+    pub slide: Option<BridgeRecordingSlide>,
     pub course_id: String,
     pub sub_id: String,
     pub resource_guid: String,
@@ -50,12 +58,12 @@ impl From<RecordingReply> for BridgeRecordingReply {
                 .map(|item| BridgeRecordingCitation {
                     number: item.number,
                     source: match item.source {
-                        Source::Transcript => "逐字稿",
-                        Source::Chapter => "章节",
-                        Source::QuestionAnswer => "课堂问答",
-                        Source::Summary => "课堂摘要",
-                    }
-                    .into(),
+                        Source::Slide(page) => format!("PPT 识别 · 第 {page} 页"),
+                        Source::Transcript => "逐字稿".into(),
+                        Source::Chapter => "章节".into(),
+                        Source::QuestionAnswer => "课堂问答".into(),
+                        Source::Summary => "课堂摘要".into(),
+                    },
                     begin_ms: item.begin_ms,
                     excerpt: item.excerpt,
                     answer: item.answer,
@@ -105,6 +113,17 @@ fn summary(data: BridgeClassroomSummary) -> core::ClassSummary {
 }
 
 impl BridgeAiTurn {
+    /// 单次选页授权，仅接收当前预览过的 PNG 像素。
+    /// # Errors
+    /// 图片不合法、账号或接收方失效、服务不支持识别。
+    pub async fn recognize_recording_slide(&self, png: Vec<u8>) -> Result<String, BridgeAiError> {
+        if !png.starts_with(b"\x89PNG\r\n\x1a\n") || png.len() > 12 * 1024 * 1024 {
+            return Err(ubaa_ai::AiError::Configuration.into());
+        }
+        self.while_active(self.assistant.recognize_slide(STANDARD.encode(png)))
+            .await
+    }
+
     /// 只交付核对引用后的最终回答。取消时丢弃模型流和本轮内存索引。
     /// # Errors
     /// 账号、接收方、课堂资料或服务不可用。
@@ -125,10 +144,16 @@ impl BridgeAiTurn {
             }
             BridgeRecordingTask::Weakness => TranscriptTask::Weakness(prompt),
         };
-        self.while_active(self.assistant.ask_recording(
+        let slide = request.slide.map(|s| SlideText {
+            page: s.page,
+            begin_ms: s.begin_ms,
+            text: s.text,
+        });
+        self.while_active(self.assistant.ask_recording_page(
             recording,
             request.transcript.map(transcript).as_ref(),
             request.summary.map(summary).as_ref(),
+            slide.as_ref(),
             task,
         ))
         .await
@@ -169,11 +194,14 @@ mod tests {
                 untrusted_evidence: vec![
                     citation(1, Source::Transcript, Some(segment.begin_ms)),
                     citation(2, Source::Summary, None),
+                    citation(3, Source::Slide(7), Some(8123)),
                 ],
             },
         });
         assert!(reply.coverage.is_some());
         assert_eq!(reply.citations[0].begin_ms, Some(4012));
         assert_eq!(reply.citations[1].begin_ms, None);
+        assert_eq!(reply.citations[2].source, "PPT 识别 · 第 7 页");
+        assert_eq!(reply.citations[2].begin_ms, Some(8123));
     }
 }

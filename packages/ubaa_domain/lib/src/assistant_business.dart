@@ -42,7 +42,7 @@ final class AiBusinessSelection {
 
 typedef AiBusinessLocation = ({double lat, double lng});
 
-/// 模型只提议操作类型；候选、文件和提交参数留在本机。
+/// 候选、文件和提交参数留在本机。
 enum AiFileKind {
   courseDownload('下载课件'),
   classroomPptExport('导出课堂 PPT'),
@@ -74,8 +74,30 @@ enum AiFileKind {
   final String label;
 }
 
+/// 仅包含经过本轮原话核验的限制。文件句柄和实际写入对象由在线业务列表提供。
+final class AiBusinessCriteria {
+  const AiBusinessCriteria({
+    this.terms = const [],
+    this.exclude = const [],
+    this.day,
+    this.period,
+    this.folder,
+    this.destination,
+    this.newName,
+  });
+  final List<String> terms, exclude;
+  final String? day, period, folder, destination, newName;
+
+  bool matches(String text) =>
+      terms.every(text.contains) && !exclude.any(text.contains);
+}
+
 typedef AiBusinessFiles =
-    Future<String> Function(AiFileKind kind, Future<bool> Function() current);
+    Future<String> Function(
+      AiFileKind kind,
+      Future<bool> Function() current, {
+      AiBusinessCriteria? criteria,
+    });
 
 final class AiBusinessInteraction {
   const AiBusinessInteraction({

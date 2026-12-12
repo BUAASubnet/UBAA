@@ -568,6 +568,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiBusiness dco_decode_box_autoadd_bridge_ai_business(dynamic raw);
+
+  @protected
+  BridgeAiBusinessDecision dco_decode_box_autoadd_bridge_ai_business_decision(
+    dynamic raw,
+  );
+
+  @protected
   BridgeAiCampus dco_decode_box_autoadd_bridge_ai_campus(dynamic raw);
 
   @protected
@@ -915,6 +923,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeRecordingSlide dco_decode_box_autoadd_bridge_recording_slide(
+    dynamic raw,
+  );
+
+  @protected
   BridgeSafeError dco_decode_box_autoadd_bridge_safe_error(dynamic raw);
 
   @protected
@@ -1116,6 +1129,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiActionMode dco_decode_bridge_ai_action_mode(dynamic raw);
+
+  @protected
   BridgeAiAgendaAction dco_decode_bridge_ai_agenda_action(dynamic raw);
 
   @protected
@@ -1135,6 +1151,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiBusiness dco_decode_bridge_ai_business(dynamic raw);
+
+  @protected
+  BridgeAiBusinessDecision dco_decode_bridge_ai_business_decision(dynamic raw);
+
+  @protected
+  BridgeAiBusinessPlan dco_decode_bridge_ai_business_plan(dynamic raw);
 
   @protected
   BridgeAiCampus dco_decode_bridge_ai_campus(dynamic raw);
@@ -1183,6 +1205,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiMessage dco_decode_bridge_ai_message(dynamic raw);
+
+  @protected
+  BridgeAiNext dco_decode_bridge_ai_next(dynamic raw);
 
   @protected
   BridgeAiPreview dco_decode_bridge_ai_preview(dynamic raw);
@@ -2147,6 +2172,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeRecordingRequest dco_decode_bridge_recording_request(dynamic raw);
 
   @protected
+  BridgeRecordingSlide dco_decode_bridge_recording_slide(dynamic raw);
+
+  @protected
   BridgeRecordingTask dco_decode_bridge_recording_task(dynamic raw);
 
   @protected
@@ -2944,6 +2972,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiBusiness? dco_decode_opt_box_autoadd_bridge_ai_business(dynamic raw);
+
+  @protected
+  BridgeAiBusinessDecision?
+  dco_decode_opt_box_autoadd_bridge_ai_business_decision(dynamic raw);
+
+  @protected
   BridgeAiCampus? dco_decode_opt_box_autoadd_bridge_ai_campus(dynamic raw);
 
   @protected
@@ -3227,6 +3262,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeRecordSpan? dco_decode_opt_box_autoadd_bridge_record_span(dynamic raw);
+
+  @protected
+  BridgeRecordingSlide? dco_decode_opt_box_autoadd_bridge_recording_slide(
+    dynamic raw,
+  );
 
   @protected
   BridgeSafeError? dco_decode_opt_box_autoadd_bridge_safe_error(dynamic raw);
@@ -3750,6 +3790,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiBusiness sse_decode_box_autoadd_bridge_ai_business(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAiBusinessDecision sse_decode_box_autoadd_bridge_ai_business_decision(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAiCampus sse_decode_box_autoadd_bridge_ai_campus(
     SseDeserializer deserializer,
   );
@@ -4205,6 +4255,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeRecordingSlide sse_decode_box_autoadd_bridge_recording_slide(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeSafeError sse_decode_box_autoadd_bridge_safe_error(
     SseDeserializer deserializer,
   );
@@ -4480,6 +4535,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiActionMode sse_decode_bridge_ai_action_mode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAiAgendaAction sse_decode_bridge_ai_agenda_action(
     SseDeserializer deserializer,
   );
@@ -4511,6 +4571,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiBusiness sse_decode_bridge_ai_business(SseDeserializer deserializer);
+
+  @protected
+  BridgeAiBusinessDecision sse_decode_bridge_ai_business_decision(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAiBusinessPlan sse_decode_bridge_ai_business_plan(
+    SseDeserializer deserializer,
+  );
 
   @protected
   BridgeAiCampus sse_decode_bridge_ai_campus(SseDeserializer deserializer);
@@ -4573,6 +4643,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiMessage sse_decode_bridge_ai_message(SseDeserializer deserializer);
+
+  @protected
+  BridgeAiNext sse_decode_bridge_ai_next(SseDeserializer deserializer);
 
   @protected
   BridgeAiPreview sse_decode_bridge_ai_preview(SseDeserializer deserializer);
@@ -5847,6 +5920,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeRecordingSlide sse_decode_bridge_recording_slide(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeRecordingTask sse_decode_bridge_recording_task(
     SseDeserializer deserializer,
   );
@@ -6878,6 +6956,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiBusiness? sse_decode_opt_box_autoadd_bridge_ai_business(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAiBusinessDecision?
+  sse_decode_opt_box_autoadd_bridge_ai_business_decision(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAiCampus? sse_decode_opt_box_autoadd_bridge_ai_campus(
     SseDeserializer deserializer,
   );
@@ -7241,6 +7330,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeRecordSpan? sse_decode_opt_box_autoadd_bridge_record_span(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeRecordingSlide? sse_decode_opt_box_autoadd_bridge_recording_slide(
     SseDeserializer deserializer,
   );
 
@@ -7880,6 +7974,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_ai_business(
+    BridgeAiBusiness self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_ai_business_decision(
+    BridgeAiBusinessDecision self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_ai_campus(
     BridgeAiCampus self,
     SseSerializer serializer,
@@ -8396,6 +8502,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_recording_slide(
+    BridgeRecordingSlide self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_safe_error(
     BridgeSafeError self,
     SseSerializer serializer,
@@ -8732,6 +8844,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_ai_action_mode(
+    BridgeAiActionMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_ai_agenda_action(
     BridgeAiAgendaAction self,
     SseSerializer serializer,
@@ -8770,6 +8888,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_business(
     BridgeAiBusiness self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_ai_business_decision(
+    BridgeAiBusinessDecision self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_ai_business_plan(
+    BridgeAiBusinessPlan self,
     SseSerializer serializer,
   );
 
@@ -8859,6 +8989,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     BridgeAiMessage self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_bridge_ai_next(BridgeAiNext self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_ai_preview(
@@ -10469,6 +10602,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_recording_slide(
+    BridgeRecordingSlide self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_recording_task(
     BridgeRecordingTask self,
     SseSerializer serializer,
@@ -11730,6 +11869,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_ai_business(
+    BridgeAiBusiness? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_ai_business_decision(
+    BridgeAiBusinessDecision? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_ai_campus(
     BridgeAiCampus? self,
     SseSerializer serializer,
@@ -12128,6 +12279,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_record_span(
     BridgeRecordSpan? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_recording_slide(
+    BridgeRecordingSlide? self,
     SseSerializer serializer,
   );
 

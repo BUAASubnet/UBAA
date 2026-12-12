@@ -3,6 +3,7 @@ use super::{
     fixture::{ACCOUNT, Root, request},
     streaming::{ask, turn},
 };
+use crate::tests::memory_tools::audit;
 use crate::{
     AiError, Assistant, CampusTool, History, MemoryDecision, MemoryKind, MemoryRequest,
     MemorySource, MemoryTurn, PersonalMemories, TemporaryConversation,
@@ -31,6 +32,9 @@ fn memory(action: &str, topic: &str) -> MockHttpResponse {
     }
     if action == "remember" {
         value["text"] = json!("我喜欢下午自习");
+        value["directive"] = json!("记住");
+    } else if action == "forget" {
+        value["directive"] = json!("忘掉");
     }
     call("personal_memory", &value)
 }
@@ -155,8 +159,10 @@ async fn only_an_explicit_saved_turn_can_write_and_forget() {
     let (db, memories, id) = storage(&root);
     let (mut ai, client) = model([
         memory("remember", "自习"),
+        audit("remember", "记住", "自习", Some("我喜欢下午自习")),
         answer(),
         memory("forget", "自习"),
+        audit("forget", "忘掉", "自习", None),
         answer(),
     ]);
     ai.bind_account(root.context().guard);
@@ -167,7 +173,7 @@ async fn only_an_explicit_saved_turn_can_write_and_forget() {
             .unwrap();
         assert_eq!(memories.list_memories().unwrap().len(), count);
     }
-    assert_eq!(client.requests().len(), 4);
+    assert_eq!(client.requests().len(), 6);
     assert_eq!(db.messages(&id).unwrap().len(), 4);
 }
 
@@ -274,7 +280,11 @@ async fn revocation_during_forget_choice_blocks_deletion_and_history_commit() {
     }
     let user = "忘掉自习偏好";
     let path = root.0.join("account-generation.v1");
-    let (mut ai, client) = model([memory("forget", "自习"), answer()]);
+    let (mut ai, client) = model([
+        memory("forget", "自习"),
+        audit("forget", "忘掉", "自习", None),
+        answer(),
+    ]);
     ai.bind_account(root.context().guard);
     let ai = ai.with_memory(binding(&root, &memories, user, None), move |req| {
         assert!(matches!(req, MemoryRequest::Choose { .. }));
@@ -286,13 +296,13 @@ async fn revocation_during_forget_choice_blocks_deletion_and_history_commit() {
             .await,
         Err(AiError::Cancelled)
     );
-    assert_eq!(client.requests().len(), 1);
+    assert_eq!(client.requests().len(), 2);
     assert_eq!(memories.list_memories().unwrap().len(), 2);
     assert_eq!(db.messages(&id).unwrap(), []);
 }
 
 #[tokio::test]
-async fn quoted_or_mismatched_prompts_and_unsolicited_recall_do_not_authorize_memory() {
+async fn quoted_or_mismatched_prompts_never_bind_and_registration_discloses_no_records() {
     let root = Root::new();
     let (db, memories, id) = storage(&root);
     let cases = [
@@ -312,6 +322,14 @@ async fn quoted_or_mismatched_prompts_and_unsolicited_recall_do_not_authorize_me
         ("记住不喜欢早八吗？", "记住不喜欢早八吗？", None),
         ("资料：记住不喜欢早八", "资料：记住不喜欢早八", None),
     ];
+    let secret = memories
+        .add_memory(
+            MemoryKind::Preference,
+            "自习",
+            "只有本机知道",
+            MemorySource::ExplicitRequest,
+        )
+        .unwrap();
     let (mut ai, client) = model(cases.iter().map(|_| answer()));
     ai.bind_account(root.context().guard);
     for (index, (trusted, prompt, scope)) in cases.into_iter().enumerate() {
@@ -319,9 +337,17 @@ async fn quoted_or_mismatched_prompts_and_unsolicited_recall_do_not_authorize_me
             .stream_with_history(&db, "service", &id, prompt, |_| true)
             .await
             .unwrap();
-        assert_eq!(names(&body(&client, index)), [] as [&str; 0]);
+        let request = body(&client, index);
+        if trusted != prompt || trusted.contains('：') || scope.is_some() {
+            assert_eq!(names(&request), [] as [&str; 0]);
+        } else {
+            assert_eq!(names(&request), ["personal_memory"]);
+        }
+        assert!(!request.to_string().contains("只有本机知道"));
     }
-    assert_eq!(memories.list_memories().unwrap().len(), 0);
+    let rows = memories.list_memories().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, secret);
 }
 
 #[tokio::test]
@@ -418,12 +444,14 @@ async fn remember_preference_without_pronoun_show_and_forget_only_the_named_topi
     let (mut ai, client) = model([
         call(
             "personal_memory",
-            &json!({"action":"remember","kind":"preference","topic":"早八","text":"不喜欢早八"}),
+            &json!({"action":"remember","directive":"记住","kind":"preference","topic":"早八","text":"不喜欢早八"}),
         ),
+        audit("remember", "记住", "早八", Some("不喜欢早八")),
         answer(),
         call("personal_memory", &json!({"action":"show"})),
         answer(),
         memory("forget", "选座"),
+        audit("forget", "忘掉", "选座", None),
         answer(),
     ]);
     ai.bind_account(root.context().guard);
@@ -447,7 +475,7 @@ async fn remember_preference_without_pronoun_show_and_forget_only_the_named_topi
         );
     }
     assert!(shown.load(std::sync::atomic::Ordering::SeqCst));
-    assert!(!body(&client, 3).to_string().contains("坐在前排"));
+    assert!(!body(&client, 4).to_string().contains("坐在前排"));
 }
 
 #[tokio::test]
@@ -473,7 +501,14 @@ async fn forget_conflicting_goals_shows_progress_only_in_the_local_choice() {
             .unwrap();
     }
     let user = "忘记语言";
-    let (mut ai, client) = model([memory("forget", "语言"), answer()]);
+    let (mut ai, client) = model([
+        call(
+            "personal_memory",
+            &json!({"action":"forget","directive":"忘记","topic":"语言"}),
+        ),
+        audit("forget", "忘记", "语言", None),
+        answer(),
+    ]);
     ai.bind_account(root.context().guard);
     let ai = ai.with_memory(binding(&root, &memories, user, None), |req| async move {
         let MemoryRequest::Choose { choices, .. } = req else {
@@ -492,11 +527,107 @@ async fn forget_conflicting_goals_shows_progress_only_in_the_local_choice() {
     let kept = memories.list_memories().unwrap();
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].study.as_ref().unwrap().progress, Some(70));
-    assert_eq!(client.requests().len(), 2);
-    for i in 0..2 {
+    assert_eq!(client.requests().len(), 3);
+    for i in 0..3 {
         let wire = body(&client, i).to_string();
         for private in ["周末复习英语", "2027-05-19", "35%", "70%", "已暂停"] {
             assert!(!wire.contains(private));
         }
+    }
+}
+
+#[tokio::test]
+async fn isolated_memory_check_rejects_a_hypothetical_command_and_never_receives_history() {
+    let root = Root::new();
+    let (db, memories, id) = storage(&root);
+    memories
+        .add_memory(
+            MemoryKind::Preference,
+            "选座",
+            "只在本地显示",
+            MemorySource::ExplicitRequest,
+        )
+        .unwrap();
+    let (mut ai, client) = model([
+        answer(),
+        memory("forget", "选座"),
+        audit("none", "", "", None),
+        answer(),
+        memory("remember", "自习"),
+        audit("none", "", "", None),
+        answer(),
+    ]);
+    ai.bind_account(root.context().guard);
+    ai.stream_with_history(&db, "service", &id, "过去的私密话题", |_| true)
+        .await
+        .unwrap();
+    for (i, user) in [
+        "假设我让你忘掉选座偏好，会发生什么",
+        "如果要记住我喜欢下午自习，需要做什么",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ai.with_memory(binding(&root, &memories, user, None), unexpected)
+            .stream_with_history(&db, "service", &id, user, |_| true)
+            .await
+            .unwrap();
+        assert_eq!(memories.list_memories().unwrap().len(), 1);
+        let checked = body(&client, 2 + 3 * i);
+        assert_eq!(names(&checked), ["submit"]);
+        assert!(checked.to_string().contains(user));
+        for private in ["过去的私密话题", "只在本地显示", "personal_memory"] {
+            assert!(!checked.to_string().contains(private));
+        }
+    }
+}
+
+#[tokio::test]
+async fn memory_text_requires_fresh_consent_for_each_recipient_without_a_model_review() {
+    let root = Root::new();
+    let (db, memories, id) = storage(&root);
+    memories
+        .add_memory(
+            MemoryKind::Preference,
+            "选座",
+            "仅在本机保存的合成内容",
+            MemorySource::ExplicitRequest,
+        )
+        .unwrap();
+    let user = "请按我的选座偏好推荐位置";
+    let recall = || {
+        call(
+            "personal_memory",
+            &json!({"action":"recall","kind":"preference","topic":"选座","scope":"seating"}),
+        )
+    };
+    let (mut ai, client) = model([recall(), answer(), recall(), answer()]);
+    ai.bind_account(root.context().guard);
+    ai.with_memory(binding(&root, &memories, user, Some("选座")), unexpected)
+        .stream_with_history(&db, "service", &id, user, |_| true)
+        .await
+        .unwrap();
+    assert!(
+        body(&client, 1)
+            .to_string()
+            .contains("仅在本机保存的合成内容")
+    );
+    db.authorize(&id, "new", db.preview(&id).unwrap().0)
+        .unwrap();
+    ai.with_memory(binding(&root, &memories, user, None), unexpected)
+        .stream_with_history(&db, "new", &id, user, |_| true)
+        .await
+        .unwrap();
+    let actions = |index| {
+        body(&client, index)["tools"][0]["function"]["parameters"]["$defs"]["Action"]["enum"]
+            .clone()
+    };
+    assert_eq!(actions(0), json!(["recall"]));
+    assert_eq!(actions(2), json!(["remember", "suggest", "show", "forget"]));
+    assert_eq!(client.requests().len(), 4);
+    for index in [2, 3] {
+        let request = body(&client, index);
+        assert!(!request.to_string().contains("仅在本机保存的合成内容"));
+        assert!(!names(&request).contains(&"submit"));
     }
 }

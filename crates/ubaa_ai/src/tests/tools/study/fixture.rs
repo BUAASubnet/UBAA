@@ -136,6 +136,8 @@ impl Setup {
             sessions: 3,
             preference: Preference::Earlier,
             before_next_exam: true,
+            subjects: vec![],
+            explicit_window: false,
         };
         Self {
             root,

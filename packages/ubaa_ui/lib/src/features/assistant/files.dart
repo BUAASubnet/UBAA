@@ -19,6 +19,7 @@ import '../spoc_classroom/slide_export_page.dart';
 part 'files_course.dart';
 part 'files_drive.dart';
 part 'files_print.dart';
+part 'files_targets.dart';
 
 /// 只随当前账号的助手入口传入。文件、句柄和回执不进入对话或模型工具。
 final class AiFileAccess {
@@ -43,6 +44,7 @@ _Receipt _result(String summary, [String? detail]) =>
 
 typedef _Proposal = ({
   AiFileKind kind,
+  AiBusinessCriteria? criteria,
   Future<bool> Function() current,
   bool Function() active,
   void Function(String) report,
@@ -56,7 +58,7 @@ AiBusinessFiles fileHandoff(
   AiModelProfile profile,
   ValueListenable<int> scope,
   bool Function() active,
-) => (kind, current) async {
+) => (kind, current, {criteria}) async {
   if (!active() || !access.isCurrent()) return _changed.message;
   var summary = _cancelled;
   final page = AiFilesPage._proposed(
@@ -66,6 +68,7 @@ AiBusinessFiles fileHandoff(
     scope: scope,
     proposal: (
       kind: kind,
+      criteria: criteria,
       current: current,
       active: active,
       report: (value) => summary = value,
@@ -115,6 +118,15 @@ class _FilesState extends State<AiFilesPage> {
   AssignmentDetailAccess get _assignments => _access.assignments;
   String? _operation, _receipt;
   bool _dispatched = false;
+  AiBusinessCriteria? get _criteria => widget._proposal?.criteria;
+  bool get _autonomous => _criteria != null && widget.profile.fullAccess;
+  final _rechecks = <Future<void> Function()>[];
+  ConnectionMode? _routeUsed;
+  void _bindRoute(ConnectionMode route) {
+    if ((_routeUsed ??= route) != route)
+      throw const AiException('连接路线已变化，未提交。');
+  }
+
   BhpanTransferTask? _transfer;
   ModalRoute<dynamic>? _route;
 
@@ -187,8 +199,29 @@ class _FilesState extends State<AiFilesPage> {
     String Function(T) label, {
     String? Function(T)? detail,
     String? submit,
+    bool intermediate = false,
+    String parent = '',
   }) async {
     await _check();
+    if (_criteria case final filter?) {
+      String titleOf(T item) =>
+          [parent, label(item), ?detail?.call(item)].join(' · ');
+      final matches = choices
+          .where((item) => filter.matches(titleOf(item)))
+          .toList();
+      if (intermediate && matches.isEmpty) {
+        final partial = choices
+            .where((item) => filter.terms.any(titleOf(item).contains))
+            .toList();
+        if (partial.isNotEmpty) choices = partial;
+      } else {
+        choices = matches;
+      }
+      if (choices.length == 1) return choices.single;
+      if (choices.map(titleOf).toSet().length != choices.length)
+        throw const AiException('无法区分同名项目，请在对应业务页面核对。');
+      submit = null;
+    }
     if (choices.isEmpty) throw const AiException('当前没有可选的项目。');
     if (!mounted) throw _changed;
     void select(BuildContext c, T choice) {
@@ -230,6 +263,7 @@ class _FilesState extends State<AiFilesPage> {
   }
 
   Future<void> _confirm(String title, String message, String action) async {
+    if (_autonomous) return _check();
     final accepted = await uiConfirmIrreversible(
       context,
       title: title,
@@ -265,6 +299,8 @@ class _FilesState extends State<AiFilesPage> {
 
   Future<void> _run(String title, _Task operation) async {
     if (_operation != null || _route?.isCurrent != true) return;
+    _routeUsed = null;
+    _rechecks.clear();
     setState(() => _operation = title);
     _Receipt result;
     try {
@@ -281,6 +317,7 @@ class _FilesState extends State<AiFilesPage> {
     }
     widget._proposal?.report(result.summary);
     setState(() => _receipt = result.detail);
+    if (_criteria != null && _route?.isCurrent == true) Navigator.pop(context);
   }
 
   Map<AiFileKind, _Task> get _tasks => {

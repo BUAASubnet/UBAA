@@ -1,7 +1,7 @@
 part of '../assistant_business.dart';
 
-extension on _Job {
-  Future<List<_Choice>> loans() async {
+extension on BusinessJob {
+  Future<List<BusinessChoice>> loans() async {
     final rows = await client.fetchDynamicSlot(
       const LibraryLoansKey(),
       forceRefresh: true,
@@ -9,8 +9,10 @@ extension on _Job {
     if (rows is! List<LibraryLoan>) throw const AiException('无法读取最新借阅，未提交。');
     return [
       for (final loan in rows)
-        if (loan.id.isNotEmpty && (loan.canRenewTimes ?? 0) > 0)
-          _Choice(
+        if (loan.id.trim().isNotEmpty &&
+            (loan.canRenewTimes ?? 0) > 0 &&
+            inTime(day: loan.dueDate))
+          BusinessChoice(
             (
               loan.id,
               loan.dueDate,
@@ -48,19 +50,54 @@ extension on _Job {
     ];
   }
 
-  Future<List<_Choice>> courses(BridgeAiBusiness op) async {
+  Future<String?> _courseStatus(int id) async {
+    final latest = await read(CoreSlotId.bykcChosen);
+    final found = presentations<BykcChosenPresentation>(
+      latest,
+    ).where((p) => p.courseId == id);
+    return found.length == 1
+        ? '最新已选列表包含：${found.single.courseName}。请打开课程核对考勤。'
+        : '最新已选列表未匹配唯一课程。';
+  }
+
+  BusinessChoice _selection(
+    BykcCoursePresentation course,
+    BykcSelectAction action,
+    Object key,
+    String title,
+  ) {
+    final time = BykcCourseInterval.parse(
+      course.courseStartDate,
+      course.courseEndDate,
+    );
+    return BusinessChoice(
+      key,
+      title,
+      (_, _) => receipt(writes.bykcSelectCourse(action)),
+      course: allowChoice && time != null
+          ? (start: time.start, page: page, id: course.id)
+          : null,
+      verify: () => _courseStatus(course.id),
+    );
+  }
+
+  Future<List<BusinessChoice>> courses(BridgeAiBusiness op) async {
     final catalog = op == BridgeAiBusiness.bykcSelect;
     final data = await read(
       catalog ? BykcCoursesKey(all: true, page: page) : CoreSlotId.bykcChosen,
     );
-    final result = <_Choice>[];
+    final blocked = catalog && allowChoice
+        ? await conflicts(data)
+        : const <int>{};
+    final result = <BusinessChoice>[];
     for (final row in data.details) {
       final p = row.presentation;
       final int id;
       final String title;
       if (p is BykcCoursePresentation && catalog) {
-        if (p.selected == true ||
-            p.status == BykcCourseStatus.selected ||
+        if (p.status != BykcCourseStatus.available ||
+            !inTime(start: p.courseStartDate, end: p.courseEndDate) ||
+            p.selected == true ||
             bykcDisplayedFull(p))
           continue;
         id = p.id;
@@ -70,8 +107,10 @@ extension on _Job {
           p.courseStartDate,
           p.courseEndDate,
           p.coursePosition,
+          p.categoryDisplayName,
         ]);
       } else if (p is BykcChosenPresentation && !catalog) {
+        if (!inTime(start: p.courseStartDate, end: p.courseEndDate)) continue;
         id = p.courseId;
         title = businessLabel([
           p.courseName,
@@ -83,43 +122,29 @@ extension on _Job {
       } else {
         continue;
       }
-      if (id <= 0) continue;
+      if (id <= 0 || blocked.contains(id)) continue;
       final key = (
         id,
         data.resolvedRoute,
         p is BykcChosenPresentation ? p.recordId : null,
       );
       if (title.isEmpty) continue;
-      Future<String?> verify() async {
-        final latest = await read(CoreSlotId.bykcChosen);
-        final found = presentations<BykcChosenPresentation>(
-          latest,
-        ).where((p) => p.courseId == id);
-        return found.length == 1
-            ? '最新已选列表包含：${found.single.courseName}。请打开课程核对考勤。'
-            : '最新已选列表未匹配唯一课程。';
-      }
-
       for (final a in row.actions) {
         if (a.eligibility != ActionEligibility.allowed) continue;
-        if (a is BykcSelectAction && catalog && a.courseId == id) {
-          result.add(
-            _Choice(
-              key,
-              title,
-              (_, _) => receipt(writes.bykcSelectCourse(a)),
-              verify: verify,
-            ),
-          );
+        if (a is BykcSelectAction &&
+            catalog &&
+            a.courseId == id &&
+            p is BykcCoursePresentation) {
+          result.add(_selection(p, a, key, title));
         } else if (a is BykcDeselectAction &&
             op == BridgeAiBusiness.bykcDeselect &&
             a.courseId == id) {
           result.add(
-            _Choice(
+            BusinessChoice(
               key,
               title,
               (_, _) => receipt(writes.bykcDeselectCourse(a)),
-              verify: verify,
+              verify: () => _courseStatus(id),
             ),
           );
         } else if (a is BykcSignAction &&
@@ -129,14 +154,14 @@ extension on _Job {
                     ? BridgeAiBusiness.bykcSignIn
                     : BridgeAiBusiness.bykcSignOut)) {
           result.add(
-            _Choice(
+            BusinessChoice(
               key,
               title,
               (pos, _) => receipt(
                 writes.bykcSignCourse(a, lat: pos?.lat, lng: pos?.lng),
               ),
               locate: a.requiresCoordinates,
-              verify: verify,
+              verify: () => _courseStatus(id),
             ),
           );
         }

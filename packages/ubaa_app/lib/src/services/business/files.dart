@@ -34,9 +34,10 @@ Future<String> handoffFile(
   BridgeAiBusiness operation,
   AiBusinessInteraction ui,
   Future<bool> Function() current,
+  AiBusinessCriteria criteria,
 ) async {
   final kind = _files[operation];
   final handoff = ui.files;
   if (kind == null || handoff == null) return '当前设备不支持这项办理，未执行。';
-  return handoff(kind, current);
+  return handoff(kind, current, criteria: criteria);
 }

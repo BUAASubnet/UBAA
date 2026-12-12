@@ -1,43 +1,57 @@
-part of 'assistant.dart';
+import 'dart:typed_data';
 
-extension on AccountAssistant {
-  void _dropSavedPage() {
-    _savedPage?.dispose();
-    _savedPage = null;
-    _savedKey = null;
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../store/resource_store.dart';
+import 'assistant_agenda_host.dart';
+import 'assistant_campus.dart';
+
+/// 一轮对话共享账号和接收方，只有本机回执能改变执行状态。
+final class AssistantActions {
+  AssistantActions({
+    required this.accountId,
+    required this.resources,
+    required this.campus,
+    required this.profiles,
+    required this.validateOwner,
+    required this.current,
+  });
+  bool? _campusGranted;
+  Future<bool> _authorizeCalendar(AiTurnTools tools) async {
+    if (_campusGranted case final granted?) return granted;
+    final consent = await tools.requestCampus?.call(false);
+    return _campusGranted = consent != null && current();
   }
 
-  BridgeAiConversation _conversation(
-    BridgeAiHistory db,
-    Object? session,
-    String id,
-    String service,
-  ) {
-    if (session == null) {
-      _dropSavedPage();
-      return db.conversation(service: service, id: id);
-    }
-    final key = (session: session, id: id, service: service);
-    if (_savedKey != key) _dropSavedPage();
-    _savedKey = key;
-    return _savedPage ??= db.conversation(service: service, id: id);
-  }
+  final String accountId;
+  final ResourceStore? resources;
+  final AssistantCampus? campus;
+  final Future<List<AiModelProfile>> Function() profiles;
+  final Future<void> Function() validateOwner;
+  final bool Function() current;
 
-  Future<String?> _handleAgenda(
+  Future<String?> prepare(
     BridgeAiTurn turn,
     BridgeAiConversation page,
     String prompt,
     AiModelProfile expected,
-    AiAgendaTurn agenda,
-    bool Function() current,
-  ) async {
+    AiTurnTools tools, {
+    required bool campusAccess,
+  }) async {
+    final agenda = tools.agenda!;
+    final canAsk =
+        campus != null &&
+        tools.requestCampus != null &&
+        tools.record == null &&
+        tools.recall == null;
     final store = resources;
     final service = store?.agendaService;
     final generation = service?.accountGeneration;
     bool sameOwner() =>
         service != null &&
         identical(store?.agendaService, service) &&
-        service.accountId == _store.accountId &&
+        service.accountId == accountId &&
         service.accountGeneration == generation;
     Future<bool> valid() async {
       if (!current()) return false;
@@ -61,23 +75,43 @@ extension on AccountAssistant {
       return false;
     }
 
-    final host = AssistantAgendaHost(service, agenda, valid, () {
-      if (sameOwner()) store?.notifyAgendaChanged();
-    });
+    if (campusAccess || tools.campusQuery) {
+      _campusGranted = true;
+    } else if (!canAsk || tools.notice != null) {
+      _campusGranted = false;
+    }
+    final host = AssistantAgendaHost(
+      service,
+      agenda,
+      valid,
+      () {
+        if (sameOwner()) store?.notifyAgendaChanged();
+      },
+      store: store,
+      refresh: (current: current, authorize: () => _authorizeCalendar(tools)),
+    );
     final selection = agenda.selection;
     if (selection != null &&
         (selection.numbers.isEmpty ||
             selection.numbers.any((n) => n < 1 || n > 31))) {
       throw const AiException('请重新选择复习时段。');
     }
-    final receipt = await turn.handleAgenda(
+    final receipt = await turn.prepareActions(
       conversation: page,
       input: BridgeAiAgendaInput(
-        alias: _store.accountId,
+        alias: accountId,
         service: expected.id,
         number: BigInt.from(agenda.number),
         prompt: prompt,
         fullAccess: expected.fullAccess,
+        mode: tools.readOnly
+            ? BridgeAiActionMode.readOnly
+            : tools.onBusiness == null
+            ? BridgeAiActionMode.agenda
+            : BridgeAiActionMode.businessEnabled,
+        notice: tools.notice,
+        requestCampus: canAsk && !tools.campusQuery && !campusAccess,
+        chooseCampus: canAsk && tools.campus == null,
         selection: selection == null
             ? null
             : BridgeAiStudySelection(
@@ -88,7 +122,14 @@ extension on AccountAssistant {
       host: host.call,
     );
     if (receipt == null || !current()) return null;
-    await _access(_store.validateOwner);
+    return _publishReceipt(agenda, receipt);
+  }
+
+  Future<String?> _publishReceipt(
+    AiAgendaTurn agenda,
+    BridgeAiAgendaReceipt receipt,
+  ) async {
+    await validateOwner();
     if (!current()) return null;
     agenda.onReceipt(switch (receipt.status) {
       BridgeAiAgendaStatus.applied => AiAgendaStatus.applied,
@@ -98,4 +139,106 @@ extension on AccountAssistant {
     }, receipt.historyUnsaved);
     return receipt.message;
   }
+
+  Future<void> finish({
+    required BridgeAiTurn turn,
+    required BridgeAiConversation page,
+    required AiTurnTools tools,
+    required String prompt,
+    required void Function(String) emit,
+    required Future<String> Function(AiBusinessInteraction, BridgeAiBusiness)
+    business,
+    required Future<void> Function() rebind,
+  }) async {
+    final next = await turn.finishActions(conversation: page);
+    if (!current()) return;
+    if (next.business case final operation?) {
+      final interaction = tools.onBusiness?.call();
+      if (interaction == null || tools.readOnly) return;
+      final answer = await business(interaction, operation);
+      if (current()) emit(answer);
+      return;
+    }
+    if (!next.requestCampus) {
+      await _publish(next, tools, emit);
+      return;
+    }
+    await _resume(turn, page, tools, prompt, emit, rebind, next.chooseCampus);
+  }
+
+  Future<void> _publish(
+    BridgeAiNext next,
+    AiTurnTools tools,
+    void Function(String) emit,
+  ) async {
+    if (next.receipt case final receipt?) {
+      final answer = await _publishReceipt(tools.agenda!, receipt);
+      if (answer != null && current()) emit(answer);
+      return;
+    }
+    if (next.question case final question?) {
+      emit(question);
+      return;
+    }
+  }
+
+  Future<void> _resume(
+    BridgeAiTurn turn,
+    BridgeAiConversation page,
+    AiTurnTools tools,
+    String prompt,
+    void Function(String) emit,
+    Future<void> Function() rebind,
+    bool chooseCampus,
+  ) async {
+    final source = campus;
+    final grant = await tools.requestCampus?.call(chooseCampus);
+    if (!current()) return;
+    if (source == null ||
+        grant == null ||
+        (chooseCampus && grant.campus == null)) {
+      emit('未获本轮许可，没有查询或发送校园数据。');
+      return;
+    }
+    Future<bool> valid() async {
+      await validateOwner();
+      return current();
+    }
+
+    if (!await valid()) return;
+    _campusGranted = true;
+    await source.bind(turn, accountId, grant.campus, valid, current);
+    if (!await valid()) return;
+    await rebind();
+    if (!await valid()) return;
+    await for (final text in assistantReply(
+      turn,
+      prompt,
+      page,
+      onCard: (card) {
+        if (current()) tools.onCard(projectAiCard(card));
+      },
+    )) {
+      if (!current()) return;
+      emit(text);
+    }
+    if (await valid()) {
+      final next = await turn.finishActions(conversation: page);
+      if (current()) await _publish(next, tools, emit);
+    }
+  }
 }
+
+Stream<String> assistantReply(
+  BridgeAiTurn turn,
+  String prompt,
+  BridgeAiConversation page, {
+  void Function(BridgeAiCard)? onCard,
+}) => turn.chat(prompt: prompt, conversation: page).expand((chunk) {
+  if (chunk.failure case final failure?) throw BridgeAiError(failure: failure);
+  if (chunk.card case final card?) {
+    onCard?.call(card);
+    return const <String>[];
+  }
+  return [chunk.text];
+});

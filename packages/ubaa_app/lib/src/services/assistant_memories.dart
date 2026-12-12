@@ -86,9 +86,11 @@ final class AccountMemories implements AiMemoryService {
     Future<bool> Function() valid,
     bool Function() current,
   ) async {
+    final decide = tools.decide;
+    if (decide == null || !current()) return;
     final scope = tools.recall;
     await _withMemories((handle) async {
-      if (!current()) return;
+      if (!await valid() || !current()) return;
       await turn.bindMemories(
         memories: handle,
         recall: scope == null
@@ -96,7 +98,7 @@ final class AccountMemories implements AiMemoryService {
             : BridgeAiRecall(kind: _bridgeKind(scope.kind), topic: scope.topic),
         decide: (input) async {
           try {
-            if (!current() || !await valid()) return -1;
+            if (!await valid() || !current()) return -1;
             final request = AiMemoryRequest(
               switch (input.action) {
                 BridgeAiMemoryAction.confirm => AiMemoryAction.confirm,
@@ -108,8 +110,8 @@ final class AccountMemories implements AiMemoryService {
               text: input.text,
               choices: input.choices,
             );
-            final result = await tools.decide!(request);
-            return current() && await valid() ? result : -1;
+            final result = await decide(request);
+            return await valid() && current() ? result : -1;
           } on Object {
             return -1;
           }

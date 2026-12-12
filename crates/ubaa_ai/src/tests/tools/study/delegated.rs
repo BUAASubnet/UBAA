@@ -1,0 +1,178 @@
+use super::super::fixture::ACCOUNT;
+use super::*;
+use crate::agenda_tools::{Actions, AgendaBinding, AgendaChat, AgendaDestination, ChatInput, Task};
+use crate::tests::now;
+
+fn propose(task: &Value) -> rig_http::test_utils::MockHttpResponse {
+    turn(
+        &json!({"role":"assistant","tool_calls":[{"index":0,"id":"p","type":"function","function":{"name":"propose_task","arguments":task.to_string()}}]}),
+        "tool_calls",
+    )
+}
+
+#[tokio::test]
+async fn consent_resumes_only_the_original_question_and_publishes_each_real_receipt() {
+    for (permission, prompt, directive) in [
+        (
+            Permission::Full,
+            "根据课表和考试时间，安排本周复习计划。",
+            "安排本周复习计划",
+        ),
+        (
+            Permission::ConfirmEach,
+            "把课表和考试都考虑进去，这周的复习时间你帮我排一下。",
+            "你帮我排一下",
+        ),
+        (
+            Permission::Full,
+            "这周备考的时段就交给你定，避开上课和考试。",
+            "交给你定",
+        ),
+    ] {
+        let mut f = Setup::new(Some(0));
+        f.request.sessions = 2;
+        let (mut ai, http) = model([
+            propose(&json!({"task":"campus"})),
+            propose(&json!({"task":"study","request":f.request})),
+            checked(
+                &json!({"intent":"schedule","directive":directive,"request":f.request,"unresolved":[]}),
+            ),
+        ]);
+        ai.bind_account(f.root.context().guard);
+        let db = crate::History::open(&f.root.0, ACCOUNT).unwrap();
+        let id = db.create("demo", "安排").unwrap();
+        let binding = AgendaBinding {
+            alias: ACCOUNT,
+            service: "demo",
+            assistant: &ai,
+        };
+        let chat = AgendaChat::with_destination(
+            binding,
+            f.host.clone(),
+            AgendaDestination::Opened {
+                history: &db,
+                id: &id,
+            },
+        )
+        .unwrap();
+        let first = Actions::new(chat.context().unwrap(), true, true);
+        ai.with_actions(first.clone())
+            .stream_with_history(&db, "demo", &id, prompt, |_| panic!())
+            .await
+            .unwrap();
+        assert!(matches!(first.proposal(), Some(Task::Campus)));
+        assert_eq!(http.requests().len(), 1);
+        assert_eq!(db.messages(&id).unwrap().len(), 0);
+        let second = first.resume_campus();
+        let study = StudyTool::new(f.campus.clone(), Some(chat.session().clone()), |_| {
+            panic!("委托不能再发可选卡片")
+        });
+        ai.with_campus(f.campus)
+            .with_study(study)
+            .with_actions(second.clone())
+            .stream_with_history(&db, "demo", &id, prompt, |_| panic!())
+            .await
+            .unwrap();
+        assert_eq!(http.requests().len(), 3);
+        let plan = Box::new(second.take_plan().unwrap());
+        assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+        let result = chat
+            .handle(
+                binding,
+                1,
+                permission,
+                ChatInput::Delegated { prompt, plan },
+                now(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.status, Status::Applied);
+        assert_eq!(result.message.matches("已创建").count(), 2);
+        assert_eq!(f.host.writes.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            f.host.confirmations.load(Ordering::SeqCst),
+            if permission == Permission::Full { 0 } else { 2 }
+        );
+        assert_eq!(db.messages(&id).unwrap().len(), 2);
+        assert_eq!(
+            chat.handle(binding, 1, permission, ChatInput::Reference, now())
+                .await,
+            Err(ToolError::NotPending)
+        );
+        assert_eq!(f.host.writes.load(Ordering::SeqCst), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_matching_plan_and_a_quoted_verb_do_not_imply_a_scheduling_order() {
+    for (prompt, intent, directive) in [
+        (
+            "根据课表和考试时间，应该怎么安排本周复习计划？",
+            "question",
+            "安排",
+        ),
+        ("帮我排个复习方案看看，先别定时间。", "suggestion", "帮我排"),
+        (
+            "帮我排一下复习，只给建议，由我决定要不要照做。",
+            "suggestion",
+            "帮我排",
+        ),
+        ("别安排本周复习计划。", "other", "安排本周复习计划"),
+        (
+            "同学说「把这周复习排好」，这是什么意思？",
+            "schedule",
+            "把这周复习排好",
+        ),
+    ] {
+        let mut f = Setup::new(Some(0));
+        f.request.sessions = 2;
+        let (mut ai, http) = model([
+            propose(&json!({"task":"study","request":f.request})),
+            checked(
+                &json!({"intent":intent,"directive":directive,"request":f.request,"unresolved":[]}),
+            ),
+        ]);
+        ai.bind_account(f.root.context().guard);
+        let gate = Actions::new(String::new(), false, true);
+        ai.with_campus(f.campus)
+            .with_study(f.tool)
+            .with_actions(gate.clone())
+            .stream_temporary(
+                &crate::TemporaryConversation::default(),
+                prompt,
+                |_| panic!(),
+            )
+            .await
+            .unwrap();
+        assert!(gate.take_plan().is_none());
+        assert!(f.cards.lock().unwrap().is_empty());
+        assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+        assert_eq!(http.requests().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn insufficient_slots_explain_the_result_without_authorizing_a_partial_write() {
+    let f = Setup::new(Some(0));
+    let (mut ai, _) = model([
+        propose(&json!({"task":"study","request":f.request})),
+        checked(
+            &json!({"intent":"schedule","directive":"帮我排三次复习","request":f.request,"unresolved":[]}),
+        ),
+    ]);
+    ai.bind_account(f.root.context().guard);
+    let gate = Actions::new(String::new(), false, true);
+    ai.with_campus(f.campus)
+        .with_study(f.tool)
+        .with_actions(gate.clone())
+        .stream_temporary(
+            &crate::TemporaryConversation::default(),
+            "考前帮我排三次复习",
+            |_| panic!(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gate.study_result().unwrap().state, StudyState::Insufficient);
+    assert!(gate.take_plan().is_none());
+    assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+}

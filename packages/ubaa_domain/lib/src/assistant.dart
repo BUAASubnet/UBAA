@@ -1,5 +1,6 @@
 import 'assistant_business.dart';
 import 'agenda/models.dart';
+import 'agenda/school.dart';
 import 'assistant_records.dart';
 export 'assistant_records.dart';
 
@@ -201,7 +202,11 @@ final class AiTurnTools {
   const AiTurnTools({
     required this.onCard,
     this.business,
+    this.onBusiness,
+    this.readOnly = false,
+    this.notice,
     this.campusQuery = false,
+    this.requestCampus,
     this.agenda,
     this.record,
     this.campus,
@@ -210,7 +215,12 @@ final class AiTurnTools {
   });
   final void Function(AiToolCard) onCard;
   final AiBusinessInteraction? business;
+  final AiBusinessInteraction Function()? onBusiness;
+  final bool readOnly;
+  final String? notice;
   final bool campusQuery;
+  final Future<({AiCampus? campus})?> Function(bool chooseCampus)?
+  requestCampus;
   final AiAgendaTurn? agenda;
   final AiRecordSelection? record;
   final AiCampus? campus;
@@ -246,7 +256,15 @@ final class AiAgendaTurn {
     required this.confirm,
     required this.onReceipt,
     this.selection,
+    this.review,
   });
+  final Future<bool> Function(
+    AgendaContent? before,
+    AgendaContent after,
+    List<AgendaEntry> conflicts,
+    bool incomplete,
+  )?
+  review;
   final AiStudySelection? selection;
   final Object session;
   final int number;

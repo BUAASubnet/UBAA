@@ -6,7 +6,7 @@ import '../../shared/dialogs/scope_boundary.dart';
 import 'memories.dart';
 import 'memory_editor.dart';
 
-/// 只有用户打开本机选择器时才读取列表。只传回用户选定的类别和主题。
+/// 用户为当前接收方选择本轮允许引用的类别和主题。选择器不传回正文。
 Future<AiRecall?> chooseRecall(
   BuildContext context,
   ValueListenable<int> generation,
@@ -39,7 +39,7 @@ Future<AiRecall?> chooseRecall(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '请选择一个主题，并在提问中写明主题。${profile.name}（${Uri.parse(profile.baseUrl).authority}）本轮最多可收到该类别和主题下最新的 1 条记忆正文。',
+                    '普通对话可在本机使用相关记忆，不选择就不发送记忆正文。选择后，请在提问中写明该主题。${profile.name}（${Uri.parse(profile.baseUrl).authority}）本轮最多可收到该类别和主题下最新的 1 条记忆正文。',
                   ),
                   for (final topic in topics)
                     ListTile(
@@ -124,7 +124,9 @@ Future<int> decideMemory(
                     ] else ...[
                       Text(request.text),
                       const SizedBox(height: 12),
-                      const Text('保存到本机个人记忆。以后授权使用这一主题时，模型服务可能收到这条内容。'),
+                      const Text(
+                        '确认后加密保存在本机。只有在普通对话中选择本轮参考的类别和主题，并在问题中提及该主题，所选模型服务才可能收到这条内容。临时对话不使用记忆。',
+                      ),
                     ],
                   ],
                 ),

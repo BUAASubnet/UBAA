@@ -16,10 +16,12 @@ import 'classroom_format.dart';
 import 'classroom_panels.dart';
 import 'player_controls.dart';
 import 'player_gestures.dart' show ClassroomPlayerGestures;
+import 'recording_learning.dart';
 import 'recording_study.dart';
 import 'slide_export_page.dart' show ClassroomSlideExportPage;
 import 'slide_strip.dart';
 
+part 'player_learning.dart';
 part 'player_view.dart';
 
 // 两路回放共用同一时间轴：2026-11-26 用真实回放校准，PPT 路比教师路只晚约 2–3 秒，
@@ -34,10 +36,12 @@ class ClassroomPlayerPage extends StatefulWidget {
     required this.access,
     required this.courseId,
     required this.courseTitle,
+    this.term,
     required this.session,
   });
   final SpocClassroomAccess access;
   final String courseId, courseTitle;
+  final String? term;
   final ClassroomSessionSummary session;
 
   @override
@@ -65,6 +69,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   ClassroomLoad<ClassroomTranscript>? _transcript;
   ClassroomLoad<ClassroomSummary>? _summary;
   ClassroomLoad<ClassroomSlides>? _slides;
+  final _recognized = <int, RecordingSlideText>{};
+  StreamSubscription<void>? _ocrChanges;
   int _openGeneration = 0;
 
   ClassroomPlayerCapability? get _capability => widget.access.playback;
@@ -76,12 +82,17 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _ocrChanges = widget.access.study?.recordingInvalidated.listen(
+      (_) => _recognized.clear(),
+    );
     _loadSession();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_ocrChanges?.cancel());
+    _recognized.clear();
     _openGeneration++;
     // 全屏路由可能仍在树中，等当前卸载结束再通知它。
     scheduleMicrotask(() {
@@ -417,34 +428,6 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     unawaited(playback.setVolume(volume).catchError((_) {}));
   }
 
-  Future<void> _study(RecordingStudyService study) async {
-    final session = _session;
-    if (session == null || session.status != ClassroomStatus.replay) return;
-    final guid = _teacherSource(session)?.resourceGuid;
-    if (guid == null || guid.isEmpty) return;
-    _transcript!.ensure();
-    _summary!.ensure();
-    final position = await showModalBottomSheet<Duration>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => RecordingStudySheet(
-        service: study,
-        courseId: widget.courseId,
-        subId: widget.session.subId,
-        resourceGuid: guid,
-        title: '${widget.courseTitle} · ${_subtitle()}',
-        transcript: _transcript!,
-        summary: _summary!,
-        canSeek: () => mounted && _playback != null,
-      ),
-    );
-    if (mounted && identical(_session, session) && position != null) {
-      _seekTeacher(position);
-    }
-  }
-
   Future<void> _openExternally() async {
     final source = _source;
     if (source == null) return;
@@ -545,14 +528,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
           ],
         ),
         actions: [
-          if (widget.access.study case final study?
-              when _session?.status == ClassroomStatus.replay &&
-                  _transcript != null)
-            IconButton(
-              tooltip: '课堂问答',
-              onPressed: () => _study(study),
-              icon: const Icon(Icons.auto_awesome_outlined),
-            ),
+          if (_session?.status == ClassroomStatus.replay && _transcript != null)
+            ..._learningActions(),
           if (!_isLive && widget.access.exportSlides != null && _slides != null)
             _exportAction(_slides!, widget.access.exportSlides!),
         ],

@@ -1,8 +1,21 @@
 import Flutter
+import UIKit
 import XCTest
 @testable import Runner
 
-final class RunnerTests: XCTestCase {}
+final class RunnerTests: XCTestCase {
+    func testClassroomSlideTextOnlyInImage() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 720, height: 180)).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 720, height: 180))
+            ("光栅常数" as NSString).draw(at: CGPoint(x: 40, y: 40), withAttributes: [
+                .font: UIFont.systemFont(ofSize: 74), .foregroundColor: UIColor.black,
+            ])
+        }
+        let text = try recognizeClassroomSlide(XCTUnwrap(image.pngData()))
+        XCTAssertTrue(text.replacingOccurrences(of: " ", with: "").contains("光栅常数"))
+    }
+}
 
 /// 对齐 Android `WidgetScheduleTest.kt` 的选择逻辑合同。
 final class ScheduleWidgetSelectionTests: XCTestCase {

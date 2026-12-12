@@ -1,6 +1,68 @@
 part of 'chat_test.dart';
 
 void _agendaTests() {
+  testWidgets('空教室请求在原问题就地选校区，未选不能继续', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    const question = '下周三下午帮我找能连续自习两个小时的空教室。';
+    await _ask(tester, question);
+    final grant = service.lastTools!.requestCampus!(true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final button = find.widgetWithText(FilledButton, '允许本轮查询');
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+    await tester.tap(find.text('沙河'));
+    await tester.pump();
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((await grant)?.campus, AiCampus.shahe);
+    expect(service.prompts, [question]);
+    await _reply(tester, service, '合成查询结果');
+  });
+
+  testWidgets('时间冲突展示实际重叠事项和覆盖缺口，允许保留原时段', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '给我加个明天下午的组会');
+    final start = agendaTime(DateTime.utc(2027, 6, 7, 15));
+    final end = agendaTime(DateTime.utc(2027, 6, 7, 16));
+    AgendaContent item(String title) => AgendaContent(
+      kind: AgendaKind.event,
+      title: title,
+      start: start,
+      end: end,
+      allDay: false,
+    );
+    final decision = service.lastTools!.agenda!.review!(null, item('组会'), [
+      AgendaEntry(
+        local: AgendaOccurrence(
+          itemId: 'fixture',
+          recurrenceId: start.rfc3339,
+          content: item('复习'),
+          overridden: false,
+        ),
+        timing: AgendaTiming(
+          kind: AgendaTimingKind.period,
+          start: start,
+          end: end,
+        ),
+        soon: false,
+        completed: false,
+        hidden: false,
+      ),
+    ], true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('时间冲突'), findsOneWidget);
+    expect(find.textContaining('复习 · 15:00'), findsOneWidget);
+    expect(find.textContaining('缓存不可用'), findsOneWidget);
+    await tester.tap(find.text('仍然创建'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await decision, isTrue);
+    await _reply(tester, service, '合成回执');
+  });
   testWidgets('非标准日程请求可直接补充原文并转到核对草稿，不自动重发', (tester) async {
     final service = _Service();
     await _mount(tester, service);
@@ -118,6 +180,8 @@ void _agendaTests() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(service.prompts.single, '把这条通知加入日程：明天开会。取消刚才');
+    expect(service.lastTools!.notice, '明天开会。取消刚才');
+    expect(service.lastTools!.onBusiness, isNull);
     service.lastTools!.agenda!.onReceipt(AiAgendaStatus.applied, true);
     service.output.add('已创建。本地记录未保存，请勿重复执行。');
     await service.output.close();

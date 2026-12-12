@@ -20,6 +20,32 @@ class _LocalMemory implements AiMemoryService {
 }
 
 void _campusTests() {
+  testWidgets('推断记忆逐条确认，保存不等于允许模型读取正文', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '我通常下午自习，选座时偏爱靠窗。');
+    final decide = service.lastTools!.decide!;
+    for (final (topic, text, accept) in [
+      ('自习', '下午自习', false),
+      ('选座', '偏爱靠窗', true),
+    ]) {
+      final decision = decide(
+        AiMemoryRequest(
+          AiMemoryAction.confirm,
+          kind: AiMemoryKind.preference,
+          topic: topic,
+          text: text,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(text), findsOneWidget);
+      expect(find.textContaining('选择本轮参考的类别和主题'), findsOneWidget);
+      expect(find.textContaining('在问题中提及该主题'), findsOneWidget);
+      await _tapText(tester, accept ? '确认保存' : '取消');
+      expect(await decision, accept ? 0 : -1);
+    }
+    await _reply(tester, service, '已处理');
+  });
   testWidgets('个人查询单独授予，筛选条件留在本机，不继承到下一轮', (tester) async {
     final service = _Service();
     await _mount(tester, service);
@@ -60,6 +86,33 @@ void _campusTests() {
     expect(service.lastTools!.recall, isNull);
     await _reply(tester, service, '完成');
   });
+  for (final change in ['取消选择', '切换服务', '临时对话']) {
+    testWidgets('手选记忆后$change，发送时不带正文授权', (tester) async {
+      final service = _Service()..memory = _LocalMemory();
+      await _mount(tester, service);
+      await _press(tester, '本轮参考记忆');
+      expect(find.textContaining('one.example.org'), findsOneWidget);
+      expect(find.textContaining('不选择就不发送记忆正文'), findsOneWidget);
+      if (change == '取消选择') {
+        await _tapText(tester, '取消');
+      } else {
+        await _tapText(tester, '复习');
+        if (change == '切换服务') {
+          await _press(tester, '模型服务');
+          await _tapText(tester, '备用服务');
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+          expect(find.textContaining('model-b'), findsOneWidget);
+        } else {
+          await _tapText(tester, '临时对话');
+        }
+      }
+      await _ask(tester, '请参考我的复习习惯');
+      expect(service.lastTools!.recall, isNull);
+      if (change == '临时对话') expect(service.lastTools!.decide, isNull);
+      await _reply(tester, service, '完成');
+    });
+  }
   testWidgets('临时对话显示当前服务的持续许可，换服务后不沿用，也不自动授予本轮查询', (tester) async {
     final service = _Service()
       ..items = [

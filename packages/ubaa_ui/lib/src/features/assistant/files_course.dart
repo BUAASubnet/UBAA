@@ -5,6 +5,7 @@ extension _CourseTasks on _FilesState {
     '选择课程',
     courses.data,
     (c) => c.name,
+    intermediate: true,
     detail: (c) => [?c.teacher, ?c.courseCode].join(' · '),
   );
 
@@ -22,6 +23,8 @@ extension _CourseTasks on _FilesState {
         '下载课件 · ${folder?.name ?? course.name}',
         page.data.where((f) => f.isFolder || f.downloadAllowed),
         (f) => f.name,
+        parent: course.name,
+        intermediate: true,
         detail: (f) =>
             f.isFolder ? '文件夹' : [?f.sizeText, ?f.uploadedAtText].join(' · '),
       );
@@ -29,6 +32,8 @@ extension _CourseTasks on _FilesState {
         folder = selected;
         continue;
       }
+      if (!(_criteria?.matches('${course.name} · ${selected.name}') ?? true))
+        throw const AiException('没有符合条件的课件。');
       final receipt = await _required(
         files.downloadCourseFile!(selected, _current),
       );
@@ -47,6 +52,7 @@ extension _CourseTasks on _FilesState {
       '选择回放 · ${catalog.title}',
       catalog.sessions.where((s) => s.status == ClassroomStatus.replay),
       (s) => s.title,
+      parent: course.name,
       detail: (s) =>
           '${sessionStart(s).toString().split(' ').first} ${sessionTimeRange(s)} · ${s.lecturer}',
     );
@@ -92,6 +98,7 @@ extension _CourseTasks on _FilesState {
   }
 
   Future<List<FeatureDetail>> _read(String? id) async {
+    await _check();
     final result = await _access.readAssignments!(id);
     await _check();
     if (result.error case final error?) throw error;
@@ -100,6 +107,11 @@ extension _CourseTasks on _FilesState {
             (result.evidence!.origin != DataOrigin.online ||
                 !result.evidence!.complete))) {
       throw const AiException('请联网核对作业后再提交。');
+    }
+    _bindRoute(result.resolvedRoute!);
+    if (result.pagination case final page? when _criteria != null) {
+      if (page.hasMore == true || page.effectiveTotalPages > 1)
+        throw const AiException('作业列表不完整，请在课程中核对目标。');
     }
     return result.details;
   }
@@ -116,6 +128,10 @@ extension _CourseTasks on _FilesState {
         info.assignmentId != target.assignmentId ||
         info.courseId != target.courseId ||
         action == null ||
+        info.submitUnavailableReason != null ||
+        (action.maxSubmissions != null &&
+            info.submissionCount != null &&
+            info.submissionCount! >= action.maxSubmissions!) ||
         action.assignmentId != target.assignmentId ||
         action.courseId != target.courseId) {
       throw const AiException('作业已变化或当前不能提交文件，请查看作业详情。');
@@ -132,7 +148,7 @@ extension _CourseTasks on _FilesState {
                 info.courseId.isNotEmpty)
           (row.title, info),
     ];
-    final (_, target) = await _choose(
+    final (title, target) = await _choose(
       '选择要提交的作业',
       options,
       (x) => x.$1,
@@ -144,10 +160,19 @@ extension _CourseTasks on _FilesState {
       ].join(' · '),
     );
     final (detail, info, action) = await _detail(target);
+    if (title != detail.title || target.courseName != info.courseName)
+      throw const AiException('作业名称已变化，未提交。');
     final file = await _assignments.pickFile!();
     if (file == null) return _result(_cancelled);
     try {
       await _check();
+      if (action.allowedExtensions.isNotEmpty &&
+          !action.allowedExtensions.any(
+            (e) => file.name.toLowerCase().endsWith(
+              '.${e.replaceFirst(RegExp(r'^\.'), '').toLowerCase()}',
+            ),
+          ))
+        throw const AiException('文件类型不符合本次作业要求，未提交。');
       await _confirm(
         '确认提交这份作业？',
         [

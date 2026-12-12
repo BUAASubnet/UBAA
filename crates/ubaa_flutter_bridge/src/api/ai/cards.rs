@@ -237,7 +237,7 @@ impl From<&ubaa_ai::campus::SourceStatus> for BridgeAiStatus {
 }
 
 impl BridgeAiCard {
-    pub(super) fn study(result: &ubaa_ai::study::StudyResult, id: String) -> Self {
+    pub(super) fn study(result: &ubaa_ai::study::StudyResult, id: Option<String>) -> Self {
         use ubaa_ai::study::StudyState;
         let mut note = match result.state {
             StudyState::Ready => "已避开课表、考试和个人日程。",
@@ -253,7 +253,7 @@ impl BridgeAiCard {
             let _ = write!(note, "原有安排存在 {n} 处冲突。");
         }
         Self {
-            study_id: (!result.options.is_empty()).then_some(id),
+            study_id: id.filter(|_| !result.options.is_empty()),
             title: "复习计划".into(),
             range: result.exam_start.as_ref().map_or_else(
                 || "北京时间".into(),
@@ -264,8 +264,12 @@ impl BridgeAiCard {
                 .options
                 .iter()
                 .map(|item| BridgeAiCardRow {
-                    title: format!("第 {} 项", item.number),
-                    location: None,
+                    title: format!("第 {} 项 · {}", item.number, item.title),
+                    location: match (&item.course, &item.deadline) {
+                        (Some(course), Some(due)) => Some(format!("{course} · 截止 {}", time(due))),
+                        (None, Some(due)) => Some(format!("截止 {}", time(due))),
+                        (course, None) => course.clone(),
+                    },
                     timing: interval(&item.interval.start, &item.interval.end),
                     source: None,
                 })

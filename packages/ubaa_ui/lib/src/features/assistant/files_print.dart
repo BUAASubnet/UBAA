@@ -42,15 +42,22 @@ extension _PrintTasks on _FilesState {
       if (!mounted || !_printCurrent()) throw _changed;
       if (sources.isEmpty) return _result(_cancelled);
       if (sources.length > 20) throw const AiException('一次最多上传 20 份文档。');
-      final options = await _required(
-        showDialog<PrintOptions>(
-          context: context,
-          builder: (_) => UiScopeBoundary(
-            generation: widget.scope,
-            child: PrintUploadDialog(files: sources),
-          ),
-        ),
-      );
+      final options = _autonomous
+          ? const PrintOptions(
+              color: false,
+              paper: PrintPaper.original,
+              duplex: PrintDuplex.single,
+              copies: 1,
+            )
+          : await _required(
+              showDialog<PrintOptions>(
+                context: context,
+                builder: (_) => UiScopeBoundary(
+                  generation: widget.scope,
+                  child: PrintUploadDialog(files: sources),
+                ),
+              ),
+            );
       final results = await _dispatch(() {
         if (!_printCurrent()) throw _changed;
         return _printer.upload(sources, options);
@@ -119,6 +126,17 @@ extension _PrintTasks on _FilesState {
         entry.files.map((e) => '${e.name} · ${e.date} ${e.time}').join('\n'),
         '删除',
       );
+      if (_criteria != null) {
+        await _check();
+        final latest = printDocumentEntries(
+          await _printer.documents(scans: scans),
+          scans: scans,
+        ).where((e) => e.id == entry.id && !e.expired);
+        if (latest.length != 1 ||
+            latest.single.name != entry.name ||
+            !listEquals(ids, latest.single.files.map((e) => e.id).toList()))
+          throw const AiException('文档已变化，未删除。');
+      }
       final results = await _dispatch(() {
         if (!_printCurrent()) throw _changed;
         return _printer.delete(ids, scans: scans);

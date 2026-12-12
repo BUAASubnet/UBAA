@@ -1,7 +1,12 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 /// 时段只取在线资格所附的目标，展示字段不参与构造写入参数。
-typedef BusinessSlot = ({CgyyReserveAction action, String label});
+typedef BusinessSlot = ({
+  CgyyReserveAction action,
+  String label,
+  String? start,
+  String? end,
+});
 
 String businessLabel(Iterable<Object?> parts) => parts
     .whereType<Object>()
@@ -50,8 +55,11 @@ List<BusinessSlot> venueSlots(
     if (time.isEmpty) continue;
     result.add((
       action: a,
+      start: p.beginTime ?? p.startDate,
+      end: p.endTime ?? p.endDate,
       label: businessLabel([
         site.campusName,
+        site.venueName,
         site.siteName,
         date,
         p.spaceName,

@@ -46,6 +46,8 @@ pub struct BridgeAiMemoryStudy {
 impl From<BridgeAiMemoryStudy> for MemoryStudy {
     fn from(value: BridgeAiMemoryStudy) -> Self {
         Self {
+            study_window: None,
+            difficulty: false,
             due_date: value.due_date,
             progress: value.progress,
             status: value.status.map(|status| match status {
@@ -96,7 +98,10 @@ impl From<PersonalMemory> for BridgeAiMemory {
             kind: item.kind.into(),
             topic: item.topic,
             text: item.text,
-            study: item.study.map(Into::into),
+            study: item
+                .study
+                .filter(|study| study.study_window.is_none())
+                .map(Into::into),
             inferred: matches!(item.source, MemorySource::Inferred { .. }),
             updated_at_ms: item.updated_at_ms,
         }
@@ -260,10 +265,10 @@ impl super::BridgeAiTurn {
         recall: Option<BridgeAiRecall>,
         decide: impl Fn(BridgeAiMemoryRequest) -> DartFnFuture<i32> + Send + Sync + 'static,
     ) -> Result<(), BridgeAiError> {
-        let inner = memories.access(|db| Ok(db.clone())).await?;
+        let enabled = memories.access(PersonalMemories::memory_enabled).await?;
         self.guard.check().map_err(|_| AiError::Cancelled)?;
-        *self.memory.lock().map_err(|_| AiError::Cancelled)? = Some(PendingMemory {
-            memories: inner,
+        *self.memory.lock().map_err(|_| AiError::Cancelled)? = enabled.then(|| PendingMemory {
+            memories: memories.inner.clone(),
             recall,
             decide: Arc::new(decide),
         });
@@ -346,6 +351,39 @@ impl From<MemoryKind> for BridgeAiMemoryKind {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[tokio::test]
+    async fn disabled_memory_is_not_activated_by_a_later_change_in_settings() {
+        let root = ubaa_test_support::test_temp_dir("bridge_memory_off").unwrap();
+        for (name, value) in [
+            ("materials.lock", ""),
+            ("transaction.v1", "UBAA1:C"),
+            ("account-generation.v1", "UBAA1:1"),
+        ] {
+            fs::write(root.join(name), value).unwrap();
+        }
+        let dir = root.to_string_lossy().into_owned();
+        let scope = BridgeSharedAccount::capture(dir.clone(), 1, false).unwrap();
+        let history = BridgeAiHistory::open(dir, "b".repeat(32)).await.unwrap();
+        let db = BridgeAiMemories::open(&history, &scope, vec![7; 32])
+            .await
+            .unwrap();
+        let turn = super::super::BridgeAiTurn::open(
+            &scope,
+            "https://example.org".into(),
+            "demo".into(),
+            "demo".into(),
+        )
+        .unwrap();
+        turn.bind_memories(&db, None, |_| panic!("未授权"))
+            .await
+            .unwrap();
+        db.set_enabled(true).await.unwrap();
+        assert!(
+            turn.memory_tool(&turn.assistant, "帮我排个复习计划")
+                .is_none()
+        );
+    }
 
     #[tokio::test]
     async fn edit_and_restore_study_through_account_bound_handle() {

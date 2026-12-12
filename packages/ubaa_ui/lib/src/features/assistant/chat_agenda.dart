@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/scope_boundary.dart';
+import '../agenda/format.dart' show agendaTitle, agendaWhen;
 
 String agendaReceiptLabel(AiAgendaStatus status) => switch (status) {
   AiAgendaStatus.applied => '日程回执 · 已执行',
@@ -91,8 +92,10 @@ Future<bool> confirmAgenda(
   BuildContext context,
   ValueListenable<int> generation,
   AgendaContent? before,
-  AgendaContent? after,
-) async {
+  AgendaContent? after, {
+  List<AgendaEntry> conflicts = const [],
+  bool incomplete = false,
+}) async {
   final item = after ?? before!;
   final action = before == null
       ? '创建'
@@ -124,6 +127,18 @@ Future<bool> confirmAgenda(
                     Text(_summary(after)),
                   ],
                   const SizedBox(height: 14),
+                  if (conflicts.isNotEmpty) ...[
+                    const Text(
+                      '时间冲突',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    for (final entry in conflicts)
+                      Text('${agendaTitle(entry)} · ${agendaWhen(entry)}'),
+                    const SizedBox(height: 12),
+                  ],
+                  if (incomplete) const Text('部分日程或学校缓存不可用，可能还有其他冲突。'),
+                  if (conflicts.isNotEmpty || incomplete)
+                    const Text('可以拒绝后重新安排，或保留当前时间。'),
                   const Text('时间为北京时间。操作会改变本机日程，开启同步后也会同步到云盘。'),
                 ],
               ),
@@ -135,7 +150,7 @@ Future<bool> confirmAgenda(
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: Text('确认$action'),
+                child: Text(conflicts.isEmpty ? '确认$action' : '仍然$action'),
               ),
             ],
           ),

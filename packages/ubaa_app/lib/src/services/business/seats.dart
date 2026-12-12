@@ -1,96 +1,135 @@
 part of '../assistant_business.dart';
 
-extension on _Job {
+extension on BusinessJob {
   Future<String> seat() async {
-    final today = homeDateKey(homeCampusTime(clock.now()));
-    final libraries = await read(LibbookLibrariesKey(today));
-    final library = await pick(
+    final date = criteria.day ?? homeDateKey(homeCampusTime(clock.now()));
+    final libraries = await read(LibbookLibrariesKey(date));
+    final choices = await paths(
       '选择图书馆',
       presentations<LibbookLibraryPresentation>(
         libraries,
-      ).where((p) => p.id.isNotEmpty && p.queryDate == today).toList(),
+      ).where((p) => p.id.isNotEmpty && p.queryDate == date).toList(),
       (p) => p.name,
     );
-    final floor = library.storeys.isEmpty
-        ? null
-        : await pick('选择楼层', library.storeys, (p) => p.name);
-    final areas = await read(
-      LibbookAreasKey(premisesId: library.id, storeyId: floor?.id, day: today),
-    );
-    final area = await pick(
-      '选择区域',
-      presentations<LibbookAreaPresentation>(areas)
-          .where(
-            (a) =>
-                a.id.isNotEmpty &&
-                (a.premisesId.isEmpty || a.premisesId == library.id) &&
-                (floor == null ||
-                    a.storeyId.isEmpty ||
-                    a.storeyId == floor.id) &&
-                a.queryDate == today,
-          )
-          .toList(),
-      (a) => businessLabel([a.name, a.areaName]),
-    );
-    final key = LibbookAreaDetailKey(area.id);
+    for (final library in choices) {
+      final floors = library.storeys.isEmpty
+          ? <LibbookStoreyPresentation?>[null]
+          : await paths('选择楼层', library.storeys, (p) => p.name);
+      for (final floor in floors) {
+        final areas = await read(
+          LibbookAreasKey(
+            premisesId: library.id,
+            storeyId: floor?.id,
+            day: date,
+          ),
+        );
+        if (areas.resolvedRoute != libraries.resolvedRoute)
+          return businessChanged;
+        final options = await paths(
+          '选择区域',
+          presentations<LibbookAreaPresentation>(areas)
+              .where(
+                (a) =>
+                    a.id.isNotEmpty &&
+                    (a.premisesId.isEmpty || a.premisesId == library.id) &&
+                    (floor == null ||
+                        a.storeyId.isEmpty ||
+                        a.storeyId == floor.id) &&
+                    a.queryDate == date,
+              )
+              .toList(),
+          (a) => businessLabel([a.name, a.areaName]),
+        );
+        for (final area in options) {
+          final label = businessLabel([
+            library.name,
+            floor?.name,
+            area.name,
+            area.areaName,
+          ]);
+          final result = await _area(area.id, label, areas.resolvedRoute!);
+          if (result != null) return result;
+        }
+      }
+    }
+    return '没有符合条件的可约座位，未提交。';
+  }
+
+  Future<String?> _area(String id, String label, ConnectionMode route) async {
+    final key = LibbookAreaDetailKey(id);
     final schedule = await read(key);
-    final days = bookingDays(schedule, area.id);
-    final day = await pick('选择预约日期', days, (d) => d.day);
-    final notice = libbookBookingNotice(day, clock.now());
-    if (notice != null) return notice;
-    final slot = await pick(
-      '选择预约时段',
-      day.timeSlots
+    if (schedule.resolvedRoute != route) return businessChanged;
+    final dates = bookingDays(
+      schedule,
+      id,
+    ).where((d) => criteria.day == null || d.day == criteria.day).toList();
+    for (final day in await paths('选择预约日期', dates, (d) => d.day)) {
+      final notice = libbookBookingNotice(day, clock.now());
+      if (notice != null) {
+        if (allowChoice) continue;
+        return notice;
+      }
+      final times = day.timeSlots
           .where(
             (s) =>
+                inTime(day: day.day, start: s.start, end: s.end) &&
                 s.id.isNotEmpty &&
                 s.start.isNotEmpty &&
                 s.end.isNotEmpty &&
                 day.timeSlots.where((t) => t.id == s.id).length == 1,
           )
-          .toList(),
-      (s) => businessLabel([s.start, s.end]),
-    );
-    final seats = LibbookSeatsKey(
-      areaId: area.id,
-      day: day.day,
-      segment: slot.id,
-      startTime: slot.start,
-      endTime: slot.end,
-    );
-    final label = businessLabel([
-      library.name,
-      floor?.name,
-      area.areaName,
-      day.day,
-      slot.start,
-      slot.end,
-    ]);
-    Future<List<_Choice>> load() async {
-      final latest = await read(key);
-      final match = bookingDays(latest, area.id).where((d) => d.day == day.day);
-      if (latest.resolvedRoute != schedule.resolvedRoute ||
-          match.length != 1 ||
-          libbookBookingNotice(match.single, clock.now()) != null)
-        return [];
-      final slots = match.single.timeSlots.where((s) => s.id == slot.id);
-      if (slots.length != 1 ||
-          slots.single.start != slot.start ||
-          slots.single.end != slot.end)
-        return [];
-      final rows = await read(seats);
-      return _seatChoices(rows, seats, label);
+          .toList();
+      for (final slot in await paths(
+        '选择预约时段',
+        times,
+        (s) => businessLabel([s.start, s.end]),
+      )) {
+        final seats = LibbookSeatsKey(
+          areaId: id,
+          day: day.day,
+          segment: slot.id,
+          startTime: slot.start,
+          endTime: slot.end,
+        );
+        final title = businessLabel([label, day.day, slot.start, slot.end]);
+        final rows = await read(seats);
+        if (rows.resolvedRoute != route) return businessChanged;
+        final options = _seatChoices(rows, seats, title);
+        if (allowChoice && !options.any((c) => criteria.matches(c.label)))
+          continue;
+        var first = true;
+        return choose('预约座位', () async {
+          if (first) {
+            first = false;
+            return options;
+          }
+          final fresh = await read(key);
+          final match = bookingDays(
+            fresh,
+            id,
+          ).where((d) => d.day == day.day).singleOrNull;
+          if (fresh.resolvedRoute != route ||
+              match == null ||
+              libbookBookingNotice(match, clock.now()) != null)
+            return [];
+          final next = match.timeSlots
+              .where((s) => s.id == slot.id)
+              .singleOrNull;
+          if (next == null || next.start != slot.start || next.end != slot.end)
+            return [];
+          return _seatChoices(await read(seats), seats, title);
+        });
+      }
     }
-
-    return choose('预约座位', load);
+    return null;
   }
 
-  List<_Choice> _seatChoices(
+  List<BusinessChoice> _seatChoices(
     FeatureResult rows,
     LibbookSeatsKey key,
     String label,
   ) {
-    final output = <_Choice>[];
+    final output = <BusinessChoice>[];
     for (final row in rows.details) {
       final seat = row.presentation;
       final action = row.action<LibbookReserveAction>();
@@ -125,7 +164,7 @@ extension on _Job {
               ))
         continue;
       output.add(
-        _Choice(
+        BusinessChoice(
           (seat.id, rows.resolvedRoute),
           businessLabel([label, seat.name, seat.number]),
           (_, _) => receipt(writes.libbookReserve(action)),

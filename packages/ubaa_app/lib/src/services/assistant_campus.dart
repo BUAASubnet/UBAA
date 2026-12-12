@@ -82,7 +82,19 @@ class AssistantCampus {
     BridgeAiRefresh request,
     bool Function() current,
   ) async {
-    final term = request.term;
+    var term = request.term;
+    if (term.isEmpty &&
+        current() &&
+        request.sources.any(
+          (s) => s == BridgeAiSource.schedule || s == BridgeAiSource.exam,
+        )) {
+      await store.refreshCoreSlot(
+        CoreSlotId.scheduleWeeks,
+        userInitiated: false,
+      );
+      if (!current()) return [];
+      term = store.currentAgendaTerm;
+    }
     var weeks = _weeks(term, store.scheduleWeeks.value.data);
     for (final source in request.sources.toSet()) {
       if (!current()) return [];

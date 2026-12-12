@@ -44,6 +44,16 @@ extension _DriveTasks on _FilesState {
     bool personal = false,
     String action = '选择此文件夹',
   }) async {
+    final name = personal || exclude != null
+        ? _criteria?.destination
+        : _criteria?.folder;
+    final named = await _namedFolder(name);
+    if (named != null) {
+      if (named.handle == disabled || named.handle == exclude?.handle)
+        throw const AiException('目标文件夹不可用。');
+      return named;
+    }
+    if (!mounted) throw _changed;
     final folder = await _required(
       !personal && exclude == null
           ? bhpanSourceFolder(
@@ -62,7 +72,9 @@ extension _DriveTasks on _FilesState {
               disabledTarget: disabled,
             ),
     );
-    if (!folder.isFolder || folder.scope != BhpanScope.personal) {
+    if (!folder.isFolder ||
+        folder.scope != BhpanScope.personal ||
+        (name != null && folder.name != name)) {
       throw const AiException('请选择自己的文件夹。');
     }
     return folder;
@@ -73,9 +85,8 @@ extension _DriveTasks on _FilesState {
     String? submit,
   }) async {
     final parent = await _folder('$_operation · 选择所在文件夹');
-    final page = await _drive.read(
-      BhpanRead(BhpanReadView.directory, target: parent.handle),
-    );
+    final query = BhpanRead(BhpanReadView.directory, target: parent.handle);
+    final page = await _pageOf(query);
     final item = await _choose(
       '$_operation · ${parent.name}',
       page.items.where(
@@ -86,6 +97,7 @@ extension _DriveTasks on _FilesState {
       detail: _itemDetail,
       submit: submit,
     );
+    _track(query, item);
     return (item: item, parent: parent);
   }
 
@@ -101,13 +113,18 @@ extension _DriveTasks on _FilesState {
       isCurrent: _current,
       style: BhpanWriteStyle(
         summary: summary,
-        // 系统选择器只确认打开文件，不代表已同意向指定位置上传。
         confirmed:
+            _autonomous ||
             widget.profile.fullAccess &&
-            !irreversible &&
-            !(_directProposal && kind == BhpanMutationKind.upload),
+                !irreversible &&
+                !(_directProposal && kind == BhpanMutationKind.upload),
       ),
-      execute: (mutation) => _dispatch(() => _access.write!(mutation)),
+      execute: (mutation) async {
+        for (final check in _rechecks) {
+          await check();
+        }
+        return _dispatch(() => _access.write!(mutation));
+      },
     );
     if (result == null) return _result(_cancelled);
     if (!result.success) return _failure(result.issue);
@@ -136,17 +153,22 @@ extension _DriveTasks on _FilesState {
   }
 
   Future<String> _name(String title, {String initial = ''}) async {
-    final name = (await _required(
-      bhpanText(
-        context,
-        scope: widget.scope,
-        title: title,
-        label: '名称',
-        initial: initial,
-        action: widget.profile.fullAccess ? title : '继续',
-      ),
-    )).trim();
-    if (name == '.' || name == '..' || RegExp(r'[\\/\r\n]').hasMatch(name)) {
+    final name =
+        _criteria?.newName ??
+        (await _required(
+          bhpanText(
+            context,
+            scope: widget.scope,
+            title: title,
+            label: '名称',
+            initial: initial,
+            action: widget.profile.fullAccess ? title : '继续',
+          ),
+        )).trim();
+    if (name.trim().isEmpty ||
+        name == '.' ||
+        name == '..' ||
+        RegExp(r'[\\/\r\n]').hasMatch(name)) {
       throw const AiException('请输入单个名称，不要填写路径。');
     }
     return name;
@@ -205,7 +227,8 @@ extension _DriveTasks on _FilesState {
   }
 
   Future<_Receipt> _trash({required bool restore}) async {
-    final page = await _drive.read(const BhpanRead(BhpanReadView.recycle));
+    const query = BhpanRead(BhpanReadView.recycle);
+    final page = await _pageOf(query);
     final item = await _choose(
       '$_operation · 回收站前 100 项',
       page.items.where((i) => i.scope == BhpanScope.recycle),
@@ -213,6 +236,7 @@ extension _DriveTasks on _FilesState {
       detail: _itemDetail,
       submit: restore && _directProposal ? '立即恢复' : null,
     );
+    _track(query, item);
     return _mutate(
       BhpanMutation(
         restore ? BhpanMutationKind.restore : BhpanMutationKind.deleteForever,
@@ -310,6 +334,7 @@ extension _DriveTasks on _FilesState {
 
   Future<_Receipt> _editShare({required bool cancel}) async {
     final share = await _chooseShare(edit: !cancel);
+    _trackShare(share);
     if (cancel) {
       return _mutate(
         BhpanMutation(BhpanMutationKind.cancelShare, target: share.handle),
@@ -348,9 +373,12 @@ extension _DriveTasks on _FilesState {
       bhpanOpenShareDialog(context, scope: widget.scope),
     );
     // 由 Core 的分享协议校验来源和标识，只读取分享句柄，不打开用户输入的网址。
-    final page = await _drive.read(
-      BhpanRead(BhpanReadView.receivedShare, link: link, password: password),
+    final query = BhpanRead(
+      BhpanReadView.receivedShare,
+      link: link,
+      password: password,
     );
+    final page = await _pageOf(query);
     final item = await _choose(
       _operation!,
       page.items.where((i) => i.scope == BhpanScope.receivedShare),
@@ -358,6 +386,7 @@ extension _DriveTasks on _FilesState {
       detail: _itemDetail,
     );
     if (!save) return _download(item);
+    _track(query, item);
     final folder = await _folder(
       '转存「${item.name}」到…',
       personal: true,

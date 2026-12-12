@@ -546,6 +546,7 @@ final class HostFeatureAccess {
             ? null
             : SpocClassroomAccess(
                 service: classroom,
+                localOcr: classroomLocalOcr,
                 study: assistant is RecordingStudyService
                     ? assistant as RecordingStudyService
                     : null,

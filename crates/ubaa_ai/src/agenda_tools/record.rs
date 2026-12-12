@@ -1,5 +1,5 @@
 //! 只记用户可见的一问一答，不把日程对象、工具参数或收据编号写入上下文。
-use super::{Change, Operation, Report, Status, ToolError};
+use super::{Change, Report, Status, ToolError};
 use crate::{AiError, History, TemporaryConversation};
 use rig_core::message::Message;
 use std::path::Path;
@@ -35,6 +35,7 @@ pub(super) struct Recording {
     destination: Destination,
     revision: i64,
     prompt: String,
+    pub(super) calls: usize,
 }
 
 impl Destination {
@@ -57,6 +58,7 @@ impl Destination {
             destination: self.clone(),
             revision: self.revision()?,
             prompt: prompt.into(),
+            calls: 0,
         })
     }
 }
@@ -64,13 +66,24 @@ impl Destination {
 impl Recording {
     // 提取、选目标或等待确认期间可能删除会话，或切换服务再切回。
     pub(super) fn check(&self) -> Result<(), ToolError> {
-        if self.destination.revision()? != self.revision {
-            return Err(ToolError::History);
+        if let Destination::Saved {
+            history,
+            service,
+            id,
+        } = &self.destination
+        {
+            history
+                .check_turn(id, service, self.revision)
+                .map_err(|_| ToolError::History)?;
         }
         Ok(())
     }
 
     pub(super) fn append(&self, report: &Report) -> Result<(), AiError> {
+        self.append_message(&report.message)
+    }
+
+    pub(super) fn append_message(&self, message: &str) -> Result<(), AiError> {
         match &self.destination {
             Destination::Saved {
                 history,
@@ -81,15 +94,15 @@ impl Recording {
                 service,
                 self.revision,
                 &self.prompt,
-                &report.message,
-                usize::from(report.operation == Operation::Create),
+                message,
+                self.calls,
             ),
             Destination::Temporary(page) => {
                 let mut conversation =
                     rig_memory::load(page, "assistant").map_err(|_| AiError::History)?;
                 conversation.extend([
                     Message::user(self.prompt.as_str()),
-                    Message::assistant(report.message.as_str()),
+                    Message::assistant(message),
                 ]);
                 rig_memory::save(page, "assistant", &mut conversation).map_err(|_| AiError::History)
             }

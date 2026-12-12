@@ -36,8 +36,9 @@ AiBusinessInteraction businessInteraction(
     },
     files: files == null
         ? null
-        : (kind, check) async =>
-              current() ? await files(kind, check) : '已取消，未执行。',
+        : (kind, check, {criteria}) async => current()
+              ? await files(kind, check, criteria: criteria)
+              : '已取消，未执行。',
     location: location == null
         ? null
         : () async => current() ? await location() : null,
@@ -53,6 +54,7 @@ AiBusinessInteraction businessInteraction(
             return uiCollectYgdkForm(
               context,
               items: items,
+              initialAction: items.singleOrNull?.action<YgdkSubmitAction>(),
               onPickPhoto: sport.pickPhoto,
               onCapturePhoto: sport.capturePhoto,
               generationSignal: generation,

@@ -1,8 +1,10 @@
 //! 单次自建日程和待办。每个已绑定账号的会话持有一个 `AgendaSession`。
 //! 聊天入口为 `AgendaChat::handle`，宿主已有完整操作清单时才使用 `AgendaSession::turn`。
 mod chat;
+mod delegation;
 mod input;
 mod record;
+mod routing;
 mod turn;
 
 use futures_util::future::BoxFuture;
@@ -13,12 +15,16 @@ use ubaa_core::facade::{AgendaContent, AgendaItem, SharedAccountGuard};
 use uuid::Uuid;
 
 pub use chat::{AgendaBinding, AgendaChat, ChatInput};
+pub use input::Proposal;
 pub use record::AgendaDestination;
+pub use routing::{Actions, Task};
 pub use turn::AgendaTool;
 
 /// 宿主固定同一个 AgendaService、accountId、accountGeneration 和会话。
 /// 所有参数仅用于本机操作和确认卡。不得把原始日程或错误正文交给模型。
 pub trait AgendaHost: Send + Sync {
+    /// 本轮实际核准的步骤数，由宿主限制交付次数。
+    fn begin_batch(&self, _count: usize) {}
     /// 同步核对账号、会话和服务配置代次；关闭、同号重登或切换配置后永久返回 false。
     fn is_current(&self) -> bool;
     /// 从当前账号的 AgendaService.get 取一项，找不到或无法核实返回 None。
@@ -30,6 +36,10 @@ pub trait AgendaHost: Send + Sync {
     }
     /// 展示这一项的具体内容或前后差异；仅本次明确同意返回 true。
     fn confirm<'a>(&'a self, change: &'a Change) -> BoxFuture<'a, bool>;
+    /// 全部权限仍由宿主核对创建或改期的冲突，有冲突时等待用户决定。
+    fn review_conflicts<'a>(&'a self, _change: &'a Change) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
     /// 交付前再次核对宿主代次，直接调用一次 create / edit / delete，等待服务收尾。
     /// 仅限非重复事项，编辑和删除用 All；创建返回真实新 ID，其余成功后返回原 ID。
     /// 不能确认已失败时返回 Unknown，不重试。冲突处理、持久化与同步均由服务负责。
@@ -157,8 +167,10 @@ impl std::error::Error for ToolError {}
 struct TurnState {
     active: Option<Uuid>,
     last_input: Option<(u64, Uuid)>,
-    created: Option<Arc<AgendaItem>>,
+    created: Vec<Arc<AgendaItem>>,
     report: Option<Report>,
+    pending: Option<Proposal>,
+    material: Option<String>,
 }
 
 #[derive(Clone)]
@@ -205,7 +217,7 @@ impl AgendaSession {
         })
     }
     // 先取走前一轮唯一收据，只有本轮成功创建或修改同一条目才会再次发布。
-    fn begin(&self, input: Option<u64>) -> Result<(Uuid, Option<Arc<AgendaItem>>), ToolError> {
+    fn begin(&self, input: Option<u64>) -> Result<(Uuid, Vec<Arc<AgendaItem>>), ToolError> {
         let mut state = self.state.lock().map_err(|_| ToolError::Cancelled)?;
         let turn = Uuid::new_v4();
         if let Some(number) = input {
@@ -215,8 +227,12 @@ impl AgendaSession {
             state.last_input = Some((number, turn));
         }
         state.active = Some(turn);
+        if input.is_none() {
+            state.pending = None;
+            state.material = None;
+        }
         state.report = None;
-        Ok((turn, state.created.take()))
+        Ok((turn, std::mem::take(&mut state.created)))
     }
 
     fn check_turn(&self, turn: Uuid) -> Result<(), ToolError> {
@@ -261,6 +277,6 @@ impl AgendaSession {
             Instruction::Explicit(changes) => changes,
         };
         self.current(|| ())?;
-        AgendaTool::issue(self.clone(), turn, permission, changes, previous.as_deref())
+        AgendaTool::issue(self.clone(), turn, permission, changes, &previous)
     }
 }

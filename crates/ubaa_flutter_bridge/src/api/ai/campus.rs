@@ -196,7 +196,12 @@ impl BridgeAiTurn {
                     sources,
                 })
                 .await;
-                let updated = weeks(result, &scope.term);
+                let term = if scope.term.is_empty() {
+                    result.first()?.term.clone()
+                } else {
+                    scope.term
+                };
+                let updated = weeks(result, &term);
                 (!updated.is_empty()).then_some(updated)
             }
         });

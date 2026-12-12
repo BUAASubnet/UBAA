@@ -271,3 +271,24 @@ async fn exam_answer_returns_only_requested_display_fields() {
 }
 
 mod business;
+
+#[tokio::test]
+async fn missing_term_uses_only_the_authorized_refresh_then_reads_original_route() {
+    let root = Root::new();
+    fixture::cache_exam(&root.0, 0);
+    let mut ctx = root.context();
+    ctx.term.clear();
+    let tool = CampusTool::new(ctx, || false, |_| true).with_refresh(|r| async move {
+        assert_eq!(r.scope.term, "");
+        assert_eq!(r.features, [ReadonlyFeature::Exam]);
+        Some(vec![ubaa_core::facade::Week {
+            term: "合成学期".into(),
+            ..Default::default()
+        }])
+    });
+    let answer = tool
+        .call(&mut ToolContext::new(), request(CampusTask::Exams))
+        .await
+        .unwrap();
+    assert_eq!(answer.sources[0].state, Coverage::Complete);
+}

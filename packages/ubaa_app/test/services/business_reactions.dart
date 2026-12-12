@@ -1,4 +1,4 @@
-part of 'assistant_business_test.dart';
+part of 'assistant_autonomy_test.dart';
 
 class _Ihome implements IhomeService {
   bool follow = false, support = false, enabled = true, changed = false;
@@ -69,17 +69,26 @@ void _reactions() {
     final service = _Ihome();
     final business = AssistantBusiness(
       FakeBridgeSessionClient(),
-      _Writes(),
+      LoanWrites(),
       ihome: () => service,
       report: (_) {},
     );
     var agree = false;
-    Future<String> run(BridgeAiBusiness op) => business.run(
-      op,
+    Future<String> run(BridgeAiBusiness op) => business.runVerified(
+      BridgeAiBusinessDecision(
+        plan: BridgeAiBusinessPlan(
+          operation: op,
+          terms: const ['合成资料'],
+          exclude: const [],
+        ),
+        allowChoice: false,
+        preferred: const [],
+      ),
       AiBusinessInteraction(
-        choose: (_) async => 0,
+        choose: (_) async => fail('明确诉求不再手选'),
         confirm: (_, _) async => agree,
       ),
+      prompt: '处理合成资料这条诉求',
       fullAccess: false,
       current: () async => true,
     );

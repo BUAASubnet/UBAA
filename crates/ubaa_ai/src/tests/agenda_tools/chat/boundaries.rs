@@ -23,23 +23,24 @@ async fn conditional_title_cannot_grant_full_permission_even_if_extracted_verbat
         let mut draft = proposal();
         draft["title"] = json!(title);
         draft["location"] = Value::Null;
-        let (_root, host, http, chat, ai) = chat(&draft);
+        let (_root, host, http, chat, ai) = chat(&[json!({"operation":"none"})]);
         let text = format!("明天 16-17 {title}，加入日程");
         assert_eq!(
-            chat.handle(binding(&ai), 1, Full, User(&text), now()).await,
-            Err(ToolError::Clarify)
+            chat.handle(binding(&ai), 1, Full, user(&text, draft), now())
+                .await,
+            Err(ToolError::NotRequested)
         );
         assert!(host.writes.lock().unwrap().is_empty());
-        assert_eq!(http.requests().len(), 0);
+        assert_eq!(http.requests().len(), 1);
     }
 }
 
 #[tokio::test]
 async fn implicit_target_cannot_follow_an_external_edit_before_cancellation_or_shift() {
-    for command in ["取消刚才的日程", MOVE] {
-        let (_root, host, http, chat, ai) = chat(&proposal());
+    for (command, plan) in [("取消刚才的日程", cancel()), (MOVE, moved())] {
+        let (_root, host, http, chat, ai) = chat(&[proposal(), plan.clone()]);
         let id = chat
-            .handle(binding(&ai), 1, Full, User(CREATE), now())
+            .handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
             .await
             .unwrap()
             .item_id
@@ -52,13 +53,13 @@ async fn implicit_target_cannot_follow_an_external_edit_before_cancellation_or_s
         }
         host.items.lock().unwrap().insert(id, changed.clone());
         assert_eq!(
-            chat.handle(binding(&ai), 2, Full, User(command), now())
+            chat.handle(binding(&ai), 2, Full, user(command, plan), now())
                 .await,
             Err(ToolError::Clarify)
         );
         assert_eq!(host.items.lock().unwrap()[&id], changed);
         assert_eq!(*host.writes.lock().unwrap(), [id]);
-        assert_eq!(http.requests().len(), 1);
+        assert_eq!(http.requests().len(), 2);
         assert_eq!(chat.session().target(id).await.unwrap().item(), &changed);
     }
 }
@@ -83,16 +84,16 @@ fn a_chat_does_not_keep_the_initial_assistant_alive() {
 
 #[tokio::test]
 async fn each_turn_borrows_its_own_assistant_and_keeps_only_the_current_receipt() {
-    let (root, host, first, chat, ai) = chat(&proposal());
+    let (root, host, first, chat, ai) = chat(&[proposal(), cancel()]);
     let one = chat
-        .handle(binding(&ai), 1, Full, User(CREATE), now())
+        .handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
         .await
         .unwrap();
     drop(ai);
     assert_eq!(chat.receipt(1).unwrap(), Some(one));
-    let (second, next) = assistant(&root, &proposal());
+    let (second, next) = assistant(&root, &[proposal()]);
     let two = chat
-        .handle(binding(&next), 2, Full, User(CREATE), now())
+        .handle(binding(&next), 2, Full, user(CREATE, proposal()), now())
         .await
         .unwrap();
     assert_eq!(chat.receipt(1).unwrap(), None);
@@ -104,12 +105,12 @@ async fn each_turn_borrows_its_own_assistant_and_keeps_only_the_current_receipt(
 #[tokio::test]
 async fn mismatched_or_unbound_turn_cannot_send_write_or_reuse_the_old_target() {
     for case in 0..5 {
-        let (root, host, http, chat, ai) = chat(&proposal());
-        chat.handle(binding(&ai), 1, Full, User(CREATE), now())
+        let (root, host, http, chat, ai) = chat(&[proposal(), cancel()]);
+        chat.handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
             .await
             .unwrap();
         let (other, _, _) = fixture();
-        let (second, mut next) = assistant(if case == 0 { &other } else { &root }, &proposal());
+        let (second, mut next) = assistant(if case == 0 { &other } else { &root }, &[proposal()]);
         if case == 2 {
             next.account = None;
         }
@@ -125,16 +126,17 @@ async fn mismatched_or_unbound_turn_cannot_send_write_or_reuse_the_old_target() 
         }
         let number = if case == 4 { 1 } else { 2 };
         assert_eq!(
-            chat.handle(scope, number, Full, User(CREATE), now()).await,
+            chat.handle(scope, number, Full, user(CREATE, proposal()), now())
+                .await,
             Err(ToolError::Cancelled)
         );
         assert_eq!(chat.receipt(1).unwrap(), None);
         assert_eq!(
-            chat.handle(binding(&ai), 3, Full, User(CANCEL), now())
+            chat.handle(binding(&ai), 3, Full, user(CANCEL, cancel()), now())
                 .await,
             Err(ToolError::Clarify)
         );
-        assert_eq!(http.requests().len(), 1);
+        assert_eq!(http.requests().len(), 2);
         assert_eq!(second.requests().len(), 0);
         assert_eq!(host.writes.lock().unwrap().len(), 1);
     }
@@ -142,10 +144,15 @@ async fn mismatched_or_unbound_turn_cannot_send_write_or_reuse_the_old_target() 
 
 #[tokio::test]
 async fn changing_service_during_confirmation_invalidates_the_inflight_turn() {
-    let (_root, host, http, chat, ai) = chat(&proposal());
+    let (_root, host, http, chat, ai) = chat(&[proposal(), cancel()]);
     host.choices.lock().unwrap().push_back(true);
-    let mut pending =
-        std::pin::pin!(chat.handle(binding(&ai), 1, ConfirmEach, User(CREATE), now()));
+    let mut pending = std::pin::pin!(chat.handle(
+        binding(&ai),
+        1,
+        ConfirmEach,
+        user(CREATE, proposal()),
+        now()
+    ));
     while host.prompts.lock().unwrap().is_empty() {
         assert!(futures_util::poll!(&mut pending).is_pending());
         tokio::task::yield_now().await;
@@ -153,7 +160,8 @@ async fn changing_service_during_confirmation_invalidates_the_inflight_turn() {
     let mut other = binding(&ai);
     other.service = "service-b";
     assert_eq!(
-        chat.handle(other, 2, Full, User(CANCEL), now()).await,
+        chat.handle(other, 2, Full, user(CANCEL, cancel()), now())
+            .await,
         Err(ToolError::Cancelled)
     );
     assert_eq!(pending.await, Err(ToolError::Cancelled));
@@ -163,8 +171,9 @@ async fn changing_service_during_confirmation_invalidates_the_inflight_turn() {
 
 #[tokio::test]
 async fn changes_during_write_cannot_replace_the_approved_snapshot() {
-    let (_root, host, _, chat, ai) = chat(&proposal());
-    let mut create = std::pin::pin!(chat.handle(binding(&ai), 1, Full, User(CREATE), now()));
+    let (_root, host, _, chat, ai) = chat(&[proposal(), cancel()]);
+    let mut create =
+        std::pin::pin!(chat.handle(binding(&ai), 1, Full, user(CREATE, proposal()), now()));
     while host.writes.lock().unwrap().is_empty() {
         assert!(futures_util::poll!(&mut create).is_pending());
         tokio::task::yield_now().await;
@@ -179,7 +188,7 @@ async fn changes_during_write_cannot_replace_the_approved_snapshot() {
         .title = "已变更".into();
     assert_eq!(create.await.unwrap().status, Status::Applied);
     assert_eq!(
-        chat.handle(binding(&ai), 2, Full, User(CANCEL), now())
+        chat.handle(binding(&ai), 2, Full, user(CANCEL, cancel()), now())
             .await,
         Err(ToolError::Clarify)
     );
@@ -189,9 +198,9 @@ async fn changes_during_write_cannot_replace_the_approved_snapshot() {
 #[tokio::test]
 async fn only_a_sync_flag_change_can_keep_the_same_implicit_version() {
     for different_version in [true, false] {
-        let (_root, host, _, chat, ai) = chat(&proposal());
+        let (_root, host, _, chat, ai) = chat(&[proposal(), cancel()]);
         let id = chat
-            .handle(binding(&ai), 1, Full, User(CREATE), now())
+            .handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
             .await
             .unwrap()
             .item_id
@@ -205,7 +214,7 @@ async fn only_a_sync_flag_change_can_keep_the_same_implicit_version() {
             }
         }
         let result = chat
-            .handle(binding(&ai), 2, Full, User(CANCEL), now())
+            .handle(binding(&ai), 2, Full, user(CANCEL, cancel()), now())
             .await;
         if different_version {
             assert_eq!(result, Err(ToolError::Clarify));
@@ -218,20 +227,27 @@ async fn only_a_sync_flag_change_can_keep_the_same_implicit_version() {
 
 #[tokio::test]
 async fn confirmation_allows_sync_ack_only_not_content_changes() {
-    for command in [MOVE, CANCEL] {
+    for (command, plan) in [(MOVE, moved()), (CANCEL, cancel())] {
         for changed in [false, true] {
-            let (_root, host, _, chat, ai) = chat(&proposal());
+            let (_root, host, _, chat, ai) = chat(&[proposal(), plan.clone()]);
             let id = chat
-                .handle(binding(&ai), 1, Full, User(CREATE), now())
+                .handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
                 .await
                 .unwrap()
                 .item_id
                 .unwrap();
             host.choices.lock().unwrap().push_back(true);
-            let mut pending =
-                std::pin::pin!(chat.handle(binding(&ai), 2, ConfirmEach, User(command), now()));
-            assert!(futures_util::poll!(&mut pending).is_pending());
-            assert_eq!(host.prompts.lock().unwrap().len(), 1);
+            let mut pending = std::pin::pin!(chat.handle(
+                binding(&ai),
+                2,
+                ConfirmEach,
+                user(command, plan.clone()),
+                now()
+            ));
+            while host.prompts.lock().unwrap().is_empty() {
+                assert!(futures_util::poll!(&mut pending).is_pending());
+                tokio::task::yield_now().await;
+            }
             {
                 let mut items = host.items.lock().unwrap();
                 let item = items.get_mut(&id).unwrap();
@@ -253,8 +269,8 @@ async fn confirmation_allows_sync_ack_only_not_content_changes() {
 }
 
 #[tokio::test]
-async fn natural_writes_need_clarification_instead_of_a_model_claim() {
-    let (_root, host, http, chat, ai) = chat(&proposal());
+async fn unrelated_draft_is_never_accepted_as_a_natural_request() {
+    let (_root, host, http, chat, ai) = chat(&[proposal(), proposal(), proposal(), proposal()]);
     for (n, text) in [
         "帮我把明天下午四点到五点的复习加到日程里",
         "帮我安排明天的复习日程",
@@ -265,25 +281,25 @@ async fn natural_writes_need_clarification_instead_of_a_model_claim() {
     .enumerate()
     {
         assert_eq!(
-            chat.handle(binding(&ai), n as u64 + 1, Full, User(text), now())
+            chat.handle(binding(&ai), n as u64 + 1, Full, suggested(text), now())
                 .await,
             Err(ToolError::Clarify)
         );
     }
     assert!(host.writes.lock().unwrap().is_empty());
-    assert_eq!(http.requests().len(), 0);
+    assert_eq!(http.requests().len(), 4);
 }
 
 #[tokio::test]
-async fn cancel_recent_event_without_a_classifier_uses_the_actual_target() {
-    let (_root, host, _, chat, ai) = chat(&proposal());
+async fn cancel_recent_event_after_isolated_check_uses_the_actual_target() {
+    let (_root, host, _, chat, ai) = chat(&[proposal(), cancel()]);
     let id = chat
-        .handle(binding(&ai), 1, Full, User(CREATE), now())
+        .handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
         .await
         .unwrap()
         .item_id;
     let cancelled = chat
-        .handle(binding(&ai), 2, Full, User("取消刚才日程"), now())
+        .handle(binding(&ai), 2, Full, user("取消刚才日程", cancel()), now())
         .await
         .unwrap();
     assert_eq!(cancelled.item_id, id);
@@ -292,17 +308,24 @@ async fn cancel_recent_event_without_a_classifier_uses_the_actual_target() {
 
 #[tokio::test]
 async fn planning_questions_do_not_become_writes_and_recent_title_keeps_its_kind() {
-    let (_root, host, _, chat, ai) = chat(&proposal());
+    let cancel_task = json!({"operation":"cancel","kind":"task","recent":true,"title":"开会"});
+    let (_root, host, _, chat, ai) = chat(&[
+        json!({"operation":"none"}),
+        json!({"operation":"none"}),
+        proposal(),
+        moved(),
+        cancel_task.clone(),
+    ]);
     for (number, question) in [(1, "看看明天的日程安排"), (2, "请结合现有日程安排复习计划")]
     {
         assert_eq!(
-            chat.handle(binding(&ai), number, Full, User(question), now())
+            chat.handle(binding(&ai), number, Full, suggested(question), now())
                 .await,
             Err(ToolError::NotRequested)
         );
     }
     let first = chat
-        .handle(binding(&ai), 3, Full, User(CREATE), now())
+        .handle(binding(&ai), 3, Full, user(CREATE, proposal()), now())
         .await
         .unwrap();
     let next = chat
@@ -310,15 +333,21 @@ async fn planning_questions_do_not_become_writes_and_recent_title_keeps_its_kind
             binding(&ai),
             4,
             Full,
-            User("帮我把刚才的开会日程推迟一个小时"),
+            user("帮我把刚才的开会日程推迟一个小时", moved()),
             now(),
         )
         .await
         .unwrap();
     assert_eq!(first.item_id, next.item_id);
     assert_eq!(
-        chat.handle(binding(&ai), 5, Full, User("取消刚才的开会待办"), now())
-            .await,
+        chat.handle(
+            binding(&ai),
+            5,
+            Full,
+            user("取消刚才的开会待办", cancel_task),
+            now()
+        )
+        .await,
         Err(ToolError::Clarify)
     );
     assert_eq!(host.writes.lock().unwrap().len(), 2);

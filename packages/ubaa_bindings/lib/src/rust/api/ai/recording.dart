@@ -70,6 +70,7 @@ class BridgeRecordingReply {
 }
 
 class BridgeRecordingRequest {
+  final BridgeRecordingSlide? slide;
   final String courseId;
   final String subId;
   final String resourceGuid;
@@ -79,6 +80,7 @@ class BridgeRecordingRequest {
   final String prompt;
 
   const BridgeRecordingRequest({
+    this.slide,
     required this.courseId,
     required this.subId,
     required this.resourceGuid,
@@ -90,6 +92,7 @@ class BridgeRecordingRequest {
 
   @override
   int get hashCode =>
+      slide.hashCode ^
       courseId.hashCode ^
       subId.hashCode ^
       resourceGuid.hashCode ^
@@ -103,6 +106,7 @@ class BridgeRecordingRequest {
       identical(this, other) ||
       other is BridgeRecordingRequest &&
           runtimeType == other.runtimeType &&
+          slide == other.slide &&
           courseId == other.courseId &&
           subId == other.subId &&
           resourceGuid == other.resourceGuid &&
@@ -110,6 +114,30 @@ class BridgeRecordingRequest {
           summary == other.summary &&
           task == other.task &&
           prompt == other.prompt;
+}
+
+class BridgeRecordingSlide {
+  final int page;
+  final BigInt beginMs;
+  final String text;
+
+  const BridgeRecordingSlide({
+    required this.page,
+    required this.beginMs,
+    required this.text,
+  });
+
+  @override
+  int get hashCode => page.hashCode ^ beginMs.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeRecordingSlide &&
+          runtimeType == other.runtimeType &&
+          page == other.page &&
+          beginMs == other.beginMs &&
+          text == other.text;
 }
 
 enum BridgeRecordingTask { question, review, weakness }

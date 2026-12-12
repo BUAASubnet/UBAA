@@ -1,81 +1,13 @@
 part of 'assistant_business_test.dart';
 
-class _Handoff extends _Writes {
-  @override
-  Future<ActionResult> bykcSelectCourse(BykcSelectAction action) =>
-      record(action, action.operation);
-  @override
-  Future<ActionResult> evaluationSubmitCourses(
-    List<EvaluationSubmitTarget> targets,
-  ) async {
-    sent.add(targets.single);
-    return ActionResult(
-      operation: WriteOperation.evaluationSubmitCourses,
-      success: false,
-      message: '不可当作成功',
-      evaluationResult: EvaluationBatchResult(
-        success: false,
-        outcomeUnknown: true,
-        items: [
-          EvaluationCourseResult(
-            target: targets.single,
-            courseName: '课程',
-            outcome: EvaluationCourseOutcome.outcomeUnknown,
-            message: '未知',
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Future<ActionResult> hangzhouCgyyCancelOrder(
-    HangzhouCgyyCancelAction action, {
-    required String reason,
-  }) => record((action.orderId, reason), action.operation);
-  @override
-  Future<ActionResult> cgyyCancelOrder(CgyyCancelAction action) =>
-      record(action.targetOrderId!, action.operation);
-  @override
-  Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) =>
-      record(action.bookingId, action.operation);
-  Future<ActionResult> record(Object input, WriteOperation operation) async {
-    sent.add(input);
-    if (unknown) throw StateError('提交失联');
-    return ActionResult(operation: operation, success: true, message: '合成回执');
-  }
-
-  @override
-  Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
-      record(input, WriteOperation.ygdkSubmit);
-  @override
-  Future<ActionResult> libbookReserve(LibbookReserveAction action) =>
-      record(action, action.operation);
-  @override
-  Future<ActionResult> hangzhouCgyySubmitReservation(
-    HangzhouCgyySubmitInput input,
-  ) => record(input, WriteOperation.hangzhouCgyySubmitReservation);
-  @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      record(input, WriteOperation.cgyySubmitReservation);
-  @override
-  Future<ActionResult> bykcSignCourse(
-    BykcSignAction action, {
-    double? lat,
-    double? lng,
-  }) => record((action.kind, lat, lng), action.operation);
-}
-
-FeatureResult _page(List<FeatureDetail> rows) =>
-    FeatureResult.success(resolvedRoute: ConnectionMode.direct, details: rows);
 void handoffTests() {
   late FakeBridgeSessionClient client;
-  late _Handoff writes;
+  late HandoffWrites writes;
   late AssistantBusiness business;
   late bool active;
   setUp(() {
     client = FakeBridgeSessionClient();
-    writes = _Handoff();
+    writes = HandoffWrites();
     active = true;
     business = AssistantBusiness(
       client,
@@ -87,9 +19,15 @@ void handoffTests() {
   Future<int?> first(AiBusinessSelection options) async => 0;
   Future<bool> confirm(String operation, String label) async => true;
   Future<String> run(BridgeAiBusiness task, AiBusinessInteraction ui) =>
-      business.run(task, ui, fullAccess: false, current: () async => active);
+      business.runVerified(
+        decisionFor(task),
+        ui,
+        prompt: task.name,
+        fullAccess: false,
+        current: () async => active,
+      );
   test('博雅上下课只响应对应签到资格，要求定位时只用本轮前台坐标', () async {
-    client.remoteCoreData[CoreSlotId.bykcChosen] = _page(const [
+    client.remoteCoreData[CoreSlotId.bykcChosen] = businessPage(const [
       FeatureDetail(
         title: '活动',
         presentation: BykcChosenPresentation(
@@ -123,7 +61,7 @@ void handoffTests() {
       itemId: 2,
       eligibility: ActionEligibility.allowed,
     );
-    client.remoteCoreData[CoreSlotId.ygdk] = _page(const [
+    client.remoteCoreData[CoreSlotId.ygdk] = businessPage(const [
       FeatureDetail(
         title: '合成活动',
         presentation: YgdkItemPresentation(itemId: 2, name: '合成活动'),
@@ -172,7 +110,7 @@ void handoffTests() {
       label: '下午',
     );
     final values = client.remoteDynamicData;
-    values[LibbookLibrariesKey(today)] = _page([
+    values[LibbookLibrariesKey(today)] = businessPage([
       FeatureDetail(
         title: '馆',
         presentation: LibbookLibraryPresentation(
@@ -185,7 +123,7 @@ void handoffTests() {
         ),
       ),
     ]);
-    values[LibbookAreasKey(premisesId: 'a', day: today)] = _page([
+    values[LibbookAreasKey(premisesId: 'a', day: today)] = businessPage([
       FeatureDetail(
         title: '区',
         presentation: LibbookAreaPresentation(
@@ -201,7 +139,7 @@ void handoffTests() {
       ),
     ]);
     void schedule(String? end) {
-      values[const LibbookAreaDetailKey('b')] = _page([
+      values[const LibbookAreaDetailKey('b')] = businessPage([
         FeatureDetail(
           title: '区',
           presentation: LibbookAreaSchedulePresentation(
@@ -241,7 +179,7 @@ void handoffTests() {
       segment: 'slot',
       startTime: slot.start,
       endTime: slot.end,
-    )] = _page([
+    )] = businessPage([
       FeatureDetail(
         title: '座位',
         presentation: LibbookSeatPresentation(
@@ -261,6 +199,45 @@ void handoffTests() {
     ]);
     await run(BridgeAiBusiness.seatReserve, ui);
     expect(writes.sent, [action]);
+    writes.sent.clear();
+    final original = values[LibbookLibrariesKey(today)] as FeatureResult;
+    values[LibbookLibrariesKey(today)] = businessPage([
+      FeatureDetail(
+        title: '北馆',
+        presentation: LibbookLibraryPresentation(
+          id: 'X',
+          name: '北馆',
+          freeNum: 0,
+          totalNum: 1,
+          queryDate: today,
+          storeys: const [],
+        ),
+      ),
+      ...original.details,
+    ]);
+    values[LibbookAreasKey(premisesId: 'X', day: today)] = businessPage([]);
+    await business.runVerified(
+      BridgeAiBusinessDecision(
+        allowChoice: true,
+        preferred: const [],
+        plan: BridgeAiBusinessPlan(
+          operation: BridgeAiBusiness.seatReserve,
+          day: today,
+          period: '13:00-15:00',
+          terms: const ['馆'],
+          exclude: const [],
+        ),
+      ),
+      AiBusinessInteraction(
+        choose: (_) async => fail('明确的时段和座位无需逐级选择'),
+        confirm: (_, _) async => fail('全权不重复确认'),
+      ),
+      prompt: '馆 $today 13:00-15:00 约个座位',
+      fullAccess: true,
+      current: () async => active,
+    );
+    expect(writes.sent, [action]);
+    values[LibbookLibrariesKey(today)] = original;
     writes.unknown = true;
     expect(await run(BridgeAiBusiness.seatReserve, ui), contains('核对'));
     expect(client.fetchedDynamicSlots.last, const LibbookBookingsKey());
@@ -268,7 +245,7 @@ void handoffTests() {
   });
 
   test('扫码只传本轮在线目标，扫码期间签到状态改变不得提交', () async {
-    FeatureResult classes(int status) => _page([
+    FeatureResult classes(int status) => businessPage([
       FeatureDetail(
         title: '课堂',
         presentation: SigninPresentation(
@@ -318,10 +295,10 @@ void handoffTests() {
         timeOrdinal: 0,
         eligibility: ActionEligibility.allowed,
       );
-      client.remoteDynamicData[CgyySitesKey(hangzhou: hz)] = _page(const [
-        FeatureDetail(title: '站点', presentation: site),
-      ]);
-      final day = _page(const [
+      client.remoteDynamicData[CgyySitesKey(hangzhou: hz)] = businessPage(
+        const [FeatureDetail(title: '站点', presentation: site)],
+      );
+      final day = businessPage(const [
         FeatureDetail(
           title: '日表',
           presentation: CgyyDayPresentation(
@@ -341,6 +318,8 @@ void handoffTests() {
             reservationDate: '2026-12-13',
             spaceName: '讨论',
             timeLabel: '下午',
+            beginTime: '13:00',
+            endTime: '15:00',
           ),
           actions: [a],
         ),
@@ -349,34 +328,96 @@ void handoffTests() {
       var changed = false;
       final ui = AiBusinessInteraction(
         choose: first,
-        confirm: (op, label) async {
-          if (changed) client.remoteDynamicData[slots] = _page([]);
-          return true;
+        confirm: (_, _) async => fail('表单已确认'),
+        venue: (form) async {
+          if (changed) client.remoteDynamicData[slots] = businessPage([]);
+          return CgyySubmitInput(
+            actions: [form.action],
+            phone: '合成',
+            theme: '主题',
+            purposeType: 1,
+            joinerNum: 1,
+            activityContent: '讨论',
+            joiners: '合成',
+            isPhilosophySocialSciences: false,
+            isOffSchoolJoiner: false,
+          );
         },
-        venue: (form) async => CgyySubmitInput(
-          actions: [form.action],
-          phone: '合成',
-          theme: '主题',
-          purposeType: 1,
-          joinerNum: 1,
-          activityContent: '讨论',
-          joiners: '合成',
-          isPhilosophySocialSciences: false,
-          isOffSchoolJoiner: false,
-        ),
-        hangzhou: (form) async => HangzhouCgyySubmitInput(
-          actions: [form.action],
-          phone: '合成',
-          challengeId: '合成',
-          sliderOffsetX: 1,
-          tapX: 1,
-          tapY: 1,
-        ),
+        hangzhou: (form) async {
+          if (changed) client.remoteDynamicData[slots] = businessPage([]);
+          return HangzhouCgyySubmitInput(
+            actions: [form.action],
+            phone: '合成',
+            challengeId: '合成',
+            sliderOffsetX: 1,
+            tapX: 1,
+            tapY: 1,
+          );
+        },
       );
       final op = hz
           ? BridgeAiBusiness.hangzhouReserve
           : BridgeAiBusiness.venueReserve;
       expect(await run(op, ui), contains('合成回执'));
+      writes.sent.clear();
+      client.remoteDynamicData[CgyySitesKey(
+        hangzhou: hz,
+      )] = businessPage(const [
+        FeatureDetail(
+          title: '另一场馆',
+          presentation: CgyySitePresentation(
+            id: 2,
+            campusName: '校区',
+            venueName: '另一场馆',
+            siteName: '地点',
+            queryDate: '2026-12-13',
+          ),
+        ),
+        FeatureDetail(title: '场馆', presentation: site),
+      ]);
+      client.remoteDynamicData[CgyyDayKey(
+        siteId: 2,
+        date: '2026-12-13',
+        hangzhou: hz,
+      )] = businessPage(const [
+        FeatureDetail(
+          title: '不可约',
+          presentation: CgyyDayPresentation(
+            venueSiteId: 2,
+            reservationDate: '2026-12-13',
+            availableDates: ['2026-12-13'],
+            timeSlots: [],
+            spaces: [],
+          ),
+        ),
+      ]);
+      final res = await business.runVerified(
+        BridgeAiBusinessDecision(
+          allowChoice: true,
+          preferred: const [],
+          plan: BridgeAiBusinessPlan(
+            operation: op,
+            day: '2026-12-13',
+            period: '下午',
+            terms: const [],
+            exclude: const [],
+          ),
+        ),
+        AiBusinessInteraction(
+          choose: (_) async => fail('不应手选'),
+          confirm: (_, _) async => fail('表单已确认'),
+          venue: ui.venue,
+          hangzhou: ui.hangzhou,
+        ),
+        prompt: '2026-12-13 下午约一个场馆',
+        fullAccess: false,
+        current: () async => true,
+      );
+      expect(res, contains('合成回执'));
+      expect(writes.sent, hasLength(1));
+      client.remoteDynamicData[CgyySitesKey(hangzhou: hz)] = businessPage(
+        const [FeatureDetail(title: '场馆', presentation: site)],
+      );
       writes.unknown = true;
       expect(await run(op, ui), contains('核对'));
       expect(client.fetchedDynamicSlots.last, CgyyOrdersKey(hangzhou: hz));
@@ -393,7 +434,7 @@ void handoffTests() {
     );
     final ui = AiBusinessInteraction(choose: first, confirm: confirm);
     for (final status in [BykcCourseStatus.full, BykcCourseStatus.available]) {
-      client.remoteDynamicData[const BykcCoursesKey(all: true)] = _page([
+      client.remoteDynamicData[const BykcCoursesKey(all: true)] = businessPage([
         FeatureDetail(
           title: '博雅',
           actions: const [select],
@@ -410,7 +451,7 @@ void handoffTests() {
   });
   test('评教只交付本门问卷，返回未知不重试', () async {
     const target = EvaluationSubmitTarget(rwid: '1', wjid: '2', kcdm: '3');
-    client.remoteCoreData[CoreSlotId.evaluation] = _page(const [
+    client.remoteCoreData[CoreSlotId.evaluation] = businessPage(const [
       FeatureDetail(
         title: '课',
         actions: [
@@ -435,33 +476,36 @@ void handoffTests() {
       client.remoteDynamicData[const LibraryLoansKey()] = const [
         LibraryLoan(id: '1', title: '合成书名', canRenewTimes: 1),
       ];
-      client.remoteDynamicData[const LibbookBookingsKey()] = _page(const [
-        FeatureDetail(
-          title: '座位',
-          presentation: LibbookBookingPresentation(
-            id: 'b',
-            name: '馆',
-            areaName: '区',
-            seatNumber: '1',
-            day: '合成',
-            beginTime: '14:00',
-            endTime: '15:00',
-            status: 1,
-            statusName: '已预约',
-          ),
-          actions: [
-            LibbookCancelAction(
-              bookingId: 'b',
-              page: 1,
-              limit: 20,
-              eligibility: ActionEligibility.allowed,
+      client.remoteDynamicData[const LibbookBookingsKey()] = businessPage(
+        const [
+          FeatureDetail(
+            title: '座位',
+            presentation: LibbookBookingPresentation(
+              id: 'b',
+              name: '馆',
+              areaName: '区',
+              seatNumber: '1',
+              day: '合成',
+              beginTime: '14:00',
+              endTime: '15:00',
+              status: 1,
+              statusName: '已预约',
             ),
-          ],
-        ),
-      ]);
-      client.remoteDynamicData[const CgyyOrdersKey()] = _page(const [
+            actions: [
+              LibbookCancelAction(
+                bookingId: 'b',
+                page: 1,
+                limit: 20,
+                eligibility: ActionEligibility.allowed,
+              ),
+            ],
+          ),
+        ],
+      );
+      client.remoteDynamicData[const CgyyOrdersKey()] = businessPage(const [
         FeatureDetail(
           title: '普通',
+          presentation: CgyyOrderPresentation(id: 4, statusText: '预约中'),
           actions: [
             CgyyCancelAction(
               orderId: 4,
@@ -484,7 +528,7 @@ void handoffTests() {
         (BridgeAiBusiness.seatCancel, '取消后座位可能被他人预约，无法恢复。', equals('b')),
         (BridgeAiBusiness.venueCancel, '取消后时段可能被他人预约，无法恢复。', equals(4)),
       ]) {
-        test('${full ? '全权点选' : '逐笔确认'} ${op.name} 只提交一次', () async {
+        test('${full ? '全权唯一目标' : '逐笔确认'} ${op.name} 只提交一次', () async {
           final picks = <String>[];
           final confirmations = <String>[];
           final ui = AiBusinessInteraction(
@@ -497,38 +541,37 @@ void handoffTests() {
               return true;
             },
           );
-          await business.run(
-            op,
+          await business.runVerified(
+            decisionFor(op),
+            prompt: op.name,
             ui,
             fullAccess: full,
             current: () async => active,
           );
-          expect(picks, hasLength(1));
+          expect(picks, isEmpty);
           expect(confirmations, hasLength(full ? 0 : 1));
-          expect(
-            (full ? picks : confirmations).single,
-            endsWith(warning),
-            reason: op.name,
-          );
+          if (!full)
+            expect(confirmations.single, endsWith(warning), reason: op.name);
           expect(writes.sent.single, expected);
         });
       }
     }
   });
   test('取消杭州订单的原因只来自本机用户', () async {
-    client.remoteDynamicData[const CgyyOrdersKey(hangzhou: true)] = _page(
-      const [
-        FeatureDetail(
-          title: '杭州',
-          actions: [
-            HangzhouCgyyCancelAction(
-              orderId: 9,
-              eligibility: ActionEligibility.allowed,
-            ),
-          ],
-        ),
-      ],
-    );
+    client.remoteDynamicData[const CgyyOrdersKey(
+      hangzhou: true,
+    )] = businessPage(const [
+      FeatureDetail(
+        title: '杭州',
+        presentation: CgyyOrderPresentation(id: 9, statusText: '预约中'),
+        actions: [
+          HangzhouCgyyCancelAction(
+            orderId: 9,
+            eligibility: ActionEligibility.allowed,
+          ),
+        ],
+      ),
+    ]);
     await run(
       BridgeAiBusiness.hangzhouCancel,
       AiBusinessInteraction(

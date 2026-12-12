@@ -459,9 +459,12 @@
     "ai.dart": {
       "abstract class BridgeAiTurn implements RustOpaqueInterface": [
         "Future<BridgeAgendaContent> draft ({required String notice, required BridgeAgendaTime now})",
-        "Future<BridgeAiAgendaReceipt?> handleAgenda ({required BridgeAiConversation conversation, required BridgeAiAgendaInput input, required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host})",
+        "Future<BridgeAiAgendaReceipt?> prepareActions ({required BridgeAiConversation conversation, required BridgeAiAgendaInput input, required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host})",
         "Future<BridgeAiBusiness> bindBusiness ({required String prompt})",
+        "Future<BridgeAiBusinessDecision?> verifyBusiness ({required String prompt, required BridgeAiBusiness proposed})",
+        "Future<BridgeAiNext> finishActions ({required BridgeAiConversation conversation})",
         "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
+        "Future<String> recognizeRecordingSlide ({required List<int> png})",
         "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
         "Future<void> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
         "Future<void> bindRecord ({required bool selected, required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read})",
@@ -495,13 +498,17 @@
     },
     "ai/actions.dart": {
       "class BridgeAiAgendaInput": [
-        "const new ({required this.alias, required this.service, required this.number, required this.prompt, required this.fullAccess, this.selection})",
+        "const new ({required this.mode, this.notice, required this.alias, required this.service, required this.number, required this.prompt, required this.fullAccess, required this.requestCampus, required this.chooseCampus, this.selection})",
         "final BigInt number",
+        "final BridgeAiActionMode mode",
         "final BridgeAiStudySelection? selection",
         "final String alias",
         "final String prompt",
         "final String service",
-        "final bool fullAccess"
+        "final String? notice",
+        "final bool chooseCampus",
+        "final bool fullAccess",
+        "final bool requestCampus"
       ],
       "class BridgeAiAgendaReceipt": [
         "const new ({required this.message, required this.status, required this.historyUnsaved})",
@@ -518,23 +525,39 @@
         "final bool unknown"
       ],
       "class BridgeAiAgendaRequest": [
-        "const new ({required this.action, this.id, this.date, this.title, this.before, this.after})",
+        "const new ({required this.action, this.batchSize, this.id, this.date, this.title, this.before, this.after})",
         "final BridgeAgendaContent? after",
         "final BridgeAgendaContent? before",
         "final BridgeAiAgendaAction action",
         "final String? date",
         "final String? id",
-        "final String? title"
+        "final String? title",
+        "final int? batchSize"
+      ],
+      "class BridgeAiNext": [
+        "const new ({this.business, this.receipt, this.question, required this.requestCampus, required this.chooseCampus})",
+        "final BridgeAiAgendaReceipt? receipt",
+        "final BridgeAiBusiness? business",
+        "final String? question",
+        "final bool chooseCampus",
+        "final bool requestCampus",
+        "static Future<BridgeAiNext> default_ ()"
       ],
       "class BridgeAiStudySelection": [
         "const new ({required this.cardId, required this.numbers})",
         "final String cardId",
         "final Uint8List numbers"
       ],
+      "enum BridgeAiActionMode": [
+        "agenda",
+        "businessEnabled",
+        "readOnly"
+      ],
       "enum BridgeAiAgendaAction": [
         "get_",
         "find",
         "confirm",
+        "reviewConflicts",
         "apply"
       ],
       "enum BridgeAiAgendaStatus": [
@@ -545,6 +568,24 @@
       ]
     },
     "ai/business.dart": {
+      "class BridgeAiBusinessDecision": [
+        "const new ({required this.plan, required this.allowChoice, required this.preferred, this.latest})",
+        "final BridgeAiBusinessPlan plan",
+        "final List<String> preferred",
+        "final bool allowChoice",
+        "final bool? latest"
+      ],
+      "class BridgeAiBusinessPlan": [
+        "const new ({required this.operation, required this.terms, required this.exclude, this.day, this.period, this.folder, this.destination, this.newName})",
+        "final BridgeAiBusiness operation",
+        "final List<String> exclude",
+        "final List<String> terms",
+        "final String? day",
+        "final String? destination",
+        "final String? folder",
+        "final String? newName",
+        "final String? period"
+      ],
       "enum BridgeAiBusiness": [
         "bykcSelect",
         "bykcDeselect",
@@ -555,6 +596,7 @@
         "ihomeUnfollow",
         "ihomeSupport",
         "ihomeUnsupport",
+        "bookingCancel",
         "seatCancel",
         "venueCancel",
         "hangzhouCancel",
@@ -768,14 +810,21 @@
         "final String? coverage"
       ],
       "class BridgeRecordingRequest": [
-        "const new ({required this.courseId, required this.subId, required this.resourceGuid, this.transcript, this.summary, required this.task, required this.prompt})",
+        "const new ({this.slide, required this.courseId, required this.subId, required this.resourceGuid, this.transcript, this.summary, required this.task, required this.prompt})",
         "final BridgeClassroomSummary? summary",
         "final BridgeClassroomTranscript? transcript",
+        "final BridgeRecordingSlide? slide",
         "final BridgeRecordingTask task",
         "final String courseId",
         "final String prompt",
         "final String resourceGuid",
         "final String subId"
+      ],
+      "class BridgeRecordingSlide": [
+        "const new ({required this.page, required this.beginMs, required this.text})",
+        "final BigInt beginMs",
+        "final String text",
+        "final int page"
       ],
       "enum BridgeRecordingTask": [
         "question",
@@ -3617,5 +3666,5 @@
       ]
     }
   },
-  "version": 121
+  "version": 122
 }

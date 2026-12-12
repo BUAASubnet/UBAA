@@ -1,7 +1,41 @@
-part of '../assistant_business.dart';
+part of 'job.dart';
 
-extension on _Job {
-  Future<List<_Choice>> orders(BridgeAiBusiness op) async {
+extension BusinessOrders on BusinessJob {
+  Future<List<BusinessChoice>> allOrders() async {
+    final result = <BusinessChoice>[];
+    for (final action in const [
+      BridgeAiBusiness.seatCancel,
+      BridgeAiBusiness.venueCancel,
+      BridgeAiBusiness.hangzhouCancel,
+    ]) {
+      result.addAll(await candidates(() => orders(action)));
+    }
+    more = false;
+    return result;
+  }
+
+  bool _matchesBooking(String? day, String? start, String? end) {
+    final filter = criteria;
+    if (filter.day != null && businessDate(day ?? start) == null)
+      throw const AiException('无法核对预约日期，未提交。');
+    if (filter.day != null && businessDate(day ?? start) != filter.day)
+      return false;
+    if (filter.period != null && _minute(start) == null)
+      throw const AiException('无法核对预约时段，未提交。');
+    return inTime(day: day, start: start, end: end);
+  }
+
+  bool _matchesVenue(FeaturePresentation? presentation) {
+    if (presentation is! CgyyOrderPresentation)
+      throw const AiException('缺少场馆预约详情，未提交。');
+    return _matchesBooking(
+      presentation.reservationDate,
+      presentation.reservationStartDate,
+      presentation.reservationEndDate,
+    );
+  }
+
+  Future<List<BusinessChoice>> orders(BridgeAiBusiness op) async {
     final seat = op == BridgeAiBusiness.seatCancel;
     final hz = op == BridgeAiBusiness.hangzhouCancel;
     final data = await read(
@@ -9,10 +43,18 @@ extension on _Job {
           ? LibbookBookingsKey(page: page)
           : CgyyOrdersKey(page: page - 1, hangzhou: hz),
     );
-    final result = <_Choice>[];
+    final number = page;
+    final result = <BusinessChoice>[];
     for (final row in data.details) {
       final p = row.presentation;
       final label = businessLabel([
+        if (p is CgyyOrderPresentation) ...[
+          p.campusName,
+          p.venueName,
+          p.siteName,
+          p.reservationStartDate,
+          p.reservationEndDate,
+        ],
         row.title,
         row.subtitle,
         for (final field in row.fields) '${field.label}：${field.value}',
@@ -26,9 +68,10 @@ extension on _Job {
             action.bookingId.isEmpty ||
             action.bookingId != p.id)
           continue;
+        if (!_matchesBooking(p.day, p.beginTime, p.endTime)) continue;
         result.add(
-          _Choice(
-            (p.id, data.resolvedRoute, p.status),
+          BusinessChoice(
+            (op, p.id, data.resolvedRoute, p.status),
             businessLabel([
               p.name,
               p.areaName,
@@ -38,28 +81,36 @@ extension on _Job {
               p.endTime,
             ]),
             (_, _) => receipt(writes.libbookCancelBooking(action)),
-            verify: () => bookingStatus(p.id),
+            verify: () => bookingStatus(p.id, number),
           ),
         );
       } else if (hz) {
         final action = row.action<HangzhouCgyyCancelAction>();
-        if (action == null || !action.isUsable) continue;
+        if (action == null ||
+            !action.isUsable ||
+            (p is CgyyOrderPresentation && action.orderId != p.id))
+          continue;
+        if (!_matchesVenue(p)) continue;
         result.add(
-          _Choice(
-            (action.orderId, data.resolvedRoute),
+          BusinessChoice(
+            (op, action.orderId, data.resolvedRoute),
             label,
             (_, reason) => receipt(
               writes.hangzhouCgyyCancelOrder(action, reason: reason!),
             ),
             reason: true,
-            verify: () => venueStatus(true, action.orderId),
+            verify: () => venueStatus(true, action.orderId, number),
           ),
         );
       } else if (!seat) {
         final action = row.action<CgyyCancelAction>();
-        if (action == null || !action.hasCanonicalTarget) continue;
+        if (action == null ||
+            !action.hasCanonicalTarget ||
+            (p is CgyyOrderPresentation && action.orderId != p.id))
+          continue;
+        if (!_matchesVenue(p)) continue;
         result.add(
-          _Choice(
+          BusinessChoice(
             (
               action.targetOrderId,
               data.resolvedRoute,
@@ -68,7 +119,7 @@ extension on _Job {
             ),
             label,
             (_, _) => receipt(writes.cgyyCancelOrder(action)),
-            verify: () => venueStatus(false, action.orderId),
+            verify: () => venueStatus(false, action.orderId, number),
           ),
         );
       }
@@ -76,7 +127,7 @@ extension on _Job {
     return result;
   }
 
-  Future<String?> bookingStatus(String id) async {
+  Future<String?> bookingStatus(String id, int page) async {
     final data = await read(LibbookBookingsKey(page: page));
     final latest = presentations<LibbookBookingPresentation>(
       data,
@@ -84,7 +135,7 @@ extension on _Job {
     return latest.length == 1 ? latest.single.statusName : null;
   }
 
-  Future<String?> venueStatus(bool hz, int id) async {
+  Future<String?> venueStatus(bool hz, int id, int page) async {
     final latest = await read(CgyyOrdersKey(page: page - 1, hangzhou: hz));
     for (final row in latest.details) {
       if (!hz &&
@@ -98,9 +149,9 @@ extension on _Job {
     return null;
   }
 
-  Future<List<_Choice>> evaluation() async {
+  Future<List<BusinessChoice>> evaluation() async {
     final data = await read(CoreSlotId.evaluation);
-    final result = <_Choice>[];
+    final result = <BusinessChoice>[];
     for (final row in data.details) {
       final action = row.action<EvaluationSubmitAction>();
       if (action == null || !action.hasCanonicalTarget) continue;
@@ -108,7 +159,7 @@ extension on _Job {
         continue;
       final target = action.target!;
       result.add(
-        _Choice(
+        BusinessChoice(
           (target.selectionKey, data.resolvedRoute),
           businessLabel([row.title, row.subtitle, '评教提交后不可修改']),
           (_, _) async {
@@ -118,11 +169,9 @@ extension on _Job {
                 batch.items.length != 1 ||
                 batch.items.single.target.selectionKey != target.selectionKey ||
                 batch.outcomeUnknown)
-              return _unknown;
+              return businessUnknown;
             if (batch.stoppedForUpdate)
-              owner.report(
-                UbaaErrorMapper.fromCode(UbaaErrorCode.updateRequired),
-              );
+              report(UbaaErrorMapper.fromCode(UbaaErrorCode.updateRequired));
             return batch.items.single.message;
           },
         ),

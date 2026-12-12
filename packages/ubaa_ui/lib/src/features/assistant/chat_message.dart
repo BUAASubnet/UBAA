@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
+import 'package:ubaa_domain/ubaa_domain.dart';
+
 import '../../shared/feedback.dart';
+import 'chat_agenda.dart';
+import 'chat_campus.dart';
+import 'chat_tools.dart';
 
 // 保留链接内的行内格式，替代默认的可点击链接构建器。
 class _TextLink extends MarkdownElementBuilder {}
@@ -142,5 +147,67 @@ class AiChatPrompt extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+String aiConversationTitle(String prompt) {
+  final first = prompt.split(RegExp(r'[。！？!?；;\r\n]')).first.trim();
+  final title = (first.isEmpty ? prompt : first).replaceAll(
+    RegExp(r'\s+'),
+    ' ',
+  );
+  return title.characters.length > 24 ? '${title.characters.take(24)}…' : title;
+}
+
+class AiChatTurn {
+  AiChatTurn(this.prompt, this.profile, this.tools, {this.business = false});
+  final String prompt;
+  final AiModelProfile profile;
+  final AiToolProgress tools;
+  String get model => profile.model;
+  bool business;
+  final answer = StringBuffer();
+  final cards = <AiToolCard>[];
+  String? error;
+  bool stopped = false;
+  AiAgendaStatus? receipt;
+  bool historyUnsaved = false;
+
+  List<Widget> messages(
+    BuildContext context, {
+    required bool active,
+    required Widget Function(String) question,
+    required AiToolCard? availablePlan,
+    required ValueChanged<AiStudySelection>? onSelect,
+  }) {
+    if (business) {
+      return [
+        AiChatPrompt(prompt),
+        if (answer.isNotEmpty)
+          SelectableText('本机办理结果：\n$answer')
+        else
+          AiChatMessage(
+            model: '本机办理',
+            answer: answer.toString(),
+            generating: active,
+            stopped: stopped,
+            error: error,
+          ),
+      ];
+    }
+    return [
+      question(prompt),
+      ?tools.status(context, active),
+      for (final card in cards)
+        AiResultCard(card, onSelect: card == availablePlan ? onSelect : null),
+      AiChatMessage(
+        model: receipt == null ? model : agendaReceiptLabel(receipt!),
+        plain: receipt != null,
+        answer: answer.toString(),
+        generating: active,
+        stopped: stopped,
+        error: error,
+      ),
+    ];
   }
 }

@@ -82,6 +82,7 @@ FeatureResult bridgeMapHangzhouCgyyOrdersResult(
         (item) => FeatureDetail(
           title: item.theme ?? item.siteName ?? '杭州预约 ${item.id}',
           subtitle: item.venueSpaceName ?? item.venueName,
+          presentation: _cgyyOrderPresentation(item),
           actions: _hangzhouCancelActions(item, now),
           fields: bridgeCompactFields(<FeatureField?>[
             bridgeField('场馆', item.venueName),

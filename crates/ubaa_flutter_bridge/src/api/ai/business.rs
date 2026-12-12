@@ -2,6 +2,7 @@ use super::{BridgeAiError, BridgeAiTurn};
 use ubaa_ai::SchoolAction;
 
 /// 仅为本机提供操作建议，不携带学校目标或权限。
+#[derive(PartialEq, Eq)]
 pub enum BridgeAiBusiness {
     BykcSelect,
     BykcDeselect,
@@ -12,6 +13,7 @@ pub enum BridgeAiBusiness {
     IhomeUnfollow,
     IhomeSupport,
     IhomeUnsupport,
+    BookingCancel,
     SeatCancel,
     VenueCancel,
     HangzhouCancel,
@@ -48,13 +50,75 @@ pub enum BridgeAiBusiness {
     ScanDelete,
 }
 
+/// 无账号、权限、候选编号和执行能力，只用于当前用户消息。
+pub struct BridgeAiBusinessPlan {
+    pub operation: BridgeAiBusiness,
+    pub terms: Vec<String>,
+    pub exclude: Vec<String>,
+    pub day: Option<String>,
+    pub period: Option<String>,
+    pub folder: Option<String>,
+    pub destination: Option<String>,
+    pub new_name: Option<String>,
+}
+
+/// 普通提议与隔离核实一致后交给本轮宿主，不能替代本机授权。
+pub struct BridgeAiBusinessDecision {
+    pub plan: BridgeAiBusinessPlan,
+    pub allow_choice: bool,
+    pub preferred: Vec<String>,
+    pub latest: Option<bool>,
+}
+
 impl BridgeAiTurn {
+    /// 仅发送本轮用户原话。提议不一致、查询推荐或证据不足时不交付办理计划。
+    /// # Errors
+    /// 账号变化、取消或模型提取失败。
+    pub async fn verify_business(
+        &self,
+        prompt: String,
+        proposed: BridgeAiBusiness,
+    ) -> Result<Option<BridgeAiBusinessDecision>, BridgeAiError> {
+        let Some(decision) = self
+            .while_active(self.assistant.review_business(&prompt))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let plan = decision.plan;
+        if proposed != BridgeAiBusiness::from(plan.operation) {
+            return Ok(None);
+        }
+        Ok(Some(BridgeAiBusinessDecision {
+            plan: BridgeAiBusinessPlan {
+                operation: proposed,
+                terms: plan.terms,
+                exclude: plan.exclude,
+                day: plan.day,
+                period: plan.period,
+                folder: plan.folder,
+                destination: plan.destination,
+                new_name: plan.new_name,
+            },
+            allow_choice: decision.allow_choice,
+            preferred: decision.preferred,
+            latest: decision.latest,
+        }))
+    }
+
     /// 当前消息只用于识别业务类型，返回值不能直接执行写入。
     /// # Errors
     /// 账号变化、请求取消或未识别出明确的业务时拒绝办理。
     pub async fn bind_business(&self, prompt: String) -> Result<BridgeAiBusiness, BridgeAiError> {
         let action = self.while_active(self.assistant.business(&prompt)).await?;
-        Ok(match action {
+        Ok(action.into())
+    }
+}
+
+impl From<SchoolAction> for BridgeAiBusiness {
+    fn from(action: SchoolAction) -> Self {
+        match action {
+            SchoolAction::BookingCancel => BridgeAiBusiness::BookingCancel,
             SchoolAction::BykcSelect => BridgeAiBusiness::BykcSelect,
             SchoolAction::BykcDeselect => BridgeAiBusiness::BykcDeselect,
             SchoolAction::BykcSignIn => BridgeAiBusiness::BykcSignIn,
@@ -98,6 +162,6 @@ impl BridgeAiTurn {
             SchoolAction::ScanPreview => BridgeAiBusiness::ScanPreview,
             SchoolAction::PrintDelete => BridgeAiBusiness::PrintDelete,
             SchoolAction::ScanDelete => BridgeAiBusiness::ScanDelete,
-        })
+        }
     }
 }

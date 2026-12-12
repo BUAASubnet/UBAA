@@ -3,10 +3,25 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/agenda/models.dart';
+import '../store/resource_store.dart';
+import 'assistant_schedule.dart';
 
 /// 每个复习时段单独交付一次，普通指令只交付一项。回调绑定最初的日程服务，不能在等待期间改用新账号。
 final class AssistantAgendaHost {
-  AssistantAgendaHost(this.service, this.turn, this.valid, this.changed);
+  AssistantAgendaHost(
+    this.service,
+    this.turn,
+    this.valid,
+    this.changed, {
+    this.route,
+    this.term = '',
+    this.store,
+    this.refresh,
+  });
+  final ConnectionMode? route;
+  final String term;
+  final ResourceStore? store;
+  final CalendarRefresh? refresh;
   final AgendaService? service;
   final AiAgendaTurn turn;
   final Future<bool> Function() valid;
@@ -33,18 +48,15 @@ final class AssistantAgendaHost {
           final ids = await _find(api, request.date!, request.title!);
           return _reply(ids: await valid() ? ids : []);
         case BridgeAiAgendaAction.confirm:
-          final accepted = await turn.confirm(
-            request.before == null ? null : fromAgendaContent(request.before!),
-            request.after == null ? null : fromAgendaContent(request.after!),
-          );
+        case BridgeAiAgendaAction.reviewConflicts:
+          final accepted = await _review(api, request);
           return _reply(confirmed: await valid() && accepted);
         case BridgeAiAgendaAction.apply:
           final selection = turn.selection;
-          final key = selection == null
-              ? 'single'
-              : request.after?.start?.rfc3339;
-          if (key == null ||
-              _delivered.length >= (selection?.numbers.length ?? 1) ||
+          final key = request.id ?? request.after?.start?.rfc3339 ?? 'single';
+          final count = selection?.numbers.length ?? request.batchSize ?? 1;
+          if (count > 31 ||
+              _delivered.length >= count ||
               !_delivered.add(key)) {
             return _reply(unknown: true);
           }
@@ -57,6 +69,66 @@ final class AssistantAgendaHost {
             _delivered.isNotEmpty,
       );
     }
+  }
+
+  // 冲突详情只在本机展示。查询使用日程页相同的已展开个人事项和学校缓存。
+  Future<bool> _review(AgendaService api, BridgeAiAgendaRequest request) async {
+    final before = request.before == null
+        ? null
+        : fromAgendaContent(request.before!);
+    final after = request.after == null
+        ? null
+        : fromAgendaContent(request.after!);
+    final full = request.action == BridgeAiAgendaAction.reviewConflicts;
+    if (after == null || after.kind == AgendaKind.task) {
+      return full || await turn.confirm(before, after);
+    }
+    final start = agendaValue(after.start)!;
+    final end = agendaValue(after.end)!;
+    final range = BykcCourseInterval(start, end);
+    final conflicts = <AgendaEntry>[];
+    var incomplete = false;
+    try {
+      final result = await assistantSchedule(
+        api,
+        store,
+        scope: (route: route, term: term),
+        from: agendaDate(start),
+        to: agendaDate(
+          agendaDay(
+            end.subtract(const Duration(microseconds: 1)),
+          ).add(const Duration(days: 1)),
+        ),
+        refresh: refresh,
+        valid: valid,
+      );
+      incomplete =
+          result.schoolCacheFailure != null ||
+          missingCalendar(result).isNotEmpty;
+      for (final row in result.entries) {
+        if (row.hidden ||
+            row.completed ||
+            row.local?.content.kind == AgendaKind.task ||
+            (request.id != null && row.local?.itemId == request.id)) {
+          continue;
+        }
+        final a = agendaStart(row), b = agendaEnd(row);
+        if (a != null &&
+            b != null &&
+            range.overlaps(BykcCourseInterval(a, b))) {
+          conflicts.add(row);
+        }
+      }
+    } on AgendaException {
+      incomplete = true;
+    }
+    if (!await valid()) return false;
+    if (conflicts.isEmpty && !incomplete) {
+      return full || await turn.confirm(before, after);
+    }
+    final review = turn.review;
+    if (review == null) return !full && await turn.confirm(before, after);
+    return review(before, after, conflicts, incomplete);
   }
 
   Future<BridgeAiAgendaReply> _apply(

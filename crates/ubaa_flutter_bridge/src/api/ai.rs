@@ -71,6 +71,7 @@ pub struct BridgeAiTurn {
     rooms: std::sync::Mutex<Option<ubaa_ai::ClassroomTool>>,
     memory: std::sync::Mutex<Option<memory::PendingMemory>>,
     record: std::sync::Mutex<Option<ubaa_ai::RecordTool>>,
+    actions: std::sync::Mutex<Option<actions::Pending>>,
     cancelled: watch::Sender<bool>,
 }
 
@@ -93,6 +94,7 @@ impl BridgeAiTurn {
             rooms: std::sync::Mutex::new(None),
             memory: std::sync::Mutex::new(None),
             record: std::sync::Mutex::new(None),
+            actions: std::sync::Mutex::new(None),
             cancelled: watch::channel(false).0,
         })
     }
@@ -151,7 +153,23 @@ impl BridgeAiTurn {
             .ok()
             .and_then(|mut slot| slot.take())
             .map(|tool| base.with_record(tool));
-        let assistant = records.as_ref().unwrap_or(base);
+        let base = records.as_ref().unwrap_or(base);
+        let actions = self.actions.lock().ok().and_then(|mut slot| {
+            slot.as_mut()
+                .map(|pending| pending.start(&prompt, agenda.as_deref().and_then(Option::as_ref)))
+        });
+        let actions = match actions.transpose() {
+            Ok(actions) => actions.map(|gate| base.with_actions(gate)),
+            Err(error) => {
+                let _ = sink.add(BridgeAiChunk {
+                    text: String::new(),
+                    failure: Some(error.failure),
+                    card: None,
+                });
+                return;
+            }
+        };
+        let assistant = actions.as_ref().unwrap_or(base);
         let receive = |text: &str| {
             sink.add(BridgeAiChunk {
                 text: text.to_owned(),
@@ -186,6 +204,12 @@ impl BridgeAiTurn {
                 text: String::new(),
                 failure: Some(error.failure),
                 card: None,
+            });
+        } else if let Some(card) = self.delegated_card() {
+            let _ = sink.add(BridgeAiChunk {
+                text: String::new(),
+                failure: None,
+                card: Some(card),
             });
         }
     }

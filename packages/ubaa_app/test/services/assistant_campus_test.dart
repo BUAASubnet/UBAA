@@ -121,4 +121,24 @@ void main() {
       const ScheduleWeekKey(term: term, week: 1),
     ]);
   });
+  test('无学期时只按已批准的查询读取教学周和要求的日期', () async {
+    final cold = ResourceStore(client: client);
+    addTearDown(cold.dispose);
+    client.remoteCoreData[CoreSlotId.scheduleWeeks] = weeks;
+    final updated = await AssistantCampus.refresh(
+      cold,
+      const BridgeAiRefresh(
+        term: '',
+        from: '2026-12-13',
+        to: '2026-12-14',
+        sources: [BridgeAiSource.schedule],
+      ),
+      () => true,
+    );
+    expect(updated.first.term, term);
+    expect(client.fetchedCoreSlots, [CoreSlotId.scheduleWeeks]);
+    expect(client.fetchedDynamicSlots, [
+      const ScheduleWeekKey(term: term, week: 1),
+    ]);
+  });
 }

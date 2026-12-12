@@ -4,6 +4,7 @@ pub(super) use chat::INSTRUCTIONS;
 pub use chat::RecordingReply;
 mod index;
 mod tool;
+mod vision;
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -57,6 +58,14 @@ pub enum Source {
     Chapter,
     QuestionAnswer,
     Summary,
+    Slide(u32),
+}
+
+/// 只取用户指定的一页，时间与原始页码由播放器提供。
+pub struct SlideText {
+    pub page: u32,
+    pub begin_ms: u64,
+    pub text: String,
 }
 
 /// 编号只在本轮卡片内有效。总结没有定位点，课堂问答只提供起点。
@@ -104,7 +113,8 @@ pub struct TranscriptIndex {
     scope: TranscriptScope,
     db: Mutex<Connection>,
     coverage: Coverage,
-    sole_segment_bytes: Option<usize>,
+    transcript_bytes: usize,
+    page: Option<u32>,
 }
 
 impl TranscriptIndex {
@@ -115,6 +125,15 @@ impl TranscriptIndex {
         scope: &TranscriptScope,
         transcript: Option<&Transcript>,
         summary: Option<&ClassSummary>,
+    ) -> Result<Self, SearchError> {
+        Self::build_page(scope, transcript, summary, None)
+    }
+
+    fn build_page(
+        scope: &TranscriptScope,
+        transcript: Option<&Transcript>,
+        summary: Option<&ClassSummary>,
+        slide: Option<&SlideText>,
     ) -> Result<Self, SearchError> {
         let recording = &scope.recording;
         if recording.course_id.trim().is_empty()
@@ -127,7 +146,7 @@ impl TranscriptIndex {
             .account
             .check()
             .map_err(|_| SearchError::ScopeMismatch)?;
-        let (db, coverage) = index::load(transcript, summary, recording)?;
+        let (db, coverage, transcript_bytes) = index::load(transcript, summary, recording, slide)?;
         scope
             .account
             .check()
@@ -135,10 +154,8 @@ impl TranscriptIndex {
         Ok(Self {
             scope: scope.clone(),
             db: Mutex::new(db),
-            sole_segment_bytes: transcript.and_then(|text| match text.segments.as_slice() {
-                [only] => Some(only.text.len()),
-                _ => None,
-            }),
+            transcript_bytes,
+            page: slide.map(|s| s.page),
             coverage,
         })
     }
@@ -185,4 +202,40 @@ impl TranscriptIndex {
             .check()
             .map_err(|_| SearchError::ScopeMismatch)
     }
+}
+
+// 课堂资料和问题都可能包含复制的认证信息，须在截取片段前排除。
+fn private(text: &str, recording: &Recording) -> bool {
+    if text.contains("://") || text.contains(&recording.resource_guid) {
+        return true;
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("bearer ")
+        || lower
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .any(|part| part.starts_with("sk-") && part.len() > 3)
+    {
+        return true;
+    }
+    [
+        "cookie",
+        "api_key",
+        "api key",
+        "apikey",
+        "token",
+        "password",
+        "密码",
+        "密钥",
+        "口令",
+        "令牌",
+        "验证码",
+    ]
+    .iter()
+    .any(|key| {
+        lower.match_indices(key).any(|(i, _)| {
+            lower[i + key.len()..]
+                .trim_start()
+                .starts_with([':', '：', '='])
+        })
+    })
 }

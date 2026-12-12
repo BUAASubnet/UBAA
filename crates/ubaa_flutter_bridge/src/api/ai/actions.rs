@@ -10,19 +10,28 @@ use tokio::sync::watch;
 use ubaa_ai::{
     AiError,
     agenda_tools::{
-        AgendaBinding, AgendaChat, AgendaDestination, AgendaHost, Change, ChatInput, Permission,
-        Status, ToolError, WriteFailure,
+        Actions, AgendaBinding, AgendaChat, AgendaDestination, AgendaHost, Change, ChatInput,
+        Permission, Status, Task, ToolError, WriteFailure,
     },
 };
 use ubaa_core::facade::{AgendaItem, AgendaTime};
 use uuid::Uuid;
 
+pub enum BridgeAiActionMode {
+    Agenda,
+    BusinessEnabled,
+    ReadOnly,
+}
 pub struct BridgeAiAgendaInput {
+    pub mode: BridgeAiActionMode,
+    pub notice: Option<String>,
     pub alias: String,
     pub service: String,
     pub number: u64,
     pub prompt: String,
     pub full_access: bool,
+    pub request_campus: bool,
+    pub choose_campus: bool,
     pub selection: Option<BridgeAiStudySelection>,
 }
 
@@ -35,10 +44,12 @@ pub enum BridgeAiAgendaAction {
     Get,
     Find,
     Confirm,
+    ReviewConflicts,
     Apply,
 }
 pub struct BridgeAiAgendaRequest {
     pub action: BridgeAiAgendaAction,
+    pub batch_size: Option<u8>,
     pub id: Option<String>,
     pub date: Option<String>,
     pub title: Option<String>,
@@ -65,6 +76,7 @@ pub struct BridgeAiAgendaReceipt {
 }
 
 struct Call {
+    batch_size: std::sync::atomic::AtomicU8,
     cancelled: watch::Sender<bool>,
     invoke: Box<dyn Fn(BridgeAiAgendaRequest) -> DartFnFuture<BridgeAiAgendaReply> + Send + Sync>,
 }
@@ -100,7 +112,7 @@ impl StudyReceiver {
                 return false;
             };
             let id = Uuid::new_v4().to_string();
-            let card = super::cards::BridgeAiCard::study(plan.result(), id.clone());
+            let card = super::cards::BridgeAiCard::study(plan.result(), Some(id.clone()));
             *current = card.study_id.as_ref().map(|_| (id, plan));
             self.sink
                 .add(super::BridgeAiChunk {
@@ -117,6 +129,7 @@ impl BridgeAiAgendaRequest {
     fn new(action: BridgeAiAgendaAction) -> Self {
         Self {
             action,
+            batch_size: None,
             id: None,
             date: None,
             title: None,
@@ -145,8 +158,9 @@ impl Host {
             .upgrade()
             .filter(|c| !*c.cancelled.borrow())
     }
-    async fn request(&self, req: BridgeAiAgendaRequest) -> Option<BridgeAiAgendaReply> {
+    async fn request(&self, mut req: BridgeAiAgendaRequest) -> Option<BridgeAiAgendaReply> {
         let call = self.call()?;
+        req.batch_size = Some(call.batch_size.load(std::sync::atomic::Ordering::Relaxed));
         // 取消后仍收完已发出的 Dart 回调，避免 FRB 因接收端被丢弃而记录回包内容。
         let reply = tokio::spawn((call.invoke)(req)).await.ok()?;
         (!*call.cancelled.borrow()).then_some(reply)
@@ -185,6 +199,14 @@ fn single_item(row: BridgeAgendaItem) -> Option<AgendaItem> {
 }
 
 impl AgendaHost for Host {
+    fn begin_batch(&self, count: usize) {
+        if let Some(call) = self.call() {
+            call.batch_size.store(
+                u8::try_from(count).unwrap_or(0),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+    }
     fn is_current(&self) -> bool {
         self.call().is_some()
     }
@@ -215,6 +237,16 @@ impl AgendaHost for Host {
         Box::pin(async move {
             self.request(BridgeAiAgendaRequest::change(
                 BridgeAiAgendaAction::Confirm,
+                change,
+            ))
+            .await
+            .is_some_and(|r| r.confirmed)
+        })
+    }
+    fn review_conflicts<'a>(&'a self, change: &'a Change) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            self.request(BridgeAiAgendaRequest::change(
+                BridgeAiAgendaAction::ReviewConflicts,
                 change,
             ))
             .await
@@ -273,10 +305,10 @@ fn outcome(
 }
 
 impl BridgeAiTurn {
-    /// 仅无日程指令时返回空，交回普通聊天。宿主不得根据错误或取消重发。
+    /// 手工选择的复习时段直接核对；普通聊天仅绑定提议工具，不提前请求模型。
     /// # Errors
     /// 用户意图不完整、账号失效、消息已消费或提取失败。
-    pub async fn handle_agenda(
+    pub async fn prepare_actions(
         &self,
         conversation: &BridgeAiConversation,
         input: BridgeAiAgendaInput,
@@ -304,6 +336,7 @@ impl BridgeAiTurn {
             Conversation::Temporary(page) => AgendaDestination::Temporary(page),
         };
         let call = Arc::new(Call {
+            batch_size: 1.into(),
             cancelled: self.cancelled.clone(),
             invoke: Box::new(host),
         });
@@ -326,13 +359,12 @@ impl BridgeAiTurn {
         };
         let pending = session.plan.lock().map_err(|_| AiError::Cancelled)?.take();
         let numbers;
-        let command = if let Some(selection) = input.selection {
-            let (_, plan) =
-                pending
-                    .filter(|(id, _)| id == &selection.card_id)
-                    .ok_or(BridgeAiError {
-                        failure: BridgeAiFailure::AgendaNotPending,
-                    })?;
+        let command = if let Some(notice) = &input.notice {
+            ChatInput::Notice(notice)
+        } else if let Some(selection) = input.selection {
+            let (_, plan) = pending
+                .filter(|(id, _)| id == &selection.card_id)
+                .ok_or_else(not_pending)?;
             numbers = selection
                 .numbers
                 .into_iter()
@@ -343,7 +375,29 @@ impl BridgeAiTurn {
                 numbers: &numbers,
             }
         } else {
-            ChatInput::User(&input.prompt)
+            let context = session.chat.context().map_err(|_| AiError::Cancelled)?;
+            let mut slot = self.actions.lock().map_err(|_| AiError::Cancelled)?;
+            if slot.is_some() {
+                return Err(not_pending());
+            }
+            let mut gate = Actions::new(
+                context,
+                input.request_campus,
+                matches!(input.mode, BridgeAiActionMode::BusinessEnabled),
+            );
+            if matches!(input.mode, BridgeAiActionMode::ReadOnly) {
+                gate = gate.read_only();
+            }
+            if input.choose_campus {
+                gate = gate.choose_campus();
+            }
+            *slot = Some(Pending {
+                gate,
+                input,
+                call,
+                started: false,
+            });
+            return Ok(None);
         };
         let now = Utc::now().with_nanosecond(0).ok_or(AiError::Unavailable)?;
         let permission = if input.full_access {
@@ -357,5 +411,163 @@ impl BridgeAiTurn {
             _ = cancel.wait_for(|stop| *stop)=>{session.chat.cancel(input.number);Err(AiError::Cancelled.into())},
             result=session.chat.handle(binding,input.number,permission,command,AgendaTime::new(now.fixed_offset()))=>outcome(result),
         }
+    }
+}
+
+pub(super) struct Pending {
+    gate: Actions,
+    input: BridgeAiAgendaInput,
+    call: Arc<Call>,
+    started: bool,
+}
+fn not_pending() -> BridgeAiError {
+    BridgeAiError {
+        failure: BridgeAiFailure::AgendaNotPending,
+    }
+}
+impl Pending {
+    pub(super) fn start(
+        &mut self,
+        prompt: &str,
+        session: Option<&Session>,
+    ) -> Result<Actions, BridgeAiError> {
+        if self.started || self.input.prompt != prompt || !self.matches(session) {
+            return Err(not_pending());
+        }
+        self.started = true;
+        Ok(self.gate.clone())
+    }
+    fn matches(&self, session: Option<&Session>) -> bool {
+        session
+            .and_then(|s| s.host.call())
+            .is_some_and(|call| Arc::ptr_eq(&self.call, &call))
+    }
+}
+
+#[derive(Default)]
+pub struct BridgeAiNext {
+    pub business: Option<super::business::BridgeAiBusiness>,
+    pub receipt: Option<BridgeAiAgendaReceipt>,
+    pub question: Option<String>,
+    pub request_campus: bool,
+    pub choose_campus: bool,
+}
+
+impl BridgeAiTurn {
+    /// 委托排期只展示本轮本机方案，不在可选择的建议列表中缓存第二个提交入口。
+    pub(super) fn delegated_card(&self) -> Option<super::cards::BridgeAiCard> {
+        let gate = self.actions.lock().ok()?.as_ref()?.gate.clone();
+        if !matches!(gate.proposal(), Some(Task::Study { .. })) || *self.cancelled.borrow() {
+            return None;
+        }
+        self.guard.check().ok()?;
+        let result = gate.study_result()?;
+        Some(super::cards::BridgeAiCard::study(&result, None))
+    }
+
+    /// 只消费本轮实际收到的提议，普通文字回答没有后续操作。
+    /// # Errors
+    /// 会话、账号或授权失效，原话与提议不匹配，或本轮已结束。
+    pub async fn finish_actions(
+        &self,
+        conversation: &BridgeAiConversation,
+    ) -> Result<BridgeAiNext, BridgeAiError> {
+        let mut pending = self
+            .actions
+            .lock()
+            .map_err(|_| AiError::Cancelled)?
+            .take()
+            .ok_or_else(not_pending)?;
+        let state = conversation.agenda.try_lock().map_err(|_| not_pending())?;
+        if !pending.started || !pending.matches(state.as_ref()) {
+            return Err(not_pending());
+        }
+        let session = state.as_ref().ok_or_else(not_pending)?;
+        let input = &pending.input;
+        let binding = AgendaBinding {
+            alias: &input.alias,
+            service: &input.service,
+            assistant: &self.assistant,
+        };
+        let now = Utc::now().with_nanosecond(0).ok_or(AiError::Unavailable)?;
+        let permission = if input.full_access {
+            Permission::Full
+        } else {
+            Permission::ConfirmEach
+        };
+        let task = pending.gate.proposal();
+        if task.is_some() {
+            pending.gate.check()?;
+        }
+        if matches!(task, Some(Task::Campus | Task::Classroom)) {
+            let choose_campus = matches!(task, Some(Task::Classroom));
+            pending.gate = pending.gate.resume_campus();
+            pending.started = false;
+            *self.actions.lock().map_err(|_| AiError::Cancelled)? = Some(pending);
+            return Ok(BridgeAiNext {
+                request_campus: true,
+                choose_campus,
+                ..Default::default()
+            });
+        }
+        let command = match task {
+            Some(_) if matches!(input.mode, BridgeAiActionMode::ReadOnly) => ChatInput::Reference,
+            Some(Task::Study { .. }) => {
+                pending
+                    .gate
+                    .take_plan()
+                    .map_or(ChatInput::Reference, |plan| ChatInput::Delegated {
+                        prompt: &input.prompt,
+                        plan: Box::new(plan),
+                    })
+            }
+            Some(Task::Agenda { proposal }) => ChatInput::User(&input.prompt, proposal.clone()),
+            None => ChatInput::Material(&input.prompt),
+            _ => ChatInput::Reference,
+        };
+        let mut cancel = self.cancelled.subscribe();
+        let result = tokio::select! {
+            biased;
+            _=cancel.wait_for(|stop|*stop)=>{session.chat.cancel(input.number);return Err(AiError::Cancelled.into());},
+            result=session.chat.handle(binding,input.number,permission,command,AgendaTime::new(now.fixed_offset()))=>result,
+        };
+        let mut next = BridgeAiNext::default();
+        if let Some(question) = session.chat.question(input.number) {
+            next.question = Some(question.into());
+            return Ok(next);
+        }
+        if !matches!(result, Err(ToolError::NotRequested)) {
+            next.receipt = outcome(result)?;
+            return Ok(next);
+        }
+        match task {
+            None => (),
+            Some(Task::Business { operation })
+                if matches!(input.mode, BridgeAiActionMode::BusinessEnabled) =>
+            {
+                next.business = Some((*operation).into());
+            }
+            Some(Task::Study { .. }) => {
+                next.question = Some(study_question(&pending.gate).into());
+            }
+            Some(_) => {
+                next.question = Some("未执行。请明确本轮要处理的一项任务和目标。".into());
+            }
+        }
+        Ok(next)
+    }
+}
+
+fn study_question(gate: &Actions) -> &'static str {
+    use ubaa_ai::study::StudyState;
+    let state = gate.study_result().map(|r| r.state);
+    match state {
+        Some(StudyState::NoFit) => "这段时间没有合适的空档，未写入。要换一个时段或改到下周吗？",
+        Some(StudyState::Incomplete) => "课表、考试或个人日程不完整，暂时不能核实空档，未写入。",
+        Some(StudyState::Insufficient) => {
+            "当前时段不足以排完整份计划，未写入。要缩短每次时长或调整范围吗？"
+        }
+        Some(StudyState::NoExam) => "指定时段没有查到下一场考试，未写入。请补充截止日期。",
+        _ => "未能核实本轮排期委托或范围，未写入。请说明想实际安排的时间范围。",
     }
 }

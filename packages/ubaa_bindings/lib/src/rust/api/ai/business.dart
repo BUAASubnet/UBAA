@@ -6,6 +6,8 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `eq`, `from`
+
 /// 仅为本机提供操作建议，不携带学校目标或权限。
 enum BridgeAiBusiness {
   bykcSelect,
@@ -17,6 +19,7 @@ enum BridgeAiBusiness {
   ihomeUnfollow,
   ihomeSupport,
   ihomeUnsupport,
+  bookingCancel,
   seatCancel,
   venueCancel,
   hangzhouCancel,
@@ -51,4 +54,84 @@ enum BridgeAiBusiness {
   scanPreview,
   printDelete,
   scanDelete,
+}
+
+/// 普通提议与隔离核实一致后交给本轮宿主，不能替代本机授权。
+class BridgeAiBusinessDecision {
+  final BridgeAiBusinessPlan plan;
+  final bool allowChoice;
+  final List<String> preferred;
+  final bool? latest;
+
+  const BridgeAiBusinessDecision({
+    required this.plan,
+    required this.allowChoice,
+    required this.preferred,
+    this.latest,
+  });
+
+  @override
+  int get hashCode =>
+      plan.hashCode ^
+      allowChoice.hashCode ^
+      preferred.hashCode ^
+      latest.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiBusinessDecision &&
+          runtimeType == other.runtimeType &&
+          plan == other.plan &&
+          allowChoice == other.allowChoice &&
+          preferred == other.preferred &&
+          latest == other.latest;
+}
+
+/// 无账号、权限、候选编号和执行能力，只用于当前用户消息。
+class BridgeAiBusinessPlan {
+  final BridgeAiBusiness operation;
+  final List<String> terms;
+  final List<String> exclude;
+  final String? day;
+  final String? period;
+  final String? folder;
+  final String? destination;
+  final String? newName;
+
+  const BridgeAiBusinessPlan({
+    required this.operation,
+    required this.terms,
+    required this.exclude,
+    this.day,
+    this.period,
+    this.folder,
+    this.destination,
+    this.newName,
+  });
+
+  @override
+  int get hashCode =>
+      operation.hashCode ^
+      terms.hashCode ^
+      exclude.hashCode ^
+      day.hashCode ^
+      period.hashCode ^
+      folder.hashCode ^
+      destination.hashCode ^
+      newName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiBusinessPlan &&
+          runtimeType == other.runtimeType &&
+          operation == other.operation &&
+          terms == other.terms &&
+          exclude == other.exclude &&
+          day == other.day &&
+          period == other.period &&
+          folder == other.folder &&
+          destination == other.destination &&
+          newName == other.newName;
 }

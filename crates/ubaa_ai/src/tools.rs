@@ -134,6 +134,11 @@ impl CampusTool {
     // 选时段时只核对原账号本机数据，不延续上一轮的刷新授权和卡片通道。
     pub(super) fn local_recheck(&self, weeks: Vec<Week>) -> Self {
         let mut context = (*self.context).clone();
+        if context.term.is_empty()
+            && let Some(first) = weeks.first()
+        {
+            context.term.clone_from(&first.term);
+        }
         context.weeks = weeks;
         Self::new(context, || false, |_| true)
     }
@@ -160,7 +165,11 @@ impl CampusTool {
         let now = Utc::now().with_nanosecond(0).ok_or_else(unavailable)?;
         let scope = AgendaQuery::new(
             ctx.route,
-            ctx.term.clone(),
+            if ctx.term.is_empty() {
+                weeks.first().map_or_default(|w| w.term.clone())
+            } else {
+                ctx.term.clone()
+            },
             request.from,
             request.to,
             AgendaTime::new(now.fixed_offset()),
@@ -337,10 +346,6 @@ impl CampusTool {
                 .iter()
                 .filter(|s| s.state != Coverage::Complete)
                 .filter_map(|s| s.source.feature())
-                .filter(|f| {
-                    !matches!(f, ReadonlyFeature::Schedule | ReadonlyFeature::Exam)
-                        || !snapshot.scope.term.trim().is_empty()
-                })
                 .collect();
             if !missing.is_empty() {
                 self.check()?;

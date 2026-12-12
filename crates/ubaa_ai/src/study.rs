@@ -1,15 +1,17 @@
-//! 复习建议只读。用户在本机选定具体时段后，才可用原会话签发日程操作。
+//! 本机生成多科复习计划。只有原会话经授权后才能签发日程操作。
+mod courses;
 mod schedule;
 
 use crate::{
-    CampusTool,
+    AiError, CampusTool,
     agenda_tools::{AgendaSession, AgendaTool, Change, Instruction, Permission, ToolError},
-    campus::{CampusQuery, CampusTask, Interval, SourceStatus, date},
+    campus::{CampusQuery, CampusTask, Interval, Source, SourceStatus, date},
+    memory_tools::MemoryPlanner,
 };
 use chrono::NaiveDate;
 use rig_core::{
     completion::ToolAnnotations,
-    tool::{Tool, ToolContext, ToolExecutionError},
+    tool::{Tool, ToolContext, ToolErrorKind, ToolExecutionError},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,7 +25,7 @@ pub enum Preference {
     Later,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StudyRequest {
     /// 北京时间起日，包含当天。
@@ -42,19 +44,27 @@ pub struct StudyRequest {
     /// 每次连续复习分钟数。
     #[schemars(range(min = 1, max = 1440))]
     pub minutes: u16,
-    /// 总次数，每天至多一次。
+    /// 总次数。优先分散到不同日期，临近多个截止时间时可在同日安排不同科目。
     #[schemars(range(min = 1, max = 31))]
     pub sessions: u8,
     /// 每天尽早或尽晚。
     pub preference: Preference,
     /// 仅在用户要求本次查询范围内的下一场考试前完成时启用。
     pub before_next_exam: bool,
+    /// 仅填写用户明确点名的课程原名，空列表表示综合规划。
+    #[serde(default)]
+    pub subjects: Vec<String>,
+    /// 用户本轮明确给出每日窗口时优先遵守，未指定时才应用已获准的个人习惯。
+    #[serde(default)]
+    pub explicit_window: bool,
 }
 
 impl StudyRequest {
     fn query(&self) -> Result<CampusQuery, ToolExecutionError> {
         if !(1..=31).contains(&self.sessions)
+            || self.subjects.iter().any(|name| name.trim().is_empty())
             || self.start_minute >= self.end_minute
+            || self.minutes == 0
             || self.minutes > self.end_minute - self.start_minute
         {
             return Err(ToolExecutionError::invalid_args(
@@ -90,6 +100,15 @@ pub struct StudyOption {
     /// 卡片内从 1 开始的选项编号，不是日程收据。
     pub number: usize,
     pub interval: Interval,
+    /// 以下字段仅供本机卡片和日程使用，模型只接收编号和时段。
+    #[serde(skip)]
+    pub title: String,
+    #[serde(skip)]
+    pub course: Option<String>,
+    #[serde(skip)]
+    pub deadline: Option<String>,
+    #[serde(skip)]
+    pub source: Source,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -117,6 +136,12 @@ impl StudyPlan {
         &self.result
     }
 
+    /// 用于用户明确要求执行整份计划的场景，编号不携带授权。
+    #[must_use]
+    pub fn numbers(&self) -> Vec<usize> {
+        self.result.options.iter().map(|o| o.number).collect()
+    }
+
     /// 仅限用户明确要求添加且已选中这些编号。消费原计划，再读空档，不静默调换时间。
     /// # Errors
     /// 未绑定日程会话、授权失效、选择无效或原时段不再可用。
@@ -136,7 +161,7 @@ impl StudyPlan {
         numbers: &[usize],
         issue: impl FnOnce(AgendaSession, Vec<Change>) -> Result<AgendaTool, ToolError>,
     ) -> Result<AgendaTool, ToolError> {
-        let session = self.session.ok_or(ToolError::NotRequested)?;
+        let session = self.session.clone().ok_or(ToolError::NotRequested)?;
         let selected: Vec<_> = self
             .result
             .options
@@ -146,37 +171,43 @@ impl StudyPlan {
         if selected.is_empty() || selected.len() != numbers.len() {
             return Err(ToolError::Clarify);
         }
-        let (current, _) = schedule::suggest(&self.campus, &self.request)
-            .await
-            .map_err(|_| ToolError::Cancelled)?;
-        if current.exam_start != self.result.exam_start
-            || selected.iter().any(|s| {
-                !current
+        schedule::recheck(
+            &self.campus,
+            &self.request,
+            self.result.exam_start.as_deref(),
+            &selected,
+        )
+        .await?;
+        let changes = selected.into_iter().map(event).collect::<Result<_, _>>()?;
+        let mut tool = issue(session, changes)?;
+        let plan = Arc::new(self);
+        tool.before_create = Some(Arc::new(move |start, end| {
+            let plan = plan.clone();
+            Box::pin(async move {
+                let item = plan
+                    .result
                     .options
                     .iter()
-                    .any(|item| s.interval == item.interval)
-            })
-        {
-            return Err(ToolError::Clarify);
-        }
-        let changes = selected
-            .into_iter()
-            .map(|s| event(&s.interval))
-            .collect::<Result<_, _>>()?;
-        let mut tool = issue(session, changes)?;
-        tool.before_create = Some(Arc::new(move |start, end| {
-            let campus = self.campus.clone();
-            let request = self.request.clone();
-            let exam = self.result.exam_start.clone();
-            Box::pin(async move {
-                schedule::recheck(&campus, &request, exam.as_deref(), start, end).await
+                    .find(|s| {
+                        s.interval.start == start.recurrence_id()
+                            && s.interval.end == end.recurrence_id()
+                    })
+                    .ok_or(ToolError::Clarify)?;
+                schedule::recheck(
+                    &plan.campus,
+                    &plan.request,
+                    plan.result.exam_start.as_deref(),
+                    &[item],
+                )
+                .await
             })
         }));
         Ok(tool)
     }
 }
 
-fn event(interval: &Interval) -> Result<Change, ToolError> {
+fn event(option: &StudyOption) -> Result<Change, ToolError> {
+    let interval = &option.interval;
     let time = |s: &str| {
         s.parse()
             .map(AgendaTime::new)
@@ -184,7 +215,7 @@ fn event(interval: &Interval) -> Result<Change, ToolError> {
     };
     Ok(Change::Create(AgendaContent {
         kind: AgendaKind::Event,
-        title: "复习".into(),
+        title: option.title.clone(),
         start: Some(time(&interval.start)?),
         end: Some(time(&interval.end)?),
         all_day: false,
@@ -192,13 +223,14 @@ fn event(interval: &Interval) -> Result<Change, ToolError> {
         location: None,
         notes: None,
         color: None,
-        course_name: None,
+        course_name: option.course.clone(),
         course_key: None,
     }))
 }
 
 #[derive(Clone)]
 pub struct StudyTool {
+    memory: Option<MemoryPlanner>,
     campus: CampusTool,
     session: Option<AgendaSession>,
     receive: Arc<dyn Fn(StudyPlan) -> bool + Send + Sync>,
@@ -211,10 +243,42 @@ impl StudyTool {
         receive: impl Fn(StudyPlan) -> bool + Send + Sync + 'static,
     ) -> Self {
         Self {
+            memory: None,
             campus,
             session,
             receive: Arc::new(receive),
         }
+    }
+    /// 接收本轮同一账号的规划能力，临时对话和未授权轮次传空。
+    #[must_use]
+    pub fn with_memory(mut self, memory: Option<MemoryPlanner>) -> Self {
+        self.memory = memory;
+        self
+    }
+
+    /// 为已核实的委托生成计划，不发布可重复选择的卡片，也不写日程。
+    /// # Errors
+    /// 参数无效、账号或授权失效，或本地读取失败。
+    pub async fn plan(&self, request: StudyRequest) -> Result<StudyPlan, AiError> {
+        self.build(request)
+            .await
+            .map_err(|error| match error.kind() {
+                ToolErrorKind::Cancelled | ToolErrorKind::PermissionDenied => AiError::Cancelled,
+                ToolErrorKind::InvalidArgs => AiError::Configuration,
+                _ => AiError::Unavailable,
+            })
+    }
+
+    async fn build(&self, request: StudyRequest) -> Result<StudyPlan, ToolExecutionError> {
+        let (result, weeks) =
+            schedule::suggest(&self.campus, &request, self.memory.as_ref()).await?;
+        self.campus.deliver(|| true)?;
+        Ok(StudyPlan {
+            campus: self.campus.local_recheck(weeks),
+            session: self.session.clone(),
+            request,
+            result,
+        })
     }
 }
 impl Tool for StudyTool {
@@ -223,7 +287,7 @@ impl Tool for StudyTool {
     type Output = StudyResult;
     type Error = ToolExecutionError;
     fn description(&self) -> String {
-        "只提供复习建议，不写入日程。根据用户指定的日期、每日时间窗口、时长和次数规划，每天至多一次，优先较早日期。仅在要求考前完成时限定到查询范围内下一场考试。incomplete 表示来源不全，no_exam 表示该范围没有下一场考试，no_fit 表示无合适空档，insufficient 表示仅能安排部分次数。conflicts 是已知原有事项重叠区间数，省略表示无法判断。只引用返回的编号和时段，不能声称已添加。".into()
+        "只提供复习建议，不写入日程。按课表、各科考试、待交作业和个人空档综合规划。未点名科目时 subjects 留空。本机自动参考获准的学习偏好与目标，不另行索取记忆；各项科目和具体任务仅在本机卡片展示。仅在要求考前完成时限定到查询范围内下一场考试。incomplete 表示来源不全，no_exam 表示该范围没有下一场考试，no_fit 表示无合适空档，insufficient 表示仅能安排部分次数。conflicts 是已知原有事项重叠区间数，省略表示无法判断。只引用返回的编号和时段，不能声称已添加。".into()
     }
     fn parameters(&self) -> serde_json::Value {
         schemars::schema_for!(StudyRequest).to_value()
@@ -238,15 +302,9 @@ impl Tool for StudyTool {
         _: &mut ToolContext,
         request: StudyRequest,
     ) -> Result<StudyResult, ToolExecutionError> {
-        let (result, weeks) = schedule::suggest(&self.campus, &request).await?;
-        self.campus.deliver(|| {
-            (self.receive)(StudyPlan {
-                campus: self.campus.local_recheck(weeks),
-                session: self.session.clone(),
-                request,
-                result: result.clone(),
-            })
-        })?;
+        let plan = self.build(request).await?;
+        let result = plan.result.clone();
+        self.campus.deliver(|| (self.receive)(plan))?;
         Ok(result)
     }
 }

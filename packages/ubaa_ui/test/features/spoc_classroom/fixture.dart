@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -15,6 +17,7 @@ final class ClassroomFixture implements ClassroomService {
   final catalogCalls = <String>[];
   final sessionCalls = <(String, String)>[];
   final externalUrls = <Uri>[];
+  ClassroomSlides? overrideSlides;
   Future<ClassroomRead<ClassroomCatalog>> Function(String)? readCatalog;
 
   static Future<ClassroomFixture> load() async {
@@ -31,6 +34,7 @@ final class ClassroomFixture implements ClassroomService {
     Future<SpocRead<List<SpocCourse>>> Function()? courses,
     VideoPlaybackCapability? playback,
     RecordingStudyService? study,
+    Future<String> Function(Uint8List)? localOcr,
     Future<ClassroomSlideExportSession> Function(
       List<ClassroomSlide>, {
       void Function(ClassroomSlideExportProgress progress)? onProgress,
@@ -41,6 +45,7 @@ final class ClassroomFixture implements ClassroomService {
     courses: courses ?? demo.courses,
     playback: playback,
     study: study,
+    localOcr: localOcr,
     exportSlides: exportSlides,
     openExternal: (url) async => externalUrls.add(url),
   );
@@ -96,7 +101,9 @@ final class ClassroomFixture implements ClassroomService {
     String courseId,
     String subId,
     String resourceGuid,
-  ) => demo.slides(courseId, subId, resourceGuid);
+  ) async => overrideSlides == null
+      ? await demo.slides(courseId, subId, resourceGuid)
+      : (route: ConnectionMode.direct, data: overrideSlides!);
 }
 
 const catalogFailure = UiError(

@@ -1,0 +1,246 @@
+//! 普通 Agent 只提议接力。完整模型轮次到达后、任何工具派发之前检查互斥性。
+use super::{Proposal, input::RULES};
+use crate::{AiError, Assistant, History, SchoolAction};
+use rig_agent::AgentBuilder;
+use rig_agent::agent::{AgentHook, HookContext, ModelTurnAction, ModelTurnFinished};
+use rig_core::tool::{Tool, ToolContext, ToolExecutionError};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::Value;
+use std::future::ready;
+use std::sync::{Arc, OnceLock};
+
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(tag = "task", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Task {
+    Agenda {
+        proposal: Box<Proposal>,
+    },
+    /// 本人直接委托实际排定复习时段。仅咨询或索取草案时不使用。
+    Study {
+        request: crate::study::StudyRequest,
+    },
+    /// 用户本人明确要求办理的一笔学校业务，不能由推荐或查询发起。
+    Business {
+        operation: SchoolAction,
+    },
+    /// 课表、考试、作业、个人日程、复习计划或空教室查询尚未获准。
+    Campus,
+    /// 空教室查询尚未选择校区。
+    Classroom,
+    Clarify,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Agenda,
+    Business,
+    CampusContinuation,
+    ReadOnly,
+}
+#[derive(Clone)]
+pub struct Actions {
+    context: String,
+    pub(crate) campus: bool,
+    pub(crate) classroom: bool,
+    mode: Mode,
+    study: bool,
+    pub(super) plan: Arc<std::sync::Mutex<Option<crate::study::StudyPlan>>>,
+    task: Arc<OnceLock<Task>>,
+    saved: Arc<OnceLock<(History, String, String, i64)>>,
+}
+impl Actions {
+    #[must_use]
+    pub fn new(context: String, campus: bool, business: bool) -> Self {
+        Self {
+            context,
+            campus,
+            mode: if business {
+                Mode::Business
+            } else {
+                Mode::Agenda
+            },
+            classroom: false,
+            study: false,
+            plan: Arc::default(),
+            task: Arc::default(),
+            saved: Arc::default(),
+        }
+    }
+    #[must_use]
+    pub fn choose_campus(mut self) -> Self {
+        self.classroom = true;
+        self
+    }
+    /// 许可接力只开放原问题的校园工具和独立核对的复习委托。
+    #[must_use]
+    pub fn resume_campus(&self) -> Self {
+        Self {
+            mode: if self.mode == Mode::ReadOnly {
+                Mode::ReadOnly
+            } else {
+                Mode::CampusContinuation
+            },
+            saved: self.saved.clone(),
+            ..Self::new(String::new(), false, false)
+        }
+    }
+    /// 复制历史提问不重新签发写入提议。
+    #[must_use]
+    pub fn read_only(mut self) -> Self {
+        self.mode = Mode::ReadOnly;
+        self
+    }
+    fn agenda(&self) -> bool {
+        matches!(self.mode, Mode::Agenda | Mode::Business)
+    }
+    pub(crate) fn attach(
+        &self,
+        builder: AgentBuilder,
+        study: bool,
+        guard: &mut crate::tools::TurnGuard,
+        preamble: &mut String,
+    ) -> Result<AgentBuilder, AiError> {
+        self.bind(guard.saved.clone())?;
+        if self.proposal().is_some() {
+            return Err(AiError::Cancelled);
+        }
+        if self.agenda() {
+            preamble.push_str("用户明确要创建、改期、取消本机事项，或在补充上一项时，单独调用 propose_task 的 agenda。不要要求用户改写句式或打开菜单。仅为复习提供建议时查询校园数据。不要直接声称操作成功。");
+        }
+        if self.campus {
+            preamble.push_str("查询校园信息或需要依据课表、考试规划复习时，先用 propose_task 的 campus 请求本轮许可，不用 agenda 代替规划。");
+        }
+        if self.classroom {
+            guard.rooms = None;
+            preamble.push_str("查空教室时必须用 propose_task 的 classroom 原地选择校区，不使用 campus，不让用户重新提问。");
+        }
+        if study && self.mode != Mode::ReadOnly {
+            preamble.push_str(
+                "实际排期委托应首先单独提议 propose_task 的 study，由本机规划并按权限办理，不先查询，不用 agenda 或建议工具。只要方案时用 suggest_study_plan。",
+            );
+            preamble.push_str(&super::delegation::instructions());
+        }
+        if self.mode == Mode::Business {
+            preamble.push_str(crate::business::OPERATIONS);
+            preamble.push_str(
+                "明确要办理一项校园业务时使用 propose_task 的 business，推荐和咨询不办理。",
+            );
+        }
+        let tool = Self {
+            study: study && self.mode != Mode::ReadOnly,
+            ..self.clone()
+        };
+        Ok(builder.tool(tool.clone()).add_hook(tool))
+    }
+    fn bind(&self, saved: Option<(History, String, String, i64)>) -> Result<(), AiError> {
+        if let Some(saved) = saved {
+            if let Some((_, id, service, revision)) = self.saved.get() {
+                self.check()?;
+                if id != &saved.1 || service != &saved.2 || revision != &saved.3 {
+                    return Err(AiError::Cancelled);
+                }
+            } else {
+                self.saved.set(saved).map_err(|_| AiError::Cancelled)?;
+            }
+        }
+        Ok(())
+    }
+    /// 核对模型提议时的授权版本。切换接收方后即使切回也须重新发起任务。
+    /// # Errors
+    /// 原会话已改变或授权已失效。
+    pub fn check(&self) -> Result<(), AiError> {
+        if let Some((history, id, service, revision)) = self.saved.get() {
+            history.check_turn(id, service, *revision)?;
+        }
+        Ok(())
+    }
+    #[must_use]
+    pub fn proposal(&self) -> Option<&Task> {
+        self.task.get()
+    }
+}
+impl Assistant {
+    /// 仅用于当前普通聊天。待核对的提议不进入对话记录，也不交回模型。
+    #[must_use]
+    pub fn with_actions(&self, actions: Actions) -> Self {
+        Self {
+            actions: Some(actions),
+            ..self.clone()
+        }
+    }
+}
+impl Tool for Actions {
+    const NAME: &'static str = "propose_task";
+    type Args = Task;
+    type Output = ();
+    type Error = ToolExecutionError;
+    fn description(&self) -> String {
+        format!(
+            "仅首轮单独提议一项任务，禁止与其他工具同时调用，不要输出执行结果。以下字段规则只适用于 agenda：{RULES} {}",
+            self.context
+        )
+    }
+    fn parameters(&self) -> Value {
+        let mut schema = schemars::schema_for!(Task).to_value();
+        if let Some(items) = schema["oneOf"].as_array_mut() {
+            items.retain(|item| match item["properties"]["task"]["const"].as_str() {
+                Some("study") => self.study,
+                Some("agenda") => self.agenda(),
+                Some("campus") => self.campus,
+                Some("classroom") => self.classroom,
+                Some("business") => self.mode == Mode::Business,
+                _ => true,
+            });
+        }
+        if let Some(defs) = schema["$defs"].as_object_mut() {
+            if self.mode != Mode::Business {
+                defs.remove("SchoolAction");
+            }
+            if !self.study {
+                defs.remove("StudyRequest");
+                defs.remove("Preference");
+            }
+        }
+        schema
+    }
+    fn call(&self, _: &mut ToolContext, _: Task) -> impl Future<Output = Result<(), Self::Error>> {
+        ready(Err(
+            ToolExecutionError::refused("提议不能直接执行").with_retryable(false)
+        ))
+    }
+}
+impl AgentHook for Actions {
+    fn on_model_turn_finished(
+        &self,
+        _: &HookContext,
+        event: ModelTurnFinished<'_>,
+    ) -> impl Future<Output = ModelTurnAction> {
+        let mut calls = event.content.iter().filter_map(|item| item.as_tool_call());
+        let Some(call) = calls
+            .clone()
+            .find(|c| c.function.name.as_str() == Self::NAME)
+        else {
+            return ready(ModelTurnAction::Continue);
+        };
+        let task = if event.turn == 1
+            && calls.nth(1).is_none()
+            && call.function.invalid_arguments.is_none()
+        {
+            serde_json::from_value(Value::Object(call.function.arguments.clone())).ok()
+        } else {
+            None
+        };
+        let task = match task {
+            Some(Task::Study { .. }) if !self.study => Task::Clarify,
+            Some(Task::Agenda { .. }) if !self.agenda() => Task::Clarify,
+            Some(Task::Business { .. }) if self.mode != Mode::Business => Task::Clarify,
+            Some(Task::Campus) if !self.campus => Task::Clarify,
+            Some(Task::Classroom) if !self.classroom => Task::Clarify,
+            Some(task) => task,
+            None => Task::Clarify,
+        };
+        let _ = self.task.set(task);
+        ready(ModelTurnAction::stop("本轮交由宿主核对"))
+    }
+}

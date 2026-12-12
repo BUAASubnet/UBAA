@@ -49,29 +49,14 @@ class AiChatPage extends StatefulWidget {
   State<AiChatPage> createState() => _AiChatPageState();
 }
 
-class _Turn {
-  _Turn(this.prompt, this.profile, this.tools, {this.business = false});
-  final String prompt;
-  final AiModelProfile profile;
-  final AiToolProgress tools;
-  String get model => profile.model;
-  final bool business;
-  final answer = StringBuffer();
-  final cards = <AiToolCard>[];
-  String? error;
-  bool stopped = false;
-  AiAgendaStatus? receipt;
-  bool historyUnsaved = false;
-}
-
 class _AiChatPageState extends State<AiChatPage> {
   final _input = TextEditingController();
   final _task = TextEditingController();
   final _scroll = ScrollController();
-  final _turns = <_Turn>[];
+  final _turns = <AiChatTurn>[];
   final _scope = ValueNotifier(0);
   StreamSubscription<String>? _subscription;
-  _Turn? _active;
+  AiChatTurn? _active;
   Object _agendaSession = Object();
   AiToolCard? _availablePlan;
   int _number = 0;
@@ -270,19 +255,8 @@ class _AiChatPageState extends State<AiChatPage> {
     });
   }
 
-  String _firstSentence(String prompt) {
-    final first = prompt.split(RegExp(r'[。！？!?；;\r\n]')).first.trim();
-    final title = (first.isEmpty ? prompt : first).replaceAll(
-      RegExp(r'\s+'),
-      ' ',
-    );
-    return title.characters.length > 24
-        ? '${title.characters.take(24)}…'
-        : title;
-  }
-
   AiBusinessInteraction _interaction(
-    _Turn turn,
+    AiChatTurn turn,
     AiService service,
     AiModelProfile profile,
   ) {
@@ -350,14 +324,48 @@ class _AiChatPageState extends State<AiChatPage> {
     }
     _exitBusiness();
     _input.text = '把这条通知加入日程：$text';
-    await _send(profile);
+    await _send(profile, notice: text);
   }
 
+  AiAgendaTurn _agendaTurn(
+    AiChatTurn turn,
+    AiStudySelection? selection,
+    bool Function() active,
+  ) => AiAgendaTurn(
+    session: _agendaSession,
+    selection: selection,
+    number: ++_number,
+    confirm: (before, after) async {
+      if (!active()) return false;
+      final ok = await confirmAgenda(context, _scope, before, after);
+      return ok && active();
+    },
+    review: (before, after, conflicts, incomplete) async {
+      if (!active()) return false;
+      final ok = await confirmAgenda(
+        context,
+        _scope,
+        before,
+        after,
+        conflicts: conflicts,
+        incomplete: incomplete,
+      );
+      return ok && active();
+    },
+    onReceipt: (status, unsaved) {
+      if (!mounted || _active != turn) return;
+      turn.answer.clear();
+      turn.receipt = status;
+      turn.historyUnsaved = unsaved;
+    },
+  );
+
   AiTurnTools _turnTools(
-    _Turn turn,
+    AiChatTurn turn,
     ModalRoute<dynamic>? route,
     AiService service,
     AiStudySelection? selection,
+    String? notice,
   ) {
     bool active() => mounted && _active == turn && route?.isCurrent == true;
     if (turn.business) {
@@ -367,21 +375,33 @@ class _AiChatPageState extends State<AiChatPage> {
       );
     }
     return AiTurnTools(
-      agenda: AiAgendaTurn(
-        session: _agendaSession,
-        selection: selection,
-        number: ++_number,
-        confirm: (before, after) async {
-          if (!active()) return false;
-          final ok = await confirmAgenda(context, _scope, before, after);
-          return ok && active();
-        },
-        onReceipt: (status, unsaved) {
-          if (!mounted || _active != turn) return;
-          turn.receipt = status;
-          turn.historyUnsaved = unsaved;
-        },
-      ),
+      readOnly: _askingAgain,
+      notice: notice,
+      onBusiness:
+          _askingAgain ||
+              notice != null ||
+              selection != null ||
+              _campus != null ||
+              _recall != null
+          ? null
+          : () {
+              turn.business = true;
+              turn.answer.clear();
+              return _interaction(turn, service, turn.profile);
+            },
+      agenda: _agendaTurn(turn, selection, active),
+      requestCampus: (chooseCampus) async {
+        if (!active()) return null;
+        final grant = await allowCampus(
+          context,
+          _scope,
+          turn.profile,
+          campusOnly: true,
+          chooseCampus: chooseCampus,
+        );
+        if (!active() || grant == null) return null;
+        return (campus: grant.campus);
+      },
       campusQuery: _campus != null && _campus?.record == null,
       record: _campus?.record,
       campus: _campus?.campus,
@@ -426,6 +446,7 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void> _send(
     AiModelProfile profile, {
     AiStudySelection? selection,
+    String? notice,
   }) async {
     final business = _business && selection == null;
     final prompt = selection == null
@@ -453,13 +474,13 @@ class _AiChatPageState extends State<AiChatPage> {
       // 授权可能在回复前已写入。中途停止时不能继续假定原服务已获授权。
       _recipient = null;
     }
-    final turn = _Turn(
+    final turn = AiChatTurn(
       prompt,
       profile,
       AiToolProgress(campus: _campus != null, recall: _recall != null),
       business: business,
     );
-    final tools = _turnTools(turn, route, service, selection);
+    final tools = _turnTools(turn, route, service, selection, notice);
     _availablePlan = null;
     _exitBusiness();
     _campus = null;
@@ -473,7 +494,7 @@ class _AiChatPageState extends State<AiChatPage> {
     });
     try {
       if (!business && !_temporary && _conversationId == null) {
-        final title = _firstSentence(prompt);
+        final title = aiConversationTitle(prompt);
         final id = await service.createConversation(
           title,
           serviceId: profile.id,
@@ -500,7 +521,7 @@ class _AiChatPageState extends State<AiChatPage> {
     }
   }
 
-  void _finish(_Turn turn, [Object? error]) {
+  void _finish(AiChatTurn turn, [Object? error]) {
     if (_active != turn) return;
     setState(() {
       _active = null;
@@ -515,7 +536,7 @@ class _AiChatPageState extends State<AiChatPage> {
       } else if (turn.answer.toString().trim().isEmpty) {
         turn.error = '没有收到回答，请重新提问';
       } else if (!_temporary && !turn.business && !turn.historyUnsaved) {
-        _title ??= _firstSentence(turn.prompt);
+        _title ??= aiConversationTitle(turn.prompt);
         _recipient = _profile!.id;
       }
       if (turn.error == null) {
@@ -529,8 +550,8 @@ class _AiChatPageState extends State<AiChatPage> {
 
   void _cancel() {
     if (_title == null) _conversationId = null;
-    _active = null;
     unawaited(_subscription?.cancel());
+    _active = null;
     _subscription = null;
   }
 
@@ -776,7 +797,7 @@ class _AiChatPageState extends State<AiChatPage> {
                     : '有什么想问的？',
                 description: _temporary
                     ? '可在本页连续提问。离开后消息和上下文会清空，已写入的日程和待办会保留。可直接问“我还借了哪些书”，借阅详情只在本机显示。'
-                    : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮完整问答。可直接问“这个学期有多少学分”，成绩详情只在本机显示。',
+                    : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮完整问答。可以直接提问或委托办理一项业务。请勿输入密码、密钥或验证码。',
               )
             : _messages(),
       ),
@@ -835,42 +856,16 @@ class _AiChatPageState extends State<AiChatPage> {
                     generating: false,
                     stopped: false,
                   ),
-              for (final turn in _turns) ...[
-                if (turn.business) ...[
-                  AiChatPrompt(turn.prompt),
-                  if (turn.answer.isNotEmpty)
-                    SelectableText('本机办理结果：\n${turn.answer}')
-                  else
-                    AiChatMessage(
-                      model: '本机办理',
-                      answer: turn.answer.toString(),
-                      generating: turn == _active,
-                      stopped: turn.stopped,
-                      error: turn.error,
-                    ),
-                ] else ...[
-                  _prompt(turn.prompt),
-                  ?turn.tools.status(context, turn == _active),
-                  for (final card in turn.cards)
-                    AiResultCard(
-                      card,
-                      onSelect: card == _availablePlan && _profile != null
-                          ? (selection) =>
-                                _send(_profile!, selection: selection)
-                          : null,
-                    ),
-                  AiChatMessage(
-                    model: turn.receipt == null
-                        ? turn.model
-                        : agendaReceiptLabel(turn.receipt!),
-                    plain: turn.receipt != null,
-                    answer: turn.answer.toString(),
-                    generating: turn == _active,
-                    stopped: turn.stopped,
-                    error: turn.error,
-                  ),
-                ],
-              ],
+              for (final turn in _turns)
+                ...turn.messages(
+                  context,
+                  active: turn == _active,
+                  question: _prompt,
+                  availablePlan: _availablePlan,
+                  onSelect: _profile == null
+                      ? null
+                      : (selection) => _send(_profile!, selection: selection),
+                ),
               if (!_temporary &&
                   _turns.lastOrNull?.error != null &&
                   !_turns.last.business)

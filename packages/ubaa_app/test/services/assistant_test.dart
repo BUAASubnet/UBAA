@@ -13,6 +13,7 @@ import 'package:ubaa_test_support/fake_bridge.dart'
     show FakeBridgeSessionClient;
 import 'package:ubaa_test_support/recovery.dart';
 
+import 'assistant_agenda_fakes.dart';
 import 'assistant_storage_fakes.dart';
 
 const profile = AiModelProfile(
@@ -40,77 +41,12 @@ class _Campus implements AssistantCampus {
   dynamic noSuchMethod(Invocation invocation) => throw StateError('未授权的校园工具调用');
 }
 
-class _Turn implements BridgeAiTurn {
-  BridgeRecordingRequest? recording;
-  final response = Completer<BridgeRecordingReply>();
-  @override
-  Future<BridgeRecordingReply> askRecording({
-    required BridgeRecordingRequest request,
-  }) {
-    recording = request;
-    started.complete();
-    return response.future;
-  }
-
-  bool? selected;
-  FutureOr<BridgeRecordState> Function(BridgeRecordQuery?)? read;
-  @override
-  Future<void> bindRecord({
-    required bool selected,
-    required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read,
-  }) async {
-    this.selected = selected;
-    this.read = read;
-  }
-
-  BridgeAiRecall? recall;
-  FutureOr<int> Function(BridgeAiMemoryRequest)? decide;
-  @override
-  Future<void> bindMemories({
-    required BridgeAiMemories memories,
-    BridgeAiRecall? recall,
-    required FutureOr<int> Function(BridgeAiMemoryRequest) decide,
-  }) async {
-    this.recall = recall;
-    this.decide = decide;
-  }
-
-  final started = Completer<void>();
-  final replies = StreamController<BridgeAiChunk>();
-  late FakeAiPage page;
-  bool cancelled = false;
-  bool released = false;
-  @override
-  Stream<BridgeAiChunk> chat({
-    required String prompt,
-    required BridgeAiConversation conversation,
-  }) {
-    page = conversation as FakeAiPage;
-    started.complete();
-    return replies.stream;
-  }
-
-  @override
-  void cancel() {
-    cancelled = true;
-    unawaited(replies.close());
-  }
-
-  @override
-  void dispose() {
-    released = true;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外调用');
-}
-
 void main() {
   late SecureLocalAccountStore accounts;
   late AccountAssistant service;
   late ResourceStore recordStore;
   late _Campus campus;
-  late _Turn turn;
+  late FakeAssistantTurn turn;
   late int requests;
   late FakeAiHistory history;
   late FakeAiMemories memories;
@@ -121,7 +57,7 @@ void main() {
   setUp(() async {
     accounts = await savedAccounts() as SecureLocalAccountStore;
     final account = (await accounts.read())!.account!;
-    turn = _Turn();
+    turn = FakeAssistantTurn();
     history = FakeAiHistory();
     memories = FakeAiMemories();
     memoryKey = null;
@@ -347,7 +283,7 @@ void main() {
       bool manual = false,
       bool temporary = false,
     }) async {
-      turn = _Turn();
+      turn = FakeAssistantTurn();
       final result = service
           .chat(
             '查一下这个学期的学分',
@@ -381,7 +317,7 @@ void main() {
     expect(campus.binds, 3);
     final old = selected;
     await permission(false);
-    turn = _Turn();
+    turn = FakeAssistantTurn();
     final stale = service
         .chat(
           '查借阅',
@@ -407,7 +343,7 @@ void main() {
     );
     selected = (await service.profiles()).first;
     for (final prompt in ['按课表和考试安排复习计划', '忘记语言', '查看记忆', '记住不喜欢早八']) {
-      turn = _Turn();
+      turn = FakeAssistantTurn();
       final response = service
           .chat(
             prompt,
@@ -439,7 +375,7 @@ void main() {
     final original = (await service.profiles()).first;
     final cards = <AiToolCard>[];
     Future<void> ask(AiModelProfile receiver) async {
-      turn = _Turn();
+      turn = FakeAssistantTurn();
       final response = service
           .chat(
             '我还借了哪些书',
@@ -628,7 +564,22 @@ void main() {
     await turn.replies.close();
     await result;
   });
-  test('普通问答没有请求记忆时，不依赖个人记忆库', () async {
+  test('不带固定词的复习规划可使用已授权记忆', () async {
+    final result = service
+        .chat(
+          '根据课表和考试时间，安排本周复习计划。',
+          expectedProfile: selected,
+          conversationId: '对话',
+          tools: AiTurnTools(onCard: (_) {}, decide: (_) async => 0),
+        )
+        .toList();
+    await turn.started.future;
+    expect(turn.decide, isNotNull);
+    expect(memoryKey!, everyElement(0));
+    await turn.replies.close();
+    await result;
+  });
+  test('记忆不可用不应中断普通问答', () async {
     openFails = true;
     final result = service
         .chat(
@@ -640,9 +591,43 @@ void main() {
         .toList();
     unawaited(turn.replies.close());
     expect(await result, isEmpty);
-    expect(memoryKey, isNull);
+    expect(memoryKey!, everyElement(0));
     expect(turn.decide, isNull);
   });
+  for (final granted in [false, true]) {
+    test('普通聊天就地请求校园许可，只有同意才继续原问题：$granted', () async {
+      const prompt = '我明天有哪些课，分别在哪上？';
+      var asked = 0;
+      final answer = service
+          .chat(
+            prompt,
+            expectedProfile: selected,
+            tools: AiTurnTools(
+              agenda: AiAgendaTurn(
+                session: Object(),
+                number: 1,
+                confirm: (_, _) async => fail('不能发起写入'),
+                onReceipt: (_, _) => fail('不能伪造回执'),
+              ),
+              onCard: (_) {},
+              requestCampus: (chooseCampus) async {
+                expect(chooseCampus, isFalse);
+                expect(campus.binds, 0);
+                asked++;
+                return granted ? (campus: AiCampus.shahe) : null;
+              },
+            ),
+          )
+          .toList();
+      await turn.started.future;
+      await turn.replies.close();
+      expect((await answer).single, granted ? '已查询' : contains('没有查询'));
+      expect(asked, 1);
+      expect(campus.binds, granted ? 1 : 0);
+      expect(turn.prompts, [prompt, if (granted) prompt]);
+      expect(memoryKey, isNull);
+    });
+  }
   test('测试模型连接不绑定个人记忆', () async {
     final result = service.test(selected, null);
     await turn.started.future;

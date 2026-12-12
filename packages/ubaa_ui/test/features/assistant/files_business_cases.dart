@@ -5,6 +5,7 @@ class _FileProposal extends _Assistant {
   final AiFileKind kind;
   final prompts = <String>[];
   bool authorized = true;
+  AiBusinessCriteria? criteria;
   late AiBusinessInteraction interaction;
 
   @override
@@ -23,7 +24,11 @@ class _FileProposal extends _Assistant {
     expect(tools.recall, isNull);
     prompts.add(prompt);
     interaction = tools.business!;
-    yield await interaction.files!(kind, () async => authorized);
+    yield await interaction.files!(
+      kind,
+      () async => authorized,
+      criteria: criteria,
+    );
   }
 }
 
@@ -50,6 +55,112 @@ Future<void> _propose(
 }
 
 void _businessCases() {
+  testWidgets('全权明确作业只接力文件，重读后自动提交一笔', (tester) async {
+    final service = _FileProposal(AiFileKind.spocSubmit)
+      ..full = true
+      ..criteria = const AiBusinessCriteria(terms: ['实验一']);
+    var sent = 0, reads = 0;
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        readAssignments: (id) async {
+          reads++;
+          return _assignment(id);
+        },
+        assignments: AssignmentDetailAccess(
+          pickFile: () async =>
+              SpocSubmitFile(path: '/fixture/doc.pdf', name: '附件.pdf'),
+          submit: (action, path, name) async {
+            sent++;
+            expect(action.assignmentId, 'a');
+            return const ActionResult(
+              operation: WriteOperation.spocSubmitAssignment,
+              success: true,
+              message: '',
+              spocReceipt: SpocSubmitReceipt(fileId: 'f', fileName: '附件.pdf'),
+            );
+          },
+        ),
+      ),
+    );
+    expect(sent, 1);
+    expect(reads, greaterThanOrEqualTo(3));
+    expect(find.text('确认提交'), findsNothing);
+  });
+  for (final mode in ['逐条', '撤权', '记录变化', '扩展名']) {
+    testWidgets('本轮限定作业只接力一次，$mode', (tester) async {
+      final service = _FileProposal(AiFileKind.spocSubmit)
+        ..full = mode != '逐条'
+        ..criteria = const AiBusinessCriteria(terms: ['实验一']);
+      var picked = 0, sent = 0, released = 0;
+      await _propose(
+        tester,
+        service,
+        AiFileAccess(
+          isCurrent: () => true,
+          readAssignments: (id) async =>
+              _assignment(id, count: mode == '记录变化' ? picked : 0),
+          assignments: AssignmentDetailAccess(
+            pickFile: () async {
+              picked++;
+              if (mode == '撤权') service.authorized = false;
+              return SpocSubmitFile(
+                path: '/fixture/local',
+                name: mode == '扩展名' ? '合成.docx' : '合成.pdf',
+                release: () async {
+                  released++;
+                },
+              );
+            },
+            submit: (action, path, name) async {
+              sent++;
+              return const ActionResult(
+                operation: WriteOperation.spocSubmitAssignment,
+                success: true,
+                message: '',
+                spocReceipt: SpocSubmitReceipt(fileId: 'f', fileName: '合成.pdf'),
+              );
+            },
+          ),
+        ),
+      );
+      expect(picked, 1);
+      expect(sent, 0);
+      expect(find.text('选择要提交的作业'), findsNothing);
+      if (mode == '逐条') {
+        await _tap(tester, '确认提交');
+        expect(sent, 1);
+      }
+      expect(released, 1);
+    });
+  }
+  testWidgets('全权按名称恢复云盘文件，派发前重新读取目标', (tester) async {
+    final service = _FileProposal(AiFileKind.bhpanRestore)
+      ..full = true
+      ..criteria = const AiBusinessCriteria(terms: ['旧文档']);
+    final sent = <BhpanMutation>[];
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(bhpanService: _Drive()),
+        write: (mutation) async {
+          sent.add(mutation);
+          return const ActionResult(
+            operation: WriteOperation.bhpan,
+            success: true,
+            message: '',
+            bhpanReceipt: BhpanReceipt(),
+          );
+        },
+      ),
+    );
+    expect(sent.single.target, 'trash');
+    expect(find.text('立即恢复'), findsNothing);
+  });
   for (final mode in ['正常', '撤销', '取消', '未知']) {
     testWidgets('单次提议直达本机作业，目标与文件不回传：$mode', (tester) async {
       final service = _FileProposal(AiFileKind.spocSubmit)..full = mode != '取消';

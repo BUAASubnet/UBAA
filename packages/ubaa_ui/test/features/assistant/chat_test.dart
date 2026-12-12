@@ -227,6 +227,8 @@ void main() {
     await _press(tester, '重新提问');
     await _press(tester, '发送');
     expect(service.lastTools!.business, isNull);
+    expect(service.lastTools!.readOnly, isTrue);
+    expect(service.lastTools!.onBusiness, isNull);
     expect(service.ids.single, 'old');
     await _reply(tester, service, '普通回答');
     await _press(tester, '办理业务');
@@ -298,6 +300,18 @@ void main() {
     await _ask(tester, '普通提问');
     expect(service.lastTools!.business, isNull);
     await service.output.close();
+  });
+  testWidgets('普通提问只在本机办理接力后显示业务回执，不能重放', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '帮我续借一本书');
+    final tools = service.lastTools!;
+    expect(tools.business, isNull);
+    expect(tools.readOnly, isFalse);
+    tools.onBusiness!();
+    await _reply(tester, service, '已续借，新的应还日期见图书馆。');
+    expect(find.textContaining('本机办理结果'), findsOneWidget);
+    expect(find.byTooltip('重新提问'), findsNothing);
   });
   _campusTests();
   _agendaTests();

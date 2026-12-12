@@ -7,6 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
 import 'package:ubaa_test_support/recovery.dart';
+import 'business_fixture.dart';
 
 class _Writes implements AppSessionWrites {
   @override
@@ -26,7 +27,7 @@ void main() {
     final ui = AiBusinessInteraction(
       choose: (_) async => fail('不应二次选择业务'),
       confirm: (_, _) async => fail('确认由文件流程负责'),
-      files: (kind, current) async {
+      files: (kind, current, {criteria}) async {
         expect(await current(), isTrue);
         seen.add(kind);
         return '本机回执';
@@ -35,8 +36,9 @@ void main() {
     for (final kind in AiFileKind.values) {
       final op = BridgeAiBusiness.values.byName(kind.name);
       expect(
-        await business.run(
-          op,
+        await business.runVerified(
+          decisionFor(op),
+          prompt: op.name,
           ui,
           fullAccess: false,
           current: () async => true,
@@ -48,8 +50,9 @@ void main() {
     expect(seen, AiFileKind.values);
     expect(client.fetchedDynamicSlots, isEmpty);
     expect(
-      await business.run(
-        BridgeAiBusiness.scanSave,
+      await business.runVerified(
+        decisionFor(BridgeAiBusiness.scanSave),
+        prompt: '保存扫描件',
         AiBusinessInteraction(choose: ui.choose, confirm: ui.confirm),
         fullAccess: true,
         current: () async => true,
@@ -108,6 +111,25 @@ void main() {
               choose: (_) async => fail('不应选择'),
               confirm: (_, _) async => fail('不应确认'),
             ),
+            onCard: (_) => fail('不应产生卡片'),
+          ),
+        ),
+        emitsError(
+          isA<AiException>().having((e) => e.message, '提示', contains('本机')),
+        ),
+      );
+    }
+    for (final input in [
+      '模型 API Key: fixture-key',
+      '口令：合成内容',
+      'https://fixture.invalid/share?token=sample',
+    ]) {
+      await expectLater(
+        service.chat(
+          input,
+          expectedProfile: selected,
+          tools: AiTurnTools(
+            onBusiness: () => fail('不应办理'),
             onCard: (_) => fail('不应产生卡片'),
           ),
         ),

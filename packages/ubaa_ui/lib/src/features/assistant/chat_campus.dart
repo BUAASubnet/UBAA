@@ -17,8 +17,10 @@ typedef CampusGrant = ({AiCampus? campus, AiRecordSelection? record});
 Future<CampusGrant?> allowCampus(
   BuildContext context,
   ValueListenable<int> generation,
-  AiModelProfile profile,
-) {
+  AiModelProfile profile, {
+  bool campusOnly = false,
+  bool chooseCampus = false,
+}) {
   AiCampus? campus;
   AiReadTopic? topic;
   String filter = '', term = '';
@@ -40,15 +42,16 @@ Future<CampusGrant?> allowCampus(
                   '接收方：${profile.name}（${Uri.parse(profile.baseUrl).authority}）',
                 ),
                 const SizedBox(height: 12),
-                _TopicPicker(
-                  topic,
-                  (value) => update(() {
-                    topic = value;
-                    filter = '';
-                    term = '';
-                    page = 1;
-                  }),
-                ),
+                if (!campusOnly)
+                  _TopicPicker(
+                    topic,
+                    (value) => update(() {
+                      topic = value;
+                      filter = '';
+                      term = '';
+                      page = 1;
+                    }),
+                  ),
                 if (topic case final selected?) ...[
                   _ReadOptions(
                     key: ValueKey(selected),
@@ -90,17 +93,19 @@ Future<CampusGrant?> allowCampus(
               child: const Text('取消'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, (
-                campus: topic == null ? campus : null,
-                record: topic == null
-                    ? null
-                    : AiRecordSelection(
-                        topic!,
-                        filter: filter,
-                        page: page,
-                        term: term,
-                      ),
-              )),
+              onPressed: chooseCampus && campus == null
+                  ? null
+                  : () => Navigator.pop(context, (
+                      campus: topic == null ? campus : null,
+                      record: topic == null
+                          ? null
+                          : AiRecordSelection(
+                              topic!,
+                              filter: filter,
+                              page: page,
+                              term: term,
+                            ),
+                    )),
               child: const Text('允许本轮查询'),
             ),
           ],
