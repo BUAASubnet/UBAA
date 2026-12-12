@@ -26,7 +26,7 @@ fn selected_sources_preserve_local_items_overlays_and_only_requested_observation
         .iter()
         .find_map(|entry| match &entry.item {
             AgendaEntryItem::School(item) if item.key.source == "spoc" => Some(item.key.clone()),
-            _ => None,
+            AgendaEntryItem::Local(_) | AgendaEntryItem::School(_) => None,
         })
         .unwrap();
     agenda

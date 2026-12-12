@@ -2,7 +2,9 @@
 use super::*;
 use std::sync::Mutex;
 use ubaa_core::facade::testing::HttpMethod;
-use ubaa_core::facade::{CacheWriteMode, SpocAssignmentDetail, SpocAssignments, UbaaError};
+use ubaa_core::facade::{
+    CacheWriteMode, CoreEventReceiver, SpocAssignmentDetail, SpocAssignments, UbaaError,
+};
 
 const OLD: &str = r#"{"code":200,"content":{"scwjid":"file","tjzt":"1","ytjcs":"1","tjsj":"2026-01-02 10:00:00"}}"#;
 const EMPTY: &str = r#"{"code":200,"content":null}"#;
@@ -167,6 +169,30 @@ fn seed_cache(root: &std::path::Path) -> (OfflineRepository, CacheObservation) {
     (repo, observation)
 }
 
+fn spoc_notifications(mut events: CoreEventReceiver) -> Vec<(bool, Option<u64>)> {
+    let mut notifications = Vec::new();
+    while let Some(event) = events.try_recv() {
+        match event {
+            CoreEvent::ResourceNeedsRefresh {
+                resource,
+                mutation_seq,
+            } if resource == "spoc" => notifications.push((false, mutation_seq)),
+            CoreEvent::ResourceUpdated {
+                resource,
+                mutation_seq,
+                ..
+            } if resource == "spoc" => notifications.push((true, Some(mutation_seq))),
+            CoreEvent::ResourceNeedsRefresh { .. }
+            | CoreEvent::ResourceUpdated { .. }
+            | CoreEvent::RequestL0bCredential { .. }
+            | CoreEvent::AuthNeedsInteraction { .. }
+            | CoreEvent::ScheduleImportProgress { .. }
+            | CoreEvent::SessionChanged { .. } => {}
+        }
+    }
+    notifications
+}
+
 async fn check_submit(case: Case, prepared: bool) {
     let root = test_root("spoc_final_post");
     let state = V2MockState::default();
@@ -196,7 +222,7 @@ async fn check_submit(case: Case, prepared: bool) {
     let (mut repo, observation) = seed_cache(&root);
     let fence = repo.begin_fence().unwrap();
     let before = client.check_mutation_seq().unwrap();
-    let mut events = client.subscribe_events();
+    let events = client.subscribe_events();
     let path = root.join("notes.txt");
     std::fs::write(&path, "fixture").unwrap();
     let transfer = BhpanTransfer::new();
@@ -235,22 +261,7 @@ async fn check_submit(case: Case, prepared: bool) {
         assert!(!error.retryable);
     }
     assert_eq!(after, before + 1);
-    let mut notifications = Vec::new();
-    while let Some(event) = events.try_recv() {
-        match event {
-            CoreEvent::ResourceNeedsRefresh {
-                resource,
-                mutation_seq,
-            } if resource == "spoc" => notifications.push((false, mutation_seq)),
-            CoreEvent::ResourceUpdated {
-                resource,
-                mutation_seq,
-                ..
-            } if resource == "spoc" => notifications.push((true, Some(mutation_seq))),
-            _ => {}
-        }
-    }
-    assert_eq!(notifications, [(success, Some(after))]);
+    assert_eq!(spoc_notifications(events), [(success, Some(after))]);
     for (scope, payload) in cache_entries() {
         assert!(repo.read(&scope, 100).unwrap().is_none());
         assert!(
