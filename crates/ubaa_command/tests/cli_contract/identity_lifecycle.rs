@@ -148,6 +148,12 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(mismatch.error.code, ErrorCode::AuthenticationRequired);
+        assert!(mismatch.resolution.is_some());
+        assert_eq!(
+            ubaa_runtime::ReadFailure::classify(&mismatch),
+            None,
+            "异身份不能触发主会话恢复"
+        );
         client.close_control().close();
         let closed = backend.get_user_info().await.unwrap_err();
         assert!(closed.error.is_client_closed());
@@ -325,9 +331,38 @@ mod tests {
 
     const 学期查询: &[&str] = &["schedule", "terms"];
 
+    async fn 命令客户端(
+        permit: bool,
+    ) -> (ubaa_test_support::TestTempDir, UbaaClient, 合成传输) {
+        let (root, client, transport) = 客户端().await;
+        for (name, value) in [
+            ("materials.lock", ""),
+            ("transaction.v1", "UBAA1:C"),
+            ("account-generation.v1", "UBAA1:1"),
+        ] {
+            std::fs::write(root.join(name), value).unwrap();
+        }
+        let guard = ubaa_runtime::capture_account(&root, 1, permit).unwrap();
+        ubaa_runtime::bind_account(&client, &guard, Some("fixture-a".into())).unwrap();
+        (root, client, transport)
+    }
+
+    #[tokio::test]
+    async fn 共享运行时禁止无恢复许可的只读命令补跑() {
+        let (_temp, client, transport) = 命令客户端(false).await;
+        let mut backend = FakeRoutedBackend {
+            schedule_errors: [认证过期()].into(),
+            ..Default::default()
+        };
+        let (code, _) = 执行命令(&client, &mut backend, &CommandControl::default(), 学期查询).await;
+        assert_eq!(backend.schedule_calls, 1);
+        assert!(transport.checks.lock().unwrap().is_empty());
+        assert_eq!(code, 3);
+    }
+
     #[tokio::test]
     async fn 只读恢复后只交付补跑结果() {
-        let (_temp, client, transport) = 客户端().await;
+        let (_temp, client, transport) = 命令客户端(true).await;
         let mut backend = FakeRoutedBackend {
             schedule_errors: [认证过期()].into(),
             ..Default::default()
@@ -347,7 +382,7 @@ mod tests {
             (认证过期(), vec![Direct]),
             (共享版本变化(), vec![Direct, WebVpn]),
         ] {
-            let (_temp, client, transport) = 客户端().await;
+            let (_temp, client, transport) = 命令客户端(true).await;
             let mut backend = FakeRoutedBackend {
                 schedule_errors: [first, 认证过期()].into(),
                 ..Default::default()
@@ -363,7 +398,7 @@ mod tests {
 
     #[tokio::test]
     async fn 只读未确定路线的认证错误和网络错误不触发恢复() {
-        let (_temp, client, transport) = 客户端().await;
+        let (_temp, client, transport) = 命令客户端(true).await;
         let unresolved = RoutedError {
             resolution: None,
             ..认证过期()
@@ -392,7 +427,7 @@ mod tests {
 
     #[tokio::test]
     async fn 只读恢复失败保留首次错误和路线() {
-        let (_temp, client, transport) = 客户端().await;
+        let (_temp, client, transport) = 命令客户端(true).await;
         *transport.mode.lock().unwrap() = Some("transient");
         let mut backend = FakeRoutedBackend {
             schedule_errors: [认证过期()].into(),
@@ -409,7 +444,7 @@ mod tests {
 
     #[tokio::test]
     async fn 只读恢复中取消会丢弃等待且不补跑() {
-        let (_temp, client, transport) = 客户端().await;
+        let (_temp, client, transport) = 命令客户端(true).await;
         let control = CommandControl::default();
         *transport.cancel.lock().unwrap() = Some(control.clone());
         let mut backend = FakeRoutedBackend {
@@ -429,7 +464,7 @@ mod tests {
 
     #[tokio::test]
     async fn 学校写入遇到认证过期或共享冲突均不恢复不重放() {
-        let (_temp, client, transport) = 客户端().await;
+        let (_temp, client, transport) = 命令客户端(true).await;
         for failure in [认证过期(), 共享版本变化()] {
             let mut backend = FakeRoutedBackend {
                 libbook_cancel_error: Some(failure.error),

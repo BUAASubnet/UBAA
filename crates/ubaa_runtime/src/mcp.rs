@@ -1,5 +1,5 @@
 //! 独立于模型设置的本机读取许可。按账号别名保存，仅签发时的登录代次有效。
-use crate::{Result, Session};
+use crate::desktop::{Result, Session};
 use rand::TryRng;
 use serde::{Deserialize, Serialize};
 use ubaa_vault::Error;

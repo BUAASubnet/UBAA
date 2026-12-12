@@ -94,11 +94,7 @@ impl Session {
     }
     fn bind(&self, client: &UbaaClient) -> Result<()> {
         let snapshot = self.bound()?;
-        snapshot.guard.check()?;
-        client.bind_shared_account_with_diagnostics(
-            Some(snapshot.guard.clone()),
-            self.username().map(str::to_owned),
-        );
+        crate::bind_account(client, &snapshot.guard, self.username().map(str::to_owned))?;
         Ok(())
     }
     fn ticket(&self, client: &UbaaClient, key: Option<&Key>) -> Result<()> {

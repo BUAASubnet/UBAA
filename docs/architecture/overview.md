@@ -10,7 +10,7 @@ flowchart TD
   Host --> UI[零路线领域界面<br/>ubaa_ui · ValueListenableBuilder]
   UI --> Session[AppSession & ResourceStore<br/>ComputedListenable · ubaa_app]
   CMD[桌面命令入口<br/>ubaa_cli] --> Runtime[账号与恢复<br/>ubaa_runtime]
-  Runtime --> Vault[系统安全存储与协调锁<br/>ubaa_vault]
+  Runtime -->|仅桌面命令| Vault[系统安全存储与协调锁<br/>ubaa_vault]
   Runtime --> Facade
   Host --> Session
   Host --> Platform[平台能力<br/>LocalNetworkMonitor 0ms/800ms · ubaa_platform]
@@ -19,6 +19,8 @@ flowchart TD
   Adapter --> Bindings[FRB 2.13.0 生成绑定<br/>ubaa_bindings]
   Bindings --> Bridge[单槽 BridgeClient<br/>ubaa_flutter_bridge]
   CMD --> Commands[公共命令与 CLI JSON<br/>ubaa_command]
+  Bridge --> Runtime
+  Commands --> Runtime
   Bridge --> Facade[Core facade &UbaaClient]
   Commands --> Facade
   Live[Core-live 只读验证<br/>tools/core_live] --> Facade
@@ -41,7 +43,8 @@ flowchart TD
 | 层 | 位置 | 负责 | 不负责 |
 |---|---|---|---|
 | Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、SQLite v9 仓储（`user_state` + `ReadFence` + `scope_watermarks` + 子作用域合并 + `QuerySingleflight`）、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）与独立 `agenda` 存储 | 进程输出、界面状态 |
-| 桌面命令宿主 | `crates/ubaa_cli`、`crates/ubaa_runtime`、`crates/ubaa_vault` | 终端与管道、取消和期限、共享账号、会话和本机材料 | Flutter 初始化、学校协议 |
+| 共享运行时 | `crates/ubaa_runtime` | 固定本机账号代次、恢复许可、只读单次补跑和交付检查 | 学校协议、页面状态 |
+| 桌面命令宿主 | `crates/ubaa_cli`、`crates/ubaa_vault` | 终端与管道、取消和期限、共享账号、会话和本机材料 | Flutter 初始化、学校协议 |
 | 公共命令 | `crates/ubaa_command` | 命令参数、执行、human/JSON 输出（见[CLI 合同](../contracts/auth-and-user.md)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
 | Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（无 `ClientPool`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
 | 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、唯一 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `mutation_seq` 前台同步）、`ComputedListenable<T>` | 路线选择、两阶段写协调、上游字段推断 |

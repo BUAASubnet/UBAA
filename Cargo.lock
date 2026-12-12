@@ -4612,6 +4612,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ubaa-core",
+ "ubaa-runtime",
  "ubaa-test-support",
  "uuid",
 ]
@@ -4747,6 +4748,7 @@ dependencies = [
  "tracing-subscriber",
  "ubaa-ai",
  "ubaa-core",
+ "ubaa-runtime",
  "ubaa-test-support",
  "uuid",
  "zeroize",

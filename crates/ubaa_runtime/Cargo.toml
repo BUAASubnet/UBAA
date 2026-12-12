@@ -1,28 +1,32 @@
 [package]
 name = "ubaa-runtime"
-description = "UBAA 桌面共享账号与本机会话运行时"
+description = "UBAA 跨平台账号与会话运行时"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
 
+[features]
+default = ["desktop"]
+desktop = ["dep:base64", "dep:hex", "dep:rand", "dep:serde", "dep:serde_json", "dep:tokio", "dep:ubaa-vault", "dep:nix", "dep:winsafe"]
+
 [dependencies]
-base64.workspace = true
-hex.workspace = true
-rand.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-tokio = { workspace = true, features = ["rt", "sync"] }
+base64 = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+rand = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt", "sync"], optional = true }
 ubaa-core = { path = "../ubaa_core" }
-ubaa-vault = { path = "../ubaa_vault" }
+ubaa-vault = { path = "../ubaa_vault", optional = true }
 zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32.0", features = ["user"] }
+nix = { version = "0.32.0", features = ["user"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-winsafe = { version = "=0.0.29", features = ["shell"] }
+winsafe = { version = "=0.0.29", features = ["shell"], optional = true }
 
 [dev-dependencies]
 ubaa-vault = { path = "../ubaa_vault", features = ["test-support"] }

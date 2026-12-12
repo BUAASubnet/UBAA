@@ -61,12 +61,21 @@ class SelectionTest(unittest.TestCase):
             'android-apk', 'ios-simulator', 'linux', 'macos', 'windows', 'ohos', 'linux-bundle',
         ])
 
+    def test_共享运行时修改覆盖六端和命令宿主(self):
+        for path in ('crates/ubaa_runtime/src/lib.rs', 'crates/ubaa_runtime/src/shared.rs',
+                     'crates/ubaa_runtime/Cargo.toml'):
+            with self.subTest(path=path):
+                selected = changes.select([path])
+                self.assertTrue(selected['rust'])
+                self.assertFalse(selected['desktop_rust_only'])
+                self.assertEqual(selected['build_targets'], changes.build_targets(None))
+
     def test_dev纯桌面Rust不触发Flutter或移动端构建(self):
         members = {name: {'manifest_path': str(ROOT / 'crates' / name.replace('-', '_') / 'Cargo.toml'),
                           'dependencies': []} for name in ('ubaa-vault', 'ubaa-runtime', 'ubaa-cli')}
         with patch('rust_workspace.members', return_value=members):
             for path in ('crates/ubaa_vault/src/lib.rs', 'crates/ubaa_vault/Cargo.toml',
-                         'crates/ubaa_vault/native/service.cc', 'crates/ubaa_runtime/src/lib.rs',
+                         'crates/ubaa_vault/native/service.cc', 'crates/ubaa_runtime/src/desktop.rs',
                          'crates/ubaa_cli/src/main.rs', 'crates/ubaa_cli/Cargo.toml'):
                 with self.subTest(path=path):
                     selected = changes.select([path])

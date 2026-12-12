@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests;
-use crate::index::Index;
+use crate::desktop::index::Index;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rand::TryRng;
 use serde::Deserialize;
@@ -181,7 +181,7 @@ pub(super) fn reconcile(tx: &mut Transaction<'_>, intent: MaterialMutation) -> R
         for name in [
             format!("ai-profiles.v1.{}", account.id),
             format!("ai-sync.v1.{}", account.id),
-            crate::mcp::grant_key(&account.id),
+            crate::desktop::mcp::grant_key(&account.id),
         ] {
             if tx.read(&name)?.is_some() {
                 tx.delete(&name)?;

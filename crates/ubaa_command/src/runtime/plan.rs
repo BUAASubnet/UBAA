@@ -16,28 +16,7 @@ pub enum CommandClass {
     ExplicitAuth,
     SchoolWrite,
 }
-/// 恢复目标独立于 UI 菜单，后续 Bridge 适配可逐项映射。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RecoveryTarget {
-    Bhpan,
-    User,
-    Portal,
-    Network,
-    Finance,
-    Ihome,
-    Schedule,
-    Exam,
-    Grades,
-    Classroom,
-    Spoc,
-    Judge,
-    Signin,
-    LibBook,
-    Bykc,
-    Cgyy,
-    Ygdk,
-    Evaluation,
-}
+pub use ubaa_runtime::RecoveryTarget;
 #[derive(Clone, Debug)]
 pub struct CommandRequirements {
     pub class: CommandClass,

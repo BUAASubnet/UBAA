@@ -1,4 +1,4 @@
-use crate::{Snapshot, index::Index};
+use crate::desktop::{Snapshot, index::Index};
 use async_trait::async_trait;
 use ubaa_core::facade::{
     self as core, DualLoginInput, SecretValue, UbaaClient,
@@ -87,6 +87,6 @@ async fn 合成登录一次性身份激活缓存且退出停用旧库() {
     dormant.deactivate().unwrap();
     assert!(matches!(
         revoked.attach(root.path(), &client, &key, false),
-        Err(crate::Error::Cache(core::CacheError::Inactive))
+        Err(crate::desktop::Error::Cache(core::CacheError::Inactive))
     ));
 }

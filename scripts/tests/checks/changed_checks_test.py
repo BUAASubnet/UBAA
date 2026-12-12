@@ -334,7 +334,7 @@ class ChangedChecksTest(unittest.TestCase):
                 path = f'crates/{name}/Cargo.toml'
                 plan = self.plan(path)
                 self.assertIn(name.replace('_', '-'), plan['rust_crates'])
-                self.assertNotIn(gates.CODEGEN, plan['extra'], path)
+                self.assertEqual(gates.CODEGEN in plan['extra'], name == 'ubaa_runtime', path)
                 self.assertFalse(self.plan(f'crates/{name}/README.md')['full'])
             # 新增运行时接线后，依赖图应自动覆盖 CLI，无需修改路径选择表。
             packages['ubaa-cli'] = package('ubaa_cli', 'ubaa_command', 'ubaa_core', 'ubaa_runtime')

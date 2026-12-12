@@ -243,7 +243,7 @@ MANIFESTS = {'pubspec.yaml', 'pubspec.lock', 'Cargo.toml', 'Cargo.lock', 'rust-t
 OHOS = ('apps/ubaa_ohos/', 'packages/ubaa_bindings/ohos/', 'packages/flutter_secure_storage_ohos/',
         'packages/connectivity_plus_ohos/', 'packages/package_info_plus_ohos/')
 NATIVE_RUST_CRATES = ('crates/ubaa_core/', 'crates/ubaa_ai/', 'crates/ubaa_flutter_bridge/')
-DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, 'crates/ubaa_command/', *rust_workspace.DESKTOP_CRATES,
+DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, rust_workspace.RUNTIME, 'crates/ubaa_command/', *rust_workspace.DESKTOP_CRATES,
                   'tools/core_live/', 'crates/ubaa_test_support/',
                   *OHOS, *(folder + '/' for folder in PACKAGES.values()))
 SCRIPT_EXTENSIONS = {'.dart', '.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl', '.yml', '.yaml', '.json', '.txt', '.env'}
@@ -261,7 +261,7 @@ DART_STRUCTURE_FILES = {
 }
 RUST_STRUCTURE_FILES = {
     'scripts/check/structure/cli_guard.py', 'scripts/tests/structure/cli_guard_fixtures.py',
-    *rust_workspace.DESKTOP_MANIFESTS, *rust_workspace.VAULT_NATIVE_INPUTS, 'scripts/lib/rust_workspace.py',
+    rust_workspace.RUNTIME + 'Cargo.toml', *rust_workspace.DESKTOP_MANIFESTS, *rust_workspace.VAULT_NATIVE_INPUTS, 'scripts/lib/rust_workspace.py',
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
     'scripts/check/structure/rust_guard.py', 'scripts/check/structure/rust_source.py',
     'scripts/check/structure/ratchet.py', 'scripts/lib/source_files.py',
@@ -412,7 +412,7 @@ def maintenance_input(path):
 
 def risk_input(path):
     # 桌面凭据、账号恢复及命令输入处理沿用存储和命令执行的验收范围。
-    if path.startswith(rust_workspace.DESKTOP_CRATES) and path.endswith('.rs'):
+    if path.startswith((*rust_workspace.DESKTOP_CRATES, rust_workspace.RUNTIME)) and path.endswith('.rs'):
         return not rust_test_input(path)
     if path in rust_workspace.VAULT_NATIVE_INPUTS:
         return True

@@ -4,8 +4,10 @@ from pathlib import Path
 import subprocess
 
 
-# 桌面宿主不参与 Flutter Bridge 编译。Rust 消费者由 Cargo 元数据决定。
-DESKTOP_CRATES = ('crates/ubaa_vault/', 'crates/ubaa_runtime/', 'crates/ubaa_cli/')
+# Runtime 的跨平台入口同时影响命令和 GUI。桌面材料模块无需触发移动构建。
+RUNTIME = 'crates/ubaa_runtime/'
+SHARED_RUNTIME = tuple(RUNTIME + path for path in ('Cargo.toml', 'src/lib.rs', 'src/shared.rs', 'src/shared/'))
+DESKTOP_CRATES = ('crates/ubaa_vault/', 'crates/ubaa_cli/')
 DESKTOP_MANIFESTS = {prefix + 'Cargo.toml' for prefix in DESKTOP_CRATES}
 # 这两个测试入口直接参与跨进程 UX 验证，独立桌面程序的构建仍只需要 Rust。
 UX_COMMAND_INPUTS = {

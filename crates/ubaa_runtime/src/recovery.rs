@@ -43,8 +43,8 @@ impl Session {
     }
     async fn respond(&self, client: &UbaaClient, id: u64, restore: bool) {
         if restore
-            && self.can_restore()
             && (self.current)()
+            && crate::permit_credential(client, id)
             && let Ok(Some(password)) = self
                 .transaction(|tx, index| {
                     let account = index.active().ok_or(ubaa_vault::Error::InvalidInput)?;
@@ -52,10 +52,7 @@ impl Session {
                 })
                 .await
             && (self.current)()
-            && self
-                .snapshot
-                .as_ref()
-                .is_some_and(|s| s.guard.check().is_ok())
+            && crate::permit_credential(client, id)
         {
             let _ = client.supply_l0b_credential(id, password);
         } else {

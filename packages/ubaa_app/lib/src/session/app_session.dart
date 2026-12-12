@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -364,8 +363,9 @@ final class AppSession with AppSessionWrites, AppSessionReads {
 
   @override
   void reportSchoolError(UiError issue) {
-    if (!_disposed && issue.code == UbaaErrorCode.updateRequired)
+    if (!_disposed && issue.code == UbaaErrorCode.updateRequired) {
       _error.value = issue;
+    }
   }
 
   void _onCoreDataUpdated(CoreSlotId id, Object data) {
@@ -501,8 +501,9 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     }
     switch (event) {
       case ResourceNeedsRefreshEvent():
-        if (event.resource == 'evaluation')
+        if (event.resource == 'evaluation') {
           markMutationCommitted(FeatureId.evaluation);
+        }
         await _store.reconcileAfterWrite(
           event.resource,
           mutationSeq: event.mutationSeq,
@@ -552,11 +553,10 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     AccountSessionScope scope,
     String requestId,
   ) => replyL0bCredentialRequest(
-    client: scope.client,
+    scope: scope,
+    accounts: _localAccountStore,
     vault: _credentialVault,
-    expectedUsername: scope.account.username,
     requestId: requestId,
-    autoLoginAllowed: scope.autoLoginAllowed,
     isCurrent: () =>
         !_disposed &&
         !scope.isDisposed &&
@@ -776,7 +776,9 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     if (client != null) {
       try {
         await client.dispose();
-      } on Object {}
+      } on Object {
+        // 登录客户端已从会话解绑，清理失败不能阻止其他资源释放。
+      }
     }
   }
 

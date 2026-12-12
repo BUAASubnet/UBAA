@@ -408,6 +408,14 @@ async fn concurrent_event_starts_leave_one_pump_and_replay_pending_l0b_once() {
         CountingProbe::default(),
     )
     .unwrap();
+    for (name, value) in [
+        ("materials.lock", ""),
+        ("transaction.v1", "UBAA1:C"),
+        ("account-generation.v1", "UBAA1:1"),
+    ] {
+        std::fs::write(root.join(name), value).unwrap();
+    }
+    client.bind_shared_account(Some(ubaa_runtime::capture_account(&root, 1, true).unwrap()));
     client.enable_interactive_l0b();
     client.remember_account_username("24000001");
     let bridge = BridgeClient::from_core_at(root.to_path_buf(), client);
@@ -676,4 +684,46 @@ async fn routing_controls_and_shared_account_isolation() {
     );
     drop((bridge, scope, current));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 共享运行时关闭恢复许可时不向宿主取凭据() {
+    let root = fixture();
+    let client = UbaaClient::with_routing(
+        StubTransport,
+        StubTransport,
+        FileSessionStore::new(root.join("empty")).unwrap(),
+        RouteConfig::default(),
+        CountingProbe::default(),
+    )
+    .unwrap();
+    let bridge = BridgeClient::from_core_at(root.join("empty"), client);
+    let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, false).unwrap();
+    bridge
+        .bind_shared_account(&scope, Some("fixture-user".into()))
+        .unwrap();
+    let core = bridge.current_client().unwrap();
+    core.remember_account_username("fixture-user");
+    let (sink, events, notify) = MockEventSink::new();
+    bridge.event_pump.start(&core, sink).await;
+    let task = tokio::spawn(async move { core.get_user_info().await });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            {
+                let log = events.lock().unwrap();
+                assert!(!log.iter().any(|e| e.request_id.is_some()));
+                if log
+                    .iter()
+                    .any(|e| matches!(e.kind, BridgeEventKind::AuthNeedsInteraction))
+                {
+                    break;
+                }
+            }
+            notify.notified().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(task.await.unwrap().is_err());
+    bridge.dispose().await.unwrap();
 }

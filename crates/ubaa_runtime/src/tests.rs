@@ -1,4 +1,4 @@
-use crate::{Snapshot, index::Index};
+use crate::desktop::{Snapshot, index::Index};
 use ubaa_test_support::test_temp_dir;
 
 #[test]
@@ -42,19 +42,19 @@ fn 跨进程撤销后旧缓存和日程句柄停止访问() {
 fn 业务目录优先显式参数且环境配置必须绝对() {
     let root = test_temp_dir("runtime_paths").unwrap();
     assert_eq!(
-        crate::paths::resolve(Some(root.path()), Some("relative")).unwrap(),
+        crate::desktop::paths::resolve(Some(root.path()), Some("relative")).unwrap(),
         root.path()
     );
-    assert!(crate::paths::resolve(None, Some("relative")).is_err());
+    assert!(crate::desktop::paths::resolve(None, Some("relative")).is_err());
     assert_eq!(
-        crate::paths::resolve(None, root.path().to_str()).unwrap(),
+        crate::desktop::paths::resolve(None, root.path().to_str()).unwrap(),
         root.path()
     );
 }
 
 #[tokio::test]
 async fn 授权默认关闭且撤销重授与切号不能复活旧许可() {
-    use crate::{McpScope, Session, materials};
+    use crate::desktop::{McpScope, Session, materials};
     use std::sync::Arc;
     let root = test_temp_dir("mcp_grants").unwrap();
     let vault = Arc::new(ubaa_vault::Vault::memory(root.join("coord")).unwrap());

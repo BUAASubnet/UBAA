@@ -11,7 +11,7 @@ from changed_checks import (BRIDGE_SRC, CORE, NATIVE_PARTS, NATIVE_RUST_CRATES, 
                             generated_binding_input, git_paths, rust_test_input)
 from plan import codegen_required
 from repo import ROOT
-from rust_workspace import DESKTOP_CRATES, UX_COMMAND_INPUTS, VAULT_NATIVE_INPUTS
+from rust_workspace import DESKTOP_CRATES, RUNTIME, SHARED_RUNTIME, UX_COMMAND_INPUTS, VAULT_NATIVE_INPUTS
 from source_files import handwritten_paths
 
 
@@ -29,7 +29,7 @@ NATIVE_SOURCE_SUFFIXES = {'.kt', '.java', '.swift', '.m', '.mm', '.c', '.cc', '.
 
 RUST_BUILD_INPUTS = (
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'version.toml',
-    'crates/ubaa_core/',
+    'crates/ubaa_core/', *SHARED_RUNTIME,
     'justfile', 'scripts/lib/', 'scripts/tools/versions.env',
     '.github/actions/toolchain/', '.github/actions/versions/',
     '.github/workflows/flutter-platforms.yml', 'scripts/check/ci/changes.py',
@@ -141,7 +141,8 @@ def select(paths):
     codegen = codegen_required(paths)
     # 未知范围或依赖解析失败时生成检查会保守开启，此时也保留原有 FFI 验收。
     desktop_only = (bool(paths) and not codegen and not UX_COMMAND_INPUTS.intersection(paths)
-                    and all(path.startswith(DESKTOP_CRATES) for path in paths))
+                    and all(path.startswith((*DESKTOP_CRATES, RUNTIME)) and not path.startswith(SHARED_RUNTIME)
+                            for path in paths))
     return {
         'desktop_rust_only': desktop_only,
         'rust': shared or any(path in VAULT_NATIVE_INPUTS or

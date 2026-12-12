@@ -13,7 +13,7 @@
 | 桌面原生入口 | 识别命令角色，保留工作目录、参数、标准流与退出码 |
 | `crates/ubaa_cli` | 接入终端、管道、信号和总期限，准备输入，调度命令并交付结果 |
 | `crates/ubaa_command` | 唯一的 clap 命令树、执行计划、单次尝试、human/JSON 渲染与退出码 |
-| `crates/ubaa_runtime` | 与 GUI 兼容的目录、账号索引、会话恢复和缓存访问 |
+| `crates/ubaa_runtime` | 与 GUI 共用账号代次、L0b 许可、只读恢复与交付检查。`desktop` 功能接入 Vault、账号索引和缓存 |
 | `crates/ubaa_vault` | 原位访问平台安全存储，协调材料事务、账号代次和恢复锁 |
 | Core facade | `Auto` 软路由、学校协议、`AuthTree`、SQLite v9 仓储与 `CommandExecutor` 写入 |
 

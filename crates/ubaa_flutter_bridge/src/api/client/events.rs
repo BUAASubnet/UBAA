@@ -122,18 +122,26 @@ struct AuthReplay {
 }
 
 impl AuthReplay {
-    fn request(&mut self, sink: &impl EventSink, request_id: u64) -> bool {
+    fn request(
+        &mut self,
+        sink: &impl EventSink,
+        core: &ubaa_core::facade::UbaaClient,
+        request_id: u64,
+    ) -> bool {
         if request_id <= self.last_request {
             return true;
         }
         self.last_request = request_id;
+        if !ubaa_runtime::permit_credential(core, request_id) {
+            return true;
+        }
         self.cooldown = None;
         sink.send(BridgeEvent::request_l0b_credential(request_id.to_string()))
     }
 
     fn sync(&mut self, sink: &impl EventSink, core: &ubaa_core::facade::UbaaClient) -> bool {
         for request_id in core.pending_l0b_requests() {
-            if !self.request(sink, request_id) {
+            if !self.request(sink, core, request_id) {
                 return false;
             }
         }
@@ -170,7 +178,7 @@ async fn pump_events(
             event = core_rx.recv_result() => {
                 let delivered = match event {
                     Ok(CoreEvent::RequestL0bCredential { request_id }) => {
-                        replay.request(&sink, request_id)
+                        client.upgrade().is_some_and(|core| replay.request(&sink, &core, request_id))
                     }
                     Ok(CoreEvent::AuthNeedsInteraction { reason }) => {
                         replay.update_cooldown(&sink, Some(reason))

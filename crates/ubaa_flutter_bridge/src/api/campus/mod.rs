@@ -302,8 +302,10 @@ impl BridgeClient {
     pub async fn portal_profile(&self) -> Result<BridgePortalProfileResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = client
-                .portal_profile()
+            let value =
+                ubaa_runtime::read(&client, Some(ubaa_runtime::RecoveryTarget::Portal), || {
+                    client.portal_profile()
+                })
                 .await
                 .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
@@ -319,8 +321,7 @@ impl BridgeClient {
     pub async fn campus_metrics(&self) -> Result<BridgeCampusMetricsResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = client
-                .campus_metrics()
+            let value = ubaa_runtime::read(&client, None, || client.campus_metrics())
                 .await
                 .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
@@ -348,8 +349,10 @@ impl BridgeClient {
     pub async fn network_usage(&self) -> Result<BridgeNetworkUsageResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = client
-                .network_usage()
+            let value =
+                ubaa_runtime::read(&client, Some(ubaa_runtime::RecoveryTarget::Network), || {
+                    client.network_usage()
+                })
                 .await
                 .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
@@ -895,8 +898,10 @@ impl BridgeClient {
     pub async fn current_library_loans(&self) -> Result<BridgeLibraryLoansResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = client
-                .current_library_loans()
+            let value =
+                ubaa_runtime::read(&client, Some(ubaa_runtime::RecoveryTarget::Library), || {
+                    client.current_library_loans()
+                })
                 .await
                 .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);

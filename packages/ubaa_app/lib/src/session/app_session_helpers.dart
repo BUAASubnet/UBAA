@@ -13,6 +13,7 @@ import '../controller/diagnostic_calls.dart';
 import 'package:ubaa_platform/ubaa_platform.dart'
     show LocalDiagnostics, DiagnosticOperation;
 import 'account_lifecycle.dart';
+import 'account_scope_state.dart';
 
 const CacheUsageSummary emptyCacheUsageSummary = CacheUsageSummary(
   accountId: '',
@@ -189,8 +190,9 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
       return await client.prepareSigninScan();
     }
   } on Object catch (error, stack) {
-    if (!isCurrent() || error is BackendException && error.issueId != null)
+    if (!isCurrent() || error is BackendException && error.issueId != null) {
       rethrow;
+    }
     final issue = diagnostics.capture(
       operation,
       error,
@@ -207,27 +209,43 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
 }
 
 Future<void> replyL0bCredentialRequest({
-  required BridgeSessionClient client,
+  required AccountSessionScope scope,
+  required LocalAccountStore? accounts,
   required CredentialVault? vault,
-  required String expectedUsername,
   required String requestId,
-  required bool autoLoginAllowed,
   required bool Function() isCurrent,
 }) async {
-  if (!autoLoginAllowed || vault == null || !vault.isAvailable) {
+  final client = scope.client;
+  final snapshot = scope.sharedSnapshot;
+  if (!scope.autoLoginAllowed || vault == null || !vault.isAvailable) {
     client.declineL0bCredential(requestId);
     return;
   }
   try {
     final saved = await vault.read();
     if (!isCurrent()) return;
-    if (saved != null &&
-        saved.isUsable &&
-        saved.autoLogin &&
-        saved.username.trim() == expectedUsername.trim()) {
-      client.supplyL0bCredential(requestId, saved.password);
-    } else {
+    if (saved == null ||
+        !saved.isUsable ||
+        !saved.autoLogin ||
+        saved.username.trim() != scope.account.username.trim()) {
       client.declineL0bCredential(requestId);
+      return;
+    }
+    void deliver() {
+      if (!isCurrent()) return;
+      if (scope.autoLoginAllowed && identical(scope.sharedSnapshot, snapshot)) {
+        client.supplyL0bCredential(requestId, saved.password);
+      } else {
+        client.declineL0bCredential(requestId);
+      }
+    }
+
+    // 平台取钥可能跨越其他进程的同号重登。仅在原代次的材料锁内同步回填，不等待网络。
+    if (accounts is SecureLocalAccountStore) {
+      if (snapshot == null) throw const LocalAccountConflict();
+      await accounts.commitIfCurrent(snapshot, deliver);
+    } else {
+      deliver();
     }
   } on Object {
     if (isCurrent()) client.declineL0bCredential(requestId);

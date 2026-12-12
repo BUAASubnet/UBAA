@@ -56,9 +56,7 @@ pub(super) async fn execute(
         Box::pin(online(&request, &mut session, open, confirmed)).await
     };
     let scope = session.guard();
-    if let Some(guard) = &scope
-        && guard.check().is_err()
-    {
+    if ubaa_runtime::check_delivery(scope.as_ref()).is_err() {
         if class == CommandClass::SchoolWrite
             && !matches!(
                 &request.plan.cli().command,
