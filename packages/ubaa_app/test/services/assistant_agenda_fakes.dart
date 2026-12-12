@@ -6,6 +6,15 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'assistant_storage_fakes.dart';
 
 class FakeAssistantTurn implements BridgeAiTurn {
+  final capability = Completer<BridgeAiCapabilities>();
+  int probes = 0;
+  @override
+  Future<BridgeAiCapabilities> probe() {
+    probes++;
+    started.complete();
+    return capability.future;
+  }
+
   BridgeRecordingRequest? recording;
   final response = Completer<BridgeRecordingReply>();
   @override

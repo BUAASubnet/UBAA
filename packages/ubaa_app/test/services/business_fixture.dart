@@ -1,6 +1,10 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/services/assistant_business.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_test_support/fake_bridge.dart';
 import 'package:ubaa_app/src/session/app_session_writes.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 
 BridgeAiBusinessDecision decisionFor(BridgeAiBusiness operation) =>
     BridgeAiBusinessDecision(
@@ -109,3 +113,89 @@ class HandoffWrites extends LoanWrites {
 
 FeatureResult businessPage(List<FeatureDetail> rows) =>
     FeatureResult.success(resolvedRoute: ConnectionMode.direct, details: rows);
+
+Future<void> seatPreferenceCases(
+  AssistantBusiness service,
+  FakeBridgeSessionClient client,
+  HandoffWrites writes,
+  String today,
+  LibbookTimeSlotPresentation slot,
+) async {
+  final key = LibbookSeatsKey(
+    areaId: 'b',
+    day: today,
+    segment: slot.id,
+    startTime: slot.start,
+    endTime: slot.end,
+  );
+  final original = client.remoteDynamicData[key]! as FeatureResult;
+  final other = LibbookReserveAction(
+    areaId: 'b',
+    seatId: 'd',
+    day: today,
+    segment: slot.id,
+    startTime: slot.start,
+    endTime: slot.end,
+    eligibility: ActionEligibility.allowed,
+  );
+  client.remoteDynamicData[key] = businessPage([
+    ...original.details,
+    FeatureDetail(
+      title: '靠窗',
+      presentation: LibbookSeatPresentation(
+        id: 'd',
+        name: '靠窗',
+        number: '101',
+        status: 1,
+        statusName: '空闲',
+        areaId: 'b',
+        queryDate: today,
+        segment: slot.id,
+        startTime: slot.start,
+        endTime: slot.end,
+      ),
+      actions: [other],
+    ),
+  ]);
+  var reads = 0;
+  Future<void> reserve({String? seat, bool choose = true}) async {
+    await service.runVerified(
+      BridgeAiBusinessDecision(
+        allowChoice: choose,
+        fields: [if (seat != null) 'seat'],
+        preferred: [],
+        plan: BridgeAiBusinessPlan(
+          operation: BridgeAiBusiness.seatReserve,
+          terms: [?seat],
+          exclude: [],
+          day: today,
+          period: '13:00-15:00',
+        ),
+      ),
+      AiBusinessInteraction(
+        choose: (_) async => null,
+        confirm: (_, _) async => fail('不重复确认'),
+        seatRank: () async {
+          reads++;
+          return (fields) => fields[AiBusinessField.name] == '靠窗' ? 1 : 0;
+        },
+      ),
+      prompt: '$today 13:00-15:00 预约座位${seat ?? ''}',
+      fullAccess: true,
+      current: () async => true,
+    );
+  }
+
+  final before = writes.sent.length;
+  await reserve(choose: false);
+  expect(writes.sent, hasLength(before));
+  expect(reads, 0);
+  await reserve();
+  expect(writes.sent.last, other);
+  await reserve(seat: '01');
+  expect((writes.sent.last as LibbookReserveAction).seatId, 'c');
+  await reserve(seat: '1');
+  expect(writes.sent, hasLength(before + 2));
+  writes.sent.removeRange(before, writes.sent.length);
+  client.remoteDynamicData[key] = original;
+}

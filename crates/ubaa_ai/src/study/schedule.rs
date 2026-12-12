@@ -38,6 +38,7 @@ pub(super) async fn suggest(
         conflicts,
         exam_start: None,
         options: vec![],
+        course_count: 0,
     };
     let Answer::Study { slots } = free.model.answer else {
         return Ok((result, snapshot.weeks.into_owned()));
@@ -59,8 +60,22 @@ pub(super) async fn suggest(
         .transpose()?
         .flatten()
         .filter(|_| !request.explicit_window);
-    let (options, missed) = choose(request, &slots, window, &mut topics.tasks)?;
-    result.options = options;
+    result.course_count = topics
+        .tasks
+        .iter()
+        .filter(|task| task.course.is_some())
+        .count();
+    result.options = choose(request, &slots, window, &mut topics.tasks)?;
+    let covered: BTreeSet<_> = result
+        .options
+        .iter()
+        .filter_map(|s| s.course.as_deref())
+        .collect();
+    let missed = request
+        .subjects
+        .iter()
+        .any(|name| !covered.contains(name.trim()))
+        || (request.all_courses && (covered.is_empty() || covered.len() < result.course_count));
     result.state = match result.options.len() {
         0 => StudyState::NoFit,
         count if count < usize::from(request.sessions) || missed || topics.missing => {
@@ -102,10 +117,11 @@ fn choose(
     slots: &[Interval],
     window: Option<(u16, u16)>,
     tasks: &mut [Task],
-) -> Result<(Vec<StudyOption>, bool), ToolExecutionError> {
+) -> Result<Vec<StudyOption>, ToolExecutionError> {
     let mut gaps = gaps(slots, window)?;
     tasks.sort_by_key(|t| {
         (
+            request.all_courses && t.course.is_none(),
             t.priority().is_none(),
             t.priority(),
             t.progress.is_none(),
@@ -118,7 +134,6 @@ fn choose(
     let mut booked = BTreeSet::new();
     let mut share_days = false;
     let mut options = Vec::new();
-    let mut missed = false;
     loop {
         let count = options.len();
         for task in &*tasks {
@@ -126,7 +141,6 @@ fn choose(
                 continue;
             }
             if options.len() >= usize::from(request.sessions) {
-                missed |= count == 0;
                 break;
             }
             let candidate = gaps
@@ -159,7 +173,6 @@ fn choose(
                 })
                 .min();
             let Some((_, i, start)) = candidate else {
-                missed |= count == 0;
                 continue;
             };
             let end = start + duration;
@@ -199,7 +212,7 @@ fn choose(
     for (i, option) in options.iter_mut().enumerate() {
         option.number = i + 1;
     }
-    Ok((options, missed))
+    Ok(options)
 }
 
 // 不重排已确认时段。每笔提交前只比对原目标、截止和空档，前一笔写入不影响后一笔的身份。

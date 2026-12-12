@@ -1,4 +1,16 @@
-part of 'assistant_business_test.dart';
+import 'dart:async';
+import 'package:ubaa_app/src/services/assistant.dart';
+import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_test_support/recovery.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/services/assistant_business.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/fake_bridge.dart';
+
+import 'business_fixture.dart';
+import 'assistant_storage_fakes.dart';
 
 class _Model implements BridgeAiTurn {
   _Model(this.file);
@@ -67,14 +79,15 @@ class _Model implements BridgeAiTurn {
       throw StateError('不应使用普通对话、资料或历史');
 }
 
-void _accessTests() {
-  _businessAccess(file: false);
-  _businessAccess(file: true);
-  _businessAccess(file: false, ordinary: true);
-  _businessAccess(file: true, ordinary: true);
+void accessTests() {
+  for (final file in [false, true]) {
+    for (final ordinary in [false, true]) {
+      _businessAccess(file: file, ordinary: ordinary);
+    }
+  }
 }
 
-void _businessAccess({required bool file, bool ordinary = false}) {
+void _businessAccess({required bool file, required bool ordinary}) {
   for (final mode in ['账号切换', '撤销全部权限', '更换服务', '停止办理', '正常']) {
     test(
       '${ordinary ? '普通' : '快捷'}${file ? '文件' : '续借'}办理时$mode：只认本轮账号、服务、权限和任务',
@@ -89,6 +102,7 @@ void _businessAccess({required bool file, bool ordinary = false}) {
         final service = AccountAssistant(
           store,
           configDir: '/fixture',
+          checkInput: ({required text}) => false,
           temporary: FakeAiPage.new,
           business: AssistantBusiness(
             client,

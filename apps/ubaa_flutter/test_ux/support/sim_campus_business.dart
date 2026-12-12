@@ -1,0 +1,172 @@
+import 'dart:convert';
+
+import 'sim_campus_http.dart';
+import 'sim_campus_state.dart';
+
+extension SchoolBusinessRoutes on CampusResources {
+  SimHttpReply boya(
+    SimRecordedRequest req,
+    Uri uri,
+    CampusState state,
+    SimStudent who,
+    CampusFixtures school,
+  ) {
+    if (uri.path == '/sscv/cas/login' && req.method == 'GET') {
+      return SimHttpReply.redirect(
+        'https://bykc.buaa.edu.cn/cas-login?token=${who.tag}',
+        finalUrl: req.url,
+      );
+    }
+    if (req.method != 'POST') return SimHttpReply.unsupported(req);
+    final form = jsonDecode(req.bodyText) as Map;
+    final selected = state.forStudent(who)['enrolled'] == true;
+    final full = fault == SimFault.ineligible;
+    final info = {
+      'id': 42,
+      'courseName': '图论与城市交通',
+      'courseTeacher': '李老师',
+      'coursePosition': '乙楼202',
+      'courseStartDate': '${school.day(3)} 19:00:00',
+      'courseEndDate': '${school.day(3)} 20:30:00',
+      'courseSelectStartDate': '${school.day(-2)} 08:00:00',
+      'courseSelectEndDate': '${school.day(2)} 12:00:00',
+      'courseCancelEndDate': '${school.day(2)} 18:00:00',
+      'courseCurrentCount': full ? 10 : (selected ? 2 : 1),
+      'courseMaxCount': 10,
+      'selected': selected,
+    };
+    SimHttpReply ok(Object data) =>
+        SimHttpReply.json({'status': '0', 'data': data});
+    switch (uri.path) {
+      case '/sscv/getUserProfile':
+        return ok({'id': who.index + 1, 'realName': who.name});
+      case '/sscv/queryStatisticByUserId':
+        return ok({'validCount': 3 + who.index, 'statistical': {}});
+      case '/sscv/getAllConfig':
+        return ok({
+          'semester': [
+            {
+              'semesterStartDate': '${school.day(-60)} 00:00:00',
+              'semesterEndDate': '${school.day(60)} 23:59:59',
+            },
+          ],
+        });
+      case '/sscv/queryChosenCourse':
+        return ok({
+          'courseList': [
+            if (selected)
+              {'id': 9, 'checkin': 0, 'pass': 0, 'courseInfo': info},
+          ],
+        });
+      case '/sscv/queryStudentSemesterCourseByPage':
+        final page = form['pageNumber'];
+        return ok({
+          'totalElements': 1,
+          'totalPages': 1,
+          'number': page,
+          'size': form['pageSize'],
+          'content': [if (page == 1) info],
+        });
+      case '/sscv/queryCourseById' when form['id'] == 42:
+        return ok(info);
+      case '/sscv/choseCourse' when form['courseId'] == 42:
+      case '/sscv/delChosenCourse' when form['id'] == 42:
+        final select = uri.path.endsWith('/choseCourse');
+        if (select == selected ||
+            (select && full) ||
+            fault == SimFault.business) {
+          return SimHttpReply.json({
+            'status': '1',
+            'errmsg': '人数已满',
+            'data': null,
+          });
+        }
+        return state.save(
+          who,
+          {'enrolled': select},
+          ok({'message': 'ok'}),
+          fault,
+        );
+    }
+    return SimHttpReply.unsupported(req);
+  }
+
+  SimHttpReply loans(
+    SimRecordedRequest req,
+    Uri uri,
+    CampusState state,
+    SimStudent who,
+    CampusFixtures school,
+  ) {
+    final data = state.forStudent(who);
+    final count = data['renewals'] as int? ?? 1;
+    final id = 'loan-${who.index}';
+    final barcode = 'book-${who.index}';
+    final max = fault == SimFault.ineligible ? count : 3;
+    const base = '/meta-local/opac/users';
+    switch ((req.method, uri.path)) {
+      case ('GET', '/meta-local/opac/cas/rosetta'):
+        return SimHttpReply.text('已登录', contentType: 'text/html');
+      case ('GET', '$base/loans'):
+        return SimHttpReply.text(
+          jsonEncode({
+            'code': 0,
+            'data': {
+              'currentPage': 1,
+              'pageSize': 20,
+              'total': 1,
+              'totalPage': 1,
+              'items': [
+                {
+                  'loanId': id,
+                  'title': '${school.title}导论',
+                  'item': {'barCode': barcode},
+                  'dueDate': data['due'] ?? '${school.day(2)} 23:59:00',
+                  'renewTimes': count,
+                  'loanStatus': 'normal',
+                  'loanType': 'normal',
+                },
+              ],
+            },
+          }),
+          headers: {
+            'Set-Cookie': [
+              'meta-opac.session=${who.tag}; Path=/meta-local; Secure; HttpOnly',
+            ],
+          },
+        );
+      case ('GET', '$base/loan_max_renew_times'):
+        return SimHttpReply.json({
+          'code': 0,
+          'data': {
+            'items': [
+              {'barCode': barcode, 'maxRenewTimes': max},
+            ],
+          },
+        });
+      case ('POST', '$base/batch_renew'):
+        final form = jsonDecode(req.bodyText);
+        if (form['source'] != 1 ||
+            form['loanIds'] is! List ||
+            (form['loanIds'] as List).singleOrNull != id) {
+          return SimHttpReply.unsupported(req);
+        }
+        if (count >= max || fault == SimFault.business) {
+          return SimHttpReply.json({
+            'code': 1001,
+            'msg': '当前不能续借',
+            'data': null,
+          });
+        }
+        final due = DateTime.parse(data['due'] ?? school.day(2))
+            .add(const Duration(days: 14));
+        return state.save(
+          who,
+          {'renewals': count + 1, 'due': '${campusDay(due)} 23:59:00'},
+          SimHttpReply.json({'code': 0, 'msg': null, 'data': null}),
+          fault,
+        );
+    }
+    return SimHttpReply.unsupported(req);
+  }
+}

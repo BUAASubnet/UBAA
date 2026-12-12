@@ -21,6 +21,22 @@ just flutter-ohos --version
 | `cargo fetch --locked` | 显式预取锁定 Cargo 依赖 |
 | `just flutter-dependencies` | 准备根 Pub workspace 的八个成员（七个正式包、`ubaa_test_support`）锁定依赖，不运行测试 |
 
+## 模拟校园调试应用
+
+在 Mac 上准备 Flutter、CocoaPods、Xcode 和对应的 Rust 目标。iOS 先在 Simulator 启动一台 iPhone。两个入口都使用独立的调试应用 `cn.edu.ubaa.campussim`，保留终端进程，按 Ctrl+C 结束本次运行。
+
+```bash
+just campus-sim macos
+just campus-sim ios
+just campus-sim ios --device <已启动的模拟器UDID> --no-build
+just campus-sim macos --no-build --reset
+```
+
+- 仅用合成账号 `fixture-user`、`fixture-peer`，口令均为 `fixture-password`。通过应用登录、切号。学校请求和应用服务只到本机；未提供的资源和外链不能打开。`--fault` 支持 `offline`、`timeout`、`expired`、`ineligible`、`business` 或 `unknown`，不传则正常运行。
+- 每个账号初次打开助手时有 A、B 两个独立收件方，默认都是本机模拟。需要真实模型时显式传 `--model`，例如 `just campus-sim macos --model`。只有 A 经主机中继请求真实模型，B 仍使用本机模拟。仅发送合成数据，不在应用里填入真实凭据。中继只读取主树权限为 `0600` 的 `.env` 中的 `UBAA_AI_API_URL`、`UBAA_AI_API_MODEL`、`UBAA_AI_API_KEY`，CI 禁止启用。
+- 模型列表和授权保存在独立 Keychain 服务中。重启会更换临时票据，原收件方的设置不变。A 切换模拟和真实模型、服务地址或模型变化时会更换服务标识并清除原授权。删除全部模型后重启仍保持空列表。需要恢复两个默认收件方时，用 `--init-models` 启动并打开助手，已有非空列表不变。
+- `--no-build` 复用该端上次的专用构建。修改应用、Rust 或构建参数后应去掉该选项。模拟学校状态与构建产物按端保存在 `.ubaa_local/campus-sim/`。macOS 应用数据位于 `macos/config/`，iOS 位于独立模拟器应用容器。`--reset` 同时重置当前端的模拟学校、应用配置、偏好和专用 Keychain。多台模拟器之间切换时，学校状态仍按 iOS 端共享，应用数据各自独立。
+
 ## 检查选择与完成条件
 
 本地开发运行所需的聚焦测试；提交前运行 `just check-fast`，推送前运行 `just check-fast push`（或通过 `.githooks` 自动拦截）以提前拦住敏感信息、格式、结构守卫与静态分析问题。全量单测、多端构建与完整验收由远端 CI 承担，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。

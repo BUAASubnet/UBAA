@@ -266,7 +266,10 @@ class _AiChatPageState extends State<AiChatPage> {
     return businessInteraction(
       context,
       _scope,
-      active,
+      (
+        active: active,
+        seatMemory: _temporary ? null : () => service.memories.read(),
+      ),
       location: widget.location,
       scan: widget.scan,
       sport: widget.sport,
@@ -458,6 +461,13 @@ class _AiChatPageState extends State<AiChatPage> {
     final route = ModalRoute.of(context);
     if (_active != null || prompt.isEmpty || route?.isCurrent != true) return;
     final service = widget.service;
+    if (service.sensitiveInput(prompt) ||
+        (notice != null && service.sensitiveInput(notice))) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('内容可能含凭据，请移除密钥、密码或令牌后再试')));
+      return;
+    }
     final id = business ? null : _conversationId;
     int? authorizedRevision;
     if (id != null && _recipient != profile.id) {
@@ -803,7 +813,7 @@ class _AiChatPageState extends State<AiChatPage> {
                     : '有什么想问的？',
                 description: _temporary
                     ? '可在本页连续提问。离开后消息和上下文会清空，已写入的日程和待办会保留。可直接问“我还借了哪些书”，借阅详情只在本机显示。'
-                    : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮完整问答。可以直接提问或委托办理一项业务。请勿输入密码、密钥或验证码。',
+                    : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮问答，过长时只发送较早问答的本机摘录和后续问答。可以直接提问或委托办理一项业务。请勿输入密码、密钥或验证码。',
               )
             : _messages(),
       ),

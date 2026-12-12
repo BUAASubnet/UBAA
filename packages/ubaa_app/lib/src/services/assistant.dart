@@ -13,12 +13,14 @@ import '../store/resource_store.dart';
 import 'assistant_agenda.dart';
 import 'assistant_business.dart';
 import 'assistant_campus.dart';
+import 'assistant_failure.dart';
 import 'assistant_memories.dart';
 import 'assistant_records.dart';
 import 'assistant_turn_tools.dart';
 import 'business/request.dart';
 import 'records/intent.dart';
 
+part 'assistant_probe.dart';
 part 'assistant_recording.dart';
 part 'assistant_sync.dart';
 
@@ -52,11 +54,13 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     this.openSync = BridgeAiSync.open,
     this.records,
     this.business,
+    this.checkInput = bridgeAiSensitiveInput,
     this.open = _openTurn,
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = openAccountMemories,
     this.temporary = BridgeAiConversation.temporary,
   });
+  final bool Function({required String text}) checkInput;
   final String configDir;
   final AssistantCampus? campus;
   final ResourceStore? resources;
@@ -114,7 +118,12 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   Stream<RecordingStudyReply> askRecording(
     RecordingStudyRequest request, {
     required AiModelProfile expectedProfile,
-  }) => _recordingTurn(this, expectedProfile, (t) => t.studyPage(request));
+  }) => _recordingTurn(
+    this,
+    expectedProfile,
+    (t) => t.studyPage(request),
+    input: request.prompt,
+  );
 
   @override
   Stream<String> recognizeSlide(
@@ -242,7 +251,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
       await _validateOwner(revision);
       return result;
     } on Object catch (e) {
-      throw _safe(e);
+      throw assistantFailure(e);
     }
   }
 
@@ -293,7 +302,10 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   Future<String> createConversation(
     String title, {
     required String serviceId,
-  }) => _saved((db) => db.create(service: serviceId, title: title));
+  }) => _saved((db) async {
+    await _checkTitle(title);
+    return db.create(service: serviceId, title: title);
+  });
 
   @override
   Future<AiPreview> messages(String id) => _saved((db) async {
@@ -313,7 +325,10 @@ final class AccountAssistant implements AiService, RecordingStudyService {
 
   @override
   Future<void> renameConversation(String id, String title) =>
-      _saved((db) => db.rename(id: id, title: title));
+      _saved((db) async {
+        await _checkTitle(title);
+        return db.rename(id: id, title: title);
+      });
 
   @override
   Future<void> deleteConversation(String id) =>
@@ -353,6 +368,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     AiModelProfile? test,
     AiModelProfile? expectedProfile,
     String? apiKey,
+    String? input,
   }) async {
     final revision = _revision;
     final (:profiles, :binding) = await _access(_store.loadBound);
@@ -376,6 +392,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
         (saved != null && saved.baseUrl != address && key == saved.apiKey)) {
       throw const AiException('请为当前服务地址输入新的 API 密钥');
     }
+    _checkProfileKeys(profiles, [address, test?.model ?? saved!.model, ?input]);
     final turn = await open(
       binding: binding,
       baseUrl: address,
@@ -402,24 +419,11 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   }
 
   @override
-  Future<void> test(AiModelProfile profile, String? apiKey) async {
-    final revision = _revision;
-    BridgeAiTurn? turn;
-    try {
-      turn = (await _begin(test: profile, apiKey: apiKey)).turn;
-      final probe = temporary();
-      try {
-        await assistantReply(turn, '请只回复数字 1。', probe).drain<void>();
-      } finally {
-        probe.dispose();
-      }
-      _check(revision);
-    } on Object catch (e) {
-      throw _safe(e);
-    } finally {
-      _release(turn);
-    }
-  }
+  Future<AiCapabilities> test(AiModelProfile profile, String? apiKey) =>
+      _probe(profile, apiKey);
+
+  @override
+  bool sensitiveInput(String text) => checkInput(text: text);
 
   @override
   Future<AgendaContent> draft(
@@ -429,7 +433,10 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     final revision = _revision;
     BridgeAiTurn? turn;
     try {
-      turn = (await _begin(expectedProfile: expectedProfile)).turn;
+      turn = (await _begin(
+        expectedProfile: expectedProfile,
+        input: notice,
+      )).turn;
       final result = await turn.draft(
         notice: notice,
         now: toAgendaTime(agendaTime(campusDate(clock.now()))),
@@ -437,7 +444,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
       await _validateOwner(revision);
       return fromAgendaContent(result);
     } on Object catch (e) {
-      throw _safe(e);
+      throw assistantFailure(e);
     } finally {
       _release(turn);
     }
@@ -660,13 +667,17 @@ final class AccountAssistant implements AiService, RecordingStudyService {
       try {
         _check(revision);
         lifecycle(AiPhase.started);
+        _checkChatInput(prompt, tools?.notice);
         final task = businessRequest(
           tools,
           prompt,
           conversationId,
           authorizedRevision,
         );
-        final active = await _begin(expectedProfile: expectedProfile);
+        final active = await _begin(
+          expectedProfile: expectedProfile,
+          input: prompt,
+        );
         turn = active.turn;
         if (!output.hasListener) return;
         bool current() =>
@@ -708,12 +719,9 @@ final class AccountAssistant implements AiService, RecordingStudyService {
           output,
         );
       } on Object catch (e) {
-        lifecycle(
-          e is BridgeAiError && e.failure == BridgeAiFailure.cancelled
-              ? AiPhase.cancelled
-              : AiPhase.failed,
-        );
-        if (!_closed && output.hasListener) output.addError(_safe(e));
+        lifecycle(assistantFailurePhase(e));
+        if (!_closed && output.hasListener)
+          output.addError(assistantFailure(e));
       } finally {
         lifecycle(AiPhase.completed);
         saved?.dispose();
@@ -733,23 +741,4 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     );
     return output.stream;
   }
-}
-
-AiException _safe(Object error) {
-  if (error is AiException) return error;
-  final failure = error is BridgeAiError ? error.failure : null;
-  return AiException(switch (failure) {
-    BridgeAiFailure.authentication => '模型服务拒绝访问，请检查 API 密钥',
-    BridgeAiFailure.rateLimited => '模型服务已限流或额度不足',
-    BridgeAiFailure.configuration => '请检查服务地址、模型名和接口兼容性',
-    BridgeAiFailure.agendaClarify =>
-      '未执行。请补充标题、日期和时间，或核对要修改的事项。新建时也可以点“从通知导入”，编辑原文后核对草稿。',
-    BridgeAiFailure.agendaNotPending => '这条消息已处理或正在处理，请先核对日程。',
-    BridgeAiFailure.agendaHistory => '无法核对对话授权，未执行日程操作。',
-    BridgeAiFailure.incompleteAgenda => '请一次输入一项，补全日期和起止时间',
-    BridgeAiFailure.invalidResponse => '模型未返回可用内容，请检查模型是否支持所需功能',
-    BridgeAiFailure.history => '本机历史不可用，请重试或使用临时对话',
-    BridgeAiFailure.cancelled => '本次请求已取消',
-    BridgeAiFailure.unavailable || null => '无法连接模型服务，请检查网络和服务地址',
-  }, clarifyAgenda: failure == BridgeAiFailure.agendaClarify);
 }

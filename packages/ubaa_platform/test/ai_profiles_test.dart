@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -47,6 +48,61 @@ void main() {
     store = AiProfileStore(materials, account.id);
   });
   tearDown(() => root.delete(recursive: true));
+
+  test('旧版全部权限不包含自主办理，读取和重排保留配置但不能代为授权', () async {
+    final slot = SecureLocalAccountStore.aiProfilesKey(account.id);
+    final old = jsonEncode([
+      for (final id in ['a', 'b'])
+        {
+          'id': id,
+          'name': '合成服务$id',
+          'model': 'fixture-model',
+          'baseUrl': 'https://example.invalid/v1',
+          'apiKey': 'fixture-$id',
+          'fullAccess': true,
+          if (id == 'a') 'campusAccess': true,
+        },
+    ]);
+    await materials.write(slot, old);
+    final bound = await store.loadBound();
+    expect(bound.profiles.every((e) => !e.fullAccess), isTrue);
+    expect(bound.profiles.first.campusAccess, isTrue);
+    expect(await materials.read(slot), old);
+    await store.select('b');
+    await store.save(_profile(id: 'b', name: '新名称', key: ''));
+    final saved = await AiProfileStore(materials, account.id).load();
+    expect(saved.map((p) => p.id), ['b', 'a']);
+    expect(saved.map((p) => p.apiKey), ['fixture-b', 'fixture-a']);
+    expect(saved.every((p) => !p.fullAccess), isTrue);
+    await store.save(_profile(id: 'b', key: '', fullAccess: true));
+    final again = AiProfileStore(materials, account.id);
+    expect((await again.loadBound()).profiles.map((p) => p.fullAccess), [
+      true,
+      false,
+    ]);
+    await again.save(_profile(id: 'b', key: ''));
+    expect((await store.loadBound()).profiles.first.fullAccess, isFalse);
+  });
+
+  test('模拟中继仅在显式开发入口接受 IPv4 回环原点', () async {
+    const local = 'http://127.0.0.1:3210';
+    if (const bool.fromEnvironment('UBAA_UX_SIM')) {
+      await store.save(_profile(url: local));
+      expect((await store.loadBound()).profiles.single.baseUrl, local);
+    } else {
+      await expectLater(store.save(_profile(url: local)), unavailable);
+    }
+    for (final invalid in [
+      'http://localhost:3210',
+      'http://127.0.0.1:0',
+      '$local/v1',
+      '$local?x',
+      'http://user@127.0.0.1:3210',
+      'http://example.invalid:3210',
+    ]) {
+      await expectLater(store.save(_profile(url: invalid)), unavailable);
+    }
+  });
 
   test('模型请求与读取密钥使用同一代次，重新登录不能给旧助手换绑', () async {
     await store.save(_profile());

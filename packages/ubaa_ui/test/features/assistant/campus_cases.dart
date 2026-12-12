@@ -147,6 +147,12 @@ void _campusTests() {
     await _press(tester, '校园查询');
     expect(find.textContaining('one.example.org'), findsOneWidget);
     expect(find.textContaining('本机日程标题'), findsOneWidget);
+    expect(find.textContaining('查询许可不等于写入授权'), findsOneWidget);
+    expect(find.textContaining('只问建议'), findsOneWidget);
+    expect(find.textContaining('明确委托排期'), findsOneWidget);
+    expect(find.textContaining('逐条确认'), findsOneWidget);
+    expect(find.textContaining('全部权限'), findsOneWidget);
+    expect(find.textContaining('选中建议加入日程后才会写入'), findsNothing);
     await _tapText(tester, '取消');
     expect(service.prompts, isEmpty);
     expect(service.created, isEmpty);

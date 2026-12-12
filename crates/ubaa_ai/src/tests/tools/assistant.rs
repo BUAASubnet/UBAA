@@ -182,19 +182,21 @@ async fn school_policy_requires_a_source_and_never_grants_navigation_tools() {
 #[tokio::test]
 async fn probe_plain_stream_and_notice_extractor_do_not_register_campus_tools() {
     let root = Root::new();
-    let (mut ai, client) = model([answer(), answer()]);
+    let (mut ai, client) = model([answer(), answer(), answer(), answer()]);
     let context = root.context();
     ai.bind_account(context.guard.clone());
     let bound = ai.with_campus(CampusTool::new(context, || panic!(), |_| panic!()));
-    ai.stream_temporary(
-        &TemporaryConversation::default(),
-        "请只回复数字 1。",
-        |_| true,
-    )
-    .await
-    .unwrap();
+    ai.stream_temporary(&TemporaryConversation::default(), "临时提问", |_| true)
+        .await
+        .unwrap();
     bound.stream("单轮", |_| true).await.unwrap();
-    for i in 0..2 {
+    let report = bound.probe().await.unwrap();
+    assert!(!report.tools);
+    assert_eq!(client.requests().len(), 4);
+    let probe = body(&client, 3);
+    assert_eq!(probe["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(probe["tools"][0]["function"]["name"], "sample_sum");
+    for i in 0..3 {
         assert!(body(&client, i).get("tools").is_none());
     }
     let notice = notice_response("2026-12-13 16:00", "2026-12-13 17:00");

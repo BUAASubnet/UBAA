@@ -54,6 +54,9 @@ pub struct StudyRequest {
     /// 仅填写用户明确点名的课程原名，空列表表示综合规划。
     #[serde(default)]
     pub subjects: Vec<String>,
+    /// 仅当本人要求每一科都排到时为真。参考课表和考试不等于全科必排。
+    #[serde(default)]
+    pub all_courses: bool,
     /// 用户本轮明确给出每日窗口时优先遵守，未指定时才应用已获准的个人习惯。
     #[serde(default)]
     pub explicit_window: bool,
@@ -121,6 +124,9 @@ pub struct StudyResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exam_start: Option<String>,
     pub options: Vec<StudyOption>,
+    /// 候选科目数只在本机与实际覆盖数对照，不交给模型。
+    #[serde(skip)]
+    pub course_count: usize,
 }
 
 /// 宿主保留本轮卡片，不从模型、历史文本或回传的日期时间重建计划。
@@ -287,7 +293,7 @@ impl Tool for StudyTool {
     type Output = StudyResult;
     type Error = ToolExecutionError;
     fn description(&self) -> String {
-        "只提供复习建议，不写入日程。按课表、各科考试、待交作业和个人空档综合规划。未点名科目时 subjects 留空。本机自动参考获准的学习偏好与目标，不另行索取记忆；各项科目和具体任务仅在本机卡片展示。仅在要求考前完成时限定到查询范围内下一场考试。incomplete 表示来源不全，no_exam 表示该范围没有下一场考试，no_fit 表示无合适空档，insufficient 表示仅能安排部分次数。conflicts 是已知原有事项重叠区间数，省略表示无法判断。只引用返回的编号和时段，不能声称已添加。".into()
+        "只提供复习建议，不写入日程。按课表、各科考试、待交作业和个人空档综合规划。未点名科目时 subjects 留空。本机自动参考获准的学习偏好与目标，不另行索取记忆；各项科目和具体任务仅在本机卡片展示。仅在要求考前完成时限定到查询范围内下一场考试。incomplete 表示来源不全，no_exam 表示该范围没有下一场考试，no_fit 表示无合适空档，insufficient 表示无法满足次数或指定科目覆盖。conflicts 是已知原有事项重叠区间数，省略表示无法判断。只引用返回的编号和时段，不能声称已添加。".into()
     }
     fn parameters(&self) -> serde_json::Value {
         schemars::schema_for!(StudyRequest).to_value()

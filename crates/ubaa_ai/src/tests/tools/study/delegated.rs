@@ -187,3 +187,66 @@ async fn insufficient_slots_explain_the_result_without_authorizing_a_partial_wri
     assert!(gate.take_plan().is_none());
     assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn only_the_isolated_review_supplies_implicit_preferences_without_expanding_the_order() {
+    let prompt = "请安排两次复习";
+    for changed_count in [false, true] {
+        let mut f = Setup::new(Some(0));
+        f.request.sessions = 2;
+        let mut first = f.request.clone();
+        first.preference = crate::study::Preference::Later;
+        first.start_minute = 420;
+        if changed_count {
+            first.sessions = 1;
+        }
+        let (mut ai, _) = model([
+            propose(&json!({"task":"study","request":first})),
+            checked(
+                &json!({"intent":"schedule","directive":"安排两次复习","request":f.request,"unresolved":[]}),
+            ),
+        ]);
+        ai.bind_account(f.root.context().guard);
+        let gate = Actions::new(String::new(), false, true);
+        ai.with_campus(f.campus)
+            .with_study(f.tool)
+            .with_actions(gate.clone())
+            .stream_temporary(
+                &crate::TemporaryConversation::default(),
+                prompt,
+                |_| panic!(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(gate.take_plan().is_some(), !changed_count);
+        assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[tokio::test]
+async fn duplicate_subjects_cannot_hide_a_changed_course_scope() {
+    let mut f = Setup::new(Some(0));
+    f.request.before_next_exam = false;
+    f.request.subjects = vec!["课程标题".into(), "考试标题".into()];
+    let mut first = f.request.clone();
+    first.subjects[1] = "课程标题".into();
+    let (mut ai, _) = model([
+        propose(&json!({"task":"study","request":first})),
+        checked(
+            &json!({"intent":"schedule","directive":"安排三次复习","request":f.request,"unresolved":[]}),
+        ),
+    ]);
+    ai.bind_account(f.root.context().guard);
+    let gate = Actions::new(String::new(), false, true);
+    ai.with_campus(f.campus)
+        .with_study(f.tool)
+        .with_actions(gate.clone())
+        .stream_temporary(
+            &crate::TemporaryConversation::default(),
+            "请给课程标题和考试标题安排三次复习",
+            |_| panic!(),
+        )
+        .await
+        .unwrap();
+    assert!(gate.study_result().is_none());
+}

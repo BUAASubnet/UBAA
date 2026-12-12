@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'local_accounts.dart' show LocalAccountSnapshot;
+
 /// 一次登录操作使用的账号和密码。
 ///
 /// 该类型只在内存中承载凭据。它不会实现序列化，也不会在
@@ -88,6 +90,10 @@ abstract class CredentialVault {
 
   /// 读取最近一次保存的凭据；没有值时返回 `null`。
   Future<Credential?> load();
+
+  /// 自动恢复只允许读取发起时账号的材料。未实现代次核对的存储不提供密码。
+  Future<Credential?> readForRestore(LocalAccountSnapshot? snapshot) async =>
+      null;
 
   /// 保存凭据。实现必须在落盘或发送给平台前校验 [credential]。
   Future<void> save(Credential credential);
@@ -183,6 +189,9 @@ class MemoryCredentialVault extends CredentialVault {
   Future<Credential?> load() async => _credential?.copyWith();
 
   @override
+  Future<Credential?> readForRestore(LocalAccountSnapshot? snapshot) => read();
+
+  @override
   Future<void> save(Credential credential) async {
     CredentialVault.validate(credential);
     _credential = credential.copyWith();
@@ -226,6 +235,7 @@ abstract interface class PlatformSecureCredentialStore {
 }
 
 abstract interface class CoordinatedCredentialStore {
+  Future<Credential?> readForRestore(LocalAccountSnapshot snapshot);
   Future<void> writeForAccountTransition(
     String namespace,
     Credential credential,
@@ -248,6 +258,18 @@ class PlatformCredentialVault extends CredentialVault {
 
   @override
   bool get isAvailable => _store.isAvailable;
+
+  @override
+  Future<Credential?> readForRestore(LocalAccountSnapshot? snapshot) async {
+    final store = _store;
+    if (snapshot == null ||
+        !isAvailable ||
+        namespace != 'com.buaa.ubaa.credentials.v1' ||
+        store is! CoordinatedCredentialStore) {
+      return null;
+    }
+    return (store as CoordinatedCredentialStore).readForRestore(snapshot);
+  }
 
   @override
   Future<void> saveForAccountTransition(Credential credential) {

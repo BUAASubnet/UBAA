@@ -3,7 +3,7 @@
 use super::AiError;
 use crate::CONTEXT_TURNS;
 use futures_util::FutureExt;
-use rig_core::{conversation::Conversation, message::Message, redact};
+use rig_core::{conversation::Conversation, message::Message};
 use rig_memory::{
     SummaryState, apply_summary, load_async, prepare_compaction_at,
     recent::{LastMessages, Recent, TokenBudget, view},
@@ -83,8 +83,8 @@ pub(super) fn recent(conn: &Connection, id: &str) -> Result<Vec<Message>, AiErro
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?;
             conversation.extend([
-                Message::user(redact::text(&prompt)),
-                Message::assistant(redact::text(&answer)),
+                Message::user(super::input::history_text(&prompt)),
+                Message::assistant(super::input::history_text(&answer)),
             ]);
         }
     }

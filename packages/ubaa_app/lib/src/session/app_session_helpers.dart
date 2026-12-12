@@ -139,23 +139,60 @@ Future<void> bindSessionSharedAccountAndIbuaa({
   }
 }
 
+// 首次准备和恢复后补跑都须核对原代次。过期的句柄必须立即取消。
+Future<SigninScanHandle> _prepareCheckedScan(
+  BridgeSessionClient client,
+  Future<void> Function() check,
+) async {
+  final handle = await client.prepareSigninScan();
+  try {
+    await check();
+    return handle;
+  } on Object {
+    handle.cancel();
+    rethrow;
+  }
+}
+
 /// 准备扫码签到；若冷启后缺少 iBUAA 原生会话，尝试用已保存凭据静默重认证后重试一次。
 Future<SigninScanHandle> prepareSigninScanWithRecovery({
-  required BridgeSessionClient client,
+  required AccountSessionScope scope,
+  required LocalAccountStore? accounts,
   required CredentialVault? vault,
-  required String expectedUsername,
-  required bool autoLoginAllowed,
   required LocalDiagnostics diagnostics,
   required bool Function() isCurrent,
 }) async {
+  final snapshot = scope.sharedSnapshot;
+  final client = scope.client;
+
+  // 原地重认证会复用客户端，另一进程也可能推进同号代次。只在本机校验期间持有材料锁。
+  Future<void> check({bool restoring = false}) async {
+    if (accounts is SecureLocalAccountStore &&
+        (snapshot == null ||
+            !await accounts.validate(
+              snapshot,
+              requireRestore: restoring,
+              authoritative: true,
+            ))) {
+      throw const BackendException(UbaaErrorCode.operationConflict);
+    }
+    if (!isCurrent() ||
+        !identical(scope.sharedSnapshot, snapshot) ||
+        (restoring && !scope.autoLoginAllowed)) {
+      throw const BackendException(UbaaErrorCode.operationConflict);
+    }
+  }
+
   final watch = Stopwatch()..start();
   String? original;
   var operation = DiagnosticOperation.writePrepare;
   try {
     try {
-      return await client.prepareSigninScan();
+      await check();
+      return await _prepareCheckedScan(client, check);
     } on BackendException catch (error, stack) {
-      if (!isCurrent()) rethrow;
+      if (error.code == UbaaErrorCode.operationConflict) rethrow;
+      await check();
       original = diagnostics
           .capture(
             operation,
@@ -166,33 +203,35 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
           )
           .issueId;
       if (!(error.diagnostic?.isIbuaaNativeSessionUnavailable ?? false) ||
-          !autoLoginAllowed ||
+          !scope.autoLoginAllowed ||
           vault == null ||
           !vault.isAvailable) {
         throw error.withIssueId(original);
       }
       operation = DiagnosticOperation.reauthentication;
       watch.reset();
-      final saved = await vault.read();
-      if (!isCurrent() ||
-          saved == null ||
+      final saved = await vault.readForRestore(snapshot);
+      await check(restoring: true);
+      if (saved == null ||
           !saved.autoLogin ||
           saved.password.isEmpty ||
           saved.username.trim().toLowerCase() !=
-              expectedUsername.trim().toLowerCase()) {
+              scope.account.username.trim().toLowerCase()) {
         throw error.withIssueId(original);
       }
       await client.reauthenticateIbuaa(saved.username, saved.password);
-      if (!isCurrent()) {
-        throw const BackendException(UbaaErrorCode.operationConflict);
-      }
+      await check(restoring: true);
       operation = DiagnosticOperation.writePrepare;
-      return await client.prepareSigninScan();
+      return await _prepareCheckedScan(client, check);
     }
   } on Object catch (error, stack) {
-    if (!isCurrent() || error is BackendException && error.issueId != null) {
+    if (error is BackendException &&
+        (error.code == UbaaErrorCode.operationConflict ||
+            error.issueId != null)) {
       rethrow;
     }
+    // 恢复或补跑失败的迟到错误也不能写入下一代的诊断。
+    await check();
     final issue = diagnostics.capture(
       operation,
       error,
@@ -222,7 +261,7 @@ Future<void> replyL0bCredentialRequest({
     return;
   }
   try {
-    final saved = await vault.read();
+    final saved = await vault.readForRestore(snapshot);
     if (!isCurrent()) return;
     if (saved == null ||
         !saved.isUsable ||

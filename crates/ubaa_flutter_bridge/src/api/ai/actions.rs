@@ -537,24 +537,39 @@ impl BridgeAiTurn {
             next.question = Some(question.into());
             return Ok(next);
         }
-        if !matches!(result, Err(ToolError::NotRequested)) {
-            next.receipt = outcome(result)?;
-            return Ok(next);
-        }
-        match task {
-            None => (),
-            Some(Task::Business { operation })
+        let question = match (task, result) {
+            (None, Err(ToolError::NotRequested)) => return Ok(next),
+            (Some(Task::Business { operation }), Err(ToolError::NotRequested))
                 if matches!(input.mode, BridgeAiActionMode::BusinessEnabled) =>
             {
                 next.business = Some((*operation).into());
+                return Ok(next);
             }
-            Some(Task::Study { .. }) => {
-                next.question = Some(study_question(&pending.gate).into());
+            (Some(Task::Study { .. }), Err(ToolError::NotRequested)) => {
+                study_question(&pending.gate)
             }
-            Some(_) => {
-                next.question = Some("未执行。请明确本轮要处理的一项任务和目标。".into());
+            (Some(Task::Agenda { .. }), Err(ToolError::Clarify)) => {
+                "未执行。请补充日期和时间，或核对要修改的原事项。"
             }
+            (Some(Task::Study { .. }), Err(ToolError::Clarify)) => {
+                "本轮安排发生变化，未写入。请重新核对复习时段。"
+            }
+            (Some(_), Err(ToolError::NotRequested)) => "未执行。请明确本轮要处理的一项任务和目标。",
+            (_, result) => {
+                next.receipt = outcome(result)?;
+                return Ok(next);
+            }
+        };
+        if *self.cancelled.borrow() {
+            return Err(AiError::Cancelled.into());
         }
+        session
+            .chat
+            .record_question(&pending.gate, input.number, &input.prompt, question)
+            .map_err(|_| BridgeAiError {
+                failure: BridgeAiFailure::AgendaHistory,
+            })?;
+        next.question = Some(question.into());
         Ok(next)
     }
 }
@@ -566,7 +581,7 @@ fn study_question(gate: &Actions) -> &'static str {
         Some(StudyState::NoFit) => "这段时间没有合适的空档，未写入。要换一个时段或改到下周吗？",
         Some(StudyState::Incomplete) => "课表、考试或个人日程不完整，暂时不能核实空档，未写入。",
         Some(StudyState::Insufficient) => {
-            "当前时段不足以排完整份计划，未写入。要缩短每次时长或调整范围吗？"
+            "当前空档无法满足全部次数或指定科目，未写入。要调整时长或科目范围吗？"
         }
         Some(StudyState::NoExam) => "指定时段没有查到下一场考试，未写入。请补充截止日期。",
         _ => "未能核实本轮排期委托或范围，未写入。请说明想实际安排的时间范围。",

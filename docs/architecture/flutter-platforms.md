@@ -105,8 +105,22 @@ Linux 安全存储的依赖：
 - 修改 iOS 启动画面时，参见[启动图资源说明](../../apps/ubaa_flutter/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md)。
 - 两个平台的 `main.dart` 只保留锁定 SDK/FRB 初始化、平台能力工厂和 `runApp` 注入；共享 `ubaa_host` 负责 `AppSession` / `ResourceStore` 生命周期与回调接线。
 - 生产默认通过 `LiveBridgeAdapter` 打开单槽 `BridgeClient`（初始化失败时回落到受限/不可用状态提示）；Demo 或合成适配器只用于显式注入的测试或预览。
-- 不可逆写操作在 UI 层经 `uiConfirmIrreversible` 与局部防重入保护后直调 `AppSession` 写方法，经 Bridge 调用 Core `CommandExecutor` 单阶段执行；平台位置或照片获取期间发生会话失效或页面销毁时，中止后续提交。
+- 业务页确认或助手核实本轮写入授权后，各入口防重入并调用 `AppSession` 写方法，经 Bridge 调用 Core `CommandExecutor` 单阶段执行；平台位置或照片获取期间发生会话失效或页面销毁时，中止后续提交。
 - 取消类写入口：Bridge 适配层可以把图书馆状态名和研讨室订单/审核状态投影为展示字段，但共享 UI 只依据 Core 派生的 typed `cancelEligibility/cancelTarget` 开放入口，不按展示状态、中文文案或时间截止规则自行判断。缺失、格式未知或目标不一致时入口默认关闭；Core `CommandExecutor` 负责最终资格、时区、会话和上游错误判定，发后不自动重试或跨路线切换。
+
+### 助手的系统能力
+
+| 平台 | PPT 页内文字 | 每日目标提醒 | 课堂签到二维码 | 桌面 CLI 与 MCP |
+|---|---|---|---|---|
+| iOS | Vision 本机识别 | 系统本地通知 | 相机或相册 | 无 |
+| macOS | Vision 本机识别 | 系统本地通知 | 选择图片文件 | 有 |
+| Android | 确认后发送单页图片 | 仅应用前台 | 相机或相册 | 无 |
+| Windows、Linux | 确认后发送单页图片 | 仅应用前台 | 选择图片文件 | 有 |
+| HarmonyOS | 确认后发送单页图片 | 仅应用前台 | 系统扫码界面 | 无 |
+
+- 回放页复用原图下载。Apple 平台通过 `classroom-ocr` 通道调用 Vision，失败不自动改用网络。其他平台须有可用原图和支持图像输入的服务，逐页展示图片和接收方；整节只有一页时禁用外发。文字只在当前回放有效。
+- `study-reminders` 通道在 iOS 和 macOS 使用 `UNUserNotificationCenter`，每天一个汇总通知，不给系统传目标正文。点击后核对当前账号的随机标识。其他平台仅在约定时间起的 15 分钟内于前台提示，同日不重复。
+- `createDefaultPlatformCapabilities` 默认使用 `UnavailableLocationProvider`。博雅上下课若要求坐标，拿不到有效位置就不能提交。不能根据扫码、相册或权限接口推断设备可定位。
 
 ## 5. 常用构建命令
 

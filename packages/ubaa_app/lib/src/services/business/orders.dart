@@ -81,6 +81,13 @@ extension BusinessOrders on BusinessJob {
               p.endTime,
             ]),
             (_, _) => submit(() => writes.libbookCancelBooking(action)),
+            facts: {
+              TargetField.number: p.id,
+              TargetField.name: p.name,
+              TargetField.library: p.name,
+              TargetField.area: p.areaName,
+              TargetField.seat: p.seatNumber,
+            },
             verify: () => bookingStatus(p.id, number),
           ),
         );
@@ -99,6 +106,7 @@ extension BusinessOrders on BusinessJob {
               () => writes.hangzhouCgyyCancelOrder(action, reason: reason!),
             ),
             reason: true,
+            facts: _orderFacts(p),
             verify: () => venueStatus(true, action.orderId, number),
           ),
         );
@@ -119,6 +127,7 @@ extension BusinessOrders on BusinessJob {
             ),
             label,
             (_, _) => submit(() => writes.cgyyCancelOrder(action)),
+            facts: _orderFacts(p),
             verify: () => venueStatus(false, action.orderId, number),
           ),
         );
@@ -187,9 +196,28 @@ extension BusinessOrders on BusinessJob {
               report(UbaaErrorMapper.fromCode(UbaaErrorCode.updateRequired));
             return batch.items.single.message;
           },
+          facts: {
+            TargetField.name: row.title,
+            TargetField.teacher: row.subtitle,
+            if (row.presentation case EvaluationCoursePresentation(
+              :final courseId,
+            ))
+              TargetField.number: courseId,
+          },
         ),
       );
     }
     return result;
   }
 }
+
+AiBusinessFacts _orderFacts(FeaturePresentation? row) =>
+    row is CgyyOrderPresentation
+    ? {
+        TargetField.number: row.id.toString(),
+        TargetField.name: row.siteName,
+        TargetField.venue: row.venueName,
+        TargetField.space: row.venueSpaceName,
+        TargetField.campus: row.campusName,
+      }
+    : const {};

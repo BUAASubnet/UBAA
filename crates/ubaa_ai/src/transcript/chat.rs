@@ -13,7 +13,7 @@ pub struct RecordingReply {
 }
 
 impl TranscriptTask {
-    fn prompt(&self) -> Result<String, AiError> {
+    fn prompt(&self, recording: &Recording) -> Result<String, AiError> {
         let (instruction, text) = match self {
             Self::Question(text) => ("回答本节问题", text),
             Self::Review(Some(text)) => ("复习这个主题，按原词查询", text),
@@ -22,7 +22,7 @@ impl TranscriptTask {
         };
         let text = text.trim();
         if text.is_empty()
-            || text.contains("://")
+            || super::private_question(text, recording)
             || text.chars().count() > 500
             || (matches!(self, Self::Review(_)) && text.chars().count() > 80)
         {
@@ -81,10 +81,7 @@ impl Assistant {
         task: TranscriptTask,
     ) -> Result<RecordingReply, AiError> {
         self.check_account()?;
-        let prompt = task.prompt()?;
-        if super::private(&prompt, &recording) {
-            return Err(AiError::Configuration);
-        }
+        let prompt = task.prompt(&recording)?;
         let scope = TranscriptScope {
             account: Arc::new(self.account.clone().ok_or(AiError::Cancelled)?),
             recording,

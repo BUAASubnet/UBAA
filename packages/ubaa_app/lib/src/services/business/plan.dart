@@ -11,8 +11,40 @@ bool coversBusinessLimits(String prompt, BridgeAiBusinessDecision decision) {
     plan.destination,
     plan.newName,
   };
-  for (final m in RegExp(r'《([^》]+)》|「([^」]+)」|“([^”]+)”').allMatches(prompt)) {
-    if (!names.contains(m[1] ?? m[2] ?? m[3])) return false;
+  final fields = decision.fields;
+  if (fields != null && fields.length != plan.terms.length) return false;
+  final quoted = RegExp(
+    r'《([^》]+)》|「([^」]+)」|“([^”]+)”|『([^』]+)』|"([^"]+)"|‘([^’]+)’',
+  );
+  for (final m in quoted.allMatches(prompt)) {
+    final name = m[0]!.substring(1, m[0]!.length - 1);
+    if (!names.contains(name)) return false;
+    final index = plan.terms.indexOf(name);
+    if (index >= 0 && fields?[index] == 'topic') return false;
+    if (m[1] != null &&
+        (index < 0 ||
+            fields != null &&
+                !const {'name', 'course'}.contains(fields[index])))
+      return false;
+  }
+  // 比对原文的完整数字段，不能把 101 截成 01，也不能让日期中的 01 充当座号。
+  final numbers = RegExp(r'[0-9]+');
+  final supplied = [...names.whereType<String>(), ?plan.day, ?plan.period];
+  final represented = supplied
+      .expand(numbers.allMatches)
+      .map((m) => m[0])
+      .toList();
+  for (final match in numbers.allMatches(prompt)) {
+    if (!represented.remove(match[0])) return false;
+  }
+  if (fields != null) {
+    for (final (i, field) in fields.indexed) {
+      if (field == 'topic' &&
+          (!decision.allowChoice ||
+              plan.operation != BridgeAiBusiness.bykcSelect ||
+              numbers.hasMatch(plan.terms[i])))
+        return false;
+    }
   }
   final dates = RegExp(
     r'今天|明天|后天|[本这下]周[一二三四五六日天]|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}|\d{1,2}月\d{1,2}日?',

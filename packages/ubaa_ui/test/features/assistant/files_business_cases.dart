@@ -37,6 +37,7 @@ Future<void> _propose(
   _FileProposal service,
   AiFileAccess access, {
   bool temporary = false,
+  String? prompt,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -48,13 +49,180 @@ Future<void> _propose(
   if (temporary) await _tap(tester, '临时对话');
   await tester.tap(find.byTooltip('办理业务'));
   await tester.pumpAndSettle();
-  await tester.enterText(find.byType(TextField), '请${service.kind.label}');
+  await tester.enterText(
+    find.byType(TextField),
+    prompt ?? '请${service.kind.label}',
+  );
   await tester.pump();
   await tester.tap(find.byTooltip('发送'));
   await tester.pumpAndSettle();
 }
 
+class _Trash extends _Drive {
+  _Trash(this.rows);
+  final List<List<String>> rows;
+  int calls = 0;
+  @override
+  Future<BhpanPage> read(BhpanRead query) async {
+    expect(query.view, BhpanReadView.recycle);
+    final names = rows[calls < rows.length ? calls : rows.length - 1];
+    calls++;
+    return BhpanPage(
+      items: [
+        for (final (index, name) in names.indexed)
+          BhpanItem(
+            handle: '合成$index',
+            name: name,
+            kind: BhpanItemKind.file,
+            scope: BhpanScope.recycle,
+          ),
+      ],
+      range: BhpanListRange.unknown,
+      route: ConnectionMode.direct,
+      fetchedAt: DateTime(2026),
+    );
+  }
+}
+
+class _SeatMemory implements AiMemoryService {
+  int reads = 0;
+  @override
+  Future<AiMemorySnapshot> read() async {
+    reads++;
+    return (
+      enabled: true,
+      items: [
+        AiMemory(
+          id: '1',
+          kind: AiMemoryKind.preference,
+          topic: '选座',
+          text: '靠窗',
+          updatedAt: DateTime(2026),
+          inferred: false,
+        ),
+      ],
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation call) => fail('不能修改个人记忆');
+}
+
+class _SeatProposal extends _FileProposal {
+  _SeatProposal() : super(AiFileKind.spocSubmit);
+  @override
+  final _SeatMemory memories = _SeatMemory();
+  int? score;
+  @override
+  Stream<String> chat(
+    String prompt, {
+    required AiModelProfile expectedProfile,
+    String? conversationId,
+    int? authorizedRevision,
+    AiTurnTools? tools,
+  }) async* {
+    final rank = await tools!.business!.seatRank?.call();
+    score = rank?.call({AiBusinessField.name: '靠窗'});
+    yield '已结束';
+  }
+}
+
 void _businessCases() {
+  for (final temporary in [true, false]) {
+    testWidgets('选座偏好只在本机排序，临时会话不读记忆：$temporary', (tester) async {
+      final service = _SeatProposal()..full = true;
+      await _propose(
+        tester,
+        service,
+        AiFileAccess(isCurrent: () => true),
+        prompt: '帮我挑个座位并预约',
+        temporary: temporary,
+      );
+      expect(service.memories.reads, temporary ? 0 : 1);
+      expect(service.score, temporary ? null : 1);
+      expect(find.textContaining('靠窗'), findsNothing);
+    });
+  }
+  for (final (reason, rows, expected) in [
+    (
+      '唯一子串',
+      [
+        ['实验报告备份'],
+      ],
+      <String>[],
+    ),
+    (
+      '精确与子串共存',
+      [
+        ['实验报告备份', '实验报告'],
+      ],
+      ['合成1'],
+    ),
+    (
+      '重核时出现同名',
+      [
+        ['实验报告'],
+        ['实验报告', '实验报告'],
+      ],
+      <String>[],
+    ),
+    (
+      '唯一精确',
+      [
+        ['实验报告'],
+      ],
+      ['合成0'],
+    ),
+  ]) {
+    testWidgets('全权永久删除严格核对回收站文件：$reason', (tester) async {
+      final service = _FileProposal(AiFileKind.bhpanDeleteForever)
+        ..full = true
+        ..criteria = const AiBusinessCriteria(terms: ['实验报告']);
+      final targets = <String?>[];
+      await _propose(
+        tester,
+        service,
+        AiFileAccess(
+          isCurrent: () => true,
+          files: ShellFileInputs(bhpanService: _Trash(rows)),
+          write: (m) async {
+            targets.add(m.target);
+            return const ActionResult(
+              operation: WriteOperation.bhpan,
+              success: true,
+              message: '',
+              bhpanReceipt: BhpanReceipt(),
+            );
+          },
+        ),
+        prompt: '永久删除「实验报告」',
+      );
+      expect(targets, expected);
+    });
+  }
+  testWidgets('作业课程名不能替代作业标题，也不应触发选文件', (tester) async {
+    final service = _FileProposal(AiFileKind.spocSubmit)
+      ..full = true
+      ..criteria = const AiBusinessCriteria(terms: ['课程']);
+    var picked = 0;
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        readAssignments: (id) async => _assignment(id),
+        assignments: AssignmentDetailAccess(
+          pickFile: () async {
+            picked++;
+            return null;
+          },
+          submit: (_, _, _) async => fail('目标错误'),
+        ),
+      ),
+      prompt: '提交名为「课程」的作业',
+    );
+    expect(picked, 0);
+  });
   testWidgets('全权明确作业只接力文件，重读后自动提交一笔', (tester) async {
     final service = _FileProposal(AiFileKind.spocSubmit)
       ..full = true

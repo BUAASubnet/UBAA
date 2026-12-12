@@ -15,12 +15,6 @@ AiBusinessInteraction? businessRequest(
   String? conversationId,
   int? authorizedRevision,
 ) {
-  if (RegExp(
-    r'(?:api[ _-]?key|密钥|凭据|口令|密码|验证码|password|token|pwd)\s*[:：=]\s*\S+|\bsk-[a-z0-9_-]{16,}',
-    caseSensitive: false,
-  ).hasMatch(prompt)) {
-    throw const AiException('请删除消息中的凭据。密钥和密码只能在本机设置页填写。');
-  }
   final interaction = tools?.business;
   if (tools == null || interaction == null) return null;
   if (conversationId != null ||

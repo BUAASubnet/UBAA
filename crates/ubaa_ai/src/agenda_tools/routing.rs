@@ -106,7 +106,7 @@ impl Actions {
             return Err(AiError::Cancelled);
         }
         if self.agenda() {
-            preamble.push_str("用户明确要创建、改期、取消本机事项，或在补充上一项时，单独调用 propose_task 的 agenda。不要要求用户改写句式或打开菜单。仅为复习提供建议时查询校园数据。不要直接声称操作成功。");
+            preamble.push_str("用户明确要创建、改期、取消本机事项，或在补充上一项时，单独调用 propose_task 的 agenda。若有刚才已核实的事项，用户指代它改期或取消时直接提议 agenda，不能因省略标题、日期或原定时间而改为 clarify。不要要求用户改写句式或打开菜单。仅为复习提供建议时查询校园数据。不要直接声称操作成功。");
         }
         if self.campus {
             preamble.push_str("查询校园信息或需要依据课表、考试规划复习时，先用 propose_task 的 campus 请求本轮许可，不用 agenda 代替规划。");
@@ -117,7 +117,7 @@ impl Actions {
         }
         if study && self.mode != Mode::ReadOnly {
             preamble.push_str(
-                "实际排期委托应首先单独提议 propose_task 的 study，由本机规划并按权限办理，不先查询，不用 agenda 或建议工具。只要方案时用 suggest_study_plan。",
+                "要求你按真实课表替本人决定具体复习时间，即使称为计划且没提日历，也属于实际排期委托，应首先单独提议 propose_task 的 study，由本机规划并按权限办理，不先查询，不用 agenda 或建议工具。只要方案时用 suggest_study_plan。",
             );
             preamble.push_str(&super::delegation::instructions());
         }

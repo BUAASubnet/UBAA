@@ -74,10 +74,33 @@ enum AiFileKind {
   final String label;
 }
 
+/// 区分业务对象本身、编号与附加条件。展示拼接文本不得作为匹配依据。
+enum AiBusinessField {
+  name,
+  number,
+  course,
+  author,
+  teacher,
+  category,
+  campus,
+  library,
+  floor,
+  area,
+  venue,
+  space,
+  seat,
+  location,
+  topic,
+}
+
+typedef AiBusinessFacts = Map<AiBusinessField, String?>;
+typedef AiSeatRank = int Function(AiBusinessFacts facts);
+
 /// 仅包含经过本轮原话核验的限制。文件句柄和实际写入对象由在线业务列表提供。
 final class AiBusinessCriteria {
   const AiBusinessCriteria({
     this.terms = const [],
+    this.fields = const [],
     this.exclude = const [],
     this.day,
     this.period,
@@ -86,10 +109,35 @@ final class AiBusinessCriteria {
     this.newName,
   });
   final List<String> terms, exclude;
+  final List<AiBusinessField> fields;
   final String? day, period, folder, destination, newName;
 
-  bool matches(String text) =>
-      terms.every(text.contains) && !exclude.any(text.contains);
+  bool matches(
+    AiBusinessFacts facts, {
+    bool partial = false,
+    bool delegated = false,
+  }) {
+    if (fields.isNotEmpty && fields.length != terms.length) return false;
+    final values = facts.values.whereType<String>();
+    if (exclude.any((v) => values.any((text) => text.contains(v))))
+      return false;
+    for (final (i, term) in terms.indexed) {
+      final field = fields.isEmpty ? AiBusinessField.name : fields[i];
+      if (term.trim().isEmpty) return false;
+      if (field == AiBusinessField.topic) {
+        if (!delegated ||
+            ![
+              facts[AiBusinessField.name],
+              facts[AiBusinessField.category],
+            ].whereType<String>().any((s) => s.contains(term)))
+          return false;
+      } else if ((!partial || facts.containsKey(field)) &&
+          facts[field] != term) {
+        return false;
+      }
+    }
+    return true;
+  }
 }
 
 typedef AiBusinessFiles =
@@ -105,6 +153,7 @@ final class AiBusinessInteraction {
     required this.confirm,
     this.dismiss,
     this.location,
+    this.seatRank,
     this.reason,
     this.scan,
     this.files,
@@ -116,6 +165,7 @@ final class AiBusinessInteraction {
   final Future<bool> Function(String operation, String target) confirm;
   final void Function()? dismiss;
   final Future<AiBusinessLocation?> Function()? location;
+  final Future<AiSeatRank?> Function()? seatRank;
   final Future<String?> Function()? reason;
   final AiBusinessScan? scan;
   final AiBusinessFiles? files;

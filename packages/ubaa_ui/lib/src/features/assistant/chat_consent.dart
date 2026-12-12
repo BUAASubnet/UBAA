@@ -46,7 +46,7 @@ Future<int?> confirmHistoryRecipient(
                     const Text('无法读取历史消息，请取消后重试。')
                   else if (snapshot.data?.messages case final items?) ...[
                     Text(
-                      '将发送本次提问和此对话最近最多 10 轮完整问答（本次共 ${items.length ~/ 2} 轮）。不会发送其他对话。',
+                      '将发送本次提问和此对话最近最多 10 轮问答（本次共 ${items.length ~/ 2} 轮）。内容过长时，较早问答只发送本机摘录。下方可查看摘录前的原文，不会发送其他对话。',
                     ),
                     const Text('同意后，此服务将成为本对话的接收方。换回原服务时需要再次确认。'),
                     TextButton(

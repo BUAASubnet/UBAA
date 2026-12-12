@@ -26,12 +26,20 @@ const _second = AiModelProfile(
 
 class _Service implements AiService {
   @override
+  bool sensitiveInput(String text) => text.contains('演示凭据值');
+  @override
   final _Sync sync = _Sync();
   @override
   final _Memories memories = _Memories();
   final items = <AiModelProfile>[];
   final saves = <(AiModelProfile, String?)>[];
   final tests = <(AiModelProfile, String?)>[];
+  AiCapabilities result = (
+    streaming: true,
+    tools: true,
+    streamIssue: null,
+    toolIssue: null,
+  );
   final selections = <String>[];
   final deletions = <String>[];
   Object? loadError, testError, saveError;
@@ -52,10 +60,11 @@ class _Service implements AiService {
   }
 
   @override
-  Future<void> test(AiModelProfile profile, String? apiKey) async {
+  Future<AiCapabilities> test(AiModelProfile profile, String? apiKey) async {
     tests.add((profile, apiKey));
     if (testError case final error?) throw error;
     await pending?.future;
+    return result;
   }
 
   @override
@@ -198,6 +207,8 @@ void _serviceListTests() {
     await _tap(tester, find.text('测试连接'));
     expect(service.tests.single.$2, '合成输入');
     expect(find.text('连接成功'), findsOneWidget);
+    expect(find.textContaining('已收到多段文本'), findsOneWidget);
+    expect(find.textContaining('已执行本机测试工具'), findsOneWidget);
     await _tap(tester, find.text('保存'));
     expect(find.textContaining('所需的上下文'), findsOneWidget);
     expect(
@@ -357,23 +368,93 @@ void _permissionTests() {
     final service = _Service()..items.add(_second);
     await _mount(tester, service);
     await _tap(tester, find.byTooltip('编辑服务'));
+    await _scrollEditor(tester, find.text('全部权限'), 240);
     await _tap(tester, find.text('全部权限'));
     await _tap(tester, find.text('保存'));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 560);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpAndSettle();
     final dialog = find.byType(AlertDialog);
-    for (final phrase in ['明确', '自动执行', '持续有效', '撤销']) {
+    for (final phrase in [
+      '明确委托',
+      '自主选择目标',
+      '自动执行',
+      '选择文件后',
+      '提交作业',
+      '永久删除',
+      '无法恢复',
+      '扫码',
+      '有歧义',
+      '从通知导入',
+      '持续有效',
+      '撤销',
+      '校园查询',
+      'two.example.org',
+    ]) {
       expect(
         find.descendant(of: dialog, matching: find.textContaining(phrase)),
         findsOneWidget,
       );
     }
+    final scroll = find.descendant(
+      of: dialog,
+      matching: find.byType(Scrollable),
+    );
+    expect(scroll, findsOneWidget);
+    final position = tester.state<ScrollableState>(scroll).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    await tester.drag(scroll, const Offset(0, -540));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
     expect(service.saves, isEmpty);
-    await _tap(tester, find.text('同意并保存'));
+    expect(find.textContaining('重要操作仍需确认'), findsNothing);
+    expect(find.textContaining('办理学校业务仍需选择目标'), findsNothing);
+    await _tap(tester, find.text('取消'));
+    expect(service.saves, isEmpty);
+    await _tap(tester, find.text('保存'));
+    await _tap(tester, find.text('开启全部权限并保存'));
     expect(service.saves.single.$1.fullAccess, isTrue);
     expect(service.tests, isEmpty);
   });
 }
 
 void _connectionTests() {
+  testWidgets('文本可用而工具不兼容时，分项提示并允许重测和保存', (tester) async {
+    final service = _Service()
+      ..items.add(_second)
+      ..result = (
+        streaming: false,
+        tools: false,
+        streamIssue: null,
+        toolIssue: '请切换支持工具调用的模型',
+      );
+    await _mount(tester, service);
+    await _tap(tester, find.byTooltip('编辑服务'));
+    await _tap(tester, find.text('测试连接'));
+    expect(find.textContaining('文本回答可用'), findsOneWidget);
+    expect(find.textContaining('仅收到一段'), findsOneWidget);
+    expect(find.textContaining('请切换支持工具调用的模型'), findsOneWidget);
+    expect(service.saves, isEmpty);
+    await _tap(tester, find.text('重新测试'));
+    expect(service.tests, hasLength(2));
+    await _fill(tester, '模型名称', '新模型');
+    expect(find.textContaining('文本回答可用'), findsNothing);
+    await _tap(tester, find.text('保存'));
+    expect(service.saves, hasLength(1));
+  });
+  testWidgets('检测前拦截模型名和服务名中的密钥，不能保存或反射原文', (tester) async {
+    final service = _Service()..items.add(_second);
+    await _mount(tester, service);
+    await _tap(tester, find.byTooltip('编辑服务'));
+    await _fill(tester, '模型名称', '演示凭据值');
+    await _tap(tester, find.text('测试连接'));
+    expect(service.tests, isEmpty);
+    expect(find.textContaining('凭据'), findsWidgets);
+    await _tap(tester, find.text('保存'));
+    expect(service.saves, isEmpty);
+  });
   testWidgets('地址必须使用 HTTPS，不能夹带账号或查询参数', (tester) async {
     final service = _Service()..items.add(_first);
     await _mount(tester, service);

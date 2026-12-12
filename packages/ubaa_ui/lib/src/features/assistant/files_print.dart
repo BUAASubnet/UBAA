@@ -42,6 +42,9 @@ extension _PrintTasks on _FilesState {
       if (!mounted || !_printCurrent()) throw _changed;
       if (sources.isEmpty) return _result(_cancelled);
       if (sources.length > 20) throw const AiException('一次最多上传 20 份文档。');
+      for (final source in sources) {
+        _matchName(source.name);
+      }
       final options = _autonomous
           ? const PrintOptions(
               color: false,
@@ -89,6 +92,8 @@ extension _PrintTasks on _FilesState {
         (e) => !e.expired && (!preview || scans || (e.first.pages ?? 0) > 0),
       ),
       (e) => e.name,
+      facts: _printFacts,
+      requireSelection: _criteria?.terms.isEmpty == true,
       detail: (e) {
         final doc = e.files.first;
         return [
@@ -128,12 +133,19 @@ extension _PrintTasks on _FilesState {
       );
       if (_criteria != null) {
         await _check();
-        final latest = printDocumentEntries(
-          await _printer.documents(scans: scans),
-          scans: scans,
-        ).where((e) => e.id == entry.id && !e.expired);
+        final latest =
+            printDocumentEntries(
+              await _printer.documents(scans: scans),
+              scans: scans,
+            ).where(
+              (e) =>
+                  !e.expired &&
+                  (!_manualTarget || e.id == entry.id) &&
+                  _criteria!.matches(_printFacts(e)),
+            );
         if (latest.length != 1 ||
             latest.single.name != entry.name ||
+            latest.single.id != entry.id ||
             !listEquals(ids, latest.single.files.map((e) => e.id).toList()))
           throw const AiException('文档已变化，未删除。');
       }
@@ -164,3 +176,8 @@ extension _PrintTasks on _FilesState {
     }
   }
 }
+
+AiBusinessFacts _printFacts(PrintDocumentEntry entry) => {
+  _Field.name: entry.name,
+  if (!entry.merged) _Field.number: entry.id,
+};

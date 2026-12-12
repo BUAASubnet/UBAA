@@ -9,6 +9,7 @@ extension on BusinessJob {
         sites,
       ).where((p) => p.id > 0).toList(),
       (p) => businessLabel([p.campusName, p.venueName, p.siteName]),
+      facts: siteFacts,
     );
     for (final site in options) {
       final result = await _site(site, hz, sites.resolvedRoute!);
@@ -53,7 +54,7 @@ extension on BusinessJob {
           .where(
             (s) =>
                 inTime(day: date, start: s.start, end: s.end) &&
-                criteria.matches(s.label),
+                (criteria.matches(s.facts, delegated: allowChoice)),
           )
           .toList();
       if (slots.isEmpty && allowChoice) continue;
@@ -127,6 +128,15 @@ extension on BusinessJob {
     final a = selected.action;
     if (actions.length != 1 || !identical(actions.single, a))
       return businessChanged;
+    final sites = await read(CgyySitesKey(hangzhou: key.hangzhou));
+    final now = presentations<CgyySitePresentation>(
+      sites,
+    ).where((v) => v.id == site.id).singleOrNull;
+    if (sites.resolvedRoute != before.resolvedRoute ||
+        now == null ||
+        (now.siteName, now.venueName, now.campusName) !=
+            (site.siteName, site.venueName, site.campusName))
+      return businessChanged;
     final fresh = await read(key);
     final match = venueSlots(fresh, site, key.date).where(
       (s) => s.action.sameReservationTarget(a) && s.action.timeId == a.timeId,
@@ -136,7 +146,8 @@ extension on BusinessJob {
         match.single.action.timeOrdinal != a.timeOrdinal ||
         match.single.start != selected.start ||
         match.single.end != selected.end ||
-        match.single.label != selected.label)
+        match.single.label != selected.label ||
+        !(criteria.matches(match.single.facts, delegated: allowChoice)))
       return businessChanged;
     return commit(
       () => submit(send),

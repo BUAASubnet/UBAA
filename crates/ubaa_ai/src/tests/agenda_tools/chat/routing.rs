@@ -255,3 +255,94 @@ async fn manual_import_only_extracts_one_draft_and_still_requires_confirmation()
     assert!(!payload.contains("propose_task"));
     assert!(!payload.contains("personal_memory"));
 }
+
+#[tokio::test]
+async fn a_recent_receipt_survives_optional_differences_but_not_a_changed_target_or_offset() {
+    let mut create = proposal();
+    create["title"] = json!("复习");
+    let mut first = review_move();
+    first["kind"] = json!("event");
+    let mut last = cancel();
+    last["kind"] = json!("event");
+    let (_root, host, _, chat, ai) = chat(&[create.clone(), moved(), last]);
+    let mut id = None;
+    for (n, text, plan) in [
+        (1, "明天 16-17 在教室复习，加入日程", create),
+        (2, "刚排的复习往后挪六十分钟。", first),
+        (3, "请删掉刚加的那条日程。", cancel()),
+    ] {
+        let report = chat
+            .handle(binding(&ai), n, Full, user(text, plan), now())
+            .await
+            .unwrap();
+        assert_eq!(report.status, Status::Applied);
+        assert_eq!(
+            id.get_or_insert(report.item_id.unwrap()),
+            &report.item_id.unwrap()
+        );
+    }
+    assert!(host.items.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn scope_and_time_changes_between_proposal_and_verification_still_fail_closed() {
+    for (key, value) in [
+        ("title", json!("另一项")),
+        ("minutes", json!(90)),
+        ("recent", json!(false)),
+        ("operation", json!("cancel")),
+    ] {
+        let mut first = moved();
+        first[key] = value;
+        let (_root, host, _, chat, ai) = chat(&[proposal(), moved()]);
+        chat.handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
+            .await
+            .unwrap();
+        assert_eq!(
+            chat.handle(binding(&ai), 2, Full, user(MOVE, first), now())
+                .await,
+            Err(ToolError::Clarify)
+        );
+        assert_eq!(host.writes.lock().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_question_without_a_write_is_saved_once_and_does_not_grant_a_target() {
+    let (root, host, _) = fixture();
+    let (ai, _) = model(&root, vec![propose(&[json!({"task":"clarify"})])]);
+    let db = crate::History::open(&root, binding(&ai).alias).unwrap();
+    let id = db.create("service-a", "提问").unwrap();
+    let chat = AgendaChat::with_destination(
+        binding(&ai),
+        host.clone(),
+        AgendaDestination::Opened {
+            history: &db,
+            id: &id,
+        },
+    )
+    .unwrap();
+    let gate = Actions::new(chat.context().unwrap(), false, false);
+    let prompt = "这段时间能排下吗？";
+    ai.with_actions(gate.clone())
+        .stream_with_history(&db, "service-a", &id, prompt, |_| panic!())
+        .await
+        .unwrap();
+    assert_eq!(
+        chat.handle(binding(&ai), 1, Full, ChatInput::Reference, now())
+            .await,
+        Err(ToolError::NotRequested)
+    );
+    let question = "请说明时段。";
+    chat.record_question(&gate, 1, prompt, question).unwrap();
+    assert!(chat.record_question(&gate, 1, prompt, question).is_err());
+    assert_eq!(
+        db.messages(&id).unwrap(),
+        [
+            crate::VisibleMessage::User(prompt.into()),
+            crate::VisibleMessage::Assistant(question.into())
+        ]
+    );
+    assert!(chat.receipt(1).unwrap().is_none());
+    assert!(host.writes.lock().unwrap().is_empty());
+}

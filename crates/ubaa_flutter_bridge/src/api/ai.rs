@@ -5,6 +5,7 @@ pub mod campus;
 pub mod cards;
 pub mod history;
 pub mod memory;
+pub mod probe;
 pub mod recording;
 pub mod records;
 pub mod sync;
@@ -18,6 +19,7 @@ use ubaa_ai::{AiError, Assistant};
 pub enum BridgeAiFailure {
     Configuration,
     Authentication,
+    SensitiveInput,
     RateLimited,
     Unavailable,
     InvalidResponse,
@@ -102,6 +104,7 @@ impl From<AiError> for BridgeAiError {
     fn from(value: AiError) -> Self {
         Self {
             failure: match value {
+                AiError::SensitiveInput => BridgeAiFailure::SensitiveInput,
                 AiError::Configuration => BridgeAiFailure::Configuration,
                 AiError::Authentication => BridgeAiFailure::Authentication,
                 AiError::RateLimited => BridgeAiFailure::RateLimited,

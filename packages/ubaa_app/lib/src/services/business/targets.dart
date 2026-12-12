@@ -1,8 +1,17 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+typedef TargetField = AiBusinessField;
+
+AiBusinessFacts siteFacts(CgyySitePresentation site) => {
+  TargetField.name: site.siteName,
+  TargetField.venue: site.venueName,
+  TargetField.campus: site.campusName,
+};
+
 /// 时段只取在线资格所附的目标，展示字段不参与构造写入参数。
 typedef BusinessSlot = ({
   CgyyReserveAction action,
+  AiBusinessFacts facts,
   String label,
   String? start,
   String? end,
@@ -55,6 +64,11 @@ List<BusinessSlot> venueSlots(
     if (time.isEmpty) continue;
     result.add((
       action: a,
+      facts: {
+        ...siteFacts(site),
+        TargetField.number: a.spaceId.toString(),
+        TargetField.space: p.spaceName,
+      },
       start: p.beginTime ?? p.startDate,
       end: p.endTime ?? p.endDate,
       label: businessLabel([

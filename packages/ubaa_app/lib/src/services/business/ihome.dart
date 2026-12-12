@@ -49,6 +49,7 @@ extension on BusinessJob {
               if (check.route != listing.route ||
                   check.data.id != item.id ||
                   check.data.content != item.content ||
+                  check.data.category != item.category ||
                   state(check.data) != !enabled)
                 return businessChanged;
               if (!await current()) return businessCancelled;
@@ -63,6 +64,11 @@ extension on BusinessJob {
                   result.data.id == item.id && state(result.data) == enabled;
               outcome = applied ? AiPhase.applied : AiPhase.unknown;
               return applied ? 'iHome 已$label。' : businessUnknown;
+            },
+            facts: {
+              TargetField.name: item.content,
+              TargetField.number: item.id.toString(),
+              TargetField.category: item.category,
             },
             verify: () async {
               final latest = await service.detail(item.id);

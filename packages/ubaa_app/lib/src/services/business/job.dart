@@ -28,6 +28,7 @@ final class BusinessChoice {
     this.key,
     this.label,
     this.send, {
+    required this.facts,
     this.verify,
     this.locate = false,
     this.reason = false,
@@ -36,6 +37,7 @@ final class BusinessChoice {
   final ({DateTime start, int page, int id})? course;
   final Object key;
   final String label;
+  final AiBusinessFacts facts;
   final Future<String> Function(AiBusinessLocation?, String?) send;
   final bool locate, reason;
   final Future<String?> Function()? verify;
@@ -78,25 +80,51 @@ final class BusinessJob {
   final AiBusinessInteraction ui;
   final BusinessCurrent current;
   final bool fullAccess;
+  AiSeatRank? seatRank;
   int page = 1;
   bool more = false;
 
-  /// 有代选授权时，按层遍历到首个真正可约的目标。每层只读相关分支，尝试下一个分支前没有写入。
+  /// 路径只核对这一层已经具备的字段。最终候选仍须通过全部限定。
   Future<List<T>> paths<T>(
     String title,
     List<T> values,
-    String Function(T) label,
-  ) async {
-    if (!allowChoice) return [await pick(title, values, label)];
+    String Function(T) label, {
+    AiBusinessFacts Function(T)? facts,
+  }) async {
     if (!await current()) throw const AiException(businessCancelled);
-    final filter = criteria;
-    final possible = values
-        .where((v) => !filter.exclude.any(label(v).contains))
-        .toList();
-    final matching = possible
-        .where((v) => filter.terms.any(label(v).contains))
-        .toList();
-    return matching.isEmpty ? possible : matching;
+    if (facts != null) {
+      values = values
+          .where(
+            (v) => criteria.matches(
+              facts(v),
+              partial: true,
+              delegated: allowChoice,
+            ),
+          )
+          .toList();
+      if (allowChoice) values = rankSeats(values, facts);
+    }
+    if (!allowChoice) return [await pick(title, values, label)];
+    return values;
+  }
+
+  List<T> rankSeats<T>(List<T> values, AiBusinessFacts Function(T) facts) {
+    if (values.length < 2 || (preferred.isEmpty && seatRank == null))
+      return values;
+    int rank(T value) {
+      final fields = facts(value);
+      for (final (index, term) in preferred.indexed) {
+        if (fields.values.whereType<String>().any((s) => s.contains(term)))
+          return preferred.length - index + 1;
+      }
+      return seatRank?.call(fields) ?? 0;
+    }
+
+    final ranked = values.indexed.map((e) => (rank(e.$2), e.$1, e.$2)).toList();
+    ranked.sort(
+      (a, b) => a.$1 == b.$1 ? a.$2.compareTo(b.$2) : b.$1.compareTo(a.$1),
+    );
+    return [for (final item in ranked) item.$3];
   }
 
   Future<T> pick<T>(
@@ -107,10 +135,6 @@ final class BusinessJob {
   }) async {
     if (!await current()) throw const AiException(businessCancelled);
     if (values.isEmpty) throw AiException('没有可用的「$title」候选，未提交。');
-    final matching = values
-        .where((v) => criteria.terms.any(label(v).contains))
-        .toList();
-    if (matching.isNotEmpty) values = matching;
     if (values.length == 1 || allowChoice) return values.first;
     final labels = values.map(label).toList();
     onPhase?.call(AiPhase.interaction);

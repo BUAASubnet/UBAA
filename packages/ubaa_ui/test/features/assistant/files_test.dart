@@ -20,6 +20,8 @@ part 'files_platform_cases.dart';
 part 'files_business_cases.dart';
 
 class _Assistant implements AiService {
+  @override
+  bool sensitiveInput(String text) => text.contains('演示凭据值');
   bool full = false;
   @override
   Future<List<AiModelProfile>> profiles() async => [
@@ -320,7 +322,7 @@ void main() {
       expect(find.textContaining(changed ? '已变化' : '已接收.pdf'), findsOneWidget);
     });
   }
-  testWidgets('全权永久删除仍须确认，确认时权限变化不执行', (tester) async {
+  testWidgets('手动入口删除仍确认，并提示全权委托的区别，权限变化不执行', (tester) async {
     final service = _Assistant()..full = true;
     var sent = 0;
     await _open(
@@ -339,6 +341,9 @@ void main() {
       ),
       service: service,
     );
+    expect(find.textContaining('全权办理，重要操作仍需确认'), findsNothing);
+    expect(find.textContaining('明确委托'), findsOneWidget);
+    expect(find.textContaining('不再逐条确认'), findsOneWidget);
     await _tap(tester, '永久删除云盘文件');
     await _tap(tester, '旧文档');
     expect(sent, 0);

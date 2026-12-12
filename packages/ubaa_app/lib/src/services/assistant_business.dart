@@ -12,12 +12,29 @@ import '../store/resource_store.dart';
 import 'business/files.dart';
 import 'business/job.dart';
 import 'business/targets.dart';
+import 'business/seats.dart';
 
 part 'business/courses.dart';
 part 'business/ihome.dart';
 part 'business/onsite.dart';
-part 'business/seats.dart';
 part 'business/venues.dart';
+
+const _timedOperations = {
+  BridgeAiBusiness.bykcSelect,
+  BridgeAiBusiness.bykcDeselect,
+  BridgeAiBusiness.bykcSignIn,
+  BridgeAiBusiness.bykcSignOut,
+  BridgeAiBusiness.bookingCancel,
+  BridgeAiBusiness.seatCancel,
+  BridgeAiBusiness.venueCancel,
+  BridgeAiBusiness.hangzhouCancel,
+  BridgeAiBusiness.seatReserve,
+  BridgeAiBusiness.venueReserve,
+  BridgeAiBusiness.hangzhouReserve,
+  BridgeAiBusiness.scanSignin,
+  BridgeAiBusiness.ygdk,
+  BridgeAiBusiness.loanRenew,
+};
 
 final class AssistantBusiness {
   AssistantBusiness(
@@ -73,29 +90,22 @@ final class AssistantBusiness {
       return skipped('业务条件与本轮请求不符，未提交。');
     }
     if ((plan.day != null || plan.period != null) &&
-        !const {
-          BridgeAiBusiness.bykcSelect,
-          BridgeAiBusiness.bykcDeselect,
-          BridgeAiBusiness.bykcSignIn,
-          BridgeAiBusiness.bykcSignOut,
-          BridgeAiBusiness.bookingCancel,
-          BridgeAiBusiness.seatCancel,
-          BridgeAiBusiness.venueCancel,
-          BridgeAiBusiness.hangzhouCancel,
-          BridgeAiBusiness.seatReserve,
-          BridgeAiBusiness.venueReserve,
-          BridgeAiBusiness.hangzhouReserve,
-          BridgeAiBusiness.scanSignin,
-          BridgeAiBusiness.ygdk,
-          BridgeAiBusiness.loanRenew,
-        }.contains(plan.operation))
+        !_timedOperations.contains(plan.operation))
       return skipped('该业务无法按时间核实目标，请补充名称，未提交。');
     final day = businessDate(plan.day);
     if ((plan.day != null && day == null) ||
         (plan.period != null && businessWindow(plan.period!) == null)) {
       return skipped('请补充明确的日期和时段，未提交。');
     }
+    final fields = decision.fields;
+    if (fields != null &&
+        (fields.length != plan.terms.length ||
+            fields.any((s) => !TargetField.values.asNameMap().containsKey(s))))
+      return skipped('条件字段不完整，请核对后重试，未提交。');
     final criteria = AiBusinessCriteria(
+      fields: fields == null
+          ? const []
+          : List.unmodifiable(fields.map(TargetField.values.byName)),
       terms: List.unmodifiable(plan.terms),
       exclude: List.unmodifiable(plan.exclude),
       day: day,

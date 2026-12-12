@@ -37,6 +37,8 @@ final class AiFileAccess {
   final Future<ActionResult> Function(BhpanMutation)? write;
 }
 
+typedef _Field = AiBusinessField;
+
 typedef _Task = Future<_Receipt> Function();
 typedef _Receipt = ({String summary, String detail});
 _Receipt _result(String summary, [String? detail]) =>
@@ -117,7 +119,7 @@ class _FilesState extends State<AiFilesPage> {
   ShellFileInputs get _files => _access.files;
   AssignmentDetailAccess get _assignments => _access.assignments;
   String? _operation, _receipt;
-  bool _dispatched = false;
+  bool _dispatched = false, _manualTarget = false;
   AiBusinessCriteria? get _criteria => widget._proposal?.criteria;
   bool get _autonomous => _criteria != null && widget.profile.fullAccess;
   final _rechecks = <Future<void> Function()>[];
@@ -199,27 +201,26 @@ class _FilesState extends State<AiFilesPage> {
     String Function(T) label, {
     String? Function(T)? detail,
     String? submit,
-    bool intermediate = false,
-    String parent = '',
+    AiBusinessFacts Function(T)? facts,
+    bool requireSelection = false,
   }) async {
     await _check();
     if (_criteria case final filter?) {
-      String titleOf(T item) =>
-          [parent, label(item), ?detail?.call(item)].join(' · ');
-      final matches = choices
-          .where((item) => filter.matches(titleOf(item)))
-          .toList();
-      if (intermediate && matches.isEmpty) {
-        final partial = choices
-            .where((item) => filter.terms.any(titleOf(item).contains))
-            .toList();
-        if (partial.isNotEmpty) choices = partial;
-      } else {
-        choices = matches;
-      }
-      if (choices.length == 1) return choices.single;
-      if (choices.map(titleOf).toSet().length != choices.length)
+      String titleOf(T item) => [label(item), ?detail?.call(item)].join(' · ');
+      choices = choices.where((item) {
+        final values = facts?.call(item) ?? {_Field.name: label(item)};
+        return filter.matches(
+          values,
+          partial: !values.containsKey(_Field.name),
+        );
+      }).toList();
+      if (choices.isEmpty)
+        throw const AiException('没有完全符合条件的项目，请核对完整名称、编号和所在位置。');
+      if (!requireSelection && choices.length == 1) return choices.single;
+      if (choices.map(titleOf).toSet().length != choices.length) {
         throw const AiException('无法区分同名项目，请在对应业务页面核对。');
+      }
+      _manualTarget = true;
       submit = null;
     }
     if (choices.isEmpty) throw const AiException('当前没有可选的项目。');
@@ -301,6 +302,7 @@ class _FilesState extends State<AiFilesPage> {
     if (_operation != null || _route?.isCurrent != true) return;
     _routeUsed = null;
     _rechecks.clear();
+    _manualTarget = false;
     setState(() => _operation = title);
     _Receipt result;
     try {
@@ -352,7 +354,7 @@ class _FilesState extends State<AiFilesPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          '${widget.profile.name} · ${widget.profile.fullAccess ? '全权办理，重要操作仍需确认' : '逐条确认'}\n每次只办理所选的一项。文件、选择和回执不发给模型，也不写入对话。',
+                          '${widget.profile.name} · ${widget.profile.fullAccess ? '全部权限：这里由你手动选择。对话中明确委托且目标清楚时，可直接提交作业或永久删除文件，不再逐条确认。' : '逐条确认'}\n每次只办理所选的一项。文件、选择和回执不发给模型，也不写入对话。',
                         ),
                         for (final task in _tasks.entries)
                           ListTile(

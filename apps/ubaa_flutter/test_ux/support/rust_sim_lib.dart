@@ -45,9 +45,16 @@ File locateUxSimLibrary() {
 }
 
 /// 初始化真实 FRB Rust 动态库（同进程仅执行一次）。
-Future<void> initializeUxSimRustLibrary() => _rustSimInit ??= RustLib.init(
-  externalLibrary: ExternalLibrary.open(locateUxSimLibrary().path),
-);
+Future<void> initializeUxSimRustLibrary() => _rustSimInit ??= _initialize();
+
+Future<void> _initialize() async {
+  await RustLib.init(
+    externalLibrary: ExternalLibrary.open(locateUxSimLibrary().path),
+  );
+  if (bridgeHello() != 'UBAA FRB 2.13.0 ux-sim') {
+    throw StateError('动态库缺少 ux-sim 标识，已在发出请求前停止');
+  }
+}
 
 /// 读取 `fixtures/` 下的脱敏夹具文本。
 String readFixtureText(String relativePath) {

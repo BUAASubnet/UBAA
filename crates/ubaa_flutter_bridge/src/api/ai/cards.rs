@@ -241,12 +241,21 @@ impl BridgeAiCard {
         use ubaa_ai::study::StudyState;
         let mut note = match result.state {
             StudyState::Ready => "已避开课表、考试和个人日程。",
-            StudyState::Insufficient => "只能安排部分次数。",
+            StudyState::Insufficient => "只能满足部分排期要求，次数或科目未排全。",
             StudyState::NoFit => "没有符合条件的空档。",
             StudyState::Incomplete => "数据不完整，暂时无法安排。",
             StudyState::NoExam => "所查日期内未找到下一场考试。",
         }
         .to_owned();
+        if result.course_count > 0 {
+            let covered = result
+                .options
+                .iter()
+                .filter_map(|o| o.course.as_deref())
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
+            let _ = write!(note, "本次覆盖 {covered}/{} 门课。", result.course_count);
+        }
         if let Some(n) = result.conflicts
             && n > 0
         {

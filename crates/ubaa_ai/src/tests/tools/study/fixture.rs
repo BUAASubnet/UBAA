@@ -137,6 +137,7 @@ impl Setup {
             preference: Preference::Earlier,
             before_next_exam: true,
             subjects: vec![],
+            all_courses: false,
             explicit_window: false,
         };
         Self {

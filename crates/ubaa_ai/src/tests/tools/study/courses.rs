@@ -480,3 +480,41 @@ async fn saved_study_uses_only_the_local_window_from_a_different_conversation() 
     );
     assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn one_requested_session_is_complete_unless_every_course_was_requested() {
+    let mut f = Setup::new(Some(0));
+    let day = f.request.from;
+    school(&f, day, 0);
+    f.request.before_next_exam = false;
+    f.request.sessions = 1;
+    f.request.to = day + Days::new(2);
+    let plan = f.tool.plan(f.request.clone()).await.unwrap();
+    assert_eq!(plan.result().options.len(), 1);
+    assert_eq!(plan.result().state, StudyState::Ready);
+    let mut request = json!(f.request);
+    request["all_courses"] = json!(true);
+    let plan = f
+        .tool
+        .plan(serde_json::from_value(request.clone()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(plan.result().state, StudyState::Insufficient);
+    request["sessions"] = json!(2);
+    let complete = f
+        .tool
+        .plan(serde_json::from_value(request).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(complete.result().state, StudyState::Ready);
+    assert!(
+        complete
+            .result()
+            .options
+            .iter()
+            .all(|slot| slot.course.is_some())
+    );
+    f.request.subjects = vec!["高等数学".into(), "数据结构".into()];
+    let named = f.tool.plan(f.request).await.unwrap();
+    assert_eq!(named.result().state, StudyState::Insufficient);
+}

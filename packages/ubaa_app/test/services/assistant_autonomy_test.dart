@@ -86,12 +86,14 @@ void main() {
       bool full = true,
       bool choose = false,
       List<String> preferred = const [],
+      List<String>? fields,
       bool user = true,
     }) => service.runVerified(
       user
           ? BridgeAiBusinessDecision(
               plan: plan,
               allowChoice: choose,
+              fields: fields,
               preferred: preferred,
             )
           : null,
@@ -123,6 +125,81 @@ void main() {
       await run(loan, '延长借阅物理的期限');
       expect(client.fetchedDynamicSlots, isEmpty);
       expect(writes.sent, isEmpty);
+    });
+    for (final item in const [
+      LibraryLoan(id: '2', title: '算法设计', canRenewTimes: 1),
+      LibraryLoan(id: '3', title: '物理', author: '算法', canRenewTimes: 1),
+    ]) {
+      test('指定书名不能续借唯一近似或仅作者命中：${item.title}', () async {
+        client.remoteDynamicData[const LibraryLoansKey()] = [item];
+        await run(
+          BridgeAiBusinessPlan(
+            operation: loan.operation,
+            terms: loan.terms,
+            exclude: [],
+          ),
+          '续借《算法》',
+        );
+        expect(writes.sent, isEmpty);
+      });
+    }
+    test('退选仅教师命中指定课程名不得执行', () async {
+      client.remoteCoreData[CoreSlotId.bykcChosen] = businessPage(const [
+        FeatureDetail(
+          title: '美育',
+          presentation: BykcChosenPresentation(
+            recordId: 4,
+            courseId: 12,
+            courseName: '其他',
+            courseTeacher: '美育',
+          ),
+          actions: [
+            BykcDeselectAction(
+              courseId: 12,
+              eligibility: ActionEligibility.allowed,
+            ),
+          ],
+        ),
+      ]);
+      await run(
+        const BridgeAiBusinessPlan(
+          operation: BridgeAiBusiness.bykcDeselect,
+          terms: ['美育'],
+          exclude: [],
+        ),
+        '退选《美育》',
+      );
+      expect(writes.sent, isEmpty);
+    });
+    test('编号不允许截短、漏掉或从作者与书名凑出，全部条件精确对应后全权不重复确认', () async {
+      client.remoteDynamicData[const LibraryLoansKey()] = const [
+        LibraryLoan(id: '12', title: '算法', author: '张三', canRenewTimes: 1),
+      ];
+      Future<String> verify(
+        List<String> terms,
+        List<String> fields,
+        String prompt,
+      ) => run(
+        BridgeAiBusinessPlan(
+          operation: BridgeAiBusiness.loanRenew,
+          terms: terms,
+          exclude: [],
+        ),
+        prompt,
+        fields: fields,
+      );
+      await verify(['12'], ['number'], '请续借编号123');
+      await verify(['算法'], ['name'], '请续借编号123的《算法》');
+      await verify(['算法', '12'], ['author', 'number'], '请续借编号12的《算法》');
+      await verify(['张三'], ['author'], '请续借《张三》');
+      expect(writes.sent, isEmpty);
+      await verify(
+        ['算法', '12', '张三'],
+        ['name', 'number', 'author'],
+        '请续借作者张三、编号12的《算法》',
+      );
+      expect((writes.sent.single as LibraryLoanRenewRequest).loanId, '12');
+      expect(picks + confirmations, 0);
     });
     test('漏掉用户指定的书名不得把另一条唯一借阅当成目标', () async {
       client.remoteDynamicData[const LibraryLoansKey()] = const [
@@ -287,7 +364,7 @@ void main() {
       );
       final message = await withClock(
         Clock.fixed(DateTime.utc(2026, 12, 12, 18)),
-        () => run(plan, '明天适合我的美育博雅选一门', choose: true),
+        () => run(plan, '明天适合我的美育博雅选一门', choose: true, fields: ['topic']),
       );
       expect(message, contains('合成回执'));
       expect(client.fetchedDynamicSlots.whereType<ScheduleWeekKey>(), [
@@ -306,8 +383,13 @@ void main() {
       );
       await withClock(
         Clock.fixed(DateTime.utc(2026, 12, 12, 18)),
-        () =>
-            run(prefer, '明天适合我的美育博雅选一门，优先艺术', choose: true, preferred: ['艺术']),
+        () => run(
+          prefer,
+          '明天适合我的美育博雅选一门，优先艺术',
+          choose: true,
+          fields: ['topic'],
+          preferred: ['艺术'],
+        ),
       );
       expect((writes.sent.last as BykcSelectAction).courseId, 6);
     });

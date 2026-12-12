@@ -1,7 +1,3 @@
-import 'dart:async';
-import 'package:ubaa_app/src/services/assistant.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
-import 'package:ubaa_test_support/recovery.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_business.dart';
 import 'package:ubaa_app/src/store/resource_keys.dart';
@@ -10,14 +6,13 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
 
 import 'business_fixture.dart';
-import 'assistant_storage_fakes.dart';
+import 'business_access.dart';
 
 part 'business_handoff.dart';
-part 'business_access.dart';
 
 void main() {
   handoffTests();
-  _accessTests();
+  accessTests();
   late FakeBridgeSessionClient client;
   late LoanWrites writes;
   late AssistantBusiness business;

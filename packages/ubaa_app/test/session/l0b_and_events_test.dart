@@ -165,26 +165,17 @@ void main() {
   });
 }
 
-final class _PausedVault extends CredentialVault {
-  _PausedVault(this.value, this.pause);
+final class _PausedVault extends MemoryCredentialVault {
+  _PausedVault(Credential value, this.pause) : super(initial: value);
 
-  final Credential value;
   final AsyncPause pause;
 
   @override
-  bool get isAvailable => true;
-
-  @override
-  Future<void> clear() async {}
-
-  @override
   Future<Credential?> load() async {
+    final saved = await super.load();
     await pause.pause();
-    return value;
+    return saved;
   }
-
-  @override
-  Future<void> save(Credential credential) async {}
 }
 
 final class _CredentialClient extends FakeBridgeSessionClient {

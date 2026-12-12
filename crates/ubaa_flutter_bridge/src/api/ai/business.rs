@@ -65,6 +65,7 @@ pub struct BridgeAiBusinessPlan {
 /// 普通提议与隔离核实一致后交给本轮宿主，不能替代本机授权。
 pub struct BridgeAiBusinessDecision {
     pub plan: BridgeAiBusinessPlan,
+    pub fields: Option<Vec<String>>,
     pub allow_choice: bool,
     pub preferred: Vec<String>,
     pub latest: Option<bool>,
@@ -101,6 +102,7 @@ impl BridgeAiTurn {
                 new_name: plan.new_name,
             },
             allow_choice: decision.allow_choice,
+            fields: decision.fields,
             preferred: decision.preferred,
             latest: decision.latest,
         }))

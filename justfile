@@ -336,3 +336,9 @@ integration-list:
 [env("CARGO_INCREMENTAL", "0")]
 integration-test *args:
     @python3 scripts/lib/recipe.py integration-test "$@"
+
+# 启动独立的模拟校园应用。默认使用本机模型替身，--model 才启用真实模型。
+[script]
+[positional-arguments]
+campus-sim platform *args:
+    python3 -B scripts/build/campus_sim.py "$@"

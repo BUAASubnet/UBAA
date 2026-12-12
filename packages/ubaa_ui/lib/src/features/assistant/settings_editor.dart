@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ubaa_domain/ai_endpoint.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/confirmation.dart';
@@ -20,9 +21,11 @@ class AiSettingsEditor extends StatefulWidget {
 }
 
 const _campusNotice =
-    '普通和临时对话中，按需向当前模型服务发送课程、考试或作业名称、时间、地点、空闲时段、空教室和数据完整性。自建事项标题和本机资料卡片不发送。可随时关闭并保存，切换服务、更换地址或模型会重置。';
+    '仅允许读取和发送查询摘要，不授予写入权限。普通和临时对话中，按需向当前模型服务发送课程、考试或作业名称、时间、地点、空闲时段、空教室和数据完整性。自建事项标题和本机资料卡片不发送。可随时关闭并保存，切换服务、更换地址或模型会重置。';
 const _accessNotice =
-    '对于你明确要求的任务，助手可自动执行写入，无需逐条确认。授权持续有效，可随时改回「逐条确认」撤销。从通知导入仍须确认。办理学校业务仍需选择目标，提交文件作业和永久删除等操作仍须确认。';
+    '在你明确委托的范围内，条件充分时助手会自主选择目标、工具和步骤，自动执行，不再逐条确认。\n\n'
+    '例如，选择文件后可直接提交作业；永久删除云盘文件后无法恢复。信息不足、目标有歧义或超出委托时会先问你。需要扫码、定位或选择文件时由你操作，随后继续原任务。\n\n'
+    '从通知导入仍要核对草稿。发送校园查询摘要、向新服务发送历史和保存推断记忆仍需单独授权。全部权限对本服务持续有效，改回「逐条确认」并保存即可撤销。撤销不会撤回已提交的操作。';
 
 enum _Action { test, save, delete }
 
@@ -36,7 +39,9 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       widget.current && widget.profile?.campusAccess == true;
   _Action? _action;
   String? _error;
-  bool _tested = false;
+  AiCapabilities? _result;
+  final _resultKey = GlobalKey();
+  bool get _verified => _result?.streaming == true && _result?.tools == true;
 
   bool get _busy => _action != null;
   bool get _changedAddress =>
@@ -52,7 +57,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   }
 
   void _changed(String _) => setState(() {
-    _tested = false;
+    _result = null;
     _error = null;
   });
 
@@ -66,19 +71,19 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
 
   AiModelProfile? _readProfile() {
     final address = _address.text.trim();
-    final uri = Uri.tryParse(address);
     String? message;
     if (_name.text.trim().isEmpty) {
       message = '请输入服务名称';
-    } else if (uri == null ||
-        !uri.isScheme('https') ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasQuery ||
-        uri.hasFragment) {
+    } else if (!validAiEndpoint(address)) {
       message = '请输入 HTTPS 服务地址，不要包含账号、密钥或查询参数';
     } else if (_model.text.trim().isEmpty) {
       message = '请输入模型名称';
+    } else if ([_name.text, address, _model.text].any(
+      (text) =>
+          widget.service.sensitiveInput(text) ||
+          (_key.text.trim().isNotEmpty && text.contains(_key.text.trim())),
+    )) {
+      message = '服务名称、地址或模型名可能含凭据，请仅在 API 密钥栏填写密钥';
     } else if (_key.text.trim().isEmpty &&
         (widget.profile == null || _changedAddress)) {
       message = _changedAddress ? '服务地址已更改，请重新输入 API 密钥' : '请输入 API 密钥';
@@ -100,18 +105,34 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     );
   }
 
-  Future<bool> _confirmSave(AiModelProfile profile) {
+  Future<bool> _confirmSave(AiModelProfile profile) async {
     final recipient = Uri.parse(profile.baseUrl).authority;
-    return uiConfirmIrreversible(
-      context,
-      title: '允许向此服务发送数据？',
-      message:
-          '使用助手时，你的输入和完成任务所需的上下文（普通对话包括最近最多 10 轮完整问答）将发送给 $recipient。请确认你信任该服务。\n\n'
-          '${_changedAddress ? '更换地址会重置操作权限，保留本机历史对话。向新服务发送历史消息前会另行征求同意。\n\n' : ''}'
-          '${profile.campusAccess ? '持续允许校园查询：$_campusNotice\n\n' : ''}'
-          '${profile.fullAccess ? '全部权限：$_accessNotice' : '逐条确认：每次写入前，助手都会先征求你的同意。'}',
-      action: '同意并保存',
-    );
+    final granting = profile.fullAccess && widget.profile?.fullAccess != true;
+    final message =
+        '使用助手时，你的输入和完成任务所需的上下文（普通对话最多取最近 10 轮，过长时在本机摘录其中较早的问答）将发送给 $recipient。请确认你信任该服务。\n\n'
+        '${_changedAddress ? '更换地址会重置操作权限，保留本机历史对话。向新服务发送历史消息前会另行征求同意。\n\n' : ''}'
+        '${profile.campusAccess ? '持续允许校园查询：$_campusNotice\n\n' : ''}'
+        '${profile.fullAccess ? '全部权限：$_accessNotice' : '逐条确认：每次写入前，助手都会先征求你的同意。'}';
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            scrollable: true,
+            title: Text(granting ? '开启全部权限？' : '允许向此服务发送数据？'),
+            content: Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                style: granting ? uiDangerButtonStyle(context) : null,
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(granting ? '开启全部权限并保存' : '同意并保存'),
+              ),
+            ],
+          ),
+        ) ==
+        true;
   }
 
   Future<void> _submit(_Action action) async {
@@ -122,13 +143,21 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     setState(() {
       _action = action;
       _error = null;
-      _tested = false;
+      _result = null;
     });
     try {
       switch (action) {
         case _Action.test:
-          await widget.service.test(profile, key.isEmpty ? null : key);
-          _tested = true;
+          _result = await widget.service.test(
+            profile,
+            key.isEmpty ? null : key,
+          );
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            if (_resultKey.currentContext case final resultContext?) {
+              Scrollable.ensureVisible(resultContext, alignment: .5);
+            }
+          });
           return;
         case _Action.save:
           if (widget.profile == null ||
@@ -175,17 +204,40 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         child: Text(_action == _Action.save ? '保存中…' : '保存'),
       ),
       secondary: OutlinedButton(
-        onPressed: _busy || _tested ? null : () => _submit(_Action.test),
+        onPressed: _busy || _verified ? null : () => _submit(_Action.test),
         child: Text(
           _action == _Action.test
               ? '测试中…'
-              : _tested
+              : _verified
               ? '连接成功'
-              : '测试连接',
+              : _result == null
+              ? '测试连接'
+              : '重新测试',
         ),
       ),
       children: [
         _connection(),
+        if (_result case final result?)
+          Semantics(
+            key: _resultKey,
+            liveRegion: true,
+            child: UiFormSection(
+              title: '文本回答可用',
+              children: [
+                Text(
+                  result.streaming
+                      ? '流式输出：已收到多段文本'
+                      : result.streamIssue ?? '流式输出：仅收到一段文本，尚未验证增量输出。可重新测试。',
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  result.tools
+                      ? '工具调用：已执行本机测试工具'
+                      : '工具调用：${result.toolIssue ?? '未收到有效调用，可换用支持工具调用的模型。'}',
+                ),
+              ],
+            ),
+          ),
         _permissions(),
         if (widget.current)
           SwitchListTile(
@@ -218,7 +270,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
 
   Widget _connection() => UiFormSection(
     title: '连接信息',
-    description: '点击「测试连接」只会向填写的服务发送一段合成文本，不会发送你的日程或对话。',
+    description:
+        '测试会把 API 密钥、模型名、合成文本和算术工具说明发送到所填地址，不发送对话、记忆或校园资料。最多 3 次请求，可能计费。',
     children: [
       TextField(
         controller: _name,
@@ -300,7 +353,9 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
               value: true,
               enabled: !_busy && !_changedAddress,
               title: const Text('全部权限'),
-              subtitle: const Text(_accessNotice),
+              subtitle: const Text(
+                '明确委托后可自主选目标并直接办理，包括提交作业和永久删除云盘文件。保存前请核对授权范围。',
+              ),
             ),
           ],
         ),

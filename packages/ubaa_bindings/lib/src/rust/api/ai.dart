@@ -12,6 +12,7 @@ import 'ai/campus.dart';
 import 'ai/cards.dart';
 import 'ai/history.dart';
 import 'ai/memory.dart';
+import 'ai/probe.dart';
 import 'ai/recording.dart';
 import 'ai/records.dart';
 import 'client.dart';
@@ -109,6 +110,10 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host,
   });
 
+  /// # Errors
+  /// 账号已失效、请求取消或服务未能返回文本回答。
+  Future<BridgeAiCapabilities> probe();
+
   /// 单次选页授权，仅接收当前预览过的 PNG 像素。
   /// # Errors
   /// 图片不合法、账号或接收方失效、服务不支持识别。
@@ -191,6 +196,7 @@ class BridgeAiEvent {
 enum BridgeAiFailure {
   configuration,
   authentication,
+  sensitiveInput,
   rateLimited,
   unavailable,
   invalidResponse,

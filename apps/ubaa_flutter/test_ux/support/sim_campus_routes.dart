@@ -1,10 +1,42 @@
-part of 'sim_campus_server.dart';
+import 'dart:convert';
+
+import 'sim_campus_accounts.dart';
+import 'sim_campus_business.dart';
+import 'sim_campus_classroom.dart';
+import 'sim_campus_cloud.dart';
+import 'sim_campus_files.dart';
+import 'sim_campus_http.dart';
+import 'sim_campus_library.dart';
+import 'sim_campus_print.dart';
+import 'sim_campus_rooms.dart';
+import 'sim_campus_services.dart';
+import 'sim_campus_state.dart';
+
+part 'sim_campus_dispatch.dart';
+
+/// 供测试宿主调整登录、过期及固定夹具的返回值。
+mixin CampusRouteSettings implements CampusResources {
+  @override
+  SimFault fault = SimFault.none;
+  bool requireValidCasCookie = true;
+  int expireByxtCookieRemaining = 0;
+  int libraryRenewTimes = 1;
+  int expireBhpanRemaining = 0;
+  int expireIbuaaRemaining = 0;
+  String ssoUsername = 'fixture-user';
+  String ssoSchoolId = 'TEST-0001';
+  // 同一次仿真中固定为校园时区的次日，跨午夜刷新也不会改变考试身份。
+  final examDate = campusDay(campusNow().add(const Duration(days: 1)));
+  String examCourseTitle = 'Fixture Exam';
+  String examRoom = 'Fixture Room';
+}
 
 /// 基于 `fixtures/` 脱敏夹具驱动的全校上游路由仿真。
 final class SimCampusRoutes {
   SimCampusRoutes(this._server);
 
-  final SimCampusServer _server;
+  final CampusRouteSettings _server;
+  String readFixtureText(String name) => _server.readFixtureText(name);
 
   static const _loginHtml = '''
 <html><body><form id="fm1" action="/login" method="post">
@@ -40,22 +72,15 @@ final class SimCampusRoutes {
     if (host == 'spoc.buaa.edu.cn') return _handleSpoc(req, uri);
     if (host == 'judge.buaa.edu.cn') return _handleJudge(req, uri);
     if (host == 'it.buaa.edu.cn') return _handleCampusPortal(req, uri);
-    if (host == 'cgyy.buaa.edu.cn') return _handleCgyy(req, uri);
+    if (host == 'cgyy.buaa.edu.cn') return _server.roomFixture(req, uri);
     if (host == 'iclass.buaa.edu.cn') return _handleSignin(req, uri);
     if (host == 'bhpan.buaa.edu.cn') return _handleBhpan(req, uri);
     if (host == 'qywx.buaa.edu.cn') return _handleIbuaaNative(req, uri);
-    return SimHttpReply.text('{"code":0,"data":[]}', finalUrl: req.url);
-  }
-
-  String _cookieHeader(SimRecordedRequest req) {
-    for (final entry in req.headers.entries) {
-      if (entry.key.toLowerCase() == 'cookie') return entry.value;
-    }
-    return '';
+    return SimHttpReply.unsupported(req);
   }
 
   bool _hasCasCookie(SimRecordedRequest req) =>
-      !_server.requireValidCasCookie || _cookieHeader(req).contains('CASTGC=');
+      !_server.requireValidCasCookie || req.cookieHeader.contains('CASTGC=');
 
   SimHttpReply _handleWebVpn(SimRecordedRequest req, Uri uri) {
     if (uri.path.endsWith('/login')) {
@@ -115,7 +140,7 @@ final class SimCampusRoutes {
         return dispatch(innerReq);
       }
     }
-    return SimHttpReply.text('{"code":"0","datas":[]}', finalUrl: req.url);
+    return SimHttpReply.unsupported(req);
   }
 
   SimHttpReply _handleSso(SimRecordedRequest req, Uri uri) {
@@ -321,52 +346,6 @@ final class SimCampusRoutes {
     return SimHttpReply.text(
       readFixtureText('readonly/campus/network.html'),
       contentType: 'text/html; charset=utf-8',
-      finalUrl: req.url,
-    );
-  }
-
-  SimHttpReply _handleCgyy(SimRecordedRequest req, Uri uri) {
-    if (uri.path.endsWith('/sso/manageLogin')) {
-      return SimHttpReply.text(
-        '已登录',
-        contentType: 'text/plain',
-        finalUrl: req.url,
-        headers: const {
-          'Set-Cookie': [
-            'sso_buaa_zhjs_token=fixture; Path=/; Secure; HttpOnly',
-          ],
-        },
-      );
-    }
-    if (uri.path.endsWith('/api/login')) {
-      return SimHttpReply.text(
-        '{"code":200,"data":{"token":{"access_token":"fixture"}}}',
-        finalUrl: req.url,
-      );
-    }
-    if (uri.path.endsWith('/orders/9')) {
-      final fixture =
-          jsonDecode(readFixtureText('readonly/cgyy-orders.json')) as Map;
-      final order = (fixture['data']['content'] as List).single;
-      return SimHttpReply.text(
-        jsonEncode({'code': 200, 'data': order}),
-        finalUrl: req.url,
-      );
-    }
-    if (uri.path.contains('order')) {
-      return SimHttpReply.text(
-        readFixtureText('readonly/cgyy-orders.json'),
-        finalUrl: req.url,
-      );
-    }
-    if (uri.path.contains('day')) {
-      return SimHttpReply.text(
-        readFixtureText('readonly/cgyy-day.json'),
-        finalUrl: req.url,
-      );
-    }
-    return SimHttpReply.text(
-      readFixtureText('readonly/cgyy-sites.json'),
       finalUrl: req.url,
     );
   }

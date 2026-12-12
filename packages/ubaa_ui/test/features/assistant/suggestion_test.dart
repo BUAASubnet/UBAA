@@ -22,6 +22,8 @@ import '../../agenda/support.dart' show MemoryAgenda;
 import '../../agenda/view/interactions_test.dart' show addItem;
 
 class _Service extends Fake implements AiService {
+  @override
+  bool sensitiveInput(String text) => text.contains('演示凭据值');
   bool configured = true;
   int created = 0;
   final prompts = <String>[];

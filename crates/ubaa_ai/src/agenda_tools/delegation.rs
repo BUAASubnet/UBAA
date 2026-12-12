@@ -24,7 +24,7 @@ pub(super) fn instructions() -> String {
             "北京时间按含起日、不含止日计算。本周剩余范围是 {} 到 {}，共 {} 天。用户只要求本周时不得延伸到下一周。",
             "未指定细节且由你排期时，默认每天一次，sessions 为所选天数，每次 60 分钟，preference=earlier。",
             "未限定每日窗口时 start_minute=480、end_minute=1320、explicit_window=false，由本机应用已授权的偏好。",
-            "仅要求参考考试时间不等于必须在下一场考试前完成，后者才设 before_next_exam=true。未点名课程时 subjects 为空。用户明确的限制优先，不能满足时不扩大范围。"
+            "仅要求参考考试时间不等于必须在下一场考试前完成，后者才设 before_next_exam=true。未点名课程时 subjects 为空。只有本人要求每科都安排时 all_courses=true，参考多科资料时为 false。用户明确的限制优先，不能满足时不扩大范围。"
         ),
         today, monday, remaining
     )
@@ -53,6 +53,27 @@ struct Review {
     /// 缺失条件、不能满足的要求和未解决的指代。完全明确时为空。
     unresolved: Vec<String>,
 }
+impl StudyRequest {
+    // 两次识别须指向同一批任务，隐含作息和排序不作为授权条件。
+    fn same_scope(&self, verified: &Self) -> bool {
+        self.from == verified.from
+            && self.to == verified.to
+            && self.sessions == verified.sessions
+            && self.minutes == verified.minutes
+            && self.before_next_exam == verified.before_next_exam
+            && self.all_courses == verified.all_courses
+            && self
+                .subjects
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                == verified.subjects.iter().collect()
+            && self.explicit_window == verified.explicit_window
+            && (!self.explicit_window
+                || (self.start_minute, self.end_minute)
+                    == (verified.start_minute, verified.end_minute))
+    }
+}
+
 impl Actions {
     /// 供本机显示排期和数据覆盖情况。展示结果不能用于提交或再次选择。
     #[must_use]
@@ -97,20 +118,23 @@ impl Actions {
             .await
             .map_err(|_| AiError::InvalidResponse)?
             .output;
+        let Some(verified) = review.request else {
+            return Ok(());
+        };
         if review.intent != Intent::Schedule
             || !review.unresolved.is_empty()
-            || review.request.as_ref() != Some(request)
+            || !request.same_scope(&verified)
             || !review
                 .directive
                 .as_deref()
                 .is_some_and(|d| personal_evidence(prompt, d))
-            || request.subjects.iter().any(|s| !prompt.contains(s))
+            || verified.subjects.iter().any(|s| !prompt.contains(s))
         {
             return Ok(());
         }
         self.check()?;
         guard.event(Activity::Study, Phase::Started)?;
-        let result = tool.plan(request.clone()).await;
+        let result = tool.plan(verified).await;
         guard.event(
             Activity::Study,
             if result.is_ok() {

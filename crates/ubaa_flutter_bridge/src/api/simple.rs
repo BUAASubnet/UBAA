@@ -4,7 +4,11 @@ mod transport_logging;
 /// P0 只用于证明 Dart、FRB 与 Rust 动态库真实连通。
 #[flutter_rust_bridge::frb(sync)]
 pub fn bridge_hello() -> String {
-    "UBAA FRB 2.13.0 ready".to_owned()
+    #[cfg(feature = "ux-sim")]
+    let marker = "UBAA FRB 2.13.0 ux-sim";
+    #[cfg(not(feature = "ux-sim"))]
+    let marker = "UBAA FRB 2.13.0 ready";
+    marker.to_owned()
 }
 
 #[flutter_rust_bridge::frb(init)]
@@ -37,6 +41,7 @@ mod tests {
             .expect("应能启动隔离测试子进程")
     }
 
+    #[cfg(not(feature = "ux-sim"))]
     #[test]
     fn p0_hello_只返回固定非敏感版本信息() {
         assert_eq!(super::bridge_hello(), "UBAA FRB 2.13.0 ready");
@@ -212,5 +217,53 @@ mod tests {
             log::LevelFilter::Off,
             "Bridge 初始化不得安装无过滤的平台 log logger"
         );
+    }
+}
+
+#[cfg(all(test, feature = "ux-sim"))]
+mod simulated_host_tests {
+    use ubaa_core::facade::UbaaClient;
+
+    #[test]
+    fn 模拟应用只接受带端口的本机模型中继() {
+        let connect = |url| ubaa_ai::Assistant::new(url, "demo", "fixture".into());
+        assert!(connect("http://127.0.0.1:3210").is_ok());
+        for url in [
+            "https://example.invalid",
+            "http://localhost:3210",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:3210/v1",
+            "http://127.0.0.1:3210?other",
+            "http://user@127.0.0.1:3210",
+            "http://example.invalid:3210",
+        ] {
+            assert!(connect(url).is_err());
+        }
+    }
+
+    #[test]
+    fn 模拟应用加载普通动态库时必须可辨别() {
+        assert_eq!(super::bridge_hello(), "UBAA FRB 2.13.0 ux-sim");
+    }
+
+    #[test]
+    fn 模拟应用缺少配置或目标不是回环原点时不得建立学校客户端() {
+        let root = ubaa_test_support::test_temp_dir("sim_invalid_host").unwrap();
+        let file = root.join(".ubaa_ux_sim_url");
+        assert!(UbaaClient::open(&root).is_err());
+        for invalid in [
+            "",
+            "https://example.invalid",
+            "http://127.0.0.1:1234/path",
+            "http://user@127.0.0.1:1234",
+            "http://127.0.0.1:1234?other",
+            "http://127.0.0.1:0",
+        ] {
+            std::fs::write(&file, invalid).unwrap();
+            assert!(UbaaClient::open(&root).is_err());
+        }
+        std::fs::write(&file, "http://127.0.0.1:1234").unwrap();
+        std::fs::write(root.join(".ubaa_ux_sim_gateway"), "campus").unwrap();
+        assert!(UbaaClient::open(&root).is_ok());
     }
 }

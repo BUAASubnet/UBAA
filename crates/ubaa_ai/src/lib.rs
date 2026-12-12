@@ -7,6 +7,8 @@ pub mod classrooms;
 mod events;
 mod history;
 mod memory_tools;
+pub mod privacy;
+pub mod probe;
 mod records;
 pub mod study;
 mod tools;
@@ -53,6 +55,7 @@ const TOOL_MODEL_CALLS: usize = 4;
 pub enum AiError {
     Configuration,
     Authentication,
+    SensitiveInput,
     RateLimited,
     Unavailable,
     InvalidResponse,
@@ -116,6 +119,16 @@ pub struct Assistant {
     actions: Option<agenda_tools::Actions>,
 }
 
+fn simulated_relay(base_url: &str) -> bool {
+    cfg!(feature = "ux-sim")
+        && base_url
+            .strip_prefix("http://127.0.0.1:")
+            .is_some_and(|port| {
+                port.parse::<u16>()
+                    .is_ok_and(|n| n != 0 && n.to_string() == port)
+            })
+}
+
 impl Assistant {
     /// 使用用户配置的服务。根地址默认使用 `/v1`，自定义路径按原样保留。
     ///
@@ -126,7 +139,14 @@ impl Assistant {
         model: impl AsRef<str>,
         key: String,
     ) -> Result<Self, AiError> {
-        let client = reqwest::Client::builder()
+        #[cfg(feature = "ux-sim")]
+        if !simulated_relay(base_url.as_ref()) {
+            return Err(AiError::Configuration);
+        }
+        let client = reqwest::Client::builder();
+        #[cfg(feature = "ux-sim")]
+        let client = client.no_proxy();
+        let client = client
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(10))
@@ -147,9 +167,10 @@ impl Assistant {
         key: String,
         http: impl HttpClientExt + 'static,
     ) -> Result<Self, AiError> {
+        privacy::configuration(base_url, model, &key)?;
         let mut url = Url::parse(base_url.trim()).map_err(|_| AiError::Configuration)?;
         let model = model.trim();
-        if url.scheme() != "https"
+        if (url.scheme() != "https" && !simulated_relay(base_url))
             || !url.username().is_empty()
             || url.password().is_some()
             || url.query().is_some()
@@ -165,7 +186,7 @@ impl Assistant {
         let base = url.as_str().trim_end_matches('/');
         let provider = OpenAIConfig::new(key)
             .with_base_url(base.strip_suffix("/chat/completions").unwrap_or(base))
-            .connect(http);
+            .connect(privacy::guard(http));
         Ok(Self {
             events: None,
             provider,
@@ -288,7 +309,7 @@ impl Assistant {
         rig_memory::save(page, "assistant", &mut conversation).map_err(|_| AiError::History)
     }
 
-    /// 仅向当前获准的服务发送最近最多 10 轮完整问答（20 条消息）和本次提问。
+    /// 仅向当前获准的服务发送最近最多 10 轮问答和本次提问，过长时在本机摘录较早的问答。
     ///
     /// # Errors
     /// 除临时对话的错误外，对话不存在、服务不匹配或历史读写失败时返回 `AiError::History`。
@@ -447,6 +468,7 @@ impl Assistant {
         chat: Chat<'_>,
         mut receive: impl FnMut(&str) -> bool,
     ) -> Result<Option<(String, usize)>, AiError> {
+        privacy::check(prompt)?;
         // 模型未调用获准的本机工具时，不展示或保存它自称查到的结果。
         let selected = match chat {
             Chat::Temporary | Chat::Saved { .. } => self.record.as_ref().filter(|r| r.selected),

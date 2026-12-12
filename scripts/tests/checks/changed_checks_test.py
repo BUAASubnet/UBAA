@@ -609,6 +609,9 @@ class RustManifestTierTest(unittest.TestCase):
 
     def test_ux_e2e_tests_trigger_just_ux_e2e(self):
         for path in ('apps/ubaa_flutter/test_ux/full_campus_and_study_e2e_test.dart',
+                     'apps/ubaa_flutter/test_ux/assistant/scenarios.dart',
+                     'apps/ubaa_flutter/test_ux/assistant/model.py',
+                     'apps/ubaa_flutter/test_ux/assistant/run.py',
                      'apps/ubaa_flutter/test/ux/all_screens_ux_invariants_test.dart',
                      'apps/ubaa_flutter/test/ux/ux_invariants.dart'):
             with self.subTest(path=path):
@@ -619,6 +622,7 @@ class RustManifestTierTest(unittest.TestCase):
     def test_consumed_fixture_selects_local_ux_e2e(self):
         for path, selected in [('fixtures/auth/userinfo-success.json', True),
                                ('fixtures/readonly/campus/profile.json', True),
+                               ('fixtures/readonly/exam.json', True),
                                ('fixtures/readonly/spoc-detail-files.json', False)]:
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).is_file())

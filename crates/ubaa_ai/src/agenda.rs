@@ -74,6 +74,7 @@ impl Assistant {
     /// # Errors
     /// 模型请求失败、结构化输出无效或通知需要补充。
     pub async fn draft(&self, notice: &str, now: AgendaTime) -> Result<AgendaContent, AiError> {
+        crate::privacy::check(notice)?;
         if notice.trim().is_empty() {
             return Err(AiError::IncompleteAgenda);
         }

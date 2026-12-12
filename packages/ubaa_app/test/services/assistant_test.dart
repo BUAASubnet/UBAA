@@ -15,6 +15,7 @@ import 'package:ubaa_test_support/recovery.dart';
 
 import 'assistant_agenda_fakes.dart';
 import 'assistant_event_cases.dart';
+import 'assistant_probe_cases.dart';
 import 'assistant_storage_fakes.dart';
 
 const profile = AiModelProfile(
@@ -74,6 +75,7 @@ void main() {
       records: AssistantRecords(recordStore, client),
       campus: campus,
       configDir: '/fixture',
+      checkInput: ({required text}) => false,
       temporary: FakeAiPage.new,
       openMemories:
           ({required history, required binding, required accountKey}) async {
@@ -113,6 +115,11 @@ void main() {
     ).retain('another-fixture', retainSession: true);
   }
 
+  probeCases(
+    () => (service: service, turn: turn, selected: selected, history: history),
+    switchOwner,
+    () => (requests: requests, campus: campus.binds, key: memoryKey),
+  );
   executionCases(
     () => (service: service, turn: turn, selected: selected),
     switchOwner,
@@ -627,14 +634,6 @@ void main() {
     expect(await result, isEmpty);
     expect(memoryKey!, everyElement(0));
     expect(turn.decide, isNull);
-  });
-  test('测试模型连接不绑定个人记忆', () async {
-    final result = service.test(selected, null);
-    await turn.started.future;
-    expect(memoryKey, isNull);
-    expect(turn.decide, isNull);
-    await turn.replies.close();
-    await result;
   });
   test('展示后同一服务切到全部权限，不得按新权限发起日程操作', () async {
     await AiProfileStore(

@@ -89,6 +89,7 @@ final class RealStackTestEnv {
     PreferenceValues? preferenceValues,
     Stream<bool>? networkChanges,
     ScheduleWidgetGateway? scheduleWidgetGateway,
+    BhpanFilePicker bhpanFilePicker = const SystemBhpanFilePicker(),
     Future<bool> Function(Uri)? openExternalLink,
   }) => UbaaAppHost(
     key: key,
@@ -101,6 +102,7 @@ final class RealStackTestEnv {
     credentialVault: credentialVault,
     networkChanges: networkChanges,
     scheduleWidgetGateway: scheduleWidgetGateway,
+    bhpanFilePicker: bhpanFilePicker,
     urlOpener: openExternalLink ?? (_) async => true,
   );
 

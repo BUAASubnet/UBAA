@@ -11,7 +11,7 @@ crate-type = ["cdylib", "staticlib"]
 
 [features]
 default = []
-ux-sim = ["ubaa-core/ux-sim"]
+ux-sim = ["ubaa-core/ux-sim", "ubaa-ai/ux-sim"]
 
 [dependencies]
 base64.workspace = true

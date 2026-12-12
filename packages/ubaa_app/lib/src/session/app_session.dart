@@ -690,18 +690,14 @@ final class AppSession with AppSessionWrites, AppSessionReads {
       _auth.reauthenticateInPlace(input);
 
   Future<SigninScanHandle> prepareSigninScan() {
-    final scope = _activeScope;
-    final client = _requireActiveClient();
+    final scope = _requireActiveScope();
     return prepareSigninScanWithRecovery(
+      scope: scope,
+      accounts: _localAccountStore,
+      vault: _credentialVault,
       diagnostics: diagnostics,
       isCurrent: () =>
-          !_disposed &&
-          identical(_activeScope, scope) &&
-          scope?.isDisposed == false,
-      client: client,
-      vault: _credentialVault,
-      expectedUsername: scope?.account.username ?? '',
-      autoLoginAllowed: scope?.autoLoginAllowed ?? _autoLoginEnabled,
+          !_disposed && identical(_activeScope, scope) && !scope.isDisposed,
     );
   }
 
@@ -785,7 +781,9 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   @override
   AgendaBackend? get activeAgendaBackend => _activeScope?.client.agendaBackend;
 
-  BridgeSessionClient _requireActiveClient() {
+  BridgeSessionClient _requireActiveClient() => _requireActiveScope().client;
+
+  AccountSessionScope _requireActiveScope() {
     final scope = _activeScope;
     if (_disposed || scope == null || scope.isDisposed) {
       throw const BackendException(
@@ -793,7 +791,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
         clientDisposed: true,
       );
     }
-    return scope.client;
+    return scope;
   }
 
   Future<void> _teardownActiveScope() async {

@@ -73,10 +73,16 @@ void main() {
         apiKey: 'demo',
       ),
     );
+    const sensitive = [
+      '模型 API Key: fixture-key',
+      '口令：合成内容',
+      'https://fixture.invalid/share?token=sample',
+    ];
     var opened = 0;
     final service = AccountAssistant(
       store,
       configDir: '/fixture',
+      checkInput: ({required text}) => sensitive.contains(text),
       business: business,
       open:
           ({
@@ -119,11 +125,7 @@ void main() {
         ),
       );
     }
-    for (final input in [
-      '模型 API Key: fixture-key',
-      '口令：合成内容',
-      'https://fixture.invalid/share?token=sample',
-    ]) {
+    for (final input in sensitive) {
       await expectLater(
         service.chat(
           input,

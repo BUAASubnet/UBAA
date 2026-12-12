@@ -157,6 +157,13 @@ abstract interface class AiSyncService {
   Future<void> dismissPending(String id);
 }
 
+typedef AiCapabilities = ({
+  bool streaming,
+  bool tools,
+  String? streamIssue,
+  String? toolIssue,
+});
+
 abstract interface class AiService {
   AiSyncService get sync;
   AiMemoryService get memories;
@@ -166,7 +173,8 @@ abstract interface class AiService {
   Future<void> save(AiModelProfile profile, String? apiKey);
   Future<void> select(String id);
   Future<void> delete(String id);
-  Future<void> test(AiModelProfile profile, String? apiKey);
+  bool sensitiveInput(String text);
+  Future<AiCapabilities> test(AiModelProfile profile, String? apiKey);
   Future<AgendaContent> draft(
     String notice, {
     required AiModelProfile expectedProfile,

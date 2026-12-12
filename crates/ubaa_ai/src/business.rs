@@ -203,6 +203,7 @@ impl Assistant {
     /// # Errors
     /// 账号撤销、无唯一合法提议或服务失败。
     pub async fn business_plan(&self, prompt: &str) -> Result<SchoolPlan, AiError> {
+        crate::privacy::check(prompt)?;
         if self.account.is_none() || prompt.trim().is_empty() {
             return Err(AiError::Configuration);
         }

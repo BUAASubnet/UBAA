@@ -32,6 +32,8 @@ const _two = AiModelProfile(
 
 class _Service implements AiService {
   @override
+  bool sensitiveInput(String text) => text.contains('演示凭据值');
+  @override
   AiSyncService get sync => syncService ?? (throw StateError('未打开同步设置'));
   AiSyncService? syncService;
   @override
@@ -171,7 +173,7 @@ class _Service implements AiService {
   Future<void> save(AiModelProfile profile, String? apiKey) =>
       throw UnimplementedError();
   @override
-  Future<void> test(AiModelProfile profile, String? apiKey) =>
+  Future<AiCapabilities> test(AiModelProfile profile, String? apiKey) =>
       throw UnimplementedError();
   @override
   Future<AgendaContent> draft(
@@ -199,6 +201,20 @@ Future<void> _ask(WidgetTester tester, String prompt) async {
 
 void main() {
   _experienceTests();
+  testWidgets('含凭据的问题在创建标题及发送前停止，保留可修改草稿', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    const input = '这段话足够长，凭据在标题截断位置之后也必须拦住。演示凭据值';
+    await _ask(tester, input);
+    await tester.pump();
+    expect(service.created, isEmpty);
+    expect(service.prompts, isEmpty);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      input,
+    );
+    expect(find.textContaining('移除密钥'), findsOneWidget);
+  });
   testWidgets('办理独立输入，不把普通草稿发去办理或把办理内容带回聊天', (tester) async {
     final service = _Service();
     await _mount(tester, service);

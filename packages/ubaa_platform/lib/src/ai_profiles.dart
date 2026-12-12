@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:ubaa_domain/ai_endpoint.dart';
+
 import 'local_accounts.dart';
 import 'material/secure_material_core.dart';
 
@@ -31,17 +33,11 @@ final class AiProfile {
   String toString() => 'AiProfile([REDACTED])';
 
   void _validate() {
-    final url = Uri.tryParse(baseUrl);
     if (id.isEmpty ||
         name.trim().isEmpty ||
         model.trim().isEmpty ||
         apiKey.trim().isEmpty ||
-        url == null ||
-        url.scheme != 'https' ||
-        url.host.isEmpty ||
-        url.userInfo.isNotEmpty ||
-        url.hasQuery ||
-        url.hasFragment) {
+        !validAiEndpoint(baseUrl)) {
       throw const SecureMaterialException();
     }
   }
@@ -52,7 +48,7 @@ final class AiProfile {
     'baseUrl': baseUrl,
     'model': model,
     'apiKey': apiKey,
-    'fullAccess': fullAccess,
+    if (fullAccess) 'autonomousWrites': true,
     if (current && campusAccess) 'campusAccess': true,
   };
 
@@ -63,7 +59,6 @@ final class AiProfile {
       'baseUrl': String baseUrl,
       'model': String model,
       'apiKey': String apiKey,
-      'fullAccess': bool fullAccess,
     }) {
       return AiProfile(
         id: id,
@@ -71,7 +66,8 @@ final class AiProfile {
         baseUrl: baseUrl,
         model: model,
         apiKey: apiKey,
-        fullAccess: fullAccess,
+        // 旧 fullAccess 未授权自主选目标或直接提交，不沿用。
+        fullAccess: value['autonomousWrites'] == true,
         campusAccess: value['campusAccess'] == true,
       ).._validate();
     }

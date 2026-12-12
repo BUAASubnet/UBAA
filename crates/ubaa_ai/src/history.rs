@@ -1,5 +1,6 @@
 //! 账号内管理历史，只有最近一次获准的服务可以接收指定对话。
 mod crypto;
+pub(crate) mod input;
 mod memory;
 mod session;
 mod store;
@@ -16,7 +17,7 @@ use std::{
 };
 
 use chrono::Utc;
-use rig_core::{message::Message, redact};
+use rig_core::message::Message;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 
@@ -93,7 +94,7 @@ impl History {
     /// # Errors
     /// 服务配置 ID 为空、包含凭据或历史不可用。
     pub fn create(&self, service: &str, title: &str) -> Result<String, AiError> {
-        if service.trim().is_empty() || redact::has_secret(service) {
+        if service.trim().is_empty() || input::sensitive_input(service) {
             return Err(AiError::Configuration);
         }
         let id = Uuid::new_v4().simple().to_string();
@@ -101,7 +102,7 @@ impl History {
             id.clone(),
             Draft {
                 service: service.to_owned(),
-                title: redact::text(title).into_owned(),
+                title: input::history_text(title).into_owned(),
             },
         );
         Ok(id)
@@ -185,7 +186,7 @@ impl History {
     /// 对话不存在或无法写入。
     pub fn rename(&self, id: &str, title: &str) -> Result<(), AiError> {
         let mut db = self.db()?;
-        let title = redact::text(title);
+        let title = input::history_text(title);
         if let Some(draft) = db.drafts.get_mut(id) {
             draft.title = title.into_owned();
         } else if db.conn.execute(
@@ -205,7 +206,7 @@ impl History {
     /// # Errors
     /// 服务配置 ID 为空或包含凭据、对话尚未保存或已删除、数据库不可写。
     pub fn authorize(&self, id: &str, service: &str, revision: i64) -> Result<(), AiError> {
-        if service.trim().is_empty() || redact::has_secret(service) {
+        if service.trim().is_empty() || input::sensitive_input(service) {
             return Err(AiError::Configuration);
         }
         if self.db()?.conn.execute(
@@ -295,8 +296,8 @@ impl History {
         if service.trim().is_empty() {
             return Err(AiError::History);
         }
-        let prompt = redact::text(prompt);
-        let answer = redact::text(answer);
+        let prompt = input::history_text(prompt);
+        let answer = input::history_text(answer);
         let mut db = self.db()?;
         let model_calls = i64::try_from(model_calls).map_err(|_| AiError::History)?;
         let Database { conn, drafts, .. } = &mut *db;

@@ -462,6 +462,7 @@
         "Future<BridgeAiAgendaReceipt?> prepareActions ({required BridgeAiConversation conversation, required BridgeAiAgendaInput input, required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host})",
         "Future<BridgeAiBusiness> bindBusiness ({required String prompt})",
         "Future<BridgeAiBusinessDecision?> verifyBusiness ({required String prompt, required BridgeAiBusiness proposed})",
+        "Future<BridgeAiCapabilities> probe ()",
         "Future<BridgeAiNext> finishActions ({required BridgeAiConversation conversation})",
         "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
         "Future<String> recognizeRecordingSlide ({required List<int> png})",
@@ -498,6 +499,7 @@
       "enum BridgeAiFailure": [
         "configuration",
         "authentication",
+        "sensitiveInput",
         "rateLimited",
         "unavailable",
         "invalidResponse",
@@ -591,9 +593,10 @@
     },
     "ai/business.dart": {
       "class BridgeAiBusinessDecision": [
-        "const new ({required this.plan, required this.allowChoice, required this.preferred, this.latest})",
+        "const new ({required this.plan, this.fields, required this.allowChoice, required this.preferred, this.latest})",
         "final BridgeAiBusinessPlan plan",
         "final List<String> preferred",
+        "final List<String>? fields",
         "final bool allowChoice",
         "final bool? latest"
       ],
@@ -814,6 +817,16 @@
         "preference",
         "goal",
         "learningExperience"
+      ]
+    },
+    "ai/probe.dart": {
+      "bool bridgeAiSensitiveInput ({required String text})": [],
+      "class BridgeAiCapabilities": [
+        "const new ({required this.streaming, required this.tools, this.streamFailure, this.toolFailure})",
+        "final BridgeAiFailure? streamFailure",
+        "final BridgeAiFailure? toolFailure",
+        "final bool streaming",
+        "final bool tools"
       ]
     },
     "ai/recording.dart": {
@@ -3721,5 +3734,5 @@
       ]
     }
   },
-  "version": 123
+  "version": 124
 }

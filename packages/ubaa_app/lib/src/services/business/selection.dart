@@ -9,11 +9,24 @@ extension BusinessSelection on BusinessJob {
       more = false;
       final batch = await load();
       if (!await current()) throw const AiException(businessCancelled);
-      result.addAll(batch.where((c) => criteria.matches(c.label)));
+      result.addAll(
+        batch.where((c) => criteria.matches(c.facts, delegated: allowChoice)),
+      );
       if (more) page++;
     } while (more);
     if (allowChoice && result.isNotEmpty && result.first.course != null) {
       result.sort(_compareCourses);
+    }
+    if (allowChoice &&
+        result.isNotEmpty &&
+        result.first.facts.containsKey(TargetField.seat)) {
+      return rankSeats(
+        result,
+        (c) => {
+          TargetField.seat: c.facts[TargetField.seat],
+          TargetField.name: c.facts[TargetField.name],
+        },
+      );
     }
     return result;
   }
@@ -21,7 +34,9 @@ extension BusinessSelection on BusinessJob {
   /// 先按用户明确的偏好顺序，再按开课时间。没有时间偏好时优先更早能参加的课。
   int _compareCourses(BusinessChoice a, BusinessChoice b) {
     for (final term in preferred) {
-      final left = a.label.contains(term), right = b.label.contains(term);
+      bool contains(BusinessChoice item) =>
+          item.facts.values.whereType<String>().any((v) => v.contains(term));
+      final left = contains(a), right = contains(b);
       if (left != right) return left ? -1 : 1;
     }
     final first = a.course!, second = b.course!;
@@ -39,7 +54,7 @@ extension BusinessSelection on BusinessJob {
         consequence == null ? choice.label : '${choice.label}\n$consequence';
     final choices = await candidates(load);
     if (!await current()) return businessCancelled;
-    if (choices.isEmpty) return '没有符合本次条件的「$operation」目标，未提交。';
+    if (choices.isEmpty) return '没有符合本次条件的「$operation」目标，请核对完整名称、编号和限制，未提交。';
     final unique = choices.length == 1 && !allowChoice;
     final selected = await pick(
       operation,
@@ -67,6 +82,7 @@ extension BusinessSelection on BusinessJob {
     if (unique && fresh.length != 1) return businessChanged;
     final matched = fresh.where((c) => c.key == selected.key);
     if (matched.length != 1 ||
+        !(criteria.matches(matched.single.facts, delegated: allowChoice)) ||
         matched.single.label != selected.label ||
         matched.single.reason != selected.reason ||
         matched.single.locate != selected.locate)

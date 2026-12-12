@@ -33,6 +33,12 @@ extension on BusinessJob {
                 LibraryLoanRenewRequest.fromLoan(loan),
               ),
             ),
+            facts: {
+              TargetField.name: loan.title,
+              TargetField.number: loan.id,
+              TargetField.author: loan.author,
+              TargetField.location: loan.location,
+            },
             verify: () async {
               final rows = await client.fetchDynamicSlot(
                 const LibraryLoansKey(),
@@ -76,6 +82,13 @@ extension on BusinessJob {
       key,
       title,
       (_, _) => submit(() => writes.bykcSelectCourse(action)),
+      facts: {
+        TargetField.name: course.courseName,
+        TargetField.number: course.id.toString(),
+        TargetField.teacher: course.courseTeacher,
+        TargetField.category: course.categoryDisplayName,
+        TargetField.location: course.coursePosition,
+      },
       course: allowChoice && time != null
           ? (start: time.start, page: page, id: course.id)
           : null,
@@ -138,7 +151,8 @@ extension on BusinessJob {
             a.courseId == id &&
             p is BykcCoursePresentation) {
           result.add(_selection(p, a, key, title));
-        } else if (a is BykcDeselectAction &&
+        } else if (p is BykcChosenPresentation &&
+            a is BykcDeselectAction &&
             op == BridgeAiBusiness.bykcDeselect &&
             a.courseId == id) {
           result.add(
@@ -146,10 +160,12 @@ extension on BusinessJob {
               key,
               title,
               (_, _) => submit(() => writes.bykcDeselectCourse(a)),
+              facts: _chosenFacts(p),
               verify: () => _courseStatus(id),
             ),
           );
-        } else if (a is BykcSignAction &&
+        } else if (p is BykcChosenPresentation &&
+            a is BykcSignAction &&
             a.courseId == id &&
             op ==
                 (a.kind == BykcSignKind.signIn
@@ -163,6 +179,7 @@ extension on BusinessJob {
                 () => writes.bykcSignCourse(a, lat: pos?.lat, lng: pos?.lng),
               ),
               locate: a.requiresCoordinates,
+              facts: _chosenFacts(p),
               verify: () => _courseStatus(id),
             ),
           );
@@ -172,3 +189,11 @@ extension on BusinessJob {
     return result;
   }
 }
+
+AiBusinessFacts _chosenFacts(BykcChosenPresentation c) => {
+  TargetField.name: c.courseName,
+  TargetField.number: c.courseId.toString(),
+  TargetField.teacher: c.courseTeacher,
+  TargetField.category: c.subCategory ?? c.category,
+  TargetField.location: c.coursePosition,
+};

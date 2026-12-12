@@ -5,7 +5,7 @@ extension _CourseTasks on _FilesState {
     '选择课程',
     courses.data,
     (c) => c.name,
-    intermediate: true,
+    facts: (c) => {_Field.course: c.name, _Field.teacher: c.teacher},
     detail: (c) => [?c.teacher, ?c.courseCode].join(' · '),
   );
 
@@ -23,8 +23,11 @@ extension _CourseTasks on _FilesState {
         '下载课件 · ${folder?.name ?? course.name}',
         page.data.where((f) => f.isFolder || f.downloadAllowed),
         (f) => f.name,
-        parent: course.name,
-        intermediate: true,
+        facts: (f) => {
+          _Field.course: course.name,
+          _Field.teacher: course.teacher,
+          if (!f.isFolder) ...{_Field.name: f.name, _Field.number: f.id},
+        },
         detail: (f) =>
             f.isFolder ? '文件夹' : [?f.sizeText, ?f.uploadedAtText].join(' · '),
       );
@@ -32,8 +35,6 @@ extension _CourseTasks on _FilesState {
         folder = selected;
         continue;
       }
-      if (!(_criteria?.matches('${course.name} · ${selected.name}') ?? true))
-        throw const AiException('没有符合条件的课件。');
       final receipt = await _required(
         files.downloadCourseFile!(selected, _current),
       );
@@ -52,7 +53,12 @@ extension _CourseTasks on _FilesState {
       '选择回放 · ${catalog.title}',
       catalog.sessions.where((s) => s.status == ClassroomStatus.replay),
       (s) => s.title,
-      parent: course.name,
+      facts: (s) => {
+        _Field.name: s.title,
+        _Field.course: course.name,
+        _Field.number: s.subId,
+        _Field.teacher: s.lecturer,
+      },
       detail: (s) =>
           '${sessionStart(s).toString().split(' ').first} ${sessionTimeRange(s)} · ${s.lecturer}',
     );
@@ -139,19 +145,22 @@ extension _CourseTasks on _FilesState {
     return (detail, info, action);
   }
 
+  Future<List<(String, SpocAssignmentPresentation)>>
+  _availableAssignments() async => [
+    for (final row in await _read(null))
+      if (row.presentation case final SpocAssignmentPresentation info
+          when !info.isDetail &&
+              info.assignmentId.isNotEmpty &&
+              info.courseId.isNotEmpty)
+        (row.title, info),
+  ];
   Future<_Receipt> _submit() async {
-    final options = [
-      for (final row in await _read(null))
-        if (row.presentation case final SpocAssignmentPresentation info
-            when !info.isDetail &&
-                info.assignmentId.isNotEmpty &&
-                info.courseId.isNotEmpty)
-          (row.title, info),
-    ];
+    final options = await _availableAssignments();
     final (title, target) = await _choose(
       '选择要提交的作业',
       options,
       (x) => x.$1,
+      facts: (x) => _assignmentFacts(x.$1, x.$2),
       detail: (x) => [
         x.$2.courseName,
         ?x.$2.teacherName,
@@ -160,7 +169,9 @@ extension _CourseTasks on _FilesState {
       ].join(' · '),
     );
     final (detail, info, action) = await _detail(target);
-    if (title != detail.title || target.courseName != info.courseName)
+    if (title != detail.title ||
+        target.courseName != info.courseName ||
+        !(_criteria?.matches(_assignmentFacts(detail.title, info)) ?? true))
       throw const AiException('作业名称已变化，未提交。');
     final file = await _assignments.pickFile!();
     if (file == null) return _result(_cancelled);
@@ -186,8 +197,25 @@ extension _CourseTasks on _FilesState {
         ].join('\n'),
         '确认提交',
       );
+      if (_criteria case final filter?) {
+        final latest = (await _availableAssignments()).where(
+          (entry) => filter.matches(_assignmentFacts(entry.$1, entry.$2)),
+        );
+        if ((!_manualTarget && latest.length != 1) ||
+            latest
+                    .where(
+                      (entry) =>
+                          entry.$2.assignmentId == target.assignmentId &&
+                          entry.$2.courseId == target.courseId &&
+                          entry.$1 == title,
+                    )
+                    .length !=
+                1)
+          throw const AiException('作业目标已变化，未提交。');
+      }
       final (fresh, next, approved) = await _detail(target);
-      if (detail.title != fresh.title ||
+      if (!(_criteria?.matches(_assignmentFacts(fresh.title, next)) ?? true) ||
+          detail.title != fresh.title ||
           info.courseName != next.courseName ||
           info.status != next.status ||
           info.submissionCount != next.submissionCount ||
@@ -220,3 +248,13 @@ extension _CourseTasks on _FilesState {
     }
   }
 }
+
+AiBusinessFacts _assignmentFacts(
+  String name,
+  SpocAssignmentPresentation item,
+) => {
+  _Field.name: name,
+  _Field.number: item.assignmentId,
+  _Field.course: item.courseName,
+  _Field.teacher: item.teacherName,
+};

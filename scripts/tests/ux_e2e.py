@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKER = 'account_command_worker'
@@ -25,17 +26,28 @@ def build_command(env, *, production=False):
 
 
 def main():
-    env = os.environ.copy()
+    env = {k: v for k, v in os.environ.items() if not k.startswith('UBAA_AI_API_')}
     env.pop('UBAA_UX_COMMAND_WORKER', None)
     env['CARGO_TARGET_DIR'] = str((ROOT / (env.get('CARGO_TARGET_DIR') or 'target')).resolve())
     subprocess.run(['cargo', 'build', '--locked', '-p', 'ubaa_flutter_bridge', '--features', 'ux-sim'],
                    env=env, cwd=ROOT, check=True)
     env.pop('UBAA_APP_SERVICE_URL', None)
     env['UBAA_UX_COMMAND_WORKER'] = build_command(env)
+    scenarios = env.copy()
     env.pop('CI', None)
     env.pop('UBAA_TELEMETRY', None)
-    subprocess.run(['just', 'flutter', 'test', '--no-pub', 'test_ux/', 'test/ux/all_screens_ux_invariants_test.dart'],
-                   env=env, cwd=ROOT / 'apps/ubaa_flutter', check=True)
+    failure = None
+    for command, directory, environment in [
+        (['just', 'flutter', 'test', '--no-pub', 'test_ux/', 'test/ux/all_screens_ux_invariants_test.dart'],
+         ROOT / 'apps/ubaa_flutter', env),
+        ([sys.executable, 'apps/ubaa_flutter/test_ux/assistant/run.py', '--offline-ux'], ROOT, scenarios),
+    ]:
+        try:
+            subprocess.run(command, env=environment, cwd=directory, check=True)
+        except subprocess.CalledProcessError as error:
+            failure = error
+    if failure:
+        raise failure
 
 
 if __name__ == '__main__':

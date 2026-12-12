@@ -228,3 +228,25 @@ async fn 单一目标不得升级为代选且未能表示的限制不会被忽�
         }
     }
 }
+
+#[tokio::test]
+async fn 必须逐个区分名称编号和其他限定且单一目标不可宽搜() {
+    let root = Root::new();
+    for (fields, ok) in [
+        (json!(["name", "number"]), true),
+        (json!(["name"]), false),
+        (json!(["topic", "number"]), false),
+    ] {
+        let (mut ai, _) = model([classified(
+            &json!({"kind":"target","action":"续借","plan":{"operation":"loan_renew","terms":["算法","12"]},"fields":fields,"unresolved":[]}),
+        )]);
+        ai.bind_account(root.context().guard);
+        assert_eq!(
+            ai.review_business("续借编号12的《算法》")
+                .await
+                .unwrap()
+                .is_some(),
+            ok
+        );
+    }
+}

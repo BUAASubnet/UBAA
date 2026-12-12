@@ -95,6 +95,10 @@ extension _DriveTasks on _FilesState {
       ),
       (i) => i.name,
       detail: _itemDetail,
+      requireSelection:
+          page.range == BhpanListRange.firstHundred &&
+              page.items.length >= 100 ||
+          _criteria?.terms.isEmpty == true,
       submit: submit,
     );
     _track(query, item);
@@ -120,9 +124,7 @@ extension _DriveTasks on _FilesState {
                 !(_directProposal && kind == BhpanMutationKind.upload),
       ),
       execute: (mutation) async {
-        for (final check in _rechecks) {
-          await check();
-        }
+        await _validateItems();
         return _dispatch(() => _access.write!(mutation));
       },
     );
@@ -177,6 +179,7 @@ extension _DriveTasks on _FilesState {
   Future<_Receipt> _create() async {
     final parent = await _folder('新建文件夹 · 选择位置');
     final name = await _name('新建文件夹');
+    _matchName(name);
     return _mutate(
       BhpanMutation(
         BhpanMutationKind.createFolder,
@@ -234,6 +237,10 @@ extension _DriveTasks on _FilesState {
       page.items.where((i) => i.scope == BhpanScope.recycle),
       (i) => i.name,
       detail: _itemDetail,
+      requireSelection:
+          page.range == BhpanListRange.firstHundred &&
+              page.items.length >= 100 ||
+          _criteria?.terms.isEmpty == true,
       submit: restore && _directProposal ? '立即恢复' : null,
     );
     _track(query, item);
@@ -252,6 +259,7 @@ extension _DriveTasks on _FilesState {
     if (source == null) return _result(_cancelled);
     try {
       await _check();
+      _matchName(source.name);
       final transfer = _transfer = _drive.createTransfer();
       return await _mutate(
         BhpanMutation(
@@ -279,7 +287,7 @@ extension _DriveTasks on _FilesState {
     final destination = await pick(suggested, _current);
     if (destination == null) return _result(_cancelled);
     try {
-      await _check();
+      await _validateItems();
       final transfer = _transfer = _drive.createTransfer();
       final receipt = await _drive.download(
         [item.handle],
@@ -326,6 +334,7 @@ extension _DriveTasks on _FilesState {
     _operation!,
     (await _drive.shares()).where((s) => !edit || s.canUpdate),
     (s) => s.title,
+    requireSelection: _criteria?.terms.isEmpty == true,
     detail: (s) => [
       s.passwordRequired ? '需提取码' : '无提取码',
       s.expiresAt == bhpanNeverExpires ? '永久有效' : s.expiresAt,
@@ -362,6 +371,8 @@ extension _DriveTasks on _FilesState {
 
   Future<_Receipt> _copyLink() async {
     final share = await _chooseShare();
+    _trackShare(share);
+    await _validateItems();
     final link = await _drive.shareLink(share.handle);
     await _check();
     await Clipboard.setData(ClipboardData(text: link));
@@ -384,9 +395,13 @@ extension _DriveTasks on _FilesState {
       page.items.where((i) => i.scope == BhpanScope.receivedShare),
       (i) => i.name,
       detail: _itemDetail,
+      requireSelection:
+          page.range == BhpanListRange.firstHundred &&
+              page.items.length >= 100 ||
+          _criteria?.terms.isEmpty == true,
     );
-    if (!save) return _download(item);
     _track(query, item);
+    if (!save) return _download(item);
     final folder = await _folder(
       '转存「${item.name}」到…',
       personal: true,

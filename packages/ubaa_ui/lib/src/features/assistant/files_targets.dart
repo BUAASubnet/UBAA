@@ -9,14 +9,31 @@ extension on _FilesState {
     return page;
   }
 
+  void _matchName(String name) {
+    if (!(_criteria?.matches({_Field.name: name}) ?? true)) {
+      throw const AiException('名称与本次指定目标不一致，未执行。');
+    }
+  }
+
+  Future<void> _validateItems() async {
+    for (final check in _rechecks) {
+      await check();
+    }
+    await _check();
+  }
+
   /// 目录、回收站、收到的分享只接受本轮在线读取产生的句柄。
   void _track(BhpanRead query, BhpanItem expected) {
     if (_criteria == null) return;
+    final manual = _manualTarget;
     _rechecks.add(() async {
-      final rows = (await _pageOf(
-        query,
-      )).items.where((i) => i.handle == expected.handle);
-      if (rows.length != 1 ||
+      final page = await _pageOf(query);
+      final names = page.items.where(
+        (i) => i.scope == expected.scope && i.name == expected.name,
+      );
+      final rows = page.items.where((i) => i.handle == expected.handle);
+      if ((!manual && names.length != 1) ||
+          rows.length != 1 ||
           rows.single.kind != expected.kind ||
           rows.single.scope != expected.scope ||
           rows.single.name != expected.name ||
@@ -53,9 +70,11 @@ extension on _FilesState {
     if (_criteria == null) return;
     _rechecks.add(() async {
       await _check();
-      final item = (await _drive.shares())
-          .where((s) => s.handle == expected.handle)
-          .singleOrNull;
+      final items = await _drive.shares();
+      final item = items.where((s) => s.handle == expected.handle).singleOrNull;
+      if (!_manualTarget &&
+          items.where((s) => s.title == expected.title).length != 1)
+        throw const AiException('无法核实唯一的分享，未执行。');
       if (item == null ||
           item.canUpdate != expected.canUpdate ||
           item.title != expected.title ||

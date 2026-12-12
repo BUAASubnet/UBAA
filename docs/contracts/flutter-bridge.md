@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v123）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 123`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 123`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v124）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 124`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 124`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -46,9 +46,11 @@ v122 允许普通对话通过 `propose_task` 提议一项 `BridgeAiBusiness`。�
 
 核对只发送本轮用户原话，不附带普通对话的回复、工具结果、历史、个人记忆或提议。只有本人明确要求办理，且核对的操作与提议相同、目标和限制均能从原话确定，才返回 `BridgeAiBusinessDecision`。查询、建议、引用或互相冲突的任务不执行。候选、表单、位置、照片、验证码、扫码结果和回执不回传模型。办理消息和结果不进入历史库。
 
-App 通过 `runVerified` 一次性消费决定。指定目标时按条件核对唯一性，只有本轮明确委托代选时才可在限定范围内选择符合资格的候选。逐条确认模式在提交前显示实际目标，全部权限不扩大用户的委托。扫码、定位、选文件和填表由用户在本机完成。提交前复核账号、服务、权限和资格。回执来自实际业务结果，提交结果未知时只读核对，不重放写入。
+v124 的 `BridgeAiBusinessDecision.fields` 与 `plan.terms` 逐项对应。App 按指定字段精确匹配，未提供字段时按名称精确匹配。字段未知或数量不符时不执行。只有明确委托按主题代选博雅课程时，`topic` 才可匹配课程名称或类别中的主题。选座偏好只能对符合条件的座位排序。
 
-文件提议通过 `AiBusinessInteraction.files(kind, current)` 交给本机办理页。用户也可以直接打开“文件办理”，不经过模型。`AiFileKind` 列出 25 种操作。文件、路径、目录句柄、分享链接及提取码均由本机处理。提交文件作业、永久删除、取消分享及删除打印任务或扫描件始终要求确认。Android 暂存云盘和作业上传文件时保留完整内容，云打印读取上限另加一个字节供 Core 判断是否超限。取消或复制失败时清理未完成的暂存文件。
+App 通过 `runVerified` 一次性消费决定。指定目标时核对唯一性，只有本轮明确委托代选时才可在限定范围内选择符合资格的候选。逐条确认模式在提交前显示实际目标，全部权限不扩大用户的委托。扫码、定位、选文件和填表由用户在本机完成。提交前复核账号、服务、权限和资格。回执来自实际业务结果，提交结果未知时只读核对，不重放写入。
+
+文件提议通过 `AiBusinessInteraction.files(kind, current, criteria: …)` 交给本机办理页。用户也可以直接打开“文件办理”，不经过模型。`AiFileKind` 列出 25 种操作。文件、路径、目录句柄、分享链接及提取码均由本机处理。手动入口和逐条确认模式下，提交文件作业、永久删除、取消分享及删除打印任务或扫描件均需确认。已授予全部权限的服务可以直接执行本轮明确委托且已核实目标的单笔操作。Android 暂存云盘和作业上传文件时保留完整内容，云打印读取上限另加一个字节供 Core 判断是否超限。取消或复制失败时清理未完成的暂存文件。
 
 ### 对话与模型服务
 
@@ -58,7 +60,7 @@ v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当�
 
 `create(service, title)` 只预建内存草稿，首轮成功后才保存标题和问答。草稿的预览版本为 0，问答为空，不能用于授权。`conversation(service, id)` 绑定本轮接收方。普通续聊携带本次提问和最近最多 10 轮问答，不发送标题或其他对话。每轮可见问答单独保存为 Rig 上下文分片。超过历史预算时在本机摘录较早内容，不改写原文；缺少分片时从本账号的可见问答恢复。切换接收方时，界面展示目标名称、主机和待发送范围，用户可以展开核对消息。同意后才调用 `authorize(id, service, revision)` 按预览版本替换原授权。正文变化时须重新预览并确认。授权通过后再用相同的 ID 续聊。拒绝时不授权、不请求。Rust 在读取上下文时拒绝接收方不匹配的请求。`BridgeAiConversation.temporary()` 只保存内存上下文，离开临时对话即释放。
 
-模型配置和 API 密钥按账号保存在系统安全存储中。新服务使用随机 ID，更换地址须使用新 ID 和新密钥，操作权限恢复为逐条确认。删除、改地址或切换服务都不删除历史。退出并清除本机数据时删除当前账号的配置、密钥、含个人记忆的历史库及附属文件。
+模型配置和 API 密钥按账号保存在系统安全存储中。新服务使用随机 ID，更换地址须使用新 ID 和新密钥，操作权限恢复为逐条确认。旧配置的 `fullAccess` 不授予自主办理权限，用户须重新同意才会保存 `autonomousWrites`。校园查询许可 `campusAccess` 单独管理。删除、改地址或切换服务都不删除历史。退出并清除本机数据时删除当前账号的配置、密钥、含个人记忆的历史库及附属文件。
 
 `AiProfileStore.loadBound()` 在同一次安全存储操作中读取配置并为本轮签发共享账号绑定。`BridgeAiTurn.open` 必须接收 `BridgeSharedAccount`，创建时将固定代次交给 Rust。请求发起、回答片段交付和最终写入前均核对该代次。其他进程退出或切换账号后，旧任务不能改绑新账号。对话和通知提取都传入界面展示的 `expectedProfile`。App 在读取密钥时核对当前服务的 ID、名称、地址、模型和操作权限，不一致时终止操作。`chat` 通过同一条 `BridgeAiChunk` 流返回可见文本增量、执行事件、本机卡片和失败终态。`draft` 只用通知原文和当前北京时间提取 `BridgeAgendaContent`，不读取对话或写入日程。`cancel` 可在模型返回首段前中断请求。宿主在退出账号或切换模型服务时取消旧任务，完成后释放句柄。
 
@@ -66,15 +68,21 @@ v123 新增 `BridgeAiChunk.event`。`BridgeAiEvent` 只包含工具类别 `activ
 
 App 通过本轮 `AiTurnTools.onEvent` 交付任务开始、工具进度、等待授权、人工操作、执行回执和任务终态。校园授权后继续原问题，仍使用同一订阅。日程状态来自 `BridgeAiAgendaReceipt`，业务状态来自实际提交和核对结果。文件交由本机界面处理，交接结束不表示办理成功。停止等待不撤回已发出的提交；结果未知时先核对，不重放。界面将进度与模型正文分开显示，不从回答推断执行结果。事件不进入对话历史或复制内容。
 
+v124 的 `BridgeAiTurn.probe()` 用合成问题检测文本回答和流式输出，用本机算术工具 `sample_sum` 检测工具调用，不读取对话、记忆或校园数据。流式请求不兼容时另测普通文本。`BridgeAiCapabilities` 分别返回 `streaming`、`tools` 和对应的 `streamFailure`、`toolFailure`。没有可见回答时返回错误。
+
+宿主在确认接收方或生成标题前调用 `bridgeAiSensitiveInput(text: …)` 检查完整输入，打开模型服务前还在本机比对本账号已保存的服务密钥。Rust 在调用模型前检查输入，发现疑似凭据时返回 `BridgeAiFailure.sensitiveInput`。发送前还检查最终消息，包括工具返回的内容。输入检查和普通历史写入共用同一套凭据识别规则，覆盖夹在正文中的同步恢复码。
+
+正式服务使用 HTTPS。只有调试宿主启用 `UBAA_UX_SIM` 且原生库启用 `ux-sim` 时，才可通过 HTTP 连接指定端口的 `127.0.0.1`。模拟服务也须由用户授权。
+
 模型服务与学校会话使用独立客户端。模型服务错误只返回稳定的 `BridgeAiFailure` 分类。宿主不向日志、统计或界面传递原始服务错误、密钥和认证头。
 
 ### 日程操作和复习计划
 
-普通和临时对话复用各自的 `BridgeAiConversation`，用户输入按轮次递增编号。`prepareActions` 绑定宿主，`chat` 通过 Rig 接收本轮提议，`finishActions` 只消费一次。模型不能直接写入。普通问答不额外请求模型。日程提议要用本轮用户原话和必要的已核实目标状态独立核对，缺少字段时可以在原对话补充。用户明确要求转换上一条通知时，前一条本人提供的材料只能作为事实来源，不能授权操作。手动导入只提取单项草稿，始终需要确认。
+普通和临时对话复用各自的 `BridgeAiConversation`，用户输入按轮次递增编号。`prepareActions` 绑定宿主，`chat` 通过 Rig 接收本轮提议，`finishActions` 只消费一次。模型不能直接写入。普通问答不额外请求模型。日程提议要用本轮用户原话和必要的已核实目标状态独立核对，缺少字段时可以在原对话补充。用户明确要求转换上一条通知时，前一条本人提供的材料只能作为事实来源，不能授权操作。手动导入只提取单项草稿，始终需要确认。未执行的日程或复习提议也按轮保存原问题和追问。追问不产生回执，不能作为下一轮的授权。
 
 `BridgeAiAgendaRequest` 通过宿主读取事项、查找本机候选、检查冲突、请求确认或调用 `AgendaService`。冲突详情仅在本机展示。学校数据按当前路线和学期查询，缺失或过期时在许可范围内补读，仍不完整时交给用户复核。App 在交付前核对账号代次、服务和权限。`BridgeAiAgendaReceipt` 区分已执行、拒绝、失败和结果未知。已交付的写入不重试，`historyUnsaved` 不改变操作结果。日程变更通知首页和日程刷新，云盘同步沿用原服务。
 
-获得校园查询许可后，`suggest_study_plan` 根据课表、考试、作业和个人日程提出复习建议，不写入。`BridgeAiStudySelection` 只接受当前卡片的 `studyId` 和用户选择的编号。用户直接委托助手排定复习时段时，无须额外说明保存方式。助手单独核对本轮原话、委托范围和时间条件，只执行两次判断一致且能完整安排的计划。委托排期的本机卡片没有 `studyId`，不能再次提交。咨询方法、只要建议或要求先看草案均不授权写入。课程、题目和截止时间用于本机卡片和日程。选定后及每次交付前均复核原时段，按权限逐笔确认和写入。拒绝、失败或结果未知时停止，保留已有回执。只有实际写入并逐项回读一致的目标才能用于后续改期或取消。多个目标必须明确操作范围，不能从历史文字恢复授权。
+获得校园查询许可后，`suggest_study_plan` 根据课表、考试、作业和个人日程提出复习建议，不写入。`BridgeAiStudySelection` 只接受当前卡片的 `studyId` 和用户选择的编号。用户直接委托助手排定复习时段时，无须额外说明保存方式。助手单独核对本轮原话。两次判断的日期、次数、时长、明确时段、科目和考试限制须一致，未指定的作息和排序以独立核对结果为准。达到用户要求的次数即可完成排期；用户点名的课程或明确要求的全科须全部排入。卡片显示实际覆盖的课程数，未满足委托条件时不自动写入。委托排期的本机卡片没有 `studyId`，不能再次提交。咨询方法、只要建议或要求先看草案均不授权写入。课程、题目和截止时间用于本机卡片和日程。选定后及每次交付前均复核原时段，按权限逐笔确认和写入。拒绝、失败或结果未知时停止，保留已有回执。只有实际写入并逐项回读一致的目标才能用于后续改期或取消。改期后使用更新的回执。单一目标可以省略描述，提供的标题和类型必须与真实记录一致。多个目标必须明确操作范围，不能从历史文字恢复授权。
 
 ### 课堂问答
 

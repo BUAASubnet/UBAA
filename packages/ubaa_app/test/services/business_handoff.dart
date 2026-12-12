@@ -225,6 +225,7 @@ void handoffTests() {
     await business.runVerified(
       BridgeAiBusinessDecision(
         allowChoice: true,
+        fields: const ['library'],
         preferred: const [],
         plan: BridgeAiBusinessPlan(
           operation: BridgeAiBusiness.seatReserve,
@@ -244,6 +245,7 @@ void handoffTests() {
     );
     expect(writes.sent, [action]);
     values[LibbookLibrariesKey(today)] = original;
+    await seatPreferenceCases(business, client, writes, today, slot);
     writes.unknown = true;
     expect(await run(BridgeAiBusiness.seatReserve, ui), contains('核对'));
     expect(client.fetchedDynamicSlots.last, const LibbookBookingsKey());

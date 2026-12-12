@@ -59,12 +59,14 @@ enum BridgeAiBusiness {
 /// 普通提议与隔离核实一致后交给本轮宿主，不能替代本机授权。
 class BridgeAiBusinessDecision {
   final BridgeAiBusinessPlan plan;
+  final List<String>? fields;
   final bool allowChoice;
   final List<String> preferred;
   final bool? latest;
 
   const BridgeAiBusinessDecision({
     required this.plan,
+    this.fields,
     required this.allowChoice,
     required this.preferred,
     this.latest,
@@ -73,6 +75,7 @@ class BridgeAiBusinessDecision {
   @override
   int get hashCode =>
       plan.hashCode ^
+      fields.hashCode ^
       allowChoice.hashCode ^
       preferred.hashCode ^
       latest.hashCode;
@@ -83,6 +86,7 @@ class BridgeAiBusinessDecision {
       other is BridgeAiBusinessDecision &&
           runtimeType == other.runtimeType &&
           plan == other.plan &&
+          fields == other.fields &&
           allowChoice == other.allowChoice &&
           preferred == other.preferred &&
           latest == other.latest;

@@ -16,6 +16,7 @@ import 'api/ai/campus.dart';
 import 'api/ai/cards.dart';
 import 'api/ai/history.dart';
 import 'api/ai/memory.dart';
+import 'api/ai/probe.dart';
 import 'api/ai/recording.dart';
 import 'api/ai/records.dart';
 import 'api/ai/sync.dart';
@@ -1169,6 +1170,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiCampusInput dco_decode_bridge_ai_campus_input(dynamic raw);
+
+  @protected
+  BridgeAiCapabilities dco_decode_bridge_ai_capabilities(dynamic raw);
 
   @protected
   BridgeAiCard dco_decode_bridge_ai_card(dynamic raw);
@@ -3357,6 +3361,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
 
   @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
+
+  @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
@@ -4610,6 +4617,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiCampusInput sse_decode_bridge_ai_campus_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAiCapabilities sse_decode_bridge_ai_capabilities(
     SseDeserializer deserializer,
   );
 
@@ -7458,6 +7470,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
+
+  @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
@@ -8958,6 +8973,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_campus_input(
     BridgeAiCampusInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_ai_capabilities(
+    BridgeAiCapabilities self,
     SseSerializer serializer,
   );
 
@@ -12441,6 +12462,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_list_prim_u_8_strict(

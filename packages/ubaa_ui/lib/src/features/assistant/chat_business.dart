@@ -12,12 +12,14 @@ import '../../write/ygdk/form.dart';
 AiBusinessInteraction businessInteraction(
   BuildContext context,
   ValueNotifier<int> generation,
-  bool Function() active, {
+  ({bool Function() active, Future<AiMemorySnapshot> Function()? seatMemory})
+  turn, {
   Future<AiBusinessLocation?> Function()? location,
   AiBusinessScan? scan,
   AiBusinessFiles? files,
   required YgdkDetailAccess sport,
 }) {
+  final (:active, :seatMemory) = turn;
   final route = ModalRoute.of(context);
   bool current() => context.mounted && active() && route?.isCurrent == true;
   Future<T?> dialog<T>(WidgetBuilder builder) async {
@@ -31,6 +33,9 @@ AiBusinessInteraction businessInteraction(
   }
 
   return AiBusinessInteraction(
+    seatRank: seatMemory == null
+        ? null
+        : () => _localSeatRank(seatMemory, current),
     dismiss: () {
       if (context.mounted && active()) generation.value++;
     },
@@ -196,3 +201,32 @@ Widget _confirm(BuildContext context, String operation, String title) =>
         ),
       ],
     );
+
+/// 只用用户保存的选座偏好作同等合格候选的排序依据。原文不进入提议、对话或回执。
+Future<AiSeatRank?> _localSeatRank(
+  Future<AiMemorySnapshot> Function() read,
+  bool Function() current,
+) async {
+  if (!current()) return null;
+  try {
+    final snapshot = await read();
+    if (!current() || !snapshot.enabled) return null;
+    const topics = {'选座', '选座偏好', '座位偏好', '图书馆选座', '图书馆座位'};
+    final hints = snapshot.items
+        .where(
+          (item) =>
+              item.kind == AiMemoryKind.preference &&
+              !item.inferred &&
+              topics.contains(item.topic.trim()) &&
+              item.text.trim().isNotEmpty,
+        )
+        .toList();
+    if (hints.isEmpty) return null;
+    hints.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    // 仅与实际馆、楼层、分区、座位名称或座号相同的值参与排序。
+    final preference = hints.first.text.trim();
+    return (facts) => facts.values.contains(preference) ? 1 : 0;
+  } on AiException {
+    return null;
+  }
+}

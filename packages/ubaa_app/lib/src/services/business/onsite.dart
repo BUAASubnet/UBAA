@@ -1,6 +1,16 @@
 part of '../assistant_business.dart';
 
 extension on BusinessJob {
+  bool _sportTarget(FeatureDetail row) {
+    final item = row.presentation;
+    return item is YgdkItemPresentation &&
+        row.action<YgdkSubmitAction>()?.itemId == item.itemId &&
+        (criteria.matches({
+          TargetField.name: item.name,
+          TargetField.number: item.itemId.toString(),
+        }));
+  }
+
   Future<String> sport() async {
     final form = ui.sport;
     if (form == null) return '当前设备无法选择打卡照片，未提交。';
@@ -9,7 +19,7 @@ extension on BusinessJob {
         .where(
           (row) =>
               row.action<YgdkSubmitAction>()?.hasCanonicalTarget == true &&
-              criteria.matches(row.title),
+              _sportTarget(row),
         )
         .toList();
     if (eligible.isEmpty) return '暂无允许打卡的项目，未提交。';
@@ -35,6 +45,7 @@ extension on BusinessJob {
           a.hasCanonicalTarget &&
           a.classifyId == input.action.classifyId &&
           a.itemId == input.action.itemId &&
+          _sportTarget(r) &&
           r.title == row.title;
     });
     if (same.length != 1 || fresh.resolvedRoute != data.resolvedRoute)
@@ -56,7 +67,10 @@ extension on BusinessJob {
       final p = row.presentation;
       return p is SigninPresentation &&
           p.courseId.isNotEmpty &&
-          criteria.matches(_signinLabel(row)) &&
+          (criteria.matches({
+            TargetField.name: row.title,
+            TargetField.number: p.courseId,
+          })) &&
           inTime(day: date, start: p.classBeginTime, end: p.classEndTime) &&
           signinPhase(p, homeCampusTime(clock.now())) == SigninPhase.open;
     }

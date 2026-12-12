@@ -7,6 +7,9 @@ repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
 
+[features]
+ux-sim = ["ubaa-core/ux-sim"]
+
 [dependencies]
 aes-gcm = { workspace = true, features = ["zeroize"] }
 chrono.workspace = true

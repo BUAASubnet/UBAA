@@ -59,6 +59,7 @@ fn delegated_study_shows_checked_intervals_without_a_second_submission_handle() 
         study::{StudyOption, StudyResult, StudyState},
     };
     let plan = StudyResult {
+        course_count: 3,
         state: StudyState::Ready,
         exam_start: None,
         conflicts: Some(0),
@@ -80,6 +81,7 @@ fn delegated_study_shows_checked_intervals_without_a_second_submission_handle() 
     };
     let review = BridgeAiCard::study(&plan, None);
     assert_eq!(review.study_id, None);
+    assert!(review.note.as_deref().unwrap().contains("1/3 门课"));
     assert!(review.rows[0].title.contains("数据结构"));
     assert!(review.rows[0].timing.contains("09:00"));
     assert_eq!(

@@ -36,24 +36,29 @@ pub(crate) struct LoopbackSimConfig {
 pub(crate) fn config_for(config_dir: &Path) -> Option<LoopbackSimConfig> {
     let raw = std::fs::read_to_string(config_dir.join(SIM_URL_FILE)).ok()?;
     let trimmed = raw.trim();
-    let parsed = Url::parse(trimmed).ok()?;
-    if parsed.scheme() != "http" || parsed.port().is_none() {
-        return None;
+    valid_origin(trimmed).then(|| LoopbackSimConfig {
+        base_url: trimmed.to_string(),
+        config_dir: config_dir.to_path_buf(),
+    })
+}
+
+pub(crate) fn valid_origin(trimmed: &str) -> bool {
+    let Ok(parsed) = Url::parse(trimmed) else {
+        return false;
+    };
+    if parsed.scheme() != "http"
+        || parsed.port().unwrap_or(0) == 0
+        || parsed.origin().ascii_serialization() != trimmed
+    {
+        return false;
     }
-    let is_loopback = matches!(
+    matches!(
         parsed.host(),
-        Some(Host::Ipv4(ip)) if ip.is_loopback()
+        Some(Host::Ipv4(ip)) if ip == std::net::Ipv4Addr::LOCALHOST
     ) || matches!(
         parsed.host(),
         Some(Host::Ipv6(ip)) if ip.is_loopback()
-    );
-    if !is_loopback {
-        return None;
-    }
-    Some(LoopbackSimConfig {
-        base_url: trimmed.trim_end_matches('/').to_string(),
-        config_dir: config_dir.to_path_buf(),
-    })
+    )
 }
 
 pub(crate) struct SimGatewayProbe {
@@ -78,6 +83,32 @@ impl GatewayProbe for SimGatewayProbe {
     }
 }
 
+// 模拟服务不负责解密。只有本次任务中匹配的回环信封使用原参数，实际请求保持加密。
+tokio::task_local! {
+    static ENVELOPE_BODY: (String, Vec<u8>, Vec<u8>);
+}
+
+pub(crate) fn with_envelope_body<F: std::future::Future>(
+    request: HttpRequest,
+    payload: Vec<u8>,
+    send: impl FnOnce(HttpRequest) -> F,
+) -> impl std::future::Future<Output = F::Output> {
+    ENVELOPE_BODY.scope(
+        (request.url.clone(), request.body.clone(), payload),
+        send(request),
+    )
+}
+
+fn sim_body(request: &HttpRequest) -> String {
+    ENVELOPE_BODY
+        .try_with(|(url, body, value)| {
+            (url == &request.url && body == &request.body).then(|| BASE64.encode(value))
+        })
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| BASE64.encode(&request.body))
+}
+
 pub(crate) struct LoopbackSimTransport {
     endpoint: String,
     route: &'static str,
@@ -86,7 +117,11 @@ pub(crate) struct LoopbackSimTransport {
 
 impl LoopbackSimTransport {
     pub(crate) fn new(base_url: &str, route: &'static str) -> Result<Self> {
+        if !valid_origin(base_url) {
+            return Err(UbaaError::invalid_input("模拟校园只允许本机回环地址"));
+        }
         let client = reqwest::Client::builder()
+            .retry(reqwest::retry::never())
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
@@ -111,6 +146,7 @@ impl LoopbackSimTransport {
         let unwrapped_url = crate::connection::from_webvpn_url(&request.url)
             .ok()
             .filter(|unwrapped| unwrapped != &request.url);
+        let body_base64 = sim_body(&request);
         let envelope = SimRequestEnvelope {
             route: self.route,
             kind,
@@ -118,7 +154,7 @@ impl LoopbackSimTransport {
             url: request.url,
             unwrapped_url,
             headers: request.headers,
-            body_base64: BASE64.encode(request.body),
+            body_base64,
         };
         let encoded_req = serde_json::to_vec(&envelope).map_err(|_| {
             UbaaError::new(
@@ -290,4 +326,78 @@ impl HttpTransport for LoopbackSimTransport {
         observer.advance(bytes.len() as u64);
         Ok(response)
     }
+}
+
+// PPT 导出不经过学校传输。客户端只能向启动器提供的回环服务读取清单和离线图片。
+pub(crate) async fn slide_urls(client: &reqwest::Client, urls: &[Url]) -> Result<Vec<Url>> {
+    let server = std::env::var("UBAA_SIM_CAMPUS").unwrap_or_default();
+    if !valid_origin(&server) {
+        return Err(UbaaError::invalid_input("缺少本机媒体服务地址"));
+    }
+    let response = client
+        .get(format!("{server}/__ubaa_sim/media-manifest"))
+        .send()
+        .await
+        .map_err(|_| UbaaError::network_error("无法读取模拟课件清单"))?;
+    if !response.status().is_success() {
+        return Err(UbaaError::network_error("模拟课件清单缺失"));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|_| UbaaError::network_error("模拟课件清单不完整"))?;
+    let manifest =
+        serde_json::from_slice(&bytes).map_err(|_| UbaaError::invalid_input("模拟课件清单无效"))?;
+    urls.iter()
+        .map(|url| slide_url(&server, &manifest, url))
+        .collect()
+}
+
+fn slide_url(server: &str, manifest: &BTreeMap<String, String>, url: &Url) -> Result<Url> {
+    let name = manifest.get(url.as_str()).map(String::as_str);
+    match name {
+        Some(name @ ("0.jpg" | "12000.jpg")) if valid_origin(server) => {
+            Url::parse(&format!("{server}/__ubaa_sim/media/{name}"))
+                .map_err(|_| UbaaError::invalid_input("模拟课件地址无效"))
+        }
+        _ => Err(UbaaError::invalid_input("缺少对应的模拟课件")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn 模拟博雅只替换本次回环信封不修改加密请求() {
+        let request = HttpRequest::post("https://example.invalid/sscv/fixture", b"cipher".to_vec());
+        let other = HttpRequest::post("https://example.invalid/other", b"cipher".to_vec());
+        let value = serde_json::json!({"course":"fixture"});
+        with_envelope_body(
+            request.clone(),
+            value.to_string().into_bytes(),
+            |request| async move {
+                assert_eq!(sim_body(&request), BASE64.encode(value.to_string()));
+                assert_eq!(sim_body(&other), BASE64.encode(b"cipher"));
+                assert_eq!(request.body, b"cipher");
+            },
+        )
+        .await;
+        assert_eq!(sim_body(&request), BASE64.encode(b"cipher"));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn 模拟校园只下载清单内的课件() {
+    let url = Url::parse("https://example.invalid/0.jpg").unwrap();
+    let server = "http://127.0.0.1:4242";
+    let manifest = std::collections::BTreeMap::from([(url.to_string(), "0.jpg".to_owned())]);
+    let mapped = slide_url(server, &manifest, &url).unwrap();
+    assert_eq!(
+        mapped.as_str(),
+        "http://127.0.0.1:4242/__ubaa_sim/media/0.jpg"
+    );
+    assert!(slide_url("https://example.invalid", &manifest, &url).is_err());
+    assert!(slide_url(server, &manifest, &url.join("other").unwrap()).is_err());
 }

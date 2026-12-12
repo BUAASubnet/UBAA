@@ -390,6 +390,27 @@ void main() {
       'invalid',
     );
   });
+  test('恢复取钥在材料事务内核对原代，不能读同名新登录的自动凭据', () async {
+    final vault = PlatformCredentialVault(
+      store: MaterialCredentialStore(material),
+    );
+    await vault.save(
+      const Credential(
+        username: 'fixture-a',
+        password: 'fixture-only',
+        autoLogin: true,
+      ),
+    );
+    await accounts.retain('fixture-a', retainSession: true);
+    final original = (await accounts.capture())!;
+    expect(await vault.readForRestore(original), isNotNull);
+    await SecureLocalAccountStore(
+      material,
+    ).retain('fixture-a', retainSession: true);
+    expect(await vault.readForRestore(original), isNull);
+    expect(await vault.readForRestore(null), isNull);
+    expect(await vault.readForRestore(await accounts.capture()), isNotNull);
+  });
   test('凭据许可改变先撤销恢复，旧快照不能读自动登录密码或重新启用', () async {
     final vault = MaterialCredentialStore(material);
     await vault.write(
@@ -541,7 +562,9 @@ void main() {
             await material
                 .write('fixture-value', 'old')
                 .timeout(const Duration(milliseconds: 10));
-          } on TimeoutException {}
+          } on TimeoutException {
+            // 只结束上层等待，底层仍有一次写入尚未返回。
+          }
         })
         .whenComplete(() {
           finished = true;
@@ -614,14 +637,16 @@ class _Materials implements SecureMaterialTransport {
     mutations++;
     if (unavailable) throw const SecureMaterialException();
     if (delayWrite != null) await delayWrite!();
-    if (failWrite != null && key.endsWith(failWrite!))
+    if (failWrite != null && key.endsWith(failWrite!)) {
       throw StateError('synthetic');
+    }
     values[key] = value;
     if (failAfterWrite != null && key.endsWith(failAfterWrite!)) {
       throw StateError('合成落地后失败');
     }
-    if (failAfterProbeWrite && key.contains(".capability."))
+    if (failAfterProbeWrite && key.contains(".capability.")) {
       throw StateError("synthetic");
+    }
   }
 
   @override

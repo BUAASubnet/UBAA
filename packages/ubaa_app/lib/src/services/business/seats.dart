@@ -1,7 +1,14 @@
-part of '../assistant_business.dart';
+import 'package:clock/clock.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../store/resource_keys.dart';
+import 'job.dart';
+import 'targets.dart';
 
-extension on BusinessJob {
+extension BusinessSeats on BusinessJob {
   Future<String> seat() async {
+    if (allowChoice && preferred.isEmpty && await current()) {
+      seatRank = await ui.seatRank?.call();
+    }
     final date = criteria.day ?? homeDateKey(homeCampusTime(clock.now()));
     final libraries = await read(LibbookLibrariesKey(date));
     final choices = await paths(
@@ -10,11 +17,17 @@ extension on BusinessJob {
         libraries,
       ).where((p) => p.id.isNotEmpty && p.queryDate == date).toList(),
       (p) => p.name,
+      facts: (p) => {TargetField.library: p.name},
     );
     for (final library in choices) {
       final floors = library.storeys.isEmpty
           ? <LibbookStoreyPresentation?>[null]
-          : await paths('选择楼层', library.storeys, (p) => p.name);
+          : await paths(
+              '选择楼层',
+              library.storeys,
+              (p) => p.name,
+              facts: (p) => {TargetField.floor: p.name},
+            );
       for (final floor in floors) {
         final areas = await read(
           LibbookAreasKey(
@@ -39,6 +52,9 @@ extension on BusinessJob {
               )
               .toList(),
           (a) => businessLabel([a.name, a.areaName]),
+          facts: (a) => {
+            TargetField.area: a.areaName.isEmpty ? a.name : a.areaName,
+          },
         );
         for (final area in options) {
           final label = businessLabel([
@@ -47,7 +63,19 @@ extension on BusinessJob {
             area.name,
             area.areaName,
           ]);
-          final result = await _area(area.id, label, areas.resolvedRoute!);
+          final result = await _area(
+            area.id,
+            label,
+            areas.resolvedRoute!,
+            (library: library.id, floor: floor?.id, day: date),
+            {
+              TargetField.library: library.name,
+              TargetField.floor: floor?.name,
+              TargetField.area: area.areaName.isEmpty
+                  ? area.name
+                  : area.areaName,
+            },
+          );
           if (result != null) return result;
         }
       }
@@ -55,7 +83,13 @@ extension on BusinessJob {
     return '没有符合条件的可约座位，未提交。';
   }
 
-  Future<String?> _area(String id, String label, ConnectionMode route) async {
+  Future<String?> _area(
+    String id,
+    String label,
+    ConnectionMode route,
+    ({String library, String? floor, String day}) scope,
+    AiBusinessFacts path,
+  ) async {
     final key = LibbookAreaDetailKey(id);
     final schedule = await read(key);
     if (schedule.resolvedRoute != route) return businessChanged;
@@ -94,8 +128,11 @@ extension on BusinessJob {
         final title = businessLabel([label, day.day, slot.start, slot.end]);
         final rows = await read(seats);
         if (rows.resolvedRoute != route) return businessChanged;
-        final options = _seatChoices(rows, seats, title);
-        if (allowChoice && !options.any((c) => criteria.matches(c.label)))
+        final options = _seatChoices(rows, seats, title, path);
+        if (allowChoice &&
+            !options.any(
+              (c) => criteria.matches(c.facts, delegated: allowChoice),
+            ))
           continue;
         var first = true;
         return choose('预约座位', () async {
@@ -103,6 +140,7 @@ extension on BusinessJob {
             first = false;
             return options;
           }
+          if (!await _sameArea(scope, path, id, route)) return [];
           final fresh = await read(key);
           final match = bookingDays(
             fresh,
@@ -117,17 +155,58 @@ extension on BusinessJob {
               .singleOrNull;
           if (next == null || next.start != slot.start || next.end != slot.end)
             return [];
-          return _seatChoices(await read(seats), seats, title);
+          return _seatChoices(await read(seats), seats, title, path);
         });
       }
     }
     return null;
   }
 
+  Future<bool> _sameArea(
+    ({String library, String? floor, String day}) scope,
+    AiBusinessFacts path,
+    String areaId,
+    ConnectionMode route,
+  ) async {
+    final libraries = await read(LibbookLibrariesKey(scope.day));
+    final library = presentations<LibbookLibraryPresentation>(
+      libraries,
+    ).where((l) => l.id == scope.library).singleOrNull;
+    if (libraries.resolvedRoute != route ||
+        library == null ||
+        library.queryDate != scope.day ||
+        library.name != path[TargetField.library])
+      return false;
+    if (scope.floor != null &&
+        library.storeys.where((f) => f.id == scope.floor).singleOrNull?.name !=
+            path[TargetField.floor])
+      return false;
+    final areas = await read(
+      LibbookAreasKey(
+        premisesId: scope.library,
+        storeyId: scope.floor,
+        day: scope.day,
+      ),
+    );
+    final area = presentations<LibbookAreaPresentation>(
+      areas,
+    ).where((a) => a.id == areaId).singleOrNull;
+    return areas.resolvedRoute == route &&
+        area != null &&
+        area.queryDate == scope.day &&
+        (area.premisesId.isEmpty || area.premisesId == scope.library) &&
+        (scope.floor == null ||
+            area.storeyId.isEmpty ||
+            area.storeyId == scope.floor) &&
+        (area.areaName.isEmpty ? area.name : area.areaName) ==
+            path[TargetField.area];
+  }
+
   List<BusinessChoice> _seatChoices(
     FeatureResult rows,
     LibbookSeatsKey key,
     String label,
+    AiBusinessFacts path,
   ) {
     final output = <BusinessChoice>[];
     for (final row in rows.details) {
@@ -168,6 +247,12 @@ extension on BusinessJob {
           (seat.id, rows.resolvedRoute),
           businessLabel([label, seat.name, seat.number]),
           (_, _) => submit(() => writes.libbookReserve(action)),
+          facts: {
+            ...path,
+            TargetField.name: seat.name,
+            TargetField.seat: seat.number,
+            TargetField.number: seat.number,
+          },
           verify: () => records(const LibbookBookingsKey()),
         ),
       );

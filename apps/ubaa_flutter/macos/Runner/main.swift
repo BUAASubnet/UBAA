@@ -1,6 +1,11 @@
 import Cocoa
 import Darwin
 
+#if UBAA_SIM
+// 调试应用由启动器独占，不参与正式 GUI 的角色锁、唤醒和 CLI 分派。
+guard Bundle.main.bundleIdentifier == "cn.edu.ubaa.campussim",
+      ProcessInfo.processInfo.environment["UBAA_SIM_CODE"] != nil else { exit(7) }
+#else
 let commandArguments = Array(CommandLine.arguments.dropFirst())
 let invokedAsCommand = (CommandLine.arguments.first! as NSString).lastPathComponent == "ubaa-cli"
 if invokedAsCommand || commandArguments.first == "--command" {
@@ -21,4 +26,5 @@ if flock(roleLock, LOCK_EX | LOCK_NB) != 0 {
     userInfo: nil, deliverImmediately: true)
   exit(0)
 }
+#endif
 _ = NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv)

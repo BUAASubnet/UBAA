@@ -205,16 +205,22 @@ impl TranscriptIndex {
 }
 
 // 课堂资料和问题都可能包含复制的认证信息，须在截取片段前排除。
+fn private_question(text: &str, recording: &Recording) -> bool {
+    text.contains("://")
+        || text.contains(&recording.resource_guid)
+        || crate::privacy::sensitive_input(text)
+        || text
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .any(|part| part.len() > 3 && part[..3].eq_ignore_ascii_case("sk-"))
+}
+
+// 资料来自外部，含有认证字段的原段不进入索引，避免截取窗口拆开字段和值。
 fn private(text: &str, recording: &Recording) -> bool {
-    if text.contains("://") || text.contains(&recording.resource_guid) {
+    if private_question(text, recording) {
         return true;
     }
     let lower = text.to_ascii_lowercase();
-    if lower.contains("bearer ")
-        || lower
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
-            .any(|part| part.starts_with("sk-") && part.len() > 3)
-    {
+    if lower.contains("bearer ") {
         return true;
     }
     [

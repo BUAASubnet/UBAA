@@ -78,9 +78,10 @@ void _reactions() {
       BridgeAiBusinessDecision(
         plan: BridgeAiBusinessPlan(
           operation: op,
-          terms: const ['合成资料'],
+          terms: const ['1'],
           exclude: const [],
         ),
+        fields: const ['number'],
         allowChoice: false,
         preferred: const [],
       ),
@@ -88,7 +89,7 @@ void _reactions() {
         choose: (_) async => fail('明确诉求不再手选'),
         confirm: (_, _) async => agree,
       ),
-      prompt: '处理合成资料这条诉求',
+      prompt: '处理编号1的这条诉求',
       fullAccess: false,
       current: () async => true,
     );
