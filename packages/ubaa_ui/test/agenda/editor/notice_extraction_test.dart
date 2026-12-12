@@ -38,7 +38,15 @@ Widget _scopedApp(AgendaService service, AgendaNoticeExtractor extract) =>
       theme: UbaaTheme.light(),
       home: Scaffold(
         body: AgendaNoticeScope(
-          extractNotice: extract,
+          extractNotice: (
+            profile: const AiModelProfile(
+              id: 'sample',
+              name: '课表助手',
+              baseUrl: 'https://notice.example.org/v1',
+              model: 'demo',
+            ),
+            extract: extract,
+          ),
           child: AgendaView(
             service: service,
             scopeKey: service.accountId!,
@@ -94,7 +102,8 @@ void main() {
       sent.add(notice);
       return _meeting();
     });
-    expect(find.textContaining('已配置的模型服务'), findsOneWidget);
+    expect(find.textContaining('课表助手'), findsOneWidget);
+    expect(find.textContaining('notice.example.org'), findsOneWidget);
     await _send(tester, '  \n ');
     await tester.enterText(_input, _notice);
     await tester.pumpAndSettle();
@@ -167,6 +176,20 @@ void main() {
       expect(saved.end, isNull);
     });
   }
+
+  testWidgets('通知接收方失效时提示重新确认，不误报通知内容不足', (tester) async {
+    final backend = MemoryAgenda();
+    const message = '模型服务已变更，请重新确认接收方';
+    await _open(
+      tester,
+      await opened(backend),
+      (_) async => throw const AiException(message),
+    );
+    await _send(tester, _notice);
+    expect(find.text(message), findsOneWidget);
+    expect(find.textContaining('补充通知内容'), findsNothing);
+    expect(backend.writes, 0);
+  });
 
   testWidgets('提取失败不显示异常原文，返回手动编辑保留草稿', (tester) async {
     final backend = MemoryAgenda();

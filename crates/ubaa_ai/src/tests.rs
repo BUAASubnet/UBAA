@@ -79,8 +79,7 @@ async fn service_error_is_classified_without_exposing_body_or_retrying() {
     );
 }
 
-#[tokio::test]
-async fn stream_only_shows_answer_text() {
+fn answer_sse() -> String {
     let mut sse = String::new();
     for (delta, stop) in [
         (json!({"role":"assistant","reasoning_content":"内部"}), None),
@@ -93,12 +92,17 @@ async fn stream_only_shows_answer_text() {
         write!(sse, "data: {frame}\n\n").unwrap();
     }
     sse.push_str("data: [DONE]\n\n");
+    sse
+}
+
+#[tokio::test]
+async fn stream_only_shows_answer_text() {
     let ai = Assistant::with_http(
         "https://example.org",
         "demo",
         "demo".into(),
         MockStreamingClient {
-            sse_bytes: sse.into(),
+            sse_bytes: answer_sse().into(),
         },
     )
     .unwrap();
@@ -125,3 +129,6 @@ fn rejects_remote_plaintext_and_credentials_in_the_url() {
         ));
     }
 }
+
+mod account;
+mod history;

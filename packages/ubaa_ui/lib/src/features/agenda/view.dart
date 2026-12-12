@@ -55,9 +55,9 @@ class AgendaNoticeScope extends InheritedWidget {
     required super.child,
   });
 
-  final AgendaNoticeExtractor? extractNotice;
+  final AgendaNoticeTarget? extractNotice;
 
-  static AgendaNoticeExtractor? of(BuildContext context) => context
+  static AgendaNoticeTarget? of(BuildContext context) => context
       .dependOnInheritedWidgetOfExactType<AgendaNoticeScope>()
       ?.extractNotice;
 
@@ -120,7 +120,7 @@ class AgendaView extends StatefulWidget {
 }
 
 class AgendaViewState extends State<AgendaView> {
-  AgendaNoticeExtractor? _extractNotice;
+  AgendaNoticeTarget? _extractNotice;
   AgendaQueryResult? result;
   String? error;
   bool loading = false,

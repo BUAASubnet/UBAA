@@ -1,5 +1,8 @@
-//! AI 任务只持有用户所选模型的连接与本次取消信号。
+//! 每轮模型请求固定账号代次和接收方，取消信号独立于请求。
+pub mod history;
 use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
+use super::shared_account::BridgeSharedAccount;
+use history::{BridgeAiConversation, Conversation};
 use tokio::sync::watch;
 use ubaa_ai::{AiError, Assistant};
 
@@ -12,6 +15,7 @@ pub enum BridgeAiFailure {
     InvalidResponse,
     IncompleteAgenda,
     Cancelled,
+    History,
 }
 
 #[derive(Debug)]
@@ -40,6 +44,7 @@ impl From<AiError> for BridgeAiError {
                 AiError::Unavailable => BridgeAiFailure::Unavailable,
                 AiError::InvalidResponse => BridgeAiFailure::InvalidResponse,
                 AiError::IncompleteAgenda => BridgeAiFailure::IncompleteAgenda,
+                AiError::History => BridgeAiFailure::History,
                 AiError::Cancelled => BridgeAiFailure::Cancelled,
             },
         }
@@ -53,12 +58,19 @@ pub struct BridgeAiTurn {
 }
 
 impl BridgeAiTurn {
-    /// 每轮使用当时选中的服务，任务结束后释放句柄。
+    /// 创建时绑定已核实的共享账号代次，后续请求不能更换身份。
     /// # Errors
     /// 配置不合法或无法创建模型客户端。
-    pub fn open(base_url: String, model: String, api_key: String) -> Result<Self, BridgeAiError> {
+    pub fn open(
+        scope: &BridgeSharedAccount,
+        base_url: String,
+        model: String,
+        api_key: String,
+    ) -> Result<Self, BridgeAiError> {
+        let mut assistant = Assistant::new(base_url, model, api_key)?;
+        assistant.bind_account(scope.guard.clone());
         Ok(Self {
-            assistant: Assistant::new(base_url, model, api_key)?,
+            assistant,
             cancelled: watch::channel(false).0,
         })
     }
@@ -97,16 +109,35 @@ impl BridgeAiTurn {
     pub async fn chat(
         &self,
         prompt: String,
+        conversation: &BridgeAiConversation,
         sink: crate::frb_generated::StreamSink<BridgeAiChunk>,
     ) {
+        let receive = |text: &str| {
+            sink.add(BridgeAiChunk {
+                text: text.to_owned(),
+                failure: None,
+            })
+            .is_ok()
+        };
         let result = self
-            .while_active(self.assistant.stream(&prompt, |text| {
-                sink.add(BridgeAiChunk {
-                    text: text.to_owned(),
-                    failure: None,
-                })
-                .is_ok()
-            }))
+            .while_active(async {
+                match &conversation.inner {
+                    Conversation::Temporary(page) => {
+                        self.assistant
+                            .stream_temporary(page, &prompt, receive)
+                            .await
+                    }
+                    Conversation::Saved {
+                        history,
+                        service,
+                        id,
+                    } => {
+                        self.assistant
+                            .stream_with_history(history, service, id, &prompt, receive)
+                            .await
+                    }
+                }
+            })
             .await;
         if let Err(error) = result {
             let _ = sink.add(BridgeAiChunk {
@@ -123,8 +154,19 @@ mod tests {
 
     #[tokio::test]
     async fn cancelled_notice_does_not_start_a_model_request() {
-        let turn =
-            BridgeAiTurn::open("https://example.org".into(), "示例".into(), "demo".into()).unwrap();
+        let scope = BridgeSharedAccount::capture(
+            std::env::temp_dir().to_string_lossy().into_owned(),
+            1,
+            false,
+        )
+        .unwrap();
+        let turn = BridgeAiTurn::open(
+            &scope,
+            "https://example.invalid".into(),
+            "示例".into(),
+            "demo".into(),
+        )
+        .unwrap();
         turn.cancel();
         let result: Result<(), _> = turn
             .while_active(async { panic!("撤销后不应再向模型发送内容") })

@@ -63,9 +63,35 @@ class _Service implements AiService {
   }
 
   @override
-  Future<AgendaContent> draft(String notice) => throw UnimplementedError();
+  Future<AgendaContent> draft(
+    String notice, {
+    required AiModelProfile expectedProfile,
+  }) => throw UnimplementedError();
   @override
-  Stream<String> chat(String prompt) => throw UnimplementedError();
+  Stream<String> chat(
+    String prompt, {
+    required AiModelProfile expectedProfile,
+    String? conversationId,
+    bool authorize = false,
+  }) => throw UnimplementedError();
+  @override
+  Future<List<AiConversation>> conversations() => throw UnimplementedError();
+  @override
+  Future<String> createConversation(
+    String title, {
+    required String serviceId,
+  }) => throw UnimplementedError();
+  @override
+  Future<List<AiMessage>> messages(String id) => throw UnimplementedError();
+  @override
+  Future<void> renameConversation(String id, String title) =>
+      throw UnimplementedError();
+  @override
+  Future<void> deleteConversation(String id) => throw UnimplementedError();
+  @override
+  Future<void> clearConversations() => throw UnimplementedError();
+  @override
+  void resetTemporary() => throw UnimplementedError();
 }
 
 Future<void> _mount(WidgetTester tester, _Service service) async {
@@ -175,6 +201,7 @@ void _serviceListTests() {
     await _tap(tester, find.text('取消'));
     expect(service.deletions, isEmpty);
     await _tap(tester, find.text('删除服务'));
+    expect(find.textContaining('保留本机历史对话'), findsOneWidget);
     await _tap(tester, find.text('确认删除'));
     expect(service.deletions, ['two']);
     expect(find.text('备用服务'), findsNothing);
@@ -223,6 +250,7 @@ void _permissionTests() {
     expect(service.tests.single.$1.fullAccess, isFalse);
     expect(service.tests.single.$2, '新地址输入');
     await _tap(tester, find.text('保存'));
+    expect(find.textContaining('保留本机历史对话'), findsOneWidget);
     await _tap(tester, find.text('同意并保存'));
     final (profile, secret) = service.saves.single;
     expect(profile.id, 'one');

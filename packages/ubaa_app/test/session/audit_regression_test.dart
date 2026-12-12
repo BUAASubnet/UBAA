@@ -8,8 +8,6 @@ import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_test_support/materials.dart';
-import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 
 final class _CaptchaFakeClient extends FakeBridgeSessionClient
     implements InteractiveLoginSessionClient {
@@ -298,7 +296,36 @@ void main() {
     expect(session.phase.value, AppPhase.home);
   });
 
-  test('P1-9: 清理业务库及 WAL/SHM，保留本账号日程、别名与其他账号文件', () async {
+  test('清缓存和普通退出保留账号的 AI 历史库', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_keep_history_');
+    addTearDown(() => dir.delete(recursive: true));
+    final materials = syntheticMaterials(MemoryMaterials());
+    await materials.probe();
+    final store = SecureLocalAccountStore(materials);
+    final session = AppSession(
+      configDir: dir.path,
+      bridge: FakeBridgeAdapter(
+        openClientFactory: () => _CaptchaFakeClient()..requireCaptcha = false,
+      ),
+      localAccountStore: store,
+    );
+    addTearDown(session.dispose);
+    await session.login(
+      const LoginInput(username: 'fixture-a', password: 'fixture-password'),
+      triggerStartupRevalidation: false,
+    );
+    final id = (await store.read())!.account!.id;
+    final history = await File(
+      '${dir.path}/ai/$id.sqlite',
+    ).create(recursive: true);
+    await history.writeAsString('synthetic');
+    await session.clearBusinessCache();
+    expect(await history.readAsString(), 'synthetic');
+    await session.logout();
+    expect(await history.readAsString(), 'synthetic');
+  });
+
+  test('P1-9: 清理业务库、AI 历史和附属文件，保留日程、别名与其他账号文件', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_sqlite_cleanup_');
     addTearDown(() async {
       if (await dir.exists()) await dir.delete(recursive: true);
@@ -316,14 +343,16 @@ void main() {
     final idA = account.id;
     const idB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     final targetFiles = <File>[
-      File('${dir.path}/business-cache/$idA.sqlite'),
-      File('${dir.path}/business-cache/$idA.sqlite-wal'),
-      File('${dir.path}/business-cache/$idA.sqlite-shm'),
+      for (final folder in ['business-cache', 'ai'])
+        for (final suffix in ['', '-journal', '-wal', '-shm'])
+          File('${dir.path}/$folder/$idA.sqlite$suffix'),
     ];
     final otherFiles = <File>[
       File('${dir.path}/agenda/$idA.sqlite'),
       File('${dir.path}/agenda/$idA.sqlite-wal'),
       File('${dir.path}/business-cache/$idB.sqlite'),
+      File('${dir.path}/ai/$idB.sqlite'),
+      File('${dir.path}/ai/$idB.sqlite-wal'),
       File('${dir.path}/agenda/$idB.sqlite'),
     ];
     for (final f in [...targetFiles, ...otherFiles]) {
@@ -392,6 +421,9 @@ void main() {
     final agenda = await File(
       '${root.path}/agenda/${a.account.id}.sqlite',
     ).create(recursive: true);
+    final history = await File(
+      '${root.path}/ai/${a.account.id}.sqlite',
+    ).create(recursive: true);
     final b = await login('fixture-b');
     var loggedOut = false;
     await lifecycle.logoutAccount(
@@ -404,6 +436,7 @@ void main() {
     expect((await vault.read())?.username, b.account.username);
     expect(await store.validate(b.binding!.snapshot), isTrue);
     expect(await business.exists(), isTrue);
+    expect(await history.exists(), isTrue);
     expect(await agenda.exists(), isTrue);
   });
 

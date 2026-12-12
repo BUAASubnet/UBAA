@@ -90,7 +90,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       context,
       title: '允许向此服务发送数据？',
       message:
-          '使用助手时，你的输入和完成任务所需的上下文（如相关日程）将发送给 $recipient。请确认你信任该服务。\n\n'
+          '使用助手时，你的输入和完成任务所需的上下文（普通对话包括最近最多 10 轮完整问答）将发送给 $recipient。请确认你信任该服务。\n\n'
+          '${_changedAddress ? '更换地址会重置操作权限，保留本机历史对话。向新服务发送历史消息前会另行征求同意。\n\n' : ''}'
           '${profile.fullAccess ? '全部权限：$_accessNotice' : '逐条确认：每次写入前，助手都会先征求你的同意。'}',
       action: '同意并保存',
     );
@@ -123,7 +124,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           final confirmed = await uiConfirmIrreversible(
             context,
             title: '删除模型服务？',
-            message: '将删除「${profile.name}」的配置和 API 密钥。此操作无法撤销。',
+            message: '将删除「${profile.name}」的配置和 API 密钥，保留本机历史对话。此操作无法撤销。',
             action: '确认删除',
             danger: true,
           );

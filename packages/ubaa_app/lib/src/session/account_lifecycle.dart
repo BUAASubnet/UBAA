@@ -292,7 +292,7 @@ Never _rejectIdentity(UserSummary? profile) => throw BackendException(
       : AuthFailureReason.identityMismatch,
 );
 
-/// 删除业务副本及 SQLite 附属文件，保留独立的自建日程库。
+/// 清除账号数据时删除业务缓存、AI 历史和 SQLite 附属文件，保留自建日程库。
 Future<void> deleteAccountSqliteFiles(
   String directory,
   String accountId,
@@ -302,15 +302,17 @@ Future<void> deleteAccountSqliteFiles(
     return;
   }
   (Object, StackTrace)? failure;
-  for (final suffix in const ['', '-journal', '-wal', '-shm']) {
-    final file = File('$directory/business-cache/$accountId.sqlite$suffix');
-    try {
-      if (await FileSystemEntity.type(file.path) !=
-          FileSystemEntityType.notFound) {
-        await file.delete();
+  for (final folder in const ['business-cache', 'ai']) {
+    for (final suffix in const ['', '-journal', '-wal', '-shm']) {
+      final file = File('$directory/$folder/$accountId.sqlite$suffix');
+      try {
+        if (await FileSystemEntity.type(file.path) !=
+            FileSystemEntityType.notFound) {
+          await file.delete();
+        }
+      } on Object catch (error, stack) {
+        failure ??= (error, stack);
       }
-    } on Object catch (error, stack) {
-      failure ??= (error, stack);
     }
   }
   if (failure case (final error, final stack)) {

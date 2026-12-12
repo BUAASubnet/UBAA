@@ -290,8 +290,14 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     final accounts = _localAccountStore;
     final scope = AccountSessionScope(
       assistant:
-          accounts is SecureLocalAccountStore && accounts.materials.isAvailable
-          ? AccountAssistant(AiProfileStore(accounts.materials, account.id))
+          accounts is SecureLocalAccountStore &&
+              accounts.materials.isAvailable &&
+              sharedSnapshot != null &&
+              sharedSnapshot.state.account?.id == account.id
+          ? AccountAssistant(
+              AiProfileStore.fromSnapshot(accounts, sharedSnapshot),
+              configDir: _configDir,
+            )
           : null,
       generation: gen,
       account: account,

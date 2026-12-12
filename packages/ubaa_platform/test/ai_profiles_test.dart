@@ -46,7 +46,46 @@ void main() {
   });
   tearDown(() => root.delete(recursive: true));
 
-  test('新建生成独立 ID，保存和选择均前置，删除后顺延并可清空', () async {
+  test('模型请求与读取密钥使用同一代次，重新登录不能给旧助手换绑', () async {
+    await store.save(_profile());
+    final original = (await accounts.capture())!;
+    final request = await store.loadBound();
+    expect(request.binding.generation, original.state.generation);
+    expect(request.binding.account.id, account.id);
+    expect(request.profiles.single.name, '合成服务');
+    await accounts.signOut();
+    await accounts.retain(account.username, retainSession: false);
+    await expectLater(request.binding.validate(), conflict);
+    await expectLater(store.loadBound(), conflict);
+    final fresh = AiProfileStore(materials, account.id);
+    final next = await fresh.loadBound();
+    expect(next.binding.generation, isNot(original.state.generation));
+    expect(next.binding.snapshot.state.canRestore, isFalse);
+  });
+
+  test('核对历史归属只读账号索引，另一实例撤销后拒绝旧助手', () async {
+    final peer = SecureMaterialStore(
+      transport: transport,
+      coordinator: MaterialCoordinator(directory: root),
+    );
+    await peer.probe();
+    final other = SecureLocalAccountStore(peer);
+    await materials.write(
+      SecureLocalAccountStore.aiProfilesKey(account.id),
+      '{',
+    );
+    transport.reads.clear();
+    await store.validateOwner();
+    expect(transport.reads, ['ubaa.material.v2.account-index.v1']);
+    await other.refreshIfCurrent((await other.capture())!);
+    await store.validateOwner();
+    await other.signOut();
+    await expectLater(store.validateOwner(), conflict);
+    await other.retain(account.username, retainSession: true);
+    await expectLater(store.validateOwner(), conflict);
+  });
+
+  test('新建和主动选择前置，编辑备用服务不切换，删除后顺延并可清空', () async {
     expect(await store.load(), isEmpty);
     await store.save(_profile(name: '甲'));
     final first = (await store.load()).single;
@@ -61,10 +100,13 @@ void main() {
       _profile(id: second.id, name: '丙', key: '', fullAccess: true),
     );
     final profiles = await AiProfileStore(materials, account.id).load();
-    expect(profiles.map((e) => e.name), ['丙', '甲']);
-    expect(profiles.first.id, second.id);
-    expect(profiles.first.apiKey, 'fixture-b');
-    expect(profiles.first.fullAccess, isTrue);
+    expect(profiles.map((e) => e.name), ['甲', '丙']);
+    expect(profiles.first.id, first.id);
+    expect(profiles.last.id, second.id);
+    expect(profiles.last.apiKey, 'fixture-b');
+    expect(profiles.last.fullAccess, isTrue);
+    await store.select(second.id);
+    expect((await store.load()).first.id, second.id);
     await store.delete(second.id);
     expect((await store.load()).single.id, first.id);
     await expectLater(store.save(second), unavailable);
@@ -77,7 +119,31 @@ void main() {
     );
   });
 
-  test('同一主机的路径改变也必须换密钥并重置完全访问', () async {
+  test('更换中间服务地址只替换原位置，当前服务和末项均不变', () async {
+    for (final name in ['甲', '乙', '丙']) {
+      await store.save(_profile(name: name));
+    }
+    final before = await store.load();
+    await store.save(
+      _profile(
+        id: before[1].id,
+        name: '备用',
+        url: 'https://other.invalid',
+        key: 'fixture-new',
+        fullAccess: true,
+      ),
+    );
+    expect(store.accountId, account.id);
+    final after = await store.load();
+    expect(after.map((p) => p.name), ['丙', '备用', '甲']);
+    expect(after.first.id, before.first.id);
+    expect(after.last.id, before.last.id);
+    expect(after[1].id, isNot(before[1].id));
+    expect(after[1].fullAccess, isFalse);
+    await expectLater(store.select(before[1].id), unavailable);
+  });
+
+  test('同一主机的路径改变也必须换密钥、换服务 ID 并重置完全访问', () async {
     await store.save(_profile(fullAccess: true));
     final saved = (await store.load()).single;
     const changed = 'https://example.invalid/v2';
@@ -88,6 +154,7 @@ void main() {
       );
     }
     final unchanged = (await store.load()).single;
+    expect(unchanged.id, saved.id);
     expect(unchanged.baseUrl, saved.baseUrl);
     expect(unchanged.fullAccess, isTrue);
     await store.save(
@@ -99,11 +166,29 @@ void main() {
       ),
     );
     final updated = (await store.load()).single;
+    expect(updated.id, isNot(saved.id));
     expect(updated.baseUrl, changed);
     expect(updated.apiKey, 'fixture-new');
     expect(updated.fullAccess, isFalse);
-    await store.delete(saved.id);
-    expect(await materials.read('ai-profiles.v1.${account.id}'), isNull);
+    await expectLater(store.select(saved.id), unavailable);
+    await expectLater(store.delete(saved.id), unavailable);
+    await expectLater(store.save(saved), unavailable);
+    await store.delete(updated.id);
+    expect(await store.load(), isEmpty);
+  });
+
+  test('清空配置中断时，启动恢复保留账号和业务缓存密钥', () async {
+    final key = await accounts.cacheKey(account);
+    await store.save(_profile());
+    transport.failProfileMutation = true;
+    await expectLater(store.clear(), unavailable);
+    transport.failProfileMutation = false;
+    expect(
+      await accounts.reconcileForStartup(),
+      MaterialTransactionRecovery.reconciled,
+    );
+    expect((await accounts.read())!.account?.id, account.id);
+    expect(await accounts.cacheKey(account), key);
   });
 
   test('无效地址、空密钥或超长配置不会覆盖已保存的服务', () async {
@@ -133,6 +218,24 @@ void main() {
     );
   });
 
+  test('显式绑定以签发时的账号快照为准，首次读取前重登也会失效', () async {
+    await store.save(_profile());
+    await accounts.retain(account.username, retainSession: false);
+    final binding = await accounts.bindSnapshot(
+      (await accounts.capture())!,
+      requireRestore: false,
+    );
+    final current = AiProfileStore.fromBinding(binding);
+    final unopened = AiProfileStore.fromBinding(binding);
+    expect(current.accountId, account.id);
+    expect((await current.load()).single.name, '合成服务');
+    await expectLater(store.load(), conflict);
+    await accounts.retain(account.username, retainSession: true);
+    await expectLater(unopened.load(), conflict);
+    await expectLater(current.clear(), conflict);
+    expect(await AiProfileStore(materials, account.id).load(), hasLength(1));
+  });
+
   test('切换账号后阻止旧页面访问，未记住密码的登录也可独立保存', () async {
     await store.save(_profile());
     final first = (await store.load()).single;
@@ -143,6 +246,7 @@ void main() {
     final otherStore = AiProfileStore(materials, other.id);
     expect(await otherStore.load(), isEmpty);
     await otherStore.save(_profile(key: 'fixture-b-only'));
+    await expectLater(store.validateOwner(), conflict);
     await expectLater(store.load(), conflict);
     await expectLater(store.save(_profile()), conflict);
     await expectLater(store.select(first.id), conflict);
@@ -168,6 +272,7 @@ void main() {
   test('普通登出后重新登录可读原配置，清除后相同别名的旧页面不能写回', () async {
     await store.save(_profile());
     await accounts.signOut();
+    await expectLater(store.load(), conflict);
     await accounts.retain('fixture-a', retainSession: true);
     final current = AiProfileStore(materials, account.id);
     expect((await current.load()).single.apiKey, 'fixture-secret');
@@ -200,7 +305,8 @@ void main() {
       expect(await materials.read(key), raw);
     }
     await store.clear();
-    expect(await materials.read(key), isNull);
+    expect(await store.load(), isEmpty);
+    expect(await materials.read(key), isNot(contains('fixture-secret')));
   });
 
   test('安全存储不可用时拒绝读写，不回退到其他存储', () async {
@@ -214,12 +320,20 @@ void main() {
     expect(await store.load(), isEmpty);
   });
 
-  test('普通登出保留模型设置，重置缓存密钥时清除设置并保留账号别名', () async {
+  test('普通登出保留模型设置，清除账号数据时只保留别名', () async {
     final key = 'ai-profiles.v1.${account.id}';
     await materials.write(key, 'fixture-a');
     await accounts.signOut();
     expect(await materials.read(key), 'fixture-a');
+    transport.deleted.clear();
     await accounts.resetAccountCacheKey(account.id);
+    expect(
+      transport.deleted.where((name) => name.endsWith('.${account.id}')),
+      unorderedEquals([
+        'ubaa.material.v2.$key',
+        'ubaa.material.v2.cache-key.${account.id}',
+      ]),
+    );
     expect(await materials.read(key), isNull);
     expect((await accounts.read())!.account!.id, account.id);
   });
@@ -258,19 +372,32 @@ void main() {
 
 final class _Transport implements SecureMaterialTransport {
   final values = <String, String>{};
+  final reads = <String>[];
+  final deleted = <String>[];
   bool failDelete = false;
+  bool failProfileMutation = false;
 
   @override
-  Future<String?> read(String key) async => values[key];
+  Future<String?> read(String key) async {
+    reads.add(key);
+    return values[key];
+  }
 
   @override
   Future<void> write(String key, String value) async {
     values[key] = value;
+    if (failProfileMutation && key.contains('ai-profiles.')) {
+      throw StateError('合成写入中断');
+    }
   }
 
   @override
   Future<void> delete(String key) async {
     if (failDelete) throw StateError('合成删除失败');
+    deleted.add(key);
     values.remove(key);
+    if (failProfileMutation && key.contains('ai-profiles.')) {
+      throw StateError('合成删除中断');
+    }
   }
 }

@@ -4321,13 +4321,17 @@ dependencies = [
  "rig-agent",
  "rig-core",
  "rig-http",
+ "rig-memory",
  "rig-reqwest",
+ "rusqlite",
  "schemars",
  "serde",
  "serde_json",
  "tokio",
  "ubaa-core",
+ "ubaa-test-support",
  "url",
+ "uuid",
 ]
 
 [[package]]

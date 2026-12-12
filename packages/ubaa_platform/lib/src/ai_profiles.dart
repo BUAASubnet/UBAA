@@ -72,16 +72,24 @@ final class AiProfile {
   }
 }
 
-/// 每个本机账号只用一条安全材料，列表首项即当前服务。
+/// 模型配置按本机账号独立保存，列表首项即当前服务。
 final class AiProfileStore {
-  AiProfileStore(SecureMaterialStore materials, this._accountId)
+  AiProfileStore(SecureMaterialStore materials, this.accountId)
     : _accounts = SecureLocalAccountStore(materials);
 
+  /// 以宿主启动或重认证时已确认的快照为准，不能在首次提问时另认同名登录。
+  AiProfileStore.fromSnapshot(this._accounts, LocalAccountSnapshot snapshot)
+    : accountId = snapshot.state.account!.id,
+      _owner = snapshot;
+
+  AiProfileStore.fromBinding(SharedAccountBinding binding)
+    : this.fromSnapshot(binding.accounts, binding.snapshot);
+
   final SecureLocalAccountStore _accounts;
-  final String _accountId;
+  final String accountId;
   LocalAccountSnapshot? _owner;
   SecureMaterialStore get _materials => _accounts.materials;
-  String get _key => SecureLocalAccountStore.aiProfilesKey(_accountId);
+  String get _key => SecureLocalAccountStore.aiProfilesKey(accountId);
 
   @override
   String toString() => 'AiProfileStore([REDACTED])';
@@ -90,7 +98,7 @@ final class AiProfileStore {
   Future<T> _access<T>(Future<T> Function() action) =>
       _materials.coordinate(() async {
         final current = await _accounts.capture();
-        if (current == null || current.state.account?.id != _accountId) {
+        if (current == null || current.state.account?.id != accountId) {
           throw const LocalAccountConflict();
         }
         final previous = _owner;
@@ -102,7 +110,20 @@ final class AiProfileStore {
         return action();
       });
 
+  /// 访问本机历史前核对账号与代次，不读取模型配置或密钥。
+  Future<void> validateOwner() => _access(() async {});
+
   Future<List<AiProfile>> load() => _access(_read);
+
+  /// 在读取模型密钥的同一材料锁内签发本轮绑定，不因异步开连接而重新捕获账号。
+  Future<({List<AiProfile> profiles, SharedAccountBinding binding})>
+  loadBound() => _access(() async {
+    final binding = await _accounts.bindSnapshot(
+      _owner!,
+      requireRestore: false,
+    );
+    return (profiles: await _read(), binding: binding);
+  });
 
   Future<List<AiProfile>> _read() async {
     final raw = await _materials.read(_key);
@@ -120,52 +141,57 @@ final class AiProfileStore {
     }
   }
 
-  Future<void> _write(List<AiProfile> profiles) => profiles.isEmpty
-      ? _materials.delete(_key)
-      : _materials.write(
-          _key,
-          jsonEncode([for (final p in profiles) p._encode()]),
-        );
+  // 清空也写入空列表，避免配置删除中断后触发整个账号的重置。
+  Future<void> _write(List<AiProfile> profiles) => _materials.write(
+    _key,
+    jsonEncode([for (final p in profiles) p._encode()]),
+  );
 
-  /// 新建传空 ID。仅地址未变时允许留空密钥沿用原值。
+  /// 新建传空 ID 并设为当前服务。编辑保留原位置，更换地址时分配新 ID 并重置权限。
   Future<void> save(AiProfile profile) => _access(() async {
     final profiles = await _read();
-    final old = profile.id.isEmpty ? null : _take(profiles, profile.id);
+    final index = profile.id.isEmpty ? null : _indexOf(profiles, profile.id);
+    final old = index == null ? null : profiles[index];
     final changed = old != null && old.baseUrl != profile.baseUrl;
     final key = profile.apiKey.trim();
     if (changed && (key.isEmpty || key == old.apiKey.trim())) {
       throw const SecureMaterialException();
     }
     final saved = AiProfile(
-      id: old?.id ?? _newId(),
+      id: old == null || changed ? _newId() : old.id,
       name: profile.name,
       baseUrl: profile.baseUrl,
       model: profile.model,
       apiKey: key.isEmpty && old != null ? old.apiKey : key,
       fullAccess: !changed && profile.fullAccess,
     ).._validate();
-    await _write([saved, ...profiles]);
+    if (index == null) {
+      profiles.insert(0, saved);
+    } else {
+      profiles[index] = saved;
+    }
+    await _write(profiles);
   });
 
   Future<void> select(String id) => _access(() async {
     final profiles = await _read();
     if (profiles.isNotEmpty && profiles.first.id == id) return;
-    final selected = _take(profiles, id);
+    final selected = profiles.removeAt(_indexOf(profiles, id));
     await _write([selected, ...profiles]);
   });
 
   Future<void> delete(String id) => _access(() async {
     final profiles = await _read();
-    _take(profiles, id);
+    profiles.removeAt(_indexOf(profiles, id));
     await _write(profiles);
   });
 
-  Future<void> clear() => _access(() => _materials.delete(_key));
+  Future<void> clear() => _access(() => _write(const []));
 
-  static AiProfile _take(List<AiProfile> profiles, String id) {
+  static int _indexOf(List<AiProfile> profiles, String id) {
     final index = profiles.indexWhere((p) => p.id == id);
     if (index < 0) throw const SecureMaterialException();
-    return profiles.removeAt(index);
+    return index;
   }
 
   static String _newId() {

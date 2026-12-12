@@ -15,17 +15,72 @@ void main() {
     await RustLib.init(externalLibrary: ExternalLibrary.open(library));
   });
 
-  test('已取消的模型请求通过订阅交付终态，不产生未处理异步异常', () async {
-    final turn = await BridgeAiTurn.open(
-      baseUrl: 'https://example.invalid',
-      model: 'demo',
-      apiKey: 'fixture',
+  Future<BridgeAiTurn> openTurn(Directory root) async {
+    await File('${root.path}/materials.lock').create();
+    await File('${root.path}/transaction.v1').writeAsString('UBAA1:C');
+    await File('${root.path}/account-generation.v1').writeAsString('UBAA1:1');
+    final scope = await BridgeSharedAccount.capture(
+      directory: root.path,
+      generation: BigInt.one,
+      retainSession: false,
     );
+    try {
+      return await BridgeAiTurn.open(
+        scope: scope,
+        baseUrl: 'https://example.invalid',
+        model: 'demo',
+        apiKey: 'fixture',
+      );
+    } finally {
+      scope.dispose();
+    }
+  }
+
+  test('已取消的模型请求通过订阅交付终态，不产生未处理异步异常', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_ai_cancel_');
+    addTearDown(() => dir.delete(recursive: true));
+    final turn = await openTurn(dir);
     addTearDown(turn.dispose);
     turn.cancel();
-    final chunk = await turn.chat(prompt: '取消').single;
+    final page = BridgeAiConversation.temporary();
+    addTearDown(page.dispose);
+    final chunk = await turn.chat(prompt: '取消', conversation: page).single;
     expect(chunk.failure, BridgeAiFailure.cancelled);
     expect(chunk.text, isEmpty);
+  });
+
+  test('原生历史绑定创建时的代次，外部撤销后不发请求、不保存首轮标题', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_ai_probe_');
+    addTearDown(() => dir.delete(recursive: true));
+    Future<BridgeAiHistory> open() => BridgeAiHistory.open(
+      configDir: dir.path,
+      accountId: '1234567890abcdef1234567890abcdef',
+    );
+    final history = await open();
+    final id = await history.create(service: 'a', title: '示例');
+    await history.rename(id: id, title: '新标题');
+    expect(await history.list(), isEmpty);
+    expect(await history.messages(id: id), isEmpty);
+    await expectLater(
+      history.authorize(id: id, service: 'b'),
+      throwsA(isA<BridgeAiError>()),
+    );
+    final turn = await openTurn(dir);
+    // 模拟其他进程在创建句柄后撤销账号，不调用本进程的 cancel。
+    await File('${dir.path}/account-generation.v1').writeAsString('UBAA1:2');
+    final page = history.conversation(service: 'a', id: id);
+    final result = await turn.chat(prompt: '取消', conversation: page).single;
+    expect(result.failure, BridgeAiFailure.cancelled);
+    page.dispose();
+    turn.dispose();
+    expect(await history.list(), isEmpty);
+    await history.delete(id: id);
+    await expectLater(history.messages(id: id), throwsA(isA<BridgeAiError>()));
+    history.dispose();
+    final resumed = await open();
+    addTearDown(resumed.dispose);
+    expect(await resumed.list(), isEmpty);
+    await resumed.clear();
   });
 
   test('真实 FRB 2.13.0 BridgeClient.subscribeEvents 支持订阅、取消与重订阅清理', () async {

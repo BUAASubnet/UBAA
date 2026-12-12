@@ -459,8 +459,8 @@
     "ai.dart": {
       "abstract class BridgeAiTurn implements RustOpaqueInterface": [
         "Future<BridgeAgendaContent> draft ({required String notice, required BridgeAgendaTime now})",
-        "Stream<BridgeAiChunk> chat ({required String prompt})",
-        "static Future<BridgeAiTurn> open ({required String baseUrl, required String model, required String apiKey})",
+        "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
+        "static Future<BridgeAiTurn> open ({required BridgeSharedAccount scope, required String baseUrl, required String model, required String apiKey})",
         "void cancel ()"
       ],
       "class BridgeAiChunk": [
@@ -479,7 +479,36 @@
         "unavailable",
         "invalidResponse",
         "incompleteAgenda",
-        "cancelled"
+        "cancelled",
+        "history"
+      ]
+    },
+    "ai/history.dart": {
+      "abstract class BridgeAiConversation implements RustOpaqueInterface": [
+        "static BridgeAiConversation temporary ()"
+      ],
+      "abstract class BridgeAiHistory implements RustOpaqueInterface": [
+        "BridgeAiConversation conversation ({required String service, required String id})",
+        "Future<List<BridgeAiMessage>> messages ({required String id})",
+        "Future<List<BridgeAiSummary>> list ()",
+        "Future<String> create ({required String service, required String title})",
+        "Future<void> authorize ({required String id, required String service})",
+        "Future<void> clear ()",
+        "Future<void> delete ({required String id})",
+        "Future<void> rename ({required String id, required String title})",
+        "static Future<BridgeAiHistory> open ({required String configDir, required String accountId})"
+      ],
+      "class BridgeAiMessage": [
+        "const new ({required this.text, required this.fromUser})",
+        "final String text",
+        "final bool fromUser"
+      ],
+      "class BridgeAiSummary": [
+        "const new ({required this.id, required this.title, required this.updatedAtMs, required this.service})",
+        "final PlatformInt64 updatedAtMs",
+        "final String id",
+        "final String service",
+        "final String title"
       ]
     },
     "app_service.dart": {
@@ -3324,5 +3353,5 @@
       ]
     }
   },
-  "version": 111
+  "version": 112
 }

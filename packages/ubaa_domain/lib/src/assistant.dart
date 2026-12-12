@@ -24,6 +24,32 @@ final class AiException implements Exception {
   String toString() => message;
 }
 
+final class AiConversation {
+  const AiConversation({
+    required this.id,
+    required this.title,
+    required this.updatedAt,
+    required this.serviceId,
+  });
+  final String id;
+  final String title;
+  final DateTime updatedAt;
+
+  /// 唯一获准接收这段对话的模型服务。切换接收方会替换原授权。
+  final String serviceId;
+}
+
+final class AiMessage {
+  const AiMessage({required this.text, required this.fromUser});
+  final String text;
+  final bool fromUser;
+}
+
+typedef AgendaNoticeTarget = ({
+  AiModelProfile profile,
+  AgendaNoticeExtractor extract,
+});
+
 abstract interface class AiService {
   /// 首项是当前选中的服务。
   Future<List<AiModelProfile>> profiles();
@@ -31,6 +57,26 @@ abstract interface class AiService {
   Future<void> select(String id);
   Future<void> delete(String id);
   Future<void> test(AiModelProfile profile, String? apiKey);
-  Future<AgendaContent> draft(String notice);
-  Stream<String> chat(String prompt);
+  Future<AgendaContent> draft(
+    String notice, {
+    required AiModelProfile expectedProfile,
+  });
+
+  /// 历史记录按本机账号区分，读取和管理不依赖模型配置。
+  Future<List<AiConversation>> conversations();
+  Future<String> createConversation(String title, {required String serviceId});
+  Future<List<AiMessage>> messages(String id);
+  Future<void> renameConversation(String id, String title);
+  Future<void> deleteConversation(String id);
+  Future<void> clearConversations();
+
+  /// 不传会话 ID 时使用临时上下文，不写入历史记录。
+  /// 只有用户同意把历史交给指定接收方时才传 authorize。服务已变更时拒绝发送。
+  Stream<String> chat(
+    String prompt, {
+    required AiModelProfile expectedProfile,
+    String? conversationId,
+    bool authorize = false,
+  });
+  void resetTemporary();
 }

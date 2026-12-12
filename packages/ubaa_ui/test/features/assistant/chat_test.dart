@@ -10,6 +10,8 @@ import 'package:ubaa_ui/src/features/assistant/chat.dart';
 import 'package:ubaa_ui/src/features/assistant/settings.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
+part 'history_cases.dart';
+
 const _one = AiModelProfile(
   id: 'a',
   name: '常用服务',
@@ -30,6 +32,64 @@ class _Service implements AiService {
   StreamController<String> get output => streams.last;
   Object? readError, sendError;
   int reads = 0;
+  final created = <String>[];
+  final ids = <String?>[];
+  final grants = <String>[];
+  final history = <AiConversation>[];
+  final records = <String, List<AiMessage>>{};
+  final deleted = <String>[];
+  int clears = 0, resets = 0;
+  Object? historyError, createError, messagesError;
+  Completer<String>? creating;
+  Completer<void>? deleting;
+  Completer<List<AiMessage>>? restoring;
+
+  @override
+  Future<List<AiConversation>> conversations() async {
+    if (historyError case final error?) throw error;
+    return List.of(history);
+  }
+
+  @override
+  Future<String> createConversation(
+    String title, {
+    required String serviceId,
+  }) async {
+    created.add(title);
+    if (createError case final error?) throw error;
+    if (creating case final pending?) return pending.future;
+    final id = 'saved-${created.length}';
+    expect(serviceId, items.first.id);
+    return id;
+  }
+
+  @override
+  Future<List<AiMessage>> messages(String id) async {
+    if (messagesError case final error?) throw error;
+    if (restoring case final pending?) return pending.future;
+    return records[id] ?? [];
+  }
+
+  @override
+  Future<void> renameConversation(String id, String title) async {
+    history[history.indexWhere((item) => item.id == id)] = _item(id, title);
+  }
+
+  @override
+  Future<void> deleteConversation(String id) async {
+    deleted.add(id);
+    await deleting?.future;
+    history.removeWhere((item) => item.id == id);
+  }
+
+  @override
+  Future<void> clearConversations() async {
+    clears++;
+    history.clear();
+  }
+
+  @override
+  void resetTemporary() => resets++;
 
   @override
   Future<List<AiModelProfile>> profiles() async {
@@ -47,7 +107,15 @@ class _Service implements AiService {
   }
 
   @override
-  Stream<String> chat(String prompt) {
+  Stream<String> chat(
+    String prompt, {
+    required AiModelProfile expectedProfile,
+    String? conversationId,
+    bool authorize = false,
+  }) {
+    expect(expectedProfile, items.first);
+    if (authorize) grants.add(expectedProfile.id);
+    ids.add(conversationId);
     prompts.add(prompt);
     if (sendError case final error?) throw error;
     streams.add(StreamController<String>());
@@ -63,7 +131,10 @@ class _Service implements AiService {
   Future<void> test(AiModelProfile profile, String? apiKey) =>
       throw UnimplementedError();
   @override
-  Future<AgendaContent> draft(String notice) => throw UnimplementedError();
+  Future<AgendaContent> draft(
+    String notice, {
+    required AiModelProfile expectedProfile,
+  }) => throw UnimplementedError();
 }
 
 Future<void> _mount(WidgetTester tester, _Service service) async {
@@ -88,6 +159,7 @@ void main() {
   _streamTests();
   _markdownTests();
   _layoutTests();
+  _historyTests();
 }
 
 void _profileTests() {

@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
+import 'package:ubaa_app/ubaa_app.dart' show AccountSessionScope, ResourceStore;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_test_support/fake_bridge.dart'
+    show FakeBridgeSessionClient;
 import 'package:ubaa_test_support/recovery.dart';
 
 const profile = AiModelProfile(
@@ -14,13 +17,79 @@ const profile = AiModelProfile(
   model: 'demo',
 );
 
+class _Page implements BridgeAiConversation {
+  bool released = false;
+  @override
+  void dispose() => released = true;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外调用');
+}
+
+class _History implements BridgeAiHistory {
+  int clears = 0;
+  final authorized = <(String, String)>[];
+  final receivers = <(String, String)>[];
+  final created = <String>[];
+  bool released = false;
+  bool opened = false;
+  final reading = Completer<void>();
+  final opening = Completer<void>();
+  Completer<void>? delayRead, delayOpen;
+  @override
+  Future<String> create({
+    required String service,
+    required String title,
+  }) async {
+    created.add(service);
+    return '对话';
+  }
+
+  @override
+  Future<void> clear() async => clears++;
+  @override
+  Future<void> authorize({required String id, required String service}) async =>
+      authorized.add((id, service));
+  @override
+  BridgeAiConversation conversation({
+    required String id,
+    required String service,
+  }) {
+    receivers.add((id, service));
+    return _Page();
+  }
+
+  @override
+  Future<List<BridgeAiSummary>> list() async {
+    if (!reading.isCompleted) reading.complete();
+    await delayRead?.future;
+    return [
+      BridgeAiSummary(
+        id: '对话',
+        title: '示例标题',
+        updatedAtMs: 1000,
+        service: created.first,
+      ),
+    ];
+  }
+
+  @override
+  void dispose() => released = true;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外调用');
+}
+
 class _Turn implements BridgeAiTurn {
   final started = Completer<void>();
   final replies = StreamController<BridgeAiChunk>();
+  late _Page page;
   bool cancelled = false;
   bool released = false;
   @override
-  Stream<BridgeAiChunk> chat({required String prompt}) {
+  Stream<BridgeAiChunk> chat({
+    required String prompt,
+    required BridgeAiConversation conversation,
+  }) {
+    page = conversation as _Page;
     started.complete();
     return replies.stream;
   }
@@ -41,23 +110,227 @@ class _Turn implements BridgeAiTurn {
 }
 
 void main() {
+  late SecureLocalAccountStore accounts;
   late AccountAssistant service;
   late _Turn turn;
   late int requests;
+  late _History history;
+  late AiModelProfile selected;
+  SharedAccountBinding? captured;
   setUp(() async {
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    accounts = await savedAccounts() as SecureLocalAccountStore;
     final account = (await accounts.read())!.account!;
     turn = _Turn();
+    history = _History();
+    captured = null;
     requests = 0;
     service = AccountAssistant(
       AiProfileStore(accounts.materials, account.id),
-      open: ({required baseUrl, required model, required apiKey}) async {
-        requests++;
-        return turn;
+      configDir: '/fixture',
+      temporary: _Page.new,
+      openHistory: ({required configDir, required accountId}) async {
+        expect(accountId, account.id);
+        history.opened = true;
+        history.opening.complete();
+        await history.delayOpen?.future;
+        return history;
       },
+      open:
+          ({
+            required baseUrl,
+            required model,
+            required apiKey,
+            required SharedAccountBinding binding,
+          }) async {
+            captured = binding;
+            requests++;
+            return turn;
+          },
     );
     addTearDown(service.dispose);
     await service.save(profile, 'fixture-secret');
+    selected = (await service.profiles()).single;
+  });
+  Future<void> switchOwner() async {
+    await SecureLocalAccountStore(
+      accounts.materials,
+    ).retain('another-fixture', retainSession: true);
+  }
+
+  test('每轮模型请求在创建时就绑定读取密钥的账号代次', () async {
+    final snapshot = (await accounts.capture())!;
+    final pending = service.chat('示例', expectedProfile: selected).toList();
+    await turn.started.future;
+    await turn.replies.close();
+    await pending;
+    expect(captured?.generation, snapshot.state.generation);
+    expect(captured?.account.id, snapshot.state.account!.id);
+    await switchOwner();
+    await expectLater(
+      captured!.validate(),
+      throwsA(isA<LocalAccountConflict>()),
+    );
+  });
+  test('共享材料切号后，旧助手不能读取、清空或外发历史', () async {
+    await service.createConversation('示例', serviceId: selected.id);
+    await switchOwner();
+    await expectLater(service.conversations(), throwsA(isA<AiException>()));
+    await expectLater(
+      service.clearConversations(),
+      throwsA(isA<AiException>()),
+    );
+    await expectLater(
+      service
+          .chat(
+            '提问',
+            expectedProfile: selected,
+            conversationId: '对话',
+            authorize: true,
+          )
+          .drain<void>(),
+      throwsA(isA<AiException>()),
+    );
+    expect(history.clears, 0);
+    expect(history.authorized, isEmpty);
+    expect(requests, 0);
+  });
+  test('本机历史读取期间切号，不交付旧账号结果', () async {
+    await service.createConversation('示例', serviceId: selected.id);
+    history.delayRead = Completer<void>();
+    final pending = service.conversations();
+    await history.reading.future;
+    await switchOwner();
+    history.delayRead!.complete();
+    await expectLater(pending, throwsA(isA<AiException>()));
+  });
+  test('等待开库时撤销账号，不能继续清空', () async {
+    history.delayOpen = Completer<void>();
+    final pending = service.clearConversations();
+    await history.opening.future;
+    await switchOwner();
+    history.delayOpen!.complete();
+    await expectLater(pending, throwsA(isA<AiException>()));
+    expect(history.clears, 0);
+  });
+  test('配置不可解码时仍能管理本账号历史', () async {
+    final id = (await accounts.read())!.account!.id;
+    await accounts.materials.write(
+      SecureLocalAccountStore.aiProfilesKey(id),
+      'invalid',
+    );
+    await expectLater(service.profiles(), throwsA(isA<AiException>()));
+    await service.clearConversations();
+    expect(history.clears, 1);
+  });
+  test('作用域重绑取消旧请求，新助手沿用原服务并重新打开账号历史', () async {
+    final snapshot = (await accounts.capture())!;
+    final account = snapshot.state.account!;
+    final resources = ResourceStore();
+    addTearDown(resources.dispose);
+    final scope = AccountSessionScope(
+      generation: 1,
+      account: account,
+      client: FakeBridgeSessionClient(),
+      store: resources,
+      sharedSnapshot: snapshot,
+      assistant: service,
+    );
+    addTearDown(scope.dispose);
+    final id = (await service.profiles()).single.id;
+    await service.createConversation('重认证前', serviceId: selected.id);
+    final pending = service.chat('提问', expectedProfile: selected).toList();
+    await turn.started.future;
+    await accounts.retain(account.username, retainSession: false);
+    final binding = await accounts.bindSnapshot(
+      (await accounts.capture())!,
+      requireRestore: false,
+    );
+    scope.rebindAfterReauth(binding);
+    expect(turn.cancelled, isTrue);
+    expect(await pending, isEmpty);
+    expect(history.released, isTrue);
+    await expectLater(
+      service.draft('合成通知', expectedProfile: selected),
+      throwsA(isA<AiException>()),
+    );
+    expect(requests, 1);
+    history = _History();
+    expect((await scope.assistant!.profiles()).single.id, id);
+    expect(
+      await scope.assistant!.createConversation('重认证后', serviceId: selected.id),
+      '对话',
+    );
+  });
+  test('更换收件地址不会把原服务的对话交给新服务', () async {
+    final old = (await service.profiles()).single;
+    await service.createConversation('示例标题', serviceId: selected.id);
+    expect(history.opened, isTrue);
+    final changed = AiModelProfile(
+      id: old.id,
+      name: old.name,
+      baseUrl: 'https://two.example.org',
+      model: old.model,
+    );
+    await service.save(changed, 'different-key');
+    final next = (await service.profiles()).single;
+    expect(next.id, isNot(old.id));
+    await service.createConversation('另一条对话', serviceId: next.id);
+    expect(history.created, [old.id, next.id]);
+    expect(history.clears, 0);
+    await service.delete(next.id);
+    expect(history.clears, 0);
+    expect((await service.conversations()).single.serviceId, old.id);
+    await service.clearConversations();
+    expect(history.clears, 1);
+    service.dispose();
+    expect(history.released, isTrue);
+  });
+  test('展示后切换服务，通知和续聊都不能授权或请求新接收方', () async {
+    await service.save(profile, 'another-key');
+    expect((await service.profiles()).first.id, isNot(selected.id));
+    await expectLater(
+      service.draft('通知', expectedProfile: selected),
+      throwsA(isA<AiException>()),
+    );
+    await expectLater(
+      service
+          .chat(
+            '问题',
+            expectedProfile: selected,
+            conversationId: '对话',
+            authorize: true,
+          )
+          .drain<void>(),
+      throwsA(isA<AiException>()),
+    );
+    expect(history.authorized, isEmpty);
+    expect(requests, 0);
+  });
+  test('同意续聊后授权和请求使用同一个目标 ID', () async {
+    final answer = service
+        .chat(
+          '问题',
+          expectedProfile: selected,
+          conversationId: '对话',
+          authorize: true,
+        )
+        .toList();
+    await turn.started.future;
+    expect(history.authorized, [('对话', selected.id)]);
+    expect(history.receivers, history.authorized);
+    await turn.replies.close();
+    await answer;
+  });
+  test('临时对话不打开历史库，退出页面后丢弃上下文', () async {
+    final answer = service.chat('测试', expectedProfile: selected).toList();
+    await turn.started.future;
+    turn.replies.add(const BridgeAiChunk(text: '回答'));
+    await turn.replies.close();
+    expect(await answer, ['回答']);
+    expect(turn.page.released, isFalse);
+    service.resetTemporary();
+    expect(turn.page.released, isTrue);
+    expect(history.opened, isFalse);
   });
   test('编辑连接地址后，测试连接不能把旧密钥发送给新服务', () async {
     final old = (await service.profiles()).single;
@@ -71,24 +344,27 @@ void main() {
     expect(requests, 0);
   });
   test('退出后立即中断等待中的回答，旧页面无法发起新任务', () async {
-    final answer = service.chat('测试').toList();
+    final answer = service.chat('测试', expectedProfile: selected).toList();
     await turn.started.future;
     service.dispose();
     expect(turn.cancelled, isTrue);
     expect(await answer, isEmpty);
     expect(turn.released, isTrue);
-    await expectLater(service.draft('通知'), throwsA(isA<AiException>()));
+    await expectLater(
+      service.draft('通知', expectedProfile: selected),
+      throwsA(isA<AiException>()),
+    );
     expect(requests, 1);
   });
   test('用户停止等待时不必等模型返回下一段', () async {
-    final sub = service.chat('提问').listen((_) {});
+    final sub = service.chat('提问', expectedProfile: selected).listen((_) {});
     await turn.started.future;
     await sub.cancel();
     expect(turn.cancelled, isTrue);
   });
   test('服务限流时从回复订阅交付可操作的提示', () async {
     final done = expectLater(
-      service.chat('提问'),
+      service.chat('提问', expectedProfile: selected),
       emitsInOrder([
         emitsError(
           isA<AiException>().having((e) => e.message, '错误', contains('限流')),
@@ -105,7 +381,7 @@ void main() {
     expect(turn.released, isTrue);
   });
   test('只向界面交付安全错误，不带服务异常原文', () async {
-    final stream = service.chat('提问');
+    final stream = service.chat('提问', expectedProfile: selected);
     final done = expectLater(
       stream,
       emitsInOrder([

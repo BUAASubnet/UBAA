@@ -15,12 +15,13 @@ final class AccountSessionScope {
     required this.store,
     this.autoLoginAllowed = true,
     this.sharedSnapshot,
-    this.assistant,
-  });
+    AccountAssistant? assistant,
+  }) : _assistant = assistant;
 
   final int generation;
   final LocalAccount account;
-  final AccountAssistant? assistant;
+  AccountAssistant? _assistant;
+  AccountAssistant? get assistant => _assistant;
   final BridgeSessionClient client;
   final ResourceStore store;
   bool autoLoginAllowed;
@@ -30,6 +31,25 @@ final class AccountSessionScope {
   bool _disposed = false;
 
   bool get isDisposed => _disposed;
+
+  /// 只在原地重认证完成后替换助手。旧页面持有的服务和在途请求随旧快照失效。
+  void rebindAfterReauth(SharedAccountBinding binding) {
+    if (_disposed || binding.isRevocation || binding.account.id != account.id) {
+      throw const LocalAccountConflict();
+    }
+    final previous = _assistant;
+    if (previous != null) {
+      previous.dispose();
+      _assistant = AccountAssistant(
+        AiProfileStore.fromBinding(binding),
+        configDir: previous.configDir,
+        open: previous.open,
+        openHistory: previous.openHistory,
+        temporary: previous.temporary,
+      );
+    }
+    sharedSnapshot = binding.snapshot;
+  }
 
   Future<void> dispose({
     bool disposeClient = true,

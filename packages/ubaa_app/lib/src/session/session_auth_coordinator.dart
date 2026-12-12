@@ -420,6 +420,7 @@ final class SessionAuthCoordinator {
     bool isCurrent() =>
         !_isDisposed() &&
         !scope.isDisposed &&
+        identical(_activeScope(), scope) &&
         generation == _interactiveAuthGeneration;
     if (!isCurrent()) return;
     if (outcome.readiness == BridgeLoginReadiness.noneReady) {
@@ -448,7 +449,9 @@ final class SessionAuthCoordinator {
         appService: _appService,
       );
       if (isCurrent() && binding != null) {
-        scope.sharedSnapshot = binding.snapshot;
+        await binding.commit(() {
+          if (isCurrent()) scope.rebindAfterReauth(binding);
+        });
       }
     } finally {
       cacheKey?.fillRange(0, cacheKey.length, 0);

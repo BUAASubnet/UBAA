@@ -22,7 +22,7 @@ class AgendaEditor extends StatefulWidget {
     this.courseHub,
   });
   final AgendaService service;
-  final AgendaNoticeExtractor? extractNotice;
+  final AgendaNoticeTarget? extractNotice;
   final bool Function() isCurrent;
   final AgendaItem? item;
   final AgendaOccurrence? occurrence;
@@ -567,7 +567,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
       context,
       boundary: widget.boundary,
       isCurrent: current,
-      extract: (notice) => widget.extractNotice!(notice),
+      target: widget.extractNotice!,
     );
     if (content == null || !current()) return;
     setState(() {

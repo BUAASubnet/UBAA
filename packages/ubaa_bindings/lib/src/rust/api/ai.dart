@@ -5,7 +5,9 @@
 
 import '../frb_generated.dart';
 import 'agenda/models.dart';
+import 'ai/history.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'shared_account.dart';
 
 // These functions are ignored because they are not marked as `pub`: `while_active`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
@@ -15,7 +17,10 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   void cancel();
 
   /// 文本和失败通过同一订阅交付。FRB 的流方法返回值不进入 Dart 消息流。
-  Stream<BridgeAiChunk> chat({required String prompt});
+  Stream<BridgeAiChunk> chat({
+    required String prompt,
+    required BridgeAiConversation conversation,
+  });
 
   /// # Errors
   /// 任务被取消、服务不可用或通知未能确定唯一有效的事项。
@@ -24,14 +29,16 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeAgendaTime now,
   });
 
-  /// 每轮使用当时选中的服务，任务结束后释放句柄。
+  /// 创建时绑定已核实的共享账号代次，后续请求不能更换身份。
   /// # Errors
   /// 配置不合法或无法创建模型客户端。
   static Future<BridgeAiTurn> open({
+    required BridgeSharedAccount scope,
     required String baseUrl,
     required String model,
     required String apiKey,
   }) => RustLib.instance.api.crateApiAiBridgeAiTurnOpen(
+    scope: scope,
     baseUrl: baseUrl,
     model: model,
     apiKey: apiKey,
@@ -80,4 +87,5 @@ enum BridgeAiFailure {
   invalidResponse,
   incompleteAgenda,
   cancelled,
+  history,
 }

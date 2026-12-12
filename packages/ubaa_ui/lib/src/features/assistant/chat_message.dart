@@ -9,7 +9,6 @@ class _TextLink extends MarkdownElementBuilder {}
 
 class AiChatMessage extends StatelessWidget {
   const AiChatMessage({
-    required this.prompt,
     required this.model,
     required this.answer,
     required this.generating,
@@ -17,7 +16,7 @@ class AiChatMessage extends StatelessWidget {
     this.error,
     super.key,
   });
-  final String prompt, model, answer;
+  final String model, answer;
   final bool generating, stopped;
   final String? error;
 
@@ -44,24 +43,6 @@ class AiChatMessage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: Container(
-              margin: const EdgeInsets.only(left: 36),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: colors.primaryContainer,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Text(
-                prompt,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: colors.onPrimaryContainer,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
           Row(
             children: [
               Icon(
@@ -110,6 +91,34 @@ class AiChatMessage extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class AiChatPrompt extends StatelessWidget {
+  const AiChatPrompt(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Container(
+        margin: const EdgeInsets.only(left: 36, bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: colors.primaryContainer,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Text(
+          text,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: colors.onPrimaryContainer,
+          ),
+        ),
       ),
     );
   }

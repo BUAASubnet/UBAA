@@ -87,15 +87,15 @@ impl Assistant {
         let extractor = ExtractorBuilder::<Notice>::new(self.provider.chat(&self.model))
             .append_preamble(&prompt)
             .build();
-        let result = extractor
-            .extract(notice)
-            .await
-            .map_err(|error| match error {
-                StructuredOutputError::Prompt(_) => {
-                    AiError::response(error.provider_response_status().map(|s| s.as_u16()))
-                }
-                _ => AiError::InvalidResponse,
-            })?;
+        self.check_account()?;
+        let result = extractor.extract(notice).await;
+        self.check_account()?;
+        let result = result.map_err(|error| match error {
+            StructuredOutputError::Prompt(_) => {
+                AiError::response(error.provider_response_status().map(|s| s.as_u16()))
+            }
+            _ => AiError::InvalidResponse,
+        })?;
         result.output.into_content()
     }
 }

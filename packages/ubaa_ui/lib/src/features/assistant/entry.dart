@@ -63,7 +63,15 @@ class AssistantEntry extends StatefulWidget {
 }
 
 class _AssistantEntryState extends State<AssistantEntry> {
-  bool _configured = false;
+  AgendaNoticeTarget? _target;
+
+  @override
+  void didUpdateWidget(AssistantEntry oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.service == widget.service) return;
+    _target = null;
+    _refreshAvailability();
+  }
 
   @override
   void initState() {
@@ -73,15 +81,24 @@ class _AssistantEntryState extends State<AssistantEntry> {
 
   Future<void> _refreshAvailability() async {
     final service = widget.service;
-    bool configured;
+    AiModelProfile? profile;
     try {
-      configured = (await service.profiles()).isNotEmpty;
+      profile = (await service.profiles()).firstOrNull;
     } on AiException {
       // 临时无法访问安全存储时，日程仍可手动新建，助手页面提供具体错误和重试。
-      configured = false;
+      profile = null;
     }
-    if (mounted && service == widget.service && _configured != configured) {
-      setState(() => _configured = configured);
+    if (mounted && service == widget.service) {
+      final recipient = profile;
+      setState(
+        () => _target = recipient == null
+            ? null
+            : (
+                profile: recipient,
+                extract: (notice) =>
+                    service.draft(notice, expectedProfile: recipient),
+              ),
+      );
     }
   }
 
@@ -105,9 +122,6 @@ class _AssistantEntryState extends State<AssistantEntry> {
       const SingleActivator(LogicalKeyboardKey.keyK, meta: true): open,
       const SingleActivator(LogicalKeyboardKey.keyK, control: true): open,
     },
-    child: AgendaNoticeScope(
-      extractNotice: _configured ? widget.service.draft : null,
-      child: widget.child,
-    ),
+    child: AgendaNoticeScope(extractNotice: _target, child: widget.child),
   );
 }

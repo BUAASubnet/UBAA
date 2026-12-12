@@ -6,6 +6,101 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('同账号原地重认证仅成功后替换助手，新助手能读原配置且旧助手失效', () async {
+    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final client = FakeBridgeSessionClient();
+    final session = AppSession(
+      configDir: '/fixture',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final previous = session.assistant!;
+    await previous.save(
+      const AiModelProfile(
+        id: '',
+        name: '原服务',
+        baseUrl: 'https://example.invalid',
+        model: 'fixture-model',
+      ),
+      'fixture-key',
+    );
+    final target = (await previous.profiles()).single;
+    const login = LoginInput(
+      username: 'fixture-user',
+      password: 'fixture-password',
+    );
+    client.loginError = const BackendException(
+      UbaaErrorCode.invalidCredentials,
+    );
+    await expectLater(
+      session.reauthenticateInPlace(login),
+      throwsA(isA<BackendException>()),
+    );
+    expect(session.assistant, same(previous));
+    expect((await previous.profiles()).single.id, target.id);
+
+    client.loginError = null;
+    client.loginOutcome = const BridgeLoginOutcome(
+      readiness: BridgeLoginReadiness.allReady,
+      routes: [],
+      profile: BridgeUserProfile(username: 'fixture-other'),
+    );
+    await expectLater(
+      session.reauthenticateInPlace(login),
+      throwsA(isA<BackendException>()),
+    );
+    expect(session.assistant, same(previous));
+    expect((await previous.profiles()).single.id, target.id);
+
+    client.loginOutcome = null;
+    await session.reauthenticateInPlace(login);
+    final current = session.assistant!;
+    expect((await current.profiles()).single.id, target.id);
+    expect(current, isNot(same(previous)));
+    await expectLater(previous.profiles(), throwsA(isA<AiException>()));
+    await expectLater(
+      previous.draft('合成通知', expectedProfile: target),
+      throwsA(isA<AiException>()),
+    );
+    await session.logout();
+    await expectLater(current.profiles(), throwsA(isA<AiException>()));
+  });
+
+  test('启动恢复后尚未使用的助手不能续接同名账号的新登录', () async {
+    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final session = AppSession(
+      configDir: '/fixture',
+      bridge: FakeBridgeAdapter(),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final previous = session.assistant!;
+    await accounts.signOut();
+    await accounts.retain('fixture-user', retainSession: true);
+    await expectLater(previous.profiles(), throwsA(isA<AiException>()));
+  });
+
+  test('重认证后尚未使用的新助手不能续接下一次同名显式登录', () async {
+    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final session = AppSession(
+      configDir: '/fixture',
+      bridge: FakeBridgeAdapter(),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await session.reauthenticateInPlace(
+      const LoginInput(username: 'fixture-user', password: 'fixture-password'),
+    );
+    final current = session.assistant!;
+    await accounts.signOut();
+    await accounts.retain('fixture-user', retainSession: true);
+    await expectLater(current.profiles(), throwsA(isA<AiException>()));
+  });
+
   test('AppSession 暴露 32hex localAccountId，登录保留资料且取消记住密码清空凭据', () async {
     final accounts = MemoryLocalAccountStore();
     final vault = MemoryCredentialVault();

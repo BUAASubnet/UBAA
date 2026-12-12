@@ -57,8 +57,9 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     if (changed == true &&
         mounted &&
         service == widget.service &&
-        ModalRoute.isCurrentOf(context) == true)
+        ModalRoute.isCurrentOf(context) == true) {
       _reload();
+    }
   }
 
   Future<void> _select(String id) async {

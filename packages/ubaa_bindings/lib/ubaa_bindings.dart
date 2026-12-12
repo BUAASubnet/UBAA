@@ -25,6 +25,7 @@ export 'src/rust/api/health_cloud.dart';
 export 'src/rust/api/campus.dart';
 
 export 'src/rust/api/ai.dart';
+export 'src/rust/api/ai/history.dart';
 export 'src/rust/api/agenda.dart';
 export 'src/rust/api/agenda/models.dart';
 export 'src/rust/api/agenda/school.dart';
