@@ -142,7 +142,7 @@ impl SchoolPlan {
     }
 }
 
-pub(crate) const OPERATIONS: &str = "bykc 为博雅选退和上下课，loan 为续借，ihome 为诉求关注和支持，seat 为图书馆座位，venue 为场馆或研讨室，hangzhou 为杭州场馆，evaluation 为评教，scan_signin 为课堂扫码，ygdk 为阳光打卡。course_download 下载课件，classroom_ppt_export 导出课堂 PPT，spoc_submit 提交文件作业，spoc_attachment_download 下载老师发布的作业附件，spoc_submission_download 下载本人的作业提交文件，bhpan 为云盘（recycle 移入回收站，delete_forever 仅限明确永久删除，received 为收到的分享），print 为待打印文档，scan_save、scan_preview、scan_delete 为扫描件。未限定预约类别的取消用 booking_cancel。一次可提议同类多项评教、云盘移动复制下载、作业文件下载。只有本人明确要求全体办理时，all_evidence 才填本轮表达全体的原文量词，不带名称或动作；点名多个对象也不算全体。场馆预约逐字保留完整时段。本轮明确委托按上一轮清单中的序号或唯一对象办理时，提议相应业务，由本机复核真实目标；只问详情不算委托。";
+pub(crate) const OPERATIONS: &str = "loan 为续借，ihome 为诉求关注和支持，seat 为图书馆座位，venue 为场馆或研讨室，hangzhou 为杭州场馆，evaluation 为评教，scan_signin 为课堂扫码，ygdk 为阳光打卡。course_download 下载课件，classroom_ppt_export 导出课堂 PPT，spoc_submit 提交文件作业，spoc_attachment_download 下载老师发布的作业附件，spoc_submission_download 下载本人的作业提交文件，bhpan 为云盘（recycle 移入回收站，delete_forever 仅限明确永久删除，received 为收到的分享），print 为待打印文档，scan_save、scan_preview、scan_delete 为扫描件。未限定预约类别的取消用 booking_cancel。一次可提议同类多项评教、云盘移动复制下载、作业文件下载。只有本人明确要求全体办理时，all_evidence 才填本轮表达全体的原文量词，不带名称或动作；点名多个对象也不算全体。场馆预约逐字保留完整时段。本轮明确委托按上一轮清单中的序号或唯一对象办理时，提议相应业务，由本机复核真实目标；只问详情不算委托。";
 
 #[derive(Clone, Default)]
 pub struct Propose(Arc<Mutex<Option<SchoolPlan>>>);
@@ -155,7 +155,7 @@ impl Tool for Propose {
 
     fn description(&self) -> String {
         format!(
-            "只提议用户明确要求的一项业务，不代表已经授权或执行。{OPERATIONS}逐字摘录全部限制，不补写编号、时段、文件路径或权限。无法表达条件时追问。"
+            "只提议用户明确要求的一项业务，不代表已经授权或执行。bykc 为博雅选退和上下课。{OPERATIONS}逐字摘录全部限制，不补写编号、时段、文件路径或权限。无法表达条件时追问。"
         )
     }
     fn parameters(&self) -> serde_json::Value {

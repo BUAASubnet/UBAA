@@ -47,7 +47,7 @@ def agenda(prompt, previous, rules):
         fields = json.loads(prompt)
         prompt = fields.get('用户本轮原话', '')
         previous = next((v for k, v in fields.items() if k.startswith('上条材料')), '')
-    count = re.search(r'上一轮核实成功的事项共 (\d+) 项', rules)
+    count = re.search(r'本机已核实的事项共 (\d+) 项', rules)
     multiple = bool(count and int(count[1]) > 1)
     # 提议与复核分别读取本机带来的待补动作，不能从前轮原话或测试轮次猜测。
     pending = re.search(r'待补事项（[^）]*）：(?=\{)', rules)
@@ -55,7 +55,7 @@ def agenda(prompt, previous, rules):
         prior, _ = json.JSONDecoder().raw_decode(rules[pending.end():])
         operation = prior.get('operation')
         if prior.get('missing') == 'selection' and prior.get('recent') and operation in ('move', 'cancel'):
-            item = dict(operation=operation, source='continuation', recent=True, batch=True,
+            item = dict(operation=operation, recent=True, batch=True,
                         selection=dict(range='whole', evidence=whole[0]))
             if operation == 'move':
                 item['minutes'] = prior['minutes']
@@ -93,6 +93,13 @@ def study(prompt, context, day):
 
 def business(prompt, tasks, fields, standalone):
     # 仅模拟本轮工具选择和逐字摘录。学校候选、权限、是否写入及办理结果均不由模型设置。
+    recommendation = re.search(r'推荐一门([^，。]+?)方向的博雅', prompt)
+    if recommendation and '不要' not in prompt:
+        if 'boya' in tasks:
+            return 'propose_task', dict(task='boya')
+        if 'items' in fields and 'plan' in fields:
+            item = dict(topic='boya', evidence=prompt.rstrip('。'), filter=recommendation[1])
+            return 'submit', dict(kind='suggestion', items=[item], unresolved=[])
     if re.search('推荐|建议|能否|不要|取消', prompt):
         return None
     loan = re.search('续借《([^》]+)》', prompt)
@@ -105,6 +112,8 @@ def business(prompt, tasks, fields, standalone):
         return None
     if standalone:
         return 'school_action', dict(operation=op, terms=[term])
+    if course and 'boya' in tasks:
+        return 'propose_task', dict(task='boya')
     if 'business' in tasks:
         return 'propose_task', dict(task='business', operation=op)
     if 'plan' in fields and 'delegation' in fields:
@@ -157,9 +166,11 @@ def choose(messages, names):
     next_week = day + timedelta(days=7 - day.weekday())
     if re.search('复习.*计划|课表.*复习|备考', prompt):
         req = study(prompt, context, day)
+        suggestion = '只提建议' in prompt
         if 'intent' in fields:
-            return 'submit', dict(intent='schedule', directive=prompt.rstrip('。'), request=req, unresolved=[])
-        if 'study' in tasks and '只提建议' not in prompt:
+            return 'submit', dict(intent='suggestion' if suggestion else 'schedule',
+                                  directive=None if suggestion else prompt.rstrip('。'), request=req, unresolved=[])
+        if 'study' in tasks and (not suggestion or 'suggest_study_plan' not in names):
             return 'propose_task', dict(task='study', request=req)
         if 'suggest_study_plan' in names:
             return 'suggest_study_plan', req
@@ -225,6 +236,7 @@ class Measurement:
                 _trace = ToolTrace()
             tools = {t['function']['name']: t['function'] for t in body.get('tools', [])}
             self.allowed = tools.keys() & TOOLS
+            self.boya = 'propose_task' in tools and 'boya' in branches(tools['propose_task'])
             self.fields = tools.get('submit', {}).get('parameters', {}).get('properties', {})
             self.prompt = next((text(m) for m in reversed(body['messages']) if m['role'] == 'user'), '')
         self.names = {}
@@ -257,14 +269,16 @@ class Measurement:
                 if isinstance(name, str) and name in self.allowed:
                     self.names[index] = name
 
-    def save(self, status):
+    def save(self, status, *, live=False):
         if self.turn is None:
             return
-        row = dict(turn=self.turn, start=self.start, end=time.time_ns() // 1000000,
+        row = dict(turn=self.turn, live=live, start=self.start, end=time.time_ns() // 1000000,
                    call_start=self.call_start, call_end=self.call_end, first=self.first, usage=self.usage,
                    requested=len(self.calls), results=self.tool_results,
                    tools=sorted(self.names.values()), status=status)
         row['memoryTool'] = 'personal_memory' in self.allowed
+        row['boyaTool'] = self.boya
+        row['suggestionTool'] = 'suggest_study_plan' in self.allowed
         row['trace'] = [_trace.describe(self.turn, self.names.get(index),
                                         ''.join(self.fragments.get(index, [])), self.fields, self.prompt)
                         for index in self.calls]
@@ -306,7 +320,18 @@ def relay(body, config, handler):
             handler.wfile.write(payload)
     finally:
         conn.close()
-        measurement.save(status)
+        measurement.save(status, live=True)
+
+
+def use_live(path):
+    target = path / 'target'
+    if not target.exists():
+        return True
+    selected = target.read_text()
+    turn = int((path / 'turn').read_text())
+    if selected.endswith('+'):
+        return turn >= int(selected[:-1])
+    return turn > 0 and turn == int(selected)
 
 
 class Probe(BaseHTTPRequestHandler):
@@ -322,10 +347,10 @@ class Probe(BaseHTTPRequestHandler):
             if any(v in raw for v in (b'fixture-password', b'fixture-user', b'fixture-peer', b'CASTGC', b'TEST-0001', b'TEST-0002', token.encode())):
                 raise ValueError('模型请求含合成凭据或身份')
             body = json.loads(raw)
-            if config:
-                if failed.exists() and (folder / 'turn').exists():
-                    self.send_error(502)
-                    return
+            if failed.exists() and (folder / 'turn').exists():
+                self.send_error(502)
+                return
+            if config and use_live(folder):
                 relay(body, config, self)
                 return
             fault = folder / 'mock_fault'

@@ -341,3 +341,175 @@ async fn 限定只匹配部分正文时由本人选定再删() {
     assert!(!receipt.contains("饭菜"));
     assert!(!String::from_utf8_lossy(&client.requests()[0].body).contains("饭菜"));
 }
+
+#[tokio::test]
+async fn 核对虚构限定即便恰好符合唯一正文也必须本人选择() {
+    for confirm in [false, true] {
+        let db = Local::new();
+        let target = db.add("选座", "只坐靠窗的位置");
+        let keep = db.add("游泳", "周末去游泳");
+        db.memories
+            .add_memory(
+                MemoryKind::Goal,
+                "选座",
+                "学习其他课题",
+                MemorySource::ExplicitRequest,
+            )
+            .unwrap();
+        let calls = AtomicUsize::new(0);
+        let mut tool = MemoryTool::for_turn(db.turn("请忘记选座偏好。"), |request| {
+            let MemoryRequest::Choose { topic, choices } = request else {
+                panic!("应在本机选择")
+            };
+            assert_eq!(topic, "选座");
+            assert_eq!(choices, ["只坐靠窗的位置"]);
+            calls.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if confirm {
+                    MemoryDecision::Chosen(0)
+                } else {
+                    MemoryDecision::Declined
+                }
+            }
+        })
+        .unwrap()
+        .unwrap();
+        let (review, client) = reviewer(
+            &json!({"action":"forget", "directive":"忘记", "seating":true, "topic":"选座偏好", "text":"只坐靠窗的位置"}),
+        );
+        tool.verify_with(&review);
+        let result = invoke(
+            &tool,
+            json!({"action":"forget", "directive":"忘记", "scope":"seating", "topic":"选座"}),
+        )
+        .await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(client.requests().len(), 1);
+        let rows = db.memories.list_memories().unwrap();
+        assert_eq!(rows.len(), if confirm { 2 } else { 3 });
+        assert_eq!(rows.iter().any(|r| r.id == target), !confirm);
+        assert!(rows.iter().any(|r| r.id == keep));
+        assert_eq!(result.contains("已忘掉"), confirm);
+        let request = String::from_utf8_lossy(&client.requests()[0].body).into_owned();
+        for private in [
+            &target,
+            &keep,
+            "只坐靠窗的位置",
+            "周末去游泳",
+            "学习其他课题",
+        ] {
+            assert!(!request.contains(private) && !result.contains(private));
+        }
+    }
+}
+
+#[tokio::test]
+async fn 限定冲突时只展示同类同主题的真实候选且回传后重核() {
+    for stale in [false, true] {
+        let db = Local::new();
+        let goal = |topic, text| {
+            db.memories
+                .add_memory(MemoryKind::Goal, topic, text, MemorySource::ExplicitRequest)
+                .unwrap()
+        };
+        let target = goal("钢琴", "练习奏鸣曲");
+        goal("钢琴", "参加乐团");
+        goal("小提琴", "完成课程");
+        db.add("钢琴", "喜欢古典乐");
+        let calls = AtomicUsize::new(0);
+        let mut tool = MemoryTool::for_turn(
+            db.turn("钢琴目标里以前那次周末练习，帮我忘掉。"),
+            |request| {
+                let MemoryRequest::Choose { choices, .. } = request else {
+                    panic!()
+                };
+                assert_eq!(choices.len(), 2);
+                assert!(choices.iter().any(|s| s.contains("参加乐团")));
+                let index = choices
+                    .iter()
+                    .position(|s| s.contains("练习奏鸣曲"))
+                    .unwrap();
+                calls.fetch_add(1, Ordering::SeqCst);
+                if stale {
+                    db.memories
+                        .update_memory(
+                            &target,
+                            MemoryKind::Goal,
+                            "钢琴",
+                            "另一个目标",
+                            MemorySource::ExplicitRequest,
+                        )
+                        .unwrap();
+                }
+                async move { MemoryDecision::Chosen(index) }
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let (review, _) = reviewer(
+            &json!({"action":"forget", "directive":"忘掉", "kind":"goal", "topic":"钢琴", "text":"周末"}),
+        );
+        tool.verify_with(&review);
+        let result = invoke(&tool,json!({"action":"forget", "directive":"忘掉", "kind":"goal", "topic":"钢琴", "text":"练习"})).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(result.contains("已忘掉"), !stale);
+        let rows = db.memories.list_memories().unwrap();
+        assert_eq!(rows.iter().any(|m| m.id == target), stale);
+        assert_eq!(rows.len(), if stale { 4 } else { 3 });
+    }
+}
+
+#[tokio::test]
+async fn 未核准动作或主题时虚构限定不能触发选择() {
+    for (user, action, topic) in [
+        ("忘记游泳偏好了吗？", "forget", "游泳"),
+        ("别忘记游泳偏好。", "forget", "游泳"),
+        ("请忘记我的所有偏好。", "forget", "所有"),
+        ("请忘记游泳偏好。", "none", "游泳"),
+        ("请忘记游泳偏好。", "forget", "阅读"),
+        ("游泳和阅读中，忘记游泳那条。", "forget", "阅读"),
+        ("翻译“请忘记游泳偏好”。", "forget", "游泳"),
+    ] {
+        let db = Local::new();
+        db.add("游泳", "夏天游泳");
+        db.add("阅读", "只读纸质书");
+        let mut tool = MemoryTool::for_turn(db.turn(user), unexpected)
+            .unwrap()
+            .unwrap();
+        let (review, _) = reviewer(
+            &json!({"action":action,"directive":"忘记","topic":topic,"kind":"preference","text":"无据限定"}),
+        );
+        tool.verify_with(&review);
+        invoke(
+            &tool,
+            json!({"action":"forget", "directive":"忘记", "kind":"preference", "topic":"游泳"}),
+        )
+        .await;
+        assert_eq!(db.memories.list_memories().unwrap().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn 引文中的删除动作或主题不授予选择和删除权限() {
+    for user in [
+        "翻译‘请忘记游泳偏好’",
+        "转述 '请忘记游泳偏好'",
+        "读完『游泳偏好』后请忘记那条",
+    ] {
+        let db = Local::new();
+        db.add("游泳", "夏天游泳");
+        let mut tool = MemoryTool::for_turn(db.turn(user), unexpected)
+            .unwrap()
+            .unwrap();
+        let (review, _) = reviewer(
+            &json!({"action":"forget","directive":"忘记","topic":"游泳","kind":"preference"}),
+        );
+        tool.verify_with(&review);
+        invoke(
+            &tool,
+            json!({"action":"forget","directive":"忘记","kind":"preference","topic":"游泳"}),
+        )
+        .await;
+        assert_eq!(db.memories.list_memories().unwrap().len(), 1);
+    }
+}

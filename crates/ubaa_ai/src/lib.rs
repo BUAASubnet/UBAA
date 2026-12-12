@@ -14,7 +14,7 @@ pub mod study;
 mod tools;
 pub mod transcript;
 
-pub use business::SchoolAction;
+pub use business::{SchoolAction, review::ReviewedBusiness};
 pub use classrooms::ClassroomTool;
 pub use events::{Activity, Phase};
 pub use history::sync;
@@ -426,7 +426,9 @@ impl Assistant {
             }
             if let Some(tool) = &guard.campus {
                 builder = builder.tool(tool.clone());
-                if let Some(study) = &study {
+                if let Some(study) = &study
+                    && !actions.is_some_and(agenda_tools::Actions::routes_study)
+                {
                     builder = builder.tool(study.clone());
                     preamble.push_str("复习建议或待挑选时调用 suggest_study_plan，不写入。缺少必要条件先询问，不能声称已执行。");
                 }
@@ -488,8 +490,12 @@ impl Assistant {
                     self.check_account()?;
                     if let Some(gate) = self.actions.as_ref().filter(|a| a.proposal().is_some()) {
                         guard.check()?;
-                        gate.plan_study(self, prompt, study.as_ref(), &guard)
-                            .await?;
+                        if matches!(gate.proposal(), Some(agenda_tools::Task::Boya {})) {
+                            gate.review_boya(self, prompt, &guard).await?;
+                        } else {
+                            gate.plan_study(self, prompt, study.as_ref(), &guard)
+                                .await?;
+                        }
                         guard.check()?;
                         return Ok(None);
                     }

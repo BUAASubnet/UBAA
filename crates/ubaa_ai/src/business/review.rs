@@ -111,32 +111,10 @@ pub struct ReviewedBusiness {
 /// 外部引文可以是待处理的对象，但其中的动作不能证明本人委托。
 pub(crate) fn personal_evidence(prompt: &str, evidence: &str) -> bool {
     let evidence = evidence.trim();
-    if evidence.is_empty() || evidence.contains(['\n', '\r']) {
-        return false;
-    }
-    let mut quoted = None;
-    for (at, ch) in prompt.char_indices() {
-        if let Some(end) = quoted {
-            if ch == end {
-                quoted = None;
-            }
-            continue;
-        }
-        quoted = match ch {
-            '“' => Some('”'),
-            '「' => Some('」'),
-            '《' => Some('》'),
-            '『' => Some('』'),
-            '"' | '`' => Some(ch),
-            _ => None,
-        };
-        if quoted.is_none() && prompt[at..].starts_with(evidence) {
-            return true;
-        }
-    }
-    false
+    !evidence.contains(['\n', '\r']) && crate::records::evidence_offset(prompt, evidence).is_some()
 }
 
+mod catalog;
 mod scope;
 
 impl Review {

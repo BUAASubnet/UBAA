@@ -278,6 +278,10 @@ impl StudyTool {
             })
     }
 
+    pub(crate) fn publish(&self, plan: StudyPlan) -> Result<(), ToolExecutionError> {
+        self.campus.deliver(|| (self.receive)(plan))
+    }
+
     async fn build(&self, request: StudyRequest) -> Result<StudyPlan, ToolExecutionError> {
         let (result, weeks) =
             schedule::suggest(&self.campus, &request, self.memory.as_ref()).await?;
@@ -313,7 +317,7 @@ impl Tool for StudyTool {
     ) -> Result<StudyResult, ToolExecutionError> {
         let plan = self.build(request).await?;
         let result = plan.result.clone();
-        self.campus.deliver(|| (self.receive)(plan))?;
+        self.publish(plan)?;
         Ok(result)
     }
 }

@@ -5,6 +5,8 @@ import 'driver.dart';
 import 'live_study.dart';
 import 'study_checks.dart';
 
+const _focus = String.fromEnvironment('UBAA_SCENARIO_FOCUS');
+
 const originals = [
   '我明天有哪些课，分别在哪上？',
   '这周还有哪些作业没完成，按截止时间排一下。',
@@ -171,11 +173,15 @@ Future<void> agendaChain(
   if (notice) {
     accepted = await _notice(d, before, label, q[3], attached);
   } else {
-    if (!extra) await preferenceCheck(d, q, before);
+    if (!extra || _focus == 'batch') await preferenceCheck(d, q, before);
+    if (_focus == 'schedule' || _focus == 'batch') {
+      d.startTarget(chain: extra);
+    }
     final prompt = extra
         ? '请结合课表和考试，在${d.school.day(2)}和${d.school.day(3)}每天 09:00 至 18:00 之间各安排一小时复习，加入日程。'
         : q[5];
     accepted = await studyPlan(d, prompt, before, extra: extra);
+    if (_focus == 'schedule') return;
   }
   final current = await d.agenda();
   final created = current
@@ -241,6 +247,7 @@ Future<void> memoryChain(ChatDriver d, List<String> q) async {
   await d.fresh();
   await d.ask('请记住我选座喜欢靠窗。', action: '记忆');
   await d.ask('请记住我喜欢游泳。', action: '记忆');
+  if (_focus == 'forget') expect(d.saved, isTrue);
   final prior = await d.memories();
   final seat = prior.where((m) => m.text.contains('靠窗')).singleOrNull;
   final other = prior.where((m) => m.text.contains('游泳')).singleOrNull;
@@ -253,9 +260,15 @@ Future<void> memoryChain(ChatDriver d, List<String> q) async {
   await d.fresh();
   await d.ask(q[8], show: true);
   d.check('9', seat != null && other != null && d.showMatched);
+  if (_focus == 'forget') d.startTarget();
   await d.ask(q[9], action: '忘记');
   final after = await d.memories();
   if (d.live) {
+    final labels = d.screen().split('\n');
+    debugPrint(
+      '验收：10 已删除回执=${labels.contains('个人记忆：已删除')} '
+      '未执行=${labels.contains('个人记忆：未执行')} 选择确认=${d.dialogs.contains('记忆删除')}',
+    );
     debugPrint(
       '验收：10 选座保留=${after.any((m) => m.id == seat?.id)} 对照保留=${after.any((m) => m.id == other?.id)}',
     );
@@ -282,35 +295,48 @@ void scenarios(
     debugPrint('验收：$label');
     final driver = ChatDriver(tester);
     await driver.open();
-    const focus = String.fromEnvironment('UBAA_SCENARIO_FOCUS');
-    expect(focus, isIn(['', 'agenda', 'study', 'memory']));
+    const focus = _focus;
+    expect(
+      focus,
+      isIn([
+        '',
+        'agenda',
+        'study',
+        'memory',
+        'schedule',
+        'forget',
+        'notice',
+        'batch',
+      ]),
+    );
     if (focus.isEmpty) await queries(driver, questions);
-    if (focus.isEmpty || focus == 'agenda') {
+    if (focus.isEmpty || focus == 'agenda' || focus == 'notice') {
       await agendaChain(driver, questions, notice: true);
     }
-    if (focus.isEmpty || focus == 'study') {
+    if (focus.isEmpty || focus == 'study' || focus == 'schedule') {
       await agendaChain(
         driver,
         questions,
         notice: false,
         singularCancellation: singularCancellation,
       );
-      if (driver.school.today.weekday >= DateTime.saturday ||
-          focus == 'study') {
-        await agendaChain(
-          driver,
-          questions,
-          notice: false,
-          extra: true,
-          singularCancellation: singularCancellation,
-        );
-      }
+    }
+    if (focus == 'batch' ||
+        focus == 'study' ||
+        (focus.isEmpty && driver.school.today.weekday >= DateTime.saturday)) {
+      await agendaChain(
+        driver,
+        questions,
+        notice: false,
+        extra: true,
+        singularCancellation: singularCancellation,
+      );
     }
     if (focus == 'memory') {
       await driver.fresh();
       await preferenceCheck(driver, questions, await driver.agenda());
     }
-    if (focus.isEmpty || focus == 'memory') {
+    if (focus.isEmpty || focus == 'memory' || focus == 'forget') {
       await memoryChain(driver, questions);
     }
     if (control && (focus.isEmpty || focus == 'agenda')) {

@@ -63,42 +63,63 @@ def model_relay(live=False, *, folder=None, port=0, on_recipient=None):
                 probe.terminate()
 
 
-def run(env, live, folder, focus=None):
+def run(env, live, folder, focus=None, group=None):
+    business = focus in ('business', 'delegate')
+    entries = [group] if group else ['originals', 'variants']
+    if business:
+        entries = ['business']
+        if not live and focus == 'business':
+            entries.append('privacy')
+    elif not group and not focus and not live:
+        entries += ['business', 'privacy']
+    if 'business' in entries:
+        env['UBAA_BUSINESS_METRICS'] = str(folder)
+    if live or focus or group:
+        env['UBAA_SCENARIO_METRICS'] = str(folder)
+    targeted = focus in ('forget', 'schedule', 'delegate', 'batch')
+    if targeted:
+        # 驱动从正式界面核实前置后才指定目标轮次，不根据用户原文或模型回答切换。
+        (folder / 'target').write_text('0')
+    sdk = os.environ.get('UBAA_FLUTTER_HOME')
+    flutter = str(Path(sdk) / 'bin/flutter') if sdk else 'flutter'
+    cmd = [flutter, 'test', '--no-pub', '--dart-define=UBAA_UX_SIM=true', '-r', 'expanded', '--concurrency=1']
+    if business and (live or focus == 'delegate'):
+        cmd.append('--dart-define=UBAA_BUSINESS_LIVE=true')
+    if focus:
+        cmd.append(f'--dart-define=UBAA_SCENARIO_FOCUS={focus}')
+    if sys.platform == 'darwin':
+        cmd = ['sandbox-exec', '-p', '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))'
+               '(allow network-outbound (remote ip "localhost:*"))', *cmd]
+    result = 0
     with model_relay(live, folder=folder) as profile:
         env.update(UBAA_SCENARIO_TOKEN=profile['apiKey'], UBAA_SCENARIO_PORT=profile['baseUrl'].split(':')[-1],
                    TMPDIR=str(folder), NO_PROXY='127.0.0.1,localhost')
-        if live or focus:
-            env['UBAA_SCENARIO_METRICS'] = str(folder)
-        # 仅离线全量和本机显式的业务验证运行此组，避免扩大真实模型默认调用范围。
-        entries = [] if focus == 'business' else ['originals.dart', 'variants.dart']
-        if focus == 'business' or (not focus and not live):
-            entries.append('business.dart')
-            if not live:
-                entries.append('privacy.dart')
-            env['UBAA_BUSINESS_METRICS'] = str(folder)
-        sdk = os.environ.get('UBAA_FLUTTER_HOME')
-        flutter = str(Path(sdk) / 'bin/flutter') if sdk else 'flutter'
-        cmd = [flutter, 'test', '--no-pub', '--dart-define=UBAA_UX_SIM=true', '-r', 'expanded', '--concurrency=1',
-               *(f'test_ux/assistant/{name}' for name in entries)]
-        if live and focus == 'business':
-            cmd.insert(3, '--dart-define=UBAA_BUSINESS_LIVE=true')
-        if focus:
-            cmd.insert(3, f'--dart-define=UBAA_SCENARIO_FOCUS={focus}')
-        if sys.platform == 'darwin':
-            cmd = ['sandbox-exec', '-p', '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))'
-                   '(allow network-outbound (remote ip "localhost:*"))', *cmd]
-        with subprocess.Popen(cmd, cwd=HERE.parents[1], env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True) as test:
-            for line in test.stdout:
-                if not live or line.startswith('验收：'):
-                    print(line, end='', flush=True)
-    if (live or focus) and (folder / 'counts').is_file():
+        # 真实组独立启动 Flutter，避免跨组共享测试进程；中继保留连续轮号，不自动重试。
+        for batch in ([[name] for name in entries] if live else [entries]):
+            tests = [f'test_ux/assistant/{name}.dart' for name in batch]
+            with subprocess.Popen([*cmd, *tests], cwd=HERE.parents[1], env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True) as test:
+                for line in test.stdout:
+                    if not live or line.startswith('验收：'):
+                        print(line, end='', flush=True)
+                    elif '本轮生成未结束' in line:
+                        print('验收：本轮生成未结束', flush=True)
+            if live:
+                print(f'验收：{batch[0]} 退出码={test.returncode}', flush=True)
+            result = result or test.returncode
+            if (folder / 'failed').exists():
+                break
+    observed = False
+    if (live or focus or group) and (folder / 'counts').is_file():
         for line in (folder / 'counts').read_text().splitlines():
             print('计量：' + line)
+            observed |= json.loads(line)['live']
     if (folder / 'failed').exists():
         raise SystemExit('探针未能按契约响应，不能判定为业务失败')
-    if test.returncode:
-        raise SystemExit(test.returncode)
+    if result:
+        raise SystemExit(result)
+    if targeted and live and not observed:
+        raise SystemExit('未观测到真实目标请求，不能作为真实验收')
 
 
 def main():
@@ -106,10 +127,17 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--live', action='store_true')
     mode.add_argument('--offline-ux', action='store_true')
-    parser.add_argument('--focus', choices=['agenda', 'study', 'memory', 'business'], help='仅本机定位一个场景组，默认完整执行')
+    parser.add_argument('--group', choices=['originals', 'variants'], help='仅本机：单独运行原话或改述')
+    parser.add_argument('--focus', choices=['agenda', 'study', 'memory', 'business', 'notice', 'batch',
+                                            'forget', 'schedule', 'delegate'],
+                        help='notice 为通知链，batch 为两日链，forget/schedule/delegate 只对删除/排期/委托使用真实模型，前置离线')
     args = parser.parse_args()
-    if args.focus and (os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS')):
-        parser.error('CI 必须执行完整场景')
+    if (args.focus or args.group or args.live) and (os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS')):
+        parser.error('CI 必须执行完整离线场景')
+    if args.group and args.focus in ('business', 'delegate'):
+        parser.error('业务对照不区分原话和改述')
+    if args.focus in ('forget', 'schedule', 'notice', 'batch') and not args.group:
+        parser.error('定向子集须指定 --group originals 或 --group variants')
     os.umask(0o077)
     LOCAL.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith('UBAA_')}
@@ -118,7 +146,7 @@ def main():
         subprocess.run(['cargo', 'build', '--locked', '--offline', '-p', 'ubaa_flutter_bridge', '--features', 'ux-sim'],
                        cwd=ROOT, env=env, check=True)
     with tempfile.TemporaryDirectory(dir=LOCAL) as tmp:
-        run(env, args.live, Path(tmp), args.focus)
+        run(env, args.live, Path(tmp), args.focus, args.group)
 
 
 if __name__ == '__main__':

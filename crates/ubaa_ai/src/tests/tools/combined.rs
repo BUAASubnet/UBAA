@@ -711,7 +711,8 @@ async fn 同轮接续只隐藏首轮专用工具且独立核对与组合读取�
         .iter()
         .filter(|t| !first_only.contains(&t["function"]["name"].as_str().unwrap()))
         .collect();
-    assert_eq!(expected.len(), 5);
+    assert!(!names(&first).contains(&"suggest_study_plan"));
+    assert_eq!(expected.len(), 4);
     for index in 2..=4 {
         let next = body(&client, index);
         assert_eq!(names(&next).len(), expected.len());

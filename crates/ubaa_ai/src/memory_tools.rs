@@ -138,6 +138,9 @@ pub struct MemoryArgs {
     // 只有独立核对可产生排序条件，工具提议不接收这些字段。
     #[serde(skip)]
     seat_preference: Option<SeatPreference>,
+    // 只由本机核对设置，不能由模型决定是否跳过选择。
+    #[serde(skip)]
+    require_forget_choice: bool,
     /// 目标只提取用户原文中明确写出的日期（YYYY-MM-DD）与百分比，不猜测。
     goal: Option<StudyGoal>,
     /// 仅用于学习经历。用户自述的薄弱知识点用作主题，课程名须逐字取自同一陈述。
@@ -388,7 +391,8 @@ where
             [] => return self.clarify_forget(),
             // 仅独立核实的类别可缩小候选范围。限定语是正文子串时可能丢掉否定词，交给用户辨认。
             [entry]
-                if !topic.grouped()
+                if !args.require_forget_choice
+                    && !topic.grouped()
                     && proposed_kind.is_none_or(|k| k == entry.kind)
                     && (kind.is_some() || entry.kind == MemoryKind::Preference)
                     && args

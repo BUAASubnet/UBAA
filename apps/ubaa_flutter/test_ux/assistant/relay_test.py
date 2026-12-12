@@ -5,7 +5,8 @@ import runpy
 import sys
 import tempfile
 import unittest
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from io import StringIO
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
@@ -35,7 +36,7 @@ class RelayTest(unittest.TestCase):
 
     def test_上批单数不能代选且只靠本轮可见待补动作续办(self):
         agenda = runpy.run_path(str(Path(__file__).with_name('model.py')))['agenda']
-        recent = '上一轮核实成功的事项共 3 项。'
+        recent = '本机已核实的事项共 3 项。'
         first = agenda('取消刚才那项。', '', recent)
         self.assertEqual(first['missing'], 'selection')
         self.assertFalse(first['batch'])
@@ -49,7 +50,7 @@ class RelayTest(unittest.TestCase):
             result = agenda(reply, '', context)
             self.assertEqual(result['operation'], action['operation'])
             self.assertEqual(result.get('minutes'), action.get('minutes'))
-            self.assertEqual(result['source'], 'continuation')
+            self.assertNotIn('source', result)
             self.assertTrue(result['batch'] and result['recent'])
             self.assertEqual(result['selection'], {'range': 'whole', 'evidence': '整批'})
             self.assertIsNone(result.get('missing'))
@@ -70,13 +71,72 @@ class RelayTest(unittest.TestCase):
                 process = launch.return_value.__enter__.return_value
                 process.stdout = []
                 process.returncode = 0
-                for live, focus, names in [(False, None, ['originals', 'variants', 'business', 'privacy']),
-                                           (True, None, ['originals', 'variants']),
-                                           (True, 'business', ['business'])]:
-                    run({}, live, Path(tmp), focus)
-                    cmd = launch.call_args.args[0]
-                    self.assertEqual([Path(x).stem for x in cmd if x.endswith('.dart')], names)
-                    self.assertEqual('--dart-define=UBAA_BUSINESS_LIVE=true' in cmd, bool(live and focus))
+                for live, focus, group, expected in [
+                    (False, None, None, [['originals', 'variants', 'business', 'privacy']]),
+                    (True, None, None, [['originals'], ['variants']]),
+                    (True, 'business', None, [['business']]),
+                    (False, 'delegate', None, [['business']]),
+                    (False, 'forget', 'variants', [['variants']]),
+                    (False, 'schedule', 'variants', [['variants']]),
+                    (False, 'notice', 'originals', [['originals']]),
+                    (False, 'batch', 'variants', [['variants']]),
+                ]:
+                    launch.reset_mock()
+                    run({}, live, Path(tmp), focus, group)
+                    commands = [call.args[0] for call in launch.call_args_list]
+                    self.assertEqual([[Path(x).stem for x in cmd if x.endswith('.dart')] for cmd in commands], expected)
+                    for cmd in commands:
+                        self.assertEqual('--dart-define=UBAA_BUSINESS_LIVE=true' in cmd,
+                                         focus in ('business', 'delegate'))
+                        if focus:
+                            self.assertIn(f'--dart-define=UBAA_SCENARIO_FOCUS={focus}', cmd)
+
+    def test_中继只转发指定目标且未就绪不得付费(self):
+        route = runpy.run_path(str(Path(__file__).with_name('model.py')))['use_live']
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            self.assertTrue(route(path))
+            target = path / 'target'
+            target.write_text('0')
+            for n in (1, 2, 3):
+                (path / 'turn').write_text(str(n))
+                self.assertFalse(route(path))
+            target.write_text('4')
+            self.assertFalse(route(path))
+            (path / 'turn').write_text('4')
+            self.assertTrue(route(path))
+            (path / 'turn').write_text('5')
+            self.assertFalse(route(path))
+            target.write_text('4+')
+            self.assertTrue(route(path))
+
+    def test_真实组失败不重试不吞错且不打印原始错误(self):
+        run = relay.__wrapped__.__globals__['run']
+        fake = dict(apiKey='synthetic', baseUrl='http://127.0.0.1:1')
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as out, \
+                patch.dict(run.__globals__, model_relay=lambda *args, **kwargs: nullcontext(fake)), \
+                patch('subprocess.Popen') as launch:
+            proc = launch.return_value.__enter__.return_value
+            proc.stdout = ['private-output', '本轮生成未结束', '验收：轮次 1']
+            proc.returncode = 2
+            with self.assertRaises(SystemExit) as exc:
+                run({}, True, Path(tmp), None, 'variants')
+            self.assertEqual(exc.exception.code, 2)
+            self.assertEqual(launch.call_count, 1)
+            self.assertNotIn('private-output', out.getvalue())
+            self.assertIn('本轮生成未结束', out.getvalue())
+
+    def test_定向子集在构建和配置读取前检查参数(self):
+        main = relay.__wrapped__.__globals__['main']
+        for ci, args in [('true', ['--group', 'originals']), ('true', ['--live']),
+                         ('', ['--group', 'variants', '--focus', 'business']),
+                         ('', ['--live', '--focus', 'forget']), ('', ['--live', '--focus', 'schedule'])]:
+            with patch.dict(os.environ, {'CI': ci, 'GITHUB_ACTIONS': ''}), \
+                    patch.object(sys, 'argv', ['run.py', *args]), patch('subprocess.run') as build, \
+                    patch.dict(main.__globals__, run=lambda *args: None), redirect_stderr(StringIO()), \
+                    self.assertRaises(SystemExit):
+                main()
+            build.assert_not_called()
 
     def test_普通委托仅使用本轮声明的操作及限制(self):
         choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
@@ -94,6 +154,37 @@ class RelayTest(unittest.TestCase):
         _, loan = choose([{'role': 'user', 'content': '请续借《计算机网络》。'}], review)
         self.assertEqual(loan['plan']['terms'], ['计算机网络'])
         self.assertEqual(loan['kind'], 'target')
+
+    def test_中性博雅提议与核对按提问区分推荐和明确委托(self):
+        choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
+        tools = {'propose_task': {'parameters': {'oneOf': [{'properties': {'task': {'const': 'boya'}}}]}}}
+        fields = dict.fromkeys(['items', 'kind', 'plan', 'delegation'], {})
+        review = {'submit': {'parameters': {'properties': fields}}}
+        question = [{'role': 'user', 'content': '请推荐一门绘画方向的博雅课。'}]
+        request = [{'role': 'user', 'content': '帮我挑一门绘画方向的博雅课，直接选上。'}]
+        for prompt in [question, request]:
+            self.assertEqual(choose(prompt, tools), ('propose_task', {'task': 'boya'}))
+        _, read = choose(question, review)
+        self.assertEqual(read['kind'], 'suggestion')
+        self.assertEqual(read['items'], [{'topic': 'boya', 'filter': '绘画', 'evidence': question[0]['content'][:-1]}])
+        self.assertNotIn('plan', read)
+        _, write = choose(request, review)
+        self.assertEqual(write['kind'], 'delegate')
+        self.assertEqual(write['plan'], {'operation': 'bykc_select', 'terms': ['绘画']})
+        self.assertNotIn('items', write)
+
+    def test_复习建议只在声明写入前核对工具时改用双判断(self):
+        choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
+        messages = [{'role': 'system', 'content': '当前北京时间为2026-12-31'},
+                    {'role': 'user', 'content': '给我一份2027-01-02的复习计划。只提建议。'}]
+        tools = {'propose_task': {'parameters': {'oneOf': [{'properties': {'task': {'const': 'study'}}}]}}}
+        _, proposal = choose(messages, tools)
+        self.assertEqual(proposal['task'], 'study')
+        _, review = choose(messages, {'submit': {'parameters': {'properties': {'intent': {}}}}})
+        self.assertEqual(review['intent'], 'suggestion')
+        self.assertIsNone(review['directive'])
+        self.assertEqual(review['request'], proposal['request'])
+        self.assertEqual(choose(messages, {'suggest_study_plan'})[0], 'suggest_study_plan')
 
     def test_业务诊断只含枚举和原文命中标志(self):
         trace = runpy.run_path(str(Path(__file__).with_name('tool_trace.py')))['ToolTrace']()

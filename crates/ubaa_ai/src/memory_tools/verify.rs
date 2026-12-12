@@ -3,7 +3,7 @@ use super::{
     Action, Binding, Category, MemoryArgs, MemoryTool, Scope, StudyWindow, Topic,
     intent::{Evidence, concrete, direct_input, sentence, topic_name},
 };
-use crate::{AiError, Assistant};
+use crate::{AiError, Assistant, records::evidence_offset};
 use rig_agent::extractor::ExtractorBuilder;
 use rig_core::providers::openai::OpenAI;
 use schemars::JsonSchema;
@@ -48,7 +48,7 @@ struct ForgetCheck {
     topic: String,
     /// 本人明确指定的记忆类别，未限定则留空。
     kind: Option<Category>,
-    /// 除主题外，指定哪一条的限定细节。逐字摘录，保留修饰和否定；无细节则留空。
+    /// 仅摘录本人用来区分同主题记录的附加条件，保留修饰和否定。仅指定主题时填 null，不猜测已存内容。
     text: Option<String>,
     /// 仅当目标是就座位置偏好时为真。
     #[serde(default)]
@@ -233,7 +233,8 @@ impl ForgetCheck {
         let literal = self.topic.trim();
         let input = &evidence.user;
         if !matches!(self.action, ForgetDecision::Forget)
-            || !input.contains(literal)
+            || evidence_offset(input, literal).is_none()
+            || evidence_offset(input, &self.directive).is_none()
             || !evidence.deletion(literal, Some(&self.directive))
         {
             return false;
@@ -270,10 +271,18 @@ impl ForgetCheck {
             .into_iter()
             .flatten()
             .map(sentence)
-            .filter(|s| !s.is_empty() && topic_name(s) != topic_name(literal))
+            .filter(|s| !s.is_empty())
         {
             if !input.contains(quote) || !(detail.contains(quote) || quote.contains(detail)) {
-                return false;
+                // 细节无据或冲突时，只允许本人从已核实的类别和原话主题中选择，不能按归类扩大范围。
+                if kind.is_none() || topic.grouped() {
+                    return false;
+                }
+                proposal.require_forget_choice = true;
+                break;
+            }
+            if topic_name(quote) == topic_name(literal) {
+                continue;
             }
             if quote.len() > detail.len() {
                 detail = quote;

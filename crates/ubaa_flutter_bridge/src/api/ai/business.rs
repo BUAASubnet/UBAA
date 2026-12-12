@@ -1,26 +1,37 @@
 use super::{BridgeAiError, BridgeAiTurn};
-use ubaa_ai::{AiError, SchoolAction};
+use ubaa_ai::{
+    AiError, ReviewedBusiness, SchoolAction,
+    agenda_tools::{Actions, Task},
+};
 
 pub(super) struct Proposal {
     prompt: String,
     operation: SchoolAction,
     all_evidence: Option<String>,
+    reviewed: Option<ReviewedBusiness>,
 }
 
 impl BridgeAiTurn {
     pub(super) fn business_task(
         &self,
         prompt: &str,
-        task: &ubaa_ai::agenda_tools::Task,
-    ) -> Result<BridgeAiBusiness, BridgeAiError> {
-        let ubaa_ai::agenda_tools::Task::Business {
-            operation,
-            all_evidence,
-        } = task
-        else {
-            return Err(AiError::InvalidResponse.into());
+        gate: &Actions,
+    ) -> Result<Option<BridgeAiBusiness>, BridgeAiError> {
+        let (operation, all_evidence, reviewed) = match gate.proposal() {
+            Some(Task::Business {
+                operation,
+                all_evidence,
+            }) => (*operation, all_evidence.clone(), None),
+            Some(Task::Boya {}) => {
+                let Some(plan) = gate.take_boya() else {
+                    return Ok(None);
+                };
+                (SchoolAction::BykcSelect, None, Some(plan))
+            }
+            _ => return Err(AiError::InvalidResponse.into()),
         };
-        self.propose_business(prompt, *operation, all_evidence.clone())
+        self.propose_business(prompt, operation, all_evidence, reviewed)
+            .map(Some)
     }
 
     fn propose_business(
@@ -28,6 +39,7 @@ impl BridgeAiTurn {
         prompt: &str,
         operation: SchoolAction,
         all_evidence: Option<String>,
+        reviewed: Option<ReviewedBusiness>,
     ) -> Result<BridgeAiBusiness, BridgeAiError> {
         let mut slot = self.business.lock().map_err(|_| AiError::Cancelled)?;
         if slot.is_some() {
@@ -37,6 +49,7 @@ impl BridgeAiTurn {
             prompt: prompt.to_owned(),
             operation,
             all_evidence,
+            reviewed,
         });
         Ok(operation.into())
     }
@@ -129,14 +142,23 @@ impl BridgeAiTurn {
         if proposal.prompt != prompt || proposed != BridgeAiBusiness::from(proposal.operation) {
             return Ok(None);
         }
-        let Some(decision) = self
-            .while_active(
-                self.assistant
-                    .review_business(&prompt, proposal.all_evidence.as_deref()),
-            )
-            .await?
-        else {
-            return Ok(None);
+        let decision = if let Some(verified) = proposal.reviewed {
+            self.guard.check().map_err(|_| AiError::Cancelled)?;
+            if *self.cancelled.borrow() {
+                return Err(AiError::Cancelled.into());
+            }
+            verified
+        } else {
+            let Some(verified) = self
+                .while_active(
+                    self.assistant
+                        .review_business(&prompt, proposal.all_evidence.as_deref()),
+                )
+                .await?
+            else {
+                return Ok(None);
+            };
+            verified
         };
         if decision.plan.operation != proposal.operation {
             return Ok(None);
@@ -167,7 +189,7 @@ impl BridgeAiTurn {
         let plan = self
             .while_active(self.assistant.business_plan(&prompt))
             .await?;
-        self.propose_business(&prompt, plan.operation, plan.all_evidence)
+        self.propose_business(&prompt, plan.operation, plan.all_evidence, None)
     }
 }
 
@@ -244,7 +266,7 @@ mod tests {
             )
             .unwrap();
             let prompt = "提交高数评教";
-            turn.propose_business(prompt, SchoolAction::Evaluation, None)
+            turn.propose_business(prompt, SchoolAction::Evaluation, None, None)
                 .unwrap();
             let (text, op) = if change_prompt {
                 ("提交全部评教", BridgeAiBusiness::Evaluation)

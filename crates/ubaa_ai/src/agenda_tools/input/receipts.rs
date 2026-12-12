@@ -143,6 +143,68 @@ impl Proposal {
         }
     }
 
+    // 只有本机追问能够保留一批收据和它们的原操作。补答不能借 current 绕开原条件。
+    fn bind_selection(&mut self, prior: &Self) -> Result<(), ToolError> {
+        if !prior.recent
+            || self.operation != prior.operation
+            || self.scope.is_some()
+            || self.repeat.is_some()
+            || !matches!(
+                self.missing,
+                None | Some(Missing::Selection | Missing::Target)
+            )
+            || !self.same_edits(prior)
+        {
+            return Err(Clarify);
+        }
+        self.source = Source::Continuation;
+        Ok(())
+    }
+
+    fn bind_receipt_source(
+        &mut self,
+        verified: &mut Self,
+        text: &str,
+        pending: Option<&Self>,
+        count: usize,
+        ask: bool,
+    ) -> Result<(), ToolError> {
+        if self.source == Source::PreviousNotice || verified.source == Source::PreviousNotice {
+            return Err(Clarify);
+        }
+        if let Some(prior) = pending {
+            if prior.missing == Some(Missing::Selection) {
+                if count < 2 {
+                    return Err(Clarify);
+                }
+                self.bind_selection(prior)?;
+                verified.bind_selection(prior)?;
+            }
+            return Ok(());
+        }
+        // 本轮引用已完成的事项，不代表在补答。单独的范围引文不能代替本人要求的动作。
+        let mut scoped = false;
+        for selection in [&self.selection, &verified.selection].into_iter().flatten() {
+            let without_scope = text.replacen(selection.evidence.trim(), "", 1);
+            if !without_scope.chars().any(char::is_alphanumeric) {
+                return Err(Clarify);
+            }
+            scoped = true;
+        }
+        // 缺少待补动作且只有批量标记，没有范围原话时，不能把补答当成整批新指令。
+        // 两次判断的范围不一致时仍可追问，此时不会执行任何写入。
+        if !ask
+            && (self.batch || verified.batch)
+            && !scoped
+            && (self.source == Source::Continuation || verified.source == Source::Continuation)
+        {
+            return Err(Clarify);
+        }
+        self.source = Source::Current;
+        verified.source = Source::Current;
+        Ok(())
+    }
+
     /// 先解释两个独立判断的选择范围，再由 `checked_against` 核对操作及全部写入参数。
     /// 默认 batch=false 不能否决明确的整批引文，也不能单独授权整批。
     pub(in crate::agenda_tools) fn reconcile_receipts(
@@ -182,6 +244,7 @@ impl Proposal {
         } else {
             true
         };
+        self.bind_receipt_source(verified, text, pending, count, ask)?;
         for p in [self, verified] {
             p.receipt_kind(text, pending)?;
             p.normalize_activity(text, items);

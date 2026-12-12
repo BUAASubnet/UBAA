@@ -261,4 +261,5 @@ fn 作业附件与本人提交文件各有独立下载动作() {
     }
 }
 
+mod catalog;
 mod references;

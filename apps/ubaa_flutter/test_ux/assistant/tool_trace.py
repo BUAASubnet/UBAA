@@ -36,10 +36,20 @@ def _describe(name, args, fields, prompt):
     elif name == 'school_action':
         family = 'business'
     elif name == 'propose_task':
-        family = _enum(args.get('task'), 'classroom campus business clarify agenda study')
+        family = _enum(args.get('task'), 'classroom campus business boya clarify agenda study')
     else:
         family = {'personal_memory': 'memory', 'suggest_study_plan': 'suggestion'}.get(name, 'other')
+    if family == 'business' and 'items' in fields and args.get('kind') == 'suggestion':
+        family = 'boya'
     result = {'family': family, 'review': name == 'submit'}
+    if family == 'boya' and name == 'submit':
+        items = args.get('items')
+        item = items[0] if isinstance(items, list) and len(items) == 1 else None
+        result.update(intent='suggestion', unresolved=bool(args.get('unresolved')),
+                      topic=isinstance(item, dict) and item.get('topic') == 'boya',
+                      termsGrounded=isinstance(item, dict) and all(_evidence(item.get(k), prompt) == 'present'
+                                                                 for k in ('evidence', 'filter')))
+
     if family == 'business':
         plan = args.get('plan') if name == 'submit' else args
         if not isinstance(plan, dict):

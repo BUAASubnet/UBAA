@@ -495,9 +495,13 @@ impl Pending {
             }
             Some(Task::Agenda { proposal }) => ChatInput::User(&input.prompt, proposal.clone()),
             None => ChatInput::Material(&input.prompt),
-            Some(Task::Business { .. } | Task::Clarify | Task::Campus | Task::Classroom) => {
-                ChatInput::Reference
-            }
+            Some(
+                Task::Business { .. }
+                | Task::Boya {}
+                | Task::Clarify
+                | Task::Campus
+                | Task::Classroom,
+            ) => ChatInput::Reference,
         }
     }
     fn matches(&self, session: Option<&Session>) -> bool {
@@ -587,15 +591,18 @@ impl BridgeAiTurn {
         }
         let question = match (task, result) {
             (None, Err(ToolError::NotRequested)) => return Ok(next),
-            (Some(task @ Task::Business { .. }), Err(ToolError::NotRequested))
+            (Some(Task::Business { .. } | Task::Boya {}), Err(ToolError::NotRequested))
                 if matches!(input.mode, BridgeAiActionMode::BusinessEnabled) =>
             {
-                next.business = Some(self.business_task(&input.prompt, task)?);
-                *self
-                    .business_history
-                    .lock()
-                    .map_err(|_| AiError::Cancelled)? = Some(pending);
-                return Ok(next);
+                next.business = self.business_task(&input.prompt, &pending.gate)?;
+                if next.business.is_some() {
+                    *self
+                        .business_history
+                        .lock()
+                        .map_err(|_| AiError::Cancelled)? = Some(pending);
+                    return Ok(next);
+                }
+                pending.gate.boya_reply()
             }
             (Some(Task::Study { .. }), Err(ToolError::NotRequested)) => {
                 study_question(&pending.gate)

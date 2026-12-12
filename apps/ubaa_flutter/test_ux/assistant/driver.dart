@@ -208,6 +208,16 @@ class ChatDriver {
     return false;
   }))!;
 
+  /// 前置也走正式输入和回读；仅将指定轮次交给已启用的真实中继。
+  void startTarget({bool chain = false}) {
+    expect(failures, isEmpty);
+    expect(saved, isTrue);
+    final target = File('$metrics/target');
+    expect(target.readAsStringSync(), '0');
+    target.writeAsStringSync('${number + 1}${chain ? '+' : ''}');
+    debugPrint('验收：目标轮次 ${number + 1} 连续=$chain');
+  }
+
   Future<void> ask(
     String prompt, {
     String? action,

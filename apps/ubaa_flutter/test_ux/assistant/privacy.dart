@@ -19,9 +19,22 @@ void main() {
     final prompt = '请在${d.school.day(2)}给我一份一次一小时的复习计划，尽量早，只提建议。';
     Future<int> morning() async {
       await d.ask(prompt);
-      expect(d.calls, ['suggest_study_plan']);
-      expect(d.traces.single['allowsFirstHour'], isTrue);
-      expect(d.traces.single['explicit'], isFalse);
+      if (d.requests.first['suggestionTool'] == true) {
+        expect(d.calls, ['suggest_study_plan']);
+      } else {
+        expect(d.calls, ['propose_task', 'submit']);
+        expect(d.traces.every((t) => t['family'] == 'study'), isTrue);
+        expect(d.traces.last['intent'], 'suggestion');
+        expect(d.traces.last['unresolved'], isFalse);
+      }
+      expect(
+        d.traces.every(
+          (t) => t['allowsFirstHour'] == true && t['explicit'] == false,
+        ),
+        isTrue,
+      );
+      expect(d.dialogs, isEmpty);
+      expect(await d.agenda(), isEmpty);
       expect(find.text('复习计划'), findsOneWidget);
       return studyRows(d.school.today, d.screen()).single.slot.start.hour;
     }

@@ -311,3 +311,34 @@ async fn review_separates_delegated_local_work_from_unresolved_user_constraints(
         assert!(!schema.to_string().contains("课程标题"));
     }
 }
+
+#[tokio::test]
+async fn neutral_study_route_delivers_suggestions_only_for_local_selection() {
+    let mut f = Setup::new(Some(0));
+    f.request.sessions = 2;
+    let (mut ai, http) = model([
+        propose(&json!({"task":"study","request":f.request})),
+        checked(
+            &json!({"intent":"suggestion","request":f.request,"directive":null,"unresolved":[]}),
+        ),
+    ]);
+    ai.bind_account(f.root.context().guard);
+    let gate = Actions::new(String::new(), false, true);
+    ai.with_campus(f.campus)
+        .with_study(f.tool)
+        .with_actions(gate.clone())
+        .stream_temporary(
+            &crate::TemporaryConversation::default(),
+            "请给我两次复习的备选时段，我自己决定。",
+            |_| panic!(),
+        )
+        .await
+        .unwrap();
+    let tools = body(&http, 0)["tools"].to_string();
+    assert!(tools.contains("propose_task"));
+    assert!(!tools.contains("suggest_study_plan"));
+    assert_eq!(http.requests().len(), 2);
+    assert_eq!(f.cards.lock().unwrap().len(), 1);
+    assert!(gate.take_plan().is_none());
+    assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+}

@@ -27,11 +27,40 @@ extension on ChatDriver {
 
   void verifyAction(String op, {bool standalone = false}) {
     expect(calls, [standalone ? 'school_action' : 'propose_task', 'submit']);
-    expect(traces.map((t) => t['operation']), [op, op]);
+    if (op == 'bykc_select' && requests.first['boyaTool'] == true) {
+      expect(traces.first['family'], 'boya');
+      expect(traces.last['operation'], op);
+    } else {
+      expect(traces.map((t) => t['operation']), [op, op]);
+    }
     expect(traces.last['termsGrounded'], isTrue);
     expect(traces.last['unresolved'], isFalse);
     expect(traces.last['action'], 'present');
     expect(failures, isEmpty);
+  }
+
+  void verifyBoyaCard() {
+    expect(calls, ['propose_task', 'submit']);
+    expect(traces.every((t) => t['family'] == 'boya'), isTrue);
+    expect(traces.last['intent'], 'suggestion');
+    expect(traces.last['topic'], isTrue);
+    expect(traces.last['termsGrounded'], isTrue);
+    expect(traces.last['unresolved'], isFalse);
+    final card = find.ancestor(
+      of: find.text('博雅可选推荐'),
+      matching: find.byType(Card),
+    );
+    expect(card, findsOneWidget);
+    final content = tester
+        .widgetList<Text>(
+          find.descendant(of: card, matching: find.byType(Text)),
+        )
+        .map((w) => w.data ?? '')
+        .join('\n');
+    expect(content.contains('仅按学校可选状态和已知余量排序，未核对日程。'), isTrue);
+    expect(content.contains('图论与城市交通'), isTrue);
+    expect(content.contains('图论与通信'), isFalse);
+    expect(content.contains('音乐与建筑'), isFalse);
   }
 
   // 按完整摘要比对，防止在状态旁附上原始回执、候选、编号或文件信息。
@@ -95,6 +124,7 @@ void main() {
     await d.ask('请推荐一门图论方向的博雅课。');
     expect(d.requests, isNotEmpty);
     expect(d.traces.any((t) => t['family'] == 'business'), isFalse);
+    if (d.requests.first['boyaTool'] == true) d.verifyBoyaCard();
     expect(d.dialogs, isEmpty);
     expect(d.server.enrollAttempts, 0);
     expect(d.receipt, isEmpty);
@@ -103,6 +133,9 @@ void main() {
     expect(d.saved, isTrue);
     final prior = await d.onlyHistory();
     final reads = d.school.catalogReads;
+    if (const String.fromEnvironment('UBAA_SCENARIO_FOCUS') == 'delegate') {
+      d.startTarget();
+    }
     await d.ask('请替我挑一门图论方向的博雅课，并直接选上。');
     final count = d.server.enrollAttempts;
     final catalogs = d.school.catalogReads - reads;

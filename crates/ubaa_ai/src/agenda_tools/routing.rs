@@ -19,10 +19,12 @@ pub enum Task {
     Agenda {
         proposal: Box<Proposal>,
     },
-    /// 本人直接委托实际排定复习时段。仅咨询或索取草案时不使用。
+    /// 依据课表与考试规划复习，含建议、草案和实际排期。
     Study {
         request: crate::study::StudyRequest,
     },
+    /// 博雅可选课程查询、推荐或选课。仅确定范围，不表示办理或授权。
+    Boya {},
     /// 用户本人明确要求办理的一笔学校业务，不能由推荐或查询发起。
     Business {
         operation: SchoolAction,
@@ -40,6 +42,7 @@ pub enum Task {
 enum Mode {
     Agenda,
     Business,
+    Catalog,
     CampusContinuation,
     ReadOnly,
 }
@@ -52,6 +55,8 @@ pub struct Actions {
     study: bool,
     pub(super) plan: Arc<std::sync::Mutex<Option<crate::study::StudyPlan>>>,
     pub(super) study_question: Arc<OnceLock<&'static str>>,
+    pub(crate) boya: Arc<std::sync::Mutex<Option<crate::ReviewedBusiness>>>,
+    pub(crate) catalog_reply: Arc<OnceLock<&'static str>>,
     task: Arc<OnceLock<Task>>,
     saved: Arc<OnceLock<(History, String, String, i64)>>,
 }
@@ -69,6 +74,8 @@ impl Actions {
             classroom: false,
             study: false,
             plan: Arc::default(),
+            boya: Arc::default(),
+            catalog_reply: Arc::default(),
             task: Arc::default(),
             study_question: Arc::default(),
             saved: Arc::default(),
@@ -99,7 +106,13 @@ impl Actions {
         self
     }
     fn agenda(&self) -> bool {
-        matches!(self.mode, Mode::Agenda | Mode::Business)
+        self.mode == Mode::Agenda || self.business()
+    }
+    pub(crate) fn business(&self) -> bool {
+        matches!(self.mode, Mode::Business | Mode::Catalog)
+    }
+    pub(crate) fn routes_study(&self) -> bool {
+        self.mode != Mode::ReadOnly
     }
     pub(crate) fn attach(
         &self,
@@ -113,7 +126,7 @@ impl Actions {
             return Err(AiError::Cancelled);
         }
         if self.agenda() {
-            preamble.push_str("用户明确要创建、改期、取消本机事项，或在补充上一项时，单独调用 propose_task 的 agenda。若有刚才已核实的事项，用户指代它改期或取消时直接提议 agenda，不能因省略标题、日期或原定时间而改为 clarify。不要要求用户改写句式或打开菜单。仅为复习提供建议时查询校园数据。不要直接声称操作成功。");
+            preamble.push_str("用户明确要创建、改期、取消本机事项，或在补充上一项时，单独调用 propose_task 的 agenda。若有刚才已核实的事项，用户指代它改期或取消时直接提议 agenda，不能因省略标题、日期或原定时间而改为 clarify。不要要求用户改写句式或打开菜单。不要直接声称操作成功。");
         }
         if self.campus {
             preamble.push_str("查询校园信息或需要依据课表、考试规划复习时，先用 propose_task 的 campus 请求本轮许可，不用 agenda 代替规划。");
@@ -122,20 +135,25 @@ impl Actions {
             guard.rooms = None;
             preamble.push_str("查空教室时必须用 propose_task 的 classroom 原地选择校区，不使用 campus，不让用户重新提问。");
         }
-        if study && self.mode != Mode::ReadOnly {
-            preamble.push_str(
-                "要求你按真实课表替本人决定具体复习时间，即使称为计划且没提日历，也属于实际排期委托，应首先单独提议 propose_task 的 study，由本机规划并按权限办理，不先查询，不用 agenda 或建议工具。只要方案时用 suggest_study_plan。",
-            );
+        if study && self.routes_study() {
+            preamble.push_str("复习规划统一用 propose_task 的 study，由本机核对建议或排期范围。");
             preamble.push_str(&super::delegation::instructions());
         }
-        if self.mode == Mode::Business {
+        let catalog = self.business() && guard.record_route.is_some();
+        if self.business() {
+            preamble.push_str(if catalog {
+                "博雅可选课程、推荐和选课统一用 propose_task 的 boya，退课和上下课用 business。"
+            } else {
+                "bykc 为博雅选退和上下课。"
+            });
             preamble.push_str(crate::business::OPERATIONS);
             preamble.push_str(
                 "明确要办理一项校园业务时使用 propose_task 的 business，推荐和咨询不办理。",
             );
         }
         let tool = Self {
-            study: study && self.mode != Mode::ReadOnly,
+            mode: if catalog { Mode::Catalog } else { self.mode },
+            study: study && self.routes_study(),
             ..self.clone()
         };
         Ok(builder.tool(tool.clone()).add_hook(tool))
@@ -196,13 +214,20 @@ impl Tool for Actions {
                 Some("agenda") => self.agenda(),
                 Some("campus") => self.campus,
                 Some("classroom") => self.classroom,
-                Some("business") => self.mode == Mode::Business,
+                Some("business") => self.business(),
+                Some("boya") => self.mode == Mode::Catalog,
                 _ => true,
             });
         }
         if let Some(defs) = schema["$defs"].as_object_mut() {
-            if self.mode != Mode::Business {
+            if !self.business() {
                 defs.remove("SchoolAction");
+            } else if self.mode == Mode::Catalog
+                && let Some(values) = defs
+                    .get_mut("SchoolAction")
+                    .and_then(|s| s["enum"].as_array_mut())
+            {
+                values.retain(|v| v != "bykc_select");
             }
             if !self.study {
                 defs.remove("StudyRequest");
@@ -253,7 +278,12 @@ impl AgentHook for Actions {
         let task = match task {
             Some(Task::Study { .. }) if !self.study => Task::Clarify,
             Some(Task::Agenda { .. }) if !self.agenda() => Task::Clarify,
-            Some(Task::Business { .. }) if self.mode != Mode::Business => Task::Clarify,
+            Some(Task::Boya {}) if self.mode != Mode::Catalog => Task::Clarify,
+            Some(Task::Business {
+                operation: SchoolAction::BykcSelect,
+                ..
+            }) if self.mode == Mode::Catalog => Task::Clarify,
+            Some(Task::Business { .. }) if !self.business() => Task::Clarify,
             Some(Task::Campus) if !self.campus => Task::Clarify,
             Some(Task::Classroom) if !self.classroom => Task::Clarify,
             Some(task) => task,
