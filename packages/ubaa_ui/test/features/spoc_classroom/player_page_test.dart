@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/lifecycle.dart';
 import 'package:ubaa_ui/src/features/spoc_classroom/player_controls.dart';
 import 'package:ubaa_ui/src/features/spoc_classroom/player_page.dart';
 
@@ -412,7 +413,7 @@ void main() {
       final teacher = capability.playbacks.single;
       if (retiring) await tester.tap(find.text('PPT'));
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.hideApp();
       try {
         await tester.idle();
         expect(find.byKey(ValueKey(_teacherUrl)), findsOneWidget);
@@ -420,9 +421,7 @@ void main() {
         expect(teacher.streamStops, 1);
         expect(teacher.state.value.isPlaying, isFalse);
       } finally {
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        tester.showApp();
       }
       await tester.pumpAndSettle();
       expect(teacher.calls, ['播放', '暂停', '释放']);
@@ -457,7 +456,7 @@ void main() {
       await tester.pump();
       expect(capability.opens.last.$1, delayedUrl);
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.hideApp();
       try {
         opening.complete();
         await tester.pump();
@@ -466,9 +465,7 @@ void main() {
         expect(playback.calls, isNot(contains('播放')));
         expect(playback.state.value.isPlaying, isFalse);
       } finally {
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        tester.showApp();
       }
       await tester.pumpAndSettle();
     });
@@ -485,13 +482,13 @@ void main() {
     final playback = capability.playbacks.single;
     expect(playback.calls, ['播放']);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.hideApp();
     try {
       play.complete();
       await tester.pump();
       expect(playback.state.value.isPlaying, isFalse);
     } finally {
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.showApp();
     }
     await tester.pumpAndSettle();
   });
@@ -511,14 +508,14 @@ void main() {
     final playback = capability.playbacks.single;
     expect(playback.calls, ['播放']);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.hideApp();
     try {
       pause.completeError(const VideoPlaybackException('合成后台暂停失败'));
       await tester.pump();
       expect(playback.calls, ['播放', '暂停', '释放']);
     } finally {
       play.complete();
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.showApp();
     }
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -538,7 +535,7 @@ void main() {
 
     await tester.tap(find.text('PPT'));
     expect(teacherView, findsOneWidget);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.hideApp();
     try {
       await tester.idle();
       expect(teacher.calls, ['播放', '暂停']);
@@ -546,7 +543,7 @@ void main() {
       expect(teacherView, findsOneWidget);
       expect(capability.opens, hasLength(1));
     } finally {
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.showApp();
     }
     await tester.pumpAndSettle();
 
@@ -591,13 +588,11 @@ void main() {
       );
       final teacher = capability.playbacks.single;
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.hideApp();
       try {
         await tester.pump();
       } finally {
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        tester.showApp();
       }
       await tester.pumpAndSettle();
       expect(find.text('合成后台暂停失败'), findsOneWidget);
@@ -638,11 +633,11 @@ void main() {
     await _pumpPlayer(tester, fixture, playback: capability);
     await tapAndSettle(tester, find.byTooltip('全屏'));
     final teacher = capability.playbacks.single;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.hideApp();
     try {
       await tester.pump();
     } finally {
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.showApp();
     }
     await tester.pumpAndSettle();
     expect(teacher.calls, ['播放', '暂停', '释放']);
@@ -663,8 +658,8 @@ void main() {
     final capability = _RecordingPlayback(beforePause: () => pause.future);
     await _pumpPlayer(tester, fixture, playback: capability);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.hideApp();
+    tester.showApp();
     await tapAndSettle(tester, find.text('PPT'));
     pause.completeError(const VideoPlaybackException('合成旧来源暂停失败'));
     await tester.pumpAndSettle();
@@ -842,13 +837,13 @@ void main() {
       find.byKey(ValueKey(_teacherUrl), skipOffstage: false),
       findsNothing,
     );
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.hideApp();
     try {
       await tester.idle();
       expect(playback.calls, ['播放', '释放']);
       await _expectDisposed(playback.memory);
     } finally {
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.showApp();
     }
     await tester.pumpAndSettle();
     expect(find.text(replay.title), findsOneWidget);

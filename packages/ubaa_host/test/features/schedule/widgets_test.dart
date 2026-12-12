@@ -8,6 +8,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/src/coordinators/schedule_widgets.dart';
 import 'package:ubaa_host/src/session_bindings.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/lifecycle.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -441,7 +442,7 @@ void main() {
     await tester.pump();
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.hideApp();
     await tester.pump();
     await accounts.settle(tester);
     expect(gateway.published.length, greaterThan(1));
@@ -454,6 +455,7 @@ void main() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
+    tester.showApp();
   });
 }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/lifecycle.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -47,9 +48,9 @@ void main() {
     );
 
     final seqBefore = client.checkMutationSeqCalls;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.hideApp();
     await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.showApp();
     await tester.pumpAndSettle();
     expect(client.checkMutationSeqCalls, greaterThan(seqBefore));
     expect(tester.takeException(), isNull);

@@ -204,9 +204,7 @@ void main() {
 
     // 5. 重启宿主，确认刚刚创建的真实日程仍在加密 SQLite 中。
     await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 150)),
-    );
+    await stack.settleMaterials(tester);
     await tester.pumpWidget(
       stack.buildHost(
         key: const ValueKey('agenda-session-2'),
@@ -225,6 +223,8 @@ void main() {
       reason: '冷启动重启后真实日程必须从 Rust BridgeAgendaStore SQLite 恢复',
     );
     expectCleanSettledExperience(tester, screen: '重启恢复后的日程页');
+    // 日程首帧可能先于助手的账号配置读取。先排空材料锁等待，再由另一端撤销账号。
+    await stack.settleMaterials(tester);
     await tester.runAsync(() => _expectSharedAccountRevocation(stack));
   });
 }
