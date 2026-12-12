@@ -1,5 +1,46 @@
 use super::{BridgeAiError, BridgeAiTurn};
-use ubaa_ai::SchoolAction;
+use ubaa_ai::{AiError, SchoolAction};
+
+pub(super) struct Proposal {
+    prompt: String,
+    operation: SchoolAction,
+    all_evidence: Option<String>,
+}
+
+impl BridgeAiTurn {
+    pub(super) fn business_task(
+        &self,
+        prompt: &str,
+        task: &ubaa_ai::agenda_tools::Task,
+    ) -> Result<BridgeAiBusiness, BridgeAiError> {
+        let ubaa_ai::agenda_tools::Task::Business {
+            operation,
+            all_evidence,
+        } = task
+        else {
+            return Err(AiError::InvalidResponse.into());
+        };
+        self.propose_business(prompt, *operation, all_evidence.clone())
+    }
+
+    fn propose_business(
+        &self,
+        prompt: &str,
+        operation: SchoolAction,
+        all_evidence: Option<String>,
+    ) -> Result<BridgeAiBusiness, BridgeAiError> {
+        let mut slot = self.business.lock().map_err(|_| AiError::Cancelled)?;
+        if slot.is_some() {
+            return Err(AiError::Cancelled.into());
+        }
+        *slot = Some(Proposal {
+            prompt: prompt.to_owned(),
+            operation,
+            all_evidence,
+        });
+        Ok(operation.into())
+    }
+}
 
 /// 仅为本机提供操作建议，不携带学校目标或权限。
 #[derive(PartialEq, Eq)]
@@ -26,6 +67,8 @@ pub enum BridgeAiBusiness {
     CourseDownload,
     ClassroomPptExport,
     SpocSubmit,
+    SpocAttachmentDownload,
+    SpocSubmissionDownload,
     BhpanDownload,
     BhpanPreview,
     BhpanUpload,
@@ -80,16 +123,25 @@ impl BridgeAiTurn {
         prompt: String,
         proposed: BridgeAiBusiness,
     ) -> Result<Option<BridgeAiBusinessDecision>, BridgeAiError> {
+        let Some(proposal) = self.business.lock().map_err(|_| AiError::Cancelled)?.take() else {
+            return Ok(None);
+        };
+        if proposal.prompt != prompt || proposed != BridgeAiBusiness::from(proposal.operation) {
+            return Ok(None);
+        }
         let Some(decision) = self
-            .while_active(self.assistant.review_business(&prompt))
+            .while_active(
+                self.assistant
+                    .review_business(&prompt, proposal.all_evidence.as_deref()),
+            )
             .await?
         else {
             return Ok(None);
         };
-        let plan = decision.plan;
-        if proposed != BridgeAiBusiness::from(plan.operation) {
+        if decision.plan.operation != proposal.operation {
             return Ok(None);
         }
+        let plan = decision.plan;
         Ok(Some(BridgeAiBusinessDecision {
             plan: BridgeAiBusinessPlan {
                 operation: proposed,
@@ -112,8 +164,10 @@ impl BridgeAiTurn {
     /// # Errors
     /// 账号变化、请求取消或未识别出明确的业务时拒绝办理。
     pub async fn bind_business(&self, prompt: String) -> Result<BridgeAiBusiness, BridgeAiError> {
-        let action = self.while_active(self.assistant.business(&prompt)).await?;
-        Ok(action.into())
+        let plan = self
+            .while_active(self.assistant.business_plan(&prompt))
+            .await?;
+        self.propose_business(&prompt, plan.operation, plan.all_evidence)
     }
 }
 
@@ -142,6 +196,8 @@ impl From<SchoolAction> for BridgeAiBusiness {
             SchoolAction::CourseDownload => BridgeAiBusiness::CourseDownload,
             SchoolAction::ClassroomPptExport => BridgeAiBusiness::ClassroomPptExport,
             SchoolAction::SpocSubmit => BridgeAiBusiness::SpocSubmit,
+            SchoolAction::SpocAttachmentDownload => BridgeAiBusiness::SpocAttachmentDownload,
+            SchoolAction::SpocSubmissionDownload => BridgeAiBusiness::SpocSubmissionDownload,
             SchoolAction::BhpanDownload => BridgeAiBusiness::BhpanDownload,
             SchoolAction::BhpanPreview => BridgeAiBusiness::BhpanPreview,
             SchoolAction::BhpanUpload => BridgeAiBusiness::BhpanUpload,
@@ -164,6 +220,49 @@ impl From<SchoolAction> for BridgeAiBusiness {
             SchoolAction::ScanPreview => BridgeAiBusiness::ScanPreview,
             SchoolAction::PrintDelete => BridgeAiBusiness::PrintDelete,
             SchoolAction::ScanDelete => BridgeAiBusiness::ScanDelete,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn 换原话或换操作后不能重放同一提议() {
+        let scope = super::super::BridgeSharedAccount::capture(
+            std::env::temp_dir().to_string_lossy().into_owned(),
+            1,
+            false,
+        )
+        .unwrap();
+        for change_prompt in [true, false] {
+            let turn = BridgeAiTurn::open(
+                &scope,
+                "https://example.invalid".into(),
+                "示例".into(),
+                "demo".into(),
+            )
+            .unwrap();
+            let prompt = "提交高数评教";
+            turn.propose_business(prompt, SchoolAction::Evaluation, None)
+                .unwrap();
+            let (text, op) = if change_prompt {
+                ("提交全部评教", BridgeAiBusiness::Evaluation)
+            } else {
+                (prompt, BridgeAiBusiness::LoanRenew)
+            };
+            assert!(
+                turn.verify_business(text.into(), op)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                turn.verify_business(prompt.into(), BridgeAiBusiness::Evaluation)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
         }
     }
 }

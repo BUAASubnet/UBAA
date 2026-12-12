@@ -72,6 +72,9 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read,
   });
 
+  /// 互动期间仍须匹配发起提议的账号、会话、轮次和接收方授权版本。
+  Future<bool> businessCurrent({required BridgeAiConversation conversation});
+
   void cancel();
 
   /// 文本和失败通过同一订阅交付。FRB 的流方法返回值不进入 Dart 消息流。
@@ -126,6 +129,12 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   /// # Errors
   /// 图片不合法、账号或接收方失效、服务不支持识别。
   Future<String> recognizeRecordingSlide({required List<int> png});
+
+  /// 只消费一次普通对话的本机摘要。失败时不能通过重办业务来修复历史。
+  Future<bool> recordBusiness({
+    required BridgeAiConversation conversation,
+    required BridgeAiBusinessStatus status,
+  });
 
   /// 仅发送本轮用户原话。提议不一致、查询推荐或证据不足时不交付办理计划。
   /// # Errors

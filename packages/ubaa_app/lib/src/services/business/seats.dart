@@ -9,23 +9,25 @@ extension BusinessSeats on BusinessJob {
     if (allowChoice && preferred.isEmpty && await current()) {
       final hints = await seatPreference?.call();
       if (!await current()) return businessCancelled;
-      if (hints != null) {
-        seatHints = {
-          TargetField.library: hints.library,
-          TargetField.floor: hints.floor,
-          TargetField.area: hints.area,
-          TargetField.name: hints.name,
-          TargetField.seat: hints.seat,
-        }..removeWhere((_, value) => value == null || value.trim().isEmpty);
-      }
+      if (hints != null) _applySeatPreference(hints);
     }
-    final date = criteria.day ?? homeDateKey(homeCampusTime(clock.now()));
+    final path = libraryPath;
+    final date =
+        criteria.day ?? path?.day ?? homeDateKey(homeCampusTime(clock.now()));
     final libraries = await read(LibbookLibrariesKey(date));
+    if (path != null &&
+        (path.day != date || path.route != libraries.resolvedRoute))
+      return businessChanged;
     final choices = await paths(
       '选择图书馆',
-      presentations<LibbookLibraryPresentation>(
-        libraries,
-      ).where((p) => p.id.isNotEmpty && p.queryDate == date).toList(),
+      presentations<LibbookLibraryPresentation>(libraries)
+          .where(
+            (p) =>
+                p.id.isNotEmpty &&
+                p.queryDate == date &&
+                (path == null || p.id == path.library),
+          )
+          .toList(),
       (p) => p.name,
       facts: (p) => {TargetField.library: p.name},
     );
@@ -34,7 +36,11 @@ extension BusinessSeats on BusinessJob {
           ? <LibbookStoreyPresentation?>[null]
           : await paths(
               '选择楼层',
-              library.storeys,
+              library.storeys
+                  .where(
+                    (floor) => path?.floor == null || floor.id == path!.floor,
+                  )
+                  .toList(),
               (p) => p.name,
               facts: (p) => {TargetField.floor: p.name},
             );
@@ -54,6 +60,7 @@ extension BusinessSeats on BusinessJob {
               .where(
                 (a) =>
                     a.id.isNotEmpty &&
+                    (path?.area == null || path!.area == a.id) &&
                     (a.premisesId.isEmpty || a.premisesId == library.id) &&
                     (floor == null ||
                         a.storeyId.isEmpty ||
@@ -93,6 +100,16 @@ extension BusinessSeats on BusinessJob {
     return '没有符合条件的可约座位，未提交。';
   }
 
+  void _applySeatPreference(AiSeatPreference hints) {
+    seatHints = {
+      TargetField.library: hints.library,
+      TargetField.floor: hints.floor,
+      TargetField.area: hints.area,
+      TargetField.name: hints.name,
+      TargetField.seat: hints.seat,
+    }..removeWhere((_, value) => value == null || value.trim().isEmpty);
+  }
+
   Future<String?> _area(
     String id,
     String label,
@@ -103,10 +120,13 @@ extension BusinessSeats on BusinessJob {
     final key = LibbookAreaDetailKey(id);
     final schedule = await read(key);
     if (schedule.resolvedRoute != route) return businessChanged;
-    final dates = bookingDays(
-      schedule,
-      id,
-    ).where((d) => criteria.day == null || d.day == criteria.day).toList();
+    final dates = bookingDays(schedule, id)
+        .where(
+          (d) =>
+              (criteria.day == null || d.day == criteria.day) &&
+              (libraryPath == null || libraryPath!.day == d.day),
+        )
+        .toList();
     for (final day in await paths('选择预约日期', dates, (d) => d.day)) {
       final notice = libbookBookingNotice(day, clock.now());
       if (notice != null) {

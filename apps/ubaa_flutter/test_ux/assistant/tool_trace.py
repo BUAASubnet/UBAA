@@ -31,13 +31,28 @@ def _window(value):
 
 def _describe(name, args, fields, prompt):
     if name == 'submit':
-        family = next((target for key, target in [('operation', 'agenda'), ('intent', 'study'),
+        family = next((target for key, target in [('plan', 'business'), ('operation', 'agenda'), ('intent', 'study'),
                                                   ('action', 'memory')] if key in fields), 'other')
+    elif name == 'school_action':
+        family = 'business'
     elif name == 'propose_task':
         family = _enum(args.get('task'), 'classroom campus business clarify agenda study')
     else:
         family = {'personal_memory': 'memory', 'suggest_study_plan': 'suggestion'}.get(name, 'other')
     result = {'family': family, 'review': name == 'submit'}
+    if family == 'business':
+        plan = args.get('plan') if name == 'submit' else args
+        if not isinstance(plan, dict):
+            return result | {'invalid': True}
+        result['operation'] = _enum(plan.get('operation'), 'bykc_select loan_renew')
+        if name == 'submit':
+            terms = plan.get('terms')
+            result.update(intent=_enum(args.get('kind'), 'target delegate suggestion clarify query'),
+                          action=_evidence(args.get('action'), prompt),
+                          delegation=_evidence(args.get('delegation'), prompt),
+                          unresolved=bool(args.get('unresolved')), topic=args.get('fields') == ['topic'],
+                          termsGrounded=isinstance(terms, list) and bool(terms) and
+                          all(_evidence(term, prompt) == 'present' for term in terms))
     if family == 'agenda':
         item = args.get('proposal') if name == 'propose_task' else args
         if not isinstance(item, dict):
@@ -45,7 +60,7 @@ def _describe(name, args, fields, prompt):
         return result | dict(operation=_enum(item.get('operation'), 'create move cancel none'),
                              kind=_enum(item.get('kind'), 'event task'),
                              source=_enum(item.get('source', 'current'), 'current previous_notice continuation'),
-                             missing=_enum(item.get('missing'), 'time location recurrence notice target'),
+                             missing=_enum(item.get('missing'), 'time location recurrence notice target selection'),
                              recent=item.get('recent') is True, batch=item.get('batch') is True,
                              hasTitle=bool(item.get('title')), hasPlace=bool(item.get('location')),
                              hasStart=bool(item.get('start')), hasEnd=bool(item.get('end')),

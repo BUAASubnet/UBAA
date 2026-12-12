@@ -18,6 +18,7 @@ import 'assistant_memories.dart';
 import 'assistant_records.dart';
 import 'assistant_turn_tools.dart';
 import 'business/request.dart';
+import 'business/turn.dart';
 import 'records/intent.dart';
 
 part 'assistant_probe.dart';
@@ -509,53 +510,36 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     String prompt,
     AiModelProfile expectedProfile,
     bool Function() current,
-    AiEventSink? events, {
-    ({BridgeAiBusiness operation, AssistantTurnTools binding})? proposed,
+    AiTurnTools? tools, {
+    ({
+      BridgeAiBusiness operation,
+      AssistantTurnTools binding,
+      BridgeAiConversation page,
+    })?
+    proposed,
   }) async {
     final source = business;
     if (source == null) throw const AiException('本账号暂时无法办理业务');
-    void report(AiPhase phase) {
-      if (current()) events?.call(AiActivity.business, phase);
-    }
-
-    report(AiPhase.started);
-    final operation =
-        proposed?.operation ?? await turn.bindBusiness(prompt: prompt);
-    if (!current()) return '已取消，未提交。';
-    final decision = await turn.verifyBusiness(
-      prompt: prompt,
-      proposed: operation,
-    );
-    Future<bool> authorized() async {
-      if (!current()) return false;
-      try {
-        final selected = (await _store.loadBound()).profiles.firstOrNull;
-        return current() &&
-            selected != null &&
-            selected.id == expectedProfile.id &&
-            selected.name == expectedProfile.name &&
-            selected.model == expectedProfile.model &&
-            selected.baseUrl == expectedProfile.baseUrl &&
-            selected.campusAccess == expectedProfile.campusAccess &&
-            selected.fullAccess == expectedProfile.fullAccess;
-      } on Object {
-        return false;
-      }
-    }
-
     _businessDialogs[turn] = interaction;
     try {
-      return await source.runVerified(
-        decision,
+      final session = BusinessTurn(
+        turn,
+        _store,
+        expectedProfile,
+        current,
+        tools,
+        page: proposed?.page,
+      );
+      return await session.run(
+        source,
         interaction,
-        prompt: prompt,
-        sources: BusinessSources(
+        prompt,
+        BusinessSources(
           resources: resources,
           seatPreference: proposed?.binding.seatPreference,
+          previous: proposed == null ? null : _recordWindow.forSource(turn),
         ),
-        fullAccess: expectedProfile.fullAccess,
-        current: authorized,
-        onPhase: report,
+        proposed?.operation,
       );
     } finally {
       _businessDialogs.remove(turn);
@@ -578,6 +562,11 @@ final class AccountAssistant implements AiService, RecordingStudyService {
       tools: tools,
       owner: _store.accountId,
       window: _recordWindow,
+      recipient: (
+        expectedProfile.baseUrl,
+        expectedProfile.model,
+        expectedProfile.fullAccess,
+      ),
       records: records,
       campus: campus,
       memories: memories,
@@ -640,8 +629,8 @@ final class AccountAssistant implements AiService, RecordingStudyService {
           prompt,
           expectedProfile,
           current,
-          tools.onEvent,
-          proposed: (operation: operation, binding: binding),
+          tools,
+          proposed: (operation: operation, binding: binding, page: page),
         ),
         rebind: () => binding.bind(prompt, conversationId, reads: false),
       );
@@ -697,7 +686,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
             prompt,
             expectedProfile,
             current,
-            tools?.onEvent,
+            tools,
           );
           if (current()) output.add(result);
           return;

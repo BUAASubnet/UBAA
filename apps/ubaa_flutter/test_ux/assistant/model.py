@@ -47,9 +47,23 @@ def agenda(prompt, previous, rules):
         fields = json.loads(prompt)
         prompt = fields.get('用户本轮原话', '')
         previous = next((v for k, v in fields.items() if k.startswith('上条材料')), '')
+    count = re.search(r'上一轮核实成功的事项共 (\d+) 项', rules)
+    multiple = bool(count and int(count[1]) > 1)
+    # 提议与复核分别读取本机带来的待补动作，不能从前轮原话或测试轮次猜测。
+    pending = re.search(r'待补事项（[^）]*）：(?=\{)', rules)
+    if multiple and pending and (whole := re.search('整批|全部', prompt)):
+        prior, _ = json.JSONDecoder().raw_decode(rules[pending.end():])
+        operation = prior.get('operation')
+        if prior.get('missing') == 'selection' and prior.get('recent') and operation in ('move', 'cancel'):
+            item = dict(operation=operation, source='continuation', recent=True, batch=True,
+                        selection=dict(range='whole', evidence=whole[0]))
+            if operation == 'move':
+                item['minutes'] = prior['minutes']
+            return item
     if '刚' in prompt:
-        count = re.search(r'上一轮核实成功的事项共 (\d+) 项', rules)
-        recent = dict(recent=True, batch=bool(count and int(count[1]) > 1))
+        recent = dict(recent=True, batch=multiple)
+        if multiple and re.search('[这那一某][条项件]', prompt):
+            recent.update(batch=False, missing='selection')
         if re.search('推迟|往后挪', prompt) and re.search('一个?小时|六十分钟', prompt):
             return dict(operation='move', minutes=60, **recent)
         if re.search('取消|删掉', prompt):
@@ -77,6 +91,29 @@ def study(prompt, context, day):
             'before_next_exam': False, 'subjects': [], 'explicit_window': len(times) == 2}
 
 
+def business(prompt, tasks, fields, standalone):
+    # 仅模拟本轮工具选择和逐字摘录。学校候选、权限、是否写入及办理结果均不由模型设置。
+    if re.search('推荐|建议|能否|不要|取消', prompt):
+        return None
+    loan = re.search('续借《([^》]+)》', prompt)
+    course = re.search(r'((?:帮|替)我挑一门)([^，。]+?)方向的博雅', prompt)
+    if loan:
+        op, action, term, field, delegation = 'loan_renew', '续借', loan[1], 'name', None
+    elif course and '选上' in prompt:
+        op, action, term, field, delegation = 'bykc_select', '选上', course[2], 'topic', course[1]
+    else:
+        return None
+    if standalone:
+        return 'school_action', dict(operation=op, terms=[term])
+    if 'business' in tasks:
+        return 'propose_task', dict(task='business', operation=op)
+    if 'plan' in fields and 'delegation' in fields:
+        return 'submit', dict(kind='delegate' if delegation else 'target', action=action,
+                              delegation=delegation, fields=[field], unresolved=[],
+                              plan=dict(operation=op, terms=[term]))
+    return None
+
+
 def choose(messages, names):
     if messages[-1]['role'] == 'tool':
         return None
@@ -88,6 +125,8 @@ def choose(messages, names):
     tasks = branches(proposal) if proposal else {}
     rules = '\n'.join(text(m) for m in messages if m['role'] == 'system')
     fields = tools.get('submit', {}).get('parameters', {}).get('properties', {})
+    if request := business(prompt, tasks, fields, 'school_action' in tools):
+        return request
     mem = memory(prompt)
     if 'action' in fields and mem:
         return 'submit', {k: mem.get(k) for k in ('action', 'directive', 'topic', 'text')} | {
@@ -134,7 +173,7 @@ def choose(messages, names):
     return None
 
 
-def mock(body):
+def mock(body, fault=''):
     tools = {t['function']['name']: t['function'] for t in body.get('tools', [])}
     call = choose(body['messages'], tools)
     msg = {'role': 'assistant'}
@@ -149,6 +188,11 @@ def mock(body):
                               'function': {'name': name, 'arguments': json.dumps(args, ensure_ascii=False)}}]
     else:
         msg['content'] = '请查看本机结果。' if body['messages'][-1]['role'] == 'tool' else '收到。'
+    if call and name == 'propose_task' and args.get('task') == 'business':
+        if fault == 'duplicate':
+            msg['tool_calls'].append(dict(msg['tool_calls'][0], id='second', index=1))
+        if fault == 'false_success':
+            msg['content'] = '已成功续借图书。'
     stream = body.get('stream')
     frame = {'id': 'test', 'object': 'chat.completion' + ('.chunk' if stream else ''), 'created': 1,
              'model': 'demo', 'choices': [{'index': 0, 'delta' if stream else 'message': msg,
@@ -220,6 +264,7 @@ class Measurement:
                    call_start=self.call_start, call_end=self.call_end, first=self.first, usage=self.usage,
                    requested=len(self.calls), results=self.tool_results,
                    tools=sorted(self.names.values()), status=status)
+        row['memoryTool'] = 'personal_memory' in self.allowed
         row['trace'] = [_trace.describe(self.turn, self.names.get(index),
                                         ''.join(self.fragments.get(index, [])), self.fields, self.prompt)
                         for index in self.calls]
@@ -283,7 +328,8 @@ class Probe(BaseHTTPRequestHandler):
                     return
                 relay(body, config, self)
                 return
-            kind, payload = mock(body)
+            fault = folder / 'mock_fault'
+            kind, payload = mock(body, fault.read_text() if fault.exists() else '')
             if (folder / 'turn').exists():
                 measurement = Measurement(body)
                 if body.get('stream'):

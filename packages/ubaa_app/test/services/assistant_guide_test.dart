@@ -58,6 +58,65 @@ void main() {
       }
     }
   });
+  test('历史重问只交付查询和状态，日程清单选择不注册本机操作', () async {
+    final client = FakeBridgeSessionClient();
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    final reader = AssistantRecords(store, client);
+    final window = RecordWindow();
+    final calls = <AiGuideCommand>[];
+    Future<_Turn> bind({bool selection = false}) async {
+      final turn = _Turn();
+      await reader.bind(
+        turn,
+        AiTurnTools(
+          onCard: (_) {},
+          guide: (plan, _) async {
+            calls.add(plan.command);
+            return const AiToolCard(
+              title: '合成',
+              range: '本机',
+              rows: [],
+              coverage: [],
+              unknown: false,
+            );
+          },
+          readOnly: !selection,
+          agenda: selection
+              ? AiAgendaTurn(
+                  session: '会话',
+                  number: 1,
+                  confirm: (_, _) async => false,
+                  onReceipt: (_, _) {},
+                  selection: (cardId: '合成', numbers: [1]),
+                )
+              : null,
+        ),
+        '查看外观',
+        '甲',
+        () async => true,
+        window.begin('当前对话'),
+      );
+      return turn;
+    }
+
+    expect((await bind(selection: true)).registered, isFalse);
+    for (final cmd in BridgeGuideCommand.values) {
+      final turn = await bind();
+      final command = AiGuideCommand.values.byName(cmd.name);
+      final canRead = const {
+        AiGuideKind.query,
+        AiGuideKind.inspect,
+      }.contains(command.kind);
+      calls.clear();
+      expect(
+        await turn.guide(BridgeGuidePlan(command: cmd)),
+        canRead ? BridgeRecordState.shown : BridgeRecordState.needsSelection,
+        reason: cmd.name,
+      );
+      expect(calls, [if (canRead) command]);
+    }
+  });
   test('本人指定校园只读范围时不附带本机操作；切换会话后旧轮尚未消费也不得执行', () async {
     final client = FakeBridgeSessionClient();
     final store = ResourceStore(client: client);

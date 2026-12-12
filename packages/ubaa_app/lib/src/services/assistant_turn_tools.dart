@@ -20,6 +20,7 @@ final class AssistantTurnTools {
     required this.tools,
     required this.owner,
     required this.window,
+    required this.recipient,
     required this.records,
     required this.campus,
     required this.memories,
@@ -30,6 +31,7 @@ final class AssistantTurnTools {
   final AiTurnTools? tools;
   final String owner;
   final RecordWindow window;
+  final (String, String, bool) recipient;
   final AssistantRecords? records;
   final AssistantCampus? campus;
   final AccountMemories memories;
@@ -48,8 +50,10 @@ final class AssistantTurnTools {
       final scope = (
         owner,
         active.service,
+        recipient,
+        active.campusAccess,
         id,
-        tools.agenda?.session,
+        tools.agenda?.session ?? (id == null ? Object() : null),
         reader.store.sessionGeneration,
       );
       final scopeWindow = window.begin(scope, source: turn);

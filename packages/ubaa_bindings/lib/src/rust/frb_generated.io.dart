@@ -576,6 +576,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiAgendaSeries dco_decode_box_autoadd_bridge_ai_agenda_series(
+    dynamic raw,
+  );
+
+  @protected
   BridgeAiBusiness dco_decode_box_autoadd_bridge_ai_business(dynamic raw);
 
   @protected
@@ -1166,6 +1171,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiAgendaRequest dco_decode_bridge_ai_agenda_request(dynamic raw);
 
   @protected
+  BridgeAiAgendaSeries dco_decode_bridge_ai_agenda_series(dynamic raw);
+
+  @protected
   BridgeAiAgendaStatus dco_decode_bridge_ai_agenda_status(dynamic raw);
 
   @protected
@@ -1176,6 +1184,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiBusinessPlan dco_decode_bridge_ai_business_plan(dynamic raw);
+
+  @protected
+  BridgeAiBusinessStatus dco_decode_bridge_ai_business_status(dynamic raw);
 
   @protected
   BridgeAiCampus dco_decode_bridge_ai_campus(dynamic raw);
@@ -2588,6 +2599,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeAgendaContent> dco_decode_list_bridge_agenda_content(dynamic raw);
+
+  @protected
   List<BridgeAgendaEntry> dco_decode_list_bridge_agenda_entry(dynamic raw);
 
   @protected
@@ -3005,6 +3019,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiAgendaReceipt? dco_decode_opt_box_autoadd_bridge_ai_agenda_receipt(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeAiAgendaSeries? dco_decode_opt_box_autoadd_bridge_ai_agenda_series(
     dynamic raw,
   );
 
@@ -3838,6 +3857,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiAgendaSeries sse_decode_box_autoadd_bridge_ai_agenda_series(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAiBusiness sse_decode_box_autoadd_bridge_ai_business(
     SseDeserializer deserializer,
   );
@@ -4626,6 +4650,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiAgendaSeries sse_decode_bridge_ai_agenda_series(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAiAgendaStatus sse_decode_bridge_ai_agenda_status(
     SseDeserializer deserializer,
   );
@@ -4640,6 +4669,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiBusinessPlan sse_decode_bridge_ai_business_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAiBusinessStatus sse_decode_bridge_ai_business_status(
     SseDeserializer deserializer,
   );
 
@@ -6504,6 +6538,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeAgendaContent> sse_decode_list_bridge_agenda_content(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<BridgeAgendaEntry> sse_decode_list_bridge_agenda_entry(
     SseDeserializer deserializer,
   );
@@ -7037,6 +7076,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiAgendaReceipt? sse_decode_opt_box_autoadd_bridge_ai_agenda_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAiAgendaSeries? sse_decode_opt_box_autoadd_bridge_ai_agenda_series(
     SseDeserializer deserializer,
   );
 
@@ -8079,6 +8123,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_ai_agenda_series(
+    BridgeAiAgendaSeries self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_ai_business(
     BridgeAiBusiness self,
     SseSerializer serializer,
@@ -9003,6 +9053,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_ai_agenda_series(
+    BridgeAiAgendaSeries self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_ai_agenda_status(
     BridgeAiAgendaStatus self,
     SseSerializer serializer,
@@ -9023,6 +9079,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_business_plan(
     BridgeAiBusinessPlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_ai_business_status(
+    BridgeAiBusinessStatus self,
     SseSerializer serializer,
   );
 
@@ -11364,6 +11426,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_bridge_agenda_content(
+    List<BridgeAgendaContent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_bridge_agenda_entry(
     List<BridgeAgendaEntry> self,
     SseSerializer serializer,
@@ -12018,6 +12086,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_ai_agenda_receipt(
     BridgeAiAgendaReceipt? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_ai_agenda_series(
+    BridgeAiAgendaSeries? self,
     SseSerializer serializer,
   );
 

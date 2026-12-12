@@ -130,6 +130,8 @@ pub struct BridgeAiTurn {
     memory: std::sync::Mutex<Option<memory::PendingMemory>>,
     record: std::sync::Mutex<Option<ubaa_ai::RecordTool>>,
     actions: std::sync::Mutex<Option<actions::Pending>>,
+    business: std::sync::Mutex<Option<business::Proposal>>,
+    business_history: std::sync::Mutex<Option<actions::Pending>>,
     cancelled: watch::Sender<bool>,
 }
 
@@ -153,6 +155,8 @@ impl BridgeAiTurn {
             memory: std::sync::Mutex::new(None),
             record: std::sync::Mutex::new(None),
             actions: std::sync::Mutex::new(None),
+            business: std::sync::Mutex::new(None),
+            business_history: std::sync::Mutex::new(None),
             cancelled: watch::channel(false).0,
         })
     }

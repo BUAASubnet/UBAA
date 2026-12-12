@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,7 +11,10 @@ import '../support/real_stack_app.dart';
 import '../support/sim_campus_server.dart';
 
 class ChatDriver {
-  ChatDriver(this.tester);
+  ChatDriver(this.tester)
+    : metrics = Platform.environment['UBAA_SCENARIO_METRICS'];
+  ChatDriver.measured(this.tester)
+    : metrics = Platform.environment['UBAA_BUSINESS_METRICS']!;
   final WidgetTester tester;
   late final CampusFixtures school;
   late final RealStackTestEnv stack;
@@ -23,12 +27,24 @@ class ChatDriver {
   bool choseCampus = false;
   int approvals = 0;
   bool saved = false;
-  bool lastPair = false;
+  String? savedAnswer;
   final dialogs = <String>{};
-  final metrics = Platform.environment['UBAA_SCENARIO_METRICS'];
+  final String? metrics;
   int number = 0;
   bool get live => metrics != null;
   final previous = <String>{};
+
+  List<Map<String, dynamic>> get requests =>
+      File('$metrics/counts')
+          .readAsLinesSync()
+          .map((s) => jsonDecode(s) as Map<String, dynamic>)
+          .where((row) => row['turn'] == number)
+          .toList();
+  List<String> get calls =>
+      requests.expand((r) => (r['tools'] as List).cast<String>()).toList();
+  List<Map<String, dynamic>> get traces => requests
+      .expand((r) => (r['trace'] as List).cast<Map<String, dynamic>>())
+      .toList();
 
   bool has(String text) => find.text(text).evaluate().isNotEmpty;
   String screen() => tester
@@ -46,7 +62,7 @@ class ChatDriver {
     await tester.pump(const Duration(milliseconds: 350));
   }
 
-  Future<void> open() async {
+  Future<void> open({bool fullAccess = false}) async {
     final port = int.parse(Platform.environment['UBAA_SCENARIO_PORT']!);
     tester.view.physicalSize = const Size(980, 1100);
     tester.view.devicePixelRatio = 1;
@@ -83,6 +99,7 @@ class ChatDriver {
         name: '合成服务',
         baseUrl: 'http://127.0.0.1:$port',
         model: 'demo',
+        fullAccess: fullAccess,
         campusAccess: true,
       );
       await assistant.save(
@@ -143,18 +160,22 @@ class ChatDriver {
     },
   ))!;
 
-  Future<bool> deleted(Iterable<String> ids) async =>
+  // 返回原记录的更新时间。墓碑记为 null，查不到的 ID 不加入结果。
+  Future<Map<String, BridgeAgendaTime?>> versions(Iterable<String> ids) async =>
       (await tester.runAsync(() async {
         final db = await BridgeAgendaStore.open(
           configDir: stack.configDir.path,
           accountId: account,
         );
         try {
+          final result = <String, BridgeAgendaTime?>{};
           for (final id in ids) {
             final row = await db.get_(itemId: id);
-            if (row == null || row.deletedAt == null) return false;
+            if (row != null) {
+              result[id] = row.deletedAt == null ? row.updatedAt : null;
+            }
           }
-          return true;
+          return result;
         } finally {
           db.dispose();
         }
@@ -166,11 +187,12 @@ class ChatDriver {
       final history = (await assistant.messages(row.id)).messages;
       if (history.length >= 2) {
         final user = history[history.length - 2];
-        lastPair =
-            user.fromUser &&
+        if (user.fromUser &&
             user.text == turns.last &&
             !history.last.fromUser &&
-            history.last.text.trim().isNotEmpty;
+            history.last.text.trim().isNotEmpty) {
+          savedAnswer = history.last.text;
+        }
       }
       if (history.length != turns.length * 2) continue;
       if (turns.indexed.every(
@@ -191,17 +213,23 @@ class ChatDriver {
     String? action,
     bool show = false,
     bool campus = false,
+    bool standalone = false,
+    Future<void> Function()? afterSend,
   }) async {
     confirmed = false;
     dialogs.clear();
-    lastPair = false;
+    savedAnswer = null;
     choseCampus = false;
     approvals = 0;
     showMatched = false;
+    if (standalone) {
+      await tap(find.byTooltip('办理业务'));
+      await wait(find.text('单笔办理 · 只发送本条消息'));
+    }
+    final hint = standalone ? '只写操作，不填个人信息' : '输入消息';
     final input = find.byWidgetPredicate(
       (w) =>
-          w is TextField &&
-          (w.decoration?.hintText?.startsWith('输入消息') ?? false),
+          w is TextField && (w.decoration?.hintText?.startsWith(hint) ?? false),
     );
     await wait(input);
     await tester.enterText(input, prompt);
@@ -216,6 +244,7 @@ class ChatDriver {
     final sent = DateTime.now().millisecondsSinceEpoch;
     await tap(find.byTooltip('发送'));
     turns.add(prompt);
+    await afterSend?.call();
     await finish(action: action, show: show, campus: campus);
     if (live) debugPrint('验收：轮次 $number 发出=$sent');
   }
@@ -248,7 +277,17 @@ class ChatDriver {
             )
             .map((t) => t.data)
             .join();
-        if (campus && !choseCampus && has('本轮允许查询校园信息？') && has('学院路')) {
+        if (action == '拒绝续借' &&
+            has('确认续借图书？') &&
+            summary.contains('${school.title}导论')) {
+          dialogs.add('拒绝续借');
+          await tap(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text('取消'),
+            ),
+          );
+        } else if (campus && !choseCampus && has('本轮允许查询校园信息？') && has('学院路')) {
           await tap(find.widgetWithText(ChoiceChip, '学院路'));
           await tap(find.text('允许本轮查询'));
           choseCampus = true;
@@ -293,7 +332,7 @@ class ChatDriver {
     if (live) {
       final visible = screen();
       debugPrint(
-        '验收：轮次 $number 本轮末对=$lastPair 弹窗=${dialogs.join('、')} '
+        '验收：轮次 $number 本轮末对=${savedAnswer != null} 弹窗=${dialogs.join('、')} '
         '页面需澄清=${visible.contains('请补充标题、日期和时间')} '
         '页面排期未核实=${visible.contains('未能核实本轮排期委托')} '
         '页面结果未知=${visible.contains('日程回执 · 结果未知')}',

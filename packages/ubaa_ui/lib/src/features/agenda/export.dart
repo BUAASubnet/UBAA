@@ -65,16 +65,20 @@ extension AgendaFileExport on AgendaViewState {
         );
         return;
       }
-      final message = await saver(
+      final saved = await saver(
         value,
         'UBAA-${agendaDate(selected.start)}-${agendaDate(selected.end)}.ics',
         () => current(token),
       );
-      if (current(token) && message != null)
-        UbaaFeedback.show(
-          context,
-          '$message · ${value.exportedCount}项${value.skippedUnknownTimeCount == 0 ? '' : '，${value.skippedUnknownTimeCount} 项时间未定，未导出'}',
-        );
+      if (!current(token)) return;
+      final message = switch (saved) {
+        AgendaFileResult.saved =>
+          '日历文件已保存 · ${value.exportedCount}项${value.skippedUnknownTimeCount == 0 ? '' : '，${value.skippedUnknownTimeCount} 项时间未定，未导出'}',
+        AgendaFileResult.cancelled => '已取消保存',
+        AgendaFileResult.superseded ||
+        AgendaFileResult.savedBeforeScopeChange => null,
+      };
+      if (message != null) UbaaFeedback.show(context, message);
     } on Object catch (error) {
       if (current(token))
         UbaaFeedback.show(

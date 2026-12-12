@@ -1,4 +1,5 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeRecordTopic;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BridgeAiBusiness, BridgeRecordTopic;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../store/resource_keys.dart';
@@ -81,6 +82,11 @@ extension RecordCatalog on RecordRead {
             !selection.when(start: start, end: wall(s.endSecs))) {
           continue;
         }
+        if (s.status == ClassroomStatus.replay)
+          file(
+            (parent: course.courseId, id: s.subId, title: s.title),
+            [BridgeAiBusiness.classroomPptExport],
+          );
         add(
           s.title,
           businessLabel([week, start, status, s.lecturer]),
@@ -110,6 +116,11 @@ extension RecordCatalog on RecordRead {
           target: (parent: course.courseId, id: f.id, title: f.name),
         );
       }
+      if (!f.isFolder && f.downloadAllowed && folder == null)
+        file(
+          (parent: course.courseId, id: f.id, title: f.name),
+          [BridgeAiBusiness.courseDownload],
+        );
       add(
         f.name,
         businessLabel([
@@ -154,6 +165,13 @@ extension RecordCatalog on RecordRead {
       if (evaluation && p is EvaluationCoursePresentation) {
         final state = p.isEvaluated ? '已评教' : '待评教';
         if (matches([row.title, row.subtitle, state])) {
+          final submit = row.action<EvaluationSubmitAction>();
+          if (!p.isEvaluated && submit != null && submit.hasCanonicalTarget) {
+            action(BridgeAiBusiness.evaluation, (
+              submit.target!.selectionKey,
+              data.resolvedRoute,
+            ));
+          }
           add(row.title, businessLabel([row.subtitle, state]));
         }
       } else if (!evaluation && p is SigninPresentation) {
@@ -168,6 +186,14 @@ extension RecordCatalog on RecordRead {
           SigninPhase.unknown => '状态待核实',
         };
         if (matches([row.title, state])) {
+          if (p.courseId.isNotEmpty &&
+              signinPhase(p, homeCampusTime(store.currentTimestamp())) ==
+                  SigninPhase.open)
+            action(BridgeAiBusiness.scanSignin, (
+              p.courseId,
+              p.actionTarget,
+              data.resolvedRoute,
+            ));
           add(
             row.title,
             businessLabel([p.classBeginTime, p.classEndTime, state]),
@@ -183,19 +209,7 @@ extension RecordCatalog on RecordRead {
       unavailable('云盘暂不可用。');
       return;
     }
-    if (kind == BridgeRecordTopic.driveShares) {
-      for (final share in await service.shares()) {
-        if (matches([share.title])) {
-          add(
-            share.title,
-            share.expiresAt == bhpanNeverExpires
-                ? '长期有效'
-                : '到期 ${share.expiresAt}',
-          );
-        }
-      }
-      return;
-    }
+    if (kind == BridgeRecordTopic.driveShares) return _shares(service);
     final trash = kind == BridgeRecordTopic.driveTrash;
     final roots = kind == BridgeRecordTopic.driveRoots;
     final target = selection.target;
@@ -216,6 +230,19 @@ extension RecordCatalog on RecordRead {
             : roots
             ? '文档库'
             : '个人根目录');
+    var parent = target?.id ?? '';
+    if (target == null && view == BhpanReadView.personalRoot) {
+      final root = data.items.singleOrNull;
+      if (root == null ||
+          !root.isFolder ||
+          root.scope != BhpanScope.personal ||
+          root.handle.isEmpty) {
+        unavailable('无法核实个人云盘根目录。');
+        return;
+      }
+      parent = root.handle;
+      data = await _directory(service, data, parent);
+    }
     if (!trash && !roots && selection.extra.isNotEmpty) {
       final folder = data.items
           .where(
@@ -225,21 +252,37 @@ extension RecordCatalog on RecordRead {
                 f.name == selection.filter,
           )
           .singleOrNull;
-      if (folder == null || folder.handle.isEmpty) {
+      if (folder == null ||
+          folder.handle.isEmpty ||
+          data.range == BhpanListRange.firstHundred &&
+              data.items.length >= 100) {
         choose = true;
         note = '请指定个人根目录中唯一的文件夹名称。';
         return;
       }
-      await check();
-      final next = await service.read(
-        BhpanRead(BhpanReadView.directory, target: folder.handle),
-      );
-      if (next.route != data.route) throw RecordRevoked();
-      data = next;
+      data = await _directory(service, data, folder.handle);
       range = folder.name;
+      parent = folder.handle;
     }
+    _driveRows(data, parent, trash, roots);
+  }
+
+  Future<BhpanPage> _directory(
+    BhpanService service,
+    BhpanPage source,
+    String handle,
+  ) async {
+    await check();
+    final next = await service.read(
+      BhpanRead(BhpanReadView.directory, target: handle),
+    );
+    if (next.route != source.route) throw RecordRevoked();
+    return next;
+  }
+
+  void _driveRows(BhpanPage data, String parent, bool trash, bool roots) {
     observe(data.fetchedAt, const Duration(minutes: 4));
-    if (data.range == BhpanListRange.firstHundred) {
+    if (data.range == BhpanListRange.firstHundred && data.items.length >= 100) {
       partial = true;
       coverage.add('仅前 100 项');
     }
@@ -258,6 +301,23 @@ extension RecordCatalog on RecordRead {
           target: (parent: '', id: file.handle, title: file.name),
         );
       }
+      this.file(
+        (parent: parent, id: file.handle, title: file.name),
+        trash
+            ? [
+                BridgeAiBusiness.bhpanRestore,
+                BridgeAiBusiness.bhpanDeleteForever,
+              ]
+            : [
+                BridgeAiBusiness.bhpanDownload,
+                BridgeAiBusiness.bhpanPreview,
+                BridgeAiBusiness.bhpanRename,
+                BridgeAiBusiness.bhpanCopy,
+                BridgeAiBusiness.bhpanMove,
+                BridgeAiBusiness.bhpanRecycle,
+                BridgeAiBusiness.bhpanCreateShare,
+              ],
+      );
       add(
         file.name,
         businessLabel([
@@ -266,6 +326,27 @@ extension RecordCatalog on RecordRead {
           file.modifiedAt?.toLocal(),
         ]),
       );
+    }
+  }
+
+  Future<void> _shares(BhpanService service) async {
+    for (final share in await service.shares()) {
+      if (matches([share.title])) {
+        file(
+          (parent: '', id: share.handle, title: share.title),
+          [
+            BridgeAiBusiness.bhpanUpdateShare,
+            BridgeAiBusiness.bhpanCancelShare,
+            BridgeAiBusiness.bhpanCopyLink,
+          ],
+        );
+        add(
+          share.title,
+          share.expiresAt == bhpanNeverExpires
+              ? '长期有效'
+              : '到期 ${share.expiresAt}',
+        );
+      }
     }
   }
 
@@ -298,6 +379,20 @@ extension RecordCatalog on RecordRead {
         scans: kind == BridgeRecordTopic.printScans,
       )) {
         if (matches([d.name, d.date])) {
+          if (!d.expired)
+            file(
+              (parent: '', id: d.id, title: d.name),
+              kind == BridgeRecordTopic.printScans
+                  ? [
+                      BridgeAiBusiness.scanSave,
+                      BridgeAiBusiness.scanPreview,
+                      BridgeAiBusiness.scanDelete,
+                    ]
+                  : [
+                      BridgeAiBusiness.printPreview,
+                      BridgeAiBusiness.printDelete,
+                    ],
+            );
           add(
             d.name,
             businessLabel([

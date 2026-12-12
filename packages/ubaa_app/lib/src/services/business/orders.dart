@@ -20,7 +20,7 @@ extension BusinessOrders on BusinessJob {
       throw const AiException('无法核对预约日期，未提交。');
     if (filter.day != null && businessDate(day ?? start) != filter.day)
       return false;
-    if (filter.period != null && _minute(start) == null)
+    if (filter.period != null && businessMinute(start) == null)
       throw const AiException('无法核对预约时段，未提交。');
     return inTime(day: day, start: start, end: end);
   }
@@ -28,6 +28,23 @@ extension BusinessOrders on BusinessJob {
   bool _matchesVenue(FeaturePresentation? presentation) {
     if (presentation is! CgyyOrderPresentation)
       throw const AiException('缺少场馆预约详情，未提交。');
+    final date = businessDate(
+      presentation.reservationDate ?? presentation.reservationStartDate,
+    );
+    if (criteria.period != null || criteria.day != null) {
+      for (final value in [
+        presentation.reservationStartDate,
+        presentation.reservationEndDate,
+      ]) {
+        if (value != null && value.contains('-') && businessDate(value) != date)
+          return false;
+      }
+    }
+    final spans = venueSpans(criteria.period ?? '');
+    if (spans != null) {
+      if (criteria.day != null && date != criteria.day) return false;
+      return orderCovers(spans, presentation);
+    }
     return _matchesBooking(
       presentation.reservationDate,
       presentation.reservationStartDate,
@@ -47,18 +64,7 @@ extension BusinessOrders on BusinessJob {
     final result = <BusinessChoice>[];
     for (final row in data.details) {
       final p = row.presentation;
-      final label = businessLabel([
-        if (p is CgyyOrderPresentation) ...[
-          p.campusName,
-          p.venueName,
-          p.siteName,
-          p.reservationStartDate,
-          p.reservationEndDate,
-        ],
-        row.title,
-        row.subtitle,
-        for (final field in row.fields) '${field.label}：${field.value}',
-      ]);
+      final label = _bookingLabel(row);
       if (seat && p is LibbookBookingPresentation) {
         final action = row.action<LibbookCancelAction>();
         if (action == null ||
@@ -158,14 +164,48 @@ extension BusinessOrders on BusinessJob {
     return null;
   }
 
+  Future<String?> _evaluationStatus(FeatureDetail row) async {
+    final fresh = await read(CoreSlotId.evaluation);
+    final original = row.presentation;
+    if (original is! EvaluationCoursePresentation || original.courseId.isEmpty)
+      return null;
+    final status = fresh.details
+        .where(
+          (item) => item.title == row.title && item.subtitle == row.subtitle,
+        )
+        .map((item) => item.presentation)
+        .whereType<EvaluationCoursePresentation>()
+        .where((p) => p.courseId == original.courseId)
+        .singleOrNull;
+    if (status == null) return null;
+    return '${row.title}当前显示${status.isEvaluated ? '已评' : '待评'}。';
+  }
+
   Future<List<BusinessChoice>> evaluation() async {
     final data = await read(CoreSlotId.evaluation);
+    if (data.pagination case final p?
+        when criteria.isBatch &&
+            (p.hasMore == true || p.effectiveTotalPages > 1))
+      return [];
     final result = <BusinessChoice>[];
     for (final row in data.details) {
+      final facts = {
+        TargetField.name: row.title,
+        TargetField.course: row.title,
+        TargetField.teacher: row.subtitle,
+        if (row.presentation case EvaluationCoursePresentation(:final courseId))
+          TargetField.number: courseId,
+      };
       final action = row.action<EvaluationSubmitAction>();
-      if (action == null || !action.hasCanonicalTarget) continue;
-      if (row.presentation case EvaluationCoursePresentation(isEvaluated: true))
+      final presentation = row.presentation;
+      if (action == null ||
+          !action.hasCanonicalTarget ||
+          row.title.trim().isEmpty ||
+          presentation is EvaluationCoursePresentation &&
+              presentation.isEvaluated) {
+        if (!criteria.coversBatchNames(facts)) return [];
         continue;
+      }
       final target = action.target!;
       result.add(
         BusinessChoice(
@@ -175,7 +215,8 @@ extension BusinessOrders on BusinessJob {
             onPhase?.call(AiPhase.submitting);
             final res = await writes.evaluationSubmitCourses([target]);
             final batch = res.evaluationResult;
-            if (batch == null ||
+            if (res.operation != WriteOperation.evaluationSubmitCourses ||
+                batch == null ||
                 batch.items.length != 1 ||
                 batch.items.single.target.selectionKey != target.selectionKey ||
                 batch.outcomeUnknown) {
@@ -192,18 +233,14 @@ extension BusinessOrders on BusinessJob {
               EvaluationCourseOutcome.outcomeUnknown => AiPhase.unknown,
             };
             if (outcome == AiPhase.unknown) return businessUnknown;
-            if (batch.stoppedForUpdate)
+            if (batch.stoppedForUpdate && await current()) {
+              outcome = AiPhase.skipped;
               report(UbaaErrorMapper.fromCode(UbaaErrorCode.updateRequired));
+            }
             return batch.items.single.message;
           },
-          facts: {
-            TargetField.name: row.title,
-            TargetField.teacher: row.subtitle,
-            if (row.presentation case EvaluationCoursePresentation(
-              :final courseId,
-            ))
-              TargetField.number: courseId,
-          },
+          facts: facts,
+          verify: () => _evaluationStatus(row),
         ),
       );
     }
@@ -221,3 +258,22 @@ AiBusinessFacts _orderFacts(FeaturePresentation? row) =>
         TargetField.campus: row.campusName,
       }
     : const {};
+
+String _bookingLabel(FeatureDetail row) {
+  final p = row.presentation;
+  return businessLabel([
+    if (p is CgyyOrderPresentation) ...[
+      p.campusName,
+      p.venueName,
+      p.siteName,
+      p.venueSpaceName,
+      p.reservationDate,
+      p.reservationDateDetail,
+      p.reservationStartDate,
+      p.reservationEndDate,
+    ],
+    row.title,
+    row.subtitle,
+    for (final field in row.fields) '${field.label}：${field.value}',
+  ]);
+}

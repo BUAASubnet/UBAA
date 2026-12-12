@@ -8,6 +8,8 @@ const _files = {
   BridgeAiBusiness.courseDownload: AiFileKind.courseDownload,
   BridgeAiBusiness.classroomPptExport: AiFileKind.classroomPptExport,
   BridgeAiBusiness.spocSubmit: AiFileKind.spocSubmit,
+  BridgeAiBusiness.spocAttachmentDownload: AiFileKind.spocAttachmentDownload,
+  BridgeAiBusiness.spocSubmissionDownload: AiFileKind.spocSubmissionDownload,
   BridgeAiBusiness.bhpanDownload: AiFileKind.bhpanDownload,
   BridgeAiBusiness.bhpanPreview: AiFileKind.bhpanPreview,
   BridgeAiBusiness.bhpanUpload: AiFileKind.bhpanUpload,

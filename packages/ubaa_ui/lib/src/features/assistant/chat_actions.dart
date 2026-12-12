@@ -32,6 +32,19 @@ extension on _AiChatPageState {
       final ok = await confirmAgenda(context, _scope, before, after);
       return ok && active();
     },
+    reviewSeries: (review) async {
+      if (!active()) return false;
+      final ok = await confirmAgenda(
+        context,
+        _scope,
+        review.before,
+        review.after,
+        series: review.summary,
+        conflicts: review.conflicts,
+        incomplete: review.incomplete,
+      );
+      return ok && active();
+    },
     review: (before, after, conflicts, incomplete) async {
       if (!active()) return false;
       final ok = await confirmAgenda(

@@ -189,6 +189,16 @@ extension _Life on RecordRead {
           loan.status != LibraryLoanStatus.overdue) {
         continue;
       }
+      if (loan.id.isNotEmpty && (loan.canRenewTimes ?? 0) > 0) {
+        action(BridgeAiBusiness.loanRenew, (
+          loan.id,
+          loan.dueDate,
+          loan.renewTimes,
+          loan.canRenewTimes,
+          loan.loanDate,
+          loan.status,
+        ));
+      }
       add(
         loan.title,
         _join([
@@ -205,6 +215,15 @@ extension _Life on RecordRead {
             LibraryLoanStatus.other => '状态未确认',
           },
         ]),
+      );
+    }
+  }
+
+  void _ihomeLink(int id, String title, ConnectionMode route) {
+    if (id > 0) {
+      selection.links[rows.length] = RecordScope(
+        kind,
+        target: (parent: route.name, id: '$id', title: title),
       );
     }
   }
@@ -250,20 +269,11 @@ extension _Life on RecordRead {
       }
       return;
     }
-    void link(int id, String title, ConnectionMode route) {
-      if (id > 0) {
-        selection.links[rows.length] = RecordScope(
-          kind,
-          target: (parent: route.name, id: '$id', title: title),
-        );
-      }
-    }
-
     if (topic == AiReadTopic.notices) {
       final list = await service.notices();
       for (final item in list.data) {
         if (!matches([item.title, item.date])) continue;
-        link(item.id, item.title, list.route);
+        _ihomeLink(item.id, item.title, list.route);
         add(item.title, item.date);
       }
     } else {
@@ -291,7 +301,24 @@ extension _Life on RecordRead {
           continue;
         }
         if (!matches([a.category, a.status, a.content])) continue;
-        link(a.id, a.category, result.route);
+        _ihomeLink(a.id, a.category, result.route);
+        if (a.id > 0 && !mine) {
+          final key = (a.id, result.route);
+          if (a.isFollowed != null)
+            action(
+              a.isFollowed!
+                  ? BridgeAiBusiness.ihomeUnfollow
+                  : BridgeAiBusiness.ihomeFollow,
+              key,
+            );
+          if (a.isSupported != null)
+            action(
+              a.isSupported!
+                  ? BridgeAiBusiness.ihomeUnsupport
+                  : BridgeAiBusiness.ihomeSupport,
+              key,
+            );
+        }
         add(a.category, _join([a.publishedAt, a.status]));
       }
     }
@@ -307,6 +334,31 @@ extension _Life on RecordRead {
     }
   }
 
+  void _order(FeatureDetail detail, ConnectionMode? route, int? id) {
+    final hz = detail.action<HangzhouCgyyCancelAction>();
+    final bj = detail.action<CgyyCancelAction>();
+    if (kind == BridgeRecordTopic.hangzhou &&
+        hz != null &&
+        hz.isUsable &&
+        (id == null || hz.orderId == id)) {
+      action(BridgeAiBusiness.hangzhouCancel, (
+        BridgeAiBusiness.hangzhouCancel,
+        hz.orderId,
+        route,
+      ));
+    } else if (kind == BridgeRecordTopic.rooms &&
+        bj != null &&
+        bj.hasCanonicalTarget &&
+        bj.orderId == id) {
+      action(BridgeAiBusiness.venueCancel, (
+        bj.targetOrderId,
+        route,
+        bj.orderStatus,
+        bj.checkStatus,
+      ));
+    }
+  }
+
   void _projectRecords(FeatureResult data) {
     for (final detail in data.details) {
       final p = detail.presentation;
@@ -314,6 +366,18 @@ extension _Life on RecordRead {
         if (!matches([p.name, p.areaName, p.seatNumber, p.statusName]) ||
             !selection.when(date: p.day, start: p.beginTime, end: p.endTime)) {
           continue;
+        }
+        final cancel = detail.action<LibbookCancelAction>();
+        if (kind == BridgeRecordTopic.seats &&
+            cancel?.eligibility == ActionEligibility.allowed &&
+            cancel?.bookingId == p.id &&
+            p.id.isNotEmpty) {
+          action(BridgeAiBusiness.seatCancel, (
+            BridgeAiBusiness.seatCancel,
+            p.id,
+            data.resolvedRoute,
+            p.status,
+          ));
         }
         add(
           _join([p.name, p.areaName, p.seatNumber]),
@@ -333,6 +397,7 @@ extension _Life on RecordRead {
             )) {
           continue;
         }
+        _order(detail, data.resolvedRoute, p.id);
         add(
           _join([p.venueName, p.siteName, p.venueSpaceName]),
           _join([
@@ -360,6 +425,7 @@ extension _Life on RecordRead {
               start: fields['开始'],
               end: fields['结束'],
             )) {
+          _order(detail, data.resolvedRoute, null);
           add('杭州空间', _join(fields.values));
         }
       }

@@ -2,7 +2,7 @@
 use super::{Change, Report, Status, ToolError};
 use crate::{AiError, History, TemporaryConversation};
 use rig_core::message::Message;
-use std::path::Path;
+use std::{fmt::Write, path::Path};
 use ubaa_core::facade::AgendaKind;
 
 /// 与当前会话固定绑定。普通会话从已核实的账号别名打开同一历史库；临时会话复用本页内存。
@@ -113,6 +113,12 @@ impl Recording {
 impl Change {
     pub(super) fn message(&self, status: Status) -> String {
         let (verb, content) = match self {
+            Self::Series(s) => match (&s.before, &s.after) {
+                (None, Some(c)) => ("创建", c),
+                (Some(_), Some(c)) => ("修改", c),
+                (Some(c), None) => ("删除", c),
+                (None, None) => return "日程结果需核对。".into(),
+            },
             Self::Create(content) => ("创建", content),
             Self::Edit(_, content) => ("修改", content),
             Self::Delete(target) => ("删除", &target.item().content),
@@ -121,7 +127,10 @@ impl Change {
             AgendaKind::Task => "待办",
             AgendaKind::Event => "日程",
         };
-        let action = format!("{verb}{kind}「{}」", content.title);
+        let mut action = format!("{verb}{kind}「{}」", content.title);
+        if let Self::Series(s) = self {
+            let _ = write!(action, "（{}）", s.summary);
+        }
         match status {
             Status::Applied => {
                 let time = match (content.anchor(), content.end) {

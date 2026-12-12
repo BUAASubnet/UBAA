@@ -3,7 +3,8 @@ library;
 
 export 'src/infrastructure/cloud_print_file.dart';
 
-export 'package:ubaa_domain/ubaa_domain.dart' show UiError, UbaaErrorCode;
+export 'package:ubaa_domain/ubaa_domain.dart'
+    show AgendaFileResult, UiError, UbaaErrorCode;
 export 'src/credentials.dart';
 export 'src/defaults.dart';
 export 'diagnostic_operation.dart';

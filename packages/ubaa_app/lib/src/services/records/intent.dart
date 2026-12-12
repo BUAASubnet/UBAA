@@ -3,6 +3,10 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../business/job.dart' show businessDate, businessWindow;
 
+import '../business/targets.dart' show RecordTarget;
+
+part 'reference.dart';
+
 /// 语义判断在 Rust 隔离完成。这里只接受逐字证据内的条件，不从历史补造筛选值。
 class RecordScope {
   RecordScope(
@@ -19,6 +23,19 @@ class RecordScope {
   final BridgeRecordTopic kind;
   // 这些定位值只来自本机清单，不属于模型参数。
   final ({String parent, String id, String title})? target;
+  final keys = <int, Map<BridgeAiBusiness, Object>>{};
+  final RecordActions actions = {};
+  RecordScope fresh() => RecordScope(
+    kind,
+    filter: filter,
+    extra: extra,
+    term: term,
+    page: page,
+    day: day,
+    period: period,
+    explicitPage: explicitPage,
+    target: target,
+  );
   final links = <int, RecordScope>{};
   final String filter, extra, term;
   final int page;
@@ -219,14 +236,22 @@ class RecordScope {
   }
 }
 
-typedef _Result = ({AiToolCard card, Map<int, RecordScope> links});
+typedef _Result = ({
+  AiToolCard card,
+  Map<int, RecordScope> links,
+  RecordActions actions,
+});
 
-/// 只保留同一页面的上一轮本机展示，不序列化、不作为新的业务目标。
+/// 只保留同一页面的上一轮本机展示，不序列化，不继承之前的许可或操作参数。
 class RecordWindow {
   Object? _key;
+  RecordTurn? _turn;
+  RecordTurn? forSource(Object source) =>
+      identical(source, _source?.target) ? _turn : null;
   WeakReference<Object>? _source;
   List<_Result> _cards = [];
   void clear() {
+    _turn = null;
     _key = null;
     _source = null;
     _cards = [];
@@ -234,7 +259,7 @@ class RecordWindow {
 
   AiToolCard campus(Object source, AiToolCard card) {
     if (identical(_source?.target, source)) {
-      _cards.add((card: card, links: const {}));
+      _cards.add((card: card, links: const {}, actions: const {}));
     }
     return card;
   }
@@ -244,18 +269,26 @@ class RecordWindow {
     final previous = _key == key ? _cards : const <_Result>[];
     _key = key;
     final cards = _cards = [];
-    return RecordTurn._(previous, cards, () => identical(cards, _cards));
+    return _turn = RecordTurn._(
+      previous,
+      cards,
+      () => identical(cards, _cards),
+    );
   }
 }
 
 class RecordTurn {
   RecordTurn._(this._previous, this._cards, this._valid);
+  bool _taken = false;
   final bool Function() _valid;
   bool get current => _valid();
   final List<_Result> _previous, _cards;
-  void remember(AiToolCard card, RecordScope selection) =>
-      _cards.add((card: card, links: selection.links));
-  ({AiToolCard card, RecordScope? detail})? resolve(
+  void remember(AiToolCard card, RecordScope selection) => _cards.add((
+    card: card,
+    links: selection.links,
+    actions: selection.actions,
+  ));
+  ({AiToolCard card, RecordScope? detail, RecordActions actions})? resolve(
     RecordScope scope,
     BridgeRecordQuery q,
   ) {
@@ -265,7 +298,8 @@ class RecordTurn {
       return null;
     }
     final sources = number == null ? _previous : [_previous[number - 1]];
-    final choices = <({AiToolCard card, RecordScope? detail})>[];
+    final choices =
+        <({AiToolCard card, RecordScope? detail, RecordActions actions})>[];
     for (final item in sources) {
       final source = item.card;
       final indexes = [
@@ -290,6 +324,10 @@ class RecordTurn {
       );
       choices.add((
         card: card,
+        actions: {
+          for (final (i, original) in indexes.indexed)
+            i: ?item.actions[original],
+        },
         detail: indexes.length == 1 ? item.links[indexes.single] : null,
       ));
     }

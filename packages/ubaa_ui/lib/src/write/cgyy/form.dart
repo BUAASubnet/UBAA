@@ -382,9 +382,7 @@ void uiSelectCgyyAction(
   final current = selectedKeys
       .map((key) => actionsByKey[key]!)
       .toList(growable: false);
-  if (current.length == 1 &&
-      current.single.sameReservationTarget(next) &&
-      (current.single.timeOrdinal - next.timeOrdinal).abs() == 1) {
+  if (next.canAppendTo(current, hangzhou: false)) {
     selectedKeys.add(nextKey);
     return;
   }
@@ -401,11 +399,12 @@ void uiSelectHangzhouCgyyAction(
   String nextKey,
 ) {
   final next = actionsByKey[nextKey]!;
-  final sameTarget = selectedKeys.every(
-    (key) => actionsByKey[key]!.sameReservationTarget(next),
-  );
-  if (!sameTarget) selectedKeys.clear();
-  if (selectedKeys.length < 48) selectedKeys.add(nextKey);
+  final current = [for (final key in selectedKeys) actionsByKey[key]!];
+  if (!next.canAppendTo(current, hangzhou: true)) {
+    if (current.every(next.sameReservationTarget)) return;
+    selectedKeys.clear();
+  }
+  selectedKeys.add(nextKey);
 }
 
 String uiCgyyActionKey(CgyyReserveAction action) =>

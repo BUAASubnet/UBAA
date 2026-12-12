@@ -670,3 +670,100 @@ async fn losing_the_event_receiver_stops_before_the_tool_writes() {
     assert_eq!(client.requests().len(), 1);
     assert_eq!(memories.list_memories().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn 同轮接续只隐藏首轮专用工具且独立核对与组合读取不变() {
+    use crate::{RecordState, RecordTool, agenda_tools::Actions, study::StudyTool};
+    let root = Root::new();
+    let (history, memories, id) = storage(&root);
+    let user = "请记住我喜欢下午自习，再查课表和空教室";
+    let (mut ai, client) = model([
+        memory("remember", "自习"),
+        audit("remember", "记住", "自习", Some("我喜欢下午自习")),
+        ask("courses", &request(CampusTask::Schedule)),
+        rooms(),
+        answer(),
+    ]);
+    ai.bind_account(root.context().guard);
+    let mut record = RecordTool::new(root.context().guard, false, |_| async {
+        RecordState::Shown
+    });
+    record.bind_guide(|_| async { panic!("未委托本机操作") });
+    let (_room, _, classroom) = fixture(Some(Campus::Shahe), 0, &["6,7,8"]);
+    let campus = CampusTool::new(root.context(), || false, |_| true);
+    ai.with_memory(binding(&root, &memories, user, None), unexpected)
+        .with_record(record)
+        .with_actions(Actions::new(String::new(), false, true))
+        .with_campus(campus.clone())
+        .with_study(StudyTool::new(campus, None, |_| true))
+        .with_classrooms(classroom)
+        .stream_with_history(&history, "service", &id, user, |_| true)
+        .await
+        .unwrap();
+    assert_eq!(client.requests().len(), 5);
+    assert_eq!(names(&body(&client, 1)), ["submit"]);
+    let first = body(&client, 0);
+    let first_only = ["propose_task", "campus_guide"];
+    assert!(first_only.iter().all(|name| names(&first).contains(name)));
+    let expected: Vec<_> = first["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| !first_only.contains(&t["function"]["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(expected.len(), 5);
+    for index in 2..=4 {
+        let next = body(&client, index);
+        assert_eq!(names(&next).len(), expected.len());
+        assert_eq!(next["tools"], json!(expected));
+        assert_eq!(next["messages"][0], first["messages"][0]);
+    }
+    assert_eq!(memories.list_memories().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn 校园读取后模型仍提议学校写入只能澄清() {
+    use crate::agenda_tools::{Actions, Task};
+    let root = Root::new();
+    let (mut ai, client) = model([
+        ask("courses", &request(CampusTask::Schedule)),
+        call(
+            "propose_task",
+            &json!({"task":"business", "operation":"loan_renew"}),
+        ),
+    ]);
+    ai.bind_account(root.context().guard);
+    let gate = Actions::new(String::new(), false, true);
+    ai.with_actions(gate.clone())
+        .with_campus(CampusTool::new(root.context(), || false, |_| true))
+        .stream_temporary(&TemporaryConversation::default(), "查课表", |_| panic!())
+        .await
+        .unwrap();
+    assert!(matches!(gate.proposal(), Some(Task::Clarify)));
+    assert_eq!(client.requests().len(), 2);
+    assert!(names(&body(&client, 0)).contains(&"propose_task"));
+    assert_eq!(names(&body(&client, 1)), ["campus_agenda"]);
+}
+
+#[tokio::test]
+async fn 校园读取后模型仍调用本机指南会停止且不触发本机操作() {
+    use crate::RecordTool;
+    let root = Root::new();
+    let (mut ai, client) = model([
+        ask("courses", &request(CampusTask::Schedule)),
+        call("campus_guide", &json!({"command":"publicCampus"})),
+    ]);
+    ai.bind_account(root.context().guard);
+    let mut record = RecordTool::new(root.context().guard, false, |_| async {
+        panic!("未授权读取")
+    });
+    record.bind_guide(|_| async { panic!("未授权本机操作") });
+    let result = ai
+        .with_record(record)
+        .with_campus(CampusTool::new(root.context(), || false, |_| true))
+        .stream_temporary(&TemporaryConversation::default(), "查课表", |_| panic!())
+        .await;
+    assert_eq!(result, Err(AiError::Cancelled));
+    assert_eq!(client.requests().len(), 2);
+    assert!(!names(&body(&client, 1)).contains(&"campus_guide"));
+}

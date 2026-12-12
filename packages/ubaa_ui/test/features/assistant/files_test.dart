@@ -17,12 +17,14 @@ import '../../bhpan/support.dart' as pan;
 import '../spoc_classroom/fixture.dart' show ClassroomFixture;
 
 part 'files_platform_cases.dart';
+part 'files_batch_cases.dart';
 part 'files_business_cases.dart';
 
 class _Assistant implements AiService {
   @override
   bool sensitiveInput(String text) => text.contains('演示凭据值');
   bool full = false;
+  bool campus = false;
   @override
   Future<List<AiModelProfile>> profiles() async => [
     AiModelProfile(
@@ -31,6 +33,7 @@ class _Assistant implements AiService {
       baseUrl: 'https://example.org',
       model: 'a',
       fullAccess: full,
+      campusAccess: campus,
     ),
   ];
   @override
@@ -190,6 +193,7 @@ FeatureResult _assignment(String? id, {int count = 0}) => FeatureResult.success(
 );
 
 void main() {
+  _batchTests();
   for (final width in [320.0, 360.0, 1100.0]) {
     testWidgets('助手工具栏宽度 $width：办理入口可见，半屏与全屏保留输入空间', (tester) async {
       tester.view.physicalSize = Size(width, 680);
@@ -322,36 +326,46 @@ void main() {
       expect(find.textContaining(changed ? '已变化' : '已接收.pdf'), findsOneWidget);
     });
   }
-  testWidgets('手动入口删除仍确认，并提示全权委托的区别，权限变化不执行', (tester) async {
-    final service = _Assistant()..full = true;
-    var sent = 0;
-    await _open(
+  for (final campusOnly in [true, false]) {
+    testWidgets('手动入口删除仍确认，并提示全权委托的区别，权限变化不执行：仅校园许可变化=$campusOnly', (
       tester,
-      AiFileAccess(
-        isCurrent: () => true,
-        files: ShellFileInputs(bhpanService: _Drive()),
-        write: (request) async {
-          sent++;
-          return const ActionResult(
-            operation: WriteOperation.bhpan,
-            success: true,
-            message: '',
-          );
-        },
-      ),
-      service: service,
-    );
-    expect(find.textContaining('全权办理，重要操作仍需确认'), findsNothing);
-    expect(find.textContaining('明确委托'), findsOneWidget);
-    expect(find.textContaining('不再逐条确认'), findsOneWidget);
-    await _tap(tester, '永久删除云盘文件');
-    await _tap(tester, '旧文档');
-    expect(sent, 0);
-    service.full = false;
-    await _tap(tester, '永久删除');
-    expect(sent, 0);
-    expect(find.textContaining('已变化'), findsOneWidget);
-  });
+    ) async {
+      final service = _Assistant()
+        ..full = true
+        ..campus = true;
+      var sent = 0;
+      await _open(
+        tester,
+        AiFileAccess(
+          isCurrent: () => true,
+          files: ShellFileInputs(bhpanService: _Drive()),
+          write: (request) async {
+            sent++;
+            return const ActionResult(
+              operation: WriteOperation.bhpan,
+              success: true,
+              message: '',
+            );
+          },
+        ),
+        service: service,
+      );
+      expect(find.textContaining('全权办理，重要操作仍需确认'), findsNothing);
+      expect(find.textContaining('明确委托'), findsOneWidget);
+      expect(find.textContaining('不再逐条确认'), findsOneWidget);
+      await _tap(tester, '永久删除云盘文件');
+      await _tap(tester, '旧文档');
+      expect(sent, 0);
+      if (campusOnly) {
+        service.campus = false;
+      } else {
+        service.full = false;
+      }
+      await _tap(tester, '永久删除');
+      expect(sent, 0);
+      expect(find.textContaining('已变化'), findsOneWidget);
+    });
+  }
   testWidgets('打印上传结果未知不重发，释放系统选择的文件', (tester) async {
     final printer = _Printer();
     var released = 0;

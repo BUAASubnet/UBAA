@@ -7,8 +7,9 @@ extension _DriveTasks on _FilesState {
 
   Map<AiFileKind, _Task> _driveTasks() => {
     if (_files.onPickBhpanDownload != null)
-      AiFileKind.bhpanDownload: () async =>
-          _download((await _driveItem()).item),
+      AiFileKind.bhpanDownload: () async => _criteria?.isBatch == true
+          ? _batchDrive(null)
+          : _download((await _driveItem()).item),
     if (_files.onPreviewBhpanFile != null)
       AiFileKind.bhpanPreview: () async =>
           _download((await _driveItem(preview: true)).item, preview: true),
@@ -80,15 +81,23 @@ extension _DriveTasks on _FilesState {
     return folder;
   }
 
-  Future<({BhpanItem item, BhpanItem parent})> _driveItem({
+  Future<({BhpanItem item, String parent})> _driveItem({
     bool preview = false,
     String? submit,
   }) async {
-    final parent = await _folder('$_operation · 选择所在文件夹');
-    final query = BhpanRead(BhpanReadView.directory, target: parent.handle);
+    final ref = _criteria?.reference;
+    final parent = ref == null || _criteria?.folder != null
+        ? await _folder('$_operation · 选择所在文件夹')
+        : null;
+    if (ref != null &&
+        (ref.parent.isEmpty || parent != null && parent.handle != ref.parent)) {
+      throw const AiException('原文件所在目录已变化，未执行。');
+    }
+    final handle = parent?.handle ?? ref!.parent;
+    final query = BhpanRead(BhpanReadView.directory, target: handle);
     final page = await _pageOf(query);
     final item = await _choose(
-      '$_operation · ${parent.name}',
+      '$_operation · ${parent?.name ?? '原目录'}',
       page.items.where(
         (i) =>
             i.scope == BhpanScope.personal && (!preview || bhpanPreviewable(i)),
@@ -102,7 +111,7 @@ extension _DriveTasks on _FilesState {
       submit: submit,
     );
     _track(query, item);
-    return (item: item, parent: parent);
+    return (item: item, parent: handle);
   }
 
   Future<_Receipt> _mutate(BhpanMutation request, String summary) async {
@@ -201,12 +210,16 @@ extension _DriveTasks on _FilesState {
   }
 
   Future<_Receipt> _relocate({required bool move}) async {
+    if (_criteria?.isBatch == true)
+      return _batchDrive(
+        move ? BhpanMutationKind.move : BhpanMutationKind.copy,
+      );
     final selected = await _driveItem();
     final item = selected.item;
     final destination = await _folder(
       '${move ? '移动' : '复制'}「${item.name}」到…',
       exclude: item,
-      disabled: move ? selected.parent.handle : null,
+      disabled: move ? selected.parent : null,
       action: move ? '移动到这里' : '复制到这里',
     );
     return _mutate(
@@ -277,27 +290,47 @@ extension _DriveTasks on _FilesState {
     }
   }
 
-  Future<_Receipt> _download(BhpanItem item, {bool preview = false}) async {
+  Future<_Receipt> _download(
+    BhpanItem item, {
+    bool preview = false,
+    List<BhpanItem>? batch,
+  }) async {
     final pick = preview
         ? _files.onPreviewBhpanFile!
         : _files.onPickBhpanDownload!;
-    final base = item.name.replaceAll(RegExp(r'[\\/\r\n]'), '_').trim();
+    final base = batch != null && batch.length > 1
+        ? '云盘下载'
+        : item.name.replaceAll(RegExp(r'[\\/\r\n]'), '_').trim();
     final name = base.isEmpty ? '云盘下载' : base;
-    final suggested = item.isFolder ? '$name.zip' : name;
+    final suggested = item.isFolder || batch != null && batch.length > 1
+        ? '$name.zip'
+        : name;
     final destination = await pick(suggested, _current);
     if (destination == null) return _result(_cancelled);
     try {
       await _validateItems();
       final transfer = _transfer = _drive.createTransfer();
       final receipt = await _drive.download(
-        [item.handle],
+        [
+          for (final selected in batch ?? [item]) selected.handle,
+        ],
         name,
         destination.path,
         destination.overwrite,
         transfer,
       );
       await _check();
+      if (batch != null && batch.length > 1 && !receipt.batch) {
+        return _batchReceipt([
+          for (final i in batch) (i.name, BhpanBatchStatus.unknown),
+        ]);
+      }
       await destination.deliver(_current);
+      await _check();
+      if (batch != null)
+        return _batchReceipt([
+          for (final i in batch) (i.name, BhpanBatchStatus.done),
+        ]);
       return _result(
         preview ? '已打开云盘预览。' : '云盘文件已保存。',
         '${preview ? '已打开' : '已保存'} $suggested（${bhpanBytes(receipt.bytes)}）',
@@ -389,6 +422,8 @@ extension _DriveTasks on _FilesState {
       link: link,
       password: password,
     );
+    if (!save && _criteria?.isBatch == true)
+      return _batchDrive(null, received: query);
     final page = await _pageOf(query);
     final item = await _choose(
       _operation!,

@@ -325,9 +325,27 @@ void main() {
     expect(tools.business, isNull);
     expect(tools.readOnly, isFalse);
     tools.onBusiness!();
+    tools.onBusinessHistory!(true);
     await _reply(tester, service, '已续借，新的应还日期见图书馆。');
     expect(find.textContaining('本机办理结果'), findsOneWidget);
     expect(find.byTooltip('重新提问'), findsNothing);
+    await _ask(tester, '查一下借阅情况');
+    expect(service.ids, ['saved-1', 'saved-1']);
+    await _reply(tester, service, '请查看借阅清单');
+  });
+  testWidgets('办理完成但首轮历史失败，显示真实结果和警告，不重办或复用空草稿', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '请续借这本书');
+    service.lastTools!.onBusiness!();
+    service.lastTools!.onBusinessHistory!(false);
+    await _reply(tester, service, '本机已确认续借');
+    expect(find.textContaining('本机已确认续借'), findsOneWidget);
+    expect(find.textContaining('本轮摘要未保存'), findsOneWidget);
+    await _ask(tester, '查看借阅清单');
+    expect(service.ids, ['saved-1', 'saved-2']);
+    expect(service.prompts, ['请续借这本书', '查看借阅清单']);
+    await _reply(tester, service, '请查看清单');
   });
   _campusTests();
   _agendaTests();

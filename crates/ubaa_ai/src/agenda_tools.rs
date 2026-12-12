@@ -1,9 +1,10 @@
-//! 单次自建日程和待办。每个已绑定账号的会话持有一个 `AgendaSession`。
+//! 自建日程和待办。每个已绑定账号的会话持有一个 `AgendaSession`。
 //! 聊天入口为 `AgendaChat::handle`，宿主已有完整操作清单时才使用 `AgendaSession::turn`。
 mod chat;
 mod delegation;
 mod input;
 mod record;
+pub(crate) mod recurrence;
 mod routing;
 mod turn;
 
@@ -17,6 +18,7 @@ use uuid::Uuid;
 pub use chat::{AgendaBinding, AgendaChat, ChatInput};
 pub use input::Proposal;
 pub use record::AgendaDestination;
+pub use recurrence::SeriesChange;
 pub use routing::{Actions, Task};
 pub use turn::AgendaTool;
 
@@ -41,7 +43,7 @@ pub trait AgendaHost: Send + Sync {
         Box::pin(async { true })
     }
     /// 交付前再次核对宿主代次，直接调用一次 create / edit / delete，等待服务收尾。
-    /// 仅限非重复事项，编辑和删除用 All；创建返回真实新 ID，其余成功后返回原 ID。
+    /// 单次事项使用 All。系列传原始发生时间和明确范围，创建或拆分必须返回实际新 ID。
     /// 不能确认已失败时返回 Unknown，不重试。冲突处理、持久化与同步均由服务负责。
     fn apply<'a>(&'a self, change: &'a Change) -> BoxFuture<'a, Result<Uuid, WriteFailure>>;
 }
@@ -86,6 +88,9 @@ impl Target {
     fn matches_receipt(&self, item: &AgendaItem) -> bool {
         self.item.id == item.id
             && self.item.updated_at == item.updated_at
+            && self.item.rrule == item.rrule
+            && self.item.exdates == item.exdates
+            && self.item.overrides == item.overrides
             && self.item.content == item.content
             && self.item.completions == item.completions
     }
@@ -97,6 +102,7 @@ pub enum Change {
     /// 宿主以原内容为基础，仅修改用户明确要求的字段。
     Edit(Target, AgendaContent),
     Delete(Target),
+    Series(Box<SeriesChange>),
 }
 
 /// 模型只能选定一项，不能传入操作、账号、授权、目标或新内容。
@@ -153,7 +159,7 @@ impl std::fmt::Display for ToolError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::NotRequested => "本轮没有用户明确的写入请求",
-            Self::Clarify => "请用户明确单次事项、时间或目标",
+            Self::Clarify => "请明确事项、时间、重复规则和操作范围",
             Self::Cancelled => "本轮已撤销，请只读核对已交付的操作",
             Self::History => "无法确认本轮会话授权，未执行日程操作",
             Self::Extraction(_) => "日程提取失败，未执行写入",
@@ -170,6 +176,7 @@ struct TurnState {
     created: Vec<Arc<AgendaItem>>,
     report: Option<Report>,
     pending: Option<Proposal>,
+    pending_series: Option<Arc<AgendaItem>>,
     material: Option<String>,
 }
 
@@ -204,11 +211,18 @@ impl AgendaSession {
     /// # Errors
     /// 账号撤销、目标不明确、已删除或为重复事项。
     pub async fn target(&self, id: Uuid) -> Result<Target, ToolError> {
+        let target = self.load_target(id).await?;
+        if target.item().rrule.is_some() {
+            return Err(ToolError::Clarify);
+        }
+        Ok(target)
+    }
+    async fn load_target(&self, id: Uuid) -> Result<Target, ToolError> {
         self.current(|| ())?;
         let item = self.host.get(id).await;
         self.current(|| ())?;
         let item = item
-            .filter(|item| item.id == id && item.rrule.is_none() && item.deleted_at.is_none())
+            .filter(|item| item.id == id && item.deleted_at.is_none())
             .ok_or(ToolError::Clarify)?;
         Ok(Target {
             session: self.id,
@@ -229,6 +243,7 @@ impl AgendaSession {
         state.active = Some(turn);
         if input.is_none() {
             state.pending = None;
+            state.pending_series = None;
             state.material = None;
         }
         state.report = None;

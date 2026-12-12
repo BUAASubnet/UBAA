@@ -38,6 +38,9 @@ final class SimCampusServer with CampusRouteSettings {
   @override
   String readFixtureText(String name) => _assets[name]!;
   int get hangzhouConfirmCount => _state?.confirmations ?? 0;
+  int get enrollAttempts => _state?.enrollAttempts ?? 0;
+  int get loanAttempts => _state?.loanAttempts ?? 0;
+  int get renewAttempts => _state?.renewAttempts ?? 0;
   int get roomSubmitCount => _state?.reservations ?? 0;
   int get assignmentSubmitCount => _state?.submissions ?? 0;
   void reset() => _state?.reset();
@@ -162,6 +165,9 @@ final class SimCampusServer with CampusRouteSettings {
     return seen.future.timeout(timeout);
   }
 
+  bool hasPendingRequest(String path) =>
+      _heldPaths.containsKey(path) && _seenPaths[path]?.isCompleted == true;
+
   /// 放行被挂起的请求。
   void releasePath(String urlSubstring) {
     final completer = _heldPaths.remove(urlSubstring);
@@ -228,6 +234,7 @@ final class SimCampusServer with CampusRouteSettings {
       bodyBytes: base64Decode((json['body_base64'] ?? '').toString()),
     );
     if (_state == null) requests.add(recorded);
+    _state?.observe(recorded);
     await _awaitDelaysAndHolds(recorded.url);
     final reply = switch (fault) {
       SimFault.offline => SimHttpReply.networkError(),

@@ -1,5 +1,10 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show BridgeAiTurn, BridgeRecordState, BridgeRecordQuery, BridgeRecordTopic;
+    show
+        BridgeAiBusiness,
+        BridgeAiTurn,
+        BridgeRecordState,
+        BridgeRecordQuery,
+        BridgeRecordTopic;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/bridge_adapter.dart';
@@ -11,9 +16,10 @@ import 'records/guide.dart';
 import 'records/reader.dart';
 import 'records/catalog.dart';
 import 'records/availability.dart';
+import 'records/assignments.dart';
+import 'business/targets.dart' show RecordTarget;
 
 part 'records/academic.dart';
-part 'records/assignments.dart';
 part 'records/life.dart';
 part 'records/selection.dart';
 
@@ -38,9 +44,17 @@ final class AssistantRecords {
   ) async {
     final epoch = store.sessionGeneration;
     final scope = store.accountScopeSnapshot;
+    final agenda = selection.kind == BridgeRecordTopic.boyaFit
+        ? store.agendaService
+        : null;
+    final generation = agenda?.accountGeneration;
     bool current() =>
         !store.isDisposed &&
         store.sessionGeneration == epoch &&
+        (agenda == null ||
+            identical(agenda, store.agendaService) &&
+                agenda.accountId == owner &&
+                agenda.accountGeneration == generation) &&
         identical(store.activeBridgeClient, client) &&
         (client is! LiveBridgeSessionClient ||
             (client as LiveBridgeSessionClient).accountId == owner);
@@ -65,7 +79,49 @@ final class AssistantRecords {
     }
     try {
       if (!await check()) return BridgeRecordState.cancelled;
-      deliver(query.card());
+      final card = query.card();
+      if (!card.unknown && selection.keys.isNotEmpty) {
+        final expires =
+            query.expires ??
+            store.currentTimestamp().add(const Duration(minutes: 4));
+        bool usable() =>
+            current() && store.currentTimestamp().isBefore(expires);
+        for (final entry in selection.keys.entries) {
+          final index = entry.key;
+          final original = card.rows[index];
+          for (final element in entry.value.entries) {
+            final op = element.key, key = element.value;
+            Future<bool> recheck(Future<bool> Function() authorized) async {
+              Future<bool> active() async =>
+                  usable() && await authorized() && usable();
+              if (!await active()) return false;
+              final fresh = selection.fresh();
+              final read = RecordRead(
+                store,
+                client,
+                fresh,
+                owner,
+                active,
+                force: true,
+              );
+              await read.execute();
+              return await active() &&
+                  !read.card().unknown &&
+                  index < read.rows.length &&
+                  read.rows[index] == original &&
+                  fresh.keys[index]?[op] == key;
+            }
+
+            (selection.actions[index] ??= {})[op] = RecordTarget(
+              op,
+              key,
+              usable,
+              recheck,
+            );
+          }
+        }
+      }
+      deliver(card);
       return query.state;
     } on Object {
       return BridgeRecordState.cancelled;

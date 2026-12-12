@@ -1,5 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show BridgeRecordState, BridgeRecordTopic;
+    show BridgeAiBusiness, BridgeRecordState, BridgeRecordTopic;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../bridge/bridge_adapter.dart';
 import '../../store/resource_keys.dart';
@@ -10,7 +10,27 @@ import 'intent.dart';
 class RecordRevoked implements Exception {}
 
 class RecordRead {
-  RecordRead(this.store, this.client, this.selection, this.owner, this.valid);
+  RecordRead(
+    this.store,
+    this.client,
+    this.selection,
+    this.owner,
+    this.valid, {
+    this.force = false,
+  });
+  final bool force;
+  DateTime? expires;
+  void action(BridgeAiBusiness op, Object key) {
+    (selection.keys[rows.length] ??= {})[op] = key;
+  }
+
+  void file(AiFileReference ref, Iterable<BridgeAiBusiness> ops) {
+    if (ref.id.isEmpty || ref.title.isEmpty) return;
+    for (final op in ops) {
+      action(op, ref);
+    }
+  }
+
   final ResourceStore store;
   final BridgeSessionClient client;
   final RecordScope selection;
@@ -66,6 +86,8 @@ class RecordRead {
   }
 
   void observe(DateTime at, Duration ttl) {
+    final end = at.add(ttl);
+    if (expires == null || end.isBefore(expires!)) expires = end;
     if (store.currentTimestamp().difference(at) > ttl) stale = true;
     coverage.add('更新于 ${at.toLocal().toString().split('.').first}');
   }
@@ -89,7 +111,9 @@ class RecordRead {
     Future<void> Function() refresh,
   ) async {
     await check();
-    if (!slot.value.hasData || slot.isStale(store.currentTimestamp())) {
+    if (force ||
+        !slot.value.hasData ||
+        slot.isStale(store.currentTimestamp())) {
       await refresh();
     } else {
       coverage.add('本机会话资料');
@@ -122,10 +146,12 @@ class RecordRead {
 
   Future<T?> core<T>(CoreSlotId id, ResourceSlot<T> target) => slot(
     target,
-    () => store.refreshCoreSlot(id, userInitiated: false, forceRefresh: false),
+    () => store.refreshCoreSlot(id, userInitiated: false, forceRefresh: force),
   );
-  Future<T?> dynamicRead<T>(DynamicResourceKey key) =>
-      slot(store.dynamicSlot<T>(key), () => store.refreshDynamicSlot<T>(key));
+  Future<T?> dynamicRead<T>(DynamicResourceKey key) => slot(
+    store.dynamicSlot<T>(key),
+    () => store.refreshDynamicSlot<T>(key, forceRefresh: force),
+  );
   Future<FeatureResult?> feature(DynamicResourceKey key) =>
       dynamicRead<FeatureResult>(key);
 

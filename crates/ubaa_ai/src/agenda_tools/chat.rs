@@ -7,7 +7,7 @@ use std::sync::Arc;
 use ubaa_core::facade::{AgendaItem, AgendaTime};
 use uuid::Uuid;
 
-use super::input::{Action, Proposal, Source};
+use super::input::{Action, Missing, Proposal, Source};
 
 /// 由宿主区分输入来源。不能把附件、引用、通知、历史或模型拼接文本标为 User。
 pub enum ChatInput<'a> {
@@ -35,6 +35,33 @@ pub struct AgendaBinding<'a> {
     pub alias: &'a str,
     pub service: &'a str,
     pub assistant: &'a Assistant,
+}
+
+struct Prior {
+    pending: Option<Proposal>,
+    material: Option<String>,
+    series: Option<Arc<AgendaItem>>,
+}
+
+impl Prior {
+    fn facts(&self, proposal: &mut Proposal, text: &str) -> Result<Option<&str>, ToolError> {
+        if proposal.source != Source::PreviousNotice {
+            return Ok(None);
+        }
+        if proposal.operation != Action::Create {
+            return Err(ToolError::Clarify);
+        }
+        if self.material.is_none() {
+            // 没有上条材料时，只能独立核对当前输入中已经提议的完整事实。
+            proposal.use_inline_notice(text)?;
+        }
+        Ok(self.material.as_deref())
+    }
+}
+
+enum Resolution {
+    Ready(Vec<Change>),
+    NeedScope(Arc<AgendaItem>),
 }
 
 pub struct AgendaChat {
@@ -129,8 +156,29 @@ impl AgendaChat {
             state.active = None;
             state.created.clear();
             state.pending = None;
+            state.pending_series = None;
             state.material = None;
         }
+    }
+
+    fn take_context(&self, turn: Uuid, input: &ChatInput<'_>) -> Result<Prior, ToolError> {
+        let mut state = self
+            .session
+            .state
+            .lock()
+            .map_err(|_| ToolError::Cancelled)?;
+        if state.active != Some(turn) {
+            return Err(ToolError::Cancelled);
+        }
+        let prior = Prior {
+            pending: state.pending.take(),
+            material: state.material.take(),
+            series: state.pending_series.take(),
+        };
+        if let ChatInput::Material(text) = input {
+            state.material = Some((*text).to_owned());
+        }
+        Ok(prior)
     }
 
     /// 每条消息只调用一次，编号由宿主递增，重复投递须沿用原编号。
@@ -155,9 +203,9 @@ impl AgendaChat {
             self.session.begin(None)?;
             return Err(ToolError::Cancelled);
         }
-        let (turn, previous) = self.session.begin(Some(number))?;
+        let (turn, mut previous) = self.session.begin(Some(number))?;
         self.session.check_turn(turn)?;
-        let (pending, material) = self.take_context(turn, &input)?;
+        let prior = self.take_context(turn, &input)?;
         let (text, mut proposal) = match input {
             ChatInput::Notice(notice) => {
                 return self.notice(turn, binding.assistant, notice, now).await;
@@ -185,20 +233,10 @@ impl AgendaChat {
         if let Some(recording) = &mut recording {
             recording.calls = 2;
         }
-        let context = context(&previous, pending.as_ref(), material.is_some())?;
-        let facts = if proposal.source == Source::PreviousNotice {
-            if proposal.operation != Action::Create {
-                return Err(ToolError::Clarify);
-            }
-            if material.is_none() {
-                // 没有上条材料时，只能独立核对当前输入中已经提议的完整事实。
-                proposal.use_inline_notice(text)?;
-            }
-            material.as_deref()
-        } else {
-            None
-        };
-        let intent = binding
+        let pending = prior.pending.as_ref();
+        let context = context(&previous, pending, prior.material.is_some())?;
+        let facts = prior.facts(&mut proposal, text)?;
+        let mut intent = binding
             .assistant
             .verify_agenda(text, AgendaTime::new(now.datetime), &context, facts)
             .await?;
@@ -208,43 +246,41 @@ impl AgendaChat {
         }
         if intent.operation == Action::None {
             if proposal.operation == Action::None {
-                let mut state = self
-                    .session
-                    .state
-                    .lock()
-                    .map_err(|_| ToolError::Cancelled)?;
-                if state.active != Some(turn) {
-                    return Err(ToolError::Cancelled);
-                }
-                state.material = Some(text.to_owned());
+                self.keep_material(turn, text)?;
             }
             return Err(ToolError::NotRequested);
         }
-        if !proposal.agrees(&intent, previous.len())
-            || !intent.grounded(facts.unwrap_or(text), pending.as_ref())
-        {
+        proposal.reconcile_receipts(&mut intent, text, pending, &mut previous)?;
+        if !proposal.checked_against(&intent, previous.len(), facts.unwrap_or(text), pending) {
             return Err(ToolError::Clarify);
         }
-        if intent.missing.is_some() {
-            return self.ask(turn, intent, previous, recording.as_ref());
+        if intent.operation == Action::Create
+            && intent.missing.is_none()
+            && intent.repeat.is_none()
+            && (super::recurrence::has_repeat_request(facts.unwrap_or(text))
+                || (intent.source == Source::Continuation
+                    && pending.is_some_and(|p| p.missing == Some(Missing::Recurrence))))
+        {
+            intent.missing = Some(Missing::Recurrence);
         }
-        if intent.recent {
-            for item in &previous {
-                proposal.check_target(&item.content)?;
-            }
-        }
-        let changes = self.changes(turn, &previous, &intent).await?;
-        let mut tool =
-            AgendaTool::issue(self.session.clone(), turn, permission, changes, &previous)?;
-        tool.recording = recording;
-        tool.execute_selected().await
+        let bound = if intent.source == Source::Continuation {
+            prior.series
+        } else {
+            None
+        };
+        self.execute_verified(
+            turn,
+            permission,
+            (&proposal, intent),
+            previous,
+            bound,
+            recording,
+        )
+        .await
     }
 
-    fn take_context(
-        &self,
-        turn: Uuid,
-        input: &ChatInput<'_>,
-    ) -> Result<(Option<Proposal>, Option<String>), ToolError> {
+    // 两次判断均为无操作时，只保留本轮用户材料，不发布收据或未决的写入指令。
+    fn keep_material(&self, turn: Uuid, text: &str) -> Result<(), ToolError> {
         let mut state = self
             .session
             .state
@@ -253,11 +289,45 @@ impl AgendaChat {
         if state.active != Some(turn) {
             return Err(ToolError::Cancelled);
         }
-        let prior = (state.pending.take(), state.material.take());
-        if let ChatInput::Material(text) = input {
-            state.material = Some((*text).to_owned());
+        state.material = Some(text.to_owned());
+        Ok(())
+    }
+
+    async fn execute_verified(
+        &self,
+        turn: Uuid,
+        permission: Permission,
+        (proposal, mut intent): (&Proposal, Proposal),
+        previous: Vec<Arc<AgendaItem>>,
+        bound: Option<Arc<AgendaItem>>,
+        recording: Option<super::record::Recording>,
+    ) -> Result<Report, ToolError> {
+        if intent.missing.is_some()
+            && (intent.missing != Some(Missing::Scope)
+                || intent.operation == Action::Create
+                || intent.batch)
+        {
+            return self.ask(turn, intent, previous, recording.as_ref(), bound);
         }
-        Ok(prior)
+        if intent.recent {
+            for item in &previous {
+                proposal.check_target(&item.content)?;
+            }
+        }
+        let changes = match self
+            .changes(turn, &previous, &intent, bound.as_deref())
+            .await?
+        {
+            Resolution::Ready(changes) => changes,
+            Resolution::NeedScope(item) => {
+                intent.missing = Some(Missing::Scope);
+                return self.ask(turn, intent, previous, recording.as_ref(), Some(item));
+            }
+        };
+        let mut tool =
+            AgendaTool::issue(self.session.clone(), turn, permission, changes, &previous)?;
+        tool.recording = recording;
+        tool.execute_selected().await
     }
 
     async fn notice(
@@ -272,8 +342,8 @@ impl AgendaChat {
             .as_ref()
             .map(|dest| dest.begin(notice))
             .transpose()?;
-        let content = assistant
-            .draft(notice, now)
+        let change = assistant
+            .draft_change(notice, now)
             .await
             .map_err(ToolError::Extraction)?;
         self.session.check_turn(turn)?;
@@ -281,7 +351,7 @@ impl AgendaChat {
             self.session.clone(),
             turn,
             Permission::ConfirmEach,
-            vec![Change::Create(content)],
+            vec![change],
             &[],
         )?;
         tool.recording = recording;
@@ -292,9 +362,15 @@ impl AgendaChat {
         turn: Uuid,
         previous: &[Arc<AgendaItem>],
         intent: &Proposal,
-    ) -> Result<Vec<Change>, ToolError> {
+        bound: Option<&AgendaItem>,
+    ) -> Result<Resolution, ToolError> {
         if intent.operation == Action::Create {
-            return Ok(vec![Change::Create(intent.create()?)]);
+            let content = intent.create()?;
+            let change = match &intent.repeat {
+                Some(repeat) => repeat.create(content)?,
+                None => Change::Create(content),
+            };
+            return Ok(Resolution::Ready(vec![change]));
         }
         let targets = if intent.batch {
             if !intent.recent || previous.is_empty() || intent.title.is_some() {
@@ -310,7 +386,27 @@ impl AgendaChat {
                 [item] => Some(item.as_ref()),
                 _ => None,
             };
-            vec![self.resolve(turn, sole, intent).await?]
+            let target = self.resolve(turn, sole, intent).await?;
+            if bound.is_some_and(|expected| !target.matches_receipt(expected)) {
+                return Err(ToolError::Clarify);
+            }
+            if target.item().rrule.is_some() {
+                if intent.missing == Some(Missing::Scope)
+                    || intent.scope.is_none()
+                    || (intent.date.is_none()
+                        && intent.scope != Some(super::recurrence::Scope::All))
+                {
+                    return Ok(Resolution::NeedScope(target.item));
+                }
+                return Ok(Resolution::Ready(vec![intent.series_change(target)?]));
+            }
+            if intent.missing.is_some()
+                || intent.scope.is_some()
+                || (intent.recent && intent.date.is_some())
+            {
+                return Err(ToolError::Clarify);
+            }
+            vec![target]
         };
         targets
             .into_iter()
@@ -323,7 +419,8 @@ impl AgendaChat {
                     Ok(Change::Edit(target, updated))
                 }
             })
-            .collect()
+            .collect::<Result<Vec<_>, _>>()
+            .map(Resolution::Ready)
     }
 
     async fn study(
@@ -371,6 +468,7 @@ impl AgendaChat {
         intent: Proposal,
         previous: Vec<Arc<AgendaItem>>,
         recording: Option<&super::record::Recording>,
+        pending_series: Option<Arc<AgendaItem>>,
     ) -> Result<Report, ToolError> {
         let missing = intent.missing.ok_or(ToolError::Clarify)?;
         self.session.current(|| {
@@ -391,6 +489,7 @@ impl AgendaChat {
                 state.created = previous;
             }
             state.pending = Some(intent);
+            state.pending_series = pending_series;
             Ok(())
         })??;
         Err(ToolError::Clarify)
@@ -414,15 +513,15 @@ impl AgendaChat {
         })?
     }
 
-    /// 只记录宿主实际展示的未执行说明。已有收据或待补字段的轮次已自行记账。
+    /// 只记录本机追问或业务状态摘要。已有日程收据或待补字段的轮次已自行记账。
     /// # Errors
     /// 账号、授权版本或轮次已失效，或本轮已有记录。
-    pub fn record_question(
+    pub fn record_reply(
         &self,
         gate: &super::Actions,
         number: u64,
         prompt: &str,
-        question: &str,
+        reply: &str,
     ) -> Result<(), ToolError> {
         self.session.current(|| {
             let mut state = self
@@ -447,7 +546,7 @@ impl AgendaChat {
                     2
                 };
                 recording
-                    .append_message(question)
+                    .append_message(reply)
                     .map_err(|_| ToolError::History)?;
             }
             state.active = None;
@@ -472,6 +571,15 @@ impl AgendaChat {
         intent: &Proposal,
     ) -> Result<Target, ToolError> {
         if intent.recent {
+            if let Some(receipt) = previous.filter(|a| a.rrule.is_some()) {
+                let mut target = self.session.load_target(receipt.id).await?;
+                self.session.check_turn(turn)?;
+                if !target.matches_receipt(receipt) {
+                    return Err(ToolError::Clarify);
+                }
+                target.implicit = true;
+                return Ok(target);
+            }
             return self.session.just_created(turn, previous).await;
         }
         let (date, title) = intent.named()?;
@@ -480,13 +588,14 @@ impl AgendaChat {
         let [id] = ids.as_slice() else {
             return Err(ToolError::Clarify);
         };
-        let target = self.session.target(*id).await?;
-        if target
-            .item()
-            .content
-            .anchor()
-            .map(|t| t.datetime.date_naive())
-            != Some(date)
+        let target = self.session.load_target(*id).await?;
+        if target.item().rrule.is_none()
+            && target
+                .item()
+                .content
+                .anchor()
+                .map(|t| t.datetime.date_naive())
+                != Some(date)
         {
             return Err(ToolError::Clarify);
         }

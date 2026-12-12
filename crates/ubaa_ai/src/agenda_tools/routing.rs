@@ -2,7 +2,10 @@
 use super::{Proposal, input::RULES};
 use crate::{AiError, Assistant, History, SchoolAction};
 use rig_agent::AgentBuilder;
-use rig_agent::agent::{AgentHook, HookContext, ModelTurnAction, ModelTurnFinished};
+use rig_agent::agent::{
+    AgentHook, HookContext, InvalidToolCallAction, InvalidToolCallContext, ModelTurnAction,
+    ModelTurnFinished,
+};
 use rig_core::tool::{Tool, ToolContext, ToolExecutionError};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -23,6 +26,8 @@ pub enum Task {
     /// 用户本人明确要求办理的一笔学校业务，不能由推荐或查询发起。
     Business {
         operation: SchoolAction,
+        /// 只在本人明确要求办理全体时逐字摘取表示全体的量词，否则留空。
+        all_evidence: Option<String>,
     },
     /// 课表、考试、作业、个人日程、复习计划或空教室查询尚未获准。
     Campus,
@@ -213,6 +218,18 @@ impl Tool for Actions {
     }
 }
 impl AgentHook for Actions {
+    fn on_invalid_tool_call(
+        &self,
+        ctx: &HookContext,
+        event: &InvalidToolCallContext,
+    ) -> impl Future<Output = Option<InvalidToolCallAction>> {
+        // 接续请求不再列出此工具。模型仍提议时保持澄清，不接受任何操作参数。
+        ready((ctx.turn() > 1 && event.tool_name == Self::NAME).then(|| {
+            let _ = self.task.set(Task::Clarify);
+            InvalidToolCallAction::stop("本轮交由宿主核对")
+        }))
+    }
+
     fn on_model_turn_finished(
         &self,
         _: &HookContext,

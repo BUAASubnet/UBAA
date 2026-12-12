@@ -1,3 +1,4 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeAiBusiness;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 typedef TargetField = AiBusinessField;
@@ -103,4 +104,42 @@ List<LibbookDaySchedulePresentation> bookingDays(
             days.where((v) => v.day == d.day).length == 1,
       )
       .toList();
+}
+
+// 清单可能只定位到馆或场地。未选择的楼层、日期、座位和时段仍走正常办理流程。
+typedef LibraryPath = ({
+  String library,
+  String? floor,
+  String? area,
+  String day,
+  ConnectionMode route,
+});
+typedef VenuePath = ({
+  int site,
+  String? day,
+  int? space,
+  int? time,
+  int? group,
+  ConnectionMode route,
+});
+VenuePath venuePath(
+  int site,
+  ConnectionMode route, [
+  CgyyReserveAction? slot,
+]) => (
+  site: site,
+  day: slot?.reservationDate,
+  space: slot?.spaceId,
+  time: slot?.timeId,
+  group: slot?.venueSpaceGroupId,
+  route: route,
+);
+
+/// 上一轮卡片只保留可复查的身份。真正的动作和参数须从当前业务列表取得。
+class RecordTarget {
+  const RecordTarget(this.operation, this.key, this.current, this.recheck);
+  final BridgeAiBusiness operation;
+  final Object key;
+  final bool Function() current;
+  final Future<bool> Function(Future<bool> Function() authorized) recheck;
 }

@@ -201,6 +201,17 @@ class CgyyReserveAction extends FeatureAction {
   final int? venueSpaceGroupId;
   final int timeOrdinal;
 
+  /// 与页面选择规则共用：北京只可再选相邻一段，杭州允许同一房间的不连续时段。
+  static const hangzhouLimit = 48;
+  bool canAppendTo(List<CgyyReserveAction> selected, {required bool hangzhou}) {
+    if (selected.isEmpty) return true;
+    if (!selected.every(sameReservationTarget)) return false;
+    return hangzhou
+        ? selected.length < hangzhouLimit
+        : selected.length == 1 &&
+              (selected.single.timeOrdinal - timeOrdinal).abs() == 1;
+  }
+
   /// 两个时段必须属于同一站点、日期、空间及空间组。
   bool sameReservationTarget(CgyyReserveAction other) =>
       venueSiteId == other.venueSiteId &&

@@ -197,6 +197,40 @@ void _businessCases() {
       expect(targets, expected);
     });
   }
+  for (final id in ['合成1', '过期编号']) {
+    testWidgets('上一轮回收站条目只允许重核后的原编号：$id', (tester) async {
+      final service = _FileProposal(AiFileKind.bhpanDeleteForever)
+        ..full = true
+        ..criteria = AiBusinessCriteria(
+          reference: (parent: '', id: id, title: '实验报告'),
+        );
+      final targets = <String?>[];
+      await _propose(
+        tester,
+        service,
+        AiFileAccess(
+          isCurrent: () => true,
+          files: ShellFileInputs(
+            bhpanService: _Trash([
+              ['其它', '实验报告'],
+            ]),
+          ),
+          write: (m) async {
+            targets.add(m.target);
+            return const ActionResult(
+              operation: WriteOperation.bhpan,
+              success: true,
+              message: '',
+              bhpanReceipt: BhpanReceipt(),
+            );
+          },
+        ),
+        prompt: '永久删除第二项',
+      );
+      expect(targets, id == '合成1' ? ['合成1'] : isEmpty);
+      expect(find.text('其它'), findsNothing);
+    });
+  }
   testWidgets('作业课程名不能替代作业标题，也不应触发选文件', (tester) async {
     final service = _FileProposal(AiFileKind.spocSubmit)
       ..full = true

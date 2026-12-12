@@ -26,6 +26,19 @@ class _Picker implements BhpanFilePicker {
 class _Download implements SpocFilesService {
   final waiting = Completer<SpocRead<SpocDownloadReceipt>>();
   bool started = false;
+  final downloads = <String>[];
+  @override
+  Future<SpocRead<SpocDownloadReceipt>> downloadAssignmentFile(
+    SpocSubmittedFile file,
+    String destPath,
+  ) async {
+    downloads.add(file.fileId);
+    return (
+      route: ConnectionMode.direct,
+      data: SpocDownloadReceipt(file.fileName!, 42),
+    );
+  }
+
   @override
   Future<SpocRead<List<SpocCourse>>> courses() =>
       const DemoClassroomService().courses();
@@ -130,6 +143,12 @@ FeatureResult _task({required bool detail}) => FeatureResult.success(
         status: AssignmentSubmissionStatus.unsubmitted,
         statusText: '未提交',
         isDetail: detail,
+        attachment: detail
+            ? const SpocAttachment(fileId: '任务', fileName: '题目.pdf')
+            : null,
+        submittedFile: detail
+            ? const SpocSubmittedFile(fileId: '答案', fileName: '答卷.pdf')
+            : null,
       ),
       actions: [
         if (detail)
@@ -144,6 +163,38 @@ FeatureResult _task({required bool detail}) => FeatureResult.success(
 );
 
 void main() {
+  for (final (label, file, id) in [
+    ('下载作业附件', '题目.pdf', '任务'),
+    ('下载我的作业提交文件', '答卷.pdf', '答案'),
+  ]) {
+    testWidgets('真实宿主接线 $label 只下载选中的文件，交付后释放', (tester) async {
+      await tester.runAsync(() async {
+        final download = _Download();
+        final saver = _Saver();
+        final client = FakeBridgeSessionClient(spocFiles: download)
+          ..savedSession = true;
+        client.remoteCoreData[CoreSlotId.spocAssignments] = _task(
+          detail: false,
+        );
+        client.remoteDynamicData[const SpocDetailKey('assignment')] = _task(
+          detail: true,
+        );
+        await _mount(tester, client, saver: saver, picker: _Picker());
+        await _tap(tester, find.text(label));
+        await _tap(tester, find.textContaining(file));
+        await _tap(tester, find.text('下载'));
+        await pumpRecoveryUntil(
+          tester,
+          () =>
+              saver.delivered &&
+              saver.discarded &&
+              find.text('作业文件已保存。').evaluate().isNotEmpty,
+        );
+        expect(download.downloads, [id]);
+        expect(client.writeOperations, isEmpty);
+      });
+    });
+  }
   testWidgets('从正式助手临时模式选作业，确认后重新读取并接收宿主回执', (tester) async {
     await tester.runAsync(() async {
       final client = FakeBridgeSessionClient()..savedSession = true;

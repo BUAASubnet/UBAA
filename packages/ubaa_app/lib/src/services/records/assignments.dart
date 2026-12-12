@@ -1,6 +1,11 @@
-part of '../assistant_records.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeAiBusiness;
+import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../store/resource_keys.dart';
+import '../business/targets.dart' show businessLabel;
+import 'intent.dart';
+import 'reader.dart';
 
-extension _Assignments on RecordRead {
+extension RecordAssignments on RecordRead {
   Future<void> assignment() async {
     final spoc = topic == AiReadTopic.spoc;
     final list = spoc
@@ -46,12 +51,22 @@ extension _Assignments on RecordRead {
         final identityKey = identity(d);
         if (identityKey != null) {
           selection.links[rows.length] = RecordScope(kind, target: identityKey);
+          if (spoc) _assignmentTarget(identityKey);
         }
         add(d.title, d.subtitle ?? '未标明课程');
       }
       return;
     }
     await _detail(hits.single);
+  }
+
+  void _assignmentTarget(AiFileReference ref) {
+    if (ref.parent.isEmpty) return;
+    file(ref, [
+      BridgeAiBusiness.spocSubmit,
+      BridgeAiBusiness.spocAttachmentDownload,
+      BridgeAiBusiness.spocSubmissionDownload,
+    ]);
   }
 
   Future<void> _detail(FeatureDetail chosen) async {
@@ -93,9 +108,14 @@ extension _Assignments on RecordRead {
         data.assignmentId == q.assignmentId &&
         summary is SpocAssignmentPresentation &&
         data.courseId == summary.courseId) {
+      _assignmentTarget((
+        parent: data.courseId,
+        id: data.assignmentId,
+        title: item.title,
+      ));
       add(
         item.title,
-        _join([
+        businessLabel([
           data.statusText,
           if (data.dueTime != null) '截止 ${data.dueTime}',
           if (data.score != null) '分值 ${data.score}',
@@ -114,7 +134,7 @@ extension _Assignments on RecordRead {
         data.assignmentId == q.assignmentId) {
       add(
         item.title,
-        _join([
+        businessLabel([
           data.statusText,
           if (data.dueTime != null) '截止 ${data.dueTime}',
           '得分 ${data.myScore ?? "未提供"} / ${data.maxScore ?? "未提供"}',

@@ -71,6 +71,17 @@ void handoffTests() {
         actions: [target],
       ),
     ]);
+    await run(
+      BridgeAiBusiness.ygdk,
+      AiBusinessInteraction(
+        choose: first,
+        confirm: confirm,
+        sport: (_) async => null,
+      ),
+    );
+    expect(writes.sent, isEmpty);
+    expect(phases, [AiPhase.interaction, AiPhase.cancelled]);
+    phases.clear();
     var revoke = true;
     final ui = AiBusinessInteraction(
       choose: first,
@@ -340,7 +351,7 @@ void handoffTests() {
         venue: (form) async {
           if (changed) client.remoteDynamicData[slots] = businessPage([]);
           return CgyySubmitInput(
-            actions: [form.action],
+            actions: form.actions,
             phone: '合成',
             theme: '主题',
             purposeType: 1,
@@ -354,7 +365,7 @@ void handoffTests() {
         hangzhou: (form) async {
           if (changed) client.remoteDynamicData[slots] = businessPage([]);
           return HangzhouCgyySubmitInput(
-            actions: [form.action],
+            actions: form.actions,
             phone: '合成',
             challengeId: '合成',
             sliderOffsetX: 1,

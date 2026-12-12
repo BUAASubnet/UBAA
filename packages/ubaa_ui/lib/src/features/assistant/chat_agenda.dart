@@ -95,6 +95,7 @@ Future<bool> confirmAgenda(
   AgendaContent? after, {
   List<AgendaEntry> conflicts = const [],
   bool incomplete = false,
+  String? series,
 }) async {
   final item = after ?? before!;
   final action = before == null
@@ -115,6 +116,10 @@ Future<bool> confirmAgenda(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (series != null) ...[
+                    Text('重复事项：$series'),
+                    const SizedBox(height: 12),
+                  ],
                   if (before != null) ...[
                     if (after != null) const Text('修改前'),
                     Text(_summary(before)),
@@ -133,10 +138,22 @@ Future<bool> confirmAgenda(
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     for (final entry in conflicts)
-                      Text('${agendaTitle(entry)} · ${agendaWhen(entry)}'),
+                      Text(
+                        [
+                          if (series != null && agendaStart(entry) != null)
+                            agendaDate(agendaStart(entry)!),
+                          agendaTitle(entry),
+                          agendaWhen(entry),
+                        ].join(' · '),
+                      ),
                     const SizedBox(height: 12),
                   ],
-                  if (incomplete) const Text('部分日程或学校缓存不可用，可能还有其他冲突。'),
+                  if (incomplete)
+                    Text(
+                      series == null
+                          ? '部分日程或学校缓存不可用，可能还有其他冲突。'
+                          : '已预查重复时段（最多 366 天）。部分日期或学校数据可能未覆盖，请核对是否还有其他冲突。',
+                    ),
                   if (conflicts.isNotEmpty || incomplete)
                     const Text('可以拒绝后重新安排，或保留当前时间。'),
                   const Text('时间为北京时间。操作会改变本机日程，开启同步后也会同步到云盘。'),

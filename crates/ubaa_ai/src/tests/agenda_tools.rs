@@ -83,6 +83,7 @@ impl AgendaHost for Mock {
             let title = match change {
                 Change::Create(content) | Change::Edit(_, content) => &content.title,
                 Change::Delete(target) => &target.item().content.title,
+                Change::Series(_) => panic!("不应办理系列"),
             };
             self.prompts.lock().unwrap().push(title.clone());
             tokio::task::yield_now().await;
@@ -105,6 +106,7 @@ impl AgendaHost for Mock {
                         items.get_mut(&id).unwrap().content = content.clone();
                         id
                     }
+                    Change::Series(_) => panic!("不应办理系列"),
                     Change::Delete(target) => {
                         let id = target.item().id;
                         items.remove(&id).unwrap();

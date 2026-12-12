@@ -1,8 +1,10 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeRecordTopic;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BridgeAiBusiness, BridgeRecordTopic;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../store/resource_keys.dart';
 import '../../store/resource_store.dart';
+import '../assistant_schedule.dart' show scheduleExpired;
 import '../business/targets.dart';
 import 'reader.dart';
 import 'intent.dart';
@@ -26,6 +28,14 @@ extension RecordAvailability on RecordRead {
         continue;
       }
       if (selection.extra.isEmpty) {
+        if (library.id.isNotEmpty && data.resolvedRoute != null)
+          action(BridgeAiBusiness.seatReserve, (
+            library: library.id,
+            floor: null,
+            area: null,
+            day: date,
+            route: data.resolvedRoute!,
+          ));
         add(
           library.name,
           '空闲 ${library.freeNum} / ${library.totalNum}',
@@ -61,6 +71,14 @@ extension RecordAvailability on RecordRead {
             continue;
           }
           if (matches([library.name, floor?.name, a.name, a.areaName])) {
+            if (a.id.isNotEmpty && data.resolvedRoute != null)
+              action(BridgeAiBusiness.seatReserve, (
+                library: library.id,
+                floor: floor?.id,
+                area: a.id,
+                day: date,
+                route: data.resolvedRoute!,
+              ));
             add(
               businessLabel([a.name, a.areaName]),
               '空闲 ${a.freeNum} / ${a.totalNum}',
@@ -74,6 +92,9 @@ extension RecordAvailability on RecordRead {
 
   Future<void> venues() async {
     final hz = kind == BridgeRecordTopic.hangzhouVenues;
+    final op = hz
+        ? BridgeAiBusiness.hangzhouReserve
+        : BridgeAiBusiness.venueReserve;
     final data = await feature(CgyySitesKey(hangzhou: hz));
     if (data == null) return;
     final day = selection.day;
@@ -90,6 +111,8 @@ extension RecordAvailability on RecordRead {
           selection.period == null &&
           selection.extra.isEmpty &&
           selection.filter.isEmpty) {
+        if (site.id > 0 && data.resolvedRoute != null)
+          action(op, venuePath(site.id, data.resolvedRoute!));
         add(
           site.siteName,
           businessLabel([site.venueName, site.openStartDate, site.openEndDate]),
@@ -119,6 +142,8 @@ extension RecordAvailability on RecordRead {
       for (final slot in venueSlots(details, site, date)) {
         if (matches([slot.label]) &&
             selection.when(date: date, start: slot.start, end: slot.end)) {
+          if (data.resolvedRoute != null)
+            action(op, venuePath(site.id, data.resolvedRoute!, slot.action));
           add(site.siteName, slot.label);
         }
       }
@@ -132,6 +157,7 @@ extension RecordAvailability on RecordRead {
     }
     final fit = kind == BridgeRecordTopic.boyaFit;
     final courses = <int, BykcCoursePresentation>{};
+    final allowed = <int>{};
     ConnectionMode? route;
     if (selection.target != null) {
       await _courseInfo();
@@ -167,6 +193,8 @@ extension RecordAvailability on RecordRead {
           continue;
         }
         if (fit && action == null) continue;
+        if (courses.containsKey(c.id)) partial = true;
+        if (action != null) allowed.add(c.id);
         courses[c.id] = c;
       }
     }
@@ -179,6 +207,8 @@ extension RecordAvailability on RecordRead {
       ..sort((a, b) => seats(b).compareTo(seats(a)));
     for (final c in sorted) {
       if (c.id > 0) {
+        if (allowed.contains(c.id))
+          action(BridgeAiBusiness.bykcSelect, (c.id, route, null));
         selection.links[rows.length] = RecordScope(
           kind,
           target: (parent: '', id: '${c.id}', title: c.courseName),
@@ -251,6 +281,8 @@ extension RecordAvailability on RecordRead {
       courses.clear();
       return;
     }
+    if (agenda.accountId != owner) throw RecordRevoked();
+    final generation = agenda.accountGeneration;
     final start = intervals.values
         .map((i) => i.start)
         .reduce((a, b) => a.isBefore(b) ? a : b);
@@ -271,7 +303,12 @@ extension RecordAvailability on RecordRead {
         ygdkTermDone: false,
       ),
     );
-    if (!identical(store.agendaService, agenda)) throw RecordRevoked();
+    if (!identical(store.agendaService, agenda) ||
+        agenda.accountId != owner ||
+        generation != agenda.accountGeneration ||
+        term != store.currentAgendaTerm) {
+      throw RecordRevoked();
+    }
     final relevant = data.sources.where(
       (s) => const {
         AgendaFeature.schedule,
@@ -289,6 +326,7 @@ extension RecordAvailability on RecordRead {
               s.unprojectableCount > 0 ||
               s.observations.any(
                 (o) =>
+                    scheduleExpired(o) ||
                     !o.lastAttemptSucceeded ||
                     o.completeness == AgendaCompleteness.partial,
               ),

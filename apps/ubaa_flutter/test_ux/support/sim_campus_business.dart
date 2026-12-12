@@ -59,13 +59,28 @@ extension SchoolBusinessRoutes on CampusResources {
           ],
         });
       case '/sscv/queryStudentSemesterCourseByPage':
+        school.catalogReads++;
         final page = form['pageNumber'];
+        // 排在目标之前的一门不符合主题，另一门同主题但已满。均沿用同一目录协议。
+        final options = [
+          if (school.compareElectives) ...[
+            {...info, 'id': 40, 'courseName': '音乐与建筑', 'selected': false},
+            {
+              ...info,
+              'id': 41,
+              'courseName': '图论与通信',
+              'courseCurrentCount': 10,
+              'selected': false,
+            },
+          ],
+          info,
+        ];
         return ok({
-          'totalElements': 1,
+          'totalElements': options.length,
           'totalPages': 1,
           'number': page,
           'size': form['pageSize'],
-          'content': [if (page == 1) info],
+          'content': page == 1 ? options : [],
         });
       case '/sscv/queryCourseById' when form['id'] == 42:
         return ok(info);
@@ -108,6 +123,8 @@ extension SchoolBusinessRoutes on CampusResources {
       case ('GET', '/meta-local/opac/cas/rosetta'):
         return SimHttpReply.text('已登录', contentType: 'text/html');
       case ('GET', '$base/loans'):
+        school.loanReads++;
+        if (data.containsKey('renewals')) school.postRenewReads++;
         return SimHttpReply.text(
           jsonEncode({
             'code': 0,

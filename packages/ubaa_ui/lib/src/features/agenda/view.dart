@@ -92,12 +92,7 @@ class AgendaView extends StatefulWidget {
   final ConnectionMode route;
   final String term;
   final ValueChanged<FeatureReadNavigation> onOpenSchool;
-  final Future<String?> Function(
-    AgendaExportResult result,
-    String name,
-    bool Function() isCurrent,
-  )?
-  onSaveFile;
+  final AgendaSaveFile? onSaveFile;
   final VoidCallback? onChanged;
   final YgdkReminderSettings? reminder;
   final AgendaDisplayOptions display;

@@ -123,8 +123,7 @@ final class AgendaAccess {
   final void Function()? onChanged;
   final AgendaSyncPrepare? prepareSync;
   final Future<void> Function()? ensureSchedule;
-  final Future<String?> Function(AgendaExportResult, String, bool Function())?
-  saveFile;
+  final AgendaSaveFile? saveFile;
 }
 
 final _weeksBracketPattern = RegExp(r'^(.*?)(?:\[([^\]]+)\])?$');

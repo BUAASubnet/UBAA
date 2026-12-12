@@ -25,7 +25,7 @@ void main() {
         term: '',
         saveFile: (value, name, current) async {
           saved = current();
-          return '日历文件已保存';
+          return AgendaFileResult.saved;
         },
       ),
     );
@@ -43,7 +43,7 @@ void main() {
     final backend = MemoryAgenda();
     final service = await opened(backend);
     var calls = 0, denied = false;
-    Future<String?> save(
+    Future<AgendaFileResult> save(
       AgendaExportResult value,
       String name,
       bool Function() current,
@@ -53,7 +53,7 @@ void main() {
       expect(value.exportedCount, 1);
       calls++;
       if (denied) throw StateError('合成权限拒绝');
-      return '已取消保存';
+      return AgendaFileResult.cancelled;
     }
 
     await tester.pumpWidget(app(service, saveFile: save));
@@ -62,7 +62,7 @@ void main() {
     expect(calls, 1);
     expect(backend.exportedCompleted, isTrue);
     expect(backend.lastQuery?.route, ConnectionMode.direct);
-    expect(find.textContaining('已取消保存'), findsOneWidget);
+    expect(find.text('已取消保存'), findsOneWidget);
     denied = true;
     await chooseExport(tester);
     expect(calls, 2);
@@ -88,13 +88,13 @@ void main() {
     final backend = MemoryAgenda()..exportGate = Completer();
     final service = await opened(backend);
     var calls = 0;
-    Future<String?> save(
+    Future<AgendaFileResult> save(
       AgendaExportResult value,
       String name,
       bool Function() current,
     ) async {
       calls++;
-      return '日历文件已保存';
+      return AgendaFileResult.saved;
     }
 
     await tester.pumpWidget(app(service, saveFile: save));

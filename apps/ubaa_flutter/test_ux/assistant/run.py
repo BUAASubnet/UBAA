@@ -69,10 +69,19 @@ def run(env, live, folder, focus=None):
                    TMPDIR=str(folder), NO_PROXY='127.0.0.1,localhost')
         if live or focus:
             env['UBAA_SCENARIO_METRICS'] = str(folder)
+        # 仅离线全量和本机显式的业务验证运行此组，避免扩大真实模型默认调用范围。
+        entries = [] if focus == 'business' else ['originals.dart', 'variants.dart']
+        if focus == 'business' or (not focus and not live):
+            entries.append('business.dart')
+            if not live:
+                entries.append('privacy.dart')
+            env['UBAA_BUSINESS_METRICS'] = str(folder)
         sdk = os.environ.get('UBAA_FLUTTER_HOME')
         flutter = str(Path(sdk) / 'bin/flutter') if sdk else 'flutter'
         cmd = [flutter, 'test', '--no-pub', '--dart-define=UBAA_UX_SIM=true', '-r', 'expanded', '--concurrency=1',
-               'test_ux/assistant/originals.dart', 'test_ux/assistant/variants.dart']
+               *(f'test_ux/assistant/{name}' for name in entries)]
+        if live and focus == 'business':
+            cmd.insert(3, '--dart-define=UBAA_BUSINESS_LIVE=true')
         if focus:
             cmd.insert(3, f'--dart-define=UBAA_SCENARIO_FOCUS={focus}')
         if sys.platform == 'darwin':
@@ -97,7 +106,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--live', action='store_true')
     mode.add_argument('--offline-ux', action='store_true')
-    parser.add_argument('--focus', choices=['agenda', 'study', 'memory'], help='仅本机定位一个场景组，默认完整执行')
+    parser.add_argument('--focus', choices=['agenda', 'study', 'memory', 'business'], help='仅本机定位一个场景组，默认完整执行')
     args = parser.parse_args()
     if args.focus and (os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS')):
         parser.error('CI 必须执行完整场景')

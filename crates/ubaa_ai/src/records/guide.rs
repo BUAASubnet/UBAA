@@ -5,7 +5,10 @@ use super::{
 use futures_util::future::BoxFuture;
 use rig_agent::{
     AgentBuilder,
-    agent::{AgentHook, HookContext, ModelTurnAction, ModelTurnFinished},
+    agent::{
+        AgentHook, HookContext, InvalidToolCallAction, InvalidToolCallContext, ModelTurnAction,
+        ModelTurnFinished,
+    },
     extractor::ExtractorBuilder,
 };
 use rig_core::{
@@ -176,6 +179,17 @@ impl RecordTool {
     }
 }
 impl AgentHook for Guide {
+    fn on_invalid_tool_call(
+        &self,
+        ctx: &HookContext,
+        event: &InvalidToolCallContext,
+    ) -> impl Future<Output = Option<InvalidToolCallAction>> {
+        ready(
+            (ctx.turn() > 1 && event.tool_name == Self::NAME)
+                .then(|| InvalidToolCallAction::stop("本机操作不可与其他工具串联")),
+        )
+    }
+
     fn on_model_turn_finished(
         &self,
         _: &HookContext,

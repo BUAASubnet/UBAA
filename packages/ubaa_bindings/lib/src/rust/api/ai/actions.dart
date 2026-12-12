@@ -8,9 +8,9 @@ import '../agenda/models.dart';
 import 'business.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `call`, `change`, `delegated_card`, `matches`, `new`, `not_pending`, `outcome`, `receiver`, `request`, `single_item`, `start`, `study_question`, `tool`
+// These functions are ignored because they are not marked as `pub`: `call`, `change`, `delegated_card`, `local_item`, `matches`, `new`, `not_pending`, `outcome`, `receiver`, `request`, `start`, `study_question`, `summary`, `tool`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Call`, `Host`, `Pending`, `Session`, `StudyReceiver`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `begin_batch`, `confirm`, `find_local`, `get`, `is_current`, `review_conflicts`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `begin_batch`, `clone`, `confirm`, `find_local`, `get`, `is_current`, `review_conflicts`
 
 enum BridgeAiActionMode { agenda, businessEnabled, readOnly }
 
@@ -139,6 +139,7 @@ class BridgeAiAgendaRequest {
   final String? title;
   final BridgeAgendaContent? before;
   final BridgeAgendaContent? after;
+  final BridgeAiAgendaSeries? series;
 
   const BridgeAiAgendaRequest({
     required this.action,
@@ -148,6 +149,7 @@ class BridgeAiAgendaRequest {
     this.title,
     this.before,
     this.after,
+    this.series,
   });
 
   @override
@@ -158,7 +160,8 @@ class BridgeAiAgendaRequest {
       date.hashCode ^
       title.hashCode ^
       before.hashCode ^
-      after.hashCode;
+      after.hashCode ^
+      series.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -171,10 +174,66 @@ class BridgeAiAgendaRequest {
           date == other.date &&
           title == other.title &&
           before == other.before &&
-          after == other.after;
+          after == other.after &&
+          series == other.series;
+}
+
+/// 本机核实后的系列。原始发生时间、规则、例外及冲突预览只交给日程宿主。
+class BridgeAiAgendaSeries {
+  final BridgeAgendaEditScope scope;
+  final BridgeAgendaTime? at;
+  final String rule;
+  final List<BridgeAgendaTime> exdates;
+  final String summary;
+  final List<BridgeAgendaContent> preview;
+  final bool incomplete;
+
+  const BridgeAiAgendaSeries({
+    required this.scope,
+    this.at,
+    required this.rule,
+    required this.exdates,
+    required this.summary,
+    required this.preview,
+    required this.incomplete,
+  });
+
+  @override
+  int get hashCode =>
+      scope.hashCode ^
+      at.hashCode ^
+      rule.hashCode ^
+      exdates.hashCode ^
+      summary.hashCode ^
+      preview.hashCode ^
+      incomplete.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiAgendaSeries &&
+          runtimeType == other.runtimeType &&
+          scope == other.scope &&
+          at == other.at &&
+          rule == other.rule &&
+          exdates == other.exdates &&
+          summary == other.summary &&
+          preview == other.preview &&
+          incomplete == other.incomplete;
 }
 
 enum BridgeAiAgendaStatus { applied, declined, failed, unknown }
+
+/// 只接受宿主从实际办理流程取得的状态，不接收回执正文、目标或表单。
+enum BridgeAiBusinessStatus {
+  applied,
+  declined,
+  failed,
+  unknown,
+  cancelled,
+  skipped,
+  handoff,
+}
 
 class BridgeAiNext {
   final BridgeAiBusiness? business;

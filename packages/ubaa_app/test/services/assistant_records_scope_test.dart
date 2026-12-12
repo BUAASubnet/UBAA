@@ -31,6 +31,7 @@ void main() {
     int? row,
     int? card,
     BridgeRecordSpan? filter,
+    BridgeRecordSpan? extra,
     BridgeRecordSpan? day,
     BridgeRecordSpan? period,
   }) => reader.request(
@@ -40,6 +41,7 @@ void main() {
       row: row,
       card: card,
       filter: filter,
+      extra: extra,
       day: day,
       period: period,
     ),
@@ -378,6 +380,42 @@ void main() {
     );
     expect(cards.single.rows.single.title, '场地1');
   });
+  test('云盘筛选和本轮复查都绑定根目录下的文件和父句柄', () async {
+    expect(
+      await ask(
+        '查计划书',
+        BridgeRecordTopic.drive,
+        filter: const BridgeRecordSpan(start: 1, end: 4),
+      ),
+      BridgeRecordState.shown,
+    );
+    expect(cards.single.rows.single.title, '计划书');
+    final next = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
+    final target = next.takeTarget(BridgeAiBusiness.bhpanDownload, '下载第一项', {
+      'previousRow': '第一项',
+    });
+    expect(target?.key, (parent: '个人根', id: '根下文件', title: '计划书'));
+    expect(await target!.recheck(() async => true), isTrue);
+    expect(client.bhpan.queries.map((q) => q.target), [
+      null,
+      '个人根',
+      null,
+      '个人根',
+    ]);
+  });
+  test('指定根下目录和文件时先解析真实目录再搜其内容', () async {
+    expect(
+      await ask(
+        '课程报告',
+        BridgeRecordTopic.drive,
+        filter: const BridgeRecordSpan(start: 0, end: 2),
+        extra: const BridgeRecordSpan(start: 2, end: 4),
+      ),
+      BridgeRecordState.shown,
+    );
+    expect(cards.single.rows.single.title, '报告.pdf');
+    expect(client.bhpan.queries.map((q) => q.target), [null, '个人根', '本机句柄']);
+  });
   test('云盘只能沿真实目录句柄下钻，打印清单不接触正文、文件或设备', () async {
     expect(
       await ask('我的网盘里有哪些', BridgeRecordTopic.drive),
@@ -385,11 +423,11 @@ void main() {
     );
     turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
     expect(
-      await ask('打开上一项看看', BridgeRecordTopic.previousDetail, row: 1),
+      await ask('打开第二项看看', BridgeRecordTopic.previousDetail, row: 2),
       BridgeRecordState.shown,
     );
     expect(cards.last.rows.single.title, '报告.pdf');
-    expect(client.bhpan.queries.map((q) => q.target), [null, '本机句柄']);
+    expect(client.bhpan.queries.map((q) => q.target), [null, '个人根', '本机句柄']);
     expect(
       await ask('打印队列呢', BridgeRecordTopic.printDocuments),
       BridgeRecordState.shown,
@@ -463,19 +501,33 @@ class _Drive implements BhpanService {
     queries.add(query);
     return BhpanPage(
       items: [
-        query.target == null
-            ? const BhpanItem(
-                handle: '本机句柄',
-                name: '课程',
-                kind: BhpanItemKind.folder,
-                scope: BhpanScope.personal,
-              )
-            : const BhpanItem(
-                handle: '隐藏',
-                name: '报告.pdf',
-                kind: BhpanItemKind.file,
-                scope: BhpanScope.personal,
-              ),
+        if (query.view == BhpanReadView.personalRoot)
+          const BhpanItem(
+            handle: '个人根',
+            name: '个人文档库',
+            kind: BhpanItemKind.folder,
+            scope: BhpanScope.personal,
+          )
+        else if (query.target == '个人根') ...[
+          const BhpanItem(
+            handle: '根下文件',
+            name: '计划书',
+            kind: BhpanItemKind.file,
+            scope: BhpanScope.personal,
+          ),
+          const BhpanItem(
+            handle: '本机句柄',
+            name: '课程',
+            kind: BhpanItemKind.folder,
+            scope: BhpanScope.personal,
+          ),
+        ] else
+          const BhpanItem(
+            handle: '隐藏',
+            name: '报告.pdf',
+            kind: BhpanItemKind.file,
+            scope: BhpanScope.personal,
+          ),
       ],
       range: BhpanListRange.unknown,
       route: ConnectionMode.direct,

@@ -17,6 +17,22 @@ class _Model implements BridgeAiTurn {
   final bool file;
   int proposals = 0;
   int checks = 0;
+  bool saveFails = false;
+  final summaries = <BridgeAiBusinessStatus>[];
+  @override
+  Future<bool> businessCurrent({
+    required BridgeAiConversation conversation,
+  }) async => true;
+  @override
+  Future<bool> recordBusiness({
+    required BridgeAiConversation conversation,
+    required BridgeAiBusinessStatus status,
+  }) async {
+    summaries.add(status);
+    if (saveFails) throw StateError('合成保存失败');
+    return true;
+  }
+
   @override
   Future<BridgeAiAgendaReceipt?> prepareActions({
     required BridgeAiConversation conversation,
@@ -89,7 +105,14 @@ void accessTests() {
 }
 
 void _businessAccess({required bool file, required bool ordinary}) {
-  for (final mode in ['账号切换', '撤销全部权限', '更换服务', '停止办理', '正常']) {
+  for (final mode in [
+    '账号切换',
+    '撤销全部权限',
+    '更换服务',
+    '停止办理',
+    '正常',
+    if (ordinary) '摘要保存失败',
+  ]) {
     test(
       '${ordinary ? '普通' : '快捷'}${file ? '文件' : '续借'}办理时$mode：只认本轮账号、服务、权限和任务',
       () async {
@@ -97,7 +120,8 @@ void _businessAccess({required bool file, required bool ordinary}) {
         final id = (await accounts.read())!.account!.id;
         final store = AiProfileStore(accounts.materials, id);
         final client = FakeBridgeSessionClient();
-        final stub = _Model(file);
+        final stub = _Model(file)..saveFails = mode == '摘要保存失败';
+        final recorded = <bool>[];
         var submissions = 0;
         final writes = LoanWrites();
         final service = AccountAssistant(
@@ -175,6 +199,7 @@ void _businessAccess({required bool file, required bool ordinary}) {
             onCard: (_) => fail('不经模型转述'),
             business: ordinary ? null : interaction,
             onBusiness: ordinary ? () => interaction : null,
+            onBusinessHistory: recorded.add,
             agenda: ordinary
                 ? AiAgendaTurn(
                     session: Object(),
@@ -211,9 +236,17 @@ void _businessAccess({required bool file, required bool ordinary}) {
         if (mode != '停止办理') await done.future;
         expect(stub.proposals, ordinary ? 0 : 1);
         expect(stub.checks, 1);
-        expect(writes.sent, hasLength(!file && mode == '正常' ? 1 : 0));
-        expect(submissions, file && mode == '正常' ? 1 : 0);
-        if (mode == '正常') {
+        final executed = mode == '正常' || stub.saveFails;
+        if (executed) expect(recorded, [if (ordinary) !stub.saveFails]);
+        expect(stub.summaries, [
+          if (executed && ordinary)
+            file
+                ? BridgeAiBusinessStatus.handoff
+                : BridgeAiBusinessStatus.applied,
+        ]);
+        expect(writes.sent, hasLength(!file && executed ? 1 : 0));
+        expect(submissions, file && executed ? 1 : 0);
+        if (executed) {
           expect(results.single, contains(file ? '已提交作业' : '合成日期'));
         }
       },

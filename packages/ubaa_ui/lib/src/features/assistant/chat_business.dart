@@ -66,8 +66,9 @@ AiBusinessInteraction businessInteraction(
       try {
         return await uiCollectCgyyReservation(
           context,
-          request.action,
-          [request.action],
+          request.actions.first,
+          request.actions,
+          initialSelection: request.actions,
           formContext: CgyyFormContext(
             draft: draft,
             generationSignal: generation,
@@ -84,7 +85,7 @@ AiBusinessInteraction businessInteraction(
       if (!current()) return null;
       return uiCollectHangzhouCgyyReservation(
         context,
-        actions: [request.action],
+        actions: request.actions,
         selectionLabel: request.label,
         loadCaptcha: request.captcha,
         generationSignal: generation,

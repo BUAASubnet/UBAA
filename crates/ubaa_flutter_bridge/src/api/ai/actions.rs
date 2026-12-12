@@ -1,10 +1,11 @@
 //! 每个打开的对话只保留自己的日程会话。回调仅在本轮有效，不保留模型客户端或页面。
 use super::{BridgeAiConversation, BridgeAiError, BridgeAiFailure, BridgeAiTurn, Conversation};
-use crate::api::agenda::models::{BridgeAgendaContent, BridgeAgendaItem};
+use crate::api::agenda::models::{
+    BridgeAgendaContent, BridgeAgendaEditScope, BridgeAgendaItem, BridgeAgendaTime,
+};
 use chrono::{NaiveDate, Timelike, Utc};
 use flutter_rust_bridge::DartFnFuture;
 use futures_util::future::BoxFuture;
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::watch;
 use ubaa_ai::{
@@ -14,7 +15,7 @@ use ubaa_ai::{
         Permission, Status, Task, ToolError, WriteFailure,
     },
 };
-use ubaa_core::facade::{AgendaItem, AgendaTime};
+use ubaa_core::facade::{AgendaEditScope, AgendaItem, AgendaTime};
 use uuid::Uuid;
 
 pub enum BridgeAiActionMode {
@@ -55,6 +56,17 @@ pub struct BridgeAiAgendaRequest {
     pub title: Option<String>,
     pub before: Option<BridgeAgendaContent>,
     pub after: Option<BridgeAgendaContent>,
+    pub series: Option<BridgeAiAgendaSeries>,
+}
+/// 本机核实后的系列。原始发生时间、规则、例外及冲突预览只交给日程宿主。
+pub struct BridgeAiAgendaSeries {
+    pub scope: BridgeAgendaEditScope,
+    pub at: Option<BridgeAgendaTime>,
+    pub rule: String,
+    pub exdates: Vec<BridgeAgendaTime>,
+    pub summary: String,
+    pub preview: Vec<BridgeAgendaContent>,
+    pub incomplete: bool,
 }
 pub struct BridgeAiAgendaReply {
     pub item: Option<BridgeAgendaItem>,
@@ -136,6 +148,7 @@ impl BridgeAiAgendaRequest {
             title: None,
             before: None,
             after: None,
+            series: None,
         }
     }
     fn change(action: BridgeAiAgendaAction, change: &Change) -> Self {
@@ -146,6 +159,29 @@ impl BridgeAiAgendaRequest {
         }
         if let Change::Edit(_, content) | Change::Create(content) = change {
             req.after = Some(content.clone().into());
+        }
+        if let Change::Series(series) = change {
+            req.id = series.original().map(|item| item.id.to_string());
+            req.before = series.before.clone().map(Into::into);
+            req.after = series.after.clone().map(Into::into);
+            let preview = if matches!(req.action, BridgeAiAgendaAction::Apply) {
+                vec![]
+            } else {
+                series.preview.iter().cloned().map(Into::into).collect()
+            };
+            req.series = Some(BridgeAiAgendaSeries {
+                scope: match series.scope {
+                    AgendaEditScope::This => BridgeAgendaEditScope::This,
+                    AgendaEditScope::ThisAndFuture => BridgeAgendaEditScope::ThisAndFuture,
+                    AgendaEditScope::All => BridgeAgendaEditScope::All,
+                },
+                at: series.at.map(Into::into),
+                rule: series.rule.clone(),
+                exdates: series.skips.iter().copied().map(Into::into).collect(),
+                summary: series.summary.clone(),
+                preview,
+                incomplete: series.incomplete,
+            });
         }
         req
     }
@@ -168,20 +204,27 @@ impl Host {
     }
 }
 
-fn single_item(row: BridgeAgendaItem) -> Option<AgendaItem> {
-    if row.rrule.is_some()
-        || !row.overrides.is_empty()
-        || !row.exdates.is_empty()
-        || row.deleted_at.is_some()
+fn local_item(row: BridgeAgendaItem) -> Option<AgendaItem> {
+    if row.deleted_at.is_some()
+        || (row.rrule.is_none() && (!row.overrides.is_empty() || !row.exdates.is_empty()))
     {
         return None;
     }
     Some(AgendaItem {
         id: row.id.parse().ok()?,
         content: row.content.try_into().ok()?,
-        rrule: None,
-        exdates: BTreeSet::new(),
-        overrides: BTreeMap::new(),
+        rrule: row.rrule,
+        exdates: row
+            .exdates
+            .into_iter()
+            .map(TryInto::try_into)
+            .collect::<Result<_, _>>()
+            .ok()?,
+        overrides: row
+            .overrides
+            .into_iter()
+            .map(|o| Some((o.recurrence_id, o.content.try_into().ok()?)))
+            .collect::<Option<_>>()?,
         completions: row
             .completions
             .into_iter()
@@ -215,7 +258,7 @@ impl AgendaHost for Host {
         Box::pin(async move {
             let mut req = BridgeAiAgendaRequest::new(BridgeAiAgendaAction::Get);
             req.id = Some(id.to_string());
-            single_item(self.request(req).await?.item?)
+            local_item(self.request(req).await?.item?)
         })
     }
     fn find_local(&self, date: NaiveDate, title: &str) -> BoxFuture<'_, Vec<Uuid>> {
@@ -438,6 +481,25 @@ impl Pending {
         self.started = true;
         Ok(self.gate.clone())
     }
+    fn command(&self) -> ChatInput<'_> {
+        let input = &self.input;
+        match self.gate.proposal() {
+            Some(_) if matches!(input.mode, BridgeAiActionMode::ReadOnly) => ChatInput::Reference,
+            Some(Task::Study { .. }) => {
+                self.gate
+                    .take_plan()
+                    .map_or(ChatInput::Reference, |plan| ChatInput::Delegated {
+                        prompt: &input.prompt,
+                        plan: Box::new(plan),
+                    })
+            }
+            Some(Task::Agenda { proposal }) => ChatInput::User(&input.prompt, proposal.clone()),
+            None => ChatInput::Material(&input.prompt),
+            Some(Task::Business { .. } | Task::Clarify | Task::Campus | Task::Classroom) => {
+                ChatInput::Reference
+            }
+        }
+    }
     fn matches(&self, session: Option<&Session>) -> bool {
         session
             .and_then(|s| s.host.call())
@@ -511,21 +573,7 @@ impl BridgeAiTurn {
                 ..Default::default()
             });
         }
-        let command = match task {
-            Some(_) if matches!(input.mode, BridgeAiActionMode::ReadOnly) => ChatInput::Reference,
-            Some(Task::Study { .. }) => {
-                pending
-                    .gate
-                    .take_plan()
-                    .map_or(ChatInput::Reference, |plan| ChatInput::Delegated {
-                        prompt: &input.prompt,
-                        plan: Box::new(plan),
-                    })
-            }
-            Some(Task::Agenda { proposal }) => ChatInput::User(&input.prompt, proposal.clone()),
-            None => ChatInput::Material(&input.prompt),
-            _ => ChatInput::Reference,
-        };
+        let command = pending.command();
         let mut cancel = self.cancelled.subscribe();
         let result = tokio::select! {
             biased;
@@ -539,10 +587,14 @@ impl BridgeAiTurn {
         }
         let question = match (task, result) {
             (None, Err(ToolError::NotRequested)) => return Ok(next),
-            (Some(Task::Business { operation }), Err(ToolError::NotRequested))
+            (Some(task @ Task::Business { .. }), Err(ToolError::NotRequested))
                 if matches!(input.mode, BridgeAiActionMode::BusinessEnabled) =>
             {
-                next.business = Some((*operation).into());
+                next.business = Some(self.business_task(&input.prompt, task)?);
+                *self
+                    .business_history
+                    .lock()
+                    .map_err(|_| AiError::Cancelled)? = Some(pending);
                 return Ok(next);
             }
             (Some(Task::Study { .. }), Err(ToolError::NotRequested)) => {
@@ -565,12 +617,87 @@ impl BridgeAiTurn {
         }
         session
             .chat
-            .record_question(&pending.gate, input.number, &input.prompt, question)
+            .record_reply(&pending.gate, input.number, &input.prompt, question)
             .map_err(|_| BridgeAiError {
                 failure: BridgeAiFailure::AgendaHistory,
             })?;
         next.question = Some(question.into());
         Ok(next)
+    }
+}
+
+/// 只接受宿主从实际办理流程取得的状态，不接收回执正文、目标或表单。
+#[derive(Clone, Copy)]
+pub enum BridgeAiBusinessStatus {
+    Applied,
+    Declined,
+    Failed,
+    Unknown,
+    Cancelled,
+    Skipped,
+    Handoff,
+}
+
+impl BridgeAiBusinessStatus {
+    fn summary(self) -> &'static str {
+        match self {
+            Self::Applied => "业务办理：已完成。",
+            Self::Declined => "业务办理：已拒绝。",
+            Self::Failed => "业务办理：未全部成功，请核对办理记录。",
+            Self::Unknown => "业务办理：结果未知，请核对后再操作。",
+            Self::Cancelled => "业务办理：已取消。",
+            Self::Skipped => "业务办理：未执行。",
+            Self::Handoff => "业务办理：已转交本机处理，请以本机结果为准。",
+        }
+    }
+}
+
+impl BridgeAiTurn {
+    /// 互动期间仍须匹配发起提议的账号、会话、轮次和接收方授权版本。
+    pub fn business_current(&self, conversation: &BridgeAiConversation) -> bool {
+        let Ok(state) = conversation.agenda.try_lock() else {
+            return false;
+        };
+        !*self.cancelled.borrow()
+            && self.guard.check().is_ok()
+            && self.business_history.lock().is_ok_and(|slot| {
+                slot.as_ref()
+                    .is_some_and(|p| p.matches(state.as_ref()) && p.gate.check().is_ok())
+            })
+    }
+
+    /// 只消费一次普通对话的本机摘要。失败时不能通过重办业务来修复历史。
+    pub fn record_business(
+        &self,
+        conversation: &BridgeAiConversation,
+        status: BridgeAiBusinessStatus,
+    ) -> bool {
+        let Some(pending) = self
+            .business_history
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+        else {
+            return false;
+        };
+        let Ok(state) = conversation.agenda.try_lock() else {
+            return false;
+        };
+        let Some(session) = state.as_ref() else {
+            return false;
+        };
+        !*self.cancelled.borrow()
+            && pending.matches(Some(session))
+            && self.business.lock().is_ok_and(|slot| slot.is_none())
+            && session
+                .chat
+                .record_reply(
+                    &pending.gate,
+                    pending.input.number,
+                    &pending.input.prompt,
+                    status.summary(),
+                )
+                .is_ok()
     }
 }
 
@@ -588,5 +715,42 @@ fn study_question(gate: &Actions) -> &'static str {
         }
         Some(StudyState::NoExam) => "指定时段没有查到下一场考试，未写入。请补充截止日期。",
         _ => "未能核实本轮排期委托或范围，未写入。请说明想实际安排的时间范围。",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ubaa_core::facade::{AgendaContent, AgendaKind};
+
+    #[test]
+    fn agenda_series_roundtrip_keeps_exceptions_and_rejects_a_deleted_item() {
+        let at = |day| AgendaTime::new(format!("2027-06-{day:02}T09:00:00+08:00").parse().unwrap());
+        let first = at(7);
+        let mut item = AgendaItem::new(
+            AgendaContent {
+                kind: AgendaKind::Task,
+                title: "阅读".into(),
+                due: Some(first),
+                location: None,
+                notes: None,
+                color: None,
+                course_key: None,
+                course_name: None,
+                all_day: false,
+                start: None,
+                end: None,
+            },
+            first,
+        );
+        item.rrule = Some("FREQ=WEEKLY;COUNT=4".into());
+        item.exdates.insert(at(21));
+        let mut moved = item.content.clone();
+        moved.due = Some(at(15));
+        item.overrides.insert(at(14).recurrence_id(), moved);
+        item.completions.insert(first.recurrence_id(), Some(first));
+        assert_eq!(local_item(item.clone().into()).as_ref(), Some(&item));
+        item.deleted_at = Some(at(27));
+        assert!(local_item(item.into()).is_none());
     }
 }

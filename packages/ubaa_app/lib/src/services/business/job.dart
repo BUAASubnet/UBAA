@@ -9,6 +9,9 @@ import '../../store/resource_keys.dart';
 import '../../store/resource_store.dart';
 import '../assistant_schedule.dart';
 import 'targets.dart';
+import 'period.dart';
+
+export 'period.dart';
 
 part 'selection.dart';
 part 'conflicts.dart';
@@ -57,12 +60,18 @@ final class BusinessJob {
     this.allowChoice = false,
     this.resources,
     this.seatPreference,
+    this.reference,
     this.preferred = const [],
     this.latest = false,
   });
   final void Function(AiPhase)? onPhase;
   AiPhase outcome = AiPhase.skipped;
   final AiBusinessCriteria criteria;
+
+  String cancelInput() {
+    outcome = AiPhase.cancelled;
+    return businessCancelled;
+  }
 
   Future<bool> confirm(String operation, String label) async {
     onPhase?.call(AiPhase.confirmation);
@@ -73,6 +82,15 @@ final class BusinessJob {
 
   final bool allowChoice, latest;
   final List<String> preferred;
+  final RecordTarget? reference;
+  LibraryPath? get libraryPath => switch (reference?.key) {
+    final LibraryPath path => path,
+    _ => null,
+  };
+  VenuePath? get venuePathFilter => switch (reference?.key) {
+    final VenuePath path => path,
+    _ => null,
+  };
   final ResourceStore? resources;
   final BridgeSessionClient client;
   final AppSessionWrites writes;

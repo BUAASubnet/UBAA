@@ -13,6 +13,16 @@ final class AgendaExportResult {
   final int skippedUnknownTimeCount;
 }
 
+/// 系统文件对话框取消与保存完成分别返回，不暴露选择的本机路径。
+enum AgendaFileResult { saved, cancelled, superseded, savedBeforeScopeChange }
+
+typedef AgendaSaveFile =
+    Future<AgendaFileResult> Function(
+      AgendaExportResult result,
+      String name,
+      bool Function() isCurrent,
+    );
+
 abstract interface class AgendaExportBackend {
   Future<AgendaExportResult> exportIcs(
     AgendaQuery query,

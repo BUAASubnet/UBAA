@@ -1,6 +1,40 @@
 part of 'chat_test.dart';
 
 void _agendaTests() {
+  for (final cancel in [true, false]) {
+    testWidgets('改撤重复事项前显示所选日期和范围，拒绝不再提交：$cancel', (tester) async {
+      final service = _Service();
+      await _mount(tester, service);
+      await _ask(tester, cancel ? '取消6月14日组会这次及以后' : '6月14日组会这次及以后推迟一小时');
+      final answer = service.lastTools!.agenda!.reviewSeries!((
+        summary: '2027-06-14 · 此次及以后',
+        before: AgendaContent(
+          kind: AgendaKind.event,
+          title: '组会',
+          allDay: false,
+          start: agendaTime(DateTime.utc(2027, 6, 14, 9)),
+          end: agendaTime(DateTime.utc(2027, 6, 14, 10)),
+        ),
+        after: cancel
+            ? null
+            : AgendaContent(
+                kind: AgendaKind.event,
+                title: '组会',
+                allDay: false,
+                start: agendaTime(DateTime.utc(2027, 6, 14, 10)),
+                end: agendaTime(DateTime.utc(2027, 6, 14, 11)),
+              ),
+        conflicts: const [],
+        incomplete: false,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('重复事项：2027-06-14 · 此次及以后'), findsOneWidget);
+      await _tapText(tester, '拒绝');
+      expect(await answer, isFalse);
+      await _reply(tester, service, '已拒绝');
+    });
+  }
   testWidgets('空教室请求在原问题就地选校区，未选不能继续', (tester) async {
     final service = _Service();
     await _mount(tester, service);
@@ -21,48 +55,66 @@ void _agendaTests() {
     await _reply(tester, service, '合成查询结果');
   });
 
-  testWidgets('时间冲突展示实际重叠事项和覆盖缺口，允许保留原时段', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _ask(tester, '给我加个明天下午的组会');
-    final start = agendaTime(DateTime.utc(2027, 6, 7, 15));
-    final end = agendaTime(DateTime.utc(2027, 6, 7, 16));
-    AgendaContent item(String title) => AgendaContent(
-      kind: AgendaKind.event,
-      title: title,
-      start: start,
-      end: end,
-      allDay: false,
-    );
-    final decision = service.lastTools!.agenda!.review!(null, item('组会'), [
-      AgendaEntry(
-        local: AgendaOccurrence(
-          itemId: 'fixture',
-          recurrenceId: start.rfc3339,
-          content: item('复习'),
-          overridden: false,
+  for (final series in [false, true]) {
+    testWidgets('时间冲突展示实际重叠事项和覆盖缺口，允许保留原时段，重复：$series', (tester) async {
+      final service = _Service();
+      await _mount(tester, service);
+      await _ask(tester, series ? '从6月7日起每周一15点开组会，一共两次' : '给我加个明天下午的组会');
+      final start = agendaTime(DateTime.utc(2027, 6, 7, 15));
+      final end = agendaTime(DateTime.utc(2027, 6, 7, 16));
+      AgendaContent item(String title) => AgendaContent(
+        kind: AgendaKind.event,
+        title: title,
+        start: start,
+        end: end,
+        allDay: false,
+      );
+      final agenda = service.lastTools!.agenda!;
+      final conflicts = [
+        AgendaEntry(
+          local: AgendaOccurrence(
+            itemId: 'fixture',
+            recurrenceId: start.rfc3339,
+            content: item('复习'),
+            overridden: false,
+          ),
+          timing: AgendaTiming(
+            kind: AgendaTimingKind.period,
+            start: start,
+            end: end,
+          ),
+          soon: false,
+          completed: false,
+          hidden: false,
         ),
-        timing: AgendaTiming(
-          kind: AgendaTimingKind.period,
-          start: start,
-          end: end,
-        ),
-        soon: false,
-        completed: false,
-        hidden: false,
-      ),
-    ], true);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('时间冲突'), findsOneWidget);
-    expect(find.textContaining('复习 · 15:00'), findsOneWidget);
-    expect(find.textContaining('缓存不可用'), findsOneWidget);
-    await tester.tap(find.text('仍然创建'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(await decision, isTrue);
-    await _reply(tester, service, '合成回执');
-  });
+      ];
+      final decision = series
+          ? agenda.reviewSeries!((
+              summary: '每周一，共 2 次',
+              before: null,
+              after: item('组会'),
+              conflicts: conflicts,
+              incomplete: true,
+            ))
+          : agenda.review!(null, item('组会'), conflicts, true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('时间冲突'), findsOneWidget);
+      expect(find.textContaining('复习 · 15:00'), findsOneWidget);
+      if (series) {
+        expect(find.text('重复事项：每周一，共 2 次'), findsOneWidget);
+        expect(find.textContaining('2027-06-07 · 复习'), findsOneWidget);
+        expect(find.textContaining('部分日期或学校数据可能未覆盖'), findsOneWidget);
+      } else {
+        expect(find.textContaining('缓存不可用'), findsOneWidget);
+      }
+      await tester.tap(find.text('仍然创建'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(await decision, isTrue);
+      await _reply(tester, service, '合成回执');
+    });
+  }
   testWidgets('非标准日程请求可直接补充原文并转到核对草稿，不自动重发', (tester) async {
     final service = _Service();
     await _mount(tester, service);

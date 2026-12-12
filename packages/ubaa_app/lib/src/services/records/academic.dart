@@ -132,6 +132,21 @@ extension _Academic on RecordRead {
             target: (parent: '', id: '${p.courseId}', title: p.courseName),
           );
         }
+        if (p.courseId > 0 && kind == BridgeRecordTopic.boyaChosen) {
+          final key = (p.courseId, result.resolvedRoute, p.recordId);
+          for (final a in detail.actions) {
+            if (a.eligibility != ActionEligibility.allowed) continue;
+            if (a is BykcDeselectAction && a.courseId == p.courseId)
+              action(BridgeAiBusiness.bykcDeselect, key);
+            if (a is BykcSignAction && a.courseId == p.courseId)
+              action(
+                a.kind == BykcSignKind.signIn
+                    ? BridgeAiBusiness.bykcSignIn
+                    : BridgeAiBusiness.bykcSignOut,
+                key,
+              );
+          }
+        }
         add(
           p.courseName,
           _join([

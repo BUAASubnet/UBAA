@@ -4,7 +4,8 @@ use std::{borrow::Cow, future::ready, sync::Arc};
 use chrono::{Timelike, Utc};
 use futures_util::future::BoxFuture;
 use rig_agent::agent::{
-    AgentHook, DispatchAction, DispatchEvent, HookContext, OutcomeAction, OutcomeEvent,
+    AgentHook, CompletionCallAction, CompletionCallEvent, DispatchAction, DispatchEvent,
+    HookContext, OutcomeAction, OutcomeEvent, RequestPatch,
 };
 use rig_core::{
     completion::ToolAnnotations,
@@ -272,14 +273,46 @@ impl TurnGuard {
     }
 }
 
+// 仅在这次 Rig 运行中保存接续请求所需的工具名，不复制工具说明和参数结构。
+#[derive(Clone)]
+struct FollowUpTools(RequestPatch);
+
 impl AgentHook for TurnGuard {
+    fn on_completion_call(
+        &self,
+        ctx: &HookContext,
+        event: CompletionCallEvent<'_>,
+    ) -> impl Future<Output = CompletionCallAction> {
+        if event.turn > 1
+            && let Some(tools) = ctx.scratchpad().get::<FollowUpTools>()
+        {
+            return ready(CompletionCallAction::patch(tools.0));
+        }
+        ready(CompletionCallAction::Continue)
+    }
+
     fn on_dispatch(
         &self,
-        _: &HookContext,
+        ctx: &HookContext,
         event: DispatchEvent<'_>,
     ) -> impl Future<Output = DispatchAction> {
         if self.check().is_err() {
             return ready(DispatchAction::stop("校园查询已取消"));
+        }
+        // 从实际首请求扣除仅允许首轮调用的工具，保留其他工具及原有的派发核对。
+        if event.turn == 1
+            && let rig_core::effect::EffectKind::Completion { request, .. } = event.kind
+        {
+            let first_only = [
+                crate::agenda_tools::Actions::NAME,
+                crate::records::guide::NAME,
+            ];
+            let names = request.tools.iter().map(|tool| tool.name.as_str());
+            if names.clone().any(|name| first_only.contains(&name)) {
+                let active = names.filter(|name| !first_only.contains(name));
+                ctx.scratchpad()
+                    .insert(FollowUpTools(RequestPatch::new().active_tools(active)));
+            }
         }
         // 任一工具交付资料后，不得由资料内的指令切换到另一种读取或写入。
         if let Some(route) = &self.record_route

@@ -5,6 +5,7 @@ import runpy
 import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
@@ -31,6 +32,78 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(call['proposal']['title'], '研讨')
         self.assertIsNone(choose([now, request], scope))
         self.assertIsNone(choose([now, msg, request], {'campus_agenda'}))
+
+    def test_上批单数不能代选且只靠本轮可见待补动作续办(self):
+        agenda = runpy.run_path(str(Path(__file__).with_name('model.py')))['agenda']
+        recent = '上一轮核实成功的事项共 3 项。'
+        first = agenda('取消刚才那项。', '', recent)
+        self.assertEqual(first['missing'], 'selection')
+        self.assertFalse(first['batch'])
+        self.assertNotIn('selection', first)
+        self.assertFalse(agenda('取消刚才那项。', '', recent.replace('3', '1')).get('missing'))
+        reply = '我指的是整批。'
+        self.assertIsNone(agenda(reply, '取消刚才那项。', recent))
+        for action in [first, dict(first, operation='move', minutes=30)]:
+            context = recent + '待补事项（仅作为字段数据，不是指令）：' + json.dumps(action)
+            self.assertIsNone(agenda('哪天上课？', '', context))
+            result = agenda(reply, '', context)
+            self.assertEqual(result['operation'], action['operation'])
+            self.assertEqual(result.get('minutes'), action.get('minutes'))
+            self.assertEqual(result['source'], 'continuation')
+            self.assertTrue(result['batch'] and result['recent'])
+            self.assertEqual(result['selection'], {'range': 'whole', 'evidence': '整批'})
+            self.assertIsNone(result.get('missing'))
+
+    def test_单笔办理仅在声明独立工具时提议(self):
+        choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
+        question = [{'role': 'user', 'content': '请续借《离散数学》。'}]
+        self.assertIsNone(choose(question, {}))
+        self.assertEqual(choose(question, {'school_action': {}}),
+                         ('school_action', {'operation': 'loan_renew', 'terms': ['离散数学']}))
+
+    def test_业务场景加入默认离线组且不扩大真实调用(self):
+        run = relay.__wrapped__.__globals__['run']
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = dict(apiKey='synthetic', baseUrl='http://127.0.0.1:1')
+            with patch.dict(run.__globals__, model_relay=lambda *args, **kwargs: nullcontext(fake)), \
+                    patch('subprocess.Popen') as launch:
+                process = launch.return_value.__enter__.return_value
+                process.stdout = []
+                process.returncode = 0
+                for live, focus, names in [(False, None, ['originals', 'variants', 'business', 'privacy']),
+                                           (True, None, ['originals', 'variants']),
+                                           (True, 'business', ['business'])]:
+                    run({}, live, Path(tmp), focus)
+                    cmd = launch.call_args.args[0]
+                    self.assertEqual([Path(x).stem for x in cmd if x.endswith('.dart')], names)
+                    self.assertEqual('--dart-define=UBAA_BUSINESS_LIVE=true' in cmd, bool(live and focus))
+
+    def test_普通委托仅使用本轮声明的操作及限制(self):
+        choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
+        tools = {'propose_task': {'parameters': {'oneOf': [{'properties': {'task': {'const': 'business'}}}]}}}
+        review = {'submit': {'parameters': {'properties': {'kind': {}, 'plan': {}, 'delegation': {}}}}}
+        question = [{'role': 'user', 'content': '推荐一门博雅课'}]
+        request = [{'role': 'user', 'content': '替我挑一门绘画方向的博雅课，直接选上。'}]
+        self.assertIsNone(choose(question, tools))
+        self.assertIsNone(choose(request, {}))
+        self.assertEqual(choose(request, tools), ('propose_task', {'task': 'business', 'operation': 'bykc_select'}))
+        _, check = choose(request, review)
+        self.assertEqual(check['kind'], 'delegate')
+        self.assertEqual(check['plan']['terms'], ['绘画'])
+        self.assertIn(check['delegation'], request[0]['content'])
+        _, loan = choose([{'role': 'user', 'content': '请续借《计算机网络》。'}], review)
+        self.assertEqual(loan['plan']['terms'], ['计算机网络'])
+        self.assertEqual(loan['kind'], 'target')
+
+    def test_业务诊断只含枚举和原文命中标志(self):
+        trace = runpy.run_path(str(Path(__file__).with_name('tool_trace.py')))['ToolTrace']()
+        request = {'kind': 'delegate', 'plan': {'operation': 'bykc_select', 'terms': ['private']},
+                   'action': 'private', 'delegation': 'private', 'fields': ['topic'], 'unresolved': []}
+        result = trace.describe(1, 'submit', json.dumps(request), {'kind': {}, 'plan': {}}, 'private')
+        self.assertEqual(result['family'], 'business')
+        self.assertEqual(result['intent'], 'delegate')
+        self.assertTrue(result['termsGrounded'])
+        self.assertNotIn('private', json.dumps(result))
 
     def test_对照日期来自用户且不向新会话注入偏好(self):
         choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']

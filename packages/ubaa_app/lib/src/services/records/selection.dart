@@ -72,6 +72,7 @@ extension RecordRequest on AssistantRecords {
         if (query.topic == BridgeRecordTopic.previous) {
           deliver(hit.card);
           if (hit.detail != null) selection.links[0] = hit.detail!;
+          selection.actions.addAll(hit.actions);
           turn?.remember(hit.card, selection);
           return hit.card.unknown
               ? BridgeRecordState.partial

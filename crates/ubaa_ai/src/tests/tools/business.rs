@@ -191,7 +191,7 @@ async fn 业务核实只接收原话且推荐引用或缺少委托证据绝不�
             &json!({"kind":kind,"action":action,"delegation":choice,"plan":plan,"unresolved":[]}),
         )]);
         ai.bind_account(root.context().guard);
-        let decision = ai.review_business(prompt).await.unwrap();
+        let decision = ai.review_business(prompt, None).await.unwrap();
         assert_eq!(decision.is_some(), accepted, "{kind} {prompt}");
         if let Some(d) = decision {
             assert!(d.allow_choice);
@@ -220,7 +220,7 @@ async fn 单一目标不得升级为代选且未能表示的限制不会被忽�
             &json!({"kind":kind,"action":"续借","delegation":delegation,"plan":{"operation":"loan_renew","terms":["算法"]},"unresolved":unresolved}),
         )]);
         ai.bind_account(root.context().guard);
-        let result = ai.review_business(prompt).await.unwrap();
+        let result = ai.review_business(prompt, None).await.unwrap();
         assert_eq!(result.is_some(), accepted);
         if let Some(review) = result {
             assert!(!review.allow_choice);
@@ -242,7 +242,7 @@ async fn 必须逐个区分名称编号和其他限定且单一目标不可宽�
         )]);
         ai.bind_account(root.context().guard);
         assert_eq!(
-            ai.review_business("续借编号12的《算法》")
+            ai.review_business("续借编号12的《算法》", None)
                 .await
                 .unwrap()
                 .is_some(),
@@ -250,3 +250,15 @@ async fn 必须逐个区分名称编号和其他限定且单一目标不可宽�
         );
     }
 }
+
+#[test]
+fn 作业附件与本人提交文件各有独立下载动作() {
+    for op in ["spoc_attachment_download", "spoc_submission_download"] {
+        let plan: crate::business::SchoolPlan =
+            serde_json::from_value(serde_json::json!({"operation":op,"terms":["甲.pdf"]})).unwrap();
+        assert!(plan.grounded("下载甲.pdf"));
+        assert!(!plan.grounded("下载乙.pdf"));
+    }
+}
+
+mod references;

@@ -3,11 +3,14 @@ part of '../assistant_business.dart';
 extension on BusinessJob {
   Future<String> venue(bool hz) async {
     final sites = await read(CgyySitesKey(hangzhou: hz));
+    final path = venuePathFilter;
+    if (path != null && sites.resolvedRoute != path.route)
+      return businessChanged;
     final options = await paths(
       hz ? '选择杭州场馆' : '选择场馆或研讨室',
       presentations<CgyySitePresentation>(
         sites,
-      ).where((p) => p.id > 0).toList(),
+      ).where((p) => p.id > 0 && (path == null || path.site == p.id)).toList(),
       (p) => businessLabel([p.campusName, p.venueName, p.siteName]),
       facts: siteFacts,
     );
@@ -42,7 +45,13 @@ extension on BusinessJob {
       dates.add(days.single.reservationDate);
     final options = await paths(
       '选择预约日期',
-      dates.where((d) => criteria.day == null || criteria.day == d).toList(),
+      dates
+          .where(
+            (d) =>
+                (criteria.day == null || criteria.day == d) &&
+                (venuePathFilter?.day == null || venuePathFilter!.day == d),
+          )
+          .toList(),
       (date) => date,
     );
     for (final date in options) {
@@ -50,13 +59,7 @@ extension on BusinessJob {
           ? initial
           : await read(key(date));
       if (day.resolvedRoute != route) return businessChanged;
-      final slots = venueSlots(day, site, date)
-          .where(
-            (s) =>
-                inTime(day: date, start: s.start, end: s.end) &&
-                (criteria.matches(s.facts, delegated: allowChoice)),
-          )
-          .toList();
+      final slots = venueRanges(this, day, site, key(date));
       if (slots.isEmpty && allowChoice) continue;
       final selected = await pick('选择预约时段', slots, (s) => s.label);
       return _form(day, site, key(date), selected);
@@ -68,23 +71,26 @@ extension on BusinessJob {
     FeatureResult day,
     CgyySitePresentation site,
     CgyyDayKey key,
-    BusinessSlot selected,
+    VenueRange selected,
   ) async {
     final label = selected.label;
-    final action = selected.action;
+    final actions = List<CgyyReserveAction>.unmodifiable(
+      selected.slots.map((s) => s.action),
+    );
     if (key.hangzhou) {
       final form = ui.hangzhou;
       if (form == null) return '当前设备无法进行滑块验证，未提交。';
       onPhase?.call(AiPhase.interaction);
       final input = await form((
-        action: action,
+        actions: actions,
         label: label,
         captcha: () async {
           if (!await current()) throw const AiException(businessCancelled);
           return writes.hangzhouCgyyCaptcha();
         },
       ));
-      if (input == null || !await current()) return businessCancelled;
+      if (input == null) return cancelInput();
+      if (!await current()) return businessCancelled;
       return _submitSlot(
         day,
         site,
@@ -98,7 +104,7 @@ extension on BusinessJob {
     if (form == null) return '当前设备无法填写预约表，未提交。';
     onPhase?.call(AiPhase.interaction);
     final input = await form((
-      action: action,
+      actions: actions,
       label: label,
       route: day.resolvedRoute!,
       purposes: (refresh) async {
@@ -106,7 +112,8 @@ extension on BusinessJob {
         return writes.fetchCgyyPurposes(forceRefresh: refresh);
       },
     ));
-    if (input == null || !await current()) return businessCancelled;
+    if (input == null) return cancelInput();
+    if (!await current()) return businessCancelled;
     return _submitSlot(
       day,
       site,
@@ -121,13 +128,19 @@ extension on BusinessJob {
     FeatureResult before,
     CgyySitePresentation site,
     CgyyDayKey key,
-    BusinessSlot selected,
+    VenueRange selected,
     List<CgyyReserveAction> actions,
     Future<ActionResult> Function() send,
   ) async {
-    final a = selected.action;
-    if (actions.length != 1 || !identical(actions.single, a))
+    if (actions.length != selected.slots.length ||
+        actions.indexed.any(
+          (e) => !identical(e.$2, selected.slots[e.$1].action),
+        )) {
       return businessChanged;
+    }
+    if (reference != null && !await reference!.recheck(current)) {
+      return businessChanged;
+    }
     final sites = await read(CgyySitesKey(hangzhou: key.hangzhou));
     final now = presentations<CgyySitePresentation>(
       sites,
@@ -138,16 +151,13 @@ extension on BusinessJob {
             (site.siteName, site.venueName, site.campusName))
       return businessChanged;
     final fresh = await read(key);
-    final match = venueSlots(fresh, site, key.date).where(
-      (s) => s.action.sameReservationTarget(a) && s.action.timeId == a.timeId,
-    );
-    if (fresh.resolvedRoute != before.resolvedRoute ||
-        match.length != 1 ||
-        match.single.action.timeOrdinal != a.timeOrdinal ||
-        match.single.start != selected.start ||
-        match.single.end != selected.end ||
-        match.single.label != selected.label ||
-        !(criteria.matches(match.single.facts, delegated: allowChoice)))
+    final match = venueRanges(
+      this,
+      fresh,
+      now,
+      key,
+    ).where((range) => sameVenueRange(range, selected));
+    if (fresh.resolvedRoute != before.resolvedRoute || match.length != 1)
       return businessChanged;
     return commit(
       () => submit(send),

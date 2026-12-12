@@ -55,6 +55,7 @@ impl AgendaHost for Host {
                         .unwrap();
                     id
                 }
+                Change::Series(_) => panic!("复习计划不应产生系列"),
                 Change::Delete(target) => {
                     let id = target.item().id;
                     self.store

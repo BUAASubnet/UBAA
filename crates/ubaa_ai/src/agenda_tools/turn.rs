@@ -15,12 +15,24 @@ impl Change {
     fn target(&self) -> Option<&Target> {
         match self {
             Self::Create(_) => None,
+            Self::Series(change) => change.target.as_ref(),
             Self::Edit(target, _) | Self::Delete(target) => Some(target),
         }
+    }
+    fn applied_id(&self, id: Uuid) -> bool {
+        if id.is_nil() {
+            return false;
+        }
+        let Some(target) = self.target() else {
+            return true;
+        };
+        let split = matches!(self,Self::Series(s) if s.scope==ubaa_core::facade::AgendaEditScope::ThisAndFuture && s.after.is_some());
+        (id != target.item.id) == split
     }
     fn operation(&self) -> Operation {
         match self {
             Self::Create(_) => Operation::Create,
+            Self::Series(change) => change.operation(),
             Self::Edit(..) => Operation::Edit,
             Self::Delete(_) => Operation::Delete,
         }
@@ -46,7 +58,6 @@ pub struct AgendaTool {
     permission: Permission,
     plan: Arc<[(Step, Change)]>,
     progress: Arc<Mutex<Progress>>,
-    previous: Vec<Uuid>,
     pub(crate) before_create: Option<Arc<CreateCheck>>,
     pub(super) recording: Option<super::record::Recording>,
 }
@@ -63,7 +74,12 @@ impl AgendaTool {
         }
         let mut plan = Vec::new();
         for mut change in changes {
-            if let Change::Edit(target, _) | Change::Delete(target) = &mut change {
+            let target = match &mut change {
+                Change::Edit(target, _) | Change::Delete(target) => Some(target),
+                Change::Series(s) => s.target.as_mut(),
+                Change::Create(_) => None,
+            };
+            if let Some(target) = target {
                 if target.session != session.id
                     || (target.implicit
                         && !previous.iter().any(|item| target.matches_receipt(item)))
@@ -91,7 +107,6 @@ impl AgendaTool {
             permission,
             plan: plan.into(),
             progress: Arc::default(),
-            previous: previous.iter().map(|item| item.id).collect(),
             before_create: None,
             recording: None,
         })
@@ -185,9 +200,21 @@ impl AgendaTool {
         id: Uuid,
     ) -> Result<Option<Arc<AgendaItem>>, ToolError> {
         let content = match change {
-            Change::Create(content) => content,
-            Change::Edit(_, content) if self.previous.contains(&id) => content,
-            Change::Edit(..) | Change::Delete(_) => return Ok(None),
+            Change::Series(series) => {
+                if series.after.is_none() {
+                    return Ok(None);
+                }
+                self.session.check_turn(self.turn)?;
+                return Ok(self
+                    .session
+                    .host
+                    .get(id)
+                    .await
+                    .filter(|i| i.id == id && series.matches(i))
+                    .map(Arc::new));
+            }
+            Change::Create(content) | Change::Edit(_, content) => content,
+            Change::Delete(_) => return Ok(None),
         };
         self.session.check_turn(self.turn)?;
         Ok(self
@@ -254,7 +281,7 @@ impl AgendaTool {
         let host = &self.session.host;
         let accepted = match self.permission {
             Permission::ConfirmEach => host.confirm(change).await,
-            Permission::Full if !matches!(change, Change::Delete(_)) => {
+            Permission::Full if change.operation() != Operation::Delete => {
                 host.review_conflicts(change).await
             }
             Permission::Full => true,
@@ -273,6 +300,15 @@ impl AgendaTool {
         }
         // 等待确认期间，其他入口可能修改、删除或把原事项改成系列。
         if let Some(target) = change.target() {
+            if let Change::Series(series) = change
+                && let Some((date, title)) = &series.lookup
+            {
+                let ids = host.find_local(*date, title).await;
+                self.current(|_, _| Ok(()))?;
+                if ids.as_slice() != [target.item.id] {
+                    return Err(ToolError::Clarify);
+                }
+            }
             let latest = host.get(target.item.id).await;
             self.current(|_, _| Ok(()))?;
             // 同步确认只会清除本地修改标记，其余字段仍须与确认时逐项相同。
@@ -286,9 +322,7 @@ impl AgendaTool {
             recording.check()?;
         }
         Ok(match host.apply(change).await {
-            Ok(id) if !id.is_nil() && change.target().is_none_or(|target| target.item.id == id) => {
-                (Status::Applied, Some(id))
-            }
+            Ok(id) if change.applied_id(id) => (Status::Applied, Some(id)),
             Err(WriteFailure::Failed) => (Status::Failed, None),
             Ok(_) | Err(WriteFailure::Unknown) => (Status::Unknown, None),
         })

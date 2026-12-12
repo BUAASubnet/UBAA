@@ -228,8 +228,14 @@ class GuidePlatform {
         if (!await current() || !usable()) return null;
         onInteraction?.call();
         final saved = await save(result, 'UBAA-$from-$end.ics', usable);
-        if (saved == null) throw GuideCancelled();
-        return '已导出 ${result.exportedCount} 项，跳过 ${result.skippedUnknownTimeCount} 项时间未定事项。';
+        if (!usable()) return null;
+        return switch (saved) {
+          AgendaFileResult.saved =>
+            '已导出 ${result.exportedCount} 项，跳过 ${result.skippedUnknownTimeCount} 项时间未定事项。',
+          AgendaFileResult.cancelled => throw GuideCancelled(),
+          AgendaFileResult.superseded ||
+          AgendaFileResult.savedBeforeScopeChange => null,
+        };
       },
     );
   }

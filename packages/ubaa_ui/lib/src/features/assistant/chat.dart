@@ -373,6 +373,11 @@ class _AiChatPageState extends State<AiChatPage> {
               turn.answer.clear();
               return _interaction(turn, service, turn.profile);
             },
+      onBusinessHistory: (saved) {
+        if (!mounted || _active != turn) return;
+        turn.businessRecorded = saved;
+        turn.historyUnsaved = !saved;
+      },
       agenda: _agendaTurn(turn, selection, active),
       requestCampus: (chooseCampus) async {
         if (!active()) return null;
@@ -526,7 +531,9 @@ class _AiChatPageState extends State<AiChatPage> {
         }
       } else if (turn.answer.toString().trim().isEmpty) {
         turn.error = '没有收到回答，请重新提问';
-      } else if (!_temporary && !turn.business && !turn.historyUnsaved) {
+      } else if (!_temporary &&
+          (!turn.business || turn.businessRecorded) &&
+          !turn.historyUnsaved) {
         _title ??= aiConversationTitle(turn.prompt);
         _recipient = _profile!.id;
       }
@@ -801,7 +808,7 @@ class _AiChatPageState extends State<AiChatPage> {
                     : '有什么想问的？',
                 description: _temporary
                     ? '可在本页连续提问。离开后消息和上下文会清空，已写入的日程和待办会保留。可直接问“我还借了哪些书”，借阅详情只在本机显示。'
-                    : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮问答，过长时只发送较早问答的本机摘录和后续问答。可以直接提问或委托办理一项业务。请勿输入密码、密钥或验证码。',
+                    : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮问答，过长时只发送较早问答的本机摘录和后续问答。委托办理时只保存提问和本机状态摘要，不保存业务回执详情。请勿输入密码、密钥或验证码。',
               )
             : _messages(),
       ),

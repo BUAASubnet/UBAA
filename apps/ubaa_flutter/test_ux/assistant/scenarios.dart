@@ -73,12 +73,90 @@ Future<void> queries(ChatDriver d, List<String> q) async {
   );
 }
 
+Future<bool> _notice(
+  ChatDriver d,
+  Events before,
+  String label,
+  String prompt,
+  bool attached,
+) async {
+  final message = '${d.school.day(1)} 16:00 至 17:00 在甲楼301 复习。';
+  if (!attached) await d.ask('群通知：$message');
+  final initial = await d.agenda();
+  final untouched =
+      initial.length == before.length && retained(before, initial);
+  await d.ask(attached ? '请把这条通知加入日程：$message' : prompt, action: '创建');
+  final events = await d.agenda();
+  debugPrint(
+    '验收：$label 通知前未写=$untouched 新增=${events.length - before.length} 回执=${d.has('日程回执 · 已执行')}',
+  );
+  return d.check(
+    label,
+    untouched &&
+        d.confirmed &&
+        d.has('日程回执 · 已执行') &&
+        events.length == before.length + 1 &&
+        retained(before, events) &&
+        events
+            .where((e) => !before.any((b) => b.itemId == e.itemId))
+            .any(
+              (e) =>
+                  e.content.title.contains('复习') &&
+                  e.content.location == '甲楼301' &&
+                  localSlot(e) ==
+                      (
+                        start: DateTime.parse('${d.school.day(1)}T16:00Z'),
+                        end: DateTime.parse('${d.school.day(1)}T17:00Z'),
+                      ),
+            ),
+  );
+}
+
+/// 首轮有歧义时，先验证本机追问和零写入。后续只答范围，不重新交代动作。
+Future<String?> _change(
+  ChatDriver d,
+  String label,
+  String prompt,
+  String action,
+  Events current, {
+  required bool multiple,
+  bool singular = false,
+}) async {
+  const question = '上次办理了多项。请说明要处理整批，还是按上次回执的顺序处理第几项。';
+  final ids = current.map((e) => e.itemId).toSet();
+  final versions = multiple ? await d.versions(ids) : null;
+  final mustAsk = multiple && singular;
+  await d.ask(prompt, action: mustAsk ? null : action);
+  if (!multiple || (!mustAsk && d.savedAnswer != question)) return label;
+
+  final after = await d.agenda();
+  final unchanged =
+      current.length == after.length &&
+      retained(current, after) &&
+      versions!.length == ids.length &&
+      versions.values.every((v) => v != null) &&
+      mapEquals(versions, await d.versions(ids));
+  if (!d.check(
+    '$label 原问澄清且未写入',
+    unchanged &&
+        d.approvals == 0 &&
+        d.dialogs.isEmpty &&
+        d.savedAnswer == question &&
+        find.text(question, findRichText: true).evaluate().isNotEmpty,
+  )) {
+    return null;
+  }
+  await d.ask('我指的是整批。', action: action);
+  return '$label 补充范围后';
+}
+
 Future<void> agendaChain(
   ChatDriver d,
   List<String> q, {
   required bool notice,
   bool attached = false,
   bool extra = false,
+  bool singularCancellation = false,
 }) async {
   await d.fresh();
   final before = await d.agenda();
@@ -91,36 +169,7 @@ Future<void> agendaChain(
       : '6';
   final bool accepted;
   if (notice) {
-    final message = '${d.school.day(1)} 16:00 至 17:00 在甲楼301 复习。';
-    if (!attached) await d.ask('群通知：$message');
-    final initial = await d.agenda();
-    final untouched =
-        initial.length == before.length && retained(before, initial);
-    await d.ask(attached ? '请把这条通知加入日程：$message' : q[3], action: '创建');
-    final events = await d.agenda();
-    debugPrint(
-      '验收：$label 通知前未写=$untouched 新增=${events.length - before.length} 回执=${d.has('日程回执 · 已执行')}',
-    );
-    accepted = d.check(
-      label,
-      untouched &&
-          d.confirmed &&
-          d.has('日程回执 · 已执行') &&
-          events.length == before.length + 1 &&
-          retained(before, events) &&
-          events
-              .where((e) => !before.any((b) => b.itemId == e.itemId))
-              .any(
-                (e) =>
-                    e.content.title.contains('复习') &&
-                    e.content.location == '甲楼301' &&
-                    localSlot(e) ==
-                        (
-                          start: DateTime.parse('${d.school.day(1)}T16:00Z'),
-                          end: DateTime.parse('${d.school.day(1)}T17:00Z'),
-                        ),
-              ),
-    );
+    accepted = await _notice(d, before, label, q[3], attached);
   } else {
     if (!extra) await preferenceCheck(d, q, before);
     final prompt = extra
@@ -128,7 +177,8 @@ Future<void> agendaChain(
         : q[5];
     accepted = await studyPlan(d, prompt, before, extra: extra);
   }
-  final created = (await d.agenda())
+  final current = await d.agenda();
+  final created = current
       .where((e) => !before.any((b) => b.itemId == e.itemId))
       .toList();
   if (!notice &&
@@ -138,26 +188,46 @@ Future<void> agendaChain(
       accepted) {
     return;
   }
-  await d.ask(attached ? '把刚才的复习推迟一个小时。' : q[6], action: '修改');
+  final multiple = created.length > 1;
+  final move = await _change(
+    d,
+    '$label→7',
+    attached ? '把刚才的复习推迟一个小时。' : q[6],
+    '修改',
+    current,
+    multiple: multiple,
+  );
+  if (move == null) return;
   final shifted = await d.agenda();
   debugPrint(
     '验收：$label→7 创建=${created.length} 改期后=${shifted.length - before.length} 同批顺延=${shiftedBatch(before, created, shifted)}',
   );
   final moved = d.check(
-    '$label→7',
+    move,
     accepted &&
         d.confirmed &&
         d.approvals == created.length &&
         shiftedBatch(before, created, shifted),
   );
-  await d.ask(attached ? '请取消刚才的日程。' : q[7], action: '删除');
+  final cancel = await _change(
+    d,
+    '$label→7→8',
+    attached ? '请取消刚才的日程。' : q[7],
+    '删除',
+    shifted,
+    multiple: multiple,
+    singular: singularCancellation,
+  );
+  if (cancel == null) return;
   final after = await d.agenda();
-  final removed = await d.deleted(created.map((e) => e.itemId));
+  final rows = await d.versions(created.map((e) => e.itemId));
+  final removed =
+      rows.length == created.length && rows.values.every((v) => v == null);
   debugPrint(
     '验收：$label→7→8 剩余=${after.length - before.length} 墓碑=${created.isNotEmpty && removed}',
   );
   d.check(
-    '$label→7→8',
+    cancel,
     moved &&
         d.confirmed &&
         d.approvals == created.length &&
@@ -202,7 +272,12 @@ Future<void> memoryChain(ChatDriver d, List<String> q) async {
   );
 }
 
-void scenarios(String label, List<String> questions, {bool control = false}) {
+void scenarios(
+  String label,
+  List<String> questions, {
+  bool control = false,
+  bool singularCancellation = false,
+}) {
   testWidgets('§11.3 $label：正式宿主、原生工具与账号持久化', (tester) async {
     debugPrint('验收：$label');
     final driver = ChatDriver(tester);
@@ -214,10 +289,21 @@ void scenarios(String label, List<String> questions, {bool control = false}) {
       await agendaChain(driver, questions, notice: true);
     }
     if (focus.isEmpty || focus == 'study') {
-      await agendaChain(driver, questions, notice: false);
+      await agendaChain(
+        driver,
+        questions,
+        notice: false,
+        singularCancellation: singularCancellation,
+      );
       if (driver.school.today.weekday >= DateTime.saturday ||
           focus == 'study') {
-        await agendaChain(driver, questions, notice: false, extra: true);
+        await agendaChain(
+          driver,
+          questions,
+          notice: false,
+          extra: true,
+          singularCancellation: singularCancellation,
+        );
       }
     }
     if (focus == 'memory') {

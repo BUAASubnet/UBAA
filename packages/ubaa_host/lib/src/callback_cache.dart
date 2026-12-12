@@ -167,15 +167,8 @@ class HostCallbackCache {
       onChanged: onChanged,
       prepareSync: prepareSync,
       ensureSchedule: ensureSchedule,
-      saveFile: (result, name, current) async {
-        final saved = await saver.save(result.ics, name, current);
-        return switch (saved) {
-          AgendaFileResult.saved => '日历文件已保存',
-          AgendaFileResult.cancelled => '已取消保存',
-          AgendaFileResult.superseded => null,
-          AgendaFileResult.savedBeforeScopeChange => null,
-        };
-      },
+      saveFile: (result, name, current) =>
+          saver.save(result.ics, name, current),
     );
     agenda = (
       liveState: liveState,

@@ -18,8 +18,7 @@ Widget app(
   Object scope = 1,
   String term = 'synthetic',
   TextScaler? textScaler,
-  Future<String?> Function(AgendaExportResult, String, bool Function())?
-  saveFile,
+  AgendaSaveFile? saveFile,
 }) => MaterialApp(
   theme: UbaaTheme.light(),
   localizationsDelegates: UbaaTheme.localizationsDelegates,

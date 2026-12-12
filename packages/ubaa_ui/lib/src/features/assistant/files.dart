@@ -7,6 +7,7 @@ import '../../app/navigation/shell_inputs.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../bhpan/dialogs.dart';
+import '../bhpan/selection.dart' show bhpanRunBatch, BhpanBatchStatus;
 import '../bhpan/format.dart';
 import '../bhpan/shares_page.dart';
 import '../bhpan/share_form.dart';
@@ -17,6 +18,8 @@ import '../spoc_classroom/classroom_format.dart';
 import '../spoc_classroom/slide_export_page.dart';
 
 part 'files_course.dart';
+part 'files_assignment.dart';
+part 'files_batch.dart';
 part 'files_drive.dart';
 part 'files_print.dart';
 part 'files_targets.dart';
@@ -119,7 +122,7 @@ class _FilesState extends State<AiFilesPage> {
   ShellFileInputs get _files => _access.files;
   AssignmentDetailAccess get _assignments => _access.assignments;
   String? _operation, _receipt;
-  bool _dispatched = false, _manualTarget = false;
+  bool _dispatched = false, _manualTarget = false, _showBatch = false;
   AiBusinessCriteria? get _criteria => widget._proposal?.criteria;
   bool get _autonomous => _criteria != null && widget.profile.fullAccess;
   final _rechecks = <Future<void> Function()>[];
@@ -183,6 +186,7 @@ class _FilesState extends State<AiFilesPage> {
         actual.name != expected.name ||
         actual.model != expected.model ||
         actual.baseUrl != expected.baseUrl ||
+        actual.campusAccess != expected.campusAccess ||
         actual.fullAccess != expected.fullAccess) {
       throw _changed;
     }
@@ -195,6 +199,24 @@ class _FilesState extends State<AiFilesPage> {
     return value;
   }
 
+  // 上轮只提供身份，服务本轮返回的对象才可以交给文件操作。
+  bool _sameReference(Object item, AiFileReference ref) => switch (item) {
+    SpocCourse() => item.courseId == ref.parent,
+    SpocCourseFile() =>
+      !item.isFolder && item.id == ref.id && item.name == ref.title,
+    ClassroomSessionSummary() =>
+      item.subId == ref.id && item.title == ref.title,
+    (String title, SpocAssignmentPresentation value) =>
+      value.courseId == ref.parent &&
+          value.assignmentId == ref.id &&
+          title == ref.title,
+    BhpanItem() => item.handle == ref.id && item.name == ref.title,
+    BhpanShare() => item.handle == ref.id && item.title == ref.title,
+    PrintDocumentEntry() =>
+      !item.merged && item.id == ref.id && item.name == ref.title,
+    _ => false,
+  };
+
   Future<T> _choose<T extends Object>(
     String title,
     Iterable<T> choices,
@@ -206,6 +228,14 @@ class _FilesState extends State<AiFilesPage> {
   }) async {
     await _check();
     if (_criteria case final filter?) {
+      final reference = filter.reference;
+      if (reference != null) {
+        choices = choices
+            .where((item) => _sameReference(item, reference))
+            .toList();
+        if (choices.length != 1)
+          throw const AiException('原条目已变化或不唯一，请重新查询，未执行。');
+      }
       String titleOf(T item) => [label(item), ?detail?.call(item)].join(' · ');
       choices = choices.where((item) {
         final values = facts?.call(item) ?? {_Field.name: label(item)};
@@ -216,7 +246,8 @@ class _FilesState extends State<AiFilesPage> {
       }).toList();
       if (choices.isEmpty)
         throw const AiException('没有完全符合条件的项目，请核对完整名称、编号和所在位置。');
-      if (!requireSelection && choices.length == 1) return choices.single;
+      if ((!requireSelection || reference != null) && choices.length == 1)
+        return choices.single;
       if (choices.map(titleOf).toSet().length != choices.length) {
         throw const AiException('无法区分同名项目，请在对应业务页面核对。');
       }
@@ -277,22 +308,33 @@ class _FilesState extends State<AiFilesPage> {
     await _check();
   }
 
-  /// 每次选择只派发一笔。派发后中断不能作为再次提交的依据。
-  Future<T> _dispatch<T>(Future<T> Function() send) async {
+  final _sentHandles = <String>{};
+
+  /// 每个已核对的句柄最多派发一次，单项操作不能切换为批量。
+  Future<T> _dispatch<T>(
+    Future<T> Function() send, {
+    String? batchHandle,
+  }) async {
     await _check();
-    if (_dispatched || _route?.isCurrent != true) throw _changed;
+    if (_route?.isCurrent != true) throw _changed;
+    if (batchHandle == null
+        ? _dispatched
+        : _criteria?.isBatch != true || !_sentHandles.add(batchHandle))
+      throw _changed;
     setState(() => _dispatched = true);
     widget._proposal?.report(_unknown);
     return send();
   }
 
+  bool _uncertain(UiError? error) =>
+      error == null ||
+      error.action == UiErrorAction.verify ||
+      error.code == UbaaErrorCode.outcomeUnknown ||
+      error.code == UbaaErrorCode.networkError ||
+      error.code == UbaaErrorCode.timeout;
+
   _Receipt _failure(UiError? error) {
-    if (_dispatched &&
-        (error == null ||
-            error.action == UiErrorAction.verify ||
-            error.code == UbaaErrorCode.outcomeUnknown ||
-            error.code == UbaaErrorCode.networkError ||
-            error.code == UbaaErrorCode.timeout)) {
+    if (_dispatched && _uncertain(error)) {
       return _result(_unknown);
     }
     return _result('办理未完成。', error?.message ?? '未完成，请检查权限和网络。');
@@ -319,13 +361,21 @@ class _FilesState extends State<AiFilesPage> {
     }
     widget._proposal?.report(result.summary);
     setState(() => _receipt = result.detail);
-    if (_criteria != null && _route?.isCurrent == true) Navigator.pop(context);
+    if (_criteria != null && !_showBatch && _route?.isCurrent == true)
+      Navigator.pop(context);
   }
 
   Map<AiFileKind, _Task> get _tasks => {
     if (_assignments.files?.service != null &&
         _assignments.files?.downloadCourseFile != null)
       AiFileKind.courseDownload: _courseFile,
+    if (_access.readAssignments != null &&
+        _assignments.files?.downloadFile != null) ...{
+      AiFileKind.spocAttachmentDownload: () =>
+          _assignmentDownload(submitted: false),
+      AiFileKind.spocSubmissionDownload: () =>
+          _assignmentDownload(submitted: true),
+    },
     if (_assignments.classroom?.exportSlides != null)
       AiFileKind.classroomPptExport: _slides,
     if (_access.readAssignments != null &&
@@ -354,7 +404,7 @@ class _FilesState extends State<AiFilesPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          '${widget.profile.name} · ${widget.profile.fullAccess ? '全部权限：这里由你手动选择。对话中明确委托且目标清楚时，可直接提交作业或永久删除文件，不再逐条确认。' : '逐条确认'}\n每次只办理所选的一项。文件、选择和回执不发给模型，也不写入对话。',
+                          '${widget.profile.name} · ${widget.profile.fullAccess ? '全部权限：这里由你手动选择。对话中明确委托且目标清楚时，可直接提交作业或永久删除文件，不再逐条确认。' : '逐条确认'}\n每次只办理一种操作。文件、选择和回执不发给模型，也不写入对话。',
                         ),
                         for (final task in _tasks.entries)
                           ListTile(

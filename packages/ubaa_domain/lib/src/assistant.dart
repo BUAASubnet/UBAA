@@ -281,6 +281,7 @@ final class AiTurnTools {
     this.onEvent,
     this.business,
     this.onBusiness,
+    this.onBusinessHistory,
     this.readOnly = false,
     this.notice,
     this.guide,
@@ -296,6 +297,7 @@ final class AiTurnTools {
   final AiEventSink? onEvent;
   final AiBusinessInteraction? business;
   final AiBusinessInteraction Function()? onBusiness;
+  final void Function(bool saved)? onBusinessHistory;
   final bool readOnly;
   final String? notice;
   final AiGuideRun? guide;
@@ -338,7 +340,19 @@ final class AiAgendaTurn {
     required this.onReceipt,
     this.selection,
     this.review,
+    this.reviewSeries,
   });
+  final Future<bool> Function(
+    ({
+      String summary,
+      AgendaContent? before,
+      AgendaContent? after,
+      List<AgendaEntry> conflicts,
+      bool incomplete,
+    })
+    review,
+  )?
+  reviewSeries;
   final Future<bool> Function(
     AgendaContent? before,
     AgendaContent after,

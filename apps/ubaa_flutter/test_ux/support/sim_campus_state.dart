@@ -45,6 +45,24 @@ class CampusState {
   // 只累计已知写入次数，不保存请求路径、参数或原始返回。
   int reservations = 0, submissions = 0, confirmations = 0;
 
+  int enrollAttempts = 0, renewAttempts = 0, loanAttempts = 0;
+
+  // 在断网、延迟和业务校验前计数，失败的请求也属于一次尝试。
+  void observe(SimRecordedRequest req) {
+    final uri = Uri.parse(req.unwrappedUrl ?? req.url);
+    if (uri.host == 'bykc.buaa.edu.cn' &&
+        req.method == 'POST' &&
+        uri.path == '/sscv/choseCourse') {
+      enrollAttempts++;
+    }
+    if (uri.host != 'space.lib.buaa.edu.cn') return;
+    const base = '/meta-local/opac/users';
+    if (req.method == 'POST' && uri.path == '$base/batch_renew') {
+      renewAttempts++;
+    }
+    if (req.method == 'GET' && uri.path == '$base/loans') loanAttempts++;
+  }
+
   final pendingHangzhou = <(SimStudent, String), Map<String, dynamic>>{};
   final pendingCloud = <String, _Transfer>{};
   final uploads = <(SimStudent, String), Map<int, List<int>>>{};
@@ -65,6 +83,9 @@ class CampusState {
           as Map<String, dynamic>;
   void reset() {
     data.clear();
+    loanAttempts = 0;
+    enrollAttempts = 0;
+    renewAttempts = 0;
     confirmations = 0;
     reservations = 0;
     submissions = 0;

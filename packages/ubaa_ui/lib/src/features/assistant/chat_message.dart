@@ -167,6 +167,7 @@ class AiChatTurn {
   final AiToolProgress tools;
   String get model => profile.model;
   bool business;
+  bool businessRecorded = false;
   VoidCallback? destination;
   final answer = StringBuffer();
   final cards = <AiToolCard>[];
@@ -186,6 +187,7 @@ class AiChatTurn {
       return [
         AiChatPrompt(prompt),
         ?tools.status(context, active),
+        if (historyUnsaved) const Text('本轮摘要未保存，请核对业务结果，不要重复提交。'),
         if (answer.isNotEmpty)
           SelectableText('本机办理结果：\n$answer')
         else

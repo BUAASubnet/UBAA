@@ -26,7 +26,8 @@ extension on BusinessJob {
     if (!await current()) return businessCancelled;
     onPhase?.call(AiPhase.interaction);
     final input = await form(eligible);
-    if (input == null || !await current()) return businessCancelled;
+    if (input == null) return cancelInput();
+    if (!await current()) return businessCancelled;
     final selected = eligible.where(
       (row) => identical(row.action<YgdkSubmitAction>(), input.action),
     );
@@ -67,6 +68,9 @@ extension on BusinessJob {
       final p = row.presentation;
       return p is SigninPresentation &&
           p.courseId.isNotEmpty &&
+          (reference == null ||
+              reference!.key ==
+                  (p.courseId, p.actionTarget, data.resolvedRoute)) &&
           (criteria.matches({
             TargetField.name: row.title,
             TargetField.number: p.courseId,

@@ -467,6 +467,8 @@
         "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
         "Future<String> recognizeRecordingSlide ({required List<int> png})",
         "Future<bool> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
+        "Future<bool> businessCurrent ({required BridgeAiConversation conversation})",
+        "Future<bool> recordBusiness ({required BridgeAiConversation conversation, required BridgeAiBusinessStatus status})",
         "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
         "Future<void> bindGuide ({required FutureOr<BridgeRecordState> Function(BridgeGuidePlan) run})",
         "Future<void> bindRecord ({required bool selected, required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read})",
@@ -551,14 +553,25 @@
         "final bool unknown"
       ],
       "class BridgeAiAgendaRequest": [
-        "const new ({required this.action, this.batchSize, this.id, this.date, this.title, this.before, this.after})",
+        "const new ({required this.action, this.batchSize, this.id, this.date, this.title, this.before, this.after, this.series})",
         "final BridgeAgendaContent? after",
         "final BridgeAgendaContent? before",
         "final BridgeAiAgendaAction action",
+        "final BridgeAiAgendaSeries? series",
         "final String? date",
         "final String? id",
         "final String? title",
         "final int? batchSize"
+      ],
+      "class BridgeAiAgendaSeries": [
+        "const new ({required this.scope, this.at, required this.rule, required this.exdates, required this.summary, required this.preview, required this.incomplete})",
+        "final BridgeAgendaEditScope scope",
+        "final BridgeAgendaTime? at",
+        "final List<BridgeAgendaContent> preview",
+        "final List<BridgeAgendaTime> exdates",
+        "final String rule",
+        "final String summary",
+        "final bool incomplete"
       ],
       "class BridgeAiNext": [
         "const new ({this.business, this.receipt, this.question, required this.requestCampus, required this.chooseCampus})",
@@ -591,6 +604,15 @@
         "declined",
         "failed",
         "unknown"
+      ],
+      "enum BridgeAiBusinessStatus": [
+        "applied",
+        "declined",
+        "failed",
+        "unknown",
+        "cancelled",
+        "skipped",
+        "handoff"
       ]
     },
     "ai/business.dart": {
@@ -636,6 +658,8 @@
         "courseDownload",
         "classroomPptExport",
         "spocSubmit",
+        "spocAttachmentDownload",
+        "spocSubmissionDownload",
         "bhpanDownload",
         "bhpanPreview",
         "bhpanUpload",
@@ -3859,5 +3883,5 @@
       ]
     }
   },
-  "version": 125
+  "version": 126
 }

@@ -9,9 +9,12 @@ import '../session/app_session_writes.dart';
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
 
+import 'records/intent.dart';
 import 'business/files.dart';
 import 'business/job.dart';
 import 'business/targets.dart';
+import 'business/venue_ranges.dart';
+import 'business/evaluation_batch.dart';
 import 'business/seats.dart';
 
 part 'business/courses.dart';
@@ -38,9 +41,10 @@ const _timedOperations = {
 
 /// 只在本轮办理时借用的本机数据源，不传给模型。
 final class BusinessSources {
-  const BusinessSources({this.resources, this.seatPreference});
+  const BusinessSources({this.resources, this.seatPreference, this.previous});
   final ResourceStore? resources;
   final Future<AiSeatPreference?> Function()? seatPreference;
+  final RecordTurn? previous;
 }
 
 final class AssistantBusiness {
@@ -101,26 +105,22 @@ final class AssistantBusiness {
       return skipped('该业务无法按时间核实目标，请补充名称，未提交。');
     final day = businessDate(plan.day);
     if ((plan.day != null && day == null) ||
-        (plan.period != null && businessWindow(plan.period!) == null)) {
+        (plan.period != null &&
+            !validBusinessPeriod(plan.period!, plan.operation))) {
       return skipped('请补充明确的日期和时段，未提交。');
     }
-    final fields = decision.fields;
-    if (fields != null &&
-        (fields.length != plan.terms.length ||
-            fields.any((s) => !TargetField.values.asNameMap().containsKey(s))))
-      return skipped('条件字段不完整，请核对后重试，未提交。');
-    final criteria = AiBusinessCriteria(
-      fields: fields == null
-          ? const []
-          : List.unmodifiable(fields.map(TargetField.values.byName)),
-      terms: List.unmodifiable(plan.terms),
-      exclude: List.unmodifiable(plan.exclude),
-      day: day,
-      period: plan.period,
-      folder: plan.folder,
-      destination: plan.destination,
-      newName: plan.newName,
-    );
+    final AiBusinessCriteria criteria;
+    final RecordTarget? reference;
+    try {
+      (criteria, reference) = _resolveTargets(
+        decision,
+        prompt,
+        day,
+        sources.previous,
+      );
+    } on AiException catch (error) {
+      return skipped(error.message);
+    }
     return _execute(
       BusinessJob(
         client,
@@ -128,8 +128,14 @@ final class AssistantBusiness {
         ihome,
         report,
         ui,
-        current,
+        reference == null
+            ? current
+            : () async =>
+                  reference!.current() &&
+                  await current() &&
+                  reference!.current(),
         fullAccess,
+        reference: reference,
         criteria: criteria,
         onPhase: onPhase,
         resources: sources.resources,
@@ -145,8 +151,68 @@ final class AssistantBusiness {
         preferred: List.unmodifiable(decision.preferred),
         latest: decision.latest ?? false,
       ),
-      plan.operation,
+      reference?.operation ?? plan.operation,
     );
+  }
+
+  (AiBusinessCriteria, RecordTarget?) _resolveTargets(
+    BridgeAiBusinessDecision decision,
+    String prompt,
+    String? day,
+    RecordTurn? previous,
+  ) {
+    final plan = decision.plan;
+    final fields = decision.fields?.toList();
+    final terms = plan.terms.toList();
+    RecordTarget? reference;
+    if (fields != null && fields.length == terms.length) {
+      final refs = <String, String>{};
+      for (var i = fields.length - 1; i >= 0; i--) {
+        if (!const {
+          'previous',
+          'previousRow',
+          'previousCard',
+        }.contains(fields[i]))
+          continue;
+        if (refs.containsKey(fields[i]))
+          throw const AiException('请明确一个目标，未提交。');
+        refs[fields.removeAt(i)] = terms.removeAt(i);
+      }
+      if (refs.isNotEmpty) {
+        if (decision.allowChoice ||
+            refs.containsKey('previous') == refs.containsKey('previousRow') ||
+            fields.any((f) => f == 'batchName' || f == 'batchAll'))
+          throw const AiException('请明确一项办理目标，未提交。');
+        reference = previous?.takeTarget(plan.operation, prompt, refs);
+        if (reference == null)
+          throw const AiException('无法唯一核对上一轮卡片，请重新查询，未提交。');
+      }
+    }
+    if (fields != null &&
+        (fields.length != terms.length ||
+            fields.any((s) => !TargetField.values.asNameMap().containsKey(s))))
+      throw const AiException('条件字段不完整，请核对后重试，未提交。');
+    final criteria = AiBusinessCriteria(
+      batchRequest: fields?.contains('batchAll') == true ? prompt : null,
+      fields: fields == null
+          ? const []
+          : List.unmodifiable(fields.map(TargetField.values.byName)),
+      terms: List.unmodifiable(terms),
+      reference: reference?.key is AiFileReference
+          ? reference!.key as AiFileReference
+          : null,
+      exclude: List.unmodifiable(plan.exclude),
+      day: day,
+      period: plan.period,
+      folder: plan.folder,
+      destination: plan.destination,
+      newName: plan.newName,
+    );
+    if (criteria.isBatch &&
+        !validBatch(plan.operation, criteria, decision.allowChoice)) {
+      throw const AiException('请明确同一项操作的完整目标和范围，未执行。');
+    }
+    return (criteria, reference);
   }
 
   Future<String> _execute(BusinessJob job, BridgeAiBusiness operation) async {
@@ -158,6 +224,13 @@ final class AssistantBusiness {
     _busy = true;
     try {
       if (!await current()) return businessCancelled;
+      final ref = job.reference;
+      if (ref != null &&
+          (job.criteria.reference != null ||
+              job.venuePathFilter != null ||
+              operation == BridgeAiBusiness.scanSignin) &&
+          !await ref.recheck(current))
+        return businessChanged;
       return await job.run(operation);
     } on AiException catch (error) {
       return error.message;
@@ -206,7 +279,8 @@ extension on BusinessJob {
       consequence: WriteConsequences.venueCancel,
     ),
     BridgeAiBusiness.hangzhouCancel => choose('取消杭州预约', () => orders(op)),
-    BridgeAiBusiness.evaluation => choose('提交评教', evaluation),
+    BridgeAiBusiness.evaluation =>
+      criteria.isBatch ? evaluateBatch() : choose('提交评教', evaluation),
     BridgeAiBusiness.scanSignin => signin(),
     BridgeAiBusiness.ygdk => sport(),
     BridgeAiBusiness.seatReserve => seat(),

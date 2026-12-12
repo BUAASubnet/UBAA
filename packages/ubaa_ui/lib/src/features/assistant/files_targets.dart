@@ -1,6 +1,9 @@
 part of 'files.dart';
 
 extension on _FilesState {
+  bool _truncated(BhpanPage page) =>
+      page.range == BhpanListRange.firstHundred && page.items.length >= 100;
+
   Future<BhpanPage> _pageOf(BhpanRead query) async {
     await _check();
     final page = await _drive.read(query);
@@ -32,13 +35,16 @@ extension on _FilesState {
         (i) => i.scope == expected.scope && i.name == expected.name,
       );
       final rows = page.items.where((i) => i.handle == expected.handle);
-      if ((!manual && names.length != 1) ||
+      // 移动或复制后目录自身时间和大小会改变，仍须核对目录名、作用域及唯一句柄。
+      final batchFolder = _criteria!.isBatch && expected.isFolder;
+      if ((!manual && (names.length != 1 || _truncated(page))) ||
           rows.length != 1 ||
           rows.single.kind != expected.kind ||
           rows.single.scope != expected.scope ||
           rows.single.name != expected.name ||
-          rows.single.modifiedAt != expected.modifiedAt ||
-          rows.single.bytes != expected.bytes) {
+          !batchFolder &&
+              (rows.single.modifiedAt != expected.modifiedAt ||
+                  rows.single.bytes != expected.bytes)) {
         throw const AiException('云盘目标已变化，未提交。');
       }
     });
@@ -57,6 +63,7 @@ extension on _FilesState {
     }
     final directory = BhpanRead(BhpanReadView.directory, target: root.handle);
     final entries = await _pageOf(directory);
+    if (_truncated(entries)) throw const AiException('目录不完整，无法唯一核对文件夹。');
     final folder = entries.items
         .where(
           (i) => i.name == name && i.scope == BhpanScope.personal && i.isFolder,

@@ -37,6 +37,8 @@ pub enum SchoolAction {
     CourseDownload,
     ClassroomPptExport,
     SpocSubmit,
+    SpocAttachmentDownload,
+    SpocSubmissionDownload,
     BhpanDownload,
     BhpanPreview,
     BhpanUpload,
@@ -66,6 +68,8 @@ pub enum SchoolAction {
 #[serde(deny_unknown_fields)]
 pub struct SchoolPlan {
     pub operation: SchoolAction,
+    /// 只在本人明确要求办理全体时逐字摘取表示全体的量词，否则留空。
+    pub all_evidence: Option<String>,
     /// 每个名称、地点、类别或编号单独摘录，所有条件必须同时满足。
     #[serde(default)]
     pub terms: Vec<String>,
@@ -91,23 +95,29 @@ impl SchoolPlan {
             &self.destination,
             &self.new_name,
         ];
-        self.day.as_ref().is_none_or(|day| {
-            !day.trim().is_empty()
-                && prompt.contains(day)
-                && !day.contains(['\n', '\r', '\\'])
-                && (!day.contains('/')
-                    || day.split_once('/').is_some_and(|(m, d)| {
-                        m.parse::<u8>().is_ok_and(|v| (1..=12).contains(&v))
-                            && d.parse::<u8>().is_ok_and(|v| (1..=31).contains(&v))
-                    }))
-        }) && self
-            .terms
-            .iter()
-            .chain(&self.exclude)
-            .chain(fields.into_iter().flatten())
-            .all(|s| {
-                !s.trim().is_empty() && !s.contains(['\n', '\r', '/', '\\']) && prompt.contains(s)
+        self.all_evidence
+            .as_deref()
+            .is_none_or(|s| review::personal_evidence(prompt, s))
+            && self.day.as_ref().is_none_or(|day| {
+                !day.trim().is_empty()
+                    && prompt.contains(day)
+                    && !day.contains(['\n', '\r', '\\'])
+                    && (!day.contains('/')
+                        || day.split_once('/').is_some_and(|(m, d)| {
+                            m.parse::<u8>().is_ok_and(|v| (1..=12).contains(&v))
+                                && d.parse::<u8>().is_ok_and(|v| (1..=31).contains(&v))
+                        }))
             })
+            && self
+                .terms
+                .iter()
+                .chain(&self.exclude)
+                .chain(fields.into_iter().flatten())
+                .all(|s| {
+                    !s.trim().is_empty()
+                        && !s.contains(['\n', '\r', '/', '\\'])
+                        && prompt.contains(s)
+                })
             && (matches!(
                 self.operation,
                 SchoolAction::BhpanCreateFolder | SchoolAction::BhpanRename
@@ -132,7 +142,7 @@ impl SchoolPlan {
     }
 }
 
-pub(crate) const OPERATIONS: &str = "bykc 为博雅选退和上下课，loan 为续借，ihome 为诉求关注和支持，seat 为图书馆座位，venue 为场馆或研讨室，hangzhou 为杭州场馆，evaluation 为评教，scan_signin 为课堂扫码，ygdk 为阳光打卡。course_download 下载课件，classroom_ppt_export 导出课堂 PPT，spoc_submit 提交文件作业，bhpan 为云盘（recycle 移入回收站，delete_forever 仅限明确永久删除，received 为收到的分享），print 为待打印文档，scan_save、scan_preview、scan_delete 为扫描件。未限定预约类别的取消用 booking_cancel。";
+pub(crate) const OPERATIONS: &str = "bykc 为博雅选退和上下课，loan 为续借，ihome 为诉求关注和支持，seat 为图书馆座位，venue 为场馆或研讨室，hangzhou 为杭州场馆，evaluation 为评教，scan_signin 为课堂扫码，ygdk 为阳光打卡。course_download 下载课件，classroom_ppt_export 导出课堂 PPT，spoc_submit 提交文件作业，spoc_attachment_download 下载老师发布的作业附件，spoc_submission_download 下载本人的作业提交文件，bhpan 为云盘（recycle 移入回收站，delete_forever 仅限明确永久删除，received 为收到的分享），print 为待打印文档，scan_save、scan_preview、scan_delete 为扫描件。未限定预约类别的取消用 booking_cancel。一次可提议同类多项评教、云盘移动复制下载、作业文件下载。只有本人明确要求全体办理时，all_evidence 才填本轮表达全体的原文量词，不带名称或动作；点名多个对象也不算全体。场馆预约逐字保留完整时段。本轮明确委托按上一轮清单中的序号或唯一对象办理时，提议相应业务，由本机复核真实目标；只问详情不算委托。";
 
 #[derive(Clone, Default)]
 pub struct Propose(Arc<Mutex<Option<SchoolPlan>>>);

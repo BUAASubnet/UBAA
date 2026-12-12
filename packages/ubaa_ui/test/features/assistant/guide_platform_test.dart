@@ -18,6 +18,7 @@ Future<AiGuideRun> _open(
   GuideShell shell, {
   bool readOnly = false,
   bool full = true,
+  ValueChanged<AiPhase>? onPhase,
 }) async {
   late BuildContext context;
   await tester.pumpWidget(
@@ -38,6 +39,7 @@ Future<AiGuideRun> _open(
     GuideSession(
       shell: () => shell,
       full: full,
+      onPhase: onPhase,
       readOnly: readOnly,
       current: () async => shell.current(),
       navigate: (_) => fail('不允许跳转'),
@@ -207,6 +209,48 @@ void main() {
     expect(await pending, isNotNull);
     expect(changed, [false]);
   });
+  testWidgets('系统取消日历保存时显示取消回执，不报告已导出', (tester) async {
+    final service = AgendaService(MemoryAgenda());
+    await service.openAccount('合成');
+    final phases = <AiPhase>[];
+    const plan = AiGuidePlan(
+      command: AiGuideCommand.exportAgenda,
+      from: '2026-12-12',
+      through: '2026-12-13',
+      includeCompleted: false,
+    );
+    for (final outcome in [
+      AgendaFileResult.cancelled,
+      AgendaFileResult.superseded,
+      AgendaFileResult.savedBeforeScopeChange,
+    ]) {
+      phases.clear();
+      final run = await _open(
+        tester,
+        GuideShell(
+          current: () => true,
+          details: ShellDetailInputs(
+            agenda: AgendaAccess(
+              service: service,
+              term: '合成学期',
+              saveFile: (_, _, _) async => outcome,
+            ),
+          ),
+        ),
+        onPhase: phases.add,
+      );
+      final card = await run(plan, _valid);
+      expect(card!.note, isNot(contains('已导出')));
+      if (outcome == AgendaFileResult.cancelled) {
+        expect(card.note, contains('已取消'));
+        expect(phases, [AiPhase.interaction, AiPhase.declined]);
+      } else {
+        expect(card.unknown, isTrue);
+        expect(phases, [AiPhase.interaction]);
+      }
+      expect(await run(plan, _valid), isNull);
+    }
+  });
   testWidgets('日历日期与内容明确时不重复选择，保存由本人接力且回执不含路径', (tester) async {
     final backend = MemoryAgenda();
     final service = AgendaService(backend);
@@ -218,7 +262,7 @@ void main() {
       saveFile: (result, name, valid) async {
         expect(valid(), isTrue);
         names.add(name);
-        return '合成保存位置';
+        return AgendaFileResult.saved;
       },
     );
     final run = await _open(
@@ -228,21 +272,19 @@ void main() {
         details: ShellDetailInputs(agenda: access),
       ),
     );
-    final card = await run(
-      const AiGuidePlan(
-        command: AiGuideCommand.exportAgenda,
-        from: '2026-12-12',
-        through: '2026-12-13',
-        includeCompleted: false,
-      ),
-      _valid,
+    const plan = AiGuidePlan(
+      command: AiGuideCommand.exportAgenda,
+      from: '2026-12-12',
+      through: '2026-12-13',
+      includeCompleted: false,
     );
+    final card = await run(plan, _valid);
     expect(backend.lastQuery!.to, '2026-12-14');
     expect(backend.lastQuery!.includeHidden, isFalse);
     expect(backend.exportedCompleted, isFalse);
     expect(names, ['UBAA-2026-12-12-2026-12-13.ics']);
     expect(card!.note, contains('已导出 1 项'));
-    expect(card.note, isNot(contains('合成保存位置')));
+    expect(card.note, isNot(contains(names.single)));
   });
   testWidgets('课堂核对两次目录，节次变化不播放；唯一可用目标进入播放器并能返回', (tester) async {
     setViewport(tester);

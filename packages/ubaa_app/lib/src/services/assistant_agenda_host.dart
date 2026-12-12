@@ -38,14 +38,12 @@ final class AssistantAgendaHost {
         case BridgeAiAgendaAction.get_:
           final item = await api.get(request.id!);
           if (item == null ||
-              item.rrule != null ||
+              item.id != request.id ||
               item.deletedAt != null ||
-              item.exdates.isNotEmpty ||
-              item.overrides.isNotEmpty ||
               !await valid()) {
             return _reply();
           }
-          return _reply(item: _single(item));
+          return _reply(item: _local(item));
         case BridgeAiAgendaAction.find:
           final ids = await _find(api, request.date!, request.title!);
           return _reply(ids: await valid() ? ids : []);
@@ -83,19 +81,50 @@ final class AssistantAgendaHost {
         ? null
         : fromAgendaContent(request.after!);
     final full = request.action == BridgeAiAgendaAction.reviewConflicts;
-    Future<bool> confirm() {
+    final series = request.series;
+    final conflicts = <AgendaEntry>[];
+    var incomplete = false;
+    Future<bool> confirm() async {
       onEvent?.call(AiActivity.agenda, AiPhase.confirmation);
+      if (series != null) {
+        final review = turn.reviewSeries;
+        if (review == null) return false;
+        return review((
+          summary: series.summary,
+          before: before,
+          after: after,
+          conflicts: conflicts,
+          incomplete: incomplete,
+        ));
+      }
+      final review = turn.review;
+      if (after != null && (incomplete || conflicts.isNotEmpty)) {
+        if (review != null) return review(before, after, conflicts, incomplete);
+        if (full) return false;
+      }
       return turn.confirm(before, after);
     }
 
     if (after == null || after.kind == AgendaKind.task) {
       return full || await confirm();
     }
-    final start = agendaValue(after.start)!;
-    final end = agendaValue(after.end)!;
-    final range = BykcCourseInterval(start, end);
-    final conflicts = <AgendaEntry>[];
-    var incomplete = false;
+    // 使用 Core 预览的实际发生项。后续周的冲突也要检查，不能用首周判断整个系列。
+    final intervals = [
+      for (final item
+          in series == null ? [after] : series.preview.map(fromAgendaContent))
+        BykcCourseInterval(agendaValue(item.start)!, agendaValue(item.end)!),
+    ];
+    if (intervals.isEmpty) {
+      incomplete = true;
+      return confirm();
+    }
+    final start = intervals.first.start;
+    var end = intervals.first.end;
+    incomplete = series?.incomplete ?? false;
+    for (final interval in intervals.skip(1)) {
+      if (interval.start.isBefore(end)) incomplete = true;
+      if (interval.end.isAfter(end)) end = interval.end;
+    }
     try {
       final result = await assistantSchedule(
         api,
@@ -111,19 +140,22 @@ final class AssistantAgendaHost {
         valid: valid,
       );
       incomplete =
+          incomplete ||
           result.schoolCacheFailure != null ||
           missingCalendar(result).isNotEmpty;
       for (final row in result.entries) {
         if (row.hidden ||
             row.completed ||
             row.local?.content.kind == AgendaKind.task ||
-            (request.id != null && row.local?.itemId == request.id)) {
+            _replaced(request, row.local)) {
           continue;
         }
         final a = agendaStart(row), b = agendaEnd(row);
         if (a != null &&
             b != null &&
-            range.overlaps(BykcCourseInterval(a, b))) {
+            intervals.any(
+              (range) => range.overlaps(BykcCourseInterval(a, b)),
+            )) {
           conflicts.add(row);
         }
       }
@@ -131,13 +163,20 @@ final class AssistantAgendaHost {
       incomplete = true;
     }
     if (!await valid()) return false;
-    if (conflicts.isEmpty && !incomplete) {
-      return full || await confirm();
+    return (full && conflicts.isEmpty && !incomplete) || await confirm();
+  }
+
+  bool _replaced(BridgeAiAgendaRequest request, AgendaOccurrence? occurrence) {
+    if (occurrence == null || request.id != occurrence.itemId) return false;
+    final series = request.series;
+    if (series == null || series.scope == BridgeAgendaEditScope.all) {
+      return true;
     }
-    final review = turn.review;
-    if (review == null) return !full && await confirm();
-    onEvent?.call(AiActivity.agenda, AiPhase.confirmation);
-    return review(before, after, conflicts, incomplete);
+    final at = DateTime.parse(series.at!.rfc3339);
+    final original = DateTime.parse(occurrence.recurrenceId);
+    return series.scope == BridgeAgendaEditScope.this_
+        ? original.isAtSameMomentAs(at)
+        : !original.isBefore(at);
   }
 
   Future<BridgeAiAgendaReply> _apply(
@@ -147,35 +186,40 @@ final class AssistantAgendaHost {
     final now = agendaTime(campusDate(clock.now()));
     final id = request.id;
     final content = request.after;
+    final series = request.series;
+    final scope = series == null
+        ? AgendaEditScope.all
+        : fromAgendaEditScope(series.scope);
+    final at = series?.at == null ? null : fromAgendaTime(series!.at!);
+    if ((scope != AgendaEditScope.all && (id == null || at == null)) ||
+        (series != null && series.rule.isEmpty)) {
+      return _reply();
+    }
     String applied;
     try {
       if (id == null) {
         final draft = AgendaDraft(
           content: fromAgendaContent(content!),
-          exdates: [],
+          rrule: series?.rule,
+          exdates: series?.exdates.map(fromAgendaTime).toList() ?? [],
         );
         applied = (await api.create(draft, now, beforeWrite: valid)).id;
       } else {
         if (content == null) {
-          await api.delete(
-            id,
-            AgendaEditScope.all,
-            null,
-            now,
-            beforeWrite: valid,
-          );
+          await api.delete(id, scope, at, now, beforeWrite: valid);
+          applied = id;
         } else {
-          await api.edit(
+          final next = await api.edit(
             id,
-            AgendaEditScope.all,
-            null,
+            scope,
+            at,
             fromAgendaContent(content),
-            null,
+            series?.rule,
             now,
             beforeWrite: valid,
           );
+          applied = next ?? id;
         }
-        applied = id;
       }
     } on AgendaException catch (e) {
       return _reply(
@@ -215,11 +259,18 @@ final class AssistantAgendaHost {
     ];
   }
 
-  BridgeAgendaItem _single(AgendaItem item) => BridgeAgendaItem(
+  BridgeAgendaItem _local(AgendaItem item) => BridgeAgendaItem(
     id: item.id,
     content: toAgendaContent(item.content),
-    exdates: [],
-    overrides: [],
+    rrule: item.rrule,
+    exdates: item.exdates.map(toAgendaTime).toList(),
+    overrides: [
+      for (final o in item.overrides)
+        BridgeAgendaOverride(
+          recurrenceId: o.recurrenceId,
+          content: toAgendaContent(o.content),
+        ),
+    ],
     completions: [
       for (final c in item.completions)
         BridgeAgendaCompletion(

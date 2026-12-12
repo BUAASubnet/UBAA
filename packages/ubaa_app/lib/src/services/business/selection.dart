@@ -10,7 +10,13 @@ extension BusinessSelection on BusinessJob {
       final batch = await load();
       if (!await current()) throw const AiException(businessCancelled);
       result.addAll(
-        batch.where((c) => criteria.matches(c.facts, delegated: allowChoice)),
+        batch.where(
+          (c) =>
+              (reference == null ||
+                  libraryPath != null ||
+                  c.key == reference!.key) &&
+              criteria.matches(c.facts, delegated: allowChoice),
+        ),
       );
       if (more) page++;
     } while (more);
@@ -55,6 +61,8 @@ extension BusinessSelection on BusinessJob {
     final choices = await candidates(load);
     if (!await current()) return businessCancelled;
     if (choices.isEmpty) return '没有符合本次条件的「$operation」目标，请核对完整名称、编号和限制，未提交。';
+    if (reference != null && libraryPath == null && choices.length != 1)
+      return businessChanged;
     final unique = choices.length == 1 && !allowChoice;
     final selected = await pick(
       operation,
@@ -66,8 +74,9 @@ extension BusinessSelection on BusinessJob {
       return '无法区分同名目标，未提交。';
     if (selected.reason) onPhase?.call(AiPhase.interaction);
     final reason = selected.reason ? await ui.reason?.call() : null;
-    if (selected.reason && (reason == null || reason.trim().isEmpty))
-      return businessCancelled;
+    if (selected.reason && (reason == null || reason.trim().isEmpty)) {
+      return cancelInput();
+    }
     if (!await current()) return businessCancelled;
     if (!fullAccess && !await confirm(operation, submissionLabel(selected)))
       return businessCancelled;
@@ -76,6 +85,8 @@ extension BusinessSelection on BusinessJob {
     final location = selected.locate ? await ui.location?.call() : null;
     if (selected.locate && location == null) return '本次需要前台定位，未取得位置，未提交。';
     if (!await current()) return businessCancelled;
+    if (reference != null && !await reference!.recheck(current))
+      return businessChanged;
     final chosenPage = selected.course?.page;
     if (chosenPage != null) page = chosenPage;
     final fresh = chosenPage != null ? await load() : await candidates(load);
