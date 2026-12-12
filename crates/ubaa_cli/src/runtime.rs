@@ -99,18 +99,19 @@ pub async fn run_with<F: Future<Output = Delivery>>(
         .map_or(7, |(code, _)| code)
 }
 
-pub(super) fn parse(
-    mut argv: Vec<OsString>,
-) -> Result<CommandPlan, ubaa_command::runtime::ParseFailure> {
+type Parsed = Result<CommandPlan, (ubaa_command::runtime::ParseFailure, bool)>;
+
+pub(super) fn parse(mut argv: Vec<OsString>) -> Parsed {
     if argv.len() == 1 {
         argv.push("--help".into());
     }
-    ubaa_command::parse(argv)
+    let root_help = matches!(argv.as_slice(), [_, flag] if flag == "--help" || flag == "-h");
+    ubaa_command::parse(argv).map_err(|error| (error, root_help))
 }
 
 // 只有两条标准流均已交付才允许启动安装级收尾，业务退出码 7 与断管必须区分。
 pub(super) async fn run_once<F: Future<Output = Delivery>>(
-    parsed: Result<CommandPlan, ubaa_command::runtime::ParseFailure>,
+    parsed: Parsed,
     control: CommandControl,
     streams: Streams,
     execute: impl FnOnce(Request) -> F,
@@ -123,9 +124,13 @@ pub(super) async fn run_once<F: Future<Output = Delivery>>(
     } = streams;
     let plan = match parsed {
         Ok(plan) => plan,
-        Err(early) => {
+        Err((early, root_help)) => {
             return output::deliver(&control, stdout, stderr, None, false, move |out, err| {
-                early.render(out, err)
+                let code = early.render(out, err);
+                if root_help && code == 0 && writeln!(out, "\n{}", crate::mcp::HELP).is_err() {
+                    return 7;
+                }
+                code
             })
             .await
             .map(|code| (code, None));

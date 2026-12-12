@@ -40,6 +40,46 @@ void main() {
     expect((await accounts.read())!.canRestore, isFalse);
   });
 
+  test('删除账号和保留别名的清号分别删除目标账号的 MCP 许可', () async {
+    final a = await accounts.retain('fixture-a', retainSession: true);
+    final b = await accounts.retain('fixture-b', retainSession: true);
+    final first = 'mcp-grant.v1.${a.account!.id}';
+    final second = 'mcp-grant.v1.${b.account!.id}';
+    await material.write(first, 'fixture-a');
+    await material.write(second, 'fixture-b');
+    await accounts.removeAccount(a.account!.id);
+    expect(await material.read(first), isNull);
+    expect(await material.read(second), 'fixture-b');
+    await accounts.resetAccountCacheKey(b.account!.id);
+    expect(await material.read(second), isNull);
+    expect((await accounts.read())!.account!.id, b.account!.id);
+  });
+
+  test('重置中断保留别名，续办时也清理尚未建立缓存的账号许可', () async {
+    final state = await accounts.retain('fixture-a', retainSession: true);
+    final key = 'mcp-grant.v1.${state.account!.id}';
+    final profile = 'ai-profiles.v1.${state.account!.id}';
+    await material.write(profile, 'fixture-profile');
+    await material.write(key, 'fixture');
+    await File('${root.path}/transaction.v1').writeAsString('UBAA1:B:remove');
+    transport.failDelete = true;
+    await expectLater(
+      accounts.reconcileForStartup(),
+      throwsA(isA<SecureMaterialException>()),
+    );
+    final raw = transport.values['ubaa.material.v2.account-index.v1']!;
+    expect(raw, contains(state.account!.id));
+    expect(jsonDecode(raw)['canRestore'], isFalse);
+    transport.failDelete = false;
+    expect(
+      await accounts.reconcileForStartup(),
+      MaterialTransactionRecovery.reset,
+    );
+    expect(await material.read(profile), isNull);
+    expect(await material.read(key), isNull);
+    expect((await accounts.read())!.account, isNull);
+  });
+
   test('删除账号在发布撤销后失败，重启补完密钥清理', () async {
     final state = await accounts.retain('fixture-a', retainSession: true);
     await accounts.cacheKey(state.account!);

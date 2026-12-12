@@ -51,3 +51,47 @@ fn 业务目录优先显式参数且环境配置必须绝对() {
         root.path()
     );
 }
+
+#[tokio::test]
+async fn 授权默认关闭且撤销重授与切号不能复活旧许可() {
+    use crate::{McpScope, Session, materials};
+    use std::sync::Arc;
+    let root = test_temp_dir("mcp_grants").unwrap();
+    let vault = Arc::new(ubaa_vault::Vault::memory(root.join("coord")).unwrap());
+    let register = |username| {
+        vault
+            .coordinate(|tx| {
+                let mut index = materials::load(tx)?.unwrap_or_default();
+                materials::register(tx, &mut index, username)
+            })
+            .unwrap();
+    };
+    let open = || Session::open(root.to_path_buf(), vault.clone(), || true);
+    register("fixture-a");
+    let a = open().await.unwrap();
+    assert!(a.mcp_grant().await.unwrap().is_none());
+    let scope = McpScope {
+        agenda: true,
+        campus: None,
+    };
+    a.grant_mcp(scope.clone()).await.unwrap();
+    let old = a.mcp_grant().await.unwrap().unwrap();
+    let other = open().await.unwrap();
+    assert!(other.mcp_grant().await.unwrap().as_ref() == Some(&old));
+    other.revoke_mcp().await.unwrap();
+    assert!(a.mcp_grant().await.unwrap().is_none());
+    other.grant_mcp(scope.clone()).await.unwrap();
+    assert!(a.mcp_grant().await.unwrap().as_ref() != Some(&old));
+    register("fixture-b");
+    assert!(a.mcp_grant().await.is_err());
+    assert!(a.grant_mcp(scope.clone()).await.is_err());
+    assert!(open().await.unwrap().mcp_grant().await.unwrap().is_none());
+    register("fixture-a");
+    let mut again = open().await.unwrap();
+    assert!(again.mcp_grant().await.unwrap().is_none());
+    again.grant_mcp(scope).await.unwrap();
+    let stale = again.clone();
+    again.revoke().await.unwrap();
+    assert!(stale.mcp_grant().await.is_err());
+    assert!(again.mcp_grant().await.unwrap().is_none());
+}

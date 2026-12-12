@@ -108,6 +108,7 @@ async fn 中断重置先清理索引内所有模型配置再丢弃别名() {
         let vault = std::sync::Arc::new(Vault::memory(root.join("coord")).unwrap());
         let mut index = Index::default();
         let outside = "ai-profiles.v1.ffffffffffffffffffffffffffffffff";
+        let outside_grant = "mcp-grant.v1.ffffffffffffffffffffffffffffffff";
         vault
             .coordinate(|tx| {
                 super::register(tx, &mut index, "fixture-a")?;
@@ -115,8 +116,10 @@ async fn 中断重置先清理索引内所有模型配置再丢弃别名() {
                 super::register(tx, &mut index, "fixture-b")?;
                 for account in &index.accounts {
                     tx.write(&format!("ai-profiles.v1.{}", account.id), "synthetic")?;
+                    tx.write(&format!("mcp-grant.v1.{}", account.id), "synthetic")?;
                 }
                 tx.write(outside, "unrelated")?;
+                tx.write(outside_grant, "unrelated")?;
                 tx.write(super::CREDENTIAL, "untouched")
             })
             .unwrap();
@@ -148,9 +151,11 @@ async fn 中断重置先清理索引内所有模型配置再丢弃别名() {
                         tx.read(&format!("ai-profiles.v1.{}", account.id))?
                             .is_none()
                     );
+                    assert!(tx.read(&format!("mcp-grant.v1.{}", account.id))?.is_none());
                     assert!(tx.read(&format!("cache-key.{}", account.id))?.is_none());
                 }
                 assert!(tx.read(outside)?.is_some());
+                assert!(tx.read(outside_grant)?.is_some());
                 assert!(tx.read(super::CREDENTIAL)?.is_some());
                 Ok(())
             })

@@ -1,5 +1,5 @@
 use std::io;
-use ubaa_cli::{Streams, run_desktop};
+use ubaa_cli::{Streams, mcp, run_desktop};
 use ubaa_command::CommandControl;
 
 #[cfg(unix)]
@@ -31,11 +31,14 @@ fn signals() -> io::Result<impl Future<Output = ()>> {
 
 async fn run(control: CommandControl) -> io::Result<i32> {
     let signal = signals()?;
-    let command = run_desktop(
-        std::env::args_os().collect(),
-        control.clone(),
-        Streams::stdio(),
-    );
+    let argv: Vec<_> = std::env::args_os().collect();
+    if argv.get(1).is_some_and(|arg| arg == "mcp") {
+        return tokio::select! {
+            result = mcp::run(&argv[2..]) => result,
+            () = signal => Ok(7),
+        };
+    }
+    let command = run_desktop(argv, control.clone(), Streams::stdio());
     tokio::pin!(command);
     Ok(tokio::select! {
         result = &mut command => result,

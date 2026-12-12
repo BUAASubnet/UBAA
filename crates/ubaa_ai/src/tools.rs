@@ -30,6 +30,27 @@ pub struct CampusContext {
     pub ttl_seconds: campus::CampusTtl,
 }
 
+impl CampusContext {
+    /// 直接执行宿主绑定的查询，只交付精简结果，不创建模型或会话。
+    /// # Errors
+    /// 参数无效、账号撤销或数据不可用时不交付结果。
+    pub async fn query(self, request: CampusQuery) -> Result<ModelResult, AiError> {
+        CampusTool::new(self, || false, |_| true)
+            .call(&mut ToolContext::new(), request)
+            .await
+            .map_err(|error| {
+                if matches!(
+                    error.kind(),
+                    ToolErrorKind::Cancelled | ToolErrorKind::PermissionDenied
+                ) {
+                    AiError::Cancelled
+                } else {
+                    AiError::Unavailable
+                }
+            })
+    }
+}
+
 /// 本轮需要宿主按现有业务策略尝试刷新的来源。只在本地覆盖不足时交付。
 pub struct CampusRefresh {
     pub scope: AgendaQuery,

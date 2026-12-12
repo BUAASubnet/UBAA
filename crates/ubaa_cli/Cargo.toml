@@ -16,6 +16,9 @@ required-features = ["ux-sim"]
 
 [dependencies]
 chrono.workspace = true
+rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
+serde_json.workspace = true
+ubaa-ai = { path = "../ubaa_ai" }
 ubaa-runtime = { path = "../ubaa_runtime" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 ubaa-command = { path = "../ubaa_command" }
@@ -33,7 +36,10 @@ rusqlite.workspace = true
 ubaa-vault = { path = "../ubaa_vault", features = ["test-support"] }
 async-trait.workspace = true
 ubaa-test-support = { path = "../ubaa_test_support" }
-serde_json.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "mcp_stdio"
+harness = false

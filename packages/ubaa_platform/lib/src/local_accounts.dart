@@ -96,6 +96,11 @@ final class SecureLocalAccountStore implements LocalAccountStore {
 
   static String aiProfilesKey(String accountId) => 'ai-profiles.v1.$accountId';
 
+  Future<void> _deleteMcpGrant(String accountId) async {
+    final key = 'mcp-grant.v1.$accountId';
+    if (await materials.read(key) != null) await materials.delete(key);
+  }
+
   _AccountStoreCache get _cache => _caches[materials] ??= _AccountStoreCache();
 
   Future<T> _serial<T>(Future<T> Function() action) =>
@@ -169,6 +174,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
         for (final account in index.accounts) {
           final key = aiProfilesKey(account.id);
           if (await materials.read(key) != null) await materials.delete(key);
+          await _deleteMcpGrant(account.id);
         }
         for (final key in presentKeys) {
           await materials.delete(key);
@@ -412,6 +418,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     }
     await _revoke(index);
     await materials.delete(aiProfilesKey(accountId));
+    await _deleteMcpGrant(accountId);
     await materials.delete('cache-key.$accountId');
     index.accounts.removeWhere((item) => item.id == accountId);
     index.pendingCacheKeys.remove(accountId);
@@ -419,7 +426,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     await _save(index, mutation: MaterialMutation.remove);
   });
 
-  /// 业务库和 AI 历史库删除后清除模型配置、轮换业务缓存密钥，保留日程别名和当前撤销代次。
+  /// 业务库和 AI 历史库删除后清除模型配置与 MCP 许可、轮换缓存密钥，保留日程别名和当前撤销代次。
   @override
   Future<void> resetAccountCacheKey(String accountId) => _serial(() async {
     final index = await _load();
@@ -429,6 +436,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
       throw const LocalAccountConflict();
     }
     await materials.delete(aiProfilesKey(accountId));
+    await _deleteMcpGrant(accountId);
     await materials.delete('cache-key.$accountId');
     index.pendingCacheKeys.add(accountId);
     await _writeIndex(index, mutation: MaterialMutation.remove);

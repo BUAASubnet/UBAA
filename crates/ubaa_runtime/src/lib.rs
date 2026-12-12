@@ -2,6 +2,7 @@
 mod cache;
 mod index;
 mod materials;
+mod mcp;
 mod paths;
 mod recovery;
 #[cfg(test)]
@@ -231,4 +232,5 @@ pub struct Logout {
 }
 
 pub use cache::Binding;
+pub use mcp::{McpGrant, McpScope};
 pub use recovery::ClientLease;

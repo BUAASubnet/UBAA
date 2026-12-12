@@ -2,6 +2,7 @@
 mod app_service;
 mod dispatch;
 mod input;
+pub mod mcp;
 mod output;
 mod runtime;
 mod terminal;

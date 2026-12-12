@@ -69,6 +69,23 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 
 在线取消映射 `internal_error/7`，在线期限映射 `timeout/5`，本机取消或期限映射 `storage/7`。准确原因进入 stderr 和 JSON 错误消息。语言入口装载前的动态库/OS 故障保留原生诊断，不能伪造成功信封。
 
+## 桌面 MCP 只读入口
+
+`ubaa-cli` 在普通命令解析前单独分派 `mcp`。`serve` 由客户端作为子进程拉起，使用官方 `rmcp` 的 `server` 和 `transport-io`，不启用 HTTP。stdout 只发送 JSON-RPC，诊断写入 stderr。标准输入关闭时结束进程。120 秒期限按工具调用计时，不限制整个连接。
+
+可信本机操作员在独立终端执行 `grant`，核对当前账号和范围后明确批准。终端检查用于拒绝管道输入，不能鉴别操作者。系统账户及能以该账户操控终端的程序属于同一信任域。MCP 客户端只需访问 `serve` 的标准流。服务仅分派已授权的查询，不注册授权工具，不将协议内容交给命令行解析器或 Shell。
+
+Runtime 在 Vault 事务中复核原账号，以 `mcp-grant.v1.<账号别名>` 保存登录代次、连续性、授权版本和查询范围。每次授权生成新版本。允许恢复会话是必要条件，不能代替 MCP 授权。模型配置和模型授权均不参与判断。
+
+退出或切号后，旧代次的许可立即失效。`revoke` 写入空许可，不触发账号删除对账。GUI 移除账号或清除账号数据时删除对应许可。GUI 和 Rust 启动对账若需重置账号，先发布撤销代次，再按索引逐个删除模型配置和 MCP 许可，即使账号尚未建立缓存密钥也要清理。全部成功后才清空别名，失败时保留索引供下次续办。
+
+服务固定启动时的许可。列出工具、开始查询和交付结果前重新核对许可；等待查询期间定期检查，失效时丢弃查询并关闭本次客户端。材料锁不跨网络、终端输入或管道写入。服务不接受调用方指定的账号、路线或校区。
+
+- `campus_agenda` 使用 `ubaa_ai` 的 `CampusQuery` 与 `CampusTool`，只返回 `ModelResult`。个人安排只查本机日程。学校来源按冷启动范围读取现有缓存和所选学期，不触发在线刷新。按校园助手的来源时效判断新鲜度：课表、SPOC 和 Judge 为 4 分钟，考试为 30 分钟。
+- `find_study_classrooms` 以终端批准的校区绑定 `ClassroomTool`，经 Runtime 只读绑定和 Core 实际路线身份检查查询，返回 `Answer`。不提交保存的密码。
+
+连接方式与撤销步骤见[桌面命令模式](../site/features/command.md)。
+
 ## macOS
 
 采用 Developer ID 分发并关闭 App Sandbox。保留 Bundle ID、Team 和产品身份，分别保留 Debug JIT 与 Release 实际需要的 Hardened Runtime 权限，不为加载便利扩大 library validation 豁免。

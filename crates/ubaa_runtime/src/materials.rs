@@ -175,12 +175,16 @@ pub(super) fn reconcile(tx: &mut Transaction<'_>, intent: MaterialMutation) -> R
             keys
         }
     };
-    // 与 GUI 同序：先撤销旧守卫，再删除模型配置和缓存密钥，最后才清空别名。
-    // 尚未建库的账号也可能有模型配置。中断后依靠原索引续办。
+    // 与 GUI 同序：先撤销旧守卫，再删除模型配置、MCP 许可和缓存密钥，最后才清空别名。
+    // 尚未建库的账号也可能有配置和许可。中断后依靠原索引续办。
     for account in &index.accounts {
-        let name = format!("ai-profiles.v1.{}", account.id);
-        if tx.read(&name)?.is_some() {
-            tx.delete(&name)?;
+        for name in [
+            format!("ai-profiles.v1.{}", account.id),
+            crate::mcp::grant_key(&account.id),
+        ] {
+            if tx.read(&name)?.is_some() {
+                tx.delete(&name)?;
+            }
         }
     }
     for name in keys {
