@@ -1,0 +1,121 @@
+use super::{CampusTask, Coverage, Source, SourceStatus};
+use chrono::NaiveDate;
+use ubaa_core::facade::{
+    AgendaQuery, AgendaQueryResult, AgendaSourceAvailability, AgendaSourceState, CacheCompleteness,
+    CacheQuery, ReadonlyFeature, Week,
+};
+
+impl CampusTask {
+    pub(crate) fn sources(self) -> &'static [Source] {
+        match self {
+            CampusTask::Schedule => &[Source::Schedule],
+            CampusTask::Exams => &[Source::Exam],
+            CampusTask::Assignments => &[Source::Spoc, Source::Judge],
+            CampusTask::Personal => &[Source::Personal],
+            CampusTask::Conflicts | CampusTask::Study { .. } => {
+                &[Source::Schedule, Source::Exam, Source::Personal]
+            }
+        }
+    }
+}
+
+impl Source {
+    pub(crate) fn feature(self) -> Option<ReadonlyFeature> {
+        Some(match self {
+            Self::Schedule => ReadonlyFeature::Schedule,
+            Self::Exam => ReadonlyFeature::Exam,
+            Self::Spoc => ReadonlyFeature::Spoc,
+            Self::Judge => ReadonlyFeature::Judge,
+            Self::Personal => return None,
+        })
+    }
+}
+
+pub(super) fn sources(
+    task: CampusTask,
+    scope: &AgendaQuery,
+    agenda: &AgendaQueryResult,
+    weeks: &[Week],
+    ttl: i64,
+) -> Vec<SourceStatus> {
+    task.sources()
+        .iter()
+        .map(|&source| SourceStatus {
+            source,
+            state: state(source, scope, agenda, weeks, ttl),
+        })
+        .collect()
+}
+
+fn state(
+    source: Source,
+    scope: &AgendaQuery,
+    agenda: &AgendaQueryResult,
+    weeks: &[Week],
+    ttl: i64,
+) -> Coverage {
+    // Core 成功展开本地日程后才会返回查询结果。
+    let Some(feature) = source.feature() else {
+        return Coverage::Complete;
+    };
+    let Some(s) = agenda.sources.iter().find(|s| s.feature == feature) else {
+        return Coverage::Missing;
+    };
+    if s.state == AgendaSourceState::Unobserved || s.observations.is_empty() {
+        return Coverage::Missing;
+    }
+    if s.state == AgendaSourceState::Degraded
+        || !s.missing_scopes.is_empty()
+        || s.unprojectable_count != 0
+        || s.observations
+            .iter()
+            .any(|o| o.completeness != CacheCompleteness::Complete)
+        || (source == Source::Schedule && !covers_days(s, scope, weeks))
+    {
+        return Coverage::Partial;
+    }
+    if s.observations
+        .iter()
+        .any(|o| !o.is_fresh(scope.now.datetime.timestamp(), ttl))
+    {
+        return Coverage::Stale;
+    }
+    Coverage::Complete
+}
+
+fn week_date(raw: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(raw.trim().split([' ', 'T']).next()?, "%Y-%m-%d").ok()
+}
+
+// 教学周的结束日包含当天。周次元数据本身不能证明已经读到每一天的课表。
+fn covers_days(s: &AgendaSourceAvailability, scope: &AgendaQuery, weeks: &[Week]) -> bool {
+    // semester_imported 描述整学期导入情况；单周缓存也能完整覆盖指定日期。
+    if !s.observations.iter().any(
+        |o| matches!(&o.scope.query, CacheQuery::ScheduleWeeks { term } if term == &scope.term),
+    ) {
+        return false;
+    }
+    for day in scope.from.iter_days().take_while(|d| *d < scope.to) {
+        let mut covering = weeks.iter().filter(|w| {
+            w.term == scope.term
+                && w.serial_number > 0
+                && week_date(&w.start_date)
+                    .zip(week_date(&w.end_date))
+                    .is_some_and(|(a, b)| {
+                        (0..=6).contains(&(b - a).num_days()) && a <= day && day <= b
+                    })
+        });
+        let Some(w) = covering.next() else {
+            return false;
+        };
+        if covering.next().is_some()
+            || !s.observations.iter().any(|o| {
+                matches!(&o.scope.query, CacheQuery::ScheduleWeek { term, week }
+                if term == &scope.term && *week == w.serial_number)
+            })
+        {
+            return false;
+        }
+    }
+    true
+}

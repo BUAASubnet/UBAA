@@ -1,6 +1,7 @@
 use super::*;
 
 mod school_refresh;
+mod selected_sources;
 
 #[test]
 fn cached_export_uses_existing_projection_and_preserves_route_evidence() {

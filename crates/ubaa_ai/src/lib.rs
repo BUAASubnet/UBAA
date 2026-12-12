@@ -1,17 +1,21 @@
 //! 个人模型服务。与学校客户端分开创建，不共享凭据、路由和重试策略。
 mod agenda;
+pub mod campus;
 mod history;
+mod tools;
 
 pub use history::{ConversationSummary, History, VisibleMessage};
+pub use tools::{CampusCard, CampusContext, CampusRefresh, CampusTool};
 
 pub use rig_memory::MemoryStore as TemporaryConversation;
 
-use std::time::Duration;
+use std::{fmt::Write as _, time::Duration};
 
 use futures_util::StreamExt;
 use rig_agent::{
     AgentBuilder,
-    agent::{MultiTurnStreamItem, PromptResponse},
+    agent::MultiTurnStreamItem,
+    completion::PromptError,
     streaming::{Item, StreamEvent},
 };
 use rig_core::{
@@ -24,6 +28,8 @@ use ubaa_core::facade::SharedAccountGuard;
 use url::Url;
 
 const CONTEXT_TURNS: u16 = 10;
+// 包含最终回答在内的模型请求总数。无工具请求始终只允许一次。
+const CAMPUS_MODEL_CALLS: usize = 4;
 
 /// 不携带模型原文、请求地址、密钥或第三方错误详情。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +59,7 @@ pub struct Assistant {
     provider: OpenAI,
     model: String,
     account: Option<SharedAccountGuard>,
+    campus: Option<CampusTool>,
 }
 
 impl Assistant {
@@ -109,12 +116,25 @@ impl Assistant {
             provider,
             model: model.to_owned(),
             account: None,
+            campus: None,
         })
     }
 
     /// 宿主在使用个人数据前绑定本轮的共享账号代次。未绑定仅用于独立 SDK 或无个人数据的测试。
     pub fn bind_account(&mut self, guard: SharedAccountGuard) {
         self.account = Some(guard);
+        self.campus = None;
+    }
+
+    /// 仅为这次正常聊天绑定只读工具，沿用原账号代次。服务测试使用原实例。
+    #[must_use]
+    pub fn with_campus(&self, tool: CampusTool) -> Self {
+        Self {
+            provider: self.provider.clone(),
+            model: self.model.clone(),
+            account: self.account.clone(),
+            campus: Some(tool),
+        }
     }
 
     fn check_account(&self) -> Result<(), AiError> {
@@ -133,7 +153,7 @@ impl Assistant {
         prompt: &str,
         receive: impl FnMut(&str) -> bool,
     ) -> Result<(), AiError> {
-        self.run(Vec::new(), prompt, receive).await?;
+        self.run(Vec::new(), prompt, None, receive).await?;
         self.check_account()
     }
 
@@ -153,8 +173,10 @@ impl Assistant {
             &LastMessages(usize::from(CONTEXT_TURNS) * 2),
         );
         let messages = recent.iter().map(|m| m.as_ref().clone()).collect();
-        let response = self.run(messages, prompt, receive).await?;
-        conversation.extend([Message::user(prompt), Message::assistant(response.output())]);
+        let (answer, _) = self
+            .run(messages, prompt, self.campus.as_ref(), receive)
+            .await?;
+        conversation.extend([Message::user(prompt), Message::assistant(answer)]);
         self.check_account()?;
         rig_memory::save(page, "assistant", &mut conversation).map_err(|_| AiError::History)
     }
@@ -172,19 +194,10 @@ impl Assistant {
         receive: impl FnMut(&str) -> bool,
     ) -> Result<(), AiError> {
         let (revision, messages) = history.begin(id, service)?;
-        let response = self.run(messages, prompt, receive).await?;
-        // 只取最终回答的文本块，不序列化含推理、工具回包和服务元数据的原始记录。
-        let answer = response.output();
-        let append = || {
-            history.append(
-                id,
-                service,
-                revision,
-                prompt,
-                &answer,
-                response.completion_calls.len(),
-            )
-        };
+        let (answer, calls) = self
+            .run(messages, prompt, self.campus.as_ref(), receive)
+            .await?;
+        let append = || history.append(id, service, revision, prompt, &answer, calls);
         // 先取得共享账号许可，再进入短 SQLite 事务。网络等待和接收回调均不持有材料锁。
         match &self.account {
             Some(guard) => guard.with_current(append).map_err(|_| AiError::Cancelled)?,
@@ -192,26 +205,55 @@ impl Assistant {
         }
     }
 
+    // 历史和临时对话只接收最终可见回答与调用次数，不接收 Rig 的推理、工具消息和服务元数据。
     async fn run(
         &self,
         messages: Vec<Message>,
         prompt: &str,
+        campus: Option<&CampusTool>,
         mut receive: impl FnMut(&str) -> bool,
-    ) -> Result<PromptResponse, AiError> {
-        let agent = AgentBuilder::new(self.provider.chat(&self.model))
-            .preamble("你是 UBAA 校园助手。用中文回答。没有查到的数据请明确说明，不要编造个人安排或操作结果。")
-            .build();
+    ) -> Result<(String, usize), AiError> {
         self.check_account()?;
-        let mut stream = agent.prompt(prompt).history(messages).max_turns(1).stream();
-        let mut answered = false;
+        let mut builder = AgentBuilder::new(self.provider.chat(&self.model));
+        let mut preamble = "你是 UBAA 校园助手。用中文回答。没有查到的数据请明确说明，不要编造个人安排或操作结果。".to_owned();
+        let limit = if let Some(tool) = campus {
+            if self.account.is_none() {
+                return Err(AiError::Configuration);
+            }
+            let now = chrono::Utc::now().with_timezone(&chrono_tz::Asia::Shanghai);
+            let _ = write!(
+                preamble,
+                "当前北京时间为{}。只在回答用户本次问题确有需要时查询校园数据。",
+                now.format("%Y-%m-%d %H:%M %a")
+            );
+            builder = builder.tool(tool.clone()).add_hook(tool.clone());
+            CAMPUS_MODEL_CALLS
+        } else {
+            1
+        };
+        let agent = builder.preamble(preamble).build();
+        let mut stream = agent
+            .prompt(prompt)
+            .history(messages)
+            .max_turns(limit)
+            .stream();
         while let Some(item) = stream.next().await {
+            if campus.is_some_and(CampusTool::is_cancelled) {
+                return Err(AiError::Cancelled);
+            }
             let item = match item {
                 Ok(item) => item,
                 Err(error) => {
                     self.check_account()?;
-                    return Err(AiError::response(
-                        error.provider_response_status().map(|s| s.as_u16()),
-                    ));
+                    return Err(match error {
+                        PromptError::Cancelled { .. } => AiError::Cancelled,
+                        PromptError::MaxTurns { .. } | PromptError::UnknownToolCall { .. } => {
+                            AiError::InvalidResponse
+                        }
+                        _ => {
+                            AiError::response(error.provider_response_status().map(|s| s.as_u16()))
+                        }
+                    });
                 }
             };
             match item {
@@ -220,12 +262,25 @@ impl Assistant {
                     ..
                 })) => {
                     self.check_account()?;
-                    answered |= !text.trim().is_empty();
                     if !receive(&text) {
                         return Err(AiError::Cancelled);
                     }
                 }
-                MultiTurnStreamItem::FinalResponse(response) if answered => return Ok(response),
+                MultiTurnStreamItem::ToolExecutionStarted { .. } => self.check_account()?,
+                MultiTurnStreamItem::ToolResult { tool_result } => {
+                    self.check_account()?;
+                    if tool_result.is_error {
+                        return Err(AiError::InvalidResponse);
+                    }
+                }
+                MultiTurnStreamItem::FinalResponse(response) => {
+                    self.check_account()?;
+                    let answer = response.output();
+                    if answer.trim().is_empty() {
+                        return Err(AiError::InvalidResponse);
+                    }
+                    return Ok((answer, response.completion_calls.len()));
+                }
                 _ => {}
             }
         }

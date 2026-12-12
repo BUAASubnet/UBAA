@@ -1,3 +1,6 @@
+mod campus;
+mod tools;
+
 use super::*;
 use rig_http::test_utils::{MockStreamingClient, RecordingHttpClient};
 use serde_json::{Value, json};
