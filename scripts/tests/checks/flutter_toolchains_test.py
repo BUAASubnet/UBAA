@@ -2,12 +2,19 @@
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
+
 CHECKER = ROOT / 'scripts/check/flutter-toolchains.sh'
 VERSIONS = dict(line.split('=', 1) for line in (ROOT / 'scripts/tools/versions.env').read_text().splitlines()
                 if line.startswith(('FLUTTER_', 'OHOS_FLUTTER_')))
@@ -18,6 +25,7 @@ class FlutterToolchainsTest(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (self.root / 'bin').mkdir()
         self.executable('git', r'''#!/bin/bash
+if [[ "$*" == 'rev-parse --local-env-vars' ]]; then exit 0; fi
 [[ "$#" == 4 && "$1" == -C && "$2" == "$FAKE_SDK" && "$3 $4" == 'rev-parse HEAD' ]] || exit 97
 printf '%s\n' "$FAKE_COMMIT"
 ''')
@@ -89,3 +97,78 @@ touch "$FAKE_SDK/complete"
 
     def test_sdk_failure_propagates_after_a_valid_banner(self):
         self.assertEqual(self.run_checker(output='fail').returncode, 73)
+
+
+class HookSdkTest(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, {'PATH': os.environ['PATH'], 'HOME': str(root),
+                                                 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_TERMINAL_PROMPT': '0'}, clear=True))
+        source, sdk = root / 'project', root / 'SDK with spaces'
+        self.work = root / 'linked'
+        for repo in (source, sdk):
+            repo.mkdir()
+            init_git_fixture(repo)
+            self.git(repo, 'commit', '--allow-empty', '-qm', repo.name)
+        self.git(source, 'worktree', 'add', '-q', '--detach', str(self.work))
+        self.sdk_head = self.git(sdk, 'rev-parse', 'HEAD')
+        self.assertNotEqual(self.git(self.work, 'rev-parse', 'HEAD'), self.sdk_head)
+        for name in ('check/flutter-toolchains.sh', 'check/flutter-workspace.sh', 'bootstrap/doctor.py',
+                     'lib/versions.sh', 'lib/toolchain.sh', 'lib/toolchain.py', 'lib/environment.py',
+                     'lib/repo.sh', 'lib/repo.py', 'lib/packages.py'):
+            path = self.work / 'scripts' / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copy(ROOT / 'scripts' / name, path)
+        tools = self.work / 'scripts/tools'
+        tools.mkdir()
+        (tools / 'versions.env').write_text(''.join(
+            f'{key}={self.sdk_head if key.endswith("_COMMIT") else value}\n' for key, value in VERSIONS.items()))
+        (tools / 'flutter-packages.json').write_text('{}')
+        (self.work / 'pubspec.yaml').write_text('workspace:\n  - example\n')
+        (self.work / 'example/lib').mkdir(parents=True)
+        (self.work / 'example/pubspec.yaml').write_text('name: example\n')
+        (sdk / 'bin').mkdir()
+        for tool in ('flutter', 'dart'):
+            program = sdk / 'bin' / tool
+            program.write_text('''#!/bin/bash
+set -eu
+[[ $(git -C "$(dirname "$0")/.." rev-parse HEAD) == "$SDK_HEAD" ]] || exit 81
+[[ -z ${GIT_DIR+x}${GIT_COMMON_DIR+x}${GIT_WORK_TREE+x}${GIT_INDEX_FILE+x} ]] || exit 82
+[[ $GIT_TERMINAL_PROMPT == 0 ]] || exit 83
+printf 'Flutter %s\n' "$SDK_VERSION"
+''')
+            program.chmod(0o700)
+        self.env = dict(os.environ, UBAA_FLUTTER_HOME=str(sdk), UBAA_OHOS_FLUTTER_HOME=str(sdk),
+                        GIT_DIR=self.git(self.work, 'rev-parse', '--absolute-git-dir'), SDK_HEAD=self.sdk_head,
+                        SDK_VERSION=VERSIONS['FLUTTER_VERSION'])
+
+    @staticmethod
+    def git(root, *args):
+        return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+
+    def test_hook_uses_sdk_checkout_for_version_and_analysis(self):
+        for mode in ('official', 'ohos', 'analyze'):
+            with self.subTest(mode=mode):
+                command = 'flutter-workspace.sh' if mode == 'analyze' else 'flutter-toolchains.sh'
+                env = self.env.copy()
+                if mode == 'ohos':
+                    env['SDK_VERSION'] = VERSIONS['OHOS_FLUTTER_VERSION']
+                result = subprocess.run(['bash', f'scripts/check/{command}', mode], cwd=self.work,
+                                        env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(self.sdk_head, result.stdout)
+
+    def test_sdk_commands_do_not_inherit_the_project_index(self):
+        env = dict(self.env, GIT_WORK_TREE=str(self.work), GIT_COMMON_DIR=str(self.work.parent / 'project/.git'),
+                   GIT_INDEX_FILE=str(self.work / 'alternate-index'))
+        for command in ('dart', 'flutter', 'flutter-ohos'):
+            with self.subTest(command=command):
+                result = subprocess.run([sys.executable, 'scripts/lib/toolchain.py', command, '--version'],
+                                        cwd=self.work, env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_doctor_checks_the_sdk_head(self):
+        result = subprocess.check_output([sys.executable, '-c',
+            'from scripts.bootstrap.doctor import git_head; import os; print(git_head(os.environ["UBAA_FLUTTER_HOME"]))'],
+            env=self.env, cwd=self.work, text=True)
+        self.assertEqual(result.strip(), self.sdk_head)

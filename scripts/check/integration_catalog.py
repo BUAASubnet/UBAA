@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dart_sources import SourceClosure, workspace_for
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from toolchain import bash_command, load_environment, sdk_executable
+from toolchain import bash_command, load_environment, sdk_environment, sdk_executable
 
 
 from repo import ROOT
@@ -234,7 +234,7 @@ def main():
                   f'CI={str(entry["ci"]):5} {entry["path"]}')
         return
     selected = select(entries, args.suite, args.platform)
-    environment = load_environment(ROOT)
+    environment = sdk_environment(load_environment(ROOT))
     flutter_root = environment.get("UBAA_FLUTTER_HOME", "")
     if not flutter_root or not Path(flutter_root).is_absolute():
         raise ValueError("请设置 UBAA_FLUTTER_HOME 为锁定官方 Flutter SDK 的绝对路径")

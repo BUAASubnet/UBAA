@@ -25,6 +25,9 @@ tar -xzf "$archive" -C "$sdk_root"
 rm "$archive" "$archive.aa" "$archive.ab"
 export UBAA_DEVECO_HOME="$sdk_root/command-line-tools"
 grep -F "# Version: $DEVECO_CLI_VERSION" "$UBAA_DEVECO_HOME/version.txt"
+# shellcheck source=../lib/repo.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/repo.sh"
+ubaa_clear_git_context
 git init "$flutter_root"
 git -C "$flutter_root" remote add origin "$OHOS_FLUTTER_REMOTE"
 git -C "$flutter_root" fetch --depth=1 origin "refs/tags/$OHOS_FLUTTER_VERSION:refs/tags/$OHOS_FLUTTER_VERSION"
