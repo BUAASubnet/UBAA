@@ -1,3 +1,4 @@
+import '../features/assistant/entry.dart';
 import '../shared/feedback.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -99,6 +100,7 @@ class ProfileView extends StatelessWidget {
         Card(
           child: Column(
             children: [
+              AssistantEntry.settings(context),
               _themeModeTile(),
               const Divider(height: 1),
               _AccentTile(
@@ -186,7 +188,7 @@ class ProfileView extends StatelessWidget {
       context,
       title: '退出并清除数据？',
       message:
-          '这会退出登录，清除保存的密码、已保存的学校数据、成绩变化记录及提醒设置。本机日程和账号关联会保留，学校服务器上的数据不会被删除。',
+          '这会退出登录，清除保存的密码、已保存的学校数据、成绩变化记录及提醒设置，并删除当前账号的模型服务配置、API 密钥、全部本机对话和个人记忆。本机日程和账号关联会保留，学校服务器上的数据不会被删除。',
       action: '退出并清除',
       danger: true,
     );

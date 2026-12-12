@@ -325,7 +325,11 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
 
   @override
   Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) =>
-      fetchCoreSlot(id);
+      switch (id) {
+        CoreSlotId.portalIdentity || CoreSlotId.networkUsage =>
+          _delegate.readLocalCoreSlot(id, scopeKey: scopeKey),
+        _ => fetchCoreSlot(id),
+      };
 
   @override
   Future<Object?> fetchCoreSlot(
@@ -333,9 +337,7 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
     String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
-  }) => _fetchCore(id);
-
-  Future<Object?> _fetchCore(CoreSlotId id) async {
+  }) async {
     if (!_homeTodosBootstrapped && id == CoreSlotId.spocAssignments) {
       _homeTodosBootstrapped = true;
       scheduleMicrotask(() {
@@ -420,8 +422,13 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
         FeatureId.exam,
         const FeatureQuery(view: FeatureQueryView.examTerms),
       ),
-      CoreSlotId.portalIdentity => _delegate.fetchPortalIdentity(),
-      CoreSlotId.networkUsage => _delegate.fetchNetworkUsage(),
+      CoreSlotId.portalIdentity ||
+      CoreSlotId.networkUsage => _delegate.fetchCoreSlot(
+        id,
+        scopeKey: scopeKey,
+        forceRefresh: forceRefresh,
+        cancellation: cancellation,
+      ),
     };
   }
 
@@ -822,13 +829,6 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
       _delegate.readCachedCampusAccount();
-
-  @override
-  Future<PortalIdentity> fetchPortalIdentity() =>
-      _delegate.fetchPortalIdentity();
-
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() => _delegate.fetchNetworkUsage();
 
   @override
   Future<FinanceSnapshot?> readCachedFinance() => _delegate.readCachedFinance();

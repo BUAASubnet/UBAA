@@ -64,7 +64,9 @@ impl AgendaContent {
     pub fn anchor(&self) -> Option<AgendaTime> {
         self.start.or(self.due)
     }
-    pub(crate) fn valid(&self) -> bool {
+    /// 使用与保存事项相同的规则核对编辑草稿。
+    #[must_use]
+    pub fn valid(&self) -> bool {
         !self.title.trim().is_empty()
             && self.title.len() <= 4096
             && [

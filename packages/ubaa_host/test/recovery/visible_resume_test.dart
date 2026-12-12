@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/lifecycle.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as fixtures;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -179,14 +180,14 @@ void main() {
         networkChanges: events.stream,
       ),
     );
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.hideApp();
     opened.complete(backend);
     await tester.pump();
     await tester.pump();
     expect(events.hasListener, isFalse);
     expect(client.fetchedCoreSlots, isEmpty);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.showApp(resume: false);
     await accounts.settle(tester);
     await tester.pump();
     expect(events.hasListener, isTrue);
@@ -216,8 +217,8 @@ void main() {
         preferenceValues: acceptedPrivacyPreferences(),
       ),
     );
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.hideApp();
+    tester.showApp(resume: false);
     opened.complete(backend);
     await accounts.settle(tester);
     await tester.pump();
@@ -250,11 +251,11 @@ void main() {
       expect(client.checkMutationSeqCalls, 0);
       expect(events.hasListener, isTrue);
 
-      tester.binding.handleAppLifecycleStateChanged(hidden);
+      tester.hideApp(pause: hidden == AppLifecycleState.paused);
       await Future<void>.microtask(() {});
       expect(events.hasListener, isFalse);
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.showApp(resume: false);
       await accounts.settle(tester);
       await tester.pump();
       expect(events.hasListener, isTrue);

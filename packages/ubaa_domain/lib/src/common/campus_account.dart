@@ -107,22 +107,30 @@ class CampusSection<T> {
   const CampusSection.idle()
     : data = null,
       error = null,
+      issue = null,
       errorCode = null,
       loading = false;
   const CampusSection.loading([this.data])
     : error = null,
+      issue = null,
       errorCode = null,
       loading = true;
   const CampusSection.ready(T this.data)
     : error = null,
+      issue = null,
       errorCode = null,
       loading = false;
-  const CampusSection.failed(String this.error, [this.data, this.errorCode])
-    : loading = false;
+  const CampusSection.failed(
+    String this.error, [
+    this.data,
+    this.errorCode,
+    this.issue,
+  ]) : loading = false;
 
   final T? data;
   final String? error;
   final UbaaErrorCode? errorCode;
+  final UiError? issue;
   final bool loading;
 
   bool get isNetworkFailure =>

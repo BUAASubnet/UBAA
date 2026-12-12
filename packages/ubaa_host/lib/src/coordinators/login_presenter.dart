@@ -107,8 +107,16 @@ final class HostLoginPresenter {
         _autoLogin = saved.autoLogin;
         _bumpForm();
       }
-    } on Object {
-      // 忽略本地凭据读取失败，回退空白登录表单。
+    } on Object catch (error, stack) {
+      if (!_isDisposed()) {
+        _session.diagnostics.record(
+          operation: DiagnosticOperation.initialization,
+          error: UbaaErrorMapper.fromObject(error),
+          cause: error,
+          stackTrace: stack,
+          initializationStage: DiagnosticInitializationStage.credentialRestore,
+        );
+      }
     }
   }
 
@@ -130,7 +138,10 @@ final class HostLoginPresenter {
     if (vault != null && vault.isAvailable) {
       try {
         saved = await vault.read();
-      } on Object {
+      } on Object catch (error, stack) {
+        if (!_isDisposed() && _session.phase.value == AppPhase.login) {
+          _session.diagnostics.capture(DiagnosticOperation.login, error, stack);
+        }
         saved = null;
       }
     }

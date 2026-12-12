@@ -133,7 +133,7 @@ class _SigninCourseCard extends StatelessWidget {
               ? null
               : (confirmMismatch) async {
                   if (signinPhase(p, uiCampusNow()) != SigninPhase.open) {
-                    return false;
+                    return null;
                   }
                   return scan(scheduleId, confirmMismatch);
                 },

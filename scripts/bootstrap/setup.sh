@@ -25,14 +25,17 @@ if [[ "$flutter_root" == *'<'* ]] || ! flutter_root=$(ubaa_toolchain_absolute_pa
   printf '%s\n' 'error: 请在 .env 中把 UBAA_FLUTTER_HOME 设为绝对路径' >&2
   exit 2
 fi
-if [[ ! -e "$flutter_root" ]]; then
-  printf '安装官方 Flutter %s\n' "$FLUTTER_VERSION"
-  git clone --branch "$FLUTTER_VERSION" --depth 1 "$FLUTTER_REMOTE" "$flutter_root"
-  git -C "$flutter_root" checkout --detach "$FLUTTER_COMMIT"
-elif [[ "$(git -C "$flutter_root" rev-parse HEAD 2>/dev/null)" != "$FLUTTER_COMMIT" ]]; then
-  printf 'error: UBAA_FLUTTER_HOME 已存在但不是锁定提交 %s；不会改写已有 SDK\n' "$FLUTTER_COMMIT" >&2
-  exit 1
-fi
+(
+  ubaa_clear_git_context
+  if [[ ! -e "$flutter_root" ]]; then
+    printf '安装官方 Flutter %s\n' "$FLUTTER_VERSION"
+    git clone --branch "$FLUTTER_VERSION" --depth 1 "$FLUTTER_REMOTE" "$flutter_root"
+    git -C "$flutter_root" checkout --detach "$FLUTTER_COMMIT"
+  elif [[ "$(git -C "$flutter_root" rev-parse HEAD 2>/dev/null)" != "$FLUTTER_COMMIT" ]]; then
+    printf 'error: UBAA_FLUTTER_HOME 已存在但不是锁定提交 %s；不会改写已有 SDK\n' "$FLUTTER_COMMIT" >&2
+    exit 1
+  fi
+)
 
 rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
 

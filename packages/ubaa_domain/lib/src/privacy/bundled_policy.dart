@@ -2,18 +2,18 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 9,
+  version: 10,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '本政策说明 UBAA 如何处理学校账号、会话、业务数据、更新与公告请求和产品改进统计。',
+      text: '本政策说明 UBAA 如何处理学校账号、会话、业务数据、模型服务请求、更新与公告请求和产品改进统计。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 11 月 23 日。',
+      text: '生效日期：2026 年 12 月 12 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -78,6 +78,76 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text: '设置页提供缓存清理、退出登录及清除已保存账号等操作，作用范围以操作提示为准。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.heading,
+      level: 2,
+      text: '可选的模型服务',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text: '向 UBAA 助手提问或从通知提取日程，需要您自行配置模型服务。 不配置服务也能查看、重命名、删除或清空当前账号的本机历史对话。',
+      bold: <(int, int)>[(0, 32)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '普通对话的标题和问答按账号以明文保存在本机 SQLite 数据库中，由系统文件权限保护，没有单独加密。 首轮成功后才保存对话。临时对话只在内存中保留本页上下文，离开后清空。UBAA 不把对话历史同步到云端。',
+      bold: <(int, int)>[(0, 51)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '个人记忆默认关闭。 您可以在“设置 → 模型服务 → 个人记忆”中启用，手动添加或修改偏好、目标和学习经历。记忆按账号保存在本机，类别、主题、来源和正文均加密保存。开关、记录编号和更新时间不加密。即使没有配置模型服务，也能管理个人记忆。',
+      bold: <(int, int)>[(0, 9)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '启用后，您允许普通对话将与问题相关的记忆正文发送给所选模型服务。每次检索只取类别和主题都匹配的最新记录，最多 3 条。管理记忆本身不会向模型服务发送内容。临时对话不读写个人记忆。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空个人记忆和清空对话互不影响。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text: '设备通过 HTTPS 加密连接直接向您选择的模型服务发送 API 密钥、模型名称和以下内容：',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text: '点击“测试连接”时发送示例问题。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text: '普通对话发送本次提问和该对话最近最多 10 轮完整问答。临时对话发送本次提问和临时上下文。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text: '点击“提取”时发送通知原文和当前北京时间，不附带对话历史或个人记忆。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '换用其他服务续聊时，应用会显示服务名称、主机和将要发送的消息范围。 您可以查看这些消息。同意后，新服务取代原服务成为这段对话的接收方。换回原服务也要再次确认。拒绝时不发起模型请求，不改变授权，也不删除记录。',
+      bold: <(int, int)>[(0, 33)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '模型配置和 API 密钥按账号保存在本机系统安全存储中。操作权限默认为“逐条确认”。启用“全部权限”后，助手可在您明确要求的任务范围内自动执行已支持的写入。授权持续有效，您可随时在“设置 → 模型服务”中改回“逐条确认”。这项权限不代替更换对话接收方时的确认。更换服务地址须输入新密钥，原授权不沿用。删除服务、更换地址或切换模型都保留本机历史。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '模型服务能读取收到的内容。服务商是否加密保存云端数据、如何使用和保留多久，取决于该服务的政策。删除本机数据不会删除服务商已收到的内容。请勿输入密码、验证码或无关的个人信息。UBAA 的应用服务器不中转模型请求，产品改进统计不包含模型密钥、消息、回答或个人记忆。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -217,7 +287,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          'UBAA 不提供独立账号注册。退出登录并清除已保存账号，即可删除本机凭据、会话与学校缓存；本机日程与待办数据独立保存，退出或清缓存不会自动删除，如需删除请在日程设置中单独清除。已上报的服务端统计明细按上述保留期处理；如需删除或撤回，请通过上方联系方式联系维护者处理（此前已发起的删除请求会继续由应用重试至完成）。',
+          'UBAA 不提供独立账号注册。选择“退出并清除本机数据”会删除当前账号的本机凭据、会话、学校缓存、模型服务配置、API 密钥、全部本机对话和个人记忆。本机日程与待办数据独立保存，退出或清缓存不会自动删除，如需删除请在日程设置中单独清除。已上报的服务端统计明细按上述保留期处理；如需删除或撤回，请通过上方联系方式联系维护者处理（此前已发起的删除请求会继续由应用重试至完成）。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -231,5 +301,5 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>['产品改进统计按天和按分钟汇总主动打开各功能的次数，与功能加载次数分开统计。'],
+  changes: <String>['说明普通对话的本机明文保存方式、临时对话、个人记忆的加密与使用范围，以及更换模型服务时的授权。'],
 );

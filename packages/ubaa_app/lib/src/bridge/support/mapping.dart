@@ -213,6 +213,7 @@ UbaaErrorCode bridgeTypedErrorCode(BridgeErrorCode code) => switch (code) {
   BridgeErrorCode.networkError => UbaaErrorCode.networkError,
   BridgeErrorCode.timeout => UbaaErrorCode.timeout,
   BridgeErrorCode.upstreamUnavailable => UbaaErrorCode.upstreamUnavailable,
+  BridgeErrorCode.outcomeUnknown => UbaaErrorCode.outcomeUnknown,
   BridgeErrorCode.unsupported => UbaaErrorCode.unsupported,
   BridgeErrorCode.businessUnavailable => UbaaErrorCode.businessUnavailable,
   BridgeErrorCode.businessRejected => UbaaErrorCode.businessRejected,

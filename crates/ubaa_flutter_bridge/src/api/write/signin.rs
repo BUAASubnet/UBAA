@@ -4,7 +4,9 @@ use std::sync::Mutex;
 
 use ubaa_core::facade::{PreparedSigninScan, UbaaClient, UbaaError};
 
-use crate::api::client::{BridgeClient, BridgeError, catch_panic, panic_error};
+use crate::api::client::{
+    BridgeClient, BridgeConnectionMode, BridgeError, catch_panic, map_route, panic_error,
+};
 
 /// 已解析的二维码课程安排与毫秒时间戳。
 #[derive(Clone, Debug)]
@@ -16,6 +18,7 @@ pub struct BridgeScannedSigninQr {
 /// 扫码签到的确定业务结果。
 #[derive(Clone, Debug)]
 pub struct BridgeSigninActionResult {
+    pub resolved_route: BridgeConnectionMode,
     pub code: i32,
     pub success: bool,
     pub message: String,
@@ -116,6 +119,7 @@ impl BridgeClient {
                 .await
                 .map_err(BridgeError::from_routed)?;
             Ok(BridgeSigninActionResult {
+                resolved_route: map_route(result.resolution).resolved_route,
                 code: result.data.code,
                 success: result.data.success,
                 message: result.data.message,

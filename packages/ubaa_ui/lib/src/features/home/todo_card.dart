@@ -44,7 +44,7 @@ class HomeTodoCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onTap;
   final VoidCallback? onOpenSigninQr, onRefreshSignin;
-  final Future<bool> Function(Future<bool> Function() confirmMismatch)?
+  final Future<ActionResult?> Function(Future<bool> Function() confirmMismatch)?
   onScanSignin;
   final bool refreshingSignin;
   @override

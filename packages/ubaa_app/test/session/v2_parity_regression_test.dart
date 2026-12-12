@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_platform/ubaa_platform.dart' show DiagnosticHistory;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -68,6 +69,47 @@ void main() {
     handle.cancel();
   });
 
+  test('准备阶段恢复失败保留原始原因与恢复错误，未进入写入', () async {
+    final fakeClient = _ParityClient()
+      ..failFirstSigninPrepareWithIbuaa = true
+      ..failReauth = true;
+    final accounts = _MemoryAccountStore(
+      const LocalAccount(
+        id: '0123456789abcdef0123456789abcdef',
+        username: '20250001',
+      ),
+    );
+    final vault = MemoryCredentialVault();
+    await vault.save(
+      const Credential(
+        username: '20250001',
+        password: 'synthetic-password',
+        autoLogin: true,
+      ),
+    );
+    final session = AppSession(
+      configDir: 'test-config',
+      bridge: _ParityBridgeAdapter(fakeClient),
+      localAccountStore: accounts,
+      credentialVault: vault,
+    );
+    addTearDown(session.dispose);
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await expectLater(
+      session.prepareSigninScan(),
+      throwsA(isA<BackendException>()),
+    );
+    final records = session.diagnostics.records;
+    expect(records, hasLength(2));
+    expect(records.last.relatedIssueId, records.first.issueId);
+    expect(records.last.code, UbaaErrorCode.timeout);
+    expect(records.first.diagnostic?.reason, 'native_session_unavailable');
+    expect(session.diagnostics.recent, hasLength(1));
+    expect(fakeClient.prepareSigninCalls, 1);
+    expect(fakeClient.reauthIbuaaCalls, 1);
+  });
+
   test('打开 sqliteBacked 动态槽位时先读取本地缓存再回源', () async {
     final fakeClient = _ParityClient();
     final store = ResourceStore(client: fakeClient);
@@ -121,6 +163,7 @@ final class _ParityClient implements BridgeSessionClient {
   final List<DynamicResourceKey> localDynamicReads = <DynamicResourceKey>[];
   bool failFirstSigninPrepareWithIbuaa = false;
   int prepareSigninCalls = 0;
+  bool failReauth = false;
   int reauthIbuaaCalls = 0;
 
   @override
@@ -205,6 +248,7 @@ final class _ParityClient implements BridgeSessionClient {
   @override
   Future<void> reauthenticateIbuaa(String username, String password) async {
     reauthIbuaaCalls++;
+    if (failReauth) throw const BackendException(UbaaErrorCode.timeout);
   }
 
   @override

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -16,6 +17,82 @@ import '../support/host/fakes.dart' show fixtureCapabilities;
 import '../support/host_harness.dart';
 
 void main() {
+  testWidgets('从首页真实读取失败进入最近问题，单次分享不读取 HTTP', (tester) async {
+    const channel = MethodChannel('cn.edu.buaa.ubaa/agenda-file');
+    Map? shared;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'shareReport') shared = call.arguments as Map;
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+    );
+    final diagnostics = LocalDiagnostics();
+    final client = _DiagnosticsClient()
+      ..onFetchCoreSlot = (id, _, _) async {
+        if (id == CoreSlotId.signinToday) {
+          throw const BackendException(
+            UbaaErrorCode.timeout,
+            resolvedRoute: ConnectionMode.webvpn,
+            detail: 'PRIVATE',
+          );
+        }
+        return null;
+      };
+    final backend = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: backend,
+        localAccountStore: accounts,
+        preferenceValues: acceptedPrivacyPreferences(),
+        startupDiagnostics: diagnostics,
+        materialRecovery: MaterialTransactionRecovery.reconciled,
+        diagnosticReportExporter: const DiagnosticReportExporter(
+          operatingSystem: 'android',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('诊断信息'),
+      250,
+      scrollable: find.descendant(
+        of: find.byType(ProfileView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('诊断信息'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('诊断信息'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('最近的问题'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('每日课程').last);
+    await tester.pumpAndSettle();
+    expect(find.text('复制编号'), findsOneWidget);
+    await tester.tap(find.text('分享本次问题'));
+    await _waitForShare(tester, () => shared);
+    await tester.pumpAndSettle();
+    final text = utf8.decode((shared!['bytes'] as List).cast<int>());
+    final report = jsonDecode(text) as Map;
+    expect(report['schema_version'], 3);
+    expect((report['events'] as List).single['feature'], 'signin');
+    expect(report.containsKey('raw_http'), isFalse);
+    expect(text, isNot(contains('PRIVATE')));
+    expect(client.exports, 0);
+  });
+
   testWidgets('设置分享完整诊断保留来自 Bridge 的原始脱敏报告', (tester) async {
     const channel = MethodChannel('cn.edu.buaa.ubaa/agenda-file');
     Map? shared;
@@ -75,6 +152,10 @@ void main() {
     await tester.tap(find.text('诊断信息'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('分享完整诊断'));
+    await tester.pumpAndSettle();
+    expect(shared, isNull);
+    expect(find.textContaining('1 条请求'), findsOneWidget);
+    await tester.tap(find.text('确认分享'));
     await _waitForShare(tester, () => shared);
     await tester.pumpAndSettle();
     final report =
@@ -278,6 +359,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('schema_version'), findsNothing);
     await tester.tap(find.text('分享完整诊断'));
+    await tester.pumpAndSettle();
+    expect(shared, isNull);
+    expect(find.textContaining('仅含错误摘要'), findsOneWidget);
+    await tester.tap(find.text('确认分享'));
     await _waitForShare(tester, () => shared);
     await tester.pumpAndSettle();
     final report = utf8.decode((shared!['bytes'] as List).cast<int>());
@@ -335,9 +420,12 @@ Future<void> _waitForShare(WidgetTester tester, Map? Function() read) async {
 }
 
 class _DiagnosticsClient extends FakeBridgeSessionClient {
+  int exports = 0;
   @override
-  Future<String> exportRawDiagnostics() async =>
-      '{"redacted":true,"records":[{"sequence":1}]}';
+  Future<String> exportRawDiagnostics() async {
+    exports++;
+    return '{"redacted":true,"records":[{"sequence":1}]}';
+  }
 }
 
 class _PendingAppInformation implements PlatformAppInformation {

@@ -7,6 +7,17 @@ use super::{
 use crate::cache::CachedSemesterSchedule;
 use chrono::{Datelike, Duration, NaiveDate};
 
+const SCHOOL_SOURCES: &[ReadonlyFeature] = &[
+    ReadonlyFeature::Bykc,
+    ReadonlyFeature::Spoc,
+    ReadonlyFeature::Judge,
+    ReadonlyFeature::Cgyy,
+    ReadonlyFeature::Signin,
+    ReadonlyFeature::Exam,
+    ReadonlyFeature::Ygdk,
+    ReadonlyFeature::Schedule,
+];
+
 mod export;
 pub use export::AgendaCachedExportResult;
 
@@ -112,26 +123,18 @@ impl AgendaStore {
             return Err(CacheError::InvalidInput);
         }
         let entries = self.merge_school(query.from, query.to, Vec::new(), query.include_hidden)?;
-        let sources = [
-            ReadonlyFeature::Bykc,
-            ReadonlyFeature::Spoc,
-            ReadonlyFeature::Judge,
-            ReadonlyFeature::Cgyy,
-            ReadonlyFeature::Signin,
-            ReadonlyFeature::Exam,
-            ReadonlyFeature::Ygdk,
-            ReadonlyFeature::Schedule,
-        ]
-        .into_iter()
-        .map(|feature| AgendaSourceAvailability {
-            feature,
-            state: AgendaSourceState::Unobserved,
-            observations: Vec::new(),
-            missing_scopes: Vec::new(),
-            semester_imported: (feature == ReadonlyFeature::Schedule).then_some(false),
-            unprojectable_count: 0,
-        })
-        .collect();
+        let sources = SCHOOL_SOURCES
+            .iter()
+            .copied()
+            .map(|feature| AgendaSourceAvailability {
+                feature,
+                state: AgendaSourceState::Unobserved,
+                observations: Vec::new(),
+                missing_scopes: Vec::new(),
+                semester_imported: (feature == ReadonlyFeature::Schedule).then_some(false),
+                unprojectable_count: 0,
+            })
+            .collect();
         Ok(AgendaQueryResult { entries, sources })
     }
 }
@@ -150,16 +153,35 @@ impl OfflineCache {
         agenda: &AgendaStore,
         query: &AgendaQuery,
     ) -> CacheResult<AgendaQueryResult> {
-        if self.account_alias() != agenda.account_alias() {
+        self.query_agenda_sources(agenda, query, SCHOOL_SOURCES)
+    }
+
+    /// 将指定的学校来源与同账号本机日程合并。重复来源只读一次，未选择的来源不参与完整性判断。
+    /// 阳光打卡依赖课表的教学周，必须同时选择课表。仅查个人日程可用 `AgendaStore::query_local_agenda`。
+    ///
+    /// # Errors
+    /// 来源不属于日程、缺少必要来源、账号不符或本地查询失败时返回缓存错误。
+    pub fn query_agenda_sources(
+        &self,
+        agenda: &AgendaStore,
+        query: &AgendaQuery,
+        features: &[ReadonlyFeature],
+    ) -> CacheResult<AgendaQueryResult> {
+        if !self.matches_agenda_account(agenda)
+            || features.iter().any(|f| !SCHOOL_SOURCES.contains(f))
+            || (features.contains(&ReadonlyFeature::Ygdk)
+                && !features.contains(&ReadonlyFeature::Schedule))
+        {
             return Err(CacheError::InvalidInput);
         }
-        let (school, sources) = self.school_agenda(query)?;
+        let (school, sources) = self.school_agenda(query, features)?;
         let entries = agenda.merge_school(query.from, query.to, school, query.include_hidden)?;
         Ok(AgendaQueryResult { entries, sources })
     }
     fn school_agenda(
         &self,
         query: &AgendaQuery,
+        features: &[ReadonlyFeature],
     ) -> CacheResult<(Vec<SchoolAgendaItem>, Vec<AgendaSourceAvailability>)> {
         if !query.now.valid() || query.from >= query.to || (query.to - query.from).num_days() > 3660
         {
@@ -169,16 +191,10 @@ impl OfflineCache {
         let mut sources = Vec::new();
         self.repository(|repo| {
             repo.read_in_tx(|batch| {
-                for feature in [
-                    ReadonlyFeature::Bykc,
-                    ReadonlyFeature::Spoc,
-                    ReadonlyFeature::Judge,
-                    ReadonlyFeature::Cgyy,
-                    ReadonlyFeature::Signin,
-                    ReadonlyFeature::Exam,
-                    ReadonlyFeature::Ygdk,
-                    ReadonlyFeature::Schedule,
-                ] {
+                for &feature in SCHOOL_SOURCES {
+                    if !features.contains(&feature) {
+                        continue;
+                    }
                     let mut state = AgendaSourceAvailability {
                         feature,
                         state: AgendaSourceState::Unobserved,

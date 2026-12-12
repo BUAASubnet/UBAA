@@ -47,6 +47,25 @@ final class _SheetTickNotifier extends ValueNotifier<int> {
   bool get listening => hasListeners;
 }
 
+/// 由宿主按当前账号的模型配置提供，仅供新建事项使用。
+class AgendaNoticeScope extends InheritedWidget {
+  const AgendaNoticeScope({
+    super.key,
+    this.extractNotice,
+    required super.child,
+  });
+
+  final AgendaNoticeTarget? extractNotice;
+
+  static AgendaNoticeTarget? of(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<AgendaNoticeScope>()
+      ?.extractNotice;
+
+  @override
+  bool updateShouldNotify(AgendaNoticeScope oldWidget) =>
+      oldWidget.extractNotice != extractNotice;
+}
+
 class AgendaView extends StatefulWidget {
   const AgendaView({
     super.key,
@@ -101,6 +120,7 @@ class AgendaView extends StatefulWidget {
 }
 
 class AgendaViewState extends State<AgendaView> {
+  AgendaNoticeTarget? _extractNotice;
   AgendaQueryResult? result;
   String? error;
   bool loading = false,
@@ -221,6 +241,7 @@ class AgendaViewState extends State<AgendaView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _extractNotice = AgendaNoticeScope.of(context);
     _syncFilterScope();
     _tickerEnabled = TickerMode.of(context);
     _updateSigninTick();
@@ -454,6 +475,7 @@ class AgendaViewState extends State<AgendaView> {
           service: widget.service ?? initialService,
           boundary: bound,
           isCurrent: editingCurrent,
+          extractNotice: item == null ? _extractNotice : null,
           item: item,
           occurrence: occurrence,
           scope: scope,

@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import '../bhpan/models.dart';
 import '../common/cache_management.dart';
+import '../common/error.dart';
 import '../common/route.dart';
 import '../feature/catalog.dart';
 
@@ -260,6 +261,7 @@ final class ActionResult {
     this.spocReceipt,
     this.bhpanReceipt,
     this.cacheFailure,
+    this.issue,
   });
 
   final WriteOperation operation;
@@ -273,4 +275,20 @@ final class ActionResult {
   final SpocSubmitReceipt? spocReceipt;
   final BhpanReceipt? bhpanReceipt;
   final CacheMaintenanceFailure? cacheFailure;
+  final UiError? issue;
+
+  ActionResult withIssue(UiError issue) => ActionResult(
+    operation: operation,
+    success: success,
+    message: message,
+    resolvedRoute: resolvedRoute,
+    cgyyReceipt: cgyyReceipt,
+    hangzhouReceipt: hangzhouReceipt,
+    ygdkReceipt: ygdkReceipt,
+    evaluationResult: evaluationResult,
+    spocReceipt: spocReceipt,
+    bhpanReceipt: bhpanReceipt,
+    cacheFailure: cacheFailure,
+    issue: issue,
+  );
 }

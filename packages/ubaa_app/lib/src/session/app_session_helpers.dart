@@ -9,6 +9,9 @@ import '../bridge/bridge_exceptions.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../bridge/support/mapping.dart';
 import '../controller/error_mapper.dart';
+import '../controller/diagnostic_calls.dart';
+import 'package:ubaa_platform/ubaa_platform.dart'
+    show LocalDiagnostics, DiagnosticOperation;
 import 'account_lifecycle.dart';
 
 const CacheUsageSummary emptyCacheUsageSummary = CacheUsageSummary(
@@ -141,26 +144,65 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
   required CredentialVault? vault,
   required String expectedUsername,
   required bool autoLoginAllowed,
+  required LocalDiagnostics diagnostics,
+  required bool Function() isCurrent,
 }) async {
+  final watch = Stopwatch()..start();
+  String? original;
+  var operation = DiagnosticOperation.writePrepare;
   try {
-    return await client.prepareSigninScan();
-  } on BackendException catch (error) {
-    if (!(error.diagnostic?.isIbuaaNativeSessionUnavailable ?? false) ||
-        !autoLoginAllowed ||
-        vault == null ||
-        !vault.isAvailable) {
-      rethrow;
+    try {
+      return await client.prepareSigninScan();
+    } on BackendException catch (error, stack) {
+      if (!isCurrent()) rethrow;
+      original = diagnostics
+          .capture(
+            operation,
+            error,
+            stack,
+            write: WriteOperation.signinCommitScan,
+            elapsed: watch.elapsed,
+          )
+          .issueId;
+      if (!(error.diagnostic?.isIbuaaNativeSessionUnavailable ?? false) ||
+          !autoLoginAllowed ||
+          vault == null ||
+          !vault.isAvailable) {
+        throw error.withIssueId(original);
+      }
+      operation = DiagnosticOperation.reauthentication;
+      watch.reset();
+      final saved = await vault.read();
+      if (!isCurrent() ||
+          saved == null ||
+          !saved.autoLogin ||
+          saved.password.isEmpty ||
+          saved.username.trim().toLowerCase() !=
+              expectedUsername.trim().toLowerCase()) {
+        throw error.withIssueId(original);
+      }
+      await client.reauthenticateIbuaa(saved.username, saved.password);
+      if (!isCurrent()) {
+        throw const BackendException(UbaaErrorCode.operationConflict);
+      }
+      operation = DiagnosticOperation.writePrepare;
+      return await client.prepareSigninScan();
     }
-    final saved = await vault.read();
-    if (saved == null ||
-        !saved.autoLogin ||
-        saved.password.isEmpty ||
-        saved.username.trim().toLowerCase() !=
-            expectedUsername.trim().toLowerCase()) {
+  } on Object catch (error, stack) {
+    if (!isCurrent() || error is BackendException && error.issueId != null)
       rethrow;
+    final issue = diagnostics.capture(
+      operation,
+      error,
+      stack,
+      write: WriteOperation.signinCommitScan,
+      elapsed: watch.elapsed,
+      relatedIssueId: original,
+    );
+    if (error is BackendException) {
+      Error.throwWithStackTrace(error.withIssueId(issue.issueId), stack);
     }
-    await client.reauthenticateIbuaa(saved.username, saved.password);
-    return client.prepareSigninScan();
+    Error.throwWithStackTrace(issue, stack);
   }
 }
 

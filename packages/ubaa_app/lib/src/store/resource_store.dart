@@ -5,7 +5,10 @@ import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/bridge_adapter.dart';
+import 'package:ubaa_platform/ubaa_platform.dart' show LocalDiagnostics;
+
 import 'dynamic_slot_registry.dart';
+import 'resource_diagnostics.dart';
 import 'home_todo_coordinator.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
@@ -19,10 +22,12 @@ export 'resource_store_helpers.dart' show HomeTodosReadiness;
 final class ResourceStore with CoreResourceSlots {
   ResourceStore({
     BridgeSessionClient? client,
+    LocalDiagnostics? diagnostics,
     Duration dynamicEvictionDuration = const Duration(seconds: 60),
     DateTime Function()? now,
     this.onDynamicEvicted,
-  }) : _client = client,
+  }) : diagnostics = diagnostics ?? LocalDiagnostics(),
+       _client = client,
        _now = now ?? clock.now {
     _dynamicRegistry = DynamicSlotRegistry(
       evictionDuration: dynamicEvictionDuration,
@@ -30,12 +35,14 @@ final class ResourceStore with CoreResourceSlots {
       onEvicted: onDynamicEvicted,
     );
     for (final id in CoreSlotId.values) {
-      _coreSlots[id] = createCoreResourceSlot(id);
+      _coreSlots[id] = createCoreResourceSlot(id)
+        ..onFailure = resourceFailure(this.diagnostics, id);
     }
   }
 
   static const Duration defaultEvictionDuration = Duration(seconds: 60);
 
+  final LocalDiagnostics diagnostics;
   BridgeSessionClient? _client;
   final DateTime Function() _now;
   final void Function(DynamicResourceKey key)? onDynamicEvicted;
@@ -141,7 +148,8 @@ final class ResourceStore with CoreResourceSlots {
 
   /// 无订阅的槽位在宽限期结束后回收，仍新鲜的数据保留至自身时效结束。
   ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) =>
-      _dynamicRegistry.slot<T>(key);
+      _dynamicRegistry.slot<T>(key)
+        ..onFailure ??= resourceFailure(diagnostics, key);
 
   void attachClient(BridgeSessionClient? client, {String? accountId}) {
     _sessionGeneration++;

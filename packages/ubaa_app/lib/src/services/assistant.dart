@@ -1,0 +1,427 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:clock/clock.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/shared_accounts.dart';
+
+import '../bridge/agenda/models.dart';
+import '../session/account_lifecycle.dart' show captureNativeAccount;
+
+part 'assistant_memories.dart';
+
+Future<BridgeAiTurn> _openTurn({
+  required SharedAccountBinding binding,
+  required String baseUrl,
+  required String model,
+  required String apiKey,
+}) async {
+  final scope = await captureNativeAccount(binding);
+  try {
+    return await BridgeAiTurn.open(
+      scope: scope,
+      baseUrl: baseUrl,
+      model: model,
+      apiKey: apiKey,
+    );
+  } finally {
+    scope.dispose();
+  }
+}
+
+/// 对外只交付展示配置，密钥从当前账号安全存储直接交给本轮模型。
+final class AccountAssistant implements AiService {
+  AccountAssistant(
+    this._store, {
+    required this.configDir,
+    this.open = _openTurn,
+    this.openHistory = BridgeAiHistory.open,
+    this.openMemories = _openMemories,
+    this.temporary = BridgeAiConversation.temporary,
+  });
+  final String configDir;
+  final Future<BridgeAiMemories> Function({
+    required SharedAccountBinding binding,
+    required BridgeAiHistory history,
+    required Uint8List accountKey,
+  })
+  openMemories;
+  @override
+  late final AiMemoryService memories = _AccountMemories(this);
+
+  final Future<BridgeAiHistory> Function({
+    required String configDir,
+    required String accountId,
+  })
+  openHistory;
+  final BridgeAiConversation Function() temporary;
+  BridgeAiHistory? _history;
+  BridgeAiConversation? _page;
+  String? _pageService;
+  final AiProfileStore _store;
+  final Future<BridgeAiTurn> Function({
+    required SharedAccountBinding binding,
+    required String baseUrl,
+    required String model,
+    required String apiKey,
+  })
+  open;
+  final _turns = <BridgeAiTurn>{};
+  int _revision = 0;
+  bool _closed = false;
+
+  void _cancel() {
+    _revision++;
+    resetTemporary();
+    for (final turn in _turns) {
+      turn.cancel();
+    }
+  }
+
+  void dispose() {
+    if (_closed) return;
+    _closed = true;
+    _cancel();
+    _history?.dispose();
+    _history = null;
+  }
+
+  void _check(int revision) {
+    if (_closed || revision != _revision) throw const AiException('账号或模型服务已变更');
+  }
+
+  Future<T> _access<T>(Future<T> Function() read) async {
+    final revision = _revision;
+    _check(revision);
+    try {
+      final result = await read();
+      _check(revision);
+      return result;
+    } on LocalAccountConflict {
+      throw const AiException('账号已变更，请重新打开助手');
+    } on SecureMaterialException {
+      throw const AiException('无法访问模型配置，请检查系统安全存储');
+    }
+  }
+
+  @override
+  Future<List<AiModelProfile>> profiles() async => [
+    for (final p in await _access(_store.load))
+      AiModelProfile(
+        id: p.id,
+        name: p.name,
+        baseUrl: p.baseUrl,
+        model: p.model,
+        fullAccess: p.fullAccess,
+      ),
+  ];
+
+  @override
+  Future<void> save(AiModelProfile profile, String? apiKey) async {
+    await _access(
+      () => _store.save(
+        AiProfile(
+          id: profile.id,
+          name: profile.name,
+          baseUrl: profile.baseUrl,
+          model: profile.model,
+          apiKey: apiKey ?? '',
+          fullAccess: profile.fullAccess,
+        ),
+      ),
+    );
+    _cancel();
+  }
+
+  @override
+  Future<void> select(String id) async {
+    await _access(() => _store.select(id));
+    _cancel();
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    await _access(() => _store.delete(id));
+    _cancel();
+  }
+
+  Future<void> _validateOwner(int revision) async {
+    _check(revision);
+    await _access(_store.validateOwner);
+  }
+
+  Future<BridgeAiHistory> _database() async {
+    final revision = _revision;
+    await _validateOwner(revision);
+    if (_history case final db?) return db;
+    final db = await openHistory(
+      configDir: configDir,
+      accountId: _store.accountId,
+    );
+    try {
+      await _validateOwner(revision);
+    } on Object {
+      db.dispose();
+      rethrow;
+    }
+    if (_history != null) {
+      db.dispose();
+      return _history!;
+    }
+    return _history = db;
+  }
+
+  Future<T> _saved<T>(Future<T> Function(BridgeAiHistory) action) async {
+    final revision = _revision;
+    try {
+      final db = await _database();
+      _check(revision);
+      final result = await action(db);
+      await _validateOwner(revision);
+      return result;
+    } on Object catch (e) {
+      throw _safe(e);
+    }
+  }
+
+  /// 按账号借用记忆句柄，仅在回调期间有效。普通历史和临时对话不走此路径。
+  Future<T> withMemories<T>(Future<T> Function(BridgeAiMemories) action) =>
+      _saved((history) async {
+        final revision = _revision;
+        try {
+          final handle = await _store.withMemoryKey((binding, key) {
+            _check(revision);
+            return openMemories(
+              history: history,
+              binding: binding,
+              accountKey: key,
+            );
+          });
+          try {
+            await _validateOwner(revision);
+            return await action(handle);
+          } finally {
+            handle.dispose();
+          }
+        } on AiException {
+          rethrow;
+        } on LocalAccountConflict {
+          throw const AiException('账号已变更，请重新打开助手');
+        } on Object {
+          throw const AiException('无法访问个人记忆，请检查账号和本机安全存储后重试');
+        }
+      });
+
+  @override
+  Future<List<AiConversation>> conversations() => _saved(
+    (db) async => [
+      for (final row in await db.list())
+        AiConversation(
+          id: row.id,
+          serviceId: row.service,
+          title: row.title,
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(
+            row.updatedAtMs.toInt(),
+          ),
+        ),
+    ],
+  );
+
+  @override
+  Future<String> createConversation(
+    String title, {
+    required String serviceId,
+  }) => _saved((db) => db.create(service: serviceId, title: title));
+
+  @override
+  Future<List<AiMessage>> messages(String id) => _saved(
+    (db) async => [
+      for (final msg in await db.messages(id: id))
+        AiMessage(text: msg.text, fromUser: msg.fromUser),
+    ],
+  );
+
+  @override
+  Future<void> renameConversation(String id, String title) =>
+      _saved((db) => db.rename(id: id, title: title));
+
+  @override
+  Future<void> deleteConversation(String id) =>
+      _saved((db) => db.delete(id: id));
+
+  @override
+  Future<void> clearConversations() => _saved((db) => db.clear());
+
+  @override
+  void resetTemporary() {
+    _page?.dispose();
+    _page = null;
+    _pageService = null;
+  }
+
+  BridgeAiConversation _temporary(String service) {
+    if (_pageService != service) resetTemporary();
+    _pageService = service;
+    return _page ??= temporary();
+  }
+
+  Future<({BridgeAiTurn turn, String service})> _begin({
+    AiModelProfile? test,
+    AiModelProfile? expectedProfile,
+    String? apiKey,
+  }) async {
+    final revision = _revision;
+    final (:profiles, :binding) = await _access(_store.loadBound);
+    final saved = test == null
+        ? profiles.firstOrNull
+        : profiles.where((p) => p.id == test.id).firstOrNull;
+    if (test == null && saved == null) throw const AiException('请先添加模型服务');
+    if (expectedProfile != null &&
+        (saved?.id != expectedProfile.id ||
+            saved?.baseUrl != expectedProfile.baseUrl ||
+            saved?.name != expectedProfile.name ||
+            saved?.model != expectedProfile.model)) {
+      throw const AiException('模型服务已变更，请重新确认接收方');
+    }
+    final address = test?.baseUrl ?? saved!.baseUrl;
+    final key =
+        apiKey?.trim() ?? (saved?.baseUrl == address ? saved?.apiKey : null);
+    if (key == null ||
+        key.isEmpty ||
+        (saved != null && saved.baseUrl != address && key == saved.apiKey)) {
+      throw const AiException('请为当前服务地址输入新的 API 密钥');
+    }
+    final turn = await open(
+      binding: binding,
+      baseUrl: address,
+      model: test?.model ?? saved!.model,
+      apiKey: key,
+    );
+    try {
+      await _validateOwner(revision);
+    } on Object {
+      turn.dispose();
+      rethrow;
+    }
+    _turns.add(turn);
+    return (turn: turn, service: saved?.id ?? test!.id);
+  }
+
+  void _release(BridgeAiTurn? turn) {
+    if (turn != null && _turns.remove(turn)) turn.dispose();
+  }
+
+  @override
+  Future<void> test(AiModelProfile profile, String? apiKey) async {
+    final revision = _revision;
+    BridgeAiTurn? turn;
+    try {
+      turn = (await _begin(test: profile, apiKey: apiKey)).turn;
+      final probe = temporary();
+      try {
+        await _reply(turn, '请只回复数字 1。', probe).drain<void>();
+      } finally {
+        probe.dispose();
+      }
+      _check(revision);
+    } on Object catch (e) {
+      throw _safe(e);
+    } finally {
+      _release(turn);
+    }
+  }
+
+  @override
+  Future<AgendaContent> draft(
+    String notice, {
+    required AiModelProfile expectedProfile,
+  }) async {
+    final revision = _revision;
+    BridgeAiTurn? turn;
+    try {
+      turn = (await _begin(expectedProfile: expectedProfile)).turn;
+      final result = await turn.draft(
+        notice: notice,
+        now: toAgendaTime(agendaTime(campusDate(clock.now()))),
+      );
+      await _validateOwner(revision);
+      return fromAgendaContent(result);
+    } on Object catch (e) {
+      throw _safe(e);
+    } finally {
+      _release(turn);
+    }
+  }
+
+  @override
+  Stream<String> chat(
+    String prompt, {
+    required AiModelProfile expectedProfile,
+    String? conversationId,
+    bool authorize = false,
+  }) {
+    final revision = _revision;
+    BridgeAiTurn? turn;
+    BridgeAiConversation? saved;
+    late final StreamController<String> output;
+    Future<void> start() async {
+      try {
+        _check(revision);
+        final active = await _begin(expectedProfile: expectedProfile);
+        turn = active.turn;
+        if (!output.hasListener) return;
+        if (conversationId != null) {
+          final db = await _database();
+          _check(revision);
+          if (!output.hasListener) return;
+          if (authorize) {
+            await db.authorize(id: conversationId, service: active.service);
+            await _validateOwner(revision);
+            if (!output.hasListener) return;
+          }
+          saved = db.conversation(service: active.service, id: conversationId);
+        }
+        final page = saved ?? _temporary(active.service);
+        await for (final text in _reply(active.turn, prompt, page)) {
+          if (_closed || revision != _revision || !output.hasListener) break;
+          output.add(text);
+        }
+      } on Object catch (e) {
+        if (!_closed && output.hasListener) output.addError(_safe(e));
+      } finally {
+        saved?.dispose();
+        _release(turn);
+        turn = null;
+        await output.close();
+      }
+    }
+
+    output = StreamController(onListen: start, onCancel: () => turn?.cancel());
+    return output.stream;
+  }
+}
+
+Stream<String> _reply(
+  BridgeAiTurn turn,
+  String prompt,
+  BridgeAiConversation page,
+) => turn.chat(prompt: prompt, conversation: page).map((chunk) {
+  if (chunk.failure case final failure?) throw BridgeAiError(failure: failure);
+  return chunk.text;
+});
+
+AiException _safe(Object error) {
+  if (error is AiException) return error;
+  final failure = error is BridgeAiError ? error.failure : null;
+  return AiException(switch (failure) {
+    BridgeAiFailure.authentication => '模型服务拒绝访问，请检查 API 密钥',
+    BridgeAiFailure.rateLimited => '模型服务已限流或额度不足',
+    BridgeAiFailure.configuration => '请检查服务地址、模型名和接口兼容性',
+    BridgeAiFailure.incompleteAgenda => '请一次输入一项，补全日期和起止时间',
+    BridgeAiFailure.invalidResponse => '模型未返回可用内容，请检查模型是否支持所需功能',
+    BridgeAiFailure.history => '本机历史不可用，请重试或使用临时对话',
+    BridgeAiFailure.cancelled => '本次请求已取消',
+    BridgeAiFailure.unavailable || null => '无法连接模型服务，请检查网络和服务地址',
+  });
+}

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import 'package:ubaa_platform/ubaa_platform.dart' show DiagnosticOperation;
+import '../controller/diagnostic_calls.dart';
 import '../bridge/bridge_adapter.dart';
 import 'resource_keys.dart';
 import 'resource_store.dart';
@@ -71,7 +73,14 @@ extension CourseHubResourceStore on ResourceStore {
         courseHubState.assignmentCompletionOverrides = overrides;
       }
       rebuildCourseHubSnapshot();
-    } on Object {
+    } on Object catch (error, stack) {
+      if (isDisposed || epoch != sessionGeneration) return;
+      diagnostics.capture(
+        DiagnosticOperation.courseHub,
+        error,
+        stack,
+        background: true,
+      );
       // 日程服务尚未打开或暂时不可用时保留现有本地待办。
     }
   }
@@ -185,7 +194,14 @@ extension CourseHubResourceStore on ResourceStore {
         userInitiated: false,
         forceRefresh: false,
       );
-    } on Object {
+    } on Object catch (error, stack) {
+      if (isDisposed || epoch != sessionGeneration) return;
+      diagnostics.capture(
+        DiagnosticOperation.courseHub,
+        error,
+        stack,
+        background: true,
+      );
       // 身份解析失败时安全降级，不阻塞其余学习数据加载。
     } finally {
       courseHubState.identityLoading = false;
@@ -227,7 +243,14 @@ extension CourseHubResourceStore on ResourceStore {
       courseHubState.judgeOverridesTerm = term;
       courseHubState.judgeOverrides = overrides.toSet();
       courseHubState.judgeLinksAvailable = true;
-    } on Object {
+    } on Object catch (error, stack) {
+      if (isDisposed || epoch != sessionGeneration) return;
+      diagnostics.capture(
+        DiagnosticOperation.courseHub,
+        error,
+        stack,
+        background: true,
+      );
       courseHubState.judgeLinksAvailable = false;
     }
   }

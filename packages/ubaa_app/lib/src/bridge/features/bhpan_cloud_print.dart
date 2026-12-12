@@ -19,20 +19,7 @@ final class LiveBhpanService implements BhpanService {
       return await call();
     } on BridgeError catch (e, stack) {
       final mapped = UbaaErrorMapper.fromException(bridgeMapError(e));
-      Error.throwWithStackTrace(
-        UiError(
-          code: mapped.code,
-          title: mapped.title,
-          message: e.message,
-          kind: mapped.kind,
-          resolvedRoute: mapped.resolvedRoute,
-          retryable: mapped.retryable,
-          authStage: mapped.authStage,
-          authReason: mapped.authReason,
-          diagnostic: mapped.diagnostic,
-        ),
-        stack,
-      );
+      Error.throwWithStackTrace(mapped, stack);
     }
   }
 
@@ -296,20 +283,8 @@ final class LiveCloudPrintService implements CloudPrintService {
   @override
   bool get isCurrent => _isCurrent?.call() ?? true;
 
-  UiError _error(BridgeError error) {
-    final mapped = UbaaErrorMapper.fromException(bridgeMapError(error));
-    return UiError(
-      code: mapped.code,
-      kind: mapped.kind,
-      title: mapped.title,
-      message: error.message,
-      resolvedRoute: mapped.resolvedRoute,
-      retryable: mapped.retryable,
-      authStage: mapped.authStage,
-      authReason: mapped.authReason,
-      diagnostic: mapped.diagnostic,
-    );
-  }
+  UiError _error(BridgeError error) =>
+      UbaaErrorMapper.fromException(bridgeMapError(error));
 
   Future<T> _run<T>(Future<T> Function() run) async {
     try {

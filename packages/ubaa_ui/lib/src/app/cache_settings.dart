@@ -1,3 +1,4 @@
+import '../common/error_card.dart' show uiErrorDetailsAction;
 import '../shared/loading.dart' show LoadingGlyph;
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -26,6 +27,7 @@ class CacheSettings extends StatefulWidget {
 class _CacheSettingsState extends State<CacheSettings> {
   CacheUsageSummary? _usage;
   String? _notice;
+  UiError? _issue;
   bool _busy = false, _failed = false;
   int _generation = 0;
   @override
@@ -40,6 +42,7 @@ class _CacheSettingsState extends State<CacheSettings> {
     if (old.accountId != widget.accountId) {
       _generation++;
       _usage = null;
+      _issue = null;
       _notice = null;
       _busy = false;
       unawaited(_read());
@@ -55,8 +58,13 @@ class _CacheSettingsState extends State<CacheSettings> {
         _usage = value.accountId == accountId ? value : null;
         _failed = value.accountId != accountId;
       });
-    } on Object {
-      if (mounted && generation == _generation) setState(() => _failed = true);
+    } on Object catch (error) {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _issue = error is UiError ? error : null;
+          _failed = true;
+        });
+      }
     }
   }
 
@@ -79,6 +87,7 @@ class _CacheSettingsState extends State<CacheSettings> {
       return;
     setState(() {
       _busy = true;
+      _issue = null;
       _notice = null;
     });
     try {
@@ -93,9 +102,13 @@ class _CacheSettingsState extends State<CacheSettings> {
             ? '缓存已清除。'
             : '已清除，部分空间稍后释放。';
       });
-    } on Object {
-      if (mounted && generation == _generation)
-        setState(() => _notice = '缓存未能清除，请稍后重试。');
+    } on Object catch (error) {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _issue = error is UiError ? error : null;
+          _notice = '缓存未能清除，请稍后重试。';
+        });
+      }
     } finally {
       if (mounted && generation == _generation) setState(() => _busy = false);
     }
@@ -124,6 +137,8 @@ class _CacheSettingsState extends State<CacheSettings> {
                       : (_failed ? '暂时无法读取占用空间' : '暂无占用统计'),
                 ),
                 if (_notice != null) Text(_notice!),
+                if (uiErrorDetailsAction(context, _issue) case final details?)
+                  TextButton(onPressed: details, child: const Text('错误详情')),
               ],
             ),
       trailing: OutlinedButton.icon(

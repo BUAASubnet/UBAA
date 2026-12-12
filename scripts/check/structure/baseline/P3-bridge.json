@@ -456,6 +456,90 @@
         "conflict"
       ]
     },
+    "ai.dart": {
+      "abstract class BridgeAiTurn implements RustOpaqueInterface": [
+        "Future<BridgeAgendaContent> draft ({required String notice, required BridgeAgendaTime now})",
+        "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
+        "static Future<BridgeAiTurn> open ({required BridgeSharedAccount scope, required String baseUrl, required String model, required String apiKey})",
+        "void cancel ()"
+      ],
+      "class BridgeAiChunk": [
+        "const new ({required this.text, this.failure})",
+        "final BridgeAiFailure? failure",
+        "final String text"
+      ],
+      "class BridgeAiError implements FrbException": [
+        "const new ({required this.failure})",
+        "final BridgeAiFailure failure"
+      ],
+      "enum BridgeAiFailure": [
+        "configuration",
+        "authentication",
+        "rateLimited",
+        "unavailable",
+        "invalidResponse",
+        "incompleteAgenda",
+        "cancelled",
+        "history"
+      ]
+    },
+    "ai/history.dart": {
+      "abstract class BridgeAiConversation implements RustOpaqueInterface": [
+        "static BridgeAiConversation temporary ()"
+      ],
+      "abstract class BridgeAiHistory implements RustOpaqueInterface": [
+        "BridgeAiConversation conversation ({required String service, required String id})",
+        "Future<List<BridgeAiMessage>> messages ({required String id})",
+        "Future<List<BridgeAiSummary>> list ()",
+        "Future<String> create ({required String service, required String title})",
+        "Future<void> authorize ({required String id, required String service})",
+        "Future<void> clear ()",
+        "Future<void> delete ({required String id})",
+        "Future<void> rename ({required String id, required String title})",
+        "static Future<BridgeAiHistory> open ({required String configDir, required String accountId})"
+      ],
+      "class BridgeAiMessage": [
+        "const new ({required this.text, required this.fromUser})",
+        "final String text",
+        "final bool fromUser"
+      ],
+      "class BridgeAiSummary": [
+        "const new ({required this.id, required this.title, required this.updatedAtMs, required this.service})",
+        "final PlatformInt64 updatedAtMs",
+        "final String id",
+        "final String service",
+        "final String title"
+      ]
+    },
+    "ai/memory.dart": {
+      "abstract class BridgeAiMemories implements RustOpaqueInterface": [
+        "Future<BridgeAiMemorySnapshot> snapshot ()",
+        "Future<void> clear ()",
+        "Future<void> delete ({required String id})",
+        "Future<void> save ({String? id, required BridgeAiMemoryKind kind, required String topic, required String text})",
+        "Future<void> setEnabled ({required bool enabled})",
+        "static Future<BridgeAiMemories> open ({required BridgeAiHistory history, required BridgeSharedAccount scope, required List<int> accountKey})"
+      ],
+      "class BridgeAiMemory": [
+        "const new ({required this.id, required this.kind, required this.topic, required this.text, required this.inferred, required this.updatedAtMs})",
+        "final BridgeAiMemoryKind kind",
+        "final PlatformInt64 updatedAtMs",
+        "final String id",
+        "final String text",
+        "final String topic",
+        "final bool inferred"
+      ],
+      "class BridgeAiMemorySnapshot": [
+        "const new ({required this.enabled, required this.items})",
+        "final List<BridgeAiMemory> items",
+        "final bool enabled"
+      ],
+      "enum BridgeAiMemoryKind": [
+        "preference",
+        "goal",
+        "learningExperience"
+      ]
+    },
     "app_service.dart": {
       "abstract class BridgeAppService implements RustOpaqueInterface": [
         "Future<BridgeAppServiceEraseOutcome> erase ()",
@@ -1295,7 +1379,8 @@
         "clientDisposed",
         "operationConflict",
         "unsupported",
-        "updateRequired"
+        "updateRequired",
+        "outcomeUnknown"
       ],
       "enum BridgeErrorKind": [
         "input",
@@ -3281,7 +3366,8 @@
         "final String timestamp"
       ],
       "class BridgeSigninActionResult": [
-        "const new ({required this.code, required this.success, required this.message})",
+        "const new ({required this.resolvedRoute, required this.code, required this.success, required this.message})",
+        "final BridgeConnectionMode resolvedRoute",
         "final String message",
         "final bool success",
         "final int code"
@@ -3296,5 +3382,5 @@
       ]
     }
   },
-  "version": 108
+  "version": 113
 }

@@ -4,7 +4,9 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   Widget _buildApplication() => MaterialApp(
     builder: (context, child) => UiDiagnosticsScope(
       openAppLink: _openAppLink,
-      exportReport: _exportReport,
+      onLogin: _login?.showInPlaceLogin,
+      issues: _readySession == null ? _startupIssues : _sessionIssues,
+      exportReport: widget.diagnosticReportExporter.export,
       exportLabel: _readySession == null
           ? (widget.diagnosticReportExporter.supportsSharing
                 ? '分享诊断报告'
@@ -52,7 +54,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onThemeModeChanged: _appearance.setThemeMode,
       onAccentChanged: _appearance.setAccent,
     );
-    return UbaaMainShell(
+    final shell = UbaaMainShell(
       key: _shellKey,
       user: _session.user.value,
       initialDestination: widget.initialDestination,
@@ -129,5 +131,13 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       ),
       details: _features.shellDetails(localOwner),
     );
+    final assistant = _session.assistant;
+    return assistant == null
+        ? shell
+        : AssistantEntry(
+            key: ObjectKey(assistant),
+            service: assistant,
+            child: shell,
+          );
   }
 }

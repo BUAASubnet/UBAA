@@ -22,7 +22,7 @@ pub(crate) use mappers::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 108;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 113;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,6 +46,7 @@ pub enum BridgeErrorCode {
     OperationConflict,
     Unsupported,
     UpdateRequired,
+    OutcomeUnknown,
 }
 
 /// bridge 对外的安全错误类别。

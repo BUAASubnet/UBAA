@@ -70,8 +70,9 @@ final class SharedAccountBinding {
   int get generation => snapshot.state.generation;
   LocalAccount get account => snapshot.state.account!;
   Future<void> validate() async {
-    if (!await accounts.validate(snapshot, requireRestore: false))
+    if (!await accounts.validate(snapshot, requireRestore: false)) {
       throw const LocalAccountConflict();
+    }
   }
 
   Future<void> commit(void Function() deliver) =>
@@ -92,6 +93,8 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   final SecureMaterialStore materials;
   static const _indexKey = 'account-index.v1';
   static final _caches = Expando<_AccountStoreCache>();
+
+  static String aiProfilesKey(String accountId) => 'ai-profiles.v1.$accountId';
 
   _AccountStoreCache get _cache => _caches[materials] ??= _AccountStoreCache();
 
@@ -129,8 +132,9 @@ final class SecureLocalAccountStore implements LocalAccountStore {
           final name = 'cache-key.${account.id}';
           final encoded = await materials.read(name);
           if (encoded == null) {
-            if (!index.pendingCacheKeys.contains(account.id))
+            if (!index.pendingCacheKeys.contains(account.id)) {
               consistent = false;
+            }
           } else {
             presentKeys.add(name);
             if (canResume) {
@@ -161,6 +165,10 @@ final class SecureLocalAccountStore implements LocalAccountStore {
           await materials.coordinator.publishAccountGeneration(
             index.generation,
           );
+        }
+        for (final account in index.accounts) {
+          final key = aiProfilesKey(account.id);
+          if (await materials.read(key) != null) await materials.delete(key);
         }
         for (final key in presentKeys) {
           await materials.delete(key);
@@ -267,8 +275,9 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     void Function() commit, {
     bool requireRestore = true,
   }) => _serial(() async {
-    if (!_matches(await _load(), snapshot, requireRestore))
+    if (!_matches(await _load(), snapshot, requireRestore)) {
       throw const LocalAccountConflict();
+    }
     commit();
   });
 
@@ -302,8 +311,9 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   Future<LocalAccountState> revokeIfCurrent(LocalAccountSnapshot snapshot) =>
       _serial(() async {
         final index = await _load();
-        if (!_matches(index, snapshot, false))
+        if (!_matches(index, snapshot, false)) {
           throw const LocalAccountConflict();
+        }
         await _revoke(index!);
         return index.state;
       });
@@ -322,8 +332,9 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     required bool retainSession,
   }) => _serial(() async {
     final normalized = username.trim();
-    if (normalized.isEmpty || normalized.length > 128)
+    if (normalized.isEmpty || normalized.length > 128) {
       throw const SecureMaterialException();
+    }
     final index = await _load() ?? _AccountIndex();
     LocalAccount? account;
     for (final known in index.accounts) {
@@ -392,13 +403,15 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   }
 
   /// 先持久关闭恢复，再删除密钥；失败时保留禁止恢复状态并返回错误。
-  /// 调用方必须先完成 Core 缓存清除，再调用此方法。
+  /// 调用方必须先删除业务缓存和 AI 历史库，再调用此方法。
   @override
   Future<void> removeAccount(String accountId) => _serial(() async {
     final index = await _load() ?? _AccountIndex();
-    if (!_AccountIndex.validId(accountId))
+    if (!_AccountIndex.validId(accountId)) {
       throw const SecureMaterialException();
+    }
     await _revoke(index);
+    await materials.delete(aiProfilesKey(accountId));
     await materials.delete('cache-key.$accountId');
     index.accounts.removeWhere((item) => item.id == accountId);
     index.pendingCacheKeys.remove(accountId);
@@ -406,7 +419,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     await _save(index, mutation: MaterialMutation.remove);
   });
 
-  /// 业务库删除后轮换密钥，保留日程使用的账号别名和当前撤销代次。
+  /// 业务库和 AI 历史库删除后清除模型配置、轮换业务缓存密钥，保留日程别名和当前撤销代次。
   @override
   Future<void> resetAccountCacheKey(String accountId) => _serial(() async {
     final index = await _load();
@@ -415,6 +428,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
         !index.accounts.any((account) => account.id == accountId)) {
       throw const LocalAccountConflict();
     }
+    await materials.delete(aiProfilesKey(accountId));
     await materials.delete('cache-key.$accountId');
     index.pendingCacheKeys.add(accountId);
     await _writeIndex(index, mutation: MaterialMutation.remove);

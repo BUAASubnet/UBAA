@@ -446,12 +446,6 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
       _inner.readCachedCampusAccount();
 
   @override
-  Future<PortalIdentity> fetchPortalIdentity() => _inner.fetchPortalIdentity();
-
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() => _inner.fetchNetworkUsage();
-
-  @override
   Future<FinanceSnapshot?> readCachedFinance() => _inner.readCachedFinance();
 
   @override

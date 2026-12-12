@@ -91,3 +91,42 @@ final class HostAppearance {
     }
   }
 }
+
+Future<(ThemeMode, UbaaAccent, bool)> readStartupAppearance(
+  PreferenceValues preferences,
+  Future<ThemeMode> Function()? readThemeMode,
+  Future<UbaaAccent> Function()? readAccent,
+) async {
+  final themeStore = ThemePreferenceStore(values: preferences);
+  final (theme, accent) = await (
+    _readStartupPreference(
+      readThemeMode ??
+          () async => ThemeMode.values.byName(await themeStore.read()),
+      ThemeMode.system,
+    ),
+    _readStartupPreference(
+      readAccent ?? () async => UbaaAccent.parse(await themeStore.readAccent()),
+      UbaaAccent.blue,
+    ),
+  ).wait;
+  return (theme.value, accent.value, theme.resolved && accent.resolved);
+}
+
+Future<({T value, bool resolved})> _readStartupPreference<T>(
+  Future<T> Function() read,
+  T fallback,
+) async {
+  try {
+    var timedOut = false;
+    final value = await Future<T>.sync(read).timeout(
+      const Duration(milliseconds: 300),
+      onTimeout: () {
+        timedOut = true;
+        return fallback;
+      },
+    );
+    return (value: value, resolved: !timedOut);
+  } on Object {
+    return (value: fallback, resolved: false);
+  }
+}

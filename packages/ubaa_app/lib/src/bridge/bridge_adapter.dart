@@ -290,10 +290,6 @@ abstract interface class BridgeSessionClient {
 
   Future<CampusAccountSnapshot> readCachedCampusAccount();
 
-  Future<PortalIdentity> fetchPortalIdentity();
-
-  Future<NetworkUsage> fetchNetworkUsage();
-
   Future<FinanceSnapshot?> readCachedFinance();
 
   Future<FinanceSnapshot> fetchFinanceIncomes();

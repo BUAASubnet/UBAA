@@ -3,12 +3,18 @@ import 'feedback_notice.dart' show uiShowFeedbackNotice;
 import 'app_links.dart' show uiShowAppLinkFailure;
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:intl/intl.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+
+part 'issue_history.dart';
 
 /// 所有错误卡共用本次运行的诊断出口，包括弹窗中的错误卡。
 class UiDiagnosticsScope extends InheritedWidget {
   const UiDiagnosticsScope({
     this.exportReport,
+    this.issues,
+    this.onLogin,
     this.exportLabel = '分享诊断报告',
     this.openAppLink,
     required super.child,
@@ -16,6 +22,8 @@ class UiDiagnosticsScope extends InheritedWidget {
   });
   final Future<String?> Function(String report)? exportReport;
   final String exportLabel;
+  final UiIssueAccess? issues;
+  final void Function(BuildContext)? onLogin;
   final Future<bool> Function(AppLink)? openAppLink;
 
   static UiDiagnosticsScope? of(BuildContext context) =>
@@ -23,13 +31,15 @@ class UiDiagnosticsScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(UiDiagnosticsScope oldWidget) =>
+      onLogin != oldWidget.onLogin ||
+      issues != oldWidget.issues ||
       exportReport != oldWidget.exportReport ||
       exportLabel != oldWidget.exportLabel ||
       openAppLink != oldWidget.openAppLink;
 }
 
-/// 错误现场只给出编号，反馈统一从「设置 › 诊断信息」分享完整诊断。
-const uiDiagnosticsGuidance = '如需反馈，请到「设置 › 诊断信息」分享完整诊断。';
+/// 未提供单项导出能力时指向设置。
+const uiDiagnosticsGuidance = '如需反馈，请查看「设置 › 诊断信息」。';
 
 /// 统一错误卡片，避免将上游正文、URL 或堆栈直接展示给用户。
 class FriendlyErrorCard extends StatelessWidget {
@@ -54,6 +64,7 @@ class FriendlyErrorCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final fg = colors.onErrorContainer;
     final message = error.message.trim();
+    final login = UiDiagnosticsScope.of(context)?.onLogin;
     return Card(
       color: colors.errorContainer,
       child: Padding(
@@ -82,13 +93,30 @@ class FriendlyErrorCard extends StatelessWidget {
                       style: theme.textTheme.bodyMedium?.copyWith(color: fg),
                     ),
                   ],
-                  if (_safeIssueId(error) case final id?)
+                  if (_safeIssueId(error) != null &&
+                      UiDiagnosticsScope.of(context)?.issues != null)
+                    TextButton.icon(
+                      onPressed: uiErrorDetailsAction(context, error),
+                      icon: const Icon(Icons.info_outline, size: 18),
+                      label: const Text('错误详情'),
+                    )
+                  else if (_safeIssueId(error) case final id?)
                     _ErrorDetails(
                       issueId: id,
                       code: error.code.wireName,
                       guidance: diagnosticsGuidance,
                     ),
-                  if ((error.retryable || allowManualRetry) &&
+                  if (error.action == UiErrorAction.login &&
+                      login != null &&
+                      onRetry != null)
+                    FilledButton.tonal(
+                      onPressed: () => login(context),
+                      child: const Text('重新登录'),
+                    )
+                  else if (error.action != UiErrorAction.verify &&
+                      error.action != UiErrorAction.update &&
+                      error.action != UiErrorAction.login &&
+                      (error.retryable || allowManualRetry) &&
                       onRetry != null) ...<Widget>[
                     const SizedBox(height: 12),
                     FilledButton.tonal(
@@ -121,31 +149,12 @@ VoidCallback? uiErrorDetailsAction(BuildContext context, UiError? error) {
   };
 }
 
-/// 只展示错误编号与代码，并指引到设置中分享完整诊断。
-Future<void> uiShowErrorDetails(BuildContext context, UiError error) async {
-  final id = _safeIssueId(error);
-  if (id == null) return;
-  await showUiSheet<void>(
-    context,
-    builder: (context) {
-      final theme = Theme.of(context);
-      final muted = theme.textTheme.bodyMedium?.copyWith(
-        color: theme.colorScheme.onSurfaceVariant,
-      );
-      return UiSheetBody(
-        title: '错误详情',
-        subtitle: error.title,
-        children: [
-          SelectableText('错误编号：$id', style: muted),
-          const SizedBox(height: 4),
-          SelectableText('错误代码：${error.code.wireName}', style: muted),
-          const SizedBox(height: 16),
-          const Text(uiDiagnosticsGuidance),
-        ],
-      );
-    },
-  );
-}
+Future<void> uiShowErrorDetails(BuildContext context, UiError error) =>
+    _issueSheet(
+      context,
+      error,
+      context.getInheritedWidgetOfExactType<UiDiagnosticsScope>()?.issues,
+    );
 
 /// 说明只是换一种说法重复标题时（“暂/暂时”、结尾“请稍后重试”）不再显示。
 bool uiErrorMessageRestatesTitle(String title, String message) {
@@ -207,11 +216,12 @@ class _ErrorDetailsState extends State<_ErrorDetails> {
   }
 }
 
-/// 诊断信息只提供分享完整诊断，不在界面展示或复制诊断内容。
+/// 完整诊断仅从此处主动导出。
 Future<void> uiShowDiagnosticsDialog(
   BuildContext context,
-  String Function() readDiagnostics,
-) async {
+  String Function() readDiagnostics, {
+  bool summaryOnly = false,
+}) async {
   String? readReport() {
     try {
       return readDiagnostics();
@@ -233,41 +243,30 @@ Future<void> uiShowDiagnosticsDialog(
         title: '诊断信息',
         primaryAction: switch (scope?.exportReport) {
           final export? => _ReportExportButton(
+            secondary: scope?.issues != null,
             report: readReport,
-            export: export,
-            label: scope!.exportLabel,
+            export: !summaryOnly && scope?.issues?.prepareFull != null
+                ? (_) => _confirmFull(context, scope!.issues!)
+                : export,
+            label: summaryOnly && scope!.issues != null
+                ? (scope.issues!.share ? '分享错误摘要' : '保存错误摘要')
+                : scope!.exportLabel,
           ),
           null => null,
         },
         children: [
-          const Text('遇到问题时，可以把完整诊断附在反馈中或发到用户群，帮助定位原因。'),
+          if (scope?.issues case final issues?)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.history),
+              title: const Text('最近的问题'),
+              subtitle: const Text('选一条错误单独反馈，不含请求记录'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _showRecent(context, issues),
+            ),
           const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  size: 20,
-                  color: colors.onSurfaceVariant,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    '完整诊断已默认遮蔽地址、响应头和正文中的敏感信息，仅保留排查所需的字段结构、操作时间、连接方式和错误信息。',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurface,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          if (!summaryOnly && scope?.issues?.prepareFull != null)
+            const Text('完整诊断可能包含其他问题和本次运行的脱敏请求记录，仅在需要进一步排查时使用。'),
           const SizedBox(height: 12),
           Text('分享或保存文件不会自动上传，也不会提交反馈。', style: muted),
           if (scope?.openAppLink case final openAppLink?) ...[
@@ -321,10 +320,12 @@ Future<void> _openAppLink(
 /// 一次只打开一个系统面板；失败后可重试。
 class _ReportExportButton extends StatefulWidget {
   const _ReportExportButton({
+    this.secondary = false,
     required this.report,
     required this.export,
     required this.label,
   });
+  final bool secondary;
   final String? Function() report;
   final Future<String?> Function(String) export;
   final String label;
@@ -359,9 +360,15 @@ class _ReportExportButtonState extends State<_ReportExportButton> {
   }
 
   @override
-  Widget build(BuildContext context) => FilledButton.icon(
-    onPressed: _busy ? null : _export,
-    icon: const Icon(Icons.ios_share_outlined, size: 18),
-    label: Text(widget.label),
-  );
+  Widget build(BuildContext context) => widget.secondary
+      ? OutlinedButton.icon(
+          onPressed: _busy ? null : _export,
+          icon: const Icon(Icons.ios_share_outlined, size: 18),
+          label: Text(widget.label),
+        )
+      : FilledButton.icon(
+          onPressed: _busy ? null : _export,
+          icon: const Icon(Icons.ios_share_outlined, size: 18),
+          label: Text(widget.label),
+        );
 }

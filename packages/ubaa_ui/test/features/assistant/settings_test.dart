@@ -1,0 +1,345 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/features/assistant/settings.dart';
+import 'package:ubaa_ui/src/theme.dart';
+
+part 'memory_cases.dart';
+
+const _first = AiModelProfile(
+  id: 'one',
+  name: '常用服务',
+  baseUrl: 'https://one.example.org/v1',
+  model: 'model-a',
+  fullAccess: true,
+);
+const _second = AiModelProfile(
+  id: 'two',
+  name: '备用服务',
+  baseUrl: 'https://two.example.org',
+  model: 'model-b',
+);
+
+class _Service implements AiService {
+  @override
+  final _Memories memories = _Memories();
+  final items = <AiModelProfile>[];
+  final saves = <(AiModelProfile, String?)>[];
+  final tests = <(AiModelProfile, String?)>[];
+  final selections = <String>[];
+  final deletions = <String>[];
+  Object? loadError, testError, saveError;
+  Completer<void>? pending;
+
+  @override
+  Future<List<AiModelProfile>> profiles() async {
+    if (loadError case final error?) throw error;
+    return List.of(items);
+  }
+
+  @override
+  Future<void> save(AiModelProfile profile, String? apiKey) async {
+    saves.add((profile, apiKey));
+    if (saveError case final error?) throw error;
+    items.removeWhere((item) => item.id == profile.id);
+    items.insert(0, profile);
+  }
+
+  @override
+  Future<void> test(AiModelProfile profile, String? apiKey) async {
+    tests.add((profile, apiKey));
+    if (testError case final error?) throw error;
+    await pending?.future;
+  }
+
+  @override
+  Future<void> select(String id) async {
+    selections.add(id);
+    items.insert(0, items.removeAt(items.indexWhere((item) => item.id == id)));
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    deletions.add(id);
+    items.removeWhere((item) => item.id == id);
+  }
+
+  @override
+  Future<AgendaContent> draft(
+    String notice, {
+    required AiModelProfile expectedProfile,
+  }) => throw UnimplementedError();
+  @override
+  Stream<String> chat(
+    String prompt, {
+    required AiModelProfile expectedProfile,
+    String? conversationId,
+    bool authorize = false,
+  }) => throw UnimplementedError();
+  @override
+  Future<List<AiConversation>> conversations() => throw UnimplementedError();
+  @override
+  Future<String> createConversation(
+    String title, {
+    required String serviceId,
+  }) => throw UnimplementedError();
+  @override
+  Future<List<AiMessage>> messages(String id) => throw UnimplementedError();
+  @override
+  Future<void> renameConversation(String id, String title) =>
+      throw UnimplementedError();
+  @override
+  Future<void> deleteConversation(String id) => throw UnimplementedError();
+  @override
+  Future<void> clearConversations() => throw UnimplementedError();
+  @override
+  void resetTemporary() => throw UnimplementedError();
+}
+
+Future<void> _mount(WidgetTester tester, _Service service) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: AiSettingsPage(service: service),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tap(WidgetTester tester, Finder target) async {
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Finder _field(String label) => find.byWidgetPredicate(
+  (widget) => widget is TextField && widget.decoration?.labelText == label,
+);
+
+Future<void> _fill(WidgetTester tester, String label, String value) async {
+  final target = _field(label);
+  await tester.ensureVisible(target);
+  await tester.enterText(target, value);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  _memoryTests();
+  testWidgets('没有模型服务也能管理个人记忆，初次打开默认关闭', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('个人记忆'));
+    expect(find.text('使用个人记忆'), findsOneWidget);
+    expect(find.text('添加记忆'), findsNothing);
+    expect(service.tests, isEmpty);
+  });
+
+  _serviceListTests();
+  _permissionTests();
+  _connectionTests();
+}
+
+void _serviceListTests() {
+  testWidgets('新建默认逐条确认，测试仅由用户触发，告知并确认后才保存', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+    await _fill(tester, '服务名称', '新服务');
+    await _fill(tester, '服务地址', 'https://new.example.org/v1');
+    await _fill(tester, '模型名称', 'model-c');
+    final key = tester.widget<TextField>(_field('API 密钥'));
+    expect(key.obscureText, isTrue);
+    expect(key.enableSuggestions, isFalse);
+    expect(key.autocorrect, isFalse);
+    await _tap(tester, find.text('测试连接'));
+    expect(service.tests, isEmpty);
+    await _fill(tester, 'API 密钥', '合成输入');
+    expect(find.textContaining('合成文本'), findsOneWidget);
+    expect(service.tests, isEmpty);
+    await _tap(tester, find.text('测试连接'));
+    expect(service.tests.single.$2, '合成输入');
+    expect(find.text('连接成功'), findsOneWidget);
+    await _tap(tester, find.text('保存'));
+    expect(find.textContaining('所需的上下文'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('new.example.org'),
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('取消'));
+    expect(service.saves, isEmpty);
+    await _tap(tester, find.text('保存'));
+    await _tap(tester, find.text('同意并保存'));
+    final (profile, secret) = service.saves.single;
+    expect(profile.id, isEmpty);
+    expect(profile.fullAccess, isFalse);
+    expect(profile.model, 'model-c');
+    expect(secret, '合成输入');
+    expect(service.tests, hasLength(1));
+    expect(find.text('新服务'), findsOneWidget);
+    expect(find.text('合成输入'), findsNothing);
+  });
+
+  testWidgets('按首项标记当前服务，切换与删除后重新读取列表', (tester) async {
+    final service = _Service()..items.addAll([_first, _second]);
+    await _mount(tester, service);
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, '常用服务')).selected,
+      isTrue,
+    );
+    await _tap(tester, find.text('备用服务'));
+    expect(service.selections, ['two']);
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, '备用服务')).selected,
+      isTrue,
+    );
+    await _tap(tester, find.byTooltip('编辑服务').first);
+    await tester.scrollUntilVisible(
+      find.text('删除服务'),
+      240,
+      scrollable: find
+          .descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await _tap(tester, find.text('删除服务'));
+    await _tap(tester, find.text('取消'));
+    expect(service.deletions, isEmpty);
+    await _tap(tester, find.text('删除服务'));
+    expect(find.textContaining('保留本机历史对话'), findsOneWidget);
+    await _tap(tester, find.text('确认删除'));
+    expect(service.deletions, ['two']);
+    expect(find.text('备用服务'), findsNothing);
+    expect(service.tests, isEmpty);
+  });
+}
+
+void _permissionTests() {
+  testWidgets('编辑不回填密钥，原地址留空时沿用密钥，可撤销全部权限', (tester) async {
+    final service = _Service()..items.add(_first);
+    await _mount(tester, service);
+    await _tap(tester, find.byTooltip('编辑服务'));
+    expect(
+      tester.widget<TextField>(_field('API 密钥')).controller!.text,
+      isEmpty,
+    );
+    await _tap(tester, find.text('测试连接'));
+    expect(service.tests.single.$2, isNull);
+    await _tap(tester, find.text('逐条确认'));
+    await _fill(tester, '服务名称', '新名称');
+    await _tap(tester, find.text('保存'));
+    final (profile, secret) = service.saves.single;
+    expect(profile.id, 'one');
+    expect(profile.fullAccess, isFalse);
+    expect(secret, isNull);
+    expect(find.text('新名称'), findsOneWidget);
+  });
+
+  testWidgets('更换地址清除先前输入，禁止复用密钥测试或保存，并重置权限', (tester) async {
+    final service = _Service()..items.add(_first);
+    await _mount(tester, service);
+    await _tap(tester, find.byTooltip('编辑服务'));
+    await _fill(tester, 'API 密钥', '旧地址输入');
+    await _fill(tester, '服务地址', 'https://other.example.org/v1');
+    expect(
+      tester.widget<TextField>(_field('API 密钥')).controller!.text,
+      isEmpty,
+    );
+    await _tap(tester, find.text('测试连接'));
+    await _tap(tester, find.text('保存'));
+    expect(service.tests, isEmpty);
+    expect(service.saves, isEmpty);
+    await _tap(tester, find.text('全部权限'));
+    await _fill(tester, 'API 密钥', '新地址输入');
+    await _tap(tester, find.text('测试连接'));
+    expect(service.tests.single.$1.fullAccess, isFalse);
+    expect(service.tests.single.$2, '新地址输入');
+    await _tap(tester, find.text('保存'));
+    expect(find.textContaining('保留本机历史对话'), findsOneWidget);
+    await _tap(tester, find.text('同意并保存'));
+    final (profile, secret) = service.saves.single;
+    expect(profile.id, 'one');
+    expect(profile.baseUrl, 'https://other.example.org/v1');
+    expect(profile.fullAccess, isFalse);
+    expect(secret, '新地址输入');
+  });
+
+  testWidgets('授予全部权限前明确说明自动执行范围、有效期和撤销方式', (tester) async {
+    final service = _Service()..items.add(_second);
+    await _mount(tester, service);
+    await _tap(tester, find.byTooltip('编辑服务'));
+    await _tap(tester, find.text('全部权限'));
+    await _tap(tester, find.text('保存'));
+    final dialog = find.byType(AlertDialog);
+    for (final phrase in ['明确', '自动执行', '持续有效', '撤销']) {
+      expect(
+        find.descendant(of: dialog, matching: find.textContaining(phrase)),
+        findsOneWidget,
+      );
+    }
+    expect(service.saves, isEmpty);
+    await _tap(tester, find.text('同意并保存'));
+    expect(service.saves.single.$1.fullAccess, isTrue);
+    expect(service.tests, isEmpty);
+  });
+}
+
+void _connectionTests() {
+  testWidgets('地址必须使用 HTTPS，不能夹带账号或查询参数', (tester) async {
+    final service = _Service()..items.add(_first);
+    await _mount(tester, service);
+    await _tap(tester, find.byTooltip('编辑服务'));
+    for (final url in [
+      'http://one.example.org',
+      'https://name@one.example.org',
+      'https://one.example.org?key=demo',
+    ]) {
+      await _fill(tester, '服务地址', url);
+      await _fill(tester, 'API 密钥', '合成输入');
+      await _tap(tester, find.text('测试连接'));
+      expect(find.textContaining('请输入 HTTPS'), findsOneWidget);
+      await _tap(tester, find.text('保存'));
+      expect(find.byType(AlertDialog), findsNothing);
+    }
+    expect(service.tests, isEmpty);
+    expect(service.saves, isEmpty);
+  });
+
+  testWidgets('读取可重试，操作不重入，只显示安全的异常提示', (tester) async {
+    final service = _Service()
+      ..items.add(_second)
+      ..loadError = const AiException('读取失败');
+    await _mount(tester, service);
+    expect(find.text('读取失败'), findsOneWidget);
+    service.loadError = null;
+    await _tap(tester, find.text('重试'));
+    await _tap(tester, find.byTooltip('编辑服务'));
+    service.pending = Completer<void>();
+    await tester.tap(find.text('测试连接'));
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    expect(service.saves, isEmpty);
+    service.pending!.complete();
+    await tester.pumpAndSettle();
+    expect(service.tests, hasLength(1));
+    service.testError = const AiException('请检查模型名称');
+    await _fill(tester, '模型名称', 'model-d');
+    expect(find.text('连接成功'), findsNothing);
+    await _tap(tester, find.text('测试连接'));
+    expect(find.text('请检查模型名称'), findsOneWidget);
+    service.saveError = StateError('原始错误内容');
+    await _tap(tester, find.text('保存'));
+    expect(find.textContaining('原始错误内容'), findsNothing);
+    expect(find.text('保存失败，请重试'), findsOneWidget);
+    expect(find.byType(AiSettingsPage, skipOffstage: false), findsOneWidget);
+  });
+}

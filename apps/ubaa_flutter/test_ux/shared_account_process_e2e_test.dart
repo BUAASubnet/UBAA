@@ -146,6 +146,7 @@ void main() {
       expect(await _command(stack, ['agenda', 'unsynced']), contains('2'));
     });
 
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final widgets = _Widgets();
     await tester.pumpWidget(stack.buildHost(scheduleWidgetGateway: widgets));
     await pumpUntilReal(
@@ -157,7 +158,9 @@ void main() {
       () => widgets.owners.whereType<String>().isNotEmpty,
     );
     Future<void> expectForegroundInvalidation() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await pumpUntilReal(
         tester,

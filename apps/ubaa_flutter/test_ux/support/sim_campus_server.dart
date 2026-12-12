@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ubaa_domain/ubaa_domain.dart' show agendaDate, campusDate;
+
 import 'rust_sim_lib.dart';
 
 part 'sim_campus_routes.dart';
@@ -120,7 +122,11 @@ final class SimCampusServer {
   int expireIbuaaRemaining = 0;
   String ssoUsername = 'fixture-user';
   String ssoSchoolId = 'TEST-0001';
-  String examCourseTitle = 'Fixture Course';
+  // 同一次仿真中固定为校园时区的次日，跨午夜刷新也不会改变考试身份。
+  final examDate = agendaDate(
+    campusDate(DateTime.now()).add(const Duration(days: 1)),
+  );
+  String examCourseTitle = 'Fixture Exam';
   String examRoom = 'Fixture Room';
 
   Map<String, Object?> appServiceBootstrapPayload = <String, Object?>{

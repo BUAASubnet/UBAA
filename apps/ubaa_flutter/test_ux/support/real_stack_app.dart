@@ -7,6 +7,9 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart' show bundledPrivacyPolicy;
 import 'package:ubaa_host/ubaa_host.dart';
+import 'package:ubaa_platform/shared_accounts.dart'
+    as shared
+    show SecureMaterialStore;
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
@@ -49,12 +52,13 @@ final class RealStackTestEnv {
     }
     final configDir = await Directory.systemTemp.createTemp('ubaa-ux-e2e-');
     await server.bindConfigDir(configDir, gatewayState: gatewayState);
-    final materials = SecureMaterialStore(
-      transport: sharedMaterials
-          ? syntheticWindowsMaterials(configDir)
-          : MemoryMaterials(),
-      coordinator: MaterialCoordinator(directory: configDir),
-    );
+    final coordinator = MaterialCoordinator(directory: configDir);
+    final materials = sharedMaterials
+        ? SecureMaterialStore(
+            transport: syntheticWindowsMaterials(configDir),
+            coordinator: coordinator,
+          )
+        : _StackMaterials(coordinator);
     await materials.probe();
     final accountStore = SecureLocalAccountStore(materials);
     final vault = MemoryCredentialVault();
@@ -100,6 +104,18 @@ final class RealStackTestEnv {
     urlOpener: openExternalLink ?? (_) async => true,
   );
 
+  /// 等待界面已启动的材料事务释放文件锁。真实 I/O 和虚拟时钟上的锁重试都需要继续推进。
+  Future<void> settleMaterials(WidgetTester tester) async {
+    final materials = localAccountStore.materials;
+    if (materials is _StackMaterials && materials.pending != 0) {
+      await pumpUntilReal(
+        tester,
+        () => materials.pending == 0,
+        reason: '本机材料事务未结束',
+      );
+    }
+  }
+
   /// 释放 Rust 句柄、停止回环服务并清理临时目录。
   Future<void> dispose() async {
     appServiceHandle.dispose();
@@ -113,6 +129,24 @@ final class RealStackTestEnv {
         if (attempt == 4) break;
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
+    }
+  }
+}
+
+// 仅记录测试内存材料的在途事务，不改变协调器、锁超时或错误处理。
+final class _StackMaterials extends shared.SecureMaterialStore {
+  _StackMaterials(MaterialCoordinator coordinator)
+    : super(transport: MemoryMaterials(), coordinator: coordinator);
+
+  int pending = 0;
+
+  @override
+  Future<T> coordinate<T>(Future<T> Function() action) async {
+    pending++;
+    try {
+      return await super.coordinate(action);
+    } finally {
+      pending--;
     }
   }
 }

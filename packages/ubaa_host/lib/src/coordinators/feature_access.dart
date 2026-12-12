@@ -76,10 +76,7 @@ final class HostFeatureAccess {
     () => _inputs().agendaFileSaver,
   );
 
-  late final FinanceService _financeService = _SessionFinanceService(
-    _session,
-    _session.reportSchoolError,
-  );
+  late final FinanceService _financeService = _SessionFinanceService(_session);
   final widgetReminder =
       ValueNotifier<({String? owner, YgdkReminderSettings settings})>((
         owner: null,
@@ -137,15 +134,28 @@ final class HostFeatureAccess {
     }
   }
 
-  Future<T> _guardWrite<T>(Future<T> Function() run) async {
+  Future<T> _guard<T>(
+    Future<T> Function() run, {
+    DiagnosticOperation operation = DiagnosticOperation.writeCommit,
+    bool background = false,
+  }) async {
+    final generation = _session.accountGeneration;
+    final watch = Stopwatch()..start();
     try {
       return await run();
-    } on Object catch (error) {
-      final issue = error is UiError
-          ? error
-          : UbaaErrorMapper.fromObject(error);
+    } on Object catch (error, stack) {
+      if (_session.isDisposed || generation != _session.accountGeneration) {
+        throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
+      }
+      final issue = _session.diagnostics.capture(
+        operation,
+        error,
+        stack,
+        elapsed: watch.elapsed,
+        background: background,
+      );
       _session.reportSchoolError(issue);
-      throw issue;
+      Error.throwWithStackTrace(issue, stack);
     }
   }
 
@@ -158,53 +168,97 @@ final class HostFeatureAccess {
     final cached = _cache.signin;
     if (cached != null && cached.key == key) return cached.value;
     final value = SigninDetailAccess(
-      fetchQr: (courseId, offset) =>
-          _guardWrite(() => _session.fetchSigninQr(courseId, offset)),
-      checkStatus: (courseId) =>
-          _guardWrite(() => _session.checkSigninSigned(courseId)),
-      scan: (target, confirmMismatch) => _guardWrite(() async {
+      fetchQr: (courseId, offset) => _guard(
+        () => _session.fetchSigninQr(courseId, offset),
+        operation: DiagnosticOperation.signinQr,
+        background: true,
+      ),
+      checkStatus: (courseId) => _guard(
+        () => _session.checkSigninSigned(courseId),
+        operation: DiagnosticOperation.readback,
+        background: true,
+      ),
+      scan: (target, confirmMismatch) => _guard(() async {
         owner.checkCurrent();
         final handle = await _session.prepareSigninScan();
         try {
           final qrRaw = await scanSigninQr();
-          if (qrRaw == null) return false;
+          if (qrRaw == null) return null;
           final parsed = _session.parseSigninScanQr(qrRaw);
           if (parsed.courseId != target && !await confirmMismatch()) {
-            return false;
+            return null;
           }
-          final result = await handle.commit(qrRaw);
-          if (!result.success) {
-            final msg = result.message.trim();
-            throw UiError(
-              code: UbaaErrorCode.businessRejected,
-              title: '扫码签到失败',
-              message: msg.isNotEmpty ? msg : '扫码签到未完成',
-              retryable: false,
-            );
-          }
-          try {
-            await _session.store.refreshCoreSlot(
-              CoreSlotId.signinToday,
-              userInitiated: false,
-            );
-          } on Object {
-            // 签到已提交成功，后置刷新失败不改判为签到失败。
-          }
-          return true;
+          owner.checkCurrent();
+          return await _commitScan(handle, qrRaw, owner);
         } finally {
           handle.cancel();
         }
-      }),
+      }, operation: DiagnosticOperation.signinScan),
       saveQr: canSave
-          ? (png, name) => _guardWrite(() async {
+          ? (png, name) => _guard(() async {
               owner.checkCurrent();
               final result = await saver.save(png, name: name);
               return result == GalleryImageSaveResult.saved;
-            })
+            }, operation: DiagnosticOperation.signinSave)
           : null,
     );
     _cache.signin = (key: key, value: value);
     return value;
+  }
+
+  Future<ActionResult> _commitScan(
+    SigninScanHandle handle,
+    String qr,
+    LocalDataOwnerScope owner,
+  ) async {
+    const write = WriteOperation.signinCommitScan;
+    final ActionResult result;
+    try {
+      result = await _session.diagnostics.observeWrite(
+        write,
+        () => handle.commit(qr),
+        isCurrent: owner.isCurrent,
+      );
+    } on Object catch (error) {
+      if (!owner.isCurrent()) rethrow;
+      final issue = UbaaErrorMapper.fromObject(error);
+      if (issue.action != UiErrorAction.verify) rethrow;
+      await _readScanStatus(owner, issue);
+      throw issue;
+    }
+    if (!result.success) {
+      final issue = result.issue!;
+      if (issue.code != UbaaErrorCode.businessRejected) return result;
+      return result.withIssue(
+        issue.withPresentation(
+          title: '扫码签到未完成',
+          message: '学校未确认签到成功，请先刷新每日课程，核对签到状态。',
+        ),
+      );
+    }
+    final issue = await _readScanStatus(owner, null);
+    return issue == null ? result : result.withIssue(issue);
+  }
+
+  Future<UiError?> _readScanStatus(
+    LocalDataOwnerScope owner,
+    UiError? original,
+  ) async {
+    await _session.store.refreshCoreSlot(
+      CoreSlotId.signinToday,
+      userInitiated: false,
+    );
+    owner.checkCurrent();
+    final state = _session.store.signinToday.value;
+    final issue = state.issue ?? state.data?.error;
+    if (issue != null) {
+      _session.diagnostics.markReadback(
+        WriteOperation.signinCommitScan,
+        issue,
+        original,
+      );
+    }
+    return issue;
   }
 
   String? get connectionStatus {
@@ -241,7 +295,7 @@ final class HostFeatureAccess {
         unawaited(_session.store.recomputeHomeTodosLocal());
       },
       submit: canSubmit
-          ? (input) => _guardWrite(() => _session.ygdkSubmit(input))
+          ? (input) => _guard(() => _session.ygdkSubmit(input))
           : null,
       pickPhoto: canSubmit ? picker.pickPhoto : null,
       capturePhoto: canSubmit && picker.canCapturePhoto
@@ -263,26 +317,35 @@ final class HostFeatureAccess {
             () => _localData().preferenceMigration,
           );
     final value = CgyyDetailAccess(
-      openLockDisplay: ({required userInitiated}) =>
-          _guardWrite(_session.openCgyyLockDisplay),
-      readLockDisplay: (session, {required userInitiated}) =>
-          _guardWrite(session.read),
-      loadPurposes: (forceRefresh) => _guardWrite(
+      openLockDisplay: ({required userInitiated}) => _guard(
+        _session.openCgyyLockDisplay,
+        operation: DiagnosticOperation.cgyyLock,
+        background: !userInitiated,
+      ),
+      readLockDisplay: (session, {required userInitiated}) => _guard(
+        session.read,
+        operation: DiagnosticOperation.cgyyLock,
+        background: !userInitiated,
+      ),
+      loadPurposes: (forceRefresh) => _guard(
         () => _session.fetchCgyyPurposes(forceRefresh: forceRefresh),
+        operation: DiagnosticOperation.cgyyPurposes,
       ),
       hangzhou: HangzhouCgyyShellCallbacks(
-        loadCaptcha: () => _guardWrite(_session.hangzhouCgyyCaptcha),
+        loadCaptcha: () => _guard(
+          _session.hangzhouCgyyCaptcha,
+          operation: DiagnosticOperation.cgyyCaptcha,
+        ),
         submit: (input) =>
-            _guardWrite(() => _session.hangzhouCgyySubmitReservation(input)),
-        cancel: (action, reason) => _guardWrite(
+            _guard(() => _session.hangzhouCgyySubmitReservation(input)),
+        cancel: (action, reason) => _guard(
           () => _session.hangzhouCgyyCancelOrder(action, reason: reason),
         ),
       ),
       loadDefaults: preferences?.read,
       saveDefaults: preferences?.save,
-      cancel: (action) => _guardWrite(() => _session.cgyyCancelOrder(action)),
-      submit: (input) =>
-          _guardWrite(() => _session.cgyySubmitReservation(input)),
+      cancel: (action) => _guard(() => _session.cgyyCancelOrder(action)),
+      submit: (input) => _guard(() => _session.cgyySubmitReservation(input)),
     );
     _cache.cgyy = (owner: owner, value: value);
     return value;
@@ -373,8 +436,8 @@ final class HostFeatureAccess {
     return _cache.resolveAssignmentAccess(
       key: key,
       create: () {
-        final spocFiles = client?.spocFiles;
-        final classroom = client?.classroom;
+        final spocFiles = _session.spocFiles;
+        final classroom = _session.classroom;
         final delivery = spocFiles == null
             ? null
             : SpocFilesDelivery(
@@ -385,10 +448,14 @@ final class HostFeatureAccess {
             ? null
             : SpocFilesAccess(
                 service: spocFiles,
-                downloadFile: (file) =>
-                    _guardWrite(() => delivery!.downloadAssignment(file)),
-                downloadCourseFile: (file) =>
-                    _guardWrite(() => delivery!.downloadCourse(file)),
+                downloadFile: (file) => _guard(
+                  () => delivery!.downloadAssignment(file),
+                  operation: DiagnosticOperation.spocDownload,
+                ),
+                downloadCourseFile: (file) => _guard(
+                  () => delivery!.downloadCourse(file),
+                  operation: DiagnosticOperation.spocDownload,
+                ),
               );
         final classroomAccess = classroom == null || spocFiles == null
             ? null
@@ -414,7 +481,7 @@ final class HostFeatureAccess {
         return AssignmentDetailAccess(
           files: filesAccess,
           classroom: classroomAccess,
-          submit: (action, path, name) => _guardWrite(
+          submit: (action, path, name) => _guard(
             () => _session.spocSubmitAssignment(
               action: action,
               path: path,
@@ -515,21 +582,26 @@ final class HostFeatureAccess {
     BhpanService service,
     Object error,
     StackTrace stack,
-  ) => UbaaErrorMapper.fromObject(error);
+  ) => identical(service, _session.bhpan)
+      ? _session.diagnostics.capture(
+          DiagnosticOperation.bhpanDelivery,
+          error,
+          stack,
+        )
+      : UbaaErrorMapper.fromObject(error);
 
   Future<HealthCloudPage> _readHealthCloud(String? year) =>
-      _guardWrite(() => _session.fetchHealthCloudPage(year: year));
+      _session.fetchHealthCloudPage(year: year);
 
   GradesDetailAccess get gradesAccess => _grades.access;
 
   LibbookDetailAccess get libbookAccess => _cache.resolveLibbookAccess(
-    reserve: (action) => _guardWrite(() => _session.libbookReserve(action)),
-    cancel: (action) =>
-        _guardWrite(() => _session.libbookCancelBooking(action)),
+    reserve: (action) => _guard(() => _session.libbookReserve(action)),
+    cancel: (action) => _guard(() => _session.libbookCancelBooking(action)),
   );
 
   EvaluationDetailAccess get evaluationAccess => _cache.resolveEvaluationAccess(
-    submit: (targets) => _guardWrite(() async {
+    submit: (targets) => _guard(() async {
       final result = await _session.evaluationSubmitCourses(targets);
       if (result.evaluationResult?.stoppedForUpdate == true) {
         _session.reportSchoolError(
@@ -542,13 +614,20 @@ final class HostFeatureAccess {
 
   ShellWriteInputs get shellWrite => ShellWriteInputs(
     enabled: true,
-    onBhpanWrite: (mutation) =>
-        _guardWrite(() => _session.bhpanWrite(mutation)),
+    onBhpanWrite: (mutation) => _guard(() => _session.bhpanWrite(mutation)),
     onWriteCompleted: (operation) async {
       // 评教由 Core 核对事件统一刷新，覆盖部分成功和结果未知。
       if (operation == WriteOperation.evaluationSubmitCourses) return;
       if (operation.feature case final feature?) {
+        final generation = _session.accountGeneration;
         await _bindings.onRetryFeature(feature);
+        if (_session.isDisposed || generation != _session.accountGeneration) {
+          return;
+        }
+        if (_bindings.snapshotListenables[feature]?.value.error
+            case final error?) {
+          throw error;
+        }
       }
     },
   );
@@ -580,7 +659,7 @@ final class HostFeatureAccess {
     readLibraryLoans: _bindings.readLibraryLoans,
     onVisibilityChanged: _bindings.onLoansVisibilityChanged,
     onLibraryLoanRenew: (request) =>
-        _guardWrite(() => _session.libraryLoanRenew(request)),
+        _guard(() => _session.libraryLoanRenew(request)),
     libbookAccess: libbookAccess,
   );
 
@@ -613,7 +692,7 @@ final class HostFeatureAccess {
         evaluationAccess: evaluationAccess,
         assignmentAccess: assignmentAccess,
         onBykcCourseAction: _cache.resolveBykcCourseAction(
-          (operation, courseId) => _guardWrite(() async {
+          (operation, courseId) => _guard(() async {
             final res = operation == WriteOperation.bykcSelectCourse
                 ? await _session.bykcSelectCourse(
                     BykcSelectAction(
@@ -634,7 +713,8 @@ final class HostFeatureAccess {
           }),
         ),
         onBykcSign: _cache.resolveBykcSign(
-          (action, {lat, lng}) => _guardWrite(() async {
+          (action, {lat, lng}) => _guard(() async {
+            final currentOwner = currentOwnerScope();
             var nextLat = lat;
             var nextLng = lng;
             if (action.requiresCoordinates &&
@@ -643,6 +723,7 @@ final class HostFeatureAccess {
               nextLat = coords?.lat;
               nextLng = coords?.lng;
             }
+            currentOwner.checkCurrent();
             final res = await _session.bykcSignCourse(
               action,
               lat: nextLat,
@@ -658,23 +739,12 @@ final class HostFeatureAccess {
 }
 
 final class _SessionFinanceService implements FinanceService {
-  const _SessionFinanceService(this._session, this._report);
+  const _SessionFinanceService(this._session);
   final AppSession _session;
-  final void Function(UiError) _report;
 
   @override
-  Future<FinanceSnapshot?> cached() => _read(_session.readCachedFinance);
+  Future<FinanceSnapshot?> cached() => _session.readCachedFinance();
 
   @override
-  Future<FinanceSnapshot> refresh() => _read(_session.fetchFinanceIncomes);
-
-  Future<T> _read<T>(Future<T> Function() read) async {
-    try {
-      return await read();
-    } on Object catch (error) {
-      final issue = UbaaErrorMapper.fromObject(error);
-      _report(issue);
-      throw issue;
-    }
-  }
+  Future<FinanceSnapshot> refresh() => _session.fetchFinanceIncomes();
 }

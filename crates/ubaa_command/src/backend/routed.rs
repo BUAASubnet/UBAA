@@ -1,42 +1,37 @@
-use super::super::cache;
-use super::{
+use super::{CommandBackend, RoutedCliBackend, cache, cache::project};
+use async_trait::async_trait;
+use ubaa_core::facade as core;
+use ubaa_core::facade::RoutedResult;
+use ubaa_core::facade::{
     BykcActionResult, BykcChosenCourse, BykcCourse, BykcCoursePage, BykcSignRequest,
-    BykcStatistics, BykcUserProfile, CampusMetrics, CgyyCancelOrderRequest, CgyyCancelOrderResult,
-    CgyyDayInfo, CgyyLockCode, CgyyOrder, CgyyOrdersPage, CgyyPurposeType, CgyyReservationResult,
-    CgyyReservationSubmitRequest, CgyyVenueSite, ClassroomQuery, CommandBackend,
-    EvaluationBatchResult, EvaluationCoursesResponse, EvaluationSubmitCoursesRequest,
-    ExamArrangement, GradeData, IhomeAppeal, IhomeConfig, IhomeNotice, IhomePage, IhomeQuery,
+    BykcStatistics, BykcUserProfile, CgyyCancelOrderRequest, CgyyCancelOrderResult, CgyyDayInfo,
+    CgyyLockCode, CgyyOrder, CgyyOrdersPage, CgyyPurposeType, CgyyReservationResult,
+    CgyyReservationSubmitRequest, CgyyVenueSite, ClassroomQuery, EvaluationBatchResult,
+    EvaluationCoursesResponse, EvaluationSubmitCoursesRequest, ExamArrangement, GradeData,
     JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics,
     LibBookArea, LibBookAreaDetail, LibBookBookingsPage, LibBookCancelRequest, LibBookCancelResult,
-    LibBookLibrary, LibBookReserveRequest, LibBookReserveResult, LibBookSeat, NetworkUsage,
-    PortalProfile, RoutedCliBackend, RoutedResult, SigninActionResult, SigninClass,
-    SpocAssignmentDetail, SpocAssignments, SpocAssignmentsDiagnostics, Term, TodayClass,
-    UbaaClient, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
-    YgdkClockinSubmitResult, YgdkOverview, YgdkRecordsPage, async_trait, core, project,
-    routed_bridge_error,
+    LibBookLibrary, LibBookReserveRequest, LibBookReserveResult, LibBookSeat, SigninActionResult,
+    SigninClass, SpocAssignmentDetail, SpocAssignments, SpocAssignmentsDiagnostics, Term,
+    TodayClass, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
+    YgdkClockinSubmitResult, YgdkOverview, YgdkRecordsPage,
 };
+use ubaa_core::facade::{CampusMetrics, NetworkUsage, PortalProfile};
+use ubaa_core::facade::{IhomeAppeal, IhomeConfig, IhomeNotice, IhomePage, IhomeQuery};
 
-// 读取与直连写入均直接借用当前 Core。
-macro_rules! current_core {
-    ($this:expr, $client:ident) => {
-        let $client = $this.client.current_client().map_err(routed_bridge_error)?;
-    };
-}
 #[async_trait]
 impl RoutedCliBackend for CommandBackend<'_> {
     async fn bhpan_execute(
         &mut self,
-        args: &ubaa_command::BhpanArgs,
-        input: &ubaa_command::bhpan::BhpanPreparedInput,
-    ) -> RoutedResult<ubaa_command::bhpan::BhpanOutput> {
+        args: &crate::BhpanArgs,
+        input: &crate::bhpan::BhpanPreparedInput,
+    ) -> RoutedResult<crate::bhpan::BhpanOutput> {
         super::bhpan::execute(self, args, input).await
     }
 
     async fn portal_profile(&mut self) -> RoutedResult<PortalProfile> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_campus(cache, core::CampusCacheQuery::Profile)
                     .await
                     .map(|v| v.result),
@@ -44,13 +39,12 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::portal_profile(&client).await
+        self.client.portal_profile().await
     }
     async fn campus_metrics(&mut self) -> RoutedResult<CampusMetrics> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_campus(cache, core::CampusCacheQuery::Metrics)
                     .await
                     .map(|v| v.result),
@@ -58,24 +52,25 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::campus_metrics(&client).await
+        self.client.campus_metrics().await
     }
     async fn finance_incomes(&mut self) -> RoutedResult<ubaa_core::facade::FinanceIncomes> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client.refresh_cached_finance(cache).await.map(|v| v.result),
+                self.client
+                    .refresh_cached_finance(cache)
+                    .await
+                    .map(|v| v.result),
                 Some,
             );
         }
-        UbaaClient::finance_incomes(&client).await
+        self.client.finance_incomes().await
     }
 
     async fn network_usage(&mut self) -> RoutedResult<NetworkUsage> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_campus(cache, core::CampusCacheQuery::NetworkUsage)
                     .await
                     .map(|v| v.result),
@@ -83,58 +78,45 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::network_usage(&client).await
+        self.client.network_usage().await
     }
     async fn ihome_notice(&mut self, id: i64) -> RoutedResult<IhomeNotice> {
-        current_core!(self, client);
-
-        UbaaClient::ihome_notice(&client, id).await
+        self.client.ihome_notice(id).await
     }
 
     async fn ihome_notices(&mut self) -> RoutedResult<Vec<IhomeNotice>> {
-        current_core!(self, client);
-
-        UbaaClient::ihome_notices(&client).await
+        self.client.ihome_notices().await
     }
 
     async fn ihome_config(&mut self) -> RoutedResult<IhomeConfig> {
-        current_core!(self, client);
-
-        UbaaClient::ihome_config(&client).await
+        self.client.ihome_config().await
     }
 
     async fn ihome_detail(&mut self, id: i64, mine: bool) -> RoutedResult<IhomeAppeal> {
-        current_core!(self, client);
-
-        UbaaClient::ihome_detail(&client, id, mine).await
+        self.client.ihome_detail(id, mine).await
     }
 
     async fn ihome_page(&mut self, query: IhomeQuery) -> RoutedResult<IhomePage> {
-        current_core!(self, client);
-
-        UbaaClient::ihome_page(&client, query).await
+        self.client.ihome_page(query).await
     }
 
     async fn evaluation_all(&mut self) -> RoutedResult<EvaluationCoursesResponse> {
-        current_core!(self, client);
         if self.cache.is_some() {
-            return client.scan_evaluation().await;
+            return self.client.scan_evaluation().await;
         }
 
-        UbaaClient::evaluation_all(&client).await
+        self.client.evaluation_all().await
     }
     async fn evaluation_submit_courses(
         &mut self,
         request: EvaluationSubmitCoursesRequest,
     ) -> RoutedResult<EvaluationBatchResult> {
-        current_core!(self, client);
-        UbaaClient::evaluation_submit_courses(&client, request).await
+        self.client.evaluation_submit_courses(request).await
     }
     async fn signin_today(&mut self) -> RoutedResult<Vec<SigninClass>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_home(cache, core::HomeQuery::SigninToday)
                     .await
                     .map(|v| v.result),
@@ -142,17 +124,15 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::signin_today(&client).await
+        self.client.signin_today().await
     }
     async fn signin_perform(&mut self, course_id: &str) -> RoutedResult<SigninActionResult> {
-        current_core!(self, client);
-        UbaaClient::signin_perform(&client, course_id).await
+        self.client.signin_perform(course_id).await
     }
     async fn libbook_libraries(&mut self, day: &str) -> RoutedResult<Vec<LibBookLibrary>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return cache::project_libbook_list(
-                client
+                self.client
                     .refresh_cached_libbook(
                         cache,
                         core::LibBookCacheQuery::Libraries { day: day.into() },
@@ -162,7 +142,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::libbook_libraries(&client, day).await
+        self.client.libbook_libraries(day).await
     }
     async fn libbook_areas(
         &mut self,
@@ -170,10 +150,9 @@ impl RoutedCliBackend for CommandBackend<'_> {
         storey_id: Option<&str>,
         day: &str,
     ) -> RoutedResult<Vec<LibBookArea>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return cache::project_libbook_list(
-                client
+                self.client
                     .refresh_cached_libbook(
                         cache,
                         core::LibBookCacheQuery::Areas {
@@ -187,13 +166,12 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::libbook_areas(&client, premises_id, storey_id, day).await
+        self.client.libbook_areas(premises_id, storey_id, day).await
     }
     async fn libbook_area_detail(&mut self, area_id: &str) -> RoutedResult<LibBookAreaDetail> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_libbook(
                         cache,
                         core::LibBookCacheQuery::AreaDetail {
@@ -206,7 +184,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::libbook_area_detail(&client, area_id).await
+        self.client.libbook_area_detail(area_id).await
     }
     async fn libbook_seats(
         &mut self,
@@ -215,10 +193,9 @@ impl RoutedCliBackend for CommandBackend<'_> {
         start_time: &str,
         end_time: &str,
     ) -> RoutedResult<Vec<LibBookSeat>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return cache::project_libbook_list(
-                client
+                self.client
                     .refresh_cached_libbook(
                         cache,
                         core::LibBookCacheQuery::Seats {
@@ -233,17 +210,18 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::libbook_seats(&client, area_id, day, start_time, end_time).await
+        self.client
+            .libbook_seats(area_id, day, start_time, end_time)
+            .await
     }
     async fn libbook_bookings(
         &mut self,
         page: i32,
         limit: i32,
     ) -> RoutedResult<LibBookBookingsPage> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_libbook(
                         cache,
                         core::LibBookCacheQuery::Bookings { page, limit },
@@ -254,27 +232,24 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::libbook_bookings(&client, page, limit).await
+        self.client.libbook_bookings(page, limit).await
     }
     async fn libbook_reserve(
         &mut self,
         request: LibBookReserveRequest,
     ) -> RoutedResult<LibBookReserveResult> {
-        current_core!(self, client);
-        UbaaClient::libbook_reserve(&client, request).await
+        self.client.libbook_reserve(request).await
     }
     async fn libbook_cancel_booking(
         &mut self,
         request: LibBookCancelRequest,
     ) -> RoutedResult<LibBookCancelResult> {
-        current_core!(self, client);
-        UbaaClient::libbook_cancel_booking(&client, request).await
+        self.client.libbook_cancel_booking(request).await
     }
     async fn cgyy_sites(&mut self) -> RoutedResult<Vec<CgyyVenueSite>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_cgyy(cache, core::CgyyCacheQuery::Sites)
                     .await
                     .map(|v| v.result),
@@ -282,18 +257,15 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::cgyy_sites(&client).await
+        self.client.cgyy_sites().await
     }
     async fn cgyy_lock_code(&mut self) -> RoutedResult<CgyyLockCode> {
-        current_core!(self, client);
-
-        UbaaClient::cgyy_lock_code(&client).await
+        self.client.cgyy_lock_code().await
     }
     async fn cgyy_purposes(&mut self) -> RoutedResult<Vec<CgyyPurposeType>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_cgyy(cache, core::CgyyCacheQuery::Purposes)
                     .await
                     .map(|v| v.result),
@@ -301,13 +273,12 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::cgyy_purpose_types(&client).await
+        self.client.cgyy_purpose_types().await
     }
     async fn cgyy_day(&mut self, site_id: i32, date: &str) -> RoutedResult<CgyyDayInfo> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_cgyy(
                         cache,
                         core::CgyyCacheQuery::Day {
@@ -321,13 +292,12 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::cgyy_day_info(&client, site_id, date).await
+        self.client.cgyy_day_info(site_id, date).await
     }
     async fn cgyy_orders(&mut self, page: i32, size: i32) -> RoutedResult<CgyyOrdersPage> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_cgyy(cache, core::CgyyCacheQuery::Orders { page, size })
                     .await
                     .map(|v| v.result),
@@ -335,13 +305,12 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::cgyy_orders(&client, page, size).await
+        self.client.cgyy_orders(page, size).await
     }
     async fn cgyy_order_detail(&mut self, id: i32) -> RoutedResult<CgyyOrder> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_cgyy(cache, core::CgyyCacheQuery::Detail { order_id: id })
                     .await
                     .map(|v| v.result),
@@ -349,34 +318,31 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::cgyy_order_detail(&client, id).await
+        self.client.cgyy_order_detail(id).await
     }
     async fn cgyy_cancel_order(
         &mut self,
         request: CgyyCancelOrderRequest,
     ) -> RoutedResult<CgyyCancelOrderResult> {
-        current_core!(self, client);
-        UbaaClient::cgyy_cancel_order(&client, request).await
+        self.client.cgyy_cancel_order(request).await
     }
     async fn cgyy_submit_reservation(
         &mut self,
         request: CgyyReservationSubmitRequest,
     ) -> RoutedResult<CgyyReservationResult> {
-        current_core!(self, client);
-        UbaaClient::cgyy_submit_reservation(&client, request).await
+        self.client.cgyy_submit_reservation(request).await
     }
     async fn bykc_profile(&mut self) -> RoutedResult<BykcUserProfile> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Profile)
                     .await,
                 cache::bykc_profile,
             );
         }
 
-        UbaaClient::bykc_profile(&client).await
+        self.client.bykc_profile().await
     }
     async fn bykc_courses(
         &mut self,
@@ -384,77 +350,69 @@ impl RoutedCliBackend for CommandBackend<'_> {
         size: i32,
         all: bool,
     ) -> RoutedResult<BykcCoursePage> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Courses { page, size, all })
                     .await,
                 cache::bykc_courses,
             );
         }
 
-        UbaaClient::bykc_courses(&client, page, size, all).await
+        self.client.bykc_courses(page, size, all).await
     }
     async fn bykc_course_detail(&mut self, id: i64) -> RoutedResult<BykcCourse> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Detail { course_id: id })
                     .await,
                 cache::bykc_course_detail,
             );
         }
 
-        UbaaClient::bykc_course_detail(&client, id).await
+        self.client.bykc_course_detail(id).await
     }
     async fn bykc_chosen_courses(&mut self) -> RoutedResult<Vec<BykcChosenCourse>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Chosen)
                     .await,
                 cache::bykc_chosen_courses,
             );
         }
 
-        UbaaClient::bykc_chosen_courses(&client).await
+        self.client.bykc_chosen_courses().await
     }
     async fn bykc_statistics(&mut self) -> RoutedResult<BykcStatistics> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Statistics)
                     .await,
                 cache::bykc_statistics,
             );
         }
 
-        UbaaClient::bykc_statistics(&client).await
+        self.client.bykc_statistics().await
     }
     async fn bykc_select_course(&mut self, course_id: i64) -> RoutedResult<BykcActionResult> {
-        current_core!(self, client);
-        UbaaClient::bykc_select_course(&client, course_id).await
+        self.client.bykc_select_course(course_id).await
     }
     async fn bykc_deselect_course(&mut self, course_id: i64) -> RoutedResult<BykcActionResult> {
-        current_core!(self, client);
-        UbaaClient::bykc_deselect_course(&client, course_id).await
+        self.client.bykc_deselect_course(course_id).await
     }
     async fn bykc_sign_course(
         &mut self,
         request: BykcSignRequest,
     ) -> RoutedResult<BykcActionResult> {
-        current_core!(self, client);
-        UbaaClient::bykc_sign_course(&client, request).await
+        self.client.bykc_sign_course(request).await
     }
     async fn ygdk_overview(&mut self) -> RoutedResult<YgdkOverview> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_home(cache, core::HomeQuery::YgdkOverview)
                     .await
                     .map(|v| v.result),
@@ -462,13 +420,12 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::ygdk_overview(&client).await
+        self.client.ygdk_overview().await
     }
     async fn ygdk_records(&mut self, page: i32, size: i32) -> RoutedResult<YgdkRecordsPage> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_ygdk_records(cache, page, size)
                     .await
                     .map(|v| v.result),
@@ -476,51 +433,45 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::ygdk_records(&client, page, size, None).await
+        self.client.ygdk_records(page, size, None).await
     }
     async fn ygdk_submit(
         &mut self,
         request: YgdkClockinSubmitRequest,
     ) -> RoutedResult<YgdkClockinSubmitResult> {
-        current_core!(self, client);
-        UbaaClient::ygdk_submit(&client, request).await
+        self.client.ygdk_submit(request).await
     }
     async fn get_user_info(&mut self) -> RoutedResult<UserProfile> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
-            return project(client.refresh_cached_profile(cache).await, Some);
+            return project(self.client.refresh_cached_profile(cache).await, Some);
         }
 
-        UbaaClient::get_user_info(&client).await
+        self.client.get_user_info().await
     }
 
     async fn exam_terms(&mut self) -> RoutedResult<Vec<Term>> {
-        current_core!(self, client);
-        UbaaClient::exam_terms(&client).await
+        self.client.exam_terms().await
     }
     async fn grades_overview(&mut self) -> RoutedResult<core::GradeOverview> {
-        current_core!(self, client);
-        UbaaClient::grades_overview(&client).await
+        self.client.grades_overview().await
     }
     async fn schedule_terms(&mut self) -> RoutedResult<Vec<Term>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_academic(cache, core::AcademicQuery::Terms)
                     .await,
                 cache::schedule_terms,
             );
         }
 
-        UbaaClient::schedule_terms(&client).await
+        self.client.schedule_terms().await
     }
 
     async fn schedule_weeks(&mut self, term: &str) -> RoutedResult<Vec<Week>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_academic(
                         cache,
                         core::AcademicQuery::Weeks { term: term.into() },
@@ -530,14 +481,13 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::schedule_weeks(&client, term).await
+        self.client.schedule_weeks(term).await
     }
 
     async fn schedule_week(&mut self, term: &str, week: i32) -> RoutedResult<WeeklySchedule> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_academic(
                         cache,
                         core::AcademicQuery::Week {
@@ -550,23 +500,21 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::schedule_week(&client, term, week).await
+        self.client.schedule_week(term, week).await
     }
 
     async fn schedule_today(&mut self) -> RoutedResult<Vec<TodayClass>> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
-            return project(client.refresh_cached_today(cache).await, Some);
+            return project(self.client.refresh_cached_today(cache).await, Some);
         }
 
-        UbaaClient::schedule_today(&client).await
+        self.client.schedule_today().await
     }
 
     async fn exam_arrangement(&mut self, term: &str) -> RoutedResult<ExamArrangement> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_academic(
                         cache,
                         core::AcademicQuery::Exams { term: term.into() },
@@ -576,14 +524,13 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::exam_arrangement(&client, term).await
+        self.client.exam_arrangement(term).await
     }
 
     async fn grades(&mut self, term: &str) -> RoutedResult<GradeData> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_academic(
                         cache,
                         core::AcademicQuery::Grades { term: term.into() },
@@ -593,14 +540,13 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::grades(&client, term).await
+        self.client.grades(term).await
     }
 
     async fn classroom_search(&mut self, campus: i32, date: &str) -> RoutedResult<ClassroomQuery> {
-        current_core!(self, client);
         if let Some(cache) = &self.cache {
             return project(
-                client
+                self.client
                     .refresh_cached_academic(
                         cache,
                         core::AcademicQuery::Classrooms {
@@ -613,34 +559,30 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::classroom_search(&client, campus, date).await
+        self.client.classroom_search(campus, date).await
     }
 
     async fn spoc_assignments(&mut self) -> RoutedResult<SpocAssignments> {
-        current_core!(self, client);
         if self.cache.is_some() {
-            return client.scan_spoc(None).await;
+            return self.client.scan_spoc(None).await;
         }
-        client.spoc_assignments().await
+        self.client.spoc_assignments().await
     }
     async fn spoc_assignments_diagnostics(&mut self) -> RoutedResult<SpocAssignmentsDiagnostics> {
-        current_core!(self, client);
-
-        UbaaClient::spoc_assignments_diagnostics(&client).await
+        self.client.spoc_assignments_diagnostics().await
     }
 
     async fn spoc_assignment(&mut self, id: &str) -> RoutedResult<SpocAssignmentDetail> {
-        current_core!(self, client);
-        client.spoc_assignment(id).await
+        self.client.spoc_assignment(id).await
     }
 
     async fn judge_assignments(
         &mut self,
         include_expired: bool,
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
-        current_core!(self, client);
         if self.cache.is_some() {
-            return client
+            return self
+                .client
                 .scan_judge(include_expired, false)
                 .await
                 .map(|routed| core::Routed {
@@ -648,14 +590,13 @@ impl RoutedCliBackend for CommandBackend<'_> {
                     resolution: routed.resolution,
                 });
         }
-        client.judge_assignments(include_expired).await
+        self.client.judge_assignments(include_expired).await
     }
     async fn judge_assignments_observed(
         &mut self,
         include_expired: bool,
     ) -> RoutedResult<(Vec<JudgeAssignmentSummary>, Option<Vec<String>>)> {
-        current_core!(self, client);
-        client
+        self.client
             .scan_judge(include_expired, false)
             .await
             .map(|routed| core::Routed {
@@ -677,9 +618,9 @@ impl RoutedCliBackend for CommandBackend<'_> {
         &mut self,
         include_expired: bool,
     ) -> RoutedResult<JudgeAssignmentsDiagnostics> {
-        current_core!(self, client);
-
-        UbaaClient::judge_assignments_diagnostics(&client, include_expired).await
+        self.client
+            .judge_assignments_diagnostics(include_expired)
+            .await
     }
 
     async fn judge_assignment(
@@ -687,17 +628,13 @@ impl RoutedCliBackend for CommandBackend<'_> {
         course_id: &str,
         id: &str,
     ) -> RoutedResult<JudgeAssignmentDetail> {
-        current_core!(self, client);
-
-        UbaaClient::judge_assignment(&client, course_id, id).await
+        self.client.judge_assignment(course_id, id).await
     }
 
     async fn judge_assignment_details(
         &mut self,
         keys: &[JudgeAssignmentKey],
     ) -> RoutedResult<Vec<JudgeAssignmentDetail>> {
-        current_core!(self, client);
-
-        UbaaClient::judge_assignment_details(&client, keys).await
+        self.client.judge_assignment_details(keys).await
     }
 }

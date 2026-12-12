@@ -1,0 +1,263 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../../shared/dialogs/confirmation.dart';
+import '../../shared/loading.dart';
+import '../../theme.dart';
+
+/// 返回空结果表示取消，未选会话表示改用临时对话。
+typedef AiHistorySelection = ({
+  AiConversation? conversation,
+  List<AiMessage> messages,
+});
+
+class AiHistoryPage extends StatefulWidget {
+  const AiHistoryPage({
+    required this.service,
+    required this.currentId,
+    required this.onCurrentChanged,
+    super.key,
+  });
+
+  final AiService service;
+  final String? currentId;
+  final ValueChanged<AiConversation?> onCurrentChanged;
+
+  @override
+  State<AiHistoryPage> createState() => _AiHistoryPageState();
+}
+
+enum _Menu { rename, delete }
+
+class _AiHistoryPageState extends State<AiHistoryPage> {
+  final _date = DateFormat('yyyy-MM-dd HH:mm');
+  List<AiConversation>? _items;
+  bool _busy = false;
+  bool _writing = false;
+  AiConversation? _restoring;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  bool get _current => mounted && ModalRoute.of(context)?.isCurrent == true;
+
+  Future<void> _run(
+    Future<void> Function() action, {
+    bool writing = false,
+    AiConversation? restoring,
+  }) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _writing = writing;
+      _restoring = restoring;
+      _error = null;
+    });
+    try {
+      await action();
+    } on Object catch (error) {
+      _error = error is AiException ? error.message : '无法访问历史对话，请重试';
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _writing = false;
+        });
+      }
+    }
+  }
+
+  void _load() => _run(() async {
+    _items = await widget.service.conversations();
+  });
+
+  void _open(AiConversation item) => _run(() async {
+    final messages = await widget.service.messages(item.id);
+    if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.pop<AiHistorySelection>(context, (
+        conversation: item,
+        messages: messages,
+      ));
+    }
+  }, restoring: item);
+
+  Future<void> _rename(AiConversation item) async {
+    var text = item.title;
+    final title = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('重命名对话'),
+          content: TextFormField(
+            initialValue: item.title,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: '对话标题'),
+            onChanged: (value) => update(() => text = value.trim()),
+            onFieldSubmitted: (_) {
+              if (text.isNotEmpty) Navigator.pop(context, text);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: text.isEmpty
+                  ? null
+                  : () => Navigator.pop(context, text),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!_current || title == null || title == item.title) return;
+    await _run(() async {
+      await widget.service.renameConversation(item.id, title);
+      if (!mounted) return;
+      final renamed = AiConversation(
+        id: item.id,
+        title: title,
+        updatedAt: item.updatedAt,
+        serviceId: item.serviceId,
+      );
+      _items = [for (final old in _items!) old.id == item.id ? renamed : old];
+      if (widget.currentId == item.id) widget.onCurrentChanged(renamed);
+    }, writing: true);
+  }
+
+  Future<void> _delete([AiConversation? item]) async {
+    final confirmed = await uiConfirmIrreversible(
+      context,
+      title: item == null ? '清空历史对话？' : '删除对话？',
+      message: item == null
+          ? '将删除当前账号的全部本机对话。此操作无法撤销。'
+          : '将删除「${item.title}」及其全部消息。此操作无法撤销。',
+      action: item == null ? '确认清空' : '确认删除',
+      danger: true,
+    );
+    if (!_current || !confirmed) return;
+    await _run(() async {
+      if (item == null) {
+        await widget.service.clearConversations();
+      } else {
+        await widget.service.deleteConversation(item.id);
+      }
+      if (!mounted) return;
+      _items = item == null
+          ? []
+          : _items!.where((old) => old.id != item.id).toList();
+      if (widget.currentId != null &&
+          (item == null || widget.currentId == item.id)) {
+        widget.onCurrentChanged(null);
+      }
+    }, writing: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items;
+    return PopScope(
+      canPop: !_writing,
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: !_writing,
+          title: const Text('历史对话'),
+          actions: [
+            if (items != null && items.isNotEmpty)
+              IconButton(
+                tooltip: '清空历史',
+                icon: const Icon(Icons.delete_sweep_outlined),
+                onPressed: _busy ? null : () => _delete(),
+              ),
+          ],
+        ),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: Column(
+                children: [
+                  if (_busy) const LoadingPlaceholder(compact: true),
+                  if (_error case final message?) _failure(message),
+                  if (items != null && items.isEmpty)
+                    const Expanded(child: Center(child: Text('还没有历史对话'))),
+                  if (items != null && items.isNotEmpty)
+                    Expanded(
+                      child: ListView.separated(
+                        padding: EdgeInsets.all(
+                          UbaaTheme.pagePadding(
+                            MediaQuery.sizeOf(context).width,
+                          ),
+                        ),
+                        itemCount: items.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (_, index) => _tile(items[index]),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _failure(String message) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(
+      children: [
+        Text(
+          message,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            if (_restoring case final item?)
+              TextButton(onPressed: () => _open(item), child: const Text('重试'))
+            else
+              TextButton(
+                onPressed: _load,
+                child: Text(_items == null ? '重试' : '刷新列表'),
+              ),
+            FilledButton.tonal(
+              onPressed: () => Navigator.pop<AiHistorySelection>(context, (
+                conversation: null,
+                messages: const <AiMessage>[],
+              )),
+              child: const Text('改用临时对话'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _tile(AiConversation item) => ListTile(
+    selected: item.id == widget.currentId,
+    leading: const Icon(Icons.chat_bubble_outline),
+    title: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+    subtitle: Text(_date.format(item.updatedAt.toLocal())),
+    onTap: _busy ? null : () => _open(item),
+    trailing: PopupMenuButton<_Menu>(
+      enabled: !_busy,
+      tooltip: '会话操作',
+      onSelected: (choice) => switch (choice) {
+        _Menu.rename => _rename(item),
+        _Menu.delete => _delete(item),
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(value: _Menu.rename, child: Text('重命名')),
+        PopupMenuItem(value: _Menu.delete, child: Text('删除')),
+      ],
+    ),
+  );
+}

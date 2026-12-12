@@ -212,7 +212,8 @@ class ChangedChecksTest(unittest.TestCase):
 
     def test_root_documents_and_scripts_have_lightweight_tiers(self):
         for path in ['AGENTS.md', 'SECURITY.md', 'docs/project/roadmap.md', 'crates/ubaa_core/README.md',
-                     'crates/ubaa_command/README.md', 'packages/package_info_plus_ohos/README.md']:
+                     'crates/ubaa_ai/README.md', 'crates/ubaa_command/README.md',
+                     'packages/package_info_plus_ohos/README.md']:
             with self.subTest(path=path):
                 plan = self.plan(path)
                 self.assertFalse(plan['rust'])

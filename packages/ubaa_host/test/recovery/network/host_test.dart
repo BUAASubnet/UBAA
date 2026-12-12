@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_test_support/lifecycle.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as fixtures;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -32,14 +33,14 @@ void main() {
     expect(startupCoreReads, greaterThan(0));
     expect(events.hasListener, isTrue);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.hideApp(pause: true);
     await tester.pump();
     expect(events.hasListener, isFalse);
     events.add(true);
     await tester.pump(const Duration(minutes: 1));
     expect(client.networkChangedCalls, isEmpty);
 
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.showApp();
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     expect(events.hasListener, isTrue);

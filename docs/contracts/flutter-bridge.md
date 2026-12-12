@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v108）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 108`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 108`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。命令宿主在共享绑定前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v113）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 113`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 113`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。命令宿主在共享绑定前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -29,16 +29,40 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
   - **杭州预约验证码**：`hangzhou_cgyy_captcha` 返回滑块图片与本地挑战标识，提交预约时在 Core 校验消费。
   - **教学评教**：完整问卷保留在 Core，按课程逐项或批量提交并返回四态结果。
   - **日程云盘同步**：`agenda_sync_run` 与 `agendaSyncPhase` 维护远端对账与阶段查询。
-- **发后不重试与写后失效。** 每项非幂等 POST 经 `retry::never()` 发送通道至多发送一次；发送前遇 `401` 或零字节/69 字节校园网拦截由 `CommandExecutor` 在命令入口级完成单飞重认或切 WebVPN，进入 POST 后严禁跨路线或重发，超时/网络错误直接返回 `Timeout` / `NetworkError`。写入成功后由 Core 立即调用 `repo.invalidate` 推进 `control.mutation_seq` 与 `scope_watermarks`，并触发相关 `ResourceUpdated` 静默刷新。
+- **发后不重试与写后失效。** 每项非幂等 POST 经 `retry::never()` 发送通道至多发送一次；发送前遇 `401` 或零字节/69 字节校园网拦截由 `CommandExecutor` 在命令入口级完成单飞重认或切 WebVPN，进入 POST 后严禁跨路线或重发，无专用核对流程时，超时或网络错误直接返回 `Timeout` / `NetworkError`。写入成功后由 Core 立即调用 `repo.invalidate` 推进 `control.mutation_seq` 与 `scope_watermarks`，并触发相关 `ResourceUpdated` 静默刷新。
+- **SPOC 文件作业核对。** 最终提交可能已发出且无明确拒绝时，Core [原路只读核对一次](../protocol/parity/write-actions.md#2026-12-12-spoc-文件作业提交核对)。无法确认时返回 `OutcomeUnknown`，失效作业列表与目标详情并发送 `ResourceNeedsRefresh`，本机失效成功时携带 `mutation_seq`。宿主只读刷新，不重发提交。
 - **评教核对事件。** 评教有已提交项、结果未知项，或已发送提交后批次返回错误时，Core 发送一次 `ResourceNeedsRefresh`。宿主撤下旧写权限并只读刷新列表。事件在本机失效成功时携带 `mutation_seq`。
 
 - **财务收入。** `BridgeFinanceIncome` 通过 `department`、`projectCode` 和 `projectName` 提供可空的部门名称、项目编号和项目名称。在线结果和离线快照使用同一种投影。
 - **宿主遥测。** Dart 崩溃只上报净化后的异常类型和可选仓库内栈帧。功能打开使用已支持的功能标识，当前借阅映射为 `library_loans`。健康云仅接受无路线的打开计数。Core 按共享隐私同意与遥测开关控制入队。
+
+## 校园助手
+
+`BridgeAiHistory.open(configDir, accountId)` 按本机账号别名打开 `ai/<accountId>.sqlite`。标题和消息以明文保存，由系统文件权限保护，不使用专用密钥。`list()` 返回本账号的全部对话，每条 `BridgeAiSummary` 的 `service` 是唯一获准接收该对话的服务 ID。`messages(id)` 返回完整问答。读取、重命名、删除和清空都不依赖模型配置。App 在操作前和交付结果前用 `AiProfileStore.validateOwner()` 核对账号及代次。
+
+`create(service, title)` 只预建内存草稿，首轮成功后才保存标题和问答。`conversation(service, id)` 绑定本轮接收方。普通续聊携带本次提问和最近最多 10 轮完整问答，不发送标题或其他对话。切换接收方时，界面展示目标名称、主机和待发送范围，用户可以展开核对消息。同意后才调用 `authorize(id, service)` 替换原授权，再用相同的 ID 续聊。拒绝时不授权、不请求。Rust 在读取上下文时拒绝接收方不匹配的请求。`BridgeAiConversation.temporary()` 只保存内存上下文，离开临时对话即释放。
+
+模型配置和 API 密钥按账号保存在系统安全存储中。新服务使用随机 ID，更换地址须使用新 ID 和新密钥，操作权限恢复为逐条确认。删除、改地址或切换服务都不删除历史。退出并清除本机数据时删除当前账号的配置、密钥、含个人记忆的历史库及附属文件。
+
+`AiProfileStore.loadBound()` 在同一次安全存储操作中读取配置并为本轮签发共享账号绑定。`BridgeAiTurn.open` 必须接收 `BridgeSharedAccount`，创建时将固定代次交给 Rust。请求发起、回答片段交付和最终写入前均核对该代次。其他进程退出或切换账号后，旧任务不能改绑新账号。对话和通知提取都传入界面展示的 `expectedProfile`。App 在读取密钥时核对当前服务的 ID、名称、地址和模型，不一致时终止操作。`chat` 通过同一条 `BridgeAiChunk` 流返回可见的文本增量和失败终态。`draft` 只用通知原文和当前北京时间提取 `BridgeAgendaContent`，不读取对话或写入日程。`cancel` 可在模型返回首段前中断请求。宿主在退出账号或切换模型服务时取消旧任务，完成后释放句柄。
+
+模型服务与学校会话使用独立客户端。模型服务错误只返回稳定的 `BridgeAiFailure` 分类。宿主不向日志、统计或界面传递原始服务错误、密钥和认证头。
+
+### 个人记忆
+
+`AiService.memories` 提供本机管理接口，不依赖模型配置。`AccountAssistant.withMemories` 只在回调期间借出 `BridgeAiMemories`。`AiProfileStore.withMemoryKey` 在同一材料锁内核对账号、签发共享代次并读取账号缓存密钥。释放材料锁后，App 调用 `BridgeAiMemories.open(history, scope, accountKey)`。Dart 和 Rust 用完后都清零临时密钥。打开普通历史、临时对话和从通知提取日程不需要这个句柄。
+
+`PersonalMemories::open` 在本账号的历史库内建独立的记忆表。从已有缓存密钥按账号别名和用途派生记忆密钥，用 AES-256-GCM 加密类别、主题、来源和正文。开关、记录 ID 和更新时间不加密。密钥不匹配时拒绝打开，不重建或清除已有数据。打开和每次本机操作都通过 `SharedAccountGuard` 核对代次。`BridgeAiMemories::access` 只接受同步的本机操作，不能跨网络等待持有许可。
+
+`snapshot()` 只供管理页读取开关和全部记录。`setEnabled` 控制保存和检索，默认关闭。`save` 仅用于用户主动保存，来源为 `ExplicitRequest`，传入 ID 时更新原记录。关闭后仍可查看、`delete` 或 `clear`。清空记忆保留开关和对话。清空对话不清除个人记忆。
+
+普通对话的记忆授权仅覆盖相关正文。`recall_memories` 只返回类别和主题都匹配的最新记录，每次最多 3 条，关闭后返回空列表。不得将管理页快照当作上下文发送。管理操作本身不发起模型请求。
 
 ## 错误语义
 
 <a id="3-错误合同"></a>
 
 - Core 错误码、类别、重试标志和已解析路线经 Bridge 保留，定义以 [Core 错误类型](../../crates/ubaa_core/src/error/mod.rs) 和 [Bridge 类型与映射](../../crates/ubaa_flutter_bridge/src/api/) 为准。宿主按稳定码选文案，不用原始正文，也不把解析失败归为协议变化或自行推导可重试性。未知 Core 码和普通 panic 归为安全的内部错误。
+- `BridgeErrorCode::OutcomeUnknown` 对应 `outcome_unknown`。宿主提示先核对，保留原操作编号，不重放提交。正常返回的业务拒绝、写入异常和成功后的刷新错误分别处理。`BridgeSigninActionResult.resolvedRoute` 来自本次扫码提交的 `resolution.mode`，不使用课表缓存或默认路线。
 - 图书续借只展示应用为已知拒绝原因定义的固定提示。诊断只保留固定原因标记。
 - 会话无法由 L0a/L0b 自动恢复时，通过 `AuthNeedsInteraction` 通知宿主提示人工登录，同时保持离线可读页面可用；网络、超时与业务不可用按返回标记呈现，不将普通写超时包装为全局阻断横幅。

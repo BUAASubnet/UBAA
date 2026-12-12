@@ -7,6 +7,7 @@ export 'src/bridge/contract_version.dart';
 export 'src/bridge/live_bridge_adapter.dart';
 export 'src/contracts/app_service.dart';
 export 'src/controller/error_mapper.dart';
+export 'src/controller/diagnostic_calls.dart';
 export 'src/presentation/course_hub.dart';
 export 'src/presentation/grades.dart';
 export 'src/presentation/schedule_widget.dart';

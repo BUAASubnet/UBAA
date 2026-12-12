@@ -441,7 +441,37 @@ async fn network_change_to_campus_clears_remembered_webvpn_route() {
     .unwrap();
 }
 
-struct SpocMergeFailure {
+#[path = "spoc_submit.rs"]
+mod spoc_submit;
+
+fn spoc_preflight(path: &str, url: &str) -> HttpResponse {
+    let body = match path {
+        "spocnewht/cas" => {
+            let mut response = HttpResponse::new(302, url.to_owned(), Vec::new());
+            response.headers.insert(
+                "Location".into(),
+                vec![url.replace("spocnewht/cas", "spocnew/cas?token=fixture")],
+            );
+            return response;
+        }
+        "spocnewht/sys/casLogin" => r#"{"code":200,"content":{"jsdm":"01"}}"#,
+        "spocnewht/inco/ht/queryOne" => r#"{"code":200,"content":{"mrxq":"term"}}"#,
+        "spocnewht/jxkj/queryKclb" => {
+            r#"{"code":200,"content":[{"kcid":"fixture-course","kcmc":"合成课","jw_kcdm":"FIX0000001"}]}"#
+        }
+        "spocnewht/inco/ht/queryListByPage" => {
+            r#"{"code":200,"content":{"list":[{"zyid":"fixture-assignment","zymc":"练习","sskcid":"fixture-course"}]}}"#
+        }
+        "spocnewht/kczy/queryKczyInfoByid" => {
+            r#"{"code":200,"content":{"id":"fixture-assignment","zymc":"练习","sskcid":"fixture-course","bhtjlx":"5","zylx":"1","xzwjlx":".txt"}}"#
+        }
+        _ => panic!("意外的 SPOC 请求"),
+    };
+    HttpResponse::new(200, url.to_owned(), body.as_bytes().to_vec())
+}
+
+struct SpocConnectFailure {
+    fail_at_submit: bool,
     parent: support::RouteAwareMockTransport,
     chunks: Arc<AtomicUsize>,
     merges: Arc<AtomicUsize>,
@@ -449,7 +479,7 @@ struct SpocMergeFailure {
 }
 
 #[async_trait::async_trait]
-impl HttpTransport for SpocMergeFailure {
+impl HttpTransport for SpocConnectFailure {
     async fn execute(&self, request: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
         let url = from_webvpn_url(&request.url).unwrap();
         let Some(path) = url.strip_prefix("https://spoc.buaa.edu.cn/") else {
@@ -459,34 +489,30 @@ impl HttpTransport for SpocMergeFailure {
             self.vpn_calls.fetch_add(1, Ordering::SeqCst);
         }
         let body = match path.split('?').next().unwrap() {
-            "spocnewht/cas" => {
-                let mut response = HttpResponse::new(302, request.url, Vec::new());
-                response.headers.insert(
-                    "Location".into(),
-                    vec!["https://spoc.buaa.edu.cn/spocnew/cas?token=fixture".into()],
+            "spocnewht/kczy/queryXsSubmitKczyInfo" => {
+                assert_eq!(
+                    self.merges.load(Ordering::SeqCst),
+                    0,
+                    "最终提交未发出，不回查"
                 );
-                return Ok(response);
+                r#"{"code":200,"content":null}"#
             }
-            "spocnewht/sys/casLogin" => r#"{"code":200,"content":{"jsdm":"01"}}"#,
-            "spocnewht/inco/ht/queryOne" => r#"{"code":200,"content":{"mrxq":"term"}}"#,
-            "spocnewht/jxkj/queryKclb" => {
-                r#"{"code":200,"content":[{"kcid":"fixture-course","kcmc":"合成课","jw_kcdm":"FIX0000001"}]}"#
-            }
-            "spocnewht/inco/ht/queryListByPage" => {
-                r#"{"code":200,"content":{"list":[{"zyid":"fixture-assignment","zymc":"练习","sskcid":"fixture-course"}]}}"#
-            }
-            "spocnewht/kczy/queryKczyInfoByid" => {
-                r#"{"code":200,"content":{"id":"fixture-assignment","zymc":"练习","sskcid":"fixture-course","bhtjlx":"5","zylx":"1","xzwjlx":".txt"}}"#
-            }
-            "spocnewht/kczy/queryXsSubmitKczyInfo" => r#"{"code":200,"content":null}"#,
             "inco-filesystem/fileManagerSystem/uploadFile" => r#"{"mc":false,"data":null}"#,
             "inco-filesystem/fileManagerSystem/mergeFile" => {
                 self.merges.fetch_add(1, Ordering::SeqCst);
+                if !self.fail_at_submit {
+                    return Err(ubaa_core::facade::testing::zero_byte_connect_error(
+                        "合成合并建连失败",
+                    ));
+                }
+                r#"{"id":"file"}"#
+            }
+            "spocnewht/kczy/submitKcz2" => {
                 return Err(ubaa_core::facade::testing::zero_byte_connect_error(
-                    "合成合并建连失败",
+                    "合成提交建连失败",
                 ));
             }
-            _ => panic!("意外的 SPOC 请求"),
+            path => return Ok(spoc_preflight(path, &request.url)),
         };
         Ok(HttpResponse::new(
             200,
@@ -515,12 +541,22 @@ impl HttpTransport for SpocMergeFailure {
 
 #[tokio::test]
 async fn spoc_merge_zero_byte_failure_after_chunk_never_replays_command() {
+    check_zero_byte_after_chunk(false).await;
+}
+
+#[tokio::test]
+async fn spoc_submit_zero_byte_failure_after_merge_neither_replays_nor_reads_back() {
+    check_zero_byte_after_chunk(true).await;
+}
+
+async fn check_zero_byte_after_chunk(fail_at_submit: bool) {
     let root = test_root("spoc_merge_boundary");
     let state = V2MockState::default();
     let chunks = Arc::new(AtomicUsize::new(0));
     let merges = Arc::new(AtomicUsize::new(0));
     let vpn_calls = Arc::new(AtomicUsize::new(0));
-    let transport = |route| SpocMergeFailure {
+    let transport = |route| SpocConnectFailure {
+        fail_at_submit,
         parent: support::RouteAwareMockTransport {
             route,
             state: state.clone(),
@@ -548,6 +584,7 @@ async fn spoc_merge_zero_byte_failure_after_chunk_never_replays_command() {
         .spoc_submit_assignment(assignment(), path, "notes.txt".into(), BhpanTransfer::new())
         .await
         .unwrap_err();
+    assert_eq!(error.error.code, ErrorCode::NetworkError);
     assert_eq!(merges.load(Ordering::SeqCst), 1);
     assert_eq!(chunks.load(Ordering::SeqCst), 1);
     assert_eq!(vpn_calls.load(Ordering::SeqCst), 0);

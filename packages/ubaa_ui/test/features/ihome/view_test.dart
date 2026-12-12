@@ -438,6 +438,19 @@ void main() {
     expect(find.text('测试诉求'), findsOneWidget);
     expect(find.text('加载更多'), findsNothing);
   });
+  testWidgets('关注结果未知只读核对一次，确认目标状态后显示取消关注', (tester) async {
+    final service = Service()
+      ..failWrite = true
+      ..detailValue = appeal(42, followed: true);
+    await mount(tester, service);
+    await tester.tap(find.byTooltip('关注'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    expect(service.detailCalls, 1);
+    expect(service.writes, hasLength(1));
+    expect(find.byTooltip('取消关注'), findsOneWidget);
+  });
   testWidgets('列表关注确认固定读取路线且未知结果禁止重复提交', (tester) async {
     final service = Service()..failWrite = true;
     await mount(tester, service);

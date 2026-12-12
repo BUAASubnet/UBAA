@@ -340,10 +340,6 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
       inner.readCachedCampusAccount();
   @override
-  Future<PortalIdentity> fetchPortalIdentity() => inner.fetchPortalIdentity();
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() => inner.fetchNetworkUsage();
-  @override
   Future<FinanceSnapshot?> readCachedFinance() => inner.readCachedFinance();
   @override
   Future<FinanceSnapshot> fetchFinanceIncomes() => inner.fetchFinanceIncomes();

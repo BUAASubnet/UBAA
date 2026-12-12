@@ -1,0 +1,38 @@
+[package]
+name = "ubaa-ai"
+description = "UBAA 校园助手与用户自选模型服务"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+aes-gcm = { workspace = true, features = ["zeroize"] }
+chrono.workspace = true
+chrono-tz.workspace = true
+futures-util.workspace = true
+hmac = { workspace = true, features = ["zeroize"] }
+rand.workspace = true
+reqwest.workspace = true
+rig-agent = { version = "=0.47.2", default-features = false }
+rig-core = { version = "=0.47.2", default-features = false }
+rig-memory = "=0.47.2"
+rig-reqwest = { version = "=0.47.2", default-features = false, features = ["rustls"] }
+rusqlite.workspace = true
+schemars = "1.2.3"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, features = ["zeroize"] }
+ubaa-core = { path = "../ubaa_core" }
+url.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+rig-http = { version = "=0.47.2", features = ["test-utils"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+ubaa-test-support = { path = "../ubaa_test_support" }
+
+[lints]
+workspace = true

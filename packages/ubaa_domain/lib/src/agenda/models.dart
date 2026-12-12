@@ -47,6 +47,9 @@ final class AgendaContent {
   final AgendaTime? due;
 }
 
+/// 将用户主动提供的通知原文提取为可编辑的单次事项，不写入日程。
+typedef AgendaNoticeExtractor = Future<AgendaContent> Function(String notice);
+
 final class AgendaDraft {
   AgendaDraft({
     required this.content,

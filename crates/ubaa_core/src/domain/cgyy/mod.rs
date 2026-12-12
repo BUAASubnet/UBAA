@@ -209,7 +209,7 @@ pub struct CgyyCancelOrderRequest {
     pub order_id: i32,
 }
 
-/// 由 Core 从 fresh 详情派生的研讨室订单取消目标。
+/// 由 Core 从具有明确订单编号的研讨室订单派生的取消目标。
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyCancelOrderTarget {

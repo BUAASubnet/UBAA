@@ -4,6 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_platform/ubaa_platform.dart'
+    show LocalDiagnostics, DiagnosticOperation;
+
+import '../controller/diagnostic_calls.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
@@ -17,6 +21,7 @@ import 'interactive_login_flow.dart';
 /// 管理交互式登录、验证码与当前账号的原地重认证。
 final class SessionAuthCoordinator {
   SessionAuthCoordinator({
+    required this.diagnostics,
     required ({
       ValueNotifier<AppPhase> phase,
       ValueNotifier<UiError?> error,
@@ -65,6 +70,21 @@ final class SessionAuthCoordinator {
 
   final ValueNotifier<AppPhase> _phase;
   final ValueNotifier<UiError?> _error;
+  final LocalDiagnostics diagnostics;
+  String? recoveryOrigin;
+
+  void _record(Object error, StackTrace stack, Stopwatch watch, bool inPlace) {
+    _error.value = diagnostics.capture(
+      inPlace
+          ? DiagnosticOperation.reauthentication
+          : DiagnosticOperation.login,
+      error,
+      stack,
+      elapsed: watch.elapsed,
+      relatedIssueId: inPlace ? recoveryOrigin : null,
+    );
+  }
+
   final ValueNotifier<String?> _needsInteraction;
   final ValueNotifier<UserSummary?> _user;
   final bool Function() _isDisposed;
@@ -89,7 +109,7 @@ final class SessionAuthCoordinator {
   final BridgeAppService? _appService;
   final Future<void> Function() _revalidateStaleVisible;
 
-  final _interactiveLogin = InteractiveLoginFlow();
+  late final _interactiveLogin = InteractiveLoginFlow(diagnostics);
   int _interactiveAuthGeneration = 0;
 
   ValueListenable<LoginVerificationState?> get verification =>
@@ -111,6 +131,7 @@ final class SessionAuthCoordinator {
     if (_isDisposed()) return;
     _phase.value = AppPhase.loggingIn;
     _error.value = null;
+    final watch = Stopwatch()..start();
     _needsInteraction.value = null;
     _setAutoLoginEnabled(input.autoLogin);
     _interactiveLogin.clear();
@@ -176,9 +197,10 @@ final class SessionAuthCoordinator {
         outcome: outcome,
         triggerStartupRevalidation: triggerStartupRevalidation,
       );
-    } on Object catch (error) {
-      if (!_isDisposed() && _phase.value == AppPhase.loggingIn) {
-        _error.value = UbaaErrorMapper.fromObject(error);
+    } on Object catch (error, stack) {
+      if (!_isDisposed() &&
+          (_phase.value == AppPhase.loggingIn || _error.value != null)) {
+        _record(error, stack, watch, false);
         _phase.value = AppPhase.login;
       }
       rethrow;
@@ -262,6 +284,7 @@ final class SessionAuthCoordinator {
     if (input == null) return;
     if (!inPlace) _phase.value = AppPhase.loggingIn;
     _error.value = null;
+    final watch = Stopwatch()..start();
     try {
       final res = await _interactiveLogin.submit();
       if (_isDisposed() || generation != _interactiveAuthGeneration) return;
@@ -301,10 +324,10 @@ final class SessionAuthCoordinator {
           triggerStartupRevalidation: triggerStartup,
         );
       }
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
       if (generation != _interactiveAuthGeneration) return;
       if (!_isDisposed() && (!inPlace || identical(scope, _activeScope()))) {
-        _error.value = UbaaErrorMapper.fromObject(error);
+        _record(error, stack, watch, inPlace);
         if (inPlace && scope != null) {
           await _clearRejectedCredential(scope, snapshot, input, error);
         }
@@ -336,6 +359,7 @@ final class SessionAuthCoordinator {
       throw BackendException.fromUi(err);
     }
     _error.value = null;
+    final watch = Stopwatch()..start();
     _interactiveLogin.clear();
     final generation = ++_interactiveAuthGeneration;
     bool isCurrent() =>
@@ -362,9 +386,9 @@ final class SessionAuthCoordinator {
         outcome: outcome,
         generation: generation,
       );
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
       if (!isCurrent()) return;
-      _error.value = UbaaErrorMapper.fromObject(error);
+      _record(error, stack, watch, true);
       await _clearRejectedCredential(scope, snapshot, effectiveInput, error);
       rethrow;
     }
@@ -396,6 +420,7 @@ final class SessionAuthCoordinator {
     bool isCurrent() =>
         !_isDisposed() &&
         !scope.isDisposed &&
+        identical(_activeScope(), scope) &&
         generation == _interactiveAuthGeneration;
     if (!isCurrent()) return;
     if (outcome.readiness == BridgeLoginReadiness.noneReady) {
@@ -424,7 +449,9 @@ final class SessionAuthCoordinator {
         appService: _appService,
       );
       if (isCurrent() && binding != null) {
-        scope.sharedSnapshot = binding.snapshot;
+        await binding.commit(() {
+          if (isCurrent()) scope.rebindAfterReauth(binding);
+        });
       }
     } finally {
       cacheKey?.fillRange(0, cacheKey.length, 0);
@@ -440,6 +467,7 @@ final class SessionAuthCoordinator {
       );
     }
     _needsInteraction.value = null;
+    recoveryOrigin = null;
     _error.value = null;
     unawaited(_revalidateStaleVisible());
   }
