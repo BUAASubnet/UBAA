@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -10,6 +9,8 @@ import 'local_accounts.dart';
 import 'secure_material.dart';
 import 'media.dart';
 import 'infrastructure/agenda_file.dart';
+
+part 'diagnostic_history.dart';
 
 /// 只依赖异常类型和安全诊断，绝不通过异常正文猜测原因。
 enum DiagnosticCause {
@@ -53,29 +54,37 @@ const _platformNames = {'android', 'ios', 'macos', 'windows', 'linux', 'ohos'};
 final class DiagnosticRecord {
   DiagnosticRecord._({
     required this.issueId,
+    required _IssueScope scope,
+    this.count = 1,
+    this.background = false,
     required this.operation,
-    required this.code,
-    required this.kind,
-    required this.retryable,
+    UiError? error,
     required this.cause,
     required this.timestamp,
     required List<String> source,
     this.localReason,
-    this.route,
     this.requestedPolicy,
     this.recoveryAttempts,
     this.feature,
     this.writeOperation,
     this.fileIndex,
     this.latency,
-    this.initializationFailure,
     this.initializationStage,
-    this.authStage,
-    this.authReason,
-    this.diagnostic,
     this.relatedIssueId,
-  }) : source = List.unmodifiable(source);
+  }) : code = error?.code,
+       kind = error?.kind ?? UbaaErrorKind.internal,
+       retryable = error?.retryable ?? false,
+       route = error?.resolvedRoute,
+       authStage = error?.authStage,
+       authReason = error?.authReason,
+       diagnostic = error?.diagnostic,
+       initializationFailure = error?.initializationFailure,
+       _scope = scope,
+       source = List.unmodifiable(source);
 
+  final _IssueScope _scope;
+  final int count;
+  final bool background;
   final String issueId;
   final DiagnosticOperation operation;
   final UbaaErrorCode? code;
@@ -99,8 +108,19 @@ final class DiagnosticRecord {
   final ErrorDiagnostic? diagnostic;
   final String? relatedIssueId;
 
+  String? get _featureName =>
+      feature?.wireName ??
+      operation.serviceFeature ??
+      (writeOperation == WriteOperation.bhpan
+          ? 'bhpan'
+          : writeOperation == WriteOperation.libraryLoanRenew
+          ? 'library_loans'
+          : null);
+
   Map<String, Object?> toJson() => {
     'issue_id': issueId,
+    if (count > 1) 'count': count,
+    if (background) 'background': true,
     'operation': operation.name,
     if (code case final code?) 'code': code.wireName,
     'kind': kind.name,
@@ -115,15 +135,7 @@ final class DiagnosticRecord {
     if (route != null) 'route': route!.name,
     if (requestedPolicy != null) 'requested_policy': requestedPolicy!.name,
     if (recoveryAttempts != null) 'recovery_attempts': recoveryAttempts,
-    if ((feature?.wireName ??
-            operation.serviceFeature ??
-            (writeOperation == WriteOperation.bhpan
-                ? 'bhpan'
-                : writeOperation == WriteOperation.libraryLoanRenew
-                ? 'library_loans'
-                : null))
-        case final name?)
-      'feature': name,
+    'feature': ?_featureName,
     if (writeOperation != null) 'write_operation': writeOperation!.name,
     if (fileIndex != null) 'file_index': fileIndex,
     if (latency != null) 'latency_ms': latency!.inMilliseconds,
@@ -153,135 +165,46 @@ final class LocalDiagnostics {
   final List<Map<String, Object?>> _history = [];
   Future<void> get flushed => _saved;
 
-  Future<void> _restore() async {
-    if (_storage == null) return;
-    try {
-      final text = await _storage.read(_storageKey);
-      if (text == null || text.length > 256 * 1024) return;
-      final payload = jsonDecode(text);
-      if (payload is! List) return;
-      for (final item in payload.take(_capacity)) {
-        if (item is! Map) continue;
-        final time = DateTime.tryParse(
-          item['time'] is String ? item['time'] : '',
-        );
-        final diagnostic = ErrorDiagnostic.parse(
-          jsonEncode(item['diagnostic']),
-        );
-        final code = UbaaErrorCode.values
-            .where((v) => v.wireName == item['code'])
-            .firstOrNull;
-        final operation = DiagnosticOperation.values
-            .where((v) => v.name == item['operation'])
-            .firstOrNull;
-        final reconciled =
-            !item.containsKey('code') &&
-            operation == DiagnosticOperation.initialization &&
-            item['local_reason'] == 'material_transaction_reconciled';
-        if (time == null ||
-            time.isBefore(
-              DateTime.now().toUtc().subtract(const Duration(days: 7)),
-            ) ||
-            (code == null && !reconciled) ||
-            operation == null) {
-          continue;
-        }
-        _history.add({
-          'time': time.toUtc().toIso8601String(),
-          if (code != null) 'code': code.wireName,
-          'operation': operation.name,
-          for (final key in ['issue_id', 'related_issue_id'])
-            if (item[key] is String &&
-                RegExp(r'^UBAA-[A-Za-z0-9-]{1,59}$').hasMatch(item[key]))
-              key: item[key],
-          if (AuthFailureStage.parse(
-                item['stage'] is String ? item['stage'] : null,
-              )
-              case final stage?)
-            'stage': stage.wireName,
-          if (AuthFailureReason.parse(
-                item['reason'] is String ? item['reason'] : null,
-              )
-              case final reason?)
-            'reason': reason.wireName,
-          if (InitializationFailure.values.any(
-            (v) => v.name == item['initialization_failure'],
-          ))
-            'initialization_failure': item['initialization_failure'],
-          if (DiagnosticInitializationStage.values.any(
-            (v) => v.name == item['initialization_stage'],
-          ))
-            'initialization_stage': item['initialization_stage'],
-          if (item['latency_ms'] is int && (item['latency_ms'] as int) >= 0)
-            'latency_ms': item['latency_ms'],
-          if (ConnectionMode.values.any((v) => v.name == item['route']))
-            'route': item['route'],
-          if (RoutePolicy.values.any((v) => v.name == item['requested_policy']))
-            'requested_policy': item['requested_policy'],
-          if (item['recovery_attempts'] is int &&
-              (item['recovery_attempts'] as int) >= 0)
-            'recovery_attempts': item['recovery_attempts'],
-          if (FeatureId.values.any((v) => v.wireName == item['feature']) ||
-              DiagnosticOperation.serviceFeatures.contains(item['feature']))
-            'feature': item['feature'],
-          if (WriteOperation.values.any(
-            (v) => v.name == item['write_operation'],
-          ))
-            'write_operation': item['write_operation'],
-          if (item['file_index'] is int && (item['file_index'] as int) > 0)
-            'file_index': item['file_index'],
-          if (UbaaErrorKind.values.any((v) => v.name == item['kind']))
-            'kind': item['kind'],
-          if (DiagnosticCause.values.any((v) => v.name == item['cause']))
-            'cause': item['cause'],
-          if (_localReasons.contains(item['local_reason']))
-            'local_reason': item['local_reason'],
-          if (item['retryable'] is bool) 'retryable': item['retryable'],
-          if (item['app_version'] is String &&
-              RegExp(
-                r'^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?$',
-              ).hasMatch(item['app_version']))
-            'app_version': item['app_version'],
-          if (_platformNames.contains(item['platform']))
-            'platform': item['platform'],
-          if (diagnostic != null) 'diagnostic': diagnostic.toJson(),
-          'source': _safeSource(
-            StackTrace.fromString(
-              item['source'] is List
-                  ? (item['source'] as List).whereType<String>().join('\n')
-                  : '',
-            ),
-          ),
-        });
-      }
-      await _storage.write(_storageKey, jsonEncode(_history));
-    } on Object {
-      /* 本地存储不可用时继续保留本次运行的诊断。 */
+  final _startup = _IssueScope('startup');
+  final _guest = _IssueScope('guest');
+  late _IssueScope _scope = _guest;
+  final _accounts = <String, _IssueScope>{};
+
+  /// 本机随机账号别名只用于定位偏好，不进入事件。无持久账号时仅在内存中绑定。
+  void bindAccount(String? alias, {bool persistent = true}) {
+    if (alias == null) {
+      _scope = _guest;
+      return;
     }
+    _scope = _accounts.putIfAbsent(alias, () {
+      final scope = _IssueScope('local-$_runId-${++_sequence}');
+      final storage = _storage;
+      if (storage != null && persistent) {
+        _saved = _saved
+            .then((_) async {
+              final key = 'ubaa.preferences.$alias.issueScope';
+              final saved = await storage.read(key);
+              if (saved != null &&
+                  RegExp(r'^local-[a-z0-9-]{1,64}$').hasMatch(saved)) {
+                scope.tag = saved;
+              } else {
+                await storage.write(key, scope.tag);
+              }
+            })
+            .catchError((Object _) {});
+      }
+      return scope;
+    });
   }
 
+  bool _visible(Object? tag) => tag == _scope.tag || tag == _startup.tag;
+
   void _persist() {
+    _prune();
     if (_storage == null) return;
     _saved = _saved
         .then((_) async {
-          final events = [
-            ..._history,
-            ..._records.map(
-              (r) => {
-                ...r.toJson(),
-                if (_appVersion != null) 'app_version': _appVersion,
-                if (_platform != null) 'platform': _platform,
-              },
-            ),
-          ];
-          final recent = events
-              .skip(events.length > _capacity ? events.length - _capacity : 0)
-              .toList();
-          while (recent.isNotEmpty &&
-              utf8.encode(jsonEncode(recent)).length > 256 * 1024) {
-            recent.removeAt(0);
-          }
-          await _storage.write(_storageKey, jsonEncode(recent));
+          await _storage.write(_storageKey, jsonEncode(_storedEvents.toList()));
         })
         .catchError((Object _) {});
   }
@@ -289,7 +212,7 @@ final class LocalDiagnostics {
   final int _capacity;
   final String _runId =
       '${DateTime.now().toUtc().microsecondsSinceEpoch.toRadixString(36)}-${++_runSequence}';
-  final Queue<DiagnosticRecord> _records = Queue();
+  final _records = <DiagnosticRecord>[];
   int _sequence = 0;
   String? _appVersion;
   String? _platform;
@@ -312,7 +235,8 @@ final class LocalDiagnostics {
     if (changed && _records.isNotEmpty) _persist();
   }
 
-  List<DiagnosticRecord> get records => List.unmodifiable(_records);
+  List<DiagnosticRecord> get records =>
+      List.unmodifiable(_records.where((row) => _visible(row._scope.tag)));
 
   /// 记录已提交的启动对账，返回撤销后应显示的登录提示。
   UiError? recordMaterialRecovery(
@@ -322,11 +246,9 @@ final class LocalDiagnostics {
     if (recovery == MaterialTransactionRecovery.reconciled) {
       _append(
         DiagnosticRecord._(
+          scope: _startup,
           issueId: 'UBAA-$_runId-${++_sequence}',
           operation: DiagnosticOperation.initialization,
-          code: null,
-          kind: UbaaErrorKind.internal,
-          retryable: false,
           cause: DiagnosticCause.none,
           localReason: 'material_transaction_reconciled',
           initializationStage: stage,
@@ -360,30 +282,70 @@ final class LocalDiagnostics {
     StackTrace? stackTrace,
     String? relatedIssueId,
     RoutePolicy? requestedPolicy,
-    int? recoveryAttempts,
     DiagnosticInitializationStage? initializationStage,
+    bool background = false,
   }) {
-    final issueId = 'UBAA-$_runId-${++_sequence}';
+    if (error.issueId != null &&
+        _records.any(
+          (r) => r.issueId == error.issueId && _visible(r._scope.tag),
+        )) {
+      return error;
+    }
+    final scope = operation == DiagnosticOperation.initialization
+        ? _startup
+        : _scope;
+    final now = DateTime.now().toUtc();
+    final localReason = _localReason(cause);
+    final repeated = background && relatedIssueId == null
+        ? _records
+              .toList()
+              .reversed
+              .where(
+                (r) =>
+                    r.background &&
+                    r._scope == scope &&
+                    r.operation == operation &&
+                    r.feature == feature &&
+                    r.code == error.code &&
+                    r.localReason == localReason &&
+                    r.fileIndex == fileIndex &&
+                    r.kind == error.kind &&
+                    r.route == error.resolvedRoute &&
+                    r.writeOperation == writeOperation &&
+                    r.authReason == error.authReason &&
+                    r.authStage == error.authStage &&
+                    r.diagnostic?.stage == error.diagnostic?.stage &&
+                    r.diagnostic?.reason == error.diagnostic?.reason &&
+                    r.diagnostic?.toJson()['source'] ==
+                        error.diagnostic?.toJson()['source'] &&
+                    r.diagnostic?.toJson()['status'] ==
+                        error.diagnostic?.toJson()['status'] &&
+                    r.relatedIssueId == null &&
+                    now.difference(r.timestamp) < const Duration(minutes: 5),
+              )
+              .firstOrNull
+        : null;
+    if (repeated != null) _records.remove(repeated);
+    final issueId = repeated?.issueId ?? 'UBAA-$_runId-${++_sequence}';
     _append(
       DiagnosticRecord._(
         issueId: issueId,
+        scope: scope,
+        count: (repeated?.count ?? 0) + 1,
+        background: background,
         operation: operation,
-        code: error.code,
-        kind: error.kind,
-        retryable: error.retryable,
-        route: error.resolvedRoute,
+        error: error,
         requestedPolicy: requestedPolicy,
-        recoveryAttempts: recoveryAttempts,
+        recoveryAttempts: relatedIssueId == null ? null : 1,
         feature: feature,
         writeOperation: writeOperation,
         fileIndex: fileIndex,
         latency: latency,
-        initializationFailure: error.initializationFailure,
         initializationStage: initializationStage,
-        authStage: error.authStage,
-        authReason: error.authReason,
-        diagnostic: error.diagnostic,
-        relatedIssueId: _records.any((r) => r.issueId == relatedIssueId)
+        relatedIssueId:
+            _records.any(
+              (r) => r.issueId == relatedIssueId && r._scope == scope,
+            )
             ? relatedIssueId
             : null,
         cause:
@@ -392,8 +354,8 @@ final class LocalDiagnostics {
                 error.diagnostic?.isCacheBusy == true
             ? DiagnosticCause.cacheBusy
             : _classify(cause),
-        localReason: _localReason(cause),
-        timestamp: DateTime.now().toUtc(),
+        localReason: localReason,
+        timestamp: now,
         source: _safeSource(stackTrace),
       ),
     );
@@ -402,20 +364,18 @@ final class LocalDiagnostics {
 
   void _append(DiagnosticRecord record) {
     _records.add(record);
-    while (_records.length > _capacity) {
-      _records.removeFirst();
-    }
     _persist();
   }
 
   String exportText({String? issueId}) {
+    _prune();
     final related = _relatedIssueIds(issueId);
     bool selected(Map<String, Object?> event) =>
         issueId == null ||
         related.contains(event['issue_id']) ||
         related.contains(event['related_issue_id']);
-    final history = _history.where(selected).toList(growable: false);
-    final current = _records
+    final history = _visibleHistory.where(selected).toList(growable: false);
+    final current = records
         .map((event) => event.toJson())
         .where(selected)
         .toList(growable: false);
@@ -431,8 +391,8 @@ final class LocalDiagnostics {
   Set<String?> _relatedIssueIds(String? issueId) {
     if (issueId == null) return <String?>{null};
     final events = <Map<String, Object?>>[
-      ..._history,
-      ..._records.map((event) => event.toJson()),
+      ..._visibleHistory,
+      ...records.map((event) => event.toJson()),
     ];
     final ids = <String>{issueId};
     var changed = true;
@@ -455,13 +415,14 @@ final class LocalDiagnostics {
   }
 
   void clear() {
-    _records.clear();
-    _saved = _saved
-        .then((_) async {
-          _history.clear();
-          await _storage?.remove(_storageKey);
-        })
-        .catchError((Object _) {});
+    final visible = {_scope, _startup};
+    _records.removeWhere((row) => visible.contains(row._scope));
+    void clearHistory() => _history.removeWhere(
+      (row) => visible.any((scope) => row['_scope'] == scope.tag),
+    );
+    clearHistory();
+    _saved = _saved.then((_) => clearHistory());
+    _persist();
   }
 }
 
@@ -476,6 +437,7 @@ final _localReasons = <String>{
   'material_transaction_reset',
   'material_coordination_unavailable',
   'agenda_file_save_failed',
+  for (final failure in CacheMaintenanceFailure.values) 'cache_${failure.name}',
   for (final failure in AgendaFailure.values) 'agenda_${failure.name}',
 };
 
@@ -491,6 +453,7 @@ String? _localReason(Object? cause) => switch (cause) {
         ? 'material_transaction_uncertain'
         : 'material_coordination_unavailable',
   AgendaFileException() => 'agenda_file_save_failed',
+  CacheMaintenanceFailure failure => 'cache_${failure.name}',
   AgendaException(:final failure) => 'agenda_${failure.name}',
   _ => null,
 };
@@ -498,6 +461,8 @@ String? _localReason(Object? cause) => switch (cause) {
 DiagnosticCause _classify(Object? cause) => switch (cause) {
   null => DiagnosticCause.none,
   PlatformCapabilityException() => DiagnosticCause.platformCapability,
+  CacheMaintenanceFailure.busy => DiagnosticCause.cacheBusy,
+  CacheMaintenanceFailure() => DiagnosticCause.file,
   AgendaException(failure: AgendaFailure.busy) => DiagnosticCause.cacheBusy,
   AgendaException() => DiagnosticCause.agenda,
   AgendaFileException() => DiagnosticCause.file,

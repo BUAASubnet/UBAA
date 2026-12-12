@@ -6,6 +6,11 @@ import 'package:flutter/foundation.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_platform/ubaa_platform.dart'
+    show LocalDiagnostics, DiagnosticOperation, DiagnosticInitializationStage;
+
+import '../controller/diagnostic_calls.dart';
+import '../controller/error_mapper.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
@@ -26,6 +31,7 @@ import 'session_auth_coordinator.dart';
 final class AppSession with AppSessionWrites, AppSessionReads {
   AppSession({
     required String configDir,
+    LocalDiagnostics? diagnostics,
     BridgeAdapter? bridge,
     LocalAccountStore? localAccountStore,
     CredentialVault? credentialVault,
@@ -40,6 +46,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
        _networkChanges = networkChanges,
        _appService = appService,
        _store = ResourceStore(
+         diagnostics: diagnostics,
          dynamicEvictionDuration: dynamicEvictionDuration,
          now: now ?? clock.now,
        ) {
@@ -59,6 +66,8 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   final Stream<bool>? _networkChanges;
   final BridgeAppService? _appService;
   final ResourceStore _store;
+  @override
+  LocalDiagnostics get diagnostics => _store.diagnostics;
 
   final ValueNotifier<AppPhase> _phase = ValueNotifier<AppPhase>(
     AppPhase.splash,
@@ -74,6 +83,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   final _featureMutations = <FeatureId, int>{};
   final _scheduleImportProgress = ValueNotifier<ScheduleImportProgress?>(null);
   late final _auth = SessionAuthCoordinator(
+    diagnostics: diagnostics,
     signals: (
       phase: _phase,
       error: _error,
@@ -113,7 +123,9 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   bool _disposed = false;
   bool _autoLoginEnabled = true;
 
+  @override
   bool get isDisposed => _disposed;
+  @override
   int get accountGeneration => _accountGeneration;
   Map<FeatureId, int> get featureMutations =>
       Map.unmodifiable(_featureMutations);
@@ -124,6 +136,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
 
   String? get localAccountId => _activeScope?.account.id;
   String? get localAccountUsername => _activeScope?.account.username;
+  @override
   BridgeSessionClient? get activeClient =>
       _activeScope?.client ?? _unauthenticatedClient;
 
@@ -145,7 +158,17 @@ final class AppSession with AppSessionWrites, AppSessionReads {
       LocalAccountState? state;
       try {
         state = await accounts.read();
-      } on Object {
+      } on Object catch (error, stack) {
+        if (!_disposed) {
+          diagnostics.record(
+            operation: DiagnosticOperation.initialization,
+            error: UbaaErrorMapper.fromObject(error),
+            cause: error,
+            stackTrace: stack,
+            initializationStage:
+                DiagnosticInitializationStage.localAccountRestore,
+          );
+        }
         state = null;
       }
       if (_disposed) return;
@@ -209,7 +232,16 @@ final class AppSession with AppSessionWrites, AppSessionReads {
         sharedSnapshot: sharedSnapshot,
       );
       return true;
-    } on Object {
+    } on Object catch (error, stack) {
+      if (!_disposed) {
+        diagnostics.record(
+          operation: DiagnosticOperation.initialization,
+          error: UbaaErrorMapper.fromObject(error),
+          cause: error,
+          stackTrace: stack,
+          initializationStage: DiagnosticInitializationStage.sessionState,
+        );
+      }
       // 安全存储锁定、密钥失效或库损坏时安全退回登录态，不崩溃。
       return false;
     } finally {
@@ -232,6 +264,10 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     }
     await _disposeUnauthenticatedClient();
     final gen = ++_accountGeneration;
+    diagnostics.bindAccount(
+      account.id,
+      persistent: _localAccountStore != null && account.id != account.username,
+    );
     _store.attachClient(client, accountId: account.id);
     _store.seedFromBootstrap(snapshot);
     final mergedUser = _mergeUserSummary(
@@ -284,11 +320,19 @@ final class AppSession with AppSessionWrites, AppSessionReads {
       if (_disposed || scope.isDisposed || gen != _accountGeneration) return;
       _store.setAccountScope(value);
       _accountScope.value = value;
-    } on Object {
-      // 账户范围获取失败时保留现有状态。
+    } on Object catch (error, stack) {
+      if (!_disposed && gen == _accountGeneration) {
+        diagnostics.capture(
+          DiagnosticOperation.accountScope,
+          error,
+          stack,
+          background: true,
+        );
+      }
     }
   }
 
+  @override
   void reportSchoolError(UiError issue) {
     if (!_disposed && issue.code == UbaaErrorCode.updateRequired)
       _error.value = issue;
@@ -379,6 +423,8 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     _accountGeneration++;
     final scope = _activeScope;
     _activeScope = null;
+    diagnostics.bindAccount(null);
+    _auth.recoveryOrigin = null;
 
     try {
       _appService?.clearAccount();
@@ -449,9 +495,22 @@ final class AppSession with AppSessionWrites, AppSessionReads {
       case RequestL0bCredentialEvent():
         await _handleL0bCredentialRequest(scope, event.requestId);
       case AuthNeedsInteractionEvent():
+        _auth.recoveryOrigin = diagnostics
+            .capture(
+              DiagnosticOperation.reauthentication,
+              BackendException(switch (event.reason) {
+                'l0b_timeout' => UbaaErrorCode.timeout,
+                'l0b_invalid_credentials' => UbaaErrorCode.invalidCredentials,
+                _ => UbaaErrorCode.authenticationRequired,
+              }),
+              StackTrace.current,
+              background: true,
+            )
+            .issueId;
         _needsInteraction.value = formatAuthInteractionReason(event.reason);
       case SessionChangedEvent():
         if (event.authenticated) {
+          _auth.recoveryOrigin = null;
           _needsInteraction.value = null;
         }
       case AccountInvalidatedEvent():
@@ -486,6 +545,8 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     cancelLoginCaptcha();
     _accountGeneration++;
     _activeScope = null;
+    diagnostics.bindAccount(null);
+    _auth.recoveryOrigin = null;
     _appService?.clearAccount();
     await scope.dispose(disposeClient: true);
     _user.value = null;
@@ -530,7 +591,12 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   Future<void> resetNetworkRouting() async {
     final client = activeClient;
     if (_disposed || client == null) return;
-    await client.resetNetworkRouting();
+    try {
+      await client.resetNetworkRouting();
+    } on Object catch (error, stack) {
+      if (_disposed || !identical(activeClient, client)) return;
+      throw diagnostics.capture(DiagnosticOperation.routeChange, error, stack);
+    }
     if (_activeScope != null && !_activeScope!.isDisposed) {
       await _store.revalidateStaleVisible();
     }
@@ -553,6 +619,11 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     final scope = _activeScope;
     final client = _requireActiveClient();
     return prepareSigninScanWithRecovery(
+      diagnostics: diagnostics,
+      isCurrent: () =>
+          !_disposed &&
+          identical(_activeScope, scope) &&
+          scope?.isDisposed == false,
       client: client,
       vault: _credentialVault,
       expectedUsername: scope?.account.username ?? '',
@@ -596,17 +667,43 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     return client.exportRawDiagnostics();
   }
 
+  Future<T> _cacheCall<T>(
+    BridgeSessionClient client,
+    Future<T> Function() call,
+  ) async {
+    final watch = Stopwatch()..start();
+    try {
+      return await call();
+    } on Object catch (error, stack) {
+      if (_disposed || !identical(client, activeClient)) rethrow;
+      throw diagnostics.capture(
+        DiagnosticOperation.cache,
+        error,
+        stack,
+        elapsed: watch.elapsed,
+      );
+    }
+  }
+
   Future<CacheUsageSummary> cacheUsage() {
     final client = activeClient;
     if (_disposed || client == null) {
       return Future<CacheUsageSummary>.value(emptyCacheUsageSummary);
     }
-    return client.cacheUsage();
+    return _cacheCall(client, client.cacheUsage);
   }
 
   Future<CacheClearOutcome> clearBusinessCache() async {
     final client = _requireActiveClient();
-    final outcome = await client.clearBusinessCache();
+    final outcome = await _cacheCall(client, client.clearBusinessCache);
+    if (_disposed || !identical(client, activeClient)) return outcome;
+    if (outcome.maintenanceError case final failure?) {
+      diagnostics.capture(
+        DiagnosticOperation.cache,
+        failure,
+        StackTrace.current,
+      );
+    }
     _store.clearBusinessSlots();
     return outcome;
   }
@@ -628,6 +725,8 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   Future<void> _teardownActiveScope() async {
     final scope = _activeScope;
     _activeScope = null;
+    diagnostics.bindAccount(null);
+    _auth.recoveryOrigin = null;
     _featureMutations.clear();
     _auth.invalidateAttempt(clearPending: false);
     if (!_disposed) clearScheduleImportProgress();

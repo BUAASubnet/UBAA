@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../controller/error_mapper.dart';
 import 'bhpan/projection.dart';
 import 'bridge_adapter.dart';
 import 'bridge_exceptions.dart';
@@ -383,11 +384,7 @@ final class LiveSigninScanHandle implements SigninScanHandle {
         preparation: _prep,
         qrContent: qrContent,
       );
-      return ActionResult(
-        operation: WriteOperation.signinCommitScan,
-        success: res.success,
-        message: res.message,
-      );
+      return mapSigninScanResult(res);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -396,6 +393,14 @@ final class LiveSigninScanHandle implements SigninScanHandle {
   @override
   void cancel() => _prep.cancel();
 }
+
+ActionResult mapSigninScanResult(BridgeSigninActionResult result) =>
+    ActionResult(
+      operation: WriteOperation.signinCommitScan,
+      success: result.success,
+      message: result.message,
+      resolvedRoute: bridgeToConnectionMode(result.resolvedRoute),
+    );
 
 Future<ActionResult> executeLiveWrite(
   WriteOperation op,
@@ -483,11 +488,5 @@ ActionResult mapBhpanReceiptResult(BridgeBhpanReceipt receipt) => ActionResult(
 
 List<UiError?> mapCloudPrintErrors(List<BridgeError?> raw) => [
   for (final err in raw)
-    err == null
-        ? null
-        : UiError(
-            code: bridgeTypedErrorCode(err.code),
-            title: '云打印操作失败',
-            message: err.message,
-          ),
+    err == null ? null : UbaaErrorMapper.fromException(bridgeMapError(err)),
 ];

@@ -6,6 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../bridge/bridge_adapter.dart';
 import '../controller/error_mapper.dart';
 import 'resource_keys.dart';
+import 'resource_diagnostics.dart';
 
 /// 单个资源槽位：持有正交 [SlotState<T>]、引用计数与单飞/取消栅栏。
 final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
@@ -15,6 +16,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     this.onListenerCountChanged,
   }) : super(SlotState<T>.initial());
 
+  SlotFailure? onFailure;
   final Duration staleTime;
   final ResourceBacking backing;
   final void Function(int count)? onListenerCountChanged;
@@ -139,6 +141,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
       fetcher: fetcher,
       cancellation: cancellation,
       generation: generation,
+      background: !userInitiated,
       now: now,
     );
     _inFlight = future;
@@ -149,8 +152,10 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     required Future<T?> Function(RequestCancellation? cancellation) fetcher,
     required RequestCancellation cancellation,
     required int generation,
+    required bool background,
     required DateTime Function() now,
   }) async {
+    final watch = Stopwatch()..start();
     try {
       final result = await fetcher(cancellation);
       if (_disposed || generation != _generation || cancellation.isCancelled) {
@@ -158,7 +163,12 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
       }
       if (result != null) {
         value = SlotState<T>(
-          data: result,
+          data: diagnosePartial<T>(
+            result,
+            onFailure,
+            watch.elapsed,
+            background,
+          ),
           activity: SyncActivity.idle,
           updatedAt: result is FeatureResult
               ? result.evidence?.fetchedAt ?? now()
@@ -172,13 +182,15 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
           stale: false,
         );
       }
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
       if (_disposed || generation != _generation || cancellation.isCancelled) {
         return;
       }
       value = value.copyWith(
         activity: SyncActivity.idle,
-        issue: UbaaErrorMapper.fromObject(error),
+        issue:
+            onFailure?.call(error, stack, watch.elapsed, background) ??
+            UbaaErrorMapper.fromObject(error),
         stale: value.hasData,
       );
     } finally {
@@ -191,7 +203,12 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   }
 
   void recordFailure(UiError issue) {
-    if (!_disposed) value = value.copyWith(issue: issue, stale: true);
+    if (!_disposed) {
+      value = value.copyWith(
+        issue: onFailure?.call(issue, StackTrace.current, null, true) ?? issue,
+        stale: true,
+      );
+    }
   }
 
   void cancelInFlight() {

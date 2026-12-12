@@ -50,6 +50,23 @@ class BackendException implements Exception {
     diagnostic: error.diagnostic,
   );
 
+  BackendException withIssueId(String? id) => BackendException(
+    code,
+    detail: detail,
+    libraryLoanRejectionReason: libraryLoanRejectionReason,
+    kind: kind,
+    retryable: retryable,
+    resolvedRoute: resolvedRoute,
+    issueId: id,
+    authStage: authStage,
+    authReason: authReason,
+    diagnostic: diagnostic,
+    accountMismatch: accountMismatch,
+    clientDisposed: clientDisposed,
+    captchaRequired: captchaRequired,
+    cacheFailure: cacheFailure,
+  );
+
   final UbaaErrorCode code;
   final String? detail;
 
