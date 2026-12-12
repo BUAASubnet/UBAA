@@ -14,10 +14,12 @@ final class SpocClassroomAccess {
     required this.courses,
     required this.openExternal,
     this.playback,
+    this.study,
     this.exportSlides,
   });
 
   final ClassroomService service;
+  final RecordingStudyService? study;
   final Future<SpocRead<List<SpocCourse>>> Function() courses;
   final Future<void> Function(Uri url) openExternal;
   final ClassroomPlayerCapability? playback;

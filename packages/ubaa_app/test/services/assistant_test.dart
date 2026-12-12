@@ -116,6 +116,17 @@ class _Memories implements BridgeAiMemories {
 }
 
 class _Turn implements BridgeAiTurn {
+  BridgeRecordingRequest? recording;
+  final response = Completer<BridgeRecordingReply>();
+  @override
+  Future<BridgeRecordingReply> askRecording({
+    required BridgeRecordingRequest request,
+  }) {
+    recording = request;
+    started.complete();
+    return response.future;
+  }
+
   BridgeAiRecall? recall;
   FutureOr<int> Function(BridgeAiMemoryRequest)? decide;
   @override
@@ -253,6 +264,76 @@ void main() {
     expect(requests, 0);
   });
 
+  const question = RecordingStudyRequest(
+    courseId: 'c',
+    subId: 's',
+    resourceGuid: 'g',
+    task: RecordingStudyTask.question,
+    prompt: '什么是矩阵？',
+    transcript: ClassroomTranscript(
+      segments: [
+        ClassroomTranscriptSegment(beginMs: 10, endMs: 2000, text: '矩阵'),
+      ],
+    ),
+  );
+  test('课堂问答使用已确认的模型，保留引用时间精度但不落库', () async {
+    final result = service
+        .askRecording(question, expectedProfile: selected)
+        .single;
+    await turn.started.future;
+    expect(turn.recording!.resourceGuid, 'g');
+    expect(turn.recording!.task, BridgeRecordingTask.question);
+    turn.response.complete(
+      BridgeRecordingReply(
+        answer: '示例 [1]',
+        citations: [
+          BridgeRecordingCitation(
+            number: BigInt.one,
+            source: '逐字稿',
+            beginMs: BigInt.from(4012),
+            excerpt: '示例',
+          ),
+        ],
+      ),
+    );
+    final reply = await result;
+    expect(reply.citations.single.beginMs, 4012);
+    expect(reply.answer, '示例 [1]');
+    expect(history.opened, isFalse);
+    expect(turn.released, isTrue);
+  });
+  test('回放问答不打开历史，换号后丢弃晚到的模型回复', () async {
+    final result = service
+        .askRecording(question, expectedProfile: selected)
+        .single;
+    await turn.started.future;
+    expect(
+      turn.recording!.transcript!.segments.single.beginMs,
+      BigInt.from(10),
+    );
+    expect(history.opened, isFalse);
+    await switchOwner();
+    turn.response.complete(
+      const BridgeRecordingReply(answer: '晚到', citations: []),
+    );
+    await expectLater(result, throwsA(isA<AiException>()));
+    expect(turn.released, isTrue);
+  });
+  test('课堂接收方变更不能借用旧授权，退出问答立即取消当前请求', () async {
+    await expectLater(
+      service.askRecording(question, expectedProfile: profile).single,
+      throwsA(isA<AiException>()),
+    );
+    expect(requests, 0);
+    final sub = service
+        .askRecording(question, expectedProfile: selected)
+        .listen((_) => fail('不应交付'));
+    await turn.started.future;
+    await sub.cancel();
+    expect(turn.cancelled, isTrue);
+    turn.response.complete(const BridgeRecordingReply(citations: []));
+  });
+
   test('普通对话只绑定本轮核准的记忆主题，卡片不进入回答，账号改变后拒绝确认', () async {
     var decisions = 0;
     final cards = <AiToolCard>[];
@@ -348,6 +429,38 @@ void main() {
     expect(turn.decide, isNull);
     await turn.replies.close();
     await result;
+  });
+  test('展示后同一服务切到全部权限，不得按新权限发起日程操作', () async {
+    await AiProfileStore(
+      accounts.materials,
+      (await accounts.read())!.account!.id,
+    ).save(
+      AiProfile(
+        id: selected.id,
+        name: selected.name,
+        baseUrl: selected.baseUrl,
+        model: selected.model,
+        apiKey: 'fixture',
+        fullAccess: true,
+      ),
+    );
+    await expectLater(
+      service.chat(
+        '取消刚才',
+        expectedProfile: selected,
+        tools: AiTurnTools(
+          onCard: (_) {},
+          agenda: AiAgendaTurn(
+            session: Object(),
+            number: 1,
+            confirm: (_, _) async => true,
+            onReceipt: (_, _) {},
+          ),
+        ),
+      ),
+      emitsError(isA<AiException>()),
+    );
+    expect(requests, 0);
   });
   test('无模型时打开记忆并清零临时密钥，不影响普通历史', () async {
     await service.delete(selected.id);

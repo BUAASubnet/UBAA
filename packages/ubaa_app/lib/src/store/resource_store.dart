@@ -472,6 +472,13 @@ final class ResourceStore with CoreResourceSlots {
   }
 
   /// 仅用当前客户端本地槽位与离线日程重算 `homeTodos`，零网络请求。
+  /// 日程页和助手共用同一条本地刷新路径，不额外请求学校数据。
+  void notifyAgendaChanged() {
+    if (_disposed) return;
+    unawaited(recomputeHomeTodosLocal());
+    onExternalAgendaChanged?.call();
+  }
+
   Future<void> recomputeHomeTodosLocal() => _homeTodos.recomputeLocal();
 
   /// 写操作完成后按资源域就地重刷活跃的动态槽位，并将保活中或由页面流控接管的槽位标脏。

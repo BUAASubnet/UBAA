@@ -1,0 +1,50 @@
+import '../../assistant.dart';
+import 'models.dart';
+
+enum RecordingStudyTask { question, review, weakness }
+
+/// 仅供播放页按教师路构造，内容与标识一起交给本机检索，不包含播放地址。
+final class RecordingStudyRequest {
+  const RecordingStudyRequest({
+    required this.courseId,
+    required this.subId,
+    required this.resourceGuid,
+    required this.task,
+    required this.prompt,
+    this.transcript,
+    this.summary,
+  });
+  final String courseId, subId, resourceGuid, prompt;
+  final RecordingStudyTask task;
+  final ClassroomTranscript? transcript;
+  final ClassroomSummary? summary;
+}
+
+typedef RecordingCitation = ({
+  int number,
+  String source,
+  int? beginMs,
+  String excerpt,
+  String? answer,
+});
+
+final class RecordingStudyReply {
+  const RecordingStudyReply({
+    this.answer,
+    this.coverage,
+    required this.citations,
+  });
+  final String? answer, coverage;
+  final List<RecordingCitation> citations;
+}
+
+abstract interface class RecordingStudyService {
+  Future<List<AiModelProfile>> profiles();
+  Stream<void> get recordingInvalidated;
+
+  /// 每轮只交付一次核对过引用的结果。取消订阅即停止生成。
+  Stream<RecordingStudyReply> askRecording(
+    RecordingStudyRequest request, {
+    required AiModelProfile expectedProfile,
+  });
+}

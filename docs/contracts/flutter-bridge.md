@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v115）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 115`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 115`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v116）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 116`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 116`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -45,9 +45,21 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 模型配置和 API 密钥按账号保存在系统安全存储中。新服务使用随机 ID，更换地址须使用新 ID 和新密钥，操作权限恢复为逐条确认。删除、改地址或切换服务都不删除历史。退出并清除本机数据时删除当前账号的配置、密钥、含个人记忆的历史库及附属文件。
 
-`AiProfileStore.loadBound()` 在同一次安全存储操作中读取配置并为本轮签发共享账号绑定。`BridgeAiTurn.open` 必须接收 `BridgeSharedAccount`，创建时将固定代次交给 Rust。请求发起、回答片段交付和最终写入前均核对该代次。其他进程退出或切换账号后，旧任务不能改绑新账号。对话和通知提取都传入界面展示的 `expectedProfile`。App 在读取密钥时核对当前服务的 ID、名称、地址和模型，不一致时终止操作。`chat` 通过同一条 `BridgeAiChunk` 流返回可见文本增量、本机卡片和失败终态。`draft` 只用通知原文和当前北京时间提取 `BridgeAgendaContent`，不读取对话或写入日程。`cancel` 可在模型返回首段前中断请求。宿主在退出账号或切换模型服务时取消旧任务，完成后释放句柄。
+`AiProfileStore.loadBound()` 在同一次安全存储操作中读取配置并为本轮签发共享账号绑定。`BridgeAiTurn.open` 必须接收 `BridgeSharedAccount`，创建时将固定代次交给 Rust。请求发起、回答片段交付和最终写入前均核对该代次。其他进程退出或切换账号后，旧任务不能改绑新账号。对话和通知提取都传入界面展示的 `expectedProfile`。App 在读取密钥时核对当前服务的 ID、名称、地址、模型和操作权限，不一致时终止操作。`chat` 通过同一条 `BridgeAiChunk` 流返回可见文本增量、本机卡片和失败终态。`draft` 只用通知原文和当前北京时间提取 `BridgeAgendaContent`，不读取对话或写入日程。`cancel` 可在模型返回首段前中断请求。宿主在退出账号或切换模型服务时取消旧任务，完成后释放句柄。
 
 模型服务与学校会话使用独立客户端。模型服务错误只返回稳定的 `BridgeAiFailure` 分类。宿主不向日志、统计或界面传递原始服务错误、密钥和认证头。
+
+### 日程操作和复习计划
+
+普通和临时对话都先调用 `BridgeAiTurn.handleAgenda`。每个打开的对话复用一个 `BridgeAiConversation`，并按用户输入递增编号。只有返回空值时才进入模型聊天。通知正文只用于生成单项草稿，必须核对。直接指令须能确定时间和事项，含确认条件或目标不明确时返回 `agendaClarify`，由用户补充。模型没有写入工具。
+
+`BridgeAiAgendaRequest` 通过宿主读取事项、查找本机候选、请求确认或调用 `AgendaService`。App 核对账号代次、服务和权限，排队结束后在交付写入前再次检查。`BridgeAiAgendaReceipt` 区分已执行、拒绝、失败和结果未知。已交付的写入不重试，`historyUnsaved` 不改变操作结果。日程变更通知首页和日程刷新，云盘同步沿用原服务。
+
+允许本轮校园查询后，`suggest_study_plan` 用课表、考试和个人日程计算空档，支持每天早晚偏好及下次考试前的限制。`BridgeAiCard.studyId` 只供当前对话最新可选卡片使用。`BridgeAiStudySelection` 只传卡片标识和用户选中的编号，不接受模型提供的目标或时段。选择时和每次确认后都在本机复核原时段。按原顺序逐项写入，拒绝或失败就停止，并保留已经完成的结果。仅单项创建成功后可用“刚才”继续改期或删除，不能从历史文本恢复操作授权。
+
+### 课堂问答
+
+回放页通过 `RecordingStudyService` 调用 `BridgeAiTurn.askRecording`。`BridgeRecordingRequest` 限定当前账号和教师路回放，使用已加载的逐字稿、章节、问答和摘要。每次请求单独建立内存索引，模型只能检索本节片段一次。问题、复习主题或用户自述的疑点和命中片段可发送给服务，不提供播放地址和回放标识。`BridgeRecordingReply` 只返回引用编号通过核对的回答和本机证据。跳转位置取自资料的毫秒时间戳，不解析模型文本。课堂问答不加载普通对话、个人记忆或日程工具。
 
 ### 只读校园查询
 

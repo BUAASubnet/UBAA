@@ -6,13 +6,16 @@
 import '../frb_generated.dart';
 import 'agenda.dart';
 import 'agenda/models.dart';
+import 'ai/actions.dart';
 import 'ai/campus.dart';
 import 'ai/cards.dart';
 import 'ai/history.dart';
 import 'ai/memory.dart';
+import 'ai/recording.dart';
 import 'client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read.dart';
+import 'read/spoc_classroom.dart';
 import 'shared_account.dart';
 
 // These functions are ignored because they are not marked as `pub`: `while_active`
@@ -20,6 +23,13 @@ import 'shared_account.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiTurn>>
 abstract class BridgeAiTurn implements RustOpaqueInterface {
+  /// 只交付核对引用后的最终回答。取消时丢弃模型流和本轮内存索引。
+  /// # Errors
+  /// 账号、接收方、课堂资料或服务不可用。
+  Future<BridgeRecordingReply> askRecording({
+    required BridgeRecordingRequest request,
+  });
+
   /// # Errors
   /// 账号失效、日程与缓存不属于同一个账号或本轮已取消。
   Future<void> bindCampus({
@@ -51,6 +61,15 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   Future<BridgeAgendaContent> draft({
     required String notice,
     required BridgeAgendaTime now,
+  });
+
+  /// 仅无日程指令时返回空，交回普通聊天。宿主不得根据错误或取消重发。
+  /// # Errors
+  /// 用户意图不完整、账号失效、消息已消费或提取失败。
+  Future<BridgeAiAgendaReceipt?> handleAgenda({
+    required BridgeAiConversation conversation,
+    required BridgeAiAgendaInput input,
+    required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host,
   });
 
   /// 创建时绑定已核实的共享账号代次，后续请求不能更换身份。
@@ -112,6 +131,9 @@ enum BridgeAiFailure {
   unavailable,
   invalidResponse,
   incompleteAgenda,
+  agendaClarify,
+  agendaNotPending,
+  agendaHistory,
   cancelled,
   history,
 }

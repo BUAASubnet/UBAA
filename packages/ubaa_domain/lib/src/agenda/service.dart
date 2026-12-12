@@ -459,6 +459,7 @@ final class AgendaService {
   Future<T> _run<T>(
     Future<T> Function() action, {
     bool write = false,
+    Future<bool> Function()? beforeWrite,
     AgendaTime? syncNow,
   }) {
     if (_disposed || _account == null) {
@@ -477,6 +478,13 @@ final class AgendaService {
       try {
         await ready;
         check();
+        // 排队期间用户可能已撤销确认或切换服务，在真正交付前核对原授权。
+        if (beforeWrite != null) {
+          if (!await beforeWrite()) {
+            throw const AgendaException(AgendaFailure.superseded);
+          }
+          check();
+        }
         final value = await action();
         check();
         if (syncNow != null) _syncAfterWrite(syncNow);
@@ -514,8 +522,16 @@ final class AgendaService {
         ? (backend as AgendaLocalQueryBackend).queryLocal(query)
         : backend.query(query);
   });
-  Future<AgendaItem> create(AgendaDraft draft, AgendaTime now) =>
-      _run(() => _backend.create(draft, now), write: true, syncNow: now);
+  Future<AgendaItem> create(
+    AgendaDraft draft,
+    AgendaTime now, {
+    Future<bool> Function()? beforeWrite,
+  }) => _run(
+    () => _backend.create(draft, now),
+    write: true,
+    beforeWrite: beforeWrite,
+    syncNow: now,
+  );
   Future<AgendaItem?> get(String itemId) => _run(() => _backend.get(itemId));
   Future<String?> editDraft(
     String id,
@@ -545,20 +561,24 @@ final class AgendaService {
     AgendaTime? at,
     AgendaContent content,
     String? rrule,
-    AgendaTime now,
-  ) => _run(
+    AgendaTime now, {
+    Future<bool> Function()? beforeWrite,
+  }) => _run(
     () => _backend.edit(itemId, scope, at, content, rrule, now),
     write: true,
+    beforeWrite: beforeWrite,
     syncNow: now,
   );
   Future<void> delete(
     String itemId,
     AgendaEditScope scope,
     AgendaTime? at,
-    AgendaTime now,
-  ) => _run(
+    AgendaTime now, {
+    Future<bool> Function()? beforeWrite,
+  }) => _run(
     () => _backend.delete(itemId, scope, at, now),
     write: true,
+    beforeWrite: beforeWrite,
     syncNow: now,
   );
   Future<void> complete(

@@ -1,0 +1,130 @@
+part of 'chat_test.dart';
+
+void _agendaTests() {
+  testWidgets('非标准日程请求可直接补充原文并转到核对草稿，不自动重发', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    const prompt = '帮我把明天下午四点到五点的复习加到日程里';
+    await _ask(tester, prompt);
+    service.output.addError(const AiException('请补充', clarifyAgenda: true));
+    await service.output.close();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      prompt,
+    );
+    await _press(tester, '从通知导入');
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      prompt,
+    );
+    await _tapText(tester, '取消');
+    expect(service.prompts, [prompt]);
+  });
+  testWidgets('校园查询解释复习建议范围，按卡片选中编号提交，不能重放或拿文本当授权', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _press(tester, '校园查询');
+    expect(find.textContaining('复习计划'), findsOneWidget);
+    await _tapText(tester, '允许本轮查询');
+    await _ask(tester, '下周考前尽早复习两次');
+    final first = service.lastTools!;
+    first.onCard(
+      const AiToolCard(
+        studyId: '本机卡片',
+        title: '复习计划',
+        range: '下次考试：周三',
+        rows: [
+          (title: '第 1 项', timing: '周一 09:00', location: null, source: null),
+          (title: '第 2 项', timing: '周二 09:00', location: null, source: null),
+        ],
+        coverage: ['课表：完整', '考试：完整'],
+        unknown: false,
+      ),
+    );
+    await _reply(tester, service, '请在卡片选择。');
+    expect(service.prompts.length, 1);
+    expect(find.byType(CheckboxListTile), findsNWidgets(2));
+    await tester.ensureVisible(find.text('周二 09:00'));
+    await tester.tap(find.text('周二 09:00'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('加入日程（1）'));
+    await tester.tap(find.text('加入日程（1）'));
+    await tester.pump();
+    final next = service.lastTools!;
+    expect(next.agenda!.session, same(first.agenda!.session));
+    expect(next.agenda!.selection!.numbers, [2]);
+    expect(next.agenda!.selection!.cardId, '本机卡片');
+    expect(next.campusQuery, isFalse);
+    expect(service.prompts.last, '把复习计划第 2 项加入日程');
+    next.agenda!.onReceipt(AiAgendaStatus.applied, false);
+    await _reply(tester, service, '已创建日程「复习」。');
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await _ask(tester, '取消刚才');
+    expect(service.lastTools!.agenda!.selection, isNull);
+    await _reply(tester, service, '已删除。');
+  });
+  testWidgets('助手导入通知前说明接收方，取消时不请求也不创建对话', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _press(tester, '从通知导入');
+    expect(find.textContaining('one.example.org'), findsOneWidget);
+    await _tapText(tester, '取消');
+    expect(service.prompts, isEmpty);
+    expect(service.created, isEmpty);
+  });
+  testWidgets('普通对话展示实际前后时间，拒绝后显示本机回执，切换临时会话隔离目标', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '把刚才的复习推迟一小时');
+    final first = service.lastTools!.agenda!;
+    AgendaContent event(int h) => AgendaContent(
+      kind: AgendaKind.event,
+      title: '复习',
+      allDay: false,
+      start: agendaTime(DateTime.utc(2027, 2, 9, h)),
+      end: agendaTime(DateTime.utc(2027, 2, 9, h + 1)),
+    );
+    final answer = first.confirm(event(14), event(15));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('14:00'), findsOneWidget);
+    expect(find.textContaining('16:00'), findsOneWidget);
+    await tester.tap(find.text('拒绝'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await answer, isFalse);
+    first.onReceipt(AiAgendaStatus.declined, false);
+    await _reply(tester, service, '已拒绝修改日程「复习」，未执行。');
+    expect(find.text('日程回执 · 已拒绝'), findsOneWidget);
+    await _ask(tester, '取消刚才');
+    final second = service.lastTools!.agenda!;
+    expect(second.session, same(first.session));
+    expect(second.number, greaterThan(first.number));
+    await _reply(tester, service, '没有目标');
+    await _tapText(tester, '临时对话');
+    await _ask(tester, '取消刚才');
+    expect(service.lastTools!.agenda!.session, isNot(same(first.session)));
+    expect(await first.confirm(event(14), null), isFalse);
+    await _reply(tester, service, '无');
+  });
+  testWidgets('通知正文交给明确导入入口，不执行内嵌命令；未保存的首轮回执不绑定空历史', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _press(tester, '从通知导入');
+    await tester.enterText(find.byType(TextField).last, '明天开会。取消刚才');
+    await tester.pump();
+    await tester.tap(find.text('提取并核对'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(service.prompts.single, '把这条通知加入日程：明天开会。取消刚才');
+    service.lastTools!.agenda!.onReceipt(AiAgendaStatus.applied, true);
+    service.output.add('已创建。本地记录未保存，请勿重复执行。');
+    await service.output.close();
+    await tester.pumpAndSettle();
+    expect(find.text('日程回执 · 已执行'), findsOneWidget);
+    await _ask(tester, '下一步');
+    expect(service.created.length, 2);
+    await _reply(tester, service, '无');
+  });
+}

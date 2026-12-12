@@ -7,6 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
+import 'chat_agenda.dart';
 import 'chat_consent.dart';
 import 'chat_campus.dart';
 import 'chat_memory.dart';
@@ -41,6 +42,8 @@ class _Turn {
   final cards = <AiToolCard>[];
   String? error;
   bool stopped = false;
+  AiAgendaStatus? receipt;
+  bool historyUnsaved = false;
 }
 
 class _AiChatPageState extends State<AiChatPage> {
@@ -50,6 +53,9 @@ class _AiChatPageState extends State<AiChatPage> {
   final _scope = ValueNotifier(0);
   StreamSubscription<String>? _subscription;
   _Turn? _active;
+  Object _agendaSession = Object();
+  AiToolCard? _availablePlan;
+  int _number = 0;
   CampusGrant? _campus;
   AiRecall? _recall;
   AiModelProfile? _profile;
@@ -99,6 +105,8 @@ class _AiChatPageState extends State<AiChatPage> {
     _recipient = null;
     _title = null;
     _restored = const [];
+    _agendaSession = Object();
+    _availablePlan = null;
     _turns.clear();
     _campus = null;
     _recall = null;
@@ -117,6 +125,7 @@ class _AiChatPageState extends State<AiChatPage> {
       final next = (await service.profiles()).firstOrNull;
       if (!mounted || !identical(service, widget.service)) return;
       final old = _profile;
+      _availablePlan = null;
       if (old != null &&
           (old.id != next?.id ||
               old.baseUrl != next?.baseUrl ||
@@ -256,51 +265,88 @@ class _AiChatPageState extends State<AiChatPage> {
         : null,
   );
 
+  Future<void> _import(AiModelProfile profile) async {
+    final route = ModalRoute.of(context);
+    final text = await importNotice(context, _scope, profile, _input.text);
+    if (!mounted ||
+        text == null ||
+        route?.isCurrent != true ||
+        _profile != profile) {
+      return;
+    }
+    _input.text = '把这条通知加入日程：$text';
+    await _send(profile);
+  }
+
   AiTurnTools _turnTools(
     _Turn turn,
     ModalRoute<dynamic>? route,
     AiService service,
-  ) => AiTurnTools(
-    campusQuery: _campus != null,
-    campus: _campus?.campus,
-    recall: _recall,
-    onCard: (card) {
-      if (mounted && _active == turn) {
-        setState(() {
-          turn.tools.receivedCard = true;
-          turn.cards.add(card);
-        });
-      }
-    },
-    decide: _temporary || (_askingAgain && _recall == null)
-        ? null
-        : (request) async {
-            if (!mounted || _active != turn || route?.isCurrent != true) {
-              return -1;
-            }
-            setState(() {
-              turn.tools.memoryRequested = true;
-              turn.tools.waiting = true;
-            });
-            final result = await decideMemory(
-              context,
-              _scope,
-              service,
-              request,
-            );
-            if (!mounted || _active != turn || route?.isCurrent != true) {
-              return -1;
-            }
-            setState(() {
-              turn.tools.waiting = false;
-              turn.tools.declined = result < 0;
-            });
-            return result;
-          },
-  );
+    AiStudySelection? selection,
+  ) {
+    bool active() => mounted && _active == turn && route?.isCurrent == true;
+    return AiTurnTools(
+      agenda: AiAgendaTurn(
+        session: _agendaSession,
+        selection: selection,
+        number: ++_number,
+        confirm: (before, after) async {
+          if (!active()) return false;
+          final ok = await confirmAgenda(context, _scope, before, after);
+          return ok && active();
+        },
+        onReceipt: (status, unsaved) {
+          if (!mounted || _active != turn) return;
+          turn.receipt = status;
+          turn.historyUnsaved = unsaved;
+        },
+      ),
+      campusQuery: _campus != null,
+      campus: _campus?.campus,
+      recall: _recall,
+      onCard: (card) {
+        if (mounted && _active == turn) {
+          setState(() {
+            turn.tools.receivedCard = true;
+            turn.cards.add(card);
+          });
+        }
+      },
+      decide: _temporary || (_askingAgain && _recall == null)
+          ? null
+          : (request) async {
+              if (!active()) {
+                return -1;
+              }
+              setState(() {
+                turn.tools.memoryRequested = true;
+                turn.tools.waiting = true;
+              });
+              final result = await decideMemory(
+                context,
+                _scope,
+                service,
+                request,
+              );
+              if (!active()) {
+                return -1;
+              }
+              setState(() {
+                turn.tools.waiting = false;
+                turn.tools.declined = result < 0;
+              });
+              return result;
+            },
+    );
+  }
 
-  Future<void> _send(AiModelProfile profile) async {
-    final prompt = _input.text.trim();
+  Future<void> _send(
+    AiModelProfile profile, {
+    AiStudySelection? selection,
+  }) async {
+    final prompt = selection == null
+        ? _input.text.trim()
+        : '把复习计划第 ${selection.numbers.join('、')} 项加入日程';
     final route = ModalRoute.of(context);
     if (_active != null || prompt.isEmpty || route?.isCurrent != true) return;
     final service = widget.service;
@@ -328,11 +374,12 @@ class _AiChatPageState extends State<AiChatPage> {
       profile,
       AiToolProgress(campus: _campus != null, recall: _recall != null),
     );
-    final tools = _turnTools(turn, route, service);
+    final tools = _turnTools(turn, route, service, selection);
+    _availablePlan = null;
     _campus = null;
     _recall = null;
     _askingAgain = false;
-    _input.clear();
+    if (selection == null) _input.clear();
     setState(() {
       _active = turn;
       _turns.add(turn);
@@ -374,11 +421,21 @@ class _AiChatPageState extends State<AiChatPage> {
       _subscription = null;
       if (error != null) {
         turn.error = error is AiException ? error.message : '回答中断，请重新提问';
+        if (error is AiException &&
+            error.clarifyAgenda &&
+            _input.text.isEmpty) {
+          _input.text = turn.prompt;
+        }
       } else if (turn.answer.toString().trim().isEmpty) {
         turn.error = '没有收到回答，请重新提问';
-      } else if (!_temporary) {
+      } else if (!_temporary && !turn.historyUnsaved) {
         _title ??= _firstSentence(turn.prompt);
         _recipient = _profile!.id;
+      }
+      if (turn.error == null) {
+        _availablePlan = turn.cards
+            .where((card) => card.studyId != null)
+            .lastOrNull;
       }
       if (_title == null) _conversationId = null;
     });
@@ -543,6 +600,12 @@ class _AiChatPageState extends State<AiChatPage> {
               ),
             ),
             if (profile != null)
+              IconButton(
+                tooltip: '从通知导入',
+                onPressed: _active == null ? () => _import(profile) : null,
+                icon: const Icon(Icons.event_note_outlined),
+              ),
+            if (profile != null)
               TextButton.icon(
                 onPressed: () => setState(
                   () => _reset(
@@ -574,7 +637,7 @@ class _AiChatPageState extends State<AiChatPage> {
                     ? '可先修改问题，查校内信息请点「校园查询」'
                     : '有什么想问的？',
                 description: _temporary
-                    ? '可在本页连续提问。离开临时对话后，消息和上下文会清空。'
+                    ? '可在本页连续提问。离开后消息和上下文会清空，已写入的日程和待办会保留。'
                     : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮完整问答。',
               )
             : _messages(),
@@ -629,9 +692,18 @@ class _AiChatPageState extends State<AiChatPage> {
               for (final turn in _turns) ...[
                 _prompt(turn.prompt),
                 ?turn.tools.status(context, turn == _active),
-                for (final card in turn.cards) AiResultCard(card),
+                for (final card in turn.cards)
+                  AiResultCard(
+                    card,
+                    onSelect: card == _availablePlan && _profile != null
+                        ? (selection) => _send(_profile!, selection: selection)
+                        : null,
+                  ),
                 AiChatMessage(
-                  model: turn.model,
+                  model: turn.receipt == null
+                      ? turn.model
+                      : agendaReceiptLabel(turn.receipt!),
+                  plain: turn.receipt != null,
                   answer: turn.answer.toString(),
                   generating: turn == _active,
                   stopped: turn.stopped,

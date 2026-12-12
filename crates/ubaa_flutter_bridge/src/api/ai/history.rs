@@ -32,6 +32,7 @@ pub(super) enum Conversation {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiConversation {
     pub(super) inner: Conversation,
+    pub(super) agenda: tokio::sync::Mutex<Option<super::actions::Session>>,
 }
 
 impl BridgeAiConversation {
@@ -39,6 +40,7 @@ impl BridgeAiConversation {
     #[must_use]
     pub fn temporary() -> Self {
         Self {
+            agenda: tokio::sync::Mutex::new(None),
             inner: Conversation::Temporary(TemporaryConversation::default()),
         }
     }
@@ -149,6 +151,7 @@ impl BridgeAiHistory {
     #[must_use]
     pub fn conversation(&self, service: String, id: String) -> BridgeAiConversation {
         BridgeAiConversation {
+            agenda: tokio::sync::Mutex::new(None),
             inner: Conversation::Saved {
                 history: self.inner.clone(),
                 service,

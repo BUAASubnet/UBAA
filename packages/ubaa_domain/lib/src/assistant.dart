@@ -18,7 +18,8 @@ final class AiModelProfile {
 
 /// 只包含应用提供的提示，不转发模型服务的原始错误。
 final class AiException implements Exception {
-  const AiException(this.message);
+  const AiException(this.message, {this.clarifyAgenda = false});
+  final bool clarifyAgenda;
   final String message;
   @override
   String toString() => message;
@@ -141,24 +142,28 @@ final class AiToolCard {
     required this.coverage,
     required this.unknown,
     this.note,
+    this.studyId,
   });
   final String title, range;
   final List<AiCardRow> rows;
   final List<String> coverage;
   final bool unknown;
   final String? note;
+  final String? studyId;
 }
 
 final class AiTurnTools {
   const AiTurnTools({
     required this.onCard,
     this.campusQuery = false,
+    this.agenda,
     this.campus,
     this.recall,
     this.decide,
   });
   final void Function(AiToolCard) onCard;
   final bool campusQuery;
+  final AiAgendaTurn? agenda;
   final AiCampus? campus;
   final AiRecall? recall;
   final Future<int> Function(AiMemoryRequest)? decide;
@@ -181,3 +186,24 @@ final class AiMemoryRequest {
   final String topic, text;
   final List<String> choices;
 }
+
+typedef AiStudySelection = ({String cardId, List<int> numbers});
+
+/// 同一个打开的对话复用 session。每条新输入分配一次编号，重投不另取号。
+final class AiAgendaTurn {
+  const AiAgendaTurn({
+    required this.session,
+    required this.number,
+    required this.confirm,
+    required this.onReceipt,
+    this.selection,
+  });
+  final AiStudySelection? selection;
+  final Object session;
+  final int number;
+  final Future<bool> Function(AgendaContent? before, AgendaContent? after)
+  confirm;
+  final void Function(AiAgendaStatus status, bool historyUnsaved) onReceipt;
+}
+
+enum AiAgendaStatus { applied, declined, failed, unknown }

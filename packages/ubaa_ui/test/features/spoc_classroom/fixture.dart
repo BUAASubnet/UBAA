@@ -30,6 +30,7 @@ final class ClassroomFixture implements ClassroomService {
   SpocClassroomAccess access({
     Future<SpocRead<List<SpocCourse>>> Function()? courses,
     VideoPlaybackCapability? playback,
+    RecordingStudyService? study,
     Future<ClassroomSlideExportSession> Function(
       List<ClassroomSlide>, {
       void Function(ClassroomSlideExportProgress progress)? onProgress,
@@ -39,6 +40,7 @@ final class ClassroomFixture implements ClassroomService {
     service: this,
     courses: courses ?? demo.courses,
     playback: playback,
+    study: study,
     exportSlides: exportSlides,
     openExternal: (url) async => externalUrls.add(url),
   );

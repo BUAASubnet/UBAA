@@ -459,6 +459,8 @@
     "ai.dart": {
       "abstract class BridgeAiTurn implements RustOpaqueInterface": [
         "Future<BridgeAgendaContent> draft ({required String notice, required BridgeAgendaTime now})",
+        "Future<BridgeAiAgendaReceipt?> handleAgenda ({required BridgeAiConversation conversation, required BridgeAiAgendaInput input, required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host})",
+        "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
         "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
         "Future<void> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
         "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
@@ -482,8 +484,62 @@
         "unavailable",
         "invalidResponse",
         "incompleteAgenda",
+        "agendaClarify",
+        "agendaNotPending",
+        "agendaHistory",
         "cancelled",
         "history"
+      ]
+    },
+    "ai/actions.dart": {
+      "class BridgeAiAgendaInput": [
+        "const new ({required this.alias, required this.service, required this.number, required this.prompt, required this.fullAccess, this.selection})",
+        "final BigInt number",
+        "final BridgeAiStudySelection? selection",
+        "final String alias",
+        "final String prompt",
+        "final String service",
+        "final bool fullAccess"
+      ],
+      "class BridgeAiAgendaReceipt": [
+        "const new ({required this.message, required this.status, required this.historyUnsaved})",
+        "final BridgeAiAgendaStatus status",
+        "final String message",
+        "final bool historyUnsaved"
+      ],
+      "class BridgeAiAgendaReply": [
+        "const new ({this.item, required this.ids, required this.confirmed, this.appliedId, required this.unknown})",
+        "final BridgeAgendaItem? item",
+        "final List<String> ids",
+        "final String? appliedId",
+        "final bool confirmed",
+        "final bool unknown"
+      ],
+      "class BridgeAiAgendaRequest": [
+        "const new ({required this.action, this.id, this.date, this.title, this.before, this.after})",
+        "final BridgeAgendaContent? after",
+        "final BridgeAgendaContent? before",
+        "final BridgeAiAgendaAction action",
+        "final String? date",
+        "final String? id",
+        "final String? title"
+      ],
+      "class BridgeAiStudySelection": [
+        "const new ({required this.cardId, required this.numbers})",
+        "final String cardId",
+        "final Uint8List numbers"
+      ],
+      "enum BridgeAiAgendaAction": [
+        "get_",
+        "find",
+        "confirm",
+        "apply"
+      ],
+      "enum BridgeAiAgendaStatus": [
+        "applied",
+        "declined",
+        "failed",
+        "unknown"
       ]
     },
     "ai/campus.dart": {
@@ -512,12 +568,13 @@
     },
     "ai/cards.dart": {
       "class BridgeAiCard": [
-        "const new ({required this.title, required this.range, required this.sources, required this.rows, required this.unknown, this.note})",
+        "const new ({this.studyId, required this.title, required this.range, required this.sources, required this.rows, required this.unknown, this.note})",
         "final List<BridgeAiCardRow> rows",
         "final List<BridgeAiStatus> sources",
         "final String range",
         "final String title",
         "final String? note",
+        "final String? studyId",
         "final bool unknown"
       ],
       "class BridgeAiCardRow": [
@@ -619,6 +676,37 @@
         "preference",
         "goal",
         "learningExperience"
+      ]
+    },
+    "ai/recording.dart": {
+      "class BridgeRecordingCitation": [
+        "const new ({required this.number, required this.source, this.beginMs, required this.excerpt, this.answer})",
+        "final BigInt number",
+        "final BigInt? beginMs",
+        "final String excerpt",
+        "final String source",
+        "final String? answer"
+      ],
+      "class BridgeRecordingReply": [
+        "const new ({this.answer, this.coverage, required this.citations})",
+        "final List<BridgeRecordingCitation> citations",
+        "final String? answer",
+        "final String? coverage"
+      ],
+      "class BridgeRecordingRequest": [
+        "const new ({required this.courseId, required this.subId, required this.resourceGuid, this.transcript, this.summary, required this.task, required this.prompt})",
+        "final BridgeClassroomSummary? summary",
+        "final BridgeClassroomTranscript? transcript",
+        "final BridgeRecordingTask task",
+        "final String courseId",
+        "final String prompt",
+        "final String resourceGuid",
+        "final String subId"
+      ],
+      "enum BridgeRecordingTask": [
+        "question",
+        "review",
+        "weakness"
       ]
     },
     "app_service.dart": {
@@ -3373,5 +3461,5 @@
       ]
     }
   },
-  "version": 115
+  "version": 116
 }

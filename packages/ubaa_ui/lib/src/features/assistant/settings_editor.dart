@@ -13,7 +13,8 @@ class AiSettingsEditor extends StatefulWidget {
   State<AiSettingsEditor> createState() => _AiSettingsEditorState();
 }
 
-const _accessNotice = '对于你明确要求的任务，助手可自动执行写入，无需逐条确认。授权持续有效，可随时改回「逐条确认」撤销。';
+const _accessNotice =
+    '对于你明确要求的任务，助手可自动执行写入，无需逐条确认。授权持续有效，可随时改回「逐条确认」撤销。从通知导入仍需核对并确认。';
 
 enum _Action { test, save, delete }
 

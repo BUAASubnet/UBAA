@@ -30,7 +30,7 @@ pub struct CampusQuery {
     pub include_locations: bool,
 }
 
-fn date<'de, D: serde::Deserializer<'de>>(input: D) -> Result<NaiveDate, D::Error> {
+pub(super) fn date<'de, D: serde::Deserializer<'de>>(input: D) -> Result<NaiveDate, D::Error> {
     let raw = String::deserialize(input)?;
     raw.parse::<NaiveDate>()
         .ok()

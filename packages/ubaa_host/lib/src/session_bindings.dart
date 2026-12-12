@@ -759,8 +759,7 @@ final class HostSessionBindings {
 
   void notifyAgendaChanged() {
     if (_disposed) return;
-    unawaited(_store.recomputeHomeTodosLocal());
-    _refreshAgendaProjection();
+    _store.notifyAgendaChanged();
   }
 
   void _refreshAgendaProjection() {

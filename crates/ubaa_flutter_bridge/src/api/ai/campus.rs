@@ -125,7 +125,11 @@ impl BridgeAiTurn {
         .await
     }
 
-    pub(super) fn campus_tool(&self, sink: Arc<StreamSink<BridgeAiChunk>>) -> Option<Assistant> {
+    pub(super) fn campus_tool(
+        &self,
+        sink: Arc<StreamSink<BridgeAiChunk>>,
+        study: Option<super::actions::StudyReceiver>,
+    ) -> Option<Assistant> {
         let PendingCampus {
             context,
             rooms,
@@ -144,61 +148,65 @@ impl BridgeAiTurn {
                 })
                 .is_ok()
         });
-        Some(
-            self.assistant.with_classrooms(room_tool).with_campus(
-                CampusTool::new(
-                    context,
-                    move || *stop.borrow(),
-                    move |card| {
-                        sink.add(BridgeAiChunk {
-                            text: String::new(),
-                            failure: None,
-                            card: Some(card.into()),
-                        })
-                        .is_ok()
-                    },
-                )
-                .with_refresh(move |request| {
-                    let refresh = refresh.clone();
-                    async move {
-                        let scope = request.scope;
-                        let sources = request
-                            .features
-                            .iter()
-                            .filter_map(|feature| match feature {
-                                ReadonlyFeature::Schedule => Some(BridgeAiSource::Schedule),
-                                ReadonlyFeature::Exam => Some(BridgeAiSource::Exam),
-                                ReadonlyFeature::Spoc => Some(BridgeAiSource::Spoc),
-                                ReadonlyFeature::Judge => Some(BridgeAiSource::Judge),
-                                ReadonlyFeature::Portal
-                                | ReadonlyFeature::Network
-                                | ReadonlyFeature::Finance
-                                | ReadonlyFeature::Ihome
-                                | ReadonlyFeature::HealthCloud
-                                | ReadonlyFeature::Bykc
-                                | ReadonlyFeature::Cgyy
-                                | ReadonlyFeature::LibBook
-                                | ReadonlyFeature::Library
-                                | ReadonlyFeature::Ygdk
-                                | ReadonlyFeature::Signin
-                                | ReadonlyFeature::Grades
-                                | ReadonlyFeature::Classroom
-                                | ReadonlyFeature::SpocClassroom
-                                | ReadonlyFeature::Evaluation => None,
-                            })
-                            .collect();
-                        let result = refresh(BridgeAiRefresh {
-                            term: scope.term.clone(),
-                            from: scope.from.to_string(),
-                            to: scope.to.to_string(),
-                            sources,
-                        })
-                        .await;
-                        let updated = weeks(result, &scope.term);
-                        (!updated.is_empty()).then_some(updated)
-                    }
-                }),
-            ),
+        let campus = CampusTool::new(
+            context,
+            move || *stop.borrow(),
+            move |card| {
+                sink.add(BridgeAiChunk {
+                    text: String::new(),
+                    failure: None,
+                    card: Some(card.into()),
+                })
+                .is_ok()
+            },
         )
+        .with_refresh(move |request| {
+            let refresh = refresh.clone();
+            async move {
+                let scope = request.scope;
+                let sources = request
+                    .features
+                    .iter()
+                    .filter_map(|feature| match feature {
+                        ReadonlyFeature::Schedule => Some(BridgeAiSource::Schedule),
+                        ReadonlyFeature::Exam => Some(BridgeAiSource::Exam),
+                        ReadonlyFeature::Spoc => Some(BridgeAiSource::Spoc),
+                        ReadonlyFeature::Judge => Some(BridgeAiSource::Judge),
+                        ReadonlyFeature::Portal
+                        | ReadonlyFeature::Network
+                        | ReadonlyFeature::Finance
+                        | ReadonlyFeature::Ihome
+                        | ReadonlyFeature::HealthCloud
+                        | ReadonlyFeature::Bykc
+                        | ReadonlyFeature::Cgyy
+                        | ReadonlyFeature::LibBook
+                        | ReadonlyFeature::Library
+                        | ReadonlyFeature::Ygdk
+                        | ReadonlyFeature::Signin
+                        | ReadonlyFeature::Grades
+                        | ReadonlyFeature::Classroom
+                        | ReadonlyFeature::SpocClassroom
+                        | ReadonlyFeature::Evaluation => None,
+                    })
+                    .collect();
+                let result = refresh(BridgeAiRefresh {
+                    term: scope.term.clone(),
+                    from: scope.from.to_string(),
+                    to: scope.to.to_string(),
+                    sources,
+                })
+                .await;
+                let updated = weeks(result, &scope.term);
+                (!updated.is_empty()).then_some(updated)
+            }
+        });
+        let assistant = self
+            .assistant
+            .with_classrooms(room_tool)
+            .with_campus(campus.clone());
+        Some(match study {
+            Some(study) => assistant.with_study(study.tool(campus)),
+            None => assistant,
+        })
     }
 }

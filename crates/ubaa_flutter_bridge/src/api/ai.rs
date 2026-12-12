@@ -1,8 +1,10 @@
 //! 每轮模型请求固定账号代次和接收方，取消信号独立于请求。
+pub mod actions;
 pub mod campus;
 pub mod cards;
 pub mod history;
 pub mod memory;
+pub mod recording;
 use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
 use super::shared_account::BridgeSharedAccount;
 use history::{BridgeAiConversation, Conversation};
@@ -17,6 +19,9 @@ pub enum BridgeAiFailure {
     Unavailable,
     InvalidResponse,
     IncompleteAgenda,
+    AgendaClarify,
+    AgendaNotPending,
+    AgendaHistory,
     Cancelled,
     History,
 }
@@ -128,7 +133,12 @@ impl BridgeAiTurn {
         sink: crate::frb_generated::StreamSink<BridgeAiChunk>,
     ) {
         let sink = std::sync::Arc::new(sink);
-        let campus = self.campus_tool(sink.clone());
+        let agenda = conversation.agenda.try_lock().ok();
+        let study = agenda
+            .as_deref()
+            .and_then(Option::as_ref)
+            .map(|session| session.receiver(sink.clone()));
+        let campus = self.campus_tool(sink.clone(), study);
         let assistant = campus.as_ref().unwrap_or(&self.assistant);
         let receive = |text: &str| {
             sink.add(BridgeAiChunk {

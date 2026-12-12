@@ -1,0 +1,133 @@
+//! 只记用户可见的一问一答，不把日程对象、工具参数或收据编号写入上下文。
+use super::{Change, Operation, Report, Status, ToolError};
+use crate::{AiError, History, TemporaryConversation};
+use rig_core::message::Message;
+use std::path::Path;
+use ubaa_core::facade::AgendaKind;
+
+/// 与当前会话固定绑定。普通会话从已核实的账号别名打开同一历史库；临时会话复用本页内存。
+#[derive(Clone, Copy)]
+pub enum AgendaDestination<'a> {
+    Saved {
+        config_dir: &'a Path,
+        id: &'a str,
+    },
+    /// 宿主已经打开本账号的历史库时直接复用，保留首轮草稿。
+    Opened {
+        history: &'a History,
+        id: &'a str,
+    },
+    Temporary(&'a TemporaryConversation),
+}
+
+#[derive(Clone)]
+pub(super) enum Destination {
+    Saved {
+        history: History,
+        service: String,
+        id: String,
+    },
+    Temporary(TemporaryConversation),
+}
+
+#[derive(Clone)]
+pub(super) struct Recording {
+    destination: Destination,
+    revision: i64,
+    prompt: String,
+}
+
+impl Destination {
+    fn revision(&self) -> Result<i64, ToolError> {
+        match self {
+            Self::Saved {
+                history,
+                service,
+                id,
+            } => history
+                .begin(id, service)
+                .map(|(revision, _)| revision)
+                .map_err(|_| ToolError::History),
+            Self::Temporary(_) => Ok(0),
+        }
+    }
+
+    pub(super) fn begin(&self, prompt: &str) -> Result<Recording, ToolError> {
+        Ok(Recording {
+            destination: self.clone(),
+            revision: self.revision()?,
+            prompt: prompt.into(),
+        })
+    }
+}
+
+impl Recording {
+    // 提取、选目标或等待确认期间可能删除会话，或切换服务再切回。
+    pub(super) fn check(&self) -> Result<(), ToolError> {
+        if self.destination.revision()? != self.revision {
+            return Err(ToolError::History);
+        }
+        Ok(())
+    }
+
+    pub(super) fn append(&self, report: &Report) -> Result<(), AiError> {
+        match &self.destination {
+            Destination::Saved {
+                history,
+                service,
+                id,
+            } => history.append(
+                id,
+                service,
+                self.revision,
+                &self.prompt,
+                &report.message,
+                usize::from(report.operation == Operation::Create),
+            ),
+            Destination::Temporary(page) => {
+                let mut conversation =
+                    rig_memory::load(page, "assistant").map_err(|_| AiError::History)?;
+                conversation.extend([
+                    Message::user(self.prompt.as_str()),
+                    Message::assistant(report.message.as_str()),
+                ]);
+                rig_memory::save(page, "assistant", &mut conversation).map_err(|_| AiError::History)
+            }
+        }
+    }
+}
+
+impl Change {
+    pub(super) fn message(&self, status: Status) -> String {
+        let (verb, content) = match self {
+            Self::Create(content) => ("创建", content),
+            Self::Edit(_, content) => ("修改", content),
+            Self::Delete(target) => ("删除", &target.item().content),
+        };
+        let kind = match content.kind {
+            AgendaKind::Task => "待办",
+            AgendaKind::Event => "日程",
+        };
+        let action = format!("{verb}{kind}「{}」", content.title);
+        match status {
+            Status::Applied => {
+                let time = match (content.anchor(), content.end) {
+                    (Some(start), Some(end)) => format!(
+                        "（北京时间 {} 至 {}）",
+                        start.datetime.format("%Y-%m-%d %H:%M"),
+                        end.datetime.format("%Y-%m-%d %H:%M")
+                    ),
+                    (Some(due), None) => format!(
+                        "（北京时间 {} 截止）",
+                        due.datetime.format("%Y-%m-%d %H:%M")
+                    ),
+                    _ => String::new(),
+                };
+                format!("已{action}{time}。")
+            }
+            Status::Declined => format!("已拒绝{action}，未执行。"),
+            Status::Failed => format!("{action}失败。"),
+            Status::Unknown => format!("{action}结果未知，请先核对，勿重复操作。"),
+        }
+    }
+}

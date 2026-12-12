@@ -1,4 +1,5 @@
 //! 本机展示投影，不把卡片内容写回模型上下文或会话历史。
+use std::fmt::Write as _;
 use ubaa_ai::CampusCard;
 use ubaa_ai::campus::{Answer, CampusTask, Coverage, Source, When};
 
@@ -47,6 +48,7 @@ pub struct BridgeAiCardRow {
 
 #[derive(Clone, Debug)]
 pub struct BridgeAiCard {
+    pub study_id: Option<String>,
     pub title: String,
     pub range: String,
     pub sources: Vec<BridgeAiStatus>,
@@ -94,16 +96,8 @@ impl From<CampusCard> for BridgeAiCard {
             .result
             .model
             .sources
-            .into_iter()
-            .map(|s| BridgeAiStatus {
-                source: s.source.into(),
-                state: match s.state {
-                    Coverage::Complete => BridgeAiCoverage::Complete,
-                    Coverage::Partial => BridgeAiCoverage::Partial,
-                    Coverage::Missing => BridgeAiCoverage::Missing,
-                    Coverage::Stale => BridgeAiCoverage::Stale,
-                },
-            })
+            .iter()
+            .map(BridgeAiStatus::from)
             .collect();
         let answer = card.result.model.answer;
         let unknown = matches!(answer, Answer::Unknown);
@@ -149,6 +143,7 @@ impl From<CampusCard> for BridgeAiCard {
             format!("{} 至 {last}", request.from)
         };
         Self {
+            study_id: None,
             title: title.into(),
             range,
             sources,
@@ -177,6 +172,7 @@ impl From<ubaa_ai::classrooms::Answer> for BridgeAiCard {
         } = answer
         else {
             return Self {
+                study_id: None,
                 title: "空教室".into(),
                 range: String::new(),
                 sources: vec![],
@@ -202,6 +198,7 @@ impl From<ubaa_ai::classrooms::Answer> for BridgeAiCard {
             note.push_str("仅显示前五间。");
         }
         Self {
+            study_id: None,
             title: format!("{name} · 空教室"),
             range: format!("{date} · 至少 {min_minutes} 分钟"),
             sources: vec![],
@@ -220,6 +217,60 @@ impl From<ubaa_ai::classrooms::Answer> for BridgeAiCard {
                 })
                 .collect(),
             unknown: matches!(continuity, Continuity::NoMatch),
+            note: Some(note),
+        }
+    }
+}
+
+impl From<&ubaa_ai::campus::SourceStatus> for BridgeAiStatus {
+    fn from(s: &ubaa_ai::campus::SourceStatus) -> Self {
+        Self {
+            source: s.source.into(),
+            state: match s.state {
+                Coverage::Complete => BridgeAiCoverage::Complete,
+                Coverage::Partial => BridgeAiCoverage::Partial,
+                Coverage::Missing => BridgeAiCoverage::Missing,
+                Coverage::Stale => BridgeAiCoverage::Stale,
+            },
+        }
+    }
+}
+
+impl BridgeAiCard {
+    pub(super) fn study(result: &ubaa_ai::study::StudyResult, id: String) -> Self {
+        use ubaa_ai::study::StudyState;
+        let mut note = match result.state {
+            StudyState::Ready => "已避开课表、考试和个人日程。",
+            StudyState::Insufficient => "只能安排部分次数。",
+            StudyState::NoFit => "没有符合条件的空档。",
+            StudyState::Incomplete => "数据不完整，暂时无法安排。",
+            StudyState::NoExam => "所查日期内未找到下一场考试。",
+        }
+        .to_owned();
+        if let Some(n) = result.conflicts
+            && n > 0
+        {
+            let _ = write!(note, "原有安排存在 {n} 处冲突。");
+        }
+        Self {
+            study_id: (!result.options.is_empty()).then_some(id),
+            title: "复习计划".into(),
+            range: result.exam_start.as_ref().map_or_else(
+                || "北京时间".into(),
+                |s| format!("下次考试：{}（北京时间）", time(s)),
+            ),
+            sources: result.sources.iter().map(BridgeAiStatus::from).collect(),
+            rows: result
+                .options
+                .iter()
+                .map(|item| BridgeAiCardRow {
+                    title: format!("第 {} 项", item.number),
+                    location: None,
+                    timing: interval(&item.interval.start, &item.interval.end),
+                    source: None,
+                })
+                .collect(),
+            unknown: result.state == StudyState::Incomplete,
             note: Some(note),
         }
     }

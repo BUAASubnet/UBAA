@@ -155,6 +155,7 @@ String _coverage(BridgeAiCoverage value) => switch (value) {
 };
 AiToolCard projectAiCard(BridgeAiCard card) => AiToolCard(
   title: card.title,
+  studyId: card.studyId,
   range: card.range,
   coverage: [
     for (final s in card.sources) '${_source(s.source)}：${_coverage(s.state)}',

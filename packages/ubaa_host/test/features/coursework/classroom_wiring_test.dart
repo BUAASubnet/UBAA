@@ -11,6 +11,41 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/host_harness.dart';
 
 void main() {
+  testWidgets('回放问答只借用当前账号的助手，退出后旧引用失效', (tester) async {
+    await tester.runAsync(() async {
+      final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
+      await materials.probe();
+      final accounts = SecureLocalAccountStore(materials);
+      await accounts.retain('fixture-user', retainSession: true);
+      final service = _ClassroomAndFilesService();
+      final client = FakeBridgeSessionClient(
+        classroom: service,
+        spocFiles: service,
+      )..savedSession = true;
+      await tester.pumpWidget(
+        buildTestHost(
+          backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+          localAccountStore: accounts,
+        ),
+      );
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
+      );
+      final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+      final study = shell.details.assignmentAccess.classroom!.study!;
+      expect(await study.profiles(), isEmpty);
+      final revoked = study.recordingInvalidated.first;
+      client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+      );
+      await revoked;
+      await expectLater(study.profiles(), throwsA(isA<AiException>()));
+    });
+  });
+
   testWidgets('宿主使用 SPOC 课程列表的精确标识打开课堂目录', (tester) async {
     final service = _ClassroomAndFilesService();
     final client = FakeBridgeSessionClient(

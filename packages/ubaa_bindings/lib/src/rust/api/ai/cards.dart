@@ -6,10 +6,11 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `interval`, `time`, `timing`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `interval`, `study`, `time`, `timing`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 class BridgeAiCard {
+  final String? studyId;
   final String title;
   final String range;
   final List<BridgeAiStatus> sources;
@@ -18,6 +19,7 @@ class BridgeAiCard {
   final String? note;
 
   const BridgeAiCard({
+    this.studyId,
     required this.title,
     required this.range,
     required this.sources,
@@ -28,6 +30,7 @@ class BridgeAiCard {
 
   @override
   int get hashCode =>
+      studyId.hashCode ^
       title.hashCode ^
       range.hashCode ^
       sources.hashCode ^
@@ -40,6 +43,7 @@ class BridgeAiCard {
       identical(this, other) ||
       other is BridgeAiCard &&
           runtimeType == other.runtimeType &&
+          studyId == other.studyId &&
           title == other.title &&
           range == other.range &&
           sources == other.sources &&

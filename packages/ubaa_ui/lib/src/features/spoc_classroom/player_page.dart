@@ -16,6 +16,7 @@ import 'classroom_format.dart';
 import 'classroom_panels.dart';
 import 'player_controls.dart';
 import 'player_gestures.dart' show ClassroomPlayerGestures;
+import 'recording_study.dart';
 import 'slide_export_page.dart' show ClassroomSlideExportPage;
 import 'slide_strip.dart';
 
@@ -416,6 +417,34 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     unawaited(playback.setVolume(volume).catchError((_) {}));
   }
 
+  Future<void> _study(RecordingStudyService study) async {
+    final session = _session;
+    if (session == null || session.status != ClassroomStatus.replay) return;
+    final guid = _teacherSource(session)?.resourceGuid;
+    if (guid == null || guid.isEmpty) return;
+    _transcript!.ensure();
+    _summary!.ensure();
+    final position = await showModalBottomSheet<Duration>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => RecordingStudySheet(
+        service: study,
+        courseId: widget.courseId,
+        subId: widget.session.subId,
+        resourceGuid: guid,
+        title: '${widget.courseTitle} · ${_subtitle()}',
+        transcript: _transcript!,
+        summary: _summary!,
+        canSeek: () => mounted && _playback != null,
+      ),
+    );
+    if (mounted && identical(_session, session) && position != null) {
+      _seekTeacher(position);
+    }
+  }
+
   Future<void> _openExternally() async {
     final source = _source;
     if (source == null) return;
@@ -516,6 +545,14 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
           ],
         ),
         actions: [
+          if (widget.access.study case final study?
+              when _session?.status == ClassroomStatus.replay &&
+                  _transcript != null)
+            IconButton(
+              tooltip: '课堂问答',
+              onPressed: () => _study(study),
+              icon: const Icon(Icons.auto_awesome_outlined),
+            ),
           if (!_isLive && widget.access.exportSlides != null && _slides != null)
             _exportAction(_slides!, widget.access.exportSlides!),
         ],

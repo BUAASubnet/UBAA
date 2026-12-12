@@ -1,5 +1,5 @@
 //! Rig 的校园只读工具。服务端只能选择任务、日期和必要的展示字段，账号、路线与刷新权限由宿主确定。
-use std::{future::ready, sync::Arc};
+use std::{borrow::Cow, future::ready, sync::Arc};
 
 use chrono::{Timelike, Utc};
 use futures_util::future::BoxFuture;
@@ -12,14 +12,15 @@ use rig_core::{
     tool::{Tool, ToolContext, ToolErrorKind, ToolExecutionError},
 };
 use ubaa_core::facade::{
-    AgendaQuery, AgendaStore, AgendaTime, CacheError, ConnectionMode, OfflineCache,
-    ReadonlyFeature, SharedAccountGuard, Week,
+    AgendaQuery, AgendaQueryResult, AgendaStore, AgendaTime, CacheError, ConnectionMode,
+    OfflineCache, ReadonlyFeature, SharedAccountGuard, Week,
 };
 
 use crate::campus::{self, CampusQuery, CampusResult, Coverage, ModelResult};
 use crate::{AiError, ClassroomTool, History, PersonalMemories};
 
 /// 每轮从同一份已核实的账号快照取得。未打开学校缓存时仍可使用本机日程。
+#[derive(Clone)]
 pub struct CampusContext {
     pub agenda: AgendaStore,
     pub cache: Option<OfflineCache>,
@@ -85,6 +86,21 @@ fn unavailable() -> ToolExecutionError {
     ToolExecutionError::other("校园数据暂不可用")
 }
 
+// 同一次读取可投影空档、已知冲突和考试，不再打开缓存或重复请求刷新。
+pub(super) struct CampusSnapshot<'a> {
+    pub scope: AgendaQuery,
+    agenda: AgendaQueryResult,
+    pub(super) weeks: Cow<'a, [Week]>,
+    ttl: campus::CampusTtl,
+}
+
+impl CampusSnapshot<'_> {
+    pub fn project(&self, request: &CampusQuery) -> Result<CampusResult, ToolExecutionError> {
+        campus::query(request, &self.scope, &self.agenda, &self.weeks, self.ttl)
+            .map_err(|_| unavailable())
+    }
+}
+
 impl CampusTool {
     /// 构造时不读取数据。接收方关闭或本轮被取消时，丢弃工具回答。
     /// 卡片回调在账号守卫内同步投递，不应等待界面或重新获取账号锁。
@@ -115,6 +131,13 @@ impl CampusTool {
         self
     }
 
+    // 选时段时只核对原账号本机数据，不延续上一轮的刷新授权和卡片通道。
+    pub(super) fn local_recheck(&self, weeks: Vec<Week>) -> Self {
+        let mut context = (*self.context).clone();
+        context.weeks = weeks;
+        Self::new(context, || false, |_| true)
+    }
+
     pub(super) fn is_cancelled(&self) -> bool {
         (self.cancelled)()
     }
@@ -126,12 +149,12 @@ impl CampusTool {
         self.context.guard.check().map_err(|_| denied())
     }
 
-    fn read(
+    fn read<'a>(
         &self,
         request: &CampusQuery,
         features: &[ReadonlyFeature],
-        weeks: &[Week],
-    ) -> Result<(AgendaQuery, CampusResult), ToolExecutionError> {
+        weeks: Cow<'a, [Week]>,
+    ) -> Result<(CampusSnapshot<'a>, CampusResult), ToolExecutionError> {
         self.check()?;
         let ctx = &self.context;
         let now = Utc::now().with_nanosecond(0).ok_or_else(unavailable)?;
@@ -157,9 +180,14 @@ impl CampusTool {
             | CacheError::UnsupportedVersion
             | CacheError::Capacity => unavailable(),
         })?;
-        let result = campus::query(request, &scope, &agenda, weeks, ctx.ttl_seconds)
-            .map_err(|_| unavailable())?;
-        Ok((scope, result))
+        let snapshot = CampusSnapshot {
+            scope,
+            agenda,
+            weeks,
+            ttl: ctx.ttl_seconds,
+        };
+        let result = snapshot.project(request)?;
+        Ok((snapshot, result))
     }
 }
 
@@ -257,6 +285,18 @@ impl Tool for CampusTool {
         _: &mut ToolContext,
         request: CampusQuery,
     ) -> Result<ModelResult, Self::Error> {
+        let (_, result) = self.query(&request).await?;
+        let model = result.model.clone();
+        self.deliver(|| (self.receive)(CampusCard { request, result }))?;
+        Ok(model)
+    }
+}
+
+impl CampusTool {
+    pub(super) async fn query(
+        &self,
+        request: &CampusQuery,
+    ) -> Result<(CampusSnapshot<'_>, CampusResult), ToolExecutionError> {
         request
             .validate()
             .map_err(|_| ToolExecutionError::invalid_args("日期范围或自习窗口无效"))?;
@@ -277,7 +317,7 @@ impl Tool for CampusTool {
             .iter()
             .filter_map(|s| s.feature())
             .collect();
-        let (scope, mut result) = self.read(&request, &features, &ctx.weeks)?;
+        let (snapshot, result) = self.read(request, &features, Cow::Borrowed(&ctx.weeks))?;
         if let Some(refresh) = &self.refresh
             && ctx.cache.is_some()
         {
@@ -289,29 +329,32 @@ impl Tool for CampusTool {
                 .filter_map(|s| s.source.feature())
                 .filter(|f| {
                     !matches!(f, ReadonlyFeature::Schedule | ReadonlyFeature::Exam)
-                        || !scope.term.trim().is_empty()
+                        || !snapshot.scope.term.trim().is_empty()
                 })
                 .collect();
             if !missing.is_empty() {
                 self.check()?;
                 let weeks = refresh(CampusRefresh {
-                    scope,
+                    scope: snapshot.scope,
                     features: missing,
                 })
                 .await;
-                (_, result) =
-                    self.read(&request, &features, weeks.as_deref().unwrap_or(&ctx.weeks))?;
+                let weeks = weeks.map_or(Cow::Borrowed(ctx.weeks.as_slice()), Cow::Owned);
+                return self.read(request, &features, weeks);
             }
         }
-        let model = result.model.clone();
-        let delivered = ctx
+        Ok((snapshot, result))
+    }
+
+    pub(super) fn deliver(&self, receive: impl FnOnce() -> bool) -> Result<(), ToolExecutionError> {
+        let delivered = self
+            .context
             .guard
-            .with_current(|| !self.is_cancelled() && (self.receive)(CampusCard { request, result }))
+            .with_current(|| !self.is_cancelled() && receive())
             .map_err(|_| denied())?;
         if !delivered {
             return Err(cancelled());
         }
-        self.check()?;
-        Ok(model)
+        self.check()
     }
 }

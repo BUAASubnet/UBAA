@@ -297,6 +297,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
               sharedSnapshot.state.account?.id == account.id
           ? AccountAssistant(
               AiProfileStore.fromSnapshot(accounts, sharedSnapshot),
+              resources: _store,
               campus: client is LiveBridgeSessionClient
                   ? AssistantCampus(_store, client)
                   : null,

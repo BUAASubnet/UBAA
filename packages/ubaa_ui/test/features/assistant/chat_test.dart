@@ -14,6 +14,7 @@ import 'package:ubaa_ui/src/theme.dart';
 part 'history_cases.dart';
 part 'experience_cases.dart';
 part 'campus_cases.dart';
+part 'agenda_cases.dart';
 
 const _one = AiModelProfile(
   id: 'a',
@@ -173,6 +174,7 @@ Future<void> _ask(WidgetTester tester, String prompt) async {
 void main() {
   _experienceTests();
   _campusTests();
+  _agendaTests();
   _profileTests();
   _streamTests();
   _markdownTests();

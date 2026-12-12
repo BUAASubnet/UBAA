@@ -148,12 +148,31 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '普通和临时对话都可以单独允许本轮校园查询。设备按需向学校查询，向模型服务发送相关日期、时段、课程、考试或作业名称、地点、空教室和数据完整性。自建事项的标题只在本机卡片中显示。卡片不写入对话历史，但回答中复述的内容会随普通对话保存。',
+          '普通和临时对话都可以单独允许本轮校园查询。设备按需向学校查询，向模型服务发送相关日期、时段、课程、考试或作业名称、地点、空教室和数据完整性。只读查询中的自建事项标题仅在本机卡片中显示。卡片不写入对话历史，但回答中复述的内容会随普通对话保存。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
-      text: '点击“提取”时发送通知原文和当前北京时间，不附带对话历史或个人记忆。',
+      text:
+          '规划复习时，设备根据课表、考试和个人日程计算空档，模型服务可收到建议时段、已有安排的冲突数量、相关考试时间和数据完整性。只有您选择并提交的时段才会加入日程。选择和写入时不再请求模型服务。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '使用课堂问答时，设备向模型服务发送本次问题、复习主题或您自述的疑点，以及在本节资料中检索到的逐字稿、章节、问答或摘要片段和相关时间。设备不发送回放标识和播放地址。这些问答不写入助手历史，不读取或保存个人记忆。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '从通知提取或在助手中创建事项时，发送通知原文或事项正文和当前北京时间，不附带对话历史或个人记忆。改期和删除在本机处理。助手中的操作指令和回执会进入当前对话，标题、时间等信息可能随后续提问发送给模型服务。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '普通和临时对话都能修改本机日程。导入通知时须确认提取结果。离开临时对话或删除历史不会撤销已执行的操作。开启云盘同步后，相关日程变更也会同步。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -327,7 +346,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '说明助手的本机搜索、重新提问、工具能力判断和单条记忆撤销方式。',
-    '可在不退出账号的情况下单独清除本机 AI 数据。',
+    '说明普通和临时对话的保存方式、个人记忆的加密与撤销，以及更换模型服务时如何授权。',
+    '说明校园查询、复习计划、课堂问答和日程操作会向模型服务发送哪些信息。',
+    '说明本机搜索、重新提问和工具能力判断的范围，以及如何单独清除本机 AI 数据。',
   ],
 );

@@ -14,11 +14,13 @@ class AiChatMessage extends StatelessWidget {
     required this.generating,
     required this.stopped,
     this.error,
+    this.plain = false,
     super.key,
   });
   final String model, answer;
   final bool generating, stopped;
   final String? error;
+  final bool plain;
 
   Future<void> _copy(BuildContext context) async {
     try {
@@ -64,7 +66,9 @@ class AiChatMessage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          if (answer.isNotEmpty)
+          if (answer.isNotEmpty && plain)
+            Text(answer)
+          else if (answer.isNotEmpty)
             MarkdownBody(
               data: answer,
               softLineBreak: true,

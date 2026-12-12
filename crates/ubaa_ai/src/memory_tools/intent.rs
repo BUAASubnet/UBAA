@@ -40,7 +40,7 @@ impl Intent {
             return Self::Show;
         }
         if let Some(text) = request.strip_prefix("记住") {
-            return Self::statement(text.trim_start_matches([' ', '：', ':']));
+            return Self::statement(text.trim_start_matches([' ', '：', ':']), true);
         }
         // 指代必须是完整的肯定指令，不能从「以后……记住这点」中略去任意修饰语。
         let (statement, instruction) = request
@@ -49,7 +49,7 @@ impl Intent {
         if matches!(instruction, "以后记住这点" | "以后安排自习记住这点") {
             return statement
                 .or(reference)
-                .map_or(Self::Remember(None), Self::statement);
+                .map_or(Self::Remember(None), |text| Self::statement(text, false));
         }
         // 引用中的指令只能提出待确认的推断。其余未匹配的记忆指令（包括否定）不得转入推断写入。
         if request.contains("记住") {
@@ -64,15 +64,23 @@ impl Intent {
         Self::Task
     }
 
-    fn statement(text: &str) -> Self {
+    fn statement(text: &str, direct: bool) -> Self {
         let statement = sentence(text);
         if statement.contains("记住")
             || statement.contains(['，', ',', '。', '！', '!', '；', ';', '？', '?', '\n', '\r'])
         {
             return Self::Blocked;
         }
-        let personal =
-            statement.starts_with('我') && !statement.ends_with(['吗', '么']) && plain(statement);
+        // 直接说“记住不喜欢早八”时可以省略主语。指代上一句时仍须明确是本人陈述。
+        let preference = direct
+            && statement
+                .strip_prefix('不')
+                .unwrap_or(statement)
+                .strip_prefix("喜欢")
+                .is_some_and(|object| !object.trim().is_empty());
+        let personal = (statement.starts_with('我') || preference)
+            && !statement.ends_with(['吗', '么'])
+            && plain(statement);
         Self::Remember(personal.then(|| statement.to_owned()))
     }
 

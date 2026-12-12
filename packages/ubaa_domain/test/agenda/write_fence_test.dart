@@ -21,6 +21,50 @@ final _superseded = throwsA(
 Future<void> _turn() => Future<void>(() {});
 
 void main() {
+  test('助手排队期间撤销操作，在上一项写完后重新核对再决定是否交付', () async {
+    final backend = _Backend();
+    final service = AgendaService(backend);
+    addTearDown(service.dispose);
+    await service.openAccount('same');
+    final active = service.create(_draft('已交付'), _now);
+    await backend.started.future;
+    var allowed = true;
+    Future<bool> valid() async => allowed;
+    final queued = [
+      expectLater(
+        service.create(_draft('取消创建'), _now, beforeWrite: valid),
+        _superseded,
+      ),
+      expectLater(
+        service.edit(
+          'id',
+          AgendaEditScope.all,
+          null,
+          _draft('取消编辑').content,
+          null,
+          _now,
+          beforeWrite: valid,
+        ),
+        _superseded,
+      ),
+      expectLater(
+        service.delete(
+          'id',
+          AgendaEditScope.all,
+          null,
+          _now,
+          beforeWrite: valid,
+        ),
+        _superseded,
+      ),
+    ];
+    allowed = false;
+    backend.release.complete();
+    await active;
+    await Future.wait(queued);
+    expect(backend.invocations, ['create']);
+    expect(backend.rows['same'], ['已交付']);
+  });
   for (final target in ['same', 'other', 'dispose']) {
     test('关闭等待已交付写入，$target 不能越过旧写入', () async {
       final backend = _Backend();

@@ -2,6 +2,7 @@ mod assistant;
 mod combined;
 mod fixture;
 mod streaming;
+mod study;
 
 use crate::CampusTool;
 use crate::campus::{Answer, CampusQuery, CampusTask, Coverage};

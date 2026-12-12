@@ -425,9 +425,11 @@ final class HostFeatureAccess {
 
   AssignmentDetailAccess get assignmentAccess {
     final client = _session.activeClient;
+    final assistant = _session.assistant;
     final currentInputs = _inputs();
     final key = (
       client,
+      assistant,
       currentInputs.bhpanFilePicker,
       currentInputs.bhpanFileSaver,
       currentInputs.media.videoPlayback,
@@ -461,6 +463,9 @@ final class HostFeatureAccess {
             ? null
             : SpocClassroomAccess(
                 service: classroom,
+                study: assistant is RecordingStudyService
+                    ? assistant as RecordingStudyService
+                    : null,
                 courses: spocFiles.courses,
                 openExternal: (uri) async {
                   final opener = currentInputs.urlOpener;

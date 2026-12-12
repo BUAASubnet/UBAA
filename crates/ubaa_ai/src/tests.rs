@@ -1,7 +1,9 @@
+mod agenda_tools;
 mod campus;
 mod classrooms;
 mod memory_tools;
 mod tools;
+mod transcript;
 
 use super::*;
 use rig_http::test_utils::{MockStreamingClient, RecordingHttpClient};

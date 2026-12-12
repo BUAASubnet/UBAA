@@ -44,6 +44,7 @@ final class AccountSessionScope {
         AiProfileStore.fromBinding(binding),
         configDir: previous.configDir,
         campus: previous.campus,
+        resources: previous.resources,
         open: previous.open,
         openHistory: previous.openHistory,
         openMemories: previous.openMemories,

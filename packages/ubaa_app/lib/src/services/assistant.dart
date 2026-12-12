@@ -7,10 +7,14 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/agenda/models.dart';
-import 'assistant_campus.dart';
 import '../session/account_lifecycle.dart' show captureNativeAccount;
+import '../store/resource_store.dart';
+import 'assistant_agenda_host.dart';
+import 'assistant_campus.dart';
 
 part 'assistant_memories.dart';
+part 'assistant_agenda.dart';
+part 'assistant_recording.dart';
 
 Future<BridgeAiTurn> _openTurn({
   required SharedAccountBinding binding,
@@ -32,11 +36,12 @@ Future<BridgeAiTurn> _openTurn({
 }
 
 /// 对外只交付展示配置，密钥从当前账号安全存储直接交给本轮模型。
-final class AccountAssistant implements AiService {
+final class AccountAssistant implements AiService, RecordingStudyService {
   AccountAssistant(
     this._store, {
     required this.configDir,
     this.campus,
+    this.resources,
     this.open = _openTurn,
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = _openMemories,
@@ -44,6 +49,9 @@ final class AccountAssistant implements AiService {
   });
   final String configDir;
   final AssistantCampus? campus;
+  final ResourceStore? resources;
+  BridgeAiConversation? _savedPage;
+  ({Object session, String id, String service})? _savedKey;
   final Future<BridgeAiMemories> Function({
     required SharedAccountBinding binding,
     required BridgeAiHistory history,
@@ -61,7 +69,7 @@ final class AccountAssistant implements AiService {
   final BridgeAiConversation Function() temporary;
   BridgeAiHistory? _history;
   BridgeAiConversation? _page;
-  String? _pageService;
+  ({Object? session, String service})? _temporaryKey;
   final AiProfileStore _store;
   final Future<BridgeAiTurn> Function({
     required SharedAccountBinding binding,
@@ -74,8 +82,20 @@ final class AccountAssistant implements AiService {
   int _revision = 0;
   bool _closed = false;
 
+  final _recordingChanges = StreamController<void>.broadcast();
+  @override
+  Stream<void> get recordingInvalidated => _recordingChanges.stream;
+
+  @override
+  Stream<RecordingStudyReply> askRecording(
+    RecordingStudyRequest request, {
+    required AiModelProfile expectedProfile,
+  }) => _askRecording(this, request, expectedProfile);
+
   void _cancel() {
+    if (!_recordingChanges.isClosed) _recordingChanges.add(null);
     _revision++;
+    _dropSavedPage();
     resetTemporary();
     for (final turn in _turns) {
       turn.cancel();
@@ -86,6 +106,7 @@ final class AccountAssistant implements AiService {
     if (_closed) return;
     _closed = true;
     _cancel();
+    unawaited(_recordingChanges.close());
     _history?.dispose();
     _history = null;
   }
@@ -277,12 +298,13 @@ final class AccountAssistant implements AiService {
   void resetTemporary() {
     _page?.dispose();
     _page = null;
-    _pageService = null;
+    _temporaryKey = null;
   }
 
-  BridgeAiConversation _temporary(String service) {
-    if (_pageService != service) resetTemporary();
-    _pageService = service;
+  BridgeAiConversation _temporary(String service, Object? session) {
+    final key = (session: session, service: service);
+    if (_temporaryKey != key) resetTemporary();
+    _temporaryKey = key;
     return _page ??= temporary();
   }
 
@@ -301,7 +323,8 @@ final class AccountAssistant implements AiService {
         (saved?.id != expectedProfile.id ||
             saved?.baseUrl != expectedProfile.baseUrl ||
             saved?.name != expectedProfile.name ||
-            saved?.model != expectedProfile.model)) {
+            saved?.model != expectedProfile.model ||
+            saved?.fullAccess != expectedProfile.fullAccess)) {
       throw const AiException('模型服务已变更，请重新确认接收方');
     }
     final address = test?.baseUrl ?? saved!.baseUrl;
@@ -374,6 +397,30 @@ final class AccountAssistant implements AiService {
     }
   }
 
+  Future<void> _bindTools(
+    BridgeAiTurn turn,
+    String prompt,
+    String? id,
+    AiTurnTools tools,
+    Future<bool> Function() valid,
+    bool Function() current,
+  ) async {
+    if (tools.campusQuery) {
+      final source = campus;
+      if (source == null) throw const AiException('本账号暂时无法查询校园信息');
+      await source.bind(turn, _store.accountId, tools.campus, valid, current);
+      if (!current()) return;
+    }
+    // 关键词只用于跳过无关提问的取钥，授权和否定指令仍由 Rust 按原话判断。
+    if (id != null &&
+        tools.decide != null &&
+        (tools.recall != null ||
+            prompt.contains('记') ||
+            prompt.contains('忘'))) {
+      await _bindMemory(turn, tools, valid, current);
+    }
+  }
+
   @override
   Stream<String> chat(
     String prompt, {
@@ -399,28 +446,9 @@ final class AccountAssistant implements AiService {
           return current();
         }
 
-        if (tools?.campusQuery == true) {
-          final source = campus;
-          if (source == null) throw const AiException('本账号暂时无法查询校园信息');
-          await source.bind(
-            active.turn,
-            _store.accountId,
-            tools?.campus,
-            valid,
-            current,
-          );
-          if (!current()) return;
-        }
+        final agenda = tools?.agenda;
+        final BridgeAiConversation page;
         if (conversationId != null) {
-          // 无关提问不打开记忆库。“记”“忘”只用于跳过取钥，授权和否定指令仍由 Rust 按原话判断。
-          if (tools != null &&
-              tools.decide != null &&
-              (tools.recall != null ||
-                  prompt.contains('记') ||
-                  prompt.contains('忘'))) {
-            await _bindMemory(active.turn, tools, valid, current);
-            if (!current()) return;
-          }
           final db = await _database();
           _check(revision);
           if (!output.hasListener) return;
@@ -429,9 +457,43 @@ final class AccountAssistant implements AiService {
             await _validateOwner(revision);
             if (!output.hasListener) return;
           }
-          saved = db.conversation(service: active.service, id: conversationId);
+          page = _conversation(
+            db,
+            agenda?.session,
+            conversationId,
+            active.service,
+          );
+          if (agenda == null) saved = page;
+        } else {
+          _dropSavedPage();
+          page = _temporary(active.service, agenda?.session);
         }
-        final page = saved ?? _temporary(active.service);
+        if (agenda != null) {
+          final receipt = await _handleAgenda(
+            active.turn,
+            page,
+            prompt,
+            expectedProfile,
+            agenda,
+            current,
+          );
+          if (!current()) return;
+          if (receipt != null) {
+            output.add(receipt);
+            return;
+          }
+        }
+        if (tools != null) {
+          await _bindTools(
+            active.turn,
+            prompt,
+            conversationId,
+            tools,
+            valid,
+            current,
+          );
+          if (!current()) return;
+        }
         await for (final text in _reply(
           active.turn,
           prompt,
@@ -479,10 +541,14 @@ AiException _safe(Object error) {
     BridgeAiFailure.authentication => '模型服务拒绝访问，请检查 API 密钥',
     BridgeAiFailure.rateLimited => '模型服务已限流或额度不足',
     BridgeAiFailure.configuration => '请检查服务地址、模型名和接口兼容性',
+    BridgeAiFailure.agendaClarify =>
+      '未执行。请补充标题、日期和时间，或核对要修改的事项。新建时也可以点“从通知导入”，编辑原文后核对草稿。',
+    BridgeAiFailure.agendaNotPending => '这条消息已处理或正在处理，请先核对日程。',
+    BridgeAiFailure.agendaHistory => '无法核对对话授权，未执行日程操作。',
     BridgeAiFailure.incompleteAgenda => '请一次输入一项，补全日期和起止时间',
     BridgeAiFailure.invalidResponse => '模型未返回可用内容，请检查模型是否支持所需功能',
     BridgeAiFailure.history => '本机历史不可用，请重试或使用临时对话',
     BridgeAiFailure.cancelled => '本次请求已取消',
     BridgeAiFailure.unavailable || null => '无法连接模型服务，请检查网络和服务地址',
-  });
+  }, clarifyAgenda: failure == BridgeAiFailure.agendaClarify);
 }

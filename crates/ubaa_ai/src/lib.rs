@@ -1,10 +1,13 @@
 //! 个人模型服务。与学校客户端分开创建，不共享凭据、路由和重试策略。
 mod agenda;
+pub mod agenda_tools;
 pub mod campus;
 pub mod classrooms;
 mod history;
 mod memory_tools;
+pub mod study;
 mod tools;
+pub mod transcript;
 
 pub use classrooms::ClassroomTool;
 pub use history::{ConversationSummary, History, VisibleMessage};
@@ -60,9 +63,9 @@ impl AiError {
     }
 }
 
-#[derive(Clone, Copy)]
 enum Chat<'a> {
     Plain,
+    Recording(Box<transcript::TranscriptTool>),
     Temporary,
     Saved {
         history: &'a History,
@@ -79,6 +82,7 @@ pub struct Assistant {
     account: Option<SharedAccountGuard>,
     campus: Option<CampusTool>,
     classrooms: Option<ClassroomTool>,
+    study: Option<study::StudyTool>,
     memory: Option<Arc<memory_tools::Binding>>,
 }
 
@@ -138,6 +142,7 @@ impl Assistant {
             account: None,
             campus: None,
             classrooms: None,
+            study: None,
             memory: None,
         })
     }
@@ -147,6 +152,7 @@ impl Assistant {
         self.account = Some(guard);
         self.campus = None;
         self.classrooms = None;
+        self.study = None;
         self.memory = None;
     }
 
@@ -155,6 +161,15 @@ impl Assistant {
     pub fn with_campus(&self, tool: CampusTool) -> Self {
         Self {
             campus: Some(tool),
+            ..self.clone()
+        }
+    }
+
+    /// 只有允许查询校园信息的聊天轮次才能建议复习时段。
+    #[must_use]
+    pub fn with_study(&self, tool: study::StudyTool) -> Self {
+        Self {
+            study: Some(tool),
             ..self.clone()
         }
     }
@@ -260,11 +275,20 @@ impl Assistant {
     fn agent(&self, chat: Chat<'_>, prompt: &str) -> Result<(Agent, tools::TurnGuard), AiError> {
         self.check_account()?;
         let mut builder = AgentBuilder::new(self.provider.chat(&self.model));
-        let mut preamble = "你是 UBAA 校园助手。用中文回答。没有查到的数据请明确说明，不要编造个人安排或操作结果。".to_owned();
+        let mut preamble = "你是 UBAA 校园助手。用中文回答。没有查到的数据请明确说明，不要编造个人安排或操作结果。你只能提供建议，不能声称已经创建、修改或删除日程、待办。需要写入时请用户在本机核对，以日程回执为准。".to_owned();
         let mut guard = tools::TurnGuard {
             account: self.account.clone(),
             ..tools::TurnGuard::default()
         };
+        if let Chat::Recording(tool) = chat {
+            let agent = builder
+                .tool(*tool)
+                .add_hook(guard.clone())
+                .preamble(transcript::INSTRUCTIONS)
+                .default_max_turns(2)
+                .build();
+            return Ok((agent, guard));
+        }
         if !matches!(chat, Chat::Plain) {
             guard.campus.clone_from(&self.campus);
             guard.rooms.clone_from(&self.classrooms);
@@ -289,6 +313,10 @@ impl Assistant {
             }
             if let Some(tool) = &guard.campus {
                 builder = builder.tool(tool.clone());
+                if let Some(study) = &self.study {
+                    builder = builder.tool(study.clone());
+                    preamble.push_str("用户需要复习计划时调用 suggest_study_plan，结合用户给出的时间偏好或本轮授权的相关记忆。缺少必要条件先询问。只建议时段，用户在本机卡片选择后才能加入日程，不能声称已执行。");
+                }
             }
             if let Some(tool) = &guard.rooms {
                 builder = builder.tool(tool.clone());
