@@ -50,7 +50,44 @@ typedef AgendaNoticeTarget = ({
   AgendaNoticeExtractor extract,
 });
 
+enum AiMemoryKind { preference, goal, learningExperience }
+
+final class AiMemory {
+  const AiMemory({
+    required this.id,
+    required this.kind,
+    required this.topic,
+    required this.text,
+    required this.updatedAt,
+    required this.inferred,
+  });
+  final String id;
+  final AiMemoryKind kind;
+  final String topic;
+  final String text;
+  final DateTime updatedAt;
+  final bool inferred;
+}
+
+typedef AiMemorySnapshot = ({bool enabled, List<AiMemory> items});
+
+/// 仅供本机管理。关闭后仍可读取和删除，不允许新增或编辑。
+abstract interface class AiMemoryService {
+  Future<AiMemorySnapshot> read();
+  Future<void> setEnabled(bool enabled);
+  Future<void> save({
+    String? id,
+    required AiMemoryKind kind,
+    required String topic,
+    required String text,
+  });
+  Future<void> delete(String id);
+  Future<void> clear();
+}
+
 abstract interface class AiService {
+  AiMemoryService get memories;
+
   /// 首项是当前选中的服务。
   Future<List<AiModelProfile>> profiles();
   Future<void> save(AiModelProfile profile, String? apiKey);

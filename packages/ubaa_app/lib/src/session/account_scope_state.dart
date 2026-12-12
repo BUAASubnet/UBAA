@@ -45,6 +45,7 @@ final class AccountSessionScope {
         configDir: previous.configDir,
         open: previous.open,
         openHistory: previous.openHistory,
+        openMemories: previous.openMemories,
         temporary: previous.temporary,
       );
     }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'local_accounts.dart';
 import 'material/secure_material_core.dart';
@@ -115,13 +116,30 @@ final class AiProfileStore {
 
   Future<List<AiProfile>> load() => _access(_read);
 
+  Future<SharedAccountBinding> _bindOwner() =>
+      _accounts.bindSnapshot(_owner!, requireRestore: false);
+
+  /// 只在打开个人记忆时读取已核实账号的缓存密钥。离开材料锁后再调用原生层。
+  Future<T> withMemoryKey<T>(
+    Future<T> Function(SharedAccountBinding, Uint8List) open,
+  ) async {
+    Uint8List? key;
+    try {
+      final binding = await _access(() async {
+        final current = await _bindOwner();
+        key = await _accounts.cacheKey(current.account);
+        return current;
+      });
+      return await open(binding, key!);
+    } finally {
+      if (key case final bytes?) bytes.fillRange(0, bytes.length, 0);
+    }
+  }
+
   /// 在读取模型密钥的同一材料锁内签发本轮绑定，不因异步开连接而重新捕获账号。
   Future<({List<AiProfile> profiles, SharedAccountBinding binding})>
   loadBound() => _access(() async {
-    final binding = await _accounts.bindSnapshot(
-      _owner!,
-      requireRestore: false,
-    );
+    final binding = await _bindOwner();
     return (profiles: await _read(), binding: binding);
   });
 

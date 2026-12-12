@@ -26,6 +26,8 @@ const _two = AiModelProfile(
 );
 
 class _Service implements AiService {
+  @override
+  AiMemoryService get memories => throw StateError('普通对话和临时对话不应打开个人记忆');
   List<AiModelProfile> items = [_one, _two];
   final prompts = <String>[];
   final streams = <StreamController<String>>[];

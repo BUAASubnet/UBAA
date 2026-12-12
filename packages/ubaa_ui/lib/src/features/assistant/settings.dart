@@ -7,6 +7,7 @@ import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/feedback.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
+import 'memories.dart';
 import 'settings_editor.dart';
 
 class AiSettingsPage extends StatefulWidget {
@@ -34,6 +35,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
 
   @override
   void dispose() {
+    _scope.value++;
     _scope.dispose();
     super.dispose();
   }
@@ -43,6 +45,18 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     setState(() {
       _profiles = profiles;
     });
+  }
+
+  void _memories() {
+    final memories = widget.service.memories;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => UiScopeBoundary(
+          generation: _scope,
+          child: AiMemoriesPage(service: memories, generation: _scope),
+        ),
+      ),
+    );
   }
 
   Future<void> _edit([AiModelProfile? profile]) async {
@@ -85,7 +99,16 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('模型服务')),
+    appBar: AppBar(
+      title: const Text('模型服务'),
+      actions: [
+        TextButton.icon(
+          onPressed: _memories,
+          icon: const Icon(Icons.bookmarks_outlined),
+          label: const Text('个人记忆'),
+        ),
+      ],
+    ),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(

@@ -1,0 +1,306 @@
+//! 个人记忆按账号管理，独立于 Rig 会话。只有调用方指定类别和主题时才检索正文。
+use std::sync::Arc;
+
+use chrono::Utc;
+use rusqlite::{Connection, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use super::{AiError, History, crypto::Cipher};
+
+const KEY_CHECK: &[u8] = b"ubaa.ai.personal-memories.key-check.v1";
+
+/// 复用当前账号的历史数据库。只有显式打开此句柄才会访问长期记忆。
+#[derive(Clone)]
+pub struct PersonalMemories {
+    history: History,
+    cipher: Arc<Cipher>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MemoryKind {
+    Preference,
+    Goal,
+    LearningExperience,
+}
+
+/// 每次保存都由调用方提供本次授权依据，不能沿用原记忆的确认结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MemorySource {
+    ExplicitRequest,
+    Inferred { confirmed: bool },
+}
+
+/// 本地管理所需的完整记录。
+#[derive(Clone, PartialEq, Eq)]
+pub struct PersonalMemory {
+    pub id: String,
+    pub kind: MemoryKind,
+    pub topic: String,
+    pub text: String,
+    pub source: MemorySource,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Labels {
+    kind: MemoryKind,
+    topic: String,
+    source: MemorySource,
+}
+
+fn enabled(conn: &Connection) -> Result<bool, AiError> {
+    Ok(conn.query_row(
+        "SELECT enabled FROM memory_settings WHERE id=1",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+impl PersonalMemories {
+    /// 从账号已有的业务缓存密钥派生记忆专用密钥。首次使用时在同一事务中建表并默认关闭。
+    ///
+    /// # Errors
+    /// 密钥错误、记忆表不完整或数据库不可用时返回 `AiError::History`，不重建已有数据。
+    pub fn open(history: &History, account_key: [u8; 32]) -> Result<Self, AiError> {
+        let account_key = Zeroizing::new(account_key);
+        let mut db = history.db()?;
+        let tx = db
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let alias: String =
+            tx.query_row("SELECT alias FROM history_meta WHERE id=1", [], |row| {
+                row.get(0)
+            })?;
+        let cipher = Cipher::derive(&account_key, &alias)?;
+        let tables: i64 = tx.query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name IN ('memory_settings','personal_memories')",
+            [], |row| row.get(0),
+        )?;
+        match tables {
+            0 => {
+                tx.execute_batch(
+                    "CREATE TABLE memory_settings (
+                        id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, proof BLOB NOT NULL
+                    );
+                    CREATE TABLE personal_memories (
+                        id TEXT PRIMARY KEY, updated INTEGER NOT NULL, labels BLOB NOT NULL, body BLOB NOT NULL
+                    );",
+                )?;
+                tx.execute(
+                    "INSERT INTO memory_settings VALUES(1,0,?1)",
+                    [cipher.seal(KEY_CHECK, b"")?],
+                )?;
+            }
+            2 => {
+                // 即使尚无记忆或已清空，也必须用首次打开时留下的认证标签核对密钥。
+                let proof: Vec<u8> =
+                    tx.query_row("SELECT proof FROM memory_settings WHERE id=1", [], |row| {
+                        row.get(0)
+                    })?;
+                cipher.open(KEY_CHECK, &proof)?;
+            }
+            _ => return Err(AiError::History),
+        }
+        tx.commit()?;
+        Ok(Self {
+            history: history.clone(),
+            cipher: Arc::new(cipher),
+        })
+    }
+
+    /// 当前账号是否允许保存和检索个人记忆，默认关闭。
+    ///
+    /// # Errors
+    /// 无法读取账号设置。
+    pub fn memory_enabled(&self) -> Result<bool, AiError> {
+        enabled(&self.history.db()?.conn)
+    }
+
+    /// 关闭后保留已有记录，仍可通过本地管理接口查看和删除。
+    ///
+    /// # Errors
+    /// 无法保存账号设置。
+    pub fn set_memory_enabled(&self, enabled: bool) -> Result<(), AiError> {
+        self.history.db()?.conn.execute(
+            "UPDATE memory_settings SET enabled=?1 WHERE id=1",
+            [enabled],
+        )?;
+        Ok(())
+    }
+
+    /// 仅在用户明确要求或确认本次推断后新增记忆，返回随机 ID。
+    ///
+    /// # Errors
+    /// 功能关闭、缺少确认、主题或正文为空时返回 `AiError::Configuration`，写入失败时返回 `AiError::History`。
+    pub fn add_memory(
+        &self,
+        kind: MemoryKind,
+        topic: &str,
+        text: &str,
+        source: MemorySource,
+    ) -> Result<String, AiError> {
+        self.write_memory(None, kind, topic, text, source)
+    }
+
+    /// 替换指定记忆的类别、主题和正文，不重建已删除的记录。
+    ///
+    /// # Errors
+    /// 保存条件同 [`Self::add_memory`]，找不到记录时返回 `AiError::History`。
+    pub fn update_memory(
+        &self,
+        id: &str,
+        kind: MemoryKind,
+        topic: &str,
+        text: &str,
+        source: MemorySource,
+    ) -> Result<(), AiError> {
+        self.write_memory(Some(id), kind, topic, text, source)
+            .map(|_| ())
+    }
+
+    fn write_memory(
+        &self,
+        existing: Option<&str>,
+        kind: MemoryKind,
+        topic: &str,
+        text: &str,
+        source: MemorySource,
+    ) -> Result<String, AiError> {
+        let topic = topic.trim();
+        let text = text.trim();
+        if matches!(source, MemorySource::Inferred { confirmed: false })
+            || topic.is_empty()
+            || text.is_empty()
+        {
+            return Err(AiError::Configuration);
+        }
+        let mut db = self.history.db()?;
+        let tx = db
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !enabled(&tx)? {
+            return Err(AiError::Configuration);
+        }
+        let id = existing.map_or_else(|| Uuid::new_v4().simple().to_string(), str::to_owned);
+        let labels = Labels {
+            kind,
+            topic: topic.to_owned(),
+            source,
+        };
+        let bytes = Zeroizing::new(serde_json::to_vec(&labels).map_err(|_| AiError::History)?);
+        let sealed = self.cipher.seal(id.as_bytes(), &bytes)?;
+        // 正文认证绑定本次保存的加密标签，不能把其他主题的正文移到当前记录下。
+        let body = self.cipher.seal(&sealed, text.as_bytes())?;
+        let sql = if existing.is_some() {
+            "UPDATE personal_memories SET updated=?2,labels=?3,body=?4 WHERE id=?1"
+        } else {
+            "INSERT INTO personal_memories(id,updated,labels,body) VALUES(?1,?2,?3,?4)"
+        };
+        if tx.execute(
+            sql,
+            params![id, Utc::now().timestamp_millis(), sealed, body],
+        )? == 0
+        {
+            return Err(AiError::History);
+        }
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// 本地管理用的完整列表，按最近更新时间排序。需要上下文时请使用 [`Self::recall_memories`]。
+    ///
+    /// # Errors
+    /// 数据库读取或解密失败。
+    pub fn list_memories(&self) -> Result<Vec<PersonalMemory>, AiError> {
+        self.read_memories(None, usize::MAX)
+    }
+
+    /// 只返回类别、去除首尾空白后的主题均相同的最新正文，最多三条。
+    /// 关闭记忆、主题留空或没有匹配时返回空列表。
+    ///
+    /// # Errors
+    /// 数据库读取或解密失败。
+    pub fn recall_memories(
+        &self,
+        kind: MemoryKind,
+        topic: &str,
+        limit: usize,
+    ) -> Result<Vec<String>, AiError> {
+        let topic = topic.trim();
+        if topic.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        Ok(self
+            .read_memories(Some((kind, topic)), limit.min(3))?
+            .into_iter()
+            .map(|m| m.text)
+            .collect())
+    }
+
+    fn read_memories(
+        &self,
+        filter: Option<(MemoryKind, &str)>,
+        limit: usize,
+    ) -> Result<Vec<PersonalMemory>, AiError> {
+        let db = self.history.db()?;
+        let mut stmt = db.conn.prepare(
+            "SELECT id,updated,labels,body FROM personal_memories
+             WHERE ?1 OR (SELECT enabled FROM memory_settings WHERE id=1)
+             ORDER BY updated DESC, rowid DESC",
+        )?;
+        // 只有管理列表可以在关闭记忆后读取，检索使用同一条 SQL 查询开关和记录。
+        let management = filter.is_none();
+        let mut rows = stmt.query([management])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let sealed: Vec<u8> = row.get(2)?;
+            let bytes = self.cipher.open(id.as_bytes(), &sealed)?;
+            let labels: Labels = serde_json::from_slice(&bytes).map_err(|_| AiError::History)?;
+            if filter.is_some_and(|(kind, topic)| kind != labels.kind || topic != labels.topic) {
+                continue;
+            }
+            let body = self.cipher.open(&sealed, &row.get::<_, Vec<u8>>(3)?)?;
+            result.push(PersonalMemory {
+                id,
+                kind: labels.kind,
+                topic: labels.topic,
+                source: labels.source,
+                text: std::str::from_utf8(&body)
+                    .map_err(|_| AiError::History)?
+                    .to_owned(),
+                updated_at_ms: row.get(1)?,
+            });
+            if result.len() == limit {
+                break;
+            }
+        }
+        Ok(result)
+    }
+
+    /// 删除本账号的一条记忆，重复删除不产生影响。
+    ///
+    /// # Errors
+    /// 数据库无法写入。
+    pub fn delete_memory(&self, id: &str) -> Result<(), AiError> {
+        self.history
+            .db()?
+            .conn
+            .execute("DELETE FROM personal_memories WHERE id=?1", [id])?;
+        Ok(())
+    }
+
+    /// 清空本账号的记忆，保留开关和会话历史。
+    ///
+    /// # Errors
+    /// 数据库无法写入。
+    pub fn clear_memories(&self) -> Result<(), AiError> {
+        self.history
+            .db()?
+            .conn
+            .execute("DELETE FROM personal_memories", [])?;
+        Ok(())
+    }
+}

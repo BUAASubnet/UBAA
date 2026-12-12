@@ -1,5 +1,9 @@
 //! 账号内管理历史，只有最近一次获准的服务可以接收指定对话。
+mod crypto;
+mod memory;
 mod store;
+
+pub use memory::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
 
 use std::{
     collections::HashMap,

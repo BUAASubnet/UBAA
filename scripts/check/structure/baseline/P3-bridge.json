@@ -511,6 +511,35 @@
         "final String title"
       ]
     },
+    "ai/memory.dart": {
+      "abstract class BridgeAiMemories implements RustOpaqueInterface": [
+        "Future<BridgeAiMemorySnapshot> snapshot ()",
+        "Future<void> clear ()",
+        "Future<void> delete ({required String id})",
+        "Future<void> save ({String? id, required BridgeAiMemoryKind kind, required String topic, required String text})",
+        "Future<void> setEnabled ({required bool enabled})",
+        "static Future<BridgeAiMemories> open ({required BridgeAiHistory history, required BridgeSharedAccount scope, required List<int> accountKey})"
+      ],
+      "class BridgeAiMemory": [
+        "const new ({required this.id, required this.kind, required this.topic, required this.text, required this.inferred, required this.updatedAtMs})",
+        "final BridgeAiMemoryKind kind",
+        "final PlatformInt64 updatedAtMs",
+        "final String id",
+        "final String text",
+        "final String topic",
+        "final bool inferred"
+      ],
+      "class BridgeAiMemorySnapshot": [
+        "const new ({required this.enabled, required this.items})",
+        "final List<BridgeAiMemory> items",
+        "final bool enabled"
+      ],
+      "enum BridgeAiMemoryKind": [
+        "preference",
+        "goal",
+        "learningExperience"
+      ]
+    },
     "app_service.dart": {
       "abstract class BridgeAppService implements RustOpaqueInterface": [
         "Future<BridgeAppServiceEraseOutcome> erase ()",
@@ -3353,5 +3382,5 @@
       ]
     }
   },
-  "version": 112
+  "version": 113
 }

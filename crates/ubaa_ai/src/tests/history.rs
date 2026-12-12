@@ -1,3 +1,5 @@
+mod memory;
+
 use super::answer_sse;
 use crate::{AiError, Assistant, History, VisibleMessage};
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};

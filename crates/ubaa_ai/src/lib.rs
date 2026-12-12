@@ -5,6 +5,7 @@ mod history;
 mod tools;
 
 pub use history::{ConversationSummary, History, VisibleMessage};
+pub use history::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
 pub use tools::{CampusCard, CampusContext, CampusRefresh, CampusTool};
 
 pub use rig_memory::MemoryStore as TemporaryConversation;

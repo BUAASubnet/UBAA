@@ -100,6 +100,19 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
+      text:
+          '个人记忆默认关闭。 您可以在“设置 → 模型服务 → 个人记忆”中启用，手动添加或修改偏好、目标和学习经历。记忆按账号保存在本机，类别、主题、来源和正文均加密保存。开关、记录编号和更新时间不加密。即使没有配置模型服务，也能管理个人记忆。',
+      bold: <(int, int)>[(0, 9)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '启用后，您允许普通对话将与问题相关的记忆正文发送给所选模型服务。每次检索只取类别和主题都匹配的最新记录，最多 3 条。管理记忆本身不会向模型服务发送内容。临时对话不读写个人记忆。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空个人记忆和清空对话互不影响。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
       text: '设备通过 HTTPS 加密连接直接向您选择的模型服务发送 API 密钥、模型名称和以下内容：',
     ),
     PrivacyPolicyBlock(
@@ -115,7 +128,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
-      text: '点击“提取”时发送通知原文和当前北京时间，不附带对话历史。',
+      text: '点击“提取”时发送通知原文和当前北京时间，不附带对话历史或个人记忆。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -134,7 +147,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '模型服务能读取收到的内容。服务商是否加密保存云端数据、如何使用和保留多久，取决于该服务的政策。删除本机数据不会删除服务商已收到的内容。请勿输入密码、验证码或无关的个人信息。UBAA 的应用服务器不中转模型请求，产品改进统计不包含模型密钥、消息或回答。',
+          '模型服务能读取收到的内容。服务商是否加密保存云端数据、如何使用和保留多久，取决于该服务的政策。删除本机数据不会删除服务商已收到的内容。请勿输入密码、验证码或无关的个人信息。UBAA 的应用服务器不中转模型请求，产品改进统计不包含模型密钥、消息、回答或个人记忆。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -274,7 +287,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          'UBAA 不提供独立账号注册。选择“退出并清除本机数据”会删除当前账号的本机凭据、会话、学校缓存、模型服务配置、API 密钥和全部本机对话。本机日程与待办数据独立保存，退出或清缓存不会自动删除，如需删除请在日程设置中单独清除。已上报的服务端统计明细按上述保留期处理；如需删除或撤回，请通过上方联系方式联系维护者处理（此前已发起的删除请求会继续由应用重试至完成）。',
+          'UBAA 不提供独立账号注册。选择“退出并清除本机数据”会删除当前账号的本机凭据、会话、学校缓存、模型服务配置、API 密钥、全部本机对话和个人记忆。本机日程与待办数据独立保存，退出或清缓存不会自动删除，如需删除请在日程设置中单独清除。已上报的服务端统计明细按上述保留期处理；如需删除或撤回，请通过上方联系方式联系维护者处理（此前已发起的删除请求会继续由应用重试至完成）。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -288,5 +301,5 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>['说明助手对话在本机的明文保存方式、临时对话、模型服务接收的内容及更换接收方时的授权。'],
+  changes: <String>['说明普通对话的本机明文保存方式、临时对话、个人记忆的加密与使用范围，以及更换模型服务时的授权。'],
 );

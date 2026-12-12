@@ -78,6 +78,35 @@ class _History implements BridgeAiHistory {
   dynamic noSuchMethod(Invocation invocation) => throw StateError('意外调用');
 }
 
+class _Memories implements BridgeAiMemories {
+  bool released = false;
+  final reading = Completer<void>();
+  Completer<void>? pending;
+  @override
+  Future<BridgeAiMemorySnapshot> snapshot() async {
+    reading.complete();
+    await pending?.future;
+    return const BridgeAiMemorySnapshot(
+      enabled: false,
+      items: [
+        BridgeAiMemory(
+          id: 'one',
+          kind: BridgeAiMemoryKind.preference,
+          topic: '回答',
+          text: '尽量简短',
+          inferred: false,
+          updatedAtMs: 1000,
+        ),
+      ],
+    );
+  }
+
+  @override
+  void dispose() => released = true;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外调用');
+}
+
 class _Turn implements BridgeAiTurn {
   final started = Completer<void>();
   final replies = StreamController<BridgeAiChunk>();
@@ -115,6 +144,9 @@ void main() {
   late _Turn turn;
   late int requests;
   late _History history;
+  late _Memories memories;
+  List<int>? memoryKey;
+  bool openFails = false;
   late AiModelProfile selected;
   SharedAccountBinding? captured;
   setUp(() async {
@@ -122,12 +154,24 @@ void main() {
     final account = (await accounts.read())!.account!;
     turn = _Turn();
     history = _History();
+    memories = _Memories();
+    memoryKey = null;
+    openFails = false;
     captured = null;
     requests = 0;
     service = AccountAssistant(
       AiProfileStore(accounts.materials, account.id),
       configDir: '/fixture',
       temporary: _Page.new,
+      openMemories:
+          ({required history, required binding, required accountKey}) async {
+            expect(binding.account.id, account.id);
+            memoryKey = accountKey;
+            expect(accountKey, hasLength(32));
+            expect(accountKey.any((b) => b != 0), isTrue);
+            if (openFails) throw StateError('私有异常');
+            return memories;
+          },
       openHistory: ({required configDir, required accountId}) async {
         expect(accountId, account.id);
         history.opened = true;
@@ -157,6 +201,56 @@ void main() {
     ).retain('another-fixture', retainSession: true);
   }
 
+  test('无模型时打开记忆并清零临时密钥，不影响普通历史', () async {
+    await service.delete(selected.id);
+    await service.clearConversations();
+    expect(memoryKey, isNull);
+    final snapshot = await service.memories.read();
+    expect(snapshot.enabled, isFalse);
+    expect(snapshot.items.single.kind, AiMemoryKind.preference);
+    expect(snapshot.items.single.text, '尽量简短');
+    expect(memoryKey!, everyElement(0));
+    expect(memories.released, isTrue);
+    expect(requests, 0);
+  });
+  test('个人记忆开库失败也清零密钥，安全提示不外泄', () async {
+    openFails = true;
+    await expectLater(
+      service.memories.read(),
+      throwsA(
+        isA<AiException>().having((e) => e.message, '提示', contains('个人记忆')),
+      ),
+    );
+    expect(memoryKey!, everyElement(0));
+    expect(requests, 0);
+  });
+  test('读取个人记忆中切换账号，不交付旧结果，释放句柄', () async {
+    memories.pending = Completer<void>();
+    final pending = service.memories.read();
+    await memories.reading.future;
+    expect(memoryKey!, everyElement(0));
+    await switchOwner();
+    memories.pending!.complete();
+    await expectLater(pending, throwsA(isA<AiException>()));
+    expect(memories.released, isTrue);
+    memoryKey = null;
+    await expectLater(service.memories.clear(), throwsA(isA<AiException>()));
+    expect(memoryKey, isNull);
+  });
+  test('缓存密钥缺失不妨碍普通历史浏览，临时对话不读取记忆', () async {
+    final account = (await accounts.read())!.account!;
+    await accounts.cacheKey(account);
+    await accounts.materials.delete('cache-key.${account.id}');
+    history.created.add(selected.id);
+    expect((await service.conversations()).single.title, '示例标题');
+    final pending = service.chat('临时', expectedProfile: selected).toList();
+    await turn.started.future;
+    await turn.replies.close();
+    await pending;
+    expect(memoryKey, isNull);
+    await expectLater(service.memories.read(), throwsA(isA<AiException>()));
+    expect(memoryKey, isNull);
+  });
   test('每轮模型请求在创建时就绑定读取密钥的账号代次', () async {
     final snapshot = (await accounts.capture())!;
     final pending = service.chat('示例', expectedProfile: selected).toList();

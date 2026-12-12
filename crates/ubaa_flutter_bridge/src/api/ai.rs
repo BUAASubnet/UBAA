@@ -1,5 +1,6 @@
 //! 每轮模型请求固定账号代次和接收方，取消信号独立于请求。
 pub mod history;
+pub mod memory;
 use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
 use super::shared_account::BridgeSharedAccount;
 use history::{BridgeAiConversation, Conversation};

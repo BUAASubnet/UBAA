@@ -36,6 +36,7 @@ dependencies = [
  "cipher",
  "cpubits",
  "cpufeatures",
+ "zeroize",
 ]
 
 [[package]]
@@ -50,6 +51,7 @@ dependencies = [
  "ctr",
  "ctutils",
  "ghash",
+ "zeroize",
 ]
 
 [[package]]
@@ -1430,6 +1432,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
 dependencies = [
  "polyval",
+ "zeroize",
 ]
 
 [[package]]
@@ -2668,6 +2671,7 @@ dependencies = [
  "cpubits",
  "cpufeatures",
  "universal-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -4314,9 +4318,12 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 name = "ubaa-ai"
 version = "2.3.0"
 dependencies = [
+ "aes-gcm",
  "chrono",
  "chrono-tz",
  "futures-util",
+ "hmac",
+ "rand",
  "reqwest",
  "rig-agent",
  "rig-core",
@@ -4327,11 +4334,13 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "ubaa-core",
  "ubaa-test-support",
  "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

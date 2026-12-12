@@ -5,7 +5,7 @@ use ubaa_ai::{AiError, History, TemporaryConversation, VisibleMessage};
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiHistory {
-    inner: History,
+    pub(super) inner: History,
 }
 
 pub struct BridgeAiSummary {
@@ -44,7 +44,7 @@ impl BridgeAiConversation {
     }
 }
 
-async fn task<T: Send + 'static>(
+pub(super) async fn task<T: Send + 'static>(
     action: impl FnOnce() -> Result<T, AiError> + Send + 'static,
 ) -> Result<T, BridgeAiError> {
     tokio::task::spawn_blocking(action)

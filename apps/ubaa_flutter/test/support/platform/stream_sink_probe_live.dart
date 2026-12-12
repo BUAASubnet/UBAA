@@ -1,9 +1,12 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
   const library = String.fromEnvironment('UBAA_PROBE_TEST_LIBRARY');
@@ -35,6 +38,105 @@ void main() {
       scope.dispose();
     }
   }
+
+  test('合成账号经 App 和原生绑定管理记忆，清历史保留记忆，清账号删除数据库', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_memory_account_');
+    addTearDown(() => dir.delete(recursive: true));
+    final client = await BridgeClient.open(configDir: dir.path);
+    try {
+      expect(client.contractVersion(), supportedBridgeContractVersion);
+    } finally {
+      await client.dispose();
+    }
+    final accounts = await savedAccounts();
+    final id = (await accounts.read())!.account!.id;
+    final db = File('${dir.path}/ai/$id.sqlite');
+    final session = AppSession(
+      configDir: dir.path,
+      bridge: FakeBridgeAdapter(),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final assistant = session.assistant!;
+    expect(await assistant.profiles(), isEmpty);
+    expect(await db.exists(), isFalse);
+    final memories = assistant.memories;
+    expect((await memories.read()).enabled, isFalse);
+    await memories.setEnabled(true);
+    await assistant.clearConversations();
+    expect((await memories.read()).enabled, isTrue);
+    expect(await db.exists(), isTrue);
+    await session.logout(clearAccount: true);
+    expect(await db.exists(), isFalse);
+    await expectLater(memories.read(), throwsException);
+    expect(await db.exists(), isFalse);
+  });
+
+  test('原生个人记忆默认关闭，关闭后保留，错误密钥或其他进程撤销时不能覆盖', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_memory_');
+    addTearDown(() => dir.delete(recursive: true));
+    await File('${dir.path}/materials.lock').create();
+    await File('${dir.path}/transaction.v1').writeAsString('UBAA1:C');
+    final generation = File('${dir.path}/account-generation.v1');
+    await generation.writeAsString('UBAA1:1');
+    final scope = await BridgeSharedAccount.capture(
+      directory: dir.path,
+      generation: BigInt.one,
+      retainSession: false,
+    );
+    addTearDown(scope.dispose);
+    final history = await BridgeAiHistory.open(
+      configDir: dir.path,
+      accountId: '0123456789abcdef0123456789abcdef',
+    );
+    addTearDown(history.dispose);
+    Future<BridgeAiMemories> open(int value) async {
+      final key = Uint8List(32)..fillRange(0, 32, value);
+      try {
+        return await BridgeAiMemories.open(
+          scope: scope,
+          history: history,
+          accountKey: key,
+        );
+      } finally {
+        key.fillRange(0, 32, 0);
+      }
+    }
+
+    final store = await open(5);
+    addTearDown(store.dispose);
+    expect((await store.snapshot()).enabled, isFalse);
+    Future<void> save([String? id]) => store.save(
+      id: id,
+      kind: BridgeAiMemoryKind.goal,
+      topic: '合成主题',
+      text: id == null ? '示例' : '修改',
+    );
+    await expectLater(save(), throwsA(isA<BridgeAiError>()));
+    await store.setEnabled(enabled: true);
+    await save();
+    final row = (await store.snapshot()).items.single;
+    expect(row.kind, BridgeAiMemoryKind.goal);
+    expect(row.inferred, isFalse);
+    await save(row.id);
+    await history.clear();
+    await store.setEnabled(enabled: false);
+    await expectLater(open(6), throwsA(isA<BridgeAiError>()));
+    final reopened = await open(5);
+    addTearDown(reopened.dispose);
+    final result = await reopened.snapshot();
+    expect(result.enabled, isFalse);
+    expect(result.items.single.text, '修改');
+    await reopened.delete(id: row.id);
+    expect((await store.snapshot()).items, isEmpty);
+    await store.setEnabled(enabled: true);
+    await save();
+    await generation.writeAsString('UBAA1:2');
+    await expectLater(store.clear(), throwsA(isA<BridgeAiError>()));
+    await expectLater(reopened.snapshot(), throwsA(isA<BridgeAiError>()));
+    await expectLater(open(5), throwsA(isA<BridgeAiError>()));
+  });
 
   test('已取消的模型请求通过订阅交付终态，不产生未处理异步异常', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_ai_cancel_');

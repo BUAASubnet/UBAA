@@ -37,6 +37,7 @@ void main() {
         () => find.text('添加服务').evaluate().isNotEmpty,
       );
       expect(find.text('还没有模型服务'), findsOneWidget);
+      expect(find.text('个人记忆'), findsOneWidget);
       client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
       await pumpRecoveryUntil(
         tester,

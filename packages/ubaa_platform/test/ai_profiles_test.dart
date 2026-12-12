@@ -63,6 +63,29 @@ void main() {
     expect(next.binding.snapshot.state.canRestore, isFalse);
   });
 
+  test('个人记忆复用当前账号缓存密钥，不读取模型配置，不续接显式重登', () async {
+    final original = await accounts.cacheKey(account);
+    transport.reads.clear();
+    late List<int> borrowed;
+    await store.withMemoryKey((binding, key) async {
+      borrowed = key;
+      expect(key, original);
+      expect(binding.account.id, account.id);
+      expect(
+        transport.reads.any((key) => key.contains('ai-profiles')),
+        isFalse,
+      );
+    });
+    original.fillRange(0, original.length, 0);
+    expect(borrowed, everyElement(0));
+    await accounts.signOut();
+    await accounts.retain(account.username, retainSession: true);
+    await expectLater(
+      store.withMemoryKey((_, _) async => fail('旧账号不能接收新密钥')),
+      conflict,
+    );
+  });
+
   test('核对历史归属只读账号索引，另一实例撤销后拒绝旧助手', () async {
     final peer = SecureMaterialStore(
       transport: transport,

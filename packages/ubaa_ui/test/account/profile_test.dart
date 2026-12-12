@@ -90,7 +90,7 @@ void main() {
     await openUtility(tester, '设置');
     await _tap(tester, '退出并清除本机数据');
     expect(find.text('退出并清除数据？'), findsOneWidget);
-    expect(find.textContaining('模型服务配置、API 密钥和全部本机对话'), findsOneWidget);
+    expect(find.textContaining('模型服务配置、API 密钥、全部本机对话和个人记忆'), findsOneWidget);
     profile.value = const UserSummary(username: 'new-account');
     await tester.pumpAndSettle();
     await _tap(tester, '退出并清除');

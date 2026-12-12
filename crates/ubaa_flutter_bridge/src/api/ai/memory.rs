@@ -1,0 +1,161 @@
+//! 本机个人记忆。普通历史和临时对话都不需要打开此句柄。
+use super::{
+    BridgeAiError, BridgeSharedAccount,
+    history::{BridgeAiHistory, task},
+};
+use ubaa_ai::{AiError, MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
+use ubaa_core::facade::SharedAccountGuard;
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy)]
+pub enum BridgeAiMemoryKind {
+    Preference,
+    Goal,
+    LearningExperience,
+}
+
+impl From<BridgeAiMemoryKind> for MemoryKind {
+    fn from(value: BridgeAiMemoryKind) -> Self {
+        match value {
+            BridgeAiMemoryKind::Preference => Self::Preference,
+            BridgeAiMemoryKind::Goal => Self::Goal,
+            BridgeAiMemoryKind::LearningExperience => Self::LearningExperience,
+        }
+    }
+}
+
+pub struct BridgeAiMemory {
+    pub id: String,
+    pub kind: BridgeAiMemoryKind,
+    pub topic: String,
+    pub text: String,
+    pub inferred: bool,
+    pub updated_at_ms: i64,
+}
+
+impl From<PersonalMemory> for BridgeAiMemory {
+    fn from(item: PersonalMemory) -> Self {
+        Self {
+            id: item.id,
+            kind: match item.kind {
+                MemoryKind::Preference => BridgeAiMemoryKind::Preference,
+                MemoryKind::Goal => BridgeAiMemoryKind::Goal,
+                MemoryKind::LearningExperience => BridgeAiMemoryKind::LearningExperience,
+            },
+            topic: item.topic,
+            text: item.text,
+            inferred: matches!(item.source, MemorySource::Inferred { .. }),
+            updated_at_ms: item.updated_at_ms,
+        }
+    }
+}
+
+pub struct BridgeAiMemorySnapshot {
+    pub enabled: bool,
+    pub items: Vec<BridgeAiMemory>,
+}
+
+#[flutter_rust_bridge::frb(opaque)]
+pub struct BridgeAiMemories {
+    inner: PersonalMemories,
+    guard: SharedAccountGuard,
+}
+
+impl BridgeAiMemories {
+    /// 从本账号的缓存密钥派生记忆密钥，固定签发时的账号代次。
+    /// # Errors
+    /// 账号失效、密钥无效或数据库不可用。
+    pub async fn open(
+        history: &BridgeAiHistory,
+        scope: &BridgeSharedAccount,
+        account_key: Vec<u8>,
+    ) -> Result<Self, BridgeAiError> {
+        let key = Zeroizing::new(account_key);
+        let db = history.inner.clone();
+        let guard = scope.guard.clone();
+        task(move || {
+            let inner = guard
+                .with_current(|| {
+                    PersonalMemories::open(
+                        &db,
+                        key.as_slice().try_into().map_err(|_| AiError::History)?,
+                    )
+                })
+                .map_err(|_| AiError::Cancelled)??;
+            Ok(Self { inner, guard })
+        })
+        .await
+    }
+
+    // 只在短本机操作期间持有共享账号许可，不跨网络请求。
+    pub(super) async fn access<T: Send + 'static>(
+        &self,
+        action: impl FnOnce(&PersonalMemories) -> Result<T, AiError> + Send + 'static,
+    ) -> Result<T, BridgeAiError> {
+        let guard = self.guard.clone();
+        let store = self.inner.clone();
+        task(move || {
+            guard
+                .with_current(|| action(&store))
+                .map_err(|_| AiError::Cancelled)?
+        })
+        .await
+    }
+
+    /// 管理页可查看全部记录，与对话检索分开。
+    /// # Errors
+    /// 账号失效、读取或解密失败。
+    pub async fn snapshot(&self) -> Result<BridgeAiMemorySnapshot, BridgeAiError> {
+        self.access(|store| {
+            Ok(BridgeAiMemorySnapshot {
+                enabled: store.memory_enabled()?,
+                items: store.list_memories()?.into_iter().map(Into::into).collect(),
+            })
+        })
+        .await
+    }
+
+    /// # Errors
+    /// 账号失效或无法保存开关。
+    pub async fn set_enabled(&self, enabled: bool) -> Result<(), BridgeAiError> {
+        self.access(move |store| store.set_memory_enabled(enabled))
+            .await
+    }
+
+    /// 仅供用户在管理页主动保存，未指定 ID 时新增。
+    /// # Errors
+    /// 账号失效、功能关闭、输入为空、记录已删除或写入失败。
+    pub async fn save(
+        &self,
+        id: Option<String>,
+        kind: BridgeAiMemoryKind,
+        topic: String,
+        text: String,
+    ) -> Result<(), BridgeAiError> {
+        self.access(move |store| match id {
+            Some(id) => store.update_memory(
+                &id,
+                kind.into(),
+                &topic,
+                &text,
+                MemorySource::ExplicitRequest,
+            ),
+            None => store
+                .add_memory(kind.into(), &topic, &text, MemorySource::ExplicitRequest)
+                .map(drop),
+        })
+        .await
+    }
+
+    /// # Errors
+    /// 账号失效或删除失败。
+    pub async fn delete(&self, id: String) -> Result<(), BridgeAiError> {
+        self.access(move |store| store.delete_memory(&id)).await
+    }
+
+    /// # Errors
+    /// 账号失效或清空失败。保留记忆开关和对话历史。
+    pub async fn clear(&self) -> Result<(), BridgeAiError> {
+        self.access(PersonalMemories::clear_memories).await
+    }
+}

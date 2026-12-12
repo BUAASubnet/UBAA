@@ -6,6 +6,8 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/assistant/settings.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
+part 'memory_cases.dart';
+
 const _first = AiModelProfile(
   id: 'one',
   name: '常用服务',
@@ -21,6 +23,8 @@ const _second = AiModelProfile(
 );
 
 class _Service implements AiService {
+  @override
+  final _Memories memories = _Memories();
   final items = <AiModelProfile>[];
   final saves = <(AiModelProfile, String?)>[];
   final tests = <(AiModelProfile, String?)>[];
@@ -123,6 +127,16 @@ Future<void> _fill(WidgetTester tester, String label, String value) async {
 }
 
 void main() {
+  _memoryTests();
+  testWidgets('没有模型服务也能管理个人记忆，初次打开默认关闭', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('个人记忆'));
+    expect(find.text('使用个人记忆'), findsOneWidget);
+    expect(find.text('添加记忆'), findsNothing);
+    expect(service.tests, isEmpty);
+  });
+
   _serviceListTests();
   _permissionTests();
   _connectionTests();

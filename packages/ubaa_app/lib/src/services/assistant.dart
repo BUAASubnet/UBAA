@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -7,6 +8,8 @@ import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/agenda/models.dart';
 import '../session/account_lifecycle.dart' show captureNativeAccount;
+
+part 'assistant_memories.dart';
 
 Future<BridgeAiTurn> _openTurn({
   required SharedAccountBinding binding,
@@ -34,9 +37,19 @@ final class AccountAssistant implements AiService {
     required this.configDir,
     this.open = _openTurn,
     this.openHistory = BridgeAiHistory.open,
+    this.openMemories = _openMemories,
     this.temporary = BridgeAiConversation.temporary,
   });
   final String configDir;
+  final Future<BridgeAiMemories> Function({
+    required SharedAccountBinding binding,
+    required BridgeAiHistory history,
+    required Uint8List accountKey,
+  })
+  openMemories;
+  @override
+  late final AiMemoryService memories = _AccountMemories(this);
+
   final Future<BridgeAiHistory> Function({
     required String configDir,
     required String accountId,
@@ -171,6 +184,34 @@ final class AccountAssistant implements AiService {
       throw _safe(e);
     }
   }
+
+  /// 按账号借用记忆句柄，仅在回调期间有效。普通历史和临时对话不走此路径。
+  Future<T> withMemories<T>(Future<T> Function(BridgeAiMemories) action) =>
+      _saved((history) async {
+        final revision = _revision;
+        try {
+          final handle = await _store.withMemoryKey((binding, key) {
+            _check(revision);
+            return openMemories(
+              history: history,
+              binding: binding,
+              accountKey: key,
+            );
+          });
+          try {
+            await _validateOwner(revision);
+            return await action(handle);
+          } finally {
+            handle.dispose();
+          }
+        } on AiException {
+          rethrow;
+        } on LocalAccountConflict {
+          throw const AiException('账号已变更，请重新打开助手');
+        } on Object {
+          throw const AiException('无法访问个人记忆，请检查账号和本机安全存储后重试');
+        }
+      });
 
   @override
   Future<List<AiConversation>> conversations() => _saved(
