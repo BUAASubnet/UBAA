@@ -3,6 +3,8 @@ import '../../shared/academic_fields.dart' show AcademicInfo;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/theme.dart';
+import '../assistant/suggestions.dart';
+import '../../shared/when.dart' show uiDay;
 import '../academic/card.dart' show uiShowAcademicDetails;
 import '../classroom/content.dart' show uiClassroomCampusName;
 import '../../shared/text.dart' show uiNonBlank, uiTimeRange;
@@ -93,7 +95,17 @@ class _ExamTimelineState extends State<ExamTimeline> {
         if (b == null) return -1;
         return finished ? b.compareTo(a) : a.compareTo(b);
       });
+    final next = dates.firstOrNull;
+    final count = groups[next]!.length;
     return [
+      if (!finished && next != null)
+        if (assistantSuggestion(
+              context,
+              '${uiDay(next)}有 $count 场考试 · ${count > 1 ? '核对转场时间' : '准备考前清单'}',
+              '我在 ${homeDateKey(next)} 有 $count 场考试。${count > 1 ? '请帮我核对考试之间的转场时间，缺少考场或时间请先问我。' : '请列一份考前出门检查清单，区分通用建议和需要查考务通知的事项。'}',
+            )
+            case final suggestion?)
+          (_) => suggestion,
       for (final date in dates)
         for (final (index, detail) in groups[date]!.indexed)
           (context) => _ExamTimelineRow(

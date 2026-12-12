@@ -28,6 +28,7 @@ import '../../shared/layout/page_transition.dart' show UiPageTransition;
 import '../../shared/sync_status.dart' show UiSyncStatus;
 import '../../common/state_panel.dart';
 import '../../common/tag.dart';
+import '../assistant/suggestions.dart';
 import '../signin/access.dart';
 import '../coursework/signin_qr_button.dart';
 import '../coursework/signin_qr_sheet.dart' show showSigninQrSheet;
@@ -622,7 +623,34 @@ class AgendaViewState extends State<AgendaView> {
     }
   }
 
-  Widget toolbar({required bool wide}) => _buildToolbar(wide: wide);
+  Widget toolbar({required bool wide, bool hasFocusItem = false}) =>
+      _buildToolbar(
+        wide: wide,
+        ask: hasFocusItem ? AssistantSuggestions.of(context) : null,
+      );
+
+  // 在已有的可见区间筛选中判断所选日期是否有安排，不另查日程。
+  (List<AgendaEntry>, bool) _visibleEntries(List<AgendaEntry> filtered) {
+    final suggest =
+        !customRange &&
+        available &&
+        !loading &&
+        AssistantSuggestions.of(context) != null;
+    var hasFocusItem = false;
+    final visible = filtered.where((entry) {
+      final date = agendaEntryDate(entry);
+      if (date == null) return true;
+      final end = agendaCachedEnd(entry), start = agendaCachedStart(entry);
+      final inRange = start != null && end != null
+          ? agendaOverlaps(start, end, from, to)
+          : !date.isBefore(from) && date.isBefore(to);
+      if (inRange && suggest && !hasFocusItem) {
+        hasFocusItem = agendaOnDay(entry, focusDate);
+      }
+      return inRange;
+    }).toList();
+    return (visible, hasFocusItem);
+  }
 
   String get rangeLabel {
     if (mode == AgendaViewMode.month)
@@ -755,14 +783,7 @@ class AgendaViewState extends State<AgendaView> {
         final detailPane = constraints.maxWidth >= 1420 * scale;
         final all = result?.entries ?? <AgendaEntry>[];
         final filtered = all.where(accepts).toList();
-        final visible = filtered.where((entry) {
-          final date = agendaEntryDate(entry);
-          if (date == null) return true;
-          final end = agendaCachedEnd(entry), start = agendaCachedStart(entry);
-          return start != null && end != null
-              ? agendaOverlaps(start, end, from, to)
-              : !date.isBefore(from) && date.isBefore(to);
-        }).toList();
+        final (visible, hasFocusItem) = _visibleEntries(filtered);
         final list = mode == AgendaViewMode.month
             ? visible
                   .where(
@@ -891,7 +912,7 @@ class AgendaViewState extends State<AgendaView> {
         );
         return AgendaPageLayout(
           scale: scale,
-          toolbar: toolbar(wide: wide),
+          toolbar: toolbar(wide: wide, hasFocusItem: hasFocusItem),
           header: header,
           content: content,
           onMove: move,

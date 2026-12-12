@@ -15,7 +15,8 @@ import 'history.dart';
 import 'settings.dart';
 
 class AiChatPage extends StatefulWidget {
-  const AiChatPage({required this.service, super.key});
+  const AiChatPage({required this.service, this.initialDraft = '', super.key});
+  final String initialDraft;
   final AiService service;
 
   @override
@@ -53,6 +54,7 @@ class _AiChatPageState extends State<AiChatPage> {
   @override
   void initState() {
     super.initState();
+    _input.text = widget.initialDraft;
     _loadProfiles();
   }
 
@@ -455,7 +457,12 @@ class _AiChatPageState extends State<AiChatPage> {
                 icon: _temporary
                     ? Icons.visibility_off_outlined
                     : Icons.auto_awesome_outlined,
-                title: '有什么想问的？',
+                title:
+                    widget.initialDraft.isNotEmpty &&
+                        _input.text.isNotEmpty &&
+                        _campus == null
+                    ? '可先修改问题，查校内信息请点「校园查询」'
+                    : '有什么想问的？',
                 description: _temporary
                     ? '可在本页连续提问。离开临时对话后，消息和上下文会清空。'
                     : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮完整问答。',

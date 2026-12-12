@@ -5,6 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../agenda/view.dart' show AgendaNoticeScope;
 import 'chat.dart';
 import 'settings.dart';
+import 'suggestions.dart';
 
 /// 只在已绑定账号的主界面提供助手，导航与日程使用同一模型服务。
 class AssistantEntry extends StatefulWidget {
@@ -102,13 +103,19 @@ class _AssistantEntryState extends State<AssistantEntry> {
     }
   }
 
-  Future<void> open({bool settings = false}) async {
+  void _ask(String draft) {
+    if (mounted && _target != null && ModalRoute.isCurrentOf(context) == true) {
+      open(draft: draft);
+    }
+  }
+
+  Future<void> open({bool settings = false, String draft = ''}) async {
     final service = widget.service;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => settings
             ? AiSettingsPage(service: service)
-            : AiChatPage(service: service),
+            : AiChatPage(service: service, initialDraft: draft),
       ),
     );
     if (mounted && service == widget.service) {
@@ -122,6 +129,12 @@ class _AssistantEntryState extends State<AssistantEntry> {
       const SingleActivator(LogicalKeyboardKey.keyK, meta: true): open,
       const SingleActivator(LogicalKeyboardKey.keyK, control: true): open,
     },
-    child: AgendaNoticeScope(extractNotice: _target, child: widget.child),
+    child: AgendaNoticeScope(
+      extractNotice: _target,
+      child: AssistantSuggestions(
+        onAsk: _target == null ? null : _ask,
+        child: widget.child,
+      ),
+    ),
   );
 }
