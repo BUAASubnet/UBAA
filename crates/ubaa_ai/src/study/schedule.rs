@@ -59,7 +59,11 @@ pub(super) async fn suggest(
         .map(|m| courses::personalize(&mut topics.tasks, m))
         .transpose()?
         .flatten()
-        .filter(|_| !request.explicit_window);
+        // 宽泛可用范围内仍遵循习惯；本轮主动忽略习惯或指定的时段确实与习惯冲突时例外。
+        .filter(|&(start, end)| {
+            let overlap = end.min(request.end_minute).saturating_sub(start.max(request.start_minute));
+            request.ignore_habit != Some(true) && (!request.explicit_window || overlap >= request.minutes)
+        });
     result.course_count = topics
         .tasks
         .iter()

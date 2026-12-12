@@ -57,9 +57,12 @@ pub struct StudyRequest {
     /// 仅当本人要求每一科都排到时为真。参考课表和考试不等于全科必排。
     #[serde(default)]
     pub all_courses: bool,
-    /// 用户本轮明确给出每日窗口时优先遵守，未指定时才应用已获准的个人习惯。
+    /// 仅用户明确给出每日可用时段时为真。可用范围内仍参考习惯，明确指定某一时间才优先于习惯。
     #[serde(default)]
     pub explicit_window: bool,
+    /// 仅用户明确要求本轮忽略以往的学习时间习惯时为真。可用时段、尽早或尽晚不表示放弃习惯。
+    #[serde(default)]
+    pub ignore_habit: Option<bool>,
 }
 
 impl StudyRequest {

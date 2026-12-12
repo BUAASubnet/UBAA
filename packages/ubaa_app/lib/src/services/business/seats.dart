@@ -7,7 +7,17 @@ import 'targets.dart';
 extension BusinessSeats on BusinessJob {
   Future<String> seat() async {
     if (allowChoice && preferred.isEmpty && await current()) {
-      seatRank = await ui.seatRank?.call();
+      final hints = await seatPreference?.call();
+      if (!await current()) return businessCancelled;
+      if (hints != null) {
+        seatHints = {
+          TargetField.library: hints.library,
+          TargetField.floor: hints.floor,
+          TargetField.area: hints.area,
+          TargetField.name: hints.name,
+          TargetField.seat: hints.seat,
+        }..removeWhere((_, value) => value == null || value.trim().isEmpty);
+      }
     }
     final date = criteria.day ?? homeDateKey(homeCampusTime(clock.now()));
     final libraries = await read(LibbookLibrariesKey(date));

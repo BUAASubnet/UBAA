@@ -1,6 +1,7 @@
 mod assistant;
 mod combined;
 mod fixture;
+mod guide;
 mod records;
 mod streaming;
 mod study;

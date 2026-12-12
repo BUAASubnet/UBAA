@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../theme.dart';
+import 'guide_knowledge.dart';
+import 'guide_public.dart';
 
 /// 只由当前主界面提供。资料和模型都不能指定跳转目标。
 typedef AssistantLink = ({String label, IconData icon, VoidCallback open});
@@ -35,7 +37,7 @@ class AssistantGuide extends StatelessWidget {
               ListView(
                 padding: UbaaTheme.pageInsets(context),
                 children: [
-                  const Text('点选后离开助手。修改设置或清理数据，请在对应页面操作。'),
+                  const Text('点选后离开助手。也可以在对话中指定页面或请求更改设置。'),
                   for (final link in links)
                     ListTile(
                       leading: Icon(link.icon),
@@ -95,6 +97,24 @@ class _PublicReferenceState extends State<_PublicReference> {
                     row.replaceAll(' ', '').contains(query.replaceAll(' ', '')),
               );
     final lines = matches.take(6).toList();
+    if (!_custom && lines.isEmpty) {
+      final card = publicCampusSearch(query);
+      if (card.rows.isNotEmpty) {
+        return [
+          card.title,
+          card.range,
+          for (final row in card.rows)
+            '${row.source} ${row.title}：${row.timing}',
+          ...card.coverage,
+          ?card.note,
+        ].join('\n');
+      }
+      final results = publicGuideTopics
+          .map(_excerpt)
+          .where((text) => text.toLowerCase().contains(query.toLowerCase()))
+          .toList();
+      if (results.isNotEmpty) return results.join('\n\n');
+    }
     if (lines.isEmpty) return '未找到匹配原文，无法据此作答。请核对学校正式发布的文件。';
     return [
       if (_custom) ...[
@@ -109,9 +129,23 @@ class _PublicReferenceState extends State<_PublicReference> {
     ].join('\n');
   }
 
+  String _excerpt(AiGuideCommand topic) {
+    final card = guideReference(AiGuidePlan(command: topic));
+    return [
+      topic.label,
+      ...card.coverage,
+      card.range,
+      ...card.rows.map((r) => r.timing),
+    ].join('\n');
+  }
+
   void _find() {
     FocusScope.of(context).unfocus();
     setState(() => _result = _search());
+    _reveal();
+  }
+
+  void _reveal() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_answer.currentContext case final answer?) {
         Scrollable.ensureVisible(answer);
@@ -144,11 +178,11 @@ class _PublicReferenceState extends State<_PublicReference> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('按关键词查校历或自备校规。仅在本页检索，不联网、不保存，也不发送给模型。'),
+        const Text('可查校历、校方公开资料、应用说明或自备公开资料。仅在本页检索，不联网、不保存，也不发送给模型。'),
         const SizedBox(height: 12),
         SegmentedButton<bool>(
           segments: const [
-            ButtonSegment(value: false, label: Text('校历作息')),
+            ButtonSegment(value: false, label: Text('校历与资料')),
             ButtonSegment(value: true, label: Text('自备公开资料')),
           ],
           selected: {_custom},
@@ -162,16 +196,30 @@ class _PublicReferenceState extends State<_PublicReference> {
           _field(_scope, '适用范围', hint: '按原文注明对象、学期等'),
           _field(_body, '公开原文', hint: '仅粘贴已公开的校规或公告，请勿包含个人信息'),
         ],
-        _field(_query, '检索关键词', hint: _custom ? '如：补考' : '如：第3节'),
+        _field(_query, '检索关键词', hint: _custom ? '如：补考' : '如：沙河研讨间、报修、第3节'),
         const SizedBox(height: 12),
         FilledButton.icon(
           onPressed: _find,
           icon: const Icon(Icons.search),
           label: const Text('查找原文'),
         ),
+        if (!_custom)
+          ExpansionTile(
+            title: const Text('UBAA 应用说明'),
+            children: [
+              for (final topic in publicGuideTopics)
+                ListTile(
+                  title: Text(topic.label),
+                  onTap: () {
+                    setState(() => _result = _excerpt(topic));
+                    _reveal();
+                  },
+                ),
+            ],
+          ),
         if (_result case final result?) ...[
           const SizedBox(height: 16),
-          Text(result, key: _answer),
+          SelectionArea(child: Text(result, key: _answer)),
         ],
       ],
     ),

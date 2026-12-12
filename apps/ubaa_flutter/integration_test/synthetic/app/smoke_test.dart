@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -211,12 +211,6 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
       _inner.declineL0bCredential(requestId);
 
   @override
-  Future<bool> hasSavedSession() => _inner.hasSavedSession();
-
-  @override
-  Future<BridgeLoginPreparation> prepareLogin() => _inner.prepareLogin();
-
-  @override
   Future<BridgeLoginOutcome> login(String username, String password) =>
       _inner.login(username, password);
 
@@ -260,28 +254,11 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
       _inner.bindIbuaaTicketKey(accountId: accountId, key: key);
 
   @override
-  Future<void> releaseSharedAccountForLogin() =>
-      _inner.releaseSharedAccountForLogin();
-
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope) =>
-      _inner.releaseRevokedSharedAccountForLogin(scope);
-
-  @override
-  Future<void> clearIbuaaTicket() => _inner.clearIbuaaTicket();
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) =>
       _inner.reauthenticateIbuaa(username, password);
 
   @override
   Future<String> exportRawDiagnostics() => _inner.exportRawDiagnostics();
-
-  @override
-  void endLocalSession() => _inner.endLocalSession();
-
-  @override
-  void clearBusinessSessionCache() => _inner.clearBusinessSessionCache();
 
   @override
   Future<AccountScope> accountScope() => _inner.accountScope();

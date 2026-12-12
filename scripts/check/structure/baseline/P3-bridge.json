@@ -466,8 +466,9 @@
         "Future<BridgeAiNext> finishActions ({required BridgeAiConversation conversation})",
         "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
         "Future<String> recognizeRecordingSlide ({required List<int> png})",
+        "Future<bool> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
         "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
-        "Future<void> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
+        "Future<void> bindGuide ({required FutureOr<BridgeRecordState> Function(BridgeGuidePlan) run})",
         "Future<void> bindRecord ({required bool selected, required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read})",
         "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
         "static Future<BridgeAiTurn> open ({required BridgeSharedAccount scope, required String baseUrl, required String model, required String apiKey})",
@@ -494,6 +495,7 @@
         "classrooms",
         "study",
         "records",
+        "guide",
         "memory"
       ],
       "enum BridgeAiFailure": [
@@ -719,6 +721,118 @@
         "personal"
       ]
     },
+    "ai/guide.dart": {
+      "class BridgeGuidePlan": [
+        "const new ({required this.command, this.section, this.course, this.session, this.from, this.through, this.includeCompleted})",
+        "final BridgeGuideCommand command",
+        "final String? course",
+        "final String? from",
+        "final String? session",
+        "final String? through",
+        "final bool? includeCompleted",
+        "final int? section"
+      ],
+      "enum BridgeGuideCommand": [
+        "bellTimes",
+        "seatHelp",
+        "roomHelp",
+        "hangzhouHelp",
+        "boyaHelp",
+        "attendanceHelp",
+        "gradesHelp",
+        "financeHelp",
+        "evaluationHelp",
+        "classroomHelp",
+        "exerciseHelp",
+        "loanHelp",
+        "printHelp",
+        "scanHelp",
+        "widgetHelp",
+        "hubHelp",
+        "dropHelp",
+        "signinHelp",
+        "courseHelp",
+        "replayHelp",
+        "judgeHelp",
+        "driveHelp",
+        "agendaHelp",
+        "examHelp",
+        "ihomeHelp",
+        "networkHelp",
+        "cacheHelp",
+        "publicCampus",
+        "appearance",
+        "campusPreference",
+        "cacheUsage",
+        "telemetry",
+        "reminderStatus",
+        "version",
+        "home",
+        "study",
+        "agenda",
+        "campus",
+        "me",
+        "settings",
+        "privacy",
+        "about",
+        "profile",
+        "models",
+        "policy",
+        "diagnostics",
+        "history",
+        "memories",
+        "syncSettings",
+        "course",
+        "assignments",
+        "sources",
+        "schedule",
+        "exam",
+        "grades",
+        "boya",
+        "classroom",
+        "spoc",
+        "judge",
+        "libbook",
+        "signin",
+        "venues",
+        "beijingRooms",
+        "hangzhouSpaces",
+        "ygdk",
+        "evaluation",
+        "drive",
+        "printing",
+        "ihome",
+        "health",
+        "finance",
+        "loans",
+        "project",
+        "feedback",
+        "userGroup",
+        "files",
+        "light",
+        "dark",
+        "systemTheme",
+        "blue",
+        "indigo",
+        "teal",
+        "purple",
+        "rose",
+        "graphite",
+        "autoCampus",
+        "beijing",
+        "hangzhou",
+        "clearCache",
+        "resetRoute",
+        "disableTelemetry",
+        "enableReminder",
+        "disableReminder",
+        "resetRecent",
+        "resetBoya",
+        "exportAgenda",
+        "replay",
+        "live"
+      ]
+    },
     "ai/history.dart": {
       "abstract class BridgeAiConversation implements RustOpaqueInterface": [
         "static BridgeAiConversation temporary ()"
@@ -758,6 +872,7 @@
     "ai/memory.dart": {
       "abstract class BridgeAiMemories implements RustOpaqueInterface": [
         "Future<BridgeAiMemorySnapshot> snapshot ()",
+        "Future<BridgeAiSeatPreference?> seatPreference ()",
         "Future<void> clear ()",
         "Future<void> clearLocalData ()",
         "Future<void> delete ({required String id})",
@@ -802,6 +917,14 @@
         "const new ({required this.kind, required this.topic})",
         "final BridgeAiMemoryKind kind",
         "final String topic"
+      ],
+      "class BridgeAiSeatPreference": [
+        "const new ({this.library_, this.floor, this.area, this.name, this.seat})",
+        "final String? area",
+        "final String? floor",
+        "final String? library_",
+        "final String? name",
+        "final String? seat"
       ],
       "enum BridgeAiGoalStatus": [
         "active",
@@ -1945,9 +2068,11 @@
         "final int total"
       ],
       "class BridgeFinanceResult": [
-        "const new ({required this.data, required this.route})",
+        "const new ({required this.data, required this.route, required this.savedForOffline, this.saveError})",
+        "final BridgeCacheFailure? saveError",
         "final BridgeFinanceIncomes data",
-        "final BridgeRouteDecision route"
+        "final BridgeRouteDecision route",
+        "final bool savedForOffline"
       ]
     },
     "health_cloud.dart": {
@@ -3734,5 +3859,5 @@
       ]
     }
   },
-  "version": 124
+  "version": 125
 }

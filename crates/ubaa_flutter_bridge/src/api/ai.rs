@@ -3,6 +3,7 @@ pub mod actions;
 pub mod business;
 pub mod campus;
 pub mod cards;
+pub mod guide;
 pub mod history;
 pub mod memory;
 pub mod probe;
@@ -37,6 +38,7 @@ pub enum BridgeAiActivity {
     Classrooms,
     Study,
     Records,
+    Guide,
     Memory,
 }
 impl From<ubaa_ai::Activity> for BridgeAiActivity {
@@ -46,6 +48,7 @@ impl From<ubaa_ai::Activity> for BridgeAiActivity {
             ubaa_ai::Activity::Classrooms => Self::Classrooms,
             ubaa_ai::Activity::Study => Self::Study,
             ubaa_ai::Activity::Records => Self::Records,
+            ubaa_ai::Activity::Guide => Self::Guide,
             ubaa_ai::Activity::Memory => Self::Memory,
         }
     }

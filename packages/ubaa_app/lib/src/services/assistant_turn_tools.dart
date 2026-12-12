@@ -15,7 +15,7 @@ typedef ActiveAssistantTurn = ({
 
 /// 首次调用和校园许可接力共用原订阅的账号代次、接收方和资料窗口。
 final class AssistantTurnTools {
-  const AssistantTurnTools({
+  AssistantTurnTools({
     required this.active,
     required this.tools,
     required this.owner,
@@ -33,6 +33,7 @@ final class AssistantTurnTools {
   final AssistantRecords? records;
   final AssistantCampus? campus;
   final AccountMemories memories;
+  Future<AiSeatPreference?> Function()? seatPreference;
   final bool Function() current;
   final Future<void> Function() validateOwner;
 
@@ -74,6 +75,7 @@ final class AssistantTurnTools {
   }
 
   Future<void> bind(String prompt, String? id, {bool reads = true}) async {
+    seatPreference = null;
     final tools = this.tools;
     if (tools == null) return;
     final turn = active.turn;
@@ -83,7 +85,18 @@ final class AssistantTurnTools {
     if (!current() || tools.record != null) return;
     if (id == null || tools.decide == null || tools.readOnly) return;
     try {
-      await memories.bind(turn, tools, _valid, current);
+      final bound = await memories.bind(turn, tools, _valid, current);
+      if (bound &&
+          reads &&
+          current() &&
+          tools.onBusiness != null &&
+          tools.recall == null &&
+          tools.notice == null &&
+          tools.agenda?.selection == null &&
+          !tools.campusQuery &&
+          tools.campus == null) {
+        seatPreference = memories.seatPreference;
+      }
     } on AiException {
       if (tools.recall != null) rethrow;
       await validateOwner();

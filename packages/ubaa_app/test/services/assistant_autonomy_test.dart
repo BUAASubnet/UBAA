@@ -110,7 +110,7 @@ void main() {
       prompt: text,
       fullAccess: full,
       current: () async => active,
-      resources: store,
+      sources: BusinessSources(resources: store),
     );
 
     const loan = BridgeAiBusinessPlan(

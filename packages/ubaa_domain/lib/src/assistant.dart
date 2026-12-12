@@ -1,3 +1,5 @@
+import 'assistant_guide.dart';
+export 'assistant_guide.dart';
 import 'assistant_business.dart';
 import 'agenda/models.dart';
 import 'agenda/school.dart';
@@ -240,6 +242,7 @@ enum AiActivity {
   classrooms,
   study,
   records,
+  guide,
   memory,
   agenda,
   business,
@@ -266,6 +269,11 @@ enum AiPhase {
 }
 
 typedef AiEventSink = void Function(AiActivity activity, AiPhase phase);
+typedef AiGuideRun =
+    Future<AiToolCard?> Function(
+      AiGuidePlan plan,
+      Future<bool> Function() valid,
+    );
 
 final class AiTurnTools {
   const AiTurnTools({
@@ -275,6 +283,7 @@ final class AiTurnTools {
     this.onBusiness,
     this.readOnly = false,
     this.notice,
+    this.guide,
     this.campusQuery = false,
     this.requestCampus,
     this.agenda,
@@ -289,6 +298,7 @@ final class AiTurnTools {
   final AiBusinessInteraction Function()? onBusiness;
   final bool readOnly;
   final String? notice;
+  final AiGuideRun? guide;
   final bool campusQuery;
   final Future<({AiCampus? campus})?> Function(bool chooseCampus)?
   requestCampus;

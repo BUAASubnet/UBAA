@@ -93,18 +93,31 @@ final class AccountMemories implements AiMemoryService, AiMemoryEvents {
   @override
   Future<void> clear() => _write((handle) => handle.clear());
 
-  Future<void> bind(
+  // 仅取本机已授权的结构化标签，读取时 Rust 再核对记忆开关。
+  Future<AiSeatPreference?> seatPreference() => _withMemories((handle) async {
+    final item = await handle.seatPreference();
+    if (item == null) return null;
+    return (
+      library: item.library_,
+      floor: item.floor,
+      area: item.area,
+      name: item.name,
+      seat: item.seat,
+    );
+  });
+
+  Future<bool> bind(
     BridgeAiTurn turn,
     AiTurnTools tools,
     Future<bool> Function() valid,
     bool Function() current,
   ) async {
     final decide = tools.decide;
-    if (decide == null || !current()) return;
+    if (decide == null || !current()) return false;
     final scope = tools.recall;
-    await _withMemories((handle) async {
-      if (!await valid() || !current()) return;
-      await turn.bindMemories(
+    return _withMemories((handle) async {
+      if (!await valid() || !current()) return false;
+      return turn.bindMemories(
         memories: handle,
         recall: scope == null
             ? null

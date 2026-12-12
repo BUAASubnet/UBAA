@@ -649,7 +649,7 @@ async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重�
 }
 
 #[tokio::test]
-async fn 共享运行时课表只恢复一次且无许可或无目标不补跑() {
+async fn 共享运行时读取只恢复一次且无许可或无目标不补跑() {
     use crate::api::shared_account::BridgeSharedAccount;
     use ubaa_core::facade::{
         RouteDiagnostic, RoutePolicy, RouteResolution, RoutedError, UbaaError,
@@ -657,6 +657,10 @@ async fn 共享运行时课表只恢复一次且无许可或无目标不补跑()
     use ubaa_runtime::RecoveryTarget;
     for (permit, target, expected) in [
         (true, Some(RecoveryTarget::Schedule), 2),
+        (true, Some(RecoveryTarget::Finance), 2),
+        (true, Some(RecoveryTarget::Ihome), 2),
+        (true, Some(RecoveryTarget::HealthCloud), 2),
+        (true, Some(RecoveryTarget::Bhpan), 2),
         (false, Some(RecoveryTarget::Schedule), 1),
         (true, None, 1),
     ] {
@@ -714,7 +718,7 @@ async fn 共享运行时课表只恢复一次且无许可或无目标不补跑()
             )
             .await
             .unwrap_err();
-        assert_eq!(calls.load(Ordering::SeqCst), expected);
+        assert_eq!(calls.load(Ordering::SeqCst), expected, "{target:?}");
         assert_eq!(
             error.code,
             crate::api::client::BridgeErrorCode::AuthenticationRequired

@@ -1,0 +1,77 @@
+part of 'chat.dart';
+
+extension on _AiChatPageState {
+  VoidCallback? _guidePage(AiGuideCommand command) {
+    if (command == AiGuideCommand.policy) {
+      return () =>
+          _open<void>(const PrivacyPolicyPage(policy: bundledPrivacyPolicy));
+    }
+    if (command == AiGuideCommand.history) return _history;
+    if (command == AiGuideCommand.models) return _settings;
+    if (!_temporary &&
+        (command == AiGuideCommand.memories ||
+            command == AiGuideCommand.syncSettings)) {
+      return () => _settings(command);
+    }
+    if (command == AiGuideCommand.files && widget.files != null) {
+      return _openFiles;
+    }
+    return null;
+  }
+
+  AiAgendaTurn _agendaTurn(
+    AiChatTurn turn,
+    AiStudySelection? selection,
+    bool Function() active,
+  ) => AiAgendaTurn(
+    session: _agendaSession,
+    selection: selection,
+    number: ++_number,
+    confirm: (before, after) async {
+      if (!active()) return false;
+      final ok = await confirmAgenda(context, _scope, before, after);
+      return ok && active();
+    },
+    review: (before, after, conflicts, incomplete) async {
+      if (!active()) return false;
+      final ok = await confirmAgenda(
+        context,
+        _scope,
+        before,
+        after,
+        conflicts: conflicts,
+        incomplete: incomplete,
+      );
+      return ok && active();
+    },
+    onReceipt: (status, unsaved) {
+      if (!mounted || _active != turn) return;
+      turn.answer.clear();
+      turn.receipt = status;
+      turn.historyUnsaved = unsaved;
+    },
+  );
+
+  AiGuideRun _guideRun(
+    AiChatTurn turn,
+    AiService service,
+    bool Function() active,
+    AiEventSink event,
+  ) => guideInteraction(
+    context,
+    _scope,
+    GuideSession(
+      prompt: turn.prompt,
+      shell: () => widget.device?.call(),
+      full: turn.profile.fullAccess,
+      onPhase: (phase) => event(AiActivity.guide, phase),
+      readOnly: _askingAgain,
+      current: () => guideRecipient(service, turn.profile, active),
+      navigate: (link) => turn.destination = () => Navigator.pop(context, link),
+      localPage: (command) {
+        final page = _guidePage(command);
+        return page == null ? null : () => turn.destination = page;
+      },
+    ),
+  );
+}

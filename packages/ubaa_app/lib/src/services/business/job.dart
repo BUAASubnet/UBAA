@@ -56,6 +56,7 @@ final class BusinessJob {
     this.onPhase,
     this.allowChoice = false,
     this.resources,
+    this.seatPreference,
     this.preferred = const [],
     this.latest = false,
   });
@@ -80,7 +81,8 @@ final class BusinessJob {
   final AiBusinessInteraction ui;
   final BusinessCurrent current;
   final bool fullAccess;
-  AiSeatRank? seatRank;
+  final Future<AiSeatPreference?> Function()? seatPreference;
+  AiBusinessFacts seatHints = const {};
   int page = 1;
   bool more = false;
 
@@ -109,7 +111,7 @@ final class BusinessJob {
   }
 
   List<T> rankSeats<T>(List<T> values, AiBusinessFacts Function(T) facts) {
-    if (values.length < 2 || (preferred.isEmpty && seatRank == null))
+    if (values.length < 2 || (preferred.isEmpty && seatHints.isEmpty))
       return values;
     int rank(T value) {
       final fields = facts(value);
@@ -117,7 +119,9 @@ final class BusinessJob {
         if (fields.values.whereType<String>().any((s) => s.contains(term)))
           return preferred.length - index + 1;
       }
-      return seatRank?.call(fields) ?? 0;
+      return fields.entries
+          .where((e) => e.value != null && e.value == seatHints[e.key])
+          .length;
     }
 
     final ranked = values.indexed.map((e) => (rank(e.$2), e.$1, e.$2)).toList();

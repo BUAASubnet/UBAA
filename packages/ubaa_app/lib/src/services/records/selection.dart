@@ -8,24 +8,30 @@ extension RecordRequest on AssistantRecords {
     String owner,
     Future<bool> Function() valid,
     RecordTurn turn,
-  ) {
+  ) async {
     final generation = store.sessionGeneration;
-    return bridge.bindRecord(
+    Future<bool> current() async =>
+        turn.current &&
+        await valid() &&
+        generation == store.sessionGeneration &&
+        turn.current &&
+        !store.isDisposed &&
+        identical(store.activeBridgeClient, client) &&
+        (client is! LiveBridgeSessionClient ||
+            (client as LiveBridgeSessionClient).accountId == owner);
+    await bridge.bindRecord(
       selected: tools.record != null,
       read: (query) => request(
         query,
         selected: tools.record,
         prompt: prompt,
         owner: owner,
-        valid: () async =>
-            turn.current &&
-            await valid() &&
-            generation == store.sessionGeneration &&
-            turn.current,
+        valid: current,
         deliver: tools.onCard,
         turn: turn,
       ),
     );
+    await bindLocalGuide(bridge, tools, current);
   }
 
   Future<BridgeRecordState> request(

@@ -40,13 +40,14 @@ class FakeAssistantTurn implements BridgeAiTurn {
   BridgeAiRecall? recall;
   FutureOr<int> Function(BridgeAiMemoryRequest)? decide;
   @override
-  Future<void> bindMemories({
+  Future<bool> bindMemories({
     required BridgeAiMemories memories,
     BridgeAiRecall? recall,
     required FutureOr<int> Function(BridgeAiMemoryRequest) decide,
   }) async {
     this.recall = recall;
     this.decide = decide;
+    return true;
   }
 
   final prompts = <String>[];

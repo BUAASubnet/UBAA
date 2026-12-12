@@ -3,7 +3,9 @@ use crate::command::{
     EvaluationArgs, EvaluationCommand, LibBookArgs, LibBookCommand, SigninArgs, SigninCommand,
     YgdkArgs, YgdkCommand,
 };
-use crate::{CliFeature, render_startup_error};
+use crate::{
+    BhpanCommand, BhpanRecycleCommand, BhpanShareCommand, CliFeature, render_startup_error,
+};
 use clap::Parser;
 use std::{ffi::OsString, io::Write, path::PathBuf};
 use ubaa_core::facade::{ErrorCode, ErrorKind, UbaaError};
@@ -63,26 +65,10 @@ impl CommandPlan {
             Command::Agenda(_) => CommandClass::Local,
             _ => CommandClass::Readonly,
         };
-        let recovery_target = match self.cli.feature() {
-            CliFeature::Bhpan => Some(RecoveryTarget::Bhpan),
-            CliFeature::User => Some(RecoveryTarget::User),
-            CliFeature::Portal => Some(RecoveryTarget::Portal),
-            CliFeature::Network => Some(RecoveryTarget::Network),
-            CliFeature::Finance => Some(RecoveryTarget::Finance),
-            CliFeature::Ihome => Some(RecoveryTarget::Ihome),
-            CliFeature::Schedule => Some(RecoveryTarget::Schedule),
-            CliFeature::Exam => Some(RecoveryTarget::Exam),
-            CliFeature::Grades => Some(RecoveryTarget::Grades),
-            CliFeature::Classroom => Some(RecoveryTarget::Classroom),
-            CliFeature::Spoc => Some(RecoveryTarget::Spoc),
-            CliFeature::Judge => Some(RecoveryTarget::Judge),
-            CliFeature::Signin => Some(RecoveryTarget::Signin),
-            CliFeature::LibBook => Some(RecoveryTarget::LibBook),
-            CliFeature::Bykc => Some(RecoveryTarget::Bykc),
-            CliFeature::Cgyy => Some(RecoveryTarget::Cgyy),
-            CliFeature::Ygdk => Some(RecoveryTarget::Ygdk),
-            CliFeature::Evaluation => Some(RecoveryTarget::Evaluation),
-            CliFeature::Cli | CliFeature::Auth | CliFeature::Agenda => None,
+        let recovery_target = if class == CommandClass::Readonly {
+            self.read_target()
+        } else {
+            None
         };
         let stdin = matches!(
             &self.cli.command,
@@ -110,6 +96,48 @@ impl CommandPlan {
             config_dir: self.cli.config_dir.clone(),
         }
     }
+    fn read_target(&self) -> Option<RecoveryTarget> {
+        match &self.cli.command {
+            // 命令行按路径重新定位目标。显式激活、分享挑战和文件交付均只允许一次。
+            Command::Bhpan(args) => matches!(
+                args.command,
+                BhpanCommand::Roots
+                    | BhpanCommand::List { .. }
+                    | BhpanCommand::Stat { .. }
+                    | BhpanCommand::SuggestName { .. }
+                    | BhpanCommand::Recycle {
+                        command: BhpanRecycleCommand::List,
+                    }
+                    | BhpanCommand::Share {
+                        command: BhpanShareCommand::History | BhpanShareCommand::Records { .. },
+                    }
+            )
+            .then_some(RecoveryTarget::Bhpan),
+            Command::Auth(_)
+            | Command::Agenda(_)
+            | Command::Cgyy(CgyyArgs {
+                command: CgyyCommand::LockCode,
+            }) => None,
+            Command::User(_) => Some(RecoveryTarget::User),
+            Command::Portal(_) => Some(RecoveryTarget::Portal),
+            Command::Network(_) => Some(RecoveryTarget::Network),
+            Command::Finance(_) => Some(RecoveryTarget::Finance),
+            Command::Ihome(_) => Some(RecoveryTarget::Ihome),
+            Command::Schedule(_) => Some(RecoveryTarget::Schedule),
+            Command::Exam(_) => Some(RecoveryTarget::Exam),
+            Command::Grades(_) => Some(RecoveryTarget::Grades),
+            Command::Classroom(_) => Some(RecoveryTarget::Classroom),
+            Command::Spoc(_) => Some(RecoveryTarget::Spoc),
+            Command::Judge(_) => Some(RecoveryTarget::Judge),
+            Command::Signin(_) => Some(RecoveryTarget::Signin),
+            Command::Libbook(_) => Some(RecoveryTarget::LibBook),
+            Command::Bykc(_) => Some(RecoveryTarget::Bykc),
+            Command::Cgyy(_) => Some(RecoveryTarget::Cgyy),
+            Command::Ygdk(_) => Some(RecoveryTarget::Ygdk),
+            Command::Evaluation(_) => Some(RecoveryTarget::Evaluation),
+        }
+    }
+
     /// 在读取密码前核对指定资料路径，不创建目录或读取账号材料。
     /// # Errors
     /// 指定路径及其既有父路径不可用时返回本机启动错误。
@@ -298,6 +326,31 @@ where
 #[cfg(test)]
 mod agenda_delivery_tests {
     use super::parse;
+    #[test]
+    fn 文件交付分享挑战显式激活门锁和写入均不进入只读重跑() {
+        let target = |args: &[&str]| {
+            parse(std::iter::once("ubaa-cli").chain(args.iter().copied()))
+                .unwrap()
+                .requirements()
+                .recovery_target
+        };
+        assert_eq!(
+            target(&["bhpan", "list", "/"]),
+            Some(super::RecoveryTarget::Bhpan)
+        );
+        for args in [
+            &["bhpan", "download", "/a", "--output", "fixture"][..],
+            &["bhpan", "download-prepare", "/a"],
+            &["bhpan", "share", "open", "fixture", "--password-stdin"],
+            &["bhpan", "login"],
+            &["bhpan", "mkdir", "/", "fixture", "--confirm-write"],
+            &["cgyy", "lock-code"],
+            &["bykc", "select", "--course-id", "42", "--confirm-write"],
+        ] {
+            assert_eq!(target(args), None, "{args:?}");
+        }
+    }
+
     #[test]
     fn 日程本地修改与导出由统一命令树解析() {
         for arguments in [

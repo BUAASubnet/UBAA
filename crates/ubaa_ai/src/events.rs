@@ -8,6 +8,7 @@ pub enum Activity {
     Classrooms,
     Study,
     Records,
+    Guide,
     Memory,
 }
 
@@ -47,6 +48,7 @@ impl TurnGuard {
             crate::ClassroomTool::NAME => Activity::Classrooms,
             crate::study::StudyTool::NAME => Activity::Study,
             crate::RecordTool::NAME => Activity::Records,
+            crate::records::guide::NAME => Activity::Guide,
             crate::memory_tools::NAME => Activity::Memory,
             _ => return self.check(),
         };

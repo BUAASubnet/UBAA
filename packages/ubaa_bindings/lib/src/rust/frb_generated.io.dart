@@ -14,6 +14,7 @@ import 'api/ai/actions.dart';
 import 'api/ai/business.dart';
 import 'api/ai/campus.dart';
 import 'api/ai/cards.dart';
+import 'api/ai/guide.dart';
 import 'api/ai/history.dart';
 import 'api/ai/memory.dart';
 import 'api/ai/probe.dart';
@@ -381,6 +382,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FutureOr<BridgeRecordState> Function(BridgeGuidePlan)
+  dco_decode_DartFn_Inputs_bridge_guide_plan_Output_bridge_record_state_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
   FutureOr<BridgeRecordState> Function(BridgeRecordQuery?)
   dco_decode_DartFn_Inputs_opt_box_autoadd_bridge_record_query_Output_bridge_record_state_AnyhowException(
     dynamic raw,
@@ -606,6 +613,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiRecall dco_decode_box_autoadd_bridge_ai_recall(dynamic raw);
+
+  @protected
+  BridgeAiSeatPreference dco_decode_box_autoadd_bridge_ai_seat_preference(
+    dynamic raw,
+  );
 
   @protected
   BridgeAiSource dco_decode_box_autoadd_bridge_ai_source(dynamic raw);
@@ -1233,6 +1245,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiRefresh dco_decode_bridge_ai_refresh(dynamic raw);
+
+  @protected
+  BridgeAiSeatPreference dco_decode_bridge_ai_seat_preference(dynamic raw);
 
   @protected
   BridgeAiSource dco_decode_bridge_ai_source(dynamic raw);
@@ -1881,6 +1896,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeGradeTermStatistics dco_decode_bridge_grade_term_statistics(
     dynamic raw,
   );
+
+  @protected
+  BridgeGuideCommand dco_decode_bridge_guide_command(dynamic raw);
+
+  @protected
+  BridgeGuidePlan dco_decode_bridge_guide_plan(dynamic raw);
 
   @protected
   BridgeHangzhouCgyyCancelRequest
@@ -3025,6 +3046,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiRecall? dco_decode_opt_box_autoadd_bridge_ai_recall(dynamic raw);
 
   @protected
+  BridgeAiSeatPreference? dco_decode_opt_box_autoadd_bridge_ai_seat_preference(
+    dynamic raw,
+  );
+
+  @protected
   BridgeAiSource? dco_decode_opt_box_autoadd_bridge_ai_source(dynamic raw);
 
   @protected
@@ -3867,6 +3893,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiSeatPreference sse_decode_box_autoadd_bridge_ai_seat_preference(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAiSource sse_decode_box_autoadd_bridge_ai_source(
     SseDeserializer deserializer,
   );
@@ -4696,6 +4727,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiRefresh sse_decode_bridge_ai_refresh(SseDeserializer deserializer);
+
+  @protected
+  BridgeAiSeatPreference sse_decode_bridge_ai_seat_preference(
+    SseDeserializer deserializer,
+  );
 
   @protected
   BridgeAiSource sse_decode_bridge_ai_source(SseDeserializer deserializer);
@@ -5538,6 +5574,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeGradeTermStatistics sse_decode_bridge_grade_term_statistics(
     SseDeserializer deserializer,
   );
+
+  @protected
+  BridgeGuideCommand sse_decode_bridge_guide_command(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeGuidePlan sse_decode_bridge_guide_plan(SseDeserializer deserializer);
 
   @protected
   BridgeHangzhouCgyyCancelRequest
@@ -7048,6 +7092,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiSeatPreference? sse_decode_opt_box_autoadd_bridge_ai_seat_preference(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAiSource? sse_decode_opt_box_autoadd_bridge_ai_source(
     SseDeserializer deserializer,
   );
@@ -7788,6 +7837,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_DartFn_Inputs_bridge_guide_plan_Output_bridge_record_state_AnyhowException(
+    FutureOr<BridgeRecordState> Function(BridgeGuidePlan) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_DartFn_Inputs_opt_box_autoadd_bridge_record_query_Output_bridge_record_state_AnyhowException(
     FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) self,
     SseSerializer serializer,
@@ -8085,6 +8141,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_ai_recall(
     BridgeAiRecall self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_ai_seat_preference(
+    BridgeAiSeatPreference self,
     SseSerializer serializer,
   );
 
@@ -9081,6 +9143,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_refresh(
     BridgeAiRefresh self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_ai_seat_preference(
+    BridgeAiSeatPreference self,
     SseSerializer serializer,
   );
 
@@ -10131,6 +10199,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_grade_term_statistics(
     BridgeGradeTermStatistics self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_guide_command(
+    BridgeGuideCommand self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_guide_plan(
+    BridgeGuidePlan self,
     SseSerializer serializer,
   );
 
@@ -11998,6 +12078,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_ai_recall(
     BridgeAiRecall? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_ai_seat_preference(
+    BridgeAiSeatPreference? self,
     SseSerializer serializer,
   );
 

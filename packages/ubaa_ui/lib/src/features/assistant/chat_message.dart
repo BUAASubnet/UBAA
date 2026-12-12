@@ -7,6 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/feedback.dart';
 import 'chat_agenda.dart';
 import 'chat_campus.dart';
+import 'guide_public.dart';
 import 'chat_tools.dart';
 
 // 保留链接内的行内格式，替代默认的可点击链接构建器。
@@ -166,6 +167,7 @@ class AiChatTurn {
   final AiToolProgress tools;
   String get model => profile.model;
   bool business;
+  VoidCallback? destination;
   final answer = StringBuffer();
   final cards = <AiToolCard>[];
   String? error;
@@ -200,7 +202,10 @@ class AiChatTurn {
       question(prompt),
       ?tools.status(context, active),
       for (final card in cards)
-        AiResultCard(card, onSelect: card == availablePlan ? onSelect : null),
+        if (card.title == publicCampusTitle)
+          SelectionArea(child: AiResultCard(card))
+        else
+          AiResultCard(card, onSelect: card == availablePlan ? onSelect : null),
       AiChatMessage(
         model: receipt == null ? model : agendaReceiptLabel(receipt!),
         plain: receipt != null,

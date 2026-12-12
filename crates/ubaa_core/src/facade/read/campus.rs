@@ -103,7 +103,7 @@ impl UbaaClient {
             } else {
                 CacheCompleteness::Partial
             };
-            self.persist_read_cache_with_failures(
+            let _ = self.persist_read_cache_with_failures(
                 fence.as_ref(),
                 routed.resolution.mode,
                 CacheQuery::CampusMetrics,

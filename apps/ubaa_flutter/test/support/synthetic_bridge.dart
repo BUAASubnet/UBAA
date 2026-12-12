@@ -239,12 +239,6 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _delegate.declineL0bCredential(requestId);
 
   @override
-  Future<bool> hasSavedSession() async => _backend.signedIn;
-
-  @override
-  Future<BridgeLoginPreparation> prepareLogin() => _delegate.prepareLogin();
-
-  @override
   Future<BridgeLoginOutcome> login(String username, String password) async {
     await _backend.login(LoginInput(username: username, password: password));
     return _delegate.login(username, password);
@@ -293,28 +287,11 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _delegate.bindIbuaaTicketKey(accountId: accountId, key: key);
 
   @override
-  Future<void> releaseSharedAccountForLogin() =>
-      _delegate.releaseSharedAccountForLogin();
-
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope) =>
-      _delegate.releaseRevokedSharedAccountForLogin(scope);
-
-  @override
-  Future<void> clearIbuaaTicket() => _delegate.clearIbuaaTicket();
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) =>
       _delegate.reauthenticateIbuaa(username, password);
 
   @override
   Future<String> exportRawDiagnostics() => _delegate.exportRawDiagnostics();
-
-  @override
-  void endLocalSession() => _delegate.endLocalSession();
-
-  @override
-  void clearBusinessSessionCache() => _delegate.clearBusinessSessionCache();
 
   @override
   Future<AccountScope> accountScope() => _delegate.accountScope();

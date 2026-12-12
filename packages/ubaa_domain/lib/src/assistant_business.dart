@@ -94,7 +94,15 @@ enum AiBusinessField {
 }
 
 typedef AiBusinessFacts = Map<AiBusinessField, String?>;
-typedef AiSeatRank = int Function(AiBusinessFacts facts);
+
+/// 仅限本轮已绑定的本机选座偏好。未明确的字段为空，不传递记忆正文。
+typedef AiSeatPreference = ({
+  String? library,
+  String? floor,
+  String? area,
+  String? name,
+  String? seat,
+});
 
 /// 仅包含经过本轮原话核验的限制。文件句柄和实际写入对象由在线业务列表提供。
 final class AiBusinessCriteria {
@@ -153,7 +161,6 @@ final class AiBusinessInteraction {
     required this.confirm,
     this.dismiss,
     this.location,
-    this.seatRank,
     this.reason,
     this.scan,
     this.files,
@@ -165,7 +172,6 @@ final class AiBusinessInteraction {
   final Future<bool> Function(String operation, String target) confirm;
   final void Function()? dismiss;
   final Future<AiBusinessLocation?> Function()? location;
-  final Future<AiSeatRank?> Function()? seatRank;
   final Future<String?> Function()? reason;
   final AiBusinessScan? scan;
   final AiBusinessFiles? files;

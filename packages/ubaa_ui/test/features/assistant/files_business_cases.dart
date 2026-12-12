@@ -112,7 +112,6 @@ class _SeatProposal extends _FileProposal {
   _SeatProposal() : super(AiFileKind.spocSubmit);
   @override
   final _SeatMemory memories = _SeatMemory();
-  int? score;
   @override
   Stream<String> chat(
     String prompt, {
@@ -121,15 +120,14 @@ class _SeatProposal extends _FileProposal {
     int? authorizedRevision,
     AiTurnTools? tools,
   }) async* {
-    final rank = await tools!.business!.seatRank?.call();
-    score = rank?.call({AiBusinessField.name: '靠窗'});
+    expect(tools!.business, isNotNull);
     yield '已结束';
   }
 }
 
 void _businessCases() {
   for (final temporary in [true, false]) {
-    testWidgets('选座偏好只在本机排序，临时会话不读记忆：$temporary', (tester) async {
+    testWidgets('普通和临时会话界面都不能自行读取全量选座记忆：$temporary', (tester) async {
       final service = _SeatProposal()..full = true;
       await _propose(
         tester,
@@ -138,8 +136,7 @@ void _businessCases() {
         prompt: '帮我挑个座位并预约',
         temporary: temporary,
       );
-      expect(service.memories.reads, temporary ? 0 : 1);
-      expect(service.score, temporary ? null : 1);
+      expect(service.memories.reads, 0);
       expect(find.textContaining('靠窗'), findsNothing);
     });
   }

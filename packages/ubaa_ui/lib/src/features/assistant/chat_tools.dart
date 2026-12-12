@@ -13,6 +13,10 @@ class AiToolProgress {
   final _receipts = <String>[];
 
   void record(AiActivity activity, AiPhase phase) {
+    if (activity == AiActivity.guide &&
+        phase == AiPhase.completed &&
+        _latest[activity] == AiPhase.declined)
+      return;
     if (activity == AiActivity.memory) {
       memoryRequested = true;
       // 一次请求可能并行保存多条记忆。调用结束不能覆盖各条已收到的回执。
@@ -40,6 +44,7 @@ class AiToolProgress {
       AiActivity.classrooms => '空教室',
       AiActivity.study => '复习规划',
       AiActivity.records => '本机资料',
+      AiActivity.guide => '校园资料与本机操作',
       AiActivity.memory => '个人记忆',
       AiActivity.business => '业务办理',
       AiActivity.agenda => '个人日程',

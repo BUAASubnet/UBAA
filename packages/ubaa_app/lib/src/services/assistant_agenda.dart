@@ -284,6 +284,7 @@ extension AssistantExecution on BridgeAiEvent {
     BridgeAiActivity.classrooms => AiActivity.classrooms,
     BridgeAiActivity.study => AiActivity.study,
     BridgeAiActivity.records => AiActivity.records,
+    BridgeAiActivity.guide => AiActivity.guide,
     BridgeAiActivity.memory => AiActivity.memory,
   };
   AiPhase get status => switch (phase) {

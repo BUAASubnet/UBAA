@@ -202,7 +202,7 @@ abstract interface class InteractiveLoginSessionClient {
   void cancelInteractiveLogin(InteractiveLoginAttempt? current);
 }
 
-/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v107 `BridgeClient`，测试使用 Fake）。
+/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB `BridgeClient`，测试使用 Fake）。
 abstract interface class BridgeSessionClient {
   int get contractVersion;
 
@@ -211,10 +211,6 @@ abstract interface class BridgeSessionClient {
   void supplyL0bCredential(String requestId, String password);
 
   void declineL0bCredential(String requestId);
-
-  Future<bool> hasSavedSession();
-
-  Future<BridgeLoginPreparation> prepareLogin();
 
   Future<BridgeLoginOutcome> login(String username, String password);
 
@@ -241,19 +237,9 @@ abstract interface class BridgeSessionClient {
 
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
 
-  Future<void> releaseSharedAccountForLogin();
-
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope);
-
-  Future<void> clearIbuaaTicket();
-
   Future<void> reauthenticateIbuaa(String username, String password);
 
   Future<String> exportRawDiagnostics();
-
-  void endLocalSession();
-
-  void clearBusinessSessionCache();
 
   Future<AccountScope> accountScope();
 

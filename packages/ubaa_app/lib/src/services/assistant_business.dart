@@ -36,6 +36,13 @@ const _timedOperations = {
   BridgeAiBusiness.loanRenew,
 };
 
+/// 只在本轮办理时借用的本机数据源，不传给模型。
+final class BusinessSources {
+  const BusinessSources({this.resources, this.seatPreference});
+  final ResourceStore? resources;
+  final Future<AiSeatPreference?> Function()? seatPreference;
+}
+
 final class AssistantBusiness {
   AssistantBusiness(
     this.client,
@@ -57,7 +64,7 @@ final class AssistantBusiness {
     required String prompt,
     required bool fullAccess,
     required Future<bool> Function() current,
-    ResourceStore? resources,
+    BusinessSources sources = const BusinessSources(),
     void Function(AiPhase)? onPhase,
   }) async {
     String skipped(String reason) {
@@ -125,7 +132,8 @@ final class AssistantBusiness {
         fullAccess,
         criteria: criteria,
         onPhase: onPhase,
-        resources: resources,
+        resources: sources.resources,
+        seatPreference: sources.seatPreference,
         allowChoice:
             decision.allowChoice &&
             const {

@@ -33,6 +33,15 @@ pub enum BridgeAiGoalStatus {
     Completed,
 }
 
+/// 仅在本机对满足本轮条件的图书馆座位排序。字段缺失时不猜测。
+pub struct BridgeAiSeatPreference {
+    pub library: Option<String>,
+    pub floor: Option<String>,
+    pub area: Option<String>,
+    pub name: Option<String>,
+    pub seat: Option<String>,
+}
+
 pub struct BridgeAiMemoryStudy {
     pub due_date: Option<String>,
     pub progress: Option<u8>,
@@ -47,6 +56,7 @@ impl From<BridgeAiMemoryStudy> for MemoryStudy {
     fn from(value: BridgeAiMemoryStudy) -> Self {
         Self {
             study_window: None,
+            seating: None,
             difficulty: false,
             due_date: value.due_date,
             progress: value.progress,
@@ -100,7 +110,7 @@ impl From<PersonalMemory> for BridgeAiMemory {
             text: item.text,
             study: item
                 .study
-                .filter(|study| study.study_window.is_none())
+                .filter(|study| study.study_window.is_none() && study.seating.is_none())
                 .map(Into::into),
             inferred: matches!(item.source, MemorySource::Inferred { .. }),
             updated_at_ms: item.updated_at_ms,
@@ -156,6 +166,22 @@ impl BridgeAiMemories {
             guard
                 .with_current(|| action(&store))
                 .map_err(|_| AiError::Cancelled)?
+        })
+        .await
+    }
+
+    /// 仅供已授权普通对话的本机选座使用。关闭记忆时返回空。
+    /// # Errors
+    /// 账号已失效或读取加密标签失败。
+    pub async fn seat_preference(&self) -> Result<Option<BridgeAiSeatPreference>, BridgeAiError> {
+        self.access(|store| {
+            Ok(store.seat_preference()?.map(|item| BridgeAiSeatPreference {
+                library: item.library,
+                floor: item.floor,
+                area: item.area,
+                name: item.name,
+                seat: item.seat,
+            }))
         })
         .await
     }
@@ -264,7 +290,7 @@ impl super::BridgeAiTurn {
         memories: &BridgeAiMemories,
         recall: Option<BridgeAiRecall>,
         decide: impl Fn(BridgeAiMemoryRequest) -> DartFnFuture<i32> + Send + Sync + 'static,
-    ) -> Result<(), BridgeAiError> {
+    ) -> Result<bool, BridgeAiError> {
         let enabled = memories.access(PersonalMemories::memory_enabled).await?;
         self.guard.check().map_err(|_| AiError::Cancelled)?;
         *self.memory.lock().map_err(|_| AiError::Cancelled)? = enabled.then(|| PendingMemory {
@@ -272,7 +298,7 @@ impl super::BridgeAiTurn {
             recall,
             decide: Arc::new(decide),
         });
-        Ok(())
+        Ok(enabled)
     }
 
     pub(super) fn memory_tool(&self, assistant: &Assistant, prompt: &str) -> Option<Assistant> {
@@ -375,9 +401,13 @@ mod tests {
             "demo".into(),
         )
         .unwrap();
-        turn.bind_memories(&db, None, |_| panic!("未授权"))
-            .await
-            .unwrap();
+        assert!(
+            !turn
+                .bind_memories(&db, None, |_| panic!("未授权"))
+                .await
+                .unwrap()
+        );
+        assert!(db.seat_preference().await.unwrap().is_none());
         db.set_enabled(true).await.unwrap();
         assert!(
             turn.memory_tool(&turn.assistant, "帮我排个复习计划")
@@ -459,6 +489,7 @@ mod tests {
         );
         fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
         assert!(reopened.snapshot().await.is_err());
+        assert!(reopened.seat_preference().await.is_err());
         assert!(
             memories
                 .save(Some(item.id), item.kind, item.topic, item.text, Some(study))

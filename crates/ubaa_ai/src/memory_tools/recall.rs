@@ -20,7 +20,7 @@ pub(super) enum Scope {
     Topic,
 }
 
-#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, serde::Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StudyWindow {
     #[schemars(range(max = 1439))]
@@ -29,6 +29,35 @@ pub(super) struct StudyWindow {
     pub end_minute: u16,
 }
 impl StudyWindow {
+    // 校园口语的“早＋小时”表示该整点开始的一节早课。只为明确排斥的单个时段补齐下界，
+    // 不从日期、任意数字、一般早起经历或课程名称猜测学习习惯。
+    fn avoided_morning(text: &str, scope: Option<Scope>) -> Option<Self> {
+        let (before, hour) = text.rsplit_once('早')?;
+        let opinion = before.strip_suffix("喜欢")?;
+        let subject = opinion
+            .strip_suffix('太')
+            .unwrap_or(opinion)
+            .strip_suffix('不')?;
+        if subject.contains(['非', '不', '没']) {
+            return None;
+        }
+        let mut chars = hour.chars();
+        let value = chars.next()?;
+        // 带活动名称的时间短语还须有学习语义，避免把地点描述当成排期约束。
+        if let Some(next) = chars.next()
+            && (!matches!(scope, Some(Scope::Study)) || next.is_numeric())
+        {
+            return None;
+        }
+        let hour = "六七八九".chars().position(|h| h == value).map_or_else(
+            || value.to_digit(10).and_then(|n| u16::try_from(n).ok()),
+            |i| u16::try_from(i + 6).ok(),
+        )?;
+        (6..=9).contains(&hour).then_some(Self {
+            start_minute: (hour + 1) * 60,
+            end_minute: 1440,
+        })
+    }
     pub fn valid(self) -> bool {
         self.start_minute < self.end_minute && self.end_minute <= 1440
     }
@@ -96,7 +125,7 @@ impl MemoryPlanner {
                 window: None,
                 courses: names.map(|name| (name, CourseMemory::default())).collect(),
             };
-            db.visit_study_labels(|kind, topic, study| {
+            db.visit_study_labels(|kind, topic, _, study| {
                 if self
                     .recall_scope
                     .as_ref()
@@ -146,6 +175,12 @@ impl super::MemoryArgs {
         text: &str,
     ) -> Result<Option<crate::MemoryStudy>, AiError> {
         let mut study = crate::MemoryStudy::default();
+        if kind == MemoryKind::Preference && matches!(self.scope, Some(Scope::Seating)) {
+            return Ok(self.seat_preference.clone().map(|seat| crate::MemoryStudy {
+                seating: Some(Box::new(seat)),
+                ..Default::default()
+            }));
+        }
         if let Some(course) = &self.difficulty_course {
             if kind != MemoryKind::LearningExperience
                 || self.study_window.is_some()
@@ -163,7 +198,19 @@ impl super::MemoryArgs {
             study.difficulty = true;
             return Ok(Some(study));
         }
-        match (kind, self.study_window, self.goal.as_ref()) {
+        let mut window = self.study_window;
+        if kind == MemoryKind::Preference
+            && let Some(minimum) =
+                StudyWindow::avoided_morning(super::intent::sentence(text), self.scope)
+        {
+            // 保留用户提出的更窄范围。模型缺失时段或误填排除时段时，仍能避开早课。
+            let mut available = window
+                .filter(|w| w.valid() && w.end_minute > minimum.start_minute)
+                .unwrap_or(minimum);
+            available.start_minute = available.start_minute.max(minimum.start_minute);
+            window = Some(available);
+        }
+        match (kind, window, self.goal.as_ref()) {
             (_, None, None) => return Ok(None),
             (MemoryKind::Preference, Some(window), None) if window.valid() => {
                 study.study_window = Some((window.start_minute, window.end_minute));

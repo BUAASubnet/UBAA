@@ -245,10 +245,6 @@ final class _PausedLocalClient implements BridgeSessionClient {
   void declineL0bCredential(String requestId) =>
       inner.declineL0bCredential(requestId);
   @override
-  Future<bool> hasSavedSession() => inner.hasSavedSession();
-  @override
-  Future<BridgeLoginPreparation> prepareLogin() => inner.prepareLogin();
-  @override
   Future<BridgeLoginOutcome> login(String username, String password) =>
       inner.login(username, password);
   @override
@@ -280,23 +276,10 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
       inner.bindIbuaaTicketKey(accountId: accountId, key: key);
   @override
-  Future<void> releaseSharedAccountForLogin() =>
-      inner.releaseSharedAccountForLogin();
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope) =>
-      inner.releaseRevokedSharedAccountForLogin(scope);
-  @override
-  Future<void> clearIbuaaTicket() => inner.clearIbuaaTicket();
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) =>
       inner.reauthenticateIbuaa(username, password);
   @override
   Future<String> exportRawDiagnostics() => inner.exportRawDiagnostics();
-  @override
-  void endLocalSession() => inner.endLocalSession();
-  @override
-  void clearBusinessSessionCache() => inner.clearBusinessSessionCache();
   @override
   Future<AccountScope> accountScope() => inner.accountScope();
   @override

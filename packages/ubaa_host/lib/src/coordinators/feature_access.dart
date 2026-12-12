@@ -467,6 +467,7 @@ final class HostFeatureAccess {
       service: assistant,
       courseHub: () => _bindings.courseHub.value,
       links: () => shellKey.currentState?.assistantLinks() ?? const [],
+      device: () => shellKey.currentState?.assistantDevice(),
       files: assistantFiles(assistant),
       location: businessLocation,
       scan: scanBusiness,

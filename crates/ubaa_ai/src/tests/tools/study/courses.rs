@@ -180,7 +180,7 @@ async fn automatic_window_survives_a_new_conversation_but_an_explicit_time_takes
     f.request.before_next_exam = false;
     f.request.from += chrono::Duration::days(1);
     f.request.sessions = 1;
-    let planner = f.tool.with_memory(Some(bind(user).planner()));
+    let planner = f.tool.clone().with_memory(Some(bind(user).planner()));
     let plan = planner.plan(f.request.clone()).await.unwrap();
     assert_eq!(plan.numbers(), [1]);
     assert_eq!(
@@ -189,7 +189,32 @@ async fn automatic_window_survives_a_new_conversation_but_an_explicit_time_takes
     );
     assert!(!json!(plan.result()).to_string().contains("早八"));
     f.request.explicit_window = true;
-    let override_plan = planner.plan(f.request.clone()).await.unwrap();
+    let available = f.tool.clone().with_memory(Some(
+        bind("上午八点到十二点都空着，帮我排一小时复习").planner(),
+    ));
+    let broad = available.plan(f.request.clone()).await.unwrap();
+    assert_eq!(
+        broad.result().options[0].interval.start,
+        at(f.request.from, "09:00").recurrence_id()
+    );
+    let ignore = f.tool.clone().with_memory(Some(
+        bind("明天上午八点到十二点尽早排，这回不考虑我的平时习惯").planner(),
+    ));
+    let mut raw = json!(f.request);
+    raw["ignore_habit"] = json!(true);
+    let ignored = ignore
+        .plan(serde_json::from_value(raw).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        ignored.result().options[0].interval.start,
+        at(f.request.from, "08:00").recurrence_id()
+    );
+    let exact = f
+        .tool
+        .with_memory(Some(bind("这次只排上午八点到九点").planner()));
+    f.request.end_minute = 540;
+    let override_plan = exact.plan(f.request.clone()).await.unwrap();
     assert_eq!(
         override_plan.result().options[0].interval.start,
         at(f.request.from, "08:00").recurrence_id()

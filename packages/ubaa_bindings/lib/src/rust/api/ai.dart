@@ -10,6 +10,7 @@ import 'ai/actions.dart';
 import 'ai/business.dart';
 import 'ai/campus.dart';
 import 'ai/cards.dart';
+import 'ai/guide.dart';
 import 'ai/history.dart';
 import 'ai/memory.dart';
 import 'ai/probe.dart';
@@ -47,10 +48,17 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh,
   });
 
+  /// 在账号已经绑定的普通对话上注册本机能力。回调只能返回枚举状态。
+  /// # Errors
+  /// 本轮查询被取消、切号或未绑定。
+  Future<void> bindGuide({
+    required FutureOr<BridgeRecordState> Function(BridgeGuidePlan) run,
+  });
+
   /// 只为普通聊天借用原账号的记忆句柄。宿主返回负值拒绝，零确认或展示，候选按零起算。
   /// # Errors
   /// 账号或本轮已失效。
-  Future<void> bindMemories({
+  Future<bool> bindMemories({
     required BridgeAiMemories memories,
     BridgeAiRecall? recall,
     required FutureOr<int> Function(BridgeAiMemoryRequest) decide,
@@ -128,7 +136,7 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   });
 }
 
-enum BridgeAiActivity { campus, classrooms, study, records, memory }
+enum BridgeAiActivity { campus, classrooms, study, records, guide, memory }
 
 class BridgeAiChunk {
   final BridgeAiEvent? event;

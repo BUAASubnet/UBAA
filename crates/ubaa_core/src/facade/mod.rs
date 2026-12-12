@@ -163,6 +163,7 @@ pub use ygdk_cache::YgdkRecordsRefresh;
 
 mod finance;
 pub use crate::domain::{FinanceIncome, FinanceIncomes};
+pub use finance::FinanceRead;
 mod profile_cache;
 
 #[path = "campus/cache.rs"]

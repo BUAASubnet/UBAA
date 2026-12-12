@@ -20,6 +20,7 @@ AiBusinessInteraction? businessRequest(
   if (conversationId != null ||
       authorizedRevision != null ||
       tools.agenda != null ||
+      tools.guide != null ||
       tools.onBusiness != null ||
       tools.readOnly ||
       tools.notice != null ||

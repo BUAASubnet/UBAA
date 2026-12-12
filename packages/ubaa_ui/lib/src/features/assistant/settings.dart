@@ -18,8 +18,10 @@ class AiSettingsPage extends StatefulWidget {
     this.courseHub,
     this.onClearing,
     this.onSync,
+    this.initialSection,
     super.key,
   });
+  final AiGuideCommand? initialSection;
   final VoidCallback? onClearing;
   final VoidCallback? onSync;
   final AiService service;
@@ -35,6 +37,22 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   String? _selecting;
   bool _clearing = false;
   String? _clearStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    final section = widget.initialSection, service = widget.service;
+    if (section == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !identical(widget.service, service) ||
+          ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
+      if (section == AiGuideCommand.syncSettings) _sync();
+      if (section == AiGuideCommand.memories) _memories();
+    });
+  }
 
   @override
   void didUpdateWidget(AiSettingsPage oldWidget) {

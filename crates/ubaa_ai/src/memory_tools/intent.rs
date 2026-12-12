@@ -16,13 +16,25 @@ pub(super) fn direct_input(user: &str) -> bool {
 }
 
 fn affirmative(instruction: &str) -> bool {
-    !instruction.contains(['不', '别', '勿', '？', '?', '吗']) && !instruction.contains("是否")
+    !instruction.contains(['不', '别', '勿', '？', '?', '吗'])
+        && !["是否", "假设", "如果"]
+            .iter()
+            .any(|s| instruction.contains(s))
 }
 
 // Rig 决定意图。本机只允许以独立的动作谓词作为直接授权证据，礼貌词和普通请求不算。
 // 不能从第一人称经历或已完成陈述中截取同形动词冒充本轮委托。
-fn action_evidence(user: &str, action: &str) -> bool {
-    if action.chars().count() < 2 || action.trim() != action {
+fn action_evidence(user: &str, action: &str, erase: bool) -> bool {
+    // 语义核对不能用「推荐」「查看」等其他动作代替记忆授权；这里只校验动作词根，不据此路由。
+    let relevant = if erase {
+        action.contains(['忘', '删', '除', '抹'])
+    } else {
+        !action.contains('忘')
+            && (action.contains(['记', '存'])
+                || action.contains("心上")
+                || (action.contains('收') && user.contains("记忆")))
+    };
+    if !relevant || action.trim() != action || action == "记忆" {
         return false;
     }
     let Some((before, after)) = user.split_once(action) else {
@@ -33,9 +45,12 @@ fn action_evidence(user: &str, action: &str) -> bool {
         .next()
         .unwrap_or_default()
         .trim();
-    !after.starts_with(['了', '过'])
+    !action.starts_with('我')
+        && !action.ends_with('过')
+        && !after.starts_with(['了', '过'])
+        && !lead.ends_with(['已', '曾'])
         && !lead.ends_with("已经")
-        && lead != "我"
+        && !matches!(lead, "我" | "本人")
         && !after.contains(action)
 }
 
@@ -76,13 +91,14 @@ impl Evidence {
         }
         let instruction = self.user.replacen(statement, "", 1);
         affirmative(&instruction)
-            && directive
-                .is_some_and(|verb| instruction.contains(verb) && action_evidence(&self.user, verb))
-    }
-
-    pub fn denied(&self, statement: &str) -> bool {
-        let rest = self.user.replacen(statement, "", 1);
-        !affirmative(&rest)
+            && directive.is_some_and(|verb| {
+                let Some((_, after)) = instruction.split_once(verb) else {
+                    return false;
+                };
+                // 同一条消息先陈述甲，后要求记住乙时，不能把后面的委托套在甲上。
+                !(after.starts_with('我') && self.user.find(statement) < self.user.find(verb))
+                    && action_evidence(&self.user, verb, false)
+            })
     }
 
     pub fn refuses_suggestion(&self, statement: &str) -> bool {
@@ -98,9 +114,26 @@ impl Evidence {
             && self.user.contains(name)
             && affirmative(&self.user)
             && directive.is_some_and(|verb| {
-                self.user.replacen(name, "", 1).contains(verb) && action_evidence(&self.user, verb)
+                self.user.replacen(name, "", 1).contains(verb)
+                    && action_evidence(&self.user, verb, true)
             })
     }
+}
+
+// 允许陈述中的时刻，不把通知或键值对的分隔符当作用户本人的口述。
+fn only_clock_colons(text: &str) -> bool {
+    let boundary = |c: char| !c.is_ascii_digit();
+    text.match_indices([':', '：']).all(|(at, colon)| {
+        let hour = text[..at].rsplit(boundary).next().unwrap_or_default();
+        let minute = text[at + colon.len()..]
+            .split(boundary)
+            .next()
+            .unwrap_or_default();
+        minute.len() == 2
+            && hour.len() <= 2
+            && hour.parse::<u8>().is_ok_and(|h| h < 24)
+            && minute.parse::<u8>().is_ok_and(|m| m < 60)
+    })
 }
 
 // 工具只处理短的自然语言内容。凭据、结构化键值和不透明标识都不作记忆正文。
@@ -108,7 +141,8 @@ pub(super) fn plain(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     !text.is_empty()
         && text.chars().count() <= 160
-        && !text.contains(['=', '{', '}', '\n', '\r', ':', '：'])
+        && !text.contains(['=', '{', '}', '\n', '\r'])
+        && only_clock_colons(text)
         && ![
             "密码",
             "密钥",

@@ -1,8 +1,5 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-/// Core 当前认证状态的最小表示。
-enum AuthStatus { signedOut, signedIn }
-
 /// 仅向拥有同账号作用域的本地偏好服务暴露的稳定账号边界。
 final class LocalDataOwnerScope {
   const LocalDataOwnerScope({

@@ -1,6 +1,6 @@
 //! 账号作用域、门户资料、校园账户指标与网费流量的类型化绑定。
 #![allow(clippy::missing_errors_doc)]
-use super::cache::{BridgeCacheFailure, cache_error, local_task};
+use super::cache::{cache_error, local_task};
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeRouteDecision,
     catch_panic, disposed_error, map_route,
@@ -498,15 +498,6 @@ pub struct BridgeCachedCampusSection {
     pub data: BridgeCampusSection,
     pub source_route: BridgeConnectionMode,
     pub fetched_at: i64,
-}
-
-#[derive(Clone, Debug)]
-pub struct BridgeCampusRefresh {
-    pub data: BridgeCampusSection,
-    pub route: BridgeRouteDecision,
-    pub fetched_at: i64,
-    pub saved_for_offline: bool,
-    pub save_error: Option<BridgeCacheFailure>,
 }
 
 impl BridgeClient {

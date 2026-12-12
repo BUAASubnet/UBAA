@@ -9,6 +9,7 @@ import '../ygdk/access.dart';
 import 'chat.dart';
 import 'files.dart';
 import 'guide.dart';
+import 'guide_shell.dart';
 import 'settings.dart';
 import 'suggestions.dart';
 
@@ -21,6 +22,7 @@ class AssistantEntry extends StatefulWidget {
     required this.child,
     this.links,
     this.files,
+    this.device,
     this.location,
     this.scan,
     this.sport = const YgdkDetailAccess(),
@@ -28,6 +30,7 @@ class AssistantEntry extends StatefulWidget {
   });
   final AiService service;
   final StudyReminderScope? reminders;
+  final GuideShell? Function()? device;
   final CourseHubSnapshot Function()? courseHub;
   final Widget child;
   final List<AssistantLink> Function()? links;
@@ -225,6 +228,7 @@ class _AssistantEntryState extends State<AssistantEntry> {
             courseHub: widget.courseHub,
             initialDraft: draft,
             files: widget.files,
+            device: widget.device,
             location: widget.location,
             scan: widget.scan,
             sport: widget.sport,

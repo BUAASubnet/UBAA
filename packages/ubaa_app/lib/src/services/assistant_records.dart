@@ -7,6 +7,7 @@ import '../bridge/live_bridge_adapter.dart';
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
 import 'records/intent.dart';
+import 'records/guide.dart';
 import 'records/reader.dart';
 import 'records/catalog.dart';
 import 'records/availability.dart';

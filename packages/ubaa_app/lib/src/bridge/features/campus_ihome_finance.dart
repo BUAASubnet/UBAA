@@ -96,7 +96,8 @@ Future<FinanceSnapshot> bridgeFetchFinanceIncomes(BridgeClient client) async {
       res.route.resolvedRoute,
       DateTime.now().millisecondsSinceEpoch ~/ 1000,
       fromCache: false,
-      savedForOffline: true,
+      savedForOffline: res.savedForOffline,
+      saveError: res.saveError?.name,
     );
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
@@ -109,6 +110,7 @@ FinanceSnapshot _mapFinance(
   int fetchedAtSeconds, {
   required bool fromCache,
   required bool savedForOffline,
+  String? saveError,
 }) => FinanceSnapshot(
   entries: [
     for (final e in v.entries)
@@ -136,6 +138,7 @@ FinanceSnapshot _mapFinance(
   ),
   fromCache: fromCache,
   savedForOffline: savedForOffline,
+  saveError: saveError,
 );
 
 Future<HealthCloudPage> bridgeFetchHealthCloudPage(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../features/assistant/guide.dart' show AssistantLink;
+import '../features/assistant/guide_shell.dart';
 import '../features/course_hub/navigation.dart';
 import '../features/course_hub/entries.dart';
 import '../features/bykc/agenda_conflicts.dart';
@@ -107,6 +108,7 @@ class UbaaMainShell extends StatefulWidget {
 
 abstract class WidgetNavigationState extends State<UbaaMainShell> {
   List<AssistantLink> assistantLinks();
+  GuideShell? assistantDevice();
 
   Future<void> openWidget(
     WidgetLaunch target,
@@ -117,37 +119,74 @@ abstract class WidgetNavigationState extends State<UbaaMainShell> {
 
 class _UbaaMainShellState extends WidgetNavigationState {
   @override
-  List<AssistantLink> assistantLinks() {
-    if (_writeBusy) return const [];
-    final scope = _contentEpoch, navigation = _navigationGeneration;
+  List<AssistantLink> assistantLinks() =>
+      assistantDevice()?.links.values.toList() ?? const [];
+
+  @override
+  GuideShell? assistantDevice() {
+    if (!mounted || _writeBusy) return null;
+    final cache = widget.cache, audience = _accountScope;
+    final scope = _contentEpoch,
+        navigation = _navigationGeneration,
+        account = _accountGeneration;
     bool current() =>
         mounted &&
         !_writeBusy &&
         scope == _contentEpoch &&
-        navigation == _navigationGeneration;
-    return [
-      if (_buildProfile().hasDataSettings)
-        (
-          label: '数据与隐私',
-          icon: Icons.privacy_tip_outlined,
-          open: () {
-            if (current()) _openUtility('数据与隐私');
-          },
-        ),
-      for (final tab in _tabs)
-        (
-          label: tab.label,
-          icon: tab.icon,
-          open: () {
-            if (!current()) return;
-            if (tab == UiDestination.settings) {
-              _openUtility(tab.label);
-            } else {
-              _selectTab(tab.index);
-            }
-          },
-        ),
-    ];
+        audience == _accountScope &&
+        cache.canClearBusinessCache == widget.cache.canClearBusinessCache &&
+        cache.cacheAccountId == widget.cache.cacheAccountId &&
+        navigation == _navigationGeneration &&
+        account == _accountGeneration;
+    final recent = widget.home.onSaveRecentFeatures;
+    return GuideShell(
+      current: current,
+      account: context
+          .getInheritedWidgetOfExactType<AccountScopeScope>()
+          ?.controls,
+      app: widget.app,
+      cache: widget.cache,
+      files: widget.files,
+      campus: widget.campus,
+      details: widget.details,
+      pages: GuidePages(
+        context: context,
+        hub: widget.hub,
+        openHub: _openHub,
+        diagnostics: widget.session.onReadDiagnostics,
+        data: _buildProfile().hasDataSettings,
+        loans: widget.loans.readLibraryLoans != null,
+      ),
+      reminder: (
+        enabled: _effectiveReminder?.enabled,
+        value: () => _reminderSettings,
+        save: (value) async {
+          await _saveReminderSettings(value);
+          return current() &&
+              _reminderError == null &&
+              _effectiveReminder?.enabled == value.enabled;
+        },
+      ),
+      tab: _selectTab,
+      utility: _openUtility,
+      feature: _openFeatureList,
+      resetRoute: widget.session.onResetNetworkRouting,
+      resetRecent: recent == null
+          ? null
+          : () async {
+              _recentRevision++;
+              await recent(const []);
+              if (current()) _setRecentFeatures([]);
+            },
+      resetBoya:
+          widget.prefs.onSaveBykcFilters == null ||
+              !featureAudience(FeatureId.bykc).matches(_accountScope)
+          ? null
+          : () async {
+              await _saveBykcFilters(const BykcCourseFilters.defaults());
+              if (_bykcPrefs.error != null) throw const AiException('筛选偏好未能保存');
+            },
+    );
   }
 
   @override

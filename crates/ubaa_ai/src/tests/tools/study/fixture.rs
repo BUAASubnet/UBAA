@@ -139,6 +139,7 @@ impl Setup {
             subjects: vec![],
             all_courses: false,
             explicit_window: false,
+            ignore_habit: None,
         };
         Self {
             root,

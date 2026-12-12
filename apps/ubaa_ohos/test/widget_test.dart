@@ -46,8 +46,5 @@ final class _OhosTestClient implements BridgeSessionClient {
   Future<void> dispose() async {}
 
   @override
-  Future<bool> hasSavedSession() async => false;
-
-  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -576,6 +576,9 @@ impl BridgeAiTurn {
 
 fn study_question(gate: &Actions) -> &'static str {
     use ubaa_ai::study::StudyState;
+    if let Some(question) = gate.study_clarification() {
+        return question;
+    }
     let state = gate.study_result().map(|r| r.state);
     match state {
         Some(StudyState::NoFit) => "这段时间没有合适的空档，未写入。要换一个时段或改到下周吗？",

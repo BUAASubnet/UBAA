@@ -52,6 +52,11 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
     BridgeAiMemoryStudy? study,
   });
 
+  /// 仅供已授权普通对话的本机选座使用。关闭记忆时返回空。
+  /// # Errors
+  /// 账号已失效或读取加密标签失败。
+  Future<BridgeAiSeatPreference?> seatPreference();
+
   /// # Errors
   /// 账号失效或无法保存开关。
   Future<void> setEnabled({required bool enabled});
@@ -223,4 +228,40 @@ class BridgeAiRecall {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           topic == other.topic;
+}
+
+/// 仅在本机对满足本轮条件的图书馆座位排序。字段缺失时不猜测。
+class BridgeAiSeatPreference {
+  final String? library_;
+  final String? floor;
+  final String? area;
+  final String? name;
+  final String? seat;
+
+  const BridgeAiSeatPreference({
+    this.library_,
+    this.floor,
+    this.area,
+    this.name,
+    this.seat,
+  });
+
+  @override
+  int get hashCode =>
+      library_.hashCode ^
+      floor.hashCode ^
+      area.hashCode ^
+      name.hashCode ^
+      seat.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiSeatPreference &&
+          runtimeType == other.runtimeType &&
+          library_ == other.library_ &&
+          floor == other.floor &&
+          area == other.area &&
+          name == other.name &&
+          seat == other.seat;
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../app/app_service/privacy.dart' show PrivacyPolicyPage;
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/loading.dart';
@@ -19,8 +20,12 @@ import 'chat_toolbar.dart';
 import 'chat_tools.dart';
 import 'files.dart';
 import 'guide.dart';
+import 'guide_shell.dart';
+import 'guide_actions.dart';
 import 'history.dart';
 import 'settings.dart';
+
+part 'chat_actions.dart';
 
 class AiChatPage extends StatefulWidget {
   const AiChatPage({
@@ -30,6 +35,7 @@ class AiChatPage extends StatefulWidget {
     this.allowHalfScreen = false,
     this.links = const [],
     this.files,
+    this.device,
     this.location,
     this.scan,
     this.sport = const YgdkDetailAccess(),
@@ -43,6 +49,7 @@ class AiChatPage extends StatefulWidget {
   final YgdkDetailAccess sport;
   final AiFileAccess? files;
   final AiService service;
+  final GuideShell? Function()? device;
   final CourseHubSnapshot Function()? courseHub;
 
   @override
@@ -191,11 +198,12 @@ class _AiChatPageState extends State<AiChatPage> {
     if (mounted && current()) Navigator.pop(context, link);
   }
 
-  Future<void> _settings() async {
+  Future<void> _settings([AiGuideCommand? section]) async {
     final service = widget.service;
     final chatRoute = ModalRoute.of(context);
     await _open<void>(
       AiSettingsPage(
+        initialSection: section,
         service: service,
         courseHub: widget.courseHub,
         onSync: () {
@@ -266,10 +274,7 @@ class _AiChatPageState extends State<AiChatPage> {
     return businessInteraction(
       context,
       _scope,
-      (
-        active: active,
-        seatMemory: _temporary ? null : () => service.memories.read(),
-      ),
+      active,
       location: widget.location,
       scan: widget.scan,
       sport: widget.sport,
@@ -330,39 +335,6 @@ class _AiChatPageState extends State<AiChatPage> {
     await _send(profile, notice: text);
   }
 
-  AiAgendaTurn _agendaTurn(
-    AiChatTurn turn,
-    AiStudySelection? selection,
-    bool Function() active,
-  ) => AiAgendaTurn(
-    session: _agendaSession,
-    selection: selection,
-    number: ++_number,
-    confirm: (before, after) async {
-      if (!active()) return false;
-      final ok = await confirmAgenda(context, _scope, before, after);
-      return ok && active();
-    },
-    review: (before, after, conflicts, incomplete) async {
-      if (!active()) return false;
-      final ok = await confirmAgenda(
-        context,
-        _scope,
-        before,
-        after,
-        conflicts: conflicts,
-        incomplete: incomplete,
-      );
-      return ok && active();
-    },
-    onReceipt: (status, unsaved) {
-      if (!mounted || _active != turn) return;
-      turn.answer.clear();
-      turn.receipt = status;
-      turn.historyUnsaved = unsaved;
-    },
-  );
-
   AiTurnTools _turnTools(
     AiChatTurn turn,
     ModalRoute<dynamic>? route,
@@ -414,6 +386,9 @@ class _AiChatPageState extends State<AiChatPage> {
         if (!active() || grant == null) return null;
         return (campus: grant.campus);
       },
+      guide: notice == null && selection == null
+          ? _guideRun(turn, service, active, event)
+          : null,
       campusQuery: _campus != null && _campus?.record == null,
       record: _campus?.record,
       campus: _campus?.campus,
@@ -562,6 +537,19 @@ class _AiChatPageState extends State<AiChatPage> {
       }
       if (_title == null) _conversationId = null;
     });
+    final destination = turn.destination;
+    turn.destination = null;
+    if (destination != null && turn.error == null) {
+      unawaited(
+        finishGuideNavigation(
+          context,
+          widget.service,
+          turn.profile,
+          () => mounted && _active == null && _turns.lastOrNull == turn,
+          destination,
+        ),
+      );
+    }
   }
 
   void _cancel() {

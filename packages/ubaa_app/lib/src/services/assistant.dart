@@ -509,9 +509,9 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     String prompt,
     AiModelProfile expectedProfile,
     bool Function() current,
-    AiEventSink? events, [
-    BridgeAiBusiness? proposed,
-  ]) async {
+    AiEventSink? events, {
+    ({BridgeAiBusiness operation, AssistantTurnTools binding})? proposed,
+  }) async {
     final source = business;
     if (source == null) throw const AiException('本账号暂时无法办理业务');
     void report(AiPhase phase) {
@@ -519,7 +519,8 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     }
 
     report(AiPhase.started);
-    final operation = proposed ?? await turn.bindBusiness(prompt: prompt);
+    final operation =
+        proposed?.operation ?? await turn.bindBusiness(prompt: prompt);
     if (!current()) return '已取消，未提交。';
     final decision = await turn.verifyBusiness(
       prompt: prompt,
@@ -535,6 +536,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
             selected.name == expectedProfile.name &&
             selected.model == expectedProfile.model &&
             selected.baseUrl == expectedProfile.baseUrl &&
+            selected.campusAccess == expectedProfile.campusAccess &&
             selected.fullAccess == expectedProfile.fullAccess;
       } on Object {
         return false;
@@ -547,7 +549,10 @@ final class AccountAssistant implements AiService, RecordingStudyService {
         decision,
         interaction,
         prompt: prompt,
-        resources: resources,
+        sources: BusinessSources(
+          resources: resources,
+          seatPreference: proposed?.binding.seatPreference,
+        ),
         fullAccess: expectedProfile.fullAccess,
         current: authorized,
         onPhase: report,
@@ -636,7 +641,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
           expectedProfile,
           current,
           tools.onEvent,
-          operation,
+          proposed: (operation: operation, binding: binding),
         ),
         rebind: () => binding.bind(prompt, conversationId, reads: false),
       );

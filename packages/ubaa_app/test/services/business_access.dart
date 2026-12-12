@@ -80,6 +80,7 @@ class _Model implements BridgeAiTurn {
 }
 
 void accessTests() {
+  _seatScope();
   for (final file in [false, true]) {
     for (final ordinary in [false, true]) {
       _businessAccess(file: file, ordinary: ordinary);
@@ -217,5 +218,141 @@ void _businessAccess({required bool file, required bool ordinary}) {
         }
       },
     );
+  }
+}
+
+class _SeatModel extends _Model {
+  _SeatModel(this.mode) : super(false);
+  final String mode;
+  @override
+  Future<BridgeAiNext> finishActions({
+    required BridgeAiConversation conversation,
+  }) async => const BridgeAiNext(
+    requestCampus: false,
+    chooseCampus: false,
+    business: BridgeAiBusiness.seatReserve,
+  );
+  @override
+  Future<BridgeAiBusiness> bindBusiness({required String prompt}) async =>
+      BridgeAiBusiness.seatReserve;
+  @override
+  Future<BridgeAiBusinessDecision?> verifyBusiness({
+    required String prompt,
+    required BridgeAiBusiness proposed,
+  }) async => BridgeAiBusinessDecision(
+    allowChoice: mode != '指定',
+    preferred: [if (mode == '本人优先') '靠窗'],
+    plan: const BridgeAiBusinessPlan(
+      operation: BridgeAiBusiness.seatReserve,
+      terms: [],
+      exclude: [],
+    ),
+  );
+  @override
+  Future<bool> bindMemories({
+    required BridgeAiMemories memories,
+    BridgeAiRecall? recall,
+    required FutureOr<int> Function(BridgeAiMemoryRequest) decide,
+  }) async => mode != '关闭记忆';
+}
+
+class _SeatLabels extends FakeAiMemories {
+  int reads = 0;
+  @override
+  Future<BridgeAiSeatPreference?> seatPreference() async {
+    reads++;
+    return const BridgeAiSeatPreference(
+      library_: '北馆',
+      floor: '三楼',
+      area: '自习区',
+      name: '靠窗',
+      seat: '01',
+    );
+  }
+}
+
+void _seatScope() {
+  for (final mode in [
+    '普通代选',
+    '临时',
+    '快捷',
+    '指定',
+    '本人优先',
+    '未授权',
+    '手选记忆',
+    '关闭记忆',
+  ]) {
+    test('选座偏好只在已绑定记忆的普通代选中读取：$mode', () async {
+      final accounts = await savedAccounts() as SecureLocalAccountStore;
+      final id = (await accounts.read())!.account!.id;
+      final store = AiProfileStore(accounts.materials, id);
+      final memory = _SeatLabels();
+      final client = FakeBridgeSessionClient();
+      final ui = AiBusinessInteraction(
+        choose: (_) async => null,
+        confirm: (_, _) async => false,
+      );
+      final service = AccountAssistant(
+        store,
+        configDir: '/fixture',
+        checkInput: ({required text}) => false,
+        temporary: FakeAiPage.new,
+        business: AssistantBusiness(
+          client,
+          LoanWrites(),
+          ihome: () => null,
+          report: (_) {},
+        ),
+        openHistory: ({required configDir, required accountId}) async =>
+            FakeAiHistory(),
+        openMemories:
+            ({required binding, required history, required accountKey}) async =>
+                memory,
+        open:
+            ({
+              required baseUrl,
+              required model,
+              required apiKey,
+              required binding,
+            }) async => _SeatModel(mode),
+      );
+      addTearDown(service.dispose);
+      await store.save(
+        const AiProfile(
+          id: '',
+          name: '服务',
+          baseUrl: 'https://example.invalid',
+          model: 'test',
+          apiKey: 'demo',
+        ),
+      );
+      final shortcut = mode == '快捷';
+      await service
+          .chat(
+            mode == '本人优先' ? '帮我选个靠窗的座位' : '请帮我选座',
+            expectedProfile: (await service.profiles()).single,
+            conversationId: shortcut || mode == '临时' ? null : '普通',
+            tools: AiTurnTools(
+              onCard: (_) => fail('不应发卡'),
+              business: shortcut ? ui : null,
+              onBusiness: shortcut ? null : () => ui,
+              recall: mode == '手选记忆'
+                  ? (kind: AiMemoryKind.preference, topic: '课程')
+                  : null,
+              decide: shortcut || mode == '未授权' ? null : (_) async => -1,
+              agenda: shortcut
+                  ? null
+                  : AiAgendaTurn(
+                      session: Object(),
+                      number: 1,
+                      confirm: (_, _) async => false,
+                      onReceipt: (_, _) => fail('非日程'),
+                    ),
+            ),
+          )
+          .drain<void>();
+      expect(memory.reads, mode == '普通代选' ? 1 : 0);
+      expect(memory.reading.isCompleted, isFalse);
+    });
   }
 }

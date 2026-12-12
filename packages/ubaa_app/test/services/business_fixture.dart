@@ -158,7 +158,13 @@ Future<void> seatPreferenceCases(
     ),
   ]);
   var reads = 0;
-  Future<void> reserve({String? seat, bool choose = true}) async {
+  Future<void> reserve({
+    String? seat,
+    bool choose = true,
+    bool revoke = false,
+    bool wrongField = false,
+  }) async {
+    var valid = true;
     await service.runVerified(
       BridgeAiBusinessDecision(
         allowChoice: choose,
@@ -175,14 +181,23 @@ Future<void> seatPreferenceCases(
       AiBusinessInteraction(
         choose: (_) async => null,
         confirm: (_, _) async => fail('不重复确认'),
-        seatRank: () async {
+      ),
+      sources: BusinessSources(
+        seatPreference: () async {
           reads++;
-          return (fields) => fields[AiBusinessField.name] == '靠窗' ? 1 : 0;
+          if (revoke) valid = false;
+          return (
+            library: null,
+            floor: null,
+            area: null,
+            name: wrongField ? '101' : '靠窗',
+            seat: null,
+          );
         },
       ),
       prompt: '$today 13:00-15:00 预约座位${seat ?? ''}',
       fullAccess: true,
-      current: () async => true,
+      current: () async => valid,
     );
   }
 
@@ -190,12 +205,16 @@ Future<void> seatPreferenceCases(
   await reserve(choose: false);
   expect(writes.sent, hasLength(before));
   expect(reads, 0);
+  await reserve(revoke: true);
+  expect(writes.sent, hasLength(before));
+  await reserve(wrongField: true);
+  expect((writes.sent.last as LibbookReserveAction).seatId, 'c');
   await reserve();
   expect(writes.sent.last, other);
   await reserve(seat: '01');
   expect((writes.sent.last as LibbookReserveAction).seatId, 'c');
   await reserve(seat: '1');
-  expect(writes.sent, hasLength(before + 2));
+  expect(writes.sent, hasLength(before + 3));
   writes.sent.removeRange(before, writes.sent.length);
   client.remoteDynamicData[key] = original;
 }

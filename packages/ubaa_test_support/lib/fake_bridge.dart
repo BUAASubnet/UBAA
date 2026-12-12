@@ -321,13 +321,6 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<bool> hasSavedSession() async => savedSession;
-
-  @override
-  Future<BridgeLoginPreparation> prepareLogin() async =>
-      const BridgeLoginPreparation(routes: <BridgeRouteLoginResult>[]);
-
-  @override
   Future<BridgeLoginOutcome> login(String username, String password) async {
     await loginPause?.pause();
     if (loginError != null) throw loginError!;
@@ -399,27 +392,10 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {}
 
   @override
-  Future<void> releaseSharedAccountForLogin() async {}
-
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(
-    BridgeSharedAccount scope,
-  ) async {}
-
-  @override
-  Future<void> clearIbuaaTicket() async {}
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) async {}
 
   @override
   Future<String> exportRawDiagnostics() async => '{}';
-
-  @override
-  void endLocalSession() {}
-
-  @override
-  void clearBusinessSessionCache() {}
 
   @override
   Future<AccountScope> accountScope() async => _scope;

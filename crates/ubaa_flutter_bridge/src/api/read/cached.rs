@@ -8,11 +8,11 @@ use super::mappers::{
     map_weekly_schedule, map_weeks,
 };
 use super::{
-    BridgeClassroomQuery, BridgeEvaluationProgress, BridgeExamArrangement, BridgeGradeData,
-    BridgeJudgeAssignmentDetail, BridgeJudgeAssignmentKey, BridgeJudgeAssignmentSummary,
-    BridgeRoutedEvaluation, BridgeRoutedJudgeSummaries, BridgeRoutedSpocAssignments,
-    BridgeSpocAssignmentDetail, BridgeSpocAssignments, BridgeTerm, BridgeTodayClass, BridgeWeek,
-    BridgeWeeklySchedule, BridgeYgdkTermSummary,
+    BridgeEvaluationProgress, BridgeExamArrangement, BridgeGradeData, BridgeJudgeAssignmentDetail,
+    BridgeJudgeAssignmentKey, BridgeJudgeAssignmentSummary, BridgeRoutedEvaluation,
+    BridgeRoutedJudgeSummaries, BridgeRoutedSpocAssignments, BridgeSpocAssignmentDetail,
+    BridgeSpocAssignments, BridgeTerm, BridgeTodayClass, BridgeWeek, BridgeWeeklySchedule,
+    BridgeYgdkTermSummary,
 };
 use crate::api::cache::{cache_error, local_task};
 use crate::api::client::{
@@ -92,14 +92,6 @@ pub struct BridgeCachedAcademicGrades {
 #[derive(Clone, Debug)]
 pub struct BridgeCachedAcademicGradesOverview {
     pub data: BridgeGradeOverview,
-    pub source_route: BridgeConnectionMode,
-    pub fetched_at: i64,
-    pub complete: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct BridgeCachedAcademicClassrooms {
-    pub data: BridgeClassroomQuery,
     pub source_route: BridgeConnectionMode,
     pub fetched_at: i64,
     pub complete: bool,

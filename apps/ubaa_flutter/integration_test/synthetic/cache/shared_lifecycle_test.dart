@@ -72,6 +72,7 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
 
   final BridgeSessionClient _delegate;
   int logoutCalls = 0;
+  int disposeCalls = 0;
 
   @override
   int get contractVersion => _delegate.contractVersion;
@@ -96,29 +97,12 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
       _delegate.bindIbuaaTicketKey(accountId: accountId, key: key);
 
   @override
-  Future<void> releaseSharedAccountForLogin() =>
-      _delegate.releaseSharedAccountForLogin();
-
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope) =>
-      _delegate.releaseRevokedSharedAccountForLogin(scope);
-
-  @override
-  Future<void> clearIbuaaTicket() => _delegate.clearIbuaaTicket();
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) =>
       _delegate.reauthenticateIbuaa(username, password);
 
   @override
   Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) =>
       _delegate.readLocalDynamicSlot(key);
-
-  @override
-  void endLocalSession() => _delegate.endLocalSession();
-
-  @override
-  void clearBusinessSessionCache() => _delegate.clearBusinessSessionCache();
 
   @override
   Future<String> exportRawDiagnostics() => _delegate.exportRawDiagnostics();
@@ -136,7 +120,10 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
   }
 
   @override
-  Future<void> dispose() => _delegate.dispose();
+  Future<void> dispose() async {
+    await _delegate.dispose();
+    disposeCalls++;
+  }
 
   @override
   IhomeService? get ihome => _delegate.ihome;
@@ -289,7 +276,7 @@ void main() {
       final after = jsonDecode(await client.exportRawDiagnostics()) as Map;
       expect(after['enabled'], isFalse);
       expect(after['records'], isEmpty);
-      expect(() => client.prepareLogin(), throwsStateError);
+      expect(client.disposeCalls, 1);
       expect((await accounts.read())!.canRestore, isFalse);
 
       final inspector = BridgeClient.openAccount(

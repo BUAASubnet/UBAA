@@ -50,13 +50,8 @@ void main() {
       );
     });
 
-    test('回调实现隐藏平台异常正文', () async {
-      final vault = CallbackCredentialVault(
-        loader: () async => throw StateError('password=secret'),
-        saver: (_) async {},
-        clearer: () async {},
-      );
-
+    test('实际平台凭据适配器隐藏存储异常正文', () async {
+      final vault = PlatformCredentialVault(store: _FailingStore());
       expect(
         vault.load,
         throwsA(
@@ -128,4 +123,10 @@ class _FakeSecureStore implements PlatformSecureCredentialStore {
     lastNamespace = namespace;
     _value = null;
   }
+}
+
+final class _FailingStore extends _FakeSecureStore {
+  @override
+  Future<Credential?> read(String namespace) async =>
+      throw StateError('合成存储异常');
 }

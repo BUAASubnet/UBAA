@@ -104,10 +104,40 @@ struct Scenario {
     redirect: Option<(&'static str, &'static str)>,
     response: Option<(&'static str, u16, &'static str)>,
 }
+impl Scenario {
+    fn income_page(&mut self, request: &HttpRequest, response: &mut HttpResponse) {
+        assert_eq!(
+            request.headers.get("Authorization").unwrap(),
+            "Bearer fixture-token"
+        );
+        let query: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(query["userId"], "SYNTHETIC");
+        assert_eq!(query["limit"], 100);
+        if self.unauthorized > 0 {
+            self.unauthorized -= 1;
+            response.status = 401;
+            return;
+        }
+        let page = query["currentPage"].as_u64().unwrap();
+        let rows = if page == 2 && self.empty_second {
+            json!([])
+        } else {
+            json!([{"lsh":if self.duplicate {"1".into()}else{page.to_string()},"je":100,"sfje":0,"yhzh":"不得投影"}])
+        };
+        response.body = json!({"code":200,"data":{"mx":rows,"total":2}})
+            .to_string()
+            .into_bytes();
+    }
+}
+
 struct Transport(Arc<Mutex<Scenario>>);
 #[async_trait::async_trait]
 impl HttpTransport for Transport {
     async fn execute(&self, r: HttpRequest) -> Result<HttpResponse> {
+        #[cfg(feature = "test-contract")]
+        if let Some(ticket) = crate::facade::testing::sso_fixture_ticket(&r) {
+            return Ok(ticket);
+        }
         let direct = crate::connection::from_webvpn_url(&r.url)?;
         let u = url::Url::parse(&direct).unwrap();
         let mut s = self.0.lock().unwrap();
@@ -135,6 +165,12 @@ impl HttpTransport for Transport {
             return Ok(response);
         }
         let location = match u.path() {
+            "/serviceValidate" => {
+                response.body =
+                    br#"{"user":"synthetic","attributes":{"employeeNumber":["synthetic"]}}"#
+                        .to_vec();
+                None
+            }
             "/login" => {
                 assert_eq!(
                     u.query_pairs().find(|(k, _)| k == "service").unwrap().1,
@@ -159,27 +195,7 @@ impl HttpTransport for Transport {
                 None
             }
             "/api-zhcx/getStudentSRCX" => {
-                assert_eq!(
-                    r.headers.get("Authorization").unwrap(),
-                    "Bearer fixture-token"
-                );
-                let query: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
-                assert_eq!(query["userId"], "SYNTHETIC");
-                assert_eq!(query["limit"], 100);
-                if s.unauthorized > 0 {
-                    s.unauthorized -= 1;
-                    response.status = 401;
-                    return Ok(response);
-                }
-                let page = query["currentPage"].as_u64().unwrap();
-                let rows = if page == 2 && s.empty_second {
-                    json!([])
-                } else {
-                    json!([{"lsh":if s.duplicate {"1".into()}else{page.to_string()},"je":100,"sfje":0,"yhzh":"不得投影"}])
-                };
-                response.body = json!({"code":200,"data":{"mx":rows,"total":2}})
-                    .to_string()
-                    .into_bytes();
+                s.income_page(&r, &mut response);
                 None
             }
             _ => panic!("未知请求路径"),
@@ -605,5 +621,60 @@ fn finance_诊断区分包络字段金额和分页失败() {
         let text = error.diagnostic().to_json().unwrap();
         assert!(!text.contains("PRIVATE"));
         assert!(!text.contains("private"));
+    }
+}
+
+#[cfg(feature = "test-contract")]
+#[tokio::test]
+async fn 财务在线结果只承认本次加密仓储发布回执() {
+    use crate::facade::{
+        CacheError, CacheKey, CacheLimits, CachePublication, CacheQuery, OfflineCache, UbaaClient,
+    };
+    for (limits, expected) in [
+        (None, Ok(None)),
+        (
+            Some(CacheLimits::default()),
+            Ok(Some(CachePublication::Stored)),
+        ),
+        (
+            Some(CacheLimits {
+                soft_bytes: 1,
+                hard_bytes: 1,
+            }),
+            Err(CacheError::Capacity),
+        ),
+    ] {
+        let (_, state, root) = fixture(ConnectionMode::Direct, Scenario::default());
+        let client = UbaaClient::with_routing(
+            Transport(state.clone()),
+            Transport(state),
+            FileSessionStore::new(&root).unwrap(),
+            crate::config::RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+            crate::connection::SystemGatewayProbe,
+        )
+        .unwrap();
+        if let Some(limits) = limits {
+            let cache = OfflineCache::open(
+                &root,
+                "0123456789abcdef0123456789abcdef",
+                "synthetic",
+                CacheKey::new([9; 32]),
+                limits,
+            )
+            .unwrap();
+            cache.activate().unwrap();
+            client.bind_offline_cache(&cache).unwrap();
+        }
+        let read = client.finance_incomes_with_publication().await.unwrap();
+        assert_eq!(read.data.incomes.total, 2);
+        assert_eq!(read.data.publication, expected);
+        if expected == Ok(Some(CachePublication::Stored)) {
+            assert!(
+                client
+                    .read_cached_query(CacheQuery::FinanceIncomes)
+                    .unwrap()
+                    .is_some()
+            );
+        }
     }
 }

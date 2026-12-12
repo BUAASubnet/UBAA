@@ -8,6 +8,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{AiError, History, crypto::Cipher};
+use crate::memory_tools::SeatPreference;
 
 const KEY_CHECK: &[u8] = b"ubaa.ai.personal-memories.key-check.v1";
 
@@ -50,6 +51,9 @@ pub struct MemoryStudy {
     /// 学习时段偏好，北京时间距零点的分钟数，左闭右开。只用于本机规划。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub study_window: Option<(u16, u16)>,
+    /// 仅用于本机候选排序，不参加正文引用。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seating: Option<Box<SeatPreference>>,
     pub due_date: Option<String>,
     pub progress: Option<u8>,
     pub status: Option<GoalStatus>,
@@ -64,6 +68,15 @@ pub struct MemoryStudy {
 
 impl MemoryStudy {
     pub(super) fn valid_for(&self, kind: MemoryKind) -> bool {
+        if let Some(seating) = &self.seating {
+            return kind == MemoryKind::Preference
+                && seating.valid()
+                && self
+                    == &Self {
+                        seating: self.seating.clone(),
+                        ..Self::default()
+                    };
+        }
         match kind {
             MemoryKind::Preference => {
                 self.study_window
@@ -298,10 +311,22 @@ impl PersonalMemories {
                     |row| row.get(0),
                 )?;
                 let old = self.open_labels(&id, &sealed)?;
-                if old.kind == kind { old.study } else { None }
+                // 重新编辑正文后，旧偏好的时段或座位条件不再有原文依据。
+                if old.kind == kind && kind != MemoryKind::Preference {
+                    old.study
+                } else {
+                    None
+                }
             }
         };
-        if study.as_ref().is_some_and(|s| !s.valid_for(kind)) {
+        if study.as_ref().is_some_and(|s| {
+            !s.valid_for(kind)
+                || s.seating.as_ref().is_some_and(|seat| {
+                    topic != "选座"
+                        || source != MemorySource::ExplicitRequest
+                        || !seat.grounded(text)
+                })
+        }) {
             return Err(AiError::Configuration);
         }
         let (sealed, body) = self.seal_record(&id, kind, topic, text, source, study)?;
@@ -427,10 +452,27 @@ impl PersonalMemories {
         Ok(result)
     }
 
+    /// 仅返回最新一条选座偏好的正向条件，不解密正文，不从已同步记录继承本机办理许可。
+    /// # Errors
+    /// 密钥失效或本账号数据库不可读。
+    pub fn seat_preference(&self) -> Result<Option<SeatPreference>, AiError> {
+        let mut result = None;
+        self.visit_study_labels(|kind, topic, source, study| {
+            if kind != MemoryKind::Preference || topic != "选座" {
+                return false;
+            }
+            if source == MemorySource::ExplicitRequest {
+                result = study.and_then(|s| s.seating).map(|seat| *seat);
+            }
+            true
+        })?;
+        Ok(result)
+    }
+
     /// 规划只读取最近的相关标签。回调返回 true 后停止，不读取正文列。
     pub(crate) fn visit_study_labels(
         &self,
-        mut accept: impl FnMut(MemoryKind, &str, Option<MemoryStudy>) -> bool,
+        mut accept: impl FnMut(MemoryKind, &str, MemorySource, Option<MemoryStudy>) -> bool,
     ) -> Result<(), AiError> {
         let db = self.history.db()?;
         let mut stmt = db.conn.prepare(
@@ -441,7 +483,7 @@ impl PersonalMemories {
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let label = self.open_labels(&row.get::<_, String>(0)?, &row.get::<_, Vec<u8>>(1)?)?;
-            if accept(label.kind, &label.topic, label.study) {
+            if accept(label.kind, &label.topic, label.source, label.study) {
                 break;
             }
         }

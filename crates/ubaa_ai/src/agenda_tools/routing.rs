@@ -46,6 +46,7 @@ pub struct Actions {
     mode: Mode,
     study: bool,
     pub(super) plan: Arc<std::sync::Mutex<Option<crate::study::StudyPlan>>>,
+    pub(super) study_question: Arc<OnceLock<&'static str>>,
     task: Arc<OnceLock<Task>>,
     saved: Arc<OnceLock<(History, String, String, i64)>>,
 }
@@ -64,6 +65,7 @@ impl Actions {
             study: false,
             plan: Arc::default(),
             task: Arc::default(),
+            study_question: Arc::default(),
             saved: Arc::default(),
         }
     }

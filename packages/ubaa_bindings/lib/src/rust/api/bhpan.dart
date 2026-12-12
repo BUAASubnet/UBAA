@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'bhpan/models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `cancel_bhpan_transfers`, `error`, `register_bhpan_transfer`
+// These functions are ignored because they are not marked as `pub`: `cancel_bhpan_transfers`, `error`, `metadata`, `register_bhpan_transfer`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeBhpanTransfer>>
 abstract class BridgeBhpanTransfer implements RustOpaqueInterface {

@@ -828,24 +828,3 @@ routed!(BridgeRoutedEvaluation, BridgeEvaluationCoursesResponse);
 
 #[cfg(test)]
 mod tests;
-
-#[derive(Clone, Debug)]
-pub struct BridgePinnedBykcChosen {
-    pub data: Vec<BridgeBykcChosenCourse>,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}
-#[derive(Clone, Debug)]
-pub struct BridgePinnedLibbookBookings {
-    pub data: BridgeLibBookBookingsPage,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}
-#[derive(Clone, Debug)]
-pub struct BridgePinnedLibraryLoans {
-    pub data: crate::api::campus::BridgeLibraryLoans,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}
-#[derive(Clone, Debug)]
-pub struct BridgePinnedSigninClasses {
-    pub data: Vec<BridgeSigninClass>,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}

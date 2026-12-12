@@ -36,7 +36,10 @@ struct Extracted {
 }
 
 // 匹配本人表述中的位置。书名等引文可以作为筛选值，不能单独为工具提供授权。
-fn evidence_offset(prompt: &str, text: &str) -> Option<usize> {
+pub(crate) fn evidence_offset(prompt: &str, text: &str) -> Option<usize> {
+    if text.trim().is_empty() {
+        return None;
+    }
     let mut close = None;
     for (at, ch) in prompt.char_indices() {
         if let Some(end) = close {
@@ -46,11 +49,12 @@ fn evidence_offset(prompt: &str, text: &str) -> Option<usize> {
             continue;
         }
         close = match ch {
+            '‘' => Some('’'),
             '“' => Some('”'),
             '「' => Some('」'),
             '《' => Some('》'),
             '『' => Some('』'),
-            '"' | '`' => Some(ch),
+            '"' | '`' | '\'' => Some(ch),
             _ => None,
         };
         if close.is_none() && prompt[at..].starts_with(text) {

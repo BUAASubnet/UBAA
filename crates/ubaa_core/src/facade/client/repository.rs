@@ -80,7 +80,7 @@ impl UbaaClient {
         payload: CachePayload,
         completeness: CacheCompleteness,
     ) {
-        self.persist_read_cache_with_failures(
+        let _ = self.persist_read_cache_with_failures(
             fence,
             route,
             query,
@@ -98,9 +98,9 @@ impl UbaaClient {
         payload: CachePayload,
         completeness: CacheCompleteness,
         failed_subscopes: Vec<crate::cache::SubscopeFailure>,
-    ) {
+    ) -> CacheResult<Option<crate::cache::CachePublication>> {
         let Some(fence) = fence else {
-            return;
+            return Ok(None);
         };
         let now_secs = chrono::Utc::now().timestamp();
         let mode = match completeness {
@@ -112,16 +112,18 @@ impl UbaaClient {
                 crate::cache::CacheWriteMode::MergeSubscopes(failed_subscopes)
             }
         };
-        let _ = self.repository.publish_or_commit(
-            fence,
-            &CacheScope { route, query },
-            payload,
-            CacheObservation {
-                source_at: now_secs,
-                attempted_at: now_secs,
-            },
-            mode,
-        );
+        self.repository
+            .publish_or_commit(
+                fence,
+                &CacheScope { route, query },
+                payload,
+                CacheObservation {
+                    source_at: now_secs,
+                    attempted_at: now_secs,
+                },
+                mode,
+            )
+            .map(|outcome| Some(outcome.publication))
     }
 
     /// 同步冷启动加载离线基线（今日/本周课表、首页待办、脱敏资料、`mutation_seq`、`account_epoch`）。

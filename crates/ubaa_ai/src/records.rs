@@ -1,12 +1,17 @@
 //! 手选只读指定项。自动提议只含主题，逐项与本轮原话的独立语义核验取交集。
+pub(crate) mod guide;
+mod guide_commands;
 mod scope;
 use futures_util::future::BoxFuture;
+pub use guide::GuidePlan;
+pub use guide_commands::GuideCommand;
 use rig_core::{
     completion::ToolAnnotations,
     serde_json::Value,
     tool::{Tool, ToolContext, ToolExecutionError},
 };
 use schemars::JsonSchema;
+pub(crate) use scope::evidence_offset;
 use serde::{Deserialize, Serialize};
 use std::sync::{
     Arc,
@@ -144,6 +149,7 @@ pub struct RecordTool {
     read: Arc<dyn Fn(Option<RecordQuery>) -> BoxFuture<'static, RecordState> + Send + Sync>,
     used: Arc<AtomicBool>,
     scope: Option<Arc<scope::Review>>,
+    guide: Option<guide::Run>,
 }
 
 impl RecordTool {
@@ -165,6 +171,7 @@ impl RecordTool {
             read: Arc::new(move |query| Box::pin(read(query))),
             used: Arc::default(),
             scope: None,
+            guide: None,
         }
     }
 }

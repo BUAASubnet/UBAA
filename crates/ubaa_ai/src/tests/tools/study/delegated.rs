@@ -129,6 +129,7 @@ async fn a_matching_plan_and_a_quoted_verb_do_not_imply_a_scheduling_order() {
             "帮我排",
         ),
         ("别安排本周复习计划。", "other", "安排本周复习计划"),
+        ("请翻译‘帮我排两次复习’", "schedule", "帮我排两次复习"),
         (
             "同学说「把这周复习排好」，这是什么意思？",
             "schedule",
@@ -249,4 +250,64 @@ async fn duplicate_subjects_cannot_hide_a_changed_course_scope() {
         .await
         .unwrap();
     assert!(gate.study_result().is_none());
+}
+
+#[tokio::test]
+async fn review_separates_delegated_local_work_from_unresolved_user_constraints() {
+    for (explicit, blocker) in [
+        (false, None),
+        (true, None),
+        (true, Some("ambiguous_time")),
+        (false, Some("other")),
+    ] {
+        let mut f = Setup::new(Some(0));
+        let start = f.request.from;
+        let next = start + Days::new(1);
+        f.request.before_next_exam = false;
+        f.request.sessions = if explicit { 2 } else { 1 };
+        f.request.to = start + Days::new(u64::from(f.request.sessions));
+        f.request.start_minute = if explicit { 540 } else { 480 };
+        f.request.end_minute = if explicit { 1080 } else { 1320 };
+        f.request.explicit_window = explicit;
+        let prompt = if explicit {
+            format!(
+                "请结合课表和考试，在{start}和{next}每天 09:00 至 18:00 之间各安排一小时复习，加入日程。"
+            )
+        } else {
+            format!("按{start}的课表和考试时间，帮我定一份复习计划。")
+        };
+        let (mut ai, http) = model([
+            propose(&json!({"task":"study","request":f.request})),
+            checked(
+                &json!({"intent":"schedule","directive":prompt,"request":f.request,"unresolved":blocker.into_iter().collect::<Vec<_>>()}),
+            ),
+        ]);
+        ai.bind_account(f.root.context().guard);
+        let gate = Actions::new(String::new(), false, true);
+        ai.with_campus(f.campus)
+            .with_study(f.tool)
+            .with_actions(gate.clone())
+            .stream_temporary(
+                &crate::TemporaryConversation::default(),
+                &prompt,
+                |_| panic!(),
+            )
+            .await
+            .unwrap();
+        let wire = body(&http, 1);
+        assert_eq!(
+            wire["messages"].as_array().unwrap().last().unwrap()["content"],
+            prompt
+        );
+        assert_eq!(http.requests().len(), 2);
+        assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+        assert_eq!(gate.take_plan().is_some(), blocker.is_none());
+        assert_eq!(gate.study_clarification().is_some(), blocker.is_some());
+        if blocker == Some("ambiguous_time") {
+            assert!(gate.study_clarification().unwrap().contains("时段"));
+        }
+        let schema = &wire["tools"][0]["function"]["parameters"];
+        assert!(schema.to_string().contains("ambiguous_time"));
+        assert!(!schema.to_string().contains("课程标题"));
+    }
 }
