@@ -20457,6 +20457,7 @@ impl SseDecode for crate::api::client::BridgeErrorCode {
             16 => crate::api::client::BridgeErrorCode::OperationConflict,
             17 => crate::api::client::BridgeErrorCode::Unsupported,
             18 => crate::api::client::BridgeErrorCode::UpdateRequired,
+            19 => crate::api::client::BridgeErrorCode::OutcomeUnknown,
             _ => unreachable!("Invalid variant for BridgeErrorCode: {}", inner),
         };
     }
@@ -23083,10 +23084,13 @@ impl SseDecode for crate::api::read::BridgeSectionTime {
 impl SseDecode for crate::api::write::signin::BridgeSigninActionResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_resolvedRoute =
+            <crate::api::client::BridgeConnectionMode>::sse_decode(deserializer);
         let mut var_code = <i32>::sse_decode(deserializer);
         let mut var_success = <bool>::sse_decode(deserializer);
         let mut var_message = <String>::sse_decode(deserializer);
         return crate::api::write::signin::BridgeSigninActionResult {
+            resolved_route: var_resolvedRoute,
             code: var_code,
             success: var_success,
             message: var_message,
@@ -31479,6 +31483,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeErrorCode {
             Self::OperationConflict => 16.into_dart(),
             Self::Unsupported => 17.into_dart(),
             Self::UpdateRequired => 18.into_dart(),
+            Self::OutcomeUnknown => 19.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -35234,6 +35239,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::read::BridgeSectionTime>
 impl flutter_rust_bridge::IntoDart for crate::api::write::signin::BridgeSigninActionResult {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.resolved_route.into_into_dart().into_dart(),
             self.code.into_into_dart().into_dart(),
             self.success.into_into_dart().into_dart(),
             self.message.into_into_dart().into_dart(),
@@ -39308,6 +39314,7 @@ impl SseEncode for crate::api::client::BridgeErrorCode {
                 crate::api::client::BridgeErrorCode::OperationConflict => 16,
                 crate::api::client::BridgeErrorCode::Unsupported => 17,
                 crate::api::client::BridgeErrorCode::UpdateRequired => 18,
+                crate::api::client::BridgeErrorCode::OutcomeUnknown => 19,
                 _ => {
                     unimplemented!("");
                 }
@@ -41146,6 +41153,7 @@ impl SseEncode for crate::api::read::BridgeSectionTime {
 impl SseEncode for crate::api::write::signin::BridgeSigninActionResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::client::BridgeConnectionMode>::sse_encode(self.resolved_route, serializer);
         <i32>::sse_encode(self.code, serializer);
         <bool>::sse_encode(self.success, serializer);
         <String>::sse_encode(self.message, serializer);

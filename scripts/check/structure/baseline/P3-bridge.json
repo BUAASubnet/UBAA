@@ -1295,7 +1295,8 @@
         "clientDisposed",
         "operationConflict",
         "unsupported",
-        "updateRequired"
+        "updateRequired",
+        "outcomeUnknown"
       ],
       "enum BridgeErrorKind": [
         "input",
@@ -3281,7 +3282,8 @@
         "final String timestamp"
       ],
       "class BridgeSigninActionResult": [
-        "const new ({required this.code, required this.success, required this.message})",
+        "const new ({required this.resolvedRoute, required this.code, required this.success, required this.message})",
+        "final BridgeConnectionMode resolvedRoute",
         "final String message",
         "final bool success",
         "final int code"
@@ -3296,5 +3298,5 @@
       ]
     }
   },
-  "version": 108
+  "version": 109
 }

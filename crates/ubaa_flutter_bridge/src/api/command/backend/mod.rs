@@ -125,6 +125,7 @@ fn core_error_code(code: BridgeErrorCode) -> ubaa_core::facade::ErrorCode {
         B::NetworkError => C::NetworkError,
         B::Timeout => C::Timeout,
         B::UpstreamUnavailable => C::UpstreamUnavailable,
+        B::OutcomeUnknown => C::OutcomeUnknown,
         B::BusinessUnavailable => C::BusinessUnavailable,
         B::Unsupported => C::Unsupported,
         B::BusinessRejected => C::BusinessRejected,

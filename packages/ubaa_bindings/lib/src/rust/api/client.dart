@@ -1259,6 +1259,7 @@ enum BridgeErrorCode {
   operationConflict,
   unsupported,
   updateRequired,
+  outcomeUnknown,
 }
 
 /// bridge 对外的安全错误类别。

@@ -19072,12 +19072,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeSigninActionResult dco_decode_bridge_signin_action_result(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeSigninActionResult(
-      code: dco_decode_i_32(arr[0]),
-      success: dco_decode_bool(arr[1]),
-      message: dco_decode_String(arr[2]),
+      resolvedRoute: dco_decode_bridge_connection_mode(arr[0]),
+      code: dco_decode_i_32(arr[1]),
+      success: dco_decode_bool(arr[2]),
+      message: dco_decode_String(arr[3]),
     );
   }
 
@@ -28412,10 +28413,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_resolvedRoute = sse_decode_bridge_connection_mode(deserializer);
     var var_code = sse_decode_i_32(deserializer);
     var var_success = sse_decode_bool(deserializer);
     var var_message = sse_decode_String(deserializer);
     return BridgeSigninActionResult(
+      resolvedRoute: var_resolvedRoute,
       code: var_code,
       success: var_success,
       message: var_message,
@@ -37702,6 +37705,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_connection_mode(self.resolvedRoute, serializer);
     sse_encode_i_32(self.code, serializer);
     sse_encode_bool(self.success, serializer);
     sse_encode_String(self.message, serializer);
