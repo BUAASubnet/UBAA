@@ -14,7 +14,7 @@ const KEY_CHECK: &[u8] = b"ubaa.ai.personal-memories.key-check.v1";
 /// 复用当前账号的历史数据库。只有显式打开此句柄才会访问长期记忆。
 #[derive(Clone)]
 pub struct PersonalMemories {
-    history: History,
+    pub(super) history: History,
     cipher: Arc<Cipher>,
 }
 
@@ -29,7 +29,11 @@ pub enum MemoryKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MemorySource {
     ExplicitRequest,
-    Inferred { confirmed: bool },
+    Inferred {
+        confirmed: bool,
+    },
+    /// 来自该账号的已认证同步快照，不携带其他设备的授权。
+    Synced,
 }
 
 /// 本地管理所需的完整记录。
@@ -174,8 +178,10 @@ impl PersonalMemories {
     ) -> Result<String, AiError> {
         let topic = topic.trim();
         let text = text.trim();
-        if matches!(source, MemorySource::Inferred { confirmed: false })
-            || topic.is_empty()
+        if matches!(
+            source,
+            MemorySource::Inferred { confirmed: false } | MemorySource::Synced
+        ) || topic.is_empty()
             || text.is_empty()
         {
             return Err(AiError::Configuration);
@@ -188,15 +194,7 @@ impl PersonalMemories {
             return Err(AiError::Configuration);
         }
         let id = existing.map_or_else(|| Uuid::new_v4().simple().to_string(), str::to_owned);
-        let labels = Labels {
-            kind,
-            topic: topic.to_owned(),
-            source,
-        };
-        let bytes = Zeroizing::new(serde_json::to_vec(&labels).map_err(|_| AiError::History)?);
-        let sealed = self.cipher.seal(id.as_bytes(), &bytes)?;
-        // 正文认证绑定本次保存的加密标签，不能把其他主题的正文移到当前记录下。
-        let body = self.cipher.seal(&sealed, text.as_bytes())?;
+        let (sealed, body) = self.seal_record(&id, kind, topic, text, source)?;
         let sql = if existing.is_some() {
             "UPDATE personal_memories SET updated=?2,labels=?3,body=?4 WHERE id=?1"
         } else {
@@ -211,6 +209,26 @@ impl PersonalMemories {
         }
         tx.commit()?;
         Ok(id)
+    }
+
+    pub(super) fn seal_record(
+        &self,
+        id: &str,
+        kind: MemoryKind,
+        topic: &str,
+        text: &str,
+        source: MemorySource,
+    ) -> Result<(Vec<u8>, Vec<u8>), AiError> {
+        let labels = Labels {
+            kind,
+            topic: topic.to_owned(),
+            source,
+        };
+        let bytes = Zeroizing::new(serde_json::to_vec(&labels).map_err(|_| AiError::History)?);
+        let sealed = self.cipher.seal(id.as_bytes(), &bytes)?;
+        // 正文认证绑定本次保存的加密标签，不能把其他主题的正文移到当前记录下。
+        let body = self.cipher.seal(&sealed, text.as_bytes())?;
+        Ok((sealed, body))
     }
 
     /// 本地管理用的完整列表，按最近更新时间排序。需要上下文时请使用 [`Self::recall_memories`]。
@@ -248,8 +266,16 @@ impl PersonalMemories {
         filter: Option<(MemoryKind, &str)>,
         limit: usize,
     ) -> Result<Vec<PersonalMemory>, AiError> {
-        let db = self.history.db()?;
-        let mut stmt = db.conn.prepare(
+        self.read_in(&self.history.db()?.conn, filter, limit)
+    }
+
+    pub(super) fn read_in(
+        &self,
+        conn: &Connection,
+        filter: Option<(MemoryKind, &str)>,
+        limit: usize,
+    ) -> Result<Vec<PersonalMemory>, AiError> {
+        let mut stmt = conn.prepare(
             "SELECT id,updated,labels,body FROM personal_memories
              WHERE ?1 OR (SELECT enabled FROM memory_settings WHERE id=1)
              ORDER BY updated DESC, rowid DESC",

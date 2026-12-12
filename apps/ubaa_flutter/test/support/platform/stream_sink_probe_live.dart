@@ -90,6 +90,10 @@ void main() {
     await assistant.clearConversations();
     expect((await memories.read()).enabled, isTrue);
     expect(await db.exists(), isTrue);
+    expect((await assistant.sync.state()).enabled, isFalse);
+    await assistant.clearLocalData();
+    expect((await memories.read()).enabled, isFalse);
+    expect((await assistant.sync.state()).hasKey, isFalse);
     await session.logout(clearAccount: true);
     expect(await db.exists(), isFalse);
     await expectLater(memories.read(), throwsException);
@@ -155,7 +159,30 @@ void main() {
     expect((await store.snapshot()).items, isEmpty);
     await store.setEnabled(enabled: true);
     await save();
+    final sync = await BridgeAiSync.open(
+      memories: store,
+      accountId: '0123456789abcdef0123456789abcdef',
+      owner: 'synthetic',
+    );
+    addTearDown(sync.dispose);
+    await expectLater(
+      sync.enable(),
+      throwsA(
+        isA<BridgeAiSyncError>().having(
+          (e) => e.failure,
+          '未核实云端',
+          BridgeAiSyncFailure.disabled,
+        ),
+      ),
+    );
+    await store.clearLocalData();
+    expect(await history.syncEnabled(), isFalse);
+    expect((await reopened.snapshot()).items, isEmpty);
+    expect((await reopened.snapshot()).enabled, isFalse);
+    await store.setEnabled(enabled: true);
+    await save();
     await generation.writeAsString('UBAA1:2');
+    await expectLater(store.clearLocalData(), throwsA(isA<BridgeAiError>()));
     await expectLater(store.clear(), throwsA(isA<BridgeAiError>()));
     await expectLater(reopened.snapshot(), throwsA(isA<BridgeAiError>()));
     await expectLater(open(5), throwsA(isA<BridgeAiError>()));
@@ -242,9 +269,10 @@ void main() {
     final id = await history.create(service: 'a', title: '示例');
     await history.rename(id: id, title: '新标题');
     expect(await history.list(), isEmpty);
-    expect(await history.messages(id: id), isEmpty);
+    final draft = await history.messages(id: id);
+    expect(draft.messages, isEmpty);
     await expectLater(
-      history.authorize(id: id, service: 'b'),
+      history.authorize(id: id, service: 'b', revision: draft.revision),
       throwsA(isA<BridgeAiError>()),
     );
     final turn = await openTurn(dir);

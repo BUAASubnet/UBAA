@@ -2,6 +2,7 @@
 mod crypto;
 mod memory;
 mod store;
+pub mod sync;
 
 pub use memory::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
 
@@ -23,7 +24,7 @@ pub struct ConversationSummary {
     pub id: String,
     pub title: String,
     pub updated_at_ms: i64,
-    /// 最近一次获准接收本对话的服务配置 ID。
+    /// 最近一次获准接收本对话的服务配置 ID。同步导入后为空，须在本机重新授权。
     pub service: String,
 }
 
@@ -41,6 +42,7 @@ struct Draft {
 struct Database {
     conn: Connection,
     drafts: HashMap<String, Draft>,
+    syncing: bool,
 }
 
 // 同一个库的所有活跃句柄共享首轮草稿，另一句柄的删除和清空也能阻止迟到提交。
@@ -73,6 +75,7 @@ impl History {
         let db = Arc::new(Mutex::new(Database {
             conn: store::open(&path, &alias)?,
             drafts: HashMap::new(),
+            syncing: false,
         }));
         open.insert(path, Arc::downgrade(&db));
         Ok(Self(db))
@@ -133,6 +136,26 @@ impl History {
         store::messages(&db.conn, id)
     }
 
+    /// 在同一快照内读取接收方确认所依据的正文和版本。
+    /// # Errors
+    /// 对话不存在或无法读取。
+    pub fn preview(&self, id: &str) -> Result<(i64, Vec<VisibleMessage>), AiError> {
+        let mut db = self.db()?;
+        // 首轮草稿没有已保存的问答。持久化版本从 1 开始，草稿不能用于授权。
+        if db.drafts.contains_key(id) {
+            return Ok((0, Vec::new()));
+        }
+        let tx = db.conn.transaction()?;
+        let revision = tx.query_row(
+            "SELECT revision FROM conversations WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        let messages = store::messages(&tx, id)?;
+        tx.commit()?;
+        Ok((revision, messages))
+    }
+
     /// 修改标题，不把标题发送给模型。
     ///
     /// # Errors
@@ -156,13 +179,13 @@ impl History {
     ///
     /// # Errors
     /// 服务配置 ID 为空、对话尚未保存或已删除、数据库不可写。
-    pub fn authorize(&self, id: &str, service: &str) -> Result<(), AiError> {
+    pub fn authorize(&self, id: &str, service: &str, revision: i64) -> Result<(), AiError> {
         if service.trim().is_empty() {
             return Err(AiError::Configuration);
         }
         if self.db()?.conn.execute(
-            "UPDATE conversations SET service=?2,revision=revision+1 WHERE id=?1",
-            [id, service],
+            "UPDATE conversations SET service=?2,revision=revision+1 WHERE id=?1 AND revision=?3",
+            params![id, service, revision],
         )? == 0
         {
             return Err(AiError::History);
@@ -195,6 +218,9 @@ impl History {
 
     // 授权与消息必须来自同一快照；读取后释放锁，不跨模型请求持有事务。
     pub(super) fn begin(&self, id: &str, service: &str) -> Result<(i64, Vec<Message>), AiError> {
+        if service.trim().is_empty() {
+            return Err(AiError::History);
+        }
         let mut db = self.db()?;
         if let Some(draft) = db.drafts.get(id) {
             if draft.service != service {
@@ -215,6 +241,9 @@ impl History {
 
     // 工具交互可能等待用户选择。每次继续前只核对授权版本，不重读会话正文。
     pub(super) fn check_turn(&self, id: &str, service: &str, revision: i64) -> Result<(), AiError> {
+        if service.trim().is_empty() {
+            return Err(AiError::History);
+        }
         let db = self.db()?;
         let current = if revision == 0 {
             db.drafts
@@ -238,9 +267,12 @@ impl History {
         answer: &str,
         model_calls: usize,
     ) -> Result<(), AiError> {
+        if service.trim().is_empty() {
+            return Err(AiError::History);
+        }
         let mut db = self.db()?;
         let model_calls = i64::try_from(model_calls).map_err(|_| AiError::History)?;
-        let Database { conn, drafts } = &mut *db;
+        let Database { conn, drafts, .. } = &mut *db;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let now = Utc::now().timestamp_millis();
         if revision == 0 {

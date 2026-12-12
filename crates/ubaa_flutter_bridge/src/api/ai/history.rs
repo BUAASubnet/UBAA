@@ -15,6 +15,11 @@ pub struct BridgeAiSummary {
     pub service: String,
 }
 
+pub struct BridgeAiPreview {
+    pub revision: i64,
+    pub messages: Vec<BridgeAiMessage>,
+}
+
 pub struct BridgeAiMessage {
     pub text: String,
     pub from_user: bool,
@@ -95,23 +100,26 @@ impl BridgeAiHistory {
 
     /// # Errors
     /// 对话不存在或无法读取。
-    pub async fn messages(&self, id: String) -> Result<Vec<BridgeAiMessage>, BridgeAiError> {
+    pub async fn messages(&self, id: String) -> Result<BridgeAiPreview, BridgeAiError> {
         let db = self.inner.clone();
         task(move || {
-            Ok(db
-                .messages(&id)?
-                .into_iter()
-                .map(|message| match message {
-                    VisibleMessage::User(text) => BridgeAiMessage {
-                        text,
-                        from_user: true,
-                    },
-                    VisibleMessage::Assistant(text) => BridgeAiMessage {
-                        text,
-                        from_user: false,
-                    },
-                })
-                .collect())
+            let (revision, messages) = db.preview(&id)?;
+            Ok(BridgeAiPreview {
+                revision,
+                messages: messages
+                    .into_iter()
+                    .map(|message| match message {
+                        VisibleMessage::User(text) => BridgeAiMessage {
+                            text,
+                            from_user: true,
+                        },
+                        VisibleMessage::Assistant(text) => BridgeAiMessage {
+                            text,
+                            from_user: false,
+                        },
+                    })
+                    .collect(),
+            })
         })
         .await
     }
@@ -141,9 +149,14 @@ impl BridgeAiHistory {
     ///
     /// # Errors
     /// 对话不存在或无法保存授权。
-    pub async fn authorize(&self, id: String, service: String) -> Result<(), BridgeAiError> {
+    pub async fn authorize(
+        &self,
+        id: String,
+        service: String,
+        revision: i64,
+    ) -> Result<(), BridgeAiError> {
         let db = self.inner.clone();
-        task(move || db.authorize(&id, &service)).await
+        task(move || db.authorize(&id, &service, revision)).await
     }
 
     /// 续聊时由 Rig 在发起请求前读取对话，已删除或服务不匹配时会拒绝请求。

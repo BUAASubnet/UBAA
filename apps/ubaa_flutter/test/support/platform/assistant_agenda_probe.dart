@@ -88,10 +88,10 @@ void _agendaProbe() {
     expect(agendaValue((await service.get(item.id))!.content.start)!.hour, 15);
     await expectLater(ask(2, shift), throwsA(isA<AiException>()));
     expect(changes, 1);
-    expect((await assistant.messages(id)).length, 4);
+    expect((await assistant.messages(id)).messages.length, 4);
     detach = true;
     await expectLater(ask(3, shift), throwsA(isA<AiException>()));
-    expect((await assistant.messages(id)).length, 4);
+    expect((await assistant.messages(id)).messages.length, 4);
     expect(changes, 1);
     detach = false;
     session.store.agendaService = service;
@@ -100,7 +100,7 @@ void _agendaProbe() {
       throwsA(isA<AiException>()),
     );
     expect(changes, 1);
-    expect((await assistant.messages(id)).length, 4);
+    expect((await assistant.messages(id)).messages.length, 4);
     expect(await ask(1, shift, temporary: true), contains('已拒绝'));
     await expectLater(
       ask(1, shift, temporary: true),
@@ -110,8 +110,32 @@ void _agendaProbe() {
     sessionKey = Object();
     expect(await ask(1, shift, temporary: true), contains('已拒绝'));
     expect(await ask(2, '取消2027-02-09的复习日程', temporary: true), contains('已删除'));
-    expect((await assistant.messages(id)).length, 4);
+    expect((await assistant.messages(id)).messages.length, 4);
     expect(changes, 2);
+    final preview = await assistant.messages(id);
+    final peer = await BridgeAiHistory.open(
+      configDir: dir.path,
+      accountId: alias,
+    );
+    addTearDown(peer.dispose);
+    await peer.authorize(id: id, service: 'other', revision: preview.revision);
+    await expectLater(
+      assistant
+          .chat(
+            '不应发送',
+            expectedProfile: profile,
+            conversationId: id,
+            authorizedRevision: preview.revision,
+          )
+          .drain<void>(),
+      throwsA(
+        isA<AiException>().having((e) => e.message, '提示', contains('重新预览')),
+      ),
+    );
+    expect((await assistant.conversations()).single.serviceId, 'other');
+    await assistant.clearLocalData();
+    expect(await peer.list(), isEmpty);
+    expect(await assistant.profiles(), isEmpty);
     expect(confirmations, 6);
     expect(receipts, [
       AiAgendaStatus.declined,

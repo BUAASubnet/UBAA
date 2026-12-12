@@ -36,7 +36,7 @@ final class AiConversation {
   final String title;
   final DateTime updatedAt;
 
-  /// 唯一获准接收这段对话的模型服务。切换接收方会替换原授权。
+  /// 唯一获准接收这段对话的模型服务。同步导入后为空，续聊须重新确认。
   final String serviceId;
 }
 
@@ -86,7 +86,22 @@ abstract interface class AiMemoryService {
   Future<void> clear();
 }
 
+typedef AiPreview = ({int revision, List<AiMessage> messages});
+typedef AiSyncState = ({bool enabled, bool hasKey, String? pendingId});
+
+/// 仅由同步设置页调用。启用和云端清除分别确认，不向模型提供入口。
+abstract interface class AiSyncService {
+  Future<AiSyncState> state();
+  Future<void> enableConfirmed({String? recoveryCode});
+  Future<String> recoveryCode();
+  Future<void> disable();
+  Future<String> run({bool clearConfirmed = false});
+  Future<String> checkPending(String id);
+  Future<void> dismissPending(String id);
+}
+
 abstract interface class AiService {
+  AiSyncService get sync;
   AiMemoryService get memories;
 
   /// 首项是当前选中的服务。
@@ -103,21 +118,21 @@ abstract interface class AiService {
   /// 历史记录按本机账号区分，读取和管理不依赖模型配置。
   Future<List<AiConversation>> conversations();
   Future<String> createConversation(String title, {required String serviceId});
-  Future<List<AiMessage>> messages(String id);
+  Future<AiPreview> messages(String id);
   Future<void> renameConversation(String id, String title);
   Future<void> deleteConversation(String id);
   Future<void> clearConversations();
 
-  /// 清除当前账号的本机模型配置、对话和个人记忆，保留账号及其他业务的密钥。
+  /// 停用本机同步，清除本机对话、记忆和模型配置，保留同步密钥与云端数据。
   Future<void> clearLocalData();
 
   /// 不传会话 ID 时使用临时上下文，不写入历史记录。
-  /// 只有用户同意把历史交给指定接收方时才传 authorize。服务已变更时拒绝发送。
+  /// 只有用户同意把历史交给指定接收方时才传预览的版本号。服务已变更时拒绝发送。
   Stream<String> chat(
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    bool authorize = false,
+    int? authorizedRevision,
     AiTurnTools? tools,
   });
   void resetTemporary();

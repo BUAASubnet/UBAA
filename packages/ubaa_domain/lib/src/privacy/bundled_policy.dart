@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 11,
+  version: 12,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -94,8 +94,38 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '普通对话的标题和问答按账号以明文保存在本机 SQLite 数据库中，由系统文件权限保护，没有单独加密。 首轮成功后才保存对话。临时对话只在内存中保留本页上下文，离开后清空。UBAA 不把对话历史同步到云端。',
+          '普通对话的标题和问答按账号以明文保存在本机 SQLite 数据库中，由系统文件权限保护，没有单独加密。 首轮成功后才保存对话。临时对话只在内存中保留本页上下文，离开后清空。默认不向北航云盘同步对话。',
       bold: <(int, int)>[(0, 51)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '助手加密同步默认关闭，与日程同步相互独立。 您在“设置 → 模型服务 → 助手加密同步”中同意启用后，设备会先直连当前账号的北航云盘，检查已有快照。手动同步时，设备把普通对话的标题和完整问答、已保存的个人记忆（包括关闭记忆功能后保留的记录）、更新时间、版本和删除记录在本机加密，再上传到个人北航云盘。问答可能包含您输入或模型复述的校园信息。云盘可见文件大小、随机发布标识、序号和时间。不包含临时对话、草稿、工具原始返回、学校缓存、模型配置、授权或密钥。导入对话后，向模型发送前须重新确认接收方和历史范围。同步不改变记忆开关。',
+      bold: <(int, int)>[(0, 21)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '同步密钥由设备独立生成，按账号保存在系统安全存储中。恢复码包含完整密钥，请保密。换设备时，请用同一账号和恢复码核实已有快照。丢失全部密钥和恢复码后无法解密。停用同步会保留本机密钥和两端数据。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text: '平时删除对话或记忆后，设备会在下次同步时上传删除记录。其他设备同步时也会删除对应内容。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '在“模型服务”中选择“清除本机 AI 数据”，或在同步页选择“仅清除本机”，都会停用助手同步、关闭个人记忆，清除本机对话、个人记忆、模型配置和 API 密钥。应用保留登录状态、本机日程、同步密钥和云盘快照。再次同步可以下载已上传的记录。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '选择“清除本机和云端”会删除本机对话和个人记忆，保留模型配置和密钥。设备向云盘发布加密的删除记录，并将已核实的旧快照移入云盘回收站。其他设备下次同步时会应用删除。日常同步也会将已合并的旧版本移入回收站。回收站内容由云盘管理。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -121,12 +151,6 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       level: 0,
       text:
           '在个人记忆管理页编辑或删除单条记忆后，为便于撤销，页面会在内存中暂存修改前的内容。离开该页、保存下一次修改或清空记忆后，不能再撤销。撤销时，原内容按您主动保存的记忆处理。清空全部记忆不能撤销。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.paragraph,
-      level: 0,
-      text:
-          '在“设置 → 模型服务 → 清除本机 AI 数据”中确认后，应用会关闭个人记忆，清除当前账号在这台设备上的对话、个人记忆、模型服务配置和 API 密钥。此操作不退出账号，不删除本机日程或同步密钥。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -178,7 +202,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '换用其他服务续聊时，应用会显示服务名称、主机和将要发送的消息范围。 您可以查看这些消息。同意后，新服务取代原服务成为这段对话的接收方。换回原服务也要再次确认。拒绝时不发起模型请求，不改变授权，也不删除记录。',
+          '换用其他服务续聊时，应用会显示服务名称、主机和将要发送的消息范围。 您可以查看这些消息。导入的对话也需要确认。若确认前对话内容发生变化，您需要重新查看并确认。同意后，新服务取代原服务成为这段对话的接收方。换回原服务也要再次确认。拒绝时不发起模型请求，不改变授权，也不删除记录。',
       bold: <(int, int)>[(0, 33)],
     ),
     PrivacyPolicyBlock(
@@ -331,7 +355,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          'UBAA 不提供独立账号注册。选择“退出并清除本机数据”会删除当前账号的本机凭据、会话、学校缓存、模型服务配置、API 密钥、全部本机对话和个人记忆。本机日程与待办数据独立保存，退出或清缓存不会自动删除，如需删除请在日程设置中单独清除。已上报的服务端统计明细按上述保留期处理；如需删除或撤回，请通过上方联系方式联系维护者处理（此前已发起的删除请求会继续由应用重试至完成）。',
+          'UBAA 不提供独立账号注册。选择“退出并清除本机数据”会删除当前账号的本机凭据、会话、学校缓存、模型服务配置、API 密钥、助手同步密钥、全部本机对话和个人记忆，不删除北航云盘快照。本机日程与待办数据独立保存，退出或清缓存不会自动删除，如需删除请在日程设置中单独清除。已上报的服务端统计明细按上述保留期处理；如需删除或撤回，请通过上方联系方式联系维护者处理（此前已发起的删除请求会继续由应用重试至完成）。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -349,5 +373,6 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     '说明普通和临时对话的保存方式、个人记忆的加密与撤销，以及更换模型服务时如何授权。',
     '说明校园查询、复习计划、课堂问答和日程操作会向模型服务发送哪些信息。',
     '说明本机搜索、重新提问和工具能力判断的范围，以及如何单独清除本机 AI 数据。',
+    '增加可选的助手加密同步，说明北航云盘接收的内容、恢复码和删除范围。',
   ],
 );

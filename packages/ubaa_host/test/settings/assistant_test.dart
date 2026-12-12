@@ -40,6 +40,7 @@ void main() {
       );
       expect(find.text('还没有模型服务'), findsOneWidget);
       expect(find.text('个人记忆'), findsOneWidget);
+      expect(find.text('助手加密同步'), findsOneWidget);
       client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
       await pumpRecoveryUntil(
         tester,

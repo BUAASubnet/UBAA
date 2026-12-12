@@ -47,10 +47,10 @@ class _Service extends Fake implements AiService {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    bool authorize = false,
+    int? authorizedRevision,
     AiTurnTools? tools,
   }) {
-    expect(authorize, isFalse);
+    expect(authorizedRevision, isNull);
     lastTools = tools;
     prompts.add(prompt);
     return Stream.value('收到');

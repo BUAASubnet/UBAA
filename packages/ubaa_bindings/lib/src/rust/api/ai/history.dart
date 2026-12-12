@@ -5,7 +5,9 @@
 
 import '../../frb_generated.dart';
 import '../ai.dart';
+import '../shared_account.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'sync.dart';
 
 // These functions are ignored because they are not marked as `pub`: `task`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Conversation`
@@ -22,7 +24,11 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 对话不存在或无法保存授权。
-  Future<void> authorize({required String id, required String service});
+  Future<void> authorize({
+    required String id,
+    required String service,
+    required PlatformInt64 revision,
+  });
 
   /// # Errors
   /// 清空当前账号的历史失败。
@@ -42,13 +48,18 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// 无法删除指定对话。
   Future<void> delete({required String id});
 
+  /// 不需要可用云盘或同步密钥。
+  /// # Errors
+  /// 账号失效或本机历史不可用。
+  Future<void> disableSync({required BridgeSharedAccount scope});
+
   /// # Errors
   /// 读取历史标题失败。
   Future<List<BridgeAiSummary>> list();
 
   /// # Errors
   /// 对话不存在或无法读取。
-  Future<List<BridgeAiMessage>> messages({required String id});
+  Future<BridgeAiPreview> messages({required String id});
 
   /// # Errors
   /// 本机账号标识无效或历史库不可用。
@@ -63,6 +74,10 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// # Errors
   /// 对话已删除或标题保存失败。
   Future<void> rename({required String id, required String title});
+
+  /// # Errors
+  /// 本机历史不可用。
+  Future<bool> syncEnabled();
 }
 
 class BridgeAiMessage {
@@ -81,6 +96,24 @@ class BridgeAiMessage {
           runtimeType == other.runtimeType &&
           text == other.text &&
           fromUser == other.fromUser;
+}
+
+class BridgeAiPreview {
+  final PlatformInt64 revision;
+  final List<BridgeAiMessage> messages;
+
+  const BridgeAiPreview({required this.revision, required this.messages});
+
+  @override
+  int get hashCode => revision.hashCode ^ messages.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiPreview &&
+          runtimeType == other.runtimeType &&
+          revision == other.revision &&
+          messages == other.messages;
 }
 
 class BridgeAiSummary {

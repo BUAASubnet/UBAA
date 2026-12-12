@@ -19,6 +19,11 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
   /// 账号失效或清空失败。保留记忆开关和对话历史。
   Future<void> clear();
 
+  /// 退出本机同步并清空本账号的对话和记忆。保留密钥，不传播删除。
+  /// # Errors
+  /// 已换号、权限撤销或本地清理失败。
+  Future<void> clearLocalData();
+
   /// # Errors
   /// 账号失效或删除失败。
   Future<void> delete({required String id});

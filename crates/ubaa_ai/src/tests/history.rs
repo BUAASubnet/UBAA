@@ -116,8 +116,12 @@ async fn approval_is_specific_to_account_conversation_and_latest_recipient() {
     }
     assert!(other.list().unwrap().is_empty());
     assert!(other.messages(&id).is_err());
-    assert!(other.authorize(&id, "B").is_err());
-    assert!(history.authorize(&id, "  ").is_err());
+    assert!(other.authorize(&id, "B", 1).is_err());
+    assert!(
+        history
+            .authorize(&id, "  ", history.preview(&id).unwrap().0)
+            .is_err()
+    );
     for (account, service) in [(&other, "A"), (&history, "B")] {
         assert_eq!(
             ai.stream_with_history(account, service, &id, "未获同意", |_| true)
@@ -126,7 +130,9 @@ async fn approval_is_specific_to_account_conversation_and_latest_recipient() {
         );
     }
     assert_eq!(client.requests().len(), 2);
-    history.authorize(&id, "B").unwrap();
+    history
+        .authorize(&id, "B", history.preview(&id).unwrap().0)
+        .unwrap();
     drop(history);
     let history = History::open(&root, ALIAS).unwrap();
     let summaries = history.list().unwrap();
@@ -150,7 +156,9 @@ async fn approval_is_specific_to_account_conversation_and_latest_recipient() {
         Err(AiError::History)
     );
     assert_eq!(client.requests().len(), 3);
-    history.authorize(&id, "A").unwrap();
+    history
+        .authorize(&id, "A", history.preview(&id).unwrap().0)
+        .unwrap();
     ai.stream_with_history(&history, "A", &id, "再次授权", |_| true)
         .await
         .unwrap();
@@ -287,8 +295,10 @@ async fn deletion_clear_and_recipient_changes_reject_late_streams() {
         .unwrap();
     let result = ai
         .stream_with_history(&db, "A", &id, "旧回答", |_| {
-            peer.authorize(&id, "B").unwrap();
-            peer.authorize(&id, "A").unwrap();
+            peer.authorize(&id, "B", peer.preview(&id).unwrap().0)
+                .unwrap();
+            peer.authorize(&id, "A", peer.preview(&id).unwrap().0)
+                .unwrap();
             true
         })
         .await;
@@ -370,7 +380,7 @@ async fn authorized_service_receives_only_ten_recent_turns_but_ui_keeps_every_tu
             .is_err()
     );
     assert_eq!(client.requests().len(), 12);
-    db.authorize(&id, "B").unwrap();
+    db.authorize(&id, "B", db.preview(&id).unwrap().0).unwrap();
     ai.stream_with_history(&db, "B", &id, "问题-13", |_| true)
         .await
         .unwrap();

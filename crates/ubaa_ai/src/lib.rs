@@ -10,6 +10,7 @@ mod tools;
 pub mod transcript;
 
 pub use classrooms::ClassroomTool;
+pub use history::sync;
 pub use history::{ConversationSummary, History, VisibleMessage};
 pub use history::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
 pub use memory_tools::{MemoryDecision, MemoryRequest, MemoryTool, MemoryTurn};

@@ -53,8 +53,8 @@ pub struct BridgeAiMemorySnapshot {
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiMemories {
-    inner: PersonalMemories,
-    guard: SharedAccountGuard,
+    pub(super) inner: PersonalMemories,
+    pub(super) guard: SharedAccountGuard,
 }
 
 impl BridgeAiMemories {
@@ -153,6 +153,13 @@ impl BridgeAiMemories {
     /// 账号失效或清空失败。保留记忆开关和对话历史。
     pub async fn clear(&self) -> Result<(), BridgeAiError> {
         self.access(PersonalMemories::clear_memories).await
+    }
+
+    /// 退出本机同步并清空本账号的对话和记忆。保留密钥，不传播删除。
+    /// # Errors
+    /// 已换号、权限撤销或本地清理失败。
+    pub async fn clear_local_data(&self) -> Result<(), BridgeAiError> {
+        self.access(PersonalMemories::clear_local_data).await
     }
 }
 

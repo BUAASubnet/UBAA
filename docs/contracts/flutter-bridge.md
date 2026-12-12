@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v116）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 116`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 116`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v117）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 117`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 117`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -39,9 +39,9 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 校园助手
 
-`BridgeAiHistory.open(configDir, accountId)` 按本机账号别名打开 `ai/<accountId>.sqlite`。标题和消息以明文保存，由系统文件权限保护，不使用专用密钥。`list()` 返回本账号的全部对话，每条 `BridgeAiSummary` 的 `service` 是唯一获准接收该对话的服务 ID。`messages(id)` 返回完整问答。读取、重命名、删除和清空都不依赖模型配置。App 在操作前和交付结果前用 `AiProfileStore.validateOwner()` 核对账号及代次。
+`BridgeAiHistory.open(configDir, accountId)` 按本机账号别名打开 `ai/<accountId>.sqlite`。标题和消息以明文保存，由系统文件权限保护，不使用专用密钥。`list()` 返回本账号的全部对话，每条 `BridgeAiSummary` 的 `service` 是唯一获准接收该对话的服务 ID。同步导入的对话没有获准接收方，`service` 为空字符串。`messages(id)` 返回同一快照中的完整问答和版本号。读取、重命名、删除和清空都不依赖模型配置。App 在操作前和交付结果前用 `AiProfileStore.validateOwner()` 核对账号及代次。
 
-`create(service, title)` 只预建内存草稿，首轮成功后才保存标题和问答。`conversation(service, id)` 绑定本轮接收方。普通续聊携带本次提问和最近最多 10 轮完整问答，不发送标题或其他对话。切换接收方时，界面展示目标名称、主机和待发送范围，用户可以展开核对消息。同意后才调用 `authorize(id, service)` 替换原授权，再用相同的 ID 续聊。拒绝时不授权、不请求。Rust 在读取上下文时拒绝接收方不匹配的请求。`BridgeAiConversation.temporary()` 只保存内存上下文，离开临时对话即释放。
+`create(service, title)` 只预建内存草稿，首轮成功后才保存标题和问答。草稿的预览版本为 0，问答为空，不能用于授权。`conversation(service, id)` 绑定本轮接收方。普通续聊携带本次提问和最近最多 10 轮完整问答，不发送标题或其他对话。切换接收方时，界面展示目标名称、主机和待发送范围，用户可以展开核对消息。同意后才调用 `authorize(id, service, revision)` 按预览版本替换原授权。正文变化时须重新预览并确认。授权通过后再用相同的 ID 续聊。拒绝时不授权、不请求。Rust 在读取上下文时拒绝接收方不匹配的请求。`BridgeAiConversation.temporary()` 只保存内存上下文，离开临时对话即释放。
 
 模型配置和 API 密钥按账号保存在系统安全存储中。新服务使用随机 ID，更换地址须使用新 ID 和新密钥，操作权限恢复为逐条确认。删除、改地址或切换服务都不删除历史。退出并清除本机数据时删除当前账号的配置、密钥、含个人记忆的历史库及附属文件。
 
@@ -80,6 +80,16 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 普通对话通过 `bindMemories` 传入本账号句柄和本机决策回调。`MemoryTurn::Regular` 只用本轮提问判断意图。用户在本机选择类别和主题后才传入 `BridgeAiRecall`，否则不授权检索。提问必须提及该主题，本轮最多返回 1 条类别和主题均匹配的最新正文。模型参数不能扩大范围。临时对话、连接测试和通知提取不打开记忆。
 
 用户明确要求记住的本人原话可直接保存，否定指令不保存。推断须逐次确认，不受“全部权限”影响。查看在本机打开管理页。删除目标不唯一时只在本机列出候选。`BridgeAiMemoryRequest` 的回调返回负数表示拒绝，确认或展示返回零，选择删除返回从零开始的候选下标。取消、账号失效或下标越界均不执行。管理页快照和候选列表不发给模型。
+
+### 助手加密同步
+
+`AiService.sync` 只供账号设置页调用。用户同意后，`BridgeAiSync.open` 使用本账号的记忆句柄、共享账号代次、本机别名和已核实的登录名。`verify` 通过现有主客户端直连个人北航云盘，只读核对身份及已有快照。恢复码必须能认证云端快照。宿主将核实过的独立密钥写入系统安全存储 `ai-sync.v1.<accountId>` 并读回成功后，才调用 `enable`。停用和退出使旧操作失效。账号清理与中断重置一并删除该密钥。
+
+`run` 仅由用户手动发起，复用[北航云盘的完整分页、指定版本读取和不可变发布](../protocol/parity/bhpan.md)。`UBAA/ai_snapshots` 中每份快照在本机使用 AES-256-GCM 加密，密钥按账号派生，文件名参与认证。同步只合并普通对话、已保存的记忆和版本信息。并发修改保留副本，删除记录优先。新快照读回一致后才回收已合并的旧版本，按发布设备保留最新快照。
+
+`AccountAssistant.clearLocalData()` 取消助手当前请求，通过 `withMemories((handle) => handle.clearLocalData())` 调用 `BridgeAiMemories.clearLocalData()`。该调用不需要同步密钥或网络，在同一事务中先停用同步、撤销在途作业并解除版本关联，再关闭记忆、删除本机记忆和对话。保留未决写入的核对标记。App 随后单独清空模型配置，保留独立同步密钥。普通的 `clear()` 用于用户主动删除对话或记忆，下次同步传播删除，不可用于本机清理。
+
+`run(clearConfirmed: true)` 逐份核实快照，清除本机对话和个人记忆，保留模型配置和密钥，发布删除记录并将原快照移入回收站。云盘失败时本机可能已清除。明确拒绝会解除本次提交标记。结果未知时 `checkPending` 只读核对，用户人工核实后可用 `dismissPending` 解除对应标记。两者均不重放写入。
 
 ## 错误语义
 

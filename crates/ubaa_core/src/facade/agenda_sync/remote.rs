@@ -21,6 +21,9 @@ use std::{
     time::Duration,
 };
 
+mod ai;
+pub use ai::{AiRemoteError, AiSnapshotFiles, AiSnapshotRemote};
+
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(45);
 const RETAIN_OWN_SNAPSHOTS: usize = 3;
@@ -38,6 +41,8 @@ const COMPONENTS: [&str; 2] = ["UBAA", "agenda_snapshots"];
 pub(super) struct BhpanRemote<'a> {
     client: &'a UbaaClient,
     binding: Binding,
+    components: [&'static str; 2],
+    names_only: bool,
     scratch_root: &'a Path,
     creation: Option<(String, Vec<String>)>,
     folder: Option<String>,
@@ -50,6 +55,8 @@ impl<'a> BhpanRemote<'a> {
         Self {
             client,
             binding,
+            components: COMPONENTS,
+            names_only: false,
             scratch_root,
             creation: None,
             folder: None,
@@ -78,6 +85,10 @@ impl<'a> BhpanRemote<'a> {
             .iter()
             .map(|(identity, file)| (*identity, file.handle.clone()))
             .collect();
+        if self.names_only {
+            self.folder = Some(folder_handle);
+            return Ok(RemoteLocation::Found(Vec::new()));
+        }
         let mut publishers = BTreeSet::new();
         let mut versions = Vec::new();
         for (identity, file) in publications.into_iter().rev() {
@@ -193,7 +204,7 @@ impl SyncRemote for BhpanRemote<'_> {
         }
         let result = self
             .client
-            .bhpan_lookup_personal_path_complete(&COMPONENTS.map(str::to_owned))
+            .bhpan_lookup_personal_path_complete(&self.components.map(str::to_owned))
             .await
             .map_err(core_error)?;
         self.check_current()?;
@@ -222,8 +233,8 @@ impl SyncRemote for BhpanRemote<'_> {
         if remaining.is_empty() {
             return None;
         }
-        let length = COMPONENTS.len().checked_sub(remaining.len())? + 1;
-        serde_json::to_string(&COMPONENTS[..length]).ok()
+        let length = self.components.len().checked_sub(remaining.len())? + 1;
+        serde_json::to_string(&self.components[..length]).ok()
     }
     fn needs_locate_after_directory_create(&self) -> bool {
         self.creation.is_none()
@@ -276,10 +287,10 @@ impl SyncRemote for BhpanRemote<'_> {
         let components: Vec<String> =
             serde_json::from_str(target).map_err(|_| RemoteError::Failed)?;
         if components.is_empty()
-            || components.len() > COMPONENTS.len()
+            || components.len() > self.components.len()
             || !components
                 .iter()
-                .zip(COMPONENTS)
+                .zip(self.components)
                 .all(|(actual, expected)| actual == expected)
         {
             return Err(RemoteError::Failed);

@@ -5,6 +5,7 @@ pub mod cards;
 pub mod history;
 pub mod memory;
 pub mod recording;
+pub mod sync;
 use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
 use super::shared_account::BridgeSharedAccount;
 use history::{BridgeAiConversation, Conversation};

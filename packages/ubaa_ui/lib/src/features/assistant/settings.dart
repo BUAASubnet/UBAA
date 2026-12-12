@@ -10,10 +10,17 @@ import '../../shared/loading.dart';
 import '../../theme.dart';
 import 'memories.dart';
 import 'settings_editor.dart';
+import 'sync.dart';
 
 class AiSettingsPage extends StatefulWidget {
-  const AiSettingsPage({required this.service, this.onClearing, super.key});
+  const AiSettingsPage({
+    required this.service,
+    this.onClearing,
+    this.onSync,
+    super.key,
+  });
   final VoidCallback? onClearing;
+  final VoidCallback? onSync;
   final AiService service;
 
   @override
@@ -63,7 +70,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           title: const Text('清除本机 AI 数据？'),
           scrollable: true,
           content: const Text(
-            '将删除当前账号在此设备上的全部对话、个人记忆、模型服务配置和 API 密钥，并关闭个人记忆。此操作无法撤销。\n\n不退出账号，不删除日程、同步密钥或服务商已收到的数据。',
+            '将删除当前账号在此设备上的全部对话、个人记忆、模型服务配置和 API 密钥，并关闭个人记忆、停用助手同步。云盘快照会保留。此操作无法撤销。\n\n不退出账号，不删除日程、同步密钥或服务商已收到的数据。',
           ),
           actions: [
             TextButton(
@@ -111,6 +118,30 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     subtitle: Text(_clearStatus ?? '仅清除当前账号的模型配置、对话和记忆'),
     onTap: _selecting == null ? _clearLocalData : null,
   );
+
+  void _sync() {
+    final service = widget.service;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => UiScopeBoundary(
+          generation: _scope,
+          child: AiSyncPage(
+            service: service.sync,
+            generation: _scope,
+            onClearing: widget.onClearing,
+            onSync: widget.onSync,
+            clearLocalData: () async {
+              try {
+                await service.clearLocalData();
+              } finally {
+                if (mounted && widget.service == service) _reload();
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  }
 
   void _memories() {
     final memories = widget.service.memories;
@@ -218,6 +249,12 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
     ),
     children: [
+      ListTile(
+        leading: const Icon(Icons.cloud_sync_outlined),
+        title: const Text('助手加密同步'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _sync,
+      ),
       UiSectionHeader(
         title: items.isEmpty ? '还没有模型服务' : '选择服务',
         subtitle: items.isEmpty

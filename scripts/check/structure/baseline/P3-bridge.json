@@ -609,12 +609,14 @@
       ],
       "abstract class BridgeAiHistory implements RustOpaqueInterface": [
         "BridgeAiConversation conversation ({required String service, required String id})",
-        "Future<List<BridgeAiMessage>> messages ({required String id})",
+        "Future<BridgeAiPreview> messages ({required String id})",
         "Future<List<BridgeAiSummary>> list ()",
         "Future<String> create ({required String service, required String title})",
-        "Future<void> authorize ({required String id, required String service})",
+        "Future<bool> syncEnabled ()",
+        "Future<void> authorize ({required String id, required String service, required PlatformInt64 revision})",
         "Future<void> clear ()",
         "Future<void> delete ({required String id})",
+        "Future<void> disableSync ({required BridgeSharedAccount scope})",
         "Future<void> rename ({required String id, required String title})",
         "static Future<BridgeAiHistory> open ({required String configDir, required String accountId})"
       ],
@@ -622,6 +624,11 @@
         "const new ({required this.text, required this.fromUser})",
         "final String text",
         "final bool fromUser"
+      ],
+      "class BridgeAiPreview": [
+        "const new ({required this.revision, required this.messages})",
+        "final List<BridgeAiMessage> messages",
+        "final PlatformInt64 revision"
       ],
       "class BridgeAiSummary": [
         "const new ({required this.id, required this.title, required this.updatedAtMs, required this.service})",
@@ -635,6 +642,7 @@
       "abstract class BridgeAiMemories implements RustOpaqueInterface": [
         "Future<BridgeAiMemorySnapshot> snapshot ()",
         "Future<void> clear ()",
+        "Future<void> clearLocalData ()",
         "Future<void> delete ({required String id})",
         "Future<void> save ({String? id, required BridgeAiMemoryKind kind, required String topic, required String text})",
         "Future<void> setEnabled ({required bool enabled})",
@@ -707,6 +715,41 @@
         "question",
         "review",
         "weakness"
+      ]
+    },
+    "ai/sync.dart": {
+      "abstract class BridgeAiSync implements RustOpaqueInterface": [
+        "Future<BridgeAiSyncReport> run ({required BridgeClient client, required bool clearConfirmed})",
+        "Future<String> verify ({required BridgeClient client, required bool recover})",
+        "Future<String?> pendingId ()",
+        "Future<void> checkPending ({required BridgeClient client, required String id})",
+        "Future<void> dismissPending ({required String id})",
+        "Future<void> enable ()",
+        "static Future<BridgeAiSync> open ({required BridgeAiMemories memories, required String accountId, required String owner, String? code})"
+      ],
+      "class BridgeAiSyncError implements FrbException": [
+        "const new ({required this.failure})",
+        "final BridgeAiSyncFailure failure"
+      ],
+      "class BridgeAiSyncReport": [
+        "const new ({required this.changed, required this.conflicts, required this.published, required this.reconciled, required this.recycled})",
+        "final bool published",
+        "final bool reconciled",
+        "final int changed",
+        "final int conflicts",
+        "final int recycled"
+      ],
+      "enum BridgeAiSyncFailure": [
+        "busy",
+        "changed",
+        "disabled",
+        "revoked",
+        "invalidKey",
+        "invalidData",
+        "local",
+        "remote",
+        "outcomeUnknown",
+        "capacity"
       ]
     },
     "app_service.dart": {
@@ -3461,5 +3504,5 @@
       ]
     }
   },
-  "version": 116
+  "version": 117
 }

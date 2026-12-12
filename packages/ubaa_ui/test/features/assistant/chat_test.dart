@@ -31,6 +31,9 @@ const _two = AiModelProfile(
 
 class _Service implements AiService {
   @override
+  AiSyncService get sync => syncService ?? (throw StateError('未打开同步设置'));
+  AiSyncService? syncService;
+  @override
   AiMemoryService get memories =>
       memory ?? (throw StateError('普通对话和临时对话不应打开个人记忆'));
   AiMemoryService? memory;
@@ -44,6 +47,7 @@ class _Service implements AiService {
   final created = <String>[];
   final ids = <String?>[];
   final grants = <String>[];
+  int revision = 17;
   final history = <AiConversation>[];
   final records = <String, List<AiMessage>>{};
   final deleted = <String>[];
@@ -73,10 +77,14 @@ class _Service implements AiService {
   }
 
   @override
-  Future<List<AiMessage>> messages(String id) async {
+  Future<AiPreview> messages(String id) async {
     if (messagesError case final error?) throw error;
-    if (restoring case final pending?) return pending.future;
-    return records[id] ?? [];
+    return (
+      revision: revision,
+      messages: restoring == null
+          ? records[id] ?? <AiMessage>[]
+          : await restoring!.future,
+    );
   }
 
   @override
@@ -126,11 +134,14 @@ class _Service implements AiService {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    bool authorize = false,
+    int? authorizedRevision,
     AiTurnTools? tools,
   }) {
     expect(expectedProfile, items.first);
-    if (authorize) grants.add(expectedProfile.id);
+    if (authorizedRevision != null) {
+      if (authorizedRevision != revision) throw const AiException('请重新预览并确认');
+      grants.add(expectedProfile.id);
+    }
     ids.add(conversationId);
     lastTools = tools;
     prompts.add(prompt);

@@ -5,25 +5,29 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 
 /// 直接读取已保存的消息，避免把页面上中断的回答列为将要发送的上下文。
-Future<bool?> confirmHistoryRecipient(
+Future<int?> confirmHistoryRecipient(
   BuildContext context, {
   required ValueListenable<int> generation,
   required AiModelProfile profile,
-  required Future<List<AiMessage>> Function() messages,
+  required Future<AiPreview> Function() messages,
 }) {
   var expanded = false;
-  Future<List<AiMessage>>? preview;
-  return showDialog<bool>(
+  Future<AiPreview>? preview;
+  return showDialog<int>(
     context: context,
     builder: (context) => UiScopeBoundary(
       generation: generation,
       child: FutureBuilder(
-        future: preview ??= messages().then((items) {
+        future: preview ??= messages().then((data) {
+          final items = data.messages;
           // 普通历史按完整问答保存，每轮依次为一条提问和一条回答。
           const limit = 10 * 2;
-          return items.length > limit
-              ? items.sublist(items.length - limit)
-              : items;
+          return (
+            revision: data.revision,
+            messages: items.length > limit
+                ? items.sublist(items.length - limit)
+                : items,
+          );
         }),
         builder: (context, snapshot) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
@@ -40,7 +44,7 @@ Future<bool?> confirmHistoryRecipient(
                   const SizedBox(height: 12),
                   if (snapshot.hasError)
                     const Text('无法读取历史消息，请取消后重试。')
-                  else if (snapshot.data case final items?) ...[
+                  else if (snapshot.data?.messages case final items?) ...[
                     Text(
                       '将发送本次提问和此对话最近最多 10 轮完整问答（本次共 ${items.length ~/ 2} 轮）。不会发送其他对话。',
                     ),
@@ -64,12 +68,13 @@ Future<bool?> confirmHistoryRecipient(
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(context, false),
+                onPressed: () => Navigator.pop(context),
                 child: const Text('取消'),
               ),
               FilledButton(
                 onPressed: snapshot.hasData
-                    ? () => Navigator.pop(context, true)
+                    ? () =>
+                          Navigator.pop(context, snapshot.requireData.revision)
                     : null,
                 child: const Text('同意并发送'),
               ),

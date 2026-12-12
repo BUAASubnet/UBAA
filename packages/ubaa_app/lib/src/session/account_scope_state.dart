@@ -45,6 +45,8 @@ final class AccountSessionScope {
         configDir: previous.configDir,
         campus: previous.campus,
         resources: previous.resources,
+        syncClient: previous.syncClient,
+        openSync: previous.openSync,
         open: previous.open,
         openHistory: previous.openHistory,
         openMemories: previous.openMemories,

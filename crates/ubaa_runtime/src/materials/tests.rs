@@ -116,6 +116,7 @@ async fn 中断重置先清理索引内所有模型配置再丢弃别名() {
                 super::register(tx, &mut index, "fixture-b")?;
                 for account in &index.accounts {
                     tx.write(&format!("ai-profiles.v1.{}", account.id), "synthetic")?;
+                    tx.write(&format!("ai-sync.v1.{}", account.id), "synthetic")?;
                     tx.write(&format!("mcp-grant.v1.{}", account.id), "synthetic")?;
                 }
                 tx.write(outside, "unrelated")?;
@@ -151,6 +152,7 @@ async fn 中断重置先清理索引内所有模型配置再丢弃别名() {
                         tx.read(&format!("ai-profiles.v1.{}", account.id))?
                             .is_none()
                     );
+                    assert!(tx.read(&format!("ai-sync.v1.{}", account.id))?.is_none());
                     assert!(tx.read(&format!("mcp-grant.v1.{}", account.id))?.is_none());
                     assert!(tx.read(&format!("cache-key.{}", account.id))?.is_none());
                 }

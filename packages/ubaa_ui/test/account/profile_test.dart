@@ -91,6 +91,8 @@ void main() {
     await _tap(tester, '退出并清除本机数据');
     expect(find.text('退出并清除数据？'), findsOneWidget);
     expect(find.textContaining('模型服务配置、API 密钥、全部本机对话和个人记忆'), findsOneWidget);
+    expect(find.textContaining('助手同步密钥'), findsOneWidget);
+    expect(find.textContaining('云盘快照会保留'), findsOneWidget);
     profile.value = const UserSummary(username: 'new-account');
     await tester.pumpAndSettle();
     await _tap(tester, '退出并清除');

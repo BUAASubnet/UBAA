@@ -298,6 +298,9 @@ final class AppSession with AppSessionWrites, AppSessionReads {
           ? AccountAssistant(
               AiProfileStore.fromSnapshot(accounts, sharedSnapshot),
               resources: _store,
+              syncClient: client is LiveBridgeSessionClient
+                  ? client.assistantSyncClient
+                  : null,
               campus: client is LiveBridgeSessionClient
                   ? AssistantCampus(_store, client)
                   : null,

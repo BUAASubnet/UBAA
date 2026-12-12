@@ -168,6 +168,13 @@ class _AiChatPageState extends State<AiChatPage> {
     await _open<void>(
       AiSettingsPage(
         service: service,
+        onSync: () {
+          if (mounted &&
+              identical(service, widget.service) &&
+              _conversationId != null) {
+            setState(() => _reset(draft: _input.text));
+          }
+        },
         onClearing: () {
           if (mounted && identical(service, widget.service)) {
             setState(() => _reset());
@@ -351,16 +358,16 @@ class _AiChatPageState extends State<AiChatPage> {
     if (_active != null || prompt.isEmpty || route?.isCurrent != true) return;
     final service = widget.service;
     final id = _conversationId;
-    final authorize = id != null && _recipient != profile.id;
-    if (authorize) {
-      final agreed = await confirmHistoryRecipient(
+    int? authorizedRevision;
+    if (id != null && _recipient != profile.id) {
+      authorizedRevision = await confirmHistoryRecipient(
         context,
         generation: _scope,
         profile: profile,
         messages: () => service.messages(id),
       );
       if (!mounted ||
-          agreed != true ||
+          authorizedRevision == null ||
           route?.isCurrent != true ||
           !identical(service, widget.service) ||
           _conversationId != id) {
@@ -400,7 +407,7 @@ class _AiChatPageState extends State<AiChatPage> {
             prompt,
             expectedProfile: profile,
             conversationId: _conversationId,
-            authorize: authorize,
+            authorizedRevision: authorizedRevision,
             tools: tools,
           )
           .listen(

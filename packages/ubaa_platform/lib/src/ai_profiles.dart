@@ -114,6 +114,23 @@ final class AiProfileStore {
   /// 访问本机历史前核对账号与代次，不读取模型配置或密钥。
   Future<void> validateOwner() => _access(() async {});
 
+  Future<SharedAccountBinding> syncBinding() => _access(_bindOwner);
+
+  Future<String?> syncCode() => _access(
+    () => _materials.read(SecureLocalAccountStore.aiSyncKey(accountId)),
+  );
+
+  /// 云端验证不持有材料锁。回写时重新核对账号和原密钥，避免覆盖另一设备恢复流程的结果。
+  Future<void> saveVerifiedSyncCode(String? previous, String code) =>
+      _access(() async {
+        final slot = SecureLocalAccountStore.aiSyncKey(accountId);
+        if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(code) ||
+            await _materials.read(slot) != previous) {
+          throw const SecureMaterialException();
+        }
+        if (previous != code) await _materials.write(slot, code);
+      });
+
   Future<List<AiProfile>> load() => _access(_read);
 
   Future<SharedAccountBinding> _bindOwner() =>

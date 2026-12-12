@@ -7,6 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/agenda/models.dart';
+import '../bridge/features/spoc/recording.dart';
 import '../session/account_lifecycle.dart' show captureNativeAccount;
 import '../store/resource_store.dart';
 import 'assistant_agenda_host.dart';
@@ -15,6 +16,7 @@ import 'assistant_campus.dart';
 part 'assistant_memories.dart';
 part 'assistant_agenda.dart';
 part 'assistant_recording.dart';
+part 'assistant_sync.dart';
 
 Future<BridgeAiTurn> _openTurn({
   required SharedAccountBinding binding,
@@ -42,6 +44,8 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     required this.configDir,
     this.campus,
     this.resources,
+    this.syncClient,
+    this.openSync = BridgeAiSync.open,
     this.open = _openTurn,
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = _openMemories,
@@ -52,6 +56,16 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   final ResourceStore? resources;
   BridgeAiConversation? _savedPage;
   ({Object session, String id, String service})? _savedKey;
+  final BridgeClient Function(String alias)? syncClient;
+  final Future<BridgeAiSync> Function({
+    required BridgeAiMemories memories,
+    required String accountId,
+    required String owner,
+    String? code,
+  })
+  openSync;
+  @override
+  late final AiSyncService sync = _AccountSync(this);
   final Future<BridgeAiMemories> Function({
     required SharedAccountBinding binding,
     required BridgeAiHistory history,
@@ -259,12 +273,16 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   }) => _saved((db) => db.create(service: serviceId, title: title));
 
   @override
-  Future<List<AiMessage>> messages(String id) => _saved(
-    (db) async => [
-      for (final msg in await db.messages(id: id))
-        AiMessage(text: msg.text, fromUser: msg.fromUser),
-    ],
-  );
+  Future<AiPreview> messages(String id) => _saved((db) async {
+    final data = await db.messages(id: id);
+    return (
+      revision: data.revision.toInt(),
+      messages: [
+        for (final msg in data.messages)
+          AiMessage(text: msg.text, fromUser: msg.fromUser),
+      ],
+    );
+  });
 
   @override
   Future<void> renameConversation(String id, String title) =>
@@ -281,14 +299,8 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   Future<void> clearLocalData() async {
     _cancel();
     final revision = _revision;
-    // 不移除账号目录或共享密钥。各存储独立提交，失败时由用户决定是否再次清除。
-    await withMemories((handle) async {
-      await handle.setEnabled(enabled: false);
-      await _validateOwner(revision);
-      await handle.clear();
-    });
-    _check(revision);
-    await clearConversations();
+    // 同一事务解除本机同步并清除对话和记忆，保留云盘快照与同步密钥。
+    await withMemories((h) => h.clearLocalData());
     _check(revision);
     await _access(_store.clear);
     _cancel();
@@ -421,12 +433,35 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     }
   }
 
+  Future<BridgeAiHistory> _prepareHistory(
+    String id,
+    String service,
+    int? authorizedRevision,
+    int revision,
+    bool Function() current,
+  ) async {
+    final db = await _database();
+    _check(revision);
+    if (authorizedRevision == null || !current()) return db;
+    try {
+      await db.authorize(
+        id: id,
+        service: service,
+        revision: authorizedRevision,
+      );
+    } on BridgeAiError {
+      throw const AiException('对话已变化或无法保存授权，请重新预览并确认');
+    }
+    await _validateOwner(revision);
+    return db;
+  }
+
   @override
   Stream<String> chat(
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    bool authorize = false,
+    int? authorizedRevision,
     AiTurnTools? tools,
   }) {
     final revision = _revision;
@@ -449,14 +484,14 @@ final class AccountAssistant implements AiService, RecordingStudyService {
         final agenda = tools?.agenda;
         final BridgeAiConversation page;
         if (conversationId != null) {
-          final db = await _database();
-          _check(revision);
-          if (!output.hasListener) return;
-          if (authorize) {
-            await db.authorize(id: conversationId, service: active.service);
-            await _validateOwner(revision);
-            if (!output.hasListener) return;
-          }
+          final db = await _prepareHistory(
+            conversationId,
+            active.service,
+            authorizedRevision,
+            revision,
+            current,
+          );
+          if (!current()) return;
           page = _conversation(
             db,
             agenda?.session,

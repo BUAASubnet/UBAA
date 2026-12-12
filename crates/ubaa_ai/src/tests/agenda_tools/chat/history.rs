@@ -134,8 +134,10 @@ async fn changing_authorization_and_back_during_confirmation_blocks_the_actual_a
         std::pin::pin!(chat.handle(binding(&ai), 2, ConfirmEach, User(CANCEL), now()));
     assert!(futures_util::poll!(&mut pending).is_pending());
     assert_eq!(host.prompts.lock().unwrap().len(), 1);
-    db.authorize(&id, "service-b").unwrap();
-    db.authorize(&id, "service-a").unwrap();
+    db.authorize(&id, "service-b", db.preview(&id).unwrap().0)
+        .unwrap();
+    db.authorize(&id, "service-a", db.preview(&id).unwrap().0)
+        .unwrap();
     assert_eq!(pending.await, Err(ToolError::History));
     assert_eq!(host.writes.lock().unwrap().len(), 1);
     assert_eq!(http.requests().len(), 1);

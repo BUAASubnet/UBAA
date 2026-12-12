@@ -1,5 +1,15 @@
 part of 'chat_test.dart';
 
+class _HistorySync implements AiSyncService {
+  @override
+  Future<AiSyncState> state() async =>
+      (enabled: true, hasKey: true, pendingId: null);
+  @override
+  Future<String> run({bool clearConfirmed = false}) async => '本机更新 1 条';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外同步操作');
+}
+
 AiConversation _item(String id, String title) => AiConversation(
   id: id,
   serviceId: _one.id,
@@ -203,6 +213,67 @@ void _persistenceTests() {
     await _tapText(tester, '取消');
     expect(service.prompts, isEmpty);
     expect(service.grants, isEmpty);
+  });
+
+  testWidgets('手动同步后不沿用旧接收方或操作目标，保留尚未发送的草稿', (tester) async {
+    final service = _Service()..syncService = _HistorySync();
+    await _mount(tester, service);
+    await _ask(tester, '原问题');
+    await _reply(tester, service, '原回答');
+    await tester.enterText(find.byType(TextField), '草稿');
+    await _press(tester, '模型服务');
+    await _tapText(tester, '助手加密同步');
+    await _tapText(tester, '手动同步');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('草稿'), findsOneWidget);
+    expect(find.text('原问题'), findsNothing);
+    expect(service.prompts, ['原问题']);
+  });
+
+  testWidgets('导入对话没有接收方，拒绝不发送，预览后内容变化须重新同意', (tester) async {
+    final service = _Service()
+      ..history.add(
+        AiConversation(
+          id: 'cloud',
+          serviceId: '',
+          title: '导入的记录',
+          updatedAt: DateTime(2026),
+        ),
+      );
+    service.records['cloud'] = const [
+      AiMessage(text: '旧问题', fromUser: true),
+      AiMessage(text: '旧答', fromUser: false),
+    ];
+    await _mount(tester, service);
+    await _press(tester, '历史对话');
+    await _tapText(tester, '导入的记录');
+    await _ask(tester, '续聊');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('one.example.org'), findsOneWidget);
+    await _tapText(tester, '取消');
+    expect(service.prompts, isEmpty);
+    expect(service.grants, isEmpty);
+    await _press(tester, '发送');
+    service.revision++;
+    service.records['cloud'] = const [
+      AiMessage(text: '新问题', fromUser: true),
+      AiMessage(text: '新答', fromUser: false),
+    ];
+    await _tapText(tester, '同意并发送');
+    expect(service.prompts, isEmpty);
+    expect(service.grants, isEmpty);
+    await _ask(tester, '再问');
+    await tester.pumpAndSettle();
+    await _tapText(tester, '查看消息');
+    expect(find.text('助手：新答'), findsOneWidget);
+    await _tapText(tester, '同意并发送');
+    expect(service.grants, [_one.id]);
+    expect(service.prompts, ['再问']);
+    await service.output.close();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('更换服务后可检查历史，拒绝保留草稿，再次同意才外发，切回仍需确认', (tester) async {

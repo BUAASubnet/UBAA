@@ -7,6 +7,7 @@ import 'package:ubaa_ui/src/features/assistant/settings.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
 part 'memory_cases.dart';
+part 'sync_cases.dart';
 
 const _first = AiModelProfile(
   id: 'one',
@@ -23,6 +24,8 @@ const _second = AiModelProfile(
 );
 
 class _Service implements AiService {
+  @override
+  final _Sync sync = _Sync();
   @override
   final _Memories memories = _Memories();
   final items = <AiModelProfile>[];
@@ -76,7 +79,7 @@ class _Service implements AiService {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    bool authorize = false,
+    int? authorizedRevision,
     AiTurnTools? tools,
   }) => throw UnimplementedError();
   @override
@@ -87,7 +90,7 @@ class _Service implements AiService {
     required String serviceId,
   }) => throw UnimplementedError();
   @override
-  Future<List<AiMessage>> messages(String id) => throw UnimplementedError();
+  Future<AiPreview> messages(String id) => throw UnimplementedError();
   @override
   Future<void> renameConversation(String id, String title) =>
       throw UnimplementedError();
@@ -101,6 +104,8 @@ class _Service implements AiService {
   Future<void> clearLocalData() async {
     localClears++;
     if (clearError case final error?) throw error;
+    sync.actions.add('本机');
+    sync.enabled = false;
     items.clear();
     await memories.setEnabled(false);
     await memories.clear();
@@ -140,6 +145,17 @@ Future<void> _fill(WidgetTester tester, String label, String value) async {
 
 void main() {
   _memoryTests();
+  _syncTests();
+  testWidgets('启用前说明同步范围，取消不访问云盘', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('助手加密同步'));
+    await _tap(tester, find.text('启用同步'));
+    expect(find.textContaining('临时对话'), findsWidgets);
+    await _tap(tester, find.text('取消'));
+    expect(find.text('手动同步'), findsNothing);
+    expect(service.sync.actions, isEmpty);
+  });
   testWidgets('没有模型服务也能管理个人记忆，初次打开默认关闭', (tester) async {
     final service = _Service();
     await _mount(tester, service);

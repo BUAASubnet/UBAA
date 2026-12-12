@@ -1,5 +1,6 @@
 //! 日程只组合公开云盘 facade，版本与 HTTP 协议继续由云盘维护。
 mod remote;
+pub use remote::{AiRemoteError, AiSnapshotFiles, AiSnapshotRemote};
 mod scratch;
 #[cfg(all(test, feature = "test-contract"))]
 mod tests;
@@ -22,6 +23,14 @@ use std::{
         atomic::{AtomicU8, Ordering},
     },
 };
+
+impl crate::facade::OfflineCache {
+    /// 助手同步必须使用当前客户端绑定的本机账号。
+    #[must_use]
+    pub fn matches_sync_account(&self, alias: &str) -> bool {
+        self.account_alias() == alias
+    }
+}
 
 #[derive(Clone, Eq, PartialEq)]
 struct Binding {

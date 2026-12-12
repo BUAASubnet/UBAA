@@ -356,3 +356,35 @@ async fn 等待云盘业务锁时路由代次变化拒绝普通上传和日程�
         fixture.transport.script.done();
     }
 }
+
+#[tokio::test]
+async fn 上传已开始后最终登记409保留未知状态且不重试() {
+    let f = Fixture::new();
+    f.begin(5);
+    f.transport
+        .objects
+        .lock()
+        .unwrap()
+        .push_back(ObjectStep::ok(5));
+    f.end(b"{}");
+    f.transport.script.status(409);
+    let p = f
+        .client
+        .bhpan_prepare_upload(
+            &f.parent.handle,
+            f.source(5),
+            "notes.txt",
+            BhpanTransfer::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        f.client
+            .bhpan_commit_upload_version(&p.handle)
+            .await
+            .unwrap(),
+        crate::domain::bhpan::BhpanVersionUploadOutcome::OutcomeUnknown { version: Some(_) }
+    ));
+    assert_eq!(f.transport.object_calls.load(Ordering::SeqCst), 1);
+    f.finish();
+}

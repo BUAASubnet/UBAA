@@ -47,8 +47,15 @@ class _History implements BridgeAiHistory {
   @override
   Future<void> clear() async => clears++;
   @override
-  Future<void> authorize({required String id, required String service}) async =>
-      authorized.add((id, service));
+  Future<void> authorize({
+    required String id,
+    required String service,
+    required int revision,
+  }) async {
+    expect(revision, 42);
+    authorized.add((id, service));
+  }
+
   @override
   BridgeAiConversation conversation({
     required String id,
@@ -86,6 +93,13 @@ class _Memories implements BridgeAiMemories {
       this.enabled = enabled;
   @override
   Future<void> clear() async => clears++;
+
+  int localClears = 0;
+  @override
+  Future<void> clearLocalData() async {
+    localClears++;
+    enabled = false;
+  }
 
   bool released = false;
   final reading = Completer<void>();
@@ -241,8 +255,9 @@ void main() {
     await service.clearLocalData();
     expect(turn.cancelled, isTrue);
     expect(await output, isEmpty);
-    expect(history.clears, 1);
-    expect(memories.clears, 1);
+    expect(history.clears, 0);
+    expect(memories.clears, 0);
+    expect(memories.localClears, 1);
     expect(memories.enabled, isFalse);
     expect(memoryKey!, everyElement(0));
     expect(await service.profiles(), isEmpty);
@@ -260,6 +275,7 @@ void main() {
     history.delayOpen!.complete();
     await expectLater(pending, throwsA(isA<AiException>()));
     expect(history.clears, 0);
+    expect(memories.localClears, 0);
     expect(memories.clears, 0);
     expect(requests, 0);
   });
@@ -332,6 +348,19 @@ void main() {
     await sub.cancel();
     expect(turn.cancelled, isTrue);
     turn.response.complete(const BridgeRecordingReply(citations: []));
+  });
+
+  test('清除本机助手数据使用单次解绑清理，保留独立同步密钥', () async {
+    final slot = SecureLocalAccountStore.aiSyncKey(
+      (await accounts.read())!.account!.id,
+    );
+    await accounts.materials.write(slot, 'a' * 64);
+    await service.clearLocalData();
+    expect(history.clears, 0);
+    expect(memories.localClears, 1);
+    expect(await service.profiles(), isEmpty);
+    expect(await accounts.materials.read(slot), 'a' * 64);
+    expect(requests, 0);
   });
 
   test('普通对话只绑定本轮核准的记忆主题，卡片不进入回答，账号改变后拒绝确认', () async {
@@ -540,7 +569,7 @@ void main() {
             '提问',
             expectedProfile: selected,
             conversationId: '对话',
-            authorize: true,
+            authorizedRevision: 42,
           )
           .drain<void>(),
       throwsA(isA<AiException>()),
@@ -653,7 +682,7 @@ void main() {
             '问题',
             expectedProfile: selected,
             conversationId: '对话',
-            authorize: true,
+            authorizedRevision: 42,
           )
           .drain<void>(),
       throwsA(isA<AiException>()),
@@ -667,7 +696,7 @@ void main() {
           '问题',
           expectedProfile: selected,
           conversationId: '对话',
-          authorize: true,
+          authorizedRevision: 42,
         )
         .toList();
     await turn.started.future;

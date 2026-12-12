@@ -245,7 +245,8 @@ async fn changed_recipient_during_classroom_delivery_stops_the_next_model_reques
     let peer = db.clone();
     let stale = id.clone();
     let ai = ai.with_classrooms(tool.with_card(move |_| {
-        peer.authorize(&stale, "新服务").unwrap();
+        peer.authorize(&stale, "新服务", peer.preview(&stale).unwrap().0)
+            .unwrap();
         true
     }));
     assert!(

@@ -70,9 +70,9 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
       for (final item in _items!) {
         if (!current()) return;
         if (item.title.toLowerCase().contains(query)) continue;
-        final messages = await service.messages(item.id);
+        final preview = await service.messages(item.id);
         if (!current()) return;
-        if (messages.any((m) => m.text.toLowerCase().contains(query))) {
+        if (preview.messages.any((m) => m.text.toLowerCase().contains(query))) {
           hits.add(item.id);
         }
       }
@@ -159,7 +159,7 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
     if (mounted && ModalRoute.of(context)?.isCurrent == true) {
       Navigator.pop<AiHistorySelection>(context, (
         conversation: item,
-        messages: messages,
+        messages: messages.messages,
       ));
     }
   }, restoring: item);
@@ -215,8 +215,8 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
       context,
       title: item == null ? '清空历史对话？' : '删除对话？',
       message: item == null
-          ? '将删除当前账号的全部本机对话。此操作无法撤销。'
-          : '将删除「${item.title}」及其全部消息。此操作无法撤销。',
+          ? '将删除当前账号的全部本机对话。下次同步时，其他设备也会删除这些对话。此操作无法撤销。'
+          : '将删除「${item.title}」及其全部消息。下次同步时，其他设备也会删除此对话。此操作无法撤销。',
       action: item == null ? '确认清空' : '确认删除',
       danger: true,
     );
