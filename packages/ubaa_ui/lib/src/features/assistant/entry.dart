@@ -1,0 +1,113 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../agenda/view.dart' show AgendaNoticeScope;
+import 'chat.dart';
+import 'settings.dart';
+
+/// 只在已绑定账号的主界面提供助手，导航与日程使用同一模型服务。
+class AssistantEntry extends StatefulWidget {
+  const AssistantEntry({required this.service, required this.child, super.key});
+  final AiService service;
+  final Widget child;
+
+  static Widget home(BuildContext context) {
+    final entry = context.findAncestorStateOfType<_AssistantEntryState>();
+    if (entry == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: SearchBar(
+            elevation: const WidgetStatePropertyAll(0),
+            backgroundColor: WidgetStatePropertyAll(
+              Theme.of(context).colorScheme.surfaceContainerHigh,
+            ),
+            leading: const Padding(
+              padding: EdgeInsets.only(left: 8),
+              child: Icon(Icons.auto_awesome_outlined),
+            ),
+            hintText: '问问 UBAA 助手',
+            readOnly: true,
+            onTap: entry.open,
+            trailing: [
+              IconButton(
+                tooltip: '打开 UBAA 助手',
+                onPressed: entry.open,
+                icon: const Icon(Icons.arrow_forward),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Widget settings(BuildContext context) {
+    final entry = context.findAncestorStateOfType<_AssistantEntryState>();
+    if (entry == null) return const SizedBox.shrink();
+    return ListTile(
+      leading: const Icon(Icons.auto_awesome_outlined),
+      title: const Text('模型服务'),
+      subtitle: const Text('配置 UBAA 助手的模型、密钥和操作权限'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => entry.open(settings: true),
+    );
+  }
+
+  @override
+  State<AssistantEntry> createState() => _AssistantEntryState();
+}
+
+class _AssistantEntryState extends State<AssistantEntry> {
+  bool _configured = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshAvailability();
+  }
+
+  Future<void> _refreshAvailability() async {
+    final service = widget.service;
+    bool configured;
+    try {
+      configured = (await service.profiles()).isNotEmpty;
+    } on AiException {
+      // 临时无法访问安全存储时，日程仍可手动新建，助手页面提供具体错误和重试。
+      configured = false;
+    }
+    if (mounted && service == widget.service && _configured != configured) {
+      setState(() => _configured = configured);
+    }
+  }
+
+  Future<void> open({bool settings = false}) async {
+    final service = widget.service;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => settings
+            ? AiSettingsPage(service: service)
+            : AiChatPage(service: service),
+      ),
+    );
+    if (mounted && service == widget.service) {
+      await _refreshAvailability();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.keyK, meta: true): open,
+      const SingleActivator(LogicalKeyboardKey.keyK, control: true): open,
+    },
+    child: AgendaNoticeScope(
+      extractNotice: _configured ? widget.service.draft : null,
+      child: widget.child,
+    ),
+  );
+}

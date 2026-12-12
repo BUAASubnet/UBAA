@@ -1,0 +1,170 @@
+import 'package:flutter/material.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../../common/section.dart';
+import '../../shared/dialogs/form_page.dart';
+import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/feedback.dart';
+import '../../shared/loading.dart';
+import '../../theme.dart';
+import 'settings_editor.dart';
+
+class AiSettingsPage extends StatefulWidget {
+  const AiSettingsPage({required this.service, super.key});
+  final AiService service;
+
+  @override
+  State<AiSettingsPage> createState() => _AiSettingsPageState();
+}
+
+class _AiSettingsPageState extends State<AiSettingsPage> {
+  final _scope = ValueNotifier(0);
+  late Future<List<AiModelProfile>> _profiles = widget.service.profiles();
+  String? _selecting;
+
+  @override
+  void didUpdateWidget(AiSettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.service != widget.service) {
+      _scope.value++;
+      _selecting = null;
+      _profiles = widget.service.profiles();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scope.dispose();
+    super.dispose();
+  }
+
+  void _reload() {
+    final profiles = widget.service.profiles();
+    setState(() {
+      _profiles = profiles;
+    });
+  }
+
+  Future<void> _edit([AiModelProfile? profile]) async {
+    final service = widget.service;
+    final changed = await showUiPage<bool>(
+      context,
+      builder: (_) => UiScopeBoundary(
+        generation: _scope,
+        child: AiSettingsEditor(service: service, profile: profile),
+      ),
+    );
+    if (changed == true &&
+        mounted &&
+        service == widget.service &&
+        ModalRoute.isCurrentOf(context) == true)
+      _reload();
+  }
+
+  Future<void> _select(String id) async {
+    if (_selecting != null) return;
+    final service = widget.service;
+    setState(() => _selecting = id);
+    try {
+      await service.select(id);
+      if (mounted && service == widget.service) _reload();
+    } on Object catch (error) {
+      if (!mounted || service != widget.service) return;
+      UbaaFeedback.show(
+        context,
+        error is AiException ? error.message : '切换服务失败，请重试',
+        kind: UbaaFeedbackKind.error,
+      );
+    } finally {
+      if (mounted && service == widget.service) {
+        setState(() => _selecting = null);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('模型服务')),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840),
+          child: FutureBuilder<List<AiModelProfile>>(
+            future: _profiles,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: LoadingPlaceholder());
+              }
+              if (snapshot.error case final error?) {
+                return Center(
+                  child: ListTile(
+                    leading: const Icon(Icons.error_outline),
+                    title: Text(
+                      error is AiException ? error.message : '无法读取模型服务',
+                    ),
+                    trailing: TextButton(
+                      onPressed: _reload,
+                      child: const Text('重试'),
+                    ),
+                  ),
+                );
+              }
+              return _list(snapshot.requireData);
+            },
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _list(List<AiModelProfile> items) => ListView(
+    padding: EdgeInsets.all(
+      UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
+    ),
+    children: [
+      UiSectionHeader(
+        title: items.isEmpty ? '还没有模型服务' : '选择服务',
+        subtitle: items.isEmpty
+            ? '添加服务地址、模型名称和 API 密钥后，即可使用校园助手。'
+            : '点选服务即可切换。使用助手时，消息和任务所需的上下文将发送给所选服务。',
+        trailing: FilledButton.tonalIcon(
+          onPressed: _selecting == null ? () => _edit() : null,
+          icon: const Icon(Icons.add),
+          label: const Text('添加服务'),
+        ),
+      ),
+      if (items.isNotEmpty)
+        Card(
+          child: Column(
+            children: [
+              for (final (index, item) in items.indexed) ...[
+                if (index != 0) const Divider(height: 1),
+                _tile(item, index == 0),
+              ],
+            ],
+          ),
+        ),
+    ],
+  );
+
+  Widget _tile(AiModelProfile item, bool current) {
+    final host = Uri.tryParse(item.baseUrl)?.host ?? '';
+    return ListTile(
+      selected: current,
+      leading: _selecting == item.id
+          ? const LoadingGlyph()
+          : Icon(current ? Icons.check_circle : Icons.circle_outlined),
+      title: Text(item.name),
+      subtitle: Text(
+        '${item.model} · $host\n${current ? '当前使用 · ' : ''}${item.fullAccess ? '全部权限' : '逐条确认'}',
+      ),
+      isThreeLine: true,
+      onTap: current || _selecting != null ? null : () => _select(item.id),
+      trailing: IconButton(
+        tooltip: '编辑服务',
+        icon: const Icon(Icons.edit_outlined),
+        onPressed: _selecting == null ? () => _edit(item) : null,
+      ),
+    );
+  }
+}

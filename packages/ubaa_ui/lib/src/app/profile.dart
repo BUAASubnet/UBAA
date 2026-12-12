@@ -1,3 +1,4 @@
+import '../features/assistant/entry.dart';
 import '../shared/feedback.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -99,6 +100,7 @@ class ProfileView extends StatelessWidget {
         Card(
           child: Column(
             children: [
+              AssistantEntry.settings(context),
               _themeModeTile(),
               const Divider(height: 1),
               _AccentTile(

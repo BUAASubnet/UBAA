@@ -459,9 +459,14 @@
     "ai.dart": {
       "abstract class BridgeAiTurn implements RustOpaqueInterface": [
         "Future<BridgeAgendaContent> draft ({required String notice, required BridgeAgendaTime now})",
-        "Stream<String> chat ({required String prompt})",
+        "Stream<BridgeAiChunk> chat ({required String prompt})",
         "static Future<BridgeAiTurn> open ({required String baseUrl, required String model, required String apiKey})",
         "void cancel ()"
+      ],
+      "class BridgeAiChunk": [
+        "const new ({required this.text, this.failure})",
+        "final BridgeAiFailure? failure",
+        "final String text"
       ],
       "class BridgeAiError implements FrbException": [
         "const new ({required this.failure})",
@@ -3319,5 +3324,5 @@
       ]
     }
   },
-  "version": 110
+  "version": 111
 }

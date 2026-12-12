@@ -1,6 +1,7 @@
 /// 无 Flutter Engine 的共享账号、凭据和材料协调入口。
 library;
 
+export 'src/ai_profiles.dart';
 export 'src/credentials.dart';
 export 'src/material/secure_material_core.dart';
 export 'src/material/material_credentials.dart';

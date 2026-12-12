@@ -16,6 +16,7 @@ import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
 import '../bridge/contract_version.dart';
 import '../bridge/live_bridge_adapter.dart';
+import '../services/assistant.dart';
 import '../store/course_hub_store.dart';
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
@@ -134,6 +135,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
 
   void clearScheduleImportProgress() => _scheduleImportProgress.value = null;
 
+  AiService? get assistant => _activeScope?.assistant;
   String? get localAccountId => _activeScope?.account.id;
   String? get localAccountUsername => _activeScope?.account.username;
   @override
@@ -285,7 +287,12 @@ final class AppSession with AppSessionWrites, AppSessionReads {
         stale: true,
       );
     }
+    final accounts = _localAccountStore;
     final scope = AccountSessionScope(
+      assistant:
+          accounts is SecureLocalAccountStore && accounts.materials.isAvailable
+          ? AccountAssistant(AiProfileStore(accounts.materials, account.id))
+          : null,
       generation: gen,
       account: account,
       client: client,

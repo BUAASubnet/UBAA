@@ -48,7 +48,11 @@ impl Assistant {
     ///
     /// # Errors
     /// 地址、模型名或密钥不合法，或系统无法创建网络客户端。
-    pub fn new(base_url: &str, model: &str, key: String) -> Result<Self, AiError> {
+    pub fn new(
+        base_url: impl AsRef<str>,
+        model: impl AsRef<str>,
+        key: String,
+    ) -> Result<Self, AiError> {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
@@ -57,8 +61,8 @@ impl Assistant {
             .build()
             .map_err(|_| AiError::Unavailable)?;
         Self::with_http(
-            base_url,
-            model,
+            base_url.as_ref(),
+            model.as_ref(),
             key,
             rig_reqwest::ReqwestClient::from(client),
         )

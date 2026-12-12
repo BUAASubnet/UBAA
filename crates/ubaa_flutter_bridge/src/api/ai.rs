@@ -15,6 +15,12 @@ pub enum BridgeAiFailure {
 }
 
 #[derive(Debug)]
+pub struct BridgeAiChunk {
+    pub text: String,
+    pub failure: Option<BridgeAiFailure>,
+}
+
+#[derive(Debug)]
 pub struct BridgeAiError {
     pub failure: BridgeAiFailure,
 }
@@ -50,11 +56,9 @@ impl BridgeAiTurn {
     /// 每轮使用当时选中的服务，任务结束后释放句柄。
     /// # Errors
     /// 配置不合法或无法创建模型客户端。
-    // FRB 交付自有字符串，模型服务仅在初始化期间借用地址和模型名。
-    #[allow(clippy::needless_pass_by_value)]
     pub fn open(base_url: String, model: String, api_key: String) -> Result<Self, BridgeAiError> {
         Ok(Self {
-            assistant: Assistant::new(&base_url, &model, api_key)?,
+            assistant: Assistant::new(base_url, model, api_key)?,
             cancelled: watch::channel(false).0,
         })
     }
@@ -89,18 +93,27 @@ impl BridgeAiTurn {
             .map(Into::into)
     }
 
-    /// # Errors
-    /// 任务被取消或模型未正常完成回答。
+    /// 文本和失败通过同一订阅交付。FRB 的流方法返回值不进入 Dart 消息流。
     pub async fn chat(
         &self,
         prompt: String,
-        sink: crate::frb_generated::StreamSink<String>,
-    ) -> Result<(), BridgeAiError> {
-        self.while_active(
-            self.assistant
-                .stream(&prompt, |text| sink.add(text.to_owned()).is_ok()),
-        )
-        .await
+        sink: crate::frb_generated::StreamSink<BridgeAiChunk>,
+    ) {
+        let result = self
+            .while_active(self.assistant.stream(&prompt, |text| {
+                sink.add(BridgeAiChunk {
+                    text: text.to_owned(),
+                    failure: None,
+                })
+                .is_ok()
+            }))
+            .await;
+        if let Err(error) = result {
+            let _ = sink.add(BridgeAiChunk {
+                text: String::new(),
+                failure: Some(error.failure),
+            });
+        }
     }
 }
 

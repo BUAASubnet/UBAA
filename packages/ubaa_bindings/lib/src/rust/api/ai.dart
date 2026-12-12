@@ -8,15 +8,14 @@ import 'agenda/models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `while_active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiTurn>>
 abstract class BridgeAiTurn implements RustOpaqueInterface {
   void cancel();
 
-  /// # Errors
-  /// 任务被取消或模型未正常完成回答。
-  Stream<String> chat({required String prompt});
+  /// 文本和失败通过同一订阅交付。FRB 的流方法返回值不进入 Dart 消息流。
+  Stream<BridgeAiChunk> chat({required String prompt});
 
   /// # Errors
   /// 任务被取消、服务不可用或通知未能确定唯一有效的事项。
@@ -37,6 +36,24 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     model: model,
     apiKey: apiKey,
   );
+}
+
+class BridgeAiChunk {
+  final String text;
+  final BridgeAiFailure? failure;
+
+  const BridgeAiChunk({required this.text, this.failure});
+
+  @override
+  int get hashCode => text.hashCode ^ failure.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiChunk &&
+          runtimeType == other.runtimeType &&
+          text == other.text &&
+          failure == other.failure;
 }
 
 class BridgeAiError implements FrbException {

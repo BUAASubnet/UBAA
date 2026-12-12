@@ -1636,13 +1636,13 @@ fn wire__crate__api__ai__BridgeAiTurn_chat_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiTurn>,
             >>::sse_decode(&mut deserializer);
             let api_prompt = <String>::sse_decode(&mut deserializer);
-            let api_sink =
-                <StreamSink<String, flutter_rust_bridge::for_generated::SseCodec>>::sse_decode(
-                    &mut deserializer,
-                );
+            let api_sink = <StreamSink<
+                crate::api::ai::BridgeAiChunk,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
-                transform_result_sse::<_, crate::api::ai::BridgeAiError>(
+                transform_result_sse::<_, ()>(
                     (move || async move {
                         let mut api_that_guard = None;
                         let decode_indices_ =
@@ -1661,12 +1661,14 @@ fn wire__crate__api__ai__BridgeAiTurn_chat_impl(
                             }
                         }
                         let api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::api::ai::BridgeAiTurn::chat(
-                            &*api_that_guard,
-                            api_prompt,
-                            api_sink,
-                        )
-                        .await?;
+                        let output_ok = Ok::<_, ()>({
+                            crate::api::ai::BridgeAiTurn::chat(
+                                &*api_that_guard,
+                                api_prompt,
+                                api_sink,
+                            )
+                            .await;
+                        })?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -17176,7 +17178,9 @@ impl SseDecode
     }
 }
 
-impl SseDecode for StreamSink<String, flutter_rust_bridge::for_generated::SseCodec> {
+impl SseDecode
+    for StreamSink<crate::api::ai::BridgeAiChunk, flutter_rust_bridge::for_generated::SseCodec>
+{
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <String>::sse_decode(deserializer);
@@ -17923,6 +17927,18 @@ impl SseDecode for crate::api::agenda::school::BridgeAgendaUpstreamStatus {
             sign_status: var_signStatus,
             week_count: var_weekCount,
             term_count: var_termCount,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::BridgeAiChunk {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_text = <String>::sse_decode(deserializer);
+        let mut var_failure = <Option<crate::api::ai::BridgeAiFailure>>::sse_decode(deserializer);
+        return crate::api::ai::BridgeAiChunk {
+            text: var_text,
+            failure: var_failure,
         };
     }
 }
@@ -25568,6 +25584,17 @@ impl SseDecode for Option<crate::api::agenda::models::BridgeAgendaTime> {
     }
 }
 
+impl SseDecode for Option<crate::api::ai::BridgeAiFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::ai::BridgeAiFailure>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::app_service::models::BridgeAppUpdate> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -28095,6 +28122,24 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::agenda::school::BridgeAgendaU
     for crate::api::agenda::school::BridgeAgendaUpstreamStatus
 {
     fn into_into_dart(self) -> crate::api::agenda::school::BridgeAgendaUpstreamStatus {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::BridgeAiChunk {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.text.into_into_dart().into_dart(),
+            self.failure.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::ai::BridgeAiChunk {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::BridgeAiChunk>
+    for crate::api::ai::BridgeAiChunk
+{
+    fn into_into_dart(self) -> crate::api::ai::BridgeAiChunk {
         self
     }
 }
@@ -36967,7 +37012,9 @@ impl SseEncode
     }
 }
 
-impl SseEncode for StreamSink<String, flutter_rust_bridge::for_generated::SseCodec> {
+impl SseEncode
+    for StreamSink<crate::api::ai::BridgeAiChunk, flutter_rust_bridge::for_generated::SseCodec>
+{
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         unimplemented!("")
@@ -37584,6 +37631,14 @@ impl SseEncode for crate::api::agenda::school::BridgeAgendaUpstreamStatus {
         <Option<i32>>::sse_encode(self.sign_status, serializer);
         <Option<i32>>::sse_encode(self.week_count, serializer);
         <Option<i32>>::sse_encode(self.term_count, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::BridgeAiChunk {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.text, serializer);
+        <Option<crate::api::ai::BridgeAiFailure>>::sse_encode(self.failure, serializer);
     }
 }
 
@@ -43203,6 +43258,16 @@ impl SseEncode for Option<crate::api::agenda::models::BridgeAgendaTime> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::agenda::models::BridgeAgendaTime>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::BridgeAiFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::BridgeAiFailure>::sse_encode(value, serializer);
         }
     }
 }

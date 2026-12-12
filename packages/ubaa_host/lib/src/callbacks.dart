@@ -54,7 +54,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onThemeModeChanged: _appearance.setThemeMode,
       onAccentChanged: _appearance.setAccent,
     );
-    return UbaaMainShell(
+    final shell = UbaaMainShell(
       key: _shellKey,
       user: _session.user.value,
       initialDestination: widget.initialDestination,
@@ -131,5 +131,13 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       ),
       details: _features.shellDetails(localOwner),
     );
+    final assistant = _session.assistant;
+    return assistant == null
+        ? shell
+        : AssistantEntry(
+            key: ObjectKey(assistant),
+            service: assistant,
+            child: shell,
+          );
   }
 }

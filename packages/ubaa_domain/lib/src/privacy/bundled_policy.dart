@@ -2,18 +2,18 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 9,
+  version: 10,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '本政策说明 UBAA 如何处理学校账号、会话、业务数据、更新与公告请求和产品改进统计。',
+      text: '本政策说明 UBAA 如何处理学校账号、会话、业务数据、模型服务请求、更新与公告请求和产品改进统计。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 11 月 23 日。',
+      text: '生效日期：2026 年 12 月 12 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -78,6 +78,30 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text: '设置页提供缓存清理、退出登录及清除已保存账号等操作，作用范围以操作提示为准。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.heading,
+      level: 2,
+      text: '可选的模型服务',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '使用 UBAA 助手需要自行配置模型服务。 不配置也可以正常使用其他校园功能。测试连接时，设备会向您填写的地址发送 API 密钥、模型名称和测试问题。保存配置前请核对服务地址。',
+      bold: <(int, int)>[(0, 21)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '发送消息或点击“提取”时，设备会将您的输入或粘贴的通知发给所选模型服务。助手只在完成您指定的任务时使用相关上下文。模型服务直接接收这些内容，其处理方式和保存期限由该服务决定。请勿输入密码、验证码或与任务无关的个人信息。UBAA 的应用服务器不中转请求，产品改进统计不包含模型密钥、消息或回答。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '模型配置和 API 密钥按账号保存在本机系统安全存储中。您可以在“设置 → 模型服务”切换或删除配置。操作权限默认是“逐条确认”。如果启用“全部权限”，助手可以在您明确要求的任务范围内直接执行已支持的操作。该选择在本设备上持续有效，您可以随时改回“逐条确认”。更换服务地址需重新授权。删除本机配置不会删除模型服务已接收的数据。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -231,5 +255,5 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>['产品改进统计按天和按分钟汇总主动打开各功能的次数，与功能加载次数分开统计。'],
+  changes: <String>['增加可选的模型服务，说明消息和通知发给谁，以及如何管理密钥和操作权限。'],
 );

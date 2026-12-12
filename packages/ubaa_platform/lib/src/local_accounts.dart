@@ -93,6 +93,8 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   static const _indexKey = 'account-index.v1';
   static final _caches = Expando<_AccountStoreCache>();
 
+  static String aiProfilesKey(String accountId) => 'ai-profiles.v1.$accountId';
+
   _AccountStoreCache get _cache => _caches[materials] ??= _AccountStoreCache();
 
   Future<T> _serial<T>(Future<T> Function() action) =>
@@ -161,6 +163,10 @@ final class SecureLocalAccountStore implements LocalAccountStore {
           await materials.coordinator.publishAccountGeneration(
             index.generation,
           );
+        }
+        for (final account in index.accounts) {
+          final key = aiProfilesKey(account.id);
+          if (await materials.read(key) != null) await materials.delete(key);
         }
         for (final key in presentKeys) {
           await materials.delete(key);
@@ -399,6 +405,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     if (!_AccountIndex.validId(accountId))
       throw const SecureMaterialException();
     await _revoke(index);
+    await materials.delete(aiProfilesKey(accountId));
     await materials.delete('cache-key.$accountId');
     index.accounts.removeWhere((item) => item.id == accountId);
     index.pendingCacheKeys.remove(accountId);
@@ -415,6 +422,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
         !index.accounts.any((account) => account.id == accountId)) {
       throw const LocalAccountConflict();
     }
+    await materials.delete(aiProfilesKey(accountId));
     await materials.delete('cache-key.$accountId');
     index.pendingCacheKeys.add(accountId);
     await _writeIndex(index, mutation: MaterialMutation.remove);

@@ -4,6 +4,7 @@ import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../store/resource_store.dart';
+import '../services/assistant.dart';
 
 /// 单个已登录账号的生命周期作用域；退出或换号时整包销毁，确保零跨账号泄漏。
 final class AccountSessionScope {
@@ -14,10 +15,12 @@ final class AccountSessionScope {
     required this.store,
     this.autoLoginAllowed = true,
     this.sharedSnapshot,
+    this.assistant,
   });
 
   final int generation;
   final LocalAccount account;
+  final AccountAssistant? assistant;
   final BridgeSessionClient client;
   final ResourceStore store;
   bool autoLoginAllowed;
@@ -34,6 +37,7 @@ final class AccountSessionScope {
   }) async {
     if (_disposed) return;
     _disposed = true;
+    assistant?.dispose();
     final sub = eventSubscription;
     eventSubscription = null;
     store.resetAll();

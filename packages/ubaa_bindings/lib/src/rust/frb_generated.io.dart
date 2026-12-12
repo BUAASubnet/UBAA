@@ -485,7 +485,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  RustStreamSink<String> dco_decode_StreamSink_String_Sse(dynamic raw);
+  RustStreamSink<BridgeAiChunk> dco_decode_StreamSink_bridge_ai_chunk_Sse(
+    dynamic raw,
+  );
 
   @protected
   RustStreamSink<BridgeEvent> dco_decode_StreamSink_bridge_event_Sse(
@@ -554,6 +556,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgendaTime dco_decode_box_autoadd_bridge_agenda_time(dynamic raw);
+
+  @protected
+  BridgeAiFailure dco_decode_box_autoadd_bridge_ai_failure(dynamic raw);
 
   @protected
   BridgeAppUpdate dco_decode_box_autoadd_bridge_app_update(dynamic raw);
@@ -1042,6 +1047,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgendaUpstreamStatus dco_decode_bridge_agenda_upstream_status(
     dynamic raw,
   );
+
+  @protected
+  BridgeAiChunk dco_decode_bridge_ai_chunk(dynamic raw);
 
   @protected
   BridgeAiError dco_decode_bridge_ai_error(dynamic raw);
@@ -2749,6 +2757,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgendaTime? dco_decode_opt_box_autoadd_bridge_agenda_time(dynamic raw);
 
   @protected
+  BridgeAiFailure? dco_decode_opt_box_autoadd_bridge_ai_failure(dynamic raw);
+
+  @protected
   BridgeAppUpdate? dco_decode_opt_box_autoadd_bridge_app_update(dynamic raw);
 
   @protected
@@ -3432,7 +3443,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  RustStreamSink<String> sse_decode_StreamSink_String_Sse(
+  RustStreamSink<BridgeAiChunk> sse_decode_StreamSink_bridge_ai_chunk_Sse(
     SseDeserializer deserializer,
   );
 
@@ -3515,6 +3526,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgendaTime sse_decode_box_autoadd_bridge_agenda_time(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAiFailure sse_decode_box_autoadd_bridge_ai_failure(
     SseDeserializer deserializer,
   );
 
@@ -4171,6 +4187,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgendaUpstreamStatus sse_decode_bridge_agenda_upstream_status(
     SseDeserializer deserializer,
   );
+
+  @protected
+  BridgeAiChunk sse_decode_bridge_ai_chunk(SseDeserializer deserializer);
 
   @protected
   BridgeAiError sse_decode_bridge_ai_error(SseDeserializer deserializer);
@@ -6400,6 +6419,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAiFailure? sse_decode_opt_box_autoadd_bridge_ai_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAppUpdate? sse_decode_opt_box_autoadd_bridge_app_update(
     SseDeserializer deserializer,
   );
@@ -7225,8 +7249,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_StreamSink_String_Sse(
-    RustStreamSink<String> self,
+  void sse_encode_StreamSink_bridge_ai_chunk_Sse(
+    RustStreamSink<BridgeAiChunk> self,
     SseSerializer serializer,
   );
 
@@ -7323,6 +7347,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_agenda_time(
     BridgeAgendaTime self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_ai_failure(
+    BridgeAiFailure self,
     SseSerializer serializer,
   );
 
@@ -8087,6 +8117,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     BridgeAgendaUpstreamStatus self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_bridge_ai_chunk(BridgeAiChunk self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_ai_error(BridgeAiError self, SseSerializer serializer);
@@ -10848,6 +10881,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_agenda_time(
     BridgeAgendaTime? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_ai_failure(
+    BridgeAiFailure? self,
     SseSerializer serializer,
   );
 

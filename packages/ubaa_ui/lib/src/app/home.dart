@@ -8,6 +8,7 @@ import '../common/section.dart';
 import '../features/coursework/assignment_filters.dart'
     show AssignmentListFilters;
 import '../features/coursework/signin_qr_sheet.dart' show showSigninQrSheet;
+import '../features/assistant/entry.dart';
 import '../features/home/schedule.dart';
 import '../features/home/shortcuts.dart';
 import '../features/home/todo_card.dart';
@@ -186,6 +187,7 @@ class HomeViewState extends State<HomeView> {
         padding: UbaaTheme.pageInsets(context, top: 8),
         children: [
           ..._buildNotices(),
+          AssistantEntry.home(context),
           LayoutBuilder(
             builder: (layoutContext, constraints) =>
                 constraints.maxWidth >=

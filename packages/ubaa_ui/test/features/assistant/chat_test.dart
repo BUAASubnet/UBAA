@@ -1,0 +1,324 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/features/assistant/chat.dart';
+import 'package:ubaa_ui/src/features/assistant/settings.dart';
+import 'package:ubaa_ui/src/theme.dart';
+
+const _one = AiModelProfile(
+  id: 'a',
+  name: '常用服务',
+  baseUrl: 'https://one.example.org',
+  model: 'model-a',
+);
+const _two = AiModelProfile(
+  id: 'b',
+  name: '备用服务',
+  baseUrl: 'https://two.example.org',
+  model: 'model-b',
+);
+
+class _Service implements AiService {
+  List<AiModelProfile> items = [_one, _two];
+  final prompts = <String>[];
+  final streams = <StreamController<String>>[];
+  StreamController<String> get output => streams.last;
+  Object? readError, sendError;
+  int reads = 0;
+
+  @override
+  Future<List<AiModelProfile>> profiles() async {
+    reads++;
+    if (readError case final error?) throw error;
+    return items;
+  }
+
+  @override
+  Future<void> select(String id) async {
+    items = [
+      items.singleWhere((item) => item.id == id),
+      ...items.where((item) => item.id != id),
+    ];
+  }
+
+  @override
+  Stream<String> chat(String prompt) {
+    prompts.add(prompt);
+    if (sendError case final error?) throw error;
+    streams.add(StreamController<String>());
+    return output.stream;
+  }
+
+  @override
+  Future<void> delete(String id) => throw UnimplementedError();
+  @override
+  Future<void> save(AiModelProfile profile, String? apiKey) =>
+      throw UnimplementedError();
+  @override
+  Future<void> test(AiModelProfile profile, String? apiKey) =>
+      throw UnimplementedError();
+  @override
+  Future<AgendaContent> draft(String notice) => throw UnimplementedError();
+}
+
+Future<void> _mount(WidgetTester tester, _Service service) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: AiChatPage(service: service),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _ask(WidgetTester tester, String prompt) async {
+  await tester.enterText(find.byType(TextField), prompt);
+  await tester.pump();
+  await tester.tap(find.byTooltip('发送'));
+  await tester.pump();
+}
+
+void main() {
+  _profileTests();
+  _streamTests();
+  _markdownTests();
+  _layoutTests();
+}
+
+void _profileTests() {
+  testWidgets('注销时同时关闭设置和助手，不再读取已失效的服务', (tester) async {
+    final service = _Service();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+    );
+    unawaited(
+      navigator.currentState!.push<void>(
+        MaterialPageRoute(builder: (_) => AiChatPage(service: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('模型服务'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AiSettingsPage), findsOneWidget);
+    final reads = service.reads;
+    service.readError = const AiException('账号或模型服务已变更');
+    navigator.currentState!.popUntil((route) => route.isFirst);
+    await tester.pumpAndSettle();
+    expect(find.byType(AiChatPage, skipOffstage: false), findsNothing);
+    expect(service.reads, reads);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('未配置时引导设置，返回后更新，切换服务后显示新的首项', (tester) async {
+    final service = _Service()..items = [];
+    await _mount(tester, service);
+    expect(find.text('UBAA 助手'), findsOneWidget);
+    expect(find.text('设置模型服务'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('设置模型服务'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AiSettingsPage), findsOneWidget);
+    service.items = [_one, _two];
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('model-a'), findsOneWidget);
+    await tester.tap(find.byTooltip('模型服务'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('备用服务'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('model-b'), findsOneWidget);
+    expect(find.textContaining('model-a'), findsNothing);
+    expect(service.prompts, isEmpty);
+  });
+
+  testWidgets('读取失败可重试，空白输入不发请求', (tester) async {
+    final service = _Service()..readError = const AiException('配置暂时不可用');
+    await _mount(tester, service);
+    expect(find.text('配置暂时不可用'), findsOneWidget);
+    service.readError = null;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    await _ask(tester, '   ');
+    expect(service.prompts, isEmpty);
+    expect(service.reads, 2);
+  });
+}
+
+void _streamTests() {
+  testWidgets('按增量展示，停止取消订阅，保留已有回答且下一次仅发送新问题', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '  第一个问题  ');
+    final first = service.output;
+    first.add('前半段');
+    await tester.pump();
+    expect(find.textContaining('前半段', findRichText: true), findsWidgets);
+    first.add('后半段');
+    await tester.pump();
+    expect(
+      tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data,
+      '前半段后半段',
+    );
+    await tester.tap(find.byTooltip('停止生成'));
+    await tester.pumpAndSettle();
+    expect(first.hasListener, isFalse);
+    expect(find.text('已停止生成'), findsOneWidget);
+    await _ask(tester, '新的问题');
+    first.add('迟到内容');
+    service.output.add('第二个回答');
+    await service.output.close();
+    await tester.pumpAndSettle();
+    expect(service.prompts, ['第一个问题', '新的问题']);
+    expect(
+      tester
+          .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+          .map((w) => w.data),
+      ['前半段后半段', '第二个回答'],
+    );
+    expect(find.byTooltip('发送'), findsOneWidget);
+  });
+
+  testWidgets('流中断保留回答，只展示安全提示，同步异常也能恢复', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '问题');
+    service.output
+      ..add('已收到的正文')
+      ..addError(const AiException('服务暂不可用'));
+    await tester.pumpAndSettle();
+    expect(find.text('服务暂不可用'), findsOneWidget);
+    expect(find.textContaining('已收到的正文', findRichText: true), findsWidgets);
+    expect(service.output.hasListener, isFalse);
+    service.sendError = StateError('不应展示的原始内容');
+    await _ask(tester, '再次提问');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('不应展示的原始内容'), findsNothing);
+    expect(find.text('回答中断，请重新提问'), findsOneWidget);
+    expect(find.byTooltip('发送'), findsOneWidget);
+  });
+
+  testWidgets('服务实例切换和退出页面取消订阅，不沿用旧内容或草稿', (tester) async {
+    final first = _Service(), second = _Service()..items = [_two];
+    await _mount(tester, first);
+    await _ask(tester, '先前问题');
+    first.output.add('先前回答');
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '未发送的输入');
+    await _mount(tester, second);
+    expect(first.output.hasListener, isFalse);
+    expect(find.textContaining('先前', findRichText: true), findsNothing);
+    expect(find.text('未发送的输入'), findsNothing);
+    await _ask(tester, '新问题');
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(second.output.hasListener, isFalse);
+  });
+}
+
+void _markdownTests() {
+  testWidgets('Markdown 保留格式，图片只展示替代文字，链接没有点击行为，复制保留原文', (tester) async {
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '示例');
+    const source =
+        '**加粗**\n\n[说明](https://example.org)\n\n![示意图](https://example.org/image.png)';
+    service.output.add(source);
+    await service.output.close();
+    await tester.pumpAndSettle();
+    final body = find.byType(MarkdownBody);
+    expect(tester.widget<MarkdownBody>(body).data, source);
+    expect(find.text('加粗', findRichText: true), findsWidgets);
+    expect(find.text('示意图', findRichText: true), findsWidgets);
+    expect(
+      find.descendant(of: body, matching: find.byType(Image)),
+      findsNothing,
+    );
+    final label = tester
+        .widgetList<RichText>(
+          find.descendant(of: body, matching: find.byType(RichText)),
+        )
+        .singleWhere((w) => w.text.toPlainText() == '说明');
+    expect((label.text as TextSpan).recognizer, isNull);
+    label.text.visitChildren((span) {
+      if (span is TextSpan) expect(span.recognizer, isNull);
+      return true;
+    });
+    await tester.tap(find.byTooltip('复制回答'));
+    await tester.pump();
+    expect(copied, source);
+  });
+}
+
+void _layoutTests() {
+  testWidgets('窄屏键盘弹起时跟随回答，向上翻阅不抢滚动位置', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 690));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '长回答');
+    service.output.add('内容\n\n' * 30);
+    await tester.pump();
+    await tester.pump();
+    final viewport = find.byType(Scrollable).first;
+    final before = tester.getSize(viewport).height;
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: 230 * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byTooltip('停止生成').hitTestable(), findsOneWidget);
+    expect(tester.getSize(viewport).height, lessThan(before));
+    final scroll = tester.state<ScrollableState>(viewport).position;
+    expect(scroll.extentAfter, lessThan(2));
+    await tester.drag(viewport, const Offset(0, 180));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(scroll.extentAfter, greaterThan(80));
+    service.output.add('后续内容');
+    await tester.pump();
+    await tester.pump();
+    expect(scroll.extentAfter, greaterThan(80));
+    await service.output.close();
+  });
+
+  testWidgets('桌面快捷键发送，生成期间不重复提交', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1220, 780));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = _Service();
+    await _mount(tester, service);
+    expect(tester.getSize(find.byType(TextField)).width, lessThan(960));
+    expect(find.textContaining('Enter 发送'), findsOneWidget);
+    final modifier = defaultTargetPlatform == TargetPlatform.macOS
+        ? LogicalKeyboardKey.metaLeft
+        : LogicalKeyboardKey.controlLeft;
+    await tester.enterText(find.byType(TextField), '问题');
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '下一条');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(modifier);
+    expect(service.prompts, ['问题']);
+    await tester.tap(find.byTooltip('停止生成'));
+    await tester.pumpAndSettle();
+    expect(find.text('下一条'), findsOneWidget);
+  }, variant: TargetPlatformVariant.desktop());
+}

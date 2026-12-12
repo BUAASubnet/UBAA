@@ -15,6 +15,19 @@ void main() {
     await RustLib.init(externalLibrary: ExternalLibrary.open(library));
   });
 
+  test('已取消的模型请求通过订阅交付终态，不产生未处理异步异常', () async {
+    final turn = await BridgeAiTurn.open(
+      baseUrl: 'https://example.invalid',
+      model: 'demo',
+      apiKey: 'fixture',
+    );
+    addTearDown(turn.dispose);
+    turn.cancel();
+    final chunk = await turn.chat(prompt: '取消').single;
+    expect(chunk.failure, BridgeAiFailure.cancelled);
+    expect(chunk.text, isEmpty);
+  });
+
   test('真实 FRB 2.13.0 BridgeClient.subscribeEvents 支持订阅、取消与重订阅清理', () async {
     expect(bridgeHello(), 'UBAA FRB 2.13.0 ready');
     final tempDir = await Directory.systemTemp.createTemp(

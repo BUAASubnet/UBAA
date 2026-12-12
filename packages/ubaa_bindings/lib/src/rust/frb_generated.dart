@@ -252,7 +252,7 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiAiBridgeAiTurnCancel({required BridgeAiTurn that});
 
-  Stream<String> crateApiAiBridgeAiTurnChat({
+  Stream<BridgeAiChunk> crateApiAiBridgeAiTurnChat({
     required BridgeAiTurn that,
     required String prompt,
   });
@@ -2777,11 +2777,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "BridgeAiTurn_cancel", argNames: ["that"]);
 
   @override
-  Stream<String> crateApiAiBridgeAiTurnChat({
+  Stream<BridgeAiChunk> crateApiAiBridgeAiTurnChat({
     required BridgeAiTurn that,
     required String prompt,
   }) {
-    final sink = RustStreamSink<String>();
+    final sink = RustStreamSink<BridgeAiChunk>();
     unawaited(
       handler.executeNormal(
         NormalTask(
@@ -2792,7 +2792,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
               serializer,
             );
             sse_encode_String(prompt, serializer);
-            sse_encode_StreamSink_String_Sse(sink, serializer);
+            sse_encode_StreamSink_bridge_ai_chunk_Sse(sink, serializer);
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
@@ -2802,7 +2802,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           },
           codec: SseCodec(
             decodeSuccessData: sse_decode_unit,
-            decodeErrorData: sse_decode_bridge_ai_error,
+            decodeErrorData: null,
           ),
           constMeta: kCrateApiAiBridgeAiTurnChatConstMeta,
           argValues: [that, prompt, sink],
@@ -13664,7 +13664,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  RustStreamSink<String> dco_decode_StreamSink_String_Sse(dynamic raw) {
+  RustStreamSink<BridgeAiChunk> dco_decode_StreamSink_bridge_ai_chunk_Sse(
+    dynamic raw,
+  ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     throw UnimplementedError();
   }
@@ -13798,6 +13800,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgendaTime dco_decode_box_autoadd_bridge_agenda_time(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_agenda_time(raw);
+  }
+
+  @protected
+  BridgeAiFailure dco_decode_box_autoadd_bridge_ai_failure(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_ai_failure(raw);
   }
 
   @protected
@@ -14929,6 +14937,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       signStatus: dco_decode_opt_box_autoadd_i_32(arr[11]),
       weekCount: dco_decode_opt_box_autoadd_i_32(arr[12]),
       termCount: dco_decode_opt_box_autoadd_i_32(arr[13]),
+    );
+  }
+
+  @protected
+  BridgeAiChunk dco_decode_bridge_ai_chunk(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return BridgeAiChunk(
+      text: dco_decode_String(arr[0]),
+      failure: dco_decode_opt_box_autoadd_bridge_ai_failure(arr[1]),
     );
   }
 
@@ -20730,6 +20750,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeAiFailure? dco_decode_opt_box_autoadd_bridge_ai_failure(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bridge_ai_failure(raw);
+  }
+
+  @protected
   BridgeAppUpdate? dco_decode_opt_box_autoadd_bridge_app_update(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_bridge_app_update(raw);
@@ -22120,7 +22146,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  RustStreamSink<String> sse_decode_StreamSink_String_Sse(
+  RustStreamSink<BridgeAiChunk> sse_decode_StreamSink_bridge_ai_chunk_Sse(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -22265,6 +22291,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_bridge_agenda_time(deserializer));
+  }
+
+  @protected
+  BridgeAiFailure sse_decode_box_autoadd_bridge_ai_failure(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_ai_failure(deserializer));
   }
 
   @protected
@@ -23668,6 +23702,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       weekCount: var_weekCount,
       termCount: var_termCount,
     );
+  }
+
+  @protected
+  BridgeAiChunk sse_decode_bridge_ai_chunk(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_text = sse_decode_String(deserializer);
+    var var_failure = sse_decode_opt_box_autoadd_bridge_ai_failure(
+      deserializer,
+    );
+    return BridgeAiChunk(text: var_text, failure: var_failure);
   }
 
   @protected
@@ -30872,6 +30916,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeAiFailure? sse_decode_opt_box_autoadd_bridge_ai_failure(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_ai_failure(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   BridgeAppUpdate? sse_decode_opt_box_autoadd_bridge_app_update(
     SseDeserializer deserializer,
   ) {
@@ -32720,15 +32777,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_StreamSink_String_Sse(
-    RustStreamSink<String> self,
+  void sse_encode_StreamSink_bridge_ai_chunk_Sse(
+    RustStreamSink<BridgeAiChunk> self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(
       self.setupAndSerialize(
         codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
+          decodeSuccessData: sse_decode_bridge_ai_chunk,
           decodeErrorData: sse_decode_AnyhowException,
         ),
       ),
@@ -32898,6 +32955,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_agenda_time(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_ai_failure(
+    BridgeAiFailure self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_ai_failure(self, serializer);
   }
 
   @protected
@@ -34196,6 +34262,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_32(self.signStatus, serializer);
     sse_encode_opt_box_autoadd_i_32(self.weekCount, serializer);
     sse_encode_opt_box_autoadd_i_32(self.termCount, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_ai_chunk(
+    BridgeAiChunk self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.text, serializer);
+    sse_encode_opt_box_autoadd_bridge_ai_failure(self.failure, serializer);
   }
 
   @protected
@@ -39878,6 +39954,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_ai_failure(
+    BridgeAiFailure? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_ai_failure(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_app_update(
     BridgeAppUpdate? self,
     SseSerializer serializer,
@@ -41204,9 +41293,8 @@ class BridgeAiTurnImpl extends RustOpaque implements BridgeAiTurn {
   void cancel() =>
       RustLib.instance.api.crateApiAiBridgeAiTurnCancel(that: this);
 
-  /// # Errors
-  /// 任务被取消或模型未正常完成回答。
-  Stream<String> chat({required String prompt}) => RustLib.instance.api
+  /// 文本和失败通过同一订阅交付。FRB 的流方法返回值不进入 Dart 消息流。
+  Stream<BridgeAiChunk> chat({required String prompt}) => RustLib.instance.api
       .crateApiAiBridgeAiTurnChat(that: this, prompt: prompt);
 
   /// # Errors
