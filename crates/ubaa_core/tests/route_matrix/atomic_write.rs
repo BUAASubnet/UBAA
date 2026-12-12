@@ -159,10 +159,16 @@ pub(super) fn assert_shared_write_route_boundary(facade_dir: &std::path::Path) -
         .expect("定位 CommandExecutor 写执行中心");
     assert_eq!(count_sequence(exec_body, &["select_initial_route", "("]), 1);
     assert_eq!(count_sequence(exec_body, &["expected_route"]), 2);
-    assert_eq!(
-        count_sequence(exec_body, &["invalidate_write_cache", "("]),
-        1
-    );
+    let spoc = rust_tokens(&source(&facade_dir.join("write/spoc.rs")));
+    let confirm =
+        function_body(&spoc, "confirm_spoc_submit_assignment").expect("定位预检后提交入口");
+    for body in [exec_body, confirm] {
+        assert_eq!(count_sequence(body, &["apply_write_cache_effect", "("]), 1);
+        assert_eq!(count_sequence(body, &["invalidate_write_cache", "("]), 0);
+    }
+    let apply = function_body(&executor_tokens, "apply_write_cache_effect")
+        .expect("定位共享写后缓存策略入口");
+    assert_eq!(count_sequence(apply, &["invalidate_write_cache", "("]), 1);
     let invalidate =
         function_body(&executor_tokens, "invalidate_write_cache").expect("定位共享写后失效入口");
     assert_eq!(count_sequence(invalidate, &["invalidate", "("]), 1);
