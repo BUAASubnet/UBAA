@@ -80,7 +80,7 @@ extension BusinessOrders on BusinessJob {
               p.beginTime,
               p.endTime,
             ]),
-            (_, _) => receipt(writes.libbookCancelBooking(action)),
+            (_, _) => submit(() => writes.libbookCancelBooking(action)),
             verify: () => bookingStatus(p.id, number),
           ),
         );
@@ -95,8 +95,8 @@ extension BusinessOrders on BusinessJob {
           BusinessChoice(
             (op, action.orderId, data.resolvedRoute),
             label,
-            (_, reason) => receipt(
-              writes.hangzhouCgyyCancelOrder(action, reason: reason!),
+            (_, reason) => submit(
+              () => writes.hangzhouCgyyCancelOrder(action, reason: reason!),
             ),
             reason: true,
             verify: () => venueStatus(true, action.orderId, number),
@@ -118,7 +118,7 @@ extension BusinessOrders on BusinessJob {
               action.checkStatus,
             ),
             label,
-            (_, _) => receipt(writes.cgyyCancelOrder(action)),
+            (_, _) => submit(() => writes.cgyyCancelOrder(action)),
             verify: () => venueStatus(false, action.orderId, number),
           ),
         );
@@ -163,13 +163,26 @@ extension BusinessOrders on BusinessJob {
           (target.selectionKey, data.resolvedRoute),
           businessLabel([row.title, row.subtitle, '评教提交后不可修改']),
           (_, _) async {
+            onPhase?.call(AiPhase.submitting);
             final res = await writes.evaluationSubmitCourses([target]);
             final batch = res.evaluationResult;
             if (batch == null ||
                 batch.items.length != 1 ||
                 batch.items.single.target.selectionKey != target.selectionKey ||
-                batch.outcomeUnknown)
+                batch.outcomeUnknown) {
+              outcome = AiPhase.unknown;
               return businessUnknown;
+            }
+            outcome = switch (batch.items.single.outcome) {
+              EvaluationCourseOutcome.success =>
+                res.success && batch.success
+                    ? AiPhase.applied
+                    : AiPhase.unknown,
+              EvaluationCourseOutcome.failure => AiPhase.failed,
+              EvaluationCourseOutcome.unattempted => AiPhase.skipped,
+              EvaluationCourseOutcome.outcomeUnknown => AiPhase.unknown,
+            };
+            if (outcome == AiPhase.unknown) return businessUnknown;
             if (batch.stoppedForUpdate)
               report(UbaaErrorMapper.fromCode(UbaaErrorCode.updateRequired));
             return batch.items.single.message;

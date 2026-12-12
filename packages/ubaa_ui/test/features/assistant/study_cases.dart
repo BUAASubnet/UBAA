@@ -126,7 +126,7 @@ void _studyTests() {
     await tap('跟进目标');
     await tester.drag(find.byType(ListView).last, const Offset(0, -300));
     await tester.pumpAndSettle();
-    await tap('在个人记忆页提醒我');
+    await tap('持续跟进这个目标');
     await tap('保存');
     expect(find.textContaining('已过期'), findsOneWidget);
     await tap('跟进目标');

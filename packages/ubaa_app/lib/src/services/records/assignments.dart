@@ -1,6 +1,6 @@
 part of '../assistant_records.dart';
 
-extension _Assignments on _Read {
+extension _Assignments on RecordRead {
   Future<void> assignment() async {
     final spoc = topic == AiReadTopic.spoc;
     final list = spoc
@@ -14,14 +14,39 @@ extension _Assignments on _Read {
     } else if (!spoc) {
       range = topic == AiReadTopic.judgeAll ? '含已截止作业' : '未截止作业';
     }
+    ({String parent, String id, String title})? identity(FeatureDetail d) {
+      final p = d.presentation;
+      if (p is SpocAssignmentPresentation && spoc) {
+        return (parent: p.courseId, id: p.assignmentId, title: d.title);
+      }
+      if (p is JudgeAssignmentPresentation && !spoc) {
+        return (parent: p.courseId, id: p.assignmentId, title: d.title);
+      }
+      return null;
+    }
+
+    final target = selection.target;
     final hits = list.details
-        .where((d) => matches([d.title, d.subtitle]))
+        .where(
+          (d) => target == null
+              ? matches([d.title, d.subtitle])
+              : identity(d) == target,
+        )
         .toList();
+    if (target != null && hits.length != 1) {
+      unavailable('原作业已变动，请重新查询。');
+      return;
+    }
     if (hits.isEmpty) return;
-    if (hits.length != 1 || selection.filter.trim().isEmpty) {
+    if (hits.length != 1 ||
+        (target == null && selection.filter.trim().isEmpty)) {
       choose = true;
-      note = '请在本机筛选中输入课程名与作业标题，唯一匹配后读取详情。';
+      note = '可按序号或课程名继续询问作业详情。';
       for (final d in hits) {
+        final identityKey = identity(d);
+        if (identityKey != null) {
+          selection.links[rows.length] = RecordScope(kind, target: identityKey);
+        }
         add(d.title, d.subtitle ?? '未标明课程');
       }
       return;
@@ -74,6 +99,8 @@ extension _Assignments on _Read {
           data.statusText,
           if (data.dueTime != null) '截止 ${data.dueTime}',
           if (data.score != null) '分值 ${data.score}',
+          if (data.attachment?.fileName case final name?) '附件 $name',
+          if (data.submittedFile?.fileName case final name?) '已交 $name',
           if (data.submittedAt != null) '提交于 ${data.submittedAt}',
         ]),
         source: data.courseName,

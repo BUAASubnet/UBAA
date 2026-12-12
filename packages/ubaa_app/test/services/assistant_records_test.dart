@@ -54,15 +54,9 @@ void main() {
         valid: () async => current,
         deliver: cards.add,
       );
-  test('明确查询功能标题时只有对应业务可执行', () {
+  test('本机预选均映射到同名类型，不依赖页面标题判断用户意图', () {
     for (final topic in AiReadTopic.values) {
-      expect(
-        AiReadTopic.values.where(
-          (choice) => allowsRecordRead('查一下${topic.label}', choice),
-        ),
-        [topic],
-        reason: topic.label,
-      );
+      expect(RecordScope.selected(AiRecordSelection(topic)).topic, topic);
     }
   });
   test('本轮只问借书，模型不能改查其他业务或通过结果判断是否有记录', () async {
@@ -80,7 +74,7 @@ void main() {
     expect(client.financeReads, 0);
     expect(cards, isEmpty);
   });
-  test('讨论、引用、否定、意图不清或多项请求不授权财务探查，明确查询仍可自动执行', () async {
+  test('缺少隔离核验的原文证据不能读取财务，明确查询可执行', () async {
     const query = BridgeRecordQuery(topic: BridgeRecordTopic.finance);
     for (final prompt in [
       '我还借了哪些书',
@@ -105,7 +99,16 @@ void main() {
       fromCache: true,
       savedForOffline: true,
     );
-    expect(await automatic('帮我查一下本月的财务收入', query), BridgeRecordState.stale);
+    expect(
+      await automatic(
+        '帮我查一下本月的财务收入',
+        const BridgeRecordQuery(
+          topic: BridgeRecordTopic.finance,
+          evidence: BridgeRecordSpan(start: 0, end: 12),
+        ),
+      ),
+      BridgeRecordState.stale,
+    );
     expect(client.financeReads, 1);
     expect(visible(), contains('助学金'));
   });
@@ -114,7 +117,10 @@ void main() {
     expect(
       await automatic(
         '查一下这个学期的学分',
-        const BridgeRecordQuery(topic: BridgeRecordTopic.grades),
+        const BridgeRecordQuery(
+          topic: BridgeRecordTopic.grades,
+          evidence: BridgeRecordSpan(start: 0, end: 10),
+        ),
       ),
       BridgeRecordState.shown,
     );
@@ -125,6 +131,7 @@ void main() {
         '查代数成绩',
         const BridgeRecordQuery(
           topic: BridgeRecordTopic.grades,
+          evidence: BridgeRecordSpan(start: 0, end: 5),
           filter: BridgeRecordSpan(start: 1, end: 3),
         ),
       ),
@@ -264,7 +271,10 @@ void main() {
     expect(
       await automatic(
         '推荐几门还能选的博雅课',
-        const BridgeRecordQuery(topic: BridgeRecordTopic.boya),
+        const BridgeRecordQuery(
+          topic: BridgeRecordTopic.boya,
+          evidence: BridgeRecordSpan(start: 0, end: 10),
+        ),
       ),
       BridgeRecordState.shown,
     );
@@ -673,6 +683,49 @@ void main() {
     expect(visible(), contains('通知标题'));
     expect(visible(), isNot(contains('不展示')));
   });
+  test('体测年度只从学校返回的可用列表解析，单项查询不展示其余结果', () async {
+    const query = BridgeRecordQuery(
+      topic: BridgeRecordTopic.health,
+      evidence: BridgeRecordSpan(start: 0, end: 8),
+      term: BridgeRecordSpan(start: 0, end: 4),
+      filter: BridgeRecordSpan(start: 6, end: 8),
+    );
+    expect(await automatic('2025体测跳远', query), BridgeRecordState.shown);
+    expect(client.yearRequest, '学校年份');
+    expect(cards.single.rows.single.title, '跳远');
+    cards.clear();
+    client.yearRequest = null;
+    expect(
+      await automatic('2024体测跳远', query),
+      BridgeRecordState.needsSelection,
+    );
+    expect(client.yearRequest, isNull);
+    expect(cards.single.rows, isEmpty);
+  });
+  test('上轮公告沿用本机入口，只在本人明确继续查看时读取正文', () async {
+    final memory = RecordWindow();
+    Future<BridgeRecordState> ask(BridgeRecordTopic topic, String prompt) =>
+        records.request(
+          BridgeRecordQuery(
+            topic: topic,
+            evidence: BridgeRecordSpan(start: 0, end: prompt.runes.length),
+          ),
+          selected: null,
+          prompt: prompt,
+          owner: 'fixture',
+          valid: () async => true,
+          deliver: cards.add,
+          turn: memory.begin('同一会话'),
+        );
+    await ask(BridgeRecordTopic.notices, '有哪些公告');
+    expect(client.ihome.noticeId, isNull);
+    expect(
+      await ask(BridgeRecordTopic.previousDetail, '上面那一条讲什么'),
+      BridgeRecordState.shown,
+    );
+    expect(client.ihome.noticeId, 2);
+    expect(cards.last.rows.single.timing, contains('正文仅本机'));
+  });
 }
 
 class _Client extends FakeBridgeSessionClient {
@@ -685,21 +738,37 @@ class _Client extends FakeBridgeSessionClient {
     throw StateError('不展示');
   }
 
+  String? yearRequest;
   @override
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) async =>
-      const HealthCloudPage(
-        years: [],
-        selectedYear: '2026',
-        report: HealthCloudReport(
-          heightCm: 180,
-          events: [HealthCloudEvent('跳远', score: 75)],
-        ),
-        route: ConnectionMode.direct,
-      );
+  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) async {
+    yearRequest = year;
+    return HealthCloudPage(
+      years: const [HealthCloudYear(2025, '学校年份')],
+      selectedYear: year ?? '2026',
+      report: const HealthCloudReport(
+        heightCm: 180,
+        events: [
+          HealthCloudEvent('跳远', score: 75),
+          HealthCloudEvent('长跑', score: 80),
+        ],
+      ),
+      route: ConnectionMode.direct,
+    );
+  }
 }
 
 class _Ihome implements IhomeService {
   IhomeQuery? last;
+  int? noticeId;
+  @override
+  Future<IhomeResult<IhomeNotice>> notice(int id) async {
+    noticeId = id;
+    return IhomeResult(
+      IhomeNotice(id: id, title: '通知标题', content: '正文仅本机', date: '周三'),
+      ConnectionMode.direct,
+    );
+  }
+
   @override
   Future<IhomeResult<IhomePage>> page(IhomeQuery query) async {
     last = query;

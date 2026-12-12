@@ -171,8 +171,8 @@ class _AiMemoryEditorState extends State<AiMemoryEditor> {
     ),
     SwitchListTile.adaptive(
       contentPadding: EdgeInsets.zero,
-      title: const Text('在个人记忆页提醒我'),
-      subtitle: const Text('仅在打开该页时提醒，不发系统通知。暂停时不提醒，完成后关闭。'),
+      title: const Text('持续跟进这个目标'),
+      subtitle: const Text('在个人记忆页显示。可在首页「目标跟进」开启本机定时提醒。暂停或完成后不提醒。'),
       value: _follow && _status != AiGoalStatus.completed,
       onChanged: _saving || _status == AiGoalStatus.completed
           ? null

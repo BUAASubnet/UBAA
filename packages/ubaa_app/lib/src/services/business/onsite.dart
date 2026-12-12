@@ -14,6 +14,7 @@ extension on BusinessJob {
         .toList();
     if (eligible.isEmpty) return '暂无允许打卡的项目，未提交。';
     if (!await current()) return businessCancelled;
+    onPhase?.call(AiPhase.interaction);
     final input = await form(eligible);
     if (input == null || !await current()) return businessCancelled;
     final selected = eligible.where(
@@ -39,7 +40,7 @@ extension on BusinessJob {
     if (same.length != 1 || fresh.resolvedRoute != data.resolvedRoute)
       return businessChanged;
     return commit(
-      () => receipt(writes.ygdkSubmit(input)),
+      () => submit(() => writes.ygdkSubmit(input)),
       verify: () =>
           records(YgdkRecordsKey(classifyId: input.action.classifyId)),
     );
@@ -66,7 +67,7 @@ extension on BusinessJob {
       _signinLabel,
     );
     final course = target.presentation! as SigninPresentation;
-    if (!fullAccess && !await ui.confirm('扫码签到', _signinLabel(target)))
+    if (!fullAccess && !await confirm('扫码签到', _signinLabel(target)))
       return businessCancelled;
     if (!await current()) return businessCancelled;
     Future<bool> recheck() async {
@@ -87,6 +88,7 @@ extension on BusinessJob {
     }
 
     return commit(() async {
+      onPhase?.call(AiPhase.interaction);
       final result = await scan(course.actionTarget!.trim(), recheck);
       return result == null ? '已取消或课程状态变化，未提交。' : receipt(Future.value(result));
     });

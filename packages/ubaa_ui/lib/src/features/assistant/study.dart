@@ -25,22 +25,27 @@ extension StudySummary on AiMemory {
   }
 }
 
-/// 只使用用户打开管理页时已解密的快照。提醒不注册定时任务。
-Widget? goalReminder(List<AiMemory> items, ValueChanged<AiMemory>? edit) {
+List<AiMemory> activeGoals(List<AiMemory> items) {
   final goals = [
     for (final item in items)
       if (item.kind == AiMemoryKind.goal &&
           item.study?.followUp == true &&
+          (item.study?.progress ?? 0) < 100 &&
           item.study?.status == AiGoalStatus.active)
         item,
   ];
-  if (goals.isEmpty) return null;
   goals.sort((a, b) {
     final x = a.study!.dueDate;
     final y = b.study!.dueDate;
     if (x == null) return y == null ? 0 : 1;
     return y == null ? -1 : x.compareTo(y);
   });
+  return goals;
+}
+
+Widget? goalReminder(List<AiMemory> items, ValueChanged<AiMemory>? edit) {
+  final goals = activeGoals(items);
+  if (goals.isEmpty) return null;
   final today = homeDateKey(uiCampusNow());
   String when(AiMemory item) {
     final date = item.study!.dueDate;

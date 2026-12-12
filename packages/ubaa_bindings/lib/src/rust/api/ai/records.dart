@@ -13,17 +13,38 @@ class BridgeRecordQuery {
   final int? page;
   final BridgeRecordSpan? filter;
   final BridgeRecordSpan? term;
+  final BridgeRecordSpan? evidence;
+  final BridgeRecordSpan? extra;
+  final BridgeRecordSpan? day;
+  final BridgeRecordSpan? period;
+  final int? row;
+  final int? card;
 
   const BridgeRecordQuery({
     required this.topic,
     this.page,
     this.filter,
     this.term,
+    this.evidence,
+    this.extra,
+    this.day,
+    this.period,
+    this.row,
+    this.card,
   });
 
   @override
   int get hashCode =>
-      topic.hashCode ^ page.hashCode ^ filter.hashCode ^ term.hashCode;
+      topic.hashCode ^
+      page.hashCode ^
+      filter.hashCode ^
+      term.hashCode ^
+      evidence.hashCode ^
+      extra.hashCode ^
+      day.hashCode ^
+      period.hashCode ^
+      row.hashCode ^
+      card.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -33,7 +54,13 @@ class BridgeRecordQuery {
           topic == other.topic &&
           page == other.page &&
           filter == other.filter &&
-          term == other.term;
+          term == other.term &&
+          evidence == other.evidence &&
+          extra == other.extra &&
+          day == other.day &&
+          period == other.period &&
+          row == other.row &&
+          card == other.card;
 }
 
 class BridgeRecordSpan {
@@ -88,4 +115,31 @@ enum BridgeRecordTopic {
   ihomePublic,
   notices,
   exercise,
+  previous,
+  boyaFit,
+  libraries,
+  venues,
+  hangzhouVenues,
+  courseFiles,
+  classroom,
+  drive,
+  driveTrash,
+  driveShares,
+  printDocuments,
+  printScans,
+  printStations,
+  printHistory,
+  copyHistory,
+  scanHistory,
+  evaluation,
+  signin,
+  networkBalance,
+  traffic,
+  dueSoon,
+  overdue,
+  previousDetail,
+  loanCount,
+  cloudSpace,
+  exerciseProgress,
+  driveRoots,
 }

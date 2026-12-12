@@ -29,8 +29,60 @@ pub enum BridgeAiFailure {
     History,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeAiActivity {
+    Campus,
+    Classrooms,
+    Study,
+    Records,
+    Memory,
+}
+impl From<ubaa_ai::Activity> for BridgeAiActivity {
+    fn from(value: ubaa_ai::Activity) -> Self {
+        match value {
+            ubaa_ai::Activity::Campus => Self::Campus,
+            ubaa_ai::Activity::Classrooms => Self::Classrooms,
+            ubaa_ai::Activity::Study => Self::Study,
+            ubaa_ai::Activity::Records => Self::Records,
+            ubaa_ai::Activity::Memory => Self::Memory,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeAiPhase {
+    Started,
+    Completed,
+    Failed,
+    Saved,
+    Forgotten,
+    Recalled,
+    Skipped,
+}
+impl From<ubaa_ai::Phase> for BridgeAiPhase {
+    fn from(value: ubaa_ai::Phase) -> Self {
+        match value {
+            ubaa_ai::Phase::Started => Self::Started,
+            ubaa_ai::Phase::Completed => Self::Completed,
+            ubaa_ai::Phase::Failed => Self::Failed,
+            ubaa_ai::Phase::Saved => Self::Saved,
+            ubaa_ai::Phase::Forgotten => Self::Forgotten,
+            ubaa_ai::Phase::Recalled => Self::Recalled,
+            ubaa_ai::Phase::Skipped => Self::Skipped,
+        }
+    }
+}
+
+/// 不发送模型生成的名称、参数、调用标识或结果正文。
+#[derive(Debug)]
+pub struct BridgeAiEvent {
+    pub activity: BridgeAiActivity,
+    pub phase: BridgeAiPhase,
+}
+
 #[derive(Debug)]
 pub struct BridgeAiChunk {
+    pub event: Option<BridgeAiEvent>,
     pub text: String,
     pub failure: Option<BridgeAiFailure>,
     pub card: Option<cards::BridgeAiCard>,
@@ -162,6 +214,7 @@ impl BridgeAiTurn {
             Ok(actions) => actions.map(|gate| base.with_actions(gate)),
             Err(error) => {
                 let _ = sink.add(BridgeAiChunk {
+                    event: None,
                     text: String::new(),
                     failure: Some(error.failure),
                     card: None,
@@ -169,9 +222,29 @@ impl BridgeAiTurn {
                 return;
             }
         };
-        let assistant = actions.as_ref().unwrap_or(base);
+        let events = sink.clone();
+        let cancelled = self.cancelled.clone();
+        let observed = actions
+            .as_ref()
+            .unwrap_or(base)
+            .with_events(move |activity, phase| {
+                !*cancelled.borrow()
+                    && events
+                        .add(BridgeAiChunk {
+                            event: Some(BridgeAiEvent {
+                                activity: activity.into(),
+                                phase: phase.into(),
+                            }),
+                            text: String::new(),
+                            failure: None,
+                            card: None,
+                        })
+                        .is_ok()
+            });
+        let assistant = &observed;
         let receive = |text: &str| {
             sink.add(BridgeAiChunk {
+                event: None,
                 text: text.to_owned(),
                 failure: None,
                 card: None,
@@ -201,12 +274,14 @@ impl BridgeAiTurn {
             .await;
         if let Err(error) = result {
             let _ = sink.add(BridgeAiChunk {
+                event: None,
                 text: String::new(),
                 failure: Some(error.failure),
                 card: None,
             });
         } else if let Some(card) = self.delegated_card() {
             let _ = sink.add(BridgeAiChunk {
+                event: None,
                 text: String::new(),
                 failure: None,
                 card: Some(card),

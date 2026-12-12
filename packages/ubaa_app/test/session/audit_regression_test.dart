@@ -426,12 +426,14 @@ void main() {
     ).create(recursive: true);
     final b = await login('fixture-b');
     var loggedOut = false;
-    await lifecycle.logoutAccount(
+    Future<void> logout(bool clearAccount) => lifecycle.logoutAccount(
       account: a.account,
       snapshot: a.binding!.snapshot,
-      clearAccount: true,
+      clearAccount: clearAccount,
       logout: (_) async => loggedOut = true,
     );
+    await logout(false);
+    await expectLater(logout(true), throwsA(isA<LocalAccountConflict>()));
     expect(loggedOut, isFalse);
     expect((await vault.read())?.username, b.account.username);
     expect(await store.validate(b.binding!.snapshot), isTrue);

@@ -1,6 +1,8 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeAiBusiness;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import 'job.dart';
+
 /// 只把明确列出的文件操作交给宿主，不接受字符串命令或模型提供的参数。
 const _files = {
   BridgeAiBusiness.courseDownload: AiFileKind.courseDownload,
@@ -30,14 +32,12 @@ const _files = {
   BridgeAiBusiness.scanDelete: AiFileKind.scanDelete,
 };
 
-Future<String> handoffFile(
-  BridgeAiBusiness operation,
-  AiBusinessInteraction ui,
-  Future<bool> Function() current,
-  AiBusinessCriteria criteria,
-) async {
+Future<String> handoffFile(BridgeAiBusiness operation, BusinessJob job) async {
   final kind = _files[operation];
-  final handoff = ui.files;
+  final handoff = job.ui.files;
   if (kind == null || handoff == null) return '当前设备不支持这项办理，未执行。';
-  return handoff(kind, current, criteria: criteria);
+  job.onPhase?.call(AiPhase.interaction);
+  final result = await handoff(kind, job.current, criteria: job.criteria);
+  job.outcome = AiPhase.handoff;
+  return result;
 }

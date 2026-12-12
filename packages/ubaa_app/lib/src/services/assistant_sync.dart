@@ -126,6 +126,7 @@ final class _AccountSync implements AiSyncService {
       client: _client,
       clearConfirmed: clearConfirmed,
     );
+    owner.memories.notifyChanged();
     if (result.reconciled) return '已核实上次操作，本次未执行新的同步或清除。';
     if (clearConfirmed) return '已清除本机对话和记忆，${result.recycled} 份旧快照已移入云盘回收站。';
     final conflict = result.conflicts > 0

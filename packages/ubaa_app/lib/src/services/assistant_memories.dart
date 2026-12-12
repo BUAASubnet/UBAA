@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -23,8 +24,21 @@ Future<BridgeAiMemories> openAccountMemories({
   }
 }
 
-final class AccountMemories implements AiMemoryService {
-  const AccountMemories(this._withMemories);
+final class AccountMemories implements AiMemoryService, AiMemoryEvents {
+  AccountMemories(this._withMemories);
+  final _events = StreamController<void>.broadcast();
+  @override
+  Stream<void> get changes => _events.stream;
+  void notifyChanged() {
+    if (!_events.isClosed) _events.add(null);
+  }
+
+  void dispose() => unawaited(_events.close());
+
+  Future<void> _write(Future<void> Function(BridgeAiMemories) action) async {
+    await _withMemories(action);
+    notifyChanged();
+  }
 
   // 每次借用句柄都由账号服务核对代次、取钥和释放，不能缓存已打开的记忆。
   final Future<T> Function<T>(Future<T> Function(BridgeAiMemories) action)
@@ -54,7 +68,7 @@ final class AccountMemories implements AiMemoryService {
 
   @override
   Future<void> setEnabled(bool enabled) =>
-      _withMemories((handle) => handle.setEnabled(enabled: enabled));
+      _write((handle) => handle.setEnabled(enabled: enabled));
 
   @override
   Future<void> save({
@@ -63,7 +77,7 @@ final class AccountMemories implements AiMemoryService {
     required String topic,
     required String text,
     AiMemoryStudy? study,
-  }) => _withMemories(
+  }) => _write(
     (handle) => handle.save(
       id: id,
       kind: _bridgeKind(kind),
@@ -74,11 +88,10 @@ final class AccountMemories implements AiMemoryService {
   );
 
   @override
-  Future<void> delete(String id) =>
-      _withMemories((handle) => handle.delete(id: id));
+  Future<void> delete(String id) => _write((handle) => handle.delete(id: id));
 
   @override
-  Future<void> clear() => _withMemories((handle) => handle.clear());
+  Future<void> clear() => _write((handle) => handle.clear());
 
   Future<void> bind(
     BridgeAiTurn turn,
@@ -110,8 +123,17 @@ final class AccountMemories implements AiMemoryService {
               text: input.text,
               choices: input.choices,
             );
+            tools.onEvent?.call(
+              AiActivity.memory,
+              input.action == BridgeAiMemoryAction.confirm
+                  ? AiPhase.suggestion
+                  : AiPhase.interaction,
+            );
             final result = await decide(request);
-            return await valid() && current() ? result : -1;
+            if (!await valid() || !current()) return -1;
+            if (result < 0)
+              tools.onEvent?.call(AiActivity.memory, AiPhase.declined);
+            return result;
           } on Object {
             return -1;
           }

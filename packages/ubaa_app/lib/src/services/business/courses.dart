@@ -28,8 +28,10 @@ extension on BusinessJob {
               loan.dueDate,
               '还可续借${loan.canRenewTimes}次',
             ]),
-            (_, _) => receipt(
-              writes.libraryLoanRenew(LibraryLoanRenewRequest.fromLoan(loan)),
+            (_, _) => submit(
+              () => writes.libraryLoanRenew(
+                LibraryLoanRenewRequest.fromLoan(loan),
+              ),
             ),
             verify: () async {
               final rows = await client.fetchDynamicSlot(
@@ -73,7 +75,7 @@ extension on BusinessJob {
     return BusinessChoice(
       key,
       title,
-      (_, _) => receipt(writes.bykcSelectCourse(action)),
+      (_, _) => submit(() => writes.bykcSelectCourse(action)),
       course: allowChoice && time != null
           ? (start: time.start, page: page, id: course.id)
           : null,
@@ -143,7 +145,7 @@ extension on BusinessJob {
             BusinessChoice(
               key,
               title,
-              (_, _) => receipt(writes.bykcDeselectCourse(a)),
+              (_, _) => submit(() => writes.bykcDeselectCourse(a)),
               verify: () => _courseStatus(id),
             ),
           );
@@ -157,8 +159,8 @@ extension on BusinessJob {
             BusinessChoice(
               key,
               title,
-              (pos, _) => receipt(
-                writes.bykcSignCourse(a, lat: pos?.lat, lng: pos?.lng),
+              (pos, _) => submit(
+                () => writes.bykcSignCourse(a, lat: pos?.lat, lng: pos?.lng),
               ),
               locate: a.requiresCoordinates,
               verify: () => _courseStatus(id),

@@ -12,6 +12,11 @@ import 'package:ubaa_ui/src/features/exam/timeline.dart';
 import 'package:ubaa_ui/src/features/schedule/content.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
+import 'package:ubaa_ui/src/features/course_hub/course_page.dart';
+import 'package:ubaa_ui/src/features/cgyy/detail_list.dart';
+import 'package:ubaa_ui/src/common/detail_paging.dart';
+import 'package:ubaa_ui/src/write/cgyy/draft.dart';
+import '../../app/course_hub/course_hub_pages_test.dart' show course;
 import '../../agenda/flow_test.dart' show opened;
 import '../../agenda/support.dart' show MemoryAgenda;
 import '../../agenda/view/interactions_test.dart' show addItem;
@@ -98,31 +103,44 @@ Future<void> _inspect(
   expect(service.created, 0);
 }
 
-Widget _home(int hours) {
+Widget _home(int hours, {bool withCourse = false, bool cleared = false}) {
   final now = DateTime(2026, 11, 5, 9);
   final due = now.add(Duration(hours: hours));
   return HomeView(
     state: HomeState(
-      now: now,
+      now: DateTime.utc(2026, 11, 5, 1),
       sources: const {},
       projected: true,
       todos: [
-        HomeTodo(
-          id: 'id',
-          feature: FeatureId.spoc,
-          title: '私密标题',
-          subtitle: '私密课程',
-          statusLabel: '待完成',
-          timeLabel: '截止时间',
-          sortTime: due,
-          deadline: due,
-        ),
+        if (!cleared)
+          HomeTodo(
+            id: 'id',
+            feature: FeatureId.spoc,
+            title: '私密标题',
+            subtitle: '私密课程',
+            statusLabel: '待完成',
+            timeLabel: '截止时间',
+            sortTime: due,
+            deadline: due,
+          ),
       ],
       schedule: HomeScheduleState(
         date: '2026-11-05',
         snapshot: FeatureSnapshot(
           feature: FeatureId.schedule,
-          status: FeatureLoadStatus.empty,
+          status: withCourse
+              ? FeatureLoadStatus.success
+              : FeatureLoadStatus.empty,
+          details: [
+            if (withCourse)
+              FeatureDetail(
+                title: '离散数学',
+                presentation: const TodayCoursePresentation(
+                  time: '13:30-15:05',
+                  place: '私密教室',
+                ),
+              ),
+          ],
         ),
       ),
     ),
@@ -153,6 +171,145 @@ Widget _rooms(int campus) => ClassroomContent(
 );
 
 void main() {
+  testWidgets('首页根据当前课表和任务变化建议预习，课堂地点不进草稿', (tester) async {
+    final service = _Service();
+    await _show(tester, service, _home(2, withCourse: true));
+    await _inspect(tester, service, [
+      '离散数学',
+      '13:30',
+      '1 项',
+    ], button: find.textContaining('13:30 上课前'));
+  });
+  testWidgets('新待办不重复，忽略和完成后撤下建议', (tester) async {
+    final service = _Service();
+    await _show(tester, service, _home(24, cleared: true));
+    await _show(tester, service, _home(24));
+    expect(find.textContaining('新增待办，'), findsOneWidget);
+    await tester.tap(find.byTooltip('忽略这条建议'));
+    await tester.pumpAndSettle();
+    await _show(tester, service, _home(24));
+    expect(find.textContaining('新增待办'), findsNothing);
+    await _show(tester, service, _home(25));
+    expect(find.textContaining('截止推迟'), findsOneWidget);
+    await _show(tester, service, _home(25, cleared: true));
+    expect(find.textContaining('截止推迟'), findsNothing);
+  });
+  testWidgets('首页依据同一待办变更调整计划，日常重建不重复提示', (tester) async {
+    final service = _Service();
+    await _show(tester, service, _home(120));
+    expect(find.textContaining('截止提前'), findsNothing);
+    await _show(tester, service, _home(72));
+    await _show(tester, service, _home(72));
+    await _inspect(tester, service, [
+      '11-10',
+      '11-08',
+      '09:00',
+    ], button: find.textContaining('截止提前'));
+  });
+  testWidgets('切换账号不比较两位用户的同编号待办', (tester) async {
+    await _show(tester, _Service(), _home(72));
+    await _show(tester, _Service(), _home(24));
+    expect(find.textContaining('截止提前'), findsNothing);
+  });
+  testWidgets('课程问题只带课程和待交数，不带教师地点或其他课程', (tester) async {
+    final service = _Service();
+    await _show(
+      tester,
+      service,
+      CourseHubCoursePage(
+        snapshot: CourseHubSnapshot(
+          courses: [
+            CourseHubCourse(
+              key: '高等数学',
+              name: '高等数学',
+              courseCode: null,
+              credit: null,
+              teachers: const ['私密教师'],
+              slots: const [],
+              nextClass: (
+                start: DateTime.utc(2099, 1, 1, 23, 30),
+                end: null,
+                place: '私密教室',
+                beginSection: 1,
+                endSection: 2,
+              ),
+              spocCourses: const [],
+              judgeLinks: const [],
+              assignments: const [],
+              exams: const [],
+              grades: const [],
+            ),
+            course('私密其他课'),
+          ],
+        ),
+        courseKey: '高等数学',
+        onOpenAssignment: (_) {},
+        onOpenFeature: (_) {},
+      ),
+    );
+    await _inspect(tester, service, ['高等数学', '0 项', '2099-01-02 07:30']);
+  });
+  for (final embedded in [false, true]) {
+    testWidgets('预约只带日期和时段，不引入地点和预约主题（日期在详情中：$embedded）', (tester) async {
+      final service = _Service();
+      final draft = CgyyFormDraft();
+      addTearDown(draft.dispose);
+      await _show(
+        tester,
+        service,
+        CgyyDetailList(
+          details: [
+            FeatureDetail(
+              title: '私密预约',
+              presentation: CgyyOrderPresentation(
+                id: 123,
+                statusText: '已预约',
+                theme: '私密主题',
+                reservationDate: embedded ? null : '2099-04-01',
+                reservationDateDetail: embedded
+                    ? '2099-04-01 09:00–10:00'
+                    : '私密教室 09:00-10:00',
+              ),
+            ),
+          ],
+          paging: const FeatureDetailPaging(),
+          filter: '',
+          formContext: CgyyFormContext(draft: draft),
+          writesEnabled: false,
+          query: embedded
+              ? FeatureQuery()
+              : FeatureQuery(view: FeatureQueryView.cgyyOrderDetail),
+        ),
+      );
+      await _inspect(tester, service, ['2099-04-01', '09:00', '10:00']);
+    });
+  }
+  testWidgets('从具体日程打开问题，保留时段和冲突数，排除标题', (tester) async {
+    final backend = MemoryAgenda();
+    final agenda = await opened(backend);
+    await addItem(agenda, '私密事项', AgendaKind.event);
+    final service = _Service();
+    await _show(
+      tester,
+      service,
+      AgendaView(
+        service: agenda,
+        scopeKey: 1,
+        route: ConnectionMode.direct,
+        term: 'synthetic',
+        display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
+        onOpenSchool: (_) {},
+      ),
+    );
+    await tester.tap(find.text('私密事项').first);
+    await tester.pumpAndSettle();
+    await _inspect(tester, service, [
+      '11-05',
+      '09:00',
+      '10:00',
+      '冲突',
+    ], button: find.text('问助手如何安排这项日程'));
+  });
   testWidgets('首页只提示预览中的近期截止项，修改后手动发送，不附带校园权限', (tester) async {
     final service = _Service();
     await _show(tester, service, _home(120));

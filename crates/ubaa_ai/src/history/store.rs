@@ -1,7 +1,5 @@
-//! 普通 SQLite 只存可见问答与调用次数，不保存 Rig 内部记录或工具载荷。
+//! 账号历史和可重建的近期上下文只接收可见问答，不接收工具载荷。
 use super::{AiError, VisibleMessage};
-use crate::CONTEXT_TURNS;
-use rig_core::message::Message;
 use rusqlite::{Connection, OpenFlags};
 use std::{
     fs, io,
@@ -85,6 +83,7 @@ pub(super) fn open(path: &Path, alias: &str) -> Result<Connection, AiError> {
         conn.prepare("SELECT id,title,updated,service,revision FROM conversations")?;
         conn.prepare("SELECT seq,conversation,prompt,answer,model_calls FROM turns")?;
     }
+    super::session::init(&conn)?;
     Ok(conn)
 }
 
@@ -96,25 +95,6 @@ pub(super) fn messages(conn: &Connection, id: &str) -> Result<Vec<VisibleMessage
     while let Some(row) = rows.next()? {
         result.push(VisibleMessage::User(row.get(0)?));
         result.push(VisibleMessage::Assistant(row.get(1)?));
-    }
-    if result.is_empty() {
-        return Err(AiError::History);
-    }
-    Ok(result)
-}
-
-// 索引按对话和序号排列，先倒序取完整轮次，再把这几轮恢复成发送顺序。
-pub(super) fn recent(conn: &Connection, id: &str) -> Result<Vec<Message>, AiError> {
-    let mut stmt = conn.prepare(
-        "SELECT prompt,answer FROM (
-            SELECT seq,prompt,answer FROM turns WHERE conversation=?1 ORDER BY seq DESC LIMIT ?2
-         ) ORDER BY seq",
-    )?;
-    let mut rows = stmt.query((id, CONTEXT_TURNS))?;
-    let mut result = Vec::new();
-    while let Some(row) = rows.next()? {
-        result.push(Message::user(row.get::<_, String>(0)?));
-        result.push(Message::assistant(row.get::<_, String>(1)?));
     }
     if result.is_empty() {
         return Err(AiError::History);

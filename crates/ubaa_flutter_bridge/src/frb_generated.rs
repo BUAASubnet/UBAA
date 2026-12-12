@@ -18618,6 +18618,21 @@ impl SseDecode for crate::api::ai::actions::BridgeAiActionMode {
     }
 }
 
+impl SseDecode for crate::api::ai::BridgeAiActivity {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::BridgeAiActivity::Campus,
+            1 => crate::api::ai::BridgeAiActivity::Classrooms,
+            2 => crate::api::ai::BridgeAiActivity::Study,
+            3 => crate::api::ai::BridgeAiActivity::Records,
+            4 => crate::api::ai::BridgeAiActivity::Memory,
+            _ => unreachable!("Invalid variant for BridgeAiActivity: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::ai::actions::BridgeAiAgendaAction {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -18910,10 +18925,12 @@ impl SseDecode for crate::api::ai::cards::BridgeAiCardRow {
 impl SseDecode for crate::api::ai::BridgeAiChunk {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_event = <Option<crate::api::ai::BridgeAiEvent>>::sse_decode(deserializer);
         let mut var_text = <String>::sse_decode(deserializer);
         let mut var_failure = <Option<crate::api::ai::BridgeAiFailure>>::sse_decode(deserializer);
         let mut var_card = <Option<crate::api::ai::cards::BridgeAiCard>>::sse_decode(deserializer);
         return crate::api::ai::BridgeAiChunk {
+            event: var_event,
             text: var_text,
             failure: var_failure,
             card: var_card,
@@ -18941,6 +18958,18 @@ impl SseDecode for crate::api::ai::BridgeAiError {
         let mut var_failure = <crate::api::ai::BridgeAiFailure>::sse_decode(deserializer);
         return crate::api::ai::BridgeAiError {
             failure: var_failure,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::BridgeAiEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_activity = <crate::api::ai::BridgeAiActivity>::sse_decode(deserializer);
+        let mut var_phase = <crate::api::ai::BridgeAiPhase>::sse_decode(deserializer);
+        return crate::api::ai::BridgeAiEvent {
+            activity: var_activity,
+            phase: var_phase,
         };
     }
 }
@@ -19111,6 +19140,23 @@ impl SseDecode for crate::api::ai::actions::BridgeAiNext {
             question: var_question,
             request_campus: var_requestCampus,
             choose_campus: var_chooseCampus,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::BridgeAiPhase {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::BridgeAiPhase::Started,
+            1 => crate::api::ai::BridgeAiPhase::Completed,
+            2 => crate::api::ai::BridgeAiPhase::Failed,
+            3 => crate::api::ai::BridgeAiPhase::Saved,
+            4 => crate::api::ai::BridgeAiPhase::Forgotten,
+            5 => crate::api::ai::BridgeAiPhase::Recalled,
+            6 => crate::api::ai::BridgeAiPhase::Skipped,
+            _ => unreachable!("Invalid variant for BridgeAiPhase: {}", inner),
         };
     }
 }
@@ -23826,11 +23872,27 @@ impl SseDecode for crate::api::ai::records::BridgeRecordQuery {
             <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_decode(deserializer);
         let mut var_term =
             <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_decode(deserializer);
+        let mut var_evidence =
+            <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_decode(deserializer);
+        let mut var_extra =
+            <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_decode(deserializer);
+        let mut var_day =
+            <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_decode(deserializer);
+        let mut var_period =
+            <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_decode(deserializer);
+        let mut var_row = <Option<u16>>::sse_decode(deserializer);
+        let mut var_card = <Option<u16>>::sse_decode(deserializer);
         return crate::api::ai::records::BridgeRecordQuery {
             topic: var_topic,
             page: var_page,
             filter: var_filter,
             term: var_term,
+            evidence: var_evidence,
+            extra: var_extra,
+            day: var_day,
+            period: var_period,
+            row: var_row,
+            card: var_card,
         };
     }
 }
@@ -23891,6 +23953,33 @@ impl SseDecode for crate::api::ai::records::BridgeRecordTopic {
             19 => crate::api::ai::records::BridgeRecordTopic::IhomePublic,
             20 => crate::api::ai::records::BridgeRecordTopic::Notices,
             21 => crate::api::ai::records::BridgeRecordTopic::Exercise,
+            22 => crate::api::ai::records::BridgeRecordTopic::Previous,
+            23 => crate::api::ai::records::BridgeRecordTopic::BoyaFit,
+            24 => crate::api::ai::records::BridgeRecordTopic::Libraries,
+            25 => crate::api::ai::records::BridgeRecordTopic::Venues,
+            26 => crate::api::ai::records::BridgeRecordTopic::HangzhouVenues,
+            27 => crate::api::ai::records::BridgeRecordTopic::CourseFiles,
+            28 => crate::api::ai::records::BridgeRecordTopic::Classroom,
+            29 => crate::api::ai::records::BridgeRecordTopic::Drive,
+            30 => crate::api::ai::records::BridgeRecordTopic::DriveTrash,
+            31 => crate::api::ai::records::BridgeRecordTopic::DriveShares,
+            32 => crate::api::ai::records::BridgeRecordTopic::PrintDocuments,
+            33 => crate::api::ai::records::BridgeRecordTopic::PrintScans,
+            34 => crate::api::ai::records::BridgeRecordTopic::PrintStations,
+            35 => crate::api::ai::records::BridgeRecordTopic::PrintHistory,
+            36 => crate::api::ai::records::BridgeRecordTopic::CopyHistory,
+            37 => crate::api::ai::records::BridgeRecordTopic::ScanHistory,
+            38 => crate::api::ai::records::BridgeRecordTopic::Evaluation,
+            39 => crate::api::ai::records::BridgeRecordTopic::Signin,
+            40 => crate::api::ai::records::BridgeRecordTopic::NetworkBalance,
+            41 => crate::api::ai::records::BridgeRecordTopic::Traffic,
+            42 => crate::api::ai::records::BridgeRecordTopic::DueSoon,
+            43 => crate::api::ai::records::BridgeRecordTopic::Overdue,
+            44 => crate::api::ai::records::BridgeRecordTopic::PreviousDetail,
+            45 => crate::api::ai::records::BridgeRecordTopic::LoanCount,
+            46 => crate::api::ai::records::BridgeRecordTopic::CloudSpace,
+            47 => crate::api::ai::records::BridgeRecordTopic::ExerciseProgress,
+            48 => crate::api::ai::records::BridgeRecordTopic::DriveRoots,
             _ => unreachable!("Invalid variant for BridgeRecordTopic: {}", inner),
         };
     }
@@ -27106,6 +27195,17 @@ impl SseDecode for Option<crate::api::ai::cards::BridgeAiCard> {
     }
 }
 
+impl SseDecode for Option<crate::api::ai::BridgeAiEvent> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::ai::BridgeAiEvent>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::ai::BridgeAiFailure> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -29806,6 +29906,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::actions::BridgeAiActionMo
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::BridgeAiActivity {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Campus => 0.into_dart(),
+            Self::Classrooms => 1.into_dart(),
+            Self::Study => 2.into_dart(),
+            Self::Records => 3.into_dart(),
+            Self::Memory => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::BridgeAiActivity
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::BridgeAiActivity>
+    for crate::api::ai::BridgeAiActivity
+{
+    fn into_into_dart(self) -> crate::api::ai::BridgeAiActivity {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::ai::actions::BridgeAiAgendaAction {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -30167,6 +30291,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::cards::BridgeAiCardRow>
 impl flutter_rust_bridge::IntoDart for crate::api::ai::BridgeAiChunk {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.event.into_into_dart().into_dart(),
             self.text.into_into_dart().into_dart(),
             self.failure.into_into_dart().into_dart(),
             self.card.into_into_dart().into_dart(),
@@ -30216,6 +30341,24 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::BridgeAiError>
     for crate::api::ai::BridgeAiError
 {
     fn into_into_dart(self) -> crate::api::ai::BridgeAiError {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::BridgeAiEvent {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.activity.into_into_dart().into_dart(),
+            self.phase.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::ai::BridgeAiEvent {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::BridgeAiEvent>
+    for crate::api::ai::BridgeAiEvent
+{
+    fn into_into_dart(self) -> crate::api::ai::BridgeAiEvent {
         self
     }
 }
@@ -30454,6 +30597,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::actions::BridgeAiNext>
     for crate::api::ai::actions::BridgeAiNext
 {
     fn into_into_dart(self) -> crate::api::ai::actions::BridgeAiNext {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::BridgeAiPhase {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Started => 0.into_dart(),
+            Self::Completed => 1.into_dart(),
+            Self::Failed => 2.into_dart(),
+            Self::Saved => 3.into_dart(),
+            Self::Forgotten => 4.into_dart(),
+            Self::Recalled => 5.into_dart(),
+            Self::Skipped => 6.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::ai::BridgeAiPhase {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::BridgeAiPhase>
+    for crate::api::ai::BridgeAiPhase
+{
+    fn into_into_dart(self) -> crate::api::ai::BridgeAiPhase {
         self
     }
 }
@@ -36749,6 +36915,12 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::records::BridgeRecordQuer
             self.page.into_into_dart().into_dart(),
             self.filter.into_into_dart().into_dart(),
             self.term.into_into_dart().into_dart(),
+            self.evidence.into_into_dart().into_dart(),
+            self.extra.into_into_dart().into_dart(),
+            self.day.into_into_dart().into_dart(),
+            self.period.into_into_dart().into_dart(),
+            self.row.into_into_dart().into_dart(),
+            self.card.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -36837,6 +37009,33 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::records::BridgeRecordTopi
             Self::IhomePublic => 19.into_dart(),
             Self::Notices => 20.into_dart(),
             Self::Exercise => 21.into_dart(),
+            Self::Previous => 22.into_dart(),
+            Self::BoyaFit => 23.into_dart(),
+            Self::Libraries => 24.into_dart(),
+            Self::Venues => 25.into_dart(),
+            Self::HangzhouVenues => 26.into_dart(),
+            Self::CourseFiles => 27.into_dart(),
+            Self::Classroom => 28.into_dart(),
+            Self::Drive => 29.into_dart(),
+            Self::DriveTrash => 30.into_dart(),
+            Self::DriveShares => 31.into_dart(),
+            Self::PrintDocuments => 32.into_dart(),
+            Self::PrintScans => 33.into_dart(),
+            Self::PrintStations => 34.into_dart(),
+            Self::PrintHistory => 35.into_dart(),
+            Self::CopyHistory => 36.into_dart(),
+            Self::ScanHistory => 37.into_dart(),
+            Self::Evaluation => 38.into_dart(),
+            Self::Signin => 39.into_dart(),
+            Self::NetworkBalance => 40.into_dart(),
+            Self::Traffic => 41.into_dart(),
+            Self::DueSoon => 42.into_dart(),
+            Self::Overdue => 43.into_dart(),
+            Self::PreviousDetail => 44.into_dart(),
+            Self::LoanCount => 45.into_dart(),
+            Self::CloudSpace => 46.into_dart(),
+            Self::ExerciseProgress => 47.into_dart(),
+            Self::DriveRoots => 48.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -40204,6 +40403,25 @@ impl SseEncode for crate::api::ai::actions::BridgeAiActionMode {
     }
 }
 
+impl SseEncode for crate::api::ai::BridgeAiActivity {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::BridgeAiActivity::Campus => 0,
+                crate::api::ai::BridgeAiActivity::Classrooms => 1,
+                crate::api::ai::BridgeAiActivity::Study => 2,
+                crate::api::ai::BridgeAiActivity::Records => 3,
+                crate::api::ai::BridgeAiActivity::Memory => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::ai::actions::BridgeAiAgendaAction {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -40436,6 +40654,7 @@ impl SseEncode for crate::api::ai::cards::BridgeAiCardRow {
 impl SseEncode for crate::api::ai::BridgeAiChunk {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::ai::BridgeAiEvent>>::sse_encode(self.event, serializer);
         <String>::sse_encode(self.text, serializer);
         <Option<crate::api::ai::BridgeAiFailure>>::sse_encode(self.failure, serializer);
         <Option<crate::api::ai::cards::BridgeAiCard>>::sse_encode(self.card, serializer);
@@ -40464,6 +40683,14 @@ impl SseEncode for crate::api::ai::BridgeAiError {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::ai::BridgeAiFailure>::sse_encode(self.failure, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::BridgeAiEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::ai::BridgeAiActivity>::sse_encode(self.activity, serializer);
+        <crate::api::ai::BridgeAiPhase>::sse_encode(self.phase, serializer);
     }
 }
 
@@ -40607,6 +40834,27 @@ impl SseEncode for crate::api::ai::actions::BridgeAiNext {
         <Option<String>>::sse_encode(self.question, serializer);
         <bool>::sse_encode(self.request_campus, serializer);
         <bool>::sse_encode(self.choose_campus, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::BridgeAiPhase {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::BridgeAiPhase::Started => 0,
+                crate::api::ai::BridgeAiPhase::Completed => 1,
+                crate::api::ai::BridgeAiPhase::Failed => 2,
+                crate::api::ai::BridgeAiPhase::Saved => 3,
+                crate::api::ai::BridgeAiPhase::Forgotten => 4,
+                crate::api::ai::BridgeAiPhase::Recalled => 5,
+                crate::api::ai::BridgeAiPhase::Skipped => 6,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -44043,6 +44291,12 @@ impl SseEncode for crate::api::ai::records::BridgeRecordQuery {
         <Option<u16>>::sse_encode(self.page, serializer);
         <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_encode(self.filter, serializer);
         <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_encode(self.term, serializer);
+        <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_encode(self.evidence, serializer);
+        <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_encode(self.extra, serializer);
+        <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_encode(self.day, serializer);
+        <Option<crate::api::ai::records::BridgeRecordSpan>>::sse_encode(self.period, serializer);
+        <Option<u16>>::sse_encode(self.row, serializer);
+        <Option<u16>>::sse_encode(self.card, serializer);
     }
 }
 
@@ -44102,6 +44356,33 @@ impl SseEncode for crate::api::ai::records::BridgeRecordTopic {
                 crate::api::ai::records::BridgeRecordTopic::IhomePublic => 19,
                 crate::api::ai::records::BridgeRecordTopic::Notices => 20,
                 crate::api::ai::records::BridgeRecordTopic::Exercise => 21,
+                crate::api::ai::records::BridgeRecordTopic::Previous => 22,
+                crate::api::ai::records::BridgeRecordTopic::BoyaFit => 23,
+                crate::api::ai::records::BridgeRecordTopic::Libraries => 24,
+                crate::api::ai::records::BridgeRecordTopic::Venues => 25,
+                crate::api::ai::records::BridgeRecordTopic::HangzhouVenues => 26,
+                crate::api::ai::records::BridgeRecordTopic::CourseFiles => 27,
+                crate::api::ai::records::BridgeRecordTopic::Classroom => 28,
+                crate::api::ai::records::BridgeRecordTopic::Drive => 29,
+                crate::api::ai::records::BridgeRecordTopic::DriveTrash => 30,
+                crate::api::ai::records::BridgeRecordTopic::DriveShares => 31,
+                crate::api::ai::records::BridgeRecordTopic::PrintDocuments => 32,
+                crate::api::ai::records::BridgeRecordTopic::PrintScans => 33,
+                crate::api::ai::records::BridgeRecordTopic::PrintStations => 34,
+                crate::api::ai::records::BridgeRecordTopic::PrintHistory => 35,
+                crate::api::ai::records::BridgeRecordTopic::CopyHistory => 36,
+                crate::api::ai::records::BridgeRecordTopic::ScanHistory => 37,
+                crate::api::ai::records::BridgeRecordTopic::Evaluation => 38,
+                crate::api::ai::records::BridgeRecordTopic::Signin => 39,
+                crate::api::ai::records::BridgeRecordTopic::NetworkBalance => 40,
+                crate::api::ai::records::BridgeRecordTopic::Traffic => 41,
+                crate::api::ai::records::BridgeRecordTopic::DueSoon => 42,
+                crate::api::ai::records::BridgeRecordTopic::Overdue => 43,
+                crate::api::ai::records::BridgeRecordTopic::PreviousDetail => 44,
+                crate::api::ai::records::BridgeRecordTopic::LoanCount => 45,
+                crate::api::ai::records::BridgeRecordTopic::CloudSpace => 46,
+                crate::api::ai::records::BridgeRecordTopic::ExerciseProgress => 47,
+                crate::api::ai::records::BridgeRecordTopic::DriveRoots => 48,
                 _ => {
                     unimplemented!("");
                 }
@@ -46475,6 +46756,16 @@ impl SseEncode for Option<crate::api::ai::cards::BridgeAiCard> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::ai::cards::BridgeAiCard>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::BridgeAiEvent> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::BridgeAiEvent>::sse_encode(value, serializer);
         }
     }
 }

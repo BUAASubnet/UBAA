@@ -51,12 +51,23 @@ final class BusinessJob {
     this.current,
     this.fullAccess, {
     required this.criteria,
+    this.onPhase,
     this.allowChoice = false,
     this.resources,
     this.preferred = const [],
     this.latest = false,
   });
+  final void Function(AiPhase)? onPhase;
+  AiPhase outcome = AiPhase.skipped;
   final AiBusinessCriteria criteria;
+
+  Future<bool> confirm(String operation, String label) async {
+    onPhase?.call(AiPhase.confirmation);
+    final accepted = await ui.confirm(operation, label);
+    if (!accepted) outcome = AiPhase.declined;
+    return accepted;
+  }
+
   final bool allowChoice, latest;
   final List<String> preferred;
   final ResourceStore? resources;
@@ -102,9 +113,11 @@ final class BusinessJob {
     if (matching.isNotEmpty) values = matching;
     if (values.length == 1 || allowChoice) return values.first;
     final labels = values.map(label).toList();
+    onPhase?.call(AiPhase.interaction);
     final index = await ui.choose(
       AiBusinessSelection(title, labels, submit: submit),
     );
+    if (index == null) outcome = AiPhase.declined;
     if (index == null ||
         index < 0 ||
         index >= values.length ||
@@ -152,18 +165,27 @@ final class BusinessJob {
     return '当前记录（请比对）：${result.details.take(3).map((r) => businessLabel([r.title, r.subtitle])).join('；')}';
   }
 
+  Future<String> submit(Future<ActionResult> Function() send) {
+    onPhase?.call(AiPhase.submitting);
+    return receipt(send());
+  }
+
   Future<String> receipt(Future<ActionResult> pending) async {
     final result = await pending;
+    outcome = AiPhase.failed;
     if (result.issue case final issue?) {
       if (await current()) report(issue);
       if (issue.action == UiErrorAction.verify ||
           issue.code == UbaaErrorCode.outcomeUnknown ||
           issue.code == UbaaErrorCode.timeout ||
-          issue.code == UbaaErrorCode.networkError)
+          issue.code == UbaaErrorCode.networkError) {
+        outcome = AiPhase.unknown;
         return businessUnknown;
+      }
     }
     if (!result.success)
       return '办理失败：${result.issue?.message ?? result.message}';
+    outcome = AiPhase.applied;
     final number =
         result.cgyyReceipt?.orderId ?? result.hangzhouReceipt?.orderId;
     return businessLabel([
@@ -183,16 +205,19 @@ final class BusinessJob {
     try {
       value = await send();
     } on Object catch (error) {
+      outcome = AiPhase.unknown;
       if (!await current()) return businessUnknown;
       final issue = UbaaErrorMapper.fromObject(error);
       report(issue);
       if (issue.action == UiErrorAction.update ||
-          issue.code == UbaaErrorCode.businessRejected)
+          issue.code == UbaaErrorCode.businessRejected) {
+        outcome = AiPhase.failed;
         return issue.message;
+      }
       value = businessUnknown;
     }
     if (!await current()) return businessUnknown;
-    if (value != businessUnknown || verify == null) return value;
+    if (outcome != AiPhase.unknown || verify == null) return value;
     // 不重新调用写入。只展示本次重新读取的状态，不据此推断是哪次操作生效。
     try {
       final latest = await verify();

@@ -142,6 +142,7 @@ impl BridgeAiTurn {
         let room_tool = rooms.with_card(move |answer| {
             room_sink
                 .add(BridgeAiChunk {
+                    event: None,
                     text: String::new(),
                     failure: None,
                     card: Some(answer.into()),
@@ -153,6 +154,7 @@ impl BridgeAiTurn {
             move || *stop.borrow(),
             move |card| {
                 sink.add(BridgeAiChunk {
+                    event: None,
                     text: String::new(),
                     failure: None,
                     card: Some(card.into()),

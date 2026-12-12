@@ -9,6 +9,7 @@ import '../features/coursework/assignment_filters.dart'
     show AssignmentListFilters;
 import '../features/coursework/signin_qr_sheet.dart' show showSigninQrSheet;
 import '../features/assistant/entry.dart';
+import '../features/assistant/home_suggestions.dart';
 import '../features/assistant/suggestions.dart';
 import '../shared/when.dart' show uiClock, uiDay;
 import '../features/home/schedule.dart';
@@ -190,6 +191,13 @@ class HomeViewState extends State<HomeView> {
         children: [
           ..._buildNotices(),
           AssistantEntry.home(context),
+          if (AssistantSuggestions.of(context) case final ask?)
+            HomeSuggestions(
+              key: ValueKey(ask),
+              state: widget.state,
+              tasks: tasks,
+              now: campusNow,
+            ),
           LayoutBuilder(
             builder: (layoutContext, constraints) =>
                 constraints.maxWidth >=

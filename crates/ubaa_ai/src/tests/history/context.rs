@@ -1,0 +1,161 @@
+use super::*;
+
+#[tokio::test]
+async fn long_visible_turns_are_compacted_locally_and_recover_after_reopening() {
+    let root = test_temp_dir("ubaa_rig_context").unwrap();
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "学习").unwrap();
+    let old = format!(
+        "高等数学{}原文中段{}周末考试",
+        "练习".repeat(40_000),
+        "习题".repeat(40_000)
+    );
+    db.append(&id, "A", 0, &old, "按章节梳理", 1).unwrap();
+    db.append(&id, "A", 1, "最新一问", "最新一答", 1).unwrap();
+    drop(db);
+    let db = History::open(&root, ALIAS).unwrap();
+    let (ai, client) = mock(1);
+    ai.stream_with_history(&db, "A", &id, "继续", |_| true)
+        .await
+        .unwrap();
+    let requests = client.requests();
+    assert_eq!(requests.len(), 1);
+    let wire = String::from_utf8_lossy(&requests[0].body);
+    assert!(!wire.contains("原文中段"));
+    for text in ["高等数学", "周末考试", "按章节梳理", "最新一问", "最新一答"]
+    {
+        assert!(wire.contains(text), "{text}");
+    }
+    assert_eq!(db.messages(&id).unwrap()[0], VisibleMessage::User(old));
+    assert_eq!(db.search_messages("原文中段").unwrap(), [id]);
+}
+
+#[test]
+fn context_never_includes_evicted_content_or_unrelated_dialogues_even_in_summaries() {
+    let root = test_temp_dir("ubaa_rig_limit").unwrap();
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "会话").unwrap();
+    let other = db.create("A", "另一会话").unwrap();
+    db.append(&other, "A", 0, "另一会话", "隔离", 1).unwrap();
+    db.append(
+        &id,
+        "A",
+        0,
+        &"不在授权范围内".repeat(20_000),
+        "未授权答案",
+        1,
+    )
+    .unwrap();
+    for n in 1..=10 {
+        db.append(&id, "A", n, &format!("本轮{n}问"), &format!("本轮{n}答"), 1)
+            .unwrap();
+    }
+    db.authorize(&id, "B", 11).unwrap();
+    let (_, context) = db.begin(&id, "B").unwrap();
+    assert_eq!(context.len(), 20);
+    let wire = serde_json::to_string(&context).unwrap();
+    for private in ["不在授权范围内", "未授权答案", "另一会话"] {
+        assert!(!wire.contains(private));
+    }
+    assert!(db.begin(&id, "A").is_err());
+    assert_eq!(db.messages(&id).unwrap().len(), 22);
+}
+
+#[test]
+fn derived_context_is_bounded_atomic_and_never_a_source_of_recipient_authority() {
+    let root = test_temp_dir("ubaa_rig_window").unwrap();
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "学习").unwrap();
+    let sql = Connection::open(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    let count = || {
+        sql.query_row("SELECT count(*) FROM rig_context", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    for n in 0..25 {
+        db.append(&id, "A", n, &format!("问题{n}"), &format!("回答{n}"), 1)
+            .unwrap();
+    }
+    assert_eq!(count(), 10);
+    sql.execute_batch("CREATE TRIGGER fail_context BEFORE INSERT ON rig_context BEGIN SELECT RAISE(ABORT,'不能保存本轮'); END;").unwrap();
+    assert!(
+        db.append(&id, "A", 25, "未提交问题", "未提交回答", 1)
+            .is_err()
+    );
+    assert_eq!(db.preview(&id).unwrap().0, 25);
+    assert_eq!(count(), 10);
+    sql.execute_batch("DROP TRIGGER fail_context; DROP TABLE rig_context;")
+        .unwrap();
+    drop(db);
+    let db = History::open(&root, ALIAS).unwrap();
+    let (revision, messages) = db.begin(&id, "A").unwrap();
+    assert_eq!(revision, 25);
+    assert_eq!(messages.len(), 20);
+    assert_eq!(messages[0].rag_text().as_deref(), Some("问题15"));
+    assert!(db.begin(&id, "B").is_err());
+    db.append(&id, "A", revision, "新问题", "新回答", 1)
+        .unwrap();
+    assert_eq!(count(), 1);
+    assert_eq!(db.messages(&id).unwrap().len(), 52);
+    db.delete(&id).unwrap();
+    assert_eq!(count(), 0);
+}
+
+#[test]
+fn recognizable_secrets_do_not_enter_titles_history_or_recovered_messages() {
+    let root = test_temp_dir("ubaa_rig_sanitize").unwrap();
+    let db = History::open(&root, ALIAS).unwrap();
+    let secret = ["API_KEY=", &"synthetic".repeat(4)].concat();
+    assert!(matches!(
+        db.create(&secret, "标题"),
+        Err(AiError::Configuration)
+    ));
+    let id = db.create("A", &secret).unwrap();
+    db.append(&id, "A", 0, &secret, &secret, 1).unwrap();
+    assert_eq!(db.authorize(&id, &secret, 1), Err(AiError::Configuration));
+    db.rename(&id, &secret).unwrap();
+    assert!(!db.list().unwrap()[0].title.contains("synthetic"));
+    assert_eq!(
+        db.search_messages("synthetic").unwrap(),
+        Vec::<String>::new()
+    );
+    assert!(
+        !serde_json::to_string(&db.begin(&id, "A").unwrap().1)
+            .unwrap()
+            .contains("synthetic")
+    );
+    drop(db);
+    let bytes = std::fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    assert!(!bytes.windows(9).any(|w| w == b"synthetic"));
+}
+
+#[test]
+fn a_compacted_prefix_expires_on_the_same_turn_as_its_source() {
+    let root = test_temp_dir("ubaa_rig_expiry").unwrap();
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "合成记录").unwrap();
+    for n in 0..10 {
+        let prompt = format!("第{n}组提问{}提问结尾", "甲".repeat(2000));
+        let answer = format!("第{n}组回复{}回复结尾", "乙".repeat(2000));
+        db.append(&id, "A", n, &prompt, &answer, 1).unwrap();
+    }
+    let (_, before) = db.begin(&id, "A").unwrap();
+    let text = serde_json::to_string(&before).unwrap();
+    assert!(text.contains("第0组提问") && text.contains("第0组回复"));
+    let tokens: usize = before
+        .iter()
+        .map(|message| rig_memory::HeuristicTokenCounter::default().count(message))
+        .sum();
+    assert!(tokens <= 8192);
+    assert!(
+        matches!(before.last(), Some(rig_core::message::Message::Assistant(reply)) if reply.text().starts_with("第9组回复") && reply.text().contains(&"乙".repeat(2000)))
+    );
+    db.append(&id, "A", 10, "继续学习", "已更新", 1).unwrap();
+    db.authorize(&id, "B", 11).unwrap();
+    let (_, after) = db.begin(&id, "B").unwrap();
+    let text = serde_json::to_string(&after).unwrap();
+    assert!(!text.contains("第0组"));
+    assert!(text.contains("第1组提问") && text.contains("第9组回复") && text.contains("已更新"));
+    assert_eq!(db.messages(&id).unwrap().len(), 22);
+}

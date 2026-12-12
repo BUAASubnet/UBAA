@@ -473,14 +473,27 @@
         "void cancel ()"
       ],
       "class BridgeAiChunk": [
-        "const new ({required this.text, this.failure, this.card})",
+        "const new ({this.event, required this.text, this.failure, this.card})",
         "final BridgeAiCard? card",
+        "final BridgeAiEvent? event",
         "final BridgeAiFailure? failure",
         "final String text"
       ],
       "class BridgeAiError implements FrbException": [
         "const new ({required this.failure})",
         "final BridgeAiFailure failure"
+      ],
+      "class BridgeAiEvent": [
+        "const new ({required this.activity, required this.phase})",
+        "final BridgeAiActivity activity",
+        "final BridgeAiPhase phase"
+      ],
+      "enum BridgeAiActivity": [
+        "campus",
+        "classrooms",
+        "study",
+        "records",
+        "memory"
       ],
       "enum BridgeAiFailure": [
         "configuration",
@@ -494,6 +507,15 @@
         "agendaHistory",
         "cancelled",
         "history"
+      ],
+      "enum BridgeAiPhase": [
+        "started",
+        "completed",
+        "failed",
+        "saved",
+        "forgotten",
+        "recalled",
+        "skipped"
       ]
     },
     "ai/actions.dart": {
@@ -834,11 +856,17 @@
     },
     "ai/records.dart": {
       "class BridgeRecordQuery": [
-        "const new ({required this.topic, this.page, this.filter, this.term})",
+        "const new ({required this.topic, this.page, this.filter, this.term, this.evidence, this.extra, this.day, this.period, this.row, this.card})",
+        "final BridgeRecordSpan? day",
+        "final BridgeRecordSpan? evidence",
+        "final BridgeRecordSpan? extra",
         "final BridgeRecordSpan? filter",
+        "final BridgeRecordSpan? period",
         "final BridgeRecordSpan? term",
         "final BridgeRecordTopic topic",
-        "final int? page"
+        "final int? card",
+        "final int? page",
+        "final int? row"
       ],
       "class BridgeRecordSpan": [
         "const new ({required this.start, required this.end})",
@@ -876,7 +904,34 @@
         "ihome",
         "ihomePublic",
         "notices",
-        "exercise"
+        "exercise",
+        "previous",
+        "boyaFit",
+        "libraries",
+        "venues",
+        "hangzhouVenues",
+        "courseFiles",
+        "classroom",
+        "drive",
+        "driveTrash",
+        "driveShares",
+        "printDocuments",
+        "printScans",
+        "printStations",
+        "printHistory",
+        "copyHistory",
+        "scanHistory",
+        "evaluation",
+        "signin",
+        "networkBalance",
+        "traffic",
+        "dueSoon",
+        "overdue",
+        "previousDetail",
+        "loanCount",
+        "cloudSpace",
+        "exerciseProgress",
+        "driveRoots"
       ]
     },
     "ai/sync.dart": {
@@ -3666,5 +3721,5 @@
       ]
     }
   },
-  "version": 122
+  "version": 123
 }

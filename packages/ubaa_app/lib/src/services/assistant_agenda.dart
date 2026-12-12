@@ -16,11 +16,15 @@ final class AssistantActions {
     required this.profiles,
     required this.validateOwner,
     required this.current,
+    required this.onEvent,
+    required this.onCard,
   });
+  final Future<void> Function(BridgeAiEvent) onEvent;
+  final void Function(BridgeAiCard) onCard;
   bool? _campusGranted;
   Future<bool> _authorizeCalendar(AiTurnTools tools) async {
     if (_campusGranted case final granted?) return granted;
-    final consent = await tools.requestCampus?.call(false);
+    final consent = await _ask(tools, false);
     return _campusGranted = consent != null && current();
   }
 
@@ -88,6 +92,7 @@ final class AssistantActions {
         if (sameOwner()) store?.notifyAgendaChanged();
       },
       store: store,
+      onEvent: tools.onEvent,
       refresh: (current: current, authorize: () => _authorizeCalendar(tools)),
     );
     final selection = agenda.selection;
@@ -122,16 +127,22 @@ final class AssistantActions {
       host: host.call,
     );
     if (receipt == null || !current()) return null;
-    return _publishReceipt(agenda, receipt);
+    return _publishReceipt(tools, receipt);
   }
 
   Future<String?> _publishReceipt(
-    AiAgendaTurn agenda,
+    AiTurnTools tools,
     BridgeAiAgendaReceipt receipt,
   ) async {
     await validateOwner();
     if (!current()) return null;
-    agenda.onReceipt(switch (receipt.status) {
+    tools.onEvent?.call(AiActivity.agenda, switch (receipt.status) {
+      BridgeAiAgendaStatus.applied => AiPhase.applied,
+      BridgeAiAgendaStatus.declined => AiPhase.declined,
+      BridgeAiAgendaStatus.failed => AiPhase.failed,
+      BridgeAiAgendaStatus.unknown => AiPhase.unknown,
+    });
+    tools.agenda!.onReceipt(switch (receipt.status) {
       BridgeAiAgendaStatus.applied => AiAgendaStatus.applied,
       BridgeAiAgendaStatus.declined => AiAgendaStatus.declined,
       BridgeAiAgendaStatus.failed => AiAgendaStatus.failed,
@@ -172,7 +183,7 @@ final class AssistantActions {
     void Function(String) emit,
   ) async {
     if (next.receipt case final receipt?) {
-      final answer = await _publishReceipt(tools.agenda!, receipt);
+      final answer = await _publishReceipt(tools, receipt);
       if (answer != null && current()) emit(answer);
       return;
     }
@@ -180,6 +191,25 @@ final class AssistantActions {
       emit(question);
       return;
     }
+  }
+
+  Future<({AiCampus? campus})?> _ask(
+    AiTurnTools tools,
+    bool chooseCampus,
+  ) async {
+    if (!current()) return null;
+    tools.onEvent?.call(
+      AiActivity.campus,
+      chooseCampus ? AiPhase.interaction : AiPhase.confirmation,
+    );
+    final grant = await tools.requestCampus?.call(chooseCampus);
+    if (!current()) return null;
+    final allowed = grant != null && (!chooseCampus || grant.campus != null);
+    tools.onEvent?.call(
+      AiActivity.campus,
+      allowed ? AiPhase.authorized : AiPhase.declined,
+    );
+    return allowed ? grant : null;
   }
 
   Future<void> _resume(
@@ -192,7 +222,7 @@ final class AssistantActions {
     bool chooseCampus,
   ) async {
     final source = campus;
-    final grant = await tools.requestCampus?.call(chooseCampus);
+    final grant = await _ask(tools, chooseCampus);
     if (!current()) return;
     if (source == null ||
         grant == null ||
@@ -215,9 +245,8 @@ final class AssistantActions {
       turn,
       prompt,
       page,
-      onCard: (card) {
-        if (current()) tools.onCard(projectAiCard(card));
-      },
+      onCard: onCard,
+      onEvent: onEvent,
     )) {
       if (!current()) return;
       emit(text);
@@ -234,11 +263,36 @@ Stream<String> assistantReply(
   String prompt,
   BridgeAiConversation page, {
   void Function(BridgeAiCard)? onCard,
-}) => turn.chat(prompt: prompt, conversation: page).expand((chunk) {
-  if (chunk.failure case final failure?) throw BridgeAiError(failure: failure);
-  if (chunk.card case final card?) {
-    onCard?.call(card);
-    return const <String>[];
+  Future<void> Function(BridgeAiEvent)? onEvent,
+}) async* {
+  await for (final chunk in turn.chat(prompt: prompt, conversation: page)) {
+    if (chunk.failure case final failure?)
+      throw BridgeAiError(failure: failure);
+    if (chunk.event case final event?) {
+      await onEvent?.call(event);
+    } else if (chunk.card case final card?) {
+      onCard?.call(card);
+    } else {
+      yield chunk.text;
+    }
   }
-  return [chunk.text];
-});
+}
+
+extension AssistantExecution on BridgeAiEvent {
+  AiActivity get tool => switch (activity) {
+    BridgeAiActivity.campus => AiActivity.campus,
+    BridgeAiActivity.classrooms => AiActivity.classrooms,
+    BridgeAiActivity.study => AiActivity.study,
+    BridgeAiActivity.records => AiActivity.records,
+    BridgeAiActivity.memory => AiActivity.memory,
+  };
+  AiPhase get status => switch (phase) {
+    BridgeAiPhase.started => AiPhase.started,
+    BridgeAiPhase.completed => AiPhase.completed,
+    BridgeAiPhase.failed => AiPhase.failed,
+    BridgeAiPhase.saved => AiPhase.saved,
+    BridgeAiPhase.forgotten => AiPhase.forgotten,
+    BridgeAiPhase.recalled => AiPhase.recalled,
+    BridgeAiPhase.skipped => AiPhase.skipped,
+  };
+}

@@ -1,8 +1,9 @@
 use super::{Actions, Task};
 use crate::{
-    AiError, Assistant,
+    Activity, AiError, Assistant, Phase,
     business::review::personal_evidence,
     study::{StudyPlan, StudyRequest, StudyResult, StudyState, StudyTool},
+    tools::TurnGuard,
 };
 use rig_agent::extractor::ExtractorBuilder;
 use schemars::JsonSchema;
@@ -81,6 +82,7 @@ impl Actions {
         ai: &Assistant,
         prompt: &str,
         tool: Option<&StudyTool>,
+        guard: &TurnGuard,
     ) -> Result<(), AiError> {
         let (Some(Task::Study { request }), Some(tool)) = (self.proposal(), tool) else {
             return Ok(());
@@ -106,9 +108,18 @@ impl Actions {
         {
             return Ok(());
         }
-        ai.check_account()?;
         self.check()?;
-        let plan = tool.plan(request.clone()).await?;
+        guard.event(Activity::Study, Phase::Started)?;
+        let result = tool.plan(request.clone()).await;
+        guard.event(
+            Activity::Study,
+            if result.is_ok() {
+                Phase::Completed
+            } else {
+                Phase::Failed
+            },
+        )?;
+        let plan = result?;
         *self.plan.lock().map_err(|_| AiError::Cancelled)? = Some(plan);
         Ok(())
     }

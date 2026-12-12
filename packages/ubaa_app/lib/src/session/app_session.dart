@@ -447,10 +447,19 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   Future<void> submitLoginCaptcha() => _auth.submitLoginCaptcha();
 
   /// 显式登出并彻底销毁当前账号作用域与缓存槽位（零跨账号泄漏）。
-  Future<void> logout({bool clearAccount = false}) async {
+  Future<void> logout({
+    bool clearAccount = false,
+    Future<void> Function()? clearPreferences,
+  }) async {
+    if (clearAccount && (_disposed || _activeScope == null)) {
+      throw const LocalAccountConflict();
+    }
     if (_disposed) return;
     cancelLoginCaptcha();
-    _accountGeneration++;
+    final generation = ++_accountGeneration;
+    SharedAccountBinding? binding;
+    var pendingPreferences = clearAccount ? clearPreferences : null;
+    (Object, StackTrace)? failure;
     final scope = _activeScope;
     _activeScope = null;
     diagnostics.bindAccount(null);
@@ -464,7 +473,14 @@ final class AppSession with AppSessionWrites, AppSessionReads {
             account: scope.account,
             snapshot: scope.sharedSnapshot,
             clearAccount: clearAccount,
+            onMaterialClearFailure: clearPreferences == null
+                ? null
+                : () async {
+                    pendingPreferences = null;
+                    await clearPreferences();
+                  },
             logout: (revoked) async {
+              binding = revoked;
               final native =
                   revoked == null || scope.client is! LiveBridgeSessionClient
                   ? null
@@ -481,12 +497,40 @@ final class AppSession with AppSessionWrites, AppSessionReads {
         _store.resetAll();
         _store.attachClient(null);
       }
+    } on Object catch (error, stack) {
+      failure = (error, stack);
     } finally {
       _user.value = null;
       _needsInteraction.value = null;
       _error.value = null;
       _accountScope.value = AccountScope.initial;
-      await _openLoginClient();
+      try {
+        await _openLoginClient();
+      } on Object catch (error, stack) {
+        failure ??= (error, stack);
+      }
+    }
+    final clear = pendingPreferences;
+    if (clear != null && failure?.$1 is! LocalAccountConflict) {
+      if (_disposed || generation != _accountGeneration) {
+        throw const LocalAccountConflict();
+      }
+      // 释放客户端和打开登录页时也可能发生同号重登。核实撤销代次后再清偏好。
+      final revoked = binding;
+      if (revoked == null) {
+        if (_localAccountStore is SecureLocalAccountStore) {
+          throw const LocalAccountConflict();
+        }
+        await clear();
+      } else {
+        await revoked.accounts.materials.coordinate(() async {
+          await revoked.validate();
+          await clear();
+        });
+      }
+    }
+    if (failure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
     }
   }
 

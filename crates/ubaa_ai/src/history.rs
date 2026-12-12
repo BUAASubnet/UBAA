@@ -1,6 +1,7 @@
 //! 账号内管理历史，只有最近一次获准的服务可以接收指定对话。
 mod crypto;
 mod memory;
+mod session;
 mod store;
 pub mod sync;
 
@@ -15,7 +16,7 @@ use std::{
 };
 
 use chrono::Utc;
-use rig_core::message::Message;
+use rig_core::{message::Message, redact};
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 
@@ -90,9 +91,9 @@ impl History {
     /// 预建对话。首轮成功前只在活跃句柄中保留标题和服务，可用同一 ID 重试。
     ///
     /// # Errors
-    /// 服务配置 ID 为空或历史不可用。
+    /// 服务配置 ID 为空、包含凭据或历史不可用。
     pub fn create(&self, service: &str, title: &str) -> Result<String, AiError> {
-        if service.trim().is_empty() {
+        if service.trim().is_empty() || redact::has_secret(service) {
             return Err(AiError::Configuration);
         }
         let id = Uuid::new_v4().simple().to_string();
@@ -100,7 +101,7 @@ impl History {
             id.clone(),
             Draft {
                 service: service.to_owned(),
-                title: title.to_owned(),
+                title: redact::text(title).into_owned(),
             },
         );
         Ok(id)
@@ -184,8 +185,9 @@ impl History {
     /// 对话不存在或无法写入。
     pub fn rename(&self, id: &str, title: &str) -> Result<(), AiError> {
         let mut db = self.db()?;
+        let title = redact::text(title);
         if let Some(draft) = db.drafts.get_mut(id) {
-            title.clone_into(&mut draft.title);
+            draft.title = title.into_owned();
         } else if db.conn.execute(
             "UPDATE conversations SET title=?2,updated=?3 WHERE id=?1",
             params![id, title, Utc::now().timestamp_millis()],
@@ -196,13 +198,14 @@ impl History {
         Ok(())
     }
 
-    /// 用户须明确同意将本会话最近最多 10 轮完整问答（20 条消息）和本次提问发给目标服务。
+    /// 用户须明确同意将本会话最近最多 10 轮问答和本次提问发给目标服务。
+    /// 过长时只摘录这 10 轮中的较早问答，不混入窗口之前的内容。
     /// 切换后原授权失效，切回原服务也须再次确认。
     ///
     /// # Errors
-    /// 服务配置 ID 为空、对话尚未保存或已删除、数据库不可写。
+    /// 服务配置 ID 为空或包含凭据、对话尚未保存或已删除、数据库不可写。
     pub fn authorize(&self, id: &str, service: &str, revision: i64) -> Result<(), AiError> {
-        if service.trim().is_empty() {
+        if service.trim().is_empty() || redact::has_secret(service) {
             return Err(AiError::Configuration);
         }
         if self.db()?.conn.execute(
@@ -256,7 +259,7 @@ impl History {
             [id, service],
             |row| row.get(0),
         )?;
-        let messages = store::recent(&tx, id)?;
+        let messages = session::recent(&tx, id)?;
         tx.commit()?;
         Ok((revision, messages))
     }
@@ -292,6 +295,8 @@ impl History {
         if service.trim().is_empty() {
             return Err(AiError::History);
         }
+        let prompt = redact::text(prompt);
+        let answer = redact::text(answer);
         let mut db = self.db()?;
         let model_calls = i64::try_from(model_calls).map_err(|_| AiError::History)?;
         let Database { conn, drafts, .. } = &mut *db;
@@ -319,6 +324,7 @@ impl History {
             "INSERT INTO turns(conversation,prompt,answer,model_calls) VALUES(?1,?2,?3,?4)",
             params![id, prompt, answer, model_calls],
         )?;
+        session::record(&tx, id, tx.last_insert_rowid(), &prompt, &answer)?;
         tx.commit()?;
         drafts.remove(id);
         Ok(())

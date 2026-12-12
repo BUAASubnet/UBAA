@@ -15,13 +15,12 @@ import 'assistant_business.dart';
 import 'assistant_campus.dart';
 import 'assistant_memories.dart';
 import 'assistant_records.dart';
+import 'assistant_turn_tools.dart';
 import 'business/request.dart';
 import 'records/intent.dart';
 
 part 'assistant_recording.dart';
 part 'assistant_sync.dart';
-
-typedef _ActiveTurn = ({BridgeAiTurn turn, String service, bool campusAccess});
 
 Future<BridgeAiTurn> _openTurn({
   required SharedAccountBinding binding,
@@ -74,6 +73,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   @override
   late final AiSyncService sync = _AccountSync(this);
   final AssistantRecords? records;
+  final _recordWindow = RecordWindow();
   final AssistantBusiness? business;
   final Future<BridgeAiMemories> Function({
     required SharedAccountBinding binding,
@@ -140,6 +140,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     if (_closed) return;
     _closed = true;
     _cancel();
+    memories.dispose();
     unawaited(_recordingChanges.close());
     _history?.dispose();
     _history = null;
@@ -327,6 +328,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     final revision = _revision;
     // 同一事务解除本机同步并清除对话和记忆，保留云盘快照与同步密钥。
     await withMemories((h) => h.clearLocalData());
+    memories.notifyChanged();
     _check(revision);
     await _access(_store.clear);
     _cancel();
@@ -334,6 +336,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
 
   @override
   void resetTemporary() {
+    _recordWindow.clear();
     _page?.dispose();
     _page = null;
     _temporaryKey = null;
@@ -346,7 +349,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     return _page ??= temporary();
   }
 
-  Future<_ActiveTurn> _begin({
+  Future<ActiveAssistantTurn> _begin({
     AiModelProfile? test,
     AiModelProfile? expectedProfile,
     String? apiKey,
@@ -440,84 +443,6 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     }
   }
 
-  Future<void> _bindReads(
-    BridgeAiTurn turn,
-    AiTurnTools tools,
-    String prompt,
-    bool persistent,
-    Future<bool> Function() valid,
-    bool Function() current,
-  ) async {
-    final selected = tools.record;
-    final reader = records;
-    if (selected != null && reader == null) {
-      throw const AiException('本账号暂时无法读取所选资料');
-    }
-    if (reader != null &&
-        (selected != null ||
-            (!tools.campusQuery &&
-                tools.recall == null &&
-                requestedRecord(prompt) != null))) {
-      await turn.bindRecord(
-        selected: selected != null,
-        read: (query) => reader.request(
-          query,
-          selected: selected,
-          prompt: prompt,
-          owner: _store.accountId,
-          valid: valid,
-          deliver: tools.onCard,
-        ),
-      );
-      if (!current()) return;
-    }
-    if (selected != null ||
-        (!tools.campusQuery && (!persistent || tools.recall != null))) {
-      return;
-    }
-    final source = campus;
-    if (source == null) {
-      if (tools.campusQuery) throw const AiException('本账号暂时无法查询校园信息');
-      return;
-    }
-    await source.bind(turn, _store.accountId, tools.campus, valid, current);
-  }
-
-  Future<void> _bindTools(
-    _ActiveTurn active,
-    String prompt,
-    String? id,
-    AiTurnTools tools,
-    bool Function() current, {
-    bool reads = true,
-  }) async {
-    final revision = _revision;
-    Future<bool> valid() async {
-      await _validateOwner(revision);
-      return current();
-    }
-
-    final turn = active.turn;
-    if (reads) {
-      await _bindReads(
-        turn,
-        tools,
-        prompt,
-        active.campusAccess,
-        valid,
-        current,
-      );
-    }
-    if (!current() || tools.record != null) return;
-    if (id == null || tools.decide == null || tools.readOnly) return;
-    try {
-      await memories.bind(turn, tools, valid, current);
-    } on AiException {
-      if (tools.recall != null) rethrow;
-      await _validateOwner(revision);
-    }
-  }
-
   void _dropSavedPage() {
     _savedPage?.dispose();
     _savedPage = null;
@@ -576,11 +501,17 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     BridgeAiTurn turn,
     String prompt,
     AiModelProfile expectedProfile,
-    bool Function() current, [
+    bool Function() current,
+    AiEventSink? events, [
     BridgeAiBusiness? proposed,
   ]) async {
     final source = business;
     if (source == null) throw const AiException('本账号暂时无法办理业务');
+    void report(AiPhase phase) {
+      if (current()) events?.call(AiActivity.business, phase);
+    }
+
+    report(AiPhase.started);
     final operation = proposed ?? await turn.bindBusiness(prompt: prompt);
     if (!current()) return '已取消，未提交。';
     final decision = await turn.verifyBusiness(
@@ -612,6 +543,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
         resources: resources,
         fullAccess: expectedProfile.fullAccess,
         current: authorized,
+        onPhase: report,
       );
     } finally {
       _businessDialogs.remove(turn);
@@ -619,7 +551,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   }
 
   Future<void> _answer(
-    _ActiveTurn active,
+    ActiveAssistantTurn active,
     BridgeAiConversation page,
     String prompt,
     AiModelProfile expectedProfile,
@@ -629,10 +561,23 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   ) async {
     final revision = _revision;
     bool current() => !_closed && revision == _revision && output.hasListener;
+    final binding = AssistantTurnTools(
+      active: active,
+      tools: tools,
+      owner: _store.accountId,
+      window: _recordWindow,
+      records: records,
+      campus: campus,
+      memories: memories,
+      current: current,
+      validateOwner: () => _validateOwner(revision),
+    );
     final agenda = tools?.agenda;
     final actions = agenda == null
         ? null
         : AssistantActions(
+            onEvent: binding.observe,
+            onCard: binding.card,
             accountId: _store.accountId,
             resources: resources,
             campus: campus,
@@ -651,21 +596,21 @@ final class AccountAssistant implements AiService, RecordingStudyService {
       );
       if (!current()) return;
       if (receipt != null) {
+        _recordWindow.clear();
         output.add(receipt);
         return;
       }
     }
     if (tools != null) {
-      await _bindTools(active, prompt, conversationId, tools, current);
+      await binding.bind(prompt, conversationId);
       if (!current()) return;
     }
     await for (final text in assistantReply(
       active.turn,
       prompt,
       page,
-      onCard: (card) {
-        if (current()) tools?.onCard(projectAiCard(card));
-      },
+      onCard: binding.card,
+      onEvent: binding.observe,
     )) {
       if (_closed || revision != _revision || !output.hasListener) break;
       output.add(text);
@@ -683,16 +628,10 @@ final class AccountAssistant implements AiService, RecordingStudyService {
           prompt,
           expectedProfile,
           current,
+          tools.onEvent,
           operation,
         ),
-        rebind: () => _bindTools(
-          active,
-          prompt,
-          conversationId,
-          tools,
-          current,
-          reads: false,
-        ),
+        rebind: () => binding.bind(prompt, conversationId, reads: false),
       );
     }
   }
@@ -709,9 +648,18 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     BridgeAiTurn? turn;
     BridgeAiConversation? saved;
     late final StreamController<String> output;
+    var ended = false;
+    void lifecycle(AiPhase phase) {
+      if (!_closed && revision == _revision && !ended) {
+        tools?.onEvent?.call(AiActivity.assistant, phase);
+      }
+      ended = phase != AiPhase.started;
+    }
+
     Future<void> start() async {
       try {
         _check(revision);
+        lifecycle(AiPhase.started);
         final task = businessRequest(
           tools,
           prompt,
@@ -723,6 +671,9 @@ final class AccountAssistant implements AiService, RecordingStudyService {
         if (!output.hasListener) return;
         bool current() =>
             !_closed && revision == _revision && output.hasListener;
+        if (task != null || tools == null || tools.recall != null) {
+          _recordWindow.clear();
+        }
         if (task != null) {
           final result = await _runBusiness(
             task,
@@ -730,6 +681,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
             prompt,
             expectedProfile,
             current,
+            tools?.onEvent,
           );
           if (current()) output.add(result);
           return;
@@ -756,8 +708,14 @@ final class AccountAssistant implements AiService, RecordingStudyService {
           output,
         );
       } on Object catch (e) {
+        lifecycle(
+          e is BridgeAiError && e.failure == BridgeAiFailure.cancelled
+              ? AiPhase.cancelled
+              : AiPhase.failed,
+        );
         if (!_closed && output.hasListener) output.addError(_safe(e));
       } finally {
+        lifecycle(AiPhase.completed);
         saved?.dispose();
         _release(turn);
         turn = null;
@@ -768,6 +726,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     output = StreamController(
       onListen: start,
       onCancel: () {
+        lifecycle(AiPhase.cancelled);
         _businessDialogs.remove(turn)?.dismiss?.call();
         turn?.cancel();
       },

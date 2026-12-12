@@ -101,6 +101,33 @@ final class AiMemory {
 
 typedef AiMemorySnapshot = ({bool enabled, List<AiMemory> items});
 
+typedef StudyAlarm = ({int minute, String token, String? shown});
+
+/// 宿主绑定账号。界面只获得当前账号的提醒偏好和匿名通知能力。
+typedef StudyReminderScope = ({
+  Object owner,
+  bool Function() current,
+  Future<StudyAlarm?> Function() read,
+  Future<void> Function(StudyAlarm?) save,
+  StudyNotificationDevice device,
+});
+
+abstract interface class StudyNotificationDevice {
+  bool get system;
+  StudyAlarm alarm(int minute, StudyAlarm? previous);
+  void attach(void Function() listener);
+  void detach(void Function() listener);
+  Future<String?> takeOpen();
+  Future<bool> authorize();
+  Future<bool> replace(StudyAlarm? alarm);
+  Future<void> enqueue(Future<void> Function() action);
+}
+
+/// 成功写入、清空或合并后，通知本机观察者重新读取。事件不携带记忆正文。
+abstract interface class AiMemoryEvents {
+  Stream<void> get changes;
+}
+
 /// 仅供本机管理。关闭后仍可读取和删除，不允许新增或编辑。
 abstract interface class AiMemoryService {
   Future<AiMemorySnapshot> read();
@@ -198,9 +225,44 @@ final class AiToolCard {
   final String? studyId;
 }
 
+/// 只有当前订阅接收执行事件。工具调用结束不等于本机操作成功。
+enum AiActivity {
+  assistant,
+  campus,
+  classrooms,
+  study,
+  records,
+  memory,
+  agenda,
+  business,
+}
+
+enum AiPhase {
+  started,
+  completed,
+  failed,
+  cancelled,
+  skipped,
+  confirmation,
+  interaction,
+  suggestion,
+  declined,
+  authorized,
+  submitting,
+  applied,
+  unknown,
+  saved,
+  forgotten,
+  recalled,
+  handoff,
+}
+
+typedef AiEventSink = void Function(AiActivity activity, AiPhase phase);
+
 final class AiTurnTools {
   const AiTurnTools({
     required this.onCard,
+    this.onEvent,
     this.business,
     this.onBusiness,
     this.readOnly = false,
@@ -214,6 +276,7 @@ final class AiTurnTools {
     this.decide,
   });
   final void Function(AiToolCard) onCard;
+  final AiEventSink? onEvent;
   final AiBusinessInteraction? business;
   final AiBusinessInteraction Function()? onBusiness;
   final bool readOnly;

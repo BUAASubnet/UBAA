@@ -48,6 +48,37 @@ void main() {
     });
   });
 
+  testWidgets('正式首页无模型也可管理跟进，账号失效关闭目标页', (tester) async {
+    await tester.runAsync(() async {
+      final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
+      await materials.probe();
+      final accounts = SecureLocalAccountStore(materials);
+      await accounts.retain('fixture-user', retainSession: true);
+      final client = FakeBridgeSessionClient()..savedSession = true;
+      await tester.pumpWidget(
+        buildTestHost(
+          backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+          localAccountStore: accounts,
+        ),
+      );
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
+      );
+      expect(find.byTooltip('目标跟进'), findsOneWidget);
+      await tester.tap(find.byTooltip('目标跟进'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.text('管理目标').evaluate().isNotEmpty,
+      );
+      client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+      );
+      expect(find.text('管理目标'), findsNothing);
+    });
+  });
   testWidgets('从首页进入助手，未配置时可打开模型设置，退出账号后关闭整个助手', (tester) async {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);

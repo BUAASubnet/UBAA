@@ -1,0 +1,307 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeRecordTopic;
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../../store/resource_keys.dart';
+import '../../store/resource_store.dart';
+import '../business/targets.dart';
+import 'reader.dart';
+import 'intent.dart';
+
+extension RecordAvailability on RecordRead {
+  String get _today => homeDateKey(homeCampusTime(store.currentTimestamp()));
+
+  Future<void> libraries() async {
+    final date = selection.day ?? _today;
+    final data = await feature(LibbookLibrariesKey(date));
+    if (data == null) return;
+    range = date;
+    for (final library in presentations<LibbookLibraryPresentation>(data)) {
+      if (library.queryDate != date) {
+        partial = true;
+        continue;
+      }
+      if (!library.name.toLowerCase().contains(
+        selection.filter.toLowerCase(),
+      )) {
+        continue;
+      }
+      if (selection.extra.isEmpty) {
+        add(
+          library.name,
+          '空闲 ${library.freeNum} / ${library.totalNum}',
+          location: businessLabel(library.storeys.map((s) => s.name)),
+        );
+        continue;
+      }
+      for (final floor
+          in library.storeys.isEmpty
+              ? <LibbookStoreyPresentation?>[null]
+              : library.storeys) {
+        if (library.id.isEmpty || floor?.id.isEmpty == true) {
+          partial = true;
+          continue;
+        }
+        final areas = await feature(
+          LibbookAreasKey(
+            premisesId: library.id,
+            storeyId: floor?.id,
+            day: date,
+          ),
+        );
+        if (areas == null || areas.resolvedRoute != data.resolvedRoute) {
+          partial = true;
+          continue;
+        }
+        for (final a in presentations<LibbookAreaPresentation>(areas)) {
+          if (a.queryDate != date ||
+              a.premisesId.isNotEmpty && a.premisesId != library.id ||
+              a.storeyId.isNotEmpty &&
+                  floor != null &&
+                  a.storeyId != floor.id) {
+            continue;
+          }
+          if (matches([library.name, floor?.name, a.name, a.areaName])) {
+            add(
+              businessLabel([a.name, a.areaName]),
+              '空闲 ${a.freeNum} / ${a.totalNum}',
+              location: businessLabel([library.name, floor?.name]),
+            );
+          }
+        }
+      }
+    }
+  }
+
+  Future<void> venues() async {
+    final hz = kind == BridgeRecordTopic.hangzhouVenues;
+    final data = await feature(CgyySitesKey(hangzhou: hz));
+    if (data == null) return;
+    final day = selection.day;
+    for (final site in presentations<CgyySitePresentation>(data)) {
+      final name = businessLabel([
+        site.campusName,
+        site.venueName,
+        site.siteName,
+      ]);
+      if (!name.toLowerCase().contains(selection.filter.toLowerCase())) {
+        continue;
+      }
+      if (day == null &&
+          selection.period == null &&
+          selection.extra.isEmpty &&
+          selection.filter.isEmpty) {
+        add(
+          site.siteName,
+          businessLabel([site.venueName, site.openStartDate, site.openEndDate]),
+          location: site.campusName,
+        );
+        continue;
+      }
+      if (site.id <= 0) {
+        partial = true;
+        continue;
+      }
+      final date = day ?? site.queryDate ?? _today;
+      range = '$date · 仅列学校当前开放的时段';
+      final details = await feature(
+        CgyyDayKey(siteId: site.id, date: date, hangzhou: hz),
+      );
+      if (details == null || details.resolvedRoute != data.resolvedRoute) {
+        partial = true;
+        continue;
+      }
+      final verified = presentations<CgyyDayPresentation>(details).singleOrNull;
+      if (verified?.venueSiteId != site.id ||
+          verified?.reservationDate != date) {
+        partial = true;
+        continue;
+      }
+      for (final slot in venueSlots(details, site, date)) {
+        if (matches([slot.label]) &&
+            selection.when(date: date, start: slot.start, end: slot.end)) {
+          add(site.siteName, slot.label);
+        }
+      }
+    }
+  }
+
+  Future<void> availableBoya() async {
+    if (store.effectiveGraduate == true) {
+      unavailable('博雅课程仅面向本科生。');
+      return;
+    }
+    final fit = kind == BridgeRecordTopic.boyaFit;
+    final courses = <int, BykcCoursePresentation>{};
+    ConnectionMode? route;
+    if (selection.target != null) {
+      await _courseInfo();
+      return;
+    }
+    await for (final data in pages(
+      (page) => BykcCoursesKey(page: page, all: true),
+      all: true,
+    )) {
+      route = data.resolvedRoute;
+      for (final item in data.details) {
+        final c = item.presentation;
+        if (c is! BykcCoursePresentation ||
+            c.status != BykcCourseStatus.available ||
+            c.selected == true ||
+            bykcDisplayedFull(c)) {
+          continue;
+        }
+        if (!matches([
+              c.courseName,
+              c.courseTeacher,
+              c.categoryDisplayName,
+              c.coursePosition,
+              ...c.audienceCampuses,
+            ]) ||
+            !selection.when(start: c.courseStartDate, end: c.courseEndDate)) {
+          continue;
+        }
+        final action = item.action<BykcSelectAction>();
+        if (action != null &&
+            (action.eligibility != ActionEligibility.allowed ||
+                action.courseId != c.id)) {
+          continue;
+        }
+        if (fit && action == null) continue;
+        courses[c.id] = c;
+      }
+    }
+    if (fit && courses.isNotEmpty) await _fit(courses, route);
+    int seats(BykcCoursePresentation c) =>
+        c.courseMaxCount == null || c.courseCurrentCount == null
+        ? -1
+        : c.courseMaxCount! - c.courseCurrentCount!;
+    final sorted = courses.values.toList()
+      ..sort((a, b) => seats(b).compareTo(seats(a)));
+    for (final c in sorted) {
+      if (c.id > 0) {
+        selection.links[rows.length] = RecordScope(
+          kind,
+          target: (parent: '', id: '${c.id}', title: c.courseName),
+        );
+      }
+      add(
+        c.courseName,
+        businessLabel([
+          c.categoryDisplayName,
+          c.courseTeacher,
+          c.courseStartDate,
+          c.courseEndDate,
+          if (seats(c) >= 0) '余 ${seats(c)} 人',
+        ]),
+        location: businessLabel([c.coursePosition, ...c.audienceCampuses]),
+      );
+    }
+    note ??= fit ? '已排除与可见日程冲突的课程，按已知余量排序。' : '仅按学校可选状态和已知余量排序，未核对日程。';
+  }
+
+  Future<void> _courseInfo() async {
+    final target = selection.target!;
+    final id = int.parse(target.id);
+    final data = await feature(BykcCourseDetailKey(courseId: id, full: true));
+    if (data == null) return;
+    final c = presentations<BykcCoursePresentation>(data)
+        .where((c) => c.id == id && c.courseName == target.title && c.isDetail)
+        .singleOrNull;
+    if (c == null) {
+      unavailable('无法核实对应的课程。');
+      return;
+    }
+    final info = c.supplement;
+    add(
+      c.courseName,
+      businessLabel([
+        c.courseTeacher,
+        c.courseStartDate,
+        c.courseEndDate,
+        if (c.courseSelectEndDate != null) '选课截止 ${c.courseSelectEndDate}',
+        info?.descriptionPlainText,
+        ...?info?.audienceColleges,
+        ...?info?.audienceTerms,
+        ...?info?.audienceGroups,
+      ]),
+      location: businessLabel([c.coursePosition, ...c.audienceCampuses]),
+    );
+  }
+
+  Future<void> _fit(
+    Map<int, BykcCoursePresentation> courses,
+    ConnectionMode? route,
+  ) async {
+    final intervals = <int, BykcCourseInterval>{};
+    courses.removeWhere((id, c) {
+      final span = BykcCourseInterval.parse(c.courseStartDate, c.courseEndDate);
+      if (span == null) {
+        partial = true;
+        return true;
+      }
+      if (!span.start.isAfter(store.currentTimestamp())) return true;
+      intervals[id] = span;
+      return false;
+    });
+    if (intervals.isEmpty) return;
+    final agenda = store.agendaService;
+    final term = store.currentAgendaTerm;
+    if (agenda == null || term.isEmpty || route == null) {
+      unavailable('当前日程不足以核对时间冲突。');
+      courses.clear();
+      return;
+    }
+    final start = intervals.values
+        .map((i) => i.start)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final end = intervals.values
+        .map((i) => i.end)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    await check();
+    final data = await agenda.query(
+      AgendaQuery(
+        route: route,
+        term: term,
+        from: agendaDate(campusDate(start)),
+        to: agendaDate(campusDate(end).add(const Duration(days: 1))),
+        now: agendaTime(campusDate(store.currentTimestamp())),
+        includeHidden: false,
+        ygdkEnabled: false,
+        ygdkWeekDone: false,
+        ygdkTermDone: false,
+      ),
+    );
+    if (!identical(store.agendaService, agenda)) throw RecordRevoked();
+    final relevant = data.sources.where(
+      (s) => const {
+        AgendaFeature.schedule,
+        AgendaFeature.exam,
+        AgendaFeature.bykc,
+        AgendaFeature.cgyy,
+      }.contains(s.feature),
+    );
+    if (data.schoolCacheFailure != null ||
+        !relevant.any((s) => s.feature == AgendaFeature.schedule) ||
+        relevant.any(
+          (s) =>
+              s.missingScopes.isNotEmpty ||
+              s.observations.isEmpty ||
+              s.unprojectableCount > 0 ||
+              s.observations.any(
+                (o) =>
+                    !o.lastAttemptSucceeded ||
+                    o.completeness == AgendaCompleteness.partial,
+              ),
+        )) {
+      note = '日程覆盖不完整，仅排除了已知冲突。';
+      partial = true;
+    }
+    courses.removeWhere(
+      (id, _) => bykcAgendaConflicts(
+        intervals[id]!,
+        data.entries,
+        courseId: id,
+      ).isNotEmpty,
+    );
+  }
+}

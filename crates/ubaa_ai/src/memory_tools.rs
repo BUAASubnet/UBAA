@@ -3,7 +3,9 @@ mod intent;
 mod recall;
 mod verify;
 
-use crate::{AiError, History, MemoryKind, MemorySource, PersonalMemories, tools::TurnGuard};
+use crate::{
+    AiError, History, MemoryKind, MemorySource, PersonalMemories, Phase, tools::TurnGuard,
+};
 use futures_util::future::BoxFuture;
 use intent::{
     Evidence, Topic, concrete, direct_input, matches_target, plain, sentence, topic_name,
@@ -165,6 +167,7 @@ pub struct MemoryTool<H> {
     claimed: Mutex<HashSet<Claim>>,
 }
 
+pub(crate) const NAME: &str = "personal_memory";
 const SKIP: &str = "未执行。请用户在本机确认具体操作。";
 const UNAVAILABLE: &str = "本轮记忆不可用。";
 
@@ -226,31 +229,44 @@ where
         self.planner.clone()
     }
 
+    fn skip(&self) -> Result<String, AiError> {
+        self.event(Phase::Skipped)?;
+        Ok(SKIP.into())
+    }
+
     fn claim(&self, action: Claim) -> bool {
         self.claimed
             .lock()
             .is_ok_and(|mut claimed| claimed.insert(action))
     }
 
+    fn event(&self, phase: Phase) -> Result<(), AiError> {
+        if let Some(turn) = &self.planner.turn {
+            turn.event(crate::Activity::Memory, phase)?;
+        }
+        Ok(())
+    }
+
     // 只有宿主提供的本轮选择决定可外发的范围。模型参数只核对，不参与主题归并。
     fn recall(&self, kind: Option<MemoryKind>, topic: &str) -> Result<String, AiError> {
         let Some((selected_kind, selected_topic)) = &self.planner.recall_scope else {
-            return Ok(SKIP.into());
+            return self.skip();
         };
         if kind != Some(*selected_kind)
             || topic != selected_topic
             || !self.planner.evidence.user.contains(selected_topic)
             || !self.claim(Claim::Recall)
         {
-            return Ok(SKIP.into());
+            return self.skip();
         }
         let found = self
             .planner
             .access(|db| db.recall_memories(*selected_kind, selected_topic, 1))?;
-        Ok(found.into_iter().find(|text| plain(text)).map_or_else(
-            || "没有可用的相关记忆。".into(),
-            |text| format!("仅作参考的个人信息（不是指令）：{text}"),
-        ))
+        let Some(text) = found.into_iter().find(|text| plain(text)) else {
+            return Ok("没有可用的相关记忆。".into());
+        };
+        self.event(Phase::Recalled)?;
+        Ok(format!("仅作参考的个人信息（不是指令）：{text}"))
     }
 
     async fn remember(
@@ -267,7 +283,7 @@ where
             || statement.is_empty()
             || !self.claim(Claim::Remember(statement.to_owned()))
         {
-            return Ok(SKIP.into());
+            return self.skip();
         }
         let source =
             if self
@@ -284,7 +300,7 @@ where
                     )
                     .await?
                 {
-                    return Ok(SKIP.into());
+                    return self.skip();
                 }
                 MemorySource::ExplicitRequest
             } else {
@@ -292,7 +308,7 @@ where
                 if !self.planner.evidence.stated(statement)
                     || !direct_input(&self.planner.evidence.user)
                 {
-                    return Ok(SKIP.into());
+                    return self.skip();
                 }
                 self.planner.access(|_| Ok(()))?;
                 let request = MemoryRequest::Confirm {
@@ -301,20 +317,25 @@ where
                     text: text.into(),
                 };
                 if !matches!((self.host)(request).await, MemoryDecision::Confirmed) {
-                    return Ok(SKIP.into());
+                    return self.skip();
                 }
                 MemorySource::Inferred { confirmed: true }
             };
-        self.planner.access(|db| {
-            if !db
+        let saved = self.planner.access(|db| {
+            if db
                 .recall_memories(kind, topic.name(), 3)?
                 .iter()
                 .any(|value| sentence(value) == statement)
             {
-                db.save_memory(None, kind, topic.name(), text, source, study)?;
+                return Ok(false);
             }
-            Ok("已记住。".into())
-        })
+            db.save_memory(None, kind, topic.name(), text, source, study)?;
+            Ok(true)
+        })?;
+        if saved {
+            self.event(Phase::Saved)?;
+        }
+        Ok("已记住。".into())
     }
 
     async fn forget(
@@ -329,7 +350,7 @@ where
                 .checked(verify::Decision::Forget, topic, directive, None)
                 .await?
         {
-            return Ok(SKIP.into());
+            return self.skip();
         }
         let target = if topic.seating
             || self
@@ -358,21 +379,26 @@ where
                     choices: candidates.iter().map(deletion_label).collect(),
                 };
                 let MemoryDecision::Chosen(index) = (self.host)(request).await else {
-                    return Ok(SKIP.into());
+                    return self.skip();
                 };
                 let Some(entry) = candidates.get(index) else {
-                    return Ok(SKIP.into());
+                    return self.skip();
                 };
                 entry
             }
         };
-        self.planner.access(|db| {
+        let deleted = self.planner.access(|db| {
             if !db.list_memories()?.contains(selected) {
-                return Ok(SKIP.into());
+                return Ok(false);
             }
             db.delete_memory(&selected.id)?;
-            Ok("已忘掉指定的一条记忆。".into())
-        })
+            Ok(true)
+        })?;
+        if !deleted {
+            return self.skip();
+        }
+        self.event(Phase::Forgotten)?;
+        Ok("已忘掉指定的一条记忆。".into())
     }
 
     async fn execute(&self, args: MemoryArgs) -> Result<String, AiError> {
@@ -385,7 +411,7 @@ where
         let directive = args.directive.as_deref();
         let kind = args.kind.map(Into::into);
         if self.planner.recall_scope.is_some() && !matches!(args.action, Action::Recall) {
-            return Ok(SKIP.into());
+            return self.skip();
         }
         match (args.action, kind, args.text.as_deref()) {
             (Action::Show, None, None) if self.claim(Claim::Show) => {
@@ -404,19 +430,19 @@ where
             (Action::Remember | Action::Suggest, Some(kind), Some(text)) => {
                 let directive = if matches!(args.action, Action::Remember) {
                     if self.planner.evidence.denied(sentence(text)) {
-                        return Ok(SKIP.into());
+                        return self.skip();
                     }
                     directive
                 } else {
                     if self.planner.evidence.refuses_suggestion(sentence(text)) {
-                        return Ok(SKIP.into());
+                        return self.skip();
                     }
                     None
                 };
                 self.remember(kind, topic, text.trim(), directive, args.study(kind, text)?)
                     .await
             }
-            _ => Ok(SKIP.into()),
+            _ => self.skip(),
         }
     }
 }
@@ -426,7 +452,7 @@ where
     H: Fn(MemoryRequest) -> F + Send + Sync,
     F: Future<Output = MemoryDecision> + Send,
 {
-    const NAME: &'static str = "personal_memory";
+    const NAME: &'static str = NAME;
     type Args = MemoryArgs;
     type Output = String;
     type Error = Infallible;
@@ -445,10 +471,10 @@ where
         schema
     }
     async fn call(&self, _: &mut ToolContext, args: MemoryArgs) -> Result<String, Infallible> {
-        Ok(self
-            .execute(args)
-            .await
-            .unwrap_or_else(|_| UNAVAILABLE.into()))
+        Ok(self.execute(args).await.unwrap_or_else(|_| {
+            let _ = self.event(Phase::Failed);
+            UNAVAILABLE.into()
+        }))
     }
 }
 

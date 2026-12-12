@@ -167,7 +167,7 @@ extension on BusinessJob {
         BusinessChoice(
           (seat.id, rows.resolvedRoute),
           businessLabel([label, seat.name, seat.number]),
-          (_, _) => receipt(writes.libbookReserve(action)),
+          (_, _) => submit(() => writes.libbookReserve(action)),
           verify: () => records(const LibbookBookingsKey()),
         ),
       );

@@ -368,13 +368,22 @@ class _AiChatPageState extends State<AiChatPage> {
     String? notice,
   ) {
     bool active() => mounted && _active == turn && route?.isCurrent == true;
+    void event(AiActivity activity, AiPhase phase) {
+      if (activity == AiActivity.assistant) return;
+      if (!mounted || _active != turn || !identical(widget.service, service))
+        return;
+      setState(() => turn.tools.record(activity, phase));
+    }
+
     if (turn.business) {
       return AiTurnTools(
+        onEvent: event,
         business: _interaction(turn, service, turn.profile),
         onCard: (_) {},
       );
     }
     return AiTurnTools(
+      onEvent: event,
       readOnly: _askingAgain,
       notice: notice,
       onBusiness:
@@ -420,10 +429,7 @@ class _AiChatPageState extends State<AiChatPage> {
               if (!active()) {
                 return -1;
               }
-              setState(() {
-                turn.tools.memoryRequested = true;
-                turn.tools.waiting = true;
-              });
+              setState(() => turn.tools.memoryRequested = true);
               final result = await decideMemory(
                 context,
                 _scope,
@@ -434,10 +440,7 @@ class _AiChatPageState extends State<AiChatPage> {
               if (!active()) {
                 return -1;
               }
-              setState(() {
-                turn.tools.waiting = false;
-                turn.tools.declined = result < 0;
-              });
+
               return result;
             },
     );
@@ -511,7 +514,10 @@ class _AiChatPageState extends State<AiChatPage> {
             tools: tools,
           )
           .listen(
-            (chunk) => setState(() => turn.answer.write(chunk)),
+            (chunk) {
+              if (mounted && _active == turn)
+                setState(() => turn.answer.write(chunk));
+            },
             onError: (Object error) => _finish(turn, error),
             onDone: () => _finish(turn),
             cancelOnError: true,

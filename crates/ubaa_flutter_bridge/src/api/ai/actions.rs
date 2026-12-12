@@ -116,6 +116,7 @@ impl StudyReceiver {
             *current = card.study_id.as_ref().map(|_| (id, plan));
             self.sink
                 .add(super::BridgeAiChunk {
+                    event: None,
                     text: String::new(),
                     failure: None,
                     card: Some(card),

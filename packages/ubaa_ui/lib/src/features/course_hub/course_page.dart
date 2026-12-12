@@ -18,6 +18,7 @@ import '../coursework/spoc_classroom_access.dart' show SpocClassroomAccess;
 import '../coursework/spoc_files_access.dart' show SpocFilesAccess;
 import 'course_classroom_tab.dart' show CourseClassroomTab;
 import 'course_files_tab.dart' show CourseFilesTab;
+import '../assistant/suggestions.dart';
 import 'course_format.dart';
 import 'local_todo_card.dart';
 
@@ -114,7 +115,7 @@ class CourseHubCoursePage extends StatelessWidget {
         children: [
           Padding(
             padding: UbaaTheme.pageInsets(context, top: 4, bottom: 8),
-            child: _CourseHeader(course: course, now: now),
+            child: _CourseHeader(course: course, now: now, pending: pending),
           ),
           ColoredBox(
             color: Theme.of(context).scaffoldBackgroundColor,
@@ -164,7 +165,12 @@ class CourseHubCoursePage extends StatelessWidget {
 }
 
 class _CourseHeader extends StatelessWidget {
-  const _CourseHeader({required this.course, required this.now});
+  const _CourseHeader({
+    required this.course,
+    required this.now,
+    required this.pending,
+  });
+  final int pending;
   final CourseHubCourse course;
   final DateTime now;
 
@@ -180,6 +186,12 @@ class _CourseHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ?assistantSuggestion(
+          context,
+          '问助手如何准备这门课',
+          '请帮我为《${course.name}》安排学习步骤。本页显示待交任务 $pending 项。'
+              '${next == null ? '' : '下次上课：北京时间 ${homeDateKey(courseHubCampus(next.start))} ${courseHubClock(next.start)}。'}',
+        ),
         if (meta.isNotEmpty)
           Text(
             meta.join(' · '),

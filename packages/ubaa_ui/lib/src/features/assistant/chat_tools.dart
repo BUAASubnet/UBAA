@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/scope_boundary.dart';
 
@@ -8,23 +9,87 @@ class AiToolProgress {
   final bool campus, recall;
   bool receivedCard = false;
   bool memoryRequested = false;
-  bool waiting = false;
-  bool declined = false;
+  final _latest = <AiActivity, AiPhase>{};
+  final _receipts = <String>[];
+
+  void record(AiActivity activity, AiPhase phase) {
+    if (activity == AiActivity.memory) {
+      memoryRequested = true;
+      // 一次请求可能并行保存多条记忆。调用结束不能覆盖各条已收到的回执。
+      if (phase == AiPhase.saved ||
+          phase == AiPhase.forgotten ||
+          phase == AiPhase.recalled) {
+        _receipts.add(_label(activity, phase));
+        _latest.remove(activity);
+        return;
+      }
+      final last = _latest[activity];
+      if (phase == AiPhase.completed &&
+          last != AiPhase.started &&
+          last != AiPhase.interaction &&
+          last != AiPhase.suggestion)
+        return;
+      if (phase == AiPhase.skipped && last == AiPhase.declined) return;
+    }
+    _latest[activity] = phase;
+  }
+
+  String _label(AiActivity activity, AiPhase phase) {
+    final title = switch (activity) {
+      AiActivity.campus => '校园查询',
+      AiActivity.classrooms => '空教室',
+      AiActivity.study => '复习规划',
+      AiActivity.records => '本机资料',
+      AiActivity.memory => '个人记忆',
+      AiActivity.business => '业务办理',
+      AiActivity.agenda => '个人日程',
+      AiActivity.assistant => '助手',
+    };
+    final state = switch (phase) {
+      AiPhase.started => '执行中',
+      AiPhase.completed => '调用结束',
+      AiPhase.failed => '执行失败',
+      AiPhase.skipped => '未执行',
+      AiPhase.cancelled => '已停止',
+      AiPhase.confirmation => '等待你确认',
+      AiPhase.interaction => '等待你操作',
+      AiPhase.suggestion => '等待你确认是否保存',
+      AiPhase.declined => '已拒绝',
+      AiPhase.authorized => '本轮已允许查询',
+      AiPhase.submitting => '正在提交',
+      AiPhase.applied => activity == AiActivity.business ? '办理成功' : '已执行',
+      AiPhase.unknown => '结果待核对，请勿重复提交',
+      AiPhase.saved => '保存成功',
+      AiPhase.forgotten => '已删除',
+      AiPhase.recalled => '已提供本轮所选记忆',
+      AiPhase.handoff => '本机操作已结束，结果见下方',
+    };
+    return '$title：$state';
+  }
+
+  AiPhase _visible(AiPhase phase, bool active) {
+    if (active) return phase;
+    if (phase == AiPhase.submitting) return AiPhase.unknown;
+    if (const {
+      AiPhase.started,
+      AiPhase.confirmation,
+      AiPhase.interaction,
+      AiPhase.suggestion,
+    }.contains(phase))
+      return AiPhase.cancelled;
+    return phase;
+  }
 
   Widget? status(BuildContext context, bool active) {
     final lines = [
+      ..._receipts,
+      for (final item in _latest.entries)
+        _label(item.key, _visible(item.value, active)),
       if (receivedCard)
         '已收到校园工具卡片，数据范围见卡片'
-      else if (campus)
-        active ? '等待校园工具结果' : '未收到校园工具卡片，无法判断是否调用',
-      if (memoryRequested)
-        waiting
-            ? '记忆工具等待你选择'
-            : declined
-            ? '已取消本次记忆请求'
-            : '已回应记忆工具请求，记录以个人记忆页为准'
-      else if (recall)
-        active ? '已选择参考主题，等待模型回答' : '已选择参考主题，无法确认模型是否引用',
+      else if (campus && !_latest.containsKey(AiActivity.campus))
+        active ? '等待校园工具结果' : '未收到校园工具卡片',
+      if (recall && !memoryRequested) active ? '已选择参考主题，等待模型回答' : '本轮未收到记忆引用回执',
     ];
     if (lines.isEmpty) return null;
     return Padding(

@@ -1,17 +1,15 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show
-        BridgeRecordState,
-        BridgeRecordQuery,
-        BridgeRecordSpan,
-        BridgeRecordTopic;
+    show BridgeAiTurn, BridgeRecordState, BridgeRecordQuery, BridgeRecordTopic;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../store/resource_keys.dart';
-import '../store/resource_slot.dart';
 import '../store/resource_store.dart';
 import 'records/intent.dart';
+import 'records/reader.dart';
+import 'records/catalog.dart';
+import 'records/availability.dart';
 
 part 'records/academic.dart';
 part 'records/assignments.dart';
@@ -29,7 +27,14 @@ final class AssistantRecords {
     required String owner,
     required Future<bool> Function() valid,
     required void Function(AiToolCard) deliver,
-  }) async {
+  }) => _read(RecordScope.selected(selection), owner, valid, deliver);
+
+  Future<BridgeRecordState> _read(
+    RecordScope selection,
+    String owner,
+    Future<bool> Function() valid,
+    void Function(AiToolCard) deliver,
+  ) async {
     final epoch = store.sessionGeneration;
     final scope = store.accountScopeSnapshot;
     bool current() =>
@@ -39,10 +44,10 @@ final class AssistantRecords {
         (client is! LiveBridgeSessionClient ||
             (client as LiveBridgeSessionClient).accountId == owner);
     Future<bool> check() async => current() && await valid() && current();
-    final query = _Read(store, client, selection, owner, check);
+    final query = RecordRead(store, client, selection, owner, check);
     try {
       if (!await check()) return BridgeRecordState.cancelled;
-      final feature = selection.topic.feature;
+      final feature = selection.feature;
       if (feature != null && !featureAudience(feature).matches(scope)) {
         query.unavailable('当前账号或校区不适用，请在功能页核对。');
       } else if (selection.page < 1 ||
@@ -52,7 +57,7 @@ final class AssistantRecords {
       } else {
         await query.execute();
       }
-    } on _Revoked {
+    } on RecordRevoked {
       return BridgeRecordState.cancelled;
     } on Object {
       query.unavailable('读取失败，请在对应功能页重试。');
@@ -67,156 +72,58 @@ final class AssistantRecords {
   }
 }
 
-class _Revoked implements Exception {}
+extension on RecordRead {
+  Future<void> execute() => switch (kind) {
+    BridgeRecordTopic.libraries => libraries(),
+    BridgeRecordTopic.venues || BridgeRecordTopic.hangzhouVenues => venues(),
+    BridgeRecordTopic.boyaFit || BridgeRecordTopic.boya => availableBoya(),
+    BridgeRecordTopic.classroom || BridgeRecordTopic.courseFiles => learning(),
+    BridgeRecordTopic.drive ||
+    BridgeRecordTopic.driveRoots ||
+    BridgeRecordTopic.driveShares ||
+    BridgeRecordTopic.driveTrash => drive(),
+    BridgeRecordTopic.printDocuments ||
+    BridgeRecordTopic.printScans ||
+    BridgeRecordTopic.printStations ||
+    BridgeRecordTopic.printHistory ||
+    BridgeRecordTopic.copyHistory ||
+    BridgeRecordTopic.scanHistory => printing(),
+    BridgeRecordTopic.evaluation || BridgeRecordTopic.signin => tasks(),
+    BridgeRecordTopic.traffic || BridgeRecordTopic.networkBalance => metrics(),
+    BridgeRecordTopic.overdue || BridgeRecordTopic.dueSoon => loans(),
+    BridgeRecordTopic.exerciseProgress => exerciseProgress(),
+    BridgeRecordTopic.loanCount || BridgeRecordTopic.cloudSpace => metrics(),
+    BridgeRecordTopic.previousDetail ||
+    BridgeRecordTopic.previous => throw StateError('只可在上一轮本机结果内查找'),
 
-class _Read {
-  _Read(this.store, this.client, this.selection, this.owner, this.valid);
-  final ResourceStore store;
-  final BridgeSessionClient client;
-  final AiRecordSelection selection;
-  final String owner;
-  final Future<bool> Function() valid;
-  AiReadTopic get topic => selection.topic;
-  final rows = <AiCardRow>[];
-  final coverage = <String>{};
-  String? note;
-  bool stale = false, partial = false, failed = false, choose = false;
-  String range = '';
-  BridgeRecordState get state => failed
-      ? BridgeRecordState.unavailable
-      : stale
-      ? BridgeRecordState.stale
-      : partial
-      ? BridgeRecordState.partial
-      : choose
-      ? BridgeRecordState.needsSelection
-      : rows.isEmpty
-      ? BridgeRecordState.empty
-      : BridgeRecordState.shown;
-  AiToolCard card() => AiToolCard(
-    title: topic.label,
-    range: range,
-    rows: rows,
-    coverage: [
-      ...coverage,
-      if (stale) '资料已过期',
-      if (partial) '仅有部分资料',
-      if (failed) '不可用',
-    ],
-    unknown: failed || partial || stale,
-    note: note,
-  );
-  void unavailable(String message) {
-    failed = true;
-    note = message;
-  }
+    BridgeRecordTopic.grades => grades(),
 
-  void add(String title, String detail, {String? location, String? source}) =>
-      rows.add((
-        title: title,
-        timing: detail,
-        location: location,
-        source: source,
-      ));
-  bool matches(Iterable<String?> parts) {
-    final haystack = parts.whereType<String>().join(' ').toLowerCase();
-    return selection.filter
-        .toLowerCase()
-        .split(RegExp(r'\s+'))
-        .every(haystack.contains);
-  }
-
-  Future<void> check() async {
-    if (!await valid()) throw _Revoked();
-  }
-
-  void observe(DateTime at, Duration ttl) {
-    if (store.currentTimestamp().difference(at) > ttl) stale = true;
-    coverage.add('更新于 ${at.toLocal().toString().split('.').first}');
-  }
-
-  void evidence(DataEvidence? info, Duration ttl) {
-    if (info == null) return;
-    if (info.accountId.isNotEmpty && info.accountId != owner) throw _Revoked();
-    observe(info.fetchedAt, ttl);
-    partial |= !info.complete;
-    coverage.add(switch (info.origin) {
-      DataOrigin.persisted => '本机缓存',
-      DataOrigin.mixed => '缓存与在线结果',
-      DataOrigin.online => '学校在线读取',
-    });
-  }
-
-  Future<T?> slot<T>(
-    ResourceSlot<T> slot,
-    Future<void> Function() refresh,
-  ) async {
-    await check();
-    if (!slot.value.hasData || slot.isStale(store.currentTimestamp())) {
-      await refresh();
-    } else {
-      coverage.add('本机会话资料');
-    }
-    await check();
-    final value = slot.value;
-    final data = value.data;
-    if (data == null) {
-      unavailable('没有可用资料，请在对应功能页核对。');
-      return null;
-    }
-    if (value.issue != null) coverage.add('刷新失败');
-    stale |= value.issue != null || slot.isStale(store.currentTimestamp());
-    if (value.updatedAt case final time?) observe(time, slot.staleTime);
-    if (data is FeatureResult) {
-      evidence(data.evidence, slot.staleTime);
-      if (data.error != null) {
-        if (data.details.isEmpty && data.overview == null) {
-          unavailable('读取失败，请在功能页核对。');
-          return null;
-        }
-        partial = true;
-      }
-      if (data.pagination case final page?) {
-        coverage.add('第 ${page.page} 页，仅筛选本页');
-      }
-    }
-    return data;
-  }
-
-  Future<T?> core<T>(CoreSlotId id, ResourceSlot<T> target) => slot(
-    target,
-    () => store.refreshCoreSlot(id, userInitiated: false, forceRefresh: false),
-  );
-  Future<T?> dynamicRead<T>(DynamicResourceKey key) =>
-      slot(store.dynamicSlot<T>(key), () => store.refreshDynamicSlot<T>(key));
-  Future<FeatureResult?> feature(DynamicResourceKey key) =>
-      dynamicRead<FeatureResult>(key);
-
-  Future<void> execute() => switch (topic) {
-    AiReadTopic.grades => grades(),
-    AiReadTopic.boya => boya(BykcCoursesKey(page: selection.page, all: true)),
-    AiReadTopic.boyaChosen => boya(null),
-    AiReadTopic.boyaProgress => boya(const BykcStatisticsKey()),
-    AiReadTopic.course => course(),
-    AiReadTopic.spoc ||
-    AiReadTopic.judge ||
-    AiReadTopic.judgeAll => assignment(),
-    AiReadTopic.profile => profile(),
-    AiReadTopic.card || AiReadTopic.mail || AiReadTopic.network => metrics(),
-    AiReadTopic.finance => finance(),
-    AiReadTopic.health => health(),
-    AiReadTopic.loans => loans(),
-    AiReadTopic.ihome ||
-    AiReadTopic.ihomePublic ||
-    AiReadTopic.notices => ihome(),
-    AiReadTopic.seats => records(LibbookBookingsKey(page: selection.page)),
-    AiReadTopic.rooms || AiReadTopic.hangzhou => records(
-      CgyyOrdersKey(
-        page: selection.page - 1,
-        hangzhou: topic == AiReadTopic.hangzhou,
+    BridgeRecordTopic.boyaChosen => boya(null),
+    BridgeRecordTopic.boyaProgress => boya(const BykcStatisticsKey()),
+    BridgeRecordTopic.course => course(),
+    BridgeRecordTopic.spoc ||
+    BridgeRecordTopic.judge ||
+    BridgeRecordTopic.judgeAll => assignment(),
+    BridgeRecordTopic.profile => profile(),
+    BridgeRecordTopic.card ||
+    BridgeRecordTopic.mail ||
+    BridgeRecordTopic.network => metrics(),
+    BridgeRecordTopic.finance => finance(),
+    BridgeRecordTopic.health => health(),
+    BridgeRecordTopic.loans => loans(),
+    BridgeRecordTopic.ihome ||
+    BridgeRecordTopic.ihomePublic ||
+    BridgeRecordTopic.notices => ihome(),
+    BridgeRecordTopic.seats => records(
+      (page) => LibbookBookingsKey(page: page),
+    ),
+    BridgeRecordTopic.rooms || BridgeRecordTopic.hangzhou => records(
+      (page) => CgyyOrdersKey(
+        page: page - 1,
+        hangzhou: kind == BridgeRecordTopic.hangzhou,
       ),
     ),
-    AiReadTopic.exercise => records(YgdkRecordsKey(page: selection.page)),
+    BridgeRecordTopic.exercise => records((page) => YgdkRecordsKey(page: page)),
   };
 }
 

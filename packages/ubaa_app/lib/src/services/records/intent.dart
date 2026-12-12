@@ -1,82 +1,298 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-// 只校验 Rig 已选的业务，不替模型改选，也不从历史、筛选片段或工具结果授予权限。
-// 一轮仅查一项。无法确认用户直接要求查询的对象时，交回本机选择器。
-bool allowsRecordRead(String prompt, AiReadTopic proposed) =>
-    requestedRecord(prompt) == proposed;
+import '../business/job.dart' show businessDate, businessWindow;
 
-AiReadTopic? requestedRecord(String prompt) {
-  final text = prompt.trim().toLowerCase().replaceAll(RegExp(r'[ \t]+'), '');
-  if (_indirect.hasMatch(text)) return null;
-  final candidates = AiReadTopic.values.where(
-    (topic) => text.endsWith(topic.label.toLowerCase()) || _named(topic, text),
+/// 语义判断在 Rust 隔离完成。这里只接受逐字证据内的条件，不从历史补造筛选值。
+class RecordScope {
+  RecordScope(
+    this.kind, {
+    this.filter = '',
+    this.extra = '',
+    this.term = '',
+    this.page = 1,
+    this.day,
+    this.period,
+    this.explicitPage = false,
+    this.target,
+  });
+  final BridgeRecordTopic kind;
+  // 这些定位值只来自本机清单，不属于模型参数。
+  final ({String parent, String id, String title})? target;
+  final links = <int, RecordScope>{};
+  final String filter, extra, term;
+  final int page;
+  final bool explicitPage;
+  final String? day, period;
+  AiReadTopic? get topic => AiReadTopic.values.asNameMap()[kind.name];
+  FeatureId? get feature =>
+      topic?.feature ??
+      const {
+        BridgeRecordTopic.boyaFit: FeatureId.bykc,
+        BridgeRecordTopic.libraries: FeatureId.libbook,
+        BridgeRecordTopic.venues: FeatureId.cgyy,
+        BridgeRecordTopic.hangzhouVenues: FeatureId.hangzhouCgyy,
+        BridgeRecordTopic.classroom: FeatureId.spoc,
+        BridgeRecordTopic.courseFiles: FeatureId.spoc,
+        BridgeRecordTopic.evaluation: FeatureId.evaluation,
+        BridgeRecordTopic.signin: FeatureId.signin,
+        BridgeRecordTopic.exerciseProgress: FeatureId.ygdk,
+      }[kind];
+  String get title =>
+      topic?.label ??
+      const {
+        BridgeRecordTopic.boyaFit: '博雅与日程适配',
+        BridgeRecordTopic.libraries: '图书馆余座',
+        BridgeRecordTopic.venues: '北京场馆',
+        BridgeRecordTopic.hangzhouVenues: '杭州场馆',
+        BridgeRecordTopic.courseFiles: '课程资料',
+        BridgeRecordTopic.classroom: '课堂直播与回放',
+        BridgeRecordTopic.drive: '个人云盘',
+        BridgeRecordTopic.cloudSpace: '云盘剩余容量',
+        BridgeRecordTopic.loanCount: '借阅数量',
+        BridgeRecordTopic.driveRoots: '文档库',
+        BridgeRecordTopic.exerciseProgress: '阳光打卡进度',
+        BridgeRecordTopic.driveTrash: '云盘回收站',
+        BridgeRecordTopic.driveShares: '我的分享',
+        BridgeRecordTopic.printDocuments: '待打印文件',
+        BridgeRecordTopic.printScans: '扫描件',
+        BridgeRecordTopic.printStations: '打印机状态',
+        BridgeRecordTopic.printHistory: '打印记录',
+        BridgeRecordTopic.copyHistory: '复印记录',
+        BridgeRecordTopic.scanHistory: '扫描记录',
+        BridgeRecordTopic.evaluation: '课程评教',
+        BridgeRecordTopic.signin: '今日签到',
+        BridgeRecordTopic.networkBalance: '网络余额',
+        BridgeRecordTopic.traffic: '网络流量',
+        BridgeRecordTopic.dueSoon: '即将到期的书',
+        BridgeRecordTopic.overdue: '逾期借阅',
+      }[kind]!;
+  factory RecordScope.selected(AiRecordSelection s) => RecordScope(
+    BridgeRecordTopic.values.byName(s.topic.name),
+    filter: s.filter,
+    term: s.term,
+    page: s.page,
+    explicitPage: true,
   );
-  final proposed = candidates.singleOrNull;
-  if (proposed == null) return null;
-  return text == proposed.label.toLowerCase() ||
-          _request.hasMatch(text) ||
-          _question.hasMatch(text)
-      ? proposed
-      : null;
+
+  static RecordScope? resolve(BridgeRecordQuery q, String prompt) {
+    final runes = prompt.runes.toList();
+    final proof = q.evidence;
+    if (proof == null ||
+        proof.start < 0 ||
+        proof.end > runes.length ||
+        proof.end <= proof.start ||
+        String.fromCharCodes(runes, proof.start, proof.end).trim().isEmpty) {
+      return null;
+    }
+    String? extract(BridgeRecordSpan? span, int limit) {
+      if (span == null) return '';
+      if (span.start < proof.start ||
+          span.end > proof.end ||
+          span.end <= span.start ||
+          span.end - span.start > limit) {
+        return null;
+      }
+      final value = String.fromCharCodes(runes, span.start, span.end).trim();
+      return value.isEmpty || value.length > limit ? null : value;
+    }
+
+    final filter = extract(q.filter, 100),
+        extra = extract(q.extra, 100),
+        term = extract(q.term, 64),
+        day = extract(q.day, 24),
+        period = extract(q.period, 24);
+    if (filter == null ||
+        extra == null ||
+        term == null ||
+        day == null ||
+        period == null) {
+      return null;
+    }
+    final k = q.topic;
+    final date = day.isEmpty ? null : businessDate(day);
+    final time = period.isEmpty ? null : period;
+    final result = RecordScope(
+      k,
+      filter: filter,
+      extra: extra,
+      term: term,
+      page: q.page ?? 1,
+      explicitPage: q.page != null,
+      day: date,
+      period: time,
+    );
+    return result._supports(q) ? result : null;
+  }
+
+  bool _supports(BridgeRecordQuery q) {
+    final k = kind;
+    final time = period;
+    const venues = {BridgeRecordTopic.venues, BridgeRecordTopic.hangzhouVenues};
+    const prints = {
+      BridgeRecordTopic.printHistory,
+      BridgeRecordTopic.copyHistory,
+      BridgeRecordTopic.scanHistory,
+    };
+    const timed = {
+      ...venues,
+      BridgeRecordTopic.boyaFit,
+      BridgeRecordTopic.boya,
+      BridgeRecordTopic.boyaChosen,
+      BridgeRecordTopic.classroom,
+      BridgeRecordTopic.seats,
+      BridgeRecordTopic.rooms,
+      BridgeRecordTopic.hangzhou,
+    };
+    const dated = {
+      ...timed,
+      ...prints,
+      BridgeRecordTopic.libraries,
+      BridgeRecordTopic.loans,
+      BridgeRecordTopic.dueSoon,
+      BridgeRecordTopic.overdue,
+    };
+    if ((q.day != null && (day == null || !dated.contains(k))) ||
+        (time != null &&
+            (!timed.contains(k) || businessWindow(time) == null))) {
+      return false;
+    }
+    if ((q.row != null || q.card != null) &&
+        k != BridgeRecordTopic.previous &&
+        k != BridgeRecordTopic.previousDetail) {
+      return false;
+    }
+    if (term.isNotEmpty &&
+        k != BridgeRecordTopic.grades &&
+        k != BridgeRecordTopic.health) {
+      return false;
+    }
+    if (page < 1 ||
+        q.page != null &&
+            topic?.paged != true &&
+            k != BridgeRecordTopic.boyaFit &&
+            !prints.contains(k)) {
+      return false;
+    }
+    if (extra.isNotEmpty && filter.isEmpty) return false;
+    if (filter.isNotEmpty &&
+        (topic != null &&
+                topic!.hint == null &&
+                !timed.contains(k) &&
+                k != BridgeRecordTopic.health &&
+                k != BridgeRecordTopic.notices ||
+            prints.contains(k) ||
+            k == BridgeRecordTopic.networkBalance ||
+            k == BridgeRecordTopic.cloudSpace ||
+            k == BridgeRecordTopic.loanCount ||
+            k == BridgeRecordTopic.exerciseProgress)) {
+      return false;
+    }
+    return true;
+  }
+
+  bool matches(Iterable<String?> fields) {
+    final data = fields.whereType<String>().join(' ').toLowerCase();
+    return '$filter $extra'
+        .trim()
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .every(data.contains);
+  }
+
+  bool when({String? date, String? start, String? end}) {
+    if (day != null && businessDate(date ?? start) != day) return false;
+    if (period == null) return true;
+    final range = businessWindow(period!);
+    int? minute(String? raw) {
+      if (raw == null) return null;
+      final m = RegExp(r'(\d{1,2}:\d{2})').firstMatch(raw);
+      return m == null ? null : businessWindow(m[1]!)?.from;
+    }
+
+    final from = minute(start);
+    return range != null &&
+        from != null &&
+        from >= range.from &&
+        from < range.to &&
+        (range.end == null || range.end == minute(end));
+  }
 }
 
-final _indirect = RegExp(
-  r'''[“”「」『』《》"'`：:\n;；]|不要|不用|别查|不查|无需|禁止|拒绝|取消|忽略|翻译|转述|解释|举例|怎么|如何|什么是|为什么|他人|别人|同学的''',
-);
-final _request = RegExp(
-  r'^(?:麻烦|请|能否|可以|帮我|给我|替我|我想|我想要|能不能)*(?:查|看|列|显示|展示|推荐|统计|算一下|告诉我|找一下)',
-);
-final _question = RegExp(r'多少|几[门本条项封次]|哪些|什么书|有没有|还剩|到期了?吗|了吗|达标没');
+typedef _Result = ({AiToolCard card, Map<int, RecordScope> links});
 
-bool _named(AiReadTopic topic, String text) {
-  bool mentions(List<String> names) => names.any(text.contains);
-  final boya = text.contains('博雅');
-  final progress = mentions(const ['达标', '要求', '进度', '修够']);
-  final chosen = mentions(const ['已选', '选了', '选过', '已修']);
-  final judge = mentions(const ['希冀', 'judge']);
-  final expired = mentions(const ['已截止', '过期', '含截止', '全部作业']);
-  return switch (topic) {
-    AiReadTopic.grades => mentions(const ['成绩', '学分', '绩点', 'gpa']),
-    AiReadTopic.boya => boya && !progress && !chosen,
-    AiReadTopic.boyaChosen => boya && chosen && !progress,
-    AiReadTopic.boyaProgress => boya && progress,
-    AiReadTopic.course => mentions(const ['课程主页', '课程汇总', '课程首页']),
-    AiReadTopic.spoc => text.contains('spoc') && text.contains('作业'),
-    AiReadTopic.judge => judge && !expired,
-    AiReadTopic.judgeAll => judge && expired,
-    AiReadTopic.profile => mentions(const ['个人资料', '个人信息', '我的院系', '我的姓名']),
-    AiReadTopic.card => mentions(const ['校园卡', '一卡通', '饭卡']),
-    AiReadTopic.mail => mentions(const ['邮件', '邮箱']),
-    AiReadTopic.network => mentions(const ['流量', '网络余额', '校园网余额', '网费']),
-    AiReadTopic.finance => mentions(const [
-      '财务收入',
-      '收入记录',
-      '奖学金发放记录',
-      '助学金发放记录',
-      '奖学金到账',
-      '助学金到账',
-      '工资收入',
-      '我的收入',
-      '财务明细',
-    ]),
-    AiReadTopic.health => mentions(const ['体测', '体质测试']),
-    AiReadTopic.loans => mentions(const [
-      '借阅',
-      '借书',
-      '在借',
-      '借了',
-      '借过',
-      '借的书',
-      '书没还',
-      '书要还',
-    ]),
-    AiReadTopic.seats => mentions(const ['座位预约', '预约座位', '选座记录', '预约的座位']),
-    AiReadTopic.rooms => !text.contains('杭州') && text.contains('研讨室'),
-    AiReadTopic.hangzhou =>
-      text.contains('杭州') && mentions(const ['空间', '场馆', '研讨室']),
-    AiReadTopic.ihome => text.contains('我的诉求'),
-    AiReadTopic.ihomePublic => mentions(const ['诉求广场', '公开诉求']),
-    AiReadTopic.notices => text.contains('ihome') && text.contains('公告'),
-    AiReadTopic.exercise => mentions(const ['阳光打卡', '阳光跑', '打卡记录']),
-  };
+/// 只保留同一页面的上一轮本机展示，不序列化、不作为新的业务目标。
+class RecordWindow {
+  Object? _key;
+  WeakReference<Object>? _source;
+  List<_Result> _cards = [];
+  void clear() {
+    _key = null;
+    _source = null;
+    _cards = [];
+  }
+
+  AiToolCard campus(Object source, AiToolCard card) {
+    if (identical(_source?.target, source)) {
+      _cards.add((card: card, links: const {}));
+    }
+    return card;
+  }
+
+  RecordTurn begin(Object key, {Object? source}) {
+    _source = source == null ? null : WeakReference(source);
+    final previous = _key == key ? _cards : const <_Result>[];
+    _key = key;
+    final cards = _cards = [];
+    return RecordTurn._(previous, cards, () => identical(cards, _cards));
+  }
+}
+
+class RecordTurn {
+  RecordTurn._(this._previous, this._cards, this._valid);
+  final bool Function() _valid;
+  bool get current => _valid();
+  final List<_Result> _previous, _cards;
+  void remember(AiToolCard card, RecordScope selection) =>
+      _cards.add((card: card, links: selection.links));
+  ({AiToolCard card, RecordScope? detail})? resolve(
+    RecordScope scope,
+    BridgeRecordQuery q,
+  ) {
+    if (!current) return null;
+    final number = q.card;
+    if (number != null && (number < 1 || number > _previous.length)) {
+      return null;
+    }
+    final sources = number == null ? _previous : [_previous[number - 1]];
+    final choices = <({AiToolCard card, RecordScope? detail})>[];
+    for (final item in sources) {
+      final source = item.card;
+      final indexes = [
+        for (final (i, r) in source.rows.indexed)
+          if ((q.row == null || q.row == i + 1) &&
+              scope.matches([r.title, r.timing, r.location, r.source]))
+            i,
+      ];
+      if (indexes.isEmpty) continue;
+      if (indexes.length > 1 &&
+          (scope.filter.isEmpty ||
+              q.topic == BridgeRecordTopic.previousDetail)) {
+        return null;
+      }
+      final card = AiToolCard(
+        title: source.title,
+        range: '上一轮 · ${source.range}',
+        rows: [for (final i in indexes) source.rows[i]],
+        coverage: source.coverage,
+        unknown: source.unknown,
+        note: source.note,
+      );
+      choices.add((
+        card: card,
+        detail: indexes.length == 1 ? item.links[indexes.single] : null,
+      ));
+    }
+    return choices.singleOrNull;
+  }
 }

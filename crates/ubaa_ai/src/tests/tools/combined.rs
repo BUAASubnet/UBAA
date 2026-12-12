@@ -155,6 +155,7 @@ async fn saved_chat_combines_memory_agenda_and_classrooms_with_only_selected_fie
 
 #[tokio::test]
 async fn only_an_explicit_saved_turn_can_write_and_forget() {
+    use crate::{Activity::Memory, Phase};
     let root = Root::new();
     let (db, memories, id) = storage(&root);
     let (mut ai, client) = model([
@@ -166,6 +167,12 @@ async fn only_an_explicit_saved_turn_can_write_and_forget() {
         answer(),
     ]);
     ai.bind_account(root.context().guard);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let log = events.clone();
+    let ai = ai.with_events(move |tool, phase| {
+        log.lock().unwrap().push((tool, phase));
+        true
+    });
     for (user, count) in [("请记住我喜欢下午自习", 1), ("忘掉自习偏好", 0)] {
         ai.with_memory(binding(&root, &memories, user, None), unexpected)
             .stream_with_history(&db, "service", &id, user, |_| true)
@@ -173,6 +180,17 @@ async fn only_an_explicit_saved_turn_can_write_and_forget() {
             .unwrap();
         assert_eq!(memories.list_memories().unwrap().len(), count);
     }
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            (Memory, Phase::Started),
+            (Memory, Phase::Saved),
+            (Memory, Phase::Completed),
+            (Memory, Phase::Started),
+            (Memory, Phase::Forgotten),
+            (Memory, Phase::Completed),
+        ]
+    );
     assert_eq!(client.requests().len(), 6);
     assert_eq!(db.messages(&id).unwrap().len(), 4);
 }
@@ -630,4 +648,25 @@ async fn memory_text_requires_fresh_consent_for_each_recipient_without_a_model_r
         assert!(!request.to_string().contains("仅在本机保存的合成内容"));
         assert!(!names(&request).contains(&"submit"));
     }
+}
+
+#[tokio::test]
+async fn losing_the_event_receiver_stops_before_the_tool_writes() {
+    let root = Root::new();
+    let (db, memories, id) = storage(&root);
+    let user = "请记住我喜欢下午自习";
+    let (mut ai, client) = model([
+        memory("remember", "自习"),
+        audit("remember", "记住", "自习", Some("我喜欢下午自习")),
+        answer(),
+    ]);
+    ai.bind_account(root.context().guard);
+    let result = ai
+        .with_memory(binding(&root, &memories, user, None), unexpected)
+        .with_events(|_, _| false)
+        .stream_with_history(&db, "service", &id, user, |_| true)
+        .await;
+    assert_eq!(result, Err(AiError::Cancelled));
+    assert_eq!(client.requests().len(), 1);
+    assert_eq!(memories.list_memories().unwrap().len(), 0);
 }

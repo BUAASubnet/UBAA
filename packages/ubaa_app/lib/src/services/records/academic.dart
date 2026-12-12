@@ -1,6 +1,6 @@
 part of '../assistant_records.dart';
 
-extension _Academic on _Read {
+extension _Academic on RecordRead {
   String? _selectTerm(List<(String, String)> terms) {
     final match = terms
         .where((t) => t.$1 == selection.term || t.$2 == selection.term)
@@ -107,45 +107,6 @@ extension _Academic on _Read {
         ? await core(CoreSlotId.bykcChosen, store.bykcChosen)
         : await feature(key);
     if (result == null) return;
-    if (topic == AiReadTopic.boya) {
-      final available = result.details
-          .map((d) => d.presentation)
-          .whereType<BykcCoursePresentation>()
-          .where(
-            (c) =>
-                c.status == BykcCourseStatus.available &&
-                c.selected != true &&
-                matches([
-                  c.courseName,
-                  c.courseTeacher,
-                  c.categoryDisplayName,
-                  c.coursePosition,
-                  ...c.audienceCampuses,
-                ]),
-          )
-          .toList();
-      // 仅用学校明确提供的人数排序，余量未知时保留为候选，不推断报名资格。
-      int seats(BykcCoursePresentation c) =>
-          c.courseMaxCount == null || c.courseCurrentCount == null
-          ? -1
-          : c.courseMaxCount! - c.courseCurrentCount!;
-      available.sort((a, b) => seats(b).compareTo(seats(a)));
-      for (final c in available) {
-        add(
-          c.courseName,
-          _join([
-            c.categoryDisplayName,
-            c.courseTeacher,
-            c.courseStartDate,
-            if (seats(c) >= 0) '余 ${seats(c)} 人',
-          ]),
-          location: _join([c.coursePosition, ...c.audienceCampuses]),
-        );
-      }
-      range = '第 ${selection.page} 页 · 仅看状态为可选的课程';
-      note = available.isEmpty ? '本页未找到匹配的可选课程。' : '按已知剩余名额排序。请到博雅页面核对冲突和选课资格。';
-      return;
-    }
     if (result.overview case BykcChosenOverview chosen) {
       range = '${chosen.semesterStart} – ${chosen.semesterEnd}';
     }
@@ -163,7 +124,14 @@ extension _Academic on _Read {
           }}',
         );
       } else if (p is BykcChosenPresentation &&
+          selection.when(start: p.courseStartDate, end: p.courseEndDate) &&
           matches([p.courseName, p.category, p.subCategory])) {
+        if (p.courseId > 0) {
+          selection.links[rows.length] = RecordScope(
+            BridgeRecordTopic.boya,
+            target: (parent: '', id: '${p.courseId}', title: p.courseName),
+          );
+        }
         add(
           p.courseName,
           _join([

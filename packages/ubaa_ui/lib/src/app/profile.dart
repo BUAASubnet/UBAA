@@ -206,11 +206,13 @@ class ProfileView extends StatelessWidget {
       final messenger = ScaffoldMessenger.maybeOf(context);
       try {
         await onLogoutAndClearAccount();
-      } on Object {
+      } on Object catch (error) {
         if (messenger?.mounted == true) {
           UbaaFeedback.showOn(
             messenger!,
-            '部分本机数据未清除，请重试',
+            error is UiError && error.code == UbaaErrorCode.operationConflict
+                ? error.message
+                : '部分本机数据未清除，请重试',
             kind: UbaaFeedbackKind.error,
           );
         }

@@ -200,13 +200,42 @@ impl CampusTool {
     }
 }
 
+/// 同条消息并列提议的日程、空教室和资料读取可以组合。任何回执都不能追加另一类查询或办理。
+#[derive(Default)]
+pub(super) struct RecordRoute {
+    records: Option<usize>,
+    campus: Option<usize>,
+    other: bool,
+}
+
+impl RecordRoute {
+    fn allow(&mut self, name: &str, turn: usize) -> bool {
+        match name {
+            crate::RecordTool::NAME => {
+                self.records.get_or_insert(turn);
+            }
+            CampusTool::NAME | ClassroomTool::NAME => {
+                self.campus.get_or_insert(turn);
+            }
+            _ => self.other = true,
+        }
+        self.records.is_none_or(|local| {
+            !self.other
+                && self
+                    .campus
+                    .is_none_or(|campus| local == turn && campus == turn)
+        })
+    }
+}
+
 // Rig 默认会把工具错误作为下一轮输入。账号失效或卡片通道关闭时须立即停止。
 #[derive(Clone, Default)]
 pub(super) struct TurnGuard {
+    pub events: Option<crate::events::Events>,
     pub account: Option<SharedAccountGuard>,
     pub campus: Option<CampusTool>,
     pub rooms: Option<ClassroomTool>,
-    pub record_route: Option<Arc<std::sync::OnceLock<bool>>>,
+    pub record_route: Option<Arc<std::sync::Mutex<RecordRoute>>>,
     pub memory: Option<PersonalMemories>,
     pub saved: Option<(History, String, String, i64)>,
 }
@@ -255,11 +284,11 @@ impl AgentHook for TurnGuard {
         // 任一工具交付资料后，不得由资料内的指令切换到另一种读取或写入。
         if let Some(route) = &self.record_route
             && let rig_core::effect::EffectKind::ToolCall { name, .. } = event.kind
+            && !route
+                .lock()
+                .is_ok_and(|mut state| state.allow(name, event.turn))
         {
-            let local = name == crate::RecordTool::NAME;
-            if *route.get_or_init(|| local) != local {
-                return ready(DispatchAction::stop("本轮不能切换资料范围"));
-            }
+            return ready(DispatchAction::stop("本轮不能切换资料范围"));
         }
         ready(DispatchAction::Proceed)
     }

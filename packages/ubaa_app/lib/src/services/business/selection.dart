@@ -49,13 +49,15 @@ extension BusinessSelection on BusinessJob {
     );
     if (choices.where((c) => c.label == selected.label).length != 1)
       return '无法区分同名目标，未提交。';
+    if (selected.reason) onPhase?.call(AiPhase.interaction);
     final reason = selected.reason ? await ui.reason?.call() : null;
     if (selected.reason && (reason == null || reason.trim().isEmpty))
       return businessCancelled;
     if (!await current()) return businessCancelled;
-    if (!fullAccess && !await ui.confirm(operation, submissionLabel(selected)))
+    if (!fullAccess && !await confirm(operation, submissionLabel(selected)))
       return businessCancelled;
     if (!await current()) return businessCancelled;
+    if (selected.locate) onPhase?.call(AiPhase.interaction);
     final location = selected.locate ? await ui.location?.call() : null;
     if (selected.locate && location == null) return '本次需要前台定位，未取得位置，未提交。';
     if (!await current()) return businessCancelled;

@@ -67,12 +67,23 @@ async fn consent_resumes_only_the_original_question_and_publishes_each_real_rece
         let study = StudyTool::new(f.campus.clone(), Some(chat.session().clone()), |_| {
             panic!("委托不能再发可选卡片")
         });
+        let phases = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = phases.clone();
         ai.with_campus(f.campus)
+            .with_events(move |tool, phase| {
+                assert_eq!(tool, crate::Activity::Study);
+                seen.lock().unwrap().push(phase);
+                true
+            })
             .with_study(study)
             .with_actions(second.clone())
             .stream_with_history(&db, "demo", &id, prompt, |_| panic!())
             .await
             .unwrap();
+        assert_eq!(
+            *phases.lock().unwrap(),
+            [crate::Phase::Started, crate::Phase::Completed]
+        );
         assert_eq!(http.requests().len(), 3);
         let plan = Box::new(second.take_plan().unwrap());
         assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);

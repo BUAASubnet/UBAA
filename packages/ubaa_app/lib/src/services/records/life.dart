@@ -1,6 +1,6 @@
 part of '../assistant_records.dart';
 
-extension _Life on _Read {
+extension _Life on RecordRead {
   Future<void> profile() async {
     final data = await core(CoreSlotId.campusProfile, store.campusProfile);
     if (data == null) return;
@@ -19,33 +19,50 @@ extension _Life on _Read {
   }
 
   Future<void> metrics() async {
-    final metrics = await core(CoreSlotId.campusMetrics, store.campusMetrics);
-    if (topic == AiReadTopic.mail) {
-      final mail = metrics?.unreadMail;
-      if (mail is CampusMetricValue<int>) {
-        observe(mail.fetchedAt, store.campusMetrics.staleTime);
-        add('未读邮件', '${mail.value} 封');
+    final metrics = kind == BridgeRecordTopic.traffic
+        ? null
+        : await core(CoreSlotId.campusMetrics, store.campusMetrics);
+    if (kind == BridgeRecordTopic.cloudSpace) {
+      final space = metrics?.cloudStorageRemaining;
+      if (space is CampusMetricValue<CampusAmount>) {
+        observe(space.fetchedAt, store.campusMetrics.staleTime);
+        add('云盘剩余容量', _amount(space.value));
       } else {
-        unavailable('未能读取未读数量。');
+        unavailable('未能读取云盘容量。');
       }
       return;
     }
-    final card = topic == AiReadTopic.card;
+    if (kind == BridgeRecordTopic.mail || kind == BridgeRecordTopic.loanCount) {
+      final count = kind == BridgeRecordTopic.loanCount;
+      final mail = count ? metrics?.borrowedBooks : metrics?.unreadMail;
+      if (mail is CampusMetricValue<int>) {
+        observe(mail.fetchedAt, store.campusMetrics.staleTime);
+        add(
+          count ? '在借数量' : '未读邮件',
+          count ? '${mail.value} 本' : '${mail.value} 封',
+        );
+      } else {
+        unavailable('未能读取数量。');
+      }
+      return;
+    }
+    final card = kind == BridgeRecordTopic.card;
     final amount = card ? metrics?.cardBalance : metrics?.networkBalance;
     if (amount is CampusMetricValue<CampusAmount>) {
       observe(amount.fetchedAt, store.campusMetrics.staleTime);
       add(card ? '校园卡余额' : '网络余额', _amount(amount.value));
     } else if (card) {
       unavailable('未能读取校园卡余额。');
-    } else {
+    } else if (kind != BridgeRecordTopic.traffic) {
       partial = true;
       coverage.add('网络余额不可用');
     }
-    if (card) return;
+    if (card || kind == BridgeRecordTopic.networkBalance) return;
     final usage = await core(CoreSlotId.networkUsage, store.networkUsage);
     if (usage != null) {
       observe(usage.fetchedAt, store.networkUsage.staleTime);
       for (final item in usage.products) {
+        if (!matches([item.productName])) continue;
         add(
           item.productName,
           _join([
@@ -110,15 +127,41 @@ extension _Life on _Read {
   }
 
   Future<void> health() async {
-    final page = await client.fetchHealthCloudPage();
+    var page = await client.fetchHealthCloudPage();
+    if (selection.term.isNotEmpty) {
+      final year = page.years
+          .where((y) => '${y.year}' == selection.term)
+          .singleOrNull;
+      if (year == null || year.key.isEmpty) {
+        choose = true;
+        note = '可查询的年份：${page.years.map((y) => y.year).join("、")}';
+        return;
+      }
+      if (year.key != page.selectedYear) {
+        await check();
+        final resolved = await client.fetchHealthCloudPage(year: year.key);
+        if (resolved.selectedYear != year.key || resolved.route != page.route) {
+          unavailable('未核实到该年度的体测结果。');
+          return;
+        }
+        page = resolved;
+      }
+    }
     coverage.add('体测系统在线读取');
-    range = page.selectedYear ?? '';
+    range =
+        page.years
+            .where((y) => y.key == page.selectedYear)
+            .singleOrNull
+            ?.year
+            .toString() ??
+        selection.term;
     final report = page.report;
     if (report == null || report.events.isEmpty) {
       unavailable('当前没有可展示的体测项目。');
       return;
     }
     for (final e in report.events) {
+      if (!matches([e.name, e.grade])) continue;
       add(
         e.name,
         _join([
@@ -134,11 +177,27 @@ extension _Life on _Read {
     final items = await dynamicRead<List<LibraryLoan>>(const LibraryLoansKey());
     if (items == null) return;
     for (final loan in items) {
-      if (!matches([loan.title])) continue;
+      if (!matches([loan.title, loan.author, loan.location]) ||
+          !selection.when(date: loan.dueDate)) {
+        continue;
+      }
+      if (kind == BridgeRecordTopic.dueSoon &&
+          loan.status != LibraryLoanStatus.soon) {
+        continue;
+      }
+      if (kind == BridgeRecordTopic.overdue &&
+          loan.status != LibraryLoanStatus.overdue) {
+        continue;
+      }
       add(
         loan.title,
         _join([
+          loan.author,
+          loan.location,
+          if (loan.loanDate case final date?) '借于 $date',
           if (loan.dueDate case final date?) '应还 $date',
+          if (loan.renewTimes case final times?) '已续借 $times 次',
+          if (loan.canRenewTimes case final times?) '还可续借 $times 次',
           switch (loan.status) {
             LibraryLoanStatus.normal => '在借',
             LibraryLoanStatus.soon => '即将到期',
@@ -156,14 +215,59 @@ extension _Life on _Read {
       unavailable('当前账号未提供 iHome 服务。');
       return;
     }
+    coverage.add('iHome 在线读取');
+    final target = selection.target;
+    final mine = topic == AiReadTopic.ihome;
+    if (target != null) {
+      final id = int.parse(target.id);
+      if (topic == AiReadTopic.notices) {
+        final result = await service.notice(id);
+        final notice = result.data;
+        if (result.route.name != target.parent ||
+            notice.id != id ||
+            notice.title != target.title) {
+          unavailable('未能核实原公告。');
+          return;
+        }
+        add(notice.title, _join([notice.date, notice.content]));
+      } else {
+        final result = await service.detail(id, mine: mine);
+        final appeal = result.data;
+        if (result.route.name != target.parent ||
+            appeal.id != id ||
+            mine && !appeal.isMine ||
+            appeal.category != target.title) {
+          unavailable('未能核实原诉求。');
+          return;
+        }
+        add(
+          appeal.category,
+          _join([appeal.status, appeal.publishedAt, appeal.content]),
+        );
+        for (final reply in appeal.replies) {
+          add(reply.department, _join([reply.createdAt, reply.content]));
+        }
+      }
+      return;
+    }
+    void link(int id, String title, ConnectionMode route) {
+      if (id > 0) {
+        selection.links[rows.length] = RecordScope(
+          kind,
+          target: (parent: route.name, id: '$id', title: title),
+        );
+      }
+    }
+
     if (topic == AiReadTopic.notices) {
       final list = await service.notices();
       for (final item in list.data) {
+        if (!matches([item.title, item.date])) continue;
+        link(item.id, item.title, list.route);
         add(item.title, item.date);
       }
     } else {
-      final mine = topic == AiReadTopic.ihome;
-      final page = (await service.page(
+      final result = await service.page(
         IhomeQuery(
           scope: mine ? IhomeScope.mine : IhomeScope.public,
           page: selection.page,
@@ -172,29 +276,63 @@ extension _Life on _Read {
           filter: mine ? IhomeFilter.newest : IhomeFilter.all,
           categoryId: null,
         ),
-      )).data;
-      range = '第 ${page.page} 页 · 仅筛选本页';
+      );
+      final page = result.data;
+      if (page.page != selection.page) {
+        unavailable('诉求页码与请求不符。');
+        return;
+      }
+      range = '第 ${page.page} 页 · 共 ${page.lastPage} 页';
+      partial |= !selection.explicitPage && page.lastPage > page.page;
       for (final entry in page.entries) {
         final a = entry.appeal;
+        if (mine && !a.isMine) {
+          partial = true;
+          continue;
+        }
         if (!matches([a.category, a.status, a.content])) continue;
+        link(a.id, a.category, result.route);
         add(a.category, _join([a.publishedAt, a.status]));
       }
     }
-    coverage.add('iHome 在线读取');
   }
 
-  Future<void> records(DynamicResourceKey key) async {
-    final data = await feature(key);
-    if (data == null) return;
-    range = '第 ${selection.page} 页';
+  Future<void> records(DynamicResourceKey Function(int) key) async {
+    final filtered =
+        selection.filter.isNotEmpty ||
+        selection.day != null ||
+        selection.period != null;
+    await for (final data in pages(key, all: filtered)) {
+      _projectRecords(data);
+    }
+  }
+
+  void _projectRecords(FeatureResult data) {
     for (final detail in data.details) {
       final p = detail.presentation;
       if (p is LibbookBookingPresentation) {
+        if (!matches([p.name, p.areaName, p.seatNumber, p.statusName]) ||
+            !selection.when(date: p.day, start: p.beginTime, end: p.endTime)) {
+          continue;
+        }
         add(
           _join([p.name, p.areaName, p.seatNumber]),
           _join([p.day, '${p.beginTime}–${p.endTime}', p.statusName]),
         );
       } else if (p is CgyyOrderPresentation) {
+        if (!matches([
+              p.venueName,
+              p.siteName,
+              p.venueSpaceName,
+              p.statusText,
+            ]) ||
+            !selection.when(
+              date: p.reservationDate,
+              start: p.reservationStartDate,
+              end: p.reservationEndDate,
+            )) {
+          continue;
+        }
         add(
           _join([p.venueName, p.siteName, p.venueSpaceName]),
           _join([
@@ -210,12 +348,28 @@ extension _Life on _Read {
           _join([p.createdAtLabel ?? p.createdAt, p.startTime, p.endTime]),
         );
       } else if (topic == AiReadTopic.hangzhou) {
-        // 杭州列表与北京订单的展示投影不同，不取订单主题、详情或开锁入口。
         const allowed = {'场馆', '日期', '开始', '结束', '订单状态', '审核状态'};
-        final fields = detail.fields.where((f) => allowed.contains(f.label));
-        if (fields.isNotEmpty) add('杭州空间', _join(fields.map((f) => f.value)));
+        final fields = {
+          for (final f in detail.fields)
+            if (allowed.contains(f.label)) f.label: f.value,
+        };
+        if (fields.isNotEmpty &&
+            matches(fields.values) &&
+            selection.when(
+              date: fields['日期'],
+              start: fields['开始'],
+              end: fields['结束'],
+            )) {
+          add('杭州空间', _join(fields.values));
+        }
       }
     }
-    if (data.details.isNotEmpty && rows.isEmpty) unavailable('当前记录没有可展示的字段。');
+    if (data.details.isNotEmpty &&
+        rows.isEmpty &&
+        selection.filter.isEmpty &&
+        selection.day == null &&
+        selection.period == null) {
+      unavailable('当前记录没有可展示的字段。');
+    }
   }
 }

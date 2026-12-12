@@ -41,10 +41,17 @@ final class AssistantBusiness {
     required bool fullAccess,
     required Future<bool> Function() current,
     ResourceStore? resources,
+    void Function(AiPhase)? onPhase,
   }) async {
-    if (decision == null || prompt.trim().isEmpty) return '请明确要办理的操作和范围，未提交。';
+    String skipped(String reason) {
+      onPhase?.call(AiPhase.skipped);
+      return reason;
+    }
+
+    if (decision == null || prompt.trim().isEmpty)
+      return skipped('请明确要办理的操作和范围，未提交。');
     final plan = decision.plan;
-    if (_used[plan] == true) return '本轮提议已处理，请先核对结果。';
+    if (_used[plan] == true) return skipped('本轮提议已处理，请先核对结果。');
     _used[plan] = true;
     final fragments = [
       ...plan.terms,
@@ -63,7 +70,7 @@ final class AssistantBusiness {
               !prompt.contains(v) ||
               v.contains(RegExp(r'[\r\n/\\]')),
         )) {
-      return '业务条件与本轮请求不符，未提交。';
+      return skipped('业务条件与本轮请求不符，未提交。');
     }
     if ((plan.day != null || plan.period != null) &&
         !const {
@@ -82,11 +89,11 @@ final class AssistantBusiness {
           BridgeAiBusiness.ygdk,
           BridgeAiBusiness.loanRenew,
         }.contains(plan.operation))
-      return '该业务无法按时间核实目标，请补充名称，未提交。';
+      return skipped('该业务无法按时间核实目标，请补充名称，未提交。');
     final day = businessDate(plan.day);
     if ((plan.day != null && day == null) ||
         (plan.period != null && businessWindow(plan.period!) == null)) {
-      return '请补充明确的日期和时段，未提交。';
+      return skipped('请补充明确的日期和时段，未提交。');
     }
     final criteria = AiBusinessCriteria(
       terms: List.unmodifiable(plan.terms),
@@ -107,6 +114,7 @@ final class AssistantBusiness {
         current,
         fullAccess,
         criteria: criteria,
+        onPhase: onPhase,
         resources: resources,
         allowChoice:
             decision.allowChoice &&
@@ -125,7 +133,10 @@ final class AssistantBusiness {
 
   Future<String> _execute(BusinessJob job, BridgeAiBusiness operation) async {
     final current = job.current;
-    if (_busy) return '上一笔仍在办理，请先核对结果。';
+    if (_busy) {
+      job.onPhase?.call(AiPhase.skipped);
+      return '上一笔仍在办理，请先核对结果。';
+    }
     _busy = true;
     try {
       if (!await current()) return businessCancelled;
@@ -138,6 +149,7 @@ final class AssistantBusiness {
       return '未提交。${issue.message}';
     } finally {
       _busy = false;
+      if (await current()) job.onPhase?.call(job.outcome);
     }
   }
 }
@@ -182,6 +194,6 @@ extension on BusinessJob {
     BridgeAiBusiness.seatReserve => seat(),
     BridgeAiBusiness.venueReserve => venue(false),
     BridgeAiBusiness.hangzhouReserve => venue(true),
-    final operation => handoffFile(operation, ui, current, criteria),
+    final operation => handoffFile(operation, this),
   };
 }

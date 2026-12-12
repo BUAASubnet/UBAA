@@ -1,6 +1,31 @@
 part of 'chat_test.dart';
 
 void _experienceTests() {
+  testWidgets('仅本轮真实工具事件能更新进度，停止后不接收旧回执', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '帮我看看');
+    final send = service.lastTools!.onEvent!;
+    send(AiActivity.memory, AiPhase.started);
+    await tester.pump();
+    expect(find.textContaining('个人记忆：执行中'), findsOneWidget);
+    send(AiActivity.memory, AiPhase.completed);
+    await _reply(tester, service, '已经记住了');
+    expect(find.textContaining('个人记忆：调用结束'), findsOneWidget);
+    expect(find.textContaining('个人记忆：保存成功'), findsNothing);
+    await _ask(tester, '另一轮');
+    final next = service.lastTools!.onEvent!;
+    next(AiActivity.business, AiPhase.submitting);
+    await tester.pump();
+    await tester.tap(find.byTooltip('停止生成'));
+    next(AiActivity.business, AiPhase.applied);
+    send(AiActivity.memory, AiPhase.saved);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('结果待核对'), findsOneWidget);
+    expect(find.textContaining('办理成功'), findsNothing);
+    expect(find.textContaining('保存成功'), findsNothing);
+  });
+
   testWidgets('搜索正文时改词不交付旧结果，无服务时也可以搜', (tester) async {
     final service = _Service()..items = [];
     service.history.addAll([_item('1', '旧话题'), _item('2', '新话题')]);

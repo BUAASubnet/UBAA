@@ -74,6 +74,7 @@ extension on BusinessJob {
     if (key.hangzhou) {
       final form = ui.hangzhou;
       if (form == null) return '当前设备无法进行滑块验证，未提交。';
+      onPhase?.call(AiPhase.interaction);
       final input = await form((
         action: action,
         label: label,
@@ -94,6 +95,7 @@ extension on BusinessJob {
     }
     final form = ui.venue;
     if (form == null) return '当前设备无法填写预约表，未提交。';
+    onPhase?.call(AiPhase.interaction);
     final input = await form((
       action: action,
       label: label,
@@ -137,7 +139,7 @@ extension on BusinessJob {
         match.single.label != selected.label)
       return businessChanged;
     return commit(
-      () => receipt(send()),
+      () => submit(send),
       verify: () => records(CgyyOrdersKey(hangzhou: key.hangzhou)),
     );
   }

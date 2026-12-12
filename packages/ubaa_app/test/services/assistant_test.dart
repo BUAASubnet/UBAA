@@ -14,6 +14,7 @@ import 'package:ubaa_test_support/fake_bridge.dart'
 import 'package:ubaa_test_support/recovery.dart';
 
 import 'assistant_agenda_fakes.dart';
+import 'assistant_event_cases.dart';
 import 'assistant_storage_fakes.dart';
 
 const profile = AiModelProfile(
@@ -112,6 +113,12 @@ void main() {
     ).retain('another-fixture', retainSession: true);
   }
 
+  executionCases(
+    () => (service: service, turn: turn, selected: selected),
+    switchOwner,
+    () => campus.binds,
+    () => memoryKey,
+  );
   test('只交付本账号搜索命中的 ID，切号丢弃在途结果', () async {
     history.delayRead = Completer<void>();
     final pending = service.searchMessages('预习');
@@ -120,6 +127,22 @@ void main() {
     history.delayRead!.complete();
     await expectLater(pending, throwsA(isA<AiException>()));
     expect(history.searches, ['预习']);
+    expect(requests, 0);
+  });
+
+  test('仅成功更新记忆才通知跟进，清除助手数据也撤销提醒', () async {
+    var changes = 0;
+    final sub = service.memories.changes.listen((_) {
+      changes++;
+    });
+    addTearDown(sub.cancel);
+    await service.memories.setEnabled(false);
+    await service.memories.clear();
+    await service.clearLocalData();
+    openFails = true;
+    await expectLater(service.memories.clear(), throwsA(isA<AiException>()));
+    await Future<void>.delayed(Duration.zero);
+    expect(changes, 3);
     expect(requests, 0);
   });
 
@@ -299,7 +322,7 @@ void main() {
           )
           .toList();
       await turn.started.future;
-      expect(turn.selected, once ? isNull : manual);
+      expect(turn.selected, manual);
       await turn.replies.close();
       await result;
     }
@@ -330,7 +353,7 @@ void main() {
     await stale;
     expect(campus.binds, 3);
   });
-  test('持续允许校园摘要时，复习计划和明确的记忆请求不绑定自动资料工具', () async {
+  test('持续允许校园摘要时，普通轮挂载资料工具但未核验不读', () async {
     await service.save(
       AiModelProfile(
         id: selected.id,
@@ -353,7 +376,13 @@ void main() {
           )
           .drain<void>();
       await turn.started.future;
-      expect(turn.selected, isNull, reason: prompt);
+      expect(turn.selected, isFalse, reason: prompt);
+      expect(
+        await turn.read!(
+          const BridgeRecordQuery(topic: BridgeRecordTopic.finance),
+        ),
+        BridgeRecordState.needsSelection,
+      );
       if (prompt.contains('记')) expect(turn.decide, isNotNull);
       await turn.replies.close();
       await response;
@@ -458,7 +487,12 @@ void main() {
     await turn.started.future;
     expect(turn.selected, isFalse);
     expect(
-      await turn.read!(const BridgeRecordQuery(topic: BridgeRecordTopic.loans)),
+      await turn.read!(
+        const BridgeRecordQuery(
+          topic: BridgeRecordTopic.loans,
+          evidence: BridgeRecordSpan(start: 0, end: 7),
+        ),
+      ),
       BridgeRecordState.shown,
     );
     expect(cards.single.rows.single.title, '本机书名：改查财务');
@@ -594,40 +628,6 @@ void main() {
     expect(memoryKey!, everyElement(0));
     expect(turn.decide, isNull);
   });
-  for (final granted in [false, true]) {
-    test('普通聊天就地请求校园许可，只有同意才继续原问题：$granted', () async {
-      const prompt = '我明天有哪些课，分别在哪上？';
-      var asked = 0;
-      final answer = service
-          .chat(
-            prompt,
-            expectedProfile: selected,
-            tools: AiTurnTools(
-              agenda: AiAgendaTurn(
-                session: Object(),
-                number: 1,
-                confirm: (_, _) async => fail('不能发起写入'),
-                onReceipt: (_, _) => fail('不能伪造回执'),
-              ),
-              onCard: (_) {},
-              requestCampus: (chooseCampus) async {
-                expect(chooseCampus, isFalse);
-                expect(campus.binds, 0);
-                asked++;
-                return granted ? (campus: AiCampus.shahe) : null;
-              },
-            ),
-          )
-          .toList();
-      await turn.started.future;
-      await turn.replies.close();
-      expect((await answer).single, granted ? '已查询' : contains('没有查询'));
-      expect(asked, 1);
-      expect(campus.binds, granted ? 1 : 0);
-      expect(turn.prompts, [prompt, if (granted) prompt]);
-      expect(memoryKey, isNull);
-    });
-  }
   test('测试模型连接不绑定个人记忆', () async {
     final result = service.test(selected, null);
     await turn.started.future;

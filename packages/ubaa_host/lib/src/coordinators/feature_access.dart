@@ -458,7 +458,11 @@ final class HostFeatureAccess {
   ) {
     final assistant = _session.assistant;
     if (assistant == null) return shell;
+    final study = _stores().study;
     return AssistantEntry(
+      reminders: study == null || localOwner.accountKey.isEmpty
+          ? null
+          : study.bind(localOwner.accountKey, localOwner.isCurrent),
       key: ObjectKey(assistant),
       service: assistant,
       courseHub: () => _bindings.courseHub.value,

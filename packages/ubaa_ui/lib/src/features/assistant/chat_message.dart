@@ -183,6 +183,7 @@ class AiChatTurn {
     if (business) {
       return [
         AiChatPrompt(prompt),
+        ?tools.status(context, active),
         if (answer.isNotEmpty)
           SelectableText('本机办理结果：\n$answer')
         else

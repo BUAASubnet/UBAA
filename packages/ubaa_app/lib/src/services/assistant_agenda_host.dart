@@ -17,11 +17,13 @@ final class AssistantAgendaHost {
     this.term = '',
     this.store,
     this.refresh,
+    this.onEvent,
   });
   final ConnectionMode? route;
   final String term;
   final ResourceStore? store;
   final CalendarRefresh? refresh;
+  final AiEventSink? onEvent;
   final AgendaService? service;
   final AiAgendaTurn turn;
   final Future<bool> Function() valid;
@@ -60,6 +62,7 @@ final class AssistantAgendaHost {
               !_delivered.add(key)) {
             return _reply(unknown: true);
           }
+          onEvent?.call(AiActivity.agenda, AiPhase.submitting);
           return await _apply(api, request);
       }
     } on Object {
@@ -80,8 +83,13 @@ final class AssistantAgendaHost {
         ? null
         : fromAgendaContent(request.after!);
     final full = request.action == BridgeAiAgendaAction.reviewConflicts;
+    Future<bool> confirm() {
+      onEvent?.call(AiActivity.agenda, AiPhase.confirmation);
+      return turn.confirm(before, after);
+    }
+
     if (after == null || after.kind == AgendaKind.task) {
-      return full || await turn.confirm(before, after);
+      return full || await confirm();
     }
     final start = agendaValue(after.start)!;
     final end = agendaValue(after.end)!;
@@ -124,10 +132,11 @@ final class AssistantAgendaHost {
     }
     if (!await valid()) return false;
     if (conflicts.isEmpty && !incomplete) {
-      return full || await turn.confirm(before, after);
+      return full || await confirm();
     }
     final review = turn.review;
-    if (review == null) return !full && await turn.confirm(before, after);
+    if (review == null) return !full && await confirm();
+    onEvent?.call(AiActivity.agenda, AiPhase.confirmation);
     return review(before, after, conflicts, incomplete);
   }
 

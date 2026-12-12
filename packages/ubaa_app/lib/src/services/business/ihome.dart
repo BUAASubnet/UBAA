@@ -52,15 +52,17 @@ extension on BusinessJob {
                   state(check.data) != !enabled)
                 return businessChanged;
               if (!await current()) return businessCancelled;
+              onPhase?.call(AiPhase.submitting);
               final result = await service.setReaction(
                 item.id,
                 kind,
                 enabled,
                 check.route,
               );
-              return result.data.id == item.id && state(result.data) == enabled
-                  ? 'iHome 已$label。'
-                  : businessUnknown;
+              final applied =
+                  result.data.id == item.id && state(result.data) == enabled;
+              outcome = applied ? AiPhase.applied : AiPhase.unknown;
+              return applied ? 'iHome 已$label。' : businessUnknown;
             },
             verify: () async {
               final latest = await service.detail(item.id);

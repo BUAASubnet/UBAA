@@ -21,7 +21,7 @@ import 'read/spoc_classroom.dart';
 import 'shared_account.dart';
 
 // These functions are ignored because they are not marked as `pub`: `while_active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiTurn>>
 abstract class BridgeAiTurn implements RustOpaqueInterface {
@@ -123,21 +123,31 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   });
 }
 
+enum BridgeAiActivity { campus, classrooms, study, records, memory }
+
 class BridgeAiChunk {
+  final BridgeAiEvent? event;
   final String text;
   final BridgeAiFailure? failure;
   final BridgeAiCard? card;
 
-  const BridgeAiChunk({required this.text, this.failure, this.card});
+  const BridgeAiChunk({
+    this.event,
+    required this.text,
+    this.failure,
+    this.card,
+  });
 
   @override
-  int get hashCode => text.hashCode ^ failure.hashCode ^ card.hashCode;
+  int get hashCode =>
+      event.hashCode ^ text.hashCode ^ failure.hashCode ^ card.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeAiChunk &&
           runtimeType == other.runtimeType &&
+          event == other.event &&
           text == other.text &&
           failure == other.failure &&
           card == other.card;
@@ -159,6 +169,25 @@ class BridgeAiError implements FrbException {
           failure == other.failure;
 }
 
+/// 不发送模型生成的名称、参数、调用标识或结果正文。
+class BridgeAiEvent {
+  final BridgeAiActivity activity;
+  final BridgeAiPhase phase;
+
+  const BridgeAiEvent({required this.activity, required this.phase});
+
+  @override
+  int get hashCode => activity.hashCode ^ phase.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiEvent &&
+          runtimeType == other.runtimeType &&
+          activity == other.activity &&
+          phase == other.phase;
+}
+
 enum BridgeAiFailure {
   configuration,
   authentication,
@@ -171,4 +200,14 @@ enum BridgeAiFailure {
   agendaHistory,
   cancelled,
   history,
+}
+
+enum BridgeAiPhase {
+  started,
+  completed,
+  failed,
+  saved,
+  forgotten,
+  recalled,
+  skipped,
 }

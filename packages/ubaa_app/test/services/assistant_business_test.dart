@@ -23,6 +23,7 @@ void main() {
   late AssistantBusiness business;
   late bool current, confirm;
   late int picks, confirmations;
+  final phases = <AiPhase>[];
   late void Function() afterPick;
   const book = LibraryLoan(
     id: '本机编号',
@@ -43,6 +44,7 @@ void main() {
       ihome: () => null,
       report: (_) {},
     );
+    phases.clear();
     current = confirm = true;
     picks = confirmations = 0;
     afterPick = () {};
@@ -52,6 +54,7 @@ void main() {
     BridgeAiBusiness action = BridgeAiBusiness.loanRenew,
   }) => business.runVerified(
     decisionFor(action),
+    onPhase: phases.add,
     prompt: action.name,
     AiBusinessInteraction(
       choose: (request) async {
@@ -74,6 +77,14 @@ void main() {
     expect(await run(), contains('续借到合成日期'));
     expect((writes.sent.single as LibraryLoanRenewRequest).loanId, '本机编号');
     expect(confirmations, 1);
+    expect(
+      phases,
+      containsAllInOrder([
+        AiPhase.confirmation,
+        AiPhase.submitting,
+        AiPhase.applied,
+      ]),
+    );
     expect(client.fetchedDynamicSlots.length, greaterThanOrEqualTo(2));
   });
   test('唯一目标无需手选，取消或服务权限变化后不提交', () async {
@@ -110,6 +121,8 @@ void main() {
     expect(result, contains('合成日期'));
     expect(result, isNot(contains('异常正文')));
     expect(confirmations, 0);
+    expect(phases, containsAllInOrder([AiPhase.submitting, AiPhase.unknown]));
+    expect(phases, isNot(contains(AiPhase.applied)));
   });
   test('博雅退选只用课程编号，写前资格变为未知立即拦截', () async {
     FeatureResult chosen(ActionEligibility status) => FeatureResult.success(

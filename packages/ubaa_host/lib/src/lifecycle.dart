@@ -41,6 +41,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       recentFeatureStore: _stores.recentFeature,
       bykcFilterStore: _stores.bykcFilter,
       reminderStore: _stores.reminder,
+      study: _stores.study,
       cgyyDefaultsStore: _stores.cgyyDefaults,
       gradeScoreStore: _gradeScoreStore,
     ),
@@ -118,6 +119,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     }
     _gradeWatch?.syncScope();
     if (_session.phase.value != AppPhase.home) {
+      if (_inHomePhase || _session.phase.value == AppPhase.login) {
+        _stores.study?.signOut();
+      }
       if (_inHomePhase) {
         _inHomePhase = false;
         _places.clear();

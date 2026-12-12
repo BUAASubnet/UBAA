@@ -5,9 +5,11 @@ void handoffTests() {
   late HandoffWrites writes;
   late AssistantBusiness business;
   late bool active;
+  final phases = <AiPhase>[];
   setUp(() {
     client = FakeBridgeSessionClient();
     writes = HandoffWrites();
+    phases.clear();
     active = true;
     business = AssistantBusiness(
       client,
@@ -25,6 +27,7 @@ void handoffTests() {
         prompt: task.name,
         fullAccess: false,
         current: () async => active,
+        onPhase: phases.add,
       );
   test('博雅上下课只响应对应签到资格，要求定位时只用本轮前台坐标', () async {
     client.remoteCoreData[CoreSlotId.bykcChosen] = businessPage(const [
@@ -90,9 +93,12 @@ void handoffTests() {
     );
     await run(BridgeAiBusiness.ygdk, ui);
     expect(writes.sent, isEmpty);
+    expect(phases, [AiPhase.interaction]);
+    phases.clear();
     revoke = false;
     active = true;
     expect(await run(BridgeAiBusiness.ygdk, ui), contains('合成回执'));
+    expect(phases, [AiPhase.interaction, AiPhase.submitting, AiPhase.applied]);
     writes.unknown = true;
     expect(await run(BridgeAiBusiness.ygdk, ui), contains('核对'));
     expect(
@@ -469,6 +475,7 @@ void handoffTests() {
       ),
       contains('核对'),
     );
+    expect(phases, [AiPhase.confirmation, AiPhase.submitting, AiPhase.unknown]);
     expect(writes.sent, [target]);
   });
   group('提交前告知后果', () {

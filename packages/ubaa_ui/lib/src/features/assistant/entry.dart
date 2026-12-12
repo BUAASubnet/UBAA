@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../shared/dialogs/scope_boundary.dart';
+import 'follow_up.dart';
 import '../agenda/view.dart' show AgendaNoticeScope;
 import '../ygdk/access.dart';
 import 'chat.dart';
@@ -15,6 +17,7 @@ class AssistantEntry extends StatefulWidget {
   const AssistantEntry({
     required this.service,
     this.courseHub,
+    this.reminders,
     required this.child,
     this.links,
     this.files,
@@ -24,6 +27,7 @@ class AssistantEntry extends StatefulWidget {
     super.key,
   });
   final AiService service;
+  final StudyReminderScope? reminders;
   final CourseHubSnapshot Function()? courseHub;
   final Widget child;
   final List<AssistantLink> Function()? links;
@@ -41,24 +45,55 @@ class AssistantEntry extends StatefulWidget {
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
-          child: SearchBar(
-            elevation: const WidgetStatePropertyAll(0),
-            backgroundColor: WidgetStatePropertyAll(
-              Theme.of(context).colorScheme.surfaceContainerHigh,
-            ),
-            leading: const Padding(
-              padding: EdgeInsets.only(left: 8),
-              child: Icon(Icons.auto_awesome_outlined),
-            ),
-            hintText: '问问 UBAA 助手',
-            readOnly: true,
-            onTap: entry.open,
-            trailing: [
-              IconButton(
-                tooltip: '打开 UBAA 助手',
-                onPressed: entry.open,
-                icon: const Icon(Icons.arrow_forward),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SearchBar(
+                elevation: const WidgetStatePropertyAll(0),
+                backgroundColor: WidgetStatePropertyAll(
+                  Theme.of(context).colorScheme.surfaceContainerHigh,
+                ),
+                leading: const Padding(
+                  padding: EdgeInsets.only(left: 8),
+                  child: Icon(Icons.auto_awesome_outlined),
+                ),
+                hintText: '问问 UBAA 助手',
+                readOnly: true,
+                onTap: entry.open,
+                trailing: [
+                  if (entry._goals case final goals?)
+                    ListenableBuilder(
+                      listenable: goals,
+                      builder: (context, _) => IconButton(
+                        tooltip: '目标跟进',
+                        onPressed: entry._openGoals,
+                        icon: Badge.count(
+                          count: goals.goals.length,
+                          isLabelVisible: goals.goals.isNotEmpty,
+                          child: const Icon(Icons.notifications_none),
+                        ),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: '打开 UBAA 助手',
+                    onPressed: entry.open,
+                    icon: const Icon(Icons.arrow_forward),
+                  ),
+                ],
               ),
+              if (entry._goals case final goals?)
+                ListenableBuilder(
+                  listenable: goals,
+                  builder: (context, _) {
+                    final item = goals.goals.firstOrNull;
+                    if (item == null) return const SizedBox.shrink();
+                    return TextButton.icon(
+                      icon: const Icon(Icons.flag_outlined),
+                      label: Text(goalStep(item, goals.today)),
+                      onPressed: entry._openGoals,
+                    );
+                  },
+                ),
             ],
           ),
         ),
@@ -84,10 +119,61 @@ class AssistantEntry extends StatefulWidget {
 
 class _AssistantEntryState extends State<AssistantEntry> {
   AgendaNoticeTarget? _target;
+  GoalFollowUp? _goals;
+  bool _showingGoals = false;
+
+  void _bindGoals() {
+    _goals?.dispose();
+    final scope = widget.reminders;
+    _goals = scope == null
+        ? null
+        : GoalFollowUp(scope, widget.service.memories, _openGoals, _preview);
+  }
+
+  void _preview() {
+    final model = _goals;
+    if (!mounted || model == null || !model.current || _showingGoals) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('有目标待跟进'),
+        action: SnackBarAction(
+          label: '查看目标',
+          onPressed: () {
+            if (model.current && model.goals.isNotEmpty) _openGoals();
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openGoals() async {
+    final model = _goals;
+    if (!mounted || model == null || !model.current || _showingGoals) return;
+    _showingGoals = true;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => UiScopeBoundary(
+          generation: model.generation,
+          child: GoalFollowUpPage(model: model, courseHub: widget.courseHub),
+        ),
+      ),
+    );
+    _showingGoals = false;
+  }
+
+  @override
+  void dispose() {
+    _goals?.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(AssistantEntry oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.service != widget.service ||
+        oldWidget.reminders?.owner != widget.reminders?.owner) {
+      _bindGoals();
+    }
     if (oldWidget.service == widget.service) return;
     _target = null;
     _refreshAvailability();
@@ -96,6 +182,7 @@ class _AssistantEntryState extends State<AssistantEntry> {
   @override
   void initState() {
     super.initState();
+    _bindGoals();
     _refreshAvailability();
   }
 
