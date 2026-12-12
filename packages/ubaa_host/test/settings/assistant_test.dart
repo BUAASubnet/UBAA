@@ -9,6 +9,45 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
+  testWidgets('助手须点选页面才进入数据与隐私，清缓存仍需原生确认', (tester) async {
+    await tester.runAsync(() async {
+      final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
+      await materials.probe();
+      final accounts = SecureLocalAccountStore(materials);
+      await accounts.retain('fixture-user', retainSession: true);
+      final client = FakeBridgeSessionClient()..savedSession = true;
+      await tester.pumpWidget(
+        buildTestHost(
+          backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+          localAccountStore: accounts,
+        ),
+      );
+      Future<void> tap(Finder item) async {
+        await pumpRecoveryUntil(tester, () => item.evaluate().isNotEmpty);
+        await tester.ensureVisible(item);
+        await tester.tap(item);
+      }
+
+      await tap(find.byTooltip('打开 UBAA 助手'));
+      await tap(find.text('校园资料与导航'));
+      await tap(find.text('打开页面'));
+      expect(find.text('清理缓存'), findsNothing);
+      await tap(find.text('数据与隐私'));
+      await tap(find.text('清理缓存'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.text('清理本机缓存？').evaluate().isNotEmpty,
+      );
+      await tap(find.text('取消'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.text('清理本机缓存？').evaluate().isEmpty,
+      );
+      expect(find.text('本机缓存'), findsOneWidget);
+      expect((await accounts.read())!.account, isNotNull);
+    });
+  });
+
   testWidgets('从首页进入助手，未配置时可打开模型设置，退出账号后关闭整个助手', (tester) async {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);

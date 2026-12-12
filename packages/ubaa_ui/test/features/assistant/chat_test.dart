@@ -15,6 +15,7 @@ part 'history_cases.dart';
 part 'experience_cases.dart';
 part 'campus_cases.dart';
 part 'agenda_cases.dart';
+part 'guide_cases.dart';
 
 const _one = AiModelProfile(
   id: 'a',
@@ -200,6 +201,7 @@ void main() {
   _experienceTests();
   _campusTests();
   _agendaTests();
+  _guideTests();
   _profileTests();
   _streamTests();
   _markdownTests();

@@ -22,6 +22,7 @@ class ProfileView extends StatelessWidget {
     this.onReadDiagnostics,
     this.onResetNetworkRouting,
     this.settingsOnly = false,
+    this.dataOnly = false,
     this.onOpenProfile,
     this.onOpenAbout,
     this.cacheAccountId,
@@ -31,7 +32,7 @@ class ProfileView extends StatelessWidget {
     this.appearance = const UiAppearanceSettings(),
   });
 
-  final bool settingsOnly;
+  final bool settingsOnly, dataOnly;
   final VoidCallback? onOpenProfile, onOpenAbout;
   final String? cacheAccountId;
   final bool canClearBusinessCache;
@@ -46,6 +47,9 @@ class ProfileView extends StatelessWidget {
   final Future<void> Function() onLogoutAndClearAccount;
   final String Function()? onReadDiagnostics;
   final Future<void> Function()? onResetNetworkRouting;
+
+  bool get hasDataSettings =>
+      hasCache || appService != null || onReadDiagnostics != null;
 
   bool get hasCache =>
       cacheAccountId != null &&
@@ -94,7 +98,7 @@ class ProfileView extends StatelessWidget {
   Widget build(BuildContext context) => ListView(
     padding: UbaaTheme.pageInsets(context, top: 8),
     children: [
-      if (!settingsOnly) ProfileIdentityCard(user: user),
+      if (!settingsOnly && !dataOnly) ProfileIdentityCard(user: user),
       if (settingsOnly) ...[
         const UiSectionTitle('个性化'),
         Card(
@@ -116,7 +120,9 @@ class ProfileView extends StatelessWidget {
           CampusSettings(controls: controls),
           const SizedBox(height: 16),
         ],
-        const UiSectionTitle('数据与隐私'),
+      ],
+      if (settingsOnly || dataOnly) ...[
+        if (settingsOnly) const UiSectionTitle('数据与隐私'),
         // 缓存、统计与诊断合在一张卡片里。
         Card(
           child: Column(
@@ -148,6 +154,8 @@ class ProfileView extends StatelessWidget {
             ],
           ),
         ),
+      ],
+      if (settingsOnly) ...[
         const SizedBox(height: 16),
         const UiSectionTitle('账号'),
         Card(

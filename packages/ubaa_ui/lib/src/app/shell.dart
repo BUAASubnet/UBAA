@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../features/assistant/guide.dart' show AssistantLink;
 import '../features/course_hub/navigation.dart';
 import '../features/course_hub/entries.dart';
 import '../features/bykc/agenda_conflicts.dart';
@@ -105,6 +106,8 @@ class UbaaMainShell extends StatefulWidget {
 }
 
 abstract class WidgetNavigationState extends State<UbaaMainShell> {
+  List<AssistantLink> assistantLinks();
+
   Future<void> openWidget(
     WidgetLaunch target,
     Future<WeekPresentation?> Function(DateTime) weekOn,
@@ -113,6 +116,40 @@ abstract class WidgetNavigationState extends State<UbaaMainShell> {
 }
 
 class _UbaaMainShellState extends WidgetNavigationState {
+  @override
+  List<AssistantLink> assistantLinks() {
+    if (_writeBusy) return const [];
+    final scope = _contentEpoch, navigation = _navigationGeneration;
+    bool current() =>
+        mounted &&
+        !_writeBusy &&
+        scope == _contentEpoch &&
+        navigation == _navigationGeneration;
+    return [
+      if (_buildProfile().hasDataSettings)
+        (
+          label: '数据与隐私',
+          icon: Icons.privacy_tip_outlined,
+          open: () {
+            if (current()) _openUtility('数据与隐私');
+          },
+        ),
+      for (final tab in _tabs)
+        (
+          label: tab.label,
+          icon: tab.icon,
+          open: () {
+            if (!current()) return;
+            if (tab == UiDestination.settings) {
+              _openUtility(tab.label);
+            } else {
+              _selectTab(tab.index);
+            }
+          },
+        ),
+    ];
+  }
+
   @override
   Future<void> openWidget(
     WidgetLaunch target,

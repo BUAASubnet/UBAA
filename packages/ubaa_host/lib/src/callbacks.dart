@@ -138,6 +138,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
             key: ObjectKey(assistant),
             service: assistant,
             courseHub: () => _bindings.courseHub.value,
+            links: () => _shellKey.currentState?.assistantLinks() ?? const [],
             child: shell,
           );
   }

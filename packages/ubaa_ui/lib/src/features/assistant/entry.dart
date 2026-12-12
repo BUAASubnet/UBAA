@@ -4,6 +4,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../agenda/view.dart' show AgendaNoticeScope;
 import 'chat.dart';
+import 'guide.dart';
 import 'settings.dart';
 import 'suggestions.dart';
 
@@ -13,11 +14,13 @@ class AssistantEntry extends StatefulWidget {
     required this.service,
     this.courseHub,
     required this.child,
+    this.links,
     super.key,
   });
   final AiService service;
   final CourseHubSnapshot Function()? courseHub;
   final Widget child;
+  final List<AssistantLink> Function()? links;
 
   static Widget home(BuildContext context) {
     final entry = context.findAncestorStateOfType<_AssistantEntryState>();
@@ -125,19 +128,21 @@ class _AssistantEntryState extends State<AssistantEntry> {
             courseHub: widget.courseHub,
             initialDraft: draft,
             allowHalfScreen: phone,
+            links: widget.links?.call() ?? const [],
           );
-    await Navigator.of(context).push<void>(
+    final link = await Navigator.of(context).push<AssistantLink>(
       phone
-          ? PageRouteBuilder<void>(
+          ? PageRouteBuilder<AssistantLink>(
               opaque: false,
               barrierColor: Colors.black38,
               pageBuilder: (_, _, _) => page,
               transitionsBuilder: (_, animation, _, child) =>
                   FadeTransition(opacity: animation, child: child),
             )
-          : MaterialPageRoute<void>(builder: (_) => page),
+          : MaterialPageRoute<AssistantLink>(builder: (_) => page),
     );
     if (mounted && service == widget.service) {
+      if (ModalRoute.isCurrentOf(context) == true) link?.open();
       await _refreshAvailability();
     }
   }

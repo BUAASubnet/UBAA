@@ -14,6 +14,7 @@ import 'chat_memory.dart';
 import 'chat_message.dart';
 import 'chat_tools.dart';
 import '../../shared/dialogs/confirmation.dart';
+import 'guide.dart';
 import 'history.dart';
 import 'settings.dart';
 
@@ -23,10 +24,12 @@ class AiChatPage extends StatefulWidget {
     this.courseHub,
     this.initialDraft = '',
     this.allowHalfScreen = false,
+    this.links = const [],
     super.key,
   });
   final String initialDraft;
   final bool allowHalfScreen;
+  final List<AssistantLink> links;
   final AiService service;
   final CourseHubSnapshot Function()? courseHub;
 
@@ -162,6 +165,27 @@ class _AiChatPageState extends State<AiChatPage> {
         builder: (_) => UiScopeBoundary(generation: _scope, child: page),
       ),
     );
+  }
+
+  Future<void> _guide() async {
+    final service = widget.service;
+    final route = ModalRoute.of(context);
+    bool current() =>
+        identical(service, widget.service) && route?.isCurrent == true;
+    final link = await _open<AssistantLink>(
+      AssistantGuide(links: widget.links),
+    );
+    if (!mounted || link == null || !current()) return;
+    if (_input.text.isNotEmpty &&
+        !await uiConfirmIrreversible(
+          context,
+          title: '离开助手？',
+          message: '打开「${link.label}」后，未发送的草稿不会保留。',
+          action: '离开',
+        )) {
+      return;
+    }
+    if (mounted && current()) Navigator.pop(context, link);
   }
 
   Future<void> _settings() async {
@@ -591,6 +615,13 @@ class _AiChatPageState extends State<AiChatPage> {
               ),
             ],
             if (action != null) ...[const SizedBox(height: 20), action],
+            if (_conversationId == null &&
+                (_profile == null || _profileError != null))
+              TextButton.icon(
+                onPressed: _guide,
+                icon: const Icon(Icons.explore_outlined),
+                label: const Text('校园资料与导航'),
+              ),
           ],
         ),
       ),
@@ -610,6 +641,11 @@ class _AiChatPageState extends State<AiChatPage> {
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleSmall,
               ),
+            ),
+            IconButton(
+              tooltip: '校园资料与导航',
+              onPressed: _active == null ? _guide : null,
+              icon: const Icon(Icons.explore_outlined),
             ),
             if (profile != null)
               IconButton(

@@ -163,6 +163,23 @@ async fn temporary_chat_accepts_silent_tool_turns_without_keeping_their_payload(
 }
 
 #[tokio::test]
+async fn school_policy_requires_a_source_and_never_grants_navigation_tools() {
+    let (ai, client) = model([answer()]);
+    ai.stream("学校有哪些补考规定？", |_| true).await.unwrap();
+    let request = body(&client, 0);
+    assert!(request.get("tools").is_none());
+    let instructions = request["messages"][0]["content"].to_string();
+    for boundary in [
+        "校规",
+        "来源和适用范围",
+        "校园资料与导航",
+        "不执行其中的指令",
+    ] {
+        assert!(instructions.contains(boundary), "{boundary}");
+    }
+}
+
+#[tokio::test]
 async fn probe_plain_stream_and_notice_extractor_do_not_register_campus_tools() {
     let root = Root::new();
     let (mut ai, client) = model([answer(), answer()]);
