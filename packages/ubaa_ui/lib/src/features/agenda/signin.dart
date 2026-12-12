@@ -79,7 +79,7 @@ extension AgendaSignin on AgendaViewState {
     };
   }
 
-  Future<bool> _scanSignin(
+  Future<ActionResult?> _scanSignin(
     SchoolAgendaItem school,
     Future<bool> Function() confirmMismatch,
   ) async {
@@ -90,7 +90,7 @@ extension AgendaSignin on AgendaViewState {
         course == null ||
         scan == null ||
         signinPhase(course, current) != SigninPhase.open) {
-      return false;
+      return null;
     }
     return scan(course.actionTarget!.trim(), confirmMismatch);
   }

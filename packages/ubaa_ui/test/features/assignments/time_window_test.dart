@@ -76,7 +76,7 @@ void main() {
           await tester.pumpWidget(
             _signinCard(
               signed: phase == SigninPhase.completed,
-              scan: (_, _) async => false,
+              scan: (_, _) async => null,
               fetch: (scheduleId, offset) async {
                 reads.add((scheduleId, offset));
                 return '合成二维码';

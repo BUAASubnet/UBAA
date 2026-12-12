@@ -14,6 +14,11 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
           : PluginPreferenceValues());
   late final _diagnostics =
       widget.startupDiagnostics ?? newStartupDiagnostics(_preferences);
+  late final _startupIssues = issueAccess(
+    _diagnostics,
+    widget.diagnosticReportExporter,
+  );
+  UiIssueAccess? _sessionIssues;
   ({UiError error, DiagnosticInitializationStage stage})? _startupFailure;
   int _startupGeneration = 0;
   void _updateStartup(VoidCallback update) {
@@ -22,11 +27,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   late final Future<bool> Function(AppLink) _openAppLink = (link) =>
       (widget.appInformation ?? SystemAppInformation()).open(link);
-  late final Future<String?> Function(String) _exportReport = (summary) async =>
-      widget.diagnosticReportExporter.export(
-        await attachHttpDiagnostics(summary, _readySession),
-      );
-
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
   bool get _usesSyntheticBackend =>
@@ -112,6 +112,10 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   }
 
   void _syncLocalPreferences() {
+    if (_readySession != null && _session.phase.value != AppPhase.home) {
+      _messengerKey.currentState?.removeCurrentMaterialBanner();
+      _messengerKey.currentState?.removeCurrentSnackBar();
+    }
     _gradeWatch?.syncScope();
     if (_session.phase.value != AppPhase.home) {
       if (_inHomePhase) {
@@ -209,6 +213,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         _installBridge(
           backend,
           createSession: () => AppSession(
+            diagnostics: _diagnostics,
             configDir: backend.configDirOverride ?? defaultConfigDirectory(),
             bridge: backend,
             localAccountStore: widget.localAccountStore,
@@ -264,6 +269,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _readySession = createSession != null
         ? createSession()
         : AppSession(
+            diagnostics: _diagnostics,
             configDir: _usesSyntheticBackend
                 ? 'synthetic'
                 : defaultConfigDirectory(),
@@ -271,6 +277,11 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
             localAccountStore: widget.localAccountStore,
             credentialVault: widget.credentialVault,
           );
+    _sessionIssues = issueAccess(
+      _diagnostics,
+      widget.diagnosticReportExporter,
+      session: _session,
+    );
     _bindings = HostSessionBindings(session: _session);
     _gradeWatch = HostGradeScoreWatch(
       session: _session,
@@ -291,9 +302,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       enabled: appService != null,
       sink: appService?.recordAppService,
     );
-    if (appService != null || widget.telemetry != null) {
-      _crashHandlers = DartCrashHandlers.install(_recordCrash);
-    }
+    _crashHandlers ??= DartCrashHandlers.install(_recordCrash);
     if (appService != null) {
       _appSync!.startPeriodic();
     }
@@ -325,15 +334,23 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _recordCrash(Object error, StackTrace? trace) =>
-      _trackTelemetry(TelemetryEvents.crash, {
-        'feature': 'app',
-        'route': 'none',
-        'error_code': dartCrashCode(error),
-        'error_kind': 'internal',
-        'retryable': false,
-        if (telemetrySource(trace) case final source?) 'source': source,
-      });
+  Future<void> _recordCrash(Object error, StackTrace? trace) {
+    if (!_disposed) {
+      _diagnostics.capture(
+        DiagnosticOperation.crash,
+        error,
+        trace ?? StackTrace.current,
+      );
+    }
+    return _trackTelemetry(TelemetryEvents.crash, {
+      'feature': 'app',
+      'route': 'none',
+      'error_code': dartCrashCode(error),
+      'error_kind': 'internal',
+      'retryable': false,
+      if (telemetrySource(trace) case final source?) 'source': source,
+    });
+  }
 
   void _recordFeatureOpened(String feature) {
     unawaited(
@@ -402,6 +419,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       ),
     );
     _popups = HostAppServicePopups(
+      diagnostics: _diagnostics,
       preferences: _preferences,
       navigatorKey: _navigatorKey,
       messengerKey: _messengerKey,
@@ -414,6 +432,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       appService: appService,
     );
     _appSync = HostAppServiceSync(
+      diagnostics: _diagnostics,
       preferences: _preferences,
       navigatorKey: _navigatorKey,
       isDisposed: () => _disposed,

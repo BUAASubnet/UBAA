@@ -97,7 +97,9 @@ void main() {
       ),
     );
     var changed = 0;
+    final log = LocalDiagnostics();
     final popups = HostAppServicePopups(
+      diagnostics: log,
       preferences: MemoryPreferenceValues(),
       navigatorKey: navKey,
       messengerKey: messengerKey,
@@ -119,6 +121,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(backend.refreshCalls, 1);
+    expect(log.records.single.operation, DiagnosticOperation.appService);
+    expect(log.exportText(), isNot(contains('PRIVATE')));
     expect(changed, greaterThan(0));
     expect(popups.controls, isNotNull);
     expect(popups.controls!.view.telemetryEnabled, isTrue);
@@ -214,6 +218,7 @@ final class _FakeAppBootstrapBackend implements AppBootstrapBackend {
   @override
   Future<void> refreshAppBootstrap({required bool force}) async {
     refreshCalls++;
+    throw StateError('PRIVATE');
   }
 
   @override

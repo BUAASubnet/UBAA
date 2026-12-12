@@ -4,7 +4,9 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   Widget _buildApplication() => MaterialApp(
     builder: (context, child) => UiDiagnosticsScope(
       openAppLink: _openAppLink,
-      exportReport: _exportReport,
+      onLogin: _login?.showInPlaceLogin,
+      issues: _readySession == null ? _startupIssues : _sessionIssues,
+      exportReport: widget.diagnosticReportExporter.export,
       exportLabel: _readySession == null
           ? (widget.diagnosticReportExporter.supportsSharing
                 ? '分享诊断报告'

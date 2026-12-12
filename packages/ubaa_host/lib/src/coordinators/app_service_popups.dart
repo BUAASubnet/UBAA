@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/app_service_host.dart';
+import 'package:ubaa_app/ubaa_app.dart' show DiagnosticCalls;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -9,6 +10,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 /// 宿主应用服务设置页控件与更新/公告弹窗协调器。
 final class HostAppServicePopups {
   HostAppServicePopups({
+    this.diagnostics,
     required PreferenceValues preferences,
     required GlobalKey<NavigatorState> navigatorKey,
     required GlobalKey<ScaffoldMessengerState> messengerKey,
@@ -32,6 +34,18 @@ final class HostAppServicePopups {
   }
 
   static const _updateReminderKey = 'flutter.ubaa.update_reminder';
+
+  final LocalDiagnostics? diagnostics;
+  void _recordFailure(Object error, StackTrace stack) {
+    if (!_isDisposed()) {
+      diagnostics?.capture(
+        DiagnosticOperation.appService,
+        error,
+        stack,
+        background: true,
+      );
+    }
+  }
 
   final PreferenceValues _preferences;
   final GlobalKey<NavigatorState> _navigatorKey;
@@ -90,7 +104,8 @@ final class HostAppServicePopups {
     try {
       final state = await service.appServiceState();
       if (_viewEpoch == epoch) _setView(state);
-    } on Object {
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
       // 初始读取失败保留默认不可用状态，等待后续刷新。
     }
   }
@@ -101,14 +116,16 @@ final class HostAppServicePopups {
     if (service == null || _isDisposed()) return;
     try {
       await service.refreshAppBootstrap(force: force);
-    } on Object {
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
       // 网络失败仍回读本机已保存的门控与公告配置。
     }
     if (_isDisposed()) return;
     try {
       final state = await service.appServiceState();
       _setView(state);
-    } on Object {
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
       // 忽略本机状态读取异常，不影响主业务。
     }
   }
@@ -136,10 +153,13 @@ final class HostAppServicePopups {
   Future<void> _setProductTelemetry(bool enabled) async {
     final service = _appService;
     if (service == null) throw StateError('应用服务不可用');
-    final next = await service.setAppServiceTelemetry(enabled);
-    _setView(next);
-    if (next.telemetryEnabled != enabled) {
-      throw StateError('开关未保存');
+    try {
+      final next = await service.setAppServiceTelemetry(enabled);
+      _setView(next);
+      if (next.telemetryEnabled != enabled) throw StateError('开关未保存');
+    } on Object catch (error, stack) {
+      if (_isDisposed() || diagnostics == null) rethrow;
+      throw diagnostics!.capture(DiagnosticOperation.appService, error, stack);
     }
   }
 
@@ -149,7 +169,9 @@ final class HostAppServicePopups {
     if (service == null || version == null) return;
     try {
       _setView(await service.dismissAppUpdateAvailable(version));
-    } on Object {}
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
+    }
   }
 
   Future<void> _markAnnouncementRead(String id) async {
@@ -157,7 +179,9 @@ final class HostAppServicePopups {
     if (service == null) return;
     try {
       _setView(await service.markAppAnnouncementRead(id));
-    } on Object {}
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
+    }
   }
 
   List<AppAnnouncement> _activeAnnouncements(AppAnnouncementLevel level) {
@@ -200,7 +224,8 @@ final class HostAppServicePopups {
     var opened = false;
     try {
       opened = await _openExternalUrl(url);
-    } on Object {
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
       opened = false;
     }
     if (opened || _isDisposed()) return;
@@ -253,7 +278,8 @@ final class HostAppServicePopups {
         _snoozedUpdateVersion = parts[0];
         _updateReminderAt = DateTime.tryParse(parts[1]);
       }
-    } on Object {
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
       // 忽略损坏的更新提醒时间戳。
     }
     if (_isDisposed()) return;
@@ -278,7 +304,8 @@ final class HostAppServicePopups {
         _updateReminderKey,
         '$version\n${_updateReminderAt!.toIso8601String()}',
       );
-    } on Object {
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
       // 保存失败时，本次运行仍保持一小时的提醒间隔。
     }
   }

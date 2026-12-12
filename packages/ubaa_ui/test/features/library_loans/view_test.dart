@@ -90,6 +90,7 @@ void main() {
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      if (!unknown) expect(find.textContaining('续借已成功'), findsOneWidget);
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(button).onPressed, isNotNull);

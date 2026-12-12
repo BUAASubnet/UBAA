@@ -83,11 +83,34 @@ extension _IhomeActions on _IhomeViewState {
       final result = await service.setReaction(id, reaction, enabled, route);
       if (mounted && epoch == _epoch) _update(() => _details[id] = result);
     } on Object catch (error) {
-      if (mounted && epoch == _epoch)
-        _update(() {
-          _uncertain.add(id);
-          _detailErrors[id] = _ihomeError(error, '结果未确认，请刷新后查看');
-        });
+      if (!mounted || epoch != _epoch) return;
+      final issue = _ihomeError(error, '结果未确认，请刷新详情后核对');
+      final unknown = error is! UiError || issue.action == UiErrorAction.verify;
+      if (unknown && !widget.connecting) {
+        try {
+          final value = await service.detail(
+            id,
+            mine: _scope == IhomeScope.mine,
+          );
+          if (!mounted || epoch != _epoch) return;
+          final actual = reaction == IhomeReaction.follow
+              ? value.data.isFollowed
+              : value.data.isSupported;
+          if (value.route == route &&
+              value.data.id == id &&
+              actual == enabled) {
+            _update(() => _details[id] = value);
+            return;
+          }
+        } on Object {
+          // 核对失败时保留提交现场，用户仍可手动刷新详情。
+        }
+      }
+      if (!mounted || epoch != _epoch) return;
+      _update(() {
+        if (unknown) _uncertain.add(id);
+        _detailErrors[id] = issue;
+      });
     } finally {
       if (mounted && epoch == _epoch)
         _update(() {

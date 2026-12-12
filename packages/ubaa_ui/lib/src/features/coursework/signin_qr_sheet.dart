@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:ubaa_domain/ubaa_domain.dart' show UiError;
 
 import '../../shared/dialogs/sheet.dart';
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 
 /// 取一次签到二维码内容：服务器时间戳加上 [offset] 后拼成的签到地址。
 typedef SigninQrContentFetcher = Future<String> Function(Duration offset);
@@ -75,6 +76,7 @@ class SigninQrSheet extends StatefulWidget {
 class _SigninQrSheetState extends State<SigninQrSheet> {
   String? _content;
   String? _refreshError;
+  UiError? _issue;
   bool get _failed => _refreshError != null;
   bool _loading = false;
   bool _saving = false;
@@ -160,6 +162,7 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
       if (!mounted) return;
       setState(() {
         _content = content;
+        _issue = null;
         _refreshError = null;
       });
     } on Object catch (error) {
@@ -171,6 +174,7 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
       setState(() {
         _content = null;
         _refreshError = _fetchFailureHint(error);
+        _issue = error is UiError ? error : null;
       });
     } finally {
       _loading = false;
@@ -255,14 +259,11 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+  Widget _buildQr(BuildContext context, ThemeData theme, ColorScheme scheme) {
     final width = MediaQuery.sizeOf(context).width;
     final side = (width - 96).clamp(180.0, 260.0);
     final content = _content;
-    final Widget code = Container(
+    return Container(
       width: side + 32,
       height: side + 32,
       padding: const EdgeInsets.all(16),
@@ -312,6 +313,13 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
               child: CircularProgressIndicator(strokeWidth: 2.5),
             ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final code = _buildQr(context, theme, scheme);
     return UiSheetBody(
       title: widget.courseTitle,
       subtitle: '打开智慧教室扫码上课',
@@ -355,6 +363,8 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
         Center(child: code),
         const SizedBox(height: 16),
         _buildStatusRow(theme, scheme),
+        if (uiErrorDetailsAction(context, _issue) case final details?)
+          TextButton(onPressed: details, child: const Text('错误详情')),
         const SizedBox(height: 8),
       ],
     );

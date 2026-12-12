@@ -129,7 +129,7 @@ class HomeViewState extends State<HomeView> {
     }
   }
 
-  Future<bool> _scanSignin(
+  Future<ActionResult?> _scanSignin(
     HomeTodo item,
     Future<bool> Function() confirmMismatch,
   ) async {
@@ -141,7 +141,7 @@ class HomeViewState extends State<HomeView> {
         course == null ||
         homeDateKey(now) != homeDateKey(homeCampusTime(_now)) ||
         signinPhase(course, now) != SigninPhase.open) {
-      return false;
+      return null;
     }
     return scan(course.actionTarget!.trim(), confirmMismatch);
   }

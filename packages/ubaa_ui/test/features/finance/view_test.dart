@@ -270,12 +270,14 @@ void main() {
             code: UbaaErrorCode.networkError,
             title: '网络不可用',
             message: '无法连接财务系统',
+            issueId: 'UBAA-finance',
           );
         }
         return snapshot([income('a')]);
       };
     await pump(tester, service);
     expect(find.text('无法连接财务系统'), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
     fail = false;
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();

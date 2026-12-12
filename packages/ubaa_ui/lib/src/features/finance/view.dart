@@ -53,7 +53,7 @@ class _FinanceViewState extends State<FinanceView> {
   final _search = TextEditingController();
   FinanceSnapshot? _snapshot;
   bool _loading = false;
-  String? _error;
+  UiError? _error;
   String _keyword = '';
 
   /// 用户选择的年份；为空时跟随最近一年，[_all] 表示全部年份。
@@ -133,7 +133,15 @@ class _FinanceViewState extends State<FinanceView> {
       setState(() => _snapshot = fresh);
     } on Object catch (error) {
       if (!current()) return;
-      setState(() => _error = error is UiError ? error.message : '读取失败，请稍后重试');
+      setState(
+        () => _error = error is UiError
+            ? error
+            : const UiError(
+                code: UbaaErrorCode.internalError,
+                title: '财务记录读取失败',
+                message: '读取失败，请稍后重试',
+              ),
+      );
     } finally {
       if (current()) setState(() => _loading = false);
     }
@@ -184,7 +192,8 @@ class _FinanceViewState extends State<FinanceView> {
     if (_error != null) ...[
       const SizedBox(height: 8),
       UiInlineRetry(
-        message: '刷新失败：$_error。以下为上次的记录',
+        message: '刷新失败：${_error!.message}。以下为上次的记录',
+        error: _error,
         onRetry: _loading ? null : _load,
       ),
     ],
@@ -230,7 +239,8 @@ class _FinanceViewState extends State<FinanceView> {
               ? UiStatePanel(
                   icon: Icons.cloud_off_outlined,
                   title: '财务记录读取失败',
-                  detail: _error,
+                  detail: _error?.message,
+                  error: _error,
                   action: '重试',
                   actionIcon: Icons.refresh,
                   onAction: _load,

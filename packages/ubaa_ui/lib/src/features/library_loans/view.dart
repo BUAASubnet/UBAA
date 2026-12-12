@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/common/state_panel.dart';
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import 'package:ubaa_ui/src/common/tag.dart';
 import 'package:ubaa_ui/src/shared/feedback.dart';
 import 'package:ubaa_ui/src/shared/loading.dart';
@@ -96,24 +97,48 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     if (renew == null || _renewing != null || _needsRenewalReadback) return;
     final readerRevision = _readerRevision;
     setState(() => _renewing = loan.id);
-    bool current() => mounted && readerRevision == _readerRevision;
     try {
       final result = await renew(LibraryLoanRenewRequest.fromLoan(loan));
-      if (!current() || result == null) return;
+      if (!mounted || readerRevision != _readerRevision || result == null) {
+        return;
+      }
       UbaaFeedback.showActionResult(context, result);
-      if (result.success) await _readBackRenewal();
+      if (result.success &&
+          !await _readBackRenewal() &&
+          mounted &&
+          readerRevision == _readerRevision) {
+        UbaaFeedback.markReadback(
+          context,
+          WriteOperation.libraryLoanRenew,
+          _error,
+          null,
+        );
+        UbaaFeedback.showWarning(context, '续借已成功，借阅记录暂未更新，请刷新查看', _error);
+      }
     } on UiError catch (error) {
-      if (!current()) return;
+      if (!mounted || readerRevision != _readerRevision) return;
       UbaaFeedback.showWarning(context, error.message, error);
-      if (error.code == UbaaErrorCode.outcomeUnknown) await _readBackRenewal();
+      if (error.code == UbaaErrorCode.outcomeUnknown &&
+          !await _readBackRenewal() &&
+          mounted &&
+          readerRevision == _readerRevision) {
+        UbaaFeedback.markReadback(
+          context,
+          WriteOperation.libraryLoanRenew,
+          _error,
+          error,
+        );
+      }
     } finally {
-      if (current()) setState(() => _renewing = null);
+      if (mounted && readerRevision == _readerRevision) {
+        setState(() => _renewing = null);
+      }
     }
   }
 
-  Future<void> _readBackRenewal() async {
+  Future<bool> _readBackRenewal() async {
     setState(() => _needsRenewalReadback = true);
-    await _refresh();
+    return _refresh();
   }
 
   List<Widget> _headerItems(List<LibraryLoan>? loans, UiError? error) => [
@@ -260,7 +285,14 @@ class _ErrorBanner extends StatelessWidget {
     child: ListTile(
       leading: const Icon(Icons.cloud_off_outlined),
       title: Text(error.title),
-      subtitle: Text(error.message),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(error.message),
+          if (uiErrorDetailsAction(context, error) case final details?)
+            TextButton(onPressed: details, child: const Text('错误详情')),
+        ],
+      ),
       trailing: TextButton(onPressed: onRetry, child: const Text('重试')),
     ),
   );

@@ -161,6 +161,7 @@ class CampusAccountLoader {
           error.message,
           old(_campusOverview!),
           error.code,
+          error,
         );
       } on Object {
         if (!current()) return;

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,40 +6,11 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
+import 'issue_access.dart';
+
 LocalDiagnostics newStartupDiagnostics(PreferenceValues preferences) =>
     LocalDiagnostics(storage: preferences)
       ..setEnvironment(platform: Platform.operatingSystem);
-
-Future<String> attachHttpDiagnostics(
-  String summary,
-  AppSession? session,
-) async {
-  final client = session?.activeClient;
-  if (session == null || client == null) return summary;
-  final generation = session.accountGeneration;
-  try {
-    final local = jsonDecode(summary);
-    final http = jsonDecode(await session.exportRawDiagnostics());
-    if (session.isDisposed ||
-        !identical(client, session.activeClient) ||
-        generation != session.accountGeneration ||
-        local is! Map<String, dynamic> ||
-        local['schema_version'] != 3 ||
-        http is! Map<String, dynamic> ||
-        http['records'] is! List) {
-      return summary;
-    }
-    return const JsonEncoder.withIndent('  ').convert({
-      ...local,
-      'schema_version': 5,
-      'report_type': 'full_diagnostics',
-      'contains_sensitive_data': true,
-      'raw_http': http,
-    });
-  } on Object {
-    return summary;
-  }
-}
 
 void showMaterialRecoveryNotice(
   GlobalKey<ScaffoldMessengerState> messenger,
@@ -93,6 +63,7 @@ UiError recordStartupError(
 }
 
 Widget startupApplication({
+  required LocalDiagnostics diagnostics,
   required Widget home,
   ThemeMode themeMode = ThemeMode.system,
   UbaaAccent accent = UbaaAccent.blue,
@@ -108,6 +79,7 @@ Widget startupApplication({
   darkTheme: UbaaTheme.dark(accent: accent),
   themeMode: themeMode,
   builder: (context, child) => UiDiagnosticsScope(
+    issues: issueAccess(diagnostics, reportExporter),
     exportReport: reportExporter.export,
     exportLabel: reportExporter.supportsSharing ? '分享诊断报告' : '保存诊断报告',
     openAppLink: openLink,
@@ -180,6 +152,8 @@ class StartupFailure extends StatelessWidget {
                 }}',
               ),
               SelectableText('诊断编号：${error.issueId}'),
+              if (uiErrorDetailsAction(context, error) case final details?)
+                TextButton(onPressed: details, child: const Text('错误详情')),
               const SizedBox(height: 12),
               if (onRetry != null)
                 FilledButton(onPressed: onRetry, child: Text(retryLabel))

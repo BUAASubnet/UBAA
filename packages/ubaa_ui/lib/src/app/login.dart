@@ -284,13 +284,14 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                               diagnosticsGuidance:
                                   widget.onReadDiagnostics == null
                                   ? uiDiagnosticsGuidance
-                                  : '如需反馈，请点下方「诊断信息」分享完整诊断。',
+                                  : '如需反馈，请点下方「诊断信息」查看最近的问题。',
                             ),
                             if (widget.onReadDiagnostics != null)
                               TextButton.icon(
                                 onPressed: () => uiShowDiagnosticsDialog(
                                   context,
                                   widget.onReadDiagnostics!,
+                                  summaryOnly: true,
                                 ),
                                 icon: const Icon(Icons.bug_report_outlined),
                                 label: const Text('诊断信息'),

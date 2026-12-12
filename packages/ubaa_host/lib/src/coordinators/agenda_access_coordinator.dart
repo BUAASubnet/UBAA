@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart' show AgendaFileSaver;
+import 'package:ubaa_platform/ubaa_platform.dart'
+    show AgendaFileSaver, DiagnosticOperation;
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../callback_cache.dart';
@@ -145,7 +146,24 @@ final class HostAgendaAccess {
       backend,
       syncDebounce: const Duration(seconds: 3),
     );
-    service.onFailure = (_, _) {};
+    service.onFailure = (error, stack) {
+      if (_disposed ||
+          generation != _session.accountGeneration ||
+          !identical(service, _agendaCache?.service)) {
+        return;
+      }
+      if (error is AgendaException &&
+          (error.failure == AgendaFailure.inactive ||
+              error.failure == AgendaFailure.superseded)) {
+        return;
+      }
+      _session.diagnostics.capture(
+        DiagnosticOperation.agenda,
+        error,
+        stack,
+        background: true,
+      );
+    };
     service.onRecoverAuth = (_, _, _) => _session.recoverAuthForAgendaSync();
     _agendaCache = (
       backend: backend,
@@ -185,10 +203,11 @@ final class HostAgendaAccess {
         );
         _bindings.onAgendaStoreOpened(service);
       }
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
       if (!_disposed &&
           _agendaCache?.service == service &&
           _session.accountGeneration == generation) {
+        _session.diagnostics.capture(DiagnosticOperation.agenda, error, stack);
         _agendaState.value = (
           service: service,
           failure: error is AgendaException

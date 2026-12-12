@@ -174,6 +174,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final now = DateTime(2026, 11, 14, 9);
+    final retries = <FeatureId>[];
     final old = now.subtract(const Duration(days: 1));
     final cached = DataEvidence(
       accountId: 'synthetic',
@@ -224,6 +225,7 @@ void main() {
           theme: ThemeData(platform: TargetPlatform.android),
           home: ShellFixture(
             user: null,
+            onRetryHomeSource: (feature) async => retries.add(feature),
             snapshots: sources,
             homeActivity: activity,
             homeState: HomeState(
@@ -270,7 +272,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('${FeatureId.exam.title}：更新失败：连接失败'), findsOneWidget);
-      await tester.tap(find.text('关闭'));
+      await tester.tap(find.text('重新获取'));
+      expect(retries, [FeatureId.exam]);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await mount(abandoned: true);

@@ -16,6 +16,25 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
+  testWidgets('未启用统计也在本机保留 Dart 异常，不记录正文', (tester) async {
+    final log = LocalDiagnostics();
+    final dispatcher = PlatformDispatcher.instance;
+    final previous = dispatcher.onError;
+    dispatcher.onError = (_, _) => true;
+    addTearDown(() => dispatcher.onError = previous);
+    await tester.pumpWidget(
+      buildTestHost(backend: FakeBridgeAdapter(), startupDiagnostics: log),
+    );
+    await tester.pumpAndSettle();
+    dispatcher.onError!(StateError('PRIVATE'), StackTrace.current);
+    await tester.pump();
+    expect(
+      log.records.where((r) => r.operation == DiagnosticOperation.crash),
+      hasLength(1),
+    );
+    expect(log.exportText(), isNot(contains('PRIVATE')));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('宿主用同一白名单出口记录功能打开和净化后的崩溃', (tester) async {
     final client = FakeBridgeSessionClient()
       ..savedSession = true
@@ -26,6 +45,7 @@ void main() {
         CoreSlotId.networkUsage => null,
         _ => const FeatureResult.empty(),
       };
+    final log = LocalDiagnostics();
     final telemetry = InMemoryTelemetryClient(enabled: true);
     final dispatcher = PlatformDispatcher.instance;
     final previousHandler = dispatcher.onError;
@@ -49,6 +69,7 @@ void main() {
           ),
         ),
         telemetry: telemetry,
+        startupDiagnostics: log,
       ),
     );
     await tester.pump();
@@ -65,6 +86,11 @@ void main() {
     );
     await tester.pump();
     expect(delegated, isTrue);
+    expect(
+      log.records.where((r) => r.operation == DiagnosticOperation.crash),
+      hasLength(1),
+    );
+    expect(log.exportText(), isNot(contains('合成异常正文')));
     expect(telemetry.records.map((event) => event.toJson()), [
       {
         'event': 'feature_opened',
