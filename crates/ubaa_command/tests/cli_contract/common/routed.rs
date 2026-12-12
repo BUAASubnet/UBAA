@@ -273,6 +273,10 @@ impl RoutedCliBackend for FakeRoutedBackend {
     async fn exam_terms(&mut self) -> RoutedResult<Vec<Term>> { self.schedule_terms().await }
     async fn grades_overview(&mut self) -> RoutedResult<ubaa_core::facade::GradeOverview> { Ok(Routed {data:grade_overview(),resolution:direct_resolution()}) }
     async fn schedule_terms(&mut self) -> RoutedResult<Vec<Term>> {
+        self.schedule_calls += 1;
+        if let Some(error) = self.schedule_errors.pop_front() {
+            return Err(error);
+        }
         let resolution = route_resolution(
             RoutePolicy::Direct,
             NetworkState::Unknown,

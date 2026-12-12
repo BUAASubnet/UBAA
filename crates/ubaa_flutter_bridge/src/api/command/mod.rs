@@ -610,7 +610,7 @@ impl BridgeClient {
         }
         let prepared = command.prepared.lock().await;
         let prepared = prepared.as_ref().ok_or_else(stopped)?;
-        let (outcome, scope) = command
+        let (result_handle, scope) = command
             .control
             .run(Box::pin(async {
                 let client = self.current_client()?;
@@ -639,7 +639,7 @@ impl BridgeClient {
                             },
                         )
                     });
-                    return Ok((outcome, Some(logout.guard.clone())));
+                    return Ok((outcome.into_result(), Some(logout.guard.clone())));
                 }
                 let scope = client.shared_account_guard();
                 let expected = expected_identity
@@ -661,14 +661,15 @@ impl BridgeClient {
                                 error: failure_error(BridgeCommandFailure::Authentication),
                                 resolution: None,
                             },
-                        ),
+                        )
+                        .into_result(),
                         scope,
                     ));
                 }
                 if requirements.class == BridgeCommandClass::ExplicitAuth {
                     let outcome =
                         command::execute_auth_attempt(prepared, &client, &command.control).await;
-                    return Ok((outcome, scope));
+                    return Ok((outcome.into_result(), scope));
                 }
                 let run = self.run_school_command(&client, command, prepared);
                 let outcome = match expected {
@@ -681,7 +682,6 @@ impl BridgeClient {
             }))
             .await
             .map_err(|_| stopped())??;
-        let result_handle = outcome.into_result();
         let mut result = command.result(Body::Result(result_handle));
         result.scope = scope;
         Ok(BridgeCommandAttempt { result })
@@ -692,32 +692,20 @@ impl BridgeClient {
         client: &core::UbaaClient,
         command: &BridgeCommand,
         prepared: &command::PreparedCommand,
-    ) -> Result<command::AttemptOutcome, BridgeError> {
+    ) -> Result<command::ResultHandle, BridgeError> {
         let cache = self.local_cache()?;
         let mut backend = backend::CommandBackend {
             client: self,
             cache,
             command: Some(command),
         };
-        let outcome = command::execute_attempt(prepared, &mut backend, &command.control).await;
-        let outcome = match outcome {
-            command::AttemptOutcome::SharedStateChanged { .. } => {
-                if client.auth_status().await.is_ok() {
-                    command::execute_attempt(prepared, &mut backend, &command.control).await
-                } else {
-                    outcome
-                }
-            }
-            command::AttemptOutcome::AuthExpired { target, .. } => {
-                if backend::recover_target(client, target).await.is_ok() {
-                    command::execute_attempt(prepared, &mut backend, &command.control).await
-                } else {
-                    outcome
-                }
-            }
-            other @ command::AttemptOutcome::Completed(_) => other,
-        };
-        Ok::<_, BridgeError>(outcome)
+        Ok(command::runtime::execute_school_command(
+            prepared,
+            &mut backend,
+            client,
+            &command.control,
+        )
+        .await)
     }
 }
 

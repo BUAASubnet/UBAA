@@ -28,7 +28,7 @@ pub struct ResultHandle {
 enum ExtraResult {
     Auth(Box<crate::execute::aggregate::AggregateResult>),
 }
-/// 只有明确路线的只读认证过期才允许上层安排一次恢复。
+/// 单次尝试的结果。仅只读命令可报告认证过期或共享状态变化。
 pub enum AttemptOutcome {
     Completed(ResultHandle),
     AuthExpired {
@@ -325,7 +325,7 @@ pub async fn execute_attempt<B: RoutedCliBackend + Send>(
         .await;
     outcome(prepared, result)
 }
-fn outcome(
+pub(super) fn outcome(
     prepared: &PreparedCommand,
     result: Result<RoutedResult<CommandOutput>, StopReason>,
 ) -> AttemptOutcome {
