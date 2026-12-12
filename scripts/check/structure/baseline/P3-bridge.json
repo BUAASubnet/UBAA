@@ -456,6 +456,27 @@
         "conflict"
       ]
     },
+    "ai.dart": {
+      "abstract class BridgeAiTurn implements RustOpaqueInterface": [
+        "Future<BridgeAgendaContent> draft ({required String notice, required BridgeAgendaTime now})",
+        "Stream<String> chat ({required String prompt})",
+        "static Future<BridgeAiTurn> open ({required String baseUrl, required String model, required String apiKey})",
+        "void cancel ()"
+      ],
+      "class BridgeAiError implements FrbException": [
+        "const new ({required this.failure})",
+        "final BridgeAiFailure failure"
+      ],
+      "enum BridgeAiFailure": [
+        "configuration",
+        "authentication",
+        "rateLimited",
+        "unavailable",
+        "invalidResponse",
+        "incompleteAgenda",
+        "cancelled"
+      ]
+    },
     "app_service.dart": {
       "abstract class BridgeAppService implements RustOpaqueInterface": [
         "Future<BridgeAppServiceEraseOutcome> erase ()",
@@ -3298,5 +3319,5 @@
       ]
     }
   },
-  "version": 109
+  "version": 110
 }

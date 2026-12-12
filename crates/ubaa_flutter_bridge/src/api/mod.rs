@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod app_service;
 #[path = "client/cache.rs"]
 pub mod cache;
