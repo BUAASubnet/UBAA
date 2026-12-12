@@ -9,6 +9,7 @@ AiProfile _profile({
   String url = 'https://example.invalid/v1',
   String key = 'fixture-secret',
   bool fullAccess = false,
+  bool campusAccess = false,
 }) => AiProfile(
   id: id,
   name: name,
@@ -16,6 +17,7 @@ AiProfile _profile({
   model: 'fixture-model',
   apiKey: key,
   fullAccess: fullAccess,
+  campusAccess: campusAccess,
 );
 
 void main() {
@@ -108,6 +110,36 @@ void main() {
     await expectLater(store.validateOwner(), conflict);
   });
 
+  test('持续校园外发许可独立于全部权限，只对当前账号和接收方生效，切换与改址重置', () async {
+    await store.save(_profile(fullAccess: true));
+    final first = (await store.load()).single;
+    expect(first.campusAccess, isFalse);
+    await store.save(_profile(id: first.id, campusAccess: true));
+    expect(
+      (await AiProfileStore(materials, account.id).load()).first.campusAccess,
+      isTrue,
+    );
+    await store.save(_profile(id: first.id));
+    expect((await store.load()).first.campusAccess, isFalse);
+    await store.save(_profile(id: first.id, campusAccess: true));
+    await store.save(_profile(name: '乙'));
+    final other = (await store.load()).first;
+    expect((await store.load()).every((p) => !p.campusAccess), isTrue);
+    await store.save(_profile(id: other.id, campusAccess: true));
+    await store.select(first.id);
+    await store.select(other.id);
+    expect((await store.load()).first.campusAccess, isFalse);
+    await store.save(_profile(id: other.id, campusAccess: true));
+    await store.save(
+      _profile(
+        id: other.id,
+        url: 'https://new.invalid',
+        key: 'new-fixture',
+        campusAccess: true,
+      ),
+    );
+    expect((await store.load()).first.campusAccess, isFalse);
+  });
   test('新建和主动选择前置，编辑备用服务不切换，删除后顺延并可清空', () async {
     expect(await store.load(), isEmpty);
     await store.save(_profile(name: '甲'));

@@ -16,6 +16,7 @@ import 'api/ai/cards.dart';
 import 'api/ai/history.dart';
 import 'api/ai/memory.dart';
 import 'api/ai/recording.dart';
+import 'api/ai/records.dart';
 import 'api/ai/sync.dart';
 import 'api/app_service.dart';
 import 'api/app_service/models.dart';
@@ -374,6 +375,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh)
   dco_decode_DartFn_Inputs_bridge_ai_refresh_Output_list_bridge_week_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
+  FutureOr<BridgeRecordState> Function(BridgeRecordQuery?)
+  dco_decode_DartFn_Inputs_opt_box_autoadd_bridge_record_query_Output_bridge_record_state_AnyhowException(
     dynamic raw,
   );
 
@@ -896,6 +903,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgePrintOptions dco_decode_box_autoadd_bridge_print_options(dynamic raw);
 
   @protected
+  BridgeRecordQuery dco_decode_box_autoadd_bridge_record_query(dynamic raw);
+
+  @protected
+  BridgeRecordSpan dco_decode_box_autoadd_bridge_record_span(dynamic raw);
+
+  @protected
   BridgeRecordingRequest dco_decode_box_autoadd_bridge_recording_request(
     dynamic raw,
   );
@@ -978,6 +991,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_16(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -2106,6 +2122,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgePrintStation dco_decode_bridge_print_station(dynamic raw);
 
   @protected
+  BridgeRecordQuery dco_decode_bridge_record_query(dynamic raw);
+
+  @protected
+  BridgeRecordSpan dco_decode_bridge_record_span(dynamic raw);
+
+  @protected
+  BridgeRecordState dco_decode_bridge_record_state(dynamic raw);
+
+  @protected
+  BridgeRecordTopic dco_decode_bridge_record_topic(dynamic raw);
+
+  @protected
   BridgeRecordingCitation dco_decode_bridge_recording_citation(dynamic raw);
 
   @protected
@@ -3189,6 +3217,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeRecordQuery? dco_decode_opt_box_autoadd_bridge_record_query(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeRecordSpan? dco_decode_opt_box_autoadd_bridge_record_span(dynamic raw);
+
+  @protected
   BridgeSafeError? dco_decode_opt_box_autoadd_bridge_safe_error(dynamic raw);
 
   @protected
@@ -3248,6 +3284,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_16(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -4147,6 +4186,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeRecordQuery sse_decode_box_autoadd_bridge_record_query(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeRecordSpan sse_decode_box_autoadd_bridge_record_span(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeRecordingRequest sse_decode_box_autoadd_bridge_recording_request(
     SseDeserializer deserializer,
   );
@@ -4239,6 +4288,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -5755,6 +5807,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeRecordQuery sse_decode_bridge_record_query(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeRecordSpan sse_decode_bridge_record_span(SseDeserializer deserializer);
+
+  @protected
+  BridgeRecordState sse_decode_bridge_record_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeRecordTopic sse_decode_bridge_record_topic(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeRecordingCitation sse_decode_bridge_recording_citation(
     SseDeserializer deserializer,
   );
@@ -7158,6 +7228,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeRecordQuery? sse_decode_opt_box_autoadd_bridge_record_query(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeRecordSpan? sse_decode_opt_box_autoadd_bridge_record_span(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeSafeError? sse_decode_opt_box_autoadd_bridge_safe_error(
     SseDeserializer deserializer,
   );
@@ -7229,6 +7309,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_16(SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
@@ -7550,6 +7633,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_DartFn_Inputs_bridge_ai_refresh_Output_list_bridge_week_AnyhowException(
     FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_DartFn_Inputs_opt_box_autoadd_bridge_record_query_Output_bridge_record_state_AnyhowException(
+    FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) self,
     SseSerializer serializer,
   );
 
@@ -8281,6 +8371,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_record_query(
+    BridgeRecordQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_record_span(
+    BridgeRecordSpan self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_recording_request(
     BridgeRecordingRequest self,
     SseSerializer serializer,
@@ -8393,6 +8495,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PlatformInt64 self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
@@ -10309,6 +10414,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_record_query(
+    BridgeRecordQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_record_span(
+    BridgeRecordSpan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_record_state(
+    BridgeRecordState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_record_topic(
+    BridgeRecordTopic self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_recording_citation(
     BridgeRecordingCitation self,
     SseSerializer serializer,
@@ -11978,6 +12107,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_record_query(
+    BridgeRecordQuery? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_record_span(
+    BridgeRecordSpan? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_safe_error(
     BridgeSafeError? self,
     SseSerializer serializer,
@@ -12060,6 +12201,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PlatformInt64? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_16(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);

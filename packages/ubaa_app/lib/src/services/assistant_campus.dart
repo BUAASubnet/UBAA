@@ -7,7 +7,7 @@ import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
 
 /// 只借用当前会话的资源槽，不改变日程页正在查看的学期和周次。
-final class AssistantCampus {
+class AssistantCampus {
   AssistantCampus(this.store, this.client);
   final ResourceStore store;
   final LiveBridgeSessionClient client;

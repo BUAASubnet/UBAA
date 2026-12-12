@@ -20,6 +20,31 @@ class _LocalMemory implements AiMemoryService {
 }
 
 void _campusTests() {
+  testWidgets('个人查询单独授予，筛选条件留在本机，不继承到下一轮', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _press(tester, '校园查询');
+    await tester.tap(find.byType(DropdownButton<AiReadTopic>));
+    await tester.pumpAndSettle();
+    await _tapText(tester, '成绩与学分');
+    expect(find.textContaining('只收到查询状态'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, '学期名称或代码（可选）'),
+      '秋季学期',
+    );
+    await tester.enterText(find.byType(TextField).last, '私有课程名');
+    await _tapText(tester, '允许本轮查询');
+    await _ask(tester, '查一下');
+    expect(service.lastTools!.record?.topic, AiReadTopic.grades);
+    expect(service.lastTools!.record?.filter, '私有课程名');
+    expect(service.lastTools!.record?.term, '秋季学期');
+    expect(service.lastTools!.campusQuery, isFalse);
+    expect(service.prompts, ['查一下']);
+    await _reply(tester, service, '已显示');
+    await _ask(tester, '下一轮');
+    expect(service.lastTools!.record, isNull);
+    await _reply(tester, service, '完成');
+  });
   testWidgets('本轮记忆由本机选择，不把正文拼进提问，下一轮不继承主题', (tester) async {
     final service = _Service()..memory = _LocalMemory();
     await _mount(tester, service);
@@ -35,6 +60,33 @@ void _campusTests() {
     expect(service.lastTools!.recall, isNull);
     await _reply(tester, service, '完成');
   });
+  testWidgets('临时对话显示当前服务的持续许可，换服务后不沿用，也不自动授予本轮查询', (tester) async {
+    final service = _Service()
+      ..items = [
+        AiModelProfile(
+          id: _one.id,
+          name: _one.name,
+          baseUrl: _one.baseUrl,
+          model: _one.model,
+          campusAccess: true,
+        ),
+        _two,
+      ];
+    await _mount(tester, service);
+    await _tapText(tester, '临时对话');
+    expect(find.textContaining('已持续允许向 常用服务'), findsOneWidget);
+    await _press(tester, '模型服务');
+    await _tapText(tester, '备用服务');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已持续允许'), findsNothing);
+    await _ask(tester, '明天有什么课');
+    expect(service.lastTools!.campusQuery, isFalse);
+    expect(service.lastTools!.decide, isNull);
+    expect(service.ids.single, isNull);
+    await _reply(tester, service, '请先允许校园查询');
+  });
+
   testWidgets('临时对话可明确允许本次校园查询，取消不发送', (tester) async {
     final service = _Service();
     await _mount(tester, service);
@@ -131,6 +183,27 @@ void _campusTests() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(await selection, 1);
+    const labels = [
+      '周末复习英语\n已暂停 · 35% · 2027-05-19 到期',
+      '周末复习英语\n已暂停 · 70% · 2027-05-19 到期',
+    ];
+    final goal = decide(
+      const AiMemoryRequest(
+        AiMemoryAction.choose,
+        topic: '语言',
+        choices: labels,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('下次同步时'), findsOneWidget);
+    expect(find.text(labels.last), findsOneWidget);
+    await tester.tap(find.text(labels.first));
+    await tester.pump();
+    await tester.tap(find.text('确认删除'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await goal, 0);
     await _reply(tester, service, '完成');
     expect(await decide(const AiMemoryRequest(AiMemoryAction.show)), -1);
   });

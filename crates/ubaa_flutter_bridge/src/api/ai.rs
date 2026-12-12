@@ -5,6 +5,7 @@ pub mod cards;
 pub mod history;
 pub mod memory;
 pub mod recording;
+pub mod records;
 pub mod sync;
 use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
 use super::shared_account::BridgeSharedAccount;
@@ -68,6 +69,7 @@ pub struct BridgeAiTurn {
     campus: std::sync::Mutex<Option<campus::PendingCampus>>,
     rooms: std::sync::Mutex<Option<ubaa_ai::ClassroomTool>>,
     memory: std::sync::Mutex<Option<memory::PendingMemory>>,
+    record: std::sync::Mutex<Option<ubaa_ai::RecordTool>>,
     cancelled: watch::Sender<bool>,
 }
 
@@ -89,6 +91,7 @@ impl BridgeAiTurn {
             campus: std::sync::Mutex::new(None),
             rooms: std::sync::Mutex::new(None),
             memory: std::sync::Mutex::new(None),
+            record: std::sync::Mutex::new(None),
             cancelled: watch::channel(false).0,
         })
     }
@@ -140,7 +143,14 @@ impl BridgeAiTurn {
             .and_then(Option::as_ref)
             .map(|session| session.receiver(sink.clone()));
         let campus = self.campus_tool(sink.clone(), study);
-        let assistant = campus.as_ref().unwrap_or(&self.assistant);
+        let base = campus.as_ref().unwrap_or(&self.assistant);
+        let records = self
+            .record
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+            .map(|tool| base.with_record(tool));
+        let assistant = records.as_ref().unwrap_or(base);
         let receive = |text: &str| {
             sink.add(BridgeAiChunk {
                 text: text.to_owned(),

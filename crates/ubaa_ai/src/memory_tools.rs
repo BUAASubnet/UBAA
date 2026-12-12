@@ -38,6 +38,42 @@ pub enum MemoryRequest {
     },
 }
 
+// 仅供本机删除弹窗区分同名记录，不改变模型召回的正文或删除回执。
+fn deletion_label(entry: &crate::PersonalMemory) -> String {
+    let Some(study) = &entry.study else {
+        return entry.text.clone();
+    };
+    let mut details = Vec::new();
+    if entry.kind == MemoryKind::Goal {
+        details.push(
+            match study.status.unwrap_or(crate::GoalStatus::Active) {
+                crate::GoalStatus::Active => "进行中",
+                crate::GoalStatus::Paused => "已暂停",
+                crate::GoalStatus::Completed => "已完成",
+            }
+            .to_owned(),
+        );
+        if let Some(progress) = study.progress {
+            details.push(format!("{progress}%"));
+        }
+        if let Some(date) = &study.due_date {
+            details.push(format!("{date} 到期"));
+        }
+        if study.follow_up {
+            details.push("已开启提醒".into());
+        }
+    } else {
+        details.extend(study.course.iter().chain(&study.term).cloned());
+        if study.favorite {
+            details.push("已收藏".into());
+        }
+    }
+    if details.is_empty() {
+        return entry.text.clone();
+    }
+    format!("{}\n{}", entry.text, details.join(" · "))
+}
+
 pub enum MemoryDecision {
     Confirmed,
     Shown,
@@ -246,7 +282,7 @@ where
             _ => {
                 let request = MemoryRequest::Choose {
                     topic: target.into(),
-                    choices: candidates.iter().map(|entry| entry.text.clone()).collect(),
+                    choices: candidates.iter().map(deletion_label).collect(),
                 };
                 let MemoryDecision::Chosen(index) = (self.host)(request).await else {
                     return Ok(SKIP.into());

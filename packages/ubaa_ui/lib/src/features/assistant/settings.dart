@@ -161,13 +161,17 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     );
   }
 
-  Future<void> _edit([AiModelProfile? profile]) async {
+  Future<void> _edit([AiModelProfile? profile, bool current = false]) async {
     final service = widget.service;
     final changed = await showUiPage<bool>(
       context,
       builder: (_) => UiScopeBoundary(
         generation: _scope,
-        child: AiSettingsEditor(service: service, profile: profile),
+        child: AiSettingsEditor(
+          service: service,
+          profile: profile,
+          current: current,
+        ),
       ),
     );
     if (changed == true &&
@@ -296,14 +300,14 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           : Icon(current ? Icons.check_circle : Icons.circle_outlined),
       title: Text(item.name),
       subtitle: Text(
-        '${item.model} · $host\n${current ? '当前使用 · ' : ''}${item.fullAccess ? '全部权限' : '逐条确认'}',
+        '${item.model} · $host\n${current ? '当前使用 · ' : ''}${item.campusAccess ? '校园查询已允许 · ' : ''}${item.fullAccess ? '全部权限' : '逐条确认'}',
       ),
       isThreeLine: true,
       onTap: current || _selecting != null ? null : () => _select(item.id),
       trailing: IconButton(
         tooltip: '编辑服务',
         icon: const Icon(Icons.edit_outlined),
-        onPressed: _selecting == null ? () => _edit(item) : null,
+        onPressed: _selecting == null ? () => _edit(item, current) : null,
       ),
     );
   }

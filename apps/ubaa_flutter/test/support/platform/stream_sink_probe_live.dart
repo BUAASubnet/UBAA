@@ -245,6 +245,25 @@ void main() {
     expect(await history.list(), isEmpty);
   });
 
+  test('原生资料回调绑定本轮账号，临时对话取消不读取，撤销后拒绝再次绑定', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_record_');
+    addTearDown(() => dir.delete(recursive: true));
+    final turn = await openTurn(dir);
+    addTearDown(turn.dispose);
+    Future<void> bind() =>
+        turn.bindRecord(selected: false, read: (_) => fail('不应读取本机资料'));
+    await bind();
+    turn.cancel();
+    final page = BridgeAiConversation.temporary();
+    addTearDown(page.dispose);
+    final result = await turn
+        .chat(prompt: '我还借了哪些书', conversation: page)
+        .single;
+    expect(result.failure, BridgeAiFailure.cancelled);
+    await File('${dir.path}/account-generation.v1').writeAsString('UBAA1:2');
+    await expectLater(bind(), throwsA(isA<BridgeAiError>()));
+  });
+
   test('已取消的模型请求通过订阅交付终态，不产生未处理异步异常', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_ai_cancel_');
     addTearDown(() => dir.delete(recursive: true));

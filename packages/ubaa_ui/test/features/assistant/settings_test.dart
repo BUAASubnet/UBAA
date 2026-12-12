@@ -257,7 +257,51 @@ void _serviceListTests() {
   });
 }
 
+Future<void> _scrollEditor(
+  WidgetTester tester,
+  Finder target,
+  double step,
+) async {
+  await tester.scrollUntilVisible(
+    target,
+    step,
+    scrollable: find
+        .descendant(of: find.byType(Dialog), matching: find.byType(Scrollable))
+        .first,
+  );
+}
+
 void _permissionTests() {
+  testWidgets('全部权限不自动允许校园外发，持续允许须核对接收方，关闭可直接保存', (tester) async {
+    final service = _Service()..items.add(_first);
+    await _mount(tester, service);
+    await _tap(tester, find.byTooltip('编辑服务'));
+    await _scrollEditor(tester, find.text('持续允许校园查询'), 240);
+    await _tap(tester, find.text('持续允许校园查询'));
+    await _tap(tester, find.text('保存'));
+    expect(service.saves, isEmpty);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('one.example.org'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('地点'),
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('同意并保存'));
+    expect(service.saves.single.$1.campusAccess, isTrue);
+    await _tap(tester, find.byTooltip('编辑服务'));
+    await _scrollEditor(tester, find.text('持续允许校园查询'), 240);
+    await _tap(tester, find.text('持续允许校园查询'));
+    await _tap(tester, find.text('保存'));
+    expect(service.saves.last.$1.campusAccess, isFalse);
+  });
   testWidgets('编辑不回填密钥，原地址留空时沿用密钥，可撤销全部权限', (tester) async {
     final service = _Service()..items.add(_first);
     await _mount(tester, service);
@@ -269,6 +313,7 @@ void _permissionTests() {
     await _tap(tester, find.text('测试连接'));
     expect(service.tests.single.$2, isNull);
     await _tap(tester, find.text('逐条确认'));
+    await _scrollEditor(tester, _field('服务名称'), -240);
     await _fill(tester, '服务名称', '新名称');
     await _tap(tester, find.text('保存'));
     final (profile, secret) = service.saves.single;
@@ -293,6 +338,7 @@ void _permissionTests() {
     expect(service.tests, isEmpty);
     expect(service.saves, isEmpty);
     await _tap(tester, find.text('全部权限'));
+    await _scrollEditor(tester, _field('API 密钥'), -240);
     await _fill(tester, 'API 密钥', '新地址输入');
     await _tap(tester, find.text('测试连接'));
     expect(service.tests.single.$1.fullAccess, isFalse);

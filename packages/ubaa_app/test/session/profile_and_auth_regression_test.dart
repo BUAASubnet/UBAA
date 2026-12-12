@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -17,6 +18,9 @@ void main() {
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
     final previous = session.assistant!;
+    final reader = (previous as AccountAssistant).records!;
+    expect(reader.store, same(session.store));
+    expect(reader.client, same(client));
     await previous.save(
       const AiModelProfile(
         id: '',
@@ -59,6 +63,7 @@ void main() {
     final current = session.assistant!;
     expect((await current.profiles()).single.id, target.id);
     expect(current, isNot(same(previous)));
+    expect((current as AccountAssistant).records, same(reader));
     await expectLater(previous.profiles(), throwsA(isA<AiException>()));
     await expectLater(
       previous.draft('合成通知', expectedProfile: target),

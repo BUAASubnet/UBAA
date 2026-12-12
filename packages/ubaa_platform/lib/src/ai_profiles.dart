@@ -14,6 +14,7 @@ final class AiProfile {
     required this.model,
     required this.apiKey,
     this.fullAccess = false,
+    this.campusAccess = false,
   });
 
   final String id;
@@ -22,6 +23,9 @@ final class AiProfile {
   final String model;
   final String apiKey;
   final bool fullAccess;
+
+  /// 独立于写入权限，仅当前账号、当前接收方可持续接收校园查询摘要。
+  final bool campusAccess;
 
   @override
   String toString() => 'AiProfile([REDACTED])';
@@ -42,13 +46,14 @@ final class AiProfile {
     }
   }
 
-  Map<String, Object> _encode() => {
+  Map<String, Object> _encode({required bool current}) => {
     'id': id,
     'name': name,
     'baseUrl': baseUrl,
     'model': model,
     'apiKey': apiKey,
     'fullAccess': fullAccess,
+    if (current && campusAccess) 'campusAccess': true,
   };
 
   factory AiProfile._decode(Object? value) {
@@ -67,6 +72,7 @@ final class AiProfile {
         model: model,
         apiKey: apiKey,
         fullAccess: fullAccess,
+        campusAccess: value['campusAccess'] == true,
       ).._validate();
     }
     throw const SecureMaterialException();
@@ -179,7 +185,9 @@ final class AiProfileStore {
   // 清空也写入空列表，避免配置删除中断后触发整个账号的重置。
   Future<void> _write(List<AiProfile> profiles) => _materials.write(
     _key,
-    jsonEncode([for (final p in profiles) p._encode()]),
+    jsonEncode([
+      for (final (i, p) in profiles.indexed) p._encode(current: i == 0),
+    ]),
   );
 
   /// 新建传空 ID 并设为当前服务。编辑保留原位置，更换地址时分配新 ID 并重置权限。
@@ -199,6 +207,11 @@ final class AiProfileStore {
       model: profile.model,
       apiKey: key.isEmpty && old != null ? old.apiKey : key,
       fullAccess: !changed && profile.fullAccess,
+      campusAccess:
+          index == 0 &&
+          !changed &&
+          old?.model == profile.model &&
+          profile.campusAccess,
     ).._validate();
     if (index == null) {
       profiles.insert(0, saved);

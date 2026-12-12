@@ -109,7 +109,7 @@ Future<int> decideMemory(
                     ),
                     const SizedBox(height: 12),
                     if (deleting) ...[
-                      const Text('仅删除选中的一条记忆，删除后无法恢复。'),
+                      const Text('仅删除选中的一条记忆，删除后无法恢复。下次同步时，其他设备也会删除这条记忆。'),
                       for (final (i, item) in request.choices.indexed)
                         ListTile(
                           contentPadding: EdgeInsets.zero,

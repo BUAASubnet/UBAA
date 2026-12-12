@@ -13,6 +13,8 @@ import '../store/resource_store.dart';
 import 'assistant_agenda_host.dart';
 import 'assistant_campus.dart';
 import 'assistant_memories.dart';
+import 'assistant_records.dart';
+import 'records/intent.dart';
 
 part 'assistant_agenda.dart';
 part 'assistant_recording.dart';
@@ -46,6 +48,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     this.resources,
     this.syncClient,
     this.openSync = BridgeAiSync.open,
+    this.records,
     this.open = _openTurn,
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = openAccountMemories,
@@ -66,6 +69,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   openSync;
   @override
   late final AiSyncService sync = _AccountSync(this);
+  final AssistantRecords? records;
   final Future<BridgeAiMemories> Function({
     required SharedAccountBinding binding,
     required BridgeAiHistory history,
@@ -152,6 +156,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
         baseUrl: p.baseUrl,
         model: p.model,
         fullAccess: p.fullAccess,
+        campusAccess: p.campusAccess,
       ),
   ];
 
@@ -166,6 +171,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
           model: profile.model,
           apiKey: apiKey ?? '',
           fullAccess: profile.fullAccess,
+          campusAccess: profile.campusAccess,
         ),
       ),
     );
@@ -324,7 +330,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     return _page ??= temporary();
   }
 
-  Future<({BridgeAiTurn turn, String service})> _begin({
+  Future<({BridgeAiTurn turn, String service, bool campusAccess})> _begin({
     AiModelProfile? test,
     AiModelProfile? expectedProfile,
     String? apiKey,
@@ -364,7 +370,12 @@ final class AccountAssistant implements AiService, RecordingStudyService {
       rethrow;
     }
     _turns.add(turn);
-    return (turn: turn, service: saved?.id ?? test!.id);
+    return (
+      turn: turn,
+      service: saved?.id ?? test!.id,
+      campusAccess:
+          saved?.campusAccess == true && expectedProfile?.campusAccess == true,
+    );
   }
 
   void _release(BridgeAiTurn? turn) {
@@ -413,20 +424,60 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     }
   }
 
+  Future<void> _bindReads(
+    BridgeAiTurn turn,
+    AiTurnTools tools,
+    String prompt,
+    bool persistent,
+    Future<bool> Function() valid,
+    bool Function() current,
+  ) async {
+    final selected = tools.record;
+    final reader = records;
+    if (selected != null && reader == null) {
+      throw const AiException('本账号暂时无法读取所选资料');
+    }
+    if (reader != null &&
+        (selected != null ||
+            (!tools.campusQuery &&
+                tools.recall == null &&
+                requestedRecord(prompt) != null))) {
+      await turn.bindRecord(
+        selected: selected != null,
+        read: (query) => reader.request(
+          query,
+          selected: selected,
+          prompt: prompt,
+          owner: _store.accountId,
+          valid: valid,
+          deliver: tools.onCard,
+        ),
+      );
+      if (!current()) return;
+    }
+    if (selected != null ||
+        (!tools.campusQuery && (!persistent || tools.recall != null))) {
+      return;
+    }
+    final source = campus;
+    if (source == null) {
+      if (tools.campusQuery) throw const AiException('本账号暂时无法查询校园信息');
+      return;
+    }
+    await source.bind(turn, _store.accountId, tools.campus, valid, current);
+  }
+
   Future<void> _bindTools(
     BridgeAiTurn turn,
     String prompt,
     String? id,
+    bool persistent,
     AiTurnTools tools,
     Future<bool> Function() valid,
     bool Function() current,
   ) async {
-    if (tools.campusQuery) {
-      final source = campus;
-      if (source == null) throw const AiException('本账号暂时无法查询校园信息');
-      await source.bind(turn, _store.accountId, tools.campus, valid, current);
-      if (!current()) return;
-    }
+    await _bindReads(turn, tools, prompt, persistent, valid, current);
+    if (!current() || tools.record != null) return;
     // 关键词只用于跳过无关提问的取钥，授权和否定指令仍由 Rust 按原话判断。
     if (id != null &&
         tools.decide != null &&
@@ -527,6 +578,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
             active.turn,
             prompt,
             conversationId,
+            active.campusAccess,
             tools,
             valid,
             current,

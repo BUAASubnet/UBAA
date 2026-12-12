@@ -5,14 +5,22 @@ import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
 
 class AiSettingsEditor extends StatefulWidget {
-  const AiSettingsEditor({required this.service, this.profile, super.key});
+  const AiSettingsEditor({
+    required this.service,
+    this.profile,
+    this.current = false,
+    super.key,
+  });
   final AiService service;
   final AiModelProfile? profile;
+  final bool current;
 
   @override
   State<AiSettingsEditor> createState() => _AiSettingsEditorState();
 }
 
+const _campusNotice =
+    '普通和临时对话中，按需向当前模型服务发送课程、考试或作业名称、时间、地点、空闲时段、空教室和数据完整性。自建事项标题和本机资料卡片不发送。可随时关闭并保存，切换服务、更换地址或模型会重置。';
 const _accessNotice =
     '对于你明确要求的任务，助手可自动执行写入，无需逐条确认。授权持续有效，可随时改回「逐条确认」撤销。从通知导入仍需核对并确认。';
 
@@ -24,6 +32,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   late final _model = TextEditingController(text: widget.profile?.model);
   final _key = TextEditingController();
   late bool _fullAccess = widget.profile?.fullAccess ?? false;
+  late bool _campusAccess =
+      widget.current && widget.profile?.campusAccess == true;
   _Action? _action;
   String? _error;
   bool _tested = false;
@@ -50,6 +60,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     // 已输入的密钥和授权只属于原地址。
     _key.clear();
     _fullAccess = false;
+    _campusAccess = false;
     _changed(value);
   }
 
@@ -82,6 +93,10 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       baseUrl: address,
       model: _model.text.trim(),
       fullAccess: _fullAccess,
+      campusAccess:
+          _campusAccess &&
+          !_changedAddress &&
+          widget.profile?.model == _model.text.trim(),
     );
   }
 
@@ -93,6 +108,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       message:
           '使用助手时，你的输入和完成任务所需的上下文（普通对话包括最近最多 10 轮完整问答）将发送给 $recipient。请确认你信任该服务。\n\n'
           '${_changedAddress ? '更换地址会重置操作权限，保留本机历史对话。向新服务发送历史消息前会另行征求同意。\n\n' : ''}'
+          '${profile.campusAccess ? '持续允许校园查询：$_campusNotice\n\n' : ''}'
           '${profile.fullAccess ? '全部权限：$_accessNotice' : '逐条确认：每次写入前，助手都会先征求你的同意。'}',
       action: '同意并保存',
     );
@@ -117,6 +133,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         case _Action.save:
           if (widget.profile == null ||
               _changedAddress ||
+              profile.campusAccess ||
               (profile.fullAccess && !widget.profile!.fullAccess)) {
             if (!await _confirmSave(profile) || !mounted) return;
           }
@@ -170,6 +187,22 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       children: [
         _connection(),
         _permissions(),
+        if (widget.current)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('持续允许校园查询'),
+            subtitle: const Text(_campusNotice),
+            value:
+                _campusAccess &&
+                !_changedAddress &&
+                widget.profile?.model == _model.text.trim(),
+            onChanged:
+                _busy ||
+                    _changedAddress ||
+                    widget.profile?.model != _model.text.trim()
+                ? null
+                : (value) => setState(() => _campusAccess = value),
+          ),
         if (widget.profile != null)
           TextButton.icon(
             style: TextButton.styleFrom(

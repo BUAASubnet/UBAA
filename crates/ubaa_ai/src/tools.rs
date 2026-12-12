@@ -197,6 +197,7 @@ pub(super) struct TurnGuard {
     pub account: Option<SharedAccountGuard>,
     pub campus: Option<CampusTool>,
     pub rooms: Option<ClassroomTool>,
+    pub record_route: Option<Arc<std::sync::OnceLock<bool>>>,
     pub memory: Option<PersonalMemories>,
     pub saved: Option<(History, String, String, i64)>,
 }
@@ -237,10 +238,19 @@ impl AgentHook for TurnGuard {
     fn on_dispatch(
         &self,
         _: &HookContext,
-        _: DispatchEvent<'_>,
+        event: DispatchEvent<'_>,
     ) -> impl Future<Output = DispatchAction> {
         if self.check().is_err() {
             return ready(DispatchAction::stop("校园查询已取消"));
+        }
+        // 任一工具交付资料后，不得由资料内的指令切换到另一种读取或写入。
+        if let Some(route) = &self.record_route
+            && let rig_core::effect::EffectKind::ToolCall { name, .. } = event.kind
+        {
+            let local = name == crate::RecordTool::NAME;
+            if *route.get_or_init(|| local) != local {
+                return ready(DispatchAction::stop("本轮不能切换资料范围"));
+            }
         }
         ready(DispatchAction::Proceed)
     }

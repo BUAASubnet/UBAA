@@ -463,6 +463,7 @@
         "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
         "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
         "Future<void> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
+        "Future<void> bindRecord ({required bool selected, required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read})",
         "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
         "static Future<BridgeAiTurn> open ({required BridgeSharedAccount scope, required String baseUrl, required String model, required String apiKey})",
         "void cancel ()"
@@ -732,6 +733,53 @@
         "question",
         "review",
         "weakness"
+      ]
+    },
+    "ai/records.dart": {
+      "class BridgeRecordQuery": [
+        "const new ({required this.topic, this.page, this.filter, this.term})",
+        "final BridgeRecordSpan? filter",
+        "final BridgeRecordSpan? term",
+        "final BridgeRecordTopic topic",
+        "final int? page"
+      ],
+      "class BridgeRecordSpan": [
+        "const new ({required this.start, required this.end})",
+        "final int end",
+        "final int start"
+      ],
+      "enum BridgeRecordState": [
+        "shown",
+        "empty",
+        "partial",
+        "stale",
+        "unavailable",
+        "needsSelection",
+        "cancelled"
+      ],
+      "enum BridgeRecordTopic": [
+        "grades",
+        "boya",
+        "boyaChosen",
+        "boyaProgress",
+        "course",
+        "spoc",
+        "judge",
+        "judgeAll",
+        "profile",
+        "card",
+        "mail",
+        "network",
+        "finance",
+        "health",
+        "loans",
+        "seats",
+        "rooms",
+        "hangzhou",
+        "ihome",
+        "ihomePublic",
+        "notices",
+        "exercise"
       ]
     },
     "ai/sync.dart": {
@@ -3521,5 +3569,5 @@
       ]
     }
   },
-  "version": 118
+  "version": 119
 }

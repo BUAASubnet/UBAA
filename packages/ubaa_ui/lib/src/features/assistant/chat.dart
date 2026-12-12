@@ -311,7 +311,8 @@ class _AiChatPageState extends State<AiChatPage> {
           turn.historyUnsaved = unsaved;
         },
       ),
-      campusQuery: _campus != null,
+      campusQuery: _campus != null && _campus?.record == null,
+      record: _campus?.record,
       campus: _campus?.campus,
       recall: _recall,
       onCard: (card) {
@@ -648,11 +649,18 @@ class _AiChatPageState extends State<AiChatPage> {
                     ? '可先修改问题，查校内信息请点「校园查询」'
                     : '有什么想问的？',
                 description: _temporary
-                    ? '可在本页连续提问。离开后消息和上下文会清空，已写入的日程和待办会保留。'
-                    : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮完整问答。',
+                    ? '可在本页连续提问。离开后消息和上下文会清空，已写入的日程和待办会保留。可直接问“我还借了哪些书”，借阅详情只在本机显示。'
+                    : '普通对话按账号以明文保存在本机。提问时，所选服务会收到你的输入和本次对话最近最多 10 轮完整问答。可直接问“这个学期有多少学分”，成绩详情只在本机显示。',
               )
             : _messages(),
       ),
+      if (profile?.campusAccess == true &&
+          _campus?.record == null &&
+          _recall == null)
+        Text(
+          '已持续允许向 ${profile!.name} 发送校园查询摘要，可在模型服务中关闭',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
       if (profile != null)
         _composer(profile)
       else
@@ -752,11 +760,14 @@ class _AiChatPageState extends State<AiChatPage> {
           : () async {
               final grant = await allowCampus(context, _scope, profile);
               if (mounted && grant != null && _profile == profile) {
-                setState(() => _campus = grant);
+                setState(() {
+                  _campus = grant;
+                  if (grant.record != null) _recall = null;
+                });
               }
             },
     ),
-    if (!_temporary)
+    if (!_temporary && _campus?.record == null)
       IconButton(
         tooltip: '本轮参考记忆',
         icon: const Icon(Icons.bookmark_outline),
@@ -834,7 +845,11 @@ class _AiChatPageState extends State<AiChatPage> {
               children: [
                 if (_campus case final grant?)
                   InputChip(
-                    label: Text(grant.campus?.label ?? '本轮校园查询'),
+                    label: Text(
+                      grant.record?.topic.label ??
+                          grant.campus?.label ??
+                          '本轮校园查询',
+                    ),
                     onDeleted: () => setState(() => _campus = null),
                   ),
                 if (_recall case final item?)

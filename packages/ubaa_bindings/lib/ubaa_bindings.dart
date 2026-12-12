@@ -32,6 +32,7 @@ export 'src/rust/api/ai/history.dart';
 export 'src/rust/api/ai/memory.dart';
 export 'src/rust/api/ai/recording.dart';
 export 'src/rust/api/ai/sync.dart';
+export 'src/rust/api/ai/records.dart';
 export 'src/rust/api/agenda.dart';
 export 'src/rust/api/agenda/models.dart';
 export 'src/rust/api/agenda/school.dart';

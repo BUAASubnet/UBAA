@@ -47,6 +47,7 @@ final class AccountSessionScope {
         resources: previous.resources,
         syncClient: previous.syncClient,
         openSync: previous.openSync,
+        records: previous.records,
         open: previous.open,
         openHistory: previous.openHistory,
         openMemories: previous.openMemories,

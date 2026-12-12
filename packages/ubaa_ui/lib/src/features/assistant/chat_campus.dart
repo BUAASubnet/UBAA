@@ -12,7 +12,7 @@ extension CampusName on AiCampus {
   };
 }
 
-typedef CampusGrant = ({AiCampus? campus});
+typedef CampusGrant = ({AiCampus? campus, AiRecordSelection? record});
 
 Future<CampusGrant?> allowCampus(
   BuildContext context,
@@ -20,6 +20,9 @@ Future<CampusGrant?> allowCampus(
   AiModelProfile profile,
 ) {
   AiCampus? campus;
+  AiReadTopic? topic;
+  String filter = '', term = '';
+  int page = 1;
   return showDialog<CampusGrant>(
     context: context,
     builder: (context) => UiScopeBoundary(
@@ -37,23 +40,47 @@ Future<CampusGrant?> allowCampus(
                   '接收方：${profile.name}（${Uri.parse(profile.baseUrl).authority}）',
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  '助手可只读查询课程、考试、作业、日程时段和空教室。数据不足时会向学校查询。模型服务会收到当前北京时间，可能收到相关时段、课程、考试或作业名称、地点和数据完整性。本机日程标题只在卡片中显示。复习计划会把建议时段、冲突数和需要的考试时间发给模型。请写明日期、每天可用时间、时长、次数和偏好。选中建议加入日程后才会写入。',
+                _TopicPicker(
+                  topic,
+                  (value) => update(() {
+                    topic = value;
+                    filter = '';
+                    term = '';
+                    page = 1;
+                  }),
                 ),
-                const SizedBox(height: 16),
-                const Text('查空教室时请选择校区'),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final value in AiCampus.values)
-                      ChoiceChip(
-                        label: Text(value.label),
-                        selected: campus == value,
-                        onSelected: (on) =>
-                            update(() => campus = on ? value : null),
-                      ),
-                  ],
-                ),
+                if (topic case final selected?) ...[
+                  _ReadOptions(
+                    key: ValueKey(selected),
+                    topic: selected,
+                    page: page,
+                    onTerm: (text) => term = text.trim(),
+                    onFilter: (text) => filter = text.trim(),
+                    onPage: (number) => update(() => page = number),
+                  ),
+                  TextButton(
+                    onPressed: () => update(() => topic = null),
+                    child: const Text('改查日程与空教室'),
+                  ),
+                ] else ...[
+                  const Text(
+                    '助手可只读查询课程、考试、作业、日程时段和空教室。数据不足时会向学校查询。模型服务会收到当前北京时间，可能收到相关时段、课程、考试或作业名称、地点和数据完整性。本机日程标题只在卡片中显示。复习计划会把建议时段、冲突数和需要的考试时间发给模型。请写明日期、每天可用时间、时长、次数和偏好。选中建议加入日程后才会写入。',
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('查空教室时请选择校区'),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final value in AiCampus.values)
+                        ChoiceChip(
+                          label: Text(value.label),
+                          selected: campus == value,
+                          onSelected: (on) =>
+                              update(() => campus = on ? value : null),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -63,13 +90,105 @@ Future<CampusGrant?> allowCampus(
               child: const Text('取消'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, (campus: campus)),
+              onPressed: () => Navigator.pop(context, (
+                campus: topic == null ? campus : null,
+                record: topic == null
+                    ? null
+                    : AiRecordSelection(
+                        topic!,
+                        filter: filter,
+                        page: page,
+                        term: term,
+                      ),
+              )),
               child: const Text('允许本轮查询'),
             ),
           ],
         ),
       ),
     ),
+  );
+}
+
+class _TopicPicker extends StatelessWidget {
+  const _TopicPicker(this.topic, this.onChanged);
+  final AiReadTopic? topic;
+  final ValueChanged<AiReadTopic?> onChanged;
+  @override
+  Widget build(BuildContext context) => DropdownButton<AiReadTopic>(
+    hint: const Text('选择本机资料'),
+    value: topic,
+    isExpanded: true,
+    items: [
+      for (final t in AiReadTopic.values)
+        DropdownMenuItem(value: t, child: Text(t.label)),
+    ],
+    onChanged: onChanged,
+  );
+}
+
+class _ReadOptions extends StatelessWidget {
+  const _ReadOptions({
+    super.key,
+    required this.topic,
+    required this.page,
+    required this.onFilter,
+    required this.onTerm,
+    required this.onPage,
+  });
+  final AiReadTopic topic;
+  final int page;
+  final ValueChanged<String> onFilter, onTerm;
+  final ValueChanged<int> onPage;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        '本轮只读所选资料，必要时向学校查询。详情和筛选条件只在本机显示。模型服务照常接收聊天内容，工具调用后只收到查询状态。请勿在消息中输入学号、密码或其他隐私。',
+      ),
+      if (topic == AiReadTopic.grades)
+        TextField(
+          autocorrect: false,
+          enableSuggestions: false,
+          maxLength: 64,
+          decoration: const InputDecoration(
+            labelText: '学期名称或代码（可选）',
+            helperText: '留空查本科当前学期或研究生总览',
+          ),
+          onChanged: onTerm,
+        ),
+      if (topic.hint case final hint?)
+        TextField(
+          autocorrect: false,
+          enableSuggestions: false,
+          maxLength: 100,
+          decoration: InputDecoration(
+            labelText: '本机筛选（可选）',
+            hintText: hint,
+            helperText: '多个关键词用空格分开',
+          ),
+          onChanged: onFilter,
+        ),
+      if (topic.feature == FeatureId.judge || topic == AiReadTopic.spoc)
+        const Text('唯一匹配时才读取详情。留空先看作业列表。'),
+      if (topic.paged)
+        Row(
+          children: [
+            IconButton(
+              tooltip: '上一页',
+              onPressed: page == 1 ? null : () => onPage(page - 1),
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Text('第 $page 页'),
+            IconButton(
+              tooltip: '下一页',
+              onPressed: () => onPage(page + 1),
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ),
+    ],
   );
 }
 

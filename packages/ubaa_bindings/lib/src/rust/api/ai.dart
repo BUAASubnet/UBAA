@@ -12,6 +12,7 @@ import 'ai/cards.dart';
 import 'ai/history.dart';
 import 'ai/memory.dart';
 import 'ai/recording.dart';
+import 'ai/records.dart';
 import 'client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read.dart';
@@ -46,6 +47,14 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeAiMemories memories,
     BridgeAiRecall? recall,
     required FutureOr<int> Function(BridgeAiMemoryRequest) decide,
+  });
+
+  /// 绑定自动或本机预选读取。宿主独立核验账号，只在本机交付卡片。
+  /// # Errors
+  /// 账号代次失效或请求已取消。
+  Future<void> bindRecord({
+    required bool selected,
+    required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read,
   });
 
   void cancel();

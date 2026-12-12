@@ -449,3 +449,54 @@ async fn remember_preference_without_pronoun_show_and_forget_only_the_named_topi
     assert!(shown.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!body(&client, 3).to_string().contains("坐在前排"));
 }
+
+#[tokio::test]
+async fn forget_conflicting_goals_shows_progress_only_in_the_local_choice() {
+    let root = Root::new();
+    let (db, memories, id) = storage(&root);
+    for progress in [35, 70] {
+        memories
+            .save_memory(
+                None,
+                MemoryKind::Goal,
+                "语言",
+                "周末复习英语",
+                MemorySource::ExplicitRequest,
+                Some(crate::MemoryStudy {
+                    due_date: Some("2027-05-19".into()),
+                    progress: Some(progress),
+                    status: Some(crate::GoalStatus::Paused),
+                    follow_up: true,
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+    }
+    let user = "忘记语言";
+    let (mut ai, client) = model([memory("forget", "语言"), answer()]);
+    ai.bind_account(root.context().guard);
+    let ai = ai.with_memory(binding(&root, &memories, user, None), |req| async move {
+        let MemoryRequest::Choose { choices, .. } = req else {
+            panic!()
+        };
+        assert_eq!(choices.len(), 2);
+        assert_ne!(choices[0], choices[1]);
+        assert!(choices.iter().all(|s| s.contains("周末复习英语")
+            && s.contains("2027-05-19")
+            && s.contains("已暂停")));
+        MemoryDecision::Chosen(choices.iter().position(|s| s.contains("35%")).unwrap())
+    });
+    ai.stream_with_history(&db, "service", &id, user, |_| true)
+        .await
+        .unwrap();
+    let kept = memories.list_memories().unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].study.as_ref().unwrap().progress, Some(70));
+    assert_eq!(client.requests().len(), 2);
+    for i in 0..2 {
+        let wire = body(&client, i).to_string();
+        for private in ["周末复习英语", "2027-05-19", "35%", "70%", "已暂停"] {
+            assert!(!wire.contains(private));
+        }
+    }
+}

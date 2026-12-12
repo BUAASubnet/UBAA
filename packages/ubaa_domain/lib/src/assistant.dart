@@ -1,4 +1,6 @@
 import 'agenda/models.dart';
+import 'assistant_records.dart';
+export 'assistant_records.dart';
 
 /// 模型服务的展示配置。密钥只在用户提交设置时传入。
 final class AiModelProfile {
@@ -8,12 +10,16 @@ final class AiModelProfile {
     required this.baseUrl,
     required this.model,
     this.fullAccess = false,
+    this.campusAccess = false,
   });
   final String id;
   final String name;
   final String baseUrl;
   final String model;
   final bool fullAccess;
+
+  /// 独立于写入权限，仅当前账号、当前接收方可持续接收校园查询摘要。
+  final bool campusAccess;
 }
 
 /// 只包含应用提供的提示，不转发模型服务的原始错误。
@@ -195,6 +201,7 @@ final class AiTurnTools {
     required this.onCard,
     this.campusQuery = false,
     this.agenda,
+    this.record,
     this.campus,
     this.recall,
     this.decide,
@@ -202,6 +209,7 @@ final class AiTurnTools {
   final void Function(AiToolCard) onCard;
   final bool campusQuery;
   final AiAgendaTurn? agenda;
+  final AiRecordSelection? record;
   final AiCampus? campus;
   final AiRecall? recall;
   final Future<int> Function(AiMemoryRequest)? decide;
