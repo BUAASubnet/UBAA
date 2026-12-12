@@ -37,11 +37,7 @@ impl From<PersonalMemory> for BridgeAiMemory {
     fn from(item: PersonalMemory) -> Self {
         Self {
             id: item.id,
-            kind: match item.kind {
-                MemoryKind::Preference => BridgeAiMemoryKind::Preference,
-                MemoryKind::Goal => BridgeAiMemoryKind::Goal,
-                MemoryKind::LearningExperience => BridgeAiMemoryKind::LearningExperience,
-            },
+            kind: item.kind.into(),
             topic: item.topic,
             text: item.text,
             inferred: matches!(item.source, MemorySource::Inferred { .. }),
@@ -157,5 +153,126 @@ impl BridgeAiMemories {
     /// 账号失效或清空失败。保留记忆开关和对话历史。
     pub async fn clear(&self) -> Result<(), BridgeAiError> {
         self.access(PersonalMemories::clear_memories).await
+    }
+}
+
+use flutter_rust_bridge::DartFnFuture;
+use std::sync::Arc;
+use ubaa_ai::{Assistant, MemoryDecision, MemoryRequest, MemoryTurn};
+
+pub struct BridgeAiRecall {
+    pub kind: BridgeAiMemoryKind,
+    pub topic: String,
+}
+
+#[derive(Clone, Copy)]
+pub enum BridgeAiMemoryAction {
+    Confirm,
+    Show,
+    Choose,
+}
+pub struct BridgeAiMemoryRequest {
+    pub action: BridgeAiMemoryAction,
+    pub kind: Option<BridgeAiMemoryKind>,
+    pub topic: String,
+    pub text: String,
+    pub choices: Vec<String>,
+}
+
+pub(super) struct PendingMemory {
+    memories: PersonalMemories,
+    recall: Option<BridgeAiRecall>,
+    decide: Arc<dyn Fn(BridgeAiMemoryRequest) -> DartFnFuture<i32> + Send + Sync>,
+}
+
+impl super::BridgeAiTurn {
+    /// 只为普通聊天借用原账号的记忆句柄。宿主返回负值拒绝，零确认或展示，候选按零起算。
+    /// # Errors
+    /// 账号或本轮已失效。
+    pub async fn bind_memories(
+        &self,
+        memories: &BridgeAiMemories,
+        recall: Option<BridgeAiRecall>,
+        decide: impl Fn(BridgeAiMemoryRequest) -> DartFnFuture<i32> + Send + Sync + 'static,
+    ) -> Result<(), BridgeAiError> {
+        let inner = memories.access(|db| Ok(db.clone())).await?;
+        self.guard.check().map_err(|_| AiError::Cancelled)?;
+        *self.memory.lock().map_err(|_| AiError::Cancelled)? = Some(PendingMemory {
+            memories: inner,
+            recall,
+            decide: Arc::new(decide),
+        });
+        Ok(())
+    }
+
+    pub(super) fn memory_tool(&self, assistant: &Assistant, prompt: &str) -> Option<Assistant> {
+        let PendingMemory {
+            memories,
+            recall,
+            decide,
+        } = self.memory.lock().ok()?.take()?;
+        let turn = MemoryTurn::Regular {
+            memories,
+            account: self.guard.clone(),
+            user: prompt,
+            reference: None,
+            recall_scope: recall.as_ref().map(|r| (r.kind.into(), r.topic.as_str())),
+        };
+        Some(assistant.with_memory(turn, move |request| {
+            let decide = decide.clone();
+            async move {
+                let input = BridgeAiMemoryRequest::from(request);
+                let count = input.choices.len();
+                let action = input.action;
+                let response = decide(input).await;
+                decision(action, response, count)
+            }
+        }))
+    }
+}
+
+fn decision(action: BridgeAiMemoryAction, response: i32, count: usize) -> MemoryDecision {
+    match (action, usize::try_from(response)) {
+        (BridgeAiMemoryAction::Confirm, Ok(0)) => MemoryDecision::Confirmed,
+        (BridgeAiMemoryAction::Show, Ok(0)) => MemoryDecision::Shown,
+        (BridgeAiMemoryAction::Choose, Ok(index)) if index < count => MemoryDecision::Chosen(index),
+        _ => MemoryDecision::Declined,
+    }
+}
+
+impl From<MemoryRequest> for BridgeAiMemoryRequest {
+    fn from(request: MemoryRequest) -> Self {
+        let mut result = Self {
+            action: BridgeAiMemoryAction::Show,
+            kind: None,
+            topic: String::new(),
+            text: String::new(),
+            choices: vec![],
+        };
+        match request {
+            MemoryRequest::Confirm { kind, topic, text } => {
+                result.action = BridgeAiMemoryAction::Confirm;
+                result.kind = Some(kind.into());
+                result.topic = topic;
+                result.text = text;
+            }
+            MemoryRequest::Show => {}
+            MemoryRequest::Choose { topic, choices } => {
+                result.action = BridgeAiMemoryAction::Choose;
+                result.topic = topic;
+                result.choices = choices;
+            }
+        }
+        result
+    }
+}
+
+impl From<MemoryKind> for BridgeAiMemoryKind {
+    fn from(value: MemoryKind) -> Self {
+        match value {
+            MemoryKind::Preference => BridgeAiMemoryKind::Preference,
+            MemoryKind::Goal => BridgeAiMemoryKind::Goal,
+            MemoryKind::LearningExperience => BridgeAiMemoryKind::LearningExperience,
+        }
     }
 }

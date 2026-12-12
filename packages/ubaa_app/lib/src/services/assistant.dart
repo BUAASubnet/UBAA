@@ -7,6 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/agenda/models.dart';
+import 'assistant_campus.dart';
 import '../session/account_lifecycle.dart' show captureNativeAccount;
 
 part 'assistant_memories.dart';
@@ -35,12 +36,14 @@ final class AccountAssistant implements AiService {
   AccountAssistant(
     this._store, {
     required this.configDir,
+    this.campus,
     this.open = _openTurn,
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = _openMemories,
     this.temporary = BridgeAiConversation.temporary,
   });
   final String configDir;
+  final AssistantCampus? campus;
   final Future<BridgeAiMemories> Function({
     required SharedAccountBinding binding,
     required BridgeAiHistory history,
@@ -360,6 +363,7 @@ final class AccountAssistant implements AiService {
     required AiModelProfile expectedProfile,
     String? conversationId,
     bool authorize = false,
+    AiTurnTools? tools,
   }) {
     final revision = _revision;
     BridgeAiTurn? turn;
@@ -371,7 +375,35 @@ final class AccountAssistant implements AiService {
         final active = await _begin(expectedProfile: expectedProfile);
         turn = active.turn;
         if (!output.hasListener) return;
+        bool current() =>
+            !_closed && revision == _revision && output.hasListener;
+        Future<bool> valid() async {
+          await _validateOwner(revision);
+          return current();
+        }
+
+        if (tools?.campusQuery == true) {
+          final source = campus;
+          if (source == null) throw const AiException('本账号暂时无法查询校园信息');
+          await source.bind(
+            active.turn,
+            _store.accountId,
+            tools?.campus,
+            valid,
+            current,
+          );
+          if (!current()) return;
+        }
         if (conversationId != null) {
+          // 无关提问不打开记忆库。“记”“忘”只用于跳过取钥，授权和否定指令仍由 Rust 按原话判断。
+          if (tools != null &&
+              tools.decide != null &&
+              (tools.recall != null ||
+                  prompt.contains('记') ||
+                  prompt.contains('忘'))) {
+            await _bindMemory(active.turn, tools, valid, current);
+            if (!current()) return;
+          }
           final db = await _database();
           _check(revision);
           if (!output.hasListener) return;
@@ -383,7 +415,14 @@ final class AccountAssistant implements AiService {
           saved = db.conversation(service: active.service, id: conversationId);
         }
         final page = saved ?? _temporary(active.service);
-        await for (final text in _reply(active.turn, prompt, page)) {
+        await for (final text in _reply(
+          active.turn,
+          prompt,
+          page,
+          onCard: (card) {
+            if (current()) tools?.onCard(projectAiCard(card));
+          },
+        )) {
           if (_closed || revision != _revision || !output.hasListener) break;
           output.add(text);
         }
@@ -405,10 +444,15 @@ final class AccountAssistant implements AiService {
 Stream<String> _reply(
   BridgeAiTurn turn,
   String prompt,
-  BridgeAiConversation page,
-) => turn.chat(prompt: prompt, conversation: page).map((chunk) {
+  BridgeAiConversation page, {
+  void Function(BridgeAiCard)? onCard,
+}) => turn.chat(prompt: prompt, conversation: page).expand((chunk) {
   if (chunk.failure case final failure?) throw BridgeAiError(failure: failure);
-  return chunk.text;
+  if (chunk.card case final card?) {
+    onCard?.call(card);
+    return const <String>[];
+  }
+  return [chunk.text];
 });
 
 AiException _safe(Object error) {

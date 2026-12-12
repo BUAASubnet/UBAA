@@ -1,4 +1,5 @@
 mod assistant;
+mod combined;
 mod fixture;
 mod streaming;
 
@@ -143,9 +144,45 @@ async fn cancellation_and_closed_card_receiver_discard_the_answer() {
 }
 
 #[tokio::test]
+async fn five_minute_exam_is_fresh_even_when_schedule_needs_refresh() {
+    let root = Root::new();
+    fixture::cache_exam(&root.0, 5 * 60);
+    let context = root.context();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let tool = CampusTool::new(context, || false, |_| true).with_refresh(move |refresh| {
+        recorded.lock().unwrap().push(refresh.features);
+        async { None }
+    });
+    let mut ctx = ToolContext::new();
+    let exams = tool
+        .call(&mut ctx, request(CampusTask::Exams))
+        .await
+        .unwrap();
+    let mixed = tool
+        .call(&mut ctx, request(CampusTask::Conflicts))
+        .await
+        .unwrap();
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![vec![ReadonlyFeature::Schedule]]
+    );
+    assert_eq!(exams.sources[0].state, Coverage::Complete);
+    assert_eq!(
+        mixed
+            .sources
+            .iter()
+            .find(|s| s.source == crate::campus::Source::Exam)
+            .unwrap()
+            .state,
+        Coverage::Complete
+    );
+}
+
+#[tokio::test]
 async fn stale_cached_exam_is_visible_and_refresh_reloads_from_the_same_store() {
     let root = Root::new();
-    fixture::cache_exam(&root.0, 600);
+    fixture::cache_exam(&root.0, 31 * 60);
     let context = root.context();
     let tool = CampusTool::new(
         context,

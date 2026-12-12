@@ -43,7 +43,12 @@ impl Root {
             route: ConnectionMode::WebVpn,
             term: "合成学期".into(),
             weeks: vec![],
-            ttl_seconds: 300,
+            ttl_seconds: crate::campus::CampusTtl {
+                schedule: 4 * 60,
+                exam: 30 * 60,
+                spoc: 4 * 60,
+                judge: 4 * 60,
+            },
         }
     }
 }

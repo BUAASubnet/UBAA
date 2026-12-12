@@ -218,6 +218,35 @@ pub struct Conflict {
     pub ids: Vec<String>,
 }
 
+/// 宿主按来源给出的缓存有效期，单位为秒。个人日程直接读取本机，不使用有效期。
+#[derive(Clone, Copy, Debug)]
+pub struct CampusTtl {
+    pub schedule: i64,
+    pub exam: i64,
+    pub spoc: i64,
+    pub judge: i64,
+}
+
+impl CampusTtl {
+    pub(crate) fn valid(self) -> bool {
+        [self.schedule, self.exam, self.spoc, self.judge]
+            .into_iter()
+            .all(|ttl| ttl >= 0)
+    }
+}
+
+// 原生宿主采用统一有效期时可直接传入秒数。
+impl From<i64> for CampusTtl {
+    fn from(seconds: i64) -> Self {
+        Self {
+            schedule: seconds,
+            exam: seconds,
+            spoc: seconds,
+            judge: seconds,
+        }
+    }
+}
+
 /// `scope` 是宿主已核准的 Core 查询，`agenda` 必须是该查询的成功结果。
 /// `weeks` 为同一学期的教学周日期，缺少覆盖时不能据此推断无课。
 ///
@@ -228,13 +257,14 @@ pub fn query(
     scope: &AgendaQuery,
     agenda: &AgendaQueryResult,
     weeks: &[Week],
-    ttl_seconds: i64,
+    ttl_seconds: impl Into<CampusTtl>,
 ) -> Result<CampusResult, QueryError> {
     request.validate()?;
     if request.from != scope.from || request.to != scope.to {
         return Err(QueryError::ScopeMismatch);
     }
-    if ttl_seconds < 0 {
+    let ttl_seconds = ttl_seconds.into();
+    if !ttl_seconds.valid() {
         return Err(QueryError::InvalidTtl);
     }
     let bounds = Span::new(midnight(scope.from)?, midnight(scope.to)?);

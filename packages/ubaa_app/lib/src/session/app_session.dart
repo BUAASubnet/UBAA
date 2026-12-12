@@ -17,6 +17,7 @@ import '../bridge/bridge_exceptions.dart';
 import '../bridge/contract_version.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../services/assistant.dart';
+import '../services/assistant_campus.dart';
 import '../store/course_hub_store.dart';
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
@@ -296,6 +297,9 @@ final class AppSession with AppSessionWrites, AppSessionReads {
               sharedSnapshot.state.account?.id == account.id
           ? AccountAssistant(
               AiProfileStore.fromSnapshot(accounts, sharedSnapshot),
+              campus: client is LiveBridgeSessionClient
+                  ? AssistantCampus(_store, client)
+                  : null,
               configDir: _configDir,
             )
           : null,

@@ -114,6 +114,67 @@ abstract interface class AiService {
     required AiModelProfile expectedProfile,
     String? conversationId,
     bool authorize = false,
+    AiTurnTools? tools,
   });
   void resetTemporary();
+}
+
+/// 用户在本轮查询中选择的校区。未选时不推测校区。
+enum AiCampus { xueyuanlu, shahe, hangzhou }
+
+typedef AiCardRow = ({
+  String title,
+  String? location,
+  String timing,
+  String? source,
+});
+
+/// 全部在本机绘制，不拼接到回答、剪贴板或对话历史。
+final class AiToolCard {
+  const AiToolCard({
+    required this.title,
+    required this.range,
+    required this.rows,
+    required this.coverage,
+    required this.unknown,
+    this.note,
+  });
+  final String title, range;
+  final List<AiCardRow> rows;
+  final List<String> coverage;
+  final bool unknown;
+  final String? note;
+}
+
+final class AiTurnTools {
+  const AiTurnTools({
+    required this.onCard,
+    this.campusQuery = false,
+    this.campus,
+    this.recall,
+    this.decide,
+  });
+  final void Function(AiToolCard) onCard;
+  final bool campusQuery;
+  final AiCampus? campus;
+  final AiRecall? recall;
+  final Future<int> Function(AiMemoryRequest)? decide;
+}
+
+typedef AiRecall = ({AiMemoryKind kind, String topic});
+
+enum AiMemoryAction { confirm, show, choose }
+
+final class AiMemoryRequest {
+  const AiMemoryRequest(
+    this.action, {
+    this.kind,
+    this.topic = '',
+    this.text = '',
+    this.choices = const [],
+  });
+  final AiMemoryAction action;
+  final AiMemoryKind? kind;
+  final String topic, text;
+  final List<String> choices;
 }

@@ -1,0 +1,204 @@
+//! 聊天专用绑定。只在用户允许查询的本轮借用宿主已经打开的日程与缓存。
+use super::{BridgeAiChunk, BridgeAiError, BridgeAiTurn, cards::BridgeAiSource};
+use crate::api::{agenda::BridgeAgendaStore, client::BridgeClient, read::BridgeWeek};
+use crate::frb_generated::StreamSink;
+use chrono::Timelike;
+use flutter_rust_bridge::DartFnFuture;
+use std::sync::Arc;
+use ubaa_ai::{
+    AiError, Assistant, CampusContext, CampusTool, ClassroomTool, campus::CampusTtl,
+    classrooms::Campus,
+};
+
+pub enum BridgeAiCampus {
+    Xueyuanlu,
+    Shahe,
+    Hangzhou,
+}
+use ubaa_core::facade::{ReadonlyFeature, Week};
+
+pub struct BridgeAiCampusInput {
+    pub term: String,
+    pub weeks: Vec<BridgeWeek>,
+    pub schedule_ttl_seconds: i32,
+    pub exam_ttl_seconds: i32,
+    pub spoc_ttl_seconds: i32,
+    pub judge_ttl_seconds: i32,
+    pub campus: Option<BridgeAiCampus>,
+}
+
+pub struct BridgeAiRefresh {
+    pub term: String,
+    pub from: String,
+    pub to: String,
+    pub sources: Vec<BridgeAiSource>,
+}
+
+pub(super) struct PendingCampus {
+    context: CampusContext,
+    rooms: ClassroomTool,
+    refresh: Arc<dyn Fn(BridgeAiRefresh) -> DartFnFuture<Vec<BridgeWeek>> + Send + Sync>,
+}
+
+fn weeks(input: Vec<BridgeWeek>, term: &str) -> Vec<Week> {
+    input
+        .into_iter()
+        .filter(|w| w.term == term)
+        .map(|w| Week {
+            start_date: w.start_date,
+            end_date: w.end_date,
+            term: w.term,
+            serial_number: w.serial_number,
+            cur_week: w.cur_week,
+            name: w.name,
+        })
+        .collect()
+}
+
+impl BridgeAiTurn {
+    /// # Errors
+    /// 账号失效、日程与缓存不属于同一个账号或本轮已取消。
+    pub async fn bind_campus(
+        &self,
+        client: &BridgeClient,
+        agenda: &BridgeAgendaStore,
+        input: BridgeAiCampusInput,
+        refresh: impl Fn(BridgeAiRefresh) -> DartFnFuture<Vec<BridgeWeek>> + Send + Sync + 'static,
+    ) -> Result<(), BridgeAiError> {
+        let core = client.current_client().map_err(|_| AiError::Cancelled)?;
+        let cache = client.local_cache().map_err(|_| AiError::Cancelled)?;
+        if cache
+            .as_ref()
+            .is_some_and(|db| !db.matches_agenda_account(&agenda.store))
+            || core.shared_account_guard().is_none()
+        {
+            return Err(AiError::Cancelled.into());
+        }
+        self.while_active(async {
+            self.guard.check().map_err(|_| AiError::Cancelled)?;
+            let route = match core.active_routes().as_slice() {
+                [only] => *only,
+                // 纯本机日程不读取学校缓存，也不需要为确定缓存路线发起探测。
+                _ if cache.is_none() => ubaa_core::facade::ConnectionMode::Direct,
+                _ => {
+                    core.resolve_route_for_feature(ReadonlyFeature::Schedule)
+                        .await
+                        .mode
+                }
+            };
+            self.guard.check().map_err(|_| AiError::Cancelled)?;
+            let campus = input.campus.map(|value| match value {
+                BridgeAiCampus::Xueyuanlu => Campus::Xueyuanlu,
+                BridgeAiCampus::Shahe => Campus::Shahe,
+                BridgeAiCampus::Hangzhou => Campus::Hangzhou,
+            });
+            let now = chrono::Utc::now()
+                .with_nanosecond(0)
+                .ok_or(AiError::Unavailable)?;
+            let rooms = ClassroomTool::new(
+                core,
+                campus,
+                ubaa_core::facade::AgendaTime::new(now.fixed_offset()),
+            )
+            .map_err(|_| AiError::Cancelled)?;
+            let context = CampusContext {
+                agenda: agenda.store.clone(),
+                cache,
+                guard: self.guard.clone(),
+                route,
+                weeks: weeks(input.weeks, &input.term),
+                term: input.term,
+                ttl_seconds: CampusTtl {
+                    schedule: input.schedule_ttl_seconds.into(),
+                    exam: input.exam_ttl_seconds.into(),
+                    spoc: input.spoc_ttl_seconds.into(),
+                    judge: input.judge_ttl_seconds.into(),
+                },
+            };
+            *self.campus.lock().map_err(|_| AiError::Cancelled)? = Some(PendingCampus {
+                context,
+                rooms,
+                refresh: Arc::new(refresh),
+            });
+            Ok(())
+        })
+        .await
+    }
+
+    pub(super) fn campus_tool(&self, sink: Arc<StreamSink<BridgeAiChunk>>) -> Option<Assistant> {
+        let PendingCampus {
+            context,
+            rooms,
+            refresh,
+        } = self.campus.lock().ok()?.take()?;
+        let stop = self.cancelled.clone();
+        let mut active = self.rooms.lock().ok()?;
+        *active = Some(rooms.clone());
+        let room_sink = sink.clone();
+        let room_tool = rooms.with_card(move |answer| {
+            room_sink
+                .add(BridgeAiChunk {
+                    text: String::new(),
+                    failure: None,
+                    card: Some(answer.into()),
+                })
+                .is_ok()
+        });
+        Some(
+            self.assistant.with_classrooms(room_tool).with_campus(
+                CampusTool::new(
+                    context,
+                    move || *stop.borrow(),
+                    move |card| {
+                        sink.add(BridgeAiChunk {
+                            text: String::new(),
+                            failure: None,
+                            card: Some(card.into()),
+                        })
+                        .is_ok()
+                    },
+                )
+                .with_refresh(move |request| {
+                    let refresh = refresh.clone();
+                    async move {
+                        let scope = request.scope;
+                        let sources = request
+                            .features
+                            .iter()
+                            .filter_map(|feature| match feature {
+                                ReadonlyFeature::Schedule => Some(BridgeAiSource::Schedule),
+                                ReadonlyFeature::Exam => Some(BridgeAiSource::Exam),
+                                ReadonlyFeature::Spoc => Some(BridgeAiSource::Spoc),
+                                ReadonlyFeature::Judge => Some(BridgeAiSource::Judge),
+                                ReadonlyFeature::Portal
+                                | ReadonlyFeature::Network
+                                | ReadonlyFeature::Finance
+                                | ReadonlyFeature::Ihome
+                                | ReadonlyFeature::HealthCloud
+                                | ReadonlyFeature::Bykc
+                                | ReadonlyFeature::Cgyy
+                                | ReadonlyFeature::LibBook
+                                | ReadonlyFeature::Library
+                                | ReadonlyFeature::Ygdk
+                                | ReadonlyFeature::Signin
+                                | ReadonlyFeature::Grades
+                                | ReadonlyFeature::Classroom
+                                | ReadonlyFeature::SpocClassroom
+                                | ReadonlyFeature::Evaluation => None,
+                            })
+                            .collect();
+                        let result = refresh(BridgeAiRefresh {
+                            term: scope.term.clone(),
+                            from: scope.from.to_string(),
+                            to: scope.to.to_string(),
+                            sources,
+                        })
+                        .await;
+                        let updated = weeks(result, &scope.term);
+                        (!updated.is_empty()).then_some(updated)
+                    }
+                }),
+            ),
+        )
+    }
+}

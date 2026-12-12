@@ -1,4 +1,6 @@
 mod campus;
+mod classrooms;
+mod memory_tools;
 mod tools;
 
 use super::*;

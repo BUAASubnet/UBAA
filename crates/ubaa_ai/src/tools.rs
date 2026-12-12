@@ -17,6 +17,7 @@ use ubaa_core::facade::{
 };
 
 use crate::campus::{self, CampusQuery, CampusResult, Coverage, ModelResult};
+use crate::{AiError, ClassroomTool, History, PersonalMemories};
 
 /// 每轮从同一份已核实的账号快照取得。未打开学校缓存时仍可使用本机日程。
 pub struct CampusContext {
@@ -26,7 +27,7 @@ pub struct CampusContext {
     pub route: ConnectionMode,
     pub term: String,
     pub weeks: Vec<Week>,
-    pub ttl_seconds: i64,
+    pub ttl_seconds: campus::CampusTtl,
 }
 
 /// 本轮需要宿主按现有业务策略尝试刷新的来源。只在本地覆盖不足时交付。
@@ -142,7 +143,48 @@ impl CampusTool {
 }
 
 // Rig 默认会把工具错误作为下一轮输入。账号失效或卡片通道关闭时须立即停止。
-impl AgentHook for CampusTool {
+#[derive(Clone, Default)]
+pub(super) struct TurnGuard {
+    pub account: Option<SharedAccountGuard>,
+    pub campus: Option<CampusTool>,
+    pub rooms: Option<ClassroomTool>,
+    pub memory: Option<PersonalMemories>,
+    pub saved: Option<(History, String, String, i64)>,
+}
+
+impl TurnGuard {
+    pub fn is_cancelled(&self) -> bool {
+        self.campus.as_ref().is_some_and(CampusTool::is_cancelled)
+            || self.rooms.as_ref().is_some_and(ClassroomTool::is_cancelled)
+    }
+
+    pub fn check(&self) -> Result<(), AiError> {
+        if let Some(tool) = &self.campus {
+            tool.check().map_err(|_| AiError::Cancelled)?;
+        }
+        if let Some(rooms) = &self.rooms {
+            rooms.check().map_err(|_| AiError::Cancelled)?;
+        }
+        self.check_visible()
+    }
+
+    pub fn check_visible(&self) -> Result<(), AiError> {
+        if let Some(account) = &self.account {
+            account.check().map_err(|_| AiError::Cancelled)?;
+        }
+        if let Some((history, id, service, revision)) = &self.saved {
+            history.check_turn(id, service, *revision)?;
+        }
+        if let Some(memory) = &self.memory
+            && !memory.memory_enabled()?
+        {
+            return Err(AiError::Cancelled);
+        }
+        Ok(())
+    }
+}
+
+impl AgentHook for TurnGuard {
     fn on_dispatch(
         &self,
         _: &HookContext,
@@ -198,7 +240,7 @@ impl Tool for CampusTool {
             .validate()
             .map_err(|_| ToolExecutionError::invalid_args("日期范围或自习窗口无效"))?;
         let ctx = &self.context;
-        if ctx.ttl_seconds < 0 {
+        if !ctx.ttl_seconds.valid() {
             return Err(unavailable());
         }
         if ctx

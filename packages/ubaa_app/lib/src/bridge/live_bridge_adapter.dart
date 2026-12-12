@@ -137,6 +137,28 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   CloudPrintService get cloudPrint => _cloudPrint;
 
+  Future<void> bindAssistantCampus({
+    required BridgeAiTurn turn,
+    required String owner,
+    required BridgeAiCampusInput input,
+    required Future<List<BridgeWeek>> Function(BridgeAiRefresh) refresh,
+  }) async {
+    final agenda = _agendaBackend?.openStore;
+    if (_disposed ||
+        _sharedAccount == null ||
+        accountId != owner ||
+        _agendaBackend?.openAccountId != owner ||
+        agenda == null) {
+      throw const AiException('本账号日程尚未就绪，请稍后重试');
+    }
+    await turn.bindCampus(
+      client: _client,
+      agenda: agenda,
+      input: input,
+      refresh: refresh,
+    );
+  }
+
   @override
   AgendaBackend get agendaBackend => _agendaBackend ??= LiveAgendaBackend(
     configDir: configDir,

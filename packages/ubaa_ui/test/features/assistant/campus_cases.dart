@@ -1,0 +1,137 @@
+part of 'chat_test.dart';
+
+class _LocalMemory implements AiMemoryService {
+  @override
+  Future<AiMemorySnapshot> read() async => (
+    enabled: true,
+    items: [
+      AiMemory(
+        id: 'fixture',
+        kind: AiMemoryKind.goal,
+        topic: '复习',
+        text: '仅在本机查看的内容',
+        updatedAt: DateTime(2026),
+        inferred: false,
+      ),
+    ],
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外的记忆操作');
+}
+
+void _campusTests() {
+  testWidgets('本轮记忆由本机选择，不把正文拼进提问，下一轮不继承主题', (tester) async {
+    final service = _Service()..memory = _LocalMemory();
+    await _mount(tester, service);
+    await _press(tester, '本轮参考记忆');
+    expect(find.textContaining('one.example.org'), findsOneWidget);
+    expect(find.textContaining('仅在本机'), findsNothing);
+    await _tapText(tester, '复习');
+    await _ask(tester, '帮我复习');
+    expect(service.lastTools!.recall, (kind: AiMemoryKind.goal, topic: '复习'));
+    expect(service.prompts, ['帮我复习']);
+    await _reply(tester, service, '完成');
+    await _ask(tester, '继续复习');
+    expect(service.lastTools!.recall, isNull);
+    await _reply(tester, service, '完成');
+  });
+  testWidgets('临时对话可明确允许本次校园查询，取消不发送', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _tapText(tester, '临时对话');
+    await _press(tester, '校园查询');
+    expect(find.textContaining('one.example.org'), findsOneWidget);
+    expect(find.textContaining('本机日程标题'), findsOneWidget);
+    await _tapText(tester, '取消');
+    expect(service.prompts, isEmpty);
+    expect(service.created, isEmpty);
+  });
+
+  testWidgets('校区由用户指定，本机卡片与回答分开，授权只用一轮', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _press(tester, '校园查询');
+    await _tapText(tester, '沙河');
+    await _tapText(tester, '允许本轮查询');
+    await _ask(tester, '查空教室');
+    final tools = service.lastTools!;
+    expect(tools.campus, AiCampus.shahe);
+    expect(tools.campusQuery, isTrue);
+    tools.onCard(
+      const AiToolCard(
+        title: '空教室',
+        range: '周日',
+        rows: [
+          (title: '101', location: '教学楼', timing: '08:00–08:45', source: null),
+        ],
+        coverage: ['课表：缺失'],
+        unknown: false,
+      ),
+    );
+    await _reply(tester, service, '请看结果');
+    expect(find.text('空教室'), findsOneWidget);
+    for (final label in ['教学楼', '08:00–08:45', '课表：缺失']) {
+      expect(find.textContaining(label), findsOneWidget);
+    }
+    await _ask(tester, '下一个问题');
+    expect(service.lastTools?.campusQuery, isNot(true));
+    tools.onCard(
+      const AiToolCard(
+        title: '迟到',
+        range: '',
+        rows: [],
+        coverage: [],
+        unknown: true,
+      ),
+    );
+    await _reply(tester, service, '第二轮结束');
+    expect(find.text('迟到'), findsNothing);
+  });
+  testWidgets('全部权限也必须确认推断，歧义删除先选再确认', (tester) async {
+    final service = _Service()
+      ..items = [
+        const AiModelProfile(
+          id: 'a',
+          name: '常用',
+          baseUrl: 'https://one.example.org',
+          model: 'test',
+          fullAccess: true,
+        ),
+      ];
+    await _mount(tester, service);
+    await _ask(tester, '记住我喜欢早起');
+    final decide = service.lastTools!.decide!;
+    final result = decide(
+      const AiMemoryRequest(
+        AiMemoryAction.confirm,
+        kind: AiMemoryKind.preference,
+        topic: '起床',
+        text: '我喜欢早起',
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('我喜欢早起'), findsWidgets);
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await result, -1);
+    final selection = decide(
+      const AiMemoryRequest(
+        AiMemoryAction.choose,
+        topic: '自习',
+        choices: ['清晨', '午后'],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('午后'));
+    await tester.pump();
+    await tester.tap(find.text('确认删除'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await selection, 1);
+    await _reply(tester, service, '完成');
+    expect(await decide(const AiMemoryRequest(AiMemoryAction.show)), -1);
+  });
+}

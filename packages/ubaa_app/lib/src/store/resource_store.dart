@@ -578,3 +578,31 @@ extension ResourceStoreWrites on ResourceStore {
   Future<void> reconcileAfterWrite(String resource, {int? mutationSeq}) =>
       _watermarkSync.reconcileAfterWrite(resource, mutationSeq: mutationSeq);
 }
+
+/// 日程页与助手使用同一份当前学期判断。
+extension AgendaTerm on ResourceStore {
+  String get currentAgendaTerm {
+    final weeks = scheduleWeeks.value.data?.details;
+    if (weeks != null) {
+      for (final detail in weeks) {
+        final p = detail.presentation;
+        if (p is WeekPresentation && p.responseTerm.trim().isNotEmpty) {
+          return p.responseTerm.trim();
+        }
+        if (p is WeekPresentation && p.requestTerm.trim().isNotEmpty) {
+          return p.requestTerm.trim();
+        }
+      }
+    }
+    final terms = scheduleTerms.value.data?.details;
+    if (terms != null) {
+      for (final detail in terms) {
+        final p = detail.presentation;
+        if (p is TermPresentation && p.selected && p.code.trim().isNotEmpty) {
+          return p.code.trim();
+        }
+      }
+    }
+    return '';
+  }
+}

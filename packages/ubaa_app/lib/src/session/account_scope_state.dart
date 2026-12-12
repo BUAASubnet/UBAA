@@ -43,6 +43,7 @@ final class AccountSessionScope {
       _assistant = AccountAssistant(
         AiProfileStore.fromBinding(binding),
         configDir: previous.configDir,
+        campus: previous.campus,
         open: previous.open,
         openHistory: previous.openHistory,
         openMemories: previous.openMemories,

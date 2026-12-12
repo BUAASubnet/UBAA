@@ -6,6 +6,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart' show AiException;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -136,6 +137,63 @@ void main() {
     await expectLater(store.clear(), throwsA(isA<BridgeAiError>()));
     await expectLater(reopened.snapshot(), throwsA(isA<BridgeAiError>()));
     await expectLater(open(5), throwsA(isA<BridgeAiError>()));
+  });
+
+  test('合成账号可绑定日程和记忆，首段前撤销不调用刷新与确认', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_tools_');
+    addTearDown(() => dir.delete(recursive: true));
+    final turn = await openTurn(dir);
+    addTearDown(turn.dispose);
+    final scope = await BridgeSharedAccount.capture(
+      directory: dir.path,
+      generation: BigInt.one,
+      retainSession: false,
+    );
+    const id = '0123456789abcdef0123456789abcdef';
+    final client = LiveBridgeSessionClient(
+      await BridgeClient.open(configDir: dir.path),
+      configDir: dir.path,
+      accountId: id,
+    );
+    addTearDown(client.dispose);
+    await client.bindSharedAccount(scope);
+    await client.agendaBackend.openAccount(id);
+    Future<void> bind(String owner) => client.bindAssistantCampus(
+      turn: turn,
+      owner: owner,
+      input: BridgeAiCampusInput(
+        term: '',
+        weeks: [],
+        scheduleTtlSeconds: CoreSlotId.scheduleWeek.staleTime.inSeconds,
+        examTtlSeconds: const ExamArrangementKey('').staleTime.inSeconds,
+        spocTtlSeconds: CoreSlotId.spocAssignments.staleTime.inSeconds,
+        judgeTtlSeconds: CoreSlotId.judgeSummaries.staleTime.inSeconds,
+      ),
+      refresh: (_) => fail('取消时不刷新'),
+    );
+    await expectLater(bind('其他账号'), throwsA(isA<AiException>()));
+    await bind(id);
+    final history = await BridgeAiHistory.open(
+      configDir: dir.path,
+      accountId: id,
+    );
+    addTearDown(history.dispose);
+    final memory = await BridgeAiMemories.open(
+      scope: scope,
+      history: history,
+      accountKey: Uint8List(32),
+    );
+    addTearDown(memory.dispose);
+    await memory.setEnabled(enabled: true);
+    await turn.bindMemories(memories: memory, decide: (_) => fail('取消时不确认'));
+    final chat = await history.create(service: 'a', title: '合成');
+    final page = history.conversation(service: 'a', id: chat);
+    addTearDown(page.dispose);
+    turn.cancel();
+    final result = await turn.chat(prompt: '我的记忆', conversation: page).single;
+    expect(result.failure, BridgeAiFailure.cancelled);
+    expect(result.card, isNull);
+    expect(await history.list(), isEmpty);
   });
 
   test('已取消的模型请求通过订阅交付终态，不产生未处理异步异常', () async {

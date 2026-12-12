@@ -77,6 +77,7 @@ class _Service implements AiService {
     required AiModelProfile expectedProfile,
     String? conversationId,
     bool authorize = false,
+    AiTurnTools? tools,
   }) => throw UnimplementedError();
   @override
   Future<List<AiConversation>> conversations() => throw UnimplementedError();

@@ -55,7 +55,7 @@ final class HostAgendaAccess {
           return AgendaLiveState(
             service: agenda.service,
             failure: agenda.failure,
-            term: _currentAgendaTerm(),
+            term: _session.store.currentAgendaTerm,
             revision: agenda.revision + _bindings.agendaRevision.value,
           );
         },
@@ -97,31 +97,6 @@ final class HostAgendaAccess {
         _bindings.onAgendaStoreOpened(null);
       }
     });
-  }
-
-  String _currentAgendaTerm() {
-    final weeks = _session.store.scheduleWeeks.value.data?.details;
-    if (weeks != null) {
-      for (final detail in weeks) {
-        final p = detail.presentation;
-        if (p is WeekPresentation && p.responseTerm.trim().isNotEmpty) {
-          return p.responseTerm.trim();
-        }
-        if (p is WeekPresentation && p.requestTerm.trim().isNotEmpty) {
-          return p.requestTerm.trim();
-        }
-      }
-    }
-    final terms = _session.store.scheduleTerms.value.data?.details;
-    if (terms != null) {
-      for (final detail in terms) {
-        final p = detail.presentation;
-        if (p is TermPresentation && p.selected && p.code.trim().isNotEmpty) {
-          return p.code.trim();
-        }
-      }
-    }
-    return '';
   }
 
   AgendaService? _resolveAgendaService(LocalDataOwnerScope owner) {

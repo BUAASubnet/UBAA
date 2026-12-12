@@ -4,9 +4,15 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'agenda.dart';
 import 'agenda/models.dart';
+import 'ai/campus.dart';
+import 'ai/cards.dart';
 import 'ai/history.dart';
+import 'ai/memory.dart';
+import 'client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'read.dart';
 import 'shared_account.dart';
 
 // These functions are ignored because they are not marked as `pub`: `while_active`
@@ -14,6 +20,24 @@ import 'shared_account.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiTurn>>
 abstract class BridgeAiTurn implements RustOpaqueInterface {
+  /// # Errors
+  /// 账号失效、日程与缓存不属于同一个账号或本轮已取消。
+  Future<void> bindCampus({
+    required BridgeClient client,
+    required BridgeAgendaStore agenda,
+    required BridgeAiCampusInput input,
+    required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh,
+  });
+
+  /// 只为普通聊天借用原账号的记忆句柄。宿主返回负值拒绝，零确认或展示，候选按零起算。
+  /// # Errors
+  /// 账号或本轮已失效。
+  Future<void> bindMemories({
+    required BridgeAiMemories memories,
+    BridgeAiRecall? recall,
+    required FutureOr<int> Function(BridgeAiMemoryRequest) decide,
+  });
+
   void cancel();
 
   /// 文本和失败通过同一订阅交付。FRB 的流方法返回值不进入 Dart 消息流。
@@ -48,11 +72,12 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
 class BridgeAiChunk {
   final String text;
   final BridgeAiFailure? failure;
+  final BridgeAiCard? card;
 
-  const BridgeAiChunk({required this.text, this.failure});
+  const BridgeAiChunk({required this.text, this.failure, this.card});
 
   @override
-  int get hashCode => text.hashCode ^ failure.hashCode;
+  int get hashCode => text.hashCode ^ failure.hashCode ^ card.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -60,7 +85,8 @@ class BridgeAiChunk {
       other is BridgeAiChunk &&
           runtimeType == other.runtimeType &&
           text == other.text &&
-          failure == other.failure;
+          failure == other.failure &&
+          card == other.card;
 }
 
 class BridgeAiError implements FrbException {

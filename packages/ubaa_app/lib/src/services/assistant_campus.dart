@@ -1,0 +1,173 @@
+import 'package:clock/clock.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../bridge/live_bridge_adapter.dart';
+import '../store/resource_keys.dart';
+import '../store/resource_store.dart';
+
+/// 只借用当前会话的资源槽，不改变日程页正在查看的学期和周次。
+final class AssistantCampus {
+  AssistantCampus(this.store, this.client);
+  final ResourceStore store;
+  final LiveBridgeSessionClient client;
+  static final _scheduleTtl = CoreSlotId.scheduleWeek.staleTime;
+
+  static BridgeAiCampusInput inputFor(ResourceStore store, AiCampus? campus) {
+    final term = store.currentAgendaTerm;
+    return BridgeAiCampusInput(
+      term: term,
+      weeks: _weeks(term, store.scheduleWeeks.value.data),
+      scheduleTtlSeconds: _scheduleTtl.inSeconds,
+      examTtlSeconds: ExamArrangementKey(term).staleTime.inSeconds,
+      spocTtlSeconds: CoreSlotId.spocAssignments.staleTime.inSeconds,
+      judgeTtlSeconds: CoreSlotId.judgeSummaries.staleTime.inSeconds,
+      campus: switch (campus) {
+        AiCampus.xueyuanlu => BridgeAiCampus.xueyuanlu,
+        AiCampus.shahe => BridgeAiCampus.shahe,
+        AiCampus.hangzhou => BridgeAiCampus.hangzhou,
+        null => null,
+      },
+    );
+  }
+
+  Future<void> bind(
+    BridgeAiTurn turn,
+    String owner,
+    AiCampus? campus,
+    Future<bool> Function() valid,
+    bool Function() current,
+  ) async {
+    final input = inputFor(store, campus);
+    await client.bindAssistantCampus(
+      turn: turn,
+      owner: owner,
+      input: input,
+      refresh: (request) async {
+        // 回调不能把宿主异常或学校响应传给模型。刷新后由原生端重新核对覆盖范围。
+        try {
+          if (!current() || request.term != input.term || !await valid()) {
+            return [];
+          }
+          final result = await refresh(store, request, current);
+          return current() && await valid() ? result : [];
+        } on Object {
+          return [];
+        }
+      },
+    );
+  }
+
+  static List<BridgeWeek> _weeks(String term, FeatureResult? data) => [
+    for (final detail in data?.details ?? const <FeatureDetail>[])
+      if (detail.presentation case final WeekPresentation week)
+        if (term.isNotEmpty &&
+            (week.responseTerm.trim().isEmpty
+                        ? week.requestTerm
+                        : week.responseTerm)
+                    .trim() ==
+                term)
+          BridgeWeek(
+            startDate: week.startDate,
+            endDate: week.endDate,
+            term: term,
+            serialNumber: week.number,
+            curWeek: week.current,
+            name: detail.title,
+          ),
+  ];
+
+  static Future<List<BridgeWeek>> refresh(
+    ResourceStore store,
+    BridgeAiRefresh request,
+    bool Function() current,
+  ) async {
+    final term = request.term;
+    var weeks = _weeks(term, store.scheduleWeeks.value.data);
+    for (final source in request.sources.toSet()) {
+      if (!current()) return [];
+      switch (source) {
+        case BridgeAiSource.personal:
+          break;
+        case BridgeAiSource.spoc:
+        case BridgeAiSource.judge:
+          await store.refreshCoreSlot(
+            source == BridgeAiSource.spoc
+                ? CoreSlotId.spocAssignments
+                : CoreSlotId.judgeSummaries,
+            userInitiated: false,
+          );
+        case BridgeAiSource.exam:
+          if (term.isNotEmpty) {
+            await store.refreshDynamicSlot<FeatureResult>(
+              ExamArrangementKey(term),
+              forceRefresh: true,
+            );
+          }
+        case BridgeAiSource.schedule:
+          if (term.isEmpty) break;
+          final metadata = store.scheduleWeeks.value;
+          final updatedAt = metadata.updatedAt;
+          if (weeks.isEmpty ||
+              metadata.stale ||
+              updatedAt == null ||
+              clock.now().difference(updatedAt) > _scheduleTtl) {
+            final key = ScheduleWeeksKey(term);
+            await store.refreshDynamicSlot<FeatureResult>(
+              key,
+              forceRefresh: true,
+            );
+            if (!current()) return [];
+            final updated = _weeks(
+              term,
+              store.dynamicSlot<FeatureResult>(key).value.data,
+            );
+            if (updated.isNotEmpty) weeks = updated;
+          }
+          for (final week in weeks) {
+            if (!current()) return [];
+            if (week.startDate.compareTo(request.to) < 0 &&
+                week.endDate.compareTo(request.from) >= 0) {
+              await store.refreshDynamicSlot<FeatureResult>(
+                ScheduleWeekKey(term: term, week: week.serialNumber),
+                forceRefresh: true,
+              );
+            }
+          }
+      }
+    }
+    return weeks;
+  }
+}
+
+String _source(BridgeAiSource value) => switch (value) {
+  BridgeAiSource.schedule => '课表',
+  BridgeAiSource.exam => '考试',
+  BridgeAiSource.spoc => 'SPOC',
+  BridgeAiSource.judge => '希冀',
+  BridgeAiSource.personal => '个人日程',
+};
+String _coverage(BridgeAiCoverage value) => switch (value) {
+  BridgeAiCoverage.complete => '完整',
+  BridgeAiCoverage.missing => '缺失',
+  BridgeAiCoverage.partial => '部分可用',
+  BridgeAiCoverage.stale => '已过期',
+};
+AiToolCard projectAiCard(BridgeAiCard card) => AiToolCard(
+  title: card.title,
+  range: card.range,
+  coverage: [
+    for (final s in card.sources) '${_source(s.source)}：${_coverage(s.state)}',
+  ],
+  rows: [
+    for (final r in card.rows)
+      (
+        title: r.title,
+        location: r.location,
+        timing: r.timing,
+        source: r.source == null ? null : _source(r.source!),
+      ),
+  ],
+  unknown: card.unknown,
+  note: card.note,
+);

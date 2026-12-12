@@ -30,12 +30,7 @@ final class _AccountMemories implements AiMemoryService {
         for (final item in result.items)
           AiMemory(
             id: item.id,
-            kind: switch (item.kind) {
-              BridgeAiMemoryKind.preference => AiMemoryKind.preference,
-              BridgeAiMemoryKind.goal => AiMemoryKind.goal,
-              BridgeAiMemoryKind.learningExperience =>
-                AiMemoryKind.learningExperience,
-            },
+            kind: _memoryKind(item.kind),
             topic: item.topic,
             text: item.text,
             inferred: item.inferred,
@@ -58,17 +53,8 @@ final class _AccountMemories implements AiMemoryService {
     required String topic,
     required String text,
   }) => owner.withMemories(
-    (handle) => handle.save(
-      id: id,
-      kind: switch (kind) {
-        AiMemoryKind.preference => BridgeAiMemoryKind.preference,
-        AiMemoryKind.goal => BridgeAiMemoryKind.goal,
-        AiMemoryKind.learningExperience =>
-          BridgeAiMemoryKind.learningExperience,
-      },
-      topic: topic,
-      text: text,
-    ),
+    (handle) =>
+        handle.save(id: id, kind: _bridgeKind(kind), topic: topic, text: text),
   );
 
   @override
@@ -77,4 +63,55 @@ final class _AccountMemories implements AiMemoryService {
 
   @override
   Future<void> clear() => owner.withMemories((handle) => handle.clear());
+}
+
+AiMemoryKind _memoryKind(BridgeAiMemoryKind kind) => switch (kind) {
+  BridgeAiMemoryKind.preference => AiMemoryKind.preference,
+  BridgeAiMemoryKind.goal => AiMemoryKind.goal,
+  BridgeAiMemoryKind.learningExperience => AiMemoryKind.learningExperience,
+};
+BridgeAiMemoryKind _bridgeKind(AiMemoryKind kind) => switch (kind) {
+  AiMemoryKind.preference => BridgeAiMemoryKind.preference,
+  AiMemoryKind.goal => BridgeAiMemoryKind.goal,
+  AiMemoryKind.learningExperience => BridgeAiMemoryKind.learningExperience,
+};
+
+extension on AccountAssistant {
+  Future<void> _bindMemory(
+    BridgeAiTurn turn,
+    AiTurnTools tools,
+    Future<bool> Function() valid,
+    bool Function() current,
+  ) async {
+    final scope = tools.recall;
+    await withMemories((handle) async {
+      if (!current()) return;
+      await turn.bindMemories(
+        memories: handle,
+        recall: scope == null
+            ? null
+            : BridgeAiRecall(kind: _bridgeKind(scope.kind), topic: scope.topic),
+        decide: (input) async {
+          try {
+            if (!current() || !await valid()) return -1;
+            final request = AiMemoryRequest(
+              switch (input.action) {
+                BridgeAiMemoryAction.confirm => AiMemoryAction.confirm,
+                BridgeAiMemoryAction.show_ => AiMemoryAction.show,
+                BridgeAiMemoryAction.choose => AiMemoryAction.choose,
+              },
+              kind: input.kind == null ? null : _memoryKind(input.kind!),
+              topic: input.topic,
+              text: input.text,
+              choices: input.choices,
+            );
+            final result = await tools.decide!(request);
+            return current() && await valid() ? result : -1;
+          } on Object {
+            return -1;
+          }
+        },
+      );
+    });
+  }
 }

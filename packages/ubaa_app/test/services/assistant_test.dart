@@ -108,6 +108,18 @@ class _Memories implements BridgeAiMemories {
 }
 
 class _Turn implements BridgeAiTurn {
+  BridgeAiRecall? recall;
+  FutureOr<int> Function(BridgeAiMemoryRequest)? decide;
+  @override
+  Future<void> bindMemories({
+    required BridgeAiMemories memories,
+    BridgeAiRecall? recall,
+    required FutureOr<int> Function(BridgeAiMemoryRequest) decide,
+  }) async {
+    this.recall = recall;
+    this.decide = decide;
+  }
+
   final started = Completer<void>();
   final replies = StreamController<BridgeAiChunk>();
   late _Page page;
@@ -201,6 +213,102 @@ void main() {
     ).retain('another-fixture', retainSession: true);
   }
 
+  test('普通对话只绑定本轮核准的记忆主题，卡片不进入回答，账号改变后拒绝确认', () async {
+    var decisions = 0;
+    final cards = <AiToolCard>[];
+    final tools = AiTurnTools(
+      onCard: cards.add,
+      recall: (kind: AiMemoryKind.preference, topic: '自习'),
+      decide: (request) async {
+        decisions++;
+        return 0;
+      },
+    );
+    final result = service
+        .chat(
+          '安排自习',
+          expectedProfile: selected,
+          conversationId: '对话',
+          tools: tools,
+        )
+        .toList();
+    await turn.started.future;
+    expect(turn.recall?.topic, '自习');
+    expect(turn.recall?.kind, BridgeAiMemoryKind.preference);
+    expect(memories.reading.isCompleted, isFalse);
+    expect(memoryKey!, everyElement(0));
+    turn.replies.add(
+      const BridgeAiChunk(
+        text: '',
+        card: BridgeAiCard(
+          title: '本机',
+          range: '',
+          rows: [],
+          sources: [
+            BridgeAiStatus(
+              source: BridgeAiSource.exam,
+              state: BridgeAiCoverage.missing,
+            ),
+          ],
+          unknown: true,
+        ),
+      ),
+    );
+    turn.replies.add(const BridgeAiChunk(text: '回答'));
+    await switchOwner();
+    expect(
+      await turn.decide!(
+        const BridgeAiMemoryRequest(
+          action: BridgeAiMemoryAction.show_,
+          topic: '',
+          text: '',
+          choices: [],
+        ),
+      ),
+      -1,
+    );
+    expect(decisions, 0);
+    await turn.replies.close();
+    expect(await result, ['回答']);
+    expect(cards.single.coverage, ['考试：缺失']);
+  });
+  test('临时对话即使收到记忆选项也不借用密钥或注册工具', () async {
+    final result = service
+        .chat(
+          '记住我喜欢早起',
+          expectedProfile: selected,
+          tools: AiTurnTools(onCard: (_) {}, decide: (_) async => 0),
+        )
+        .toList();
+    await turn.started.future;
+    expect(turn.decide, isNull);
+    expect(memoryKey, isNull);
+    await turn.replies.close();
+    await result;
+  });
+  test('普通问答没有请求记忆时，不依赖个人记忆库', () async {
+    openFails = true;
+    final result = service
+        .chat(
+          '解释勾股定理',
+          expectedProfile: selected,
+          conversationId: '对话',
+          tools: AiTurnTools(onCard: (_) {}, decide: (_) async => 0),
+        )
+        .toList();
+    unawaited(turn.replies.close());
+    expect(await result, isEmpty);
+    expect(memoryKey, isNull);
+    expect(turn.decide, isNull);
+  });
+  test('测试模型连接不绑定个人记忆', () async {
+    final result = service.test(selected, null);
+    await turn.started.future;
+    expect(memoryKey, isNull);
+    expect(turn.decide, isNull);
+    await turn.replies.close();
+    await result;
+  });
   test('无模型时打开记忆并清零临时密钥，不影响普通历史', () async {
     await service.delete(selected.id);
     await service.clearConversations();

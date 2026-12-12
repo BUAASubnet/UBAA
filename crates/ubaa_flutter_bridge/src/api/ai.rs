@@ -1,4 +1,6 @@
 //! 每轮模型请求固定账号代次和接收方，取消信号独立于请求。
+pub mod campus;
+pub mod cards;
 pub mod history;
 pub mod memory;
 use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
@@ -23,6 +25,7 @@ pub enum BridgeAiFailure {
 pub struct BridgeAiChunk {
     pub text: String,
     pub failure: Option<BridgeAiFailure>,
+    pub card: Option<cards::BridgeAiCard>,
 }
 
 #[derive(Debug)]
@@ -55,6 +58,10 @@ impl From<AiError> for BridgeAiError {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiTurn {
     assistant: Assistant,
+    guard: ubaa_core::facade::SharedAccountGuard,
+    campus: std::sync::Mutex<Option<campus::PendingCampus>>,
+    rooms: std::sync::Mutex<Option<ubaa_ai::ClassroomTool>>,
+    memory: std::sync::Mutex<Option<memory::PendingMemory>>,
     cancelled: watch::Sender<bool>,
 }
 
@@ -72,6 +79,10 @@ impl BridgeAiTurn {
         assistant.bind_account(scope.guard.clone());
         Ok(Self {
             assistant,
+            guard: scope.guard.clone(),
+            campus: std::sync::Mutex::new(None),
+            rooms: std::sync::Mutex::new(None),
+            memory: std::sync::Mutex::new(None),
             cancelled: watch::channel(false).0,
         })
     }
@@ -79,6 +90,9 @@ impl BridgeAiTurn {
     #[flutter_rust_bridge::frb(sync)]
     pub fn cancel(&self) {
         self.cancelled.send_replace(true);
+        if let Some(tool) = self.rooms.lock().ok().and_then(|mut slot| slot.take()) {
+            tool.cancel();
+        }
     }
 
     async fn while_active<T>(
@@ -113,10 +127,14 @@ impl BridgeAiTurn {
         conversation: &BridgeAiConversation,
         sink: crate::frb_generated::StreamSink<BridgeAiChunk>,
     ) {
+        let sink = std::sync::Arc::new(sink);
+        let campus = self.campus_tool(sink.clone());
+        let assistant = campus.as_ref().unwrap_or(&self.assistant);
         let receive = |text: &str| {
             sink.add(BridgeAiChunk {
                 text: text.to_owned(),
                 failure: None,
+                card: None,
             })
             .is_ok()
         };
@@ -124,16 +142,17 @@ impl BridgeAiTurn {
             .while_active(async {
                 match &conversation.inner {
                     Conversation::Temporary(page) => {
-                        self.assistant
-                            .stream_temporary(page, &prompt, receive)
-                            .await
+                        assistant.stream_temporary(page, &prompt, receive).await
                     }
                     Conversation::Saved {
                         history,
                         service,
                         id,
                     } => {
-                        self.assistant
+                        let memory = self.memory_tool(assistant, &prompt);
+                        memory
+                            .as_ref()
+                            .unwrap_or(assistant)
                             .stream_with_history(history, service, id, &prompt, receive)
                             .await
                     }
@@ -144,6 +163,7 @@ impl BridgeAiTurn {
             let _ = sink.add(BridgeAiChunk {
                 text: String::new(),
                 failure: Some(error.failure),
+                card: None,
             });
         }
     }

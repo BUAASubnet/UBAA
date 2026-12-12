@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_platform/shared_accounts.dart'
+    show AiProfile, AiProfileStore;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
@@ -45,6 +47,55 @@ void main() {
       );
       expect(find.text('模型服务'), findsNothing);
       expect(find.text('UBAA 助手'), findsNothing);
+    });
+  });
+  testWidgets('已配置账号从正式首页进入助手，临时模式可打开校园查询但没有记忆入口', (tester) async {
+    await tester.runAsync(() async {
+      final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
+      await materials.probe();
+      final accounts = SecureLocalAccountStore(materials);
+      await accounts.retain('fixture-user', retainSession: true);
+      final id = (await accounts.read())!.account!.id;
+      await AiProfileStore(materials, id).save(
+        const AiProfile(
+          id: '',
+          name: '示例服务',
+          baseUrl: 'https://example.invalid',
+          model: 'demo',
+          apiKey: 'fixture',
+        ),
+      );
+      final client = FakeBridgeSessionClient()..savedSession = true;
+      await tester.pumpWidget(
+        buildTestHost(
+          backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+          localAccountStore: accounts,
+        ),
+      );
+      Future<void> tap(Finder item) async {
+        await pumpRecoveryUntil(tester, () => item.evaluate().isNotEmpty);
+        await tester.tap(item);
+      }
+
+      await tap(find.byTooltip('打开 UBAA 助手'));
+      await tap(find.text('临时对话'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.text('退出临时对话').evaluate().isNotEmpty,
+      );
+      expect(find.byTooltip('本轮参考记忆'), findsNothing);
+      await tap(find.byTooltip('校园查询'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.text('允许本轮查询').evaluate().isNotEmpty,
+      );
+      expect(find.textContaining('示例服务（example.invalid）'), findsOneWidget);
+      client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+      );
+      expect(find.text('允许本轮查询'), findsNothing);
     });
   });
 }

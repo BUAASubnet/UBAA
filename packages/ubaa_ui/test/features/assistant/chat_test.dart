@@ -11,6 +11,7 @@ import 'package:ubaa_ui/src/features/assistant/settings.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
 part 'history_cases.dart';
+part 'campus_cases.dart';
 
 const _one = AiModelProfile(
   id: 'a',
@@ -27,8 +28,11 @@ const _two = AiModelProfile(
 
 class _Service implements AiService {
   @override
-  AiMemoryService get memories => throw StateError('普通对话和临时对话不应打开个人记忆');
+  AiMemoryService get memories =>
+      memory ?? (throw StateError('普通对话和临时对话不应打开个人记忆'));
+  AiMemoryService? memory;
   List<AiModelProfile> items = [_one, _two];
+  AiTurnTools? lastTools;
   final prompts = <String>[];
   final streams = <StreamController<String>>[];
   StreamController<String> get output => streams.last;
@@ -114,10 +118,12 @@ class _Service implements AiService {
     required AiModelProfile expectedProfile,
     String? conversationId,
     bool authorize = false,
+    AiTurnTools? tools,
   }) {
     expect(expectedProfile, items.first);
     if (authorize) grants.add(expectedProfile.id);
     ids.add(conversationId);
+    lastTools = tools;
     prompts.add(prompt);
     if (sendError case final error?) throw error;
     streams.add(StreamController<String>());
@@ -157,6 +163,7 @@ Future<void> _ask(WidgetTester tester, String prompt) async {
 }
 
 void main() {
+  _campusTests();
   _profileTests();
   _streamTests();
   _markdownTests();

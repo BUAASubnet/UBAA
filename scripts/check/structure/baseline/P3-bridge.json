@@ -459,12 +459,15 @@
     "ai.dart": {
       "abstract class BridgeAiTurn implements RustOpaqueInterface": [
         "Future<BridgeAgendaContent> draft ({required String notice, required BridgeAgendaTime now})",
+        "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
+        "Future<void> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
         "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
         "static Future<BridgeAiTurn> open ({required BridgeSharedAccount scope, required String baseUrl, required String model, required String apiKey})",
         "void cancel ()"
       ],
       "class BridgeAiChunk": [
-        "const new ({required this.text, this.failure})",
+        "const new ({required this.text, this.failure, this.card})",
+        "final BridgeAiCard? card",
         "final BridgeAiFailure? failure",
         "final String text"
       ],
@@ -481,6 +484,66 @@
         "incompleteAgenda",
         "cancelled",
         "history"
+      ]
+    },
+    "ai/campus.dart": {
+      "class BridgeAiCampusInput": [
+        "const new ({required this.term, required this.weeks, required this.scheduleTtlSeconds, required this.examTtlSeconds, required this.spocTtlSeconds, required this.judgeTtlSeconds, this.campus})",
+        "final BridgeAiCampus? campus",
+        "final List<BridgeWeek> weeks",
+        "final String term",
+        "final int examTtlSeconds",
+        "final int judgeTtlSeconds",
+        "final int scheduleTtlSeconds",
+        "final int spocTtlSeconds"
+      ],
+      "class BridgeAiRefresh": [
+        "const new ({required this.term, required this.from, required this.to, required this.sources})",
+        "final List<BridgeAiSource> sources",
+        "final String from",
+        "final String term",
+        "final String to"
+      ],
+      "enum BridgeAiCampus": [
+        "xueyuanlu",
+        "shahe",
+        "hangzhou"
+      ]
+    },
+    "ai/cards.dart": {
+      "class BridgeAiCard": [
+        "const new ({required this.title, required this.range, required this.sources, required this.rows, required this.unknown, this.note})",
+        "final List<BridgeAiCardRow> rows",
+        "final List<BridgeAiStatus> sources",
+        "final String range",
+        "final String title",
+        "final String? note",
+        "final bool unknown"
+      ],
+      "class BridgeAiCardRow": [
+        "const new ({required this.title, this.location, required this.timing, this.source})",
+        "final BridgeAiSource? source",
+        "final String timing",
+        "final String title",
+        "final String? location"
+      ],
+      "class BridgeAiStatus": [
+        "const new ({required this.source, required this.state})",
+        "final BridgeAiCoverage state",
+        "final BridgeAiSource source"
+      ],
+      "enum BridgeAiCoverage": [
+        "complete",
+        "partial",
+        "missing",
+        "stale"
+      ],
+      "enum BridgeAiSource": [
+        "schedule",
+        "exam",
+        "spoc",
+        "judge",
+        "personal"
       ]
     },
     "ai/history.dart": {
@@ -529,10 +592,28 @@
         "final String topic",
         "final bool inferred"
       ],
+      "class BridgeAiMemoryRequest": [
+        "const new ({required this.action, this.kind, required this.topic, required this.text, required this.choices})",
+        "final BridgeAiMemoryAction action",
+        "final BridgeAiMemoryKind? kind",
+        "final List<String> choices",
+        "final String text",
+        "final String topic"
+      ],
       "class BridgeAiMemorySnapshot": [
         "const new ({required this.enabled, required this.items})",
         "final List<BridgeAiMemory> items",
         "final bool enabled"
+      ],
+      "class BridgeAiRecall": [
+        "const new ({required this.kind, required this.topic})",
+        "final BridgeAiMemoryKind kind",
+        "final String topic"
+      ],
+      "enum BridgeAiMemoryAction": [
+        "confirm",
+        "show_",
+        "choose"
       ],
       "enum BridgeAiMemoryKind": [
         "preference",
@@ -3382,5 +3463,5 @@
       ]
     }
   },
-  "version": 113
+  "version": 114
 }

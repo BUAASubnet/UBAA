@@ -1,4 +1,4 @@
-use super::{CampusTask, Coverage, Source, SourceStatus};
+use super::{CampusTask, CampusTtl, Coverage, Source, SourceStatus};
 use chrono::NaiveDate;
 use ubaa_core::facade::{
     AgendaQuery, AgendaQueryResult, AgendaSourceAvailability, AgendaSourceState, CacheCompleteness,
@@ -36,7 +36,7 @@ pub(super) fn sources(
     scope: &AgendaQuery,
     agenda: &AgendaQueryResult,
     weeks: &[Week],
-    ttl: i64,
+    ttl: CampusTtl,
 ) -> Vec<SourceStatus> {
     task.sources()
         .iter()
@@ -52,13 +52,21 @@ fn state(
     scope: &AgendaQuery,
     agenda: &AgendaQueryResult,
     weeks: &[Week],
-    ttl: i64,
+    ttl: CampusTtl,
 ) -> Coverage {
     // Core 成功展开本地日程后才会返回查询结果。
-    let Some(feature) = source.feature() else {
-        return Coverage::Complete;
+    let seconds = match source {
+        Source::Schedule => ttl.schedule,
+        Source::Exam => ttl.exam,
+        Source::Spoc => ttl.spoc,
+        Source::Judge => ttl.judge,
+        Source::Personal => return Coverage::Complete,
     };
-    let Some(s) = agenda.sources.iter().find(|s| s.feature == feature) else {
+    let Some(s) = agenda
+        .sources
+        .iter()
+        .find(|s| Some(s.feature) == source.feature())
+    else {
         return Coverage::Missing;
     };
     if s.state == AgendaSourceState::Unobserved || s.observations.is_empty() {
@@ -76,7 +84,7 @@ fn state(
     }
     if s.observations
         .iter()
-        .any(|o| !o.is_fresh(scope.now.datetime.timestamp(), ttl))
+        .any(|o| !o.is_fresh(scope.now.datetime.timestamp(), seconds))
     {
         return Coverage::Stale;
     }

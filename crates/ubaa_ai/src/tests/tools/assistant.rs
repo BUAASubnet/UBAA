@@ -12,18 +12,20 @@ use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
-fn model(replies: impl IntoIterator<Item = MockHttpResponse>) -> (Assistant, SequencedHttpClient) {
+pub(super) fn model(
+    replies: impl IntoIterator<Item = MockHttpResponse>,
+) -> (Assistant, SequencedHttpClient) {
     let client = SequencedHttpClient::new(replies);
     let assistant =
         Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
     (assistant, client)
 }
 
-fn answer() -> MockHttpResponse {
+pub(super) fn answer() -> MockHttpResponse {
     MockHttpResponse::success_typed(answer_sse(), "text/event-stream")
 }
 
-fn body(client: &SequencedHttpClient, index: usize) -> Value {
+pub(super) fn body(client: &SequencedHttpClient, index: usize) -> Value {
     serde_json::from_slice(&client.requests()[index].body).unwrap()
 }
 

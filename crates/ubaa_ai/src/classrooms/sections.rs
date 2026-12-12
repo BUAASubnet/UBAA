@@ -1,0 +1,114 @@
+use super::{Answer, Campus, Continuity, Room, Section, StudyRequest};
+use ubaa_core::facade::ClassroomQuery;
+
+// 与 Core agenda/schedule.rs 的 STANDARD 和宿主 scheduleSectionTimes 一致。
+// 只用 1–14 节的校历作息计算参考时段，不向两节之间延伸。
+const STARTS: [u16; 14] = [
+    480, 530, 590, 640, 690, 840, 890, 950, 1000, 1050, 1140, 1190, 1240, 1290,
+];
+const LIMIT: usize = 5;
+
+#[derive(Clone, Copy)]
+struct Slot {
+    number: u8,
+    start: u16,
+    end: u16,
+}
+impl Slot {
+    fn section(self) -> Section {
+        let time = |minute: u16| format!("{:02}:{:02}", minute / 60, minute % 60);
+        Section {
+            number: self.number,
+            start: time(self.start),
+            end: time(self.end),
+        }
+    }
+}
+
+fn available(raw: &str, request: StudyRequest, partial: &mut bool) -> Vec<Slot> {
+    let mut selected = [false; 14];
+    for token in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        // 与宿主节次筛选一样只认完整令牌，不展开区间、补零或提取子串。
+        if let Ok(n @ 1..=14) = token.parse::<u8>()
+            && n.to_string() == token
+        {
+            selected[usize::from(n - 1)] = true;
+        } else {
+            *partial = true;
+        }
+    }
+    if !selected.contains(&true) {
+        *partial = true;
+    }
+    (1..=14u8)
+        .filter_map(|number| {
+            let i = usize::from(number - 1);
+            let start = STARTS[i].max(request.start_minute);
+            let end = (STARTS[i] + 45).min(request.end_minute);
+            (selected[i] && start < end).then_some(Slot { number, start, end })
+        })
+        .collect()
+}
+
+fn matching(slots: &[Slot], min: u16) -> Option<&[Slot]> {
+    if let Some(one) = slots.iter().find(|slot| slot.end - slot.start >= min) {
+        return Some(std::slice::from_ref(one));
+    }
+    // 跨节只给候选。按节号断开缺口，门槛只累计列为空闲的分钟，不计课间。
+    slots
+        .chunk_by(|a, b| a.number + 1 == b.number)
+        .find(|run| run.iter().map(|s| s.end - s.start).sum::<u16>() >= min)
+}
+
+pub(super) fn filter(
+    response: ClassroomQuery,
+    request: StudyRequest,
+    campus: Campus,
+    date: String,
+) -> Answer {
+    let mut partial = false;
+    let mut rooms = Vec::new();
+    let mut continuity = Continuity::NoMatch;
+    let mut more = false;
+    for (building, entries) in response.floors {
+        for room in entries {
+            let slots = available(&room.available_sections, request, &mut partial);
+            let Some(run) = matching(&slots, request.min_minutes) else {
+                continue;
+            };
+            if room.name.trim().is_empty() {
+                partial = true;
+                continue;
+            }
+            if run.len() == 1 {
+                if continuity == Continuity::BreaksUnknown {
+                    rooms.clear();
+                    more = false;
+                }
+                continuity = Continuity::WithinSection;
+            } else if continuity == Continuity::WithinSection {
+                continue;
+            } else {
+                continuity = Continuity::BreaksUnknown;
+            }
+            if rooms.len() == LIMIT {
+                more = true;
+                continue;
+            }
+            rooms.push(Room {
+                building: building.clone(),
+                name: room.name,
+                sections: run.iter().copied().map(Slot::section).collect(),
+            });
+        }
+    }
+    Answer::Rooms {
+        date,
+        campus,
+        min_minutes: request.min_minutes,
+        continuity,
+        rooms,
+        partial,
+        more,
+    }
+}

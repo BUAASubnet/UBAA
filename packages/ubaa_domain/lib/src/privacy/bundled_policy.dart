@@ -108,7 +108,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '启用后，您允许普通对话将与问题相关的记忆正文发送给所选模型服务。每次检索只取类别和主题都匹配的最新记录，最多 3 条。管理记忆本身不会向模型服务发送内容。临时对话不读写个人记忆。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空个人记忆和清空对话互不影响。',
+          '启用后，您在普通对话中明确要求记住的本人原话可以直接保存。保存推断内容须逐次确认。您在本机选择本轮参考的类别和主题，并在问题中提及该主题后，所选模型服务最多可收到 1 条匹配的最新记忆正文。查看记忆和选择待删除的记录在本机进行，列表不会发给模型。管理记忆本身不会向模型服务发送内容。临时对话不读写个人记忆。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空个人记忆和清空对话互不影响。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -123,7 +123,14 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
-      text: '普通对话发送本次提问和该对话最近最多 10 轮完整问答。临时对话发送本次提问和临时上下文。',
+      text:
+          '普通对话发送本次提问和该对话最近最多 10 轮完整问答。临时对话发送本次提问和临时上下文。使用校园查询或个人记忆工具时还会发送当前北京时间。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '普通和临时对话都可以单独允许本轮校园查询。设备按需向学校查询，向模型服务发送相关日期、时段、课程、考试或作业名称、地点、空教室和数据完整性。自建事项的标题只在本机卡片中显示。卡片不写入对话历史，但回答中复述的内容会随普通对话保存。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
@@ -141,7 +148,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '模型配置和 API 密钥按账号保存在本机系统安全存储中。操作权限默认为“逐条确认”。启用“全部权限”后，助手可在您明确要求的任务范围内自动执行已支持的写入。授权持续有效，您可随时在“设置 → 模型服务”中改回“逐条确认”。这项权限不代替更换对话接收方时的确认。更换服务地址须输入新密钥，原授权不沿用。删除服务、更换地址或切换模型都保留本机历史。',
+          '模型配置和 API 密钥按账号保存在本机系统安全存储中。操作权限默认为“逐条确认”。启用“全部权限”后，助手可在您明确要求的任务范围内自动执行已支持的写入。授权持续有效，您可随时在“设置 → 模型服务”中改回“逐条确认”。这项权限不代替更换对话接收方、允许本轮校园查询或保存推断记忆时的确认。更换服务地址须输入新密钥，原授权不沿用。删除服务、更换地址或切换模型都保留本机历史。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -301,5 +308,5 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>['说明普通对话的本机明文保存方式、临时对话、个人记忆的加密与使用范围，以及更换模型服务时的授权。'],
+  changes: <String>['说明普通对话和临时对话的保存方式、个人记忆的加密与使用范围、校园查询会发送哪些信息，以及更换模型服务时如何授权。'],
 );

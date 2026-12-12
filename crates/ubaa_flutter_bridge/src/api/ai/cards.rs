@@ -1,0 +1,226 @@
+//! 本机展示投影，不把卡片内容写回模型上下文或会话历史。
+use ubaa_ai::CampusCard;
+use ubaa_ai::campus::{Answer, CampusTask, Coverage, Source, When};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeAiSource {
+    Schedule,
+    Exam,
+    Spoc,
+    Judge,
+    Personal,
+}
+
+impl From<Source> for BridgeAiSource {
+    fn from(value: Source) -> Self {
+        match value {
+            Source::Schedule => Self::Schedule,
+            Source::Exam => Self::Exam,
+            Source::Spoc => Self::Spoc,
+            Source::Judge => Self::Judge,
+            Source::Personal => Self::Personal,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeAiCoverage {
+    Complete,
+    Partial,
+    Missing,
+    Stale,
+}
+
+#[derive(Clone, Debug)]
+pub struct BridgeAiStatus {
+    pub source: BridgeAiSource,
+    pub state: BridgeAiCoverage,
+}
+
+#[derive(Clone, Debug)]
+pub struct BridgeAiCardRow {
+    pub title: String,
+    pub location: Option<String>,
+    pub timing: String,
+    pub source: Option<BridgeAiSource>,
+}
+
+#[derive(Clone, Debug)]
+pub struct BridgeAiCard {
+    pub title: String,
+    pub range: String,
+    pub sources: Vec<BridgeAiStatus>,
+    pub rows: Vec<BridgeAiCardRow>,
+    pub unknown: bool,
+    pub note: Option<String>,
+}
+
+fn time(value: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(value).map_or_else(
+        |_| value.to_owned(),
+        |v| v.format("%m-%d %H:%M").to_string(),
+    )
+}
+fn interval(start: &str, end: &str) -> String {
+    format!("{} – {}", time(start), time(end))
+}
+fn timing(value: &When) -> String {
+    match value {
+        When::Period { start, end } => interval(start, end),
+        When::PartialPeriod { start, end } => match (start, end) {
+            (Some(s), _) => format!("{} 开始，结束时间未知", time(s)),
+            (_, Some(e)) => format!("{} 结束，开始时间未知", time(e)),
+            _ => "时间未知".into(),
+        },
+        When::Deadline { due } => format!("{} 截止", time(due)),
+        When::AllDay { from, to } => format!("{from} 至 {to}（全天，不含止日）"),
+        When::DateOnly { date } => format!("{date} · 具体时间未知"),
+    }
+}
+
+impl From<CampusCard> for BridgeAiCard {
+    fn from(card: CampusCard) -> Self {
+        let request = card.request;
+        let ui = card.result.ui;
+        let title = match request.task {
+            CampusTask::Schedule => "课程安排",
+            CampusTask::Exams => "考试安排",
+            CampusTask::Personal => "个人日程",
+            CampusTask::Assignments => "未完成作业",
+            CampusTask::Conflicts => "时间冲突",
+            CampusTask::Study { .. } => "自习时段",
+        };
+        let sources = card
+            .result
+            .model
+            .sources
+            .into_iter()
+            .map(|s| BridgeAiStatus {
+                source: s.source.into(),
+                state: match s.state {
+                    Coverage::Complete => BridgeAiCoverage::Complete,
+                    Coverage::Partial => BridgeAiCoverage::Partial,
+                    Coverage::Missing => BridgeAiCoverage::Missing,
+                    Coverage::Stale => BridgeAiCoverage::Stale,
+                },
+            })
+            .collect();
+        let answer = card.result.model.answer;
+        let unknown = matches!(answer, Answer::Unknown);
+        let rows = match answer {
+            Answer::Unknown => vec![],
+            Answer::Items { .. } => ui
+                .into_iter()
+                .map(|r| BridgeAiCardRow {
+                    title: r.title,
+                    location: r.location,
+                    timing: timing(&r.timing),
+                    source: Some(r.source.into()),
+                })
+                .collect(),
+            Answer::Study { slots } => slots
+                .into_iter()
+                .map(|s| BridgeAiCardRow {
+                    title: "可用时段".into(),
+                    location: None,
+                    timing: interval(&s.start, &s.end),
+                    source: None,
+                })
+                .collect(),
+            Answer::Conflicts { conflicts } => conflicts
+                .into_iter()
+                .map(|c| BridgeAiCardRow {
+                    title: c
+                        .ids
+                        .iter()
+                        .filter_map(|id| ui.iter().find(|r| r.id == *id).map(|r| r.title.as_str()))
+                        .collect::<Vec<_>>()
+                        .join("、"),
+                    timing: interval(&c.interval.start, &c.interval.end),
+                    location: None,
+                    source: None,
+                })
+                .collect(),
+        };
+        let last = request.to.pred_opt().unwrap_or(request.from);
+        let range = if request.from == last {
+            last.to_string()
+        } else {
+            format!("{} 至 {last}", request.from)
+        };
+        Self {
+            title: title.into(),
+            range,
+            sources,
+            rows,
+            unknown,
+            note: None,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "campus_tests.rs"]
+mod tests;
+
+impl From<ubaa_ai::classrooms::Answer> for BridgeAiCard {
+    fn from(answer: ubaa_ai::classrooms::Answer) -> Self {
+        use ubaa_ai::classrooms::{Answer, Campus, Continuity};
+        let Answer::Rooms {
+            date,
+            campus,
+            min_minutes,
+            continuity,
+            rooms,
+            partial,
+            more,
+        } = answer
+        else {
+            return Self {
+                title: "空教室".into(),
+                range: String::new(),
+                sources: vec![],
+                rows: vec![],
+                unknown: true,
+                note: Some("请在校园查询中选择校区后再提问。".into()),
+            };
+        };
+        let name = match campus {
+            Campus::Xueyuanlu => "学院路",
+            Campus::Shahe => "沙河",
+            Campus::Hangzhou => "杭州",
+        };
+        let mut note = String::from(match continuity {
+            Continuity::WithinSection => "单节内满足时长。",
+            Continuity::BreaksUnknown => "相邻节次空闲，课间是否开放未知。",
+            Continuity::NoMatch => "已知节次中没有匹配，不能断定没有空教室。",
+        });
+        if partial {
+            note.push_str("部分节次数据不完整。");
+        }
+        if more {
+            note.push_str("仅显示前五间。");
+        }
+        Self {
+            title: format!("{name} · 空教室"),
+            range: format!("{date} · 至少 {min_minutes} 分钟"),
+            sources: vec![],
+            rows: rooms
+                .into_iter()
+                .map(|room| BridgeAiCardRow {
+                    title: room.name,
+                    location: Some(room.building),
+                    timing: room
+                        .sections
+                        .into_iter()
+                        .map(|s| format!("第 {} 节 {}–{}", s.number, s.start, s.end))
+                        .collect::<Vec<_>>()
+                        .join("、"),
+                    source: None,
+                })
+                .collect(),
+            unknown: matches!(continuity, Continuity::NoMatch),
+            note: Some(note),
+        }
+    }
+}

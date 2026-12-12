@@ -8,6 +8,8 @@ import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
 import 'chat_consent.dart';
+import 'chat_campus.dart';
+import 'chat_memory.dart';
 import 'chat_message.dart';
 import 'history.dart';
 import 'settings.dart';
@@ -24,6 +26,7 @@ class _Turn {
   _Turn(this.prompt, this.model);
   final String prompt, model;
   final answer = StringBuffer();
+  final cards = <AiToolCard>[];
   String? error;
   bool stopped = false;
 }
@@ -35,6 +38,8 @@ class _AiChatPageState extends State<AiChatPage> {
   final _scope = ValueNotifier(0);
   StreamSubscription<String>? _subscription;
   _Turn? _active;
+  CampusGrant? _campus;
+  AiRecall? _recall;
   AiModelProfile? _profile;
   String? _profileError;
   bool _loading = true;
@@ -80,6 +85,8 @@ class _AiChatPageState extends State<AiChatPage> {
     _title = null;
     _restored = const [];
     _turns.clear();
+    _campus = null;
+    _recall = null;
     _input.text = draft;
     _follow = true;
   }
@@ -118,6 +125,10 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<T?> _open<T>(Widget page) async {
     FocusScope.of(context).unfocus();
     _stop();
+    setState(() {
+      _campus = null;
+      _recall = null;
+    });
     if (_temporary) setState(() => _reset(temporary: true));
     return Navigator.of(context).push<T>(
       MaterialPageRoute(
@@ -209,6 +220,32 @@ class _AiChatPageState extends State<AiChatPage> {
       _recipient = null;
     }
     final turn = _Turn(prompt, profile.model);
+    final tools = AiTurnTools(
+      campusQuery: _campus != null,
+      campus: _campus?.campus,
+      recall: _recall,
+      onCard: (card) {
+        if (mounted && _active == turn) setState(() => turn.cards.add(card));
+      },
+      decide: _temporary
+          ? null
+          : (request) async {
+              if (!mounted || _active != turn || route?.isCurrent != true) {
+                return -1;
+              }
+              final result = await decideMemory(
+                context,
+                _scope,
+                service,
+                request,
+              );
+              return mounted && _active == turn && route?.isCurrent == true
+                  ? result
+                  : -1;
+            },
+    );
+    _campus = null;
+    _recall = null;
     _input.clear();
     setState(() {
       _active = turn;
@@ -231,6 +268,7 @@ class _AiChatPageState extends State<AiChatPage> {
             expectedProfile: profile,
             conversationId: _conversationId,
             authorize: authorize,
+            tools: tools,
           )
           .listen(
             (chunk) => setState(() => turn.answer.write(chunk)),
@@ -473,6 +511,7 @@ class _AiChatPageState extends State<AiChatPage> {
                   ),
               for (final turn in _turns) ...[
                 AiChatPrompt(turn.prompt),
+                for (final card in turn.cards) AiResultCard(card),
                 AiChatMessage(
                   model: turn.model,
                   answer: turn.answer.toString(),
@@ -503,6 +542,39 @@ class _AiChatPageState extends State<AiChatPage> {
     },
   );
 
+  List<Widget> _toolButtons(AiModelProfile profile) => [
+    IconButton(
+      tooltip: '校园查询',
+      icon: const Icon(Icons.school_outlined),
+      onPressed: _active != null
+          ? null
+          : () async {
+              final grant = await allowCampus(context, _scope, profile);
+              if (mounted && grant != null && _profile == profile) {
+                setState(() => _campus = grant);
+              }
+            },
+    ),
+    if (!_temporary)
+      IconButton(
+        tooltip: '本轮参考记忆',
+        icon: const Icon(Icons.bookmark_outline),
+        onPressed: _active != null
+            ? null
+            : () async {
+                final item = await chooseRecall(
+                  context,
+                  _scope,
+                  widget.service.memories,
+                  profile,
+                );
+                if (mounted && item != null && _profile == profile) {
+                  setState(() => _recall = item);
+                }
+              },
+      ),
+  ];
+
   Widget _composer(AiModelProfile profile) {
     final theme = Theme.of(context);
     final generating = _active != null;
@@ -517,9 +589,26 @@ class _AiChatPageState extends State<AiChatPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (_campus != null || _recall != null)
+            Wrap(
+              spacing: 8,
+              children: [
+                if (_campus case final grant?)
+                  InputChip(
+                    label: Text(grant.campus?.label ?? '本轮校园查询'),
+                    onDeleted: () => setState(() => _campus = null),
+                  ),
+                if (_recall case final item?)
+                  InputChip(
+                    label: Text(item.topic, overflow: TextOverflow.ellipsis),
+                    onDeleted: () => setState(() => _recall = null),
+                  ),
+              ],
+            ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              ..._toolButtons(profile),
               Expanded(
                 child: CallbackShortcuts(
                   bindings: {

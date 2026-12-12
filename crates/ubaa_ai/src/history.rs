@@ -213,6 +213,22 @@ impl History {
         Ok((revision, messages))
     }
 
+    // 工具交互可能等待用户选择。每次继续前只核对授权版本，不重读会话正文。
+    pub(super) fn check_turn(&self, id: &str, service: &str, revision: i64) -> Result<(), AiError> {
+        let db = self.db()?;
+        let current = if revision == 0 {
+            db.drafts
+                .get(id)
+                .is_some_and(|draft| draft.service == service)
+        } else {
+            db.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM conversations WHERE id=?1 AND service=?2 AND revision=?3)",
+                params![id, service, revision], |row| row.get(0),
+            )?
+        };
+        current.then_some(()).ok_or(AiError::History)
+    }
+
     pub(super) fn append(
         &self,
         id: &str,
