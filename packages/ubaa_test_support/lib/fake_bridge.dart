@@ -487,9 +487,6 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     return FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
   }
 
-  final List<PortalIdentity> fetchedPortalIdentities = <PortalIdentity>[];
-  PortalIdentity? remotePortalIdentity;
-  NetworkUsage? remoteNetworkUsage;
   List<SpocCourse>? remoteSpocCourses;
   String? importedScheduleTermOverride;
 
@@ -699,26 +696,6 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() async =>
       cachedCampusAccount;
-
-  @override
-  Future<PortalIdentity> fetchPortalIdentity() async {
-    final identity =
-        remotePortalIdentity ??
-        cachedCampusAccount.identity ??
-        PortalIdentity(
-          identity: '本科生',
-          department: '计算机学院',
-          fetchedAt: DateTime.now(),
-        );
-    fetchedPortalIdentities.add(identity);
-    return identity;
-  }
-
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() async =>
-      remoteNetworkUsage ??
-      cachedCampusAccount.network ??
-      NetworkUsage(products: const [], fetchedAt: DateTime.now());
 
   @override
   Future<FinanceSnapshot?> readCachedFinance() async => cachedFinance;

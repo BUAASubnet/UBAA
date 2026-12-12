@@ -502,24 +502,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       bridgeReadCachedCampusAccount(_client);
 
   @override
-  Future<PortalIdentity> fetchPortalIdentity() async {
-    try {
-      return mapBridgePortalIdentity((await _client.portalProfile()).data);
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() async {
-    try {
-      return mapBridgeNetworkUsage((await _client.networkUsage()).data);
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
   Future<FinanceSnapshot?> readCachedFinance() =>
       bridgeReadCachedFinance(_client);
 

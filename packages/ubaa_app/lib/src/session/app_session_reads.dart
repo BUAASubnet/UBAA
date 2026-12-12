@@ -54,16 +54,6 @@ mixin AppSessionReads {
     (client) => client.readCachedCampusAccount(),
   );
 
-  Future<PortalIdentity> fetchPortalIdentity() => runService(
-    DiagnosticOperation.portalIdentity,
-    (client) => client.fetchPortalIdentity(),
-  );
-
-  Future<NetworkUsage> fetchNetworkUsage() => runService(
-    DiagnosticOperation.networkUsage,
-    (client) => client.fetchNetworkUsage(),
-  );
-
   Future<FinanceSnapshot?> readCachedFinance() => runService(
     DiagnosticOperation.financeCache,
     (client) => client.readCachedFinance(),

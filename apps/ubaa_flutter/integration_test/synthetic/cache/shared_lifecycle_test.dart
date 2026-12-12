@@ -183,13 +183,6 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
       _delegate.readCachedCampusAccount();
 
   @override
-  Future<PortalIdentity> fetchPortalIdentity() =>
-      _delegate.fetchPortalIdentity();
-
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() => _delegate.fetchNetworkUsage();
-
-  @override
   Future<FinanceSnapshot?> readCachedFinance() => _delegate.readCachedFinance();
 
   @override
