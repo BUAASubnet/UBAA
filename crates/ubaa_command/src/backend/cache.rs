@@ -1,4 +1,4 @@
-//! 命令复用 App 的 typed 缓存刷新；不允许宿主写任意缓存正文。
+//! 将 Core 的缓存刷新结果投影为命令数据，保留实际执行路线。
 use ubaa_core::facade as core;
 pub(super) fn project<T, D>(
     value: Result<core::OfflineRefresh<D>, core::OfflineReadError>,

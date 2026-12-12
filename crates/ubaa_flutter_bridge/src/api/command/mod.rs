@@ -1,6 +1,4 @@
 //! 命令只借用当前 Core 与本机句柄，解析和输出始终由公共命令库负责。
-pub(crate) mod backend;
-mod cache;
 pub mod output;
 use super::client::{BridgeClient, BridgeError};
 use super::shared_account::LogoutRestore;
@@ -693,12 +691,12 @@ impl BridgeClient {
         command: &BridgeCommand,
         prepared: &command::PreparedCommand,
     ) -> Result<command::ResultHandle, BridgeError> {
-        let cache = self.local_cache()?;
-        let mut backend = backend::CommandBackend {
-            client: self,
-            cache,
-            command: Some(command),
-        };
+        let mut backend = command::CommandBackend::new(
+            client,
+            self.local_cache()?,
+            &command.control,
+            &command.transfer,
+        );
         Ok(command::runtime::execute_school_command(
             prepared,
             &mut backend,

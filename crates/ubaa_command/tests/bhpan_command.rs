@@ -36,11 +36,14 @@ use std::{
     io::Cursor,
     sync::{Arc, Mutex},
 };
-use ubaa_command::{CommandControl, execute_attempt, prepare_input};
+use ubaa_command::{
+    CommandBackend, CommandControl, execute_attempt, prepare_input, runtime::execute_school_command,
+};
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
     RouteConfig, RouteSessionSnapshot,
 };
+use ubaa_core::facade::{BhpanTransferPhase, bhpan::BhpanTransfer};
 use ubaa_core::facade::{ErrorCode, ErrorKind, NetworkState, UbaaClient, UbaaError};
 struct NeverProbe;
 impl GatewayProbe for NeverProbe {
@@ -52,6 +55,8 @@ impl GatewayProbe for NeverProbe {
 struct Transport {
     calls: Arc<Mutex<Vec<HttpRequest>>>,
     rewrite_during_lookup: Arc<Mutex<Option<std::path::PathBuf>>>,
+    transfer: Arc<Mutex<Option<BhpanTransfer>>>,
+    cancel_download: bool,
     duplicate: bool,
     lost: bool,
 }
@@ -103,6 +108,9 @@ impl HttpTransport for Transport {
                     .all(|value| value != "Bearer synthetic")
         );
         self.calls.lock().unwrap().push(request.clone());
+        if self.cancel_download {
+            self.transfer.lock().unwrap().as_ref().unwrap().cancel();
+        }
         observer.check()?;
         destination.write_all(b"hello").unwrap();
         observer.advance(5);
@@ -181,15 +189,11 @@ impl Transport {
 }
 struct Fixture {
     root: std::path::PathBuf,
-    backend: common::FakeRoutedBackend,
+    client: UbaaClient,
     transport: Transport,
     _temp: ubaa_test_support::TestTempDir,
 }
 impl Fixture {
-    fn client(&mut self) -> &mut UbaaClient {
-        self.backend.bhpan_client.as_mut().unwrap()
-    }
-
     fn new(transport: Transport, route: &str) -> Self {
         let temp = ubaa_test_support::test_temp_dir("ubaa_command_bhpan").unwrap();
         let root = temp.path().to_path_buf();
@@ -216,21 +220,25 @@ impl Fixture {
         Self {
             _temp: temp,
             root,
-            backend: common::FakeRoutedBackend {
-                bhpan_client: Some(client),
-                ..Default::default()
-            },
+            client,
             transport,
         }
     }
-    async fn run(&mut self, arguments: &[&str]) -> (i32, Value) {
+    fn backend<'a>(&'a self, control: &'a CommandControl) -> CommandBackend<'a> {
+        CommandBackend::new(&self.client, None, control, &self.transport.transfer)
+    }
+    async fn run(&self, arguments: &[&str]) -> (i32, Value) {
         let mut argv = vec!["ubaa-cli", "--json", "bhpan"];
         argv.extend(arguments);
         let control = CommandControl::default();
         let prepared = prepare_input(parse(argv).unwrap(), &mut Cursor::new([]), &control).unwrap();
-        let result = execute_attempt(&prepared, &mut self.backend, &control)
-            .await
-            .into_result();
+        let result = execute_school_command(
+            &prepared,
+            &mut self.backend(&control),
+            &self.client,
+            &control,
+        )
+        .await;
         let (mut out, mut err) = (vec![], vec![]);
         let code = result.render(&control, &mut out, &mut err);
         let value: Value = serde_json::from_slice(&out).unwrap();
@@ -249,7 +257,7 @@ impl Fixture {
 }
 #[tokio::test]
 async fn 云盘列表与写入只使用本次读取目标并保持公共信封() {
-    let mut fixture = Fixture::new(Transport::default(), "direct");
+    let fixture = Fixture::new(Transport::default(), "direct");
     let (code, value) = fixture.run(&["list"]).await;
     assert_eq!(code, 0);
     assert_eq!(value["meta"]["feature"], "bhpan");
@@ -279,7 +287,7 @@ async fn 云盘列表与写入只使用本次读取目标并保持公共信封()
 }
 #[tokio::test]
 async fn 云盘同名歧义与未支持路线在写入或恢复业务网络前拒绝() {
-    let mut duplicate = Fixture::new(
+    let duplicate = Fixture::new(
         Transport {
             duplicate: true,
             ..Transport::default()
@@ -303,7 +311,7 @@ async fn 云盘同名歧义与未支持路线在写入或恢复业务网络前�
             .any(|r| r.url.ends_with("/file/delete"))
     );
     duplicate.finish();
-    let mut unsupported = Fixture::new(Transport::default(), "webvpn");
+    let unsupported = Fixture::new(Transport::default(), "webvpn");
     assert_ne!(unsupported.run(&["list"]).await.0, 0);
     assert_ne!(
         unsupported
@@ -317,7 +325,7 @@ async fn 云盘同名歧义与未支持路线在写入或恢复业务网络前�
 }
 #[tokio::test]
 async fn 云盘发送后响应丢失只执行一次且下载准备不泄露签名值() {
-    let mut fixture = Fixture::new(
+    let fixture = Fixture::new(
         Transport {
             lost: true,
             ..Transport::default()
@@ -350,7 +358,7 @@ async fn 云盘发送后响应丢失只执行一次且下载准备不泄露签�
 }
 #[tokio::test]
 async fn 秒传文件自输入准备后变化时不发起业务网络() {
-    let mut fixture = Fixture::new(Transport::default(), "direct");
+    let fixture = Fixture::new(Transport::default(), "direct");
     let file = fixture.root.join("input.txt");
     std::fs::write(&file, b"first").unwrap();
     let control = CommandControl::default();
@@ -371,7 +379,7 @@ async fn 秒传文件自输入准备后变化时不发起业务网络() {
     )
     .unwrap();
     std::fs::write(&file, b"changed file").unwrap();
-    let result = execute_attempt(&prepared, &mut fixture.backend, &control)
+    let result = execute_attempt(&prepared, &mut fixture.backend(&control), &control)
         .await
         .into_result();
     assert_eq!(result.render(&control, &mut vec![], &mut vec![]), 2);
@@ -474,7 +482,7 @@ fn 无效分享链接在全部公共入口的准备阶段拒绝且不回显原�
 #[tokio::test]
 async fn 目标查询期间改写文件阻止普通共享和秒传上传() {
     for (command, shared) in [("upload", false), ("upload", true), ("upload-fast", false)] {
-        let mut fixture = Fixture::new(Transport::default(), "direct");
+        let fixture = Fixture::new(Transport::default(), "direct");
         let source = fixture.root.join("source");
         std::fs::write(&source, b"before").unwrap();
         *fixture.transport.rewrite_during_lookup.lock().unwrap() = Some(source.clone());
@@ -508,11 +516,18 @@ async fn 目标查询期间改写文件阻止普通共享和秒传上传() {
 
 #[tokio::test]
 async fn 公开聚合执行入口同样拒绝未确认云盘写入() {
-    let mut fixture = Fixture::new(Transport::default(), "direct");
+    let fixture = Fixture::new(Transport::default(), "direct");
     let cli = ubaa_command::parse(["ubaa-cli", "--json", "bhpan", "delete", "/notes.txt"])
         .unwrap()
         .into_cli();
-    let code = common::run_command(cli, &mut fixture.backend, &mut vec![], &mut vec![]).await;
+    let control = CommandControl::default();
+    let code = common::run_command(
+        cli,
+        &mut fixture.backend(&control),
+        &mut vec![],
+        &mut vec![],
+    )
+    .await;
     assert_eq!(code, 2);
     assert_eq!(fixture.transport.calls.lock().unwrap().len(), 0);
     fixture.finish();
@@ -520,7 +535,7 @@ async fn 公开聚合执行入口同样拒绝未确认云盘写入() {
 
 #[tokio::test]
 async fn 公共上传下载命令交付实际文件且不输出对象授权() {
-    let mut fixture = Fixture::new(Transport::default(), "direct");
+    let fixture = Fixture::new(Transport::default(), "direct");
     let source = fixture.root.join("input.txt");
     std::fs::write(&source, b"hello").unwrap();
     let (code, value) = fixture
@@ -534,6 +549,8 @@ async fn 公共上传下载命令交付实际文件且不输出对象授权() {
         .await;
     assert_eq!(code, 0);
     assert!(!value.to_string().contains("private"));
+    let upload = fixture.transport.transfer.lock().unwrap().take().unwrap();
+    assert_eq!(upload.progress().phase, BhpanTransferPhase::Completed);
     let output = fixture.root.join("downloaded.txt");
     let (code, value) = fixture
         .run(&[
@@ -546,23 +563,51 @@ async fn 公共上传下载命令交付实际文件且不输出对象授权() {
     assert_eq!(code, 0);
     assert_eq!(std::fs::read(output).unwrap(), b"hello");
     assert_eq!(value["data"]["operation"], "downloaded");
+    let download = fixture.transport.transfer.lock().unwrap().take().unwrap();
+    assert_eq!(download.progress().phase, BhpanTransferPhase::Completed);
+    assert_eq!(download.progress().bytes, 5);
     assert!(!value.to_string().contains("signature"));
     fixture.finish();
 }
 
 #[tokio::test]
+async fn 宿主取消正在下载的传输后不交付文件() {
+    let fixture = Fixture::new(
+        Transport {
+            cancel_download: true,
+            ..Transport::default()
+        },
+        "direct",
+    );
+    let output = fixture.root.join("cancelled.txt");
+    let (code, value) = fixture
+        .run(&[
+            "download",
+            "/notes.txt",
+            "--output",
+            output.to_str().unwrap(),
+        ])
+        .await;
+    assert_ne!(code, 0);
+    assert_eq!(value["ok"], false);
+    assert!(!output.exists());
+    let transfer = fixture.transport.transfer.lock().unwrap().take().unwrap();
+    assert_eq!(transfer.progress().phase, BhpanTransferPhase::Cancelled);
+}
+
+#[tokio::test]
 async fn 命令等待材料锁跨过绝对期限后不发送云盘写入() {
     use std::time::{Duration, Instant};
-    let mut f = Fixture::new(Transport::default(), "direct");
+    let f = Fixture::new(Transport::default(), "direct");
     let parent = f
-        .client()
+        .client
         .bhpan_personal_root()
         .await
         .unwrap()
         .items
         .remove(0);
     let file = f
-        .client()
+        .client
         .bhpan_list(&parent.handle)
         .await
         .unwrap()
@@ -579,7 +624,7 @@ async fn 命令等待材料锁跨过绝对期限后不发送云盘写入() {
     ] {
         std::fs::write(materials.join(name), value).unwrap();
     }
-    f.client().bind_shared_account(Some(
+    f.client.bind_shared_account(Some(
         ubaa_core::facade::SharedAccountGuard::new(&materials, 1).unwrap(),
     ));
     let control = CommandControl::new(Instant::now(), Duration::from_secs(1));
@@ -602,7 +647,7 @@ async fn 命令等待材料锁跨过绝对期限后不发送云盘写入() {
     ready.recv().unwrap();
     // 锁释放前期限一定已到达，取消不能仅依赖异步定时器抢占本次轮询。
     let result =
-        Box::pin(control.run(f.client().bhpan_execute_write(
+        Box::pin(control.run(f.client.bhpan_execute_write(
             ubaa_core::facade::BhpanWriteIntent::Recycle { item: file.handle },
         )))
         .await;

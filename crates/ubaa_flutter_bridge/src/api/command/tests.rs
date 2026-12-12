@@ -373,11 +373,10 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         .await
         .unwrap();
     let cache = client.local_cache().unwrap();
-    let mut backend = backend::CommandBackend {
-        command: None,
-        client: &client,
-        cache,
-    };
+    let core = client.current_client().unwrap();
+    let control = command::CommandControl::default();
+    let transfer = Mutex::new(None);
+    let mut backend = command::CommandBackend::new(&core, cache, &control, &transfer);
     for complete in [false, true] {
         let results = [
             backend

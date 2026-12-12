@@ -100,7 +100,6 @@ pub(crate) enum YgdkSubmitFixtureResult {
 
 #[derive(Default)]
 pub(crate) struct FakeRoutedBackend {
-    pub(crate) bhpan_client: Option<UbaaClient>,
     pub(crate) fail_schedule: bool,
     pub(crate) schedule_calls: usize,
     pub(crate) schedule_errors: std::collections::VecDeque<RoutedError>,

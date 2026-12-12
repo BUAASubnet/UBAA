@@ -1,13 +1,12 @@
-#[allow(dead_code)]
-#[path = "cli_contract/common/mod.rs"]
-mod common;
-
 #[cfg(test)]
 mod tests {
-    use super::common::{FakeRoutedBackend, assert_cli_schema, route_resolution};
+    use crate::common::{FakeRoutedBackend, assert_cli_schema, route_resolution};
     use async_trait::async_trait;
     use std::sync::{Arc, Mutex};
-    use ubaa_command::{CommandControl, parse, prepare_input, runtime::execute_school_command};
+    use ubaa_command::{
+        CommandBackend, CommandControl, RoutedCliBackend, parse, prepare_input,
+        runtime::execute_school_command,
+    };
     use ubaa_core::facade::{
         ConnectionMode, ErrorCode, ErrorKind, NetworkState, RoutePolicy, RoutedError,
         SharedAccountGuard, UbaaError,
@@ -133,6 +132,28 @@ mod tests {
         transport.checks.lock().unwrap().clear();
         (temp, client, transport)
     }
+    #[tokio::test]
+    async fn 生产后端沿用执行路线账号和原客户端关闭状态() {
+        use ubaa_core::facade::with_command_route_owner;
+        let (_temp, client, _transport) = 客户端().await;
+        let control = CommandControl::default();
+        let transfer = Mutex::new(None);
+        let mut backend = CommandBackend::new(&client, None, &control, &transfer);
+        let profile = with_command_route_owner("fixture-a".into(), backend.get_user_info())
+            .await
+            .unwrap();
+        assert_eq!(profile.resolution.mode, ConnectionMode::Direct);
+        assert_eq!(profile.data.username.as_deref(), Some("fixture-a"));
+        let mismatch = with_command_route_owner("fixture-b".into(), backend.get_user_info())
+            .await
+            .unwrap_err();
+        assert_eq!(mismatch.error.code, ErrorCode::AuthenticationRequired);
+        client.close_control().close();
+        let closed = backend.get_user_info().await.unwrap_err();
+        assert!(closed.error.is_client_closed());
+        assert!(transfer.lock().unwrap().is_none());
+    }
+
     #[tokio::test]
     async fn 交互式换号必须撤销旧能力() {
         let (_temp, client, transport) = 客户端().await;

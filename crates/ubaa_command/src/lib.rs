@@ -7,7 +7,7 @@ pub use command::{
     BhpanShareOptions, bhpan_password,
 };
 mod backend;
-pub use backend::RoutedCliBackend;
+pub use backend::{CommandBackend, RoutedCliBackend};
 mod command;
 pub use command::{
     AgendaArgs, AgendaCommand, AgendaCompletion, AgendaCompletionOverride, AgendaOverlayCommand,
