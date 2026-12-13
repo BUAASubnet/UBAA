@@ -21,6 +21,7 @@ async fn 遗忘核对独立要求原话动作和主题且不发送候选() {
     assert_eq!(requests.len(), 1);
     let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
     assert!(!body.to_string().contains("只听器乐曲"));
+    assert!(!body.to_string().contains("fill out every field"));
     let schema = &body["tools"][0]["function"]["parameters"];
     let required = schema["required"].as_array().unwrap();
     for field in ["topic", "directive"] {
@@ -28,6 +29,9 @@ async fn 遗忘核对独立要求原话动作和主题且不发送候选() {
         assert_eq!(schema["properties"][field]["type"], "string");
     }
     assert!(schema["properties"].get("study_window").is_none());
+    assert!(schema["properties"].get("text").is_some());
+    assert_eq!(required.len(), 3);
+    assert!(required.contains(&json!("action")));
     assert!(db.memories.list_memories().unwrap().is_empty());
 }
 
@@ -512,4 +516,81 @@ async fn 引文中的删除动作或主题不授予选择和删除权限() {
         .await;
         assert_eq!(db.memories.list_memories().unwrap().len(), 1);
     }
+}
+
+#[tokio::test]
+async fn 原话与类别均吻合也不得改判或重复复核直到本人重新发起() {
+    let db = Local::new();
+    let target = db.add("选座", "本机偏好");
+    let keep = db.add("运动", "本机对照");
+    let user = "请把选座偏好忘掉。";
+    let args = json!({"action":"forget","scope":"seating","directive":"忘掉","topic":"选座"});
+    let check = |action| {
+        audit_fields(&json!({"action":action,"directive":"忘掉","topic":"选座偏好","seating":true}))
+    };
+    let client = SequencedHttpClient::new([check("none"), check("forget")]);
+    let review =
+        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let turn = || {
+        let mut tool = MemoryTool::for_turn(db.turn(user), unexpected)
+            .unwrap()
+            .unwrap();
+        tool.verify_with(&review);
+        tool
+    };
+    let tool = turn();
+    let receipt = invoke(&tool, args.clone()).await;
+    let repeated = invoke(&tool, args.clone()).await;
+    assert_eq!(client.requests().len(), 1);
+    assert!(receipt.contains("未执行删除") && receipt.contains("个人记忆"));
+    assert!(!receipt.contains("拒绝") && !repeated.contains("已忘掉"));
+    assert_eq!(db.memories.list_memories().unwrap().len(), 2);
+    assert!(invoke(&turn(), args).await.contains("已忘掉"));
+    let rows = db.memories.list_memories().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, keep);
+    for r in client.requests() {
+        let body: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(body["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(body["messages"][1]["content"], user);
+        for local in [&target, &keep, "本机偏好", "本机对照"] {
+            assert!(!body.to_string().contains(local) && !receipt.contains(local));
+        }
+    }
+}
+
+#[tokio::test]
+async fn 提议引用其他动作不能借复核通过而删除() {
+    for (user, directive) in [
+        ("查看运动习惯，忘掉阅读偏好。", "查看"),
+        ("删除运动习惯，忘掉阅读偏好。", "删除"),
+    ] {
+        let db = Local::new();
+        db.add("阅读", "纸质书");
+        let mut tool = MemoryTool::for_turn(db.turn(user), unexpected)
+            .unwrap()
+            .unwrap();
+        tool.verify_with(
+            &reviewer(&json!({"action":"forget","directive":"忘掉","topic":"阅读"})).0,
+        );
+        let args = json!({"action":"forget","directive":directive,"topic":"阅读"});
+        let receipt = invoke(&tool, args).await;
+        assert_eq!(db.memories.list_memories().unwrap().len(), 1, "{user}");
+        assert!(receipt.contains("未执行删除"));
+    }
+}
+
+#[tokio::test]
+async fn 没有对应主题时不误报未授权或已删除() {
+    let db = Local::new();
+    db.add("运动", "跑步");
+    let args = json!({"action":"forget","directive":"忘掉","topic":"阅读"});
+    let mut tool = MemoryTool::for_turn(db.turn("忘掉阅读偏好。"), unexpected)
+        .unwrap()
+        .unwrap();
+    tool.verify_with(&reviewer(&args).0);
+    let receipt = invoke(&tool, args).await;
+    assert!(receipt.contains("没有匹配") && receipt.contains("个人记忆"));
+    assert!(!receipt.contains("已忘掉"));
+    assert_eq!(db.memories.list_memories().unwrap().len(), 1);
 }
