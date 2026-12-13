@@ -672,6 +672,82 @@ async fn losing_the_event_receiver_stops_before_the_tool_writes() {
 }
 
 #[tokio::test]
+async fn 普通聊天绑定校园和办理工具后仍能带上上一轮通知续聊() {
+    use crate::{RecordTool, agenda_tools::Actions, study::StudyTool};
+    let root = Root::new();
+    let (history, memories, id) = storage(&root);
+    let notice = "群通知：2026-12-14 16:00 至 17:00 在甲楼301 复习。";
+    let follow_up = "把这条群通知转换成日程。";
+    let reply = "收到这条通知。";
+    let (mut ai, client) = model([
+        turn(&json!({"role":"assistant", "content":reply}), "stop"),
+        answer(),
+    ]);
+    ai.bind_account(root.context().guard);
+    let (_room, _, classroom) = fixture(Some(Campus::Shahe), 0, &[]);
+    let campus = CampusTool::new(root.context(), || false, |_| panic!("未发起查询"));
+    let ai = ai
+        .with_campus(campus.clone())
+        .with_study(StudyTool::new(campus, None, |_| panic!("未委托规划")))
+        .with_classrooms(classroom);
+    for user in [notice, follow_up] {
+        let mut record = RecordTool::new(root.context().guard, false, |_| async {
+            panic!("未请求本机资料")
+        });
+        record.bind_guide(|_| async { panic!("未委托本机操作") });
+        let result = ai
+            .with_record(record)
+            .with_actions(Actions::new(String::new(), false, true))
+            .with_memory(binding(&root, &memories, user, None), unexpected)
+            .stream_with_history(&history, "service", &id, user, |_| true)
+            .await;
+        assert_eq!(result, Ok(()), "已请求 {} 次", client.requests().len());
+    }
+    assert_eq!(client.requests().len(), 2);
+    let second = body(&client, 1);
+    let tools = names(&second);
+    for name in [
+        "propose_task",
+        "campus_guide",
+        "read_selected_record",
+        "personal_memory",
+        "campus_agenda",
+        "find_study_classrooms",
+    ] {
+        assert!(tools.contains(&name), "缺少 {name}");
+    }
+    let messages = second["messages"].to_string();
+    for text in [notice, reply, follow_up] {
+        assert!(messages.contains(text));
+    }
+    assert_eq!(history.messages(&id).unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn 临时续聊不能把工具余量用于正文或忽略超额工具说明() {
+    use crate::agenda_tools::Actions;
+    let root = Root::new();
+    let (mut ai, client) = model([answer()]);
+    ai.bind_account(root.context().guard);
+    let page = TemporaryConversation::default();
+    ai.stream_temporary(&page, "请保留完整的限制条件。", |_| true)
+        .await
+        .unwrap();
+    // 第一组仅正文就超限，第二组只扩大工具定义里的待补事项说明。
+    for (prompt, context) in [
+        ("资料".repeat(4096), String::new()),
+        ("继续".into(), "待补事项".repeat(4096)),
+    ] {
+        let result = ai
+            .with_actions(Actions::new(context, false, true))
+            .stream_temporary(&page, &prompt, |_| true)
+            .await;
+        assert_eq!(result, Err(AiError::History));
+    }
+    assert_eq!(client.requests().len(), 1);
+}
+
+#[tokio::test]
 async fn 同轮接续只隐藏首轮专用工具且独立核对与组合读取不变() {
     use crate::{RecordState, RecordTool, agenda_tools::Actions, study::StudyTool};
     let root = Root::new();

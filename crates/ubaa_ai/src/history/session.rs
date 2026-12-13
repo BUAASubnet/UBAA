@@ -14,8 +14,11 @@ mod sqlite;
 use sqlite::TurnStore;
 
 const LOG: &str = "visible";
-// 本机输入估算上限，不推断服务端的实际窗口。
+// 提问、系统提示和历史共用本机估算上限，组合任务的工具定义也计入其中。
 const INPUT_TOKENS: usize = 16_384;
+// 普通聊天同时启用校园、资料、指南、办理和记忆时，工具定义本身接近 16K。
+// 普通和临时聊天为工具单独预留空间，不推断服务端的实际窗口。
+const CHAT_TOOL_TOKENS: usize = 16_384;
 const HISTORY_TOKENS: usize = 8192;
 const RECENT_TOKENS: usize = 6144;
 
@@ -197,12 +200,13 @@ pub(crate) async fn chat_context(
         .tool_definitions(None)
         .await
         .map_err(|_| AiError::Configuration)?;
-    context(
-        pairs,
+    let text = cost(
         prompt,
         agent.run_spec().preamble.as_deref().unwrap_or_default(),
-        tools.iter().map(AsRef::as_ref),
-    )
+    );
+    let definitions = tool_cost(tools.iter().map(AsRef::as_ref))?;
+    // 工具超出的部分占用正文预算，未用完的额度不能扩大问答窗口。
+    fit(pairs, text + definitions.saturating_sub(CHAT_TOOL_TOKENS))
 }
 
 pub(super) fn context<'a>(
@@ -211,10 +215,18 @@ pub(super) fn context<'a>(
     preamble: &str,
     tools: impl IntoIterator<Item = &'a ToolDefinition>,
 ) -> Result<Vec<Message>, AiError> {
-    let mut reserved = cost(prompt, preamble);
+    fit(pairs, cost(prompt, preamble) + tool_cost(tools)?)
+}
+
+fn tool_cost<'a>(tools: impl IntoIterator<Item = &'a ToolDefinition>) -> Result<usize, AiError> {
+    let mut total = 0;
     for tool in tools {
-        reserved += tokens(&serde_json::to_string(tool).map_err(|_| AiError::Configuration)?) + 4;
+        total += tokens(&serde_json::to_string(tool).map_err(|_| AiError::Configuration)?) + 4;
     }
+    Ok(total)
+}
+
+fn fit(pairs: &[(String, String)], reserved: usize) -> Result<Vec<Message>, AiError> {
     let budget = INPUT_TOKENS
         .checked_sub(reserved)
         .ok_or(AiError::History)?
