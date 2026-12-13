@@ -268,7 +268,15 @@ extension AiBusinessPage on FeatureResult {
   }
 }
 
-enum AiFileOutcome { completed, cancelled, failed, unknown, skipped }
+enum AiFileOutcome {
+  completed,
+  handoff,
+  partial,
+  cancelled,
+  failed,
+  unknown,
+  skipped,
+}
 
 typedef AiFileResult = ({String summary, AiFileOutcome outcome});
 

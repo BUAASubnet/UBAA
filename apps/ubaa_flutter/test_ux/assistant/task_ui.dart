@@ -21,6 +21,7 @@ final class TaskChat {
   Future<void> run() => switch (scenario.name) {
     'boya-ui' || 'boya-decline-ui' => boyaInChat(),
     'branch-present-ui' || 'branch-empty-ui' => branch(),
+    'evaluation-ui' => evaluations(),
     'schedule-ui' => schedule(),
     'study-ui' => study(),
     'renew-ui' => renewInChat(),
@@ -29,6 +30,35 @@ final class TaskChat {
     'renew-reauth-ui' || 'calendar-reauth-ui' => loginInChat(),
     _ => throw StateError('没有对应的聊天场景'),
   };
+
+  Future<void> evaluations() async {
+    d.school.twoEvaluations = true;
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.wait(find.text('请确认提交 2 门评教'));
+        expect(d.school.evaluations, isEmpty);
+        expect(find.textContaining('评教提交后不可修改'), findsOneWidget);
+        await d.tap(find.text('确认办理'));
+      },
+    );
+    scenario.checkRelay(null);
+    expect(d.school.evaluations, ['FIX-2', 'FIX-1']);
+    final checked = await d.tester.runAsync(() async {
+      final client = await student(d.stack.server);
+      final list = await client.fetchCoreSlot(
+        CoreSlotId.evaluation,
+        forceRefresh: true,
+      ) as FeatureResult;
+      return list.details
+          .map((d) => d.presentation)
+          .whereType<EvaluationCoursePresentation>()
+          .where((item) => item.isEvaluated)
+          .length;
+    });
+    expect(checked, 2);
+  }
 
   Future<void> branch() async {
     final present = scenario.name == 'branch-present-ui';

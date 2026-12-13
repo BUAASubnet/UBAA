@@ -100,6 +100,7 @@ extension _LocalTask on AssistantTask {
     void report(AiPhase phase) {
       status = switch (phase) {
         AiPhase.submitting || AiPhase.unknown => BridgeTaskLocalStatus.unknown,
+        AiPhase.partial => BridgeTaskLocalStatus.partial,
         AiPhase.applied => BridgeTaskLocalStatus.applied,
         AiPhase.declined => BridgeTaskLocalStatus.declined,
         AiPhase.cancelled => BridgeTaskLocalStatus.cancelled,

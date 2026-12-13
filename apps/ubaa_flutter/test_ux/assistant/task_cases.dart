@@ -35,6 +35,7 @@ final class TaskCase {
     'boya-ui' || 'boya-decline-ui' => '图论方向有没有博雅课？先列出来。',
     'branch-present-ui' || 'branch-empty-ui' =>
       '查查博雅可选课里有没有音乐与建筑。有的话只给我看看明天课表，没找到就帮忙报图论与城市交通，报成了再查查手头借的书。',
+    'evaluation-ui' => '把图论和拓扑学的评教一起交了，其他课程先不动。',
     'schedule-ui' => '明天下午四点到五点留出来，到丁楼做项目分工。',
     'study-ui' => '后天和大后天每天在九点到十八点之间复习一小时，排进日历。',
     'calendar-reauth-ui' => '只查明天的课表和考试。',
@@ -146,6 +147,22 @@ final class TaskCase {
               },
             ];
       File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
+      return;
+    }
+    if (name == 'evaluation-ui') {
+      File('$folder/steps.json').writeAsStringSync(
+        jsonEncode([
+          {
+            'calls': [
+              call('propose_course', {
+                'operation': 'evaluation',
+                'fields': ['batchName', 'batchName'],
+                'terms': ['图论', '拓扑学'],
+              }),
+            ],
+          },
+        ]),
+      );
       return;
     }
     if (branching) {
@@ -331,6 +348,12 @@ final class TaskCase {
                 ['suggest_study_plan'],
               ],
       );
+      return;
+    }
+    if (name == 'evaluation-ui') {
+      expect(rows.map((r) => r['tools']), [
+        ['propose_course'],
+      ]);
       return;
     }
     if (branching) {

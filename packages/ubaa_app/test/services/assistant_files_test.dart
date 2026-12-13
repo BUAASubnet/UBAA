@@ -62,7 +62,9 @@ void main() {
     );
   });
   for (final (outcome, phase) in [
-    (AiFileOutcome.completed, AiPhase.handoff),
+    (AiFileOutcome.completed, AiPhase.applied),
+    (AiFileOutcome.partial, AiPhase.partial),
+    (AiFileOutcome.handoff, AiPhase.handoff),
     (AiFileOutcome.cancelled, AiPhase.cancelled),
     (AiFileOutcome.failed, AiPhase.failed),
     (AiFileOutcome.skipped, AiPhase.skipped),

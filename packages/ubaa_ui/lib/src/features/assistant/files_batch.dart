@@ -19,7 +19,6 @@ extension _FileBatches on _FilesState {
     List<(String, BhpanBatchStatus)> entries, {
     bool cancelled = false,
   }) {
-    _showBatch = true;
     final unknown = entries.any((e) => e.$2 == BhpanBatchStatus.unknown);
     final done = entries.where((e) => e.$2 == BhpanBatchStatus.done).length;
     final summary = '已完成 $done/${entries.length} 项。${unknown ? _unknown : ''}';
@@ -33,7 +32,9 @@ extension _FileBatches on _FilesState {
           ? AiFileOutcome.unknown
           : done == entries.length
           ? AiFileOutcome.completed
-          : cancelled && done == 0
+          : done > 0
+          ? AiFileOutcome.partial
+          : cancelled
           ? AiFileOutcome.cancelled
           : AiFileOutcome.failed,
     );

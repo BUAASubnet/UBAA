@@ -211,7 +211,8 @@ void main() {
     final cards = find.byTooltip('复制卡片摘要');
     expect(cards, findsNWidgets(2));
     for (final target in [cards.first, cards.last, find.byTooltip('复制回答')]) {
-      await tester.ensureVisible(target);
+      await Scrollable.ensureVisible(tester.element(target), alignment: .5);
+      await tester.pumpAndSettle();
       await tester.tap(target);
       await tester.pump();
     }

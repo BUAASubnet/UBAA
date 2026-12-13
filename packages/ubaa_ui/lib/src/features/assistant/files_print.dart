@@ -33,6 +33,8 @@ extension _PrintTasks on _FilesState {
       ].join('\n'),
       statuses.any((s) => s.outcome == AiFileOutcome.unknown)
           ? AiFileOutcome.unknown
+          : results.contains(null) && results.any((error) => error != null)
+          ? AiFileOutcome.partial
           : results.any((error) => error != null)
           ? AiFileOutcome.failed
           : AiFileOutcome.completed,

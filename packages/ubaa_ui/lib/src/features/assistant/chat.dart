@@ -331,7 +331,14 @@ class _AiChatPageState extends State<AiChatPage> {
       sport: widget.sport,
       files: access == null
           ? null
-          : fileHandoff(context, access, service, profile, _scope, active),
+          : fileHandoff(
+              (step) => setState(() => turn.fileStep = step),
+              access,
+              service,
+              profile,
+              _scope,
+              active,
+            ),
     );
   }
 

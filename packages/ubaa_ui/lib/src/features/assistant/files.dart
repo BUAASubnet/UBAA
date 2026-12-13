@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -59,40 +60,44 @@ typedef _Proposal = ({
   AiBusinessCriteria? criteria,
   Future<bool> Function() current,
   bool Function() active,
-  void Function(_Receipt) report,
+  Completer<_Receipt> result,
 });
 
 /// 等待本次本机操作结束，只向办理轮返回不含目标和文件名的结论。
 AiBusinessFiles fileHandoff(
-  BuildContext context,
+  ValueChanged<Widget?> show,
   AiFileAccess access,
   AiService service,
   AiModelProfile profile,
   ValueListenable<int> scope,
   bool Function() active,
 ) => (kind, current, {criteria}) async {
-  if (!active() || !access.isCurrent())
+  if (!active() || !access.isCurrent()) {
     return (summary: _changed.message, outcome: AiFileOutcome.skipped);
-  var receipt = _cancelled;
-  final page = AiFilesPage._proposed(
-    access: access,
-    service: service,
-    profile: profile,
-    scope: scope,
-    proposal: (
-      kind: kind,
-      criteria: criteria,
-      current: current,
-      active: active,
-      report: (value) => receipt = value,
+  }
+  final result = Completer<_Receipt>();
+  show(
+    AiFilesPage._proposed(
+      key: ObjectKey(result),
+      access: access,
+      service: service,
+      profile: profile,
+      scope: scope,
+      proposal: (
+        kind: kind,
+        criteria: criteria,
+        current: current,
+        active: active,
+        result: result,
+      ),
     ),
   );
-  await Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (_) => UiScopeBoundary(generation: scope, child: page),
-    ),
+  final receipt = await result.future;
+  if (active()) show(null);
+  return (
+    summary: criteria?.isBatch == true ? receipt.detail : receipt.summary,
+    outcome: receipt.outcome,
   );
-  return (summary: receipt.summary, outcome: receipt.outcome);
 };
 
 class AiFilesPage extends StatefulWidget {
@@ -109,6 +114,7 @@ class AiFilesPage extends StatefulWidget {
     required this.profile,
     required this.scope,
     required _Proposal proposal,
+    required super.key,
   }) : _proposal = proposal;
   final _Proposal? _proposal;
   final AiFileAccess access;
@@ -131,7 +137,9 @@ class _FilesState extends State<AiFilesPage> {
   ShellFileInputs get _files => _access.files;
   AssignmentDetailAccess get _assignments => _access.assignments;
   String? _operation, _receipt;
-  bool _dispatched = false, _manualTarget = false, _showBatch = false;
+  bool _dispatched = false, _manualTarget = false;
+  Widget? _approval;
+  Completer<bool>? _answer;
   AiBusinessCriteria? get _criteria => widget._proposal?.criteria;
   bool get _autonomous => _criteria != null && widget.profile.fullAccess;
   final _rechecks = <Future<void> Function()>[];
@@ -149,15 +157,15 @@ class _FilesState extends State<AiFilesPage> {
     super.initState();
     final proposal = widget._proposal;
     if (proposal == null) return;
+    widget.scope.addListener(_scopeChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _route?.isCurrent != true) return;
+      if (!_current() || _route?.isCurrent != true) return;
       final kind = proposal.kind;
       final task = _tasks[kind];
       if (task == null) {
-        proposal.report(
+        proposal.result.complete(
           _result('当前设备不支持${kind.label}，未执行。', null, AiFileOutcome.skipped),
         );
-        Navigator.pop(context);
         return;
       }
       _run(kind.label, task);
@@ -172,8 +180,18 @@ class _FilesState extends State<AiFilesPage> {
 
   @override
   void dispose() {
-    _transfer?.cancel();
+    widget.scope.removeListener(_scopeChanged);
+    _scopeChanged();
     super.dispose();
+  }
+
+  void _scopeChanged() {
+    _transfer?.cancel();
+    final waiting = _answer;
+    if (waiting != null && !waiting.isCompleted) waiting.complete(false);
+    final result = widget._proposal?.result;
+    if (result != null && !result.isCompleted)
+      result.complete(_dispatched ? _uncertainReceipt : _cancelled);
   }
 
   bool _current() =>
@@ -308,16 +326,50 @@ class _FilesState extends State<AiFilesPage> {
   Future<void> _confirm(String title, String message, String action) async {
     await _check();
     if (!mounted) throw _changed;
-    final accepted = await uiConfirmIrreversible(
-      context,
-      title: title,
-      message: message,
-      action: action,
-      danger: true,
-      generation: widget.scope,
-    );
+    final accepted = widget._proposal != null
+        ? await _approve(title, message, action)
+        : await uiConfirmIrreversible(
+            context,
+            title: title,
+            message: message,
+            action: action,
+            danger: true,
+            generation: widget.scope,
+          );
     if (!accepted) throw const _Cancelled();
     await _check();
+  }
+
+  Future<bool> _approve(String title, String message, String action) {
+    final reply = _answer = Completer<bool>();
+    void choose(bool answer) {
+      if (reply.isCompleted) return;
+      setState(() => _approval = null);
+      reply.complete(answer);
+    }
+
+    setState(
+      () => _approval = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Text(message),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton(onPressed: () => choose(true), child: Text(action)),
+              TextButton(
+                onPressed: () => choose(false),
+                child: const Text('取消'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    return reply.future;
   }
 
   final _sentHandles = <String>{};
@@ -334,7 +386,6 @@ class _FilesState extends State<AiFilesPage> {
         : _criteria?.isBatch != true || !_sentHandles.add(batchHandle))
       throw _changed;
     setState(() => _dispatched = true);
-    widget._proposal?.report(_uncertainReceipt);
     return send();
   }
 
@@ -381,10 +432,11 @@ class _FilesState extends State<AiFilesPage> {
           ? _uncertainReceipt
           : _result(_changed.message, null, AiFileOutcome.skipped);
     }
-    widget._proposal?.report(result);
-    setState(() => _receipt = result.detail);
-    if (_criteria != null && !_showBatch && _route?.isCurrent == true)
-      Navigator.pop(context);
+    if (widget._proposal case final request?) {
+      if (!request.result.isCompleted) request.result.complete(result);
+    } else {
+      setState(() => _receipt = result.detail);
+    }
   }
 
   Map<AiFileKind, _Task> get _tasks => {
@@ -408,64 +460,126 @@ class _FilesState extends State<AiFilesPage> {
     if (_files.bhpanService != null) ..._driveTasks(),
   };
 
+  Widget _menu() {
+    final tasks = _tasks;
+    final groups = <String, List<AiFileKind>>{};
+    for (final kind in tasks.keys) {
+      (groups[_category(kind)] ??= []).add(kind);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('${widget.profile.name} · 请选择要办理的操作。文件和选择只在本机使用。'),
+        if (widget.profile.fullAccess)
+          const Text('全部权限：对话中明确委托的低影响操作可直接办理。提交作业、永久删除和批量操作仍需确认。'),
+        for (final group in groups.entries)
+          ExpansionTile(
+            key: PageStorageKey(group.key),
+            title: Text(group.key),
+            initiallyExpanded: groups.length == 1,
+            children: [
+              for (final kind in group.value)
+                ListTile(
+                  title: Text(kind.label),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _run(kind.label, tasks[kind]!),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_dispatched || _receipt != null,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text(_operation ?? widget._proposal?.kind.label ?? '文件办理'),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: _operation == null && widget._proposal == null
-                ? SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          '${widget.profile.name} · ${widget.profile.fullAccess ? '全部权限：这里由你手动选择。对话中明确委托的低影响操作可直接办理。提交作业、永久删除和批量操作仍需确认。' : '逐条确认'}\n每次只办理一种操作。文件、选择和回执不发给模型，也不写入对话。',
-                        ),
-                        for (final task in _tasks.entries)
-                          ListTile(
-                            title: Text(task.key.label),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => _run(task.key.label, task.value),
-                          ),
-                      ],
-                    ),
-                  )
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_receipt case final receipt?) ...[
-                          Text(receipt),
-                          const SizedBox(height: 20),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('返回助手'),
-                          ),
-                        ] else ...[
-                          TickerMode(
-                            enabled: ModalRoute.isCurrentOf(context) == true,
-                            child: const LinearProgressIndicator(),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(_dispatched ? '正在办理，请等待回执…' : '正在读取或等待选择…'),
+  Widget build(BuildContext context) {
+    if (widget._proposal != null) {
+      return SingleChildScrollView(
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child:
+                _approval ??
+                Text(
+                  _dispatched
+                      ? '正在办理，请等待回执…'
+                      : '正在核对${widget._proposal!.kind.label}…',
+                ),
+          ),
+        ),
+      );
+    }
+    return PopScope(
+      canPop: !_dispatched || _receipt != null,
+      child: Scaffold(
+        appBar: AppBar(title: Text(_operation ?? '文件办理')),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: _operation == null
+                  ? SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: _menu(),
+                    )
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_receipt case final receipt?) ...[
+                            Text(receipt),
+                            const SizedBox(height: 20),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('返回助手'),
+                            ),
+                          ] else ...[
+                            TickerMode(
+                              enabled: ModalRoute.isCurrentOf(context) == true,
+                              child: const LinearProgressIndicator(),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(_dispatched ? '正在办理，请等待回执…' : '正在读取或等待选择…'),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
+
+String _category(AiFileKind kind) => switch (kind) {
+  AiFileKind.courseDownload || AiFileKind.classroomPptExport => '课程与课堂',
+  AiFileKind.spocSubmit ||
+  AiFileKind.spocAttachmentDownload ||
+  AiFileKind.spocSubmissionDownload => '作业',
+  AiFileKind.bhpanDownload ||
+  AiFileKind.bhpanPreview ||
+  AiFileKind.bhpanUpload ||
+  AiFileKind.bhpanCreateFolder ||
+  AiFileKind.bhpanRename ||
+  AiFileKind.bhpanMove ||
+  AiFileKind.bhpanCopy ||
+  AiFileKind.bhpanRecycle ||
+  AiFileKind.bhpanRestore ||
+  AiFileKind.bhpanDeleteForever ||
+  AiFileKind.bhpanCreateShare ||
+  AiFileKind.bhpanUpdateShare ||
+  AiFileKind.bhpanCancelShare ||
+  AiFileKind.bhpanSaveReceived ||
+  AiFileKind.bhpanCopyLink ||
+  AiFileKind.bhpanDownloadReceived => '云盘与分享',
+  AiFileKind.printUpload ||
+  AiFileKind.scanSave ||
+  AiFileKind.printPreview ||
+  AiFileKind.scanPreview ||
+  AiFileKind.printDelete ||
+  AiFileKind.scanDelete => '云打印与扫描',
+};
 
 Future<void> _release(Future<void> Function()? release) async {
   try {

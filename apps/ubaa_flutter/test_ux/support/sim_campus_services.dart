@@ -134,7 +134,12 @@ extension ActivitiesRoutes on CampusResources {
   ) {
     const base = '/pjxt/evaluationMethodSix';
     final q = uri.queryParameters;
-    final done = state.forStudent(who)['evaluated'] == true;
+    final courses = {
+      'FIX-1': school.title,
+      if (school.twoEvaluations) 'FIX-2': '图论',
+    };
+    String key(String code) => code == 'FIX-1' ? 'evaluated' : 'evaluated2';
+    bool done(String code) => state.forStudent(who)[key(code)] == true;
     SimHttpReply ok(Object value) =>
         SimHttpReply.json({'code': 200, 'result': value});
     switch ((req.method, uri.path)) {
@@ -156,22 +161,23 @@ extension ActivitiesRoutes on CampusResources {
         ]);
       case ('GET', '$base/getRequiredReviewsData') when q['wjid'] == 'form-1':
         return ok([
-          {
-            'kcdm': 'FIX-1',
-            'bpdm': 'teacher-1',
-            'kcmc': school.title,
-            'bpmc': '教师',
-            'ypjcs': done ? 1 : 0,
-            'xypjcs': 1,
-            'sxz': 'student-kind',
-            'pjrdm': who.tag,
-            'pjrmc': who.name,
-            'rwh': 'row-1',
-            'xn': '2025',
-            'xq': '1',
-            'xnxq': '2025-2026-1',
-            'yxsfktjst': '0',
-          },
+          for (final entry in courses.entries)
+            {
+              'kcdm': entry.key,
+              'bpdm': 'teacher-1',
+              'kcmc': entry.value,
+              'bpmc': '教师',
+              'ypjcs': done(entry.key) ? 1 : 0,
+              'xypjcs': 1,
+              'sxz': 'student-kind',
+              'pjrdm': who.tag,
+              'pjrmc': who.name,
+              'rwh': entry.key == 'FIX-1' ? 'row-1' : 'row-2',
+              'xn': '2025',
+              'xq': '1',
+              'xnxq': '2025-2026-1',
+              'yxsfktjst': '0',
+            },
         ]);
       case ('POST', '$base/reviseQuestionnairePattern'):
         if (jsonDecode(req.bodyText)['wjid'] != 'form-1') {
@@ -179,7 +185,7 @@ extension ActivitiesRoutes on CampusResources {
         }
         return SimHttpReply.json({'code': 200});
       case ('GET', '$base/getQuestionnaireTopic')
-          when q['kcdm'] == 'FIX-1' &&
+          when courses.containsKey(q['kcdm']) &&
               q['wjid'] == 'form-1' &&
               q['pjrdm'] == who.tag:
         return ok([
@@ -229,19 +235,22 @@ extension ActivitiesRoutes on CampusResources {
         ]);
       case ('POST', '$base/submitSaveEvaluation'):
         final row = (jsonDecode(req.bodyText)['pjjglist'] as List).singleOrNull;
-        if (row?['kcdm'] != 'FIX-1' ||
+        final code = row?['kcdm'];
+        if (code is! String ||
+            !courses.containsKey(code) ||
             row?['pjrdm'] != who.tag ||
             row?['wjid'] != 'form-1') {
           return SimHttpReply.unsupported(req);
         }
-        if (done ||
+        school.evaluations.add(code);
+        if (done(code) ||
             fault == SimFault.business ||
             fault == SimFault.ineligible) {
           return SimHttpReply.json({'code': 500});
         }
         return state.save(
           who,
-          {'evaluated': true},
+          {key(code): true},
           SimHttpReply.json({'code': 200}),
           fault,
         );

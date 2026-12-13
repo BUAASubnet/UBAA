@@ -494,8 +494,7 @@ void _businessCases() {
       await _tap(tester, mode == '取消' ? '取消' : '确认提交');
       expect(sent, mode == '取消' || mode == '撤销' ? 0 : 1);
       expect(released, 1);
-      if (mode == '正常') expect(find.textContaining('回执.pdf'), findsOneWidget);
-      await _tap(tester, '返回助手');
+
       expect(service.outcome, switch (mode) {
         '正常' => AiFileOutcome.completed,
         '撤销' => AiFileOutcome.skipped,
@@ -549,8 +548,7 @@ void _businessCases() {
     await _tap(tester, '立即恢复');
     expect(sent.single.kind, BhpanMutationKind.restore);
     expect(sent.single.target, 'trash');
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    expect(find.byType(AiFilesPage), findsNothing);
     expect(find.textContaining('已恢复'), findsOneWidget);
     expect(find.textContaining('旧文档'), findsNothing);
     expect(service.prompts, hasLength(1));
@@ -602,7 +600,7 @@ void _businessCases() {
     expect(find.textContaining('本机.pdf'), findsOneWidget);
     expect(find.text('上传'), findsOneWidget);
     await _tap(tester, '取消');
-    await _tap(tester, '返回助手');
+
     expect(released, 1);
     expect(service.prompts, ['请上传到云盘']);
     expect(find.textContaining('本机.pdf'), findsNothing);

@@ -448,7 +448,7 @@ void main() {
         hasLength(4),
         reason: '列出、逐门检查、未知后只读核对',
       );
-      expect(confirmations, 2);
+      expect(confirmations, 1);
       for (final word in ['已完成', '未确认', '未执行', '英语当前显示待评']) {
         expect(result, contains(word));
       }

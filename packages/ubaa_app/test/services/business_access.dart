@@ -245,7 +245,7 @@ void _businessAccess({required bool file, required bool ordinary}) {
         expect(stub.summaries, [
           if (executed && ordinary)
             file
-                ? BridgeAiBusinessStatus.handoff
+                ? BridgeAiBusinessStatus.applied
                 : BridgeAiBusinessStatus.applied,
         ]);
         expect(writes.sent, hasLength(!file && executed ? 1 : 0));

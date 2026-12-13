@@ -73,7 +73,8 @@ class AiToolProgress {
       AiPhase.saved => '保存成功',
       AiPhase.forgotten => '已删除',
       AiPhase.recalled => '已提供本轮所选记忆',
-      AiPhase.handoff => '本机操作已结束，结果见下方',
+      AiPhase.partial => '仅部分完成，请核对清单',
+      AiPhase.handoff => '已转交，请在原页面核对',
     };
     return '$title：$state';
   }

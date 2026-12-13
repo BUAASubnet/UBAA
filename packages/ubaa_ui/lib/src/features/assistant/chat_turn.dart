@@ -26,6 +26,7 @@ final class AiChatTurn {
   String? error;
   VoidCallback? destination;
   ChatTaskView? task;
+  Widget? fileStep;
 
   String get model => profile.model;
   StringBuffer get answer => business || receipt != null ? _local : explanation;
@@ -46,6 +47,7 @@ final class AiChatTurn {
     elapsed.stop();
     task?.pending = null;
     task?.login = null;
+    fileStep = null;
   }
 
   Iterable<Widget> resultCards({

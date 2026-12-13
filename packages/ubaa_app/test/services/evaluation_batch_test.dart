@@ -16,19 +16,20 @@ class _EvaluationWrites extends HandoffWrites {
   ) async {
     final target = targets.single;
     sent.add(target.kcdm);
-    final success = outcome == EvaluationCourseOutcome.success;
+    final actual = sent.length == 1 ? outcome : EvaluationCourseOutcome.success;
+    final success = actual == EvaluationCourseOutcome.success;
     return ActionResult(
       operation: WriteOperation.evaluationSubmitCourses,
       success: success,
       message: '',
       evaluationResult: EvaluationBatchResult(
         success: success,
-        outcomeUnknown: outcome == EvaluationCourseOutcome.outcomeUnknown,
+        outcomeUnknown: actual == EvaluationCourseOutcome.outcomeUnknown,
         items: [
           EvaluationCourseResult(
             target: target,
             courseName: target.kcdm,
-            outcome: outcome,
+            outcome: actual,
             message: '合成回执',
           ),
         ],
@@ -40,11 +41,11 @@ class _EvaluationWrites extends HandoffWrites {
 void main() {
   for (final (first, accept, phase, status) in [
     (EvaluationCourseOutcome.success, true, AiPhase.applied, '已完成'),
-    (EvaluationCourseOutcome.failure, true, AiPhase.failed, '失败'),
+    (EvaluationCourseOutcome.failure, true, AiPhase.partial, '失败'),
     (EvaluationCourseOutcome.success, false, AiPhase.declined, '已拒绝'),
     (EvaluationCourseOutcome.outcomeUnknown, true, AiPhase.unknown, '结果未确认'),
   ]) {
-    test('首门$status，第二门拒绝或停止时保留逐门回执与实际办理结果', () async {
+    test('清单确认一次，首门$status，按实际回执决定后续提交', () async {
       const names = ['高数', '英语'];
       final client = FakeBridgeSessionClient();
       client.remoteCoreData[CoreSlotId.evaluation] = businessPage([
@@ -90,7 +91,12 @@ void main() {
         ),
         AiBusinessInteraction(
           choose: (_) async => fail('目标已明确'),
-          confirm: (_, _) async => ++confirmations == 1 && accept,
+          confirm: (_, targets) async {
+            expect(targets, contains('高数'));
+            expect(targets, contains('英语'));
+            confirmations++;
+            return accept;
+          },
         ),
         prompt: '帮我评教高数和英语',
         fullAccess: false,
@@ -98,11 +104,15 @@ void main() {
         onPhase: phases.add,
       );
       final unknown = phase == AiPhase.unknown;
-      expect(writes.sent, [if (accept) '高数']);
-      expect(confirmations, unknown ? 1 : 2);
-      expect(result, contains('高数：$status'));
-      expect(result, contains(unknown ? '英语：未执行' : '英语：已拒绝'));
-      if (unknown) expect(result, contains('高数当前显示待评'));
+      expect(writes.sent, [if (accept) '高数', if (accept && !unknown) '英语']);
+      expect(confirmations, 1);
+      if (accept) {
+        expect(result, contains('高数：$status'));
+        expect(result, contains(unknown ? '英语：未执行' : '英语：已完成'));
+        if (unknown) expect(result, contains('高数当前显示待评'));
+      } else {
+        expect(result, contains('未提交任何评教'));
+      }
       expect(phases.last, phase);
     });
   }

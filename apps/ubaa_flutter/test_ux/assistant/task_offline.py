@@ -8,7 +8,6 @@ import sys
 import tempfile
 
 from run import HERE, LOCAL, ROOT, model_relay
-from task_file_mock import file_relay
 
 CASES = ('renew', 'renew-cancel', 'renew-revoke', 'renew-vpn',
          'book', 'book-no-id', 'book-pending', 'book-cancel', 'read',
@@ -16,7 +15,7 @@ CASES = ('renew', 'renew-cancel', 'renew-revoke', 'renew-vpn',
          'renew-reauth', 'renew-switch', 'read-stop', 'book-stop', 'file', 'renew-ui',
          'read-once-ui', 'read-always-ui', 'calendar-reauth-ui', 'renew-reauth-ui',
          'book-no-id-ui', 'book-ui', 'boya-ui', 'boya-decline-ui', 'schedule-ui', 'study-ui',
-         'branch-present-ui', 'branch-empty-ui')
+         'branch-present-ui', 'branch-empty-ui', 'evaluation-ui')
 NETWORK = ('(version 1)(allow default)(deny network-outbound (remote ip "*:*"))'
            '(allow network-outbound (remote ip "localhost:*"))')
 
@@ -40,7 +39,7 @@ def run_case(name, flutter, target, folder):
                '--dart-define=UBAA_UX_SIM=true', '--concurrency=1', '-r', 'expanded',
                'test_ux/assistant/task_file.dart' if name == 'file' else 'test_ux/assistant/task_offline.dart']
     env = {key: os.environ[key] for key in ('HOME', 'PATH', 'LANG', 'LC_ALL', 'PUB_CACHE', 'USER') if key in os.environ}
-    relay = file_relay(folder) if name == 'file' else model_relay(live=False, folder=folder)
+    relay = model_relay(live=False, folder=folder)
     with relay as local:
         env.update(CARGO_TARGET_DIR=str(target), UBAA_TASK_CASE=name, UBAA_TASK_DIR=str(folder),
                    UBAA_SCENARIO_PORT=local['baseUrl'].rsplit(':', 1)[1], UBAA_SCENARIO_TOKEN=local['apiKey'],

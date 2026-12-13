@@ -51,6 +51,7 @@ final class BusinessTurn {
         const {
           AiPhase.applied: BridgeAiBusinessStatus.applied,
           AiPhase.declined: BridgeAiBusinessStatus.declined,
+          AiPhase.partial: BridgeAiBusinessStatus.failed,
           AiPhase.failed: BridgeAiBusinessStatus.failed,
           AiPhase.unknown: BridgeAiBusinessStatus.unknown,
           AiPhase.submitting: BridgeAiBusinessStatus.unknown,

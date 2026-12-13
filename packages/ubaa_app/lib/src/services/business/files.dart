@@ -41,7 +41,9 @@ Future<String> handoffFile(BridgeAiBusiness operation, BusinessJob job) async {
   job.onPhase?.call(AiPhase.interaction);
   final result = await handoff(kind, job.current, criteria: job.criteria);
   job.outcome = switch (result.outcome) {
-    AiFileOutcome.completed => AiPhase.handoff,
+    AiFileOutcome.completed => AiPhase.applied,
+    AiFileOutcome.partial => AiPhase.partial,
+    AiFileOutcome.handoff => AiPhase.handoff,
     AiFileOutcome.cancelled => AiPhase.cancelled,
     AiFileOutcome.failed => AiPhase.failed,
     AiFileOutcome.unknown => AiPhase.unknown,

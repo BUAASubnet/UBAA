@@ -302,6 +302,7 @@ enum AiPhase {
   authorized,
   submitting,
   applied,
+  partial,
   unknown,
   saved,
   forgotten,

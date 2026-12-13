@@ -43,6 +43,11 @@ extension BusinessEvaluationBatch on BusinessJob {
         choices.map((c) => c.label).toSet().length != choices.length) {
       return '待评课程不完整、同名或没有符合条件的目标，未提交。';
     }
+    final titles = choices.map((c) => c.label).join('\n');
+    if (!await current()) return businessCancelled;
+    if (!await confirm('提交 ${choices.length} 门评教', titles)) {
+      return '已取消，未提交任何评教。';
+    }
     final status = <String>[];
     var applied = false;
     var failed = false;
@@ -52,10 +57,6 @@ extension BusinessEvaluationBatch on BusinessJob {
       if (stopped || !await current()) {
         stopped = true;
         status.add('未执行');
-        continue;
-      }
-      if (!fullAccess && !await confirm('提交评教', item.label)) {
-        status.add('已拒绝，未执行');
         continue;
       }
       final fresh = await _refreshCourse(item);
@@ -84,11 +85,10 @@ extension BusinessEvaluationBatch on BusinessJob {
     }
     if (!await current())
       return unknown == null ? businessCancelled : businessUnknown;
-    // 拒绝只针对当门课程，已获同意的提交单独汇总。
     if (unknown != null) {
       outcome = AiPhase.unknown;
     } else if (failed || stopped) {
-      outcome = AiPhase.failed;
+      outcome = applied ? AiPhase.partial : AiPhase.failed;
     } else if (applied) {
       outcome = AiPhase.applied;
     } else {

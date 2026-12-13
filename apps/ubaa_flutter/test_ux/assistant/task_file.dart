@@ -30,8 +30,35 @@ final class _Picker implements BhpanFilePicker {
 }
 
 void main() {
-  testWidgets('单笔办理经真实 FRB 交给本机选文件，确认后只提交一次', (tester) async {
+  testWidgets('聊天选择作业文件，提交回执触发后续只读查询，模型和历史均不含本机文件', (tester) async {
     final folder = Directory(Platform.environment['UBAA_TASK_DIR']!);
+    File('${folder.path}/steps.json').writeAsStringSync(
+      jsonEncode([
+        {
+          'calls': [
+            {
+              'name': 'propose_course_file',
+              'arguments': {
+                'operation': 'spoc_submit',
+                'fields': ['name'],
+                'terms': ['下周练习'],
+                'observe': true,
+              },
+            },
+          ],
+        },
+        {
+          'receipt': {'status': 'applied'},
+          'local_only': ['local-only.txt', 'LOCAL_FILE_CONTENT', folder.path],
+          'calls': [
+            {
+              'name': 'query_loans',
+              'arguments': {'show': true},
+            },
+          ],
+        },
+      ]),
+    );
     final picker = _Picker(folder);
     final d = ChatDriver(tester);
     await d.open(picker: picker);
@@ -39,8 +66,7 @@ void main() {
     final before = await d.agenda();
     expect(await tester.runAsync(d.assistant.conversations), isEmpty);
     await d.ask(
-      '帮我提交作业《下周练习》。',
-      standalone: true,
+      '帮我提交作业《下周练习》，确认交上去了再查借阅。',
       afterSend: () async {
         await pumpUntilReal(
           tester,
@@ -58,23 +84,20 @@ void main() {
         await d.tap(find.text('确认提交'));
         await pumpUntilReal(
           tester,
-          () =>
-              picker.releases == 1 &&
-              find.byType(SelectableText).evaluate().isNotEmpty,
-          reason: '单笔文件交接应释放所选文件并自动回到助手显示回执',
+          () => picker.releases == 1,
+          reason: '文件未释放',
         );
+        await pumpUntilReal(tester, () => d.has('仅本次') || d.has('当前借阅 · 完整'));
+        if (d.has('仅本次')) await d.tap(find.text('仅本次'));
       },
     );
     expect(picker.releases, 1);
     expect(school.assignmentSubmitCount, 1);
     expect(school.roomSubmitCount, 0);
     expect(school.renewAttempts, 0);
-    final receipt = tester
-        .widgetList<SelectableText>(find.byType(SelectableText))
-        .map((text) => text.data ?? '')
-        .singleWhere((text) => text.startsWith('本机办理结果：'));
-    expect(receipt.contains('已提交 SPOC 文件作业。'), isTrue);
-    expect(receipt.contains('local-only.txt'), isFalse);
+    expect(find.text('本机办理结果'), findsOneWidget);
+    expect(find.text('当前借阅 · 完整'), findsOneWidget);
+    expect(find.textContaining('local-only.txt'), findsNothing);
     final files = tester
         .widget<AssistantEntry>(
           find.byType(AssistantEntry, skipOffstage: false),
@@ -89,14 +112,26 @@ void main() {
         .whereType<File>()
         .single;
     expect(blob.readAsStringSync() == 'LOCAL_FILE_CONTENT', isTrue);
-    expect(await tester.runAsync(d.assistant.conversations), isEmpty);
+    final history = (await tester.runAsync(() async {
+      final chat = (await d.assistant.conversations()).single;
+      return (await d.assistant.messages(chat.id)).messages;
+    }))!;
+    expect(history.length, 2);
+    expect(
+      history.any(
+        (m) =>
+            m.text.contains('local-only.txt') ||
+            m.text.contains('LOCAL_FILE_CONTENT'),
+      ),
+      isFalse,
+    );
     expect(await d.agenda(), before);
     final calls = File('${folder.path}/counts')
         .readAsLinesSync()
         .map((s) => jsonDecode(s) as Map);
     expect(calls.map((row) => row['tools']), [
-      ['school_action'],
-      ['submit'],
+      ['propose_course_file'],
+      ['query_loans'],
     ]);
     expect(
       calls.every((row) => row['live'] == false && row['status'] == 200),

@@ -253,6 +253,7 @@ extension on _AiChatPageState {
           '已持续允许向 ${profile!.name} 发送校园查询摘要，可在模型服务中关闭',
           style: Theme.of(context).textTheme.bodySmall,
         ),
+      if (_active?.fileStep case final step?) Flexible(flex: 2, child: step),
       if (profile != null)
         _composer(profile)
       else if (_profileError case final message?)

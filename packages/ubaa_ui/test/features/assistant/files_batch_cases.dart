@@ -188,7 +188,7 @@ void _batchTests() {
     expect(files, ['附件乙']);
     expect(read, [null, '甲', '乙', '乙']);
     expect(find.textContaining('尚未执行'), findsWidgets);
-    await _tap(tester, '返回助手');
+
     expect(service.outcome, AiFileOutcome.cancelled);
   });
   for (final reason in ['按标题', '缺页', '缺项', '排除作业']) {
@@ -244,7 +244,7 @@ void _batchTests() {
       if (byTitle || reason == '排除作业') {
         await _tap(tester, '下载');
         expect(seen, ['附件乙', if (byTitle) '附件甲']);
-        await _tap(tester, '返回助手');
+
         expect(service.outcome, AiFileOutcome.completed);
       } else {
         expect(service.outcome, AiFileOutcome.skipped);

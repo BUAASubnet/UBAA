@@ -245,6 +245,25 @@ void main() {
   }
   _platformCases();
   _businessCases();
+  testWidgets('文件菜单只列设备可用的分组，可直接展开目标操作', (tester) async {
+    await _open(
+      tester,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(
+          bhpanService: _Drive(),
+          cloudPrintService: CloudPrintAccess(service: _Scanner()),
+        ),
+      ),
+    );
+    expect(find.text('云打印与扫描'), findsOneWidget);
+    expect(find.text('课程与课堂'), findsNothing);
+    expect(find.text('作业'), findsNothing);
+    expect(find.text('删除扫描件'), findsNothing);
+    await _tap(tester, '云打印与扫描');
+    expect(find.text('删除扫描件'), findsOneWidget);
+    expect(find.text('云盘与分享'), findsOneWidget);
+  });
   testWidgets('只下载用户选中的可下载课件，回执来自宿主，保留草稿', (tester) async {
     final saved = <String>[];
     await _open(
