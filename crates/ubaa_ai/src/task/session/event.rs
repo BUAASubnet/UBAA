@@ -1,0 +1,167 @@
+use crate::task::{
+    CalendarKind, Proposal, ReadQuery, ReadReply, ReadRequest, SchoolKind, TaskError,
+    VerifiedReceipt,
+    host::Delivery,
+    policy::{Access, Reply, Step, Stop},
+};
+
+/// 只表示本轮实际接入的资料类别。忙闲同时依赖校历、个人事项和已有预约。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    Calendar,
+    Agenda,
+    Loans,
+    Venues,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskAccess {
+    pub account: String,
+    pub generation: u64,
+    pub service: String,
+    /// `binding` 覆盖账号与服务配置版本。自动位只取新版授权与已验证档案的交集。
+    pub access: Access,
+    pub categories: Vec<Category>,
+}
+
+impl TaskAccess {
+    pub(super) fn same_profile(&self, current: &Self) -> bool {
+        self.account == current.account
+            && self.service == current.service
+            && Access {
+                binding: current.access.binding,
+                ..self.access
+            } == current.access
+            && self
+                .categories
+                .iter()
+                .all(|c| current.categories.contains(c))
+            && current
+                .categories
+                .iter()
+                .all(|c| self.categories.contains(c))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ticket {
+    pub task: u64,
+    pub serial: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Running,
+    User,
+    Authentication,
+    Host,
+    Executing,
+    Checking,
+    Finished,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WriteRecord {
+    pub action: Proposal,
+    pub status: WriteStatus,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WriteStatus {
+    NotExecuted,
+    NotSent,
+    PossiblySent,
+    Rejected,
+    Unknown,
+    Verified(VerifiedReceipt),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Event {
+    Continue,
+    Delivery(Delivery),
+    Need { ticket: Ticket, request: Request },
+    Finished(Stop),
+    Error(TaskError),
+    Ignored,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Permission(Category),
+    Reads(Vec<ReadRequest>),
+    Action(Step),
+    Authenticate,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Response {
+    Permission(bool),
+    Reads(Vec<ReadReply>),
+    Action(Reply),
+    Authenticate,
+    Authenticated(bool),
+    Interrupted,
+    /// 原路线续借核对明确未生效。
+    Unchanged,
+}
+
+fn categories(query: &ReadQuery) -> &'static [Category] {
+    match query {
+        ReadQuery::Calendar {
+            kind: CalendarKind::Free | CalendarKind::Busy,
+            ..
+        } => &[Category::Calendar, Category::Agenda, Category::Venues],
+        ReadQuery::Calendar { .. } => &[Category::Calendar],
+        ReadQuery::Loans => &[Category::Loans],
+        ReadQuery::Venues { .. } => &[Category::Venues],
+    }
+}
+
+impl Request {
+    pub(super) fn categories(&self) -> Vec<Category> {
+        let (reads, action): (&[_], _) = match self {
+            Self::Reads(batch) => (batch, None),
+            Self::Action(
+                Step::Review { action, reads, .. } | Step::Check { action, reads, .. },
+            ) => (reads, Some(action)),
+            Self::Action(Step::Confirm { action, .. } | Step::Submit { action, .. }) => {
+                (&[], Some(action))
+            }
+            Self::Permission(_)
+            | Self::Authenticate
+            | Self::Action(
+                Step::Select { .. } | Step::Ignored | Step::Verified(_) | Step::Stop(_),
+            ) => return vec![],
+        };
+        let target = action.map(|a| match a {
+            Proposal::School {
+                action: SchoolKind::Renew,
+                ..
+            } => Category::Loans,
+            Proposal::School {
+                action: SchoolKind::Reserve,
+                ..
+            } => Category::Venues,
+            Proposal::Agenda { .. } => Category::Agenda,
+        });
+        reads
+            .iter()
+            .flat_map(|r| categories(&r.query))
+            .copied()
+            .chain(target)
+            .collect()
+    }
+
+    pub(super) fn phase(&self) -> Phase {
+        match self {
+            Self::Permission(_) | Self::Action(Step::Select { .. } | Step::Confirm { .. }) => {
+                Phase::User
+            }
+            Self::Authenticate => Phase::Authentication,
+            Self::Action(Step::Submit { .. }) => Phase::Executing,
+            Self::Action(Step::Check { .. }) => Phase::Checking,
+            Self::Reads(_) | Self::Action(_) => Phase::Host,
+        }
+    }
+}

@@ -1,0 +1,304 @@
+//! 一轮对话只持有一个任务。暂停时交还控制权，恢复只消费当前票据。
+mod event;
+mod recovery;
+mod route;
+#[cfg(test)]
+mod tests;
+mod write;
+
+pub use event::{
+    Category, Event, Phase, Request, Response, TaskAccess, Ticket, WriteRecord, WriteStatus,
+};
+pub use route::{Entry, Route, choose};
+
+use super::{
+    Declaration, Limits, SchoolKind, TaskError, TaskUsage,
+    host::{Dispatch, TaskHost},
+    policy::{Reply, Step, Stop},
+};
+use crate::{AiError, Assistant, HistoryCard, HistoryTurn};
+use chrono::NaiveDateTime;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_TASK: AtomicU64 = AtomicU64::new(1);
+
+enum State {
+    Running,
+    Waiting(Request),
+    Delivered,
+    Finished,
+}
+
+/// 由单轮句柄独占。每次 `Need` 后结束当前调用，不持锁等待宿主。
+pub struct TaskSession {
+    host: TaskHost,
+    frozen: TaskAccess,
+    limits: Limits,
+    prior: TaskUsage,
+    ticket: Ticket,
+    state: State,
+    suspended: Option<Request>,
+    once: Vec<Category>,
+    required: Vec<Category>,
+    ceiling: Declaration,
+    writes: Vec<WriteRecord>,
+    check_only: bool,
+}
+
+impl TaskSession {
+    /// # Errors
+    /// 未授权、账号失效、历史接收方不匹配或内容不适合发送。
+    pub fn new(
+        assistant: &Assistant,
+        question: &str,
+        now: NaiveDateTime,
+        access: TaskAccess,
+        limits: Limits,
+        history: Option<HistoryTurn>,
+    ) -> Result<Self, TaskError> {
+        if !access.access.enabled
+            || access.account.trim().is_empty()
+            || access.service.trim().is_empty()
+            || history
+                .as_ref()
+                .is_some_and(|turn| !turn.matches(&access.account, &access.service))
+        {
+            return Err(AiError::Cancelled.into());
+        }
+        let host =
+            TaskHost::with_history(assistant, question, now, access.access, limits, history)?;
+        Ok(Self {
+            host,
+            frozen: access,
+            limits,
+            prior: TaskUsage::default(),
+            ticket: Ticket {
+                task: NEXT_TASK.fetch_add(1, Ordering::Relaxed),
+                serial: 0,
+            },
+            state: State::Running,
+            suspended: None,
+            once: vec![],
+            required: vec![],
+            ceiling: Declaration {
+                school: Some(SchoolKind::Renew),
+                allow_choice: true,
+                ..Declaration::default()
+            },
+            writes: vec![],
+            check_only: false,
+        })
+    }
+
+    #[must_use]
+    pub fn phase(&self) -> Phase {
+        match &self.state {
+            State::Running | State::Delivered => Phase::Running,
+            State::Waiting(request) => request.phase(),
+            State::Finished => Phase::Finished,
+        }
+    }
+
+    #[must_use]
+    pub fn writes(&self) -> &[WriteRecord] {
+        &self.writes
+    }
+
+    /// 只让宿主复核本轮已用的持久类别。仅本次许可不写回档案。
+    #[must_use]
+    pub fn required_categories(&self) -> Vec<Category> {
+        self.required.clone()
+    }
+
+    /// 开启自动模式的任务也可能实际经过内联确认。
+    #[must_use]
+    pub fn automatic_submit(&self) -> bool {
+        self.frozen.access.automatic
+            && self.ceiling.school == Some(SchoolKind::Renew)
+            && self.phase() == Phase::Executing
+    }
+
+    #[must_use]
+    pub fn history(&self) -> Option<&HistoryTurn> {
+        self.host.model.history.as_ref()
+    }
+
+    pub fn taint(&mut self) {
+        self.host.taint();
+    }
+
+    /// 只允许在交付实际结果后收尾一次。记账失败不恢复执行许可。
+    /// # Errors
+    /// 任务未结束、会话失效或历史无法保存。
+    pub fn finish_history(&mut self, answer: &str, cards: Vec<HistoryCard>) -> Result<(), AiError> {
+        if !matches!(self.state, State::Finished) {
+            return Err(AiError::History);
+        }
+        if let Some(history) = self.host.model.history.take() {
+            history.finish(&self.host.question, answer, self.usage().requests, cards)?;
+        }
+        Ok(())
+    }
+
+    fn authorized(&self, current: &TaskAccess) -> bool {
+        self.frozen.generation == current.generation
+            && self.frozen.access.binding == current.access.binding
+            && self.frozen.same_profile(current)
+            && self.host.model.check_account().is_ok()
+    }
+
+    /// 让宿主在启动并行只读前排除过期交接；真正的回复仍须消费原票。
+    #[must_use]
+    pub fn accepts(&self, ticket: Ticket, current: &TaskAccess) -> bool {
+        self.ticket == ticket && matches!(self.state, State::Waiting(_)) && self.authorized(current)
+    }
+
+    /// 只有启动、只读进度与换代后重查需要继续驱动 Rig。
+    pub async fn next(&mut self, current: &TaskAccess) -> Event {
+        if matches!(self.state, State::Waiting(_) | State::Finished) {
+            return Event::Ignored;
+        }
+        if !self.authorized(current) {
+            return self.stop(Stop::Denied);
+        }
+        if matches!(self.state, State::Delivered) {
+            return self.stop(Stop::Finished);
+        }
+        // 换代重查会创建新的 Rig 运行，但不能借第二次首轮声明放宽原上限。
+        let dispatch = self
+            .host
+            .advance(self.frozen.access, |declaration| {
+                let declared = declaration.unwrap_or_default();
+                self.ceiling.school = self
+                    .ceiling
+                    .school
+                    .filter(|kind| Some(*kind) == declared.school);
+                self.ceiling.allow_choice &=
+                    declared.school == Some(SchoolKind::Reserve) && declared.allow_choice;
+                Some(self.ceiling)
+            })
+            .await;
+        self.dispatch(dispatch)
+    }
+
+    fn dispatch(&mut self, dispatch: Result<Dispatch, TaskError>) -> Event {
+        match dispatch {
+            Ok(Dispatch::Read(batch)) => self.issue(Request::Reads(batch)),
+            Ok(Dispatch::ReadProgress) => Event::Delivery(self.host.delivery().clone()),
+            Ok(Dispatch::ReadOnly(delivery)) => {
+                self.state = State::Delivered;
+                Event::Delivery(delivery)
+            }
+            Ok(Dispatch::Action(step)) => self.action(step),
+            Ok(Dispatch::RejectedAnswer(_)) => self.stop(Stop::Incomplete),
+            Err(error) => self.error(error),
+        }
+    }
+
+    fn issue(&mut self, mut request: Request) -> Event {
+        for category in request.categories() {
+            if self.once.contains(&category) || self.required.contains(&category) {
+                continue;
+            }
+            if !self.frozen.categories.contains(&category) {
+                self.suspended = Some(request);
+                request = Request::Permission(category);
+                break;
+            }
+            self.required.push(category);
+        }
+        self.ticket.serial += 1;
+        self.state = State::Waiting(request.clone());
+        Event::Need {
+            ticket: self.ticket,
+            request,
+        }
+    }
+
+    /// 旧票、错型和重复投递不会消费当前交接。提交后失联用 `Interrupted`。
+    #[must_use]
+    pub fn resume(&mut self, ticket: Ticket, response: Response, current: &TaskAccess) -> Event {
+        if self.ticket != ticket || !matches!(self.state, State::Waiting(_)) {
+            return Event::Ignored;
+        }
+        if !self.authorized(current) {
+            return self.stop(Stop::Denied);
+        }
+        let State::Waiting(request) = std::mem::replace(&mut self.state, State::Running) else {
+            return Event::Ignored;
+        };
+        match (request, response) {
+            (Request::Permission(category), Response::Permission(true)) => {
+                self.once.push(category);
+                self.restore()
+            }
+            (Request::Permission(_), Response::Permission(false)) => self.stop(Stop::Denied),
+            (Request::Authenticate, Response::Authenticated(true)) => self.restore(),
+            (Request::Authenticate, Response::Authenticated(false)) => self.stop(Stop::Cancelled),
+            (
+                request @ (Request::Reads(_)
+                | Request::Action(Step::Review { .. } | Step::Check { .. })),
+                Response::Authenticate,
+            ) => {
+                self.suspended = Some(request);
+                self.issue(Request::Authenticate)
+            }
+            (Request::Reads(_), Response::Reads(batch)) => {
+                let dispatch = self.host.resume_reads(batch, self.frozen.access);
+                self.dispatch(dispatch)
+            }
+            (Request::Action(step), response) => self.reply(step, response),
+            (_, Response::Interrupted | Response::Action(Reply::Cancel)) => {
+                self.stop(Stop::Cancelled)
+            }
+            (request, _) => self.ignore(request),
+        }
+    }
+
+    fn restore(&mut self) -> Event {
+        match self.suspended.take() {
+            Some(request) => self.issue(request),
+            None => self.error(TaskError::InvalidReply),
+        }
+    }
+
+    fn ignore(&mut self, request: Request) -> Event {
+        self.state = State::Waiting(request);
+        Event::Ignored
+    }
+
+    #[must_use]
+    pub fn cancel(&mut self) -> Event {
+        if matches!(self.state, State::Finished) {
+            Event::Ignored
+        } else {
+            self.stop(Stop::Cancelled)
+        }
+    }
+
+    fn error(&mut self, error: TaskError) -> Event {
+        self.end();
+        Event::Error(error)
+    }
+
+    fn stop(&mut self, reason: Stop) -> Event {
+        if matches!(reason, Stop::Cancelled | Stop::Denied) {
+            self.host.model.history = None;
+        }
+        self.end();
+        Event::Finished(reason)
+    }
+
+    fn end(&mut self) {
+        self.state = State::Finished;
+        self.suspended = None;
+        self.once.clear();
+        self.required.clear();
+        self.host.cancel();
+        if let Some(last) = self.writes.last_mut()
+            && last.status == WriteStatus::PossiblySent
+        {
+            last.status = WriteStatus::Unknown;
+        }
+    }
+}

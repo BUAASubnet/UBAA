@@ -1,8 +1,9 @@
-//! 校园助手的单次任务。宿主只接收查询和提议，模型看不到业务身份和提交参数。
+//! 校园助手的单次任务。宿主通过 `session::TaskSession` 步进，业务身份和提交参数留在本机。
 pub mod calendar;
 pub mod host;
 mod model;
 pub mod policy;
+pub mod session;
 #[cfg(test)]
 mod tests;
 mod tools;

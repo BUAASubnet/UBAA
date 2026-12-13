@@ -10,7 +10,7 @@ use super::{
     VerifiedReceipt,
     tools::{self, Action},
 };
-use crate::{AiError, Assistant, privacy, provider::ProviderIssue};
+use crate::{AiError, Assistant, HistoryTurn, privacy, provider::ProviderIssue};
 use chrono::NaiveDateTime;
 use facts::Facts;
 use rig_agent::run::{
@@ -29,6 +29,7 @@ use ubaa_core::facade::SharedAccountGuard;
 pub struct ModelTask {
     model: DynModel<Completion>,
     account: Option<SharedAccountGuard>,
+    pub(super) history: Option<HistoryTurn>,
     run: AgentRun,
     preamble: String,
     automatic: bool,
@@ -67,20 +68,45 @@ impl ModelTask {
         automatic: bool,
         limits: Limits,
     ) -> Result<Self, TaskError> {
+        Self::with_history(assistant, question, now, automatic, limits, None)
+            .map(|(model, _)| model)
+    }
+
+    pub(super) fn with_history(
+        assistant: &Assistant,
+        question: &str,
+        now: NaiveDateTime,
+        automatic: bool,
+        limits: Limits,
+        history: Option<HistoryTurn>,
+    ) -> Result<(Self, bool), TaskError> {
         assistant.check_account()?;
         privacy::check(question)?;
-        Ok(Self {
-            model: assistant.chat_model(),
-            account: assistant.account.clone(),
-            run: AgentRun::new(question).max_turns(limits.requests),
-            preamble: tools::preamble(now, automatic),
-            automatic,
-            declaration: None,
-            limits,
-            usage: TaskUsage::default(),
-            facts: Facts::default(),
-            state: State::Ready,
-        })
+        let preamble = tools::preamble(now, automatic);
+        let mut run = AgentRun::new(question).max_turns(limits.requests);
+        let tainted = if let Some(turn) = &history {
+            let context = turn.context(question, &preamble, &tools::definitions(automatic)?)?;
+            run = run.with_history(context.messages);
+            context.tainted
+        } else {
+            crate::history::pasted_body(question)
+        };
+        Ok((
+            Self {
+                model: assistant.chat_model(),
+                account: assistant.account.clone(),
+                run,
+                history,
+                preamble,
+                automatic,
+                declaration: None,
+                limits,
+                usage: TaskUsage::default(),
+                facts: Facts::default(),
+                state: State::Ready,
+            },
+            tainted,
+        ))
     }
 
     #[must_use]
@@ -97,9 +123,12 @@ impl ModelTask {
         self.state = State::Finished;
     }
 
-    fn check_account(&self) -> Result<(), TaskError> {
+    pub(super) fn check_account(&self) -> Result<(), TaskError> {
         if let Some(account) = &self.account {
             account.check().map_err(|_| AiError::Cancelled)?;
+        }
+        if let Some(turn) = &self.history {
+            turn.check()?;
         }
         Ok(())
     }

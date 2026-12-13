@@ -1,10 +1,10 @@
 //! 单任务步进器。模型只能交付查询和提议，宿主只能执行策略签发的当前步骤。
 use super::{
-    Answer, Decision, Limits, ModelTask, ReadQuery, ReadReply, ReadRequest, TaskError, TaskUsage,
-    VerifiedReceipt,
+    Answer, Decision, Declaration, Limits, ModelTask, ReadQuery, ReadReply, ReadRequest, TaskError,
+    TaskUsage, VerifiedReceipt,
     policy::{Access, Policy, ReadSummary, Reply, Step, Stop},
 };
-use crate::Assistant;
+use crate::{Assistant, HistoryTurn};
 use chrono::NaiveDateTime;
 
 /// 同批初读可以并发。只读终点不包含模型自述的结果。
@@ -33,12 +33,12 @@ pub struct ReadCard {
 
 /// 固定本轮直接输入、校园时间和权限，模型首轮声明只参与一次策略构造。
 pub struct TaskHost {
-    model: ModelTask,
-    question: String,
-    now: NaiveDateTime,
+    pub(super) model: ModelTask,
+    pub(super) question: String,
+    pub(super) now: NaiveDateTime,
     initial: Access,
     policy: Option<Policy>,
-    tainted: bool,
+    pub(super) tainted: bool,
     pending: Vec<ReadRequest>,
     delivery: Delivery,
 }
@@ -53,13 +53,26 @@ impl TaskHost {
         access: Access,
         limits: Limits,
     ) -> Result<Self, TaskError> {
+        Self::with_history(assistant, question, now, access, limits, None)
+    }
+
+    pub(super) fn with_history(
+        assistant: &Assistant,
+        question: &str,
+        now: NaiveDateTime,
+        access: Access,
+        limits: Limits,
+        history: Option<HistoryTurn>,
+    ) -> Result<Self, TaskError> {
+        let (model, tainted) =
+            ModelTask::with_history(assistant, question, now, access.automatic, limits, history)?;
         Ok(Self {
-            model: ModelTask::new(assistant, question, now, access.automatic, limits)?,
+            model,
             question: question.to_owned(),
             now,
             initial: access,
             policy: None,
-            tainted: false,
+            tainted,
             pending: vec![],
             delivery: Delivery::default(),
         })
@@ -67,6 +80,9 @@ impl TaskHost {
 
     pub fn taint(&mut self) {
         self.tainted = true;
+        if let Some(turn) = &mut self.model.history {
+            turn.taint();
+        }
         if let Some(policy) = &mut self.policy {
             policy.taint();
         }
@@ -112,6 +128,14 @@ impl TaskHost {
     /// # Errors
     /// 模型失败、请求超限，或上次交接还没有结束。
     pub async fn next(&mut self, access: Access) -> Result<Dispatch, TaskError> {
+        self.advance(access, std::convert::identity).await
+    }
+
+    pub(super) async fn advance(
+        &mut self,
+        access: Access,
+        ceiling: impl FnOnce(Option<Declaration>) -> Option<Declaration>,
+    ) -> Result<Dispatch, TaskError> {
         if !self.authorized(access) {
             return Ok(Dispatch::Action(Step::Stop(Stop::Denied)));
         }
@@ -121,7 +145,7 @@ impl TaskHost {
                 &self.question,
                 self.now,
                 self.initial,
-                self.model.declaration(),
+                ceiling(self.model.declaration()),
             );
             if self.tainted {
                 policy.taint();
@@ -205,6 +229,13 @@ impl TaskHost {
             return Ok(Dispatch::ReadOnly(self.delivery.clone()));
         }
         Ok(Dispatch::ReadProgress)
+    }
+
+    /// 换代只允许核对原提交。核对沿用原策略快照，后继许可不交付。
+    pub(super) fn verify_original(&mut self, id: u32, reply: Reply) -> Step {
+        let step = self.reply(id, reply, self.initial);
+        self.cancel();
+        step
     }
 
     /// 选择、确认、复查、提交和查单的回复均绑定本任务当前步骤号。
