@@ -8,6 +8,7 @@ import 'bhpan/projection.dart';
 import 'bridge_adapter.dart';
 import 'bridge_exceptions.dart';
 import 'features/bhpan_cloud_print.dart';
+import 'features/campus_ihome_finance.dart' show bridgeSetIhomeReaction;
 import 'live_bridge_mappers.dart';
 import 'support/mapping.dart';
 
@@ -246,12 +247,15 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
+    required ConnectionMode expectedRoute,
   }) async {
     try {
-      await _writeClient.ihomeSetReaction(
-        id: id,
-        reaction: BridgeIhomeReaction.values[reaction.index],
-        enabled: enabled,
+      await bridgeSetIhomeReaction(
+        _writeClient,
+        id,
+        reaction,
+        enabled,
+        expectedRoute,
       );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);

@@ -54,14 +54,24 @@ extension on BusinessJob {
                 return businessChanged;
               if (!await current()) return businessCancelled;
               onPhase?.call(AiPhase.submitting);
-              final result = await service.setReaction(
-                item.id,
-                kind,
-                enabled,
-                check.route,
-              );
+              final IhomeResult<IhomeAppeal> result;
+              try {
+                result = await service.setReaction(
+                  item.id,
+                  kind,
+                  enabled,
+                  check.route,
+                );
+              } on UiError catch (error) {
+                // Core 在发送前拒绝路线变化，不能记成已发送但结果未知。
+                if (error.code != UbaaErrorCode.invalidInput) rethrow;
+                outcome = AiPhase.skipped;
+                return businessChanged;
+              }
               final applied =
-                  result.data.id == item.id && state(result.data) == enabled;
+                  result.route == check.route &&
+                  result.data.id == item.id &&
+                  state(result.data) == enabled;
               outcome = applied ? AiPhase.applied : AiPhase.unknown;
               return applied ? 'iHome 已$label。' : businessUnknown;
             },

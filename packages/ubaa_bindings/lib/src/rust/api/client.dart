@@ -468,6 +468,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required PlatformInt64 id,
     required BridgeIhomeReaction reaction,
     required bool enabled,
+    required BridgeConnectionMode expectedRoute,
   });
 
   Future<BridgeRoutedJudgeAssignmentDetail> judgeAssignment({

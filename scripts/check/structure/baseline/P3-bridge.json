@@ -1725,7 +1725,7 @@
         "Future<BridgeIhomeNoticeResult> ihomeNotice ({required PlatformInt64 id})",
         "Future<BridgeIhomeNoticesResult> ihomeNotices ()",
         "Future<BridgeIhomePageResult> ihomePage ({required BridgeIhomeQuery query})",
-        "Future<BridgeIhomeReactionResult> ihomeSetReaction ({required PlatformInt64 id, required BridgeIhomeReaction reaction, required bool enabled})",
+        "Future<BridgeIhomeReactionResult> ihomeSetReaction ({required PlatformInt64 id, required BridgeIhomeReaction reaction, required bool enabled, required BridgeConnectionMode expectedRoute})",
         "Future<BridgeInteractiveLoginCompletion> continueInteractiveLogin ({required BridgeInteractiveLogin login, required BridgeConnectionMode selectedRoute, required bool pinReadyRoute})",
         "Future<BridgeInteractiveLoginOutcome> loginQuietly ({required BridgeInteractiveLogin login, required String username, required String password})",
         "Future<BridgeInteractiveLoginOutcome> prepareInteractiveLogin ({required BridgeInteractiveLogin login})",
@@ -3910,5 +3910,5 @@
       ]
     }
   },
-  "version": 127
+  "version": 128
 }

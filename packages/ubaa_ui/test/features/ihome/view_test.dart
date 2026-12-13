@@ -55,6 +55,7 @@ class Service implements IhomeService {
   IhomeAppeal? detailValue;
   final writes = <(int, IhomeReaction, bool, ConnectionMode)>[];
   bool failWrite = false;
+  ConnectionMode? responseRoute;
   @override
   Future<IhomeResult<IhomePage>> page(IhomeQuery q) async {
     queries.add(q);
@@ -125,7 +126,7 @@ class Service implements IhomeService {
         followed: reaction == IhomeReaction.follow && enabled,
         supported: reaction == IhomeReaction.support && enabled,
       ),
-      route,
+      responseRoute ?? route,
     );
   }
 }
@@ -437,6 +438,27 @@ void main() {
     ]);
     expect(find.text('测试诉求'), findsOneWidget);
     expect(find.text('加载更多'), findsNothing);
+  });
+  testWidgets('跨路线回执不能改变关注状态，只读核对一次且不重发', (tester) async {
+    final service = Service()..responseRoute = ConnectionMode.direct;
+    await mount(tester, service);
+    await tester.tap(find.byTooltip('关注'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    expect(service.writes, [
+      (42, IhomeReaction.follow, true, ConnectionMode.webvpn),
+    ]);
+    expect(service.detailCalls, 1);
+    expect(find.byTooltip('取消关注'), findsNothing);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate((w) => w is IconButton && w.tooltip == '关注'),
+          )
+          .onPressed,
+      isNull,
+    );
   });
   testWidgets('关注结果未知只读核对一次，确认目标状态后显示取消关注', (tester) async {
     final service = Service()

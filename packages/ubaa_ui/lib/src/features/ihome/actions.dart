@@ -81,11 +81,22 @@ extension _IhomeActions on _IhomeViewState {
         _submitting.add(id);
       });
       final result = await service.setReaction(id, reaction, enabled, route);
+      if (result.route != route || result.data.id != id) {
+        throw const UiError(
+          code: UbaaErrorCode.outcomeUnknown,
+          title: '结果未确认',
+          message: '请刷新诉求详情后核对',
+        );
+      }
       if (mounted && epoch == _epoch) _update(() => _details[id] = result);
     } on Object catch (error) {
       if (!mounted || epoch != _epoch) return;
       final issue = _ihomeError(error, '结果未确认，请刷新详情后核对');
-      final unknown = error is! UiError || issue.action == UiErrorAction.verify;
+      final unknown =
+          error is! UiError ||
+          issue.action == UiErrorAction.verify ||
+          issue.code == UbaaErrorCode.networkError ||
+          issue.code == UbaaErrorCode.timeout;
       if (unknown && !widget.connecting) {
         try {
           final value = await service.detail(

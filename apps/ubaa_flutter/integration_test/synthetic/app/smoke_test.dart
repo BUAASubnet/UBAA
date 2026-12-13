@@ -347,7 +347,13 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
-  }) => _inner.ihomeSetReaction(id: id, reaction: reaction, enabled: enabled);
+    required ConnectionMode expectedRoute,
+  }) => _inner.ihomeSetReaction(
+    id: id,
+    reaction: reaction,
+    enabled: enabled,
+    expectedRoute: expectedRoute,
+  );
 
   @override
   Future<List<UiError?>> cloudPrintUpload({

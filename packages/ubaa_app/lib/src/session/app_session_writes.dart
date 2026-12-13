@@ -363,11 +363,16 @@ mixin AppSessionWrites {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
+    required ConnectionMode expectedRoute,
   }) async {
     await runService(
       DiagnosticOperation.ihomeReaction,
-      (client) =>
-          client.ihomeSetReaction(id: id, reaction: reaction, enabled: enabled),
+      (client) => client.ihomeSetReaction(
+        id: id,
+        reaction: reaction,
+        enabled: enabled,
+        expectedRoute: expectedRoute,
+      ),
     );
   }
 

@@ -11214,6 +11214,8 @@ fn wire__crate__api__client__BridgeClient_ihome_set_reaction_impl(
             let api_reaction =
                 <crate::api::ihome::BridgeIhomeReaction>::sse_decode(&mut deserializer);
             let api_enabled = <bool>::sse_decode(&mut deserializer);
+            let api_expected_route =
+                <crate::api::client::BridgeConnectionMode>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::client::BridgeError>(
@@ -11240,6 +11242,7 @@ fn wire__crate__api__client__BridgeClient_ihome_set_reaction_impl(
                             api_id,
                             api_reaction,
                             api_enabled,
+                            api_expected_route,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)

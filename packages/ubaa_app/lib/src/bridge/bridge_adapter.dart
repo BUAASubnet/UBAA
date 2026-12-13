@@ -359,6 +359,7 @@ abstract interface class BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
+    required ConnectionMode expectedRoute,
   });
 
   Future<List<UiError?>> cloudPrintUpload({

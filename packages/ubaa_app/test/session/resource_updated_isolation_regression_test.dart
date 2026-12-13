@@ -422,7 +422,13 @@ final class _PausedLocalClient implements BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
-  }) => inner.ihomeSetReaction(id: id, reaction: reaction, enabled: enabled);
+    required ConnectionMode expectedRoute,
+  }) => inner.ihomeSetReaction(
+    id: id,
+    reaction: reaction,
+    enabled: enabled,
+    expectedRoute: expectedRoute,
+  );
   @override
   Future<List<UiError?>> cloudPrintUpload({
     required List<PrintSource> files,

@@ -1117,6 +1117,7 @@ abstract class RustLibApi extends BaseApi {
     required PlatformInt64 id,
     required BridgeIhomeReaction reaction,
     required bool enabled,
+    required BridgeConnectionMode expectedRoute,
   });
 
   Future<BridgeRoutedJudgeAssignmentDetail>
@@ -9235,6 +9236,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required PlatformInt64 id,
     required BridgeIhomeReaction reaction,
     required bool enabled,
+    required BridgeConnectionMode expectedRoute,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -9247,6 +9249,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_i_64(id, serializer);
           sse_encode_bridge_ihome_reaction(reaction, serializer);
           sse_encode_bool(enabled, serializer);
+          sse_encode_bridge_connection_mode(expectedRoute, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -9259,7 +9262,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_bridge_error,
         ),
         constMeta: kCrateApiClientBridgeClientIhomeSetReactionConstMeta,
-        argValues: [that, id, reaction, enabled],
+        argValues: [that, id, reaction, enabled, expectedRoute],
         apiImpl: this,
       ),
     );
@@ -9268,7 +9271,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiClientBridgeClientIhomeSetReactionConstMeta =>
       const TaskConstMeta(
         debugName: "BridgeClient_ihome_set_reaction",
-        argNames: ["that", "id", "reaction", "enabled"],
+        argNames: ["that", "id", "reaction", "enabled", "expectedRoute"],
       );
 
   @override
@@ -47055,11 +47058,13 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
     required PlatformInt64 id,
     required BridgeIhomeReaction reaction,
     required bool enabled,
+    required BridgeConnectionMode expectedRoute,
   }) => RustLib.instance.api.crateApiClientBridgeClientIhomeSetReaction(
     that: this,
     id: id,
     reaction: reaction,
     enabled: enabled,
+    expectedRoute: expectedRoute,
   );
 
   Future<BridgeRoutedJudgeAssignmentDetail> judgeAssignment({

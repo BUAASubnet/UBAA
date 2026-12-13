@@ -590,6 +590,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
+    required ConnectionMode expectedRoute,
   }) async {}
 
   @override

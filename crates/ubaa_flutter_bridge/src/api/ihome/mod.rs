@@ -1,6 +1,8 @@
 //! iHome 的类型化绑定，白名单 DTO 与固定路线操作。
 #![allow(clippy::missing_errors_doc, clippy::needless_pass_by_value)]
-use super::client::{BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, map_route};
+use super::client::{
+    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
+};
 use ubaa_core::facade as domain;
 use ubaa_runtime::{RecoveryTarget, read};
 #[derive(Clone, Copy, Debug)]
@@ -371,11 +373,12 @@ impl BridgeClient {
         id: i64,
         reaction: BridgeIhomeReaction,
         enabled: bool,
+        expected_route: BridgeConnectionMode,
     ) -> Result<BridgeIhomeReactionResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
             let value = client
-                .ihome_set_reaction_auto(id, reaction.into(), enabled)
+                .ihome_set_reaction(id, reaction.into(), enabled, expected_route.into())
                 .await
                 .map_err(BridgeError::from_routed)?;
             Ok(BridgeIhomeReactionResult {
@@ -386,3 +389,6 @@ impl BridgeClient {
         .await
     }
 }
+
+#[cfg(test)]
+mod tests;

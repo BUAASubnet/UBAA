@@ -738,8 +738,13 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
-  }) =>
-      _delegate.ihomeSetReaction(id: id, reaction: reaction, enabled: enabled);
+    required ConnectionMode expectedRoute,
+  }) => _delegate.ihomeSetReaction(
+    id: id,
+    reaction: reaction,
+    enabled: enabled,
+    expectedRoute: expectedRoute,
+  );
 
   @override
   Future<List<UiError?>> cloudPrintUpload({
