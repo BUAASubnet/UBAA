@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
@@ -8,26 +11,101 @@ import 'config.dart';
 
 /// 独立 Keychain 服务，只处理模拟应用自己的材料。
 final class SimKeychain implements SecureMaterialTransport {
-  static const _keys = FlutterSecureStorage(
-    iOptions: IOSOptions(
-      accountName: simulationId,
-      accessibility: KeychainAccessibility.first_unlock_this_device,
-    ),
-    mOptions: MacOsOptions(
-      accountName: simulationId,
-      usesDataProtectionKeychain: false,
-      accessibility: null,
-    ),
-  );
+  SimKeychain._(String service, this._notice)
+    : _keys = FlutterSecureStorage(
+        iOptions: IOSOptions(
+          accountName: service,
+          accessibility: KeychainAccessibility.first_unlock_this_device,
+        ),
+        mOptions: MacOsOptions(
+          accountName: service,
+          usesDataProtectionKeychain: false,
+          accessibility: null,
+        ),
+      );
+
+  final FlutterSecureStorage _keys;
+  final ValueNotifier<String?>? _notice;
+  static const failure = '模拟校园无法访问钥匙串。请检查系统授权，按 Ctrl+C 退出后重试。';
+  static const missing = '无法确认此目录的模拟钥匙串。保留原目录；仅在确认放弃旧模拟数据后使用 --reset';
+
+  /// 文件只记录目录归属和随机服务后缀。旧版共享服务不属于任何单一目录。
+  static Future<SimKeychain> prepareMac(
+    Directory root,
+    Uri campus, {
+    required bool reset,
+    required ValueNotifier<String?> notice,
+  }) async {
+    await root.create(recursive: true);
+    final owner = await root.resolveSymbolicLinks();
+    final marker = File('${root.path}/.campus-keychain');
+    String? id;
+    if (await marker.exists()) {
+      try {
+        final data = jsonDecode(await marker.readAsString());
+        if (data case {'directory': String path, 'id': String suffix}) {
+          if (path == owner && RegExp(r'^[a-f0-9]{32}$').hasMatch(suffix)) {
+            id = suffix;
+          }
+        }
+      } on FormatException {
+        // 标识损坏时不能确定旧服务归属。
+      }
+    }
+    if (reset && id != null) {
+      await SimKeychain._('$simulationId.$id', notice)._clear();
+      id = null;
+    } else if (!reset && id == null && !await root.list().isEmpty) {
+      throw StateError(missing);
+    }
+    await prepareCampus(root, campus, reset: reset);
+    if (id == null) {
+      final random = Random.secure();
+      id = List.generate(
+        16,
+        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+      await marker.writeAsString(
+        jsonEncode({'directory': owner, 'id': id}),
+        flush: true,
+      );
+    }
+    return SimKeychain._('$simulationId.$id', notice);
+  }
+
+  // 只提示等待，不取消、重发或替用户接受系统授权。
+  Future<T> _perform<T>(Future<T> Function() operation) async {
+    final notice = _notice;
+    if (notice == null) return operation();
+    final timer = Timer(const Duration(seconds: 2), () {
+      notice.value = '正在等待 macOS 钥匙串。若出现系统提示，请核对模拟校园应用后自行决定是否允许。可按 Ctrl+C 退出。';
+    });
+    try {
+      final result = await operation();
+      if (!timer.isActive) notice.value = null;
+      return result;
+    } on Object {
+      notice.value = failure;
+      rethrow;
+    } finally {
+      timer.cancel();
+    }
+  }
+
   @override
-  Future<String?> read(String key) => _keys.read(key: key);
+  Future<String?> read(String key) => _perform(() => _keys.read(key: key));
   @override
   Future<void> write(String key, String value) =>
-      _keys.write(key: key, value: value);
+      _perform(() => _keys.write(key: key, value: value));
   @override
-  Future<void> delete(String key) => _keys.delete(key: key);
-  // Darwin 插件以 accountName 限定 kSecAttrService，整组删除只作用于模拟专用服务。
-  Future<void> reset() => _keys.deleteAll();
+  Future<void> delete(String key) => _perform(() => _keys.delete(key: key));
+  Future<void> _clear() => _perform(() => _keys.deleteAll());
+
+  static Future<SimKeychain> prepareIos({required bool reset}) async {
+    final keys = SimKeychain._(simulationId, null);
+    if (reset) await keys._clear();
+    return keys;
+  }
 }
 
 /// 模型列表和授权保存在独立 Keychain 中。密钥位只存收件方标识，

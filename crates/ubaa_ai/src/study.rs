@@ -1,5 +1,6 @@
 //! 本机生成多科复习计划。只有原会话经授权后才能签发日程操作。
 mod courses;
+mod limits;
 mod schedule;
 
 use crate::{
@@ -44,9 +45,11 @@ pub struct StudyRequest {
     /// 每次连续复习分钟数。
     #[schemars(range(min = 1, max = 1440))]
     pub minutes: u16,
-    /// 总次数。优先分散到不同日期，临近多个截止时间时可在同日安排不同科目。
+    /// 总次数。逐日一次时等于天数，否则优先分散，允许同日安排不同科目。
     #[schemars(range(min = 1, max = 31))]
     pub sessions: u8,
+    /// 仅本人明确要求范围内每天安排一次时为真。每日可用窗口和总次数不构成逐日要求。
+    pub daily_once: Option<bool>,
     /// 每天尽早或尽晚。
     pub preference: Preference,
     /// 仅在用户要求本次查询范围内的下一场考试前完成时启用。
@@ -68,6 +71,7 @@ pub struct StudyRequest {
 impl StudyRequest {
     fn query(&self) -> Result<CampusQuery, ToolExecutionError> {
         if !(1..=31).contains(&self.sessions)
+            || !self.valid_frequency()
             || self.subjects.iter().any(|name| name.trim().is_empty())
             || self.start_minute >= self.end_minute
             || self.minutes == 0

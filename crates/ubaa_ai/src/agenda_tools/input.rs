@@ -166,6 +166,14 @@ impl Proposal {
         Ok(())
     }
     pub(super) fn context(&self) -> Result<String, ToolError> {
+        if self.recent && self.missing == Some(Missing::Selection) {
+            // 范围补答不用再次发送原标题、地点或绝对时刻。原编辑参数留在当前会话。
+            return Ok(serde_json::json!({
+                "recent":true, "missing":self.missing, "operation":self.operation,
+                "origin":self.origin, "minutes":self.minutes,
+            })
+            .to_string());
+        }
         serde_json::to_string(self).map_err(|_| Clarify)
     }
     // 两次提取的引文边界可以不同。分别核实原话，再比较所有可执行字段。

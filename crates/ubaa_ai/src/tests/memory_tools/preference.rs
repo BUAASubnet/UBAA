@@ -144,7 +144,7 @@ async fn independently_extracted_window_applies_to_a_nonliteral_morning_expressi
     let mut tool = MemoryTool::for_turn(db.turn(user), unexpected)
         .unwrap()
         .unwrap();
-    tool.verify_with(&review(&json!({"action":"remember","directive":"记一下","topic":"上午十点","text":"我到上午十点才有精神","study_window":{"start_minute":600,"end_minute":1440}})));
+    tool.verify_with(&review(&json!({"action":"remember","directive":"记一下","topic":"上午十点","text":"我到上午十点才有精神","start_minute":600,"end_minute":1440})));
     invoke(&tool,json!({"action":"remember","kind":"preference","topic":"做题时间","text":"我到上午十点才有精神"})).await;
     assert_eq!(
         tool.planner().select(None).unwrap().window,
@@ -182,7 +182,7 @@ async fn a_rephrased_check_cannot_replace_the_users_literal_or_its_negation() {
     let mut tool = MemoryTool::for_turn(db.turn(user), unexpected)
         .unwrap()
         .unwrap();
-    tool.verify_with(&review(&json!({"action":"remember","directive":"记住","topic":"上午九点","text":"九点以后才安排读书","study_window":{"start_minute":540,"end_minute":1440}})));
+    tool.verify_with(&review(&json!({"action":"remember","directive":"记住","topic":"上午九点","text":"九点以后才安排读书","start_minute":540,"end_minute":1440})));
     invoke(&tool,json!({"action":"remember","kind":"preference","topic":"读书时间","text":literal,"directive":"请记下"})).await;
     let rows = db.memories.list_memories().unwrap();
     assert_eq!(rows.len(), 1);
@@ -291,7 +291,7 @@ async fn positive_seat_attributes_stay_local_and_are_revoked_with_the_memory() {
     let mut tool = MemoryTool::for_turn(db.turn(user), unexpected)
         .unwrap()
         .unwrap();
-    tool.verify_with(&review(&json!({"action":"remember","seating":true,"directive":"记住","topic":"选座","text":text,"seat_preference":{"library":"甲馆","floor":"四层","area":"安静区"}})));
+    tool.verify_with(&review(&json!({"action":"remember","seating":true,"directive":"记住","topic":"选座","text":text,"library":"甲馆","floor":"四层","area":"安静区"})));
     let args = json!({"action":"remember","scope":"seating","kind":"preference","directive":"记住","topic":"选座","text":text});
     let receipt = invoke(&tool, args).await;
     assert!(!receipt.contains("甲馆"));
@@ -329,7 +329,12 @@ async fn seat_hints_never_turn_a_dislike_or_an_invented_target_into_a_priority()
         let mut tool = MemoryTool::for_turn(db.turn(&user), unexpected)
             .unwrap()
             .unwrap();
-        tool.verify_with(&review(&json!({"action":"remember","seating":true,"directive":"记住","topic":"选座","text":text,"seat_preference":hints})));
+        let mut check = json!({"action":"remember","seating":true,"directive":"记住","topic":"选座","text":text});
+        check
+            .as_object_mut()
+            .unwrap()
+            .extend(hints.as_object().unwrap().clone());
+        tool.verify_with(&review(&check));
         invoke(&tool, args).await;
         assert_eq!(db.memories.list_memories().unwrap().len(), 1);
         assert!(db.memories.seat_preference().unwrap().is_none());
@@ -369,7 +374,7 @@ async fn two_abstract_labels_cannot_hide_a_short_literal_preference() {
     let mut tool = MemoryTool::for_turn(db.turn(user), unexpected)
         .unwrap()
         .unwrap();
-    tool.verify_with(&review(&json!({"action":"remember","directive":"记住","topic":"座位偏好","text":text,"seating":true,"seat_preference":{"name":"贴窗"}})));
+    tool.verify_with(&review(&json!({"action":"remember","directive":"记住","topic":"座位偏好","text":text,"seating":true,"seat_name":"贴窗"})));
     invoke(&tool, json!({"action":"remember","kind":"preference","directive":"记住","topic":"选座","scope":"seating","text":text})).await;
     assert_eq!(
         db.memories

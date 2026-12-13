@@ -1,5 +1,34 @@
 import 'package:flutter/material.dart';
 
+/// 只在半屏标题栏识别下拉，消息区仍由滚动视图处理。
+class AiHalfScreenBar extends StatefulWidget implements PreferredSizeWidget {
+  const AiHalfScreenBar(this.bar, {super.key});
+  final AppBar bar;
+
+  @override
+  Size get preferredSize => bar.preferredSize;
+
+  @override
+  State<AiHalfScreenBar> createState() => _AiHalfScreenBarState();
+}
+
+class _AiHalfScreenBarState extends State<AiHalfScreenBar> {
+  late double _startY;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onVerticalDragStart: (details) => _startY = details.globalPosition.dy,
+    onVerticalDragEnd: (details) {
+      if (details.globalPosition.dy - _startY >= kMinInteractiveDimension &&
+          ModalRoute.isCurrentOf(context) == true) {
+        Navigator.maybePop(context);
+      }
+    },
+    child: widget.bar,
+  );
+}
+
 class AiChatToolbar extends StatelessWidget {
   const AiChatToolbar({
     required this.title,

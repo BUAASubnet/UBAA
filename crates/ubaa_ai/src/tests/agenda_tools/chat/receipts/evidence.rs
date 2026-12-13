@@ -125,7 +125,8 @@ async fn multiple_receipts_require_selection_or_an_explicit_unresolved_answer() 
 async fn a_sole_receipt_cannot_replace_an_unverified_target_or_a_missing_action() {
     for (prompt, field, value) in [
         ("取消刚才的第二项", "selection", Value::Null),
-        (CANCEL, "missing", json!("target")),
+        (CANCEL, "recent", json!(false)),
+        (CANCEL, "missing", json!("selection")),
         (CANCEL, "directive", Value::Null),
         (CANCEL, "reading", Value::Null),
     ] {

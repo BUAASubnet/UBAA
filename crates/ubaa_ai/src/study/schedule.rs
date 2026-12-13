@@ -135,6 +135,7 @@ fn choose(
     let duration = Duration::minutes(i64::from(request.minutes));
     let mut used = BTreeSet::new();
     let mut booked = BTreeSet::new();
+    let daily = request.daily_once == Some(true);
     let mut share_days = false;
     let mut options = Vec::new();
     loop {
@@ -151,7 +152,7 @@ fn choose(
                 .enumerate()
                 .filter_map(|(i, &(start, end))| {
                     let day = start.date_naive();
-                    if count > 0 && !share_days && used.contains(&day)
+                    if (daily || count > 0 && !share_days) && used.contains(&day)
                         || task
                             .course
                             .as_deref()
@@ -202,8 +203,8 @@ fn choose(
                 source: task.source,
             });
         }
-        // 各科首轮已覆盖后，先用空白日期；再按需共享日期，但同日不重复安排同一科。
-        if options.len() == count && count > 0 && !share_days {
+        // 只有灵活排期可以在空白日期用尽后共享日期，同日仍不重复安排同一科。
+        if !daily && options.len() == count && count > 0 && !share_days {
             share_days = true;
             continue;
         }

@@ -140,6 +140,7 @@ impl Setup {
             end_minute: 720,
             minutes: 60,
             sessions: 3,
+            daily_once: Some(false),
             preference: Preference::Earlier,
             before_next_exam: true,
             subjects: vec![],

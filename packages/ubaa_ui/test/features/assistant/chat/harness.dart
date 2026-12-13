@@ -1,0 +1,221 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/features/assistant/chat.dart';
+
+const primaryProfile = AiModelProfile(
+  id: 'a',
+  name: '常用服务',
+  baseUrl: 'https://one.example.org',
+  model: 'model-a',
+);
+const secondaryProfile = AiModelProfile(
+  id: 'b',
+  name: '备用服务',
+  baseUrl: 'https://two.example.org',
+  model: 'model-b',
+);
+
+class ChatTestService implements AiService {
+  @override
+  bool sensitiveInput(String text) => text.contains('演示凭据值');
+  @override
+  AiSyncService get sync => syncService ?? (throw StateError('未打开同步设置'));
+  AiSyncService? syncService;
+  @override
+  AiMemoryService get memories =>
+      memory ?? (throw StateError('普通对话和临时对话不应打开个人记忆'));
+  AiMemoryService? memory;
+  List<AiModelProfile> items = [primaryProfile, secondaryProfile];
+  AiTurnTools? lastTools;
+  final prompts = <String>[];
+  final streams = <StreamController<String>>[];
+  StreamController<String> get output => streams.last;
+  Object? readError, sendError;
+  int reads = 0;
+  final created = <String>[];
+  final ids = <String?>[];
+  final grants = <String>[];
+  int revision = 17;
+  final history = <AiConversation>[];
+  final records = <String, List<AiMessage>>{};
+  final deleted = <String>[];
+  int clears = 0, resets = 0;
+  Object? historyError, createError, messagesError;
+  Completer<String>? creating;
+  Completer<void>? deleting;
+  Completer<List<AiMessage>>? restoring;
+
+  @override
+  Future<List<AiConversation>> conversations() async {
+    if (historyError case final error?) throw error;
+    return List.of(history);
+  }
+
+  @override
+  Future<String> createConversation(
+    String title, {
+    required String serviceId,
+  }) async {
+    created.add(title);
+    if (createError case final error?) throw error;
+    if (creating case final pending?) return pending.future;
+    final id = 'saved-${created.length}';
+    expect(serviceId, items.first.id);
+    return id;
+  }
+
+  int messageReads = 0;
+  final searchTerms = <String>[];
+  Completer<List<String>>? searching;
+  @override
+  Future<List<String>> searchMessages(String query) async {
+    searchTerms.add(query);
+    if (searching case final pending?) return pending.future;
+    return [
+      for (final e in records.entries)
+        if (e.value.any((m) => m.text.toLowerCase().contains(query))) e.key,
+    ];
+  }
+
+  @override
+  Future<AiPreview> messages(String id) async {
+    messageReads++;
+    if (messagesError case final error?) throw error;
+    return (
+      revision: revision,
+      messages: restoring == null
+          ? records[id] ?? <AiMessage>[]
+          : await restoring!.future,
+    );
+  }
+
+  @override
+  Future<void> renameConversation(String id, String title) async {
+    history[history.indexWhere((item) => item.id == id)] = chatItem(id, title);
+  }
+
+  @override
+  Future<void> deleteConversation(String id) async {
+    deleted.add(id);
+    await deleting?.future;
+    history.removeWhere((item) => item.id == id);
+  }
+
+  @override
+  Future<void> clearConversations() async {
+    clears++;
+    history.clear();
+  }
+
+  @override
+  Future<void> clearLocalData() async {
+    await clearConversations();
+    items = [];
+  }
+
+  @override
+  void resetTemporary() => resets++;
+
+  @override
+  Future<List<AiModelProfile>> profiles() async {
+    reads++;
+    if (readError case final error?) throw error;
+    return items;
+  }
+
+  @override
+  Future<void> select(String id) async {
+    items = [
+      items.singleWhere((item) => item.id == id),
+      ...items.where((item) => item.id != id),
+    ];
+  }
+
+  @override
+  Stream<String> chat(
+    String prompt, {
+    required AiModelProfile expectedProfile,
+    String? conversationId,
+    int? authorizedRevision,
+    AiTurnTools? tools,
+  }) {
+    expect(expectedProfile, items.first);
+    if (authorizedRevision != null) {
+      if (authorizedRevision != revision) throw const AiException('请重新预览并确认');
+      grants.add(expectedProfile.id);
+    }
+    ids.add(conversationId);
+    lastTools = tools;
+    prompts.add(prompt);
+    if (sendError case final error?) throw error;
+    streams.add(StreamController<String>());
+    return output.stream;
+  }
+
+  @override
+  Future<void> delete(String id) => throw UnimplementedError();
+  @override
+  Future<void> save(AiModelProfile profile, String? apiKey) =>
+      throw UnimplementedError();
+  @override
+  Future<AiCapabilities> test(AiModelProfile profile, String? apiKey) =>
+      throw UnimplementedError();
+  @override
+  Future<AgendaContent> draft(
+    String notice, {
+    required AiModelProfile expectedProfile,
+  }) => throw UnimplementedError();
+}
+
+AiConversation chatItem(String id, String title) => AiConversation(
+  id: id,
+  serviceId: primaryProfile.id,
+  title: title,
+  updatedAt: DateTime(2026, 12, 12, 9, 30),
+);
+
+Future<void> pressChatButton(WidgetTester tester, String tooltip) async {
+  await tester.tap(find.byTooltip(tooltip).first);
+  await tester.pumpAndSettle();
+}
+
+Future<void> tapChatText(WidgetTester tester, String text) async {
+  await tester.tap(find.text(text).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> replyToChat(
+  WidgetTester tester,
+  ChatTestService service,
+  String answer,
+) async {
+  final id = service.ids.last;
+  if (id != null) {
+    if (!service.history.any((item) => item.id == id)) {
+      service.history.insert(0, chatItem(id, service.created.last));
+    }
+    service.records[id] = [
+      ...?service.records[id],
+      AiMessage(text: service.prompts.last, fromUser: true),
+      AiMessage(text: answer, fromUser: false),
+    ];
+  }
+  service.output.add(answer);
+  await service.output.close();
+  await tester.pumpAndSettle();
+}
+
+Finder get chatInput => find.descendant(
+  of: find.byType(AiChatPage),
+  matching: find.byType(TextField),
+);
+
+Future<void> askChat(WidgetTester tester, String prompt) async {
+  await tester.enterText(chatInput, prompt);
+  await tester.pump();
+  await tester.tap(find.byTooltip('发送'));
+  await tester.pump();
+}

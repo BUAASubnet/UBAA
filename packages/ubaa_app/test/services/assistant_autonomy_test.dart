@@ -6,6 +6,7 @@ import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
+import 'business_calendar_fixture.dart';
 import 'business_fixture.dart';
 
 part 'business_reactions.dart';
@@ -393,6 +394,156 @@ void main() {
       );
       expect((writes.sent.last as BykcSelectAction).courseId, 6);
     });
+    Future<BusinessCalendar> calendarAt(DateTime now) async {
+      final backend = _Agenda(() => true);
+      final calendar = backend.calendar;
+      final agenda = AgendaService(backend);
+      await agenda.openAccount('synthetic');
+      addTearDown(agenda.dispose);
+      store.agendaService = agenda;
+      store.scheduleTerms.seed(
+        businessPage(const [
+          FeatureDetail(
+            title: '学期',
+            presentation: TermPresentation(code: 'T', selected: true, index: 1),
+          ),
+        ]),
+        updatedAt: now,
+      );
+      return calendar;
+    }
+
+    for (final reason in [
+      '时效边界',
+      '过期补读',
+      '新冲突',
+      '已选时间缺失',
+      '仍过期',
+      '读取失败',
+      '换路线',
+      '观测不一致',
+      '核验时间在未来',
+    ]) {
+      test('博雅代选独立核对已选课程：$reason', () async {
+        final now = DateTime.utc(2026, 12, 12, 18);
+        final calendar = await calendarAt(now);
+        final ttl = CoreSlotId.bykcChosen.staleTime.inSeconds;
+        calendar.chosenAge = switch (reason) {
+          '时效边界' => ttl,
+          '观测不一致' || '已选时间缺失' => 0,
+          '核验时间在未来' => -1,
+          _ => ttl + 1,
+        };
+        calendar.chosenMismatch = reason == '观测不一致';
+        if (reason == '已选时间缺失') calendar.enroll(incomplete: true);
+        client.remoteDynamicData[const BykcCoursesKey(all: true)] =
+            businessPage([_course(5, '美育', 15)]);
+        var beforeWrite = 0;
+        client.onFetchCoreSlot = (key, force, _) async {
+          expect(key, CoreSlotId.bykcChosen);
+          expect(force, isTrue);
+          if (writes.sent.isEmpty) beforeWrite++;
+          if (reason == '读取失败') return null;
+          if (reason != '仍过期') calendar.chosenAge = 0;
+          if (reason == '新冲突') calendar.enroll();
+          return FeatureResult.success(
+            resolvedRoute: reason == '换路线'
+                ? ConnectionMode.webvpn
+                : ConnectionMode.direct,
+          );
+        };
+        await withClock(
+          Clock.fixed(now),
+          () => run(
+            const BridgeAiBusinessPlan(
+              operation: BridgeAiBusiness.bykcSelect,
+              terms: ['美育'],
+              exclude: [],
+              day: '明天',
+            ),
+            '明天帮我选一门美育博雅',
+            choose: true,
+            fields: ['topic'],
+          ),
+        );
+        if (['时效边界', '过期补读', '核验时间在未来'].contains(reason)) {
+          expect((writes.sent.single as BykcSelectAction).courseId, 5);
+        } else {
+          expect(writes.sent, isEmpty);
+        }
+        expect(beforeWrite, ['时效边界', '已选时间缺失'].contains(reason) ? 0 : 1);
+      });
+    }
+    for (final reason in [
+      '北京冲突',
+      '预约取消',
+      '预约时间缺失',
+      '杭州',
+      '过期补读',
+      '刷新后仍过期',
+      '订单读取失败',
+      '订单缺页',
+      '观测不一致',
+    ]) {
+      test('博雅代选按账号校区核对研讨室：$reason', () async {
+        final now = DateTime.utc(2026, 12, 12, 18);
+        final calendar = await calendarAt(now);
+        if (reason == '杭州') {
+          store.accountScopeSnapshot = const AccountScope(
+            detectedCampus: CampusArea.hangzhou,
+          );
+        }
+        calendar.missing = ['杭州', '订单缺页', '订单读取失败'].contains(reason);
+        calendar.expired = reason == '过期补读' || reason == '刷新后仍过期';
+        calendar.mismatch = reason == '观测不一致';
+        if (['北京冲突', '预约取消', '预约时间缺失', '杭州'].contains(reason)) {
+          calendar.reserve(
+            active: reason != '预约取消',
+            incomplete: reason == '预约时间缺失',
+          );
+        }
+        final refresh =
+            calendar.expired ||
+            calendar.mismatch ||
+            (calendar.missing && reason != '杭州');
+        client.onFetchDynamicSlot = (key, force, _) async {
+          if (key is CgyyOrdersKey) {
+            expect(force, isTrue);
+            if (reason == '过期补读') calendar.expired = false;
+            if (reason == '订单读取失败') return null;
+            return const FeatureResult.success(
+              resolvedRoute: ConnectionMode.direct,
+              pagination: FeaturePagination(page: 1, size: 20, total: 0),
+            );
+          }
+          return businessPage([_course(5, '美育', 15)]);
+        };
+        final result = await withClock(
+          Clock.fixed(now),
+          () => run(
+            BridgeAiBusinessPlan(
+              operation: BridgeAiBusiness.bykcSelect,
+              terms: const ['美育'],
+              exclude: const [],
+              day: '明天',
+            ),
+            '明天帮我选一门美育博雅',
+            choose: true,
+            fields: ['topic'],
+          ),
+        );
+        expect(
+          client.fetchedDynamicSlots.whereType<CgyyOrdersKey>(),
+          refresh ? [const CgyyOrdersKey()] : isEmpty,
+        );
+        if (['预约取消', '杭州', '过期补读'].contains(reason)) {
+          expect((writes.sent.single as BykcSelectAction).courseId, 5);
+        } else {
+          expect(writes.sent, isEmpty);
+          if (reason != '北京冲突') expect(result, contains('研讨室'));
+        }
+      });
+    }
     test('退选根据课程名取课程本体，确认时更换记录则停止', () async {
       FeatureResult chosen(int id) => businessPage([
         FeatureDetail(
@@ -525,9 +676,11 @@ class _Agenda implements AgendaBackend {
   Future<void> openAccount(String accountId) async {}
   @override
   Future<void> deactivate() async {}
+  final calendar = BusinessCalendar();
   @override
   Future<AgendaQueryResult> query(AgendaQuery query) async => AgendaQueryResult(
     entries: [
+      ...calendar.entries,
       AgendaEntry(
         timing: AgendaTiming(
           kind: AgendaTimingKind.period,
@@ -539,37 +692,7 @@ class _Agenda implements AgendaBackend {
         hidden: false,
       ),
     ],
-    sources: [
-      AgendaSource(
-        feature: AgendaFeature.schedule,
-        observations: [
-          AgendaObservation(
-            scope: AgendaCacheScope(
-              route: ConnectionMode.direct,
-              kind: AgendaCacheKind.scheduleWeeks,
-              term: "T",
-            ),
-            fetchedAt: 0,
-            lastVerifiedAt: loaded()
-                ? DateTime.utc(2026, 12, 12, 18).millisecondsSinceEpoch ~/ 1000
-                : 0,
-            lastAttemptAt: 0,
-            lastAttemptSucceeded: true,
-            completeness: AgendaCompleteness.complete,
-          ),
-        ],
-        missingScopes: [
-          if (!loaded())
-            AgendaCacheScope(
-              kind: AgendaCacheKind.scheduleWeek,
-              term: 'T',
-              week: 2,
-              route: ConnectionMode.direct,
-            ),
-        ],
-        unprojectableCount: 0,
-      ),
-    ],
+    sources: calendar.sources(staleSchedule: !loaded(), missingWeek: !loaded()),
   );
   @override
   dynamic noSuchMethod(Invocation invocation) => fail('只允许合成日程查询');

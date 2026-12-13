@@ -447,7 +447,9 @@ where
             }
             return self.forget(&args, proposed_kind).await;
         }
-        if matches!(args.action, Action::Remember) && !self.review(&mut args).await? {
+        if matches!(args.action, Action::Remember | Action::Suggest)
+            && !self.review(&mut args).await?
+        {
             return self.skip();
         }
         let topic = args.target();
@@ -507,9 +509,14 @@ where
         schema
     }
     async fn call(&self, _: &mut ToolContext, args: MemoryArgs) -> Result<String, Infallible> {
-        Ok(self.execute(args).await.unwrap_or_else(|_| {
+        let saving = matches!(args.action, Action::Remember | Action::Suggest);
+        Ok(self.execute(args).await.unwrap_or_else(|error| {
             let _ = self.event(Phase::Failed);
-            UNAVAILABLE.into()
+            if saving && error == AiError::InvalidResponse {
+                "这条记忆未保存，因为本次核实失败。你可以重新提出保存请求，或在“个人记忆”中手动添加。请如实告知用户，本轮不要重试。".into()
+            } else {
+                UNAVAILABLE.into()
+            }
         }))
     }
 }

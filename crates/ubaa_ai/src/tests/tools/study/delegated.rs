@@ -1,3 +1,5 @@
+mod limits;
+
 use super::super::fixture::ACCOUNT;
 use super::*;
 use crate::agenda_tools::{Actions, AgendaBinding, AgendaChat, AgendaDestination, ChatInput, Task};

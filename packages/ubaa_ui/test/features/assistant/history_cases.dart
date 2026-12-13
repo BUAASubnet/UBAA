@@ -10,44 +10,6 @@ class _HistorySync implements AiSyncService {
   dynamic noSuchMethod(Invocation invocation) => throw StateError('意外同步操作');
 }
 
-AiConversation _item(String id, String title) => AiConversation(
-  id: id,
-  serviceId: _one.id,
-  title: title,
-  updatedAt: DateTime(2026, 12, 12, 9, 30),
-);
-
-Future<void> _press(WidgetTester tester, String tooltip) async {
-  await tester.tap(find.byTooltip(tooltip).first);
-  await tester.pumpAndSettle();
-}
-
-Future<void> _tapText(WidgetTester tester, String text) async {
-  await tester.tap(find.text(text).last);
-  await tester.pumpAndSettle();
-}
-
-Future<void> _reply(
-  WidgetTester tester,
-  _Service service,
-  String answer,
-) async {
-  final id = service.ids.last;
-  if (id != null) {
-    if (!service.history.any((item) => item.id == id)) {
-      service.history.insert(0, _item(id, service.created.last));
-    }
-    service.records[id] = [
-      ...?service.records[id],
-      AiMessage(text: service.prompts.last, fromUser: true),
-      AiMessage(text: answer, fromUser: false),
-    ];
-  }
-  service.output.add(answer);
-  await service.output.close();
-  await tester.pumpAndSettle();
-}
-
 void _historyTests() {
   _firstRoundTests();
   _persistenceTests();

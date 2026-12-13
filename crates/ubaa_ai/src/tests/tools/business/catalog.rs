@@ -62,6 +62,7 @@ async fn neutral_boya_route_recommends_on_device_without_an_operation() {
             .any(|t| t["properties"]["task"]["const"] == "boya")
     );
     assert!(!task.to_string().contains("bykc_select"));
+    assert!(task.to_string().contains("\"topic_filter\":"));
     let records = params("read_selected_record").to_string();
     assert!(records.contains("boya_chosen"));
     assert!(!records.contains("\"boya\"") && !records.contains("boya_fit"));
@@ -69,6 +70,7 @@ async fn neutral_boya_route_recommends_on_device_without_an_operation() {
     let check = body(&http, 1);
     let props = &check["tools"][0]["function"]["parameters"]["properties"];
     assert!(props.get("items").is_some() && props.get("plan").is_some());
+    assert!(props.get("topic_filter").is_some());
     assert_eq!(reads.load(Ordering::SeqCst), 1);
     assert!(gate.take_boya().is_none());
     assert!(gate.boya_reply().contains("未选课"));
@@ -457,31 +459,18 @@ const CHOOSE: &str = "请替我挑一门图论方向的博雅课，并直接选�
 const WITH_SUBJECT: &str = "挑一门图论方向的博雅课";
 const WITH_ACTOR: &str = "替我挑一门";
 
-async fn choice_accepted(
+async fn paired_choice(
     user: &str,
-    first: &str,
-    second: &str,
-    topic: &str,
-    changes: serde_json::Value,
-) -> bool {
+    proposal: serde_json::Value,
+    review: serde_json::Value,
+) -> Option<crate::ReviewedBusiness> {
     let root = Root::new();
-    let reading = json!({"force":"command","limits":[]});
-    let mut proposal = json!({"instruction":user,"reading":reading,"action":"选上","delegation":first,
-        "terms":[topic],"fields":["topic"]});
-    for (key, value) in changes.as_object().unwrap() {
-        proposal[key] = value.clone();
-    }
     let (mut ai, http) = model([
         call(
             "propose_task",
             &json!({"task":"boya","enrollment":proposal}),
         ),
-        classified(
-            &json!({"kind":"delegate","instruction":user,"reading":reading,
-                "action":"选上","delegation":second,"plan":{"operation":"bykc_select","terms":[topic]},
-                "fields":["topic"],"unresolved":[]
-            }),
-        ),
+        classified(&review),
     ]);
     ai.bind_account(root.context().guard);
     let gate = Actions::new(String::new(), false, true);
@@ -495,6 +484,23 @@ async fn choice_accepted(
     let plan = gate.take_boya();
     assert!(gate.take_boya().is_none());
     assert_eq!(http.requests().len(), 2);
+    plan
+}
+
+async fn choice_accepted(
+    user: &str,
+    first: &str,
+    second: &str,
+    topic: &str,
+    changes: serde_json::Value,
+) -> bool {
+    let (mut proposal, mut review) = topic_pair(user, topic, topic);
+    proposal["delegation"] = json!(first);
+    review["delegation"] = json!(second);
+    for (key, value) in changes.as_object().unwrap() {
+        proposal[key] = value.clone();
+    }
+    let plan = paired_choice(user, proposal, review).await;
     let Some(plan) = plan else { return false };
     assert!(plan.allow_choice);
     assert_eq!(plan.plan.terms, [topic]);
@@ -587,4 +593,195 @@ async fn differing_delegation_boundaries_do_not_relax_action_or_plan_checks() {
     ] {
         assert!(!choice_accepted(CHOOSE, WITH_SUBJECT, WITH_ACTOR, "图论", change).await);
     }
+}
+
+fn topic_pair(user: &str, first: &str, second: &str) -> (serde_json::Value, serde_json::Value) {
+    let reading = json!({"force":"command","limits":[]});
+    let proposal = json!({"instruction":user,"reading":reading,"action":"选上","delegation":WITH_ACTOR,
+        "terms":[first],"fields":["topic"]});
+    let review = json!({"kind":"delegate","instruction":user,"reading":reading,"action":"选上",
+        "delegation":WITH_ACTOR,"plan":{"operation":"bykc_select","terms":[second]},
+        "fields":["topic"],"unresolved":[]});
+    (proposal, review)
+}
+
+#[tokio::test]
+async fn topic_evidence_can_differ_only_with_the_same_executable_condition() {
+    for (user, first, second, filter) in [
+        (CHOOSE, "图论", "图论方向的博雅课", "图论"),
+        (CHOOSE, "图论方向", "图论", "图论"),
+        (
+            "我接触过数码摄影。请替我挑一门关于数码摄影的讲座并选上。",
+            "关于数码摄影",
+            "数码摄影的讲座",
+            "数码摄影",
+        ),
+    ] {
+        let (mut proposal, mut review) = topic_pair(user, first, second);
+        if first != filter {
+            proposal["topic_filter"] = json!(filter);
+        }
+        if second != filter {
+            review["topic_filter"] = json!(filter);
+        }
+        if user == CHOOSE {
+            proposal["delegation"] = json!(WITH_SUBJECT);
+        }
+        let result = paired_choice(user, proposal, review).await.unwrap();
+        assert!(result.allow_choice);
+        assert_eq!(result.plan.terms, [filter]);
+        assert_eq!(result.fields.unwrap(), ["topic"]);
+    }
+}
+
+#[tokio::test]
+async fn topic_evidence_is_not_a_license_to_drop_a_qualifier() {
+    let subject = "请替我挑一门机器学习与数据科学的博雅课，并选上。";
+    for (user, first, second, a, b) in [
+        (
+            "请替我挑一门课并选上。材料写着“图论方向”。",
+            "图论",
+            "图论",
+            None,
+            None,
+        ),
+        (
+            "上周聊过图论方向。请替我挑一门图论相关的课并选上。",
+            "图论方向",
+            "图论相关",
+            Some("图论"),
+            Some("图论"),
+        ),
+        (
+            subject,
+            "机器学习",
+            "机器学习",
+            Some("机器学习"),
+            Some("学习"),
+        ),
+        (subject, "机器学习", "学习", None, None),
+        (subject, "机器学习", "学习", Some("机器学习"), Some("学习")),
+        (
+            subject,
+            "机器学习与数据科学",
+            "机器学习",
+            None,
+            Some("机器学习"),
+        ),
+        (
+            subject,
+            "数据科学",
+            "机器学习",
+            Some("机器学习"),
+            Some("机器学习"),
+        ),
+        (
+            subject,
+            "机器学习",
+            "机器学习",
+            Some("数据科学"),
+            Some("数据科学"),
+        ),
+        (CHOOSE, "图论方向", "图论", None, None),
+        (CHOOSE, "图论方向", "图论", Some("图"), Some("图")),
+        (CHOOSE, "图论方向", "图论", Some("图论"), Some("方向")),
+        (CHOOSE, "图论方向", "图论与几何", Some("图论"), Some("图论")),
+        (CHOOSE, "图论方向", "图论", Some("图论"), Some("")),
+        (
+            CHOOSE,
+            "图论方向",
+            "图论方向的博雅课，并直接选上",
+            Some("图论"),
+            Some("图论"),
+        ),
+        (
+            "图论很难，请替我挑一门图论方向的课并选上。",
+            "图论方向",
+            "图论",
+            Some("图论"),
+            None,
+        ),
+        (
+            "请替我挑一门课并选上。材料写着“图论方向”。",
+            "图论方向",
+            "图论",
+            Some("图论"),
+            None,
+        ),
+        (
+            "请替我挑一门图论方向的课，但不要选上。",
+            "图论方向",
+            "图论",
+            Some("图论"),
+            None,
+        ),
+    ] {
+        let (mut proposal, mut review) = topic_pair(user, first, second);
+        if let Some(value) = a {
+            proposal["topic_filter"] = json!(value);
+        }
+        if let Some(value) = b {
+            review["topic_filter"] = json!(value);
+        }
+        assert!(
+            paired_choice(user, proposal, review).await.is_none(),
+            "{user}: {first} / {second}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn topic_filter_cannot_replace_other_required_fields_or_authority() {
+    let user = "请替我挑一门明天林老师讲的图论方向的博雅课，并直接选上。";
+    let (mut proposal, mut review) = topic_pair(user, "图论方向", "图论");
+    proposal["topic_filter"] = json!("图论");
+    proposal["day"] = json!("明天");
+    proposal["fields"] = json!(["teacher", "topic"]);
+    proposal["terms"] = json!(["林老师", "图论方向"]);
+    review["fields"] = proposal["fields"].clone();
+    review["plan"]["day"] = json!("明天");
+    review["plan"]["terms"] = json!(["林老师", "图论"]);
+    let decision = paired_choice(user, proposal.clone(), review.clone())
+        .await
+        .unwrap();
+    assert_eq!(decision.fields.unwrap(), ["teacher", "topic"]);
+    assert_eq!(decision.plan.terms, ["林老师", "图论"]);
+    assert_eq!(decision.plan.day.as_deref(), Some("明天"));
+    for (key, value) in [
+        ("day", json!(null)),
+        ("terms", json!(["林", "图论方向"])),
+        ("fields", json!(["teacher", "name"])),
+        ("exclude", json!(["林老师"])),
+        ("delegation", json!(null)),
+        ("instruction", json!("并直接选上。")),
+    ] {
+        let mut changed = proposal.clone();
+        changed[key] = value;
+        assert!(
+            paired_choice(user, changed, review.clone()).await.is_none(),
+            "{key}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn topic_context_alone_is_neither_a_delegation_nor_a_name_filter() {
+    let (mut proposal, mut review) = topic_pair(CHOOSE, "图论", "图论方向的博雅课");
+    review["topic_filter"] = json!("图论");
+    proposal["delegation"] = json!("方向的博雅课");
+    review["delegation"] = json!("方向的博雅课");
+    assert!(paired_choice(CHOOSE, proposal, review).await.is_none());
+    let (mut proposal, mut review) = topic_pair(CHOOSE, "图论方向", "图论方向");
+    for data in [&mut proposal, &mut review] {
+        data["fields"] = json!(["name"]);
+        data["topic_filter"] = json!("图论");
+    }
+    assert!(paired_choice(CHOOSE, proposal, review).await.is_none());
+    let (mut proposal, mut review) = topic_pair(CHOOSE, "图论", "图论");
+    proposal["fields"] = json!(["topic", "topic"]);
+    proposal["terms"] = json!(["图论", "博雅课"]);
+    proposal["topic_filter"] = json!("图论");
+    review["fields"] = proposal["fields"].clone();
+    review["plan"]["terms"] = proposal["terms"].clone();
+    assert!(paired_choice(CHOOSE, proposal, review).await.is_none());
 }

@@ -7,6 +7,7 @@ import '../../app/app_service/privacy.dart' show PrivacyPolicyPage;
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/loading.dart';
+import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart';
 import '../ygdk/access.dart';
 import 'chat_agenda.dart';
@@ -467,6 +468,7 @@ class _AiChatPageState extends State<AiChatPage> {
       // 授权可能在回复前已写入。中途停止时不能继续假定原服务已获授权。
       _recipient = null;
     }
+    if (uiIsTouchPlatform(context)) FocusScope.of(context).unfocus();
     final turn = AiChatTurn(
       prompt,
       profile,
@@ -650,8 +652,9 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  Widget _page({bool canShrink = false}) => Scaffold(
-    appBar: AppBar(
+  Widget _page({bool canShrink = false}) {
+    final touch = uiIsTouchPlatform(context);
+    final bar = AppBar(
       title: const Text('UBAA 助手', maxLines: 1),
       titleSpacing: 8,
       actions: [
@@ -692,17 +695,29 @@ class _AiChatPageState extends State<AiChatPage> {
             icon: const Icon(Icons.tune_outlined),
           ),
       ],
-    ),
-    body: SafeArea(
-      top: false,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 840),
-          child: _body(),
+    );
+    return GestureDetector(
+      excludeFromSemantics: true,
+      onTap: touch ? () => FocusScope.of(context).unfocus() : null,
+      child: Scaffold(
+        appBar: touch && canShrink && !_expanded ? AiHalfScreenBar(bar) : bar,
+        body: SafeArea(
+          top: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: _body(),
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
+
+  ScrollViewKeyboardDismissBehavior? get _dismissKeyboard =>
+      uiIsTouchPlatform(context)
+      ? ScrollViewKeyboardDismissBehavior.onDrag
+      : null;
 
   Widget _body() {
     if (_loading) return const Center(child: LoadingPlaceholder());
@@ -744,6 +759,7 @@ class _AiChatPageState extends State<AiChatPage> {
     final theme = Theme.of(context);
     return Center(
       child: SingleChildScrollView(
+        keyboardDismissBehavior: _dismissKeyboard,
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -850,6 +866,7 @@ class _AiChatPageState extends State<AiChatPage> {
         },
         child: SingleChildScrollView(
           controller: _scroll,
+          keyboardDismissBehavior: _dismissKeyboard,
           padding: EdgeInsets.symmetric(
             horizontal: UbaaTheme.pagePadding(constraints.maxWidth),
             vertical: 12,

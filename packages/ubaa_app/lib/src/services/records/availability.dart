@@ -4,7 +4,8 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../store/resource_keys.dart';
 import '../../store/resource_store.dart';
-import '../assistant_schedule.dart' show scheduleExpired;
+import '../assistant_schedule.dart';
+import '../assistant_campus.dart';
 import '../business/targets.dart';
 import 'reader.dart';
 import 'intent.dart';
@@ -258,6 +259,43 @@ extension RecordAvailability on RecordRead {
     );
   }
 
+  // 目录在线不代表已选课程也已核实；只在本轮许可内补读，之后仍以日程读回为准。
+  Future<bool> _refreshFit(
+    AgendaQueryResult data,
+    ConnectionMode route,
+    Future<bool> Function() active,
+  ) async {
+    bool needs(AgendaFeature feature) => data.sources.any(
+      (s) =>
+          s.feature == feature &&
+          (s.missingScopes.isNotEmpty || s.observations.any(scheduleExpired)),
+    );
+    final chosen = needs(AgendaFeature.bykc);
+    if (chosen) {
+      // 槽位在空响应时会保留旧值，必须核实本次只读响应本身。
+      final fresh = await client.fetchCoreSlot(
+        CoreSlotId.bykcChosen,
+        forceRefresh: true,
+      );
+      if (!await active() ||
+          fresh is! FeatureResult ||
+          fresh.error != null ||
+          fresh.resolvedRoute != route) {
+        return false;
+      }
+      if (fresh.evidence case final info?) {
+        evidence(info, CoreSlotId.bykcChosen.staleTime);
+        if (!info.complete || info.origin != DataOrigin.online) {
+          return false;
+        }
+      }
+    }
+    if (needs(AgendaFeature.cgyy)) {
+      return AssistantCampus.refreshOrders(store, active, route: route);
+    }
+    return chosen;
+  }
+
   Future<void> _fit(
     Map<int, BykcCoursePresentation> courses,
     ConnectionMode? route,
@@ -289,49 +327,39 @@ extension RecordAvailability on RecordRead {
     final end = intervals.values
         .map((i) => i.end)
         .reduce((a, b) => a.isAfter(b) ? a : b);
-    await check();
-    final data = await agenda.query(
-      AgendaQuery(
-        route: route,
-        term: term,
-        from: agendaDate(campusDate(start)),
-        to: agendaDate(campusDate(end).add(const Duration(days: 1))),
-        now: agendaTime(campusDate(store.currentTimestamp())),
-        includeHidden: false,
-        ygdkEnabled: false,
-        ygdkWeekDone: false,
-        ygdkTermDone: false,
-      ),
-    );
-    if (!identical(store.agendaService, agenda) ||
-        agenda.accountId != owner ||
-        generation != agenda.accountGeneration ||
-        term != store.currentAgendaTerm) {
-      throw RecordRevoked();
+    Future<bool> active() async {
+      await check();
+      if (!identical(store.agendaService, agenda) ||
+          agenda.accountId != owner ||
+          generation != agenda.accountGeneration ||
+          term != store.currentAgendaTerm) {
+        throw RecordRevoked();
+      }
+      return selection.canRefreshCalendar?.call() == true;
     }
-    final relevant = data.sources.where(
-      (s) => const {
-        AgendaFeature.schedule,
-        AgendaFeature.exam,
-        AgendaFeature.bykc,
-        AgendaFeature.cgyy,
-      }.contains(s.feature),
+
+    final query = AgendaQuery(
+      route: route,
+      term: term,
+      from: agendaDate(campusDate(start)),
+      to: agendaDate(campusDate(end).add(const Duration(days: 1))),
+      now: agendaTime(campusDate(store.currentTimestamp())),
+      includeHidden: false,
+      ygdkEnabled: false,
+      ygdkWeekDone: false,
+      ygdkTermDone: false,
     );
-    if (data.schoolCacheFailure != null ||
-        !relevant.any((s) => s.feature == AgendaFeature.schedule) ||
-        relevant.any(
-          (s) =>
-              s.missingScopes.isNotEmpty ||
-              s.observations.isEmpty ||
-              s.unprojectableCount > 0 ||
-              s.observations.any(
-                (o) =>
-                    scheduleExpired(o) ||
-                    !o.lastAttemptSucceeded ||
-                    o.completeness == AgendaCompleteness.partial,
-              ),
-        )) {
-      note = '日程覆盖不完整，仅排除了已知冲突。';
+    await check();
+    var data = applicableCalendar(await agenda.query(query), store);
+    if (await active() && await _refreshFit(data, route, active)) {
+      final updated = await agenda.query(query);
+      if (await active()) {
+        data = applicableCalendar(updated, store);
+      }
+    }
+    final issue = boyaCalendarIssue(data, store);
+    if (issue != null) {
+      note = '$issue，仅排除了已知冲突。';
       partial = true;
     }
     courses.removeWhere(

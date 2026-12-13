@@ -83,6 +83,9 @@ extension RecordRequest on AssistantRecords {
       }
     }
     final scope = selection;
+    if (scope.kind == BridgeRecordTopic.boyaFit) {
+      scope.canRefreshCalendar = turn?.canRefreshCalendar;
+    }
     return _read(scope, owner, valid, (card) {
       deliver(card);
       turn?.remember(card, scope);

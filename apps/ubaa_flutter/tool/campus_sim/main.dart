@@ -23,18 +23,32 @@ import 'media.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   var stage = '调试入口';
+  final notice = Platform.isMacOS ? ValueNotifier<String?>(null) : null;
+  void showWait() {
+    if (notice?.value case final message?) {
+      runApp(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: _message(message),
+        ),
+      );
+    }
+  }
+
   try {
     if (!kDebugMode || !const bool.fromEnvironment('UBAA_UX_SIM')) {
       throw StateError('模拟校园仅支持调试入口');
     }
-    final host = await _open((value) => stage = value);
+    notice?.addListener(showWait);
+    final host = await _open((value) => stage = value, notice);
+    notice?.removeListener(showWait);
     runApp(
       Directionality(
         textDirection: TextDirection.ltr,
         child: Banner(
           message: '模拟校园',
           location: BannerLocation.topStart,
-          child: host,
+          child: notice == null ? host : withKeychainNotice(notice, host),
         ),
       ),
     );
@@ -42,25 +56,48 @@ Future<void> main() async {
       (_) => stderr.writeln('UBAA_SIM:ready'),
     );
   } on Object catch (error) {
+    notice?.removeListener(showWait);
+    if (notice?.value == SimKeychain.failure) stage = SimKeychain.failure;
+    if (error is StateError && error.message == SimKeychain.missing) {
+      stage = SimKeychain.missing;
+    }
     stderr.writeln('UBAA_SIM:failed:$stage:${error.runtimeType}');
     runApp(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: ColoredBox(
-          color: const Color(0xffffffff),
-          child: Center(
-            child: Text(
-              '模拟校园启动失败：$stage。请重新运行 just campus-sim。',
-              style: const TextStyle(color: Color(0xff222222)),
-            ),
-          ),
-        ),
+        child: _message('模拟校园启动失败：$stage。请重新运行 just campus-sim。'),
       ),
     );
   }
 }
 
-Future<Widget> _open(ValueChanged<String> stage) async {
+Widget withKeychainNotice(ValueListenable<String?> notice, Widget host) =>
+    ValueListenableBuilder<String?>(
+      valueListenable: notice,
+      child: host,
+      builder: (_, message, child) => Stack(
+        fit: StackFit.expand,
+        children: [child!, if (message != null) _message(message)],
+      ),
+    );
+
+Widget _message(String text) => ColoredBox(
+  color: const Color(0xffffffff),
+  child: Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(
+        text,
+        style: const TextStyle(color: Color(0xff222222), fontSize: 16),
+      ),
+    ),
+  ),
+);
+
+Future<Widget> _open(
+  ValueChanged<String> stage,
+  ValueNotifier<String?>? notice,
+) async {
   stage('读取应用标识');
   final env = Platform.isIOS
       ? (await const MethodChannel('cn.edu.ubaa.campussim/launch')
@@ -110,14 +147,22 @@ Future<Widget> _open(ValueChanged<String> stage) async {
   final root = Directory(defaultConfigDirectory());
   stage('模拟安全存储');
   final reset = env['UBAA_SIM_RESET'] == '1';
-  final keys = SimKeychain();
+  final keys = Platform.isMacOS
+      ? await SimKeychain.prepareMac(
+          root,
+          campus,
+          reset: reset,
+          notice: notice!,
+        )
+      : await SimKeychain.prepareIos(reset: reset);
   if (reset) {
-    await keys.reset();
     stage('重置应用偏好');
     await SharedPreferencesAsync().clear();
   }
   stage('创建模拟目录');
-  final dir = await prepareCampus(root, campus, reset: reset);
+  final dir = Platform.isMacOS
+      ? root
+      : await prepareCampus(root, campus, reset: reset);
   stage('安全存储读写探测');
   final materials = SecureMaterialStore(
     transport: SimMaterials(

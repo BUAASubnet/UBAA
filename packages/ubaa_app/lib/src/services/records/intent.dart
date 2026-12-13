@@ -26,6 +26,7 @@ class RecordScope {
   final ({String parent, String id, String title})? target;
   final keys = <int, Map<BridgeAiBusiness, Object>>{};
   final RecordActions actions = {};
+  bool Function()? canRefreshCalendar;
   RecordScope fresh() => RecordScope(
     kind,
     filter: filter,
@@ -37,7 +38,7 @@ class RecordScope {
     period: period,
     explicitPage: explicitPage,
     target: target,
-  );
+  )..canRefreshCalendar = canRefreshCalendar;
   final links = <int, RecordScope>{};
   final String filter, extra, term;
   final int page;
@@ -253,12 +254,14 @@ typedef _Result = ({
 class RecordWindow {
   Object? _key;
   RecordTurn? _turn;
+  bool _calendarAccess = false;
   RecordTurn? forSource(Object source) =>
       identical(source, _source?.target) ? _turn : null;
   WeakReference<Object>? _source;
   List<_Result> _cards = [];
   void clear() {
     _turn = null;
+    _calendarAccess = false;
     _key = null;
     _source = null;
     _cards = [];
@@ -271,7 +274,8 @@ class RecordWindow {
     return card;
   }
 
-  RecordTurn begin(Object key, {Object? source}) {
+  RecordTurn begin(Object key, {Object? source, bool calendarAccess = false}) {
+    _calendarAccess = calendarAccess;
     _source = source == null ? null : WeakReference(source);
     final previous = _key == key ? _cards : const <_Result>[];
     _key = key;
@@ -280,12 +284,20 @@ class RecordWindow {
       previous,
       cards,
       () => identical(cards, _cards),
+      () => _key == key && _calendarAccess,
     );
   }
 }
 
 class RecordTurn {
-  RecordTurn._(this._previous, this._cards, this._valid);
+  RecordTurn._(
+    this._previous,
+    this._cards,
+    this._valid,
+    this.canRefreshCalendar,
+  );
+  // 跨轮复核只能使用当前轮许可，不能沿用推荐时的一次性授权。
+  final bool Function() canRefreshCalendar;
   bool _taken = false;
   final bool Function() _valid;
   bool get current => _valid();

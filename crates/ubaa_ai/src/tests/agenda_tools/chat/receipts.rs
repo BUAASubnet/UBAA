@@ -528,3 +528,4 @@ async fn one_receipt_cannot_satisfy_an_out_of_range_reverse_position_without_a_s
     assert_eq!(*host.writes.lock().unwrap(), [id]);
 }
 mod evidence;
+mod local;

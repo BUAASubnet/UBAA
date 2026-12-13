@@ -1,6 +1,7 @@
 //! 只从同一会话实际写入并完整回读的一批收据中选择目标。这里不按聊天历史查找事项。
-use super::{Clarify, Kind, Missing, Proposal, Source, ToolError};
-use crate::business::review::{Parameter, personal_evidence, same_phrase, span};
+use super::{Action, Clarify, Kind, Missing, Proposal, Source, ToolError};
+use crate::business::review::{Parameter, numeral, personal_evidence, same_phrase, span};
+use chrono::{Datelike, NaiveDate};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -34,10 +35,7 @@ enum Choice {
 // 只核对回执序号，不从用户原话推断操作。数量“一项”没有指明第一项。
 fn ordinal(evidence: &str) -> Option<usize> {
     let (_, suffix) = evidence.split_once('第')?;
-    let value = suffix
-        .trim_start()
-        .split(|c| !crate::business::review::numeral(c))
-        .next()?;
+    let value = suffix.trim_start().split(|c| !numeral(c)).next()?;
     quantity(value)
 }
 
@@ -80,21 +78,43 @@ fn quantity(value: &str) -> Option<usize> {
     value.parse().ok().or_else(|| digit(value))
 }
 
-// 单数限定和序号只用于否决整批，不能据此选择某一项。“一个小时”等时长不指事项。
+// 数字后的“个”默认计数，只有明确的时长单位才排除。指示词后的“个”仍需核实指向的名词。
+fn item_unit(tail: &str, counted: bool) -> bool {
+    let tail = tail.trim_start();
+    tail.starts_with(['条', '项', '件'])
+        || tail.strip_prefix('个').is_some_and(|unit| {
+            let unit = unit.trim_start();
+            if counted {
+                let duration = unit.strip_prefix('半').unwrap_or(unit).trim_start();
+                return !["小时", "钟头", "分钟", "星期", "礼拜", "月", "工作日"]
+                    .iter()
+                    .any(|name| duration.starts_with(name));
+            }
+            unit.chars().next().is_none_or(|c| !c.is_alphanumeric())
+                || ["事项", "待办", "日程", "时段"]
+                    .iter()
+                    .any(|noun| unit.starts_with(noun))
+        })
+}
+
+// 即使两次核对均未摘录范围，也不能用唯一收据覆盖本人明示的事项数量。
+fn count_conflicts(text: &str, count: usize) -> bool {
+    crate::records::unquoted(text).any(|(at, c)| {
+        if !numeral(c) || text[..at].ends_with(numeral) {
+            return false;
+        }
+        let raw = &text[at..];
+        let tail = raw.trim_start_matches(numeral);
+        item_unit(tail, true) && quantity(&raw[..raw.len() - tail.len()]) != Some(count)
+    })
+}
+
+// 单数限定和序号只用于否决整批，不能据此选择某一项。
 fn excludes_whole(text: &str) -> bool {
     ordinal(text).is_some()
         || text
             .match_indices(['一', '1', '这', '那', '某'])
-            .any(|(at, word)| {
-                let tail = &text[at + word.len()..];
-                tail.starts_with(['条', '项', '件'])
-                    || tail.strip_prefix('个').is_some_and(|unit| {
-                        unit.chars().next().is_none_or(|c| !c.is_alphanumeric())
-                            || ["事项", "待办", "日程", "时段"]
-                                .iter()
-                                .any(|noun| unit.starts_with(noun))
-                    })
-            })
+            .any(|(at, word)| item_unit(&text[at + word.len()..], word.starts_with(numeral)))
 }
 
 // 范围语义由两轮独立提取。这里只否决截取的数量、与收据总数不同的数量、序号和时长。
@@ -103,17 +123,35 @@ fn consistent_count(text: &str, raw: &str, count: usize) -> bool {
         return false;
     };
     let raw = &text[at.clone()];
-    if text[..at.start].ends_with(crate::business::review::numeral) || ordinal(text).is_some() {
+    if text[..at.start].ends_with(numeral) || ordinal(text).is_some() {
         return false;
     }
     let tail = &text[at.end..];
     if tail.starts_with("小时") || Kind::stated(raw).is_some() && raw.chars().count() == 2 {
         return false;
     }
-    let amount = raw
-        .split(|c| !crate::business::review::numeral(c))
-        .find(|n| !n.is_empty());
+    let amount = raw.split(|c| !numeral(c)).find(|n| !n.is_empty());
     amount.is_none_or(|n| quantity(n) == Some(count))
+}
+
+// 本人写出的绝对日期只能落在原收据或两侧独立给出的新起止时间上。
+// 不从日期推断改期、不用日期另查目标；系列的发生日期由系列编辑处理。
+fn explicit_dates(text: &str, year: i32) -> impl Iterator<Item = NaiveDate> + '_ {
+    crate::records::unquoted(text).filter_map(move |(at, ch)| {
+        if !ch.is_ascii_digit() || text[..at].ends_with(|c: char| c.is_ascii_digit() || c == '年')
+        {
+            return None;
+        }
+        let raw = &text[at..];
+        for fmt in ["%Y-%m-%d", "%Y/%m/%d", "%Y年%m月%d日", "%Y年%m月%d号"] {
+            if let Ok((day, _)) = NaiveDate::parse_and_remainder(raw, fmt) {
+                return Some(day);
+            }
+        }
+        let (month, rest) = raw.split_once('月')?;
+        let (day, _) = rest.split_once(['日', '号'])?;
+        NaiveDate::from_ymd_opt(year, month.parse().ok()?, day.parse().ok()?)
+    })
 }
 
 impl Kind {
@@ -129,8 +167,31 @@ impl Kind {
 }
 
 impl Proposal {
+    fn bind_original_date(&mut self, text: &str, item: &AgendaItem) -> Result<(), ToolError> {
+        if item.rrule.is_some() || !matches!(self.operation, Action::Move | Action::Cancel) {
+            return Ok(());
+        }
+        let original = item.content.anchor().map(|t| t.datetime.date_naive());
+        if let Some(raw) = self.date.take()
+            && Some(raw.parse::<NaiveDate>().map_err(|_| Clarify)?) != original
+        {
+            return Err(Clarify);
+        }
+        for day in explicit_dates(text, original.map_or(0, |d| d.year())) {
+            if Some(day) != original
+                && ![&self.start, &self.end, &self.due].into_iter().any(|new| {
+                    new.as_deref()
+                        .is_some_and(|s| s.starts_with(&day.to_string()))
+                })
+            {
+                return Err(Clarify);
+            }
+        }
+        Ok(())
+    }
+
     fn choice(&self, text: &str, count: usize) -> Result<Choice, ToolError> {
-        if matches!(self.missing, Some(Missing::Target | Missing::Selection)) {
+        if count > 1 && matches!(self.missing, Some(Missing::Target | Missing::Selection)) {
             return Ok(Choice::Unresolved);
         }
         let Some(s) = &self.selection else {
@@ -196,8 +257,25 @@ impl Proposal {
 
     // 只有本机追问能够保留一批收据和它们的原操作。补答不能借 current 绕开原条件。
     fn bind_selection(&mut self, prior: &Self) -> Result<(), ToolError> {
+        // 补答只决定范围。改期量和编辑内容已在原轮双重核实；若再次给出，必须和原值一致。
+        self.minutes = self.minutes.or(prior.minutes);
+        if self.title.is_none() {
+            self.title.clone_from(&prior.title);
+        }
+        for (value, original) in [
+            (&mut self.start, &prior.start),
+            (&mut self.end, &prior.end),
+            (&mut self.due, &prior.due),
+            (&mut self.new_title, &prior.new_title),
+            (&mut self.new_location, &prior.new_location),
+        ] {
+            if value.is_none() {
+                value.clone_from(original);
+            }
+        }
         if !prior.recent
             || self.operation != prior.operation
+            || self.title != prior.title
             || self.scope.is_some()
             || self.repeat.is_some()
             || !matches!(
@@ -212,17 +290,63 @@ impl Proposal {
         Ok(())
     }
 
+    // 两侧均摘整句时，不能由指代成分补出动作。仅对已有的双侧肯定委托，
+    // 核对独立于原标题的删除动作，或用户写出的改期量。单独摘出的动词不受此限制。
+    fn whole_instruction(&self, text: &str, items: &[Arc<AgendaItem>]) -> bool {
+        let [item] = items else { return false };
+        let clause = text.replace(&item.content.title, " ");
+        match self.operation {
+            Action::Cancel => {
+                let predicate = |root: &str| {
+                    clause.split_once(root).is_some_and(|(before, after)| {
+                        // 修饰原事项的已发生动作不构成当前指令。
+                        !before.ends_with(['已', '的'])
+                            && !after.starts_with(['了', '过', '的'])
+                            && (!after.contains('的')
+                                || !same_phrase(text, Some(before), Some(before)))
+                    })
+                };
+                predicate("取消") || predicate("删") || predicate("撤")
+            }
+            Action::Move => self.minutes.is_some_and(|minutes| {
+                let raw = clause.trim();
+                let (head, unit) = if let Some(head) = raw.strip_suffix("小时") {
+                    (head.trim_end().trim_end_matches('个'), 60)
+                } else if let Some(head) = raw.strip_suffix("分钟") {
+                    (head, 1)
+                } else {
+                    return false;
+                };
+                let head = head.trim_end();
+                let action = head.trim_end_matches(numeral);
+                // 收据名称或数量之后必须仍有独立的动作，不能把时长描述当作改期。
+                let predicate = action
+                    .trim_end()
+                    .rsplit(|c: char| {
+                        !c.is_alphanumeric() || matches!(c, '条' | '项' | '件' | '个' | '的')
+                    })
+                    .next()
+                    .unwrap_or_default();
+                same_phrase(text, Some(predicate), Some(predicate))
+                    && Kind::stated(predicate).is_none_or(|_| predicate.chars().count() > 2)
+                    && quantity(&head[action.len()..]).and_then(|n| n.checked_mul(unit))
+                        == usize::try_from(minutes.unsigned_abs()).ok()
+            }),
+            Action::Create | Action::Complete | Action::Restore | Action::None => false,
+        }
+    }
+
     fn bind_receipt_source(
         &mut self,
         verified: &mut Self,
         text: &str,
         pending: Option<&Self>,
-        count: usize,
-        asking: bool,
+        items: &[Arc<AgendaItem>],
     ) -> Result<(), ToolError> {
         if self.source == Source::PreviousNotice || verified.source == Source::PreviousNotice {
             return Err(Clarify);
         }
+        let count = items.len();
         let choosing = pending.is_some_and(|p| p.missing == Some(Missing::Selection));
         let reading = self.reading.as_deref().ok_or(Clarify)?;
         if !reading.agrees(verified.reading.as_deref().ok_or(Clarify)?) {
@@ -242,7 +366,7 @@ impl Proposal {
                     || (text[..at.start].ends_with(char::is_alphanumeric)
                         && text[at.end..].starts_with(char::is_alphanumeric)
                         && !text
-                            .split(|c| !crate::business::review::numeral(c))
+                            .split(|c| !numeral(c))
                             .any(|n| quantity(n) == Some(count)))
                 {
                     return Err(Clarify);
@@ -270,30 +394,21 @@ impl Proposal {
             verified.bind_selection(prior)?;
             return Ok(());
         }
-        if !same_phrase(
-            text,
-            self.directive.as_deref(),
-            verified.directive.as_deref(),
-        ) {
-            return Err(Clarify);
-        }
-        // 原话可以覆盖整个指令，但仅在追问范围且另一侧独立摘出了动作时接受。
-        let full = text.trim_matches(|c: char| !c.is_alphanumeric());
-        let mut has_excerpt = false;
-        for p in [&*self, &*verified] {
-            let verb = p.directive.as_deref().ok_or(Clarify)?.trim();
-            let whole = verb.trim_matches(|c: char| !c.is_alphanumeric()) == full;
-            has_excerpt |= !whole;
-            if ordinal(verb).is_some()
-                || (!asking && whole)
-                || p.selection
-                    .as_ref()
-                    .is_some_and(|s| !text.replacen(s.evidence.trim(), "", 1).contains(verb))
-            {
-                return Err(Clarify);
-            }
-        }
-        if !has_excerpt {
+        // 两侧各自证明本人动作，短摘录必须完整落在长摘录内，且与本轮范围证据分开。
+        let a = self.directive.as_deref().ok_or(Clarify)?.trim();
+        let b = verified.directive.as_deref().ok_or(Clarify)?.trim();
+        let trim = |c: char| !c.is_alphanumeric();
+        let verb = if a.len() <= b.len() { a } else { b }.trim_matches(trim);
+        if !same_phrase(text, Some(a), Some(b))
+            || verb == text.trim_matches(trim) && !self.whole_instruction(verb, items)
+            || ordinal(verb).is_some()
+            || verb.chars().count() == 2 && Kind::stated(verb).is_some()
+            || items.iter().any(|item| item.content.title.contains(verb))
+            || [self.selection.as_ref(), verified.selection.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|s| !text.replacen(s.evidence.trim(), "", 1).contains(verb))
+        {
             return Err(Clarify);
         }
         if let Some(prior) = pending
@@ -334,11 +449,17 @@ impl Proposal {
         let count = items.len();
         let first = self.choice(text, count)?;
         let second = verified.choice(text, count)?;
+        self.bind_receipt_source(verified, text, pending, items)?;
         let mut ask = false;
         let batch = if count == 1 {
+            self.bind_original_date(text, &items[0])?;
+            verified.bind_original_date(text, &items[0])?;
             // 仅一项时也须核实本人给出的正向或倒数序号。
-            if (ordinal(text).is_some() || text.contains("倒数"))
-                && (first != Choice::Position(0) || second != Choice::Position(0))
+            if count_conflicts(text, count)
+                || (ordinal(text).is_some() || text.contains("倒数"))
+                    && (first != Choice::Position(0) || second != Choice::Position(0))
+                || self.selection.is_some() && first == Choice::Unresolved
+                || verified.selection.is_some() && second == Choice::Unresolved
             {
                 return Err(Clarify);
             }
@@ -354,23 +475,42 @@ impl Proposal {
         } else {
             true
         };
-        self.bind_receipt_source(verified, text, pending, count, ask)?;
-        for p in [self, verified] {
+        for p in [&mut *self, &mut *verified] {
             p.receipt_kind(text, pending)?;
             p.normalize_activity(text, items);
             p.directive = None;
             p.reading = None;
             p.selection = None;
             p.batch = batch;
+            // 只有同一会话唯一、非系列的已读回目标可补足改撤指代。后续仍按原 ID 和版本复查。
+            if count == 1
+                && items[0].rrule.is_none()
+                && matches!(p.operation, super::Action::Move | super::Action::Cancel)
+                && p.missing == Some(Missing::Target)
+            {
+                p.missing = None;
+            }
             if ask {
                 if !matches!(p.missing, None | Some(Missing::Target | Missing::Selection))
                     || p.scope.is_some()
-                    || p.title.is_some()
                 {
                     return Err(Clarify);
                 }
                 p.missing = Some(Missing::Selection);
             }
+        }
+        if ask {
+            // 追问只解决范围分歧。两个目标限定至少有一条共同候选，补答时也不能丢失任一侧的限定。
+            if !items.iter().any(|item| {
+                self.check_target(&item.content).is_ok()
+                    && verified.check_target(&item.content).is_ok()
+            }) {
+                return Err(Clarify);
+            }
+            if verified.title.is_none() {
+                verified.title.clone_from(&self.title);
+            }
+            verified.kind = verified.kind.or(self.kind);
         }
         Ok(())
     }

@@ -18,6 +18,7 @@ use ubaa_test_support::{TestTempDir, test_temp_dir};
 struct Local {
     root: TestTempDir,
     account: SharedAccountGuard,
+    history: History,
     memories: PersonalMemories,
 }
 
@@ -38,6 +39,7 @@ impl Local {
         Self {
             root,
             account,
+            history,
             memories,
         }
     }
@@ -117,9 +119,13 @@ pub(super) fn audit(
 }
 
 fn audit_fields(draft: &Value) -> MockHttpResponse {
+    audit_arguments(&draft.to_string())
+}
+
+fn audit_arguments(arguments: &str) -> MockHttpResponse {
     MockHttpResponse::success(json!({"id":"check","object":"chat.completion","created":1,"model":"demo",
         "choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,
-        "tool_calls":[{"id":"check","type":"function","function":{"name":"submit","arguments":draft.to_string()}}]}}]}).to_string())
+        "tool_calls":[{"id":"check","type":"function","function":{"name":"submit","arguments":arguments}}]}}]}).to_string())
 }
 
 pub(super) fn verifier(args: &Value) -> Assistant {
@@ -529,5 +535,6 @@ async fn stale_local_selection_does_not_delete_after_switching_accounts() {
 mod natural;
 mod preference;
 mod privacy;
+mod save_review;
 
 mod omission;

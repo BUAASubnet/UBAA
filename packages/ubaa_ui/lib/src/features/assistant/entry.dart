@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import 'follow_up.dart';
 import '../agenda/view.dart' show AgendaNoticeScope;
 import '../ygdk/access.dart';
@@ -240,6 +241,10 @@ class _AssistantEntryState extends State<AssistantEntry> {
           ? PageRouteBuilder<AssistantLink>(
               opaque: false,
               barrierColor: Colors.black38,
+              barrierDismissible: uiIsTouchPlatform(context),
+              barrierLabel: MaterialLocalizations.of(
+                context,
+              ).modalBarrierDismissLabel,
               pageBuilder: (_, _, _) => page,
               transitionsBuilder: (_, animation, _, child) =>
                   FadeTransition(opacity: animation, child: child),

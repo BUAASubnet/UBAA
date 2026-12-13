@@ -1,3 +1,5 @@
+import 'dart:async' show FutureOr;
+
 import 'package:clock/clock.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -102,7 +104,7 @@ class AssistantCampus {
         case BridgeAiSource.personal:
           break;
         case BridgeAiSource.cgyy:
-          await _refreshOrders(store, current);
+          await refreshOrders(store, current);
         case BridgeAiSource.spoc:
         case BridgeAiSource.judge:
           await store.refreshCoreSlot(
@@ -158,17 +160,17 @@ class AssistantCampus {
   ).matches(store?.accountScopeSnapshot ?? AccountScope.initial);
 
   // Core 按订单首页声明的页数核对同一路线的缓存。这里只补读列表，不把订单传回助手。
-  static Future<void> _refreshOrders(
+  static Future<bool> refreshOrders(
     ResourceStore store,
-    bool Function() current,
-  ) async {
+    FutureOr<bool> Function() current, {
+    ConnectionMode? route,
+  }) async {
     var pages = 1;
-    ConnectionMode? route;
     for (var page = 0; page < pages; page++) {
-      if (!current() || !includesCgyy(store)) return;
+      if (!await current() || !includesCgyy(store)) return false;
       final key = CgyyOrdersKey(page: page);
       await store.refreshDynamicSlot<FeatureResult>(key, forceRefresh: true);
-      if (!current()) return;
+      if (!await current()) return false;
       final value = store.dynamicSlot<FeatureResult>(key).value;
       final data = value.data;
       final paging = data?.pagination;
@@ -177,19 +179,20 @@ class AssistantCampus {
           data.error != null ||
           data.evidence?.complete == false ||
           data.resolvedRoute == null ||
+          route != null && data.resolvedRoute != route ||
           paging == null ||
           paging.page != page + 1) {
-        return;
+        return false;
       }
       if (page == 0) {
         route = data.resolvedRoute;
         pages = paging.effectiveTotalPages;
-        if (pages > 1000) return; // 与 Core 日程查询的页数上限一致。
-      } else if (data.resolvedRoute != route ||
-          paging.effectiveTotalPages != pages) {
-        return;
+        if (pages > 1000) return false; // 与 Core 日程查询的页数上限一致。
+      } else if (paging.effectiveTotalPages != pages) {
+        return false;
       }
     }
+    return true;
   }
 }
 

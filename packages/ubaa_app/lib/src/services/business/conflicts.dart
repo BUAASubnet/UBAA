@@ -29,7 +29,7 @@ extension BusinessConflicts on BusinessJob {
     if (intervals.isEmpty) return blocked;
     final store = resources;
     final service = store?.agendaService;
-    const incomplete = AiException('日程信息不完整，无法自动排除冲突。请刷新课表和考试后重试。');
+    const incomplete = AiException('无法核实当前账号或学期的日程，未自动选课。请检查日程和学期设置。');
     if (store == null ||
         service == null ||
         !identical(client, store.activeBridgeClient))
@@ -66,22 +66,10 @@ extension BusinessConflicts on BusinessJob {
     final result = await _withSchedule(service, query);
     if (!await current() || !identical(service, store.agendaService))
       throw const AiException(businessCancelled);
-    final sources = result.sources.where(_calendarSource);
-    if (result.schoolCacheFailure != null ||
-        !sources.any((s) => s.feature == AgendaFeature.schedule) ||
-        sources.any(
-          (s) =>
-              s.observations.isEmpty ||
-              s.missingScopes.isNotEmpty ||
-              s.unprojectableCount > 0 ||
-              s.observations.any(
-                (o) =>
-                    scheduleExpired(o) ||
-                    o.completeness == AgendaCompleteness.partial ||
-                    !o.lastAttemptSucceeded,
-              ),
-        ))
-      throw incomplete;
+    final issue = boyaCalendarIssue(result, store);
+    if (issue != null) {
+      throw AiException('$issue，无法自动排除冲突。请刷新相应资料后重试，未提交。');
+    }
     for (final entry in intervals.entries) {
       if (bykcAgendaConflicts(
         entry.value,
@@ -111,7 +99,10 @@ extension BusinessConflicts on BusinessJob {
       while (true) {
         if (!await current() || !identical(service, resources?.agendaService))
           throw const AiException(businessCancelled);
-        final result = await service.query(query);
+        final result = applicableCalendar(
+          await service.query(query),
+          resources,
+        );
         final pending = <Object>{};
         for (final source in result.sources.where(_calendarSource)) {
           for (final scope in [
@@ -128,9 +119,15 @@ extension BusinessConflicts on BusinessJob {
         }
         if (pending.isEmpty) return result;
         for (final key in pending) {
-          final fresh = await read(key);
-          if (fresh.resolvedRoute != query.route)
-            throw const AiException(businessChanged);
+          try {
+            final fresh = await read(key);
+            if (fresh.resolvedRoute != query.route) {
+              throw const AiException(businessChanged);
+            }
+          } on AiException {
+            if (key is! CgyyOrdersKey || !await current()) rethrow;
+            throw const AiException('无法在当前路线核实北京研讨室预约，未自动选课。请刷新预约记录后重试。');
+          }
         }
       }
     } finally {

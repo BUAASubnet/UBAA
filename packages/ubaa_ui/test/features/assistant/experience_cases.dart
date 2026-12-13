@@ -143,38 +143,6 @@ void _experienceTests() {
     expect(service.prompts, hasLength(1));
   });
 
-  testWidgets('手机助手半屏和全屏共用同一草稿和对话，弹键盘不遮输入框', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final service = _Service();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: AssistantEntry(
-          service: service,
-          child: Scaffold(body: Builder(builder: AssistantEntry.home)),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await _press(tester, '打开 UBAA 助手');
-    final input = find.descendant(
-      of: find.byType(AiChatPage),
-      matching: find.byType(TextField),
-    );
-    expect(tester.getTopLeft(find.byType(AppBar)).dy, greaterThan(280));
-    await tester.enterText(input, '手机草稿');
-    await _press(tester, '展开全屏');
-    expect(tester.getTopLeft(find.byType(AppBar)).dy, lessThan(30));
-    await _press(tester, '切换半屏');
-    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
-    await tester.pumpAndSettle();
-    expect(tester.getBottomLeft(input).dy, lessThan(524));
-    expect(tester.widget<TextField>(input).controller!.text, '手机草稿');
-    expect(service.prompts, isEmpty);
-  });
-
   testWidgets('设置清除本机数据后返回不再展示旧对话', (tester) async {
     final service = _Service();
     await _mount(tester, service);

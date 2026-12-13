@@ -50,6 +50,7 @@ fn receipt(generator: &mut SchemaGenerator, multiple: bool, answer: bool) -> Sch
             map.remove(key);
         }
     }
+    fields["date"] = json!({"type":["string","null"],"description":"仅本人限定原事项或系列发生日期时填 YYYY-MM-DD；无日期限制填 null。改后时间用 start、due 或 minutes，不能填入此处。"});
     fields["batch"] =
         json!({"type":"boolean","description":"可省略，范围以 selection 的本人原话为准。"});
     fields["operation"] = json!({"enum":["move", "cancel", "complete", "restore", "none"], "description":"本人要对最近回执做的操作；未指向回执、否定、引用或没有委托用 none。"});
@@ -59,7 +60,7 @@ fn receipt(generator: &mut SchemaGenerator, multiple: bool, answer: bool) -> Sch
         fields["directive"] = json!({"type":"null"});
     } else {
         required.push("directive");
-        fields["directive"] = json!({"type":["string","null"],"description":"逐字摘录本人要求改撤的动作短语，保留完整动词，不含序号或范围。没有新动作填 null。"});
+        fields["directive"] = json!({"type":["string","null"],"description":"逐字摘出本人要求执行的动词短语，不含指代、标题、序号或范围。只有指代或补答时填 null。"});
     }
     if multiple {
         required.push("selection");

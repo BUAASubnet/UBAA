@@ -1,0 +1,138 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/features/assistant/chat.dart';
+import 'package:ubaa_ui/src/features/assistant/entry.dart';
+import 'package:ubaa_ui/src/theme.dart';
+
+import 'harness.dart';
+
+Future<ChatTestService> _openPhoneChat(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final service = ChatTestService();
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: AssistantEntry(
+        service: service,
+        child: Scaffold(
+          body: Column(
+            children: [
+              Builder(builder: AssistantEntry.home),
+              TextButton(
+                onPressed: () => fail('遮罩点击穿透到了首页'),
+                child: const Text('下层操作'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await pressChatButton(tester, '打开 UBAA 助手');
+  return service;
+}
+
+void main() {
+  testWidgets('手机助手半屏和全屏共用同一草稿和对话，弹键盘不遮输入框', (tester) async {
+    final service = await _openPhoneChat(tester);
+    final input = chatInput;
+    expect(tester.getTopLeft(find.byType(AppBar)).dy, greaterThan(280));
+    await tester.enterText(input, '手机草稿');
+    await pressChatButton(tester, '展开全屏');
+    expect(tester.getTopLeft(find.byType(AppBar)).dy, lessThan(30));
+    await pressChatButton(tester, '切换半屏');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(input).dy, lessThan(524));
+    expect(tester.widget<TextField>(input).controller!.text, '手机草稿');
+    expect(service.prompts, isEmpty);
+  });
+
+  testWidgets('手机助手发送后收起键盘，输入下一条时不被流式回答打断', (tester) async {
+    final service = await _openPhoneChat(tester);
+    await tester.enterText(chatInput, '查成绩');
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pump();
+    expect(service.prompts, ['查成绩']);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.enterText(chatInput, '下一条');
+    await replyToChat(tester, service, '本机卡片已显示');
+    expect(tester.testTextInput.isVisible, isTrue);
+    expect(find.text('下一条'), findsOneWidget);
+  });
+
+  testWidgets('手机助手点击空白收起键盘，保留草稿', (tester) async {
+    final service = await _openPhoneChat(tester);
+    await tester.enterText(chatInput, '原问题');
+    await tester.pump();
+    await tester.tap(find.text('有什么想问的？'));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(tester.widget<TextField>(chatInput).controller!.text, '原问题');
+    expect(service.prompts, isEmpty);
+  });
+
+  testWidgets('手机助手滚动消息收起键盘，保留草稿', (tester) async {
+    final service = await _openPhoneChat(tester);
+    await askChat(tester, '原问题');
+    await replyToChat(tester, service, '长回答\n\n' * 20);
+    await tester.enterText(chatInput, '保留草稿');
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.text('保留草稿'), findsOneWidget);
+    expect(service.prompts, ['原问题']);
+  });
+
+  testWidgets('手机助手点击半屏遮罩按返回处理，停止生成并清理临时会话', (tester) async {
+    final service = await _openPhoneChat(tester);
+    await tapChatText(tester, '临时对话');
+    final resets = service.resets;
+    await askChat(tester, '临时问题');
+    expect(service.output.hasListener, isTrue);
+    await tester.tapAt(tester.getCenter(find.text('下层操作')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AiChatPage), findsNothing);
+    expect(service.output.hasListener, isFalse);
+    expect(service.resets, resets + 1);
+    expect(service.created, isEmpty);
+    expect(service.prompts, ['临时问题']);
+  });
+
+  testWidgets('手机助手只在半屏标题区下拖返回，不误确认待办', (tester) async {
+    final service = await _openPhoneChat(tester);
+    final title = find.text('UBAA 助手');
+    await pressChatButton(tester, '展开全屏');
+    await tester.drag(title, const Offset(0, 160));
+    await tester.pumpAndSettle();
+    await pressChatButton(tester, '切换半屏');
+    await askChat(tester, '完成复习');
+    final review = service.lastTools!.agenda!.reviewTask!(
+      AgendaContent(kind: AgendaKind.task, title: '复习', allDay: false),
+      true,
+      false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('确认标为已完成'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(find.text('下层操作')));
+    await tester.pumpAndSettle();
+    expect(await review, isFalse);
+    expect(service.output.hasListener, isTrue);
+    await tester.drag(title, const Offset(0, -100));
+    await tester.pump();
+    expect(find.byType(AiChatPage), findsOneWidget);
+    await tester.drag(title, const Offset(0, 160));
+    await tester.pumpAndSettle();
+    expect(find.byType(AiChatPage), findsNothing);
+    expect(service.output.hasListener, isFalse);
+    expect(service.prompts, ['完成复习']);
+  });
+}

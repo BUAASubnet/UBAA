@@ -56,7 +56,14 @@ final class AssistantTurnTools {
         tools.agenda?.session ?? (id == null ? Object() : null),
         reader.store.sessionGeneration,
       );
-      final scopeWindow = window.begin(scope, source: turn);
+      final scopeWindow = window.begin(
+        scope,
+        source: turn,
+        calendarAccess:
+            selected == null &&
+            tools.recall == null &&
+            (active.campusAccess || tools.campusQuery),
+      );
       await reader.bind(turn, tools, prompt, owner, _valid, scopeWindow);
       if (!current()) return;
     }
