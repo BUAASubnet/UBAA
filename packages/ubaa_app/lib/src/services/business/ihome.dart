@@ -44,7 +44,7 @@ extension on BusinessJob {
           BusinessChoice(
             (item.id, listing.route),
             text,
-            (_, _) async {
+            (_) async {
               final check = await service.detail(item.id);
               if (check.route != listing.route ||
                   check.data.id != item.id ||

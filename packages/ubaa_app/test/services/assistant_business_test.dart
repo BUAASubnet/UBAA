@@ -12,6 +12,7 @@ part 'business_handoff.dart';
 
 void main() {
   handoffTests();
+  signTests();
   accessTests();
   late FakeBridgeSessionClient client;
   late LoanWrites writes;
@@ -191,4 +192,65 @@ void main() {
     expect(executor.sent, [action]);
     expect(client.fetchedDynamicSlots, [first, second, first, second]);
   });
+}
+
+void signTests() {
+  for (final full in [false, true]) {
+    final mode = full ? '全权' : '逐条确认';
+    for (final (kind, op) in [
+      (BykcSignKind.signIn, BridgeAiBusiness.bykcSignIn),
+      (BykcSignKind.signOut, BridgeAiBusiness.bykcSignOut),
+    ]) {
+      test('博雅 $mode ${kind.name}：无签到点不进入确认，提交前复查，回执不可重放', () async {
+        final client = FakeBridgeSessionClient();
+        final writes = HandoffWrites();
+        final service = AssistantBusiness(
+          client,
+          writes,
+          ihome: () => null,
+          report: (_) {},
+        );
+        final phases = <AiPhase>[];
+        final reads = <(CoreSlotId, bool)>[];
+        var confirms = 0;
+        final ui = AiBusinessInteraction(
+          choose: (_) async => fail('唯一目标不应要求选择'),
+          confirm: (_, _) async {
+            confirms++;
+            return true;
+          },
+        );
+        Future<String> run(BridgeAiBusinessDecision decision) =>
+            service.runVerified(
+              decision,
+              ui,
+              prompt: op.name,
+              fullAccess: full,
+              current: () async => true,
+              onPhase: phases.add,
+            );
+        final valid = signPage(kind), missing = signPage(kind, hasPoint: false);
+        final pages = [missing, valid, missing, valid, valid];
+        client.onFetchCoreSlot = (id, force, _) async {
+          reads.add((id, force));
+          return pages.removeAt(0);
+        };
+        expect(await run(decisionFor(op)), contains('未提交'));
+        expect(phases, [AiPhase.skipped]);
+        expect(confirms, 0);
+        expect(writes.sent, isEmpty);
+        expect(await run(decisionFor(op)), contains('资格已变化'));
+        expect(writes.sent, isEmpty);
+        expect(confirms, full ? 0 : 1);
+        final request = decisionFor(op);
+        expect(await run(request), contains('合成回执'));
+        expect(await run(request), contains('已处理'));
+        expect(confirms, full ? 0 : 2);
+        expect(writes.sent, [kind]);
+        expect(phases.where((p) => p == AiPhase.submitting), hasLength(1));
+        expect(phases, isNot(contains(AiPhase.interaction)));
+        expect(reads, List.filled(5, (CoreSlotId.bykcChosen, true)));
+      });
+    }
+  }
 }

@@ -276,7 +276,7 @@ extension BusinessSeats on BusinessJob {
         BusinessChoice(
           (seat.id, rows.resolvedRoute),
           businessLabel([label, seat.name, seat.number]),
-          (_, _) => submit(() => writes.libbookReserve(action)),
+          (_) => submit(() => writes.libbookReserve(action)),
           facts: {
             ...path,
             TargetField.name: seat.name,

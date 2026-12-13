@@ -100,20 +100,6 @@ final class HostFeatureAccess {
     return PermissionedPhotoPicker(permissions: permissions, picker: picker);
   }
 
-  PlatformLocationProvider get locationProvider {
-    final media = _inputs().media;
-    return PermissionedLocationProvider(
-      permissions:
-          media.permissionGateway ?? const UnavailablePermissionGateway(),
-      provider: media.locationProvider ?? const UnavailableLocationProvider(),
-    );
-  }
-
-  Future<AiBusinessLocation?> businessLocation() async {
-    final pos = await locationProvider.currentLocation();
-    return pos == null ? null : (lat: pos.lat, lng: pos.lng);
-  }
-
   Future<String?> scanSigninQr() async {
     try {
       return await _inputs().media.qrScanner.scan();
@@ -469,7 +455,6 @@ final class HostFeatureAccess {
       links: () => shellKey.currentState?.assistantLinks() ?? const [],
       device: () => shellKey.currentState?.assistantDevice(),
       files: assistantFiles(assistant),
-      location: businessLocation,
       scan: scanBusiness,
       sport: ygdkAccess(localOwner),
       child: shell,
@@ -807,22 +792,14 @@ final class HostFeatureAccess {
           }),
         ),
         onBykcSign: _cache.resolveBykcSign(
-          (action, {lat, lng}) => _guard(() async {
-            final currentOwner = currentOwnerScope();
-            var nextLat = lat;
-            var nextLng = lng;
-            if (action.requiresCoordinates &&
-                (nextLat == null || nextLng == null)) {
-              final coords = await locationProvider.currentLocation();
-              nextLat = coords?.lat;
-              nextLng = coords?.lng;
+          owner,
+          (action) => _guard(() async {
+            owner.checkCurrent();
+            if (!action.canSubmit) {
+              throw const BackendException(UbaaErrorCode.invalidInput);
             }
-            currentOwner.checkCurrent();
-            final res = await _session.bykcSignCourse(
-              action,
-              lat: nextLat,
-              lng: nextLng,
-            );
+            final res = await _session.bykcSignCourse(action);
+            owner.checkCurrent();
             if (res.success) {
               _bindings.markBykcDynamicInvalidated();
             }

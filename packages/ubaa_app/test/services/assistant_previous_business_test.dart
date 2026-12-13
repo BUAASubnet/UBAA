@@ -92,7 +92,6 @@ void main() {
         after();
         return true;
       },
-      location: () async => (lat: 1.0, lng: 2.0),
     ),
     sources: BusinessSources(
       previous: previous ?? window.begin(key ?? session),
@@ -138,25 +137,50 @@ void main() {
     );
     expect((writes.sent.single as LibraryLoanRenewRequest).loanId, 'a');
   });
-  test('选择已选课按当前资格接力，定位许可只来自本轮', () async {
-    client.remoteCoreData[CoreSlotId.bykcChosen] = businessPage(const [
-      FeatureDetail(
-        title: '音乐',
-        presentation: BykcChosenPresentation(
-          recordId: 12,
-          courseId: 6,
-          courseName: '音乐',
-        ),
-        actions: [
-          BykcSignAction(
-            courseId: 6,
-            kind: BykcSignKind.signOut,
-            eligibility: ActionEligibility.allowed,
-            requiresCoordinates: true,
-          ),
-        ],
-      ),
-    ]);
+  test('缺少签到点的已选课可展示，后续恢复也不能从这张卡片发起签退', () async {
+    client.remoteCoreData[CoreSlotId.bykcChosen] = signPage(
+      BykcSignKind.signOut,
+      hasPoint: false,
+    );
+    final card = await read(BridgeRecordTopic.boyaChosen);
+    expect(card.rows, hasLength(1));
+    client.remoteCoreData[CoreSlotId.bykcChosen] = signPage(
+      BykcSignKind.signOut,
+    );
+    final reply = await run(
+      BridgeAiBusiness.bykcSignOut,
+      term: '这门',
+      field: 'previous',
+      prompt: '帮我签退这门',
+      full: true,
+    );
+    expect(reply, contains('上一轮卡片'));
+    expect(writes.sent, isEmpty);
+  });
+  test('从已选课卡片签退须在确认后仍有有效签到点', () async {
+    client.remoteCoreData[CoreSlotId.bykcChosen] = signPage(
+      BykcSignKind.signOut,
+    );
+    await read(BridgeRecordTopic.boyaChosen);
+    after = () {
+      client.remoteCoreData[CoreSlotId.bykcChosen] = signPage(
+        BykcSignKind.signOut,
+        hasPoint: false,
+      );
+    };
+    await run(
+      BridgeAiBusiness.bykcSignOut,
+      term: '这门',
+      field: 'previous',
+      prompt: '帮我签退这门',
+    );
+    expect(confirms, 1);
+    expect(writes.sent, isEmpty);
+  });
+  test('从已选课卡片只办理本次确认的有效签退', () async {
+    client.remoteCoreData[CoreSlotId.bykcChosen] = signPage(
+      BykcSignKind.signOut,
+    );
     await read(BridgeRecordTopic.boyaChosen);
     await run(
       BridgeAiBusiness.bykcSignOut,
@@ -164,7 +188,8 @@ void main() {
       field: 'previous',
       prompt: '帮我签退这门',
     );
-    expect(writes.sent, [(BykcSignKind.signOut, 1.0, 2.0)]);
+    expect(confirms, 1);
+    expect(writes.sent, [BykcSignKind.signOut]);
   });
   test('按卡片序号续借同名图书，逐笔确认后只交付真实编号', () async {
     final card = await read(BridgeRecordTopic.loans);

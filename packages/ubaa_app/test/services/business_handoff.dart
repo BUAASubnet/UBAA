@@ -29,34 +29,25 @@ void handoffTests() {
         current: () async => active,
         onPhase: phases.add,
       );
-  test('博雅上下课只响应对应签到资格，要求定位时只用本轮前台坐标', () async {
-    client.remoteCoreData[CoreSlotId.bykcChosen] = businessPage(const [
-      FeatureDetail(
-        title: '活动',
-        presentation: BykcChosenPresentation(
-          recordId: 7,
-          courseId: 11,
-          courseName: '活动',
-        ),
-        actions: [
-          BykcSignAction(
-            courseId: 11,
-            kind: BykcSignKind.signOut,
-            eligibility: ActionEligibility.allowed,
-            requiresCoordinates: true,
-          ),
-        ],
-      ),
-    ]);
-    final ui = AiBusinessInteraction(
-      choose: first,
-      confirm: confirm,
-      location: () async => (lat: 1.0, lng: 2.0),
+  test('博雅只办理符合当前资格的动作，确认时撤销权限则停止', () async {
+    client.remoteCoreData[CoreSlotId.bykcChosen] = signPage(
+      BykcSignKind.signOut,
     );
+    final ui = AiBusinessInteraction(choose: first, confirm: confirm);
     await run(BridgeAiBusiness.bykcSignIn, ui);
     expect(writes.sent, isEmpty);
-    await run(BridgeAiBusiness.bykcSignOut, ui);
-    expect(writes.sent, [(BykcSignKind.signOut, 1.0, 2.0)]);
+    await run(
+      BridgeAiBusiness.bykcSignOut,
+      AiBusinessInteraction(
+        choose: first,
+        confirm: (_, _) async {
+          active = false;
+          return true;
+        },
+      ),
+    );
+    expect(writes.sent, isEmpty);
+    expect(phases, isNot(contains(AiPhase.submitting)));
   });
   test('阳光打卡使用表单照片和当前项目，选照期间撤销不发写入', () async {
     const target = YgdkSubmitAction(

@@ -16,16 +16,10 @@ typedef SigninScanRunner =
       Future<bool> Function() confirmMismatch,
     );
 
-/// 博雅签到/签退启动回调；不得把是否需要调用方坐标降级为展示字段推测。
+/// 博雅上课和下课仅使用课程动作，不接收备用坐标。
 typedef BykcSignStarter = Future<void> Function(BykcSignAction action);
 
-/// 博雅签到/签退直接写入回调。
-typedef BykcSignExecutor =
-    Future<ActionResult> Function(
-      BykcSignAction action, {
-      double? lat,
-      double? lng,
-    });
+typedef BykcSignExecutor = Future<ActionResult> Function(BykcSignAction action);
 
 /// 图书馆预约启动回调；不得从展示字段重建目标或资格。
 typedef LibbookReserveStarter =

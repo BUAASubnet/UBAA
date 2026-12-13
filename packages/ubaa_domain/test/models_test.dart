@@ -105,6 +105,30 @@ void main() {
     ]);
   });
 
+  test('博雅上课和下课保留时间资格，仅允许有效课程和完整签到点办理', () {
+    for (final kind in BykcSignKind.values) {
+      BykcSignAction action({
+        int id = 42,
+        ActionEligibility eligibility = ActionEligibility.allowed,
+        bool needsCoordinates = false,
+      }) => BykcSignAction(
+        courseId: id,
+        kind: kind,
+        eligibility: eligibility,
+        requiresCoordinates: needsCoordinates,
+      );
+
+      final missing = action(needsCoordinates: true);
+      expect(missing.eligibility, ActionEligibility.allowed);
+      expect(missing.canSubmit, isFalse);
+      expect(action().canSubmit, isTrue);
+      expect(action(id: 0).canSubmit, isFalse);
+      expect(action(id: -1).canSubmit, isFalse);
+      expect(action(eligibility: ActionEligibility.denied).canSubmit, isFalse);
+      expect(action(eligibility: ActionEligibility.unknown).canSubmit, isFalse);
+    }
+  });
+
   test('基本写动作映射到正确操作', () {
     const cases = <FeatureAction, WriteOperation>{
       SigninPerformAction(

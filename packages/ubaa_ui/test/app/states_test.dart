@@ -219,7 +219,7 @@ void _registerBykcStateTests() {
     expect(prepareCalls, 0);
   });
 
-  testWidgets('博雅上课只使用 typed action 且展示字段改名不影响目标与协议类型', (tester) async {
+  testWidgets('博雅上课只按 typed action 提交，缺签到点的下课按钮保留但禁用', (tester) async {
     final snapshots = <FeatureId, FeatureSnapshot>{
       for (final feature in FeatureId.values)
         feature: FeatureSnapshot(
@@ -262,7 +262,7 @@ void _registerBykcStateTests() {
           snapshots: snapshots,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onBykcSign: (action, {double? lat, double? lng}) async {
+          onBykcSign: (action) async {
             calls.add((
               action.courseId,
               action.signType,
@@ -289,13 +289,13 @@ void _registerBykcStateTests() {
       find.widgetWithText(OutlinedButton, '博雅下课'),
     );
     expect(signIn.onPressed, isNotNull);
-    expect(signOut.onPressed, isNotNull);
+    expect(signOut.onPressed, isNull);
     await tester.tap(find.text('博雅上课'));
     await tester.pumpAndSettle();
     expect(calls, <(int, int, bool)>[(73, 1, false)]);
     await tester.tap(find.text('博雅下课'));
     await tester.pumpAndSettle();
-    expect(calls, <(int, int, bool)>[(73, 1, false), (73, 2, true)]);
+    expect(calls, <(int, int, bool)>[(73, 1, false)]);
   });
 
   testWidgets('博雅上课 action 资格 unknown 或 denied 时统一禁用', (tester) async {
@@ -319,13 +319,13 @@ void _registerBykcStateTests() {
                         courseId: 74,
                         kind: BykcSignKind.signIn,
                         eligibility: ActionEligibility.unknown,
-                        requiresCoordinates: true,
+                        requiresCoordinates: false,
                       ),
                       BykcSignAction(
                         courseId: 74,
                         kind: BykcSignKind.signOut,
                         eligibility: ActionEligibility.unknown,
-                        requiresCoordinates: true,
+                        requiresCoordinates: false,
                       ),
                     ],
                   ),
@@ -341,13 +341,13 @@ void _registerBykcStateTests() {
                         courseId: 75,
                         kind: BykcSignKind.signIn,
                         eligibility: ActionEligibility.denied,
-                        requiresCoordinates: true,
+                        requiresCoordinates: false,
                       ),
                       BykcSignAction(
                         courseId: 75,
                         kind: BykcSignKind.signOut,
                         eligibility: ActionEligibility.denied,
-                        requiresCoordinates: true,
+                        requiresCoordinates: false,
                       ),
                     ],
                   ),
@@ -364,7 +364,7 @@ void _registerBykcStateTests() {
           snapshots: snapshots,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onBykcSign: (_, {double? lat, double? lng}) async {
+          onBykcSign: (_) async {
             prepareCalls++;
             throw StateError('不可上课课程不应触发写入回调');
           },
@@ -424,8 +424,7 @@ void _registerBykcStateTests() {
           snapshots: snapshots,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onBykcSign: (_, {double? lat, double? lng}) async =>
-              throw StateError('普通博雅摘要详情不应提供上课入口'),
+          onBykcSign: (_) async => throw StateError('普通博雅摘要详情不应提供上课入口'),
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
         ),

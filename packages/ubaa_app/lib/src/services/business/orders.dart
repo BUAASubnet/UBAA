@@ -86,7 +86,7 @@ extension BusinessOrders on BusinessJob {
               p.beginTime,
               p.endTime,
             ]),
-            (_, _) => submit(() => writes.libbookCancelBooking(action)),
+            (_) => submit(() => writes.libbookCancelBooking(action)),
             facts: {
               TargetField.number: p.id,
               TargetField.name: p.name,
@@ -108,7 +108,7 @@ extension BusinessOrders on BusinessJob {
           BusinessChoice(
             (op, action.orderId, data.resolvedRoute),
             label,
-            (_, reason) => submit(
+            (reason) => submit(
               () => writes.hangzhouCgyyCancelOrder(action, reason: reason!),
             ),
             reason: true,
@@ -132,7 +132,7 @@ extension BusinessOrders on BusinessJob {
               action.checkStatus,
             ),
             label,
-            (_, _) => submit(() => writes.cgyyCancelOrder(action)),
+            (_) => submit(() => writes.cgyyCancelOrder(action)),
             facts: _orderFacts(p),
             verify: () => venueStatus(false, action.orderId, number),
           ),
@@ -211,7 +211,7 @@ extension BusinessOrders on BusinessJob {
         BusinessChoice(
           (target.selectionKey, data.resolvedRoute),
           businessLabel([row.title, row.subtitle, '评教提交后不可修改']),
-          (_, _) async {
+          (_) async {
             onPhase?.call(AiPhase.submitting);
             final res = await writes.evaluationSubmitCourses([target]);
             final batch = res.evaluationResult;

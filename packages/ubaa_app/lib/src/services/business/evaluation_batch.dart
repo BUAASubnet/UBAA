@@ -66,7 +66,7 @@ extension BusinessEvaluationBatch on BusinessJob {
       // 每次只交给正式评教入口一门，下一门不能沿用本次权限和候选。
       outcome = AiPhase.skipped;
       final receipt = await commit(
-        () => fresh.send(null, null),
+        () => fresh.send(null),
         verify: fresh.verify,
       );
       if (outcome == AiPhase.applied) {

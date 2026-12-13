@@ -69,7 +69,7 @@ class HostCallbackCache {
   Future<CacheUsageSummary> Function(String)? _readCacheUsage;
   Future<void> Function(FeatureId, FeatureQuery)? _featureQuery;
   Future<ActionResult> Function(WriteOperation, int)? _bykcCourseAction;
-  BykcSignExecutor? _bykcSign;
+  ({LocalDataOwnerScope owner, BykcSignExecutor value})? _bykcSign;
 
   void reset() {
     ownerBundle = null;
@@ -107,8 +107,15 @@ class HostCallbackCache {
     Future<ActionResult> Function(WriteOperation, int) builder,
   ) => _bykcCourseAction ??= builder;
 
-  BykcSignExecutor resolveBykcSign(BykcSignExecutor builder) =>
-      _bykcSign ??= builder;
+  BykcSignExecutor resolveBykcSign(
+    LocalDataOwnerScope owner,
+    BykcSignExecutor builder,
+  ) {
+    final cached = _bykcSign;
+    if (cached != null && cached.owner == owner) return cached.value;
+    _bykcSign = (owner: owner, value: builder);
+    return builder;
+  }
 
   ({
     PlatformAppInformation? info,

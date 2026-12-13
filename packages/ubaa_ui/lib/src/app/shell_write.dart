@@ -155,7 +155,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
 
   Future<void> _startBykcSignWrite(BykcSignAction action) async {
     final execute = widget.details.onBykcSign;
-    if (execute == null) return;
+    if (execute == null || !action.canSubmit) return;
     await _runDirectWrite(
       action: () => execute(action),
       failureMessage: action.kind == BykcSignKind.signOut

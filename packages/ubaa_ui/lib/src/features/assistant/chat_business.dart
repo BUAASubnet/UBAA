@@ -13,7 +13,6 @@ AiBusinessInteraction businessInteraction(
   BuildContext context,
   ValueNotifier<int> generation,
   bool Function() active, {
-  Future<AiBusinessLocation?> Function()? location,
   AiBusinessScan? scan,
   AiBusinessFiles? files,
   required YgdkDetailAccess sport,
@@ -39,9 +38,6 @@ AiBusinessInteraction businessInteraction(
         : (kind, check, {criteria}) async => current()
               ? await files(kind, check, criteria: criteria)
               : '已取消，未执行。',
-    location: location == null
-        ? null
-        : () async => current() ? await location() : null,
     scan: scan == null
         ? null
         : (target, check) async => current()

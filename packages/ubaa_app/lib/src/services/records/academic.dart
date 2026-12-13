@@ -176,13 +176,16 @@ extension _Academic on RecordRead {
             if (a.eligibility != ActionEligibility.allowed) continue;
             if (a is BykcDeselectAction && a.courseId == p.courseId)
               action(BridgeAiBusiness.bykcDeselect, key);
-            if (a is BykcSignAction && a.courseId == p.courseId)
+            if (a is BykcSignAction &&
+                a.canSubmit &&
+                a.courseId == p.courseId) {
               action(
                 a.kind == BykcSignKind.signIn
                     ? BridgeAiBusiness.bykcSignIn
                     : BridgeAiBusiness.bykcSignOut,
                 key,
               );
+            }
           }
         }
         add(

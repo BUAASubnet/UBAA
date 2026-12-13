@@ -81,10 +81,6 @@ extension BusinessSelection on BusinessJob {
     if (!fullAccess && !await confirm(operation, submissionLabel(selected)))
       return businessCancelled;
     if (!await current()) return businessCancelled;
-    if (selected.locate) onPhase?.call(AiPhase.interaction);
-    final location = selected.locate ? await ui.location?.call() : null;
-    if (selected.locate && location == null) return '本次需要前台定位，未取得位置，未提交。';
-    if (!await current()) return businessCancelled;
     if (reference != null && !await reference!.recheck(current))
       return businessChanged;
     final chosenPage = selected.course?.page;
@@ -95,11 +91,11 @@ extension BusinessSelection on BusinessJob {
     if (matched.length != 1 ||
         !(criteria.matches(matched.single.facts, delegated: allowChoice)) ||
         matched.single.label != selected.label ||
-        matched.single.reason != selected.reason ||
-        matched.single.locate != selected.locate)
+        matched.single.reason != selected.reason) {
       return businessChanged;
+    }
     return commit(
-      () => matched.single.send(location, reason),
+      () => matched.single.send(reason),
       verify: matched.single.verify,
     );
   }

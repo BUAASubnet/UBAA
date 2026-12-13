@@ -116,6 +116,64 @@ void main() {
     });
   });
 
+  for (final kind in BykcSignKind.values) {
+    final start = kind == BykcSignKind.signIn;
+    final label = start ? '上课' : '下课';
+    testWidgets('$label窗口内缺少有效签到点时，已选卡片和详情保留禁用按钮', (tester) async {
+      final signed = <BykcSignAction>[];
+      for (final detail in [false, true]) {
+        for (final missing in [true, false]) {
+          signed.clear();
+          var opened = 0;
+          final row = _chosen(
+            deselect: ActionEligibility.allowed,
+            signIn: start
+                ? ActionEligibility.allowed
+                : ActionEligibility.denied,
+            signOut: start
+                ? ActionEligibility.denied
+                : ActionEligibility.allowed,
+            requiresCoordinates: missing,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: BykcDetailList(
+                  query: const FeatureQuery(
+                    view: FeatureQueryView.bykcChosenCourses,
+                  ),
+                  details: [row],
+                  onWrite: (_, _) async => fail('不能改为退选'),
+                  access: BykcDetailAccess(
+                    chosenDetail: detail,
+                    openChosen: (_) => opened++,
+                    sign: (action) async => signed.add(action),
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(find.text('退选'), detail ? findsOneWidget : findsNothing);
+          final button = find.widgetWithText(
+            detail ? OutlinedButton : FilledButton,
+            detail ? '博雅$label' : label,
+          );
+          await tester.ensureVisible(button);
+          expect(tester.widget<ButtonStyleButton>(button).enabled, !missing);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          expect(signed.map((a) => a.kind), missing ? isEmpty : [kind]);
+          expect(opened, 0);
+          if (!detail) {
+            await tester.tap(find.text(row.title));
+            await tester.pumpAndSettle();
+            expect(opened, 1);
+          }
+        }
+      }
+    });
+  }
+
   testWidgets('已选卡片在可上课或可下课时直接提供对应按钮', (tester) async {
     final signed = <BykcSignAction>[];
     Future<void> mount(FeatureDetail detail) => tester.pumpWidget(
@@ -150,6 +208,8 @@ void main() {
 }
 
 FeatureDetail _chosen({
+  bool requiresCoordinates = false,
+  ActionEligibility deselect = ActionEligibility.denied,
   ActionEligibility signIn = ActionEligibility.denied,
   ActionEligibility signOut = ActionEligibility.denied,
 }) => FeatureDetail(
@@ -164,21 +224,18 @@ FeatureDetail _chosen({
     signOutEndDate: '2026-11-16 11:10:00',
   ),
   actions: [
-    const BykcDeselectAction(
-      courseId: 42,
-      eligibility: ActionEligibility.denied,
-    ),
+    BykcDeselectAction(courseId: 42, eligibility: deselect),
     BykcSignAction(
       courseId: 42,
       kind: BykcSignKind.signIn,
       eligibility: signIn,
-      requiresCoordinates: false,
+      requiresCoordinates: requiresCoordinates,
     ),
     BykcSignAction(
       courseId: 42,
       kind: BykcSignKind.signOut,
       eligibility: signOut,
-      requiresCoordinates: false,
+      requiresCoordinates: requiresCoordinates,
     ),
   ],
 );

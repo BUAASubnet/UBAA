@@ -37,7 +37,6 @@ class AiChatPage extends StatefulWidget {
     this.links = const [],
     this.files,
     this.device,
-    this.location,
     this.scan,
     this.sport = const YgdkDetailAccess(),
     super.key,
@@ -45,7 +44,6 @@ class AiChatPage extends StatefulWidget {
   final String initialDraft;
   final bool allowHalfScreen;
   final List<AssistantLink> links;
-  final Future<AiBusinessLocation?> Function()? location;
   final AiBusinessScan? scan;
   final YgdkDetailAccess sport;
   final AiFileAccess? files;
@@ -276,7 +274,6 @@ class _AiChatPageState extends State<AiChatPage> {
       context,
       _scope,
       active,
-      location: widget.location,
       scan: widget.scan,
       sport: widget.sport,
       files: access == null

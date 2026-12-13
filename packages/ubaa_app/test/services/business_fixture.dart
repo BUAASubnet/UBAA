@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/bridge/features/bykc/projection.dart';
 import 'package:ubaa_app/src/services/assistant_business.dart';
 import 'package:ubaa_app/src/store/resource_keys.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -104,12 +105,30 @@ class HandoffWrites extends LoanWrites {
   Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
       record(input, WriteOperation.cgyySubmitReservation);
   @override
-  Future<ActionResult> bykcSignCourse(
-    BykcSignAction action, {
-    double? lat,
-    double? lng,
-  }) => record((action.kind, lat, lng), action.operation);
+  Future<ActionResult> bykcSignCourse(BykcSignAction action) =>
+      record(action.kind, action.operation);
 }
+
+FeatureResult signPage(BykcSignKind kind, {bool hasPoint = true}) =>
+    bridgeProjectBykcChosen([
+      BridgeBykcChosenCourse(
+        id: 12,
+        courseId: 6,
+        courseName: '音乐',
+        signEligibility: kind == BykcSignKind.signIn
+            ? BridgeActionEligibility.allowed
+            : BridgeActionEligibility.denied,
+        signOutEligibility: kind == BykcSignKind.signOut
+            ? BridgeActionEligibility.allowed
+            : BridgeActionEligibility.denied,
+        deselectEligibility: BridgeActionEligibility.denied,
+        signConfig: BridgeBykcSignConfig(
+          signPoints: [
+            if (hasPoint) const BridgeBykcSignPoint(lat: 1, lng: 2, radius: 10),
+          ],
+        ),
+      ),
+    ], ConnectionMode.direct);
 
 FeatureResult businessPage(List<FeatureDetail> rows) =>
     FeatureResult.success(resolvedRoute: ConnectionMode.direct, details: rows);

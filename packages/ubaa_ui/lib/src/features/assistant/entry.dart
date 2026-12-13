@@ -24,7 +24,6 @@ class AssistantEntry extends StatefulWidget {
     this.links,
     this.files,
     this.device,
-    this.location,
     this.scan,
     this.sport = const YgdkDetailAccess(),
     super.key,
@@ -35,7 +34,6 @@ class AssistantEntry extends StatefulWidget {
   final CourseHubSnapshot Function()? courseHub;
   final Widget child;
   final List<AssistantLink> Function()? links;
-  final Future<AiBusinessLocation?> Function()? location;
   final AiBusinessScan? scan;
   final YgdkDetailAccess sport;
   final AiFileAccess? files;
@@ -230,7 +228,6 @@ class _AssistantEntryState extends State<AssistantEntry> {
             initialDraft: draft,
             files: widget.files,
             device: widget.device,
-            location: widget.location,
             scan: widget.scan,
             sport: widget.sport,
             allowHalfScreen: phone,

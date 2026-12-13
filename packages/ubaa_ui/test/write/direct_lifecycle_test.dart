@@ -39,7 +39,7 @@ void main() {
             onRetryFeature: (_) async {},
             onLogout: () async {},
             onLogoutAndClearAccount: () async {},
-            onBykcSign: (_, {lat, lng}) async {
+            onBykcSign: (_) async {
               writes++;
               if (unknown) {
                 throw const UiError(
@@ -123,7 +123,7 @@ void main() {
           onRetryFeature: (_) async {},
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onBykcSign: (_, {double? lat, double? lng}) {
+          onBykcSign: (_) {
             calls++;
             return gate.future;
           },

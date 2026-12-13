@@ -74,7 +74,7 @@
 | `photo.capability/pick` | 只传递受限的图片字节、展示名和 MIME |
 | `location.capability/current` | 提供受类型与范围约束的位置坐标 |
 
-`createDefaultPlatformCapabilities()` 在宿主启动时探测照片和位置等能力。缺少原生 handler 或返回值不符合合同时安全归约为不可用，不回退到明文文件、内存凭据或原始路径。能力的具体实现见 [ubaa_platform 说明](../../packages/ubaa_platform/README.md)。
+`createDefaultPlatformCapabilities()` 在宿主启动时探测照片能力，定位默认使用 `UnavailableLocationProvider`。缺少原生 handler 或返回值不符合合同时安全归约为不可用，不回退到明文文件、内存凭据或原始路径。能力的具体实现见 [ubaa_platform 说明](../../packages/ubaa_platform/README.md)。
 
 ### 4.2 安全材料
 
@@ -121,7 +121,7 @@ Linux 安全存储的依赖：
 - 应用操作复用当前 `GuideShell` 的导航和设置回调。课程主页、直播与回放还要有可用的课程目录和播放入口。导出日历需要宿主提供文件保存能力，打开固定外链需要系统处理程序。共享命令枚举不表示各平台都支持对应操作。
 - 回放页复用原图下载。Apple 平台通过 `classroom-ocr` 通道调用 Vision，失败不自动改用网络。其他平台须有可用原图和支持图像输入的服务，逐页展示图片和接收方；整节只有一页时禁用外发。文字只在当前回放有效。
 - `study-reminders` 通道在 iOS 和 macOS 使用 `UNUserNotificationCenter`，每天一个汇总通知，不给系统传目标正文。点击后核对当前账号的随机标识。其他平台仅在约定时间起的 15 分钟内于前台提示，同日不重复。
-- `createDefaultPlatformCapabilities` 默认使用 `UnavailableLocationProvider`。博雅上下课若要求坐标，拿不到有效位置就不能提交。不能根据扫码、相册或权限接口推断设备可定位。
+- 博雅上下课只使用课程配置的签到点。签到点缺失或配置不完整时，应用和助手都不能提交，也不会改用设备坐标。
 
 ## 5. 常用构建命令
 

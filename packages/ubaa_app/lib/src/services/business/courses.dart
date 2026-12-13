@@ -28,7 +28,7 @@ extension on BusinessJob {
               loan.dueDate,
               '还可续借${loan.canRenewTimes}次',
             ]),
-            (_, _) => submit(
+            (_) => submit(
               () => writes.libraryLoanRenew(
                 LibraryLoanRenewRequest.fromLoan(loan),
               ),
@@ -81,7 +81,7 @@ extension on BusinessJob {
     return BusinessChoice(
       key,
       title,
-      (_, _) => submit(() => writes.bykcSelectCourse(action)),
+      (_) => submit(() => writes.bykcSelectCourse(action)),
       facts: {
         TargetField.name: course.courseName,
         TargetField.number: course.id.toString(),
@@ -159,13 +159,14 @@ extension on BusinessJob {
             BusinessChoice(
               key,
               title,
-              (_, _) => submit(() => writes.bykcDeselectCourse(a)),
+              (_) => submit(() => writes.bykcDeselectCourse(a)),
               facts: _chosenFacts(p),
               verify: () => _courseStatus(id),
             ),
           );
         } else if (p is BykcChosenPresentation &&
             a is BykcSignAction &&
+            a.canSubmit &&
             a.courseId == id &&
             op ==
                 (a.kind == BykcSignKind.signIn
@@ -175,10 +176,7 @@ extension on BusinessJob {
             BusinessChoice(
               key,
               title,
-              (pos, _) => submit(
-                () => writes.bykcSignCourse(a, lat: pos?.lat, lng: pos?.lng),
-              ),
-              locate: a.requiresCoordinates,
+              (_) => submit(() => writes.bykcSignCourse(a)),
               facts: _chosenFacts(p),
               verify: () => _courseStatus(id),
             ),

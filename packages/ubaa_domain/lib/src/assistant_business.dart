@@ -40,8 +40,6 @@ final class AiBusinessSelection {
   final bool submit;
 }
 
-typedef AiBusinessLocation = ({double lat, double lng});
-
 /// 候选、文件和提交参数留在本机。
 enum AiFileKind {
   courseDownload('下载课件'),
@@ -231,7 +229,6 @@ final class AiBusinessInteraction {
     required this.choose,
     required this.confirm,
     this.dismiss,
-    this.location,
     this.reason,
     this.scan,
     this.files,
@@ -242,7 +239,6 @@ final class AiBusinessInteraction {
   final Future<int?> Function(AiBusinessSelection) choose;
   final Future<bool> Function(String operation, String target) confirm;
   final void Function()? dismiss;
-  final Future<AiBusinessLocation?> Function()? location;
   final Future<String?> Function()? reason;
   final AiBusinessScan? scan;
   final AiBusinessFiles? files;

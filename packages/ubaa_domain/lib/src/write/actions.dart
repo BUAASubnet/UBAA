@@ -116,9 +116,14 @@ class BykcSignAction extends FeatureAction {
 
   final BykcSignKind kind;
 
-  /// `true` 表示 Core 无法仅靠完整的正半径签到范围生成坐标，宿主必须在
-  /// prepare 前取得一次前台位置；该字段只来自读取 DTO，不由展示文案推测。
+  /// 签到点缺失、为空或配置不完整时，Core 需要外部坐标，应用不提供。
   final bool requiresCoordinates;
+
+  /// 时间和状态允许时仍保留动作展示，能否办理还取决于课程标识和签到点。
+  bool get canSubmit =>
+      courseId > 0 &&
+      eligibility == ActionEligibility.allowed &&
+      !requiresCoordinates;
 
   int get signType => kind.signType;
 

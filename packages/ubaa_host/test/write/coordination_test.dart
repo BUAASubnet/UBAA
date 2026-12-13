@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/fake_bridge.dart'
+    show MemoryLocalAccountStore;
 import 'package:ubaa_test_support/recovery.dart'
     show pumpRecoveryUntil, widgetAccounts;
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -12,50 +14,53 @@ import '../support/host/recording_backend.dart' show FixtureRecordingBackend;
 import '../support/host_harness.dart';
 
 void _registerWriteCoordinationTests() {
-  testWidgets('位置等待期间注销后不再调用博雅业务写入', (tester) async {
-    final accounts = await widgetAccounts(tester);
-    final backend = FixtureRecordingBackend()..signedIn = true;
-    final location = _DeferredHostLocation();
-    await tester.pumpWidget(
-      buildTestHost(
-        backend: backend.adapter,
-        localAccountStore: accounts,
-        locationProvider: location,
-        permissionGateway: MemoryPermissionGateway(
-          initial: <PlatformPermission, PlatformPermissionStatus>{
-            PlatformPermission.foregroundLocation:
-                PlatformPermissionStatus.granted,
-          },
+  for (final next in ['student-fixture', 'student-peer']) {
+    testWidgets('注销后登录 $next，旧博雅回调不能交给新会话', (tester) async {
+      final backend = FixtureRecordingBackend();
+      await tester.pumpWidget(
+        buildTestHost(
+          backend: backend.adapter,
+          credentialVault: MemoryCredentialVault(),
+          localAccountStore: MemoryLocalAccountStore(),
         ),
-      ),
-    );
-    await accounts.settle(tester);
-    await tester.pumpAndSettle();
-    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final pending = shell.details.onBykcSign!(
-      const BykcSignAction(
+      );
+      Future<UbaaMainShell> login(String user) async {
+        await tester.pumpAndSettle();
+        final view = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
+        view.onUsernameChanged(user);
+        view.onPasswordChanged('fixture-password');
+        view.onSubmit();
+        await tester.pump();
+        final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+        expect(shell.user?.username, user);
+        return shell;
+      }
+
+      const action = BykcSignAction(
         courseId: 41003,
         kind: BykcSignKind.signIn,
         eligibility: ActionEligibility.allowed,
-        requiresCoordinates: true,
-      ),
-    );
-    await tester.pump();
-    expect(location.started, isTrue);
-    await tester.runAsync(() async {
-      final logout = shell.session.onLogout();
-      await pumpRecoveryUntil(
-        tester,
-        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+        requiresCoordinates: false,
       );
-      await logout;
+      final first = await login('student-fixture');
+      final stale = first.details.onBykcSign!;
+      await tester.runAsync(first.session.onLogout);
+      final current = await login(next);
+      await expectLater(
+        stale(action),
+        throwsA(
+          isA<UiError>().having(
+            (e) => e.code,
+            'code',
+            UbaaErrorCode.operationConflict,
+          ),
+        ),
+      );
+      expect(backend.writeOperations, isEmpty);
+      await current.details.onBykcSign!(action);
+      expect(backend.writeOperations, [WriteOperation.bykcSignCourse]);
     });
-    location.pending.complete(PlatformLocation(lat: 39.9, lng: 116.3));
-    await expectLater(pending, throwsA(isA<UiError>()));
-    await tester.pumpAndSettle();
-    expect(backend.writeOperations, isEmpty);
-    expect(find.byType(UbaaLoginView), findsOneWidget);
-  });
+  }
 
   testWidgets('照片等待期间注销后继续表单不再调用阳光打卡写入', (tester) async {
     final accounts = await widgetAccounts(tester);
@@ -134,20 +139,6 @@ void _registerWriteCoordinationTests() {
     expect(find.byType(UbaaLoginView), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-}
-
-class _DeferredHostLocation implements PlatformLocationProvider {
-  final pending = Completer<PlatformLocation?>();
-  bool started = false;
-
-  @override
-  bool get isAvailable => true;
-
-  @override
-  Future<PlatformLocation?> currentLocation() {
-    started = true;
-    return pending.future;
-  }
 }
 
 class _DeferredHostPhotoPicker implements PlatformPhotoPicker {

@@ -83,20 +83,14 @@ mixin AppSessionWrites {
     return res;
   }
 
-  Future<ActionResult> bykcSignCourse(
-    BykcSignAction action, {
-    double? lat,
-    double? lng,
-  }) async {
+  Future<ActionResult> bykcSignCourse(BykcSignAction action) async {
+    if (!action.canSubmit) {
+      throw const BackendException(UbaaErrorCode.invalidInput);
+    }
     final client = requireActiveWriteClient();
     final res = await _write(
       WriteOperation.bykcSignCourse,
-      () => client.bykcSignCourse(
-        courseId: action.courseId,
-        kind: action.kind,
-        lat: lat,
-        lng: lng,
-      ),
+      () => client.bykcSignCourse(courseId: action.courseId, kind: action.kind),
     );
     if (res.success) {
       markMutationCommitted(res.operation.feature);

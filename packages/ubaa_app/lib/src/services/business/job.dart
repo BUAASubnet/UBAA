@@ -33,7 +33,6 @@ final class BusinessChoice {
     this.send, {
     required this.facts,
     this.verify,
-    this.locate = false,
     this.reason = false,
     this.course,
   });
@@ -41,8 +40,8 @@ final class BusinessChoice {
   final Object key;
   final String label;
   final AiBusinessFacts facts;
-  final Future<String> Function(AiBusinessLocation?, String?) send;
-  final bool locate, reason;
+  final Future<String> Function(String? reason) send;
+  final bool reason;
   final Future<String?> Function()? verify;
 }
 

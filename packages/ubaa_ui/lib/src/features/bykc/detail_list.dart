@@ -274,8 +274,6 @@ class _BykcDetailListState extends State<BykcDetailList> {
     }
     final select = detail.action<BykcSelectAction>();
     final deselect = detail.action<BykcDeselectAction>();
-    final signIn = _bykcSignAction(detail, BykcSignKind.signIn);
-    final signOut = _bykcSignAction(detail, BykcSignKind.signOut);
     return FeatureDetailCard(
       detail: detail,
       actions: [
@@ -287,13 +285,7 @@ class _BykcDetailListState extends State<BykcDetailList> {
           select?.eligibility == ActionEligibility.allowed,
           deselect?.eligibility == ActionEligibility.allowed,
         ),
-        ..._bykcSignWriteFields(
-          context,
-          signIn,
-          signOut,
-          signIn?.eligibility == ActionEligibility.allowed,
-          signOut?.eligibility == ActionEligibility.allowed,
-        ),
+        ..._bykcSignWriteFields(context, detail),
       ],
     );
   }

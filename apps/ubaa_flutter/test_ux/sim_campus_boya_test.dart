@@ -12,6 +12,7 @@ import '../tool/campus_sim/media.dart';
 import 'support/real_stack_app.dart';
 import 'support/sim_campus_client.dart';
 import 'support/sim_campus_server.dart';
+import 'support/sim_campus_state.dart' show SimStudent;
 
 Future<FeatureDetail> _chosen(BridgeSessionClient client) async {
   final page = await client.fetchCoreSlot(
@@ -41,57 +42,96 @@ BridgeAiBusinessDecision _decision(BridgeAiBusiness op) =>
     );
 
 void main() {
-  test('已选博雅课空点位：拒绝、接力、成功和回执丢失均不重放', _handoff);
+  test('模拟校园不提供定位权限或坐标', () {
+    final media = campusSimMedia(
+      videoPlayback: const UnavailableVideoPlayback(),
+    );
+    expect(media.locationProvider, isNull);
+    expect(media.permissionGateway, isNull);
+  });
+  for (final fullAccess in [false, true]) {
+    test(
+      '无签到点：${fullAccess ? '全部权限' : '逐条确认'}下不交互、不提交上下课',
+      () => _attendance(withPoints: false, fullAccess: fullAccess),
+    );
+  }
+  test('有签到点：拒绝、成功和回执丢失均不重放', () => _attendance(withPoints: true));
   test('仅匹配有效签到请求，服务端拒绝重复提交', _strictWrites);
   test('学生间隔离，合成点位不需设备坐标，重启保留，重置清除', _persistence);
 }
 
-Future<void> _handoff() async {
+Future<void> _attendance({
+  required bool withPoints,
+  bool fullAccess = false,
+}) async {
   final stack = await RealStackTestEnv.create();
   addTearDown(stack.dispose);
   final server = stack.server;
   server.useSchool(Directory('${stack.configDir.path}/school'));
-  final session = await login(stack, 'fixture-user');
+  final session = await login(
+    stack,
+    withPoints ? 'fixture-peer' : 'fixture-user',
+  );
   final client = session.store.activeBridgeClient!;
   expect((await client.bykcSelectCourse(42)).success, isTrue);
   final row = await _chosen(client);
-  final action = _action(row, BykcSignKind.signIn);
-  expect(action.eligibility, ActionEligibility.allowed);
-  expect(action.requiresCoordinates, isTrue);
-  final media = campusSimMedia(videoPlayback: const UnavailableVideoPlayback());
-  final provider = media.locationProvider! as MemoryLocationProvider;
-  final location = PermissionedLocationProvider(
-    permissions: media.permissionGateway!,
-    provider: provider,
-  );
+  for (final kind in [BykcSignKind.signIn, BykcSignKind.signOut]) {
+    final action = _action(row, kind);
+    expect(action.eligibility, ActionEligibility.allowed);
+    expect(action.requiresCoordinates, !withPoints);
+    expect(action.canSubmit, withPoints);
+  }
   final phases = <AiPhase>[];
+  var prompts = 0;
   final business = (session.assistant! as AccountAssistant).business!;
   // 从正式会话的已核实办理入口开始，替代界面选择，不创建模型或调用定位插件。
   Future<String> run(
     BridgeAiBusinessDecision task, {
     bool confirm = true,
-    bool consent = true,
-    bool fullAccess = false,
+    bool? autonomous,
   }) {
     phases.clear();
     return business.runVerified(
       task,
       AiBusinessInteraction(
-        choose: (_) async => fail('单一目标不需要另选'),
-        confirm: (_, _) async => confirm,
-        location: () async {
-          if (!consent) return null;
-          final point = (await location.currentLocation())!;
-          return (lat: point.lat, lng: point.lng);
+        choose: (_) async {
+          prompts++;
+          return null;
+        },
+        confirm: (_, _) async {
+          prompts++;
+          return confirm;
         },
       ),
       prompt: task.plan.operation == BridgeAiBusiness.bykcSignIn
           ? '请帮我博雅上课'
           : '请帮我博雅下课',
-      fullAccess: fullAccess,
+      fullAccess: autonomous ?? fullAccess,
       current: () async => session.store.activeBridgeClient == client,
       onPhase: phases.add,
     );
+  }
+
+  if (!withPoints) {
+    for (final op in [
+      BridgeAiBusiness.bykcSignIn,
+      BridgeAiBusiness.bykcSignOut,
+    ]) {
+      final task = _decision(op);
+      final receipt = await run(task);
+      expect(
+        receipt,
+        contains(op == BridgeAiBusiness.bykcSignIn ? '博雅上课' : '博雅下课'),
+      );
+      expect(receipt, contains('未提交'));
+      expect(phases, [AiPhase.skipped]);
+      await run(task);
+      expect(phases, [AiPhase.skipped]);
+      expect(prompts, 0);
+      expect(server.boyaSignAttempts, 0);
+      expect(await _checkin(client), 0);
+    }
+    return;
   }
 
   final rejected = _decision(BridgeAiBusiness.bykcSignIn);
@@ -99,47 +139,31 @@ Future<void> _handoff() async {
   expect(phases, [AiPhase.confirmation, AiPhase.declined]);
   await run(rejected);
   expect(phases, [AiPhase.skipped]);
-  final cancelled = _decision(BridgeAiBusiness.bykcSignIn);
-  expect(
-    await run(cancelled, consent: false, fullAccess: true),
-    contains('未提交'),
-  );
-  expect(phases, contains(AiPhase.interaction));
-  await run(cancelled);
-  expect(phases, [AiPhase.skipped]);
-  expect(provider.requestCount, 0);
   expect(server.boyaSignAttempts, 0);
   expect(await _checkin(client), 0);
 
   final enter = _decision(BridgeAiBusiness.bykcSignIn);
   expect(await run(enter), contains('ok'));
-  expect(phases, [
-    AiPhase.confirmation,
-    AiPhase.interaction,
-    AiPhase.submitting,
-    AiPhase.applied,
-  ]);
+  expect(phases, [AiPhase.confirmation, AiPhase.submitting, AiPhase.applied]);
   expect(await _checkin(client), 5);
   await run(enter);
   expect(phases, [AiPhase.skipped]);
-  expect(provider.requestCount, 1);
   expect(server.boyaSignAttempts, 1);
-  expect(
-    _action(await _chosen(client), BykcSignKind.signIn).eligibility,
-    ActionEligibility.denied,
-  );
+  final signed = _action(await _chosen(client), BykcSignKind.signIn);
+  expect(signed.eligibility, ActionEligibility.denied);
+  expect(signed.canSubmit, isFalse);
 
   final exit = _decision(BridgeAiBusiness.bykcSignOut);
   server.fault = SimFault.unknown;
-  final receipt = await run(exit);
-  expect(phases.last, AiPhase.unknown);
+  final receipt = await run(exit, autonomous: true);
+  expect(phases, [AiPhase.submitting, AiPhase.unknown]);
   expect(receipt, contains('最新状态'));
   await run(exit);
   expect(phases, [AiPhase.skipped]);
   server.fault = SimFault.none;
   expect(await _checkin(client), 1);
-  expect(provider.requestCount, 2);
   expect(server.boyaSignAttempts, 2);
+  expect(prompts, 2);
   expect(server.requests, isEmpty);
 }
 
@@ -203,7 +227,8 @@ Future<void> _persistence() async {
 
 Future<void> _strictWrites() async {
   final server = await openSchool();
-  final client = await student(server);
+  const peer = SimStudent.second;
+  final client = await student(server, peer.username);
   final loopback = HttpClient()..findProxy = (_) => 'DIRECT';
   addTearDown(loopback.close);
   Future<Object> send(Map<String, Object> form, {String kind = 'write'}) async {
@@ -215,7 +240,7 @@ Future<void> _strictWrites() async {
         'url': 'https://bykc.buaa.edu.cn/sscv/signCourseByUser',
         'method': 'POST',
         'kind': kind,
-        'headers': {'Cookie': 'CASTGC=sim-1'},
+        'headers': {'Cookie': 'CASTGC=${peer.tag}'},
         'body_base64': base64Encode(utf8.encode(jsonEncode(form))),
       }),
     );

@@ -137,7 +137,7 @@ extension SchoolBusinessRoutes on CampusResources {
     });
   }
 
-  // 合成宽窗口方便选课后立即演练。甲需要人工接力，乙由 Core 使用合成点位。
+  // 两名学生共用开放时段，只有第二名学生的课程配置了合成签到点。
   String _signConfig(CampusFixtures school) => jsonEncode({
     'signStartDate': '${school.day(-1)} 00:00:00',
     'signEndDate': '${school.day(3)} 23:59:59',
