@@ -25,19 +25,9 @@ typedef AiHangzhouForm = ({
 
 /// 只在本机显示本次在线候选；返回的序号只对这一次选择有效。
 final class AiBusinessSelection {
-  const AiBusinessSelection(
-    this.operation,
-    this.choices, {
-    required this.submit,
-    this.page = 1,
-    this.hasMore = false,
-  });
-  static const nextPage = -1, previousPage = -2;
-  final int page;
-  final bool hasMore;
+  const AiBusinessSelection(this.operation, this.choices);
   final String operation;
   final List<String> choices;
-  final bool submit;
 }
 
 /// 候选、文件和提交参数留在本机。

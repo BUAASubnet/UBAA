@@ -215,7 +215,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     );
   }
 
-  Future<void> _edit([AiModelProfile? profile, bool current = false]) async {
+  Future<void> _edit([AiModelProfile? profile]) async {
     final service = widget.service;
     await showUiPage<bool>(
       context,
@@ -225,7 +225,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           generation: _scope,
           service: service,
           profile: profile,
-          current: current,
         ),
       ),
     );
@@ -353,8 +352,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       if (item.probe?.nonStreaming == true) '普通模式',
       if (item.probe?.tools == false) '工具调用未通过',
       item.automaticRenewal ? '单本自动续借' : '逐笔确认',
-      if (item.fullAccess) '旧版单笔办理已授权',
-      if (item.campusAccess) '旧版查询已授权',
     ];
     return ListTile(
       selected: current,
@@ -368,7 +365,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       trailing: IconButton(
         tooltip: '编辑服务',
         icon: const Icon(Icons.edit_outlined),
-        onPressed: _selecting == null ? () => _edit(item, current) : null,
+        onPressed: _selecting == null ? () => _edit(item) : null,
       ),
     );
   }

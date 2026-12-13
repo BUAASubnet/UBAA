@@ -31,10 +31,7 @@ void _campusTests() {
     int? index;
     emit(
       AiTaskOptions(
-        const AiBusinessSelection('选择一条记忆', [
-          '复习 · 春季',
-          '复习 · 秋季',
-        ], submit: false),
+        const AiBusinessSelection('选择一条记忆', ['复习 · 春季', '复习 · 秋季']),
         (i) => index = i,
       ),
     );

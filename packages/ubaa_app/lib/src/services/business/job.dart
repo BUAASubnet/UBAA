@@ -154,9 +154,7 @@ final class BusinessJob {
     if (values.length == 1 || allowChoice) return values.first;
     final labels = values.map(label).toList();
     onPhase?.call(AiPhase.interaction);
-    final index = await ui.choose(
-      AiBusinessSelection(title, labels, submit: false),
-    );
+    final index = await ui.choose(AiBusinessSelection(title, labels));
     if (index == null) outcome = AiPhase.declined;
     if (index == null ||
         index < 0 ||

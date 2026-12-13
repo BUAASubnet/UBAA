@@ -5,12 +5,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/dialogs/form_page.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 
-typedef AiSettingsAccess = ({
-  AiProfilePermissions permissions,
-  bool fullAccess,
-  bool campusAccess,
-});
-
 String _label(AiDataCategory category) =>
     category == AiDataCategory.venues ? '场地预约' : category.label;
 
@@ -32,13 +26,12 @@ String accessSummary(AiModelProfile draft) {
   return [
     if (categories.isNotEmpty) categories else '未持续授权校园资料',
     draft.automaticRenewal ? '单本自动续借' : '逐笔确认',
-    if (draft.campusAccess || draft.fullAccess) '保留旧版授权',
   ].join(' · ');
 }
 
 const _scopeNotice =
     '助手按需读取你允许的资料。课表、考试、借阅、场地和忙闲可向模型提供必要摘要。'
-    '其他资料在本机展示。未开启的类别会在使用前询问。';
+    '其他资料在本机展示。如需根据结果继续分析，会另行询问是否发送状态和数量。';
 
 const _renewalNotice = '明确委托后，助手可直接续借一本书，会消耗一次续借机会。预约、日程和批量操作仍需确认。';
 
@@ -54,43 +47,21 @@ class AiPermissionsPage extends StatefulWidget {
 class _AiPermissionsPageState extends State<AiPermissionsPage> {
   late final _categories = {...?widget.draft.permissions?.categories};
   late bool _automatic = widget.draft.automaticRenewal;
-  late bool _full = widget.draft.fullAccess;
-  late bool _campus = widget.draft.campusAccess;
-
-  void _finish() {
-    final AiSettingsAccess choice = (
-      permissions: AiProfilePermissions(
-        categories: _categories,
-        automatic: _automatic,
-      ),
-      fullAccess: _full,
-      campusAccess: _campus,
-    );
-    Navigator.pop(context, choice);
-  }
-
-  void _keep() => Navigator.pop<AiSettingsAccess>(context, (
-    permissions: AiProfilePermissions(),
-    fullAccess: widget.draft.fullAccess,
-    campusAccess: widget.draft.campusAccess,
-  ));
+  void _finish() => Navigator.pop(
+    context,
+    AiProfilePermissions(categories: _categories, automatic: _automatic),
+  );
 
   @override
   Widget build(BuildContext context) {
     final draft = widget.draft;
-    final undecided = draft.id.isNotEmpty && draft.permissions == null;
     return UiFormScaffold(
       title: '资料与办理权限',
       primary: FilledButton(onPressed: _finish, child: const Text('完成')),
-      secondary: undecided
-          ? TextButton(onPressed: _keep, child: const Text('保留原权限'))
-          : null,
       children: [
         UiFormSection(
           title: '按需发送资料',
-          description: undecided
-              ? '$_scopeNotice\n选择「保留原权限」后，未授权的开关仍然关闭。'
-              : _scopeNotice,
+          description: _scopeNotice,
           children: [for (final category in aiTaskSummaries) _item(category)],
         ),
         if (draft.supportsAutomaticRenewal)
@@ -111,10 +82,6 @@ class _AiPermissionsPageState extends State<AiPermissionsPage> {
               _item(category),
           ],
         ),
-        if (draft.fullAccess || draft.campusAccess) ...[
-          const Divider(),
-          _legacy(draft),
-        ],
       ],
     );
   }
@@ -130,29 +97,6 @@ class _AiPermissionsPageState extends State<AiPermissionsPage> {
         _categories.remove(category);
       }
     }),
-  );
-
-  Widget _legacy(AiModelProfile draft) => UiFormSection(
-    title: '已有授权',
-    description: '仅用于原有入口。关闭并保存后不能重新开启。',
-    children: [
-      if (draft.campusAccess)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('旧版校园查询摘要'),
-          subtitle: const Text('允许向当前服务发送课程、考试、作业和空闲时段等摘要。'),
-          value: _campus,
-          onChanged: (value) => setState(() => _campus = value),
-        ),
-      if (draft.fullAccess)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('旧版单笔办理'),
-          subtitle: const Text('明确委托后可直接办理原有低影响操作。此授权不适用于新任务。'),
-          value: _full,
-          onChanged: (value) => setState(() => _full = value),
-        ),
-    ],
   );
 }
 

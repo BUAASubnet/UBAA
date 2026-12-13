@@ -111,24 +111,7 @@ extension _InlineChoices on ChatTaskPanel {
               onTap: () => pick(i),
               trailing: const Icon(Icons.chevron_right),
             ),
-          Wrap(
-            children: [
-              if (selection.page > 1)
-                TextButton(
-                  onPressed: () => pick(AiBusinessSelection.previousPage),
-                  child: const Text('上一页'),
-                ),
-              if (selection.hasMore)
-                TextButton(
-                  onPressed: () => pick(AiBusinessSelection.nextPage),
-                  child: const Text('下一页'),
-                ),
-              TextButton(
-                onPressed: () => pick(null),
-                child: const Text('取消选择'),
-              ),
-            ],
-          ),
+          TextButton(onPressed: () => pick(null), child: const Text('取消选择')),
         ]);
       case AiTaskApproval():
         return _inlineCard('请确认${step.operation}', [

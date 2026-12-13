@@ -75,7 +75,7 @@ final class AiModelProfile {
   }) : dialectSetting = dialect;
   final String id, name, baseUrl, model;
 
-  /// 仅供旧版单笔办理与校园摘要路径使用，不能用作新任务授权。
+  /// 旧配置的历史标记，不参与任务授权。编辑服务后清除。
   final bool fullAccess, campusAccess;
   final AiDialect? dialectSetting;
   AiDialect get dialect => dialectSetting ?? AiDialect.auto;

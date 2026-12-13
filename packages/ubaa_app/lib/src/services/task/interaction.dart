@@ -121,11 +121,7 @@ extension _TaskInteraction on AssistantTask {
         need,
         null,
         (reply) => AiTaskOptions(
-          AiBusinessSelection(
-            '你想查哪个校区的空教室？',
-            campuses.values.toList(),
-            submit: false,
-          ),
+          AiBusinessSelection('你想查哪个校区的空教室？', campuses.values.toList()),
           reply,
         ),
       );

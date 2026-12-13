@@ -6,7 +6,7 @@ Future<void> _edit(WidgetTester tester, _Service service) async {
 }
 
 void _permissionTests() {
-  testWidgets('旧档拒绝扩权可保存原范围，旧许可可撤销且不授予自动续借', (tester) async {
+  testWidgets('编辑旧档不再提供旧权限，也不转成资料或自动续借授权', (tester) async {
     final service = _Service()
       ..items.add(
         const AiModelProfile(
@@ -23,30 +23,11 @@ void _permissionTests() {
     expect(find.text('财务收入'), findsNothing);
     expect(find.text('成绩与 GPA'), findsNothing);
     expect(find.text('校园邮件正文'), findsNothing);
-    await _tap(tester, find.text('保留原权限'));
-    await _tap(tester, find.text('保存'));
-    final kept = service.saves.single.$1;
-    expect(kept.fullAccess && kept.campusAccess, isTrue);
-    expect(kept.permissions!.categories, isEmpty);
-    expect(kept.automatic, isFalse);
-    await _tap(tester, find.byTooltip('编辑服务'));
-    await _tap(tester, find.text('资料与办理权限'));
-    expect(find.text('保留原权限'), findsNothing);
-    await tester.scrollUntilVisible(
-      find.text('旧版校园查询摘要'),
-      240,
-      scrollable: find
-          .descendant(
-            of: find.byType(Dialog).last,
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await _tap(tester, find.text('旧版校园查询摘要'));
-    await _tap(tester, find.text('旧版单笔办理'));
+    expect(find.text('旧版单笔办理'), findsNothing);
+    expect(find.text('旧版校园查询摘要'), findsNothing);
     await _tap(tester, find.text('完成'));
     await _tap(tester, find.text('保存'));
-    final revoked = service.saves.last.$1;
+    final revoked = service.saves.single.$1;
     expect(
       revoked.campusAccess || revoked.fullAccess || revoked.automatic,
       isFalse,

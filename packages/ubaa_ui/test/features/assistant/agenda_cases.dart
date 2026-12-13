@@ -75,7 +75,7 @@ void _agendaTests() {
     int? selected;
     service.lastTools!.onTask(
       AiTaskOptions(
-        const AiBusinessSelection('选择校区', ['学院路', '沙河', '杭州'], submit: false),
+        const AiBusinessSelection('选择校区', ['学院路', '沙河', '杭州']),
         (choice) => selected = choice,
       ),
     );

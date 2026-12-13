@@ -175,8 +175,7 @@ void main() {
     await job.runConfirmed(
       decisionFor(BridgeAiBusiness.bykcSelect),
       AiBusinessInteraction(
-        choose: (r) async =>
-            r.choices.isEmpty ? AiBusinessSelection.nextPage : 0,
+        choose: (r) async => r.choices.isEmpty ? null : 0,
         confirm: (_, _) async => true,
       ),
       current: () async => true,

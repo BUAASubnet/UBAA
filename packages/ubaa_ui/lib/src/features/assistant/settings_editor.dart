@@ -14,14 +14,13 @@ class AiSettingsEditor extends StatefulWidget {
     required this.service,
     required this.generation,
     this.profile,
-    this.current = false,
     this.firstQuestion = false,
     super.key,
   });
   final ValueListenable<int> generation;
   final AiService service;
   final AiModelProfile? profile;
-  final bool current, firstQuestion;
+  final bool firstQuestion;
 
   @override
   State<AiSettingsEditor> createState() => _AiSettingsEditorState();
@@ -42,7 +41,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   AiDialect? _explicitDialect;
   late AiProbeRecord? _savedProbe = widget.profile?.probe;
   late final int _generation;
-  AiSettingsAccess? _access;
+  AiProfilePermissions? _access;
   AiRequestCancellation? _request;
   AiCapabilities? _report;
   String? _keyRecipient, _error;
@@ -157,14 +156,13 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     if (_moved) return connection;
     final choice = _access;
     final selected =
-        choice?.permissions ??
+        choice ??
         (previous == null
             ? AiProfilePermissions(categories: aiTaskSummaries)
             : previous.permissions);
     final probe = _probe;
     final supports = connection.copyWith(probe: probe).supportsAutomaticRenewal;
-    final permitted =
-        choice?.permissions.automatic ?? previous?.automaticRenewal ?? false;
+    final permitted = choice?.automatic ?? previous?.automaticRenewal ?? false;
     return AiModelProfile(
       id: connection.id,
       name: connection.name,
@@ -174,11 +172,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       permissions: selected?.automatic == true && (!supports || !permitted)
           ? AiProfilePermissions(categories: selected!.categories)
           : selected,
-      fullAccess: choice?.fullAccess ?? previous?.fullAccess ?? false,
-      campusAccess:
-          widget.current &&
-          _sameModel &&
-          (choice?.campusAccess ?? previous?.campusAccess ?? false),
       // 已存档案由测试接口按原连接更新能力，编辑时不回写旧快照。
       probe: saving && previous != null ? null : probe,
     );
@@ -279,7 +272,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   }
 
   Future<void> _permissions() async {
-    final choice = await showUiPage<AiSettingsAccess>(
+    final choice = await showUiPage<AiProfilePermissions>(
       context,
       builder: (_) => UiScopeBoundary(
         generation: widget.generation,

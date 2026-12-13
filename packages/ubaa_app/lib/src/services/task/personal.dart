@@ -65,7 +65,7 @@ final class PersonalTask {
               AiBusinessSelection('选择一条记忆', [
                 for (final item in items)
                   '${item.topic} · ${String.fromCharCodes(item.text.runes.take(48))}',
-              ], submit: false),
+              ]),
               reply,
             ),
           );

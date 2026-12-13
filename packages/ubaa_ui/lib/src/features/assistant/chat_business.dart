@@ -104,82 +104,40 @@ AiBusinessInteraction businessInteraction(
   );
 }
 
-Widget _choices(
-  BuildContext context,
-  AiBusinessSelection request,
-) => AlertDialog(
-  title: Text(request.operation),
-  content: SizedBox(
-    width: 420,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          request.submit
-              ? '已开启全部权限。选择下方目标即申请${request.operation}，请核对操作和目标。'
-              : '请核对操作和目标后选择。',
-        ),
-        if (request.choices.isEmpty) const Text('本页没有可办理的目标。'),
-        if (request.page > 1 || request.hasMore)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                tooltip: '上一页',
-                onPressed: request.page > 1
-                    ? () => Navigator.pop(
-                        context,
-                        AiBusinessSelection.previousPage,
-                      )
-                    : null,
-                icon: const Icon(Icons.chevron_left),
+Widget _choices(BuildContext context, AiBusinessSelection request) =>
+    AlertDialog(
+      title: Text(request.operation),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('请核对操作和目标后选择。'),
+            const SizedBox(height: 12),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: request.choices.length,
+                separatorBuilder: (_, _) => const Divider(),
+                itemBuilder: (context, index) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(request.choices[index]),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.pop(context, index),
+                ),
               ),
-              Text('第 ${request.page} 页'),
-              IconButton(
-                tooltip: '下一页',
-                onPressed: request.hasMore
-                    ? () => Navigator.pop(context, AiBusinessSelection.nextPage)
-                    : null,
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
-          ),
-        const SizedBox(height: 12),
-        Flexible(
-          child: ListView.separated(
-            shrinkWrap: true,
-            itemCount: request.choices.length,
-            separatorBuilder: (_, _) => const Divider(),
-            itemBuilder: (context, index) => ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(request.choices[index]),
-              trailing: request.submit ? null : const Icon(Icons.chevron_right),
-              subtitle: request.submit
-                  ? Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton(
-                        onPressed: () => Navigator.pop(context, index),
-                        child: Text('立即${request.operation}'),
-                      ),
-                    )
-                  : null,
-              onTap: request.submit
-                  ? null
-                  : () => Navigator.pop(context, index),
             ),
-          ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
         ),
       ],
-    ),
-  ),
-  actions: [
-    TextButton(
-      onPressed: () => Navigator.pop(context),
-      child: const Text('取消'),
-    ),
-  ],
-);
+    );
 
 Widget _confirm(BuildContext context, String operation, String title) =>
     AlertDialog(
