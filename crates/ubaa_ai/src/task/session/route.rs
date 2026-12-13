@@ -74,6 +74,18 @@ pub fn choose(question: &str, entry: Entry) -> Route {
     if !combined {
         return Route::Legacy;
     }
+    // 课表和考试可以是复习排期的依据。只看同一分句，避免把“考试安排”当成排期请求。
+    if !loans
+        && !venues
+        && text
+            .split(['，', ',', '。', '；', ';', '？', '?', '！', '!', '\n'])
+            .any(|part| {
+                part.contains("复习")
+                    && (part.contains("安排") || part.contains("规划") || part.contains("排期"))
+            })
+    {
+        return Route::Legacy;
+    }
     if venues && (loans && delegated || text.contains("杭州"))
         || has(&[
             "成绩",
@@ -95,6 +107,29 @@ pub fn choose(question: &str, entry: Entry) -> Route {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn 复习排期和整批改撤沿用原入口而查询和跨业务组合不变() {
+        for q in [
+            "请结合课表和考试，在2026-12-15和2026-12-16每天 09:00 至 18:00 之间各安排一小时复习，加入日程。",
+            "看今天和明天的课表，帮我安排两次复习，只给建议。",
+            "参考课表和考试，规划下周的复习时段。",
+            "刚排的复习往后挪六十分钟。",
+            "我指的是整批。",
+            "请取消刚才的日程。",
+        ] {
+            assert_eq!(choose(q, Entry::Chat), Route::Legacy, "{q}");
+        }
+        for q in [
+            "查明天的课表和考试安排，我自己复习。",
+            "查今天和明天的课表，看看有没有叫「安排复习」的课。",
+            "为了安排复习，查借阅和考试，只有一本书到期就帮我续借。",
+            "为安排复习，明天有空时帮我约一间研讨室，约好后再建一条待办。",
+            "规划复习时查明天的空档和场地，如果只有一场就按它的时段建一条复习日程。",
+        ] {
+            assert_eq!(choose(q, Entry::Chat), Route::Task, "{q}");
+        }
+    }
+
     #[test]
     fn only_combined_tasks_take_over_the_turn() {
         for q in [
