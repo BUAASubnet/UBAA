@@ -441,3 +441,27 @@ fn asking_for_school_labels_does_not_expose_personal_text_or_an_unrelated_item()
         }
     }
 }
+
+#[test]
+fn 占用合并相交事件且与空档共享来源和半开边界() {
+    let mut f = Fixture::new(vec![
+        local("12T08:30:00", "12T10:00:00"),
+        course("12T08:00:00", "12T09:30:00"),
+        course("12T11:00:00", "12T12:00:00"),
+    ]);
+    let read = |f: &Fixture| {
+        ubaa_tools::campus::busy(&f.scope, &f.data, &f.weeks, 300, AccountScope::default()).unwrap()
+    };
+    let periods = read(&f);
+    let free = f.run(study());
+    assert_eq!(periods.sources, free.model.sources);
+    let Answer::Study { slots } = free.model.answer else {
+        panic!()
+    };
+    assert_eq!(periods.intervals.len(), 2);
+    assert_eq!(periods.intervals[0].end, slots[0].start);
+    assert_eq!(periods.intervals[1].start, slots[0].end);
+    f.data.sources[0].unprojectable_count = 1;
+    assert_eq!(read(&f).sources[0].state, Coverage::Partial);
+    assert_eq!(read(&f).intervals, periods.intervals);
+}

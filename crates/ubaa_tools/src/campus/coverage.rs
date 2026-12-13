@@ -112,26 +112,29 @@ fn covers_days(s: &AgendaSourceAvailability, scope: &AgendaQuery, weeks: &[Week]
         return false;
     }
     for day in scope.from.iter_days().take_while(|d| *d < scope.to) {
-        let mut covering = weeks.iter().filter(|w| {
-            w.term == scope.term
-                && w.serial_number > 0
-                && week_date(&w.start_date)
-                    .zip(week_date(&w.end_date))
-                    .is_some_and(|(a, b)| {
-                        (0..=6).contains(&(b - a).num_days()) && a <= day && day <= b
-                    })
-        });
-        let Some(w) = covering.next() else {
+        let Some(w) = week_for_day(&scope.term, weeks, day) else {
             return false;
         };
-        if covering.next().is_some()
-            || !s.observations.iter().any(|o| {
-                matches!(&o.scope.query, CacheQuery::ScheduleWeek { term, week }
-                if term == &scope.term && *week == w.serial_number)
-            })
-        {
+        if !s.observations.iter().any(|o| {
+            matches!(&o.scope.query, CacheQuery::ScheduleWeek { term, week }
+            if term == &scope.term && *week == w.serial_number)
+        }) {
             return false;
         }
     }
     true
+}
+
+/// 只返回指定学期中唯一覆盖该日期的教学周，刷新与覆盖判断共用同一边界。
+#[must_use]
+pub fn week_for_day<'a>(term: &str, weeks: &'a [Week], day: NaiveDate) -> Option<&'a Week> {
+    let mut covering = weeks.iter().filter(|w| {
+        w.term == term
+            && w.serial_number > 0
+            && week_date(&w.start_date)
+                .zip(week_date(&w.end_date))
+                .is_some_and(|(a, b)| (0..=6).contains(&(b - a).num_days()) && a <= day && day <= b)
+    });
+    let week = covering.next()?;
+    covering.next().is_none().then_some(week)
 }

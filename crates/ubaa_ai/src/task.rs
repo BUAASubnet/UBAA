@@ -1,4 +1,5 @@
 //! 校园助手的单次任务。宿主只接收查询和提议，模型看不到业务身份和提交参数。
+pub mod calendar;
 pub mod host;
 mod model;
 pub mod policy;

@@ -3,6 +3,8 @@ mod coverage;
 mod entries;
 mod intervals;
 
+pub use coverage::week_for_day;
+pub use intervals::{BusyPeriods, busy};
 use intervals::{Span, midnight};
 
 use chrono::NaiveDate;
@@ -310,20 +312,11 @@ pub fn query(
     ttl_seconds: impl Into<CampusTtl>,
     account: AccountScope,
 ) -> Result<CampusResult, QueryError> {
-    request.validate_scope(scope)?;
-    let ttl_seconds = ttl_seconds.into();
-    if !ttl_seconds.valid() {
-        return Err(QueryError::InvalidTtl);
-    }
-    let bounds = Span::new(midnight(scope.from)?, midnight(scope.to)?);
-    let mut sources = coverage::sources(
-        request.task.sources(account),
-        scope,
-        agenda,
-        weeks,
-        ttl_seconds,
-    );
-    let rows = entries::collect(&agenda.entries, request.task, bounds, &mut sources)?;
+    let Prepared {
+        rows,
+        sources,
+        bounds,
+    } = prepare(request, scope, agenda, weeks, ttl_seconds.into(), account)?;
     let complete = sources.iter().all(|s| s.state == Coverage::Complete);
     let mut ui = Vec::new();
     let mut conflicts = Vec::new();
@@ -378,5 +371,39 @@ pub fn query(
         model: ModelResult { sources, answer },
         conflicts,
         ui,
+    })
+}
+
+struct Prepared<'a> {
+    rows: Vec<entries::Row<'a>>,
+    sources: Vec<SourceStatus>,
+    bounds: Span,
+}
+
+fn prepare<'a>(
+    request: &CampusQuery,
+    scope: &AgendaQuery,
+    agenda: &'a AgendaQueryResult,
+    weeks: &[Week],
+    ttl_seconds: CampusTtl,
+    account: AccountScope,
+) -> Result<Prepared<'a>, QueryError> {
+    request.validate_scope(scope)?;
+    if !ttl_seconds.valid() {
+        return Err(QueryError::InvalidTtl);
+    }
+    let bounds = Span::new(midnight(scope.from)?, midnight(scope.to)?);
+    let mut sources = coverage::sources(
+        request.task.sources(account),
+        scope,
+        agenda,
+        weeks,
+        ttl_seconds,
+    );
+    let rows = entries::collect(&agenda.entries, request.task, bounds, &mut sources)?;
+    Ok(Prepared {
+        rows,
+        sources,
+        bounds,
     })
 }

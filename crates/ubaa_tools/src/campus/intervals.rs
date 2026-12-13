@@ -127,3 +127,43 @@ pub(super) fn study(
     }
     Ok(slots)
 }
+
+/// 只有时间，不携带占用来源的标题、位置或标识。来源不完整时仍能列出已知占用。
+pub struct BusyPeriods {
+    pub sources: Vec<super::SourceStatus>,
+    pub intervals: Vec<Interval>,
+}
+
+/// 沿用冲突与空档查询的占用规则，将相交或相邻的半开区间合并。
+/// # Errors
+/// 日期范围或缓存有效期无效时返回查询错误。
+pub fn busy(
+    scope: &ubaa_core::facade::AgendaQuery,
+    agenda: &ubaa_core::facade::AgendaQueryResult,
+    weeks: &[ubaa_core::facade::Week],
+    ttl: impl Into<super::CampusTtl>,
+    account: ubaa_core::facade::AccountScope,
+) -> Result<BusyPeriods, QueryError> {
+    let request = super::CampusQuery {
+        from: scope.from,
+        to: scope.to,
+        task: super::CampusTask::Conflicts,
+        include_titles: false,
+        include_locations: false,
+    };
+    let data = super::prepare(&request, scope, agenda, weeks, ttl.into(), account)?;
+    let mut spans: Vec<Span> = Vec::new();
+    for span in data.rows.iter().filter_map(Row::span) {
+        if let Some(last) = spans.last_mut()
+            && span.start <= last.end
+        {
+            last.end = last.end.max(span.end);
+        } else {
+            spans.push(span);
+        }
+    }
+    Ok(BusyPeriods {
+        sources: data.sources,
+        intervals: spans.into_iter().map(Span::interval).collect(),
+    })
+}
