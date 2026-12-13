@@ -17,6 +17,7 @@ void main() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
+    await session.setAssistantEnabled(true);
     final previous = session.assistant!;
     final reader = (previous as AccountAssistant).records!;
     expect(reader.store, same(session.store));
@@ -82,6 +83,7 @@ void main() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
+    await session.setAssistantEnabled(true);
     final previous = session.assistant!;
     await accounts.signOut();
     await accounts.retain('fixture-user', retainSession: true);
@@ -97,6 +99,7 @@ void main() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
+    await session.setAssistantEnabled(true);
     await session.reauthenticateInPlace(
       const LoginInput(username: 'fixture-user', password: 'fixture-password'),
     );

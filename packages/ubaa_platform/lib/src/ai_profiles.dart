@@ -133,6 +133,21 @@ final class AiProfileStore {
         if (previous != code) await _materials.write(slot, code);
       });
 
+  /// 只有从未选择过的旧账号才按现有配置决定初始状态。开关不改写档案和许可。
+  Future<bool> assistantEnabled() => _access(() async {
+    final saved = await _materials.read(
+      SecureLocalAccountStore.aiEnabledKey(accountId),
+    );
+    return saved == null ? (await _read()).isNotEmpty : saved == '1';
+  });
+
+  Future<void> setAssistantEnabled(bool enabled) => _access(
+    () => _materials.write(
+      SecureLocalAccountStore.aiEnabledKey(accountId),
+      enabled ? '1' : '0',
+    ),
+  );
+
   Future<List<AiProfile>> load() => _access(_read);
 
   Future<SharedAccountBinding> _bindOwner() =>

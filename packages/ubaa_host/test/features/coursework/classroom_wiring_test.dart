@@ -32,7 +32,31 @@ void main() {
         () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
       );
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      final study = shell.details.assignmentAccess.classroom!.study!;
+      final access = shell.details.assignmentAccess.classroom!;
+      final localOcr = access.localOcr;
+      expect(access.study, isNull);
+      final controls = tester.widget<AssistantControls>(
+        find.byType(AssistantControls),
+      );
+      await controls.setEnabled(true);
+      await tester.pumpAndSettle();
+      final initial = access.study!;
+      await controls.setEnabled(false);
+      await tester.pumpAndSettle();
+      expect(access.study, isNull);
+      expect(access.localOcr, same(localOcr));
+      expect(
+        tester
+            .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+            .details
+            .assignmentAccess,
+        same(shell.details.assignmentAccess),
+      );
+      await expectLater(initial.profiles(), throwsA(isA<AiException>()));
+      await controls.setEnabled(true);
+      await tester.pumpAndSettle();
+      final study = access.study!;
+      expect(study, isNot(same(initial)));
       expect(await study.profiles(), isEmpty);
       final revoked = study.recordingInvalidated.first;
       client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));

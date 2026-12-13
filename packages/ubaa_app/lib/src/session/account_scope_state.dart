@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
@@ -21,15 +22,18 @@ final class AccountSessionScope {
     void Function()? onAssistantChanged,
   }) : _createAssistant = createAssistant,
        _onAssistantChanged = onAssistantChanged {
-    _assistant = assistant ?? _buildAssistant(accounts, sharedSnapshot);
+    _assistant.value = assistant;
+    if (assistant != null) _enabled = true;
+    _bindProfiles(accounts, sharedSnapshot);
   }
 
   final int generation;
   final LocalAccount account;
   final AccountAssistant Function(AiProfileStore)? _createAssistant;
   final void Function()? _onAssistantChanged;
-  AccountAssistant? _assistant;
-  AccountAssistant? get assistant => _assistant;
+  final _assistant = ValueNotifier<AccountAssistant?>(null);
+  AccountAssistant? get assistant => _assistant.value;
+  ValueListenable<AccountAssistant?> get assistantListenable => _assistant;
   final BridgeSessionClient client;
   final ResourceStore store;
   bool autoLoginAllowed;
@@ -40,18 +44,67 @@ final class AccountSessionScope {
 
   bool get isDisposed => _disposed;
 
-  AccountAssistant? _buildAssistant(
+  AiProfileStore? _profiles;
+  bool? _enabled;
+  int _switchRevision = 0;
+  Future<void> _switchWrites = Future<void>.value();
+  AiProfileStore get profiles =>
+      _profiles ?? (throw const SecureMaterialException());
+  bool get canManageAssistant => !_disposed && _profiles != null;
+
+  void _bindProfiles(
     SecureLocalAccountStore? accounts,
     LocalAccountSnapshot? snapshot,
   ) {
-    if (accounts == null ||
-        !accounts.materials.isAvailable ||
-        snapshot == null ||
-        snapshot.state.account?.id != account.id) {
-      return null;
+    _profiles =
+        accounts != null &&
+            accounts.materials.isAvailable &&
+            snapshot != null &&
+            snapshot.state.account?.id == account.id
+        ? AiProfileStore.fromSnapshot(accounts, snapshot)
+        : null;
+  }
+
+  /// 安全存储恢复后仍可补建。助手偏好读取失败不影响校园登录。
+  Future<void> restoreAssistant() async {
+    final store = _profiles;
+    if (_enabled != null || store == null || _disposed) return;
+    try {
+      final enabled = await store.assistantEnabled();
+      if (_disposed || !identical(store, _profiles) || _enabled != null) return;
+      _enabled = enabled;
+      _replaceAssistant();
+    } on SecureMaterialException {
+      // 无法确认原许可时保持关闭，仍可在设置中清理本机数据。
     }
-    final profiles = AiProfileStore.fromSnapshot(accounts, snapshot);
-    final previous = _assistant;
+  }
+
+  Future<void> setAssistantEnabled(bool enabled) async {
+    if (_disposed) throw const LocalAccountConflict();
+    final store = profiles;
+    final revision = ++_switchRevision;
+    // 材料锁只保证互斥，不保证取锁顺序。按选择顺序写入，单次失败只返回给本次调用。
+    final write = _switchWrites.then((_) => store.setAssistantEnabled(enabled));
+    _switchWrites = write.catchError((Object _) {});
+    // 关闭先使在途任务失效，开启则在本机选择保存成功后才装配服务。
+    if (!enabled) {
+      _enabled = false;
+      _replaceAssistant();
+    }
+    await write;
+    if (_disposed || !identical(store, _profiles)) {
+      throw const LocalAccountConflict();
+    }
+    if (enabled && revision == _switchRevision && assistant == null) {
+      _enabled = true;
+      _replaceAssistant();
+    }
+  }
+
+  AccountAssistant? _buildAssistant() {
+    final profiles = _profiles;
+    if (_enabled != true || profiles == null) return null;
+    final previous = assistant;
     if (previous == null) return _createAssistant?.call(profiles);
     return AccountAssistant(
       profiles,
@@ -75,10 +128,15 @@ final class AccountSessionScope {
     if (_disposed || binding.isRevocation || binding.account.id != account.id) {
       throw const LocalAccountConflict();
     }
-    final next = _buildAssistant(binding.accounts, binding.snapshot);
-    _assistant?.dispose();
     sharedSnapshot = binding.snapshot;
-    _assistant = next;
+    _bindProfiles(binding.accounts, binding.snapshot);
+    _replaceAssistant();
+  }
+
+  void _replaceAssistant() {
+    final next = _buildAssistant();
+    assistant?.dispose();
+    _assistant.value = next;
     _onAssistantChanged?.call();
   }
 
@@ -89,6 +147,8 @@ final class AccountSessionScope {
     if (_disposed) return;
     _disposed = true;
     assistant?.dispose();
+    _assistant.value = null;
+    _assistant.dispose();
     final sub = eventSubscription;
     eventSubscription = null;
     store.resetAll();

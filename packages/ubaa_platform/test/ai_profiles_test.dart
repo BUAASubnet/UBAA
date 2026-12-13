@@ -49,6 +49,33 @@ void main() {
   });
   tearDown(() => root.delete(recursive: true));
 
+  test('总开关按账号单独保存，切换不改写档案，清除账号同时清掉选择', () async {
+    expect(await store.assistantEnabled(), isFalse);
+    await store.save(_profile());
+    expect(await store.assistantEnabled(), isTrue);
+    final slot = SecureLocalAccountStore.aiProfilesKey(account.id);
+    final value = await materials.read(slot);
+    await store.setAssistantEnabled(false);
+    expect(
+      await AiProfileStore(materials, account.id).assistantEnabled(),
+      isFalse,
+    );
+    expect(await materials.read(slot), value);
+    await accounts.signOut();
+    await accounts.retain('fixture-a', retainSession: true);
+    final rebound = AiProfileStore(materials, account.id);
+    expect(await rebound.assistantEnabled(), isFalse);
+    await rebound.setAssistantEnabled(true);
+    expect(await materials.read(slot), value);
+    await accounts.signOut();
+    await accounts.resetAccountCacheKey(account.id);
+    await accounts.retain('fixture-a', retainSession: true);
+    expect(
+      await AiProfileStore(materials, account.id).assistantEnabled(),
+      isFalse,
+    );
+  });
+
   test('旧版全部权限不包含自主办理，读取和重排保留配置但不能代为授权', () async {
     final slot = SecureLocalAccountStore.aiProfilesKey(account.id);
     final old = jsonEncode([

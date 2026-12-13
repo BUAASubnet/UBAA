@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/assistant/chat.dart';
+import 'package:ubaa_ui/src/features/assistant/controls.dart';
 import 'package:ubaa_ui/src/features/assistant/entry.dart';
+import 'package:ubaa_ui/src/features/assistant/suggestions.dart';
 import 'package:ubaa_ui/src/features/assistant/settings.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
@@ -25,7 +27,12 @@ Future<void> _mount(
                 body: Column(
                   children: [
                     Builder(builder: AssistantEntry.home),
-                    Builder(builder: AssistantEntry.settings),
+                    Builder(
+                      builder: (context) => TextButton(
+                        onPressed: () => AssistantEntry.openSettings(context),
+                        child: const Text('模型服务'),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -36,6 +43,50 @@ Future<void> _mount(
 }
 
 void main() {
+  for (final enabled in [false, true]) {
+    testWidgets('普通设置在助手${enabled ? '开启' : '关闭'}时独立清理，清除后不再提供旧模型建议', (
+      tester,
+    ) async {
+      final service = ChatTestService();
+      final content = Scaffold(
+        body: Column(
+          children: [
+            const AssistantSettingsCard(),
+            Builder(
+              builder: (context) =>
+                  assistantSuggestion(context, '检查作业', '草稿') ??
+                  const SizedBox.shrink(),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AssistantControls(
+            enabled: enabled,
+            setEnabled: (_) async => fail('清理不应切换助手'),
+            recipient: () async => fail('不应加载接收方'),
+            clearLocalData: service.clearLocalData,
+            child: enabled
+                ? AssistantEntry(service: service, child: content)
+                : content,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('检查作业'), enabled ? findsOneWidget : findsNothing);
+      await tester.tap(find.text('清除本机 AI 数据'));
+      await tester.pumpAndSettle();
+      expect(service.clears, 0);
+      await tester.tap(find.text('确认清除'));
+      await tester.pumpAndSettle();
+      expect(service.clears, 1);
+      expect(find.text('本机 AI 数据已清除'), findsOneWidget);
+      expect(find.text('检查作业'), findsNothing);
+      if (!enabled) expect(service.reads, 0);
+    });
+  }
+
   for (final phone in [true, false]) {
     testWidgets('${phone ? '半屏' : '全屏'}重认证保留聊天页和草稿，新提问只用新服务', (tester) async {
       if (phone) {

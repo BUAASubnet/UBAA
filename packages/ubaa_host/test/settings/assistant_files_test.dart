@@ -6,6 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart'
     show AiProfile, AiProfileStore;
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/navigation.dart' show openFeature;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
@@ -136,6 +137,15 @@ FeatureResult _task({required bool detail}) => FeatureResult.success(
   details: [
     FeatureDetail(
       title: '合成作业',
+      readNavigation: detail
+          ? null
+          : const FeatureReadNavigation(
+              feature: FeatureId.spoc,
+              query: FeatureQuery(
+                view: FeatureQueryView.spocDetail,
+                assignmentId: 'assignment',
+              ),
+            ),
       presentation: SpocAssignmentPresentation(
         courseId: 'course',
         courseName: '合成课程',
@@ -227,6 +237,92 @@ void main() {
       expect(picker.released, 1);
     });
   });
+  for (final stage in ['提交前', '提交后', '结果未知']) {
+    testWidgets('作业$stage关闭助手，关闭确认页、释放文件、不重放且可在原业务核对', (tester) async {
+      await tester.runAsync(() async {
+        final client = FakeBridgeSessionClient()..savedSession = true;
+        client.remoteCoreData[CoreSlotId.spocAssignments] = _task(
+          detail: false,
+        );
+        const detail = SpocDetailKey('assignment');
+        client.remoteDynamicData[detail] = _task(detail: true);
+        client.remoteSpocCourses = [
+          const SpocCourse(courseId: 'course', name: '合成课程'),
+        ];
+        final pending = Completer<ActionResult>();
+        client.onWrite = (_) => pending.future;
+        final picker = _Picker();
+        await _mount(tester, client, saver: _Saver(), picker: picker);
+        final controls = tester.widget<AssistantControls>(
+          find.byType(AssistantControls, skipOffstage: false),
+        );
+        final shell = find.byType(UbaaMainShell, skipOffstage: false);
+        final access = tester
+            .widget<UbaaMainShell>(shell)
+            .details
+            .assignmentAccess;
+        await _tap(tester, find.text('提交 SPOC 文件作业'));
+        await _tap(tester, find.text('合成作业'));
+        await pumpRecoveryUntil(
+          tester,
+          () => find.text('确认提交').evaluate().isNotEmpty,
+        );
+        final sent = stage != '提交前';
+        if (sent) {
+          await tester.tap(find.text('确认提交'));
+          await pumpRecoveryUntil(
+            tester,
+            () => client.writeOperations.isNotEmpty,
+            settle: false,
+          );
+        }
+        await controls.setEnabled(false);
+        await tester.pumpAndSettle();
+        expect(find.byType(AssistantEntry, skipOffstage: false), findsNothing);
+        expect(find.text('确认提交', skipOffstage: false), findsNothing);
+        expect(find.byTooltip('文件办理', skipOffstage: false), findsNothing);
+        if (stage == '结果未知') {
+          pending.completeError(
+            const BackendException(UbaaErrorCode.outcomeUnknown),
+          );
+        } else if (sent) {
+          pending.complete(
+            ActionResult(
+              operation: WriteOperation.spocSubmitAssignment,
+              success: true,
+              message: '',
+              spocReceipt: const SpocSubmitReceipt(
+                fileId: 'file',
+                fileName: '最终文件.pdf',
+              ),
+            ),
+          );
+        }
+        await pumpRecoveryUntil(tester, () => picker.released == 1);
+        expect(client.writeOperations, [
+          if (sent) WriteOperation.spocSubmitAssignment,
+        ]);
+        expect(client.disposeCalls, 0);
+        expect(
+          tester.widget<UbaaMainShell>(shell).details.assignmentAccess,
+          same(access),
+        );
+        expect(access.files, isNotNull);
+        expect(access.submit, isNotNull);
+        expect(find.byTooltip('打开 UBAA 助手'), findsNothing);
+        if (stage == '结果未知') {
+          final reads = client.fetchedDynamicSlots.where(
+            (key) => key == detail,
+          );
+          expect(reads, hasLength(2));
+          await openFeature(tester, FeatureId.spoc);
+          await _tap(tester, find.text('合成作业'));
+          await pumpRecoveryUntil(tester, () => reads.length > 2);
+          expect(client.writeOperations, [WriteOperation.spocSubmitAssignment]);
+        }
+      });
+    });
+  }
   for (final logout in [false, true]) {
     testWidgets('下载期间${logout ? '登出' : '返回助手'}，课件不得再交给系统，释放暂存授权', (
       tester,

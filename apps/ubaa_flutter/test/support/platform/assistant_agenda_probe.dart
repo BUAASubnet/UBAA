@@ -13,6 +13,7 @@ void _agendaProbe() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
+    await session.setAssistantEnabled(true);
     final assistant = session.assistant!;
     await assistant.save(
       const AiModelProfile(

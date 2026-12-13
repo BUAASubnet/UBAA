@@ -83,6 +83,7 @@ Future<void> _attendance({
   }
   final phases = <AiPhase>[];
   var prompts = 0;
+  await session.setAssistantEnabled(true);
   final business = (session.assistant! as AccountAssistant).business!;
   // 从正式会话的已核实办理入口开始，替代界面选择，不创建模型或调用定位插件。
   Future<String> run(

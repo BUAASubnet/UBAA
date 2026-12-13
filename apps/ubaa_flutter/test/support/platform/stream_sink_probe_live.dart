@@ -81,6 +81,7 @@ void main() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
+    await session.setAssistantEnabled(true);
     final assistant = session.assistant!;
     expect(await assistant.profiles(), isEmpty);
     expect(await db.exists(), isFalse);
@@ -94,6 +95,12 @@ void main() {
     await assistant.clearLocalData();
     expect((await memories.read()).enabled, isFalse);
     expect((await assistant.sync.state()).hasKey, isFalse);
+    await memories.setEnabled(true);
+    await session.setAssistantEnabled(false);
+    await session.clearAssistantLocalData();
+    expect(session.assistant, isNull);
+    await session.setAssistantEnabled(true);
+    expect((await session.assistant!.memories.read()).enabled, isFalse);
     await session.logout(clearAccount: true);
     expect(await db.exists(), isFalse);
     await expectLater(memories.read(), throwsException);

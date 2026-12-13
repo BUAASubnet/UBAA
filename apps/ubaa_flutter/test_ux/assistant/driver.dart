@@ -84,6 +84,11 @@ class ChatDriver {
     await tester.enterText(find.byType(TextField).at(0), 'fixture-user');
     await tester.enterText(find.byType(TextField).at(1), 'fixture-password');
     await tap(find.widgetWithText(FilledButton, '登录'));
+    await wait(find.byType(AssistantControls));
+    final controls = tester.widget<AssistantControls>(
+      find.byType(AssistantControls),
+    );
+    await tester.runAsync(() => controls.setEnabled(true));
     await wait(find.byTooltip('打开 UBAA 助手'));
     await wait(find.textContaining('组合数学'));
     await stack.settleMaterials(tester);

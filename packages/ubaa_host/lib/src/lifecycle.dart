@@ -120,7 +120,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _gradeWatch?.syncScope();
     if (_session.phase.value != AppPhase.home) {
       if (_inHomePhase || _session.phase.value == AppPhase.login) {
-        _stores.study?.signOut();
+        _stores.study?.signOut().ignore();
       }
       if (_inHomePhase) {
         _inHomePhase = false;
@@ -129,6 +129,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         _syncAccountScopeControls();
       }
       return;
+    }
+    if (!_inHomePhase && _session.assistant == null) {
+      _stores.study?.signOut().ignore();
     }
     _inHomePhase = true;
     final owner = _features.currentOwnerScope();

@@ -1,4 +1,4 @@
-import '../features/assistant/entry.dart';
+import '../features/assistant/controls.dart';
 import '../shared/feedback.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -100,11 +100,15 @@ class ProfileView extends StatelessWidget {
     children: [
       if (!settingsOnly && !dataOnly) ProfileIdentityCard(user: user),
       if (settingsOnly) ...[
+        if (AssistantControls.maybeOf(context) != null) ...[
+          const UiSectionTitle('校园助手'),
+          const AssistantSettingsCard(),
+          const SizedBox(height: 16),
+        ],
         const UiSectionTitle('个性化'),
         Card(
           child: Column(
             children: [
-              AssistantEntry.settings(context),
               _themeModeTile(),
               const Divider(height: 1),
               _AccentTile(

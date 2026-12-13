@@ -30,6 +30,10 @@ void main() {
     await materials.probe();
     final accounts = SecureLocalAccountStore(materials);
     await accounts.retain(_login.username, retainSession: true);
+    await AiProfileStore.fromSnapshot(
+      accounts,
+      (await accounts.capture())!,
+    ).setAssistantEnabled(true);
     final session = AppSession(
       configDir: '/fixture',
       bridge: FakeBridgeAdapter(),
@@ -72,6 +76,7 @@ void main() {
       events.add(session.assistant);
     });
     await session.bootstrap(triggerStartupRevalidation: false);
+    await session.setAssistantEnabled(true);
     final first = session.assistant!;
     final generation = session.accountGeneration;
     await expectLater(
@@ -111,6 +116,7 @@ void main() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
+    await session.setAssistantEnabled(true);
     final previous = session.assistant!;
     final login = Completer<void>();
     final removals = <AppPhase>[];

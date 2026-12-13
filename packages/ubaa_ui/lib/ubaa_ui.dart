@@ -8,6 +8,7 @@ export 'src/features/bhpan/write_flow.dart'
 
 export 'src/features/cloud_print/access.dart';
 export 'src/theme.dart';
+export 'src/features/assistant/controls.dart' show AssistantControls;
 export 'src/features/assistant/entry.dart' show AssistantEntry;
 export 'src/features/assistant/files.dart' show AiFileAccess;
 export 'src/shared/feedback.dart';

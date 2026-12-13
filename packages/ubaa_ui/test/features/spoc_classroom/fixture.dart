@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -34,6 +35,7 @@ final class ClassroomFixture implements ClassroomService {
     Future<SpocRead<List<SpocCourse>>> Function()? courses,
     VideoPlaybackCapability? playback,
     RecordingStudyService? study,
+    ValueListenable<RecordingStudyService?>? studyBinding,
     Future<String> Function(Uint8List)? localOcr,
     Future<ClassroomSlideExportSession> Function(
       List<ClassroomSlide>, {
@@ -45,6 +47,7 @@ final class ClassroomFixture implements ClassroomService {
     courses: courses ?? demo.courses,
     playback: playback,
     study: study,
+    studyBinding: studyBinding,
     localOcr: localOcr,
     exportSlides: exportSlides,
     openExternal: (url) async => externalUrls.add(url),

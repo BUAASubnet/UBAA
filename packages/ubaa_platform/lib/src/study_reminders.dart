@@ -86,8 +86,8 @@ final class StudyReminderStore implements StudyNotificationDevice {
   @override
   void detach(VoidCallback listener) {
     if (_listener != listener) return;
-    _listener = null;
-    if (system) _channel.setMethodCallHandler(null);
+    // 仅当前绑定能撤销通知，迟到的旧页面销毁不能取消新账号的排期。
+    signOut().ignore();
   }
 
   @override
@@ -118,12 +118,12 @@ final class StudyReminderStore implements StudyNotificationDevice {
         true;
   }
 
-  void signOut() {
-    unawaited(
-      enqueue(() async {
-        await replace(null);
-        await takeOpen();
-      }).catchError((Object _) {}),
-    );
+  Future<void> signOut() {
+    _listener = null;
+    if (system) _channel.setMethodCallHandler(null);
+    return enqueue(() async {
+      await replace(null);
+      await takeOpen();
+    });
   }
 }

@@ -15,6 +15,10 @@ void main() {
       await materials.probe();
       final accounts = SecureLocalAccountStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
+      await AiProfileStore.fromSnapshot(
+        accounts,
+        (await accounts.capture())!,
+      ).setAssistantEnabled(true);
       final client = FakeBridgeSessionClient()..savedSession = true;
       await tester.pumpWidget(
         buildTestHost(
@@ -54,6 +58,10 @@ void main() {
       await materials.probe();
       final accounts = SecureLocalAccountStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
+      await AiProfileStore.fromSnapshot(
+        accounts,
+        (await accounts.capture())!,
+      ).setAssistantEnabled(true);
       final client = FakeBridgeSessionClient()..savedSession = true;
       await tester.pumpWidget(
         buildTestHost(
@@ -85,6 +93,10 @@ void main() {
       await materials.probe();
       final accounts = SecureLocalAccountStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
+      await AiProfileStore.fromSnapshot(
+        accounts,
+        (await accounts.capture())!,
+      ).setAssistantEnabled(true);
       final client = FakeBridgeSessionClient()..savedSession = true;
       await tester.pumpWidget(
         buildTestHost(

@@ -20,7 +20,6 @@ extension _PlayerLearning on _ClassroomPlayerPageState {
     if (session == null || session.status != ClassroomStatus.replay) return;
     _transcript!.ensure();
     _summary!.ensure();
-    final study = widget.access.study;
     final duration = _ClassroomPlayerPageState._teacherSource(
       session,
     )?.durationSecs;
@@ -43,6 +42,7 @@ extension _PlayerLearning on _ClassroomPlayerPageState {
       ),
     );
     if (!mounted || !identical(_session, session) || result == null) return;
+    final study = widget.access.study;
     if (result.ask && study != null) {
       await _study(study, scope: result.row);
     } else if (!result.ask) {

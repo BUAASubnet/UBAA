@@ -126,6 +126,7 @@ void main() {
   Future<void> open(
     WidgetTester tester,
     ClassroomStatus status, {
+    ValueNotifier<RecordingStudyService?>? binding,
     bool remote = false,
     bool qr = false,
   }) async {
@@ -156,7 +157,8 @@ void main() {
       ClassroomPlayerPage(
         access: fixture.access(
           playback: playback,
-          study: study,
+          study: binding == null ? study : null,
+          studyBinding: binding,
           localOcr: remote
               ? null
               : (bytes) async {
@@ -223,6 +225,40 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('课堂在播时启停助手，保留播放器、本机学习页及本机 OCR，问答入口随开关恢复', (tester) async {
+    final binding = ValueNotifier<RecordingStudyService?>(null);
+    addTearDown(binding.dispose);
+    await open(tester, ClassroomStatus.replay, binding: binding);
+    final player = playback.lastPlayback;
+    expect(find.byTooltip('课堂问答'), findsNothing);
+    binding.value = study;
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('课堂问答'), findsOneWidget);
+    await tapAndSettle(tester, find.byTooltip('本机学习'));
+    await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'PPT'));
+    await tapAndSettle(tester, find.text('本机识别全部'));
+    binding.value = null;
+    study.changes.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('问这一页'), findsNothing);
+    expect(find.text('本机识别全部'), findsOneWidget);
+    expect(find.textContaining('光栅常数是相邻狭缝间距'), findsOneWidget);
+    expect(playback.lastPlayback, same(player));
+    binding.value = study;
+    await tester.pumpAndSettle();
+    expect(find.text('问这一页'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    binding.value = null;
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('课堂问答'), findsNothing);
+    await tapAndSettle(tester, find.byTooltip('本机学习'));
+    expect(find.textContaining('光栅常数是相邻狭缝间距'), findsOneWidget);
+    expect(study.calls, isEmpty);
+    expect(study.images, isEmpty);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
   testWidgets('图上独有文字可自动命中 PPT 页码，按页提问后能点引用定位', (tester) async {
     await open(tester, ClassroomStatus.replay);
     await tapAndSettle(tester, find.byTooltip('本机学习'));
@@ -260,8 +296,8 @@ void main() {
     expect(find.textContaining('光栅常数是相邻狭缝间距'), findsOneWidget);
     study.changes.add(null);
     await tester.pumpAndSettle();
-    await tapAndSettle(tester, find.byTooltip('本机学习'));
-    expect(find.textContaining('光栅常数是相邻狭缝间距'), findsNothing);
+    expect(find.text('本机学习'), findsOneWidget);
+    expect(find.textContaining('光栅常数是相邻狭缝间距'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
   });
 
@@ -312,6 +348,10 @@ void main() {
     }
     expect(study.calls, isEmpty);
     expect(find.textContaining('图上专有的光栅常数'), findsOneWidget);
+    study.changes.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('本机学习'), findsOneWidget);
+    expect(find.textContaining('图上专有的光栅常数'), findsNothing);
     await tester.pump(const Duration(seconds: 4));
   });
   testWidgets('签到二维码不对外提供预览或识别', (tester) async {

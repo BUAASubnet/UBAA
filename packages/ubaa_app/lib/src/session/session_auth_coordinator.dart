@@ -452,6 +452,7 @@ final class SessionAuthCoordinator {
         await binding.commit(() {
           if (isCurrent()) scope.rebindAfterReauth(binding);
         });
+        if (isCurrent()) await scope.restoreAssistant();
       }
     } finally {
       cacheKey?.fillRange(0, cacheKey.length, 0);

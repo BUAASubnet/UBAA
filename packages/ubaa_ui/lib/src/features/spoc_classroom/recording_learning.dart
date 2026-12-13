@@ -92,21 +92,35 @@ class _RecordingLearningPageState extends State<RecordingLearningPage>
   @override
   void initState() {
     super.initState();
-    _changes = widget.service?.recordingInvalidated.listen((_) {
-      if (!mounted) return;
-      _invalid = true;
-      unawaited(_vision?.cancel());
-      final route = ModalRoute.of(context);
-      if (route != null && route.isActive) {
-        Navigator.of(context).removeRoute(route);
-      }
-    });
+    widget.access.studyBinding?.addListener(_bindStudy);
+    _listenStudy();
     _loads.addListener(_refresh);
+    _refresh();
+  }
+
+  void _listenStudy() {
+    _changes = widget.service?.recordingInvalidated.listen(
+      (_) => _invalidateStudy(),
+    );
+  }
+
+  void _bindStudy() {
+    unawaited(_changes?.cancel());
+    _listenStudy();
+    _invalidateStudy();
+  }
+
+  void _invalidateStudy() {
+    if (!mounted || _invalid) return;
+    _editing = null;
+    _cancelVision();
+    widget.recognized.removeWhere((_, value) => !value.local);
     _refresh();
   }
 
   @override
   void dispose() {
+    widget.access.studyBinding?.removeListener(_bindStudy);
     _invalid = true;
     unawaited(_vision?.cancel());
     _loads.removeListener(_refresh);

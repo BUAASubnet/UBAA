@@ -103,17 +103,15 @@ class AssistantEntry extends StatefulWidget {
     );
   }
 
-  static Widget settings(BuildContext context) {
-    final entry = context.findAncestorStateOfType<_AssistantEntryState>();
-    if (entry == null) return const SizedBox.shrink();
-    return ListTile(
-      leading: const Icon(Icons.auto_awesome_outlined),
-      title: const Text('模型服务'),
-      subtitle: const Text('配置 UBAA 助手的模型、密钥和操作权限'),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => entry.open(settings: true),
-    );
+  static Future<void> refreshAvailability(BuildContext context) async {
+    await context
+        .findAncestorStateOfType<_AssistantEntryState>()
+        ?._refreshAvailability();
   }
+
+  static void openSettings(BuildContext context) => context
+      .findAncestorStateOfType<_AssistantEntryState>()
+      ?.open(settings: true);
 
   @override
   State<AssistantEntry> createState() => _AssistantEntryState();

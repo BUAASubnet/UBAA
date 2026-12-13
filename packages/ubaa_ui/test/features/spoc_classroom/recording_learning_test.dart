@@ -110,7 +110,8 @@ void main() {
     expect(saved.text, isNot(contains('fixtureTeacher')));
     study.changes.add(null);
     await tester.pumpAndSettle();
-    expect(find.text('自测'), findsNothing);
+    expect(find.text('自测'), findsOneWidget);
+    expect(find.textContaining('需复习 1'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
   });
 }

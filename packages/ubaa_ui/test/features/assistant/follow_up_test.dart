@@ -69,6 +69,7 @@ void main() {
   late StudyReminderStore store;
   late List<MethodCall> calls;
   late DateTime now;
+  Completer<void>? scheduling;
   String? pending;
   bool allowed = true;
   final messenger =
@@ -77,6 +78,7 @@ void main() {
     service = _Service();
     calls = [];
     pending = null;
+    scheduling = null;
     allowed = true;
     now = DateTime.utc(2026, 12, 13, 10, 59);
     store = StudyReminderStore(
@@ -86,6 +88,7 @@ void main() {
     );
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
+      if (call.method == 'schedule') await scheduling?.future;
       if (call.method == 'takeOpen') {
         final token = pending;
         pending = null;
@@ -194,6 +197,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('管理目标'), findsNothing);
     expect(find.byTooltip('打开 UBAA 助手'), findsOneWidget);
+  });
+
+  testWidgets('移除助手后等待在途系统排期结束再撤销，保留本机提醒偏好', (tester) async {
+    prepare();
+    await mount(tester);
+    await tester.tap(find.byTooltip('目标跟进'));
+    await tester.pumpAndSettle();
+    calls.clear();
+    scheduling = Completer<void>();
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    expect(calls.last.method, 'schedule');
+    await tester.pumpWidget(const SizedBox());
+    expect(calls.map((c) => c.method), isNot(contains('cancel')));
+    scheduling!.complete();
+    await tester.pumpAndSettle();
+    expect(
+      calls.map((c) => c.method),
+      containsAllInOrder(['schedule', 'cancel', 'takeOpen']),
+    );
+    expect(await store.read('private-account'), isNotNull);
   });
 
   testWidgets('系统点击冷启动回到对应账号的目标，不向新账号展示', (tester) async {

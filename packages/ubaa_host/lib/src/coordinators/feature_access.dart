@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart'
-    show GlobalKey, ValueKey, ValueNotifier, Widget;
+    show GlobalKey, ObjectKey, ValueNotifier, Widget;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -443,21 +443,46 @@ final class HostFeatureAccess {
     GlobalKey<WidgetNavigationState> shellKey,
   ) {
     final assistant = _session.assistant;
-    if (assistant == null) return shell;
+    if (!_session.canManageAssistant) return shell;
     final study = _stores().study;
-    return AssistantEntry(
-      reminders: study == null || localOwner.accountKey.isEmpty
-          ? null
-          : study.bind(localOwner.accountKey, localOwner.isCurrent),
-      key: ValueKey((_session, _session.accountGeneration)),
-      service: assistant,
-      courseHub: () => _bindings.courseHub.value,
-      links: () => shellKey.currentState?.assistantLinks() ?? const [],
-      device: () => shellKey.currentState?.assistantDevice(),
-      files: assistantFiles(assistant),
-      scan: scanBusiness,
-      sport: ygdkAccess(localOwner),
-      child: shell,
+    return AssistantControls(
+      enabled: assistant != null,
+      recipient: () {
+        localOwner.checkCurrent();
+        return _session.assistantRecipient();
+      },
+      setEnabled: (enabled) async {
+        localOwner.checkCurrent();
+        await Future.wait([
+          _session.setAssistantEnabled(enabled),
+          if (!enabled && study != null) study.signOut(),
+        ]);
+      },
+      clearLocalData: () {
+        localOwner.checkCurrent();
+        return _session.clearAssistantLocalData();
+      },
+      child: assistant == null
+          ? shell
+          : AssistantEntry(
+              reminders: study == null || localOwner.accountKey.isEmpty
+                  ? null
+                  : study.bind(
+                      localOwner.accountKey,
+                      () =>
+                          localOwner.isCurrent() &&
+                          identical(_session.assistant, assistant),
+                    ),
+              key: ObjectKey(_session.assistantLifetime),
+              service: assistant,
+              courseHub: () => _bindings.courseHub.value,
+              links: () => shellKey.currentState?.assistantLinks() ?? const [],
+              device: () => shellKey.currentState?.assistantDevice(),
+              files: assistantFiles(assistant),
+              scan: scanBusiness,
+              sport: ygdkAccess(localOwner),
+              child: shell,
+            ),
     );
   }
 
@@ -495,11 +520,9 @@ final class HostFeatureAccess {
 
   AssignmentDetailAccess get assignmentAccess {
     final client = _session.activeClient;
-    final assistant = _session.assistant;
     final currentInputs = _inputs();
     final key = (
       client,
-      assistant,
       _session.accountGeneration,
       currentInputs.bhpanFilePicker,
       currentInputs.bhpanFileSaver,
@@ -537,9 +560,7 @@ final class HostFeatureAccess {
             : SpocClassroomAccess(
                 service: classroom,
                 localOcr: classroomLocalOcr,
-                study: assistant is RecordingStudyService
-                    ? assistant as RecordingStudyService
-                    : null,
+                studyBinding: _session.classroomStudy,
                 courses: spocFiles.courses,
                 openExternal: (uri) async {
                   final opener = currentInputs.urlOpener;

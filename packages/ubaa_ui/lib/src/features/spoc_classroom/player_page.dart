@@ -82,15 +82,29 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _ocrChanges = widget.access.study?.recordingInvalidated.listen(
-      (_) => _recognized.clear(),
-    );
+    widget.access.studyBinding?.addListener(_studyChanged);
+    _listenStudy();
     _loadSession();
+  }
+
+  void _clearCloudText() => _recognized.removeWhere((_, value) => !value.local);
+
+  void _listenStudy() {
+    _ocrChanges = widget.access.study?.recordingInvalidated.listen(
+      (_) => _clearCloudText(),
+    );
+  }
+
+  void _studyChanged() {
+    unawaited(_ocrChanges?.cancel());
+    _listenStudy();
+    setState(_clearCloudText);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.access.studyBinding?.removeListener(_studyChanged);
     unawaited(_ocrChanges?.cancel());
     _recognized.clear();
     _openGeneration++;

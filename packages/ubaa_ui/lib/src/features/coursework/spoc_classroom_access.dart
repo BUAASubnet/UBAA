@@ -16,13 +16,17 @@ final class SpocClassroomAccess {
     required this.courses,
     required this.openExternal,
     this.playback,
-    this.study,
+    RecordingStudyService? study,
+    this.studyBinding,
     this.localOcr,
     this.exportSlides,
-  });
+  }) : _study = study;
 
   final ClassroomService service;
-  final RecordingStudyService? study;
+  final RecordingStudyService? _study;
+  final ValueListenable<RecordingStudyService?>? studyBinding;
+  RecordingStudyService? get study =>
+      studyBinding == null ? _study : studyBinding!.value;
   final Future<String> Function(Uint8List)? localOcr;
   final Future<SpocRead<List<SpocCourse>>> Function() courses;
   final Future<void> Function(Uri url) openExternal;

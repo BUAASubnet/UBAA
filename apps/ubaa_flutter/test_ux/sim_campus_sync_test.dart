@@ -65,6 +65,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       await pumpUntilReal(
         tester,
+        () => find.byType(AssistantControls).evaluate().isNotEmpty,
+      );
+      final controls = tester.widget<AssistantControls>(
+        find.byType(AssistantControls),
+      );
+      await tester.runAsync(() => controls.setEnabled(true));
+      await pumpUntilReal(
+        tester,
         () => find.byType(AssistantEntry).evaluate().isNotEmpty,
       );
       await stack.settleMaterials(tester);

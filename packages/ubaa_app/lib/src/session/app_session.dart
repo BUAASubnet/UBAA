@@ -24,6 +24,7 @@ import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
 import '../store/resource_store_helpers.dart';
 import 'account_lifecycle.dart';
+import 'assistant_data.dart';
 import 'account_scope_state.dart';
 import 'app_session_helpers.dart';
 import 'app_session_reads.dart';
@@ -141,7 +142,44 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   AiService? get assistant => _assistant.value;
   ValueListenable<AiService?> get assistantListenable => _assistant;
 
-  void _publishAssistant() => _assistant.value = _activeScope?.assistant;
+  /// 已打开的课堂跟随本次登录内的启停，不会接入下一次登录。
+  ValueListenable<RecordingStudyService?>? get classroomStudy =>
+      _activeScope?.assistantListenable;
+
+  bool get canManageAssistant => _activeScope?.canManageAssistant ?? false;
+  Object _assistantLifetime = Object();
+  Object get assistantLifetime => _assistantLifetime;
+
+  void _publishAssistant() {
+    final next = _activeScope?.assistant;
+    if (next == null && assistant != null) _assistantLifetime = Object();
+    _assistant.value = next;
+  }
+
+  Future<void> setAssistantEnabled(bool enabled) =>
+      _requireActiveScope().setAssistantEnabled(enabled);
+
+  Future<String?> assistantRecipient() async {
+    final profiles = _requireActiveScope().profiles;
+    return (await profiles.load()).firstOrNull?.name;
+  }
+
+  /// 关闭时只借用本机存储句柄，不创建助手、同步客户端或模型会话。
+  Future<void> clearAssistantLocalData() async {
+    final scope = _requireActiveScope();
+    final service = scope.assistant;
+    if (service != null) return service.clearLocalData();
+    final profiles = scope.profiles;
+    await clearStoredAssistantData(
+      profiles,
+      configDir: _configDir,
+      current: () =>
+          !scope.isDisposed &&
+          identical(scope, _activeScope) &&
+          identical(profiles, scope.profiles) &&
+          scope.assistant == null,
+    );
+  }
 
   void _setActiveScope(AccountSessionScope? scope) {
     _activeScope = scope;
@@ -336,7 +374,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
       (event) => unawaited(_handleBridgeEvent(scope, event)),
       onError: (Object _) {},
     );
-    await refreshAccountScope();
+    await Future.wait([refreshAccountScope(), scope.restoreAssistant()]);
     if (_disposed || scope.isDisposed || !identical(_activeScope, scope)) {
       return;
     }

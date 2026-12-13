@@ -31,7 +31,19 @@ mixin _SlideRecognition on State<RecordingLearningPage> {
   bool _invalid = false;
   _SlidePreview? _preview;
   StreamIterator<String>? _vision;
+  int _visionRevision = 0;
   void _refresh();
+
+  void _cancelVision() {
+    _visionRevision++;
+    _preview = null;
+    unawaited(_vision?.cancel());
+    _vision = null;
+    if (!_local) {
+      _busy = false;
+      _ocrStatus = null;
+    }
+  }
 
   List<ClassroomSlide> get _slides =>
       widget.slides.state.value.data?.slides ?? const [];
@@ -78,17 +90,37 @@ mixin _SlideRecognition on State<RecordingLearningPage> {
     );
   }
 
+  List<int> _pagesToRead(int? page) {
+    if (page != null) return [page];
+    return [
+      for (var i = 1; i <= _slides.length; i++)
+        if (!widget.recognized.containsKey(i)) i,
+    ];
+  }
+
+  Future<void> _preparePreview(
+    int page,
+    Uint8List bytes,
+    AiModelProfile profile,
+    int revision,
+  ) async {
+    final png = await _previewPng(bytes);
+    if (!_active || revision != _visionRevision) return;
+    setState(() => _preview = (page: page, png: png, profile: profile));
+  }
+
   Future<void> _readImages({int? page}) async {
     final prepare = widget.access.exportSlides;
     final localOcr = widget.access.localOcr;
-    if (_busy || prepare == null || !_active) return;
-    if (localOcr == null && (page == null || _slides.length < 2)) return;
-    final pages = page == null
-        ? [
-            for (var i = 1; i <= _slides.length; i++)
-              if (!widget.recognized.containsKey(i)) i,
-          ]
-        : [page];
+    final revision = _visionRevision;
+    bool active() =>
+        _active && (localOcr != null || revision == _visionRevision);
+    if (_busy || prepare == null || !active()) return;
+    if (localOcr == null &&
+        (page == null || _slides.length < 2 || widget.service == null)) {
+      return;
+    }
+    final pages = _pagesToRead(page);
     if (pages.isEmpty) {
       setState(() => _ocrStatus = '所有页已识别。');
       return;
@@ -103,17 +135,17 @@ mixin _SlideRecognition on State<RecordingLearningPage> {
       final profile = localOcr == null
           ? (await widget.service!.profiles()).firstOrNull
           : null;
-      if (!_active) return;
+      if (!active()) return;
       if (localOcr == null && profile == null) {
         throw const AiException('请先添加支持图像输入的模型服务。');
       }
       // 分批使用现有原图下载与二维码分析，退出后不再发起下一批。
-      for (var start = 0; start < pages.length && _active; start += 8) {
+      for (var start = 0; start < pages.length && active(); start += 8) {
         final batch = pages.skip(start).take(8).toList();
         final session = await prepare([for (final n in batch) _slides[n - 1]]);
         try {
           for (final (i, n) in batch.indexed) {
-            if (!_active) return;
+            if (!active()) return;
             final item = session.items[i];
             if (item.isIclassSignin || item.hasOtherQr) {
               skipped++;
@@ -125,22 +157,17 @@ mixin _SlideRecognition on State<RecordingLearningPage> {
             }
             try {
               final bytes = await session.readPreviewBytes(i);
-              if (!_active) return;
+              if (!active()) return;
               if (bytes == null) {
                 failed++;
                 continue;
               }
               if (localOcr == null) {
-                final png = await _previewPng(bytes);
-                if (_active) {
-                  setState(
-                    () => _preview = (page: n, png: png, profile: profile!),
-                  );
-                }
+                await _preparePreview(n, bytes, profile!, revision);
                 return;
               }
               final text = await localOcr(bytes);
-              if (!_active) return;
+              if (!active()) return;
               if (text.trim().isEmpty) {
                 empty++;
               } else {
@@ -154,24 +181,24 @@ mixin _SlideRecognition on State<RecordingLearningPage> {
         } finally {
           await session.dispose();
         }
-        if (_active) {
+        if (active()) {
           _ocrStatus =
               '已处理 ${completed + empty + failed + skipped}/${pages.length} 页';
           _refresh();
         }
       }
-      if (_active) {
+      if (active()) {
         _ocrStatus =
             '本次识别 $completed 页，未发现文字 $empty 页，跳过二维码 $skipped 页，失败 $failed 页。${failed > 0 ? '可重新识别失败页。' : ''}';
       }
     } on Object catch (error) {
-      if (_active) {
+      if (active()) {
         _ocrStatus = error is AiException
             ? error.message
             : '幻灯片读取失败，已识别的页面仍可检索。';
       }
     } finally {
-      if (_active) setState(() => _busy = false);
+      if (active()) setState(() => _busy = false);
     }
   }
 
@@ -228,37 +255,37 @@ mixin _SlideRecognition on State<RecordingLearningPage> {
   }
 
   Future<void> _sendPage(_SlidePreview preview) async {
-    if (!_active || _busy || _preview != preview) return;
+    final service = widget.service;
+    if (!_active || _busy || _preview != preview || service == null) return;
     setState(() {
       _preview = null;
       _busy = true;
       _ocrStatus = '正在识别第 ${preview.page} 页…';
     });
     final iterator = StreamIterator(
-      widget.service!.recognizeSlide(
-        preview.png,
-        expectedProfile: preview.profile,
-      ),
+      service.recognizeSlide(preview.png, expectedProfile: preview.profile),
     );
     _vision = iterator;
     try {
       final available = await iterator.moveNext();
-      if (!_active) return;
+      if (!_active || !identical(_vision, iterator)) return;
       if (!available) throw const AiException('未取得识别结果，请检查模型是否支持图像输入。');
       final text = iterator.current.trim();
       if (text.isNotEmpty) _rememberPage(preview.page, text, local: false);
       _ocrStatus = text.isEmpty ? '模型未识别出文字。' : '第 ${preview.page} 页已识别。';
       _refresh();
     } on Object catch (error) {
-      if (_active) {
+      if (_active && identical(_vision, iterator)) {
         _ocrStatus = error is AiException
             ? error.message
             : '未能识别本页，请检查网络和模型的图像输入能力。';
       }
     } finally {
       await iterator.cancel();
-      _vision = null;
-      if (_active) setState(() => _busy = false);
+      if (identical(_vision, iterator)) {
+        _vision = null;
+        if (_active) setState(() => _busy = false);
+      }
     }
   }
 }
