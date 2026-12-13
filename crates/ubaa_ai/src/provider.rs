@@ -43,7 +43,9 @@ impl Dialect {
                 "openrouter.ai" => Self::OpenRouter,
                 _ => Self::OpenAi,
             },
-            explicit => explicit,
+            Self::OpenAi | Self::DeepSeek | Self::Moonshot | Self::OpenRouter | Self::Ollama => {
+                self
+            }
         };
         match dialect {
             Self::DeepSeek => api::DEEPSEEK,

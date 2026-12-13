@@ -36,7 +36,10 @@ async fn 原路线已变化时发送前拒绝且保留实际路线() {
         assert_eq!(error.code, BridgeErrorCode::InvalidInput);
         assert_eq!(error.resolved_route, Some(actual));
         assert!(!error.retryable);
-        assert!(transport.requests().unwrap().is_empty());
+        assert_eq!(
+            transport.requests().unwrap(),
+            [] as [ubaa_test_support::HttpRequest; 0]
+        );
         client.dispose().await.unwrap();
     }
 }
