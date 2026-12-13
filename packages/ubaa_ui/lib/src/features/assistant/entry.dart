@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import 'follow_up.dart';
 import '../agenda/view.dart' show AgendaNoticeScope;
@@ -11,6 +10,7 @@ import 'chat.dart';
 import 'files.dart';
 import 'guide.dart';
 import 'guide_shell.dart';
+import 'page_scope.dart';
 import 'settings.dart';
 import 'suggestions.dart';
 
@@ -120,7 +120,9 @@ class AssistantEntry extends StatefulWidget {
 }
 
 class _AssistantEntryState extends State<AssistantEntry> {
+  late final _pages = AssistantPageScope(widget.service);
   AgendaNoticeTarget? _target;
+  final _goalOwner = ValueNotifier(0);
   GoalFollowUp? _goals;
   bool _showingGoals = false;
 
@@ -154,10 +156,13 @@ class _AssistantEntryState extends State<AssistantEntry> {
     _showingGoals = true;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => UiScopeBoundary(
-          generation: model.generation,
-          child: GoalFollowUpPage(model: model, courseHub: widget.courseHub),
-        ),
+        builder: (_) => _pages.page((_) {
+          final current = _goals;
+          if (current == null || current.scope.owner != model.scope.owner) {
+            return const SizedBox.shrink();
+          }
+          return GoalFollowUpPage(model: current, courseHub: widget.courseHub);
+        }, lifetime: _goalOwner),
       ),
     );
     _showingGoals = false;
@@ -165,6 +170,9 @@ class _AssistantEntryState extends State<AssistantEntry> {
 
   @override
   void dispose() {
+    _goalOwner.value++;
+    _goalOwner.dispose();
+    _pages.dispose();
     _goals?.dispose();
     super.dispose();
   }
@@ -172,12 +180,16 @@ class _AssistantEntryState extends State<AssistantEntry> {
   @override
   void didUpdateWidget(AssistantEntry oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.service != widget.service ||
-        oldWidget.reminders?.owner != widget.reminders?.owner) {
-      _bindGoals();
-    }
-    if (oldWidget.service == widget.service) return;
+    final ownerChanged = oldWidget.reminders?.owner != widget.reminders?.owner;
+    if (ownerChanged) _goalOwner.value++;
+    final rebound = !identical(oldWidget.service, widget.service);
+    if (ownerChanged || rebound) _bindGoals();
+    if (!rebound) return;
     _target = null;
+    // 此时宿主正在构建，等本帧结束后再通知 Navigator 中的页面。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _pages.rebind(widget.service);
+    });
     _refreshAvailability();
   }
 
@@ -218,21 +230,23 @@ class _AssistantEntryState extends State<AssistantEntry> {
   }
 
   Future<void> open({bool settings = false, String draft = ''}) async {
-    final service = widget.service;
     final phone = !settings && MediaQuery.sizeOf(context).shortestSide < 600;
-    final page = settings
-        ? AiSettingsPage(service: service, courseHub: widget.courseHub)
-        : AiChatPage(
-            service: service,
-            courseHub: widget.courseHub,
-            initialDraft: draft,
-            files: widget.files,
-            device: widget.device,
-            scan: widget.scan,
-            sport: widget.sport,
-            allowHalfScreen: phone,
-            links: widget.links?.call() ?? const [],
-          );
+    final page = _pages.page(
+      (service) => settings
+          ? AiSettingsPage(service: service, courseHub: widget.courseHub)
+          : AiChatPage(
+              pages: _pages,
+              service: service,
+              courseHub: widget.courseHub,
+              initialDraft: draft,
+              files: widget.files,
+              device: widget.device,
+              scan: widget.scan,
+              sport: widget.sport,
+              allowHalfScreen: phone,
+              links: widget.links?.call() ?? const [],
+            ),
+    );
     final link = await Navigator.of(context).push<AssistantLink>(
       phone
           ? PageRouteBuilder<AssistantLink>(
@@ -248,7 +262,7 @@ class _AssistantEntryState extends State<AssistantEntry> {
             )
           : MaterialPageRoute<AssistantLink>(builder: (_) => page),
     );
-    if (mounted && service == widget.service) {
+    if (mounted) {
       if (ModalRoute.isCurrentOf(context) == true) link?.open();
       await _refreshAvailability();
     }

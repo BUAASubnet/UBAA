@@ -1,17 +1,21 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ai_endpoint.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
+import '../../shared/dialogs/scope_boundary.dart';
 
 class AiSettingsEditor extends StatefulWidget {
   const AiSettingsEditor({
     required this.service,
+    required this.generation,
     this.profile,
     this.current = false,
     super.key,
   });
+  final ValueListenable<int> generation;
   final AiService service;
   final AiModelProfile? profile;
   final bool current;
@@ -115,21 +119,24 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         '${profile.fullAccess ? '全部权限：$_accessNotice' : '逐条确认：每次写入前，助手都会先征求你的同意。'}';
     return await showDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
-            scrollable: true,
-            title: Text(granting ? '开启全部权限？' : '允许向此服务发送数据？'),
-            content: Text(message),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                style: granting ? uiDangerButtonStyle(context) : null,
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(granting ? '开启全部权限并保存' : '同意并保存'),
-              ),
-            ],
+          builder: (context) => UiScopeBoundary(
+            generation: widget.generation,
+            child: AlertDialog(
+              scrollable: true,
+              title: Text(granting ? '开启全部权限？' : '允许向此服务发送数据？'),
+              content: Text(message),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  style: granting ? uiDangerButtonStyle(context) : null,
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(granting ? '开启全部权限并保存' : '同意并保存'),
+                ),
+              ],
+            ),
           ),
         ) ==
         true;
@@ -170,6 +177,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         case _Action.delete:
           final confirmed = await uiConfirmIrreversible(
             context,
+            generation: widget.generation,
             title: '删除模型服务？',
             message: '将删除「${profile.name}」的配置和 API 密钥，保留本机历史对话。此操作无法撤销。',
             action: '确认删除',

@@ -179,6 +179,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
       builder: (_) => UiScopeBoundary(
         generation: widget.generation,
         child: AiMemoryEditor(
+          generation: widget.generation,
           service: widget.service,
           item: item,
           courseHub: widget.courseHub,

@@ -195,6 +195,7 @@ class GoalFollowUpPage extends StatelessWidget {
                 courseHub: courseHub,
               )
             : AiMemoryEditor(
+                generation: model.generation,
                 service: model.memories,
                 item: goal,
                 courseHub: courseHub,

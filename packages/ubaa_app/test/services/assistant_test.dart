@@ -806,6 +806,7 @@ void main() {
       requireRestore: false,
     );
     scope.rebindAfterReauth(binding);
+    expect(scope.assistant!.checkInput, same(service.checkInput));
     expect(turn.cancelled, isTrue);
     expect(await pending, isEmpty);
     expect(history.released, isTrue);

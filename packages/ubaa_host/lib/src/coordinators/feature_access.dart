@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart'
-    show GlobalKey, ObjectKey, ValueNotifier, Widget;
+    show GlobalKey, ValueKey, ValueNotifier, Widget;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -449,7 +449,7 @@ final class HostFeatureAccess {
       reminders: study == null || localOwner.accountKey.isEmpty
           ? null
           : study.bind(localOwner.accountKey, localOwner.isCurrent),
-      key: ObjectKey(assistant),
+      key: ValueKey((_session, _session.accountGeneration)),
       service: assistant,
       courseHub: () => _bindings.courseHub.value,
       links: () => shellKey.currentState?.assistantLinks() ?? const [],

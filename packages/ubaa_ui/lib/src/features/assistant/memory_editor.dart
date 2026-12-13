@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/form_page.dart';
+import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiCampusNow;
 
@@ -24,10 +26,12 @@ extension AiMemoryLabel on AiMemoryKind {
 class AiMemoryEditor extends StatefulWidget {
   const AiMemoryEditor({
     required this.service,
+    required this.generation,
     this.courseHub,
     required this.item,
     super.key,
   });
+  final ValueListenable<int> generation;
   final AiMemoryService service;
   final CourseHubSnapshot Function()? courseHub;
   final AiMemory? item;
@@ -107,6 +111,8 @@ class _AiMemoryEditorState extends State<AiMemoryEditor> {
     final initial = homeParseDate(_due.text) ?? uiCampusNow();
     final day = await showDatePicker(
       context: context,
+      builder: (_, child) =>
+          UiScopeBoundary(generation: widget.generation, child: child!),
       initialDate: initial.isBefore(first) ? first : initial,
       firstDate: first,
       lastDate: last,
@@ -201,7 +207,13 @@ class _AiMemoryEditorState extends State<AiMemoryEditor> {
                   icon: const Icon(Icons.school_outlined),
                   itemBuilder: (_) => [
                     for (final name in courses)
-                      PopupMenuItem(value: name, child: Text(name)),
+                      PopupMenuItem(
+                        value: name,
+                        child: UiScopeBoundary(
+                          generation: widget.generation,
+                          child: Text(name),
+                        ),
+                      ),
                   ],
                   onSelected: (name) {
                     _course.text = name;

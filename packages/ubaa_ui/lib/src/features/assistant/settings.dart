@@ -186,6 +186,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       builder: (_) => UiScopeBoundary(
         generation: _scope,
         child: AiSettingsEditor(
+          generation: _scope,
           service: service,
           profile: profile,
           current: current,

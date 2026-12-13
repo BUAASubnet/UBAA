@@ -24,13 +24,16 @@ import 'guide.dart';
 import 'guide_shell.dart';
 import 'guide_actions.dart';
 import 'history.dart';
+import 'page_scope.dart';
 import 'settings.dart';
 
 part 'chat_actions.dart';
+part 'chat_pages.dart';
 
 class AiChatPage extends StatefulWidget {
   const AiChatPage({
     required this.service,
+    this.pages,
     this.courseHub,
     this.initialDraft = '',
     this.allowHalfScreen = false,
@@ -48,6 +51,7 @@ class AiChatPage extends StatefulWidget {
   final YgdkDetailAccess sport;
   final AiFileAccess? files;
   final AiService service;
+  final AssistantPageScope? pages;
   final GuideShell? Function()? device;
   final CourseHubSnapshot Function()? courseHub;
 
@@ -93,8 +97,16 @@ class _AiChatPageState extends State<AiChatPage> {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.service, widget.service)) return;
     _scope.value++;
-    _reset(owner: oldWidget.service);
-    _profile = null;
+    if (widget.pages != null && identical(widget.pages, oldWidget.pages)) {
+      _stop();
+      _agendaSession = Object();
+      _availablePlan = null;
+      _campus = null;
+      _recall = null;
+    } else {
+      _reset(owner: oldWidget.service);
+      _profile = null;
+    }
     _loadProfiles();
   }
 
@@ -102,6 +114,7 @@ class _AiChatPageState extends State<AiChatPage> {
   void dispose() {
     _cancel();
     if (_temporary) widget.service.resetTemporary();
+    _scope.value++;
     _scope.dispose();
     _input.dispose();
     _task.dispose();
@@ -160,7 +173,7 @@ class _AiChatPageState extends State<AiChatPage> {
     }
   }
 
-  Future<T?> _open<T>(Widget page) async {
+  void _prepareOpen() {
     FocusScope.of(context).unfocus();
     _stop();
     setState(() {
@@ -169,60 +182,42 @@ class _AiChatPageState extends State<AiChatPage> {
       _recall = null;
     });
     if (_temporary) setState(() => _reset(temporary: true));
-    return Navigator.of(context).push<T>(
-      MaterialPageRoute(
-        builder: (_) => UiScopeBoundary(generation: _scope, child: page),
-      ),
-    );
-  }
-
-  Future<void> _guide() async {
-    final service = widget.service;
-    final route = ModalRoute.of(context);
-    bool current() =>
-        identical(service, widget.service) && route?.isCurrent == true;
-    final link = await _open<AssistantLink>(
-      AssistantGuide(links: widget.links),
-    );
-    if (!mounted || link == null || !current()) return;
-    if (_input.text.isNotEmpty &&
-        !await uiConfirmIrreversible(
-          context,
-          title: '离开助手？',
-          message: '打开「${link.label}」后，未发送的草稿不会保留。',
-          action: '离开',
-        )) {
-      return;
-    }
-    if (mounted && current()) Navigator.pop(context, link);
   }
 
   Future<void> _settings([AiGuideCommand? section]) async {
-    final service = widget.service;
     final chatRoute = ModalRoute.of(context);
-    await _open<void>(
-      AiSettingsPage(
-        initialSection: section,
-        service: service,
-        courseHub: widget.courseHub,
-        onSync: () {
-          if (mounted &&
-              identical(service, widget.service) &&
-              _conversationId != null) {
-            setState(() => _reset(draft: _input.text));
-          }
-        },
-        onClearing: () {
-          if (mounted && identical(service, widget.service)) {
-            setState(() => _reset());
-          }
-        },
-      ),
+    final openedWith = widget.service;
+    Widget settings(AiService service) => AiSettingsPage(
+      initialSection: section,
+      service: service,
+      courseHub: widget.courseHub,
+      onSync: () {
+        if (mounted &&
+            identical(service, widget.service) &&
+            _conversationId != null) {
+          setState(() => _reset(draft: _input.text));
+        }
+      },
+      onClearing: () {
+        if (mounted && identical(service, widget.service)) {
+          setState(() => _reset());
+        }
+      },
     );
-    // 注销时设置页和助手一起退栈，退出动画期间助手仍然挂载。
+    final pages = widget.pages;
+    if (pages == null) {
+      await _open<void>(settings(widget.service));
+    } else {
+      _prepareOpen();
+      await Navigator.of(
+        context,
+      ).push<void>(MaterialPageRoute(builder: (_) => pages.page(settings)));
+    }
     if (mounted &&
         chatRoute?.isCurrent == true &&
-        identical(service, widget.service)) {
+        (pages == null
+            ? identical(openedWith, widget.service)
+            : identical(pages, widget.pages))) {
       await _loadProfiles();
     }
   }
@@ -232,6 +227,7 @@ class _AiChatPageState extends State<AiChatPage> {
     final route = ModalRoute.of(context);
     final result = await _open<AiHistorySelection>(
       AiHistoryPage(
+        generation: _scope,
         service: service,
         currentId: _conversationId,
         onCurrentChanged: (item) {
@@ -288,6 +284,7 @@ class _AiChatPageState extends State<AiChatPage> {
         _input.text != prompt &&
         !await uiConfirmIrreversible(
           context,
+          generation: _scope,
           title: '替换当前草稿？',
           message: '仅把原问题放入输入框，不沿用工具授权，也不会自动发送。',
           action: '替换',
@@ -600,54 +597,9 @@ class _AiChatPageState extends State<AiChatPage> {
 
   bool get _narrow => MediaQuery.sizeOf(context).width < 520;
 
-  void _openFiles() => _open<void>(
-    AiFilesPage(
-      access: widget.files!,
-      service: widget.service,
-      profile: _profile!,
-      scope: _scope,
-    ),
-  );
-
   void _newChat() => setState(() => _reset(temporary: _temporary));
 
   bool get _canRecall => !_temporary && !_business && _campus?.record == null;
-
-  Widget _more() {
-    final service = widget.service;
-    final profile = _profileError == null ? _profile : null;
-    final actions = <(String, IconData, VoidCallback)>[
-      if (widget.files != null && profile != null)
-        ('文件办理', Icons.folder_outlined, _openFiles),
-      ('校园资料与导航', Icons.explore_outlined, _guide),
-      if (profile != null)
-        ('从通知导入', Icons.event_note_outlined, () => _import(profile)),
-      if (profile != null && _canRecall)
-        ('本轮参考记忆', Icons.bookmark_outline, () => _chooseMemory(profile)),
-      ('新会话', Icons.add_comment_outlined, _newChat),
-      ('模型服务', Icons.tune_outlined, _settings),
-    ];
-    return PopupMenuButton<VoidCallback>(
-      tooltip: '更多操作',
-      enabled: !_loading && _active == null,
-      onSelected: (action) {
-        if (mounted &&
-            service == widget.service &&
-            ModalRoute.isCurrentOf(context) == true) {
-          action();
-        }
-      },
-      itemBuilder: (_) => [
-        for (final (label, icon, action) in actions)
-          PopupMenuItem(
-            value: action,
-            child: Row(
-              children: [Icon(icon), const SizedBox(width: 12), Text(label)],
-            ),
-          ),
-      ],
-    );
-  }
 
   Widget _page({bool canShrink = false}) {
     final touch = uiIsTouchPlatform(context);

@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../common/search_field.dart';
 import '../../shared/dialogs/confirmation.dart';
+import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
 
@@ -16,11 +18,13 @@ typedef AiHistorySelection = ({
 class AiHistoryPage extends StatefulWidget {
   const AiHistoryPage({
     required this.service,
+    required this.generation,
     required this.currentId,
     required this.onCurrentChanged,
     super.key,
   });
 
+  final ValueListenable<int> generation;
   final AiService service;
   final String? currentId;
   final ValueChanged<AiConversation?> onCurrentChanged;
@@ -160,30 +164,33 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
     var text = item.title;
     final title = await showDialog<String>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const Text('重命名对话'),
-          content: TextFormField(
-            initialValue: item.title,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: '对话标题'),
-            onChanged: (value) => update(() => text = value.trim()),
-            onFieldSubmitted: (_) {
-              if (text.isNotEmpty) Navigator.pop(context, text);
-            },
+      builder: (context) => UiScopeBoundary(
+        generation: widget.generation,
+        child: StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('重命名对话'),
+            content: TextFormField(
+              initialValue: item.title,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: '对话标题'),
+              onChanged: (value) => update(() => text = value.trim()),
+              onFieldSubmitted: (_) {
+                if (text.isNotEmpty) Navigator.pop(context, text);
+              },
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: text.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, text),
+                child: const Text('保存'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: text.isEmpty
-                  ? null
-                  : () => Navigator.pop(context, text),
-              child: const Text('保存'),
-            ),
-          ],
         ),
       ),
     );
@@ -205,6 +212,7 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
   Future<void> _delete([AiConversation? item]) async {
     final confirmed = await uiConfirmIrreversible(
       context,
+      generation: widget.generation,
       title: item == null ? '清空历史对话？' : '删除对话？',
       message: item == null
           ? '将删除当前账号的全部本机对话。下次同步时，其他设备也会删除这些对话。此操作无法撤销。'
@@ -358,9 +366,15 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
         _Menu.rename => _rename(item),
         _Menu.delete => _delete(item),
       },
-      itemBuilder: (context) => const [
-        PopupMenuItem(value: _Menu.rename, child: Text('重命名')),
-        PopupMenuItem(value: _Menu.delete, child: Text('删除')),
+      itemBuilder: (context) => [
+        for (final action in _Menu.values)
+          PopupMenuItem(
+            value: action,
+            child: UiScopeBoundary(
+              generation: widget.generation,
+              child: Text(action == _Menu.rename ? '重命名' : '删除'),
+            ),
+          ),
       ],
     ),
   );

@@ -16,10 +16,18 @@ final class AccountSessionScope {
     this.autoLoginAllowed = true,
     this.sharedSnapshot,
     AccountAssistant? assistant,
-  }) : _assistant = assistant;
+    SecureLocalAccountStore? accounts,
+    AccountAssistant Function(AiProfileStore)? createAssistant,
+    void Function()? onAssistantChanged,
+  }) : _createAssistant = createAssistant,
+       _onAssistantChanged = onAssistantChanged {
+    _assistant = assistant ?? _buildAssistant(accounts, sharedSnapshot);
+  }
 
   final int generation;
   final LocalAccount account;
+  final AccountAssistant Function(AiProfileStore)? _createAssistant;
+  final void Function()? _onAssistantChanged;
   AccountAssistant? _assistant;
   AccountAssistant? get assistant => _assistant;
   final BridgeSessionClient client;
@@ -32,30 +40,46 @@ final class AccountSessionScope {
 
   bool get isDisposed => _disposed;
 
-  /// 只在原地重认证完成后替换助手。旧页面持有的服务和在途请求随旧快照失效。
+  AccountAssistant? _buildAssistant(
+    SecureLocalAccountStore? accounts,
+    LocalAccountSnapshot? snapshot,
+  ) {
+    if (accounts == null ||
+        !accounts.materials.isAvailable ||
+        snapshot == null ||
+        snapshot.state.account?.id != account.id) {
+      return null;
+    }
+    final profiles = AiProfileStore.fromSnapshot(accounts, snapshot);
+    final previous = _assistant;
+    if (previous == null) return _createAssistant?.call(profiles);
+    return AccountAssistant(
+      profiles,
+      configDir: previous.configDir,
+      campus: previous.campus,
+      resources: previous.resources,
+      syncClient: previous.syncClient,
+      openSync: previous.openSync,
+      records: previous.records,
+      business: previous.business,
+      checkInput: previous.checkInput,
+      open: previous.open,
+      openHistory: previous.openHistory,
+      openMemories: previous.openMemories,
+      temporary: previous.temporary,
+    );
+  }
+
+  /// 同号重认证保留宿主能力，旧请求和授权不能沿用新快照。
   void rebindAfterReauth(SharedAccountBinding binding) {
     if (_disposed || binding.isRevocation || binding.account.id != account.id) {
       throw const LocalAccountConflict();
     }
-    final previous = _assistant;
-    if (previous != null) {
-      previous.dispose();
-      _assistant = AccountAssistant(
-        AiProfileStore.fromBinding(binding),
-        configDir: previous.configDir,
-        campus: previous.campus,
-        resources: previous.resources,
-        syncClient: previous.syncClient,
-        openSync: previous.openSync,
-        records: previous.records,
-        business: previous.business,
-        open: previous.open,
-        openHistory: previous.openHistory,
-        openMemories: previous.openMemories,
-        temporary: previous.temporary,
-      );
-    }
+    final next = _buildAssistant(binding.accounts, binding.snapshot);
+    _assistant?.dispose();
     sharedSnapshot = binding.snapshot;
+    _assistant = next;
+    _onAssistantChanged?.call();
   }
 
   Future<void> dispose({

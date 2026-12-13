@@ -162,6 +162,40 @@ void main() {
     expect(calls.last.method, 'cancel');
     expect(await store.read('private-account'), isNull);
   });
+  testWidgets('同号重认证保留目标页，改由新记忆服务刷新目标', (tester) async {
+    prepare();
+    await enable(tester);
+    final previous = service;
+    service = _Service()..memories.progress = 70;
+    await mount(tester);
+    expect(find.text('管理目标'), findsOneWidget);
+    expect(find.text('私密目标'), findsOneWidget);
+    expect(previous.memories.events.hasListener, isFalse);
+    expect(service.memories.events.hasListener, isTrue);
+    service.memories.deleted = true;
+    service.memories.events.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('私密目标'), findsNothing);
+  });
+
+  testWidgets('助手仍在但提醒绑定撤下时，不保留原目标页', (tester) async {
+    prepare();
+    await enable(tester);
+    expect(find.text('管理目标'), findsOneWidget);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AssistantEntry(
+          key: const ValueKey('private-account'),
+          service: service,
+          child: Scaffold(body: Builder(builder: AssistantEntry.home)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('管理目标'), findsNothing);
+    expect(find.byTooltip('打开 UBAA 助手'), findsOneWidget);
+  });
+
   testWidgets('系统点击冷启动回到对应账号的目标，不向新账号展示', (tester) async {
     prepare();
     await enable(tester);

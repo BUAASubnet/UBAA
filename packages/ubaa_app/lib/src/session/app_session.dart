@@ -137,7 +137,17 @@ final class AppSession with AppSessionWrites, AppSessionReads {
 
   void clearScheduleImportProgress() => _scheduleImportProgress.value = null;
 
-  AiService? get assistant => _activeScope?.assistant;
+  final _assistant = ValueNotifier<AiService?>(null);
+  AiService? get assistant => _assistant.value;
+  ValueListenable<AiService?> get assistantListenable => _assistant;
+
+  void _publishAssistant() => _assistant.value = _activeScope?.assistant;
+
+  void _setActiveScope(AccountSessionScope? scope) {
+    _activeScope = scope;
+    _publishAssistant();
+  }
+
   String? get localAccountId => _activeScope?.account.id;
   String? get localAccountUsername => _activeScope?.account.username;
   @override
@@ -291,30 +301,26 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     }
     final accounts = _localAccountStore;
     final scope = AccountSessionScope(
-      assistant:
-          accounts is SecureLocalAccountStore &&
-              accounts.materials.isAvailable &&
-              sharedSnapshot != null &&
-              sharedSnapshot.state.account?.id == account.id
-          ? AccountAssistant(
-              AiProfileStore.fromSnapshot(accounts, sharedSnapshot),
-              resources: _store,
-              syncClient: client is LiveBridgeSessionClient
-                  ? client.assistantSyncClient
-                  : null,
-              records: AssistantRecords(_store, client),
-              business: AssistantBusiness(
-                client,
-                this,
-                ihome: () => ihome,
-                report: reportSchoolError,
-              ),
-              campus: client is LiveBridgeSessionClient
-                  ? AssistantCampus(_store, client)
-                  : null,
-              configDir: _configDir,
-            )
-          : null,
+      accounts: accounts is SecureLocalAccountStore ? accounts : null,
+      onAssistantChanged: _publishAssistant,
+      createAssistant: (profiles) => AccountAssistant(
+        profiles,
+        resources: _store,
+        syncClient: client is LiveBridgeSessionClient
+            ? client.assistantSyncClient
+            : null,
+        records: AssistantRecords(_store, client),
+        business: AssistantBusiness(
+          client,
+          this,
+          ihome: () => ihome,
+          report: reportSchoolError,
+        ),
+        campus: client is LiveBridgeSessionClient
+            ? AssistantCampus(_store, client)
+            : null,
+        configDir: _configDir,
+      ),
       generation: gen,
       account: account,
       client: client,
@@ -322,7 +328,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
       autoLoginAllowed: _autoLoginEnabled,
       sharedSnapshot: sharedSnapshot,
     );
-    _activeScope = scope;
+    _setActiveScope(scope);
     _user.value = mergedUser ?? UserSummary(username: account.username);
     _needsInteraction.value = null;
     _error.value = null;
@@ -461,7 +467,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     var pendingPreferences = clearAccount ? clearPreferences : null;
     (Object, StackTrace)? failure;
     final scope = _activeScope;
-    _activeScope = null;
+    _setActiveScope(null);
     diagnostics.bindAccount(null);
     _auth.recoveryOrigin = null;
 
@@ -618,7 +624,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     }
     cancelLoginCaptcha();
     _accountGeneration++;
-    _activeScope = null;
+    _setActiveScope(null);
     diagnostics.bindAccount(null);
     _auth.recoveryOrigin = null;
     _appService?.clearAccount();
@@ -796,7 +802,8 @@ final class AppSession with AppSessionWrites, AppSessionReads {
 
   Future<void> _teardownActiveScope() async {
     final scope = _activeScope;
-    _activeScope = null;
+    if (scope != null) _accountGeneration++;
+    _setActiveScope(null);
     diagnostics.bindAccount(null);
     _auth.recoveryOrigin = null;
     _featureMutations.clear();
@@ -804,7 +811,6 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     if (!_disposed) clearScheduleImportProgress();
     if (scope != null) {
       if (!_disposed) _auth.clearPendingVerification();
-      _accountGeneration++;
       await scope.dispose(disposeClient: true);
     } else {
       _store.resetAll();
@@ -830,10 +836,10 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     _accountGeneration++;
     final netSub = _networkSubscription;
     _networkSubscription = null;
-    if (netSub != null) {
-      await netSub.cancel();
-    }
-    await _teardownActiveScope();
+    await Future.wait([
+      if (netSub != null) netSub.cancel(),
+      _teardownActiveScope(),
+    ]);
     await _disposeUnauthenticatedClient();
     _auth.dispose();
     _store.dispose();
@@ -843,6 +849,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     _needsInteraction.dispose();
     _error.dispose();
     _accountScope.dispose();
+    _assistant.dispose();
     _mutationEpoch.dispose();
     _scheduleImportProgress.dispose();
   }
