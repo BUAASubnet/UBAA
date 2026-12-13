@@ -1,5 +1,48 @@
 use super::*;
 
+#[test]
+fn legacy_snapshot_credentials_are_masked_before_import_and_republication() {
+    let device = Device::new(1);
+    let sync = device.sync(&SyncKey::generate().unwrap());
+    sync.enable().unwrap();
+    let id = Uuid::new_v4().simple().to_string();
+    let mut version = document::Version::default();
+    version.advance();
+    let legacy = Record {
+        version,
+        value: Some(document::Value::Conversation {
+            title: "课程讨论，验证码为（731092）".into(),
+            updated: 1,
+            turns: vec![(
+                "密码设为DemoOnly_345。选哪门课？".into(),
+                "验证码是731092！推荐高数。".into(),
+            )],
+        }),
+    };
+    let remote = [Document {
+        format: 1,
+        rows: [(id.clone(), legacy)].into(),
+    }];
+    let (_, publication) = sync.combine(&remote, false).unwrap();
+    let title = &device.history.list().unwrap()[0].title;
+    assert!(title.contains("课程讨论") && !title.contains("731092"));
+    for hidden in ["DemoOnly", "731092"] {
+        assert_eq!(
+            device.history.search_messages(hidden).unwrap(),
+            Vec::<String>::new()
+        );
+    }
+    let (name, bytes) = publication.unwrap();
+    let plain = sync.cipher.open(name.as_bytes(), &bytes).unwrap();
+    let wire = std::str::from_utf8(&plain).unwrap();
+    assert!(wire.contains("选哪门课") && wire.contains("推荐高数"));
+    assert!(!wire.contains("DemoOnly") && !wire.contains("731092"));
+    // 另一台设备仍持有旧快照时，重复合并不应冲突或还原旧正文。
+    let (report, _) = sync.combine(&remote, false).unwrap();
+    assert_eq!(report.changed, 0);
+    assert_eq!(report.conflicts, 0);
+}
+
 #[tokio::test]
 async fn setup_checks_existing_snapshots_before_enabling_or_saving_a_new_key() {
     let a = Device::new(1);

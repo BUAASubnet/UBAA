@@ -488,6 +488,9 @@ impl Assistant {
                 Ok(item) => item,
                 Err(error) => {
                     self.check_account()?;
+                    if privacy::is_blocked(&error) {
+                        return Err(AiError::SensitiveInput);
+                    }
                     if let Some(gate) = self.actions.as_ref().filter(|a| a.proposal().is_some()) {
                         guard.check()?;
                         if matches!(gate.proposal(), Some(agenda_tools::Task::Boya { .. })) {

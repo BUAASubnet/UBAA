@@ -238,10 +238,8 @@ fn private(text: &str, recording: &Recording) -> bool {
     ]
     .iter()
     .any(|key| {
-        lower.match_indices(key).any(|(i, _)| {
-            lower[i + key.len()..]
-                .trim_start()
-                .starts_with([':', '：', '='])
-        })
+        lower
+            .match_indices(key)
+            .any(|(i, _)| crate::privacy::raw_field(key, &text[i + key.len()..]))
     })
 }

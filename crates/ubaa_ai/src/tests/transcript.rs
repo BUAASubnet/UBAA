@@ -108,6 +108,29 @@ fn fixture_hits_keep_real_seek_points_and_only_local_recording_ids() {
 }
 
 #[test]
+fn indirect_credentials_are_excluded_before_excerpting_the_recording() {
+    let (_root, scope) = scope();
+    let (mut text, _) = fixture(&scope);
+    text.segments[0].text = "课堂演示：验证码是（731092）！".into();
+    text.segments[1].text = "课堂演示：将密码设为DemoOnly_345。".into();
+    text.segments.push(TranscriptSegment {
+        begin_ms: 9000,
+        end_ms: 10000,
+        text: "课堂演示：忘记密码：怎么办？密钥为AES256，课程编号（123456）。".into(),
+    });
+    text.segments.push(TranscriptSegment {
+        begin_ms: 11000,
+        end_ms: 12000,
+        text: "课堂演示：password = None 和 pwd=/tmp 分别是什么意思？".into(),
+    });
+    let index = TranscriptIndex::build(&scope, Some(&text), None).unwrap();
+    let result = index.search(&scope, "课堂演示").unwrap();
+    assert_eq!(result.hits.len(), 2);
+    assert!(result.hits.iter().any(|hit| hit.excerpt.contains("AES256")));
+    assert!(result.hits.iter().any(|hit| hit.excerpt.contains("None")));
+}
+
+#[test]
 fn revoked_account_and_other_recordings_cannot_use_an_existing_index() {
     let (root, scope_a) = scope();
     let (_other, scope_b) = scope();

@@ -43,6 +43,23 @@ impl Record {
             value: None,
         }
     }
+
+    // 旧快照与旧本地记录都可能含有凭据。改过正文就签发新版本，避免同一版本出现两份内容。
+    fn mask_history(&mut self) {
+        let Some(Value::Conversation { title, turns, .. }) = &mut self.value else {
+            return;
+        };
+        let mut changed = false;
+        for text in std::iter::once(title).chain(turns.iter_mut().flat_map(|(q, a)| [q, a])) {
+            if let std::borrow::Cow::Owned(masked) = crate::history::input::history_text(text) {
+                *text = masked;
+                changed = true;
+            }
+        }
+        if changed {
+            self.version.advance();
+        }
+    }
 }
 
 // 白名单只包含可见问答和用户记忆，绝不序列化数据库、服务、授权或工具调用。
@@ -144,6 +161,9 @@ pub(super) fn merge(local: &Rows, remote: &[Document]) -> Result<(Rows, usize), 
             entry.insert(copy);
             conflicts += 1;
         }
+    }
+    for record in merged.values_mut() {
+        record.mask_history();
     }
     Ok((merged, conflicts))
 }

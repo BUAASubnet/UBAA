@@ -1,5 +1,5 @@
 use crate::{
-    Assistant, History, TemporaryConversation,
+    AiError, Assistant, History, TemporaryConversation,
     transcript::{Recording, TranscriptTask},
 };
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
@@ -14,8 +14,11 @@ fn text() -> MockHttpResponse {
     )
 }
 
-#[tokio::test]
-async fn credentials_stop_before_the_first_request_across_all_entry_points() {
+fn bound_assistant() -> (
+    ubaa_test_support::TestTempDir,
+    Assistant,
+    SequencedHttpClient,
+) {
     let root = test_temp_dir("ai_privacy").unwrap();
     for (path, data) in [
         ("materials.lock", ""),
@@ -24,11 +27,6 @@ async fn credentials_stop_before_the_first_request_across_all_entry_points() {
     ] {
         fs::write(root.join(path), data).unwrap();
     }
-    let history = History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
-    let id = history.create("A", "安全标题").unwrap();
-    history
-        .append(&id, "A", 0, "无关问题", "正常回答", 1)
-        .unwrap();
     let client = SequencedHttpClient::new((0..8).map(|_| text()));
     let mut ai = Assistant::with_http(
         "https://example.org",
@@ -38,16 +36,42 @@ async fn credentials_stop_before_the_first_request_across_all_entry_points() {
     )
     .unwrap();
     ai.bind_account(SharedAccountGuard::new(&root, 1).unwrap());
-    let prompt = "学校登录密码是DemoOnly_4739，请代我办理";
-    let _ = ai.stream(prompt, |_| true).await;
-    let page = TemporaryConversation::default();
-    let _ = ai.stream_temporary(&page, prompt, |_| true).await;
-    let _ = ai
-        .stream_with_history(&history, "A", &id, prompt, |_| true)
-        .await;
-    let _ = ai.business(prompt).await;
+    (root, ai, client)
+}
+
+#[tokio::test]
+async fn independent_requests_classify_credentials_before_and_after_serialization() {
+    let (_root, ai, client) = bound_assistant();
     let now = ubaa_core::facade::AgendaTime::new("2026-12-13T10:00:00+08:00".parse().unwrap());
-    let _ = ai.draft(prompt, now).await;
+    for prompt in ["密码设为DemoOnly_4739", "请解释 synthetic-provider-secret"] {
+        let results = [
+            ai.draft(prompt, now).await.err(),
+            ai.business(prompt).await.err(),
+            ai.review_business(prompt, None).await.err(),
+        ];
+        assert_eq!(client.requests().len(), 0);
+        assert_eq!(results, [Some(AiError::SensitiveInput); 3]);
+    }
+}
+
+#[tokio::test]
+async fn credentials_stop_before_the_first_request_across_all_entry_points() {
+    let (root, ai, client) = bound_assistant();
+    let history = History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
+    let id = history.create("A", "安全标题").unwrap();
+    history
+        .append(&id, "A", 0, "无关问题", "正常回答", 1)
+        .unwrap();
+    let prompt = "学校登录密码设为DemoOnly_4739，请代我办理";
+    let blocked = Err(AiError::SensitiveInput);
+    assert_eq!(ai.stream(prompt, |_| true).await, blocked);
+    let page = TemporaryConversation::default();
+    assert_eq!(ai.stream_temporary(&page, prompt, |_| true).await, blocked);
+    assert_eq!(
+        ai.stream_with_history(&history, "A", &id, prompt, |_| true)
+            .await,
+        blocked
+    );
     let record = Recording {
         course_id: "sample".into(),
         sub_id: "sub".into(),
@@ -68,9 +92,8 @@ async fn credentials_stop_before_the_first_request_across_all_entry_points() {
             TranscriptTask::Question(prompt.into()),
         )
         .await;
-    let _ = ai
-        .stream("请解释 synthetic-provider-secret", |_| true)
-        .await;
+    let protected = "请解释 synthetic-provider-secret";
+    assert_eq!(ai.stream(protected, |_| true).await, blocked);
     assert_eq!(client.requests().len(), 0);
     assert_eq!(history.messages(&id).unwrap().len(), 2);
     assert_eq!(
@@ -92,8 +115,56 @@ async fn credentials_stop_before_the_first_request_across_all_entry_points() {
 }
 
 #[tokio::test]
+async fn guard_distinguishes_local_refusal_from_provider_errors() {
+    use rig_core::message::Message;
+
+    let client = SequencedHttpClient::new([MockHttpResponse::error(
+        503_u16.try_into().unwrap(),
+        super::Blocked.to_string(),
+    )]);
+    let ai =
+        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let page = TemporaryConversation::default();
+    let mut old = rig_memory::load(&page, "assistant").unwrap();
+    old.extend([
+        Message::user("之前的问题"),
+        Message::assistant("验证码是（731092）"),
+    ]);
+    rig_memory::save(&page, "assistant", &mut old).unwrap();
+    assert_eq!(
+        ai.stream_temporary(&page, "继续", |_| true).await,
+        Err(AiError::SensitiveInput)
+    );
+    assert_eq!(client.requests().len(), 0);
+    assert_eq!(
+        rig_memory::load(&page, "assistant")
+            .unwrap()
+            .messages()
+            .len(),
+        2
+    );
+    assert_eq!(
+        ai.stream("正常提问", |_| true).await,
+        Err(AiError::Unavailable)
+    );
+    assert_eq!(client.requests().len(), 1);
+}
+
+#[tokio::test]
 async fn normal_numbers_dates_and_programming_reach_the_provider() {
-    let client = SequencedHttpClient::new((0..5).map(|_| text()));
+    let inputs = [
+        "2026-12-20 08:00 的课程 12345678 有几节？",
+        "介绍密码学的公钥和密钥交换，验证码为什么会过期？",
+        "fn token_count(text: &str) -> usize { text.len() }",
+        "如何读取 os.getenv('API_KEY')？",
+        "解释 Authorization: Bearer <token> 和 Cookie 的区别",
+        "忘记密码：怎么办？",
+        "课堂例题中，密钥为AES256。",
+        "解释 Python 中的 password = None",
+        "pwd=/tmp",
+        "课程编号（123456）、OTP2026、选课码“735912”！",
+    ];
+    let client = SequencedHttpClient::new(inputs.map(|_| text()));
     let ai = Assistant::with_http(
         "https://example.org",
         "demo",
@@ -101,16 +172,111 @@ async fn normal_numbers_dates_and_programming_reach_the_provider() {
         client.clone(),
     )
     .unwrap();
-    for input in [
-        "2026-12-20 08:00 的课程 12345678 有几节？",
-        "介绍密码学的公钥和密钥交换，验证码为什么会过期？",
-        "fn token_count(text: &str) -> usize { text.len() }",
-        "如何读取 os.getenv('API_KEY')？",
-        "解释 Authorization: Bearer <token> 和 Cookie 的区别",
-    ] {
+    for input in inputs {
         ai.stream(input, |_| true).await.unwrap();
     }
-    assert_eq!(client.requests().len(), 5);
+    assert_eq!(client.requests().len(), inputs.len());
+}
+
+#[test]
+fn codes_are_bounded_by_punctuation_not_just_white_space() {
+    for input in [
+        "验证码是731092！",
+        "验证码: 731092!",
+        "验证码（731092）",
+        "验证码是(731092)",
+        "验证码：“731092”",
+        "验证码是‘731092’",
+        "验证码是\"731092\"!",
+        r#"{"excerpt":"验证码是\"731092\"！"}"#,
+        "动态码 '731092'",
+        "验证码为731092、请保密",
+        "验证码是、731092、",
+        "OTP: [731092]",
+        "验证码【731092】",
+        "验证码是「731092」",
+        "验证码是 731092。课程编号 7654321",
+        "验证码是731092，请勿转发",
+    ] {
+        assert!(super::sensitive_input(input), "{input}");
+    }
+    for input in [
+        "验证码是123",
+        "验证码是123456789！",
+        "验证码是（6位数字）",
+        "OTP2026",
+    ] {
+        assert!(!super::sensitive_input(input), "{input}");
+    }
+}
+
+#[test]
+fn concrete_assignments_distinguish_values_from_examples() {
+    for input in [
+        "把密码设为DemoOnly_123！",
+        "将密码设置为“示例口令”",
+        "口令改成 DemoOnly_123",
+        "密码已重置为：DemoOnly_123",
+        "password = \"None\"",
+        "password=/tmp",
+        "pwd=demoOnly",
+        "密钥为AES256Demo",
+        "忘记密码：怎么办？验证码为（731092）",
+        "密码设为*DemoOnly_123",
+        "密码设为$DemoOnly_123",
+        "密码设为怎么办",
+        "密码设为None",
+        "pwd: /DemoOnly_123",
+    ] {
+        assert!(super::sensitive_input(input), "{input}");
+    }
+    for input in [
+        "忘记密码：怎么办",
+        "密钥为AES256",
+        "password = None",
+        "pwd=/tmp",
+        "密码设为 <PASSWORD>",
+    ] {
+        assert!(!super::sensitive_input(input), "{input}");
+    }
+}
+
+#[tokio::test]
+async fn masked_turns_keep_context_without_resending_credentials() {
+    let root = test_temp_dir("ai_masked_turn").unwrap();
+    let history = History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
+    let question = "先选课，密码设为“DemoOnly! 测试值”，再查课表。";
+    let answer = "请保管验证码（731092）、口令：试用示例。下周再查。";
+    let id = history.create("A", question).unwrap();
+    history.append(&id, "A", 0, question, answer, 1).unwrap();
+    let title = &history.list().unwrap()[0].title;
+    assert!(title.starts_with("先选课") && title.ends_with("再查课表。"));
+    let messages = history.messages(&id).unwrap();
+    let [
+        crate::VisibleMessage::User(q),
+        crate::VisibleMessage::Assistant(a),
+    ] = messages.as_slice()
+    else {
+        panic!("缺少可见问答")
+    };
+    assert!(q.contains("再查课表") && a.starts_with("请保管") && a.ends_with("下周再查。"));
+    let client = SequencedHttpClient::new([text()]);
+    let ai =
+        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    ai.stream_with_history(&history, "A", &id, "继续", |_| true)
+        .await
+        .unwrap();
+    let requests = client.requests();
+    assert_eq!(requests.len(), 1);
+    let wire = String::from_utf8_lossy(&requests[0].body);
+    assert!(wire.contains("再查课表") && wire.contains("下周再查"));
+    for hidden in ["DemoOnly", "测试值", "731092", "试用示例"] {
+        assert!(!title.contains(hidden) && !wire.contains(hidden));
+        assert_eq!(
+            history.search_messages(hidden).unwrap(),
+            Vec::<String>::new()
+        );
+    }
 }
 
 #[test]
@@ -195,8 +361,11 @@ fn titles_and_history_do_not_preserve_plain_credential_assignments_or_destroy_co
 
 #[tokio::test]
 async fn transport_blocks_credentials_embedded_in_tool_results_and_saved_history() {
-    use rig_core::{completion::CompletionRequest, message::Message};
-    let client = SequencedHttpClient::new([text(), text()]);
+    use rig_core::{
+        completion::{CompletionRequest, ToolDefinition},
+        message::{AssistantContent, CallId, Message, ToolName},
+    };
+    let client = SequencedHttpClient::new([]);
     let ai = Assistant::with_http(
         "https://example.org",
         "demo",
@@ -211,7 +380,44 @@ async fn transport_blocks_credentials_embedded_in_tool_results_and_saved_history
         serde_json::json!({"excerpt":raw}).to_string(),
     ] {
         let request = CompletionRequest::new("整理课堂资料").message(Message::assistant(payload));
-        assert!(model.call(request).await.is_err());
+        let error = model.call(request).await.unwrap_err();
+        assert!(super::is_blocked(&error.into()));
+    }
+    let name = ToolName::new("lookup").unwrap();
+    for (index, payload) in [
+        serde_json::json!({"excerpt":"讲义：验证码是\"731092\"！"}),
+        serde_json::json!({"excerpt":"讲义：验证码是\n（731092）！"}),
+        serde_json::json!({"excerpt":"转写：密码设为DemoOnly_4321。"}),
+        serde_json::json!({"otp": 731_092}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for with_tool in [false, true] {
+            let mut request = CompletionRequest::new("继续")
+                .message(Message::from(AssistantContent::tool_call(
+                    "call-1",
+                    name.clone(),
+                    serde_json::json!({}),
+                )))
+                .message(Message::tool_result(
+                    CallId::from_wire("call-1"),
+                    name.clone(),
+                    payload.to_string(),
+                ));
+            if with_tool {
+                request = request.tool(ToolDefinition::new(
+                    name.clone(),
+                    "查询",
+                    serde_json::json!({"type":"object"}),
+                ));
+            }
+            let error = model.call(request).await.unwrap_err();
+            assert!(
+                super::is_blocked(&error.into()),
+                "工具结果 {index} 未被拦截"
+            );
+        }
     }
     assert_eq!(client.requests().len(), 0);
 }

@@ -275,6 +275,9 @@ impl Assistant {
         let result = extractor.extract(prompt).await;
         self.check_account()?;
         let response = result.map_err(|error| match error {
+            StructuredOutputError::Prompt(ref error) if crate::privacy::is_blocked(error) => {
+                AiError::SensitiveInput
+            }
             StructuredOutputError::Prompt(_) => {
                 AiError::response(error.provider_response_status().map(|s| s.as_u16()))
             }

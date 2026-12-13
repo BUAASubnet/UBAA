@@ -238,6 +238,9 @@ impl Assistant {
                 }
                 Ok(MultiTurnStreamItem::ToolResult { .. }) => return proposal.take(prompt),
                 Ok(MultiTurnStreamItem::FinalResponse(_)) => break,
+                Err(error) if crate::privacy::is_blocked(&error) => {
+                    return Err(AiError::SensitiveInput);
+                }
                 Err(error) => {
                     return Err(error
                         .provider_response_status()

@@ -71,22 +71,23 @@ pub(super) fn recent(conn: &Connection, id: &str) -> Result<Vec<Message>, AiErro
         let saved = load_async(&store, LOG)
             .now_or_never()
             .ok_or(AiError::History)?;
-        if let Ok(turn) = saved
+        let (prompt, answer) = if let Ok(turn) = saved
             && let [question, reply] = turn.messages()
-            && matches!(question.as_ref(), Message::User { .. })
-            && matches!(reply.as_ref(), Message::Assistant(_))
+            && let Some(prompt) = question.rag_text()
+            && let Message::Assistant(reply) = reply.as_ref()
         {
-            conversation.extend([question.clone(), reply.clone()]);
+            (prompt, reply.text())
         } else {
             let mut read = conn.prepare_cached("SELECT prompt,answer FROM turns WHERE seq=?1")?;
-            let (prompt, answer) = read.query_row([seq], |row| {
+            read.query_row([seq], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?;
-            conversation.extend([
-                Message::user(super::input::history_text(&prompt)),
-                Message::assistant(super::input::history_text(&answer)),
-            ]);
-        }
+            })?
+        };
+        // 旧分片也可能含有现在能识别的凭据。先掩码再摘录，避免截断字段名后留下值。
+        conversation.extend([
+            Message::user(super::input::history_text(&prompt)),
+            Message::assistant(super::input::history_text(&answer)),
+        ]);
     }
     compact(&mut conversation)?;
     Ok(view(
@@ -136,4 +137,28 @@ fn excerpt(text: &str) -> String {
         return text.into();
     }
     format!("{}…{}", &text[..start], &text[end..])
+}
+
+#[test]
+fn legacy_context_is_masked_before_compaction_with_or_without_cached_turns() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE turns(seq INTEGER PRIMARY KEY,conversation TEXT,prompt TEXT,answer TEXT);",
+    )
+    .unwrap();
+    init(&conn).unwrap();
+    let prompt = "上次验证码是（731092），继续复习";
+    let answer = "密码设为DemoOnly_345。稍后再查";
+    conn.execute(
+        "INSERT INTO turns VALUES (1,'chat',?1,?2)",
+        (prompt, answer),
+    )
+    .unwrap();
+    record(&conn, "chat", 1, prompt, answer).unwrap();
+    for _ in 0..2 {
+        let wire = serde_json::to_string(&recent(&conn, "chat").unwrap()).unwrap();
+        assert!(!wire.contains("731092") && !wire.contains("DemoOnly"));
+        assert!(wire.contains("继续复习") && wire.contains("稍后再查"));
+        conn.execute("DELETE FROM rig_context", []).unwrap();
+    }
 }

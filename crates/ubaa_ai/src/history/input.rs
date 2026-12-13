@@ -1,6 +1,6 @@
 //! 历史与模型共用凭据检查，保护标题、可见问答和从旧记录恢复的上下文。
 use rig_core::redact;
-use std::borrow::Cow;
+use std::{borrow::Cow, ops::Range};
 
 // 识别完整的占位符和函数调用；密码本身也可能以符号开头。
 fn reference(value: &str) -> bool {
@@ -20,22 +20,111 @@ fn reference(value: &str) -> bool {
             }))
 }
 
-fn assigned(tail: &str, name: &str) -> bool {
-    let tail = tail.strip_prefix(['\'', '"']).unwrap_or(tail);
-    let spaced = tail.starts_with(char::is_whitespace);
-    let tail = tail.trim_start();
-    let value = match tail.strip_prefix([':', '：', '=', '是', '为']) {
-        Some(rest) => rest,
-        None if spaced && matches!(name, "验证码" | "动态码" | "otp") => tail,
-        None => return false,
+// 验证码只取连续的数字，标点可以包裹数字，但不能把更长的编号截成验证码。
+fn code(tail: &str, name: &str) -> Option<Range<usize>> {
+    let rest = tail.trim_start();
+    let value = rest
+        .strip_prefix([':', '：', '=', '是', '为'])
+        .unwrap_or(rest);
+    let digits = value.trim_start_matches(|c: char| {
+        c.is_whitespace() || "：:!！(（[【「『\"'`“‘、\\".contains(c)
+    });
+    let start = tail.len() - digits.len();
+    if start == 0 && name == "otp" {
+        return None;
+    }
+    let count = digits.bytes().take_while(u8::is_ascii_digit).count();
+    ((4..=8).contains(&count)
+        && !digits[count..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+    .then_some(start..start + count)
+}
+
+fn word(text: &str) -> &str {
+    text.split(|c: char| c.is_whitespace() || ",，。；;、\"'`”’！？".contains(c))
+        .next()
+        .unwrap_or_default()
+}
+
+// 只对相应语法中的裸值放行；例如 password = "None" 仍然赋了具体的值。
+fn example(name: &str, rest: &str, text: &str) -> bool {
+    match name {
+        "pwd" if rest.starts_with('=') && text.starts_with('/') => true,
+        "密码"
+            if rest.starts_with([':', '：']) && text.trim_end_matches(['?', '!']) == "怎么办" =>
+        {
+            true
+        }
+        "密钥" if rest.starts_with(['是', '为']) => matches!(
+            text,
+            "AES128" | "AES192" | "AES256" | "AES-128" | "AES-192" | "AES-256"
+        ),
+        _ => {
+            rest.starts_with([':', '：', '='])
+                && matches!(
+                    text,
+                    "null" | "None" | "none" | "false" | "true" | "undefined"
+                )
+        }
+    }
+}
+
+// 外部资料在截取前还要排除值不完整的认证字段，保留明确的非凭据示例。
+pub(crate) fn raw_field(name: &str, tail: &str) -> bool {
+    let rest = tail.trim_start();
+    rest.strip_prefix([':', '：', '='])
+        .is_some_and(|value| !example(name, rest, word(value.trim_start())))
+}
+
+// 引号中的空格和标点也可能是凭据的一部分。只在没有引号时按词和句子分隔。
+fn literal(value: &str) -> (&str, Option<char>) {
+    let mut chars = value.chars();
+    let end = match chars.next() {
+        Some(c @ ('"' | '\'' | '`')) => c,
+        Some('“') => '”',
+        Some('‘') => '’',
+        Some('「') => '」',
+        Some('『') => '』',
+        Some('\\') if chars.next() == Some('"') => '"',
+        _ => return (value, None),
     };
-    let natural = tail.starts_with(['是', '为']);
-    let value = value.trim_start();
+    (chars.as_str(), Some(end))
+}
+
+fn assigned(tail: &str, name: &str) -> Option<Range<usize>> {
+    let rest = tail
+        .strip_prefix(['\'', '"'])
+        .filter(|s| s.trim_start().starts_with([':', '：', '=']))
+        .unwrap_or(tail);
+    if matches!(name, "验证码" | "动态码" | "otp") {
+        let span = code(rest, name)?;
+        let offset = tail.len() - rest.len();
+        return Some(offset + span.start..offset + span.end);
+    }
+    let rest = rest.trim_start();
+    let direct = rest.strip_prefix([':', '：', '=', '是', '为']);
+    let value = if let Some(value) = direct {
+        value
+    } else {
+        let rest = rest.strip_prefix('已').unwrap_or(rest);
+        ["设置", "修改", "重置", "设", "改"]
+            .into_iter()
+            .find_map(|verb| rest.strip_prefix(verb))?
+            .strip_prefix(['为', '成'])?
+    };
+    let natural = rest.starts_with(['是', '为']);
+    let value = if natural || direct.is_none() {
+        value
+            .trim_start()
+            .trim_start_matches([':', '：'])
+            .trim_start()
+    } else {
+        value.trim_start()
+    };
     if reference(value) {
-        return false;
+        return None;
     }
     // 声明参数、字段类型不等于写入凭据值。带引号的字面值仍按赋值检查。
-    if tail.starts_with(':')
+    if rest.starts_with(':')
         && value
             .split([',', ';', ')', ' ', '}'])
             .next()
@@ -46,134 +135,159 @@ fn assigned(tail: &str, name: &str) -> bool {
                 )
             })
     {
-        return false;
+        return None;
     }
-    let value = value.trim_start_matches(['"', '\'', '`']);
-    let value = value
-        .split(|c: char| {
-            c.is_whitespace()
-                || matches!(
-                    c,
-                    ',' | '，' | '。' | '；' | ';' | '"' | '\'' | '`' | '?' | '？'
-                )
-        })
-        .next()
-        .unwrap_or_default();
-    if reference(value) {
-        return false;
+    let (value, quote) = literal(value);
+    let start = tail.len() - value.len();
+    let cookie = matches!(name, "cookie" | "set-cookie");
+    let text = if let Some(end) = quote {
+        value.split(end).next()?
+    } else if cookie {
+        // 一行可包含多对 Cookie，不能只隐藏分号前的第一项。
+        value.split(['\n', '\r', '。', '，']).next()?
+    } else {
+        word(value)
+    };
+    if reference(text) || text == redact::REDACTED || (quote.is_none() && example(name, rest, text))
+    {
+        return None;
     }
-    match name {
-        "验证码" | "动态码" | "otp" => {
-            (4..=8).contains(&value.len()) && value.bytes().all(|c| c.is_ascii_digit())
-        }
-        "cookie" | "set-cookie" => value
-            .split_once('=')
-            .is_some_and(|(k, v)| !k.is_empty() && !v.is_empty()),
-        _ => {
-            value.len() >= 4
-                && (!natural || value.chars().any(|c| c.is_ascii_alphanumeric()))
-                && !matches!(value, "null" | "none" | "false" | "true" | "undefined")
-        }
-    }
+    let sensitive = if cookie {
+        text.split_once('=')
+            .is_some_and(|(k, v)| !k.is_empty() && !v.is_empty())
+    } else {
+        text.len() >= 4
+            && (quote.is_some() || !natural || text.chars().any(|c| c.is_ascii_alphanumeric()))
+    };
+    sensitive.then_some(start..start + text.len())
 }
 
 // 同步恢复码是连续 64 个十六进制字符。摘要标签只说明紧随其后的值，不能豁免整条消息。
-fn contains_recovery_code(lower: &str) -> bool {
-    let mut digits = 0;
-    for (i, byte) in lower.bytes().enumerate() {
-        if !byte.is_ascii_hexdigit() {
-            digits = 0;
-            continue;
-        }
-        digits += 1;
-        if digits == 64 {
-            let label =
-                lower[..i + 1 - 64].trim_end_matches([' ', '\t', '=', ':', '：', '\'', '"', '`']);
-            if !label.ends_with("sha256") && !label.ends_with("sha-256") {
-                return true;
+fn recovery_codes(lower: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    let mut rest = lower;
+    std::iter::from_fn(move || {
+        while !rest.is_empty() {
+            rest = rest.trim_start_matches(|c: char| !c.is_ascii_hexdigit());
+            let start = lower.len() - rest.len();
+            rest = rest.trim_start_matches(|c: char| c.is_ascii_hexdigit());
+            let end = lower.len() - rest.len();
+            if end - start >= 64 {
+                let label =
+                    lower[..start].trim_end_matches([' ', '\t', '=', ':', '：', '\'', '"', '`']);
+                if !label.ends_with("sha256") && !label.ends_with("sha-256") {
+                    return Some(start..end);
+                }
             }
         }
-    }
-    false
+        None
+    })
+}
+
+const NAMES: &[&str] = &[
+    "密码",
+    "口令",
+    "凭据",
+    "验证码",
+    "动态码",
+    "密钥",
+    "恢复码",
+    "令牌",
+    "password",
+    "passwd",
+    "pwd",
+    "otp",
+    "api_key",
+    "api-key",
+    "api key",
+    "apikey",
+    "access_token",
+    "refresh_token",
+    "token",
+    "cookie",
+    "set-cookie",
+];
+
+// 只转换 ASCII 大小写，原文与匹配用的字符串有相同的字节位置。
+fn spans<'a>(input: &'a str, lower: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+    let embedded = |i| input[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    let keys = lower.match_indices("sk-").filter_map(move |(i, prefix)| {
+        let length = lower[i + prefix.len()..]
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || b"-_".contains(b))
+            .count();
+        (!embedded(i) && length >= 16).then_some(i..i + prefix.len() + length)
+    });
+    let known = redact::find(input).filter_map(|hit| {
+        (hit.kind != redact::Kind::Assigned
+            || !reference(input[hit.range.start..].lines().next().unwrap_or_default()))
+        .then_some(hit.range)
+    });
+    let bearer = lower.match_indices("bearer ").filter_map(|(i, prefix)| {
+        let rest = input[i + prefix.len()..].trim_start();
+        let token = word(rest);
+        let start = input.len() - rest.len();
+        (token.len() >= 8
+            && !reference(token)
+            && token
+                .bytes()
+                .take(8)
+                .all(|b| b.is_ascii_alphanumeric() || b"-_./+".contains(&b)))
+        .then_some(start..start + token.len())
+    });
+    let fields = NAMES.iter().flat_map(move |&name| {
+        lower.match_indices(name).filter_map(move |(i, _)| {
+            if name.is_ascii() && embedded(i) {
+                return None;
+            }
+            let offset = i + name.len();
+            let span = assigned(&input[offset..], name)?;
+            Some(offset + span.start..offset + span.end)
+        })
+    });
+    recovery_codes(lower)
+        .chain(keys)
+        .chain(known)
+        .chain(bearer)
+        .chain(fields)
 }
 
 /// 识别已知密钥格式或带具体凭据值的输入，不以普通数字串、课程代码或敏感术语本身为依据。
 #[must_use]
 pub fn sensitive_input(input: &str) -> bool {
-    let lower = input.to_ascii_lowercase();
-    if contains_recovery_code(&lower)
-        || lower.match_indices("sk-").any(|(i, prefix)| {
-            !lower[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-                && lower.as_bytes()[i + prefix.len()..]
-                    .get(..16)
-                    .is_some_and(|token| {
-                        token
-                            .iter()
-                            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(b))
-                    })
-        })
-        || redact::find(input).any(|hit| {
-            hit.kind != redact::Kind::Assigned
-                || !reference(input[hit.range.start..].lines().next().unwrap_or_default())
-        })
-    {
-        return true;
-    }
-    if lower.match_indices("bearer ").any(|(i, prefix)| {
-        let token = lower[i + prefix.len()..]
-            .split_whitespace()
-            .next()
-            .unwrap_or_default();
-        token.len() >= 8
-            && !reference(token)
-            && token
-                .bytes()
-                .take(8)
-                .all(|b| b.is_ascii_alphanumeric() || b"-_./+".contains(&b))
-    }) {
-        return true;
-    }
-    [
-        "密码",
-        "口令",
-        "凭据",
-        "验证码",
-        "动态码",
-        "密钥",
-        "恢复码",
-        "令牌",
-        "password",
-        "passwd",
-        "pwd",
-        "otp",
-        "api_key",
-        "api-key",
-        "api key",
-        "apikey",
-        "access_token",
-        "refresh_token",
-        "token",
-        "cookie",
-        "set-cookie",
-    ]
-    .iter()
-    .any(|&name| {
-        lower.match_indices(name).any(|(i, _)| {
-            let embedded = name.is_ascii()
-                && input[..i].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
-            !embedded && assigned(&input[i + name.len()..], name)
-        })
-    })
+    spans(input, &input.to_ascii_lowercase()).next().is_some()
 }
 
 pub(super) fn history_text(input: &str) -> Cow<'_, str> {
-    if !sensitive_input(input) {
+    let mut ranges: Vec<_> = spans(input, &input.to_ascii_lowercase()).collect();
+    if ranges.is_empty() {
         return Cow::Borrowed(input);
     }
-    let masked = redact::text(input);
-    if sensitive_input(&masked) {
-        Cow::Borrowed("（已隐藏含凭据的内容）")
-    } else {
-        masked
+    // 同一个值可能同时命中字段名和密钥格式，重叠部分只替换一次。
+    ranges.sort_unstable_by_key(|span| span.start);
+    let mut masked = String::with_capacity(input.len());
+    let mut from = 0;
+    for span in ranges {
+        if span.start >= from {
+            masked.push_str(&input[from..span.start]);
+            masked.push_str("<已隐藏>");
+        }
+        from = from.max(span.end);
     }
+    masked.push_str(&input[from..]);
+    Cow::Owned(masked)
+}
+
+#[test]
+fn repeated_masking_preserves_prose_and_removes_overlapping_values() {
+    let key = format!("sk-{}", "test".repeat(4));
+    let source = format!(
+        "API_KEY={key}，注意保密。\nCookie: first=fixture; second=example\n验证码是“731092”！课程编号（123456）。"
+    );
+    let masked = history_text(&source);
+    assert_eq!(
+        masked,
+        "API_KEY=<已隐藏>，注意保密。\nCookie: <已隐藏>\n验证码是“<已隐藏>”！课程编号（123456）。"
+    );
+    assert!(!sensitive_input(&masked));
+    assert_eq!(history_text(&masked), masked);
 }
