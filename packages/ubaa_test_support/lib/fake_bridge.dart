@@ -539,16 +539,20 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       _runWrite(WriteOperation.libbookCancelBooking);
 
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      _runWrite(WriteOperation.libraryLoanRenew);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) => _runWrite(WriteOperation.libraryLoanRenew);
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
       _runWrite(WriteOperation.ygdkSubmit);
 
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      _runWrite(WriteOperation.cgyySubmitReservation);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) => _runWrite(WriteOperation.cgyySubmitReservation);
 
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) =>

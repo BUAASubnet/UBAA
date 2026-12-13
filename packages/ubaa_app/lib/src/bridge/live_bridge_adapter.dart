@@ -22,7 +22,9 @@ import 'live_bridge_reads.dart';
 import 'live_bridge_writes.dart';
 import 'support/mapping.dart';
 
-/// 生产环境 FRB v107 `BridgeClient` 适配器。
+part 'live_bridge_business.dart';
+
+/// 生产环境 FRB `BridgeClient` 适配器。
 final class LiveBridgeAdapter implements BridgeAdapter {
   const LiveBridgeAdapter({this.configDirOverride, this.appServiceOverride});
 
@@ -421,6 +423,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       return await fetchLiveDynamicSlot(
         _client,
         key,
+        accountId: accountId ?? '',
         forceRefresh: forceRefresh,
         cancellation: cancellation,
       );

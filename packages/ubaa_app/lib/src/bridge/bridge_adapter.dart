@@ -326,11 +326,17 @@ abstract interface class BridgeSessionClient {
 
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action);
 
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  });
 
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input);
 
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  });
 
   Future<ActionResult> cgyyCancelOrder(int orderId);
 

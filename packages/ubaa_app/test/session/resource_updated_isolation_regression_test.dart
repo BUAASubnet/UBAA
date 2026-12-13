@@ -384,14 +384,18 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) =>
       inner.libbookCancelBooking(action);
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      inner.libraryLoanRenew(request);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) => inner.libraryLoanRenew(request, expectedRoute: expectedRoute);
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
       inner.ygdkSubmit(input);
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      inner.cgyySubmitReservation(input);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) => inner.cgyySubmitReservation(input, expectedRoute: expectedRoute);
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) =>
       inner.cgyyCancelOrder(orderId);

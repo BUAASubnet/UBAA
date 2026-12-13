@@ -110,18 +110,26 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
       );
 
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      executeLiveWrite(
-        WriteOperation.libraryLoanRenew,
-        () => _writeClient.libraryLoanRenew(
-          request: BridgeLibraryLoanRenewRequest(
-            loanId: request.loanId,
-            dueDate: request.dueDate,
-            renewTimes: request.renewTimes,
-            canRenewTimes: request.canRenewTimes,
-          ),
-        ),
-      );
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) {
+    final dto = BridgeLibraryLoanRenewRequest(
+      loanId: request.loanId,
+      dueDate: request.dueDate,
+      renewTimes: request.renewTimes,
+      canRenewTimes: request.canRenewTimes,
+    );
+    return executeLiveWrite(
+      WriteOperation.libraryLoanRenew,
+      () => expectedRoute == null
+          ? _writeClient.libraryLoanRenew(request: dto)
+          : _writeClient.libraryLoanRenewIfRouteMatches(
+              request: dto,
+              expectedRoute: bridgeToBridgeConnectionMode(expectedRoute),
+            ),
+    );
+  }
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) => executeLiveWrite(
@@ -130,13 +138,21 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
   );
 
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      executeLiveWrite(
-        WriteOperation.cgyySubmitReservation,
-        () => _writeClient.cgyySubmitReservation(
-          request: mapCgyySubmitRequest(input),
-        ),
-      );
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) {
+    final request = mapCgyySubmitRequest(input);
+    return executeLiveWrite(
+      WriteOperation.cgyySubmitReservation,
+      () => expectedRoute == null
+          ? _writeClient.cgyySubmitReservation(request: request)
+          : _writeClient.cgyySubmitReservationIfRouteMatches(
+              request: request,
+              expectedRoute: bridgeToBridgeConnectionMode(expectedRoute),
+            ),
+    );
+  }
 
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) => executeLiveWrite(

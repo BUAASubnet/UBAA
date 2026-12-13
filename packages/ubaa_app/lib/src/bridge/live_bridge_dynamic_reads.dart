@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
@@ -17,6 +19,7 @@ import 'support/mapping.dart';
 Future<Object?> fetchLiveDynamicSlot(
   BridgeClient client,
   DynamicResourceKey key, {
+  required String accountId,
   bool forceRefresh = false,
   RequestCancellation? cancellation,
 }) async {
@@ -25,6 +28,7 @@ Future<Object?> fetchLiveDynamicSlot(
     final result = await _fetchLiveDynamicSlot(
       client,
       key,
+      accountId: accountId,
       forceRefresh: forceRefresh,
     );
     return (cancellation?.isCancelled ?? false) ? null : result;
@@ -37,6 +41,7 @@ Future<Object?> fetchLiveDynamicSlot(
 Future<Object?> _fetchLiveDynamicSlot(
   BridgeClient client,
   DynamicResourceKey key, {
+  required String accountId,
   bool forceRefresh = false,
 }) {
   switch (key) {
@@ -57,7 +62,7 @@ Future<Object?> _fetchLiveDynamicSlot(
     case BykcProfileKey():
     case BykcChosenDetailKey():
     case LibraryLoansKey():
-      return _fetchDynamicLifeService(client, key);
+      return _fetchDynamicLifeService(client, key, accountId);
     case ClassroomsKey():
     case ScheduleWeekKey():
     case ScheduleWeeksKey():
@@ -251,6 +256,7 @@ Future<Object?> _fetchDynamicCgyy(
 Future<Object?> _fetchDynamicLifeService(
   BridgeClient client,
   DynamicResourceKey key,
+  String accountId,
 ) async {
   switch (key) {
     case BykcCoursesKey():
@@ -296,7 +302,7 @@ Future<Object?> _fetchDynamicLifeService(
     case BykcChosenDetailKey():
       return _fetchDynamicBykcChosenDetail(client, key);
     case LibraryLoansKey():
-      return _fetchDynamicLibraryLoans(client);
+      return OnlineLibraryLoans(await client.currentLibraryLoans(), accountId);
     case LibbookLibrariesKey():
     case LibbookAreasKey():
     case LibbookAreaDetailKey():
@@ -340,23 +346,46 @@ Future<FeatureResult> _fetchDynamicBykcChosenDetail(
   );
 }
 
-Future<List<LibraryLoan>> _fetchDynamicLibraryLoans(BridgeClient client) async {
-  final r = await client.currentLibraryLoans();
-  return [
-    for (final loan in r.data.entries)
-      LibraryLoan(
-        id: loan.id,
-        title: loan.title,
-        author: loan.author,
-        loanDate: loan.loanDate,
-        dueDate: loan.dueDate,
-        renewTimes: loan.renewTimes,
-        canRenewTimes: loan.canRenewTimes,
-        status: LibraryLoanStatus.values[loan.status.index],
-        location: loan.location,
+/// 空列表也保留本次读取的总数、原路线和证据；现有页面继续按列表展示。
+final class OnlineLibraryLoans extends UnmodifiableListView<LibraryLoan> {
+  OnlineLibraryLoans(this.source, String accountId)
+    : evidence = DataEvidence(
+        accountId: accountId,
+        origin: DataOrigin.online,
+        fetchedAt: DateTime.now(),
+        complete: source.data.total == source.data.entries.length,
+        savedForOffline: false,
       ),
-  ];
+      super([
+        for (final loan in source.data.entries)
+          LibraryLoan(
+            id: loan.id,
+            title: loan.title,
+            author: loan.author,
+            loanDate: loan.loanDate,
+            dueDate: loan.dueDate,
+            renewTimes: loan.renewTimes,
+            canRenewTimes: loan.canRenewTimes,
+            status: LibraryLoanStatus.values[loan.status.index],
+            location: loan.location,
+          ),
+      ]);
+  final BridgeLibraryLoansResult source;
+  final DataEvidence evidence;
 }
+
+/// 固定路线列表只用于查看，不能用来确认本次订单或证明无冲突。
+Future<BridgeCallerPinnedCgyyOrders> readPinnedOrders(
+  BridgeClient client,
+  CgyyOrdersKey key,
+  BridgeConnectionMode route,
+) => key.hangzhou
+    ? client.hangzhouCgyyOrdersOnRoute(
+        route: route,
+        page: key.page,
+        size: key.size,
+      )
+    : client.cgyyOrdersOnRoute(route: route, page: key.page, size: key.size);
 
 Future<FeatureResult> _fetchDynamicClassrooms(
   BridgeClient client,

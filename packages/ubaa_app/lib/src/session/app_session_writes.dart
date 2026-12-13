@@ -133,13 +133,16 @@ mixin AppSessionWrites {
     return res;
   }
 
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) async {
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) async {
     final client = requireActiveWriteClient();
     final ActionResult res;
     try {
       res = await _write(
         WriteOperation.libraryLoanRenew,
-        () => client.libraryLoanRenew(request),
+        () => client.libraryLoanRenew(request, expectedRoute: expectedRoute),
       );
     } on BackendException catch (error) {
       if (error.code == UbaaErrorCode.outcomeUnknown &&
@@ -226,11 +229,15 @@ mixin AppSessionWrites {
     return res;
   }
 
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) async {
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) async {
     final res = await _write(
       WriteOperation.cgyySubmitReservation,
       () => requireActiveWriteClient().cgyySubmitReservation(
         validateCgyySubmitInput(input),
+        expectedRoute: expectedRoute,
       ),
     );
     if (res.success) {

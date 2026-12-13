@@ -300,16 +300,20 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
       _inner.libbookCancelBooking(action);
 
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      _inner.libraryLoanRenew(request);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) => _inner.libraryLoanRenew(request, expectedRoute: expectedRoute);
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
       _inner.ygdkSubmit(input);
 
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      _inner.cgyySubmitReservation(input);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) => _inner.cgyySubmitReservation(input, expectedRoute: expectedRoute);
 
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) =>

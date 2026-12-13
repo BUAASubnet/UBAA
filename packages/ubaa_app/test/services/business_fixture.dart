@@ -22,7 +22,10 @@ class LoanWrites implements AppSessionWrites {
   final sent = <Object>[];
   bool unknown = false;
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) async {
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) async {
     sent.add(request);
     if (unknown) throw StateError('不能显示的异常正文');
     return const ActionResult(
@@ -102,8 +105,10 @@ class HandoffWrites extends LoanWrites {
     HangzhouCgyySubmitInput input,
   ) => record(input, WriteOperation.hangzhouCgyySubmitReservation);
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      record(input, WriteOperation.cgyySubmitReservation);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) => record(input, WriteOperation.cgyySubmitReservation);
   @override
   Future<ActionResult> bykcSignCourse(BykcSignAction action) =>
       record(action.kind, action.operation);

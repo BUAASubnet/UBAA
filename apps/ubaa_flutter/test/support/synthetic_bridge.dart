@@ -686,16 +686,20 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _backend.handleLibbookCancelBooking(action);
 
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      _backend.handleLibraryLoanRenew(request.loanId);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) => _backend.handleLibraryLoanRenew(request.loanId);
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
       _backend.handleYgdkSubmit(input);
 
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      _backend.handleCgyySubmitReservation(input);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) => _backend.handleCgyySubmitReservation(input);
 
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) =>

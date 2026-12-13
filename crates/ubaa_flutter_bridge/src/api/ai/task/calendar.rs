@@ -119,8 +119,7 @@ impl BridgeAiTurn {
         }
         let read = self
             .while_active(async {
-                calendar
-                    .read(&self.guard, &request, kind, None)
+                Box::pin(calendar.read(&self.guard, &request, kind, None))
                     .await
                     .map_err(|error| match error {
                         TaskError::Model(e) => e,
