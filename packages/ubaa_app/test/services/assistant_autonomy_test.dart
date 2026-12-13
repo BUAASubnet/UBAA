@@ -297,7 +297,7 @@ void main() {
       expect(writes.sent, isEmpty);
       expect(picks, 0);
     });
-    test('跨预约类型、跨页按北京时间取消唯一一项，重新核对全部来源', () async {
+    test('全权取消唯一预约仍须确认一次，按北京时间跨类型、跨页复核全部来源', () async {
       _orders(client);
       await withClock(
         Clock.fixed(DateTime.utc(2026, 12, 12, 18)),
@@ -305,7 +305,7 @@ void main() {
       );
       expect(writes.sent, [17]);
       expect(picks, 0);
-      expect(confirmations, 0);
+      expect(confirmations, 1);
       expect(
         client.fetchedDynamicSlots.whereType<CgyyOrdersKey>(),
         hasLength(6),

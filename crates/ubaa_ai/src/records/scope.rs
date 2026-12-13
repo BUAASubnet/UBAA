@@ -46,30 +46,49 @@ pub(crate) fn evidence_offset(prompt: &str, text: &str) -> Option<usize> {
         if !prompt[at..].starts_with(text) {
             return None;
         }
-        let line = prompt[..at].rsplit(['\n', '\r']).next()?;
+        let line = prompt[..at + text.len()].rsplit(['\n', '\r']).next()?;
         (!line.trim_start().starts_with('>')).then_some(at)
     })
 }
 
 pub(crate) fn unquoted(prompt: &str) -> impl Iterator<Item = (usize, char)> + '_ {
-    let mut close = None;
-    prompt.char_indices().filter(move |&(_, ch)| {
-        if let Some(end) = close {
-            if ch == end {
-                close = None;
-            }
-            return false;
+    // 先配对再跳过。孤立引号只占自己的位置，不能连同后面的否定或本人委托一起吞掉。
+    let mut pending = Vec::<(char, usize)>::new();
+    let mut quoted = Vec::<(usize, usize)>::new();
+    for (at, ch) in prompt.char_indices() {
+        if matches!(ch, '\'' | '’')
+            && prompt[..at].ends_with(|c: char| c.is_ascii_alphanumeric())
+            && prompt[at + ch.len_utf8()..].starts_with(|c: char| c.is_ascii_alphanumeric())
+        {
+            continue;
         }
-        close = match ch {
+        let close = match ch {
             '‘' => Some('’'),
             '“' => Some('”'),
             '「' => Some('」'),
             '《' => Some('》'),
             '『' => Some('』'),
             '"' | '`' | '\'' => Some(ch),
-            _ => None,
+            '’' | '”' | '」' | '》' | '』' => None,
+            _ => continue,
         };
-        close.is_none()
+        let end = at + ch.len_utf8();
+        if let Some(i) = pending.iter().rposition(|&(expected, _)| expected == ch) {
+            let index = pending[i].1;
+            pending.truncate(i);
+            quoted.truncate(index + 1);
+            quoted[index].1 = end;
+        } else {
+            if let Some(close) = close {
+                pending.push((close, quoted.len()));
+            }
+            quoted.push((at, end));
+        }
+    }
+    let mut ranges = quoted.into_iter().peekable();
+    prompt.char_indices().filter(move |&(at, _)| {
+        while ranges.next_if(|&(_, end)| at >= end).is_some() {}
+        ranges.peek().is_none_or(|&(start, _)| at < start)
     })
 }
 
@@ -179,5 +198,63 @@ impl RecordTool {
             claimed: Mutex::default(),
         }));
         tool
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 撇号和未闭合引号不遮住后续正文或改变原文位置() {
+        for head in [
+            "What's",
+            "O'Reilly",
+            "What's O'Reilly",
+            "“",
+            "‘",
+            "「",
+            "《",
+            "『",
+            "\"",
+            "`",
+            "'",
+        ] {
+            let prompt = format!("📖{head} 查借阅，别续借");
+            assert_eq!(
+                evidence_offset(&prompt, "查借阅"),
+                prompt.find("查借阅"),
+                "{head}"
+            );
+            assert!(
+                unquoted(&prompt).any(|(at, c)| c == '别' && prompt[at..].starts_with("别续借")),
+                "{head}"
+            );
+        }
+    }
+
+    #[test]
+    fn 整行摘录也不能把引用当成本人的指令() {
+        let line = "> 删除阅读偏好";
+        let prompt = format!("{line}\n查借阅");
+        assert_eq!(evidence_offset(&prompt, line), None);
+        assert_eq!(evidence_offset(&prompt, "查借阅"), prompt.find("查借阅"));
+    }
+
+    #[test]
+    fn 引文内的撇号不能提前结束引文() {
+        for quote in [
+            "'What's 取消组会'",
+            "‘O’Reilly 取消组会’",
+            "“他说“明天”取消组会”",
+            "「取消组会」",
+        ] {
+            let prompt = format!("翻译{quote}，不要执行");
+            assert_eq!(evidence_offset(&prompt, "取消组会"), None, "{quote}");
+            assert_eq!(
+                evidence_offset(&prompt, "不要执行"),
+                prompt.find("不要执行")
+            );
+        }
     }
 }

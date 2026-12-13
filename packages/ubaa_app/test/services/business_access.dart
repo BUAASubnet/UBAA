@@ -181,9 +181,10 @@ void _businessAccess({required bool file, required bool ordinary}) {
             expect(await current(), isTrue);
             reached.complete();
             await release.future;
-            if (!await current()) return '已取消';
+            if (!await current())
+              return (summary: '已取消', outcome: AiFileOutcome.cancelled);
             submissions++;
-            return '已提交作业';
+            return (summary: '已提交作业', outcome: AiFileOutcome.completed);
           },
           choose: (r) async {
             expect(file, isFalse);

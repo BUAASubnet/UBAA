@@ -190,3 +190,68 @@ async fn 原话里的单个名称不能由隔离判断自行升级到全体() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn 排除原文须绑定实际目标且不能借否定动作办理() {
+    for (prompt, action, evidence, value, accepted) in [
+        ("除了高数，全部评教", "评教", "除了高数", "高数", true),
+        ("全部评教，别评体育课", "评教", "别评体育课", "体育课", true),
+        ("别评体育课，其他全部评", "评", "别评体育课", "体育课", true),
+        ("除了高数，全部评教", "评教", "除了高数", "除了高数", false),
+        ("除了高数，全部评教", "评教", "除了高数", "数", false),
+        ("除了高数，全部评教", "评教", "高数", "高数", false),
+        ("别评体育课，全部", "评", "别评体育课", "体育课", false),
+        ("别评，体育课全部评教", "评教", "别评", "体育课", false),
+        ("除了高数，全部评教", "评教", "", "高数", false),
+    ] {
+        let limits = if evidence.is_empty() {
+            json!([])
+        } else {
+            json!([{"parameter":"exclude","evidence":evidence}])
+        };
+        let root = Root::new();
+        let (mut ai, _) = model([classified(&json!({
+            "kind":"delegate", "action":action, "delegation":"全部", "unresolved":[],
+            "reading":{"force":"command","limits":limits}, "fields":["batch_all"],
+            "plan":{"operation":"evaluation","terms":["全部"],"exclude":[value]}
+        }))]);
+        ai.bind_account(root.context().guard);
+        let decision = ai.review_business(prompt, Some("全部")).await.unwrap();
+        assert_eq!(decision.is_some(), accepted, "{prompt} {evidence} {value}");
+        if let Some(reviewed) = decision {
+            assert_eq!(reviewed.plan.exclude, [value]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn 单项数量或重复名称不能成为批量授权() {
+    for (kind, fields, terms, all) in [
+        ("delegate", vec!["batch_all"], vec!["一门"], Some("一门")),
+        (
+            "target",
+            vec!["batch_name", "batch_name"],
+            vec!["高数", "高数"],
+            None,
+        ),
+        (
+            "target",
+            vec!["batch_name", "batch_name", "name"],
+            vec!["高数", "英语", "高数"],
+            None,
+        ),
+    ] {
+        let root = Root::new();
+        let (mut ai, _) = model([classified(&json!({
+            "kind":kind,"action":"评教","delegation":all,"unresolved":[],"fields":fields,
+            "plan":{"operation":"evaluation","terms":terms}
+        }))]);
+        ai.bind_account(root.context().guard);
+        assert!(
+            ai.review_business("请评教一门，高数或英语", all)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}

@@ -127,21 +127,21 @@ extension _DriveTasks on _FilesState {
       style: BhpanWriteStyle(
         summary: summary,
         confirmed:
-            _autonomous ||
+            !irreversible &&
             widget.profile.fullAccess &&
-                !irreversible &&
-                !(_directProposal && kind == BhpanMutationKind.upload),
+            (_autonomous ||
+                !(_directProposal && kind == BhpanMutationKind.upload)),
       ),
       execute: (mutation) async {
         await _validateItems();
         return _dispatch(() => _access.write!(mutation));
       },
     );
-    if (result == null) return _result(_cancelled);
+    if (result == null) return _cancelled;
     if (!result.success) return _failure(result.issue);
     if (result.operation != WriteOperation.bhpan ||
         result.bhpanReceipt == null) {
-      return _result(_unknown);
+      return _uncertainReceipt;
     }
     final share = result.bhpanReceipt?.share;
     if (share != null &&
@@ -202,7 +202,8 @@ extension _DriveTasks on _FilesState {
   Future<_Receipt> _rename() async {
     final item = (await _driveItem()).item;
     final name = await _name('重命名', initial: item.name);
-    if (name == item.name) return _result('名称未变更。');
+    if (name == item.name)
+      return _result('名称未变更。', null, AiFileOutcome.skipped);
     return _mutate(
       BhpanMutation(BhpanMutationKind.rename, target: item.handle, name: name),
       '「${item.name}」改为「$name」',
@@ -269,7 +270,7 @@ extension _DriveTasks on _FilesState {
   Future<_Receipt> _upload() async {
     final folder = await _folder('上传到云盘 · 选择位置');
     final source = await _files.onPickBhpanFile!();
-    if (source == null) return _result(_cancelled);
+    if (source == null) return _cancelled;
     try {
       await _check();
       _matchName(source.name);
@@ -306,7 +307,7 @@ extension _DriveTasks on _FilesState {
         ? '$name.zip'
         : name;
     final destination = await pick(suggested, _current);
-    if (destination == null) return _result(_cancelled);
+    if (destination == null) return _cancelled;
     try {
       await _validateItems();
       final transfer = _transfer = _drive.createTransfer();

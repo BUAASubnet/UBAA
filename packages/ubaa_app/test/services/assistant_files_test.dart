@@ -30,7 +30,7 @@ void main() {
       files: (kind, current, {criteria}) async {
         expect(await current(), isTrue);
         seen.add(kind);
-        return '本机回执';
+        return (summary: '本机回执', outcome: AiFileOutcome.completed);
       },
     );
     for (final kind in AiFileKind.values) {
@@ -60,6 +60,31 @@ void main() {
       contains('不支持'),
     );
   });
+  for (final (outcome, phase) in [
+    (AiFileOutcome.completed, AiPhase.handoff),
+    (AiFileOutcome.cancelled, AiPhase.cancelled),
+    (AiFileOutcome.failed, AiPhase.failed),
+    (AiFileOutcome.skipped, AiPhase.skipped),
+    (AiFileOutcome.unknown, AiPhase.unknown),
+  ]) {
+    test('文件历史按结构化回执记录 $outcome，不依赖文案', () async {
+      final phases = <AiPhase>[];
+      await business.runVerified(
+        decisionFor(BridgeAiBusiness.scanSave),
+        AiBusinessInteraction(
+          choose: (_) async => fail('不应选取'),
+          confirm: (_, _) async => fail('不应提交'),
+          files: (_, _, {criteria}) async =>
+              (summary: '本机回执', outcome: outcome),
+        ),
+        prompt: '保存扫描件',
+        fullAccess: true,
+        current: () async => true,
+        onPhase: phases.add,
+      );
+      expect(phases, [AiPhase.interaction, phase]);
+    });
+  }
   test('办理消息中的身份信息、文件、链接和提取码在打开模型前拦下', () async {
     final accounts = await savedAccounts() as SecureLocalAccountStore;
     final id = (await accounts.read())!.account!.id;

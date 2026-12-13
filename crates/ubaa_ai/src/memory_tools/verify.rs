@@ -1,7 +1,7 @@
 //! 仅核对本轮明确要求的记忆保存和删除；不附带历史、工具结果、记忆或先前提议。
 use super::{
     Action, Binding, Category, MemoryArgs, MemoryTool, Scope, SeatPreference, StudyWindow, Topic,
-    intent::{Evidence, concrete, direct_input, sentence, topic_name},
+    intent::{Evidence, concrete, direct_input, forget_input, sentence, topic_name},
 };
 use crate::{AiError, Assistant, records::evidence_offset};
 use rig_agent::extractor::ExtractorBuilder;
@@ -129,8 +129,12 @@ impl<H> MemoryTool<H> {
             return Ok(false);
         };
         let evidence = &self.planner.evidence;
-        if !direct_input(&evidence.user) || proposal.topic.as_deref().is_some_and(|t| !concrete(t))
-        {
+        let allowed = if matches!(proposal.action, Action::Forget) {
+            forget_input(&evidence.user)
+        } else {
+            direct_input(&evidence.user)
+        };
+        if !allowed || proposal.topic.as_deref().is_some_and(|t| !concrete(t)) {
             return Ok(false);
         }
         let input = evidence.user.as_str();
@@ -304,15 +308,12 @@ impl ForgetCheck {
         let literal = self.topic.trim();
         let input = &evidence.user;
         let directive = self.directive.as_str();
-        let authorized = |verb: &str| {
-            evidence_offset(input, verb).is_some() && evidence.deletion(literal, Some(verb))
-        };
         // 允许同一个动作的摘录长短不同，不能借用另一条要求里的动词。
         if !matches!(self.action, ForgetDecision::Forget)
-            || evidence_offset(input, literal).is_none()
-            || !authorized(directive)
+            || !evidence.deletion(literal, directive)
             || proposal.directive.as_deref().is_some_and(|first| {
-                !authorized(first) || !(first.contains(directive) || directive.contains(first))
+                !evidence.deletion(literal, first)
+                    || !(first.contains(directive) || directive.contains(first))
             })
         {
             return false;
@@ -331,18 +332,21 @@ impl ForgetCheck {
         {
             return false;
         }
-        let kind = if topic.seating || literal.ends_with("偏好") {
-            Some(Category::Preference)
-        } else {
-            self.kind
-        };
-        if [proposal.kind, self.kind]
-            .into_iter()
-            .flatten()
-            .any(|k| kind.is_some_and(|v| k != v))
+        let (kind, tail) = deletion_target(input, topic_name(literal));
+        if [
+            proposal.kind,
+            self.kind,
+            topic.seating.then_some(Category::Preference),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|k| kind.is_some_and(|v| k != v))
         {
             return false;
         }
+        proposal.require_forget_choice = input.contains(['只', '仅'])
+            || self.kind.is_some() && kind.is_none()
+            || self.kind.is_none() && kind.is_some_and(|k| k != Category::Preference);
         // 两次理解都不能丢掉对方指出的限定。只合并本轮原话中相互包含的摘录。
         let mut detail = "";
         for quote in [self.restriction.as_deref(), proposal.text.as_deref()]
@@ -366,9 +370,43 @@ impl ForgetCheck {
                 detail = quote;
             }
         }
+        if !complete_detail(tail, detail) {
+            proposal.require_forget_choice = true;
+        }
+        proposal.directive = Some(self.directive);
         proposal.topic = Some(literal.to_owned());
         proposal.kind = kind;
         proposal.text = (!detail.is_empty()).then(|| detail.to_owned());
         true
     }
+}
+
+// 只认紧随主题的类别，不能把“目标管理”中的“目标”或模型分类当成类别授权。
+fn deletion_target<'a>(input: &'a str, topic: &str) -> (Option<Category>, &'a str) {
+    let Some(at) = evidence_offset(input, topic) else {
+        return (None, "");
+    };
+    let tail = sentence(&input[at + topic.len()..]);
+    let tail = tail.strip_prefix('的').unwrap_or(tail);
+    for (label, kind) in [
+        ("偏好", Category::Preference),
+        ("目标", Category::Goal),
+        ("学习目标", Category::Goal),
+        ("学习经历", Category::LearningExperience),
+    ] {
+        if let Some(rest) = tail.strip_prefix(label) {
+            return (Some(kind), rest);
+        }
+    }
+    (None, tail)
+}
+
+// 两次摘录都可能只保留限制的一部分。只有两端都能定位的完整正文才可直接匹配。
+fn complete_detail(tail: &str, detail: &str) -> bool {
+    if detail.is_empty() {
+        return !tail.starts_with(['里', '中']);
+    }
+    let body = tail.trim_start_matches(['里', '中', '的']).trim_start();
+    body.strip_prefix(detail)
+        .is_some_and(|suffix| matches!(suffix.trim(), "" | "那一项" | "那一条" | "那条"))
 }

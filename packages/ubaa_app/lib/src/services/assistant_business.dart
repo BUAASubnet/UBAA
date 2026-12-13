@@ -39,6 +39,16 @@ const _timedOperations = {
   BridgeAiBusiness.loanRenew,
 };
 
+/// 终交或可能丧失原资格的操作，即使已委托代办也要由本人最后确认。
+bool _requiresConfirmation(BridgeAiBusiness operation) => const {
+  BridgeAiBusiness.evaluation,
+  BridgeAiBusiness.bykcDeselect,
+  BridgeAiBusiness.bookingCancel,
+  BridgeAiBusiness.seatCancel,
+  BridgeAiBusiness.venueCancel,
+  BridgeAiBusiness.hangzhouCancel,
+}.contains(operation);
+
 /// 只在本轮办理时借用的本机数据源，不传给模型。
 final class BusinessSources {
   const BusinessSources({this.resources, this.seatPreference, this.previous});
@@ -121,6 +131,7 @@ final class AssistantBusiness {
     } on AiException catch (error) {
       return skipped(error.message);
     }
+    final operation = reference?.operation ?? plan.operation;
     return _execute(
       BusinessJob(
         client,
@@ -134,7 +145,7 @@ final class AssistantBusiness {
                   reference!.current() &&
                   await current() &&
                   reference!.current(),
-        fullAccess,
+        fullAccess && !_requiresConfirmation(operation),
         reference: reference,
         criteria: criteria,
         onPhase: onPhase,
@@ -151,7 +162,7 @@ final class AssistantBusiness {
         preferred: List.unmodifiable(decision.preferred),
         latest: decision.latest ?? false,
       ),
-      reference?.operation ?? plan.operation,
+      operation,
     );
   }
 
@@ -209,7 +220,8 @@ final class AssistantBusiness {
       newName: plan.newName,
     );
     if (criteria.isBatch &&
-        !validBatch(plan.operation, criteria, decision.allowChoice)) {
+        (criteria.batchAll != decision.allowChoice ||
+            !validBatch(plan.operation, criteria, decision.allowChoice))) {
       throw const AiException('请明确同一项操作的完整目标和范围，未执行。');
     }
     return (criteria, reference);
@@ -278,7 +290,11 @@ extension on BusinessJob {
       () => orders(op),
       consequence: WriteConsequences.venueCancel,
     ),
-    BridgeAiBusiness.hangzhouCancel => choose('取消杭州预约', () => orders(op)),
+    BridgeAiBusiness.hangzhouCancel => choose(
+      '取消杭州预约',
+      () => orders(op),
+      consequence: WriteConsequences.venueCancel,
+    ),
     BridgeAiBusiness.evaluation =>
       criteria.isBatch ? evaluateBatch() : choose('提交评教', evaluation),
     BridgeAiBusiness.scanSignin => signin(),

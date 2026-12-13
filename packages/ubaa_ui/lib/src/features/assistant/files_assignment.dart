@@ -51,35 +51,43 @@ extension _AssignmentDownloads on _FilesState {
   Future<List<_AssignmentFile>> _assignmentFiles(bool submitted) async {
     final filter = _criteria;
     final ref = filter?.reference;
-    final rows = (await _availableAssignments()).where((row) {
-      final (title, task) = row;
-      if (ref != null &&
-          (ref.title, ref.parent, ref.id) !=
-              (title, task.courseId, task.assignmentId))
-        return false;
-      return filter?.matches(
-            {
-              _Field.assignment: title,
-              _Field.course: task.courseName,
-              _Field.number: task.assignmentId,
-              _Field.teacher: task.teacherName,
-            },
-            partial: true,
-            batch: true,
-          ) ??
-          true;
-    }).toList();
+    final tasks = await _availableAssignments();
+    final rows = tasks.where(
+      (row) =>
+          ref == null ||
+          (ref.title, ref.parent, ref.id) ==
+              (row.$1, row.$2.courseId, row.$2.assignmentId),
+    );
     if (ref != null && (rows.length != 1 || filter!.isBatch))
       throw const AiException('无法唯一核对上轮作业，未下载。');
-    final files = <_AssignmentFile>[];
+    // 被排除的作业只用列表事实核对范围，不再读取详情。
+    final candidates = <(AiBusinessFacts, _AssignmentFile?)>[];
     for (final (title, task) in rows) {
+      final facts = {
+        _Field.assignment: title,
+        _Field.course: task.courseName,
+        _Field.number: task.assignmentId,
+        _Field.teacher: task.teacherName,
+      };
+      if (filter != null &&
+          !filter.matches(facts, partial: true, batch: true)) {
+        candidates.add((facts, null));
+        continue;
+      }
       final file = await _downloadDetail(title, task, submitted);
-      if (file != null &&
-          (filter?.matches(_fileFacts(file), batch: true) ?? true))
-        files.add(file);
+      if (file == null) {
+        if (filter?.batchAll == true ||
+            filter?.batchNames.contains(title) == true) {
+          throw const AiException('作业文件不完整，未下载。');
+        }
+        continue;
+      }
+      candidates.add((_fileFacts(file), file));
     }
-    if (filter?.isBatch == true) return filter!.batchTargets(files, _fileFacts);
-    return files;
+    final selected = filter?.isBatch == true
+        ? filter!.batchTargets(candidates, (row) => row.$1)
+        : candidates.where((row) => filter?.matches(row.$1) ?? true);
+    return [for (final row in selected) ?row.$2];
   }
 
   Future<_Receipt> _assignmentDownload({required bool submitted}) async {
@@ -93,7 +101,9 @@ extension _AssignmentDownloads on _FilesState {
             selected.length ||
         selected.map(_fileTitle).toSet().length != selected.length)
       throw const AiException('作业文件不唯一，未下载。');
+    if (batch) await _confirmBatch('下载', selected.map(_fileTitle));
     final results = <(String, BhpanBatchStatus)>[];
+    var cancelled = false;
     var stopped = false;
     for (final item in selected) {
       final name = _fileTitle(item);
@@ -102,7 +112,8 @@ extension _AssignmentDownloads on _FilesState {
         continue;
       }
       try {
-        await _confirm('确认$_operation？', name, '下载');
+        if (!batch && !_autonomous)
+          await _confirm('确认$_operation？', name, '下载');
         // 批次在首次列举时固定。交付每项前只复查这份详情，避免重复下载整份清单。
         final fresh = batch || _criteria == null || _manualTarget
             ? [
@@ -132,7 +143,8 @@ extension _AssignmentDownloads on _FilesState {
           _current,
         );
         await _check();
-        if (!batch) return _result(receipt == null ? _cancelled : '作业文件已保存。');
+        if (!batch) return receipt == null ? _cancelled : _result('作业文件已保存。');
+        cancelled = receipt == null;
         stopped = receipt == null;
         results.add((
           name,
@@ -149,6 +161,6 @@ extension _AssignmentDownloads on _FilesState {
         ));
       }
     }
-    return _batchReceipt(results);
+    return _batchReceipt(results, cancelled: cancelled);
   }
 }

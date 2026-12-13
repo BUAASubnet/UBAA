@@ -1,7 +1,24 @@
 part of 'files.dart';
 
 extension _FileBatches on _FilesState {
-  _Receipt _batchReceipt(List<(String, BhpanBatchStatus)> entries) {
+  Future<void> _confirmBatch(
+    String action,
+    Iterable<String> names, {
+    String? destination,
+  }) => _confirm(
+    '确认$action ${names.length} 项？',
+    [
+      if (destination != null) '目标文件夹：$destination',
+      ...names,
+      if (_criteria!.exclude.isNotEmpty) '已排除：${_criteria!.exclude.join('、')}',
+    ].join('\n'),
+    action,
+  );
+
+  _Receipt _batchReceipt(
+    List<(String, BhpanBatchStatus)> entries, {
+    bool cancelled = false,
+  }) {
     _showBatch = true;
     final unknown = entries.any((e) => e.$2 == BhpanBatchStatus.unknown);
     final done = entries.where((e) => e.$2 == BhpanBatchStatus.done).length;
@@ -12,8 +29,19 @@ extension _FileBatches on _FilesState {
         summary,
         for (final (name, status) in entries) '$name：${status.label}',
       ].join('\n'),
+      unknown
+          ? AiFileOutcome.unknown
+          : done == entries.length
+          ? AiFileOutcome.completed
+          : cancelled && done == 0
+          ? AiFileOutcome.cancelled
+          : AiFileOutcome.failed,
     );
   }
+
+  bool _incompleteBatch(BhpanPage page) =>
+      _truncated(page) ||
+      (_criteria!.batchAll && page.range == BhpanListRange.unknown);
 
   Future<ActionResult> _batchWrite(
     BhpanMutation mutation,
@@ -22,7 +50,7 @@ extension _FileBatches on _FilesState {
   ) async {
     await _validateItems();
     final now = await _pageOf(query);
-    if (_truncated(now) || !_sameDriveItem(now, item))
+    if (_incompleteBatch(now) || !_sameDriveItem(now, item))
       throw const AiException('目标已变化，未执行。');
     const unknown = UiError(
       code: UbaaErrorCode.outcomeUnknown,
@@ -58,7 +86,7 @@ extension _FileBatches on _FilesState {
     final query =
         received ?? BhpanRead(BhpanReadView.directory, target: parent!.handle);
     final page = await _pageOf(query);
-    if (_truncated(page)) throw const AiException('目录不完整，请缩小范围后再办理。');
+    if (_incompleteBatch(page)) throw const AiException('目录不完整，请缩小范围后再办理。');
     final scope = received == null
         ? BhpanScope.personal
         : BhpanScope.receivedShare;
@@ -76,12 +104,11 @@ extension _FileBatches on _FilesState {
       throw const AiException('未找到所有明确且唯一的目标，请核对目录和完整名称。');
     }
     if (kind == null) {
-      for (final item in items) {
-        await _confirm('确认下载？', item.name, '下载');
-      }
+      await _confirmBatch('下载', items.map((i) => i.name));
       _rechecks.add(() async {
         final now = await _pageOf(query);
-        if (_truncated(now) || items.any((item) => !_sameDriveItem(now, item)))
+        if (_incompleteBatch(now) ||
+            items.any((item) => !_sameDriveItem(now, item)))
           throw const AiException('下载目标已变化，未执行。');
       });
       return _download(items.first, batch: items);
@@ -93,24 +120,21 @@ extension _FileBatches on _FilesState {
     );
     if (items.any((e) => e.handle == destination.handle))
       throw const AiException('目标目录不能属于本次移动或复制的项目。');
+    await _confirmBatch(
+      kind == BhpanMutationKind.move ? '移动' : '复制',
+      items.map((i) => i.name),
+      destination: destination.name,
+    );
     final results = await bhpanRunBatch(items, (item) async {
       try {
-        await _check();
-        if (!mounted) return null;
-        return await runBhpanWriteFlow(
-          context: context,
-          generation: widget.scope,
-          isCurrent: _current,
-          request: BhpanMutation(
+        return await _batchWrite(
+          BhpanMutation(
             kind,
             target: item.handle,
             destination: destination.handle,
           ),
-          style: BhpanWriteStyle(
-            confirmed: _autonomous,
-            summary: '「${item.name}」到「${destination.name}」',
-          ),
-          execute: (mutation) => _batchWrite(mutation, item, query),
+          item,
+          query,
         );
       } on AiException {
         if (_sentHandles.contains(item.handle)) rethrow;

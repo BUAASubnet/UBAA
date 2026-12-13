@@ -532,6 +532,7 @@ async fn stale_local_selection_does_not_delete_after_switching_accounts() {
     assert_eq!(db.memories.list_memories().unwrap().len(), 2);
 }
 
+mod deletion;
 mod natural;
 mod preference;
 mod privacy;

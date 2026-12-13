@@ -314,6 +314,15 @@ impl Proposal {
         }
         Ok(content)
     }
+    pub(super) fn named_fields(&self) -> [Option<&str>; 5] {
+        [
+            self.title.as_deref(),
+            self.location.as_deref(),
+            self.new_title.as_deref(),
+            self.new_location.as_deref(),
+            self.course.as_ref().map(|course| course.name.as_str()),
+        ]
+    }
     pub(super) fn named(&self) -> Result<(Option<NaiveDate>, &str), ToolError> {
         let date = self
             .date

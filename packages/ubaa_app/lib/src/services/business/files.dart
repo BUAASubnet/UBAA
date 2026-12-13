@@ -40,6 +40,12 @@ Future<String> handoffFile(BridgeAiBusiness operation, BusinessJob job) async {
   if (kind == null || handoff == null) return '当前设备不支持这项办理，未执行。';
   job.onPhase?.call(AiPhase.interaction);
   final result = await handoff(kind, job.current, criteria: job.criteria);
-  job.outcome = AiPhase.handoff;
-  return result;
+  job.outcome = switch (result.outcome) {
+    AiFileOutcome.completed => AiPhase.handoff,
+    AiFileOutcome.cancelled => AiPhase.cancelled,
+    AiFileOutcome.failed => AiPhase.failed,
+    AiFileOutcome.unknown => AiPhase.unknown,
+    AiFileOutcome.skipped => AiPhase.skipped,
+  };
+  return result.summary;
 }

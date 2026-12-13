@@ -449,7 +449,7 @@ void main() {
         hasLength(4),
         reason: '列出、逐门检查、未知后只读核对',
       );
-      expect(confirmations, full ? 0 : 2);
+      expect(confirmations, 2);
       for (final word in ['已完成', '未确认', '未执行', '英语当前显示待评']) {
         expect(result, contains(word));
       }
@@ -483,7 +483,7 @@ void main() {
         ),
         AiBusinessInteraction(
           choose: (_) async => fail('不手选'),
-          confirm: (_, _) async => fail('全权不重复确认'),
+          confirm: (_, _) async => true,
         ),
         prompt: '评教甲课和乙课',
         fullAccess: true,
@@ -536,7 +536,7 @@ void main() {
         ),
         AiBusinessInteraction(
           choose: (_) async => fail('不手选'),
-          confirm: (_, _) async => fail('不再确认'),
+          confirm: (_, _) async => true,
         ),
         prompt: '评教$term',
         fullAccess: true,
@@ -551,7 +551,7 @@ void main() {
   test('明确全部评教才允许跨目标，缺项或重名拒绝整批', () async {
     final ui = AiBusinessInteraction(
       choose: (_) async => fail('不手选'),
-      confirm: (_, _) async => fail('不重复确认'),
+      confirm: (_, _) async => true,
     );
     Future<String> run(
       bool delegated,

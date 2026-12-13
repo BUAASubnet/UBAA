@@ -5,6 +5,31 @@ pub(crate) fn numeral(c: char) -> bool {
     c.is_ascii_digit() || "零〇一二三四五六七八九十百两".contains(c)
 }
 
+/// 只核对原文与实参的边界，不把排除分句本身交给宿主做名称匹配。
+pub(super) fn exclusion(raw: &str, value: &str, action: &str, op: SchoolAction) -> bool {
+    if value.is_empty() || value.trim() != value {
+        return false;
+    }
+    if let Some(rest) = raw
+        .strip_prefix("除了")
+        .or_else(|| raw.strip_prefix('除'))
+        .or_else(|| raw.strip_prefix("排除"))
+    {
+        return rest.trim() == value || rest.strip_suffix('外').is_some_and(|v| v.trim() == value);
+    }
+    let Some(prefix) = raw.strip_suffix(value) else {
+        return false;
+    };
+    let Some(verb) = prefix
+        .trim_end()
+        .strip_prefix("不要")
+        .or_else(|| prefix.trim_end().strip_prefix(['别', '勿', '莫', '不']))
+    else {
+        return false;
+    };
+    !verb.is_empty() && (verb == action || op == SchoolAction::Evaluation && verb == "评")
+}
+
 fn ordinal(prompt: &str, term: &str) -> bool {
     term.contains(numeral)
         && prompt.match_indices(term).any(|(at, _)| {
@@ -83,10 +108,20 @@ impl Review {
             return None;
         }
         if names != 0 {
-            return (names >= 2 && all == 0 && self.kind == Intent::Target).then_some(false);
+            let mut seen = std::collections::HashSet::new();
+            return (names >= 2
+                && all == 0
+                && self.kind == Intent::Target
+                && !fields.contains(&Field::Name)
+                && fields
+                    .iter()
+                    .zip(&plan.terms)
+                    .all(|(field, term)| *field != Field::BatchName || seen.insert(term)))
+            .then_some(false);
         }
         let term = reviewed_all?;
         (all == 1
+            && !term.contains(numeral)
             && self.kind == Intent::Delegate
             && !fields.contains(&Field::Name)
             && !self.action.as_deref()?.contains(term)

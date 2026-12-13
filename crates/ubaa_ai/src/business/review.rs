@@ -151,10 +151,13 @@ impl Review {
             return false;
         }
         if let Some(reading) = reading {
+            let mut excluded = plan.exclude.iter();
             reading.matches(prompt, Some(action), false, |field, raw| match field {
                 Parameter::Day => plan.day.as_deref() == Some(raw),
                 Parameter::Period => plan.period.as_deref() == Some(raw),
-                Parameter::Exclude => plan.exclude.iter().any(|e| e == raw),
+                Parameter::Exclude => excluded
+                    .next()
+                    .is_some_and(|value| scope::exclusion(raw, value, action, plan.operation)),
                 Parameter::CalendarConflicts => {
                     plan.operation == SchoolAction::BykcSelect
                         && self.kind == Intent::Delegate
@@ -167,9 +170,9 @@ impl Review {
                 | Parameter::Position
                 | Parameter::Window
                 | Parameter::Unsupported => false,
-            })
+            }) && excluded.next().is_none()
         } else {
-            authority::direct(prompt, action)
+            plan.exclude.is_empty() && authority::direct(prompt, action)
         }
     }
 

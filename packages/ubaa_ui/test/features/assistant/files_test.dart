@@ -350,9 +350,8 @@ void main() {
         ),
         service: service,
       );
-      expect(find.textContaining('全权办理，重要操作仍需确认'), findsNothing);
       expect(find.textContaining('明确委托'), findsOneWidget);
-      expect(find.textContaining('不再逐条确认'), findsOneWidget);
+      expect(find.textContaining('永久删除和批量操作仍需确认'), findsOneWidget);
       await _tap(tester, '永久删除云盘文件');
       await _tap(tester, '旧文档');
       expect(sent, 0);

@@ -20,7 +20,7 @@ extension _PrintTasks on _FilesState {
     List<UiError?> results,
     String success,
   ) {
-    if (names.length != results.length) return _result(_unknown);
+    if (names.length != results.length) return _uncertainReceipt;
     final statuses = [
       for (final issue in results)
         issue == null ? _result(success) : _failure(issue),
@@ -31,6 +31,11 @@ extension _PrintTasks on _FilesState {
         for (final (index, name) in names.indexed)
           '$name：${statuses[index].detail}',
       ].join('\n'),
+      statuses.any((s) => s.outcome == AiFileOutcome.unknown)
+          ? AiFileOutcome.unknown
+          : results.any((error) => error != null)
+          ? AiFileOutcome.failed
+          : AiFileOutcome.completed,
     );
   }
 
@@ -40,7 +45,9 @@ extension _PrintTasks on _FilesState {
     try {
       await _check();
       if (!mounted || !_printCurrent()) throw _changed;
-      if (sources.isEmpty) return _result(_cancelled);
+      if (sources.isEmpty) return _cancelled;
+      if (_criteria != null && sources.length != 1)
+        throw const AiException('本次只能上传一份文档，未提交。');
       if (sources.length > 20) throw const AiException('一次最多上传 20 份文档。');
       for (final source in sources) {
         _matchName(source.name);
@@ -124,6 +131,8 @@ extension _PrintTasks on _FilesState {
       return _result('预览已关闭。');
     }
     final ids = [for (final doc in entry.files) doc.id];
+    if (_criteria != null && ids.length != 1)
+      throw const AiException('单项委托不能办理整组文档，请在云打印中选择。');
     if (!save) {
       if (ids.length > 20) throw const AiException('一次最多删除 20 份文档。');
       await _confirm(
@@ -160,7 +169,7 @@ extension _PrintTasks on _FilesState {
       );
     }
     final folder = await _files.cloudPrintService!.pickFolder!(_printCurrent);
-    if (folder == null) return _result(_cancelled);
+    if (folder == null) return _cancelled;
     try {
       await _check();
       if (!_printCurrent()) throw _changed;

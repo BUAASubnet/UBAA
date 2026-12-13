@@ -115,9 +115,8 @@ extension _CourseTasks on _FilesState {
       throw const AiException('请联网核对作业后再提交。');
     }
     _bindRoute(result.resolvedRoute!);
-    if (result.pagination case final page? when _criteria != null) {
-      if (page.hasMore == true || page.effectiveTotalPages > 1)
-        throw const AiException('作业列表不完整，请在课程中核对目标。');
+    if (_criteria != null && !result.completeBusinessList) {
+      throw const AiException('作业列表不完整，请在课程中核对目标。');
     }
     return result.details;
   }
@@ -146,14 +145,24 @@ extension _CourseTasks on _FilesState {
   }
 
   Future<List<(String, SpocAssignmentPresentation)>>
-  _availableAssignments() async => [
-    for (final row in await _read(null))
-      if (row.presentation case final SpocAssignmentPresentation info
-          when !info.isDetail &&
-              info.assignmentId.isNotEmpty &&
-              info.courseId.isNotEmpty)
-        (row.title, info),
-  ];
+  _availableAssignments() async {
+    final rows = await _read(null);
+    final tasks = [
+      for (final row in rows)
+        if (row.presentation case final SpocAssignmentPresentation info
+            when !info.isDetail &&
+                row.title.trim().isNotEmpty &&
+                info.assignmentId.isNotEmpty &&
+                info.courseId.isNotEmpty)
+          (row.title, info),
+    ];
+    if (_criteria?.isBatch == true &&
+        tasks.map((row) => row.$2.assignmentId).toSet().length != rows.length) {
+      throw const AiException('作业清单缺项或编号重复，未下载。');
+    }
+    return tasks;
+  }
+
   Future<_Receipt> _submit() async {
     final options = await _availableAssignments();
     final (title, target) = await _choose(
@@ -174,7 +183,7 @@ extension _CourseTasks on _FilesState {
         !(_criteria?.matches(_assignmentFacts(detail.title, info)) ?? true))
       throw const AiException('作业名称已变化，未提交。');
     final file = await _assignments.pickFile!();
-    if (file == null) return _result(_cancelled);
+    if (file == null) return _cancelled;
     try {
       await _check();
       if (action.allowedExtensions.isNotEmpty &&
@@ -234,7 +243,7 @@ extension _CourseTasks on _FilesState {
       final receipt = result.spocReceipt;
       if (receipt == null ||
           result.operation != WriteOperation.spocSubmitAssignment) {
-        return _result(_unknown);
+        return _uncertainReceipt;
       }
       return _result(
         '已提交 SPOC 文件作业。',

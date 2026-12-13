@@ -132,6 +132,75 @@ impl Proposal {
         }
         Ok(())
     }
+    // 具名操作允许省略 reading。把字段和委托分开，再按同一份原话检查两侧的动作和否定。
+    fn named_instruction(&self, text: &str, other: &Self) -> Result<String, ToolError> {
+        if text.lines().any(|line| line.trim_start().starts_with('>')) {
+            return Err(Clarify);
+        }
+        let fields = self.named_fields();
+        // 引号外只跳过位置唯一的完整词。单字或多处同文不能用来抵消动作前的否定。
+        let unique = fields.map(|field| {
+            field.filter(|name| {
+                name.chars().nth(1).is_some() && text.matches(*name).nth(1).is_none()
+            })
+        });
+        let mut instruction = String::new();
+        let mut from = 0;
+        let mut field_end = 0;
+        for (at, ch) in crate::records::unquoted(text).chain([(text.len(), ' ')]) {
+            // 只允许整段引文作为字段，例如“组会纪要”不能命中“组会”。
+            if from < at && at > field_end {
+                let mut quote = text[from..at].chars();
+                quote.next();
+                if quote.next_back().is_none() || !fields.contains(&Some(quote.as_str())) {
+                    return Err(Clarify);
+                }
+                instruction.push(' ');
+            }
+            from = at + ch.len_utf8();
+            if at < field_end {
+                continue;
+            }
+            // “别迟到”是标题时，只跳过该完整标题，保留“别取消今天的别迟到”里的第一个“别”。
+            if let Some(value) = unique
+                .iter()
+                .flatten()
+                .filter(|s| text[at..].starts_with(**s))
+                .max_by_key(|s| s.len())
+            {
+                field_end = at + value.len();
+                if self.title.as_deref() == Some(*value)
+                    && text[field_end..].starts_with(|c: char| c.is_ascii_alphanumeric())
+                {
+                    return Err(Clarify);
+                }
+                instruction.push(' ');
+                continue;
+            }
+            if matches!(ch, '不' | '别' | '勿' | '莫') {
+                return Err(Clarify);
+            }
+            if matches!(ch, '只' | '仅') {
+                // “只取消这次”和“这次”可指向同一范围，不能把“只”截掉后改办整个系列。
+                if self.scope != Some(Scope::This)
+                    || ![self, other].iter().any(|p| {
+                        p.scope_evidence.as_deref().is_some_and(|raw| {
+                            raw.len() > ch.len_utf8() && text[at..].starts_with(raw)
+                        })
+                    })
+                {
+                    return Err(Clarify);
+                }
+                continue;
+            }
+            instruction.push(ch);
+        }
+        if self.source == Source::Current && !instruction.chars().any(char::is_alphabetic) {
+            return Err(Clarify);
+        }
+        Ok(instruction)
+    }
+
     // 对具名状态操作和关联课程逐侧核对；最近事项另走收据的双证据与选择核对。
     pub(super) fn check_task(
         &mut self,
@@ -172,36 +241,36 @@ impl Proposal {
         } else if self.origin.is_some() {
             return Err(Clarify);
         }
-        if let Some(course) = &self.course {
-            if !(self.operation == Action::Create && self.kind == Some(Kind::Task)
+        if let Some(course) = &self.course
+            && (!(self.operation == Action::Create && self.kind == Some(Kind::Task)
                 || self.operation.marking())
                 || !course.named_in(text)
                 || course
                     .teacher
                     .iter()
                     .chain(&course.code)
-                    .any(|s| !personal_evidence(text, s))
-            {
-                return Err(Clarify);
-            }
-        } else if !self.operation.marking() {
-            // 非收据的创建、具名编辑按原操作及完整事实比对。冗余正向分类不能代替其中任何字段。
-            if !self.recent {
-                for p in [self, other] {
-                    if p.reading.as_deref().is_some_and(|r| !r.redundant(text))
-                        || p.directive
-                            .as_deref()
-                            .is_some_and(|v| !personal_evidence(text, v))
-                    {
-                        return Err(Clarify);
-                    }
-                    p.reading = None;
-                    p.directive = None;
-                }
-            }
-            return Ok(());
+                    .any(|s| !personal_evidence(text, s)))
+        {
+            return Err(Clarify);
         }
         if self.recent {
+            return Ok(());
+        }
+        let instruction = self.named_instruction(text, other)?;
+        if self.course.is_none() && !self.operation.marking() {
+            for p in [self, other] {
+                if p.reading
+                    .as_deref()
+                    .is_some_and(|r| !r.redundant(&instruction))
+                    || p.directive
+                        .as_deref()
+                        .is_some_and(|v| !personal_evidence(text, v))
+                {
+                    return Err(Clarify);
+                }
+                p.reading = None;
+                p.directive = None;
+            }
             return Ok(());
         }
         let first = self.reading.as_deref().ok_or(Clarify)?;
@@ -217,7 +286,7 @@ impl Proposal {
                 || p.course.as_ref().is_some_and(|c| c.name.contains(action))
                 || p.source != Source::Current
                 || !p.reading.as_deref().ok_or(Clarify)?.matches(
-                    text,
+                    &instruction,
                     p.directive.as_deref(),
                     true,
                     |_, _| false,

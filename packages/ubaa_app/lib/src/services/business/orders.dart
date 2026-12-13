@@ -183,10 +183,7 @@ extension BusinessOrders on BusinessJob {
 
   Future<List<BusinessChoice>> evaluation() async {
     final data = await read(CoreSlotId.evaluation);
-    if (data.pagination case final p?
-        when criteria.isBatch &&
-            (p.hasMore == true || p.effectiveTotalPages > 1))
-      return [];
+    if (criteria.isBatch && !data.completeBusinessList) return [];
     final result = <BusinessChoice>[];
     for (final row in data.details) {
       final facts = {
@@ -198,12 +195,14 @@ extension BusinessOrders on BusinessJob {
       };
       final action = row.action<EvaluationSubmitAction>();
       final presentation = row.presentation;
+      if (!criteria.coversBatchNames(facts)) return [];
+      if (presentation is EvaluationCoursePresentation &&
+          presentation.isEvaluated)
+        continue;
       if (action == null ||
           !action.hasCanonicalTarget ||
-          row.title.trim().isEmpty ||
-          presentation is EvaluationCoursePresentation &&
-              presentation.isEvaluated) {
-        if (!criteria.coversBatchNames(facts)) return [];
+          row.title.trim().isEmpty) {
+        if (criteria.isBatch) return [];
         continue;
       }
       final target = action.target!;

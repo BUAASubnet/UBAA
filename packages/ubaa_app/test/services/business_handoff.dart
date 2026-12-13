@@ -560,8 +560,9 @@ void handoffTests() {
             current: () async => active,
           );
           expect(picks, isEmpty);
-          expect(confirmations, hasLength(full ? 0 : 1));
-          if (!full)
+          final automatic = full && op == BridgeAiBusiness.loanRenew;
+          expect(confirmations, hasLength(automatic ? 0 : 1));
+          if (!automatic)
             expect(confirmations.single, endsWith(warning), reason: op.name);
           expect(writes.sent.single, expected);
         });

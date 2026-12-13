@@ -26,6 +26,7 @@ pub(crate) enum Parameter {
     CalendarConflicts,
     Day,
     Period,
+    /// evidence 保留完整排除原文，plan.exclude 按顺序只填被排除的目标值。
     Exclude,
     Subjects,
     IgnoreHabit,
@@ -105,7 +106,7 @@ impl Reading {
         prompt: &str,
         action: Option<&str>,
         receipt: bool,
-        bound: impl Fn(Parameter, &str) -> bool,
+        mut bound: impl FnMut(Parameter, &str) -> bool,
     ) -> bool {
         match self.force {
             Force::Command
@@ -120,7 +121,22 @@ impl Reading {
             | Force::Consultation
             | Force::Uncertain => return false,
         }
-        let verb = action.and_then(|a| span(prompt, a));
+        // “别评体育课，其他全部评”中，只有排除分句外的“评”能证明办理动作。
+        let verb = action.and_then(|a| {
+            let mut verb = span(prompt, a)?;
+            for limit in self
+                .limits
+                .iter()
+                .filter(|l| l.parameter == Parameter::Exclude)
+            {
+                let range = span(prompt, &limit.evidence)?;
+                if range.contains(&verb.start) {
+                    let next = span(&prompt[range.end..], a)?;
+                    verb = range.end + next.start..range.end + next.end;
+                }
+            }
+            Some(verb)
+        });
         if action.is_some() && verb.is_none() {
             return false;
         }
@@ -144,7 +160,10 @@ impl Reading {
             // 只允许真实排除条件承接否定，不能将拒绝执行标成任意日期或筛选值。
             let evidence = &prompt[r.clone()];
             if evidence.contains(['别', '勿', '莫'])
-                && !matches!(limit.parameter, Parameter::Position | Parameter::Subjects)
+                && !matches!(
+                    limit.parameter,
+                    Parameter::Position | Parameter::Subjects | Parameter::Exclude
+                )
                 || evidence.contains('不')
                     && matches!(
                         limit.parameter,

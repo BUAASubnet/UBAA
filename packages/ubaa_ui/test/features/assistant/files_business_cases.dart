@@ -5,6 +5,7 @@ class _FileProposal extends _Assistant {
   final AiFileKind kind;
   final prompts = <String>[];
   bool authorized = true;
+  AiFileOutcome? outcome;
   AiBusinessCriteria? criteria;
   late AiBusinessInteraction interaction;
 
@@ -24,11 +25,13 @@ class _FileProposal extends _Assistant {
     expect(tools.recall, isNull);
     prompts.add(prompt);
     interaction = tools.business!;
-    yield await interaction.files!(
+    final result = await interaction.files!(
       kind,
       () async => authorized,
       criteria: criteria,
     );
+    outcome = result.outcome;
+    yield result.summary;
   }
 }
 
@@ -194,9 +197,80 @@ void _businessCases() {
         ),
         prompt: '永久删除「实验报告」',
       );
+      expect(targets, isEmpty);
+      if (reason != '唯一子串') {
+        expect(find.textContaining('永久删除后无法找回'), findsOneWidget);
+        await _tap(tester, '永久删除');
+      }
       expect(targets, expected);
     });
   }
+  testWidgets('全权永久删除取消后无写入，回执为取消', (tester) async {
+    final service = _FileProposal(AiFileKind.bhpanDeleteForever)
+      ..full = true
+      ..criteria = const AiBusinessCriteria(terms: ['旧文档']);
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(bhpanService: _Drive()),
+        write: (_) async => fail('取消不应删除文件'),
+      ),
+    );
+    await _tap(tester, '取消');
+    expect(service.outcome, AiFileOutcome.cancelled);
+  });
+  testWidgets('单项上传不能借系统多选扩为整批，释放全部文件', (tester) async {
+    final service = _FileProposal(AiFileKind.printUpload)
+      ..full = true
+      ..criteria = const AiBusinessCriteria();
+    final printer = _Printer();
+    var released = 0;
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(
+          cloudPrintService: CloudPrintAccess(
+            service: printer,
+            pickFiles: () async => [
+              for (final name in ['甲', '乙'])
+                PrintSource(
+                  path: 'fixture',
+                  name: name,
+                  release: () async {
+                    released++;
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(printer.calls, 0);
+    expect(released, 2);
+    expect(service.outcome, AiFileOutcome.skipped);
+  });
+  testWidgets('单项删除不能扩大成整组扫描件', (tester) async {
+    final service = _FileProposal(AiFileKind.scanDelete)
+      ..full = true
+      ..criteria = const AiBusinessCriteria(terms: ['Scan202601010000_9.pdf']);
+    final printer = _Scanner();
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(
+          cloudPrintService: CloudPrintAccess(service: printer),
+        ),
+      ),
+    );
+    expect(printer.deleted, isFalse);
+    expect(service.outcome, AiFileOutcome.skipped);
+  });
   for (final id in ['合成1', '过期编号']) {
     testWidgets('上一轮回收站条目只允许重核后的原编号：$id', (tester) async {
       final service = _FileProposal(AiFileKind.bhpanDeleteForever)
@@ -227,6 +301,8 @@ void _businessCases() {
         ),
         prompt: '永久删除第二项',
       );
+      expect(targets, isEmpty);
+      if (id == '合成1') await _tap(tester, '永久删除');
       expect(targets, id == '合成1' ? ['合成1'] : isEmpty);
       expect(find.text('其它'), findsNothing);
     });
@@ -254,7 +330,7 @@ void _businessCases() {
     );
     expect(picked, 0);
   });
-  testWidgets('全权明确作业只接力文件，重读后自动提交一笔', (tester) async {
+  testWidgets('全权明确作业也须核对文件并确认，重读后只提交一笔', (tester) async {
     final service = _FileProposal(AiFileKind.spocSubmit)
       ..full = true
       ..criteria = const AiBusinessCriteria(terms: ['实验一']);
@@ -284,6 +360,8 @@ void _businessCases() {
         ),
       ),
     );
+    expect(sent, 0);
+    await _tap(tester, '确认提交');
     expect(sent, 1);
     expect(reads, greaterThanOrEqualTo(3));
     expect(find.text('确认提交'), findsNothing);
@@ -328,9 +406,9 @@ void _businessCases() {
       expect(picked, 1);
       expect(sent, 0);
       expect(find.text('选择要提交的作业'), findsNothing);
-      if (mode == '逐条') {
+      if (mode == '逐条' || mode == '记录变化') {
         await _tap(tester, '确认提交');
-        expect(sent, 1);
+        expect(sent, mode == '逐条' ? 1 : 0);
       }
       expect(released, 1);
     });
@@ -360,7 +438,7 @@ void _businessCases() {
     expect(sent.single.target, 'trash');
     expect(find.text('立即恢复'), findsNothing);
   });
-  for (final mode in ['正常', '撤销', '取消', '未知']) {
+  for (final mode in ['正常', '撤销', '取消', '未知', '拒绝']) {
     testWidgets('单次提议直达本机作业，目标与文件不回传：$mode', (tester) async {
       final service = _FileProposal(AiFileKind.spocSubmit)..full = mode != '取消';
       var sent = 0, released = 0;
@@ -384,6 +462,18 @@ void _businessCases() {
                 (action.assignmentId, path, name),
                 ('a', '/fixture/local.pdf', '报告.pdf'),
               );
+              if (mode == '拒绝') {
+                return const ActionResult(
+                  operation: WriteOperation.spocSubmitAssignment,
+                  success: false,
+                  message: '已拒绝',
+                  issue: UiError(
+                    code: UbaaErrorCode.businessRejected,
+                    title: '已拒绝',
+                    message: '提交被拒绝',
+                  ),
+                );
+              }
               return ActionResult(
                 operation: WriteOperation.spocSubmitAssignment,
                 success: true,
@@ -403,10 +493,17 @@ void _businessCases() {
       expect(sent, 0);
       if (mode == '撤销') service.authorized = false;
       await _tap(tester, mode == '取消' ? '取消' : '确认提交');
-      expect(sent, mode == '正常' || mode == '未知' ? 1 : 0);
+      expect(sent, mode == '取消' || mode == '撤销' ? 0 : 1);
       expect(released, 1);
       if (mode == '正常') expect(find.textContaining('回执.pdf'), findsOneWidget);
       await _tap(tester, '返回助手');
+      expect(service.outcome, switch (mode) {
+        '正常' => AiFileOutcome.completed,
+        '撤销' => AiFileOutcome.skipped,
+        '未知' => AiFileOutcome.unknown,
+        '拒绝' => AiFileOutcome.failed,
+        _ => AiFileOutcome.cancelled,
+      });
       expect(service.prompts, ['请提交 SPOC 文件作业']);
       expect(find.textContaining('报告.pdf'), findsNothing);
       expect(find.textContaining('回执.pdf'), findsNothing);
@@ -421,6 +518,7 @@ void _businessCases() {
           '正常' => '已提交',
           '撤销' => '已变化',
           '未知' => '结果未知',
+          '拒绝' => '办理未完成',
           _ => '已取消',
         }),
       );

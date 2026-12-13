@@ -393,17 +393,22 @@ where
         let kind = args.kind.map(MemoryKind::from);
         // 只有本机删除需要记录 ID。模型和确认参数均不接受数据库 ID。
         let entries = self.planner.access(PersonalMemories::list_memories)?;
+        let verb = args.directive.as_deref().ok_or(AiError::InvalidResponse)?;
+        let simple = self.planner.evidence.simple_deletion();
         let candidates: Vec<_> = entries
             .into_iter()
             .filter(|entry| {
-                kind.is_none_or(|k| k == entry.kind) && matches_target(topic.name(), entry)
+                kind.is_none_or(|k| k == entry.kind)
+                    && matches_target(topic.name(), entry)
+                    && (simple || self.planner.evidence.names_body(entry, verb))
             })
             .collect();
         let selected = match candidates.as_slice() {
             [] => return self.skip_forget("没有匹配的记忆。"),
             // 仅独立核实的类别可缩小候选范围。限定语是正文子串时可能丢掉否定词，交给用户辨认。
             [entry]
-                if !args.require_forget_choice
+                if simple
+                    && !args.require_forget_choice
                     && !topic.grouped()
                     && proposed_kind.is_none_or(|k| k == entry.kind)
                     && (kind.is_some() || entry.kind == MemoryKind::Preference)
@@ -417,7 +422,7 @@ where
             _ => {
                 let request = MemoryRequest::Choose {
                     topic: topic.name().to_owned(),
-                    choices: candidates.iter().map(deletion_label).collect(),
+                    choices: intent::deletion_choices(&candidates),
                 };
                 let MemoryDecision::Chosen(index) = (self.host)(request).await else {
                     return self.skip_forget("未选定要删除的记忆。");
@@ -443,7 +448,9 @@ where
     }
 
     async fn execute(&self, mut args: MemoryArgs) -> Result<String, AiError> {
-        if self.planner.recall_scope.is_some() && !matches!(args.action, Action::Recall) {
+        if self.planner.recall_scope.is_some() && !matches!(args.action, Action::Recall)
+            || !matches!(args.action, Action::Forget) && !direct_input(&self.planner.evidence.user)
+        {
             return self.skip();
         }
         if let (Action::Remember, Some(kind), Some(text)) =
@@ -550,6 +557,7 @@ impl Binding {
         let host: ChatHost = Box::new(move |request| Box::pin(host(request)));
         let tool = MemoryTool::prepare(turn, host)?;
         if !direct_input(&user)
+            && (tool.planner.recall_scope.is_some() || !intent::forget_input(&user))
             || tool
                 .planner
                 .recall_scope

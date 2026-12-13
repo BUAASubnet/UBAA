@@ -37,7 +37,7 @@ AiBusinessInteraction businessInteraction(
         ? null
         : (kind, check, {criteria}) async => current()
               ? await files(kind, check, criteria: criteria)
-              : '已取消，未执行。',
+              : (summary: '已取消，未执行。', outcome: AiFileOutcome.cancelled),
     scan: scan == null
         ? null
         : (target, check) async => current()

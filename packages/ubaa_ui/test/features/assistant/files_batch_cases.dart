@@ -81,7 +81,7 @@ void _batchTests() {
     );
     expect(recycled, ['句柄乙']);
   });
-  testWidgets('全部文件不隐含子文件夹，目标限定排除项，批准后不扩展范围', (tester) async {
+  testWidgets('目录范围未知时即使有排除条件也不能下载全部', (tester) async {
     final drive = _BatchDrive(), dest = _Destination();
     final service = _FileProposal(AiFileKind.bhpanDownload)
       ..full = true
@@ -113,7 +113,8 @@ void _batchTests() {
       ),
       prompt: '下载根目录下除备份外的全部文件',
     );
-    expect(drive.downloaded, ['句柄甲', '句柄乙', '句柄丙']);
+    expect(drive.downloaded, isEmpty);
+    expect(find.textContaining('目录不完整'), findsWidgets);
   });
   testWidgets('源和目标文件夹内容变动不等于换了目录，第二笔仍用原始句柄且不重复写入', (tester) async {
     final drive = _BatchDrive(), seen = <String?>[];
@@ -150,6 +151,8 @@ void _batchTests() {
         },
       ),
     );
+    expect(seen, isEmpty);
+    await _tap(tester, '移动');
     expect(seen, ['句柄乙', '句柄甲']);
   });
   testWidgets('批量下载作业附件逐件交付，用户取消后停止，不重复扫描全部详情', (tester) async {
@@ -180,10 +183,74 @@ void _batchTests() {
         ),
       ),
     );
+    expect(files, isEmpty);
+    await _tap(tester, '下载');
     expect(files, ['附件乙']);
     expect(read, [null, '甲', '乙', '乙']);
     expect(find.textContaining('尚未执行'), findsWidgets);
+    await _tap(tester, '返回助手');
+    expect(service.outcome, AiFileOutcome.cancelled);
   });
+  for (final reason in ['按标题', '缺页', '缺项', '排除作业']) {
+    testWidgets('批量附件按真实作业限定目标：$reason', (tester) async {
+      final byTitle = reason == '按标题';
+      final service = _FileProposal(AiFileKind.spocAttachmentDownload)
+        ..full = true
+        ..criteria = byTitle
+            ? const AiBusinessCriteria(
+                fields: [AiBusinessField.batchName, AiBusinessField.batchName],
+                terms: ['实验乙', '实验甲'],
+              )
+            : AiBusinessCriteria(
+                fields: const [AiBusinessField.batchAll],
+                terms: const ['全部'],
+                exclude: reason == '排除作业' ? ['实验甲'] : [],
+              );
+      final seen = <String>[];
+      await _propose(
+        tester,
+        service,
+        AiFileAccess(
+          isCurrent: () => true,
+          readAssignments: (id) async {
+            if (id != null) return _downloads(id);
+            return FeatureResult.success(
+              resolvedRoute: ConnectionMode.direct,
+              pagination: reason == '缺页'
+                  ? const FeaturePagination(
+                      page: 2,
+                      size: 2,
+                      total: 2,
+                      hasMore: false,
+                    )
+                  : null,
+              details: [
+                ..._downloads(null).details,
+                if (reason == '缺项') const FeatureDetail(title: '实验丙'),
+              ],
+            );
+          },
+          assignments: AssignmentDetailAccess(
+            files: SpocFilesAccess(
+              downloadFile: (file, _) async {
+                seen.add(file.fileId);
+                return SpocDownloadReceipt(file.fileName!, 1);
+              },
+            ),
+          ),
+        ),
+      );
+      expect(seen, isEmpty);
+      if (byTitle || reason == '排除作业') {
+        await _tap(tester, '下载');
+        expect(seen, ['附件乙', if (byTitle) '附件甲']);
+        await _tap(tester, '返回助手');
+        expect(service.outcome, AiFileOutcome.completed);
+      } else {
+        expect(service.outcome, AiFileOutcome.skipped);
+      }
+    });
+  }
   for (final reason in ['换文件', '引用错课', '正常引用', '唯一子串']) {
     testWidgets('附件核对作业、课程、名称和文件身份：$reason', (tester) async {
       final service = _FileProposal(AiFileKind.spocAttachmentDownload)
@@ -219,7 +286,7 @@ void _batchTests() {
       expect(seen, reason == '正常引用' ? ['附件乙'] : isEmpty);
     });
   }
-  testWidgets('云盘移动逐项各确认一次，取消后不重发已完成的目标', (tester) async {
+  testWidgets('云盘移动整批确认，取消后不发送任何目标', (tester) async {
     final drive = _BatchDrive();
     final sent = <String?>[];
     final service = _FileProposal(AiFileKind.bhpanMove)
@@ -251,11 +318,11 @@ void _batchTests() {
       ),
     );
     expect(sent, isEmpty);
-    await _tap(tester, '移动');
-    expect(sent, ['句柄乙']);
+    expect(find.text('确认移动 3 项？'), findsOneWidget);
+    expect(find.textContaining('乙\n甲\n丙'), findsOneWidget);
     await _tap(tester, '取消');
-    expect(sent, ['句柄乙']);
-    expect(find.textContaining('丙：尚未执行'), findsOneWidget);
+    expect(sent, isEmpty);
+    expect(service.outcome, AiFileOutcome.cancelled);
   });
   for (final type in ['spocAttachmentDownload', 'spocSubmissionDownload']) {
     testWidgets('从真实作业详情交付 $type 而非同名的另一类文件', (tester) async {
@@ -344,6 +411,9 @@ void _batchTests() {
         ),
         prompt: '${kind.label}根目录下乙、甲、丙',
       );
+      expect(sent, isEmpty);
+      expect(drive.downloaded, isEmpty);
+      await _tap(tester, kind.label.substring(0, 2));
       if (kind == AiFileKind.bhpanDownload) {
         expect(drive.downloaded, ['句柄乙', '句柄甲', '句柄丙']);
         expect(dest.delivered && dest.discarded, isTrue);

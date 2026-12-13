@@ -127,7 +127,10 @@ final class AiBusinessCriteria {
 
   /// 仅本机比对全体委托中被遗漏的真实名称，不写入历史或回传工具。
   final String? batchRequest;
-  final List<String> terms, exclude;
+  final List<String> terms;
+
+  /// 仅含经过原文核验的目标值，如“高数”，不含“除了”等限定词。
+  final List<String> exclude;
   final List<AiBusinessField> fields;
   final String? day, period, folder, destination, newName;
 
@@ -138,31 +141,68 @@ final class AiBusinessCriteria {
       if (f == AiBusinessField.batchName) terms[i],
   ];
 
-  /// 只有批量专用入口能消费并列目标，其他条件仍逐项同时满足。
+  /// 点名可以指作业标题或文件名。两者命中不同条目时不能猜测用户所指。
   List<T> batchTargets<T>(
     Iterable<T> candidates,
     AiBusinessFacts Function(T) facts,
   ) {
-    if (!isBatch || fields.length != terms.length) return [];
+    if (!isBatch ||
+        fields.length != terms.length ||
+        reference != null ||
+        fields.contains(AiBusinessField.name))
+      return [];
+    final names = batchNames;
+    if (batchAll) {
+      final i = fields.indexOf(AiBusinessField.batchAll);
+      if (names.isNotEmpty ||
+          fields.lastIndexOf(AiBusinessField.batchAll) != i ||
+          RegExp('[0-9零〇一二两三四五六七八九十百]').hasMatch(terms[i]))
+        return [];
+    } else if (names.length < 2 || names.toSet().length != names.length) {
+      return [];
+    }
     final filtered = <T>[];
+    final missing = exclude.toSet();
+    final seen = <String>{};
+    final assignments = <String>{};
     for (final item in candidates) {
       final values = facts(item);
-      if (!coversBatchNames(values)) {
-        return [];
+      if (!coversBatchNames(values)) return [];
+      if (batchAll) {
+        for (final text in values.values.whereType<String>()) {
+          missing.removeWhere(text.contains);
+        }
       }
-      if (matches(values, batch: true)) filtered.add(item);
+      if (!matches(values, batch: true)) continue;
+      if (batchAll) {
+        final name = values[AiBusinessField.name];
+        if (name == null || name.trim().isEmpty || !seen.add(name)) return [];
+        final assignment = values[AiBusinessField.assignment];
+        if (assignment != null && !assignments.add(assignment)) return [];
+      }
+      filtered.add(item);
     }
-    if (batchAll) return filtered;
+    if (batchAll) return missing.isEmpty ? filtered : [];
     final selected = <T>[];
-    for (final name in batchNames) {
-      final item = filtered
-          .where((e) => facts(e)[AiBusinessField.name] == name)
-          .singleOrNull;
-      if (item == null) return [];
+    var byFile = true, byAssignment = true;
+    for (final name in names) {
+      final item = filtered.where((e) {
+        final values = facts(e);
+        return values[AiBusinessField.name] == name ||
+            values[AiBusinessField.assignment] == name;
+      }).singleOrNull;
+      if (item == null || selected.contains(item)) return [];
+      // 整组必须能用同一种名称解释，不能拿另一份作业的同名文件补缺。
+      final values = facts(item);
+      byFile = byFile && values[AiBusinessField.name] == name;
+      byAssignment = byAssignment && values[AiBusinessField.assignment] == name;
+      if (!byFile && !byAssignment) return [];
       selected.add(item);
     }
     return selected;
   }
+
+  bool _excluded(String text) => exclude.any(text.contains);
 
   /// 名称即使因已办或不具备资格被筛掉，也不能改为办理其他目标。
   bool coversBatchNames(AiBusinessFacts facts) {
@@ -175,7 +215,7 @@ final class AiBusinessCriteria {
       if (quantifier.contains(value)) return false;
       if (batchRequest?.contains(value) == true &&
           !terms.contains(value) &&
-          !exclude.contains(value) &&
+          !_excluded(value) &&
           value != folder &&
           value != destination)
         return false;
@@ -191,8 +231,7 @@ final class AiBusinessCriteria {
   }) {
     if (fields.isNotEmpty && fields.length != terms.length) return false;
     final values = facts.values.whereType<String>();
-    if (exclude.any((v) => values.any((text) => text.contains(v))))
-      return false;
+    if (values.any(_excluded)) return false;
     for (final (i, term) in terms.indexed) {
       final field = fields.isEmpty ? AiBusinessField.name : fields[i];
       if (term.trim().isEmpty) return false;
@@ -217,8 +256,24 @@ final class AiBusinessCriteria {
   }
 }
 
+/// 全体办理不能把局部列表当作完整清单，分页标记与实收条数都要吻合。
+extension AiBusinessPage on FeatureResult {
+  bool get completeBusinessList {
+    final p = pagination;
+    return p == null ||
+        p.page == 1 &&
+            p.hasMore != true &&
+            p.effectiveTotalPages <= 1 &&
+            p.total == details.length;
+  }
+}
+
+enum AiFileOutcome { completed, cancelled, failed, unknown, skipped }
+
+typedef AiFileResult = ({String summary, AiFileOutcome outcome});
+
 typedef AiBusinessFiles =
-    Future<String> Function(
+    Future<AiFileResult> Function(
       AiFileKind kind,
       Future<bool> Function() current, {
       AiBusinessCriteria? criteria,

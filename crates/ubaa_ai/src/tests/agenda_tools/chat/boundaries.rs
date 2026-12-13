@@ -352,3 +352,96 @@ async fn planning_questions_do_not_become_writes_and_recent_title_keeps_its_kind
     );
     assert_eq!(host.writes.lock().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn 具名改撤不能绕过原话中的否定引用或被截短的限制() {
+    for text in [
+        "不要取消今天的组会",
+        "What's 别取消今天的组会",
+        "提到“别取消今天的组会",
+        "翻译‘请取消今天的组会’",
+        "> 取消今天的组会",
+        "只查看今天的组会，取消要等我确认",
+        "取消今天的“组会纪要”",
+        "取消今天的组会A",
+    ] {
+        let mut plan = named();
+        plan["date"] = json!("2026-12-12");
+        let (_root, host, _, chat, ai) = chat(&[plan.clone()]);
+        let item = AgendaItem::new(event("组会"), now());
+        let id = item.id;
+        host.items.lock().unwrap().insert(id, item);
+        assert_eq!(
+            chat.handle(binding(&ai), 1, Full, user(text, plan), now())
+                .await,
+            Err(ToolError::Clarify),
+            "{text}"
+        );
+        assert!(host.writes.lock().unwrap().is_empty());
+        assert!(host.items.lock().unwrap().contains_key(&id));
+    }
+}
+
+#[tokio::test]
+async fn 具名日程可用含撇号或否定字的完整标题() {
+    for (text, title) in [
+        ("取消今天的O'Reilly读书会", "O'Reilly读书会"),
+        ("取消今天的“别迟到”", "别迟到"),
+        ("取消今天的“别”", "别"),
+        ("取消今天的别迟到", "别迟到"),
+        ("取消今天的不忘初心主题班会", "不忘初心主题班会"),
+        ("取消今天的告别晚会", "告别晚会"),
+    ] {
+        let plan = json!({"operation":"cancel","date":"2026-12-12","title":title});
+        let mut verified = plan.clone();
+        verified["reading"] = json!({"force":"command","limits":[]});
+        let (_root, host, _, chat, ai) = chat(&[verified.clone(), verified]);
+        let item = AgendaItem::new(event(title), now());
+        let id = item.id;
+        host.items.lock().unwrap().insert(id, item);
+        let refused = format!("别{text}");
+        assert_eq!(
+            chat.handle(binding(&ai), 1, Full, user(&refused, plan.clone()), now())
+                .await,
+            Err(ToolError::Clarify),
+            "{refused}"
+        );
+        let report = chat
+            .handle(binding(&ai), 2, Full, user(text, plan), now())
+            .await
+            .unwrap();
+        assert_eq!(report.item_id, Some(id));
+        assert_eq!(*host.writes.lock().unwrap(), [id]);
+    }
+}
+
+#[tokio::test]
+async fn 具名创建和改期即使两次提取一致也要核对原话() {
+    let mut change = json!({"operation":"move","title":"开会","date":"2026-12-13","minutes":60});
+    change["directive"] = json!("推迟");
+    let (_root, host, _, chat, ai) = chat(&[proposal(), proposal(), change.clone()]);
+    let refusal = format!("不要{CREATE}");
+    assert_eq!(
+        chat.handle(binding(&ai), 1, Full, user(&refusal, proposal()), now())
+            .await,
+        Err(ToolError::Clarify)
+    );
+    let id = chat
+        .handle(binding(&ai), 2, Full, user(CREATE, proposal()), now())
+        .await
+        .unwrap()
+        .item_id
+        .unwrap();
+    assert_eq!(
+        chat.handle(
+            binding(&ai),
+            3,
+            Full,
+            user("O'Reilly，明天开会别推迟一小时", change),
+            now()
+        )
+        .await,
+        Err(ToolError::Clarify)
+    );
+    assert_eq!(*host.writes.lock().unwrap(), [id]);
+}

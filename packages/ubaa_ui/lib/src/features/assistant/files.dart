@@ -43,16 +43,23 @@ final class AiFileAccess {
 typedef _Field = AiBusinessField;
 
 typedef _Task = Future<_Receipt> Function();
-typedef _Receipt = ({String summary, String detail});
-_Receipt _result(String summary, [String? detail]) =>
-    (summary: summary, detail: detail ?? summary);
+typedef _Receipt = ({String summary, String detail, AiFileOutcome outcome});
+_Receipt _result(
+  String summary, [
+  String? detail,
+  AiFileOutcome outcome = AiFileOutcome.completed,
+]) => (summary: summary, detail: detail ?? summary, outcome: outcome);
+
+final class _Cancelled implements Exception {
+  const _Cancelled();
+}
 
 typedef _Proposal = ({
   AiFileKind kind,
   AiBusinessCriteria? criteria,
   Future<bool> Function() current,
   bool Function() active,
-  void Function(String) report,
+  void Function(_Receipt) report,
 });
 
 /// 等待本次本机操作结束，只向办理轮返回不含目标和文件名的结论。
@@ -64,8 +71,9 @@ AiBusinessFiles fileHandoff(
   ValueListenable<int> scope,
   bool Function() active,
 ) => (kind, current, {criteria}) async {
-  if (!active() || !access.isCurrent()) return _changed.message;
-  var summary = _cancelled;
+  if (!active() || !access.isCurrent())
+    return (summary: _changed.message, outcome: AiFileOutcome.skipped);
+  var receipt = _cancelled;
   final page = AiFilesPage._proposed(
     access: access,
     service: service,
@@ -76,7 +84,7 @@ AiBusinessFiles fileHandoff(
       criteria: criteria,
       current: current,
       active: active,
-      report: (value) => summary = value,
+      report: (value) => receipt = value,
     ),
   );
   await Navigator.of(context).push<void>(
@@ -84,7 +92,7 @@ AiBusinessFiles fileHandoff(
       builder: (_) => UiScopeBoundary(generation: scope, child: page),
     ),
   );
-  return summary;
+  return (summary: receipt.summary, outcome: receipt.outcome);
 };
 
 class AiFilesPage extends StatefulWidget {
@@ -113,7 +121,8 @@ class AiFilesPage extends StatefulWidget {
 }
 
 const _unknown = '结果未知，请先到对应业务页面核对，不要重复提交。';
-const _cancelled = '已取消';
+final _cancelled = _result('已取消', null, AiFileOutcome.cancelled);
+final _uncertainReceipt = _result(_unknown, null, AiFileOutcome.unknown);
 const _changed = AiException('账号、服务或权限已变化，请返回助手重新选择。');
 
 class _FilesState extends State<AiFilesPage> {
@@ -145,7 +154,9 @@ class _FilesState extends State<AiFilesPage> {
       final kind = proposal.kind;
       final task = _tasks[kind];
       if (task == null) {
-        proposal.report('当前设备不支持${kind.label}，未执行。');
+        proposal.report(
+          _result('当前设备不支持${kind.label}，未执行。', null, AiFileOutcome.skipped),
+        );
         Navigator.pop(context);
         return;
       }
@@ -194,7 +205,7 @@ class _FilesState extends State<AiFilesPage> {
 
   Future<T> _required<T extends Object>(Future<T?> result) async {
     final value = await result;
-    if (value == null) throw const AiException(_cancelled);
+    if (value == null) throw const _Cancelled();
     await _check();
     return value;
   }
@@ -295,7 +306,8 @@ class _FilesState extends State<AiFilesPage> {
   }
 
   Future<void> _confirm(String title, String message, String action) async {
-    if (_autonomous) return _check();
+    await _check();
+    if (!mounted) throw _changed;
     final accepted = await uiConfirmIrreversible(
       context,
       title: title,
@@ -304,7 +316,7 @@ class _FilesState extends State<AiFilesPage> {
       danger: true,
       generation: widget.scope,
     );
-    if (!accepted) throw const AiException(_cancelled);
+    if (!accepted) throw const _Cancelled();
     await _check();
   }
 
@@ -322,7 +334,7 @@ class _FilesState extends State<AiFilesPage> {
         : _criteria?.isBatch != true || !_sentHandles.add(batchHandle))
       throw _changed;
     setState(() => _dispatched = true);
-    widget._proposal?.report(_unknown);
+    widget._proposal?.report(_uncertainReceipt);
     return send();
   }
 
@@ -335,9 +347,13 @@ class _FilesState extends State<AiFilesPage> {
 
   _Receipt _failure(UiError? error) {
     if (_dispatched && _uncertain(error)) {
-      return _result(_unknown);
+      return _uncertainReceipt;
     }
-    return _result('办理未完成。', error?.message ?? '未完成，请检查权限和网络。');
+    return _result(
+      '办理未完成。',
+      error?.message ?? '未完成，请检查权限和网络。',
+      AiFileOutcome.failed,
+    );
   }
 
   Future<void> _run(String title, _Task operation) async {
@@ -350,16 +366,22 @@ class _FilesState extends State<AiFilesPage> {
     try {
       await _check();
       result = await operation();
+    } on _Cancelled {
+      result = _cancelled;
     } on AiException catch (error) {
-      result = _result(error.message);
+      result = _dispatched
+          ? _uncertainReceipt
+          : _result(error.message, null, AiFileOutcome.skipped);
     } on Object catch (error) {
       result = _failure(error is UiError ? error : null);
     }
     if (!mounted || _route?.isActive != true) return;
     if (!_current()) {
-      result = _result(_dispatched ? _unknown : _changed.message);
+      result = _dispatched
+          ? _uncertainReceipt
+          : _result(_changed.message, null, AiFileOutcome.skipped);
     }
-    widget._proposal?.report(result.summary);
+    widget._proposal?.report(result);
     setState(() => _receipt = result.detail);
     if (_criteria != null && !_showBatch && _route?.isCurrent == true)
       Navigator.pop(context);
@@ -404,7 +426,7 @@ class _FilesState extends State<AiFilesPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          '${widget.profile.name} · ${widget.profile.fullAccess ? '全部权限：这里由你手动选择。对话中明确委托且目标清楚时，可直接提交作业或永久删除文件，不再逐条确认。' : '逐条确认'}\n每次只办理一种操作。文件、选择和回执不发给模型，也不写入对话。',
+                          '${widget.profile.name} · ${widget.profile.fullAccess ? '全部权限：这里由你手动选择。对话中明确委托的低影响操作可直接办理。提交作业、永久删除和批量操作仍需确认。' : '逐条确认'}\n每次只办理一种操作。文件、选择和回执不发给模型，也不写入对话。',
                         ),
                         for (final task in _tasks.entries)
                           ListTile(

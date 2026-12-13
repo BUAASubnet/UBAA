@@ -1,5 +1,8 @@
 //! 语义动作由 Rig 提取。本机只核实证据是否来自本轮本人、是否允许直接执行。
-use crate::{MemoryKind, PersonalMemory};
+use crate::{
+    MemoryKind, PersonalMemory,
+    records::{evidence_offset, unquoted},
+};
 
 #[derive(Clone)]
 pub(super) struct Evidence {
@@ -12,11 +15,18 @@ pub(super) fn sentence(text: &str) -> &str {
 }
 
 pub(super) fn direct_input(user: &str) -> bool {
-    plain(user) && !user.contains(['“', '”', '「', '」', '"', '《', '》', '`'])
+    plain(user) && unquoted(user).count() == user.chars().count()
+}
+
+const ERASE: [char; 4] = ['忘', '删', '除', '抹'];
+
+// 含引文的输入仅能走本机辨认正文的删除路径。动作本身不能来自引文。
+pub(super) fn forget_input(user: &str) -> bool {
+    plain(user) && unquoted(user).any(|(_, c)| ERASE.contains(&c))
 }
 
 fn affirmative(instruction: &str) -> bool {
-    !instruction.contains(['不', '别', '勿', '？', '?', '吗'])
+    !instruction.contains(['不', '别', '勿', '莫', '？', '?', '吗'])
         && !["是否", "假设", "如果"]
             .iter()
             .any(|s| instruction.contains(s))
@@ -27,7 +37,7 @@ fn affirmative(instruction: &str) -> bool {
 fn action_evidence(user: &str, action: &str, erase: bool) -> bool {
     // 语义核对不能用「推荐」「查看」等其他动作代替记忆授权；这里只校验动作词根，不据此路由。
     let relevant = if erase {
-        action.contains(['忘', '删', '除', '抹'])
+        action.contains(ERASE)
     } else {
         !action.contains('忘')
             && (action.contains(['记', '存'])
@@ -107,16 +117,44 @@ impl Evidence {
             .any(|part| !affirmative(part) && part.contains(['记', '存']))
     }
 
-    pub fn deletion(&self, topic: &str, directive: Option<&str>) -> bool {
+    pub fn deletion(&self, topic: &str, verb: &str) -> bool {
         let name = topic_name(topic);
-        direct_input(&self.user)
-            && concrete(topic)
-            && self.user.contains(name)
-            && affirmative(&self.user)
-            && directive.is_some_and(|verb| {
-                self.user.replacen(name, "", 1).contains(verb)
-                    && action_evidence(&self.user, verb, true)
-            })
+        concrete(topic)
+            && self.user.contains(topic)
+            && crate::business::review::span(&self.user, verb).is_some()
+            && self.user.replacen(name, "", 1).contains(verb)
+            && action_evidence(&self.user, verb, true)
+    }
+
+    pub fn simple_deletion(&self) -> bool {
+        direct_input(&self.user) && affirmative(&self.user)
+    }
+
+    // 只有本机真实正文可以解释“不喜欢”“别推荐”等字样。不能用模型截取的片段消去否定。
+    pub fn names_body(&self, entry: &PersonalMemory, verb: &str) -> bool {
+        let body = sentence(&entry.text);
+        let Some((before, after)) = self.user.split_once(body) else {
+            return false;
+        };
+        if body.is_empty() || !(before.contains(verb) || after.contains(verb)) {
+            return false;
+        }
+        let rest = format!("{before}{after}");
+        if !affirmative(&rest) || evidence_offset(&rest, verb).is_none() {
+            return false;
+        }
+        if direct_input(&rest) {
+            return true;
+        }
+        // 正文两侧可有一对引号。引号必须围住整条正文，不能把其他引文算作本人委托。
+        let (Some((start, _)), Some(close)) =
+            (before.char_indices().next_back(), after.chars().next())
+        else {
+            return false;
+        };
+        let end = before.len() + body.len() + close.len_utf8();
+        unquoted(&self.user[start..end]).next().is_none()
+            && direct_input(&format!("{}{}", &self.user[..start], &self.user[end..]))
     }
 }
 
@@ -212,4 +250,23 @@ impl<'a> Topic<'a> {
     pub fn grouped(self) -> bool {
         self.seating && topic_name(self.literal) != self.name()
     }
+}
+
+pub(super) fn deletion_choices(entries: &[PersonalMemory]) -> Vec<String> {
+    let mixed = entries.iter().any(|e| e.kind != entries[0].kind);
+    entries
+        .iter()
+        .map(|entry| {
+            let text = super::deletion_label(entry);
+            if !mixed {
+                return text;
+            }
+            let kind = match entry.kind {
+                MemoryKind::Preference => "偏好",
+                MemoryKind::Goal => "目标",
+                MemoryKind::LearningExperience => "学习经历",
+            };
+            format!("{kind} · {text}")
+        })
+        .collect()
 }
