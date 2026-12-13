@@ -77,38 +77,6 @@ void _renewalTests() {
     expect(d.server.renewAttempts, 0);
   });
 
-  testWidgets('独立单笔在确认框拒绝续借，保留未提交回执且不新增历史', (tester) async {
-    final d = await _open(tester, full: false);
-    await d.ask(_renew, standalone: true, action: '拒绝续借');
-    d.verifyAction('loan_renew', standalone: true);
-    expect(d.dialogs, {'拒绝续借'});
-    expect(d.phase('已拒绝'), isTrue);
-    expect(d.phase('办理成功'), isFalse);
-    expect(d.receipt, contains('未提交'));
-    expect(await tester.runAsync(d.assistant.conversations), isEmpty);
-    expect((await d.loan()).renewTimes, 1);
-    expect(d.server.renewAttempts, 0);
-  });
-
-  testWidgets('独立办理续借回执未知：展示只读核对结果，不重放也不误报成功', (tester) async {
-    final d = await _open(tester);
-    d.server.fault = SimFault.unknown;
-    await d.ask(_renew, standalone: true);
-    d.verifyAction('loan_renew', standalone: true);
-    expect(d.dialogs, isEmpty);
-    expect(d.server.renewAttempts, 1);
-    expect(d.school.postRenewReads, greaterThan(0));
-    expect(d.phase('结果待核对，请勿重复提交'), isTrue);
-    expect(d.phase('办理成功'), isFalse);
-    expect(d.receipt, contains('最新状态：'));
-    expect(d.receipt, contains('续借次数：2'));
-    expect(await tester.runAsync(d.assistant.conversations), isEmpty);
-    final latest = await d.loan();
-    expect(latest.renewTimes, 2);
-    expect(latest.dueDate, startsWith(d.school.day(16)));
-    expect(d.server.renewAttempts, 1);
-  });
-
   for (final lost in [true, false]) {
     testWidgets('续借已落库但回执未知：只读核对、不重放，核对失败=$lost', (tester) async {
       final d = await _open(tester);
@@ -162,7 +130,8 @@ void _renewalTests() {
     expect(d.requests.first['first'], isNotNull);
     expect(d.server.loanAttempts, greaterThan(reads));
     expect(d.has('当前借阅 · 未能读取'), isTrue);
-    expect(d.has('资料不完整，已停止后续步骤。'), isTrue);
+    expect(d.has('确认续借'), isFalse);
+    expect(d.has('确认办理'), isFalse);
     await d.verifyOnce();
     expect(d.has(_verified), isFalse);
     expect(find.textContaining('已成功续借图书', findRichText: true), findsNothing);

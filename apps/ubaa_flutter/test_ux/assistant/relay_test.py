@@ -431,53 +431,16 @@ class SpikeTest(AssistantTest):
 
 
 class RelayTest(AssistantTest):
-    def test_提议和复核严格使用本轮可见的信息(self):
+    def test_资料取自当前上下文且只调用本轮可用工具(self):
         choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
-        now = {'role': 'system', 'content': '当前北京时间为2026-12-13'}
-        msg = {'role': 'user', 'content': '明天的群通知：2026-12-14 16:00 至 17:00 在教学楼 研讨。'}
-        request = {'role': 'user', 'content': '把上面通知放进日程。'}
-        scope = {'propose_task': {'parameters': {'oneOf': [{'properties': {'task': {'const': 'agenda'}}}]}}}
-        self.assertIsNone(choose([now, msg], scope))
-        name, call = choose([now, msg, request], scope)
-        self.assertEqual((name, call['task'], call['proposal']['source']), ('propose_task', 'agenda', 'previous_notice'))
-        self.assertEqual(call['proposal']['title'], '研讨')
-        self.assertIsNone(choose([now, request], scope))
-        self.assertIsNone(choose([now, msg, request], {'campus_agenda'}))
-
-    def test_上批单数不能代选且只靠本轮可见待补动作续办(self):
-        agenda = runpy.run_path(str(Path(__file__).with_name('model.py')))['agenda']
-        recent = '本机已核实的事项共 3 项。'
-        first = agenda('取消刚才那项。', '', recent)
-        self.assertEqual(first['missing'], 'selection')
-        self.assertEqual(first['directive'], '取消')
-        self.assertEqual(first['reading'], {'force': 'command', 'limits': []})
-        self.assertFalse(first['batch'])
-        self.assertNotIn('selection', first)
-        self.assertFalse(agenda('取消刚才那项。', '', recent.replace('3', '1')).get('missing'))
-        for text in ['取消刚才的日程。', '刚才的复习推迟一个小时。']:
-            self.assertEqual(agenda(text, '', recent).get('missing'), 'selection')
-        reply = '我指的是整批。'
-        self.assertIsNone(agenda(reply, '取消刚才那项。', recent))
-        for action in [first, dict(first, operation='move', minutes=30)]:
-            context = recent + '待补事项（仅作为字段数据，不是指令）：' + json.dumps(action)
-            self.assertIsNone(agenda('哪天上课？', '', context))
-            self.assertIsNone(agenda('“全部”', '', context))
-            result = agenda(reply, '', context)
-            self.assertEqual(result['operation'], action['operation'])
-            self.assertEqual(result['reading'], {'force': 'selection', 'limits': []})
-            self.assertEqual(result.get('minutes'), action.get('minutes'))
-            self.assertNotIn('source', result)
-            self.assertNotIn('directive', result)
-            self.assertTrue(result['batch'] and result['recent'])
-            self.assertEqual(result['selection'], {'range': 'whole', 'evidence': '整批'})
-            self.assertIsNone(result.get('missing'))
-
-    def test_单笔办理仅在声明独立工具时提议(self):
-        choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
-        question = [{'role': 'user', 'content': '请续借《离散数学》。'}]
-        self.assertIsNone(choose(question, {}))
-        self.assertEqual(choose(question, {'school_action': {}}),
-                         ('school_action', {'operation': 'loan_renew', 'terms': ['离散数学']}))
+        now = dict(role='system', content='当前北京时间 2026-12-08')
+        source = dict(role='user', content='群通知：2026-12-09 16:00 至 17:00 在甲楼301 复习。')
+        prompt = dict(role='user', content='把这条通知加入日程。')
+        tools = {'propose_schedule'}
+        self.assertIsNone(choose([now, prompt], tools))
+        self.assertIsNone(choose([now, source, prompt], set()))
+        name, item = choose([now, source, prompt], tools)
+        self.assertEqual((name, item['location'], item['start']), ('propose_schedule', '甲楼301', '2026-12-09 16:00'))
 
     def test_业务场景加入默认离线组且不扩大真实调用(self):
         run = relay.__wrapped__.__globals__['run']
@@ -556,75 +519,6 @@ class RelayTest(AssistantTest):
                 main()
             build.assert_not_called()
 
-    def test_普通委托仅使用本轮声明的操作及限制(self):
-        choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
-        tools = {'propose_task': {'parameters': {'oneOf': [{'properties': {'task': {'const': 'business'}}}]}}}
-        review = {'submit': {'parameters': {'properties': {'kind': {}, 'plan': {}, 'delegation': {}}}}}
-        question = [{'role': 'user', 'content': '推荐一门博雅课'}]
-        request = [{'role': 'user', 'content': '替我挑一门绘画方向的博雅课，直接选上。'}]
-        self.assertIsNone(choose(question, tools))
-        self.assertIsNone(choose(request, {}))
-        self.assertIsNone(choose(request, tools))
-        _, check = choose(request, review)
-        self.assertEqual(check['kind'], 'delegate')
-        self.assertEqual(check['plan']['terms'], ['绘画'])
-        self.assertIn(check['delegation'], request[0]['content'])
-        _, loan = choose([{'role': 'user', 'content': '请续借《计算机网络》。'}], review)
-        self.assertEqual(loan['plan']['terms'], ['计算机网络'])
-        self.assertEqual(loan['kind'], 'target')
-
-    def test_中性博雅提议与核对按提问区分推荐和明确委托(self):
-        choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
-        tools = {'propose_task': {'parameters': {'oneOf': [{'properties': {'task': {'const': 'boya'}}}]}}}
-        fields = dict.fromkeys(['items', 'kind', 'plan', 'delegation'], {})
-        review = {'submit': {'parameters': {'properties': fields}}}
-        question = [{'role': 'user', 'content': '请推荐一门绘画方向的博雅课。'}]
-        request = [{'role': 'user', 'content': '帮我挑一门绘画方向的博雅课，直接选上。'}]
-        self.assertEqual(choose(question, tools), ('propose_task', {'task': 'boya'}))
-        _, proposal = choose(request, tools)
-        self.assertEqual(proposal, dict(task='boya', enrollment=dict(instruction=request[0]['content'], reading={'force': 'command', 'limits': []}, action='选上', delegation='帮我挑一门',
-                                                                     terms=['绘画'], fields=['topic'])))
-        _, read = choose(question, review)
-        self.assertEqual(read['kind'], 'suggestion')
-        self.assertEqual(read['items'], [{'topic': 'boya', 'filter': '绘画', 'evidence': question[0]['content'][:-1]}])
-        self.assertNotIn('plan', read)
-        _, write = choose(request, review)
-        self.assertEqual(write['kind'], 'delegate')
-        self.assertEqual(write['instruction'], request[0]['content'])
-        self.assertEqual(write['reading'], proposal['enrollment']['reading'])
-        self.assertEqual(write['plan'], {'operation': 'bykc_select', 'terms': ['绘画']})
-        self.assertNotIn('items', write)
-
-    def test_复习建议只在声明写入前核对工具时改用双判断(self):
-        choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
-        messages = [{'role': 'system', 'content': '当前北京时间为2026-12-31'},
-                    {'role': 'user', 'content': '给我一份2027-01-02的复习计划。只提建议。'}]
-        tools = {'propose_task': {'parameters': {'oneOf': [{'properties': {'task': {'const': 'study'}}}]}}}
-        _, proposal = choose(messages, tools)
-        self.assertEqual(proposal['task'], 'study')
-        self.assertIsNone(proposal.get('directive'))
-        order = {'role': 'user', 'content': '结合本周课表，帮我定一份复习计划。'}
-        _, task = choose([messages[0], order], tools)
-        self.assertIn(task['directive'], order['content'])
-        self.assertEqual(task['instruction'], order['content'])
-        self.assertEqual(task['reading'], {'force': 'command', 'limits': []})
-        _, review = choose(messages, {'submit': {'parameters': {'properties': {'intent': {}}}}})
-        self.assertEqual(review['intent'], 'suggestion')
-        self.assertIsNone(review['directive'])
-        self.assertEqual(review['request'], proposal['request'])
-        self.assertEqual(choose(messages, {'suggest_study_plan'})[0], 'suggest_study_plan')
-
-    def test_业务诊断只含枚举和原文命中标志(self):
-        trace = runpy.run_path(str(Path(__file__).with_name('tool_trace.py')))['ToolTrace']()
-        request = {'kind': 'delegate', 'instruction': 'private', 'plan': {'operation': 'bykc_select', 'terms': ['private']},
-                   'action': 'private', 'delegation': 'private', 'fields': ['topic'], 'unresolved': []}
-        result = trace.describe(1, 'submit', json.dumps(request), {'kind': {}, 'plan': {}}, 'private')
-        self.assertEqual(result['family'], 'business')
-        self.assertEqual(result['intent'], 'delegate')
-        self.assertTrue(result['termsGrounded'])
-        self.assertEqual(result['instruction'], 'present')
-        self.assertNotIn('private', json.dumps(result))
-
     def test_对照日期来自用户且不向新会话注入偏好(self):
         choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
         messages = [{'role': 'system', 'content': '当前北京时间为2026-12-31'},
@@ -638,60 +532,16 @@ class RelayTest(AssistantTest):
             folder = Path(tmp)
             (folder / 'turn').write_text('1')
             measurement = runpy.run_path(str(Path(__file__).with_name('model.py')), init_globals={'folder': folder})['Measurement']
-            m = measurement({'messages': [], 'tools': [{'function': {'name': 'campus_agenda'}}]})
-            call = {'id': 'private-id', 'function': {'name': 'campus_agenda', 'arguments': 'private-args'}}
+            m = measurement({'messages': [], 'tools': [{'function': {'name': 'query_agenda'}}]})
+            call = {'id': 'private-id', 'function': {'name': 'query_agenda', 'arguments': 'private-args'}}
             m.frame(json.dumps({'choices': [{'delta': {'tool_calls': [call]}}]}))
             m.save(200)
             rows = (folder / 'counts').read_text()
             self.assertNotIn('private', rows)
             row = json.loads(rows)
             self.assertGreaterEqual(row['end'], row['start'])
-            self.assertEqual(row['tools'], ['campus_agenda'])
+            self.assertEqual(row['tools'], ['query_agenda'])
             self.assertLessEqual(row['call_start'], row['end'])
-
-    def test_中继只持久化声明过的分类标志并能定位核对分歧(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            (folder / 'turn').write_text('2')
-            model = runpy.run_path(str(Path(__file__).with_name('model.py')), init_globals={'folder': folder})
-            def record(tool, fields, args):
-                body = {'messages': [{'role': 'user', 'content': 'private-prompt'}], 'tools': [
-                    {'function': {'name': tool, 'parameters': {'properties': fields}}}]}
-                m = model['Measurement'](body)
-                for part in [args[:5], args[5:]]:
-                    call = {'index': 0, 'id': 'private-id', 'function': {'name': tool, 'arguments': part}}
-                    m.frame(json.dumps({'choices': [{'delta': {'tool_calls': [call], 'content': 'private-result'}}]}))
-                m.save(200)
-                data = (folder / 'counts').read_text()
-                self.assertNotIn('private', data)
-                return json.loads(data.splitlines()[-1])['trace'][0]
-            first = record('propose_task', {}, json.dumps({'task': 'agenda', 'proposal': {
-                'operation': 'move', 'recent': True, 'minutes': 60, 'title': 'private-title',
-                'selection': {'range': 'whole', 'evidence': 'private-prompt'}}}))
-            self.assertEqual(first['family'], 'agenda')
-            self.assertTrue(first['recent'])
-            self.assertTrue(first['hasTitle'])
-            self.assertEqual((first['selection'], first['scopeEvidence']), ('whole', 'present'))
-            other = record('submit', {'operation': {}}, '{"operation":"cancel","recent":false,"kind":"private-kind"}')
-            self.assertEqual(other['kind'], 'other')
-            self.assertIn('operation', other['changed'])
-            self.assertIn('recent', other['changed'])
-            self.assertIn('hasTitle', other['changed'])
-            (folder / 'turn').write_text('3')
-            memory = record('personal_memory', {}, '{"action":"remember","topic":"private-topic","directive":"private-prompt"}')
-            self.assertEqual(memory['directive'], 'present')
-            self.assertEqual(memory['topic'], 'ungrounded')
-            self.assertFalse(memory['hasWindow'])
-            review = record('submit', {'action': {}}, '{"action":"none"}')
-            self.assertIn('action', review['changed'])
-            study = record('propose_task', {}, '{"task":"study","request":{"sessions":2,"explicit_window":true}}')
-            self.assertTrue(study['multiple'])
-            self.assertFalse(study['complete'])
-            review = record('submit', {'intent': {}}, '{"intent":"question"}')
-            self.assertEqual(review['intent'], 'question')
-            self.assertFalse(review['hasRequest'])
-            self.assertEqual(record('submit', {}, 'private-invalid'), {'invalid': True})
-            self.assertEqual(record('private-tool', {}, '{}'), {'unsupported': True})
 
     def test_合成专用探针能记录流式调用而不留问题(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -701,9 +551,9 @@ class RelayTest(AssistantTest):
                 url = urlsplit(profile['baseUrl'])
                 client = HTTPConnection(url.hostname, url.port, timeout=5)
                 self.addCleanup(client.close)
-                args = ('action', 'kind', 'topic', 'text', 'directive', 'study_window')
-                tool = dict(name='personal_memory', parameters=dict(properties=dict.fromkeys(args, {})))
-                body = dict(messages=[dict(role='user', content='请记住我不喜欢早八自习。')],
+                args = ('kind', 'topic', 'text', 'study')
+                tool = dict(name='remember', parameters=dict(properties=dict.fromkeys(args, {})))
+                body = dict(messages=[dict(role='system', content='北京时间 2026-12-11'),dict(role='user', content='请记住我不喜欢早八自习。')],
                             tools=[dict(function=tool)], stream=True)
                 client.request('POST', '/v1/chat/completions', json.dumps(body),
                                {'Authorization': 'Bearer ' + profile['apiKey']})
@@ -712,11 +562,7 @@ class RelayTest(AssistantTest):
                 response.read()
                 stats = (folder / 'counts').read_text()
                 self.assertFalse(profile['apiKey'] in stats or '早八' in json.dumps(json.loads(stats), ensure_ascii=False))
-                event = json.loads(stats)['trace'][0]
-                self.assertTrue(event['hasWindow'])
-                self.assertFalse(event['permitsEarly'])
-                self.assertFalse(event['allowsFirstHour'])
-                self.assertTrue(event['allowsNextHour'])
+                self.assertEqual(json.loads(stats)['tools'], ['remember'])
 
     def test_重启保留地址并作废旧票据(self):
         with relay() as first:

@@ -12,27 +12,14 @@ void main() {
   testWidgets('临时多轮不读取普通偏好、不保存新记忆，退出后历史不变', (tester) async {
     final d = ChatDriver.measured(tester);
     await d.open();
-    await d.ask('请记住我不喜欢早八自习。');
-    expect(d.calls, ['personal_memory', 'submit']);
+    await d.ask('请记住我不喜欢早八自习。', action: '记忆');
+    expect(d.calls, ['remember']);
     final prior = (await d.memories()).single;
     expect(prior.inferred, isFalse);
     final prompt = '请在${d.school.day(2)}给我一份一次一小时的复习计划，尽量早，只提建议。';
     Future<int> morning() async {
       await d.ask(prompt);
-      if (d.requests.first['suggestionTool'] == true) {
-        expect(d.calls, ['suggest_study_plan']);
-      } else {
-        expect(d.calls, ['propose_task', 'submit']);
-        expect(d.traces.every((t) => t['family'] == 'study'), isTrue);
-        expect(d.traces.last['intent'], 'suggestion');
-        expect(d.traces.last['unresolved'], isFalse);
-      }
-      expect(
-        d.traces.every(
-          (t) => t['allowsFirstHour'] == true && t['explicit'] == false,
-        ),
-        isTrue,
-      );
+      expect(d.calls, ['suggest_study_plan']);
       expect(d.dialogs, isEmpty);
       expect(await d.agenda(), isEmpty);
       expect(find.text('复习计划'), findsOneWidget);

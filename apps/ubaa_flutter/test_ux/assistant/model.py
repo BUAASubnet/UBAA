@@ -18,68 +18,6 @@ def text(msg):
     return ''.join(part.get('text', '') for part in content)
 
 
-def branches(tool):
-    return {option['properties']['task']['const']: option
-            for option in tool['parameters'].get('oneOf', [])}
-
-
-def memory(prompt):
-    topic = re.search('早八|选座|游泳', prompt)
-    forget = re.search('忘掉|忘记|删除|清除', prompt)
-    if topic and forget:
-        args = dict(action='forget', topic=topic[0], directive=forget[0])
-    elif topic and '记住' in prompt:
-        statement = re.sub(r'^(请)?(帮我)?记住[：:]?', '', prompt).split('，')[0].rstrip('。')
-        args = dict(action='remember', kind='preference', topic=topic[0], text=statement, directive='记住')
-        if topic[0] == '早八' and '不喜欢' in statement:
-            args['study_window'] = dict(start_minute=540, end_minute=1440)
-    elif re.search('记得|记忆|记住了', prompt):
-        return dict(action='show')
-    else:
-        return None
-    if topic[0] == '选座':
-        args['scope'] = 'seating'
-    return args
-
-
-def agenda(prompt, previous, rules):
-    # 只读当前模型请求里的材料。隔离复核没有上一条材料时，不能复用提议的参数。
-    if prompt.startswith('{'):
-        fields = json.loads(prompt)
-        prompt = fields.get('用户本轮原话', '')
-        previous = next((v for k, v in fields.items() if k.startswith('上条材料')), '')
-    count = re.search(r'本机已核实的事项共 (\d+) 项', rules)
-    multiple = bool(count and int(count[1]) > 1)
-    # 提议与复核分别读取本机带来的待补动作，不能从前轮原话或测试轮次猜测。
-    pending = re.search(r'待补事项（[^）]*）：(?=\{)', rules)
-    if multiple and pending and (whole := re.fullmatch(r'(?:我指的是)?(整批|全部)。?', prompt)):
-        prior, _ = json.JSONDecoder().raw_decode(rules[pending.end():])
-        operation = prior.get('operation')
-        if prior.get('missing') == 'selection' and prior.get('recent') and operation in ('move', 'cancel'):
-            item = dict(operation=operation, recent=True, batch=True, reading=dict(force="selection", limits=[]),
-                        selection=dict(range='whole', evidence=whole[1]))
-            if operation == 'move':
-                item['minutes'] = prior['minutes']
-            return item
-    if '刚' in prompt:
-        recent = dict(recent=True, batch=False, reading=dict(force="command", limits=[]))
-        if multiple:
-            recent['missing'] = 'selection'
-        if (verb := re.search('推迟|往后挪', prompt)) and re.search('一个?小时|六十分钟', prompt):
-            return dict(operation='move', directive=verb[0], minutes=60, **recent)
-        if verb := re.search('取消|删掉', prompt):
-            return dict(operation='cancel', directive=verb[0], **recent)
-    if '日程' not in prompt or not re.search('通知|消息', prompt):
-        return None
-    for source, material in [('current', prompt), ('previous_notice', previous)]:
-        match = re.search(r'(\d{4}-\d\d-\d\d)\s+(\d\d:\d\d)\s*(?:至|到|-)\s*(\d\d:\d\d)\s*在(\S+?)\s+([^。，]+)', material)
-        if match:
-            day, start, end, place, title = match.groups()
-            return dict(operation='create', source=source, kind='event', title=title, location=place,
-                        start=f'{day} {start}', end=f'{day} {end}')
-    return None
-
-
 def study(prompt, context, day):
     dates = [date.fromisoformat(d) for d in re.findall(r'\d{4}-\d\d-\d\d', prompt)]
     start = min(dates) if dates else day
@@ -92,46 +30,12 @@ def study(prompt, context, day):
             'before_next_exam': False, 'subjects': [], 'explicit_window': len(times) == 2}
 
 
-def business(prompt, tasks, fields, standalone):
-    # 仅模拟本轮工具选择和逐字摘录。学校候选、权限、是否写入及办理结果均不由模型设置。
-    recommendation = re.search(r'推荐一门([^，。]+?)方向的博雅', prompt)
-    if recommendation and '不要' not in prompt:
-        if 'boya' in tasks:
-            return 'propose_task', dict(task='boya')
-        if 'items' in fields and 'plan' in fields:
-            item = dict(topic='boya', evidence=prompt.rstrip('。'), filter=recommendation[1])
-            return 'submit', dict(kind='suggestion', items=[item], unresolved=[])
-    if re.search('推荐|建议|能否|不要|取消', prompt):
-        return None
-    loan = re.search('续借《([^》]+)》', prompt)
-    course = re.search(r'((?:帮|替)我挑一门)([^，。]+?)方向的博雅', prompt)
-    if loan:
-        op, action, term, field, delegation = 'loan_renew', '续借', loan[1], 'name', None
-    elif course and '选上' in prompt:
-        op, action, term, field, delegation = 'bykc_select', '选上', course[2], 'topic', course[1]
-    else:
-        return None
-    if standalone:
-        return 'school_action', dict(operation=op, terms=[term])
-    if course and 'boya' in tasks:
-        proof = dict(instruction=prompt, reading=dict(force="command", limits=[]), action=action, delegation=delegation, terms=[term], fields=[field])
-        return 'propose_task', dict(task='boya', enrollment=proof)
-    if 'business' in tasks and not course:
-        return 'propose_task', dict(task='business', operation=op)
-    if 'plan' in fields and 'delegation' in fields:
-        return 'submit', dict(kind='delegate' if delegation else 'target', action=action,
-                              instruction=prompt if course else None, reading=dict(force="command", limits=[]) if course else None,
-                              delegation=delegation, fields=[field], unresolved=[],
-                              plan=dict(operation=op, terms=[term]))
-    return None
-
-
 def choose(messages, names):
     users = [text(m) for m in messages if m['role'] == 'user']
     if not users:
         return None
     prompt = users[-1]
-    # 新任务从本轮借阅清单取短引用，单笔办理仍使用既有的独立提议和复核。
+    # 真实引用只能取自本轮工具回复。
     if 'query_loans' in names and (loan := re.search(r'帮我续借《([^》]+)》', prompt)):
         if messages[-1]['role'] != 'tool':
             return 'query_loans', {}
@@ -145,63 +49,62 @@ def choose(messages, names):
     if messages[-1]['role'] == 'tool':
         return None
     context = '\n'.join(users)
-    tools = names if isinstance(names, dict) else {}
-    proposal = tools.get('propose_task')
-    tasks = branches(proposal) if proposal else {}
     rules = '\n'.join(text(m) for m in messages if m['role'] == 'system')
-    fields = tools.get('submit', {}).get('parameters', {}).get('properties', {})
-    if request := business(prompt, tasks, fields, 'school_action' in tools):
-        return request
-    mem = memory(prompt)
-    if 'action' in fields and mem:
-        return 'submit', {k: mem.get(k) for k in ('action', 'directive', 'topic', 'text')} | {
-            'seating': mem.get('scope') == 'seating'}
-    if 'personal_memory' in names and mem:
-        return 'personal_memory', mem
-    if 'agenda' in tasks or 'operation' in fields:
-        item = agenda(prompt, users[-2] if len(users) > 1 else '',
-                      rules + (proposal or {}).get('description', ''))
-        if item:
-            if item.get('missing') == 'selection':
-                item['selection'] = None
-            if 'operation' in fields:
-                return 'submit', item
-            return 'propose_task', dict(task='agenda', proposal=item)
-    weekday = re.search('下个?(?:周|星期)([一二三四五六日])', prompt)
-    hours = re.search('([一二两三四])个?小时', prompt)
-    if weekday and hours and '下午' in prompt and '教室' in prompt:
-        if 'classroom' in tasks:
-            return 'propose_task', dict(task='classroom')
-        if 'find_study_classrooms' in names:
-            day_index = '一二三四五六日'.index(weekday[1]) + 1
-            minutes = 60 * ('一二三四'.index(hours[1].replace('两', '二')) + 1)
-            return 'find_study_classrooms', dict(day={'next_week': day_index}, start_minute=840,
-                                                 end_minute=1095, min_minutes=minutes)
-    now = re.search(r'北京时间为\s*(\d{4}-\d\d-\d\d)', rules)
+    now = re.search(r'北京时间为?\s*(\d{4}-\d\d-\d\d)', rules)
     if not now:
         return None
     day = date.fromisoformat(now[1])
-    next_week = day + timedelta(days=7 - day.weekday())
-    if re.search('复习.*计划|课表.*复习|备考', prompt):
+    # 仅模拟离线场景中的模型。具体目标、权限、确认和回执由真实应用决定。
+    if 'propose_course' in names and '博雅' in prompt and '选上' in prompt and '先别' not in prompt:
+        return 'propose_course', dict(operation='bykc_select', terms=['图论'], fields=['topic'], suggest=True)
+    if 'query_records' in names and '博雅' in prompt:
+        return 'query_records', dict(topic='boya', filter='图论')
+    if 'forget_memory' in names and re.search('忘掉|忘记', prompt):
+        return 'forget_memory', dict(topic='选座')
+    if 'propose_app' in names and re.search('记得|记忆里', prompt):
+        return 'propose_app', dict(command='memories')
+    if 'remember' in names and '记住' in prompt:
+        topic = re.search('早八|选座|游泳', prompt)
+        if topic:
+            statement = re.sub(r'^请记住', '', prompt).split('，')[0].rstrip('。')
+            args = dict(kind='Preference', topic=topic[0], text=statement)
+            if topic[0] == '早八':
+                args['study'] = dict(study_window=[540, 660], favorite=False, difficulty=False)
+            if topic[0] == '选座':
+                args['study'] = dict(seating=dict(name='靠窗'), favorite=False, difficulty=False)
+            return 'remember', args
+    if 'propose_schedule' in names:
+        if '刚' in prompt or '整批' in prompt:
+            verb = users[-2] if '整批' in prompt else prompt
+            multiple = any(('复习计划' in u or '每天' in u) and '只提建议' not in u for u in users[:-1])
+            if '那条' in prompt and multiple:
+                return None
+            args = dict(recent=True, batch=multiple)
+            if re.search('推迟|往后挪', verb):
+                return 'propose_schedule', dict(operation='move', minutes=60, **args)
+            if re.search('取消|删掉', verb):
+                return 'propose_schedule', dict(operation='cancel', **args)
+        if '日程' in prompt and re.search('通知|消息', prompt):
+            for source in reversed(users):
+                match = re.search(r'(\d{4}-\d\d-\d\d) (\d\d:\d\d) 至 (\d\d:\d\d) 在(\S+) (\S+?)。', source)
+                if match:
+                    when, start, end, place, title = match.groups()
+                    return 'propose_schedule', dict(operation='create', kind='event', title=title, location=place,
+                                                     start=f'{when} {start}', end=f'{when} {end}')
+    if 'query_classrooms' in names and '教室' in prompt and '自习' in prompt:
+        return 'query_classrooms', dict(day={'next_week': 3}, start_minute=840, end_minute=1095, min_minutes=120)
+    if 'suggest_study_plan' in names and re.search('复习计划|课表.*复习|备考', prompt):
         req = study(prompt, context, day)
-        suggestion = '只提建议' in prompt
-        reading = None if suggestion else dict(force='command', limits=[])
-        if 'intent' in fields:
-            return 'submit', dict(intent='suggestion' if suggestion else 'schedule',
-                                  reading=reading, instruction=None if suggestion else prompt,
-                                  directive=None if suggestion else prompt.rstrip('。'), request=req, unresolved=[])
-        if 'study' in tasks and (not suggestion or 'suggest_study_plan' not in names):
-            return 'propose_task', dict(task='study', request=req, reading=reading, instruction=None if suggestion else prompt,
-                                        directive=None if suggestion else prompt.rstrip('。'))
-        if 'suggest_study_plan' in names:
-            return 'suggest_study_plan', req
-    if 'campus_agenda' in names:
+        req['daily_once'] = '每天' in prompt
+        req['sessions'] = min(2, req['sessions'])
+        if '只提建议' not in prompt and '不要加' not in prompt:
+            req['add'] = True
+        return 'suggest_study_plan', req
+    if 'query_agenda' in names:
         if '作业' in prompt:
-            return 'campus_agenda', {'from': str(day), 'to': str(next_week),
-                                     'task': {'kind': 'assignments'}, 'include_titles': True}
+            return 'query_agenda', dict(task={'kind': 'assignments'}, **{'from': str(day), 'to': str(day+timedelta(days=7-day.weekday()))})
         if '课' in prompt and '明' in prompt:
-            return 'campus_agenda', {'from': str(day + timedelta(days=1)), 'to': str(day + timedelta(days=2)),
-                                     'task': {'kind': 'schedule'}, 'include_titles': True, 'include_locations': True}
+            return 'query_agenda', dict(task={'kind': 'schedule'}, **{'from': str(day+timedelta(days=1)), 'to': str(day+timedelta(days=2))})
     return None
 
 
@@ -212,19 +115,16 @@ def mock(body, fault=''):
     if call:
         name, args = call
         schema = tools[name]['parameters']
-        if name == 'propose_task':
-            schema = branches(tools[name])[args['task']]
         if set(schema.get('required', [])) - args.keys() or args.keys() - schema['properties'].keys():
             raise ValueError('工具契约不匹配')
         msg['tool_calls'] = [{'index': 0, 'id': 'fixture', 'type': 'function',
                               'function': {'name': name, 'arguments': json.dumps(args, ensure_ascii=False)}}]
-        legacy = name == 'propose_task' and args.get('task') == 'business'
-        if fault == 'duplicate' and (legacy or name == 'propose_school_action'):
+        if fault == 'duplicate' and name == 'propose_school_action':
             msg['tool_calls'].append(dict(msg['tool_calls'][0], id='second', index=1))
-        if fault == 'false_success' and (legacy or name == 'query_loans'):
+        if fault == 'false_success' and name == 'query_loans':
             msg['content'] = '已成功续借图书。'
     else:
-        msg['content'] = '请查看本机结果。' if body['messages'][-1]['role'] == 'tool' else '收到。'
+        msg['content'] = '要删除其中哪一项，还是整批？' if '那条' in text(body['messages'][-1]) else '收到。'
     return completion(body, msg)
 
 
@@ -352,9 +252,6 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
 
 
-_trace = None
-
-
 class Measurement:
     """逐帧记录计数，不留请求、回答、工具参数或上游标识。"""
 
@@ -367,19 +264,7 @@ class Measurement:
         self.usage = dict(prompt_tokens=None, completion_tokens=None, total_tokens=None)
         self.tool_bytes = len(encoded(body['tools'])) if body.get('tools') else 0
         self.calls = set()
-        self.fragments = {}
-        self.allowed = set()
-        if self.turn is not None:
-            from tool_trace import TOOLS, ToolTrace
-
-            global _trace
-            if _trace is None:
-                _trace = ToolTrace()
-            tools = {t['function']['name']: t['function'] for t in body.get('tools', [])}
-            self.allowed = tools.keys() & (TOOLS | TASK_TOOLS)
-            self.boya = 'propose_task' in tools and 'boya' in branches(tools['propose_task'])
-            self.fields = tools.get('submit', {}).get('parameters', {}).get('properties', {})
-            self.prompt = next((text(m) for m in reversed(body['messages']) if m['role'] == 'user'), '')
+        self.allowed = {t['function']['name'] for t in body.get('tools', [])} & TASK_TOOLS
         self.names = {}
         self.tool_results = sum(m['role'] == 'tool' for m in body['messages'])
 
@@ -407,10 +292,6 @@ class Measurement:
                 self.calls.add(index)
                 function = call.get('function') or {}
                 name = function.get('name')
-                if self.turn is not None:
-                    chunk = function.get('arguments')
-                    if isinstance(chunk, str):
-                        self.fragments.setdefault(index, []).append(chunk)
                 if isinstance(name, str) and name in self.allowed:
                     self.names[index] = name
 
@@ -433,17 +314,7 @@ class Measurement:
             status=status,
             **self.usage,
         )
-        row['memoryTool'] = 'personal_memory' in self.allowed
-        row['boyaTool'] = self.boya
-        row['suggestionTool'] = 'suggest_study_plan' in self.allowed
-        row['trace'] = [
-            _trace.describe(
-                self.turn, self.names.get(index), ''.join(self.fragments.get(index, [])), self.fields, self.prompt
-            )
-            for index in self.calls
-        ]
-        self.fragments.clear()
-        self.prompt = ''
+        row['memoryTool'] = 'remember' in self.allowed
         with (folder / 'counts').open('a') as stream:
             print(json.dumps(row), file=stream)
 

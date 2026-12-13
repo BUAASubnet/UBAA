@@ -8,7 +8,6 @@ from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 
 from model import TASK_TOOLS
-from tool_trace import TOOLS
 
 TOKENS = ('prompt_tokens', 'completion_tokens', 'total_tokens')
 HOST_COUNTS = (
@@ -97,7 +96,7 @@ def turn_metrics(rows, result, prices=None):
     counts = {key: number(result.get(key)) for key in HOST_COUNTS}
     requests = sorted(rows, key=lambda row: row['start'])
     batches = [
-        [name if name in TASK_TOOLS or name in TOOLS else 'other' for name in row.get('tools', [])] for row in requests
+        [name if name in TASK_TOOLS else 'other' for name in row.get('tools', [])] for row in requests
     ]
     statuses = [number(row.get('status')) or None for row in requests]
     return dict(

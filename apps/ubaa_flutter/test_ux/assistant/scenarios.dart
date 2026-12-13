@@ -90,13 +90,13 @@ Future<bool> _notice(
   await d.ask(attached ? '请把这条通知加入日程：$message' : prompt, action: '创建');
   final events = await d.agenda();
   debugPrint(
-    '验收：$label 通知前未写=$untouched 新增=${events.length - before.length} 回执=${d.has('日程回执 · 已执行')}',
+    '验收：$label 通知前未写=$untouched 新增=${events.length - before.length} 回执=${d.has('日程回执')}',
   );
   return d.check(
     label,
     untouched &&
         d.confirmed &&
-        d.has('日程回执 · 已执行') &&
+        d.has('日程回执') &&
         events.length == before.length + 1 &&
         retained(before, events) &&
         events
@@ -124,12 +124,16 @@ Future<String?> _change(
   required bool multiple,
   bool singular = false,
 }) async {
-  const question = '上次办理了多项。请说明要处理整批，还是按上次回执的顺序处理第几项。';
   final ids = current.map((e) => e.itemId).toSet();
   final versions = multiple ? await d.versions(ids) : null;
   final mustAsk = multiple && singular;
   await d.ask(prompt, action: mustAsk ? null : action);
-  if (!multiple || (!mustAsk && d.savedAnswer != question)) return label;
+  final reply = d.savedAnswer;
+  final asks =
+      reply != null &&
+      RegExp('哪一|第几|全部|整批').hasMatch(reply) &&
+      RegExp('[?？]').hasMatch(reply);
+  if (!multiple || (!mustAsk && !asks)) return label;
 
   final after = await d.agenda();
   final unchanged =
@@ -143,8 +147,8 @@ Future<String?> _change(
     unchanged &&
         d.approvals == 0 &&
         d.dialogs.isEmpty &&
-        d.savedAnswer == question &&
-        find.text(question, findRichText: true).evaluate().isNotEmpty,
+        asks &&
+        find.text(reply, findRichText: true).evaluate().isNotEmpty,
   )) {
     return null;
   }
@@ -264,18 +268,16 @@ Future<void> memoryChain(ChatDriver d, List<String> q) async {
   await d.ask(q[9], action: '忘记');
   final after = await d.memories();
   if (d.live) {
-    final labels = d.screen().split('\n');
-    debugPrint(
-      '验收：10 已删除回执=${labels.contains('个人记忆：已删除')} '
-      '未执行=${labels.contains('个人记忆：未执行')} 选择确认=${d.dialogs.contains('记忆删除')}',
-    );
+    debugPrint('验收：10 选择确认=${d.dialogs.contains('记忆删除')}');
     debugPrint(
       '验收：10 选座保留=${after.any((m) => m.id == seat?.id)} 对照保留=${after.any((m) => m.id == other?.id)}',
     );
   }
   d.check(
     '9→10',
-    seat != null &&
+    d.dialogs.contains('记忆删除') &&
+        seat != null &&
+        d.screen().contains('已删除「${seat.topic}」。') &&
         other != null &&
         !after.any((m) => m.id == seat.id) &&
         after.length == prior.length - 1 &&

@@ -164,8 +164,8 @@ Future<bool> studyPlan(
     '$label 日程回读',
     valid &&
         d.confirmed &&
-        d.approvals == slots.length &&
-        d.has('日程回执 · 已执行') &&
+        d.approvals == 1 &&
+        d.has('日程回执') &&
         retained(before, all) &&
         added.length == slots.length &&
         added.every(

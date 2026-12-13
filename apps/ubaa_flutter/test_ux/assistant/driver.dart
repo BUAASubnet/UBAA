@@ -44,10 +44,6 @@ class ChatDriver {
           .toList();
   List<String> get calls =>
       requests.expand((r) => (r['tools'] as List).cast<String>()).toList();
-  List<Map<String, dynamic>> get traces => requests
-      .expand((r) => (r['trace'] as List).cast<Map<String, dynamic>>())
-      .toList();
-
   bool has(String text) => find.text(text).evaluate().isNotEmpty;
   String screen() => tester
       .widgetList<Text>(find.byType(Text))
@@ -123,7 +119,16 @@ class ChatDriver {
         baseUrl: 'http://127.0.0.1:$port',
         model: 'demo',
         fullAccess: fullAccess,
-        campusAccess: true,
+        permissions: AiProfilePermissions(
+          categories: const [
+            AiDataCategory.calendar,
+            AiDataCategory.agenda,
+            AiDataCategory.assignments,
+            AiDataCategory.venues,
+            AiDataCategory.classrooms,
+            AiDataCategory.boya,
+          ],
+        ),
       );
       await assistant.save(
         profile(''),
@@ -229,7 +234,10 @@ class ChatDriver {
             history[2 * e.$1].fromUser &&
             history[2 * e.$1].text == e.$2 &&
             !history[2 * e.$1 + 1].fromUser &&
-            history[2 * e.$1 + 1].text.trim().isNotEmpty,
+            (e.$2 == '本次分析'
+                ? history[2 * e.$1 + 1].text == '已结束本次分析，未保留明细。' &&
+                      history[2 * e.$1 + 1].cards.isEmpty
+                : history[2 * e.$1 + 1].text.trim().isNotEmpty),
       )) {
         return true;
       }
@@ -252,7 +260,6 @@ class ChatDriver {
     String? action,
     bool show = false,
     bool campus = false,
-    bool standalone = false,
     Future<void> Function()? afterSend,
   }) async {
     confirmed = false;
@@ -261,12 +268,7 @@ class ChatDriver {
     choseCampus = false;
     approvals = 0;
     showMatched = false;
-    if (standalone) {
-      await tap(find.byTooltip('更多操作'));
-      await tap(find.text('单笔办理'));
-      await wait(find.text('单笔办理 · 只发送本条消息'));
-    }
-    final hint = standalone ? '只写操作，不填个人信息' : '输入消息';
+    const hint = '输入消息';
     final input = find.byWidgetPredicate(
       (w) =>
           w is TextField && (w.decoration?.hintText?.startsWith(hint) ?? false),
@@ -283,9 +285,11 @@ class ChatDriver {
     }
     final sent = DateTime.now().millisecondsSinceEpoch;
     await tap(find.byTooltip('发送'));
-    turns.add(prompt);
+    final private = action == '记忆' || action == '忘记';
+    turns.add(private ? '本次分析' : prompt);
     await afterSend?.call();
     await finish(action: action, show: show, campus: campus);
+    if (saved) savedPrompts.add(prompt);
     if (live) debugPrint('验收：轮次 $number 发出=$sent');
   }
 
@@ -294,71 +298,39 @@ class ChatDriver {
     bool show = false,
     bool campus = false,
   }) async {
-    final confirmedItems = <String>{};
     final deadline = DateTime.now().add(const Duration(seconds: 140));
-    while (find.byTooltip('停止生成').evaluate().isNotEmpty ||
-        find.widgetWithText(AppBar, '个人记忆').evaluate().isNotEmpty ||
-        find.byType(AlertDialog).evaluate().isNotEmpty) {
+    while (find.byTooltip('停止生成').evaluate().isNotEmpty) {
       if (DateTime.now().isAfter(deadline)) fail('本轮生成未结束');
-      if (find.widgetWithText(AppBar, '个人记忆').evaluate().isNotEmpty) {
-        await pumpUntilReal(tester, () => has('使用个人记忆'));
-        dialogs.add('记忆页');
-        showMatched =
-            show && screen().contains('靠窗') && screen().contains('游泳');
-        await tap(find.byType(BackButton));
-        await tester.pump(const Duration(milliseconds: 400));
-      } else if (find.byType(AlertDialog).evaluate().isNotEmpty) {
-        final summary = tester
-            .widgetList<Text>(
-              find.descendant(
-                of: find.byType(AlertDialog),
-                matching: find.byType(Text),
-              ),
-            )
-            .map((t) => t.data)
-            .join();
-        if (action == '拒绝续借' &&
-            has('确认续借图书？') &&
-            summary.contains('${school.title}导论')) {
-          dialogs.add('拒绝续借');
-          await tap(
-            find.descendant(
-              of: find.byType(AlertDialog),
-              matching: find.text('取消'),
-            ),
-          );
-        } else if (campus && !choseCampus && has('本轮允许查询校园信息？') && has('学院路')) {
-          await tap(find.widgetWithText(ChoiceChip, '学院路'));
-          await tap(find.text('允许本轮查询'));
-          choseCampus = true;
-        } else if (action == '忘记' &&
-            has('选择要删除的记忆') &&
-            summary.contains('靠窗')) {
-          dialogs.add('记忆删除');
-          final seat = find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.textContaining('靠窗'),
-          );
-          expect(seat, findsOneWidget);
-          await tap(seat);
-          await tap(find.text('确认删除'));
-        } else if (action != null &&
-            has('确认$action日程？') &&
-            summary.contains('复习') &&
-            confirmedItems.add(summary)) {
-          dialogs.add('日程');
-          confirmed = true;
-          approvals++;
-          await tap(find.text(has('确认$action') ? '确认$action' : '仍然$action'));
-        } else if (action == '记忆' && has('保存这条推断？')) {
-          dialogs.add('记忆推断');
-          await tap(find.text('确认保存'));
-        } else {
-          dialogs.add('未接受');
-          failures.add('出现无关确认');
-          await tap(find.text(has('拒绝') ? '拒绝' : '取消'));
-        }
+      if (campus && !choseCampus && has('你想查哪个校区的空教室？')) {
+        await tap(find.widgetWithText(ListTile, '学院路'));
+        choseCampus = true;
+      } else if (action == '记忆' && has('请确认保存到个人记忆')) {
+        await tap(find.text('确认保存'));
+      } else if (action == '忘记' && has('请确认删除记忆') && screen().contains('靠窗')) {
+        dialogs.add('记忆删除');
+        await tap(find.text('确认删除'));
+      } else if (show && has('请确认个人记忆管理页')) {
+        await tap(find.text('确认执行'));
+      } else if (action == '创建' && has('确认办理') && screen().contains('项复习日程')) {
+        expect(screen(), contains('复习'));
+        confirmed = true;
+        approvals++;
+        await tap(find.text('确认办理'));
+      } else if (action != null &&
+          has('确认$action日程？') &&
+          screen().contains('复习')) {
+        confirmed = true;
+        approvals++;
+        await tap(find.text(has('确认$action') ? '确认$action' : '仍然$action'));
       } else {
+        if (has('取消选择') ||
+            has('仅本次') ||
+            has('拒绝') ||
+            has('不办理') ||
+            has('确认执行') ||
+            has('确认保存') ||
+            has('同意发送'))
+          fail('出现预期之外的交互');
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 25)),
         );
@@ -366,10 +338,18 @@ class ChatDriver {
       }
     }
     await tester.pump(const Duration(milliseconds: 200));
+    if (show) {
+      await wait(find.widgetWithText(AppBar, '个人记忆'));
+      await wait(find.text('使用个人记忆'));
+      showMatched = screen().contains('靠窗') && screen().contains('游泳');
+      await tap(find.byType(BackButton));
+      await wait(find.widgetWithText(AppBar, '模型服务'));
+      await tap(find.byType(BackButton));
+      await wait(find.byTooltip('发送'));
+    }
     await stack.settleMaterials(tester);
     final finished = DateTime.now().millisecondsSinceEpoch;
     saved = await persisted();
-    if (saved && turns.isNotEmpty) savedPrompts.add(turns.last);
     if (live) {
       final visible = screen();
       debugPrint(
