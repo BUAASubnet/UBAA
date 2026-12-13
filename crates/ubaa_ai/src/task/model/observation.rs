@@ -1,13 +1,57 @@
 //! Rig 保存真实的工具调用和消息关联。只有收到本机回执后，才打开下一次模型决策。
-use super::{ModelTask, State};
+use super::{ExecCall, ModelTask, PendingToolCall, State};
 use crate::task::{
     Proposal, TaskError, VerifiedReceipt,
     local::{Command, Observation, Planner, Status},
     policy::scope::Plan,
 };
-use rig_core::tool::{ToolOutput, ToolResult};
+use rig_core::tool::{ToolExecutionError, ToolOutput, ToolResult};
 
 impl ModelTask {
+    /// 同一条模型回复只表示同时提出了调用，不表示它们可以同时执行。
+    /// 必须在产生读取计划、消费缓存或向宿主询权之前作出整批决定。
+    pub(super) fn prepare_calls(
+        &mut self,
+        pending: Vec<PendingToolCall>,
+    ) -> Result<Option<Vec<ExecCall>>, TaskError> {
+        let batch = pending.len() > 1;
+        let mut independent = true;
+        let mut calls = Vec::with_capacity(pending.len());
+        for item in pending {
+            let PendingToolCall::Execute(call) = item else {
+                return Err(TaskError::InvalidCall);
+            };
+            if crate::task::tools::batch_read(call.name().as_str()) {
+                independent &= match call.tool_call().function.arguments.get("independent") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or(TaskError::InvalidCall)?,
+                };
+            } else if batch {
+                return Err(TaskError::InvalidCall);
+            }
+            calls.push(call);
+        }
+        if !batch || independent {
+            return Ok(Some(calls));
+        }
+        if self.replanned_batch {
+            return Err(TaskError::RepeatedCall);
+        }
+        self.replanned_batch = true;
+        let feedback = serde_json::json!({
+            "status": "not_run",
+            "reason": "未说明查询互不依赖，整批均未执行。请只做当前第一步并观察结果，成功后的操作留到收到回执再决定。"
+        });
+        self.run
+            .answer_all(calls.into_iter().map(|call| {
+                let error = ToolExecutionError::invalid_args("查询依赖不明确")
+                    .with_model_output(ToolOutput::text(feedback.to_string()));
+                call.answer(ToolResult::failed(error))
+            }))
+            .map_err(|_| TaskError::InvalidReply)?;
+        Ok(None)
+    }
+
     pub(in crate::task) fn has_effect(&self) -> bool {
         self.local_steps.iter().any(Command::mutating)
     }
@@ -35,7 +79,7 @@ impl ModelTask {
     }
 
     pub(in crate::task) fn observing(&self) -> bool {
-        !self.notice && self.observe
+        self.entry != super::Entry::Notice && self.observe
     }
 
     pub(in crate::task) fn local_result(

@@ -52,11 +52,15 @@ fn booking() -> Value {
 
 fn library() -> MockHttpResponse {
     calls([
-        tool("x", "query_calendar", json!({"kind":"exams"})),
+        tool(
+            "x",
+            "query_calendar",
+            json!({"independent":true,"kind":"exams"}),
+        ),
         tool(
             "y",
             "query_loans",
-            json!({"before_next":"exams","observe":true}),
+            json!({"independent":true,"before_next":"exams","observe":true}),
         ),
     ])
 }
@@ -66,12 +70,12 @@ fn rooms() -> MockHttpResponse {
         tool(
             "x",
             "search_venues",
-            json!({"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy","observe":true}),
+            json!({"independent":true,"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy","observe":true}),
         ),
         tool(
             "y",
             "query_calendar",
-            json!({"kind":"free","date":"2026-12-14"}),
+            json!({"independent":true,"kind":"free","date":"2026-12-14"}),
         ),
     ])
 }
@@ -209,12 +213,12 @@ async fn declaration_cannot_create_permission_or_bypass_external_text_confirmati
             tool(
                 "x",
                 "query_calendar",
-                json!({"kind":"exams","school":"renew"}),
+                json!({"independent":true,"kind":"exams","school":"renew"}),
             ),
             tool(
                 "y",
                 "query_loans",
-                json!({"before_next":"exams","observe":true}),
+                json!({"independent":true,"before_next":"exams","observe":true}),
             ),
         ])
     };
@@ -423,7 +427,7 @@ async fn explicit_dialect_preserves_reasoning_and_correlated_calls_only_in_model
         crate::provider::Dialect::DeepSeek
     );
     let msg = json!({"role":"assistant","content":null,"reasoning_content":"合成推理标记","tool_calls":[
-        tool("call_x7","query_calendar",json!({"kind":"exams"})),tool("call_y8","query_loans",json!({"before_next":"exams","observe":true}))]});
+        tool("call_x7","query_calendar",json!({"independent":true,"kind":"exams"})),tool("call_y8","query_loans",json!({"independent":true,"before_next":"exams","observe":true}))]});
     let first = MockHttpResponse::success(
         json!({"id":"test","object":"chat.completion","created":1,"model":"demo",
         "choices":[{"index":0,"finish_reason":"tool_calls","message":msg}]})

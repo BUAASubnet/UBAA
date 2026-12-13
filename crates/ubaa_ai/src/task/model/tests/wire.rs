@@ -122,11 +122,15 @@ async fn blocked_transmission_does_not_count_as_http_but_rate_limiting_does() {
 
 #[tokio::test]
 async fn a_declaration_cannot_conflict_with_its_batch_or_expand_after_reading() {
-    let first = tool("x", "query_loans", json!({"school":"renew"}));
+    let first = tool(
+        "x",
+        "query_loans",
+        json!({"independent":true,"school":"renew"}),
+    );
     let extra = tool(
         "y",
         "query_calendar",
-        json!({"kind":"exams","agenda":"event"}),
+        json!({"independent":true,"kind":"exams","agenda":"event"}),
     );
     let (ai, _) = scripted([calls([first.clone(), extra.clone()])]);
     let mut task = ModelTask::new(&ai, "查一下", now(), true, LIMITS).unwrap();

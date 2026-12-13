@@ -4,7 +4,6 @@ mod schema;
 use super::policy::scope::{ActionTerms, Anchor, Filter, Plan, clock};
 use super::{CalendarKind, Declaration, Proposal, ReadQuery, TaskError};
 use crate::privacy;
-use rig_agent::run::ExecCall;
 pub(super) use schema::{catalog, preamble};
 use serde_json::{Map, Value, json};
 
@@ -13,15 +12,21 @@ pub(super) enum Action {
     Propose(Proposal),
 }
 
+pub(super) fn batch_read(name: &str) -> bool {
+    matches!(
+        name,
+        "query_calendar" | "query_loans" | "search_venues" | "query_records"
+    )
+}
+
 pub(super) fn decode(
-    call: &ExecCall,
+    name: &str,
+    mut args: Value,
     declare: bool,
     declaration: &mut Option<Declaration>,
     plan: &mut Plan,
 ) -> Result<Action, TaskError> {
-    let name = call.name().as_str();
-    let mut fields = call.tool_call().function.arguments.clone();
-    fields.remove("observe");
+    let fields = args.as_object_mut().ok_or(TaskError::InvalidCall)?;
     if declare {
         let mut scope = Map::new();
         for key in ["school", "agenda", "allow_choice", "after_school"] {

@@ -57,8 +57,12 @@ fn start(
 }
 fn read_only() -> [MockHttpResponse; 1] {
     [calls([
-        tool("l", "query_loans", json!({})),
-        tool("e", "query_calendar", json!({"kind":"exams"})),
+        tool("l", "query_loans", json!({"independent":true})),
+        tool(
+            "e",
+            "query_calendar",
+            json!({"independent":true,"kind":"exams"}),
+        ),
     ])]
 }
 fn renew(declare: bool) -> [MockHttpResponse; 2] {
@@ -68,12 +72,16 @@ fn renew(declare: bool) -> [MockHttpResponse; 2] {
                 "l",
                 "query_loans",
                 if declare {
-                    json!({"school":"renew","before_next":"exams","observe":true})
+                    json!({"independent":true,"school":"renew","before_next":"exams","observe":true})
                 } else {
-                    json!({"before_next":"exams","observe":true})
+                    json!({"independent":true,"before_next":"exams","observe":true})
                 },
             ),
-            tool("e", "query_calendar", json!({"kind":"exams"})),
+            tool(
+                "e",
+                "query_calendar",
+                json!({"independent":true,"kind":"exams"}),
+            ),
         ]),
         calls([tool(
             "r",

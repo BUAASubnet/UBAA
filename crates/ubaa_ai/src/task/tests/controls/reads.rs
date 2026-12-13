@@ -19,8 +19,16 @@ fn loans() -> MockHttpResponse {
 }
 fn show_books() -> MockHttpResponse {
     calls([
-        tool("x", "query_calendar", json!({"kind":"exams"})),
-        tool("y", "query_loans", json!({"before_next":"exams"})),
+        tool(
+            "x",
+            "query_calendar",
+            json!({"independent":true,"kind":"exams"}),
+        ),
+        tool(
+            "y",
+            "query_loans",
+            json!({"independent":true,"before_next":"exams"}),
+        ),
     ])
 }
 fn show_rooms() -> MockHttpResponse {
@@ -28,12 +36,12 @@ fn show_rooms() -> MockHttpResponse {
         tool(
             "x",
             "search_venues",
-            json!({"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy"}),
+            json!({"independent":true,"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy"}),
         ),
         tool(
             "y",
             "query_calendar",
-            json!({"kind":"free","date":"2026-12-14"}),
+            json!({"independent":true,"kind":"free","date":"2026-12-14"}),
         ),
     ])
 }

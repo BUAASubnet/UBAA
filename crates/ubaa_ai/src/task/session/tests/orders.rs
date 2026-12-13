@@ -2,9 +2,9 @@ use super::*;
 use crate::task::AgendaKind;
 
 fn booking(declare: bool) -> [MockHttpResponse; 3] {
-    let mut args = json!({"date":"2026-12-14"});
+    let mut args = json!({"independent":true,"date":"2026-12-14"});
     if declare {
-        args = json!({"date":"2026-12-14","school":"reserve","agenda":"todo","after_school":true,"allow_choice":true});
+        args = json!({"independent":true,"date":"2026-12-14","school":"reserve","agenda":"todo","after_school":true,"allow_choice":true});
     }
     [
         calls([
@@ -12,7 +12,7 @@ fn booking(declare: bool) -> [MockHttpResponse; 3] {
             tool(
                 "free",
                 "query_calendar",
-                json!({"kind":"free","observe":true,"date":"2026-12-14"}),
+                json!({"independent":true,"kind":"free","observe":true,"date":"2026-12-14"}),
             ),
         ]),
         calls([tool(

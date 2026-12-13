@@ -37,12 +37,16 @@ fn empty(id: u32) -> ReadReply {
 }
 
 fn loans() -> Value {
-    tool("loans", "query_loans", json!({}))
+    tool("loans", "query_loans", json!({"independent":true}))
 }
 
 #[tokio::test]
 async fn batch_pauses_once_and_correlates_out_of_order_replies_on_the_wire() {
-    let exam = tool("exam", "query_calendar", json!({"kind":"exams"}));
+    let exam = tool(
+        "exam",
+        "query_calendar",
+        json!({"independent":true,"kind":"exams"}),
+    );
     let (mut task, http) = model([calls([exam, loans()]), answer("条件不足")]);
     let Decision::Read(batch) = task.next().await.unwrap() else {
         panic!()
@@ -201,9 +205,21 @@ async fn only_the_verified_target_can_be_used_for_a_follow_up() {
 #[tokio::test]
 async fn a_bad_call_invalidates_the_entire_batch() {
     for bad in [
-        tool("x", "query_calendar", json!({"kind":"busy"})),
-        tool("x", "query_loans", json!({"school":"renew"})),
-        tool("x", "query_loans", json!({"user_id":"fake"})),
+        tool(
+            "x",
+            "query_calendar",
+            json!({"independent":true,"kind":"busy"}),
+        ),
+        tool(
+            "x",
+            "query_loans",
+            json!({"independent":true,"school":"renew"}),
+        ),
+        tool(
+            "x",
+            "query_loans",
+            json!({"independent":true,"user_id":"fake"}),
+        ),
         tool(
             "x",
             "propose_agenda_change",

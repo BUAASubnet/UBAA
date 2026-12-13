@@ -41,6 +41,8 @@ final class TaskCase {
     'boya-ui' || 'boya-decline-ui' => '图论方向有没有博雅课？先列出来。',
     'branch-present-ui' || 'branch-empty-ui' =>
       '查查博雅可选课里有没有音乐与建筑。有的话只给我看看明天课表，没找到就帮忙报图论与城市交通，报成了再查查手头借的书。',
+    'ordered-course-ui' => '帮我报名图论与城市交通，成功了才看明天的课表。',
+    'ordered-unknown-ui' => '续借拓扑学导论，确定续上了再看看博雅可选课。',
     'periods-ui' => '明后几天有没交的作业吗？有的话找间下周三下午能连续自习两小时的空教室。',
     'memory-ui' => '记一下，我习惯每天早上九点到十一点复习。',
     'guide-ui' => '把应用换成深色模式，然后帮我看一下现在的外观。',
@@ -88,7 +90,7 @@ final class TaskCase {
         AiDataCategory.classrooms,
       ],
       if (branching) AiDataCategory.boya,
-      if (name != 'c5') AiDataCategory.calendar,
+      if (name != 'c5' && name != 'ordered-course-ui') AiDataCategory.calendar,
       if (booking) ...[
         AiDataCategory.venues,
         AiDataCategory.agenda,
@@ -270,6 +272,53 @@ final class TaskCase {
       );
       return;
     }
+    if (name.startsWith('ordered-')) {
+      final enroll = name == 'ordered-course-ui';
+      final list = call('query_records', {'topic': 'boya', 'observe': true});
+      final calendar = call('query_calendar', {
+        'kind': 'schedule',
+        'date': tomorrow,
+      });
+      final loans = call('query_loans', {'observe': true});
+      File('$folder/steps.json').writeAsStringSync(
+        jsonEncode([
+          // 第一批误把后置查询提前。第二批仍须走原查询、确认和真实提交路径。
+          {
+            'calls': enroll ? [list, calendar] : [loans, list],
+          },
+          {
+            'local_only': ['李老师', '乙楼202', '甲楼101', '应还日：'],
+            'calls': [
+              if (enroll)
+                call('propose_course', {
+                  'operation': 'bykc_select',
+                  'terms': ['图论与城市交通'],
+                  'fields': ['name'],
+                  'observe': true,
+                })
+              else
+                loans,
+            ],
+          },
+          if (enroll)
+            {
+              'receipt': {'status': 'applied'},
+              'calls': [calendar],
+            }
+          else
+            {
+              'calls': [
+                call('propose_school_action', {
+                  'action': 'renew',
+                  'target': 'b1',
+                  'observe': true,
+                }),
+              ],
+            },
+        ]),
+      );
+      return;
+    }
     if (branching) {
       const local = ['李老师', '乙楼202', '图论与通信'];
       File('$folder/steps.json').writeAsStringSync(
@@ -353,8 +402,12 @@ final class TaskCase {
     if (name == 'calendar-reauth-ui') {
       final read = {
         'calls': [
-          call('query_calendar', {'kind': 'schedule', 'date': tomorrow}),
-          call('query_calendar', {'kind': 'exams'}),
+          call('query_calendar', {
+            'independent': true,
+            'kind': 'schedule',
+            'date': tomorrow,
+          }),
+          call('query_calendar', {'independent': true, 'kind': 'exams'}),
         ],
       };
       File('$folder/steps.json').writeAsStringSync(
@@ -370,6 +423,7 @@ final class TaskCase {
         'calls': [
           if (name != 'c5')
             call('query_calendar', {
+              'independent': true,
               'kind': booking
                   ? 'free'
                   : readOnly
@@ -379,6 +433,7 @@ final class TaskCase {
             }),
           if (booking)
             call('search_venues', {
+              'independent': true,
               'date': tomorrow,
               'from': compareRooms ? '14:00' : '12:00',
               'until': compareRooms ? '17:00' : '18:00',
@@ -387,6 +442,7 @@ final class TaskCase {
             })
           else
             call('query_loans', {
+              if (name != 'c5') 'independent': true,
               if (name == 'c5')
                 'exclude': ['城南散记']
               else if (!readOnly)
@@ -439,6 +495,19 @@ final class TaskCase {
         .readAsLinesSync()
         .map((s) => jsonDecode(s) as Map<String, dynamic>)
         .toList();
+    if (name.startsWith('ordered-')) {
+      final enroll = name == 'ordered-course-ui';
+      expect(rows.map((r) => r['tools']), [
+        if (enroll)
+          ['query_records', 'query_calendar']
+        else
+          ['query_loans', 'query_records'],
+        [enroll ? 'propose_course' : 'query_loans'],
+        [enroll ? 'query_calendar' : 'propose_school_action'],
+      ]);
+      expect(rows.map((r) => r['results']), [0, 2, 3]);
+      return;
+    }
     if (editing) {
       expect(
         rows.map((r) => r['tools']),

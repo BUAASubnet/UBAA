@@ -233,8 +233,16 @@ async fn 多来源读卡分别授权且无关分组不能藏入写入() {
         "总评和体测都看看",
         &profile,
         [calls([
-            tool("a", "query_records", json!({"topic":"grades"})),
-            tool("b", "query_records", json!({"topic":"health"})),
+            tool(
+                "a",
+                "query_records",
+                json!({"independent":true,"topic":"grades"}),
+            ),
+            tool(
+                "b",
+                "query_records",
+                json!({"independent":true,"topic":"health"}),
+            ),
         ])],
     );
     let (first, request) = need(task.next(&profile).await);

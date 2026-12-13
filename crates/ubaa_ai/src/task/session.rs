@@ -118,7 +118,7 @@ impl TaskSession {
 
     /// 用户选择导入通知，只开放新建提议。通知内容不构成其他委托。
     pub fn import_notice(&mut self) {
-        self.host.model.notice = true;
+        self.host.model.entry = super::model::Entry::Notice;
         self.taint();
     }
 

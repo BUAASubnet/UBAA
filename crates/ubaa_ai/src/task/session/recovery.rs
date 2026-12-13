@@ -73,7 +73,8 @@ impl TaskSession {
             Ok(host) => host,
             Err(error) => return self.error(error),
         };
-        fresh.model.notice = self.host.model.notice;
+        fresh.model.entry = self.host.model.entry;
+        fresh.model.replanned_batch = self.host.model.replanned_batch;
         if self.host.tainted {
             fresh.taint();
         }

@@ -21,6 +21,7 @@ final class TaskChat {
   Future<void> run() => switch (scenario.name) {
     'boya-ui' || 'boya-decline-ui' => boyaInChat(),
     'branch-present-ui' || 'branch-empty-ui' => branch(),
+    'ordered-course-ui' || 'ordered-unknown-ui' => ordered(),
     'periods-ui' => periods(),
     'guide-ui' => appGuide(),
     'memory-ui' => memory(),
@@ -150,6 +151,56 @@ final class TaskChat {
           .length;
     });
     expect(checked, 2);
+  }
+
+  Future<void> ordered() async {
+    final server = d.stack.server;
+    final enroll = scenario.name == 'ordered-course-ui';
+    if (!enroll) {
+      campus.failRenewalCheck = true;
+      server.fault = SimFault.unknown;
+    }
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.wait(find.text(enroll ? '请确认博雅选课' : '请确认续借'));
+        expect(find.text('仅本次'), findsNothing);
+        expect(server.enrollAttempts + server.renewAttempts, 0);
+        if (enroll) {
+          expect(find.textContaining('图论与城市交通'), findsWidgets);
+          expect(find.text('课表 · 完整'), findsNothing);
+        } else {
+          expect(
+            find.textContaining('拓扑学导论\n应还 ${d.school.day(2)}'),
+            findsOneWidget,
+          );
+          expect(d.school.catalogReads, 0);
+        }
+        await d.tap(find.text(enroll ? '确认办理' : '确认续借'));
+        if (enroll) {
+          // 首页也会读取课表。以本轮的首次询权与卡片区分助手发起的查询。
+          await d.wait(find.text('允许使用课表与考试？'));
+          expect(server.enrollAttempts, 1);
+          expect(find.text('本机办理结果'), findsOneWidget);
+          expect(find.text('课表 · 完整'), findsNothing);
+          await d.tap(find.text('仅本次'));
+        }
+      },
+    );
+    scenario.checkRelay(null);
+    expect(server.enrollAttempts, enroll ? 1 : 0);
+    expect(server.renewAttempts, enroll ? 0 : 1);
+    if (enroll) {
+      expect(endpoints, contains(TaskEndpoint.schedule));
+      expect(find.text('本机办理结果'), findsOneWidget);
+      expect(find.text('课表 · 完整'), findsOneWidget);
+    } else {
+      expect(d.school.postRenewReads, greaterThan(0));
+      expect(d.school.catalogReads, 0);
+      expect(find.text('结果待核对，请勿重复提交。'), findsOneWidget);
+      expect(find.byTooltip('重新提问'), findsNothing);
+    }
   }
 
   Future<void> branch() async {

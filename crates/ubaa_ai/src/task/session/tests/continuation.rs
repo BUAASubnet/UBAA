@@ -46,9 +46,9 @@ async fn 查卡与常规查询并列后回到同一轮再按实际回执继续()
                 tool(
                     "local",
                     "query_records",
-                    json!({"topic":"boya","only":"逻辑","observe":true}),
+                    json!({"independent":true,"topic":"boya","only":"逻辑","observe":true}),
                 ),
-                tool("library", "query_loans", json!({})),
+                tool("library", "query_loans", json!({"independent":true})),
             ]),
             course("elect"),
             calls([tool(
@@ -359,4 +359,77 @@ async fn 跨来源用相同参数筛选并根据观察决定继续或直接交�
         Event::Finished(Stop::Finished)
     ));
     assert_eq!(http.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn 并列查询未声明独立性时整批不取数也不询权且仅允许重新规划一次() {
+    let mut profile = local_profile();
+    profile.categories.clear();
+    let premature = || {
+        calls([
+            tool(
+                "first",
+                "query_records",
+                json!({"topic":"boya","observe":true}),
+            ),
+            tool(
+                "second",
+                "query_calendar",
+                json!({"kind":"exams","independent":true}),
+            ),
+        ])
+    };
+    let (mut task, http) = start(
+        "帮我选课，只有选上了才看考试。",
+        &profile,
+        [premature(), premature(), course("should_not_run")],
+    );
+    assert_eq!(
+        task.next(&profile).await,
+        Event::Error(TaskError::RepeatedCall)
+    );
+    assert_eq!((task.usage().requests, task.usage().tools), (2, 4));
+    let replies = results(&http, 1);
+    assert_eq!(replies.len(), 2);
+    assert!(replies.iter().all(|m| m["status"] == "not_run"));
+    assert_eq!(task.writes(), []);
+    assert_eq!(task.required_categories(), []);
+}
+
+#[tokio::test]
+async fn 并列查询改成单步时前批不留引用也不能扩大自动办理授权() {
+    let mut profile = local_profile();
+    profile.access.automatic = true;
+    let (mut task, http) = start(
+        "续借乙，成功后看看博雅。",
+        &profile,
+        [
+            calls([
+                tool("a", "query_loans", json!({"school":"renew","only":"甲"})),
+                tool("b", "query_records", json!({"topic":"boya"})),
+            ]),
+            calls([tool(
+                "l",
+                "query_loans",
+                json!({"only":"乙","observe":true}),
+            )]),
+            calls([tool(
+                "r",
+                "propose_school_action",
+                json!({"action":"renew","target":"b1"}),
+            )]),
+        ],
+    );
+    let (ticket, request) = need(task.next(&profile).await);
+    assert_eq!(http.requests().len(), 2);
+    assert!(matches!(request,Request::Reads(ref rows) if rows.len()==1 && rows[0].id==3));
+    let mut loan = library().remove(1);
+    loan.id = 3;
+    assert!(matches!(
+        task.resume(ticket, Response::Reads(vec![loan]), &profile),
+        Event::Delivery(_)
+    ));
+    let (_, request) = need(task.next(&profile).await);
+    assert!(matches!(request, Request::Action(Step::Confirm { .. })));
+    assert!(!task.automatic_submit());
 }
