@@ -4,37 +4,24 @@ use super::{SchoolKind, Stop, clauses, negated, personal_time, time};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::task::policy) struct Filters {
     pub(in crate::task::policy) minimum_renewals: u32,
-    pub(super) needs_confirmation: bool,
     only: Option<String>,
     exclude: Vec<String>,
     unquoted: Vec<String>,
 }
 
 impl Filters {
-    pub fn bind(
-        text: &str,
-        names: &[String],
-        school: Option<SchoolKind>,
-        dependent: bool,
-    ) -> Result<Self, Stop> {
+    pub fn bind(text: &str, names: &[String]) -> Result<Self, Stop> {
         let mut result = Self {
             minimum_renewals: 1,
             ..Self::default()
         };
         let mut quoted = names.iter();
         for clause in clauses(text) {
-            let lower = renewal_bound(clause).transpose()?;
-            if let Some(minimum) = lower {
+            if let Some(minimum) = renewal_bound(clause).transpose()? {
                 result.minimum_renewals = result.minimum_renewals.max(minimum);
             }
-            if let Some(kind) = school {
-                result.needs_confirmation |= !bound(clause, kind, dependent, lower);
-            }
-            // 对其余对象不操作，不能解释成对某个具体对象的排除。
-            let negative = negated(clause)
-                && !clause.starts_with("其他")
-                && (school.is_some() || clause.contains('□'));
-            let exclusion = negative || clause.contains('除');
+            // 只有排除运算或明确指向名称的否定才是对象条件，与是否委托办理无关。
+            let exclusion = clause.contains('除');
             if exclusion && !clause.contains('□') {
                 let value = excluded_value(clause).ok_or(Stop::Incomplete)?;
                 result.unquoted.push(value.to_owned());
@@ -55,7 +42,7 @@ impl Filters {
                         return Err(Stop::Incomplete);
                     }
                     result.exclude.push(name.clone());
-                } else if exclusion {
+                } else if exclusion || negated(tail) {
                     return Err(Stop::Incomplete);
                 } else if result.only.replace(name.clone()).is_some() {
                     return Err(Stop::Unsupported);
@@ -123,19 +110,25 @@ fn renewal_bound(clause: &str) -> Option<Result<u32, Stop>> {
     Some(value.ok_or(Stop::Unsupported))
 }
 
+pub(super) fn needs_confirmation(text: &str, kind: SchoolKind, dependent: bool) -> bool {
+    clauses(text).any(|clause| !bound(clause, kind, dependent))
+}
+
 // 未识别的前置、后置和独立分句一律不能免确认。动作之外的日期条件也必须绑定到实际比较。
-fn bound(clause: &str, kind: SchoolKind, dependent: bool, minimum: Option<u32>) -> bool {
+fn bound(clause: &str, kind: SchoolKind, dependent: bool) -> bool {
     if dependent && (clause == "再" || clause.trim_end_matches('再').ends_with('后')) {
         return true;
     }
-    // 明确排除由 Filters::bind 核实。没有对应对象时该步骤会直接停止。
-    if clause.contains('除') || negated(clause) {
-        return true;
+    if negated(clause) {
+        // 对未选择对象的限制已由一次只签发一个目标保证。
+        return clause
+            .strip_prefix("其他")
+            .is_some_and(|rest| rest.starts_with(super::NEGATION));
     }
     match kind {
         SchoolKind::Renew => {
             if !clause.contains("帮我")
-                && (minimum.is_some()
+                && (clause.contains("续借次数")
                     || clause.contains("考试前") && clause.contains("到期")
                     || clause.ends_with("让我选"))
             {

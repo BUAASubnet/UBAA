@@ -94,6 +94,7 @@ fn personal(question: &str) -> (String, Vec<String>) {
 }
 
 const CLAUSE: [char; 9] = ['。', '，', ',', '！', '!', '；', ';', '\n', '、'];
+const NEGATION: [char; 4] = ['不', '别', '勿', '莫'];
 
 fn clauses(text: &str) -> impl Iterator<Item = &str> {
     text.split(|ch| CLAUSE.contains(&ch) || matches!(ch, '?' | '？'))
@@ -102,35 +103,52 @@ fn clauses(text: &str) -> impl Iterator<Item = &str> {
 }
 
 fn negated(clause: &str) -> bool {
-    clause
-        .match_indices(['不', '别', '勿', '莫'])
-        .any(|(i, _)| {
-            // 否定的是交集中的冲突，不是否定查询或后续直接委托。
-            clause[i..]
-                .split_once("冲突")
-                .is_none_or(|(prefix, _)| prefix.contains(['查', '读', '建', '约', '借']))
+    clause.match_indices(NEGATION).any(|(i, _)| {
+        // 否定的是交集中的冲突，不是否定查询或后续直接委托。
+        clause[i..]
+            .split_once("冲突")
+            .is_none_or(|(prefix, _)| prefix.contains(['查', '读', '建', '约', '借']))
+    })
+}
+
+// 否定在条件的后件才局部生效。条件本身不授予操作或免确认的权限。
+fn conditional_stop(prefix: &str) -> bool {
+    prefix
+        .rsplit_once(['就', '则', '时'])
+        .is_some_and(|(condition, effect)| {
+            (condition.contains(['没', '无', '零']) || negated(condition)) && negated(effect)
         })
 }
 
-// 裸动作必须有明确宾语，不能从“续借次数”这样的字段名取得提交许可。
-fn directive(text: &str, verb: &str) -> Option<usize> {
-    if text.contains("只查")
-        || text.contains("只列")
-        || text.split(CLAUSE).any(|s| {
-            s.split_once(verb)
-                .is_some_and(|(prefix, rest)| negated(prefix) && !rest.contains('□'))
-        })
-    {
+// 同一动作的长短写法共享一次否决。即使已找到直接委托，也要检查后续的拒绝。
+fn directive(text: &str, verbs: &[&str]) -> Option<usize> {
+    if text.contains("只查") || text.contains("只列") {
         return None;
     }
-    text.match_indices(verb).find_map(|(i, _)| {
+    let mut grant = None;
+    let mut end = 0;
+    for (i, _) in text.char_indices() {
+        if i < end {
+            continue;
+        }
+        let Some(verb) = verbs.iter().find(|&&v| text[i..].starts_with(v)) else {
+            continue;
+        };
+        end = i + verb.len();
         let before = text[..i].rsplit(CLAUSE).next()?.trim();
-        let object = text[i + verb.len()..].split(CLAUSE).next()?.trim();
-        if negated(before)
+        let object = text[end..].split(CLAUSE).next()?.trim();
+        if negated(before) {
+            if !object.contains('□') && !conditional_stop(before) {
+                return None;
+            }
+            continue;
+        }
+        // “续”可用于拒绝，单独出现不能授予续借权限。
+        if *verb == "续"
             || before.contains(['？', '?', '：', '说'])
             || object.contains(['?', '？', '吗'])
         {
-            return None;
+            continue;
         }
         let direct = before.ends_with("帮我")
             || before.ends_with("给我")
@@ -138,13 +156,26 @@ fn directive(text: &str, verb: &str) -> Option<usize> {
             || matches!(before, "请" | "再" | "请再" | "然后");
         let bare = before.is_empty()
             && (object.is_empty() || object.starts_with(['□', '一']) || object == "日程");
-        (direct || bare).then_some(i)
-    })
+        if direct || bare {
+            grant.get_or_insert(i);
+        }
+    }
+    grant
 }
 
 fn school_action(text: &str) -> Option<Result<SchoolKind, Stop>> {
-    let renew = directive(text, "续借").is_some();
-    let reserve = directive(text, "预约").is_some() || directive(text, "约").is_some();
+    let renew = directive(text, &["续借", "续"]).is_some();
+    let reserve = directive(text, &["预约", "约"]).is_some();
+    // 单独的否定命令没有可识别的动作或对象时，不能把它当作可确认的委托。
+    if clauses(text).any(|s| {
+        s.starts_with(NEGATION)
+            && negated(s)
+            && !conditional_stop(s)
+            && !s.contains(['□', '查', '读', '建', '约', '续'])
+            && !s.contains("加入")
+    }) {
+        return None;
+    }
     match (renew, reserve) {
         (true, false) => Some(Ok(SchoolKind::Renew)),
         (false, true) => Some(Ok(SchoolKind::Reserve)),
@@ -251,9 +282,7 @@ impl Scope {
         let school = requested.and_then(Result::ok);
         let reads = reads::Reads::bind(text, &days, now.date());
         let derived = reads.derives_slot(school);
-        let agenda_at = directive(text, "建")
-            .or_else(|| directive(text, "创建"))
-            .or_else(|| directive(text, "加入"));
+        let agenda_at = directive(text, &["创建", "建", "加入"]);
         let limit = agenda_at.unwrap_or(text.len());
         let head = &text[..limit];
         let count = head.matches('□').count().min(names.len());
@@ -279,7 +308,7 @@ impl Scope {
                 derived,
             )
         });
-        let filters = Filters::bind(head, &names[..count], school, agenda.is_some());
+        let filters = Filters::bind(head, &names[..count]);
         let head_days = time::dates(head, now.date());
         // 借阅只知道应还日，无法比较开考时刻，也不能把无法换算的日期当成无限制。
         let due_before = if head.contains("考试前") || head.contains("课前") {
@@ -297,9 +326,15 @@ impl Scope {
         } else {
             one_day(&head_days).and_then(|day| Window::parse(head, day))
         };
-        let choice = (head.contains("一间") || head.contains("代选")) && !head.contains("我选");
-        let requires_confirmation =
-            derived || filters.as_ref().is_ok_and(|bound| bound.needs_confirmation);
+        let requires_confirmation = derived
+            || school.is_some_and(|kind| limits::needs_confirmation(head, kind, agenda.is_some()));
+        // 限定候选数量不等于让助手代选；量词须修饰预约的宾语。
+        let choice = !head.contains("我选")
+            && !clauses(head).any(conditional_stop)
+            && (head.contains("代选")
+                || head
+                    .split_once('约')
+                    .is_some_and(|(_, object)| object.trim_start().starts_with("一间")));
         Self {
             now,
             automatic: declaration.unwrap_or_default(),
