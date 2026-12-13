@@ -63,6 +63,9 @@ enum AiGoalStatus { active, paused, completed }
 /// 仅供用户管理和复习。独立于允许模型召回的记忆正文。
 final class AiMemoryStudy {
   const AiMemoryStudy({
+    this.seating,
+    this.studyWindow,
+    this.difficulty = false,
     this.dueDate,
     this.progress,
     this.status,
@@ -71,6 +74,9 @@ final class AiMemoryStudy {
     this.term,
     this.favorite = false,
   });
+  final (int, int)? studyWindow;
+  final AiSeatPreference? seating;
+  final bool difficulty;
   final String? dueDate, course, term;
   final int? progress;
   final AiGoalStatus? status;

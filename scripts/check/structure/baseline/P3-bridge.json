@@ -966,11 +966,14 @@
         "final bool enabled"
       ],
       "class BridgeAiMemoryStudy": [
-        "const new ({this.dueDate, this.progress, this.status, required this.followUp, this.course, this.term, required this.favorite})",
+        "const new ({this.studyWindow, this.seating, required this.difficulty, this.dueDate, this.progress, this.status, required this.followUp, this.course, this.term, required this.favorite})",
+        "final (int, int)? studyWindow",
         "final BridgeAiGoalStatus? status",
+        "final BridgeAiSeatPreference? seating",
         "final String? course",
         "final String? dueDate",
         "final String? term",
+        "final bool difficulty",
         "final bool favorite",
         "final bool followUp",
         "final int? progress"
@@ -1064,11 +1067,12 @@
         "final String? coverage"
       ],
       "class BridgeRecordingRequest": [
-        "const new ({this.slide, required this.courseId, required this.subId, required this.resourceGuid, this.transcript, this.summary, required this.task, required this.prompt})",
+        "const new ({required this.history, this.slide, required this.courseId, required this.subId, required this.resourceGuid, this.transcript, this.summary, required this.task, required this.prompt})",
         "final BridgeClassroomSummary? summary",
         "final BridgeClassroomTranscript? transcript",
         "final BridgeRecordingSlide? slide",
         "final BridgeRecordingTask task",
+        "final List<(String, String)> history",
         "final String courseId",
         "final String prompt",
         "final String resourceGuid",
@@ -4387,5 +4391,5 @@
       ]
     }
   },
-  "version": 133
+  "version": 134
 }

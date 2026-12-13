@@ -16603,6 +16603,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (int, int) dco_decode_box_autoadd_record_u_16_u_16(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_record_u_16_u_16(raw);
+  }
+
+  @protected
   int dco_decode_box_autoadd_u_16(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -17489,16 +17495,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAiMemoryStudy dco_decode_bridge_ai_memory_study(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return BridgeAiMemoryStudy(
-      dueDate: dco_decode_opt_String(arr[0]),
-      progress: dco_decode_opt_box_autoadd_u_8(arr[1]),
-      status: dco_decode_opt_box_autoadd_bridge_ai_goal_status(arr[2]),
-      followUp: dco_decode_bool(arr[3]),
-      course: dco_decode_opt_String(arr[4]),
-      term: dco_decode_opt_String(arr[5]),
-      favorite: dco_decode_bool(arr[6]),
+      studyWindow: dco_decode_opt_box_autoadd_record_u_16_u_16(arr[0]),
+      seating: dco_decode_opt_box_autoadd_bridge_ai_seat_preference(arr[1]),
+      difficulty: dco_decode_bool(arr[2]),
+      dueDate: dco_decode_opt_String(arr[3]),
+      progress: dco_decode_opt_box_autoadd_u_8(arr[4]),
+      status: dco_decode_opt_box_autoadd_bridge_ai_goal_status(arr[5]),
+      followUp: dco_decode_bool(arr[6]),
+      course: dco_decode_opt_String(arr[7]),
+      term: dco_decode_opt_String(arr[8]),
+      favorite: dco_decode_bool(arr[9]),
     );
   }
 
@@ -21420,19 +21429,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeRecordingRequest dco_decode_bridge_recording_request(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return BridgeRecordingRequest(
-      slide: dco_decode_opt_box_autoadd_bridge_recording_slide(arr[0]),
-      courseId: dco_decode_String(arr[1]),
-      subId: dco_decode_String(arr[2]),
-      resourceGuid: dco_decode_String(arr[3]),
+      history: dco_decode_list_record_string_string(arr[0]),
+      slide: dco_decode_opt_box_autoadd_bridge_recording_slide(arr[1]),
+      courseId: dco_decode_String(arr[2]),
+      subId: dco_decode_String(arr[3]),
+      resourceGuid: dco_decode_String(arr[4]),
       transcript: dco_decode_opt_box_autoadd_bridge_classroom_transcript(
-        arr[4],
+        arr[5],
       ),
-      summary: dco_decode_opt_box_autoadd_bridge_classroom_summary(arr[5]),
-      task: dco_decode_bridge_recording_task(arr[6]),
-      prompt: dco_decode_String(arr[7]),
+      summary: dco_decode_opt_box_autoadd_bridge_classroom_summary(arr[6]),
+      task: dco_decode_bridge_recording_task(arr[7]),
+      prompt: dco_decode_String(arr[8]),
     );
   }
 
@@ -24150,6 +24160,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<(String, String)> dco_decode_list_record_string_string(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_record_string_string).toList();
+  }
+
+  @protected
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
@@ -25208,6 +25224,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (int, int)? dco_decode_opt_box_autoadd_record_u_16_u_16(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_record_u_16_u_16(raw);
+  }
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_16(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_16(raw);
@@ -25255,6 +25277,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
+  }
+
+  @protected
+  (String, String) dco_decode_record_string_string(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (dco_decode_String(arr[0]), dco_decode_String(arr[1]));
+  }
+
+  @protected
+  (int, int) dco_decode_record_u_16_u_16(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (dco_decode_u_16(arr[0]), dco_decode_u_16(arr[1]));
   }
 
   @protected
@@ -27257,6 +27299,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (int, int) sse_decode_box_autoadd_record_u_16_u_16(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_record_u_16_u_16(deserializer));
+  }
+
+  @protected
   int sse_decode_box_autoadd_u_16(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_16(deserializer));
@@ -28439,6 +28489,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_studyWindow = sse_decode_opt_box_autoadd_record_u_16_u_16(
+      deserializer,
+    );
+    var var_seating = sse_decode_opt_box_autoadd_bridge_ai_seat_preference(
+      deserializer,
+    );
+    var var_difficulty = sse_decode_bool(deserializer);
     var var_dueDate = sse_decode_opt_String(deserializer);
     var var_progress = sse_decode_opt_box_autoadd_u_8(deserializer);
     var var_status = sse_decode_opt_box_autoadd_bridge_ai_goal_status(
@@ -28449,6 +28506,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_term = sse_decode_opt_String(deserializer);
     var var_favorite = sse_decode_bool(deserializer);
     return BridgeAiMemoryStudy(
+      studyWindow: var_studyWindow,
+      seating: var_seating,
+      difficulty: var_difficulty,
       dueDate: var_dueDate,
       progress: var_progress,
       status: var_status,
@@ -33174,6 +33234,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_history = sse_decode_list_record_string_string(deserializer);
     var var_slide = sse_decode_opt_box_autoadd_bridge_recording_slide(
       deserializer,
     );
@@ -33189,6 +33250,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_task = sse_decode_bridge_recording_task(deserializer);
     var var_prompt = sse_decode_String(deserializer);
     return BridgeRecordingRequest(
+      history: var_history,
       slide: var_slide,
       courseId: var_courseId,
       subId: var_subId,
@@ -36824,6 +36886,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<(String, String)> sse_decode_list_record_string_string(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <(String, String)>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_record_string_string(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -38515,6 +38591,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (int, int)? sse_decode_opt_box_autoadd_record_u_16_u_16(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_record_u_16_u_16(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_16(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -38604,6 +38693,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  (String, String) sse_decode_record_string_string(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_String(deserializer);
+    var var_field1 = sse_decode_String(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (int, int) sse_decode_record_u_16_u_16(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_u_16(deserializer);
+    var var_field1 = sse_decode_u_16(deserializer);
+    return (var_field0, var_field1);
   }
 
   @protected
@@ -40918,6 +41025,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_record_u_16_u_16(
+    (int, int) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_record_u_16_u_16(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_16(self, serializer);
@@ -41820,6 +41936,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_record_u_16_u_16(self.studyWindow, serializer);
+    sse_encode_opt_box_autoadd_bridge_ai_seat_preference(
+      self.seating,
+      serializer,
+    );
+    sse_encode_bool(self.difficulty, serializer);
     sse_encode_opt_String(self.dueDate, serializer);
     sse_encode_opt_box_autoadd_u_8(self.progress, serializer);
     sse_encode_opt_box_autoadd_bridge_ai_goal_status(self.status, serializer);
@@ -45375,6 +45497,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_record_string_string(self.history, serializer);
     sse_encode_opt_box_autoadd_bridge_recording_slide(self.slide, serializer);
     sse_encode_String(self.courseId, serializer);
     sse_encode_String(self.subId, serializer);
@@ -48419,6 +48542,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_record_string_string(
+    List<(String, String)> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_record_string_string(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -50025,6 +50160,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_record_u_16_u_16(
+    (int, int)? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_record_u_16_u_16(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_16(int? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -50114,6 +50262,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_list_prim_u_8_strict(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_record_string_string(
+    (String, String) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.$1, serializer);
+    sse_encode_String(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_u_16_u_16((int, int) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_16(self.$1, serializer);
+    sse_encode_u_16(self.$2, serializer);
   }
 
   @protected

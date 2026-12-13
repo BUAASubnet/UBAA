@@ -16,11 +16,13 @@ final class RecordingStudyRequest {
     required this.resourceGuid,
     required this.task,
     required this.prompt,
+    this.history = const [],
     this.transcript,
     this.summary,
     this.slide,
   });
   final String courseId, subId, resourceGuid, prompt;
+  final List<(String, String)> history;
   final RecordingStudyTask task;
   final ClassroomTranscript? transcript;
   final ClassroomSummary? summary;

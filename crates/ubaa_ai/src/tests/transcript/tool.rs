@@ -530,13 +530,19 @@ async fn image_only_term_finds_the_ocr_page_and_its_actual_timestamp() {
             Some(&text),
             Some(&summary),
             Some(&page),
-            TranscriptTask::Question("什么是光栅常数？".into()),
+            TranscriptTask::Question("那它的定义呢？".into()),
+            vec![("什么是光栅常数？".into(), "见上次引文[1]。".into())],
         )
         .await
         .unwrap();
     let [hit] = result.evidence.untrusted_evidence.as_slice() else {
         panic!("应只命中图片")
     };
+    assert!(
+        std::str::from_utf8(&client.requests()[0].body)
+            .unwrap()
+            .contains("见上次引文")
+    );
     assert_eq!(hit.source, Source::Slide(7));
     assert_eq!(hit.begin_ms, Some(8123));
     assert!(result.answer.is_some());

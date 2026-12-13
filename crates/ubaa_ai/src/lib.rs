@@ -28,7 +28,7 @@ pub use history::{
 pub use history::{
     GoalStatus, MemoryKind, MemorySource, MemoryStudy, PersonalMemories, PersonalMemory,
 };
-pub use memory_tools::{MemoryDecision, MemoryRequest, MemoryTool, MemoryTurn};
+pub use memory_tools::{MemoryDecision, MemoryRequest, MemoryTool, MemoryTurn, SeatPreference};
 pub use records::{
     GuideCommand, GuidePlan, RecordQuery, RecordSpan, RecordState, RecordTool, RecordTopic,
 };

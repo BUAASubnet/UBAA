@@ -5,6 +5,7 @@ use super::{
 };
 use ubaa_ai::{
     AiError, GoalStatus, MemoryKind, MemorySource, MemoryStudy, PersonalMemories, PersonalMemory,
+    SeatPreference,
 };
 use ubaa_core::facade::SharedAccountGuard;
 use zeroize::Zeroizing;
@@ -42,7 +43,33 @@ pub struct BridgeAiSeatPreference {
     pub seat: Option<String>,
 }
 
+impl From<SeatPreference> for BridgeAiSeatPreference {
+    fn from(item: SeatPreference) -> Self {
+        Self {
+            library: item.library,
+            floor: item.floor,
+            area: item.area,
+            name: item.name,
+            seat: item.seat,
+        }
+    }
+}
+impl From<BridgeAiSeatPreference> for SeatPreference {
+    fn from(item: BridgeAiSeatPreference) -> Self {
+        Self {
+            library: item.library,
+            floor: item.floor,
+            area: item.area,
+            name: item.name,
+            seat: item.seat,
+        }
+    }
+}
+
 pub struct BridgeAiMemoryStudy {
+    pub study_window: Option<(u16, u16)>,
+    pub seating: Option<BridgeAiSeatPreference>,
+    pub difficulty: bool,
     pub due_date: Option<String>,
     pub progress: Option<u8>,
     pub status: Option<BridgeAiGoalStatus>,
@@ -55,9 +82,9 @@ pub struct BridgeAiMemoryStudy {
 impl From<BridgeAiMemoryStudy> for MemoryStudy {
     fn from(value: BridgeAiMemoryStudy) -> Self {
         Self {
-            study_window: None,
-            seating: None,
-            difficulty: false,
+            study_window: value.study_window,
+            seating: value.seating.map(|v| Box::new(v.into())),
+            difficulty: value.difficulty,
             due_date: value.due_date,
             progress: value.progress,
             status: value.status.map(|status| match status {
@@ -76,6 +103,9 @@ impl From<BridgeAiMemoryStudy> for MemoryStudy {
 impl From<MemoryStudy> for BridgeAiMemoryStudy {
     fn from(value: MemoryStudy) -> Self {
         Self {
+            study_window: value.study_window,
+            seating: value.seating.map(|v| (*v).into()),
+            difficulty: value.difficulty,
             due_date: value.due_date,
             progress: value.progress,
             status: value.status.map(|status| match status {
@@ -108,10 +138,7 @@ impl From<PersonalMemory> for BridgeAiMemory {
             kind: item.kind.into(),
             topic: item.topic,
             text: item.text,
-            study: item
-                .study
-                .filter(|study| study.study_window.is_none() && study.seating.is_none())
-                .map(Into::into),
+            study: item.study.map(Into::into),
             inferred: matches!(item.source, MemorySource::Inferred { .. }),
             updated_at_ms: item.updated_at_ms,
         }
@@ -174,16 +201,8 @@ impl BridgeAiMemories {
     /// # Errors
     /// 账号已失效或读取加密标签失败。
     pub async fn seat_preference(&self) -> Result<Option<BridgeAiSeatPreference>, BridgeAiError> {
-        self.access(|store| {
-            Ok(store.seat_preference()?.map(|item| BridgeAiSeatPreference {
-                library: item.library,
-                floor: item.floor,
-                area: item.area,
-                name: item.name,
-                seat: item.seat,
-            }))
-        })
-        .await
+        self.access(|store| Ok(store.seat_preference()?.map(Into::into)))
+            .await
     }
 
     /// 管理页可查看全部记录，与对话检索分开。
@@ -416,6 +435,48 @@ mod tests {
         );
     }
 
+    #[test]
+    fn 管理快照还原每种偏好时不丢失本机排序和排期信息() {
+        for study in [
+            MemoryStudy {
+                study_window: Some((540, 960)),
+                ..MemoryStudy::default()
+            },
+            MemoryStudy {
+                seating: Some(Box::new(SeatPreference {
+                    name: Some("靠窗".into()),
+                    ..SeatPreference::default()
+                })),
+                ..MemoryStudy::default()
+            },
+            MemoryStudy {
+                course: Some("离散数学".into()),
+                difficulty: true,
+                ..MemoryStudy::default()
+            },
+        ] {
+            let original = PersonalMemory {
+                id: "1".into(),
+                kind: if study.difficulty {
+                    MemoryKind::LearningExperience
+                } else {
+                    MemoryKind::Preference
+                },
+                topic: "课程".into(),
+                text: "偏好".into(),
+                source: MemorySource::ExplicitRequest,
+                study: Some(study.clone()),
+                updated_at_ms: 1,
+            };
+            let snapshot = BridgeAiMemory::from(original);
+            assert!(
+                snapshot
+                    .study
+                    .is_some_and(|item| MemoryStudy::from(item) == study)
+            );
+        }
+    }
+
     #[tokio::test]
     async fn edit_and_restore_study_through_account_bound_handle() {
         let root = ubaa_test_support::test_temp_dir("bridge_ai_study").unwrap();
@@ -440,6 +501,9 @@ mod tests {
                 "极限".into(),
                 "复习笔记".into(),
                 Some(BridgeAiMemoryStudy {
+                    study_window: None,
+                    seating: None,
+                    difficulty: false,
                     due_date: None,
                     progress: None,
                     status: None,

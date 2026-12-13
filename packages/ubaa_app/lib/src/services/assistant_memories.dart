@@ -96,14 +96,7 @@ final class AccountMemories implements AiMemoryService, AiMemoryEvents {
   // 仅取本机已授权的结构化标签，读取时 Rust 再核对记忆开关。
   Future<AiSeatPreference?> seatPreference() => _withMemories((handle) async {
     final item = await handle.seatPreference();
-    if (item == null) return null;
-    return (
-      library: item.library_,
-      floor: item.floor,
-      area: item.area,
-      name: item.name,
-      seat: item.seat,
-    );
+    return item?.toDomain();
   });
 
   Future<bool> bind(
@@ -156,8 +149,16 @@ final class AccountMemories implements AiMemoryService, AiMemoryEvents {
   }
 }
 
+extension on BridgeAiSeatPreference {
+  AiSeatPreference toDomain() =>
+      (library: library_, floor: floor, area: area, name: name, seat: seat);
+}
+
 extension on BridgeAiMemoryStudy {
   AiMemoryStudy toDomain() => AiMemoryStudy(
+    studyWindow: studyWindow,
+    seating: seating?.toDomain(),
+    difficulty: difficulty,
     dueDate: dueDate,
     progress: progress,
     followUp: followUp,
@@ -175,6 +176,18 @@ extension on BridgeAiMemoryStudy {
 
 extension on AiMemoryStudy {
   BridgeAiMemoryStudy toBridge() => BridgeAiMemoryStudy(
+    studyWindow: studyWindow,
+    difficulty: difficulty,
+    seating: switch (seating) {
+      null => null,
+      final s => BridgeAiSeatPreference(
+        library_: s.library,
+        floor: s.floor,
+        area: s.area,
+        name: s.name,
+        seat: s.seat,
+      ),
+    },
     dueDate: dueDate,
     progress: progress,
     followUp: followUp,

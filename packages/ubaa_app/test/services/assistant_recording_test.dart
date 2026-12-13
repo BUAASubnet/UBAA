@@ -90,13 +90,15 @@ void main() {
       subId: 's',
       resourceGuid: 'g',
       task: RecordingStudyTask.question,
-      prompt: '什么是光栅常数？',
+      prompt: '它和波长有何不同？',
+      history: [('什么是光栅常数？', '相邻狭缝间距[1]')],
       slide: (page: 7, beginMs: 8123, text: '光栅常数是相邻狭缝间距', local: true),
     );
     final pending = service
         .askRecording(pageQuestion, expectedProfile: selected)
         .single;
     await turn.started.future;
+    expect(turn.recording!.history, pageQuestion.history);
     final slide = turn.recording!.slide!;
     expect(slide.page, 7);
     expect(slide.beginMs, BigInt.from(8123));

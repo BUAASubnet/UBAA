@@ -18,6 +18,8 @@ pub struct BridgeRecordingSlide {
 }
 
 pub struct BridgeRecordingRequest {
+    /// 只使用当前回放面板中已交付的问答，不含旧引文卡。
+    pub history: Vec<(String, String)>,
     pub slide: Option<BridgeRecordingSlide>,
     pub course_id: String,
     pub sub_id: String,
@@ -155,6 +157,7 @@ impl BridgeAiTurn {
             request.summary.map(summary).as_ref(),
             slide.as_ref(),
             task,
+            request.history,
         ))
         .await
         .map(Into::into)

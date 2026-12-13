@@ -267,7 +267,7 @@ impl Tool for TranscriptTool {
     fn description(&self) -> String {
         let task = match self.task {
             TranscriptTask::Question(_) | TranscriptTask::Weakness(_) => {
-                "检索本节课堂证据。只用用户问题的原词。比较不同内容时将两到三个关键词用空格分开。"
+                "检索本节课堂证据。只用用户本次或先前问题的原词。比较不同内容时将两到三个关键词用空格分开。"
             }
             TranscriptTask::Review(Some(_)) => "提取本节复习提示。关键词原样填写完整指定主题。",
             TranscriptTask::Review(None) => "提取本节复习提示。关键词传空字符串。",

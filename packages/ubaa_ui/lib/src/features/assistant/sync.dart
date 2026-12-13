@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import 'chat_markdown.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../theme.dart';
@@ -407,8 +408,24 @@ class _RecoveryDialogState extends State<_RecoveryDialog>
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
-    title: const Text('恢复码'),
-    content: Text(widget.code),
+    title: Row(
+      children: [
+        const Expanded(child: Text('恢复码')),
+        ChatCopy('恢复码', () => widget.code),
+      ],
+    ),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SelectableText(
+          widget.code,
+          style: const TextStyle(fontFamily: 'monospace'),
+        ),
+        const SizedBox(height: 12),
+        const Text('复制后其他应用可能读取剪贴板，请在安全的地方保存。'),
+      ],
+    ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),

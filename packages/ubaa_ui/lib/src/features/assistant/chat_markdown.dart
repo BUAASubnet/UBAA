@@ -75,14 +75,29 @@ class _CodeBlock extends MarkdownElementBuilder {
 }
 
 class ChatMarkdown extends StatelessWidget {
-  const ChatMarkdown(this.text, {super.key});
+  const ChatMarkdown(this.text, {this.citations = const {}, super.key});
+  final Map<int, VoidCallback> citations;
   final String text;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return MarkdownBody(
-      data: text,
+      data: citations.isEmpty
+          ? text
+          : text.replaceAllMapped(RegExp(r'\[([0-9]+)\]'), (match) {
+              final label = match[1]!;
+              return citations.containsKey(int.tryParse(label))
+                  ? '[\\[$label\\]](citation:$label)'
+                  : match[0]!;
+            }),
+      onTapLink: citations.isEmpty
+          ? null
+          : (_, href, _) {
+              if (href == null || !href.startsWith('citation:')) return;
+              citations[int.tryParse(href.substring('citation:'.length))]
+                  ?.call();
+            },
       softLineBreak: true,
       styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
         p: theme.textTheme.bodyLarge?.copyWith(height: 1.55),
@@ -95,7 +110,7 @@ class ChatMarkdown extends StatelessWidget {
           vertical: 8,
         ),
       ),
-      builders: {'a': _TextLink(), 'pre': _CodeBlock()},
+      builders: {if (citations.isEmpty) 'a': _TextLink(), 'pre': _CodeBlock()},
       imageBuilder: (_, _, alt) =>
           Text(alt?.isNotEmpty == true ? alt! : '［图片］'),
     );

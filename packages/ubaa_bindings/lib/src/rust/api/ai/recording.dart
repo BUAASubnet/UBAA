@@ -70,6 +70,8 @@ class BridgeRecordingReply {
 }
 
 class BridgeRecordingRequest {
+  /// 只使用当前回放面板中已交付的问答，不含旧引文卡。
+  final List<(String, String)> history;
   final BridgeRecordingSlide? slide;
   final String courseId;
   final String subId;
@@ -80,6 +82,7 @@ class BridgeRecordingRequest {
   final String prompt;
 
   const BridgeRecordingRequest({
+    required this.history,
     this.slide,
     required this.courseId,
     required this.subId,
@@ -92,6 +95,7 @@ class BridgeRecordingRequest {
 
   @override
   int get hashCode =>
+      history.hashCode ^
       slide.hashCode ^
       courseId.hashCode ^
       subId.hashCode ^
@@ -106,6 +110,7 @@ class BridgeRecordingRequest {
       identical(this, other) ||
       other is BridgeRecordingRequest &&
           runtimeType == other.runtimeType &&
+          history == other.history &&
           slide == other.slide &&
           courseId == other.courseId &&
           subId == other.subId &&

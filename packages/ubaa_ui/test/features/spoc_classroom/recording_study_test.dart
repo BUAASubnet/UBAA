@@ -197,7 +197,7 @@ void main() {
     expect(request.resourceGuid, 'fixtureTeacher');
     expect(request.transcript!.segments.last.beginMs, 3000);
     expect(request.summary!.chapters, isNotEmpty);
-    expect(find.text('答案 [1]'), findsOneWidget);
+    expect(find.text('答案 [1]', findRichText: true), findsOneWidget);
     expect(find.textContaining('无时间标记'), findsOneWidget);
     final stamp = find.textContaining('回放 00:03');
     await tester.ensureVisible(stamp);
@@ -206,6 +206,15 @@ void main() {
       playback.lastPlayback!.state.value.position,
       const Duration(seconds: 3),
     );
+    expect(find.text('课堂问答'), findsWidgets);
+    expect(find.byTooltip('复制回答'), findsOneWidget);
+    final input = find.byType(TextField).last;
+    await tester.enterText(input, '那里还提到了什么？');
+    expect(find.byTooltip('复制回答'), findsOneWidget);
+    await tester.ensureVisible(find.text('同意并发送'));
+    await tapAndSettle(tester, find.text('同意并发送'));
+    expect(study.calls.last.history, [('如何点击时间点？', '答案 [1]')]);
+    expect(find.byTooltip('复制回答'), findsNWidgets(2));
     await tester.pump(const Duration(seconds: 4));
   });
   testWidgets('薄弱点需要自述，复习无证据不猜测，账号失效关闭问答', (tester) async {
@@ -292,6 +301,8 @@ void main() {
       playback.lastPlayback!.state.value.position,
       const Duration(seconds: 3),
     );
+    expect(find.byTooltip('复制回答'), findsOneWidget);
+    await tapAndSettle(tester, find.byType(CloseButton).last);
     await tapAndSettle(tester, find.byTooltip('本机学习'));
     expect(find.textContaining('光栅常数是相邻狭缝间距'), findsOneWidget);
     study.changes.add(null);
@@ -306,7 +317,7 @@ void main() {
     await tapAndSettle(tester, find.byTooltip('课堂问答'));
     await tester.enterText(find.byType(TextField).last, '如何点击时间点？');
     await tapAndSettle(tester, find.text('同意并发送'));
-    final answer = find.text('答案 [1]');
+    final answer = find.text('答案 [1]', findRichText: true);
     await tester.ensureVisible(answer);
     final paragraph = tester.renderObject<RenderParagraph>(answer);
     final box = paragraph

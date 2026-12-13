@@ -11,7 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `access`, `decision`, `memory_tool`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingMemory`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiMemories>>
 abstract class BridgeAiMemories implements RustOpaqueInterface {
@@ -170,6 +170,9 @@ class BridgeAiMemorySnapshot {
 }
 
 class BridgeAiMemoryStudy {
+  final (int, int)? studyWindow;
+  final BridgeAiSeatPreference? seating;
+  final bool difficulty;
   final String? dueDate;
   final int? progress;
   final BridgeAiGoalStatus? status;
@@ -179,6 +182,9 @@ class BridgeAiMemoryStudy {
   final bool favorite;
 
   const BridgeAiMemoryStudy({
+    this.studyWindow,
+    this.seating,
+    required this.difficulty,
     this.dueDate,
     this.progress,
     this.status,
@@ -190,6 +196,9 @@ class BridgeAiMemoryStudy {
 
   @override
   int get hashCode =>
+      studyWindow.hashCode ^
+      seating.hashCode ^
+      difficulty.hashCode ^
       dueDate.hashCode ^
       progress.hashCode ^
       status.hashCode ^
@@ -203,6 +212,9 @@ class BridgeAiMemoryStudy {
       identical(this, other) ||
       other is BridgeAiMemoryStudy &&
           runtimeType == other.runtimeType &&
+          studyWindow == other.studyWindow &&
+          seating == other.seating &&
+          difficulty == other.difficulty &&
           dueDate == other.dueDate &&
           progress == other.progress &&
           status == other.status &&

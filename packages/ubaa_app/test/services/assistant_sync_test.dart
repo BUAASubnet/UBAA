@@ -123,12 +123,14 @@ void main() {
     await task;
     expect(sync.runs, 0);
     expect(await assistant.sync.recoveryCode(), 'b' * 64);
+    final changed = assistant.memories.changes.first;
     await expectLater(
       assistant.sync.run(),
       throwsA(
         isA<AiException>().having((e) => e.message, '提示', contains('未知')),
       ),
     );
+    await changed.timeout(const Duration(seconds: 2));
     expect((await assistant.sync.state()).pendingId, 'pending');
     expect(sync.runs, 1);
   });

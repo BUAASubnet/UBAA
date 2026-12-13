@@ -20853,6 +20853,10 @@ impl SseDecode for crate::api::ai::memory::BridgeAiMemorySnapshot {
 impl SseDecode for crate::api::ai::memory::BridgeAiMemoryStudy {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_studyWindow = <Option<(u16, u16)>>::sse_decode(deserializer);
+        let mut var_seating =
+            <Option<crate::api::ai::memory::BridgeAiSeatPreference>>::sse_decode(deserializer);
+        let mut var_difficulty = <bool>::sse_decode(deserializer);
         let mut var_dueDate = <Option<String>>::sse_decode(deserializer);
         let mut var_progress = <Option<u8>>::sse_decode(deserializer);
         let mut var_status =
@@ -20862,6 +20866,9 @@ impl SseDecode for crate::api::ai::memory::BridgeAiMemoryStudy {
         let mut var_term = <Option<String>>::sse_decode(deserializer);
         let mut var_favorite = <bool>::sse_decode(deserializer);
         return crate::api::ai::memory::BridgeAiMemoryStudy {
+            study_window: var_studyWindow,
+            seating: var_seating,
+            difficulty: var_difficulty,
             due_date: var_dueDate,
             progress: var_progress,
             status: var_status,
@@ -26078,6 +26085,7 @@ impl SseDecode for crate::api::ai::recording::BridgeRecordingReply {
 impl SseDecode for crate::api::ai::recording::BridgeRecordingRequest {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_history = <Vec<(String, String)>>::sse_decode(deserializer);
         let mut var_slide =
             <Option<crate::api::ai::recording::BridgeRecordingSlide>>::sse_decode(deserializer);
         let mut var_courseId = <String>::sse_decode(deserializer);
@@ -26094,6 +26102,7 @@ impl SseDecode for crate::api::ai::recording::BridgeRecordingRequest {
             <crate::api::ai::recording::BridgeRecordingTask>::sse_decode(deserializer);
         let mut var_prompt = <String>::sse_decode(deserializer);
         return crate::api::ai::recording::BridgeRecordingRequest {
+            history: var_history,
             slide: var_slide,
             course_id: var_courseId,
             sub_id: var_subId,
@@ -30055,6 +30064,18 @@ impl SseDecode for Vec<u8> {
     }
 }
 
+impl SseDecode for Vec<(String, String)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(String, String)>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -31650,6 +31671,17 @@ impl SseDecode for Option<i64> {
     }
 }
 
+impl SseDecode for Option<(u16, u16)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<(u16, u16)>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u16> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -31741,6 +31773,24 @@ impl SseDecode for Option<Vec<u8>> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for (String, String) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <String>::sse_decode(deserializer);
+        let mut var_field1 = <String>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode for (u16, u16) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <u16>::sse_decode(deserializer);
+        let mut var_field1 = <u16>::sse_decode(deserializer);
+        return (var_field0, var_field1);
     }
 }
 
@@ -34199,6 +34249,9 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::memory::BridgeAiMemorySna
 impl flutter_rust_bridge::IntoDart for crate::api::ai::memory::BridgeAiMemoryStudy {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.study_window.into_into_dart().into_dart(),
+            self.seating.into_into_dart().into_dart(),
+            self.difficulty.into_into_dart().into_dart(),
             self.due_date.into_into_dart().into_dart(),
             self.progress.into_into_dart().into_dart(),
             self.status.into_into_dart().into_dart(),
@@ -41154,6 +41207,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::recording::BridgeRecordin
 impl flutter_rust_bridge::IntoDart for crate::api::ai::recording::BridgeRecordingRequest {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.history.into_into_dart().into_dart(),
             self.slide.into_into_dart().into_dart(),
             self.course_id.into_into_dart().into_dart(),
             self.sub_id.into_into_dart().into_dart(),
@@ -46026,6 +46080,12 @@ impl SseEncode for crate::api::ai::memory::BridgeAiMemorySnapshot {
 impl SseEncode for crate::api::ai::memory::BridgeAiMemoryStudy {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<(u16, u16)>>::sse_encode(self.study_window, serializer);
+        <Option<crate::api::ai::memory::BridgeAiSeatPreference>>::sse_encode(
+            self.seating,
+            serializer,
+        );
+        <bool>::sse_encode(self.difficulty, serializer);
         <Option<String>>::sse_encode(self.due_date, serializer);
         <Option<u8>>::sse_encode(self.progress, serializer);
         <Option<crate::api::ai::memory::BridgeAiGoalStatus>>::sse_encode(self.status, serializer);
@@ -49896,6 +49956,7 @@ impl SseEncode for crate::api::ai::recording::BridgeRecordingReply {
 impl SseEncode for crate::api::ai::recording::BridgeRecordingRequest {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<(String, String)>>::sse_encode(self.history, serializer);
         <Option<crate::api::ai::recording::BridgeRecordingSlide>>::sse_encode(
             self.slide, serializer,
         );
@@ -52920,6 +52981,16 @@ impl SseEncode for Vec<u8> {
     }
 }
 
+impl SseEncode for Vec<(String, String)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(String, String)>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -54168,6 +54239,16 @@ impl SseEncode for Option<i64> {
     }
 }
 
+impl SseEncode for Option<(u16, u16)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <(u16, u16)>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<u16> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -54247,6 +54328,22 @@ impl SseEncode for Option<Vec<u8>> {
         if let Some(value) = self {
             <Vec<u8>>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for (String, String) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.0, serializer);
+        <String>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode for (u16, u16) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u16>::sse_encode(self.0, serializer);
+        <u16>::sse_encode(self.1, serializer);
     }
 }
 

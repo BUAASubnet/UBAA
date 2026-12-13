@@ -1,9 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../assistant/chat_markdown.dart';
+import '../assistant/settings.dart';
 import 'classroom_format.dart' show mediaClock;
 import 'classroom_panels.dart' show ClassroomLoad;
 
@@ -21,6 +22,7 @@ class RecordingStudySheet extends StatefulWidget {
     required this.transcript,
     required this.summary,
     required this.canSeek,
+    required this.seek,
   });
   final RecordingStudyService service;
   final ClassroomLoad<ClassroomSlides> slides;
@@ -29,19 +31,19 @@ class RecordingStudySheet extends StatefulWidget {
   final ClassroomLoad<ClassroomTranscript> transcript;
   final ClassroomLoad<ClassroomSummary> summary;
   final bool Function() canSeek;
+  final ValueChanged<Duration> seek;
   @override
   State<RecordingStudySheet> createState() => _RecordingStudySheetState();
 }
 
 class _RecordingStudySheetState extends State<RecordingStudySheet> {
   final _text = TextEditingController();
-  final _links = <int, TapGestureRecognizer>{};
+  final _turns = <(String, RecordingStudyReply)>[];
   late final StreamSubscription<void> _changes;
   StreamSubscription<RecordingStudyReply>? _active;
-  late final Future<List<AiModelProfile>> _profiles;
+  late Future<List<AiModelProfile>> _profiles;
   var _task = RecordingStudyTask.question;
   String? _error;
-  RecordingStudyReply? _reply;
 
   @override
   void initState() {
@@ -60,9 +62,6 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
   void dispose() {
     unawaited(_changes.cancel());
     unawaited(_active?.cancel());
-    for (final link in _links.values) {
-      link.dispose();
-    }
     _text.dispose();
     super.dispose();
   }
@@ -118,18 +117,29 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
       resourceGuid: widget.resourceGuid,
       task: _task,
       prompt: prompt,
+      history: _turns.reversed
+          .where((e) => e.$2.answer != null)
+          .take(3)
+          .map((e) => (e.$1, e.$2.answer!))
+          .toList()
+          .reversed
+          .toList(),
       transcript: _transcript,
       summary: _summary,
       slide: widget.scope?.slideText,
     );
     setState(() {
       _error = null;
-      _reply = null;
       _active = widget.service
           .askRecording(request, expectedProfile: profile)
           .listen(
             (reply) {
-              if (mounted) setState(() => _reply = reply);
+              if (mounted) {
+                setState(() {
+                  _turns.add((prompt.isEmpty ? '复习本节课' : prompt, reply));
+                  _text.clear();
+                });
+              }
             },
             onError: (Object error) {
               if (mounted) {
@@ -183,7 +193,25 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
                 }
                 if (!snapshot.hasData) return const LinearProgressIndicator();
                 final profile = snapshot.data!.firstOrNull;
-                if (profile == null) return const Text('请先在 UBAA 助手中添加模型服务。');
+                if (profile == null) {
+                  final service = widget.service;
+                  if (service is! AiService)
+                    return const Text('请先在 UBAA 助手中添加模型服务。');
+                  return FilledButton.icon(
+                    onPressed: () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              AiSettingsPage(service: service as AiService),
+                        ),
+                      );
+                      if (mounted)
+                        setState(() => _profiles = widget.service.profiles());
+                    },
+                    icon: const Icon(Icons.settings_outlined),
+                    label: const Text('设置模型服务'),
+                  );
+                }
                 return ListenableBuilder(
                   listenable: Listenable.merge([
                     widget.transcript.state,
@@ -198,7 +226,11 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
                 message,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-            if (_reply case final reply?) ..._answer(reply),
+            for (final (question, reply) in _turns.reversed) ...[
+              const Divider(height: 24),
+              Text(question, style: Theme.of(context).textTheme.titleMedium),
+              ..._answer(reply),
+            ],
           ],
         ),
       ),
@@ -223,7 +255,6 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
                   if (task != _task) {
                     setState(() {
                       _task = task;
-                      _reply = null;
                       _error = null;
                       _text.clear();
                     });
@@ -271,12 +302,7 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
         TextField(
           controller: _text,
           onChanged: (_) {
-            if (_reply != null || _error != null) {
-              setState(() {
-                _reply = null;
-                _error = null;
-              });
-            }
+            if (_error != null) setState(() => _error = null);
           },
           enabled: !busy,
           minLines: 1,
@@ -294,7 +320,7 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
         if (_task == RecordingStudyTask.weakness)
           const Text('用本节引文核对你自述的疑点，给出回看和自测建议。'),
         Text(
-          '本轮将把输入和所选范围内最多 3 条相关引文（${widget.scope?.slideText == null ? '' : 'PPT 识别文字和页码、'}逐字稿、章节、问答或摘要，含可用时间）发给 ${profile.name} · ${profile.model}（${Uri.parse(profile.baseUrl).authority}）。不发送回放链接，不保存本轮问答，不读写个人记忆。',
+          '本轮将把输入、此面板最近 3 组问答和所选范围内最多 3 条相关引文（${widget.scope?.slideText == null ? '' : 'PPT 识别文字和页码、'}逐字稿、章节、问答或摘要，含可用时间）发给 ${profile.name} · ${profile.model}（${Uri.parse(profile.baseUrl).authority}）。不发送回放链接，不保存本轮问答，不读写个人记忆。',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 10),
@@ -317,10 +343,28 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
   }
 
   List<Widget> _answer(RecordingStudyReply reply) => [
-    const Divider(height: 24),
     if (reply.coverage case final message?) Text(message),
     if (reply.answer case final answer?)
-      _linkedAnswer(answer, reply.citations)
+      SelectionArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ChatMarkdown(
+              answer,
+              citations: {
+                if (widget.canSeek())
+                  for (final c in reply.citations)
+                    if (c.beginMs case final ms?)
+                      c.number: () => widget.seek(Duration(milliseconds: ms)),
+              },
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ChatCopy('回答', () => answer),
+            ),
+          ],
+        ),
+      )
     else
       Text(
         reply.citations.isEmpty
@@ -329,37 +373,6 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
       ),
     for (final citation in reply.citations) _citation(citation),
   ];
-
-  Widget _linkedAnswer(String answer, List<RecordingCitation> citations) {
-    if (!widget.canSeek()) return Text(answer);
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-    for (final match in RegExp(r'\[([0-9]+)\]').allMatches(answer)) {
-      final number = int.tryParse(match[1]!);
-      final ms = citations
-          .where((c) => c.number == number)
-          .firstOrNull
-          ?.beginMs;
-      if (ms == null || number == null) continue;
-      final tap = _links.putIfAbsent(number, TapGestureRecognizer.new);
-      tap.onTap = () => Navigator.of(context).pop(Duration(milliseconds: ms));
-      spans.add(TextSpan(text: answer.substring(cursor, match.start)));
-      spans.add(
-        TextSpan(
-          text: match[0],
-          recognizer: tap,
-          mouseCursor: SystemMouseCursors.click,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.primary,
-            decoration: TextDecoration.underline,
-          ),
-        ),
-      );
-      cursor = match.end;
-    }
-    spans.add(TextSpan(text: answer.substring(cursor)));
-    return Text.rich(TextSpan(children: spans));
-  }
 
   Widget _citation(RecordingCitation citation) {
     final begin = citation.beginMs;
@@ -386,7 +399,7 @@ class _RecordingStudySheetState extends State<RecordingStudySheet> {
         ),
         subtitle: Text([citation.excerpt, ?citation.answer].join('\n')),
         trailing: available ? const Icon(Icons.play_circle_outline) : null,
-        onTap: available ? () => Navigator.of(context).pop(position) : null,
+        onTap: available ? () => widget.seek(position) : null,
       ),
     );
   }

@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v133）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 133`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 133`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v134）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 134`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 134`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -40,7 +40,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 校园助手
 
-### 校园组合任务（v133）
+### 校园组合任务（v134）
 
 `BridgeCgyyOrder.state` 与 `BridgeCachedCgyyOrder.state` 直接投影 Core 的北京研讨室订单结论。取消资格、已取消证明和实际时段仍分别核实。杭州场馆使用原有独立协议。
 
@@ -140,7 +140,7 @@ v127 的 `BridgeAiSource.cgyy` 表示北京研讨室预约。宿主根据当前�
 
 ### 课堂问答
 
-回放页通过 `RecordingStudyService` 调用 `BridgeAiTurn.askRecording`。`BridgeRecordingRequest` 限定当前账号和教师路回放，使用已加载的逐字稿、章节、问答和摘要。v122 支持通过 `recognizeRecordingSlide` 单独识别用户选定的一页 PNG。`BridgeRecordingRequest.slide` 只包含页码、起始毫秒和提取的文字。每次请求单独建立内存索引，模型只能检索本节片段一次。问题、复习主题或用户自述的疑点和命中片段可发送给服务，不提供播放地址和回放标识。`BridgeRecordingReply` 只返回引用编号通过核对的回答和本机证据。跳转位置取自资料的毫秒时间戳，不解析模型文本。课堂问答不加载普通对话、个人记忆或日程工具。
+回放页通过 `RecordingStudyService` 调用 `BridgeAiTurn.askRecording`。`BridgeRecordingRequest` 限定当前账号和教师路回放，使用已加载的逐字稿、章节、问答和摘要。v122 支持通过 `recognizeRecordingSlide` 单独识别用户选定的一页 PNG。`BridgeRecordingRequest.slide` 只包含页码、起始毫秒和提取的文字。`history` 只含当前回放面板最近三组问答，关闭面板即丢弃。可用本人先前问题的原词继续检索。每次请求单独建立内存索引，模型只能检索本节片段一次，回答须重新引用本次证据。问题、复习主题或用户自述的疑点和命中片段可发送给服务，不提供播放地址和回放标识。`BridgeRecordingReply` 只返回引用编号通过核对的回答和本机证据。跳转位置取自资料的毫秒时间戳，不解析模型文本。课堂问答不加载普通对话、个人记忆或日程工具。
 
 ### 只读校园查询
 
@@ -176,7 +176,7 @@ App 从当前登录作用域读取既有资源槽或调用对应的只读服务�
 
 `PersonalMemories::open` 在本账号的历史库内建独立的记忆表。从已有缓存密钥按账号别名和用途派生记忆密钥，用 AES-256-GCM 加密类别、主题、来源和正文。开关、记录 ID 和更新时间不加密。密钥不匹配时拒绝打开，不重建或清除已有数据。打开和每次本机操作都通过 `SharedAccountGuard` 核对代次。`BridgeAiMemories::access` 只接受同步的本机操作，不能跨网络等待持有许可。
 
-v118 为 `BridgeAiMemory` 和 `save` 增加可选的 `BridgeAiMemoryStudy`。目标可设置校园日期 `dueDate`（YYYY-MM-DD）、`progress`（0–100）、`status`（进行中、已暂停、已完成）和 `followUp`。学习经历以 `topic` 为知识点，另存课程名 `course`、学期 `term` 和收藏标记 `favorite`。`PersonalMemory.study` 随原有加密标签读写。旧标签缺少该字段时读取为 `None`，无需迁移。保存、撤销编辑和恢复均保留 `study`。模型召回只返回正文。
+v118 为 `BridgeAiMemory` 和 `save` 增加可选的 `BridgeAiMemoryStudy`。目标可设置校园日期 `dueDate`（YYYY-MM-DD）、`progress`（0–100）、`status`（进行中、已暂停、已完成）和 `followUp`。学习经历以 `topic` 为知识点，另存课程名 `course`、学期 `term` 和收藏标记 `favorite`。`PersonalMemory.study` 随原有加密标签读写。旧标签缺少该字段时读取为 `None`，无需迁移。`study` 还包含选座偏好 `seating`、本机排期时段 `studyWindow` 和薄弱点标记 `difficulty`。撤销编辑和恢复删除时一并还原。模型召回只返回正文。
 
 `snapshot()` 供本机管理页和本轮主题选择器读取开关和记录。`setEnabled` 控制保存和检索，默认关闭。`save` 仅用于用户主动保存，来源为 `ExplicitRequest`，传入 ID 时更新原记录。关闭后仍可查看、`delete` 或 `clear`。清空记忆保留开关和对话。清空对话不清除个人记忆。
 

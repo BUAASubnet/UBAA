@@ -84,7 +84,7 @@ extension _PlayerLearning on _ClassroomPlayerPageState {
     if (guid == null || guid.isEmpty) return;
     _transcript!.ensure();
     _summary!.ensure();
-    final position = await showModalBottomSheet<Duration>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -99,11 +99,14 @@ extension _PlayerLearning on _ClassroomPlayerPageState {
         title: '${widget.courseTitle} · ${_subtitle()}',
         transcript: _transcript!,
         summary: _summary!,
-        canSeek: () => mounted && _playback != null,
+        canSeek: () =>
+            mounted && identical(_session, session) && _playback != null,
+        seek: (position) {
+          if (mounted && identical(_session, session)) {
+            _locateLearning(session, scope?.source, position);
+          }
+        },
       ),
     );
-    if (mounted && identical(_session, session) && position != null) {
-      await _locateLearning(session, scope?.source, position);
-    }
   }
 }

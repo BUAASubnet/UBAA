@@ -134,6 +134,8 @@ void _syncTests() {
     await _tap(tester, find.text('助手加密同步'));
     await _tap(tester, find.text('查看恢复码'));
     await _tap(tester, find.text('查看'));
+    expect(find.byType(SelectableText), findsOneWidget);
+    expect(find.byTooltip('复制恢复码'), findsOneWidget);
     expect(find.text('a' * 64), findsOneWidget);
     await _mount(tester, _Service());
     expect(find.text('a' * 64), findsNothing);

@@ -33,6 +33,7 @@ BridgeRecordingRequest _toRecordingRequest(RecordingStudyRequest input) {
     subId: input.subId,
     resourceGuid: input.resourceGuid,
     prompt: input.prompt,
+    history: input.history,
     task: switch (input.task) {
       RecordingStudyTask.question => BridgeRecordingTask.question,
       RecordingStudyTask.review => BridgeRecordingTask.review,

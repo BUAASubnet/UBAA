@@ -50,6 +50,7 @@ void main() {
     addTearDown(turn.dispose);
     final reply = await turn.askRecording(
       request: const BridgeRecordingRequest(
+        history: [],
         courseId: 'demo',
         subId: 'fixture',
         resourceGuid: 'recording',

@@ -122,11 +122,10 @@ final class _AccountSync implements AiSyncService {
     handle,
     _,
   ) async {
-    final result = await handle.run(
-      client: _client,
-      clearConfirmed: clearConfirmed,
-    );
-    owner.memories.notifyChanged();
+    // 本机合并可能已提交，即使后续云盘发布失败也要刷新订阅者。
+    final result = await handle
+        .run(client: _client, clearConfirmed: clearConfirmed)
+        .whenComplete(owner.memories.notifyChanged);
     if (result.reconciled) return '已核实上次操作，本次未执行新的同步或清除。';
     if (clearConfirmed) return '已清除本机对话和记忆，${result.recycled} 份旧快照已移入云盘回收站。';
     final conflict = result.conflicts > 0
