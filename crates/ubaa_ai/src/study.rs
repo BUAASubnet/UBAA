@@ -262,6 +262,16 @@ impl StudyTool {
             receive: Arc::new(receive),
         }
     }
+    /// 仅在本机使用本人授权的结构化偏好，不读取或提供记忆正文。
+    #[must_use]
+    pub fn with_labels(
+        self,
+        memories: crate::PersonalMemories,
+        account: ubaa_core::facade::SharedAccountGuard,
+    ) -> Self {
+        self.with_memory(Some(MemoryPlanner::local(memories, account)))
+    }
+
     /// 接收本轮同一账号的规划能力，临时对话和未授权轮次传空。
     #[must_use]
     pub fn with_memory(mut self, memory: Option<MemoryPlanner>) -> Self {

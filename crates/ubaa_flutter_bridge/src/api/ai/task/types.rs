@@ -12,6 +12,7 @@ use crate::api::{
 
 #[derive(Clone, Copy)]
 pub enum BridgeTaskCategory {
+    Classrooms,
     Calendar,
     Agenda,
     Loans,
@@ -168,6 +169,8 @@ pub struct BridgeTaskMemory {
     pub study: Option<super::super::memory::BridgeAiMemoryStudy>,
 }
 pub enum BridgeTaskNeedKind {
+    Overview,
+    Classrooms,
     Memory,
     Guide,
     Study,
@@ -184,6 +187,7 @@ pub enum BridgeTaskNeedKind {
     Check,
 }
 pub struct BridgeTaskNeed {
+    pub campus: Option<super::super::campus::BridgeAiCampus>,
     pub memory: Option<BridgeTaskMemory>,
     pub guide: Option<super::super::guide::BridgeGuidePlan>,
     pub sharing_summary: bool,

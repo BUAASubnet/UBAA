@@ -84,6 +84,18 @@ pub(crate) struct LocalPlan<'a> {
 }
 
 impl MemoryPlanner {
+    pub(crate) fn local(memories: PersonalMemories, account: SharedAccountGuard) -> Self {
+        Self {
+            memories,
+            account,
+            turn: None,
+            recall_scope: None,
+            evidence: Evidence {
+                user: String::new(),
+                reference: None,
+            },
+        }
+    }
     // 宿主确认和模型请求期间不持有账号许可。确认回来后重新取得原代次的许可。
     pub(super) fn access<T>(
         &self,

@@ -36,7 +36,11 @@ pub struct BridgeAiRefresh {
 
 pub(super) struct PendingCampus {
     context: CampusContext,
-    rooms: ClassroomTool,
+    pub(super) rooms: ClassroomTool,
+    pub(super) labels: Option<(
+        ubaa_ai::PersonalMemories,
+        ubaa_core::facade::SharedAccountGuard,
+    )>,
     refresh: Arc<dyn Fn(BridgeAiRefresh) -> DartFnFuture<Vec<BridgeWeek>> + Send + Sync>,
 }
 
@@ -118,6 +122,7 @@ impl BridgeAiTurn {
                 },
             };
             *self.campus.lock().map_err(|_| AiError::Cancelled)? = Some(PendingCampus {
+                labels: None,
                 context,
                 rooms,
                 refresh: Arc::new(refresh),
@@ -125,6 +130,23 @@ impl BridgeAiTurn {
             Ok(())
         })
         .await
+    }
+
+    /// 普通对话排期按本机开关使用学习标签，不读正文。
+    /// # Errors
+    /// 原账号或本轮校园绑定已失效。
+    pub async fn bind_study_labels(
+        &self,
+        memories: &super::memory::BridgeAiMemories,
+    ) -> Result<(), BridgeAiError> {
+        let enabled = memories
+            .access(ubaa_ai::PersonalMemories::memory_enabled)
+            .await?;
+        self.guard.check().map_err(|_| AiError::Cancelled)?;
+        let mut slot = self.campus.lock().map_err(|_| AiError::Cancelled)?;
+        let pending = slot.as_mut().ok_or(AiError::Cancelled)?;
+        pending.labels = enabled.then(|| (memories.inner.clone(), memories.guard.clone()));
+        Ok(())
     }
 
     pub(super) fn campus_tool(

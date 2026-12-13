@@ -127,7 +127,7 @@ impl Command {
     pub(in crate::task) fn mutating(&self) -> bool {
         match self {
             Self::Business(_) | Self::Plan(Planner::Selection(_) | Planner::Edit(_)) => true,
-            Self::Records(_) => false,
+            Self::Plan(Planner::Overview(_) | Planner::Rooms { .. }) | Self::Records(_) => false,
             Self::Guide(plan) => !plan.command.read_only(),
             Self::Memory(op, _) => *op != crate::task::local::MemoryOp::Recall,
             Self::Plan(Planner::Study { add, .. }) => *add,

@@ -384,6 +384,18 @@ impl Tool for CampusTool {
 }
 
 impl CampusTool {
+    /// 使用本轮绑定的刷新能力，保留本机清单与模型摘要的区分。
+    /// # Errors
+    /// 查询范围无效、账号不匹配或读取失败。
+    pub async fn overview(&self, request: CampusQuery) -> Result<CampusCard, AiError> {
+        let (_, result) = self.query(&request).await.map_err(|e| match e.kind() {
+            ToolErrorKind::Cancelled | ToolErrorKind::PermissionDenied => AiError::Cancelled,
+            ToolErrorKind::InvalidArgs => AiError::Configuration,
+            _ => AiError::Unavailable,
+        })?;
+        Ok(CampusCard { request, result })
+    }
+
     pub(super) async fn query(
         &self,
         request: &CampusQuery,

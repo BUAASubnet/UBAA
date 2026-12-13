@@ -37,27 +37,7 @@ extension _TaskInteraction on AssistantTask {
           }, summaryOnly: need.sharingSummary),
         );
       case BridgeTaskNeedKind.selection:
-        final choices = List<String>.unmodifiable(need.choices);
-        emit(
-          AiTaskSelection(choices, (reference) {
-            if (reference == null) {
-              reply(
-                const BridgeTaskReply(
-                  kind: BridgeTaskReplyKind.cancel,
-                  reads: [],
-                ),
-              );
-            } else if (choices.contains(reference)) {
-              reply(
-                BridgeTaskReply(
-                  kind: BridgeTaskReplyKind.selection,
-                  reference: reference,
-                  reads: const [],
-                ),
-              );
-            }
-          }),
-        );
+        _select(need, reply);
       case BridgeTaskNeedKind.confirmation:
         final action = need.action!;
         emit(
@@ -78,7 +58,10 @@ extension _TaskInteraction on AssistantTask {
               !_stopped.isCompleted,
         );
         emit(auth);
-      case BridgeTaskNeedKind.study || BridgeTaskNeedKind.schedule:
+      case BridgeTaskNeedKind.classrooms ||
+          BridgeTaskNeedKind.overview ||
+          BridgeTaskNeedKind.study ||
+          BridgeTaskNeedKind.schedule:
         _answer = null;
         return Future.any([_plan(need), _stopped.future.then((_) => null)]);
       case BridgeTaskNeedKind.memory ||
@@ -102,13 +85,71 @@ extension _TaskInteraction on AssistantTask {
     }
   }
 
-  Future<BridgeTaskReply> _plan(BridgeTaskNeed need) => TaskPlanning(
-    active,
-    tools,
-    owner.campus,
-    owner.resources!,
-    () => current,
-  ).runPlanner(need, () => _access(need), (build) => _ask(need, false, build));
+  void _select(BridgeTaskNeed need, void Function(BridgeTaskReply?) reply) {
+    final choices = List<String>.unmodifiable(need.choices);
+    emit(
+      AiTaskSelection(choices, (reference) {
+        if (reference == null) {
+          reply(
+            const BridgeTaskReply(kind: BridgeTaskReplyKind.cancel, reads: []),
+          );
+        } else if (choices.contains(reference)) {
+          reply(
+            BridgeTaskReply(
+              kind: BridgeTaskReplyKind.selection,
+              reference: reference,
+              reads: const [],
+            ),
+          );
+        }
+      }),
+    );
+  }
+
+  Future<BridgeTaskReply> _plan(BridgeTaskNeed need) async {
+    final selected = need.campus;
+    AiCampus? area = selected == null
+        ? tools.campus
+        : AiCampus.values.byName(selected.name);
+    if (need.kind == BridgeTaskNeedKind.classrooms && area == null) {
+      const campuses = {
+        AiCampus.xueyuanlu: '学院路',
+        AiCampus.shahe: '沙河',
+        AiCampus.hangzhou: '杭州',
+      };
+      final index = await _ask<int?>(
+        need,
+        null,
+        (reply) => AiTaskOptions(
+          AiBusinessSelection(
+            '你想查哪个校区的空教室？',
+            campuses.values.toList(),
+            submit: false,
+          ),
+          reply,
+        ),
+      );
+      if (index == null)
+        return const BridgeTaskReply(
+          kind: BridgeTaskReplyKind.cancel,
+          reads: [],
+        );
+      area = campuses.keys.elementAt(index);
+    }
+    return TaskPlanning(
+      active,
+      tools,
+      owner.campus,
+      owner.resources!,
+      () => current,
+      owner.service,
+    ).runPlanner(
+      need,
+      () => _access(need),
+      (build) => _ask(need, false, build),
+      area,
+    );
+  }
 
   Future<BridgeTaskReply> _host(BridgeTaskNeed need) async {
     Future<bool> valid() async {

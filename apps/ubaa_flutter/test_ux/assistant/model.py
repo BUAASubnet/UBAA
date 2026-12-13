@@ -252,7 +252,7 @@ def completion(body, msg):
 TASK_TOOLS = {'query_calendar', 'query_loans', 'search_venues', 'propose_school_action', 'propose_agenda_change',
               'query_records', 'propose_booking', 'propose_course', 'propose_ihome', 'propose_course_file',
               'propose_print', 'propose_drive', 'propose_schedule', 'propose_study_selection', 'suggest_study_plan',
-              'query_app', 'propose_app', 'remember', 'recall_memory', 'forget_memory'}
+              'query_agenda', 'query_classrooms', 'query_app', 'propose_app', 'remember', 'recall_memory', 'forget_memory'}
 DEFAULT_TOTAL_REQUESTS = 48
 
 

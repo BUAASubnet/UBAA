@@ -77,6 +77,11 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read,
   });
 
+  /// 普通对话排期按本机开关使用学习标签，不读正文。
+  /// # Errors
+  /// 原账号或本轮校园绑定已失效。
+  Future<void> bindStudyLabels({required BridgeAiMemories memories});
+
   /// 仅绑定本轮资源，不探测路线，不提前查询用户资料。
   /// # Errors
   /// 客户端无效、账号已撤销或缓存和日程不属于同一账号。

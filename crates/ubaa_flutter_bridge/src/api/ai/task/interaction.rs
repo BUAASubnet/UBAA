@@ -24,6 +24,58 @@ pub(super) fn queries(request: &Request) -> &[ReadRequest] {
     }
 }
 
+impl BridgeTaskNeed {
+    fn local(&mut self, command: &ubaa_ai::task::local::Command) -> BridgeTaskNeedKind {
+        use BridgeTaskNeedKind as Kind;
+        use ubaa_ai::task::local::{Command, Planner};
+        match command {
+            Command::Memory(op, note) => {
+                use super::types::{BridgeTaskMemory, BridgeTaskMemoryOp};
+                use ubaa_ai::task::local::MemoryOp;
+                self.memory = Some(BridgeTaskMemory {
+                    operation: match op {
+                        MemoryOp::Recall => BridgeTaskMemoryOp::Recall,
+                        MemoryOp::Forget => BridgeTaskMemoryOp::Forget,
+                        MemoryOp::Save => BridgeTaskMemoryOp::Save,
+                    },
+                    kind: note.kind.map(Into::into),
+                    topic: note.topic.clone(),
+                    text: note.text.clone(),
+                    study: note.study.clone().map(Into::into),
+                });
+                Kind::Memory
+            }
+            Command::Guide(plan) => {
+                self.guide = Some(plan.into());
+                Kind::Guide
+            }
+            Command::Plan(plan) => match plan {
+                Planner::Rooms { campus, .. } => {
+                    use crate::api::ai::campus::BridgeAiCampus;
+                    use ubaa_ai::classrooms::Campus;
+                    self.campus = campus.map(|c| match c {
+                        Campus::Shahe => BridgeAiCampus::Shahe,
+                        Campus::Xueyuanlu => BridgeAiCampus::Xueyuanlu,
+                        Campus::Hangzhou => BridgeAiCampus::Hangzhou,
+                    });
+                    Kind::Classrooms
+                }
+                Planner::Overview(_) => Kind::Overview,
+                Planner::Study { .. } => Kind::Study,
+                Planner::Selection(_) | Planner::Edit(_) => Kind::Schedule,
+            },
+            Command::Business(plan) => {
+                self.business = Some(plan.as_ref().into());
+                Kind::Business
+            }
+            Command::Records(records) => {
+                self.records = Some(records.iter().map(Into::into).collect());
+                Kind::Records
+            }
+        }
+    }
+}
+
 impl Run {
     pub(super) fn need(
         &self,
@@ -32,6 +84,7 @@ impl Run {
     ) -> Result<BridgeTaskNeed, TaskError> {
         use BridgeTaskNeedKind as Kind;
         let mut result = BridgeTaskNeed {
+            campus: None,
             sharing_summary: self.session.sharing_summary(),
             memory: None,
             guide: None,
@@ -52,39 +105,7 @@ impl Run {
             choices: vec![],
         };
         result.kind = match request {
-            Request::Local(ubaa_ai::task::local::Command::Memory(op, note)) => {
-                use super::types::{BridgeTaskMemory, BridgeTaskMemoryOp};
-                use ubaa_ai::task::local::MemoryOp;
-                result.memory = Some(BridgeTaskMemory {
-                    operation: match op {
-                        MemoryOp::Recall => BridgeTaskMemoryOp::Recall,
-                        MemoryOp::Forget => BridgeTaskMemoryOp::Forget,
-                        MemoryOp::Save => BridgeTaskMemoryOp::Save,
-                    },
-                    kind: note.kind.map(Into::into),
-                    topic: note.topic.clone(),
-                    text: note.text.clone(),
-                    study: note.study.clone().map(Into::into),
-                });
-                Kind::Memory
-            }
-            Request::Local(ubaa_ai::task::local::Command::Guide(plan)) => {
-                result.guide = Some(plan.into());
-                Kind::Guide
-            }
-            Request::Local(ubaa_ai::task::local::Command::Plan(plan)) => match plan {
-                ubaa_ai::task::local::Planner::Study { .. } => Kind::Study,
-                ubaa_ai::task::local::Planner::Selection(_)
-                | ubaa_ai::task::local::Planner::Edit(_) => Kind::Schedule,
-            },
-            Request::Local(ubaa_ai::task::local::Command::Business(plan)) => {
-                result.business = Some(plan.as_ref().into());
-                Kind::Business
-            }
-            Request::Local(ubaa_ai::task::local::Command::Records(records)) => {
-                result.records = Some(records.iter().map(Into::into).collect());
-                Kind::Records
-            }
+            Request::Local(command) => result.local(command),
             Request::Permission(category) => {
                 result.category = Some((*category).into());
                 Kind::Permission

@@ -121,11 +121,7 @@ impl TaskSession {
     // 本机展示授权不能自动扩大成模型分析授权。
     #[must_use]
     pub fn sharing_summary(&self) -> bool {
-        self.host.model.observing()
-            && matches!(
-                &self.suspended,
-                Some(Request::Local(super::local::Command::Records(_)))
-            )
+        self.host.model.observing() && self.suspended.as_ref().is_some_and(Request::local_summary)
     }
 
     /// 修改成功后旧卡片只供查看。宿主同步丢弃这些卡片对应的执行对象。
@@ -258,8 +254,7 @@ impl TaskSession {
         {
             return self.error(error.into());
         }
-        let share = self.host.model.observing()
-            && matches!(&request, Request::Local(super::local::Command::Records(_)));
+        let share = self.host.model.observing() && request.local_summary();
         for category in request.categories() {
             if share {
                 if self.shared.contains(&category) {
@@ -353,7 +348,12 @@ impl TaskSession {
             Ok(s) => s,
             Err(e) => return self.error(e),
         };
-        if matches!(result, super::local::Observation::Recalled(_)) {
+        if matches!(
+            result,
+            super::local::Observation::Recalled(_)
+                | super::local::Observation::Overview(_)
+                | super::local::Observation::Rooms(_)
+        ) {
             self.taint();
         }
         self.local_results.push(status);

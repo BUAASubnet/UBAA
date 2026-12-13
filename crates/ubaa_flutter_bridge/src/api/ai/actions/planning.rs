@@ -22,6 +22,44 @@ pub(in crate::api::ai) struct PlanTurn<'a> {
 }
 
 impl PlanTurn<'_> {
+    async fn read(&self, plan: Planner) -> Result<(Observation, BridgeTaskPlan), BridgeAiError> {
+        let pending = self
+            .turn
+            .campus
+            .lock()
+            .map_err(|_| AiError::Cancelled)?
+            .take()
+            .ok_or(AiError::Unavailable)?;
+        let (observation, card) = match plan {
+            Planner::Overview(query) => {
+                let campus = pending.into_tool(self.turn, |_| true);
+                let result = campus.overview(query).await?;
+                (
+                    Observation::Overview(result.result.model.clone()),
+                    result.into(),
+                )
+            }
+            Planner::Rooms { request, .. } => {
+                let result = pending
+                    .rooms
+                    .search(request)
+                    .await
+                    .map_err(|_| AiError::Unavailable)?;
+                (Observation::Rooms(result.clone()), result.into())
+            }
+            Planner::Study { .. } | Planner::Selection(_) | Planner::Edit(_) => {
+                return Err(AiError::InvalidResponse.into());
+            }
+        };
+        Ok((
+            observation,
+            BridgeTaskPlan {
+                card: Some(card),
+                receipt: None,
+            },
+        ))
+    }
+
     pub(in crate::api::ai) async fn execute(
         &self,
         plan: Planner,
@@ -31,6 +69,9 @@ impl PlanTurn<'_> {
         + 'static,
         review: impl Fn(BridgeAiCard) -> DartFnFuture<bool> + Send + Sync + 'static,
     ) -> Result<(Observation, BridgeTaskPlan), BridgeAiError> {
+        if matches!(plan, Planner::Overview(_) | Planner::Rooms { .. }) {
+            return self.read(plan).await;
+        }
         let binding = AgendaBinding {
             alias: &self.current.account,
             service: &self.current.service,
@@ -50,20 +91,30 @@ impl PlanTurn<'_> {
         };
         let mut study = None;
         let report = match plan {
+            Planner::Overview(_) | Planner::Rooms { .. } => {
+                return Err(AiError::InvalidResponse.into());
+            }
             Planner::Edit(edit) => session.chat.apply_edit(self.number, *edit).await,
             plan @ (Planner::Study { .. } | Planner::Selection(_)) => {
                 let (plan, numbers) = match plan {
                     Planner::Study { request, add } => {
-                        let pending = self
+                        let mut pending = self
                             .turn
                             .campus
                             .lock()
                             .map_err(|_| AiError::Cancelled)?
                             .take()
                             .ok_or(AiError::Unavailable)?;
+                        let labels = pending
+                            .labels
+                            .take()
+                            .filter(|_| self.current.access.catalog.memory);
                         let campus = pending.into_tool(self.turn, |_| true);
-                        let tool =
+                        let mut tool =
                             StudyTool::new(campus, Some(session.chat.session().clone()), |_| false);
+                        if let Some((store, account)) = labels {
+                            tool = tool.with_labels(store, account);
+                        }
                         let plan = tool.plan(request).await?;
                         let ready = plan.result().state == StudyState::Ready;
                         if !add || !ready {
@@ -83,7 +134,9 @@ impl PlanTurn<'_> {
                         (plan, vec![])
                     }
                     Planner::Selection(numbers) => (prior.ok_or_else(not_pending)?.1, numbers),
-                    Planner::Edit(_) => return Err(AiError::InvalidResponse.into()),
+                    Planner::Edit(_) | Planner::Overview(_) | Planner::Rooms { .. } => {
+                        return Err(AiError::InvalidResponse.into());
+                    }
                 };
                 let (numbers, selected) = select(&plan, numbers)?;
                 result.card = Some(BridgeAiCard::study(&selected, None));

@@ -13,6 +13,7 @@ import '../../read/verification.dart';
 import '../../write.dart';
 import '../actions.dart';
 import '../business.dart';
+import '../campus.dart';
 import '../cards.dart';
 import '../guide.dart';
 import '../memory.dart';
@@ -178,6 +179,7 @@ class BridgeTaskCard {
 }
 
 enum BridgeTaskCategory {
+  classrooms,
   calendar,
   agenda,
   loans,
@@ -449,6 +451,7 @@ class BridgeTaskMemory {
 enum BridgeTaskMemoryOp { save, forget, recall }
 
 class BridgeTaskNeed {
+  final BridgeAiCampus? campus;
   final BridgeTaskMemory? memory;
   final BridgeGuidePlan? guide;
   final bool sharingSummary;
@@ -464,6 +467,7 @@ class BridgeTaskNeed {
   final List<String> choices;
 
   const BridgeTaskNeed({
+    this.campus,
     this.memory,
     this.guide,
     required this.sharingSummary,
@@ -481,6 +485,7 @@ class BridgeTaskNeed {
 
   @override
   int get hashCode =>
+      campus.hashCode ^
       memory.hashCode ^
       guide.hashCode ^
       sharingSummary.hashCode ^
@@ -500,6 +505,7 @@ class BridgeTaskNeed {
       identical(this, other) ||
       other is BridgeTaskNeed &&
           runtimeType == other.runtimeType &&
+          campus == other.campus &&
           memory == other.memory &&
           guide == other.guide &&
           sharingSummary == other.sharingSummary &&
@@ -516,6 +522,8 @@ class BridgeTaskNeed {
 }
 
 enum BridgeTaskNeedKind {
+  overview,
+  classrooms,
   memory,
   guide,
   study,

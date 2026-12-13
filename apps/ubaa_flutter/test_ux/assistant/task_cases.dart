@@ -35,6 +35,7 @@ final class TaskCase {
     'boya-ui' || 'boya-decline-ui' => '图论方向有没有博雅课？先列出来。',
     'branch-present-ui' || 'branch-empty-ui' =>
       '查查博雅可选课里有没有音乐与建筑。有的话只给我看看明天课表，没找到就帮忙报图论与城市交通，报成了再查查手头借的书。',
+    'periods-ui' => '明后几天有没交的作业吗？有的话找间下周三下午能连续自习两小时的空教室。',
     'memory-ui' => '记一下，我习惯每天早上九点到十一点复习。',
     'guide-ui' => '把应用换成深色模式，然后帮我看一下现在的外观。',
     'evaluation-ui' => '把图论和拓扑学的评教一起交了，其他课程先不动。',
@@ -73,6 +74,10 @@ final class TaskCase {
         AiDataCategory.agenda,
         AiDataCategory.venues,
         AiDataCategory.assignments,
+      ],
+      if (name == 'periods-ui') ...[
+        AiDataCategory.assignments,
+        AiDataCategory.classrooms,
       ],
       if (branching) AiDataCategory.boya,
       if (name != 'c5') AiDataCategory.calendar,
@@ -149,6 +154,39 @@ final class TaskCase {
               },
             ];
       File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
+      return;
+    }
+    if (name == 'periods-ui') {
+      final end = DateTime.parse(tomorrow)
+          .add(const Duration(days: 5))
+          .toIso8601String()
+          .split('T')
+          .first;
+      File('$folder/steps.json').writeAsStringSync(
+        jsonEncode([
+          {
+            'calls': [
+              call('query_agenda', {
+                'task': {'kind': 'assignments'},
+                'from': tomorrow,
+                'to': end,
+                'observe': true,
+              }),
+            ],
+          },
+          {
+            'local_only': ['Lab & Review', '向量练习', '矩阵练习'],
+            'calls': [
+              call('query_classrooms', {
+                'day': {'next_week': 3},
+                'start_minute': 840,
+                'end_minute': 1095,
+                'min_minutes': 120,
+              }),
+            ],
+          },
+        ]),
+      );
       return;
     }
     if (name == 'guide-ui' || name == 'memory-ui') {
@@ -404,6 +442,13 @@ final class TaskCase {
                 ['suggest_study_plan'],
               ],
       );
+      return;
+    }
+    if (name == 'periods-ui') {
+      expect(rows.map((r) => r['tools']), [
+        ['query_agenda'],
+        ['query_classrooms'],
+      ]);
       return;
     }
     if (name == 'guide-ui' || name == 'memory-ui') {

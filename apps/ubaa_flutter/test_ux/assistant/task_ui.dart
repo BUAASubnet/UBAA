@@ -21,6 +21,7 @@ final class TaskChat {
   Future<void> run() => switch (scenario.name) {
     'boya-ui' || 'boya-decline-ui' => boyaInChat(),
     'branch-present-ui' || 'branch-empty-ui' => branch(),
+    'periods-ui' => periods(),
     'guide-ui' => appGuide(),
     'memory-ui' => memory(),
     'evaluation-ui' => evaluations(),
@@ -78,6 +79,29 @@ final class TaskChat {
       unorderedEquals(['高阶导数', '其他']),
     );
     scenario.checkRelay(null);
+  }
+
+  Future<void> periods() async {
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.wait(find.textContaining('不发送作业正文'));
+        expect(find.text('始终允许'), findsNothing);
+        await d.tap(find.text('仅本次'));
+        await d.wait(find.text('你想查哪个校区的空教室？'));
+        expect(d.school.seen, containsAll(['SPOC', '希冀']));
+        expect(d.school.seen, isNot(contains('教室')));
+        expect(find.text('未完成作业'), findsWidgets);
+        await d.tap(find.widgetWithText(ListTile, '学院路'));
+      },
+    );
+    scenario.checkRelay(null);
+    expect(d.school.seen, contains('教室'));
+    expect(find.textContaining('Fixture Room'), findsWidgets);
+    expect(find.textContaining('120 分钟'), findsWidgets);
+    expect(find.textContaining('课间是否开放未知'), findsWidgets);
+    expect(await d.agenda(), isEmpty);
   }
 
   Future<void> appGuide() async {

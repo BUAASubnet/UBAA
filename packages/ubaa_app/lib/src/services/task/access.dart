@@ -120,7 +120,6 @@ extension _TaskProfileAccess on AssistantTasks {
         tools.onBusiness != null;
     final agenda =
         tools != null &&
-        !tools.readOnly &&
         resources?.agendaService != null &&
         tools.agenda != null;
     final automatic = school && latest.automaticRenewal;

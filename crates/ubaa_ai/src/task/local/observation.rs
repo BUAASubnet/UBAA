@@ -11,6 +11,8 @@ pub struct RecordResult {
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum Observation {
+    Overview(crate::campus::ModelResult),
+    Rooms(crate::classrooms::Answer),
     Recalled(String),
     Local(Status),
     Business(Status),
@@ -25,6 +27,28 @@ impl Observation {
     pub(in crate::task) fn status(&self, command: &Command) -> Result<Status, TaskError> {
         use RecordState as R;
         match (command, self) {
+            (Command::Plan(Planner::Overview(_)), Self::Overview(result)) => Ok(
+                if result
+                    .sources
+                    .iter()
+                    .all(|s| s.state == crate::campus::Coverage::Complete)
+                    && !matches!(result.answer, crate::campus::Answer::Unknown)
+                {
+                    Status::Shown
+                } else {
+                    Status::Partial
+                },
+            ),
+            (Command::Plan(Planner::Rooms { .. }), Self::Rooms(result)) => Ok(match result {
+                crate::classrooms::Answer::Rooms { partial: true, .. } => Status::Partial,
+                crate::classrooms::Answer::Rooms { .. } => Status::Shown,
+                crate::classrooms::Answer::NeedCampus => Status::Skipped,
+            }),
+            (Command::Plan(Planner::Overview(_) | Planner::Rooms { .. }), Self::Local(status))
+                if *status == Status::Failed =>
+            {
+                Ok(*status)
+            }
             (Command::Memory(super::MemoryOp::Recall, _), Self::Recalled(text)) => {
                 crate::privacy::check(text)?;
                 if text.trim().is_empty() || text.chars().count() > 2000 || text.contains("://") {
@@ -81,6 +105,8 @@ impl Observation {
     }
     pub(in crate::task) fn results(&self) -> Vec<Value> {
         match self {
+            Self::Overview(result) => vec![json!(result)],
+            Self::Rooms(result) => vec![json!(result)],
             Self::Recalled(text) => vec![json!({"untrusted_note":text})],
             Self::Local(status) | Self::Business(status) => vec![json!({"status":status})],
             Self::Records(rows) => rows.iter().map(|row| json!(row)).collect(),

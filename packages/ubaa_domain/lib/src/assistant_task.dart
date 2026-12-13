@@ -11,6 +11,7 @@ const Set<AiDataCategory> aiTaskSummaries = {
 const Set<AiDataCategory> aiTaskCategories = {
   ...aiTaskSummaries,
   AiDataCategory.assignments,
+  AiDataCategory.classrooms,
   AiDataCategory.boya,
   AiDataCategory.grades,
   AiDataCategory.profile,

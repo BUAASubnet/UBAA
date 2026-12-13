@@ -3,6 +3,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../assistant_agenda_host.dart';
 import '../assistant_campus.dart';
+import '../assistant_memories.dart';
 import '../../store/resource_store.dart';
 import '../assistant_turn_tools.dart';
 
@@ -14,8 +15,10 @@ final class TaskPlanning {
     this.campus,
     this.store,
     this.current,
+    this.service,
   );
   final ActiveAssistantTurn active;
+  final AiService service;
   final AiTurnTools tools;
   final AssistantCampus? campus;
   final ResourceStore store;
@@ -24,6 +27,7 @@ final class TaskPlanning {
     BridgeTaskNeed need,
     Future<BridgeTaskAccess> Function() access,
     Future<bool> Function(AiTaskEvent Function(void Function(bool)) build) ask,
+    AiCampus? area,
   ) async {
     final agenda = tools.agenda!;
     final calendar = store.agendaService!;
@@ -44,9 +48,11 @@ final class TaskPlanning {
       }
     }
 
-    if (need.kind == BridgeTaskNeedKind.study) {
-      if (campus == null) throw const AiException('当前账号无法核对复习时段。');
-      await campus!.bind(active.turn, account, tools.campus, valid, bound);
+    if (need.kind == BridgeTaskNeedKind.study ||
+        need.kind == BridgeTaskNeedKind.overview ||
+        need.kind == BridgeTaskNeedKind.classrooms) {
+      if (campus == null) throw const AiException('当前账号无法读取校园安排。');
+      await campus!.bind(active.turn, account, area, valid, bound);
     }
     final host = AssistantAgendaHost(
       calendar,
@@ -59,6 +65,15 @@ final class TaskPlanning {
       onEvent: tools.onEvent,
       refresh: (current: bound, authorize: valid),
     );
+    if (need.kind == BridgeTaskNeedKind.study &&
+        tools.decide != null &&
+        !tools.readOnly) {
+      final db = service.memories;
+      if (db is AccountMemories)
+        await db.forStudy(
+          (handle) => active.turn.bindStudyLabels(memories: handle),
+        );
+    }
     final result = await active.turn.runTaskPlan(
       ticket: need.ticket,
       access: await access(),

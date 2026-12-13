@@ -26,8 +26,8 @@ macro_rules! project {
 }
 project!(Status => BridgeTaskLocalStatus: Shown, Applied, Declined, Cancelled, Skipped, Handoff, Partial, Failed, Unknown);
 project!(BridgeTaskLocalStatus => Status: Shown, Applied, Declined, Cancelled, Skipped, Handoff, Partial, Failed, Unknown);
-project!(Category => BridgeTaskCategory: Calendar, Agenda, Loans, Venues, Assignments, Boya, Grades, Profile, CardBalance, UnreadMail, Network, Ihome, Exercise, Notices, Finance, Health, Files);
-project!(BridgeTaskCategory => Category: Calendar, Agenda, Loans, Venues, Assignments, Boya, Grades, Profile, CardBalance, UnreadMail, Network, Ihome, Exercise, Notices, Finance, Health, Files);
+project!(Category => BridgeTaskCategory: Classrooms, Calendar, Agenda, Loans, Venues, Assignments, Boya, Grades, Profile, CardBalance, UnreadMail, Network, Ihome, Exercise, Notices, Finance, Health, Files);
+project!(BridgeTaskCategory => Category: Classrooms, Calendar, Agenda, Loans, Venues, Assignments, Boya, Grades, Profile, CardBalance, UnreadMail, Network, Ihome, Exercise, Notices, Finance, Health, Files);
 project!(Phase => BridgeTaskPhase: Running, User, Authentication, Host, Executing, Checking, Finished);
 project!(Coverage => BridgeTaskCoverage: Complete, Partial, Stale, Failed, Unsupported);
 project!(BridgeTaskCoverage => Coverage: Complete, Partial, Stale, Failed, Unsupported);

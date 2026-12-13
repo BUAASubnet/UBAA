@@ -23,18 +23,28 @@ String? _target(ChatTaskView task, AiTaskConfirmation action) {
 }
 
 extension _InlineChoices on ChatTaskPanel {
+  String _permissionText(AiTaskPermission step, AiModelProfile profile) {
+    final service = '${profile.name}（${Uri.parse(profile.baseUrl).host}）';
+    if (step.summaryOnly) {
+      if (step.category == AiDataCategory.assignments) {
+        return '本轮可向 $service 发送作业条数、读取状态及分析所需的截止时间和标题，不发送作业正文。';
+      }
+      if (step.category == AiDataCategory.classrooms) {
+        return '将本次空教室、校区和可用时段发送给 $service，仅供本轮继续判断。';
+      }
+      return '将本页显示条数和读取状态发送给 $service，仅供本轮继续判断。不发送清单内容。';
+    }
+    return aiTaskSummaries.contains(step.category)
+        ? '将本次所需资料发送给 $service。'
+        : '资料仅在本机展示，不会把清单内容交给模型。';
+  }
+
   Widget _permission(AiChatTurn turn, AiTaskPermission step) {
     final profile = turn.profile;
     void choose(AiTaskPermissionChoice value) =>
         onAnswer(step, () => step.respond(value));
     return _inlineCard('允许使用${step.category.label}？', [
-      Text(
-        step.summaryOnly
-            ? '将本页显示条数和读取状态发送给 ${profile.name}（${Uri.parse(profile.baseUrl).host}），仅供本轮继续判断。不发送清单内容。'
-            : aiTaskSummaries.contains(step.category)
-            ? '将本次所需资料发送给 ${profile.name}（${Uri.parse(profile.baseUrl).host}）。'
-            : '资料仅在本机展示，不会把清单内容交给模型。',
-      ),
+      Text(_permissionText(step, profile)),
       if (!step.summaryOnly) const Text('始终允许会记住这项选择，可在模型服务中撤销。'),
       Wrap(
         spacing: 8,

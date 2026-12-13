@@ -477,6 +477,7 @@
         "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
         "Future<void> bindGuide ({required FutureOr<BridgeRecordState> Function(BridgeGuidePlan) run})",
         "Future<void> bindRecord ({required bool selected, required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read})",
+        "Future<void> bindStudyLabels ({required BridgeAiMemories memories})",
         "Future<void> bindTaskCalendar ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input})",
         "Future<void> readTaskCalendar ({required BridgeTaskTicket ticket, required BridgeTaskAccess access})",
         "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
@@ -1324,8 +1325,9 @@
         "final String? topic"
       ],
       "class BridgeTaskNeed": [
-        "const new ({this.memory, this.guide, required this.sharingSummary, this.business, this.records, required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.automatic, required this.reads, this.action, required this.choices})",
+        "const new ({this.campus, this.memory, this.guide, required this.sharingSummary, this.business, this.records, required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.automatic, required this.reads, this.action, required this.choices})",
         "final BridgeAiBusinessDecision? business",
+        "final BridgeAiCampus? campus",
         "final BridgeGuidePlan? guide",
         "final BridgeTaskAction? action",
         "final BridgeTaskCategory? category",
@@ -1467,6 +1469,7 @@
         "event"
       ],
       "enum BridgeTaskCategory": [
+        "classrooms",
         "calendar",
         "agenda",
         "loans",
@@ -1538,6 +1541,8 @@
         "recall"
       ],
       "enum BridgeTaskNeedKind": [
+        "overview",
+        "classrooms",
         "memory",
         "guide",
         "study",
@@ -4411,5 +4416,5 @@
       ]
     }
   },
-  "version": 135
+  "version": 136
 }

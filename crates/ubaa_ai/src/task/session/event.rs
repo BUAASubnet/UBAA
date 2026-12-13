@@ -8,6 +8,7 @@ use crate::task::{
 /// 只表示本轮实际接入的资料类别。忙闲同时依赖校历、个人事项和已有预约。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
+    Classrooms,
     Calendar,
     Agenda,
     Loans,
@@ -136,6 +137,24 @@ fn categories(query: &ReadQuery) -> &'static [Category] {
 }
 
 impl Request {
+    pub(super) fn local_summary(&self) -> bool {
+        use crate::{
+            campus::{CampusQuery, CampusTask},
+            task::local::{Command, Planner},
+        };
+        matches!(
+            self,
+            Self::Local(
+                Command::Records(_)
+                    | Command::Plan(
+                        Planner::Overview(CampusQuery {
+                            task: CampusTask::Assignments,
+                            ..
+                        }) | Planner::Rooms { .. }
+                    )
+            )
+        )
+    }
     pub(super) fn categories(&self) -> Vec<Category> {
         let (reads, action): (&[_], _) = match self {
             Self::Local(crate::task::local::Command::Plan(plan)) => return plan.categories(),

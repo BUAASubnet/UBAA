@@ -139,6 +139,12 @@ extension _LocalTask on AssistantTask {
         current: valid,
         sources: BusinessSources(
           resources: owner.resources,
+          seatPreference:
+              need.business!.plan.operation == BridgeAiBusiness.seatReserve &&
+                  tools.decide != null &&
+                  owner.service.memories is AccountMemories
+              ? (owner.service.memories as AccountMemories).seatPreference
+              : null,
           previous: _records,
         ),
         onPhase: report,

@@ -10,6 +10,7 @@ import '../../store/resource_store.dart';
 import '../assistant_business.dart';
 import '../assistant_campus.dart';
 import '../assistant_failure.dart';
+import '../assistant_memories.dart';
 import '../assistant_probe.dart';
 import '../assistant_profiles.dart';
 import '../assistant_records.dart';

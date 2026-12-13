@@ -94,6 +94,8 @@ final class AccountMemories implements AiMemoryService, AiMemoryEvents {
   Future<void> clear() => _write((handle) => handle.clear());
 
   // 仅取本机已授权的结构化标签，读取时 Rust 再核对记忆开关。
+  Future<T> forStudy<T>(Future<T> Function(BridgeAiMemories) action) =>
+      _withMemories(action);
   Future<AiSeatPreference?> seatPreference() => _withMemories((handle) async {
     final item = await handle.seatPreference();
     return item?.toDomain();
