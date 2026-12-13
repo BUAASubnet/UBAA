@@ -177,7 +177,12 @@ void _firstQuestionTests() {
       expect(profile.dialect, preset.dialect);
       expect(profile.probe?.nonStreaming, isTrue);
       expect(offline.probes, 1);
-      expect(profile.permissions!.categories, aiTaskCategories);
+      expect(profile.permissions!.categories, const {
+        AiDataCategory.calendar,
+        AiDataCategory.loans,
+        AiDataCategory.venues,
+        AiDataCategory.agenda,
+      });
       expect(
         profile.automatic || profile.campusAccess || profile.fullAccess,
         isFalse,

@@ -150,7 +150,7 @@ void _modelSettingsTests() {
 }
 
 void _temporaryChatTests() {
-  testWidgets('已配置账号从正式首页进入助手，临时模式可打开校园查询但没有记忆入口', (tester) async {
+  testWidgets('从正式首页打开临时聊天，工具能力说明记忆隔离，账号失效后随会话关闭', (tester) async {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
@@ -187,21 +187,22 @@ void _temporaryChatTests() {
       await tap(find.byTooltip('更多操作'));
       await pumpRecoveryUntil(
         tester,
-        () => find.text('校园查询').evaluate().isNotEmpty,
+        () => find.text('工具能力').evaluate().isNotEmpty,
       );
       expect(find.text('本轮参考记忆'), findsNothing);
-      await tap(find.text('校园查询'));
-      await pumpRecoveryUntil(
-        tester,
-        () => find.text('允许本轮查询').evaluate().isNotEmpty,
-      );
-      expect(find.textContaining('示例服务（example.invalid）'), findsOneWidget);
+      expect(find.text('校园查询'), findsNothing);
+      expect(find.text('单笔办理'), findsNothing);
+      await tap(find.text('工具能力'));
+      final isolation = find.textContaining('临时对话不使用个人记忆');
+      await pumpRecoveryUntil(tester, () => isolation.evaluate().isNotEmpty);
+      expect(find.textContaining('改日程、选课和预约需要核对并确认'), findsOneWidget);
       client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
       await pumpRecoveryUntil(
         tester,
         () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
       );
-      expect(find.text('允许本轮查询'), findsNothing);
+      expect(isolation, findsNothing);
+      expect(find.text('退出临时对话'), findsNothing);
     });
   });
 }

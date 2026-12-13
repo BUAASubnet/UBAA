@@ -96,6 +96,11 @@ class _Saver implements BhpanFileSaver, BhpanDownloadDestination {
 
 Future<void> _tap(WidgetTester tester, Finder target) async {
   await pumpRecoveryUntil(tester, () => target.evaluate().isNotEmpty);
+  await tester.ensureVisible(target);
+  await pumpRecoveryUntil(
+    tester,
+    () => target.hitTestable().evaluate().isNotEmpty,
+  );
   await tester.tap(target);
 }
 
@@ -104,6 +109,7 @@ Future<void> _mount(
   FakeBridgeSessionClient client, {
   required BhpanFileSaver saver,
   required _Picker picker,
+  required String group,
 }) async {
   final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
   await materials.probe();
@@ -135,6 +141,7 @@ Future<void> _mount(
   );
   await _tap(tester, find.byTooltip('更多操作'));
   await _tap(tester, find.text('文件办理'));
+  await _tap(tester, find.text(group));
 }
 
 FeatureResult _task({required bool detail}) => FeatureResult.success(
@@ -194,7 +201,13 @@ void main() {
         client.remoteDynamicData[const SpocDetailKey('assignment')] = _task(
           detail: true,
         );
-        await _mount(tester, client, saver: saver, picker: _Picker());
+        await _mount(
+          tester,
+          client,
+          saver: saver,
+          picker: _Picker(),
+          group: '作业',
+        );
         await _tap(tester, find.text(label));
         await _tap(tester, find.textContaining(file));
         await _tap(tester, find.text('下载'));
@@ -226,7 +239,13 @@ void main() {
         ),
       );
       final picker = _Picker();
-      await _mount(tester, client, saver: _Saver(), picker: picker);
+      await _mount(
+        tester,
+        client,
+        saver: _Saver(),
+        picker: picker,
+        group: '作业',
+      );
       await _tap(tester, find.text('提交 SPOC 文件作业'));
       await _tap(tester, find.text('合成作业'));
       await _tap(tester, find.text('确认提交'));
@@ -257,7 +276,13 @@ void main() {
         final pending = Completer<ActionResult>();
         client.onWrite = (_) => pending.future;
         final picker = _Picker();
-        await _mount(tester, client, saver: _Saver(), picker: picker);
+        await _mount(
+          tester,
+          client,
+          saver: _Saver(),
+          picker: picker,
+          group: '作业',
+        );
         final controls = tester.widget<AssistantControls>(
           find.byType(AssistantControls, skipOffstage: false),
         );
@@ -338,7 +363,13 @@ void main() {
         final saver = _Saver();
         final client = FakeBridgeSessionClient(spocFiles: download)
           ..savedSession = true;
-        await _mount(tester, client, saver: saver, picker: _Picker());
+        await _mount(
+          tester,
+          client,
+          saver: saver,
+          picker: _Picker(),
+          group: '课程与课堂',
+        );
         await _tap(tester, find.text('下载课件'));
         await _tap(tester, find.text('课堂直录播演示'));
         await _tap(tester, find.text('课件.pdf'));
