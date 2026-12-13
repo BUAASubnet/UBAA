@@ -101,6 +101,8 @@ class AssistantCampus {
       switch (source) {
         case BridgeAiSource.personal:
           break;
+        case BridgeAiSource.cgyy:
+          await _refreshOrders(store, current);
         case BridgeAiSource.spoc:
         case BridgeAiSource.judge:
           await store.refreshCoreSlot(
@@ -150,6 +152,45 @@ class AssistantCampus {
     }
     return weeks;
   }
+
+  static bool includesCgyy(ResourceStore? store) => featureAudience(
+    FeatureId.cgyy,
+  ).matches(store?.accountScopeSnapshot ?? AccountScope.initial);
+
+  // Core 按订单首页声明的页数核对同一路线的缓存。这里只补读列表，不把订单传回助手。
+  static Future<void> _refreshOrders(
+    ResourceStore store,
+    bool Function() current,
+  ) async {
+    var pages = 1;
+    ConnectionMode? route;
+    for (var page = 0; page < pages; page++) {
+      if (!current() || !includesCgyy(store)) return;
+      final key = CgyyOrdersKey(page: page);
+      await store.refreshDynamicSlot<FeatureResult>(key, forceRefresh: true);
+      if (!current()) return;
+      final value = store.dynamicSlot<FeatureResult>(key).value;
+      final data = value.data;
+      final paging = data?.pagination;
+      if (value.issue != null ||
+          data == null ||
+          data.error != null ||
+          data.evidence?.complete == false ||
+          data.resolvedRoute == null ||
+          paging == null ||
+          paging.page != page + 1) {
+        return;
+      }
+      if (page == 0) {
+        route = data.resolvedRoute;
+        pages = paging.effectiveTotalPages;
+        if (pages > 1000) return; // 与 Core 日程查询的页数上限一致。
+      } else if (data.resolvedRoute != route ||
+          paging.effectiveTotalPages != pages) {
+        return;
+      }
+    }
+  }
 }
 
 String _source(BridgeAiSource value) => switch (value) {
@@ -158,6 +199,7 @@ String _source(BridgeAiSource value) => switch (value) {
   BridgeAiSource.spoc => 'SPOC',
   BridgeAiSource.judge => '希冀',
   BridgeAiSource.personal => '个人日程',
+  BridgeAiSource.cgyy => '北京研讨室预约',
 };
 String _coverage(BridgeAiCoverage value) => switch (value) {
   BridgeAiCoverage.complete => '完整',

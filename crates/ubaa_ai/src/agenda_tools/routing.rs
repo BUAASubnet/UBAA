@@ -1,5 +1,8 @@
 //! 普通 Agent 只提议接力。完整模型轮次到达后、任何工具派发之前检查互斥性。
-use super::{Proposal, input::RULES};
+use super::{
+    Proposal,
+    input::{RECEIPTS, RULES},
+};
 use crate::{AiError, Assistant, History, SchoolAction};
 use rig_agent::AgentBuilder;
 use rig_agent::agent::{
@@ -17,6 +20,7 @@ use std::sync::{Arc, OnceLock};
 #[serde(tag = "task", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Task {
     Agenda {
+        #[schemars(schema_with = "super::input::schema::proposal")]
         proposal: Box<Proposal>,
     },
     /// 依据课表与考试规划复习，含建议、草案和实际排期。
@@ -135,7 +139,7 @@ impl Actions {
             return Err(AiError::Cancelled);
         }
         if self.agenda() {
-            preamble.push_str("用户明确要创建、改期、取消本机事项，或在补充上一项时，单独调用 propose_task 的 agenda。若有刚才已核实的事项，用户指代它改期或取消时直接提议 agenda，不能因省略标题、日期或原定时间而改为 clarify。不要要求用户改写句式或打开菜单。不要直接声称操作成功。");
+            preamble.push_str("用户明确要创建、改期、取消本机事项或标记待办完成、恢复未完成，或在补充上一项时，单独调用 propose_task 的 agenda。若有刚才已核实的事项，用户指代它改期或取消时直接提议 agenda，不能因省略标题、日期或原定时间而改为 clarify。不要要求用户改写句式或打开菜单。不要直接声称操作成功。");
         }
         if self.campus {
             preamble.push_str("查询校园信息或需要依据课表、考试规划复习时，先用 propose_task 的 campus 请求本轮许可，不用 agenda 代替规划。");
@@ -211,7 +215,7 @@ impl Tool for Actions {
     type Error = ToolExecutionError;
     fn description(&self) -> String {
         format!(
-            "仅首轮单独提议一项任务，禁止与其他工具同时调用，不要输出执行结果。以下字段规则只适用于 agenda：{RULES} {}",
+            "仅首轮单独提议一项任务，禁止与其他工具同时调用，不要输出执行结果。以下字段规则只适用于 agenda：{RULES}{RECEIPTS} {}",
             self.context
         )
     }

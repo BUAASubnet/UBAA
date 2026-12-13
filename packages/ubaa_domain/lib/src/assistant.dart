@@ -341,7 +341,10 @@ final class AiAgendaTurn {
     this.selection,
     this.review,
     this.reviewSeries,
+    this.reviewTask,
   });
+  final Future<bool> Function(AgendaContent task, bool completed, bool school)?
+  reviewTask;
   final Future<bool> Function(
     ({
       String summary,

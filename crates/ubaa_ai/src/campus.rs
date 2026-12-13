@@ -8,7 +8,7 @@ use intervals::{Span, midnight};
 use chrono::NaiveDate;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use ubaa_core::facade::{AgendaQuery, AgendaQueryResult, Week};
+use ubaa_core::facade::{AccountScope, AgendaQuery, AgendaQueryResult, Week};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -112,6 +112,7 @@ pub enum Source {
     Spoc,
     Judge,
     Personal,
+    Cgyy,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -134,6 +135,8 @@ pub struct SourceStatus {
 pub struct CampusResult {
     pub model: ModelResult,
     pub ui: Vec<UiItem>,
+    /// 交集可能恰好覆盖整段预约。精确时段与参与项编号只供本机冲突卡使用。
+    pub conflicts: Vec<Conflict>,
 }
 
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -162,7 +165,7 @@ pub enum Answer {
         items: Vec<Item>,
     },
     Conflicts {
-        conflicts: Vec<Conflict>,
+        count: usize,
     },
     Study {
         slots: Vec<Interval>,
@@ -221,6 +224,7 @@ pub struct Conflict {
 /// 宿主按来源给出的缓存有效期，单位为秒。个人日程直接读取本机，不使用有效期。
 #[derive(Clone, Copy, Debug)]
 pub struct CampusTtl {
+    /// 周课表和北京研讨室预约共用的占用数据有效期。
     pub schedule: i64,
     pub exam: i64,
     pub spoc: i64,
@@ -258,6 +262,7 @@ pub fn query(
     agenda: &AgendaQueryResult,
     weeks: &[Week],
     ttl_seconds: impl Into<CampusTtl>,
+    account: AccountScope,
 ) -> Result<CampusResult, QueryError> {
     request.validate()?;
     if request.from != scope.from || request.to != scope.to {
@@ -268,10 +273,17 @@ pub fn query(
         return Err(QueryError::InvalidTtl);
     }
     let bounds = Span::new(midnight(scope.from)?, midnight(scope.to)?);
-    let mut sources = coverage::sources(request.task, scope, agenda, weeks, ttl_seconds);
+    let mut sources = coverage::sources(
+        request.task.sources(account),
+        scope,
+        agenda,
+        weeks,
+        ttl_seconds,
+    );
     let rows = entries::collect(&agenda.entries, request.task, bounds, &mut sources)?;
     let complete = sources.iter().all(|s| s.state == Coverage::Complete);
     let mut ui = Vec::new();
+    let mut conflicts = Vec::new();
     let answer = match request.task {
         CampusTask::Study {
             start_minute,
@@ -294,12 +306,13 @@ pub fn query(
             }
         }
         CampusTask::Conflicts => {
-            let (conflicts, labels) = intervals::conflicts(&rows);
-            ui = labels;
+            (conflicts, ui) = intervals::conflicts(&rows);
             if conflicts.is_empty() && !complete {
                 Answer::Unknown
             } else {
-                Answer::Conflicts { conflicts }
+                Answer::Conflicts {
+                    count: conflicts.len(),
+                }
             }
         }
         CampusTask::Schedule
@@ -320,6 +333,7 @@ pub fn query(
     };
     Ok(CampusResult {
         model: ModelResult { sources, answer },
+        conflicts,
         ui,
     })
 }

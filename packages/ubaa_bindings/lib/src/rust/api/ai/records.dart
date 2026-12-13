@@ -13,6 +13,7 @@ class BridgeRecordQuery {
   final int? page;
   final BridgeRecordSpan? filter;
   final BridgeRecordSpan? term;
+  final BridgeRecordSpan? allTerms;
   final BridgeRecordSpan? evidence;
   final BridgeRecordSpan? extra;
   final BridgeRecordSpan? day;
@@ -25,6 +26,7 @@ class BridgeRecordQuery {
     this.page,
     this.filter,
     this.term,
+    this.allTerms,
     this.evidence,
     this.extra,
     this.day,
@@ -39,6 +41,7 @@ class BridgeRecordQuery {
       page.hashCode ^
       filter.hashCode ^
       term.hashCode ^
+      allTerms.hashCode ^
       evidence.hashCode ^
       extra.hashCode ^
       day.hashCode ^
@@ -55,6 +58,7 @@ class BridgeRecordQuery {
           page == other.page &&
           filter == other.filter &&
           term == other.term &&
+          allTerms == other.allTerms &&
           evidence == other.evidence &&
           extra == other.extra &&
           day == other.day &&

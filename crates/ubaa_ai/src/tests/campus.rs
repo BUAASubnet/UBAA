@@ -3,8 +3,8 @@ mod fixture;
 use crate::campus::{Answer, CampusQuery, CampusResult, CampusTask, Coverage, Source, When, query};
 use fixture::{Fixture, at, course, local, period, school};
 use ubaa_core::facade::{
-    AgendaEntryItem, AgendaKind, AgendaSourceState, AgendaTiming, CacheCompleteness,
-    JudgeSubmissionStatus, SchoolAgendaStatus, SpocSubmissionStatus,
+    AccountScope, AgendaEntryItem, AgendaKind, AgendaSourceState, AgendaTiming, CacheCompleteness,
+    JudgeSubmissionStatus, ReadonlyFeature, SchoolAgendaStatus, SpocSubmissionStatus,
 };
 
 fn study() -> CampusTask {
@@ -28,7 +28,17 @@ fn rejects_unapproved_dates_and_invalid_study_windows_and_exposes_schemas() {
     let _ = schemars::schema_for!(CampusQuery);
     let _ = schemars::schema_for!(CampusResult);
     request.from = "2026-12-11".parse().unwrap();
-    assert!(query(&request, &f.scope, &f.data, &f.weeks, 300).is_err());
+    assert!(
+        query(
+            &request,
+            &f.scope,
+            &f.data,
+            &f.weeks,
+            300,
+            AccountScope::default()
+        )
+        .is_err()
+    );
     request.to = request.from;
     assert!(request.validate().is_err());
     request.to = "2027-01-12".parse().unwrap();
@@ -159,9 +169,8 @@ fn overlaps_split_at_every_change_and_survive_incomplete_sources() {
     let result = f.run(CampusTask::Conflicts);
     assert_eq!(result.model.sources[0].state, Coverage::Partial);
     assert_eq!(result.ui.len(), 3);
-    let Answer::Conflicts { conflicts } = result.model.answer else {
-        panic!()
-    };
+    assert_eq!(result.model.answer, Answer::Conflicts { count: 3 });
+    let conflicts = result.conflicts;
     assert_eq!(conflicts.len(), 3);
     for (part, (start, end, count)) in conflicts.iter().zip([
         ("12T08:00:00", "12T09:00:00", 2),
@@ -212,7 +221,9 @@ fn study_subtracts_union_clips_to_now_and_ignores_tasks_hidden_and_completed() {
             o.last_verified_at = o.last_attempt_at;
         }
     }
-    f.data.sources.truncate(2);
+    f.data
+        .sources
+        .retain(|s| !matches!(s.feature, ReadonlyFeature::Spoc | ReadonlyFeature::Judge));
     let result = f.run(study());
     assert!(result.ui.is_empty());
     let Answer::Study { slots } = result.model.answer else {
@@ -245,9 +256,9 @@ fn overnight_windows_and_cross_midnight_conflicts_are_continuous() {
         local("12T19:00:00", "13T01:00:00"),
         course("12T23:30:00", "13T02:00:00"),
     ]);
-    let Answer::Conflicts { conflicts } = f.run(CampusTask::Conflicts).model.answer else {
-        panic!()
-    };
+    let result = f.run(CampusTask::Conflicts);
+    assert_eq!(result.model.answer, Answer::Conflicts { count: 1 });
+    let conflicts = result.conflicts;
     assert_eq!(conflicts.len(), 1);
     assert_eq!(
         conflicts[0].interval.start,
@@ -408,7 +419,15 @@ fn asking_for_school_labels_does_not_expose_personal_text_or_an_unrelated_item()
         input["include_titles"] = true.into();
         input["include_locations"] = true.into();
         let request = serde_json::from_value(input).unwrap();
-        let result = query(&request, &f.scope, &f.data, &f.weeks, 300).unwrap();
+        let result = query(
+            &request,
+            &f.scope,
+            &f.data,
+            &f.weeks,
+            300,
+            AccountScope::default(),
+        )
+        .unwrap();
         let wire = serde_json::to_string(&result.model).unwrap();
         for private in ["私人安排", "私人地点", "内部", "备注", "教师", "座位"] {
             assert!(!wire.contains(private));

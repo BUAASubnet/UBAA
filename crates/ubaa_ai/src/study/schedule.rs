@@ -26,9 +26,8 @@ pub(super) async fn suggest(
     let mut query = request.query()?;
     let (snapshot, free) = campus.query(&query).await?;
     query.task = CampusTask::Conflicts;
-    let conflicts = if let Answer::Conflicts { conflicts } = snapshot.project(&query)?.model.answer
-    {
-        Some(conflicts.len())
+    let conflicts = if let Answer::Conflicts { count } = snapshot.project(&query)?.model.answer {
+        Some(count)
     } else {
         None
     };

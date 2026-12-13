@@ -12,7 +12,7 @@ use ubaa_ai::{
     AiError,
     agenda_tools::{
         Actions, AgendaBinding, AgendaChat, AgendaDestination, AgendaHost, Change, ChatInput,
-        Permission, Status, Task, ToolError, WriteFailure,
+        Completion, Course, Permission, Status, Task, TaskOrigin, ToolError, WriteFailure,
     },
 };
 use ubaa_core::facade::{AgendaEditScope, AgendaItem, AgendaTime};
@@ -44,9 +44,37 @@ pub struct BridgeAiStudySelection {
 pub enum BridgeAiAgendaAction {
     Get,
     Find,
+    ResolveCourse,
+    ResolveAssignment,
     Confirm,
     ReviewConflicts,
     Apply,
+}
+pub struct BridgeAiAgendaCourse {
+    pub name: String,
+    pub teacher: Option<String>,
+    pub code: Option<String>,
+}
+impl From<&Course> for BridgeAiAgendaCourse {
+    fn from(c: &Course) -> Self {
+        Self {
+            name: c.name.clone(),
+            teacher: c.teacher.clone(),
+            code: c.code.clone(),
+        }
+    }
+}
+pub enum BridgeAiTaskOrigin {
+    Local,
+    Assignment,
+    Spoc,
+    Judge,
+}
+pub struct BridgeAiTaskMark {
+    pub origin: BridgeAiTaskOrigin,
+    pub completed: bool,
+    /// 本地待办的原始发生时间。学校作业键仅由当轮宿主持有。
+    pub at: Option<BridgeAgendaTime>,
 }
 pub struct BridgeAiAgendaRequest {
     pub action: BridgeAiAgendaAction,
@@ -57,6 +85,8 @@ pub struct BridgeAiAgendaRequest {
     pub before: Option<BridgeAgendaContent>,
     pub after: Option<BridgeAgendaContent>,
     pub series: Option<BridgeAiAgendaSeries>,
+    pub course: Option<BridgeAiAgendaCourse>,
+    pub mark: Option<BridgeAiTaskMark>,
 }
 /// 本机核实后的系列。原始发生时间、规则、例外及冲突预览只交给日程宿主。
 pub struct BridgeAiAgendaSeries {
@@ -73,6 +103,9 @@ pub struct BridgeAiAgendaReply {
     pub ids: Vec<String>,
     pub confirmed: bool,
     pub applied_id: Option<String>,
+    pub course_key: Option<String>,
+    pub assignment_found: Option<bool>,
+    pub overlay_verified: Option<bool>,
     pub unknown: bool,
 }
 pub enum BridgeAiAgendaStatus {
@@ -149,9 +182,56 @@ impl BridgeAiAgendaRequest {
             before: None,
             after: None,
             series: None,
+            course: None,
+            mark: None,
         }
     }
+    fn completion(action: BridgeAiAgendaAction, mark: &Completion) -> Self {
+        let mut req = Self::new(action);
+        req.mark = Some(match mark {
+            Completion::Local {
+                target,
+                at,
+                content,
+                done,
+            } => {
+                req.id = Some(target.item().id.to_string());
+                req.before = Some(content.clone().into());
+                BridgeAiTaskMark {
+                    origin: BridgeAiTaskOrigin::Local,
+                    completed: *done,
+                    at: at.map(Into::into),
+                }
+            }
+            Completion::Assignment {
+                origin,
+                title,
+                date,
+                course,
+                done,
+            } => {
+                req.title = Some(title.clone());
+                req.date = date.map(|day| day.to_string());
+                req.course = course.as_ref().map(Into::into);
+                let origin = match origin {
+                    TaskOrigin::Local => BridgeAiTaskOrigin::Local,
+                    TaskOrigin::Assignment => BridgeAiTaskOrigin::Assignment,
+                    TaskOrigin::Spoc => BridgeAiTaskOrigin::Spoc,
+                    TaskOrigin::Judge => BridgeAiTaskOrigin::Judge,
+                };
+                BridgeAiTaskMark {
+                    origin,
+                    completed: *done,
+                    at: None,
+                }
+            }
+        });
+        req
+    }
     fn change(action: BridgeAiAgendaAction, change: &Change) -> Self {
+        if let Change::Completion(mark) = change {
+            return Self::completion(action, mark);
+        }
         let mut req = Self::new(action);
         if let Change::Edit(target, _) | Change::Delete(target) = change {
             req.id = Some(target.item().id.to_string());
@@ -188,6 +268,21 @@ impl BridgeAiAgendaRequest {
 }
 
 impl Host {
+    fn find(&self, mut req: BridgeAiAgendaRequest, title: &str) -> BoxFuture<'_, Vec<Uuid>> {
+        req.title = Some(title.into());
+        Box::pin(async move {
+            let Some(reply) = self.request(req).await else {
+                return vec![];
+            };
+            reply
+                .ids
+                .into_iter()
+                .map(|s| s.parse())
+                .collect::<Result<_, _>>()
+                .unwrap_or_default()
+        })
+    }
+
     fn call(&self) -> Option<Arc<Call>> {
         self.0
             .lock()
@@ -264,17 +359,49 @@ impl AgendaHost for Host {
     fn find_local(&self, date: NaiveDate, title: &str) -> BoxFuture<'_, Vec<Uuid>> {
         let mut req = BridgeAiAgendaRequest::new(BridgeAiAgendaAction::Find);
         req.date = Some(date.to_string());
-        req.title = Some(title.into());
+        self.find(req, title)
+    }
+    fn find_course_task(&self, course: &Course, title: &str) -> BoxFuture<'_, Vec<Uuid>> {
+        let mut req = BridgeAiAgendaRequest::new(BridgeAiAgendaAction::Find);
+        req.course = Some(course.into());
+        self.find(req, title)
+    }
+    fn course<'a>(&'a self, course: &'a Course) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let Some(reply) = self.request(req).await else {
-                return vec![];
-            };
-            reply
-                .ids
-                .into_iter()
-                .map(|s| s.parse())
-                .collect::<Result<_, _>>()
-                .unwrap_or_default()
+            let mut request = BridgeAiAgendaRequest::new(BridgeAiAgendaAction::ResolveCourse);
+            request.course = Some(course.into());
+            self.request(request).await?.course_key
+        })
+    }
+    fn find_assignment<'a>(&'a self, task: &'a Completion) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            self.request(BridgeAiAgendaRequest::completion(
+                BridgeAiAgendaAction::ResolveAssignment,
+                task,
+            ))
+            .await
+            .is_some_and(|r| r.assignment_found == Some(true))
+        })
+    }
+    fn apply_overlay<'a>(
+        &'a self,
+        task: &'a Completion,
+    ) -> BoxFuture<'a, Result<(), WriteFailure>> {
+        Box::pin(async move {
+            let reply = self
+                .request(BridgeAiAgendaRequest::completion(
+                    BridgeAiAgendaAction::Apply,
+                    task,
+                ))
+                .await
+                .ok_or(WriteFailure::Unknown)?;
+            if reply.unknown {
+                Err(WriteFailure::Unknown)
+            } else if reply.overlay_verified == Some(true) {
+                Ok(())
+            } else {
+                Err(WriteFailure::Failed)
+            }
         })
     }
     fn confirm<'a>(&'a self, change: &'a Change) -> BoxFuture<'a, bool> {
@@ -716,7 +843,7 @@ fn study_question(gate: &Actions) -> &'static str {
     let state = gate.study_result().map(|r| r.state);
     match state {
         Some(StudyState::NoFit) => "这段时间没有合适的空档，未写入。要换一个时段或改到下周吗？",
-        Some(StudyState::Incomplete) => "课表、考试或个人日程不完整，暂时不能核实空档，未写入。",
+        Some(StudyState::Incomplete) => "当前校区的日程信息不完整，暂时不能核实空档，未写入。",
         Some(StudyState::Insufficient) => {
             "当前空档无法满足全部次数或指定科目，未写入。要调整时长或科目范围吗？"
         }

@@ -148,6 +148,8 @@ def choose(messages, names):
         item = agenda(prompt, users[-2] if len(users) > 1 else '',
                       rules + (proposal or {}).get('description', ''))
         if item:
+            if item.get('missing') == 'selection':
+                item['selection'] = None
             if 'operation' in fields:
                 return 'submit', item
             return 'propose_task', dict(task='agenda', proposal=item)

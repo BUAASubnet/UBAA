@@ -82,7 +82,7 @@ class BridgeAiCardRow {
 
 enum BridgeAiCoverage { complete, partial, missing, stale }
 
-enum BridgeAiSource { schedule, exam, spoc, judge, personal }
+enum BridgeAiSource { schedule, exam, spoc, judge, personal, cgyy }
 
 class BridgeAiStatus {
   final BridgeAiSource source;

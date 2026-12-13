@@ -1,5 +1,5 @@
 //! 只从同一会话实际写入并完整回读的一批收据中选择目标。这里不按聊天历史查找事项。
-use super::{Action, Clarify, Kind, Missing, Proposal, Source, ToolError};
+use super::{Clarify, Kind, Missing, Proposal, Source, ToolError};
 use crate::business::review::{Parameter, personal_evidence, same_phrase, span};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -218,13 +218,14 @@ impl Proposal {
         text: &str,
         pending: Option<&Self>,
         count: usize,
+        asking: bool,
     ) -> Result<(), ToolError> {
         if self.source == Source::PreviousNotice || verified.source == Source::PreviousNotice {
             return Err(Clarify);
         }
         let choosing = pending.is_some_and(|p| p.missing == Some(Missing::Selection));
         let reading = self.reading.as_deref().ok_or(Clarify)?;
-        if Some(reading) != verified.reading.as_deref() {
+        if !reading.agrees(verified.reading.as_deref().ok_or(Clarify)?) {
             return Err(Clarify);
         }
         for p in [&*self, &*verified] {
@@ -247,12 +248,17 @@ impl Proposal {
                     return Err(Clarify);
                 }
             }
-            if !reading.matches(text, action, true, |param, raw| {
-                param == Parameter::Position
-                    && position.is_some()
-                    && action.is_none_or(|verb| !raw.contains(verb))
-                    && ordinal(raw).is_none()
-            }) {
+            if !p
+                .reading
+                .as_deref()
+                .ok_or(Clarify)?
+                .matches(text, action, true, |param, raw| {
+                    param == Parameter::Position
+                        && position.is_some()
+                        && action.is_none_or(|verb| !raw.contains(verb))
+                        && ordinal(raw).is_none()
+                })
+            {
                 return Err(Clarify);
             }
         }
@@ -271,16 +277,24 @@ impl Proposal {
         ) {
             return Err(Clarify);
         }
+        // 原话可以覆盖整个指令，但仅在追问范围且另一侧独立摘出了动作时接受。
+        let full = text.trim_matches(|c: char| !c.is_alphanumeric());
+        let mut has_excerpt = false;
         for p in [&*self, &*verified] {
             let verb = p.directive.as_deref().ok_or(Clarify)?.trim();
+            let whole = verb.trim_matches(|c: char| !c.is_alphanumeric()) == full;
+            has_excerpt |= !whole;
             if ordinal(verb).is_some()
-                || text.trim_matches(|c: char| !c.is_alphanumeric()) == verb
+                || (!asking && whole)
                 || p.selection
                     .as_ref()
                     .is_some_and(|s| !text.replacen(s.evidence.trim(), "", 1).contains(verb))
             {
                 return Err(Clarify);
             }
+        }
+        if !has_excerpt {
+            return Err(Clarify);
         }
         if let Some(prior) = pending
             && self.source == Source::Continuation
@@ -306,7 +320,7 @@ impl Proposal {
     ) -> Result<(), ToolError> {
         if !self.recent
             || !verified.recent
-            || !matches!(self.operation, Action::Move | Action::Cancel)
+            || !self.operation.receipt_action()
             || self.operation != verified.operation
         {
             if self.selection.is_some() || verified.selection.is_some() {
@@ -322,8 +336,8 @@ impl Proposal {
         let second = verified.choice(text, count)?;
         let mut ask = false;
         let batch = if count == 1 {
-            // 仅一项时也不能把明确的倒数序号当作无条件的最近指代。
-            if text.contains("倒数")
+            // 仅一项时也须核实本人给出的正向或倒数序号。
+            if (ordinal(text).is_some() || text.contains("倒数"))
                 && (first != Choice::Position(0) || second != Choice::Position(0))
             {
                 return Err(Clarify);
@@ -340,7 +354,7 @@ impl Proposal {
         } else {
             true
         };
-        self.bind_receipt_source(verified, text, pending, count)?;
+        self.bind_receipt_source(verified, text, pending, count, ask)?;
         for p in [self, verified] {
             p.receipt_kind(text, pending)?;
             p.normalize_activity(text, items);

@@ -4,6 +4,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/agenda/models.dart';
 import '../store/resource_store.dart';
+import 'assistant_agenda_tasks.dart';
 import 'assistant_schedule.dart';
 
 /// 每个复习时段单独交付一次，普通指令只交付一项。回调绑定最初的日程服务，不能在等待期间改用新账号。
@@ -29,6 +30,38 @@ final class AssistantAgendaHost {
   final Future<bool> Function() valid;
   final void Function() changed;
   final _delivered = <String>{};
+  String? _undatedCourse;
+  late final _tasks = AssistantAgendaTasks(
+    store,
+    () async => await refresh?.authorize() ?? false,
+    valid,
+  );
+
+  AgendaCourseScope _course(BridgeAiAgendaCourse c) =>
+      (name: c.name, teacher: c.teacher, code: c.code);
+
+  Future<BridgeAiAgendaReply> _assignment(BridgeAiAgendaRequest request) async {
+    final mark = request.mark;
+    final title = request.title;
+    if (mark == null ||
+        mark.origin == BridgeAiTaskOrigin.local ||
+        title == null ||
+        title.isEmpty) {
+      return _reply();
+    }
+    final source = switch (mark.origin) {
+      BridgeAiTaskOrigin.spoc => FeatureId.spoc,
+      BridgeAiTaskOrigin.judge => FeatureId.judge,
+      BridgeAiTaskOrigin.local || BridgeAiTaskOrigin.assignment => null,
+    };
+    final found = await _tasks.assignment((
+      source: source,
+      title: title,
+      date: request.date,
+      course: request.course == null ? null : _course(request.course!),
+    ));
+    return _reply(assignmentFound: found && await valid());
+  }
 
   Future<BridgeAiAgendaReply> call(BridgeAiAgendaRequest request) async {
     final api = service;
@@ -44,8 +77,26 @@ final class AssistantAgendaHost {
             return _reply();
           }
           return _reply(item: _local(item));
+        case BridgeAiAgendaAction.resolveCourse:
+          final key = await _tasks.course(_course(request.course!));
+          return BridgeAiAgendaReply(
+            ids: const [],
+            confirmed: false,
+            unknown: false,
+            courseKey: await valid() ? key : null,
+          );
+        case BridgeAiAgendaAction.resolveAssignment:
+          return await _assignment(request);
         case BridgeAiAgendaAction.find:
-          final ids = await _find(api, request.date!, request.title!);
+          final scope = request.course;
+          final key = scope == null ? null : _tasks.resolvedKey(_course(scope));
+          if (scope == null
+              ? request.date == null
+              : key == null || request.date != null) {
+            return _reply();
+          }
+          _undatedCourse = key;
+          final ids = await _find(api, request.date, request.title!, key);
           return _reply(ids: await valid() ? ids : []);
         case BridgeAiAgendaAction.confirm:
         case BridgeAiAgendaAction.reviewConflicts:
@@ -72,6 +123,23 @@ final class AssistantAgendaHost {
     }
   }
 
+  Future<bool> _reviewMark(
+    BridgeAiTaskMark mark,
+    AgendaContent? before,
+    bool full,
+  ) async {
+    final school = mark.origin != BridgeAiTaskOrigin.local;
+    final item = school ? _tasks.preview : before;
+    if (item == null ||
+        item.kind != AgendaKind.task ||
+        school && !_tasks.currentAssignment()) {
+      return false;
+    }
+    if (full) return true;
+    onEvent?.call(AiActivity.agenda, AiPhase.confirmation);
+    return await turn.reviewTask?.call(item, mark.completed, school) ?? false;
+  }
+
   // 冲突详情只在本机展示。查询使用日程页相同的已展开个人事项和学校缓存。
   Future<bool> _review(AgendaService api, BridgeAiAgendaRequest request) async {
     final before = request.before == null
@@ -81,6 +149,9 @@ final class AssistantAgendaHost {
         ? null
         : fromAgendaContent(request.after!);
     final full = request.action == BridgeAiAgendaAction.reviewConflicts;
+    if (request.mark case final mark?) {
+      return _reviewMark(mark, before, full);
+    }
     final series = request.series;
     final conflicts = <AgendaEntry>[];
     var incomplete = false;
@@ -142,7 +213,7 @@ final class AssistantAgendaHost {
       incomplete =
           incomplete ||
           result.schoolCacheFailure != null ||
-          missingCalendar(result).isNotEmpty;
+          missingCalendar(result, store).isNotEmpty;
       for (final row in result.entries) {
         if (row.hidden ||
             row.completed ||
@@ -197,13 +268,46 @@ final class AssistantAgendaHost {
     }
     String applied;
     try {
-      if (id == null) {
+      if (request.mark case final mark?) {
+        if (series != null || content != null) return _reply();
+        if (mark.origin != BridgeAiTaskOrigin.local) {
+          if (id != null || !_tasks.currentAssignment()) return _reply();
+          final checked = await _tasks.overlay(api, mark.completed, now);
+          changed();
+          return _reply(overlayVerified: checked, unknown: !checked);
+        }
+        if (id == null || request.before?.kind != BridgeAgendaKind.task) {
+          return _reply();
+        }
+        await api.complete(
+          id,
+          mark.at == null ? null : fromAgendaTime(mark.at!),
+          mark.completed,
+          now,
+          beforeWrite: () async {
+            if (!await valid()) return false;
+            final key = _undatedCourse;
+            if (key == null) return true;
+            final ids = await _find(api, null, request.before!.title, key);
+            return await valid() &&
+                _tasks.currentCourse(key) &&
+                ids.singleOrNull == id;
+          },
+        );
+        applied = id;
+      } else if (id == null) {
         final draft = AgendaDraft(
           content: fromAgendaContent(content!),
           rrule: series?.rule,
           exdates: series?.exdates.map(fromAgendaTime).toList() ?? [],
         );
-        applied = (await api.create(draft, now, beforeWrite: valid)).id;
+        final course = draft.content.courseKey;
+        applied = (await api.create(
+          draft,
+          now,
+          beforeWrite: () async =>
+              await valid() && (course == null || _tasks.currentCourse(course)),
+        )).id;
       } else {
         if (content == null) {
           await api.delete(id, scope, at, now, beforeWrite: valid);
@@ -234,9 +338,12 @@ final class AssistantAgendaHost {
 
   Future<List<String>> _find(
     AgendaService api,
-    String date,
+    String? day,
     String title,
+    String? courseKey,
   ) async {
+    // Core 对任意日期区间都返回无截止事项，区间本身不作为待办日期。
+    final date = day ?? agendaDate(campusDate(clock.now()));
     final result = await api.queryLocal(
       AgendaQuery(
         route: ConnectionMode.direct,
@@ -255,7 +362,13 @@ final class AssistantAgendaHost {
     return [
       for (final row in result.entries)
         if (row.local case final item?)
-          if (item.content.title == title) item.itemId,
+          if (item.content.title == title &&
+              (courseKey == null
+                  ? item.recurrenceId != 'undated'
+                  : item.recurrenceId == 'undated' &&
+                        item.content.kind == AgendaKind.task &&
+                        item.content.courseKey == courseKey))
+            item.itemId,
     ];
   }
 
@@ -291,11 +404,15 @@ final class AssistantAgendaHost {
     bool confirmed = false,
     String? applied,
     bool unknown = false,
+    bool? assignmentFound,
+    bool? overlayVerified,
   }) => BridgeAiAgendaReply(
     item: item,
     ids: ids,
     confirmed: confirmed,
     appliedId: applied,
     unknown: unknown,
+    assignmentFound: assignmentFound,
+    overlayVerified: overlayVerified,
   );
 }

@@ -18,11 +18,11 @@ bool scheduleExpired(AgendaObservation observation) {
     ).staleTime,
     AgendaCacheKind.scheduleWeeks ||
     AgendaCacheKind.scheduleWeek => CoreSlotId.scheduleWeek.staleTime,
+    AgendaCacheKind.cgyyOrders => CoreSlotId.cgyyOrders.staleTime,
     AgendaCacheKind.bykcChosen ||
     AgendaCacheKind.spocSelection ||
     AgendaCacheKind.spocTerm ||
     AgendaCacheKind.judgeSummaries ||
-    AgendaCacheKind.cgyyOrders ||
     AgendaCacheKind.signinToday ||
     AgendaCacheKind.ygdkOverviewSelection ||
     AgendaCacheKind.ygdkOverviewPeriod ||
@@ -30,25 +30,46 @@ bool scheduleExpired(AgendaObservation observation) {
     AgendaCacheKind.unknown => null,
   };
   if (ttl == null) return false;
+  final age =
+      clock.now().millisecondsSinceEpoch ~/ 1000 - observation.lastVerifiedAt;
   return !observation.lastAttemptSucceeded ||
       observation.completeness != AgendaCompleteness.complete ||
-      clock.now().millisecondsSinceEpoch ~/ 1000 - observation.lastVerifiedAt >
-          ttl.inSeconds;
+      observation.lastAttemptAt != observation.lastVerifiedAt ||
+      age < 0 ||
+      age > ttl.inSeconds;
 }
 
-List<BridgeAiSource> missingCalendar(AgendaQueryResult result) => [
-  for (final feature in [AgendaFeature.schedule, AgendaFeature.exam])
+bool _unknownRoomTime(AgendaEntry entry) {
+  if (entry.school?.navigation.feature != AgendaFeature.cgyy ||
+      entry.hidden ||
+      entry.completed ||
+      !entry.school!.homeTodo) {
+    return false;
+  }
+  final start = agendaStart(entry), end = agendaEnd(entry);
+  return start == null || end == null || !start.isBefore(end);
+}
+
+List<BridgeAiSource> missingCalendar(
+  AgendaQueryResult result,
+  ResourceStore? store,
+) => [
+  for (final (feature, source) in [
+    (AgendaFeature.schedule, BridgeAiSource.schedule),
+    (AgendaFeature.exam, BridgeAiSource.exam),
+    if (AssistantCampus.includesCgyy(store))
+      (AgendaFeature.cgyy, BridgeAiSource.cgyy),
+  ])
     if (!result.sources.any(
-      (s) =>
-          s.feature == feature &&
-          s.missingScopes.isEmpty &&
-          s.unprojectableCount == 0 &&
-          s.observations.isNotEmpty &&
-          !s.observations.any(scheduleExpired),
-    ))
-      feature == AgendaFeature.schedule
-          ? BridgeAiSource.schedule
-          : BridgeAiSource.exam,
+          (s) =>
+              s.feature == feature &&
+              s.missingScopes.isEmpty &&
+              s.unprojectableCount == 0 &&
+              s.observations.isNotEmpty &&
+              !s.observations.any(scheduleExpired),
+        ) ||
+        (feature == AgendaFeature.cgyy && result.entries.any(_unknownRoomTime)))
+      source,
 ];
 
 /// 只使用本账号课表的实际路线。无路线时先查个人日程，没有本轮校园许可不补读。
@@ -65,7 +86,7 @@ Future<AgendaQueryResult> assistantSchedule(
       scope.route ??
       store?.scheduleWeeks.value.data?.resolvedRoute ??
       store?.scheduleTerms.value.data?.resolvedRoute;
-  Future<AgendaQueryResult> query() {
+  Future<AgendaQueryResult> query() async {
     final selected = resolved();
     final request = AgendaQuery(
       route: selected ?? ConnectionMode.direct,
@@ -78,13 +99,25 @@ Future<AgendaQueryResult> assistantSchedule(
       ygdkWeekDone: false,
       ygdkTermDone: false,
     );
-    return selected == null
-        ? service.queryLocal(request)
-        : service.query(request);
+    final data = selected == null
+        ? await service.queryLocal(request)
+        : await service.query(request);
+    // 与 Rust 空档查询共用 Core 的有效预约标记。取消、驳回和结束的订单仍会出现在日历中。
+    final includeOrders = AssistantCampus.includesCgyy(store);
+    return AgendaQueryResult(
+      sources: data.sources,
+      schoolCacheFailure: data.schoolCacheFailure,
+      entries: [
+        for (final row in data.entries)
+          if (row.school?.navigation.feature != AgendaFeature.cgyy ||
+              (includeOrders && row.school!.homeTodo))
+            row,
+      ],
+    );
   }
 
   final result = await query();
-  final missing = missingCalendar(result);
+  final missing = missingCalendar(result, store);
   if (store == null ||
       refresh == null ||
       missing.isEmpty ||

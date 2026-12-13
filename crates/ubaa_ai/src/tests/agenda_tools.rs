@@ -52,14 +52,68 @@ struct Mock {
     prompts: Mutex<Vec<String>>,
     writes: Mutex<Vec<Uuid>>,
     unknown: AtomicBool,
+    campus: AtomicBool,
+    overlays: Mutex<Vec<bool>>,
+    drop_mark: AtomicBool,
     closed: AtomicBool,
 }
 impl AgendaHost for Mock {
+    fn course<'a>(&'a self, c: &'a crate::agenda_tools::Course) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            (c.name == "数学" && c.teacher.as_deref() == Some("张老师"))
+                .then(|| "private-course-key".into())
+        })
+    }
+    fn find_assignment<'a>(
+        &'a self,
+        task: &'a crate::agenda_tools::Completion,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            self.campus.load(Ordering::SeqCst)
+                && matches!(task,crate::agenda_tools::Completion::Assignment{origin:crate::agenda_tools::TaskOrigin::Spoc,title,..} if title=="实验一")
+        })
+    }
+    fn apply_overlay<'a>(
+        &'a self,
+        task: &'a crate::agenda_tools::Completion,
+    ) -> BoxFuture<'a, Result<(), WriteFailure>> {
+        Box::pin(async move {
+            let crate::agenda_tools::Completion::Assignment { done, .. } = task else {
+                panic!()
+            };
+            self.overlays.lock().unwrap().push(*done);
+            if self.unknown.load(Ordering::SeqCst) {
+                Err(WriteFailure::Unknown)
+            } else {
+                Ok(())
+            }
+        })
+    }
     fn is_current(&self) -> bool {
         !self.closed.load(Ordering::SeqCst)
     }
     fn get(&self, id: Uuid) -> BoxFuture<'_, Option<AgendaItem>> {
         Box::pin(async move { self.items.lock().unwrap().get(&id).cloned() })
+    }
+    fn find_course_task(
+        &self,
+        course: &crate::agenda_tools::Course,
+        title: &str,
+    ) -> BoxFuture<'_, Vec<Uuid>> {
+        let ids = self
+            .items
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|item| {
+                item.content.title == title
+                    && item.content.course_name.as_ref() == Some(&course.name)
+                    && item.content.course_key.as_deref() == Some("private-course-key")
+                    && item.content.anchor().is_none()
+            })
+            .map(|item| item.id)
+            .collect();
+        Box::pin(async move { ids })
     }
     fn find_local(&self, date: chrono::NaiveDate, title: &str) -> BoxFuture<'_, Vec<Uuid>> {
         let ids = self
@@ -82,6 +136,10 @@ impl AgendaHost for Mock {
         Box::pin(async move {
             let title = match change {
                 Change::Create(content) | Change::Edit(_, content) => &content.title,
+                Change::Completion(mark) => match mark.as_ref() {
+                    crate::agenda_tools::Completion::Local { content, .. } => &content.title,
+                    crate::agenda_tools::Completion::Assignment { title, .. } => title,
+                },
                 Change::Delete(target) => &target.item().content.title,
                 Change::Series(_) => panic!("不应办理系列"),
             };
@@ -107,6 +165,22 @@ impl AgendaHost for Mock {
                         id
                     }
                     Change::Series(_) => panic!("不应办理系列"),
+                    Change::Completion(mark) => {
+                        let crate::agenda_tools::Completion::Local {
+                            target, at, done, ..
+                        } = mark.as_ref()
+                        else {
+                            panic!()
+                        };
+                        let id = target.item().id;
+                        if !self.drop_mark.load(Ordering::SeqCst) {
+                            items.get_mut(&id).unwrap().completions.insert(
+                                at.map_or_else(|| "undated".to_owned(), AgendaTime::recurrence_id),
+                                done.then(now),
+                            );
+                        }
+                        id
+                    }
                     Change::Delete(target) => {
                         let id = target.item().id;
                         items.remove(&id).unwrap();

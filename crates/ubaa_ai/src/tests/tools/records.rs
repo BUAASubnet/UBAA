@@ -201,6 +201,7 @@ fn automatic_requests_do_not_accept_free_text_or_business_identifiers() {
         "command",
         "filter",
         "term",
+        "all_terms",
         "course_id",
         "account",
         "path",
@@ -435,4 +436,52 @@ async fn 同问先排日程也不能从回执追加其他范围() {
         .await;
     assert_eq!(result, Err(crate::AiError::Cancelled));
     assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn 累计绩点只授权本人原话中的全部学期且仅回传状态() {
+    let root = Root::new();
+    let prompt = "📚从入学到现在我的绩点如何？";
+    let (mut ai, client) = model([
+        lookup(&json!({"topics":["grades"]})),
+        review(&json!([{"topic":"grades","evidence":prompt,"all_terms":"从入学到现在"}])),
+        super::assistant::answer(),
+    ]);
+    ai.bind_account(root.context().guard);
+    let tool = RecordTool::new(root.context().guard, false, |query| async move {
+        let query = query.unwrap();
+        assert_eq!(query.topic, crate::RecordTopic::Grades);
+        assert!(query.term.is_none());
+        let all = query.all_terms.unwrap();
+        assert_eq!((all.start, all.end), (1, 7));
+        RecordState::Partial
+    });
+    ai.with_record(tool)
+        .stream_temporary(&crate::TemporaryConversation::default(), prompt, |_| true)
+        .await
+        .unwrap();
+    let reply = body(&client, 2);
+    let content = reply["messages"].as_array().unwrap().last().unwrap()["content"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(content).unwrap(),
+        json!([{"topic":"grades","state":"partial"}])
+    );
+}
+
+#[test]
+fn 全部学期不能凭引文或补造范围也不与单学期混用() {
+    let prompt = "查春季绩点，书名《累计》";
+    for fields in [
+        json!({"topic":"grades","all_terms":"全部学期"}),
+        json!({"topic":"grades","all_terms":"累计"}),
+        json!({"topic":"grades","all_terms":"绩点","term":"春季"}),
+        json!({"topic":"health","all_terms":"春季"}),
+    ] {
+        let mut fields = fields;
+        fields["evidence"] = json!(prompt);
+        let scope = serde_json::from_value::<crate::records::Scope>(fields).unwrap();
+        assert!(scope.resolve(prompt).is_none());
+    }
 }

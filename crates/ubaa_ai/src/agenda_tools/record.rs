@@ -119,6 +119,15 @@ impl Change {
                 (Some(c), None) => ("删除", c),
                 (None, None) => return "日程结果需核对。".into(),
             },
+            Self::Completion(mark) => {
+                let action = mark.action();
+                return match status {
+                    Status::Applied => format!("已{action}。"),
+                    Status::Declined => "已拒绝更改完成标记，未执行。".into(),
+                    Status::Failed => "完成标记更改失败。".into(),
+                    Status::Unknown => "完成标记结果未知，请先核对，勿重复操作。".into(),
+                };
+            }
             Self::Create(content) => ("创建", content),
             Self::Edit(_, content) => ("修改", content),
             Self::Delete(target) => ("删除", &target.item().content),

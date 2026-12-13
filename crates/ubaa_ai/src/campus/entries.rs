@@ -78,7 +78,7 @@ impl Row<'_> {
             id: id(index),
             source: self.source,
             title: (request.include_titles
-                && self.source != Source::Personal
+                && !matches!(self.source, Source::Personal | Source::Cgyy)
                 && !self.title.trim().is_empty())
             .then(|| self.title.to_owned()),
             location: self
@@ -102,8 +102,9 @@ fn source(entry: &AgendaEntry) -> Option<Source> {
             SchoolAgendaStatus::Exam { .. } => Some(Source::Exam),
             SchoolAgendaStatus::Judge { .. } => Some(Source::Judge),
             SchoolAgendaStatus::Spoc { .. } => Some(Source::Spoc),
+            // 日程保留历史预约；Core 的首页投影排除了已取消、审核驳回和已结束的订单。
+            SchoolAgendaStatus::Cgyy { .. } => school.home_todo.then_some(Source::Cgyy),
             SchoolAgendaStatus::Bykc { .. }
-            | SchoolAgendaStatus::Cgyy { .. }
             | SchoolAgendaStatus::Signin { .. }
             | SchoolAgendaStatus::Ygdk { .. } => None,
         },
@@ -247,7 +248,11 @@ pub(super) fn collect<'a>(
         };
         rows.push(Row {
             source,
-            title: entry.title(),
+            title: if source == Source::Cgyy {
+                "研讨室预约"
+            } else {
+                entry.title()
+            },
             location,
             timing,
         });

@@ -13,18 +13,27 @@ fn unavailable_is_not_presented_as_free_time() {
         },
         result: CampusResult {
             model: ModelResult {
-                sources: vec![SourceStatus {
-                    source: Source::Schedule,
-                    state: Coverage::Missing,
-                }],
+                sources: vec![
+                    SourceStatus {
+                        source: Source::Schedule,
+                        state: Coverage::Missing,
+                    },
+                    SourceStatus {
+                        source: Source::Cgyy,
+                        state: Coverage::Partial,
+                    },
+                ],
                 answer: Answer::Unknown,
             },
             ui: vec![],
+            conflicts: vec![],
         },
     });
     assert!(card.unknown);
     assert!(card.rows.is_empty());
     assert_eq!(card.sources[0].state, BridgeAiCoverage::Missing);
+    assert_eq!(card.sources[1].source, BridgeAiSource::Cgyy);
+    assert_eq!(card.sources[1].state, BridgeAiCoverage::Partial);
 }
 
 #[test]
@@ -90,4 +99,51 @@ fn delegated_study_shows_checked_intervals_without_a_second_submission_handle() 
             .as_deref(),
         Some("选项")
     );
+}
+
+#[test]
+fn cgyy_conflict_card_shows_exact_interval_even_when_model_only_receives_count() {
+    use ubaa_ai::campus::{Conflict, Interval, UiItem};
+    let interval = Interval {
+        start: "2026-12-13T09:15:00+08:00".into(),
+        end: "2026-12-13T10:00:00+08:00".into(),
+    };
+    let row = |id: &str, source, title: &str| UiItem {
+        id: id.into(),
+        source,
+        title: title.into(),
+        location: None,
+        timing: When::Period {
+            start: interval.start.clone(),
+            end: interval.end.clone(),
+        },
+    };
+    let card = BridgeAiCard::from(CampusCard {
+        request: CampusQuery {
+            from: "2026-12-13".parse().unwrap(),
+            to: "2026-12-14".parse().unwrap(),
+            task: CampusTask::Conflicts,
+            include_locations: false,
+            include_titles: false,
+        },
+        result: CampusResult {
+            model: ModelResult {
+                sources: vec![SourceStatus {
+                    source: Source::Cgyy,
+                    state: Coverage::Complete,
+                }],
+                answer: Answer::Conflicts { count: 1 },
+            },
+            ui: vec![
+                row("e0", Source::Personal, "本机日程"),
+                row("e1", Source::Cgyy, "研讨室预约"),
+            ],
+            conflicts: vec![Conflict {
+                interval,
+                ids: vec!["e0".into(), "e1".into()],
+            }],
+        },
+    });
+    assert_eq!(card.rows[0].title, "本机日程、研讨室预约");
+    assert_eq!(card.rows[0].timing, "12-13 09:15 – 12-13 10:00");
 }

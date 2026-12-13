@@ -89,7 +89,7 @@ async fn neutral_boya_requires_fresh_evidence_and_delivers_once() {
         let (mut ai, http) = model([
             call(
                 "propose_task",
-                &json!({"task":"boya","enrollment":{"instruction":prompt,"reading":{"force":"command","limits":[]},"action":"直接选上","delegation":"挑一门","terms":["图论"],"fields":["topic"]}}),
+                &json!({"task":"boya","enrollment":{"instruction":prompt,"reading":{"force":"request","limits":[]},"action":"直接选上","delegation":"挑一门","terms":["图论"],"fields":["topic"]}}),
             ),
             classified(
                 &json!({"kind":kind,"instruction":prompt,"reading":{"force":"command","limits":[]},"action":action,"delegation":"替我挑一门","fields":["topic"],"unresolved":[],"plan":{"operation":operation,"terms":["图论"]}}),
@@ -368,30 +368,67 @@ async fn delegate_can_require_conflict_screening_without_negating_the_action() {
 #[tokio::test]
 async fn enrollment_requires_two_complete_clauses_and_the_same_bound_condition() {
     let prompt = "帮我选一门不占用上课时间的博雅课";
-    let full = json!({"force":"command","limits":[{"parameter":"calendar_conflicts","evidence":"不占用上课时间的"}]});
-    for (first, second, condition, ok) in [
-        (Some(prompt), Some(prompt), full.clone(), true),
-        (None, Some(prompt), full.clone(), false),
-        (Some(prompt), None, full.clone(), false),
-        (Some("帮我选一门"), Some(prompt), full.clone(), false),
-        (Some(prompt), Some("帮我选一门"), full.clone(), false),
-        (Some(prompt), Some(prompt), json!(null), false),
+    let action = "帮我选一门";
+    let condition = "不占用上课时间的";
+    let reading = |force: &str, evidence: &str| {
+        json!({
+            "force": force,
+            "limits": [{"parameter":"calendar_conflicts", "evidence":evidence}],
+        })
+    };
+    let command = reading("command", condition);
+    let request = reading("request", condition);
+    let overlap = "帮我选一门不占用上课时间";
+    let without_limits = json!({"force":"request","limits":[]});
+    for (key, first, second, ok) in [
+        ("instruction", json!(prompt), json!(prompt), true),
+        ("instruction", json!(null), json!(prompt), false),
+        ("instruction", json!(prompt), json!(null), false),
+        ("instruction", json!(action), json!(prompt), false),
+        ("instruction", json!(prompt), json!(action), false),
+        ("action", json!(overlap), json!(action), false),
+        ("action", json!(action), json!(overlap), false),
+        ("delegation", json!(null), json!(action), false),
+        ("delegation", json!(action), json!(null), false),
+        ("reading", command.clone(), request.clone(), true),
+        ("reading", request.clone(), command.clone(), true),
+        ("reading", without_limits.clone(), command.clone(), false),
+        ("reading", command.clone(), without_limits, false),
+        ("reading", json!(null), command.clone(), false),
+        ("reading", command.clone(), json!(null), false),
         (
-            Some(prompt),
-            Some(prompt),
-            json!({"force":"command","limits":[{"parameter":"unsupported","evidence":"不占用上课时间的"}]}),
+            "reading",
+            reading("consultation", condition),
+            request.clone(),
+            false,
+        ),
+        ("reading", request, reading("negated", condition), false),
+        (
+            "reading",
+            command.clone(),
+            reading("request", "不占用"),
+            false,
+        ),
+        (
+            "reading",
+            command.clone(),
+            json!({"force":"command","limits":[{"parameter":"unsupported","evidence":condition}]}),
             false,
         ),
     ] {
         let root = Root::new();
+        let mut proposal = json!({"instruction":prompt,"action":action,"reading":command,
+            "delegation":action,"terms":[],"fields":[]});
+        let mut review = json!({"kind":"delegate","instruction":prompt,"action":action,"reading":command,
+            "delegation":action,"plan":{"operation":"bykc_select","terms":[]},"fields":[],"unresolved":[]});
+        proposal[key] = first.clone();
+        review[key] = second.clone();
         let (mut ai, http) = model([
             call(
                 "propose_task",
-                &json!({"task":"boya","enrollment":{"instruction":first,"action":"帮我选一门","reading":full,"delegation":"帮我选一门","terms":[],"fields":[]}}),
+                &json!({"task":"boya","enrollment":proposal}),
             ),
-            classified(
-                &json!({"kind":"delegate","instruction":second,"action":"帮我选一门","reading":condition,"delegation":"帮我选一门","plan":{"operation":"bykc_select","terms":[]},"fields":[],"unresolved":[]}),
-            ),
+            classified(&review),
         ]);
         ai.bind_account(root.context().guard);
         let gate = Actions::new(String::new(), false, true);
@@ -406,8 +443,148 @@ async fn enrollment_requires_two_complete_clauses_and_the_same_bound_condition()
             )
             .await
             .unwrap();
-        assert_eq!(gate.take_boya().is_some(), ok);
+        assert_eq!(
+            gate.take_boya().map(|p| p.allow_choice),
+            ok.then_some(true),
+            "{key}: {first} / {second}"
+        );
         assert!(gate.take_boya().is_none());
         assert_eq!(http.requests().len(), 2);
+    }
+}
+
+const CHOOSE: &str = "请替我挑一门图论方向的博雅课，并直接选上。";
+const WITH_SUBJECT: &str = "挑一门图论方向的博雅课";
+const WITH_ACTOR: &str = "替我挑一门";
+
+async fn choice_accepted(
+    user: &str,
+    first: &str,
+    second: &str,
+    topic: &str,
+    changes: serde_json::Value,
+) -> bool {
+    let root = Root::new();
+    let reading = json!({"force":"command","limits":[]});
+    let mut proposal = json!({"instruction":user,"reading":reading,"action":"选上","delegation":first,
+        "terms":[topic],"fields":["topic"]});
+    for (key, value) in changes.as_object().unwrap() {
+        proposal[key] = value.clone();
+    }
+    let (mut ai, http) = model([
+        call(
+            "propose_task",
+            &json!({"task":"boya","enrollment":proposal}),
+        ),
+        classified(
+            &json!({"kind":"delegate","instruction":user,"reading":reading,
+                "action":"选上","delegation":second,"plan":{"operation":"bykc_select","terms":[topic]},
+                "fields":["topic"],"unresolved":[]
+            }),
+        ),
+    ]);
+    ai.bind_account(root.context().guard);
+    let gate = Actions::new(String::new(), false, true);
+    ai.with_actions(gate.clone())
+        .with_record(RecordTool::new(root.context().guard, false, |_| async {
+            panic!()
+        }))
+        .stream_temporary(&crate::TemporaryConversation::default(), user, |_| panic!())
+        .await
+        .unwrap();
+    let plan = gate.take_boya();
+    assert!(gate.take_boya().is_none());
+    assert_eq!(http.requests().len(), 2);
+    let Some(plan) = plan else { return false };
+    assert!(plan.allow_choice);
+    assert_eq!(plan.plan.terms, [topic]);
+    true
+}
+
+#[tokio::test]
+async fn enrollment_needs_a_shared_choice_not_just_overlapping_text() {
+    let (prompt, short, long) = (CHOOSE, WITH_ACTOR, WITH_SUBJECT);
+    for (user, first, second, topic, accepted) in [
+        (prompt, prompt, prompt, "图论", true),
+        (prompt, short, short, "图论", true),
+        (prompt, long, long, "图论", true),
+        (prompt, long, short, "图论", true),
+        (prompt, short, long, "图论", true),
+        (
+            "请帮我物色摄影类博雅课并选上。",
+            "帮我物色",
+            "物色摄影类博雅课",
+            "摄影",
+            true,
+        ),
+        (prompt, "替我挑", long, "图论", false),
+        (prompt, short, "一门图论方向的博雅课", "图论", false),
+        (prompt, "替我挑一门图论", "图论方向的博雅课", "图论", false),
+        (prompt, "图论", long, "图论", false),
+        (prompt, "图论方向的博雅课", long, "图论", false),
+        (prompt, "一门", short, "图论", false),
+        (prompt, short, "博雅课", "图论", false),
+        (
+            prompt,
+            "替我挑一门图论方向的博雅课，并",
+            "博雅课，并直接选上",
+            "图论",
+            false,
+        ),
+        (
+            "替我挑一门摄影课，再把图论课选上。",
+            short,
+            "挑一门摄影课",
+            "图论",
+            false,
+        ),
+        (
+            "替我比较后挑一门图论方向的博雅课，并直接选上。",
+            "替我比较后挑一门",
+            long,
+            "图论",
+            false,
+        ),
+        (
+            "先挑一门摄影课，替我挑一门图论方向的博雅课，并选上。",
+            short,
+            long,
+            "图论",
+            false,
+        ),
+        (
+            "不要替我挑一门图论方向的博雅课并选上。",
+            short,
+            long,
+            "图论",
+            false,
+        ),
+        (
+            "例句是“替我挑一门图论方向的博雅课”，再选上。",
+            short,
+            long,
+            "图论",
+            false,
+        ),
+    ] {
+        assert_eq!(
+            choice_accepted(user, first, second, topic, json!({})).await,
+            accepted,
+            "{first} / {second}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn differing_delegation_boundaries_do_not_relax_action_or_plan_checks() {
+    for change in [
+        json!({"action":"挑一门"}),
+        json!({"instruction":"并直接选上。"}),
+        json!({"terms":["图论方向"]}),
+        json!({"fields":["name"]}),
+        json!({"exclude":["图论"]}),
+        json!({"reading":{"force":"consultation","limits":[]}}),
+    ] {
+        assert!(!choice_accepted(CHOOSE, WITH_SUBJECT, WITH_ACTOR, "图论", change).await);
     }
 }

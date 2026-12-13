@@ -147,6 +147,9 @@ void _campusTests() {
     await _press(tester, '校园查询');
     expect(find.textContaining('one.example.org'), findsOneWidget);
     expect(find.textContaining('本机日程标题'), findsOneWidget);
+    expect(find.textContaining('北京研讨室预约'), findsOneWidget);
+    expect(find.textContaining('具体冲突时段只在本机显示'), findsOneWidget);
+    expect(find.textContaining('不发送预约详情'), findsOneWidget);
     expect(find.textContaining('查询许可不等于写入授权'), findsOneWidget);
     expect(find.textContaining('只问建议'), findsOneWidget);
     expect(find.textContaining('明确委托排期'), findsOneWidget);

@@ -473,7 +473,7 @@ async fn neither_turn_can_supply_the_other_turns_missing_speech_act() {
     ] {
         let mut f = Setup::new(Some(0));
         f.request.sessions = 2;
-        let mut proposal = json!({"task":"study","request":f.request,"reading":{"force":"command","limits":[]},"directive":"安排"});
+        let mut proposal = json!({"task":"study","request":f.request,"reading":{"force":"request","limits":[]},"directive":"安排"});
         let mut review = json!({"intent":"schedule","reading":{"force":"command","limits":[]},"directive":"帮我安排","request":f.request,"unresolved":[]});
         if let Some(s) = first {
             proposal["instruction"] = json!(s);

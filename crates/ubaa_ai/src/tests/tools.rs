@@ -88,7 +88,11 @@ async fn refresh_uses_exact_host_scope_and_only_requested_school_features() {
     );
     assert_eq!(
         calls[2].features,
-        [ReadonlyFeature::Schedule, ReadonlyFeature::Exam]
+        [
+            ReadonlyFeature::Schedule,
+            ReadonlyFeature::Exam,
+            ReadonlyFeature::Cgyy
+        ]
     );
     let scope = &calls[0].scope;
     assert_eq!(scope.route, ConnectionMode::WebVpn);
@@ -111,7 +115,11 @@ async fn mismatched_store_and_revocation_during_refresh_do_not_deliver_any_data(
     let tool =
         CampusTool::new(context, || false, |_| panic!()).with_refresh(|_| async { panic!() });
     let mut ctx = ToolContext::new();
-    for task in [CampusTask::Personal, CampusTask::Exams] {
+    for task in [
+        CampusTask::Personal,
+        CampusTask::Exams,
+        CampusTask::Conflicts,
+    ] {
         let error = tool.call(&mut ctx, request(task)).await.unwrap_err();
         assert_eq!(error.kind(), ToolErrorKind::PermissionDenied);
     }
@@ -168,7 +176,7 @@ async fn five_minute_exam_is_fresh_even_when_schedule_needs_refresh() {
         .unwrap();
     assert_eq!(
         *calls.lock().unwrap(),
-        vec![vec![ReadonlyFeature::Schedule]]
+        vec![vec![ReadonlyFeature::Schedule, ReadonlyFeature::Cgyy]]
     );
     assert_eq!(exams.sources[0].state, Coverage::Complete);
     assert_eq!(

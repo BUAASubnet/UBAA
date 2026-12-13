@@ -12,8 +12,8 @@ use ubaa_ai::{
     classrooms::{Campus, ClassroomTool, StudyRequest},
 };
 use ubaa_core::facade::{
-    AgendaTime, CachePayload, CacheQuery, ConnectionMode, OfflineCache, UbaaClient, Week,
-    with_command_route_owner,
+    AccountScope, AgendaTime, CachePayload, CacheQuery, ConnectionMode, OfflineCache, UbaaClient,
+    Week, with_command_route_owner,
 };
 use ubaa_runtime::{Binding, Error, McpScope, Session};
 
@@ -135,6 +135,7 @@ fn calendar(client: &UbaaClient, cache: &OfflineCache) -> Result<(String, Vec<We
 
 async fn agenda(session: &Session, open: &Open, request: CampusQuery) -> Result<Value, Error> {
     let mut ctx = CampusContext {
+        account_scope: AccountScope::default(),
         guard: session.guard().ok_or(Error::Conflict)?,
         agenda: session.agenda()?,
         cache: None,
@@ -153,6 +154,7 @@ async fn agenda(session: &Session, open: &Open, request: CampusQuery) -> Result<
         let client = open(session.root())?;
         match session.school_cache(&client).await {
             Ok(cache) => {
+                ctx.account_scope = client.account_scope();
                 if request.task != CampusTask::Assignments {
                     (ctx.term, ctx.weeks) = calendar(&client, &cache)?;
                 }

@@ -21,14 +21,14 @@ extension _Academic on RecordRead {
   Future<void> grades() async {
     final graduate = store.effectiveGraduate == true;
     String? code;
-    if (!graduate && selection.term.isNotEmpty) {
+    if (!graduate && (selection.term.isNotEmpty || selection.allTerms)) {
       final terms = await core(CoreSlotId.scheduleTerms, store.scheduleTerms);
       if (terms == null) return;
-      code = _selectTerm([
-        for (final d in terms.details)
-          if (d.presentation case TermPresentation t when t.code.isNotEmpty)
-            (t.code, d.title),
-      ]);
+      if (selection.allTerms) {
+        await _allGrades(terms);
+        return;
+      }
+      code = _selectTerm(gradeTermChoices(terms));
       if (code == null) return;
     }
     final result = graduate
@@ -66,12 +66,50 @@ extension _Academic on RecordRead {
       unavailable('暂时无法确认成绩范围。');
       return;
     }
+    _gradeRows(courses, statistics: statistics);
+  }
+
+  Future<void> _allGrades(FeatureResult index) async {
+    final all = await loadUndergraduateGradeTerms(
+      store,
+      index,
+      forceRefresh: force,
+      checkAccess: check,
+    );
+    if (all == null) {
+      unavailable('无法确认全部学期，请在成绩页核对学期列表。');
+      return;
+    }
+    await check();
+    for (final term in all.terms) {
+      final key = GradesTermKey(term.code);
+      evidence(term.result.evidence, key.staleTime);
+      if (term.overview != null) {
+        final slot = store.dynamicSlot<FeatureResult>(key);
+        stale |=
+            slot.value.issue != null || slot.isStale(store.currentTimestamp());
+      }
+    }
+    partial |= !all.isComplete;
+    if (partial) coverage.add(all.partialNotice);
+    range = partial ? '已读取学期（部分统计）' : '全部学期';
+    _gradeRows(all.courses, overall: all);
+  }
+
+  void _gradeRows(
+    Iterable<GradePresentation> courses, {
+    GraduateGradeStatistics? statistics,
+    GradesAggregate? overall,
+  }) {
     final selected = courses
         .where((g) => matches([g.courseName, g.courseType]))
         .toList();
     if (selected.isEmpty) return;
-    final aggregate = selection.filter.trim().isEmpty && statistics != null;
-    final stats = aggregate
+    final unfiltered = selection.filter.trim().isEmpty;
+    final aggregate = unfiltered && statistics != null;
+    final stats = unfiltered && overall != null
+        ? overall.statistics
+        : aggregate
         ? GradeStatistics.fromGraduate(statistics, selected)
         : GradeStatistics.calculate(selected);
     final hasCredits = selected.every((g) => g.credit != null);

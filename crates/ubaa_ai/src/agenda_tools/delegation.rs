@@ -209,9 +209,17 @@ impl Actions {
                 review.instruction.as_deref(),
                 review.directive.as_deref(),
             )
-            && *reading == review.reading
+            && reading
+                .as_deref()
+                .zip(review.reading.as_deref())
+                .is_some_and(|(a, b)| a.agrees(b))
             && same_phrase(prompt, directive.as_deref(), review.directive.as_deref())
             && reading
+                .as_deref()
+                .zip(directive.as_deref())
+                .is_some_and(|(r, a)| request.supports(r, prompt, a))
+            && review
+                .reading
                 .as_deref()
                 .zip(review.directive.as_deref())
                 .is_some_and(|(r, a)| verified.supports(r, prompt, a));

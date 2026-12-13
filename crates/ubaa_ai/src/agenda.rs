@@ -84,7 +84,7 @@ impl Assistant {
     pub async fn draft(&self, notice: &str, now: AgendaTime) -> Result<AgendaContent, AiError> {
         match self.draft_change(notice, now).await? {
             Change::Create(content) => Ok(content),
-            Change::Edit(..) | Change::Delete(_) | Change::Series(_) => {
+            Change::Completion(_) | Change::Edit(..) | Change::Delete(_) | Change::Series(_) => {
                 Err(AiError::IncompleteAgenda)
             }
         }

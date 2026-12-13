@@ -1,6 +1,31 @@
 part of 'chat_test.dart';
 
 void _agendaTests() {
+  testWidgets('学校作业只改 UBAA 标记，恢复与删除分开，课程只显示名称', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '将数学作业实验标为未完成');
+    final answer = service.lastTools!.agenda!.reviewTask!(
+      AgendaContent(
+        kind: AgendaKind.task,
+        title: '实验',
+        courseName: '数学',
+        courseKey: 'private-key',
+        allDay: false,
+      ),
+      false,
+      true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('只改 UBAA 完成标记，不提交或撤回学校作业'), findsOneWidget);
+    expect(find.textContaining('课程：数学'), findsOneWidget);
+    expect(find.textContaining('private-key'), findsNothing);
+    expect(find.text('确认恢复未完成'), findsOneWidget);
+    expect(find.text('确认删除'), findsNothing);
+    await _tapText(tester, '拒绝');
+    expect(await answer, isFalse);
+    await _reply(tester, service, '已拒绝');
+  });
   for (final cancel in [true, false]) {
     testWidgets('改撤重复事项前显示所选日期和范围，拒绝不再提交：$cancel', (tester) async {
       final service = _Service();
@@ -139,7 +164,8 @@ void _agendaTests() {
     final service = _Service();
     await _mount(tester, service);
     await _press(tester, '校园查询');
-    expect(find.textContaining('复习计划'), findsOneWidget);
+    expect(find.textContaining('复习所需的考试时间'), findsOneWidget);
+    expect(find.textContaining('只问建议不会添加日程'), findsOneWidget);
     await _tapText(tester, '允许本轮查询');
     await _ask(tester, '下周考前尽早复习两次');
     final first = service.lastTools!;

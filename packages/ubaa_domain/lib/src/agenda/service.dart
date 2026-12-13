@@ -585,14 +585,24 @@ final class AgendaService {
     String itemId,
     AgendaTime? at,
     bool completed,
-    AgendaTime now,
-  ) => _run(
+    AgendaTime now, {
+    Future<bool> Function()? beforeWrite,
+  }) => _run(
     () => _backend.complete(itemId, at, completed, now),
+    beforeWrite: beforeWrite,
     write: true,
     syncNow: now,
   );
-  Future<void> setOverlay(AgendaOverlayDraft value, AgendaTime now) =>
-      _run(() => _backend.setOverlay(value, now), write: true, syncNow: now);
+  Future<void> setOverlay(
+    AgendaOverlayDraft value,
+    AgendaTime now, {
+    Future<bool> Function()? beforeWrite,
+  }) => _run(
+    () => _backend.setOverlay(value, now),
+    write: true,
+    beforeWrite: beforeWrite,
+    syncNow: now,
+  );
   Future<AgendaOverlay?> overlay(SchoolAgendaKey key) =>
       _run(() => _backend.overlay(key));
   Future<void> clearOverlay(SchoolAgendaKey key, AgendaTime now) =>

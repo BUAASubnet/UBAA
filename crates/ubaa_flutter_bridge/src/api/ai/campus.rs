@@ -95,6 +95,7 @@ impl BridgeAiTurn {
             let now = chrono::Utc::now()
                 .with_nanosecond(0)
                 .ok_or(AiError::Unavailable)?;
+            let account_scope = core.account_scope();
             let rooms = ClassroomTool::new(
                 core,
                 campus,
@@ -102,6 +103,7 @@ impl BridgeAiTurn {
             )
             .map_err(|_| AiError::Cancelled)?;
             let context = CampusContext {
+                account_scope,
                 agenda: agenda.store.clone(),
                 cache,
                 guard: self.guard.clone(),
@@ -174,13 +176,13 @@ impl BridgeAiTurn {
                         ReadonlyFeature::Exam => Some(BridgeAiSource::Exam),
                         ReadonlyFeature::Spoc => Some(BridgeAiSource::Spoc),
                         ReadonlyFeature::Judge => Some(BridgeAiSource::Judge),
+                        ReadonlyFeature::Cgyy => Some(BridgeAiSource::Cgyy),
                         ReadonlyFeature::Portal
                         | ReadonlyFeature::Network
                         | ReadonlyFeature::Finance
                         | ReadonlyFeature::Ihome
                         | ReadonlyFeature::HealthCloud
                         | ReadonlyFeature::Bykc
-                        | ReadonlyFeature::Cgyy
                         | ReadonlyFeature::LibBook
                         | ReadonlyFeature::Library
                         | ReadonlyFeature::Ygdk

@@ -8,13 +8,41 @@ import '../agenda/models.dart';
 import 'business.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `call`, `change`, `command`, `delegated_card`, `local_item`, `matches`, `new`, `not_pending`, `outcome`, `receiver`, `request`, `start`, `study_question`, `summary`, `tool`
+// These functions are ignored because they are not marked as `pub`: `call`, `change`, `command`, `completion`, `delegated_card`, `local_item`, `matches`, `new`, `not_pending`, `outcome`, `receiver`, `request`, `start`, `study_question`, `summary`, `tool`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Call`, `Host`, `Pending`, `Session`, `StudyReceiver`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `begin_batch`, `clone`, `confirm`, `find_local`, `get`, `is_current`, `review_conflicts`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply_overlay`, `apply`, `begin_batch`, `clone`, `confirm`, `course`, `find_assignment`, `find_local`, `from`, `get`, `is_current`, `review_conflicts`
 
 enum BridgeAiActionMode { agenda, businessEnabled, readOnly }
 
-enum BridgeAiAgendaAction { get_, find, confirm, reviewConflicts, apply }
+enum BridgeAiAgendaAction {
+  get_,
+  find,
+  resolveCourse,
+  resolveAssignment,
+  confirm,
+  reviewConflicts,
+  apply,
+}
+
+class BridgeAiAgendaCourse {
+  final String name;
+  final String? teacher;
+  final String? code;
+
+  const BridgeAiAgendaCourse({required this.name, this.teacher, this.code});
+
+  @override
+  int get hashCode => name.hashCode ^ teacher.hashCode ^ code.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiAgendaCourse &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          teacher == other.teacher &&
+          code == other.code;
+}
 
 class BridgeAiAgendaInput {
   final BridgeAiActionMode mode;
@@ -101,6 +129,9 @@ class BridgeAiAgendaReply {
   final List<String> ids;
   final bool confirmed;
   final String? appliedId;
+  final String? courseKey;
+  final bool? assignmentFound;
+  final bool? overlayVerified;
   final bool unknown;
 
   const BridgeAiAgendaReply({
@@ -108,6 +139,9 @@ class BridgeAiAgendaReply {
     required this.ids,
     required this.confirmed,
     this.appliedId,
+    this.courseKey,
+    this.assignmentFound,
+    this.overlayVerified,
     required this.unknown,
   });
 
@@ -117,6 +151,9 @@ class BridgeAiAgendaReply {
       ids.hashCode ^
       confirmed.hashCode ^
       appliedId.hashCode ^
+      courseKey.hashCode ^
+      assignmentFound.hashCode ^
+      overlayVerified.hashCode ^
       unknown.hashCode;
 
   @override
@@ -128,6 +165,9 @@ class BridgeAiAgendaReply {
           ids == other.ids &&
           confirmed == other.confirmed &&
           appliedId == other.appliedId &&
+          courseKey == other.courseKey &&
+          assignmentFound == other.assignmentFound &&
+          overlayVerified == other.overlayVerified &&
           unknown == other.unknown;
 }
 
@@ -140,6 +180,8 @@ class BridgeAiAgendaRequest {
   final BridgeAgendaContent? before;
   final BridgeAgendaContent? after;
   final BridgeAiAgendaSeries? series;
+  final BridgeAiAgendaCourse? course;
+  final BridgeAiTaskMark? mark;
 
   const BridgeAiAgendaRequest({
     required this.action,
@@ -150,6 +192,8 @@ class BridgeAiAgendaRequest {
     this.before,
     this.after,
     this.series,
+    this.course,
+    this.mark,
   });
 
   @override
@@ -161,7 +205,9 @@ class BridgeAiAgendaRequest {
       title.hashCode ^
       before.hashCode ^
       after.hashCode ^
-      series.hashCode;
+      series.hashCode ^
+      course.hashCode ^
+      mark.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -175,7 +221,9 @@ class BridgeAiAgendaRequest {
           title == other.title &&
           before == other.before &&
           after == other.after &&
-          series == other.series;
+          series == other.series &&
+          course == other.course &&
+          mark == other.mark;
 }
 
 /// 本机核实后的系列。原始发生时间、规则、例外及冲突预览只交给日程宿主。
@@ -290,3 +338,31 @@ class BridgeAiStudySelection {
           cardId == other.cardId &&
           numbers == other.numbers;
 }
+
+class BridgeAiTaskMark {
+  final BridgeAiTaskOrigin origin;
+  final bool completed;
+
+  /// 本地待办的原始发生时间。学校作业键仅由当轮宿主持有。
+  final BridgeAgendaTime? at;
+
+  const BridgeAiTaskMark({
+    required this.origin,
+    required this.completed,
+    this.at,
+  });
+
+  @override
+  int get hashCode => origin.hashCode ^ completed.hashCode ^ at.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiTaskMark &&
+          runtimeType == other.runtimeType &&
+          origin == other.origin &&
+          completed == other.completed &&
+          at == other.at;
+}
+
+enum BridgeAiTaskOrigin { local, assignment, spoc, judge }

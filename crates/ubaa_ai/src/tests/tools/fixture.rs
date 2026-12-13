@@ -37,6 +37,7 @@ impl Root {
         )
         .unwrap();
         CampusContext {
+            account_scope: AccountScope::default(),
             guard,
             agenda,
             cache: Some(cache),

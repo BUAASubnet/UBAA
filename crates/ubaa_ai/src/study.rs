@@ -300,7 +300,7 @@ impl Tool for StudyTool {
     type Output = StudyResult;
     type Error = ToolExecutionError;
     fn description(&self) -> String {
-        "只提供复习建议，不写入日程。按课表、各科考试、待交作业和个人空档综合规划。未点名科目时 subjects 留空。本机自动参考获准的学习偏好与目标，不另行索取记忆；各项科目和具体任务仅在本机卡片展示。仅在要求考前完成时限定到查询范围内下一场考试。incomplete 表示来源不全，no_exam 表示该范围没有下一场考试，no_fit 表示无合适空档，insufficient 表示无法满足次数或指定科目覆盖。conflicts 是已知原有事项重叠区间数，省略表示无法判断。只引用返回的编号和时段，不能声称已添加。".into()
+        "只提供复习建议，不写入日程。按课表、各科考试、待交作业和个人日程综合规划，北京校区另核对研讨室预约(cgyy)。未点名科目时 subjects 留空。本机自动参考获准的学习偏好与目标，不另行索取记忆；各项科目和具体任务仅在本机卡片展示。仅在要求考前完成时限定到查询范围内下一场考试。incomplete 表示来源不全，no_exam 表示该范围没有下一场考试，no_fit 表示无合适空档，insufficient 表示无法满足次数或指定科目覆盖。conflicts 是已知原有事项重叠区间数，省略表示无法判断。只引用返回的编号和时段，不能声称已添加。".into()
     }
     fn parameters(&self) -> serde_json::Value {
         schemars::schema_for!(StudyRequest).to_value()

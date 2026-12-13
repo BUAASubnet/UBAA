@@ -55,7 +55,7 @@ impl AgendaHost for Host {
                         .unwrap();
                     id
                 }
-                Change::Series(_) => panic!("复习计划不应产生系列"),
+                Change::Completion(_) | Change::Series(_) => panic!("复习计划不应产生系列"),
                 Change::Delete(target) => {
                     let id = target.item().id;
                     self.store
@@ -105,8 +105,13 @@ pub struct Setup {
 }
 impl Setup {
     pub fn new(exam_age: Option<i64>) -> Self {
+        Self::with_scope(exam_age, AccountScope::default())
+    }
+
+    pub fn with_scope(exam_age: Option<i64>, scope: AccountScope) -> Self {
         let root = Root::new();
         let mut ctx = root.context();
+        ctx.account_scope = scope;
         let today = Utc::now()
             .with_timezone(&chrono_tz::Asia::Shanghai)
             .date_naive();
@@ -216,6 +221,14 @@ fn publish_school(
         CachePayload::Week(WeeklySchedule {
             arranged_list: vec![course],
             ..WeeklySchedule::default()
+        }),
+        0,
+    );
+    publish(
+        CacheQuery::CgyyOrders { page: 0, size: 20 },
+        CachePayload::CgyyOrders(CachedCgyyOrdersPage {
+            size: 20,
+            ..Default::default()
         }),
         0,
     );

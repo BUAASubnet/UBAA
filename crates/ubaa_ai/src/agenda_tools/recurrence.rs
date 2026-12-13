@@ -164,7 +164,7 @@ impl SeriesChange {
     }
 }
 
-fn occurrence(
+pub(super) fn occurrence(
     item: &AgendaItem,
     date: NaiveDate,
     title: Option<&str>,

@@ -124,7 +124,7 @@ class RelayTest(unittest.TestCase):
                 patch.dict(run.__globals__, model_relay=lambda *args, **kwargs: nullcontext(fake)), \
                 patch('subprocess.Popen') as launch:
             proc = launch.return_value.__enter__.return_value
-            proc.stdout = ['private-output', '本轮生成未结束', '验收：轮次 1']
+            proc.stdout = ['private-output', '本轮生成未结束', '验收：轮次 1\n', '验收：博雅推荐失败 B3\n']
             proc.returncode = 2
             with self.assertRaises(SystemExit) as exc:
                 run({}, True, Path(tmp), None, 'variants')
@@ -132,6 +132,7 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(launch.call_count, 1)
             self.assertNotIn('private-output', out.getvalue())
             self.assertIn('本轮生成未结束', out.getvalue())
+            self.assertIn('验收：博雅推荐失败 B3', out.getvalue().splitlines())
 
     def test_定向子集在构建和配置读取前检查参数(self):
         main = relay.__wrapped__.__globals__['main']

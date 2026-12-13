@@ -136,7 +136,13 @@ fn weekday(raw: &str) -> bool {
 }
 
 impl Review {
-    fn binds_limits(&self, prompt: &str, action: &str, plan: &SchoolPlan) -> bool {
+    fn binds_limits(
+        &self,
+        prompt: &str,
+        action: &str,
+        plan: &SchoolPlan,
+        reading: Option<&Reading>,
+    ) -> bool {
         // 正向日期按 plan.day 精确过滤，负向日期没有可执行的排除参数。冲突检查不能代替日期过滤。
         if plan.operation == SchoolAction::BykcSelect
             && weekday(prompt)
@@ -144,7 +150,7 @@ impl Review {
         {
             return false;
         }
-        if let Some(reading) = &self.reading {
+        if let Some(reading) = reading {
             reading.matches(prompt, Some(action), false, |field, raw| match field {
                 Parameter::Day => plan.day.as_deref() == Some(raw),
                 Parameter::Period => plan.period.as_deref() == Some(raw),
@@ -176,7 +182,7 @@ impl Review {
         }
         let plan = self.plan.take()?;
         let action = self.action.as_deref()?.trim();
-        if !self.binds_limits(prompt, action, &plan)
+        if !self.binds_limits(prompt, action, &plan, self.reading.as_ref())
             || !plan.grounded(prompt)
             || plan.terms.iter().any(|term| term.contains(action))
         {

@@ -66,6 +66,7 @@ void main() {
       input.judgeTtlSeconds,
       CoreSlotId.judgeSummaries.staleTime.inSeconds,
     );
+    expect(input.scheduleTtlSeconds, CoreSlotId.cgyyOrders.staleTime.inSeconds);
     const age = Duration(minutes: 5);
     expect(input.examTtlSeconds, greaterThan(age.inSeconds));
     expect(input.scheduleTtlSeconds, lessThan(age.inSeconds));
@@ -93,6 +94,64 @@ void main() {
       unorderedEquals([CoreSlotId.spocAssignments, CoreSlotId.judgeSummaries]),
     );
     expect(client.fetchedDynamicSlots, [const ExamArrangementKey(term)]);
+  });
+  const first = FeatureResult.success(
+    resolvedRoute: ConnectionMode.webvpn,
+    pagination: FeaturePagination(page: 1, size: 20, total: 21, totalPages: 2),
+    details: [FeatureDetail(title: '本机预约')],
+  );
+  test('研讨室按订单分页补读一次，不读取详情或改动首页', () async {
+    client.remoteDynamicData[const CgyyOrdersKey()] = first;
+    await AssistantCampus.refresh(
+      store,
+      request([BridgeAiSource.cgyy, BridgeAiSource.cgyy]),
+      () => true,
+    );
+    expect(client.fetchedDynamicSlots, [
+      const CgyyOrdersKey(),
+      const CgyyOrdersKey(page: 1),
+    ]);
+    expect(client.fetchedCoreSlots, isEmpty);
+    final card = projectAiCard(
+      const BridgeAiCard(
+        title: '可用时段',
+        range: '',
+        rows: [],
+        unknown: true,
+        sources: [
+          BridgeAiStatus(
+            source: BridgeAiSource.cgyy,
+            state: BridgeAiCoverage.partial,
+          ),
+        ],
+      ),
+    );
+    expect(card.coverage, ['北京研讨室预约：部分可用']);
+    expect(card.unknown, isTrue);
+  });
+  test('研讨室第一页返回时已切号，不再补读下一页', () async {
+    var current = true;
+    client.onFetchDynamicSlot = (_, _, _) async {
+      current = false;
+      return first;
+    };
+    await AssistantCampus.refresh(
+      store,
+      request([BridgeAiSource.cgyy]),
+      () => current,
+    );
+    expect(client.fetchedDynamicSlots, [const CgyyOrdersKey()]);
+  });
+  test('杭州校区不补读北京研讨室订单', () async {
+    store.accountScopeSnapshot = const AccountScope(
+      detectedCampus: CampusArea.hangzhou,
+    );
+    await AssistantCampus.refresh(
+      store,
+      request([BridgeAiSource.cgyy]),
+      () => true,
+    );
+    expect(client.fetchedDynamicSlots, isEmpty);
   });
   test('取消或切号后不进入新账号的刷新', () async {
     await AssistantCampus.refresh(

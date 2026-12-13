@@ -83,6 +83,7 @@ String _summary(AgendaContent item) {
       : '${_time(item.start)} 至 ${_time(item.end)}${item.allDay ? '（全天，不含结束日）' : ''}';
   return [
     item.title,
+    if (item.courseName case final course?) '课程：$course',
     timing,
     if (item.location?.isNotEmpty == true) '地点：${item.location}',
   ].join('\n');
@@ -93,29 +94,39 @@ Future<bool> confirmAgenda(
   ValueListenable<int> generation,
   AgendaContent? before,
   AgendaContent? after, {
-  List<AgendaEntry> conflicts = const [],
-  bool incomplete = false,
+  ({List<AgendaEntry> conflicts, bool incomplete})? check,
   String? series,
+  ({bool completed, bool school})? mark,
 }) async {
+  final conflicts = check?.conflicts ?? const <AgendaEntry>[];
+  final incomplete = check?.incomplete ?? false;
   final item = after ?? before!;
-  final action = before == null
+  final action = mark != null
+      ? (mark.completed ? '标为已完成' : '恢复未完成')
+      : before == null
       ? '创建'
       : after == null
       ? '删除'
       : '修改';
-  final kind = item.kind == AgendaKind.event ? '日程' : '待办';
+  final kind = mark?.school == true
+      ? '学校作业'
+      : item.kind == AgendaKind.event
+      ? '日程'
+      : '待办';
   return await showDialog<bool>(
         context: context,
         builder: (context) => UiScopeBoundary(
           generation: generation,
           child: AlertDialog(
-            title: Text('确认$action$kind？'),
+            title: Text(mark == null ? '确认$action$kind？' : '确认将$kind$action？'),
             scrollable: true,
             content: SizedBox(
               width: 420,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (mark?.school == true)
+                    const Text('只改 UBAA 完成标记，不提交或撤回学校作业。'),
                   if (series != null) ...[
                     Text('重复事项：$series'),
                     const SizedBox(height: 12),

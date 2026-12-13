@@ -1,6 +1,6 @@
 use super::{
-    AgendaSession, Change, Operation, Permission, Report, Status, Step, Target, ToolError,
-    TurnState, WriteFailure,
+    AgendaSession, Change, Completion, Operation, Permission, Report, Status, Step, Target,
+    ToolError, TurnState, WriteFailure,
 };
 use rig_core::{
     completion::ToolAnnotations,
@@ -14,6 +14,10 @@ use uuid::Uuid;
 impl Change {
     fn target(&self) -> Option<&Target> {
         match self {
+            Self::Completion(mark) => match mark.as_ref() {
+                Completion::Local { target, .. } => Some(target),
+                Completion::Assignment { .. } => None,
+            },
             Self::Create(_) => None,
             Self::Series(change) => change.target.as_ref(),
             Self::Edit(target, _) | Self::Delete(target) => Some(target),
@@ -31,6 +35,15 @@ impl Change {
     }
     fn operation(&self) -> Operation {
         match self {
+            Self::Completion(mark) => match mark.as_ref() {
+                Completion::Local { done, .. } | Completion::Assignment { done, .. } => {
+                    if *done {
+                        Operation::Complete
+                    } else {
+                        Operation::Restore
+                    }
+                }
+            },
             Self::Create(_) => Operation::Create,
             Self::Series(change) => change.operation(),
             Self::Edit(..) => Operation::Edit,
@@ -77,6 +90,10 @@ impl AgendaTool {
             let target = match &mut change {
                 Change::Edit(target, _) | Change::Delete(target) => Some(target),
                 Change::Series(s) => s.target.as_mut(),
+                Change::Completion(mark) => match mark.as_mut() {
+                    Completion::Local { target, .. } => Some(target),
+                    Completion::Assignment { .. } => None,
+                },
                 Change::Create(_) => None,
             };
             if let Some(target) = target {
@@ -193,7 +210,7 @@ impl AgendaTool {
         })
     }
 
-    // 成功回执不依赖回读；只有与用户确认内容一致的权威版本可供下一轮指代。
+    // 只有回读一致的版本可供下一轮指代。课程绑定和完成标记还必须据此核实执行结果。
     async fn snapshot(
         &self,
         change: &Change,
@@ -214,6 +231,16 @@ impl AgendaTool {
                     .map(Arc::new));
             }
             Change::Create(content) | Change::Edit(_, content) => content,
+            Change::Completion(mark) => {
+                self.session.check_turn(self.turn)?;
+                return Ok(self
+                    .session
+                    .host
+                    .get(id)
+                    .await
+                    .filter(|item| mark.verified(item))
+                    .map(Arc::new));
+            }
             Change::Delete(_) => return Ok(None),
         };
         self.session.check_turn(self.turn)?;
@@ -321,6 +348,16 @@ impl AgendaTool {
         if let Some(recording) = &self.recording {
             recording.check()?;
         }
+        if let Change::Completion(mark) = change
+            && matches!(mark.as_ref(), Completion::Assignment { .. })
+        {
+            let status = match host.apply_overlay(mark).await {
+                Ok(()) => Status::Applied,
+                Err(WriteFailure::Unknown) => Status::Unknown,
+                Err(WriteFailure::Failed) => Status::Failed,
+            };
+            return Ok((status, None));
+        }
         Ok(match host.apply(change).await {
             Ok(id) if change.applied_id(id) => (Status::Applied, Some(id)),
             Err(WriteFailure::Failed) => (Status::Failed, None),
@@ -367,11 +404,24 @@ impl Tool for AgendaTool {
     }
     async fn call(&self, _: &mut ToolContext, step: Step) -> Result<Report, ToolError> {
         let change = self.claim(&step)?;
-        let (status, item_id) = self.apply(change).await?;
+        let (mut status, mut item_id) = self.apply(change).await?;
         let created = match item_id {
             Some(id) => self.snapshot(change, id).await?,
             _ => None,
         };
+        let require_readback = match change {
+            Change::Completion(_) => true,
+            Change::Create(content) => content.course_key.is_some(),
+            Change::Series(series) => series
+                .after
+                .as_ref()
+                .is_some_and(|c| c.course_key.is_some()),
+            Change::Edit(..) | Change::Delete(_) => false,
+        };
+        if require_readback && item_id.is_some() && created.is_none() {
+            status = Status::Unknown;
+            item_id = None;
+        }
         self.current(|state, turn| {
             if let Some(snapshot) = created {
                 state.snapshots.push(snapshot);

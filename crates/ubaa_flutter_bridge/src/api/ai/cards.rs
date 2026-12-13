@@ -10,6 +10,7 @@ pub enum BridgeAiSource {
     Spoc,
     Judge,
     Personal,
+    Cgyy,
 }
 
 impl From<Source> for BridgeAiSource {
@@ -20,6 +21,7 @@ impl From<Source> for BridgeAiSource {
             Source::Spoc => Self::Spoc,
             Source::Judge => Self::Judge,
             Source::Personal => Self::Personal,
+            Source::Cgyy => Self::Cgyy,
         }
     }
 }
@@ -121,7 +123,9 @@ impl From<CampusCard> for BridgeAiCard {
                     source: None,
                 })
                 .collect(),
-            Answer::Conflicts { conflicts } => conflicts
+            Answer::Conflicts { .. } => card
+                .result
+                .conflicts
                 .into_iter()
                 .map(|c| BridgeAiCardRow {
                     title: c
@@ -240,6 +244,9 @@ impl BridgeAiCard {
     pub(super) fn study(result: &ubaa_ai::study::StudyResult, id: Option<String>) -> Self {
         use ubaa_ai::study::StudyState;
         let mut note = match result.state {
+            StudyState::Ready if result.sources.iter().any(|s| s.source == Source::Cgyy) => {
+                "已避开课表、考试、个人日程和北京研讨室预约。"
+            }
             StudyState::Ready => "已避开课表、考试和个人日程。",
             StudyState::Insufficient => "只能满足部分排期要求，次数或科目未排全。",
             StudyState::NoFit => "没有符合条件的空档。",

@@ -6,7 +6,9 @@ mod input;
 mod record;
 pub(crate) mod recurrence;
 mod routing;
+mod tasks;
 mod turn;
+pub use tasks::{Completion, Course, TaskOrigin};
 
 use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
@@ -35,6 +37,24 @@ pub trait AgendaHost: Send + Sync {
     /// 非完整查询或无法核实返回空列表；多个匹配不可截成一项。不读取学校数据。
     fn find_local(&self, _date: chrono::NaiveDate, _title: &str) -> BoxFuture<'_, Vec<Uuid>> {
         Box::pin(async { Vec::new() })
+    }
+    /// 在本轮已核定的课程内查找无截止的个人待办，返回全部同名候选。
+    fn find_course_task(&self, _course: &Course, _title: &str) -> BoxFuture<'_, Vec<Uuid>> {
+        Box::pin(async { Vec::new() })
+    }
+    /// 本机唯一且当前学期的课程键。缺许可、数据不完整或重名时不绑定。
+    fn course<'a>(&'a self, _scope: &'a Course) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
+    }
+    /// 当前回调内锁定学校作业，仅供本地覆盖，学校键不离开宿主。
+    fn find_assignment<'a>(&'a self, _task: &'a Completion) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+    fn apply_overlay<'a>(
+        &'a self,
+        _task: &'a Completion,
+    ) -> BoxFuture<'a, Result<(), WriteFailure>> {
+        Box::pin(async { Err(WriteFailure::Failed) })
     }
     /// 展示这一项的具体内容或前后差异；仅本次明确同意返回 true。
     fn confirm<'a>(&'a self, change: &'a Change) -> BoxFuture<'a, bool>;
@@ -102,6 +122,7 @@ pub enum Change {
     /// 宿主以原内容为基础，仅修改用户明确要求的字段。
     Edit(Target, AgendaContent),
     Delete(Target),
+    Completion(Box<Completion>),
     Series(Box<SeriesChange>),
 }
 
@@ -118,6 +139,8 @@ pub enum Operation {
     Create,
     Edit,
     Delete,
+    Complete,
+    Restore,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -33,23 +33,17 @@ pub struct Enrollment {
 
 impl Enrollment {
     fn verify(&self, prompt: &str, review: Review) -> Option<ReviewedBusiness> {
+        let reading = self.reading.as_ref()?;
         if !super::complete(prompt, self.instruction.as_deref(), Some(&self.action))
             || !super::complete(
                 prompt,
                 review.instruction.as_deref(),
                 review.action.as_deref(),
             )
-            || self.reading.is_none()
-            || self.reading != review.reading
+            || !reading.agrees(review.reading.as_ref()?)
             || !same_phrase(prompt, Some(&self.action), review.action.as_deref())
         {
             return None;
-        }
-        match (&self.delegation, &review.delegation) {
-            (None, None) if review.kind == Intent::Target && !self.terms.is_empty() => {}
-            (Some(a), Some(b))
-                if review.kind == Intent::Delegate && same_phrase(prompt, Some(a), Some(b)) => {}
-            _ => return None,
         }
         let plan = review.plan.as_ref()?;
         if plan.operation != SchoolAction::BykcSelect
@@ -60,10 +54,50 @@ impl Enrollment {
             || self.exclude != plan.exclude
             || self.day != plan.day
             || self.period != plan.period
+            // 条件相同仍要分别核对动作与限定的边界；复核侧由 resolve 校验。
+            || !review.binds_limits(prompt, self.action.trim(), plan, Some(reading))
         {
             return None;
         }
+        match (&self.delegation, &review.delegation) {
+            (None, None) if review.kind == Intent::Target && !self.terms.is_empty() => {}
+            (Some(a), Some(b))
+                if review.kind == Intent::Delegate
+                    && self.same_delegation(prompt, &review, a.trim(), b.trim()) => {}
+            _ => return None,
+        }
         review.resolve(prompt, None)
+    }
+
+    fn same_delegation(&self, prompt: &str, review: &Review, a: &str, b: &str) -> bool {
+        if same_phrase(prompt, Some(a), Some(b)) {
+            // 包含关系也不能用数量或课程条件本身代替挑选动作。
+            let shared = if a.len() <= b.len() { a } else { b };
+            return !shared.starts_with(super::numeral)
+                && !self
+                    .terms
+                    .iter()
+                    .any(|t| t.contains(shared) || shared.starts_with(t));
+        }
+        // 两种边界必须指向同一处挑选动作，且两份完整指令都覆盖它和另行核准的执行动作。
+        let action = self.action.trim();
+        if review.action.as_deref().map(str::trim) != Some(action)
+            || [a, b]
+                .iter()
+                .any(|s| super::span(prompt, s).is_none() || s.contains(action))
+            || [self.instruction.as_deref(), review.instruction.as_deref()]
+                .into_iter()
+                .any(|s| !s.is_some_and(|s| s.contains(a) && s.contains(b)))
+        {
+            return false;
+        }
+        let choice = |text| super::authority::choice_core(text, &self.terms);
+        let (Some(first), Some(second)) = (choice(a), choice(b)) else {
+            return false;
+        };
+        first == second
+            && same_phrase(prompt, Some(first), Some(second))
+            && prompt.matches(first).count() == 1
     }
 }
 

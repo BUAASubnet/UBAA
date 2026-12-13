@@ -134,6 +134,10 @@ impl Fixture {
                 vec![CacheQuery::Exams { term: "T".into() }],
             ),
             (
+                ReadonlyFeature::Cgyy,
+                vec![CacheQuery::CgyyOrders { page: 0, size: 20 }],
+            ),
+            (
                 ReadonlyFeature::Spoc,
                 vec![CacheQuery::SpocTerm { term: "S".into() }],
             ),
@@ -195,6 +199,7 @@ impl Fixture {
             &self.data,
             &self.weeks,
             300,
+            AccountScope::default(),
         )
         .unwrap()
     }

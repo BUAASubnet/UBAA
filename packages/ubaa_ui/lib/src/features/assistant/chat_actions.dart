@@ -32,6 +32,17 @@ extension on _AiChatPageState {
       final ok = await confirmAgenda(context, _scope, before, after);
       return ok && active();
     },
+    reviewTask: (task, completed, school) async {
+      if (!active()) return false;
+      final ok = await confirmAgenda(
+        context,
+        _scope,
+        task,
+        null,
+        mark: (completed: completed, school: school),
+      );
+      return ok && active();
+    },
     reviewSeries: (review) async {
       if (!active()) return false;
       final ok = await confirmAgenda(
@@ -40,8 +51,7 @@ extension on _AiChatPageState {
         review.before,
         review.after,
         series: review.summary,
-        conflicts: review.conflicts,
-        incomplete: review.incomplete,
+        check: (conflicts: review.conflicts, incomplete: review.incomplete),
       );
       return ok && active();
     },
@@ -52,8 +62,7 @@ extension on _AiChatPageState {
         _scope,
         before,
         after,
-        conflicts: conflicts,
-        incomplete: incomplete,
+        check: (conflicts: conflicts, incomplete: incomplete),
       );
       return ok && active();
     },

@@ -137,11 +137,13 @@ final class GradesAggregate {
   bool get hasSavedData =>
       termsEvidence?.origin == DataOrigin.persisted ||
       terms.any((term) => term.result.evidence?.origin == DataOrigin.persisted);
+  String get partialNotice => '部分统计 · 已读取 $loadedTerms/${terms.length} 个学期';
+  Iterable<GradePresentation> get courses =>
+      terms.expand((t) => t.overview?.grades ?? const <GradePresentation>[]);
+
   GradeStatistics get statistics {
     if (coreStatistics != null) return coreStatistics!;
-    final grades = terms
-        .expand((t) => t.overview?.grades ?? const <GradePresentation>[])
-        .toList(growable: false);
+    final grades = courses.toList(growable: false);
     final stats = terms
         .map((t) => t.overview?.statistics)
         .toList(growable: false);

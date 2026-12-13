@@ -1,20 +1,26 @@
 use super::{CampusTask, CampusTtl, Coverage, Source, SourceStatus};
 use chrono::NaiveDate;
 use ubaa_core::facade::{
-    AgendaQuery, AgendaQueryResult, AgendaSourceAvailability, AgendaSourceState, CacheCompleteness,
-    CacheQuery, ReadonlyFeature, Week,
+    AccountScope, AgendaQuery, AgendaQueryResult, AgendaSourceAvailability, AgendaSourceState,
+    CacheCompleteness, CacheQuery, CampusArea, ReadonlyFeature, Week,
 };
 
 impl CampusTask {
-    pub(crate) fn sources(self) -> &'static [Source] {
+    pub(crate) fn sources(self, account: AccountScope) -> &'static [Source] {
         match self {
             CampusTask::Schedule => &[Source::Schedule],
             CampusTask::Exams => &[Source::Exam],
             CampusTask::Assignments => &[Source::Spoc, Source::Judge],
             CampusTask::Personal => &[Source::Personal],
-            CampusTask::Conflicts | CampusTask::Study { .. } => {
-                &[Source::Schedule, Source::Exam, Source::Personal]
-            }
+            CampusTask::Conflicts | CampusTask::Study { .. } => match account.effective_campus() {
+                CampusArea::Beijing => &[
+                    Source::Schedule,
+                    Source::Exam,
+                    Source::Personal,
+                    Source::Cgyy,
+                ],
+                CampusArea::Hangzhou => &[Source::Schedule, Source::Exam, Source::Personal],
+            },
         }
     }
 }
@@ -26,19 +32,20 @@ impl Source {
             Self::Exam => ReadonlyFeature::Exam,
             Self::Spoc => ReadonlyFeature::Spoc,
             Self::Judge => ReadonlyFeature::Judge,
+            Self::Cgyy => ReadonlyFeature::Cgyy,
             Self::Personal => return None,
         })
     }
 }
 
 pub(super) fn sources(
-    task: CampusTask,
+    requested: &[Source],
     scope: &AgendaQuery,
     agenda: &AgendaQueryResult,
     weeks: &[Week],
     ttl: CampusTtl,
 ) -> Vec<SourceStatus> {
-    task.sources()
+    requested
         .iter()
         .map(|&source| SourceStatus {
             source,
@@ -56,7 +63,7 @@ fn state(
 ) -> Coverage {
     // Core 成功展开本地日程后才会返回查询结果。
     let seconds = match source {
-        Source::Schedule => ttl.schedule,
+        Source::Schedule | Source::Cgyy => ttl.schedule,
         Source::Exam => ttl.exam,
         Source::Spoc => ttl.spoc,
         Source::Judge => ttl.judge,

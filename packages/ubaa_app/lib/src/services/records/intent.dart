@@ -14,6 +14,7 @@ class RecordScope {
     this.filter = '',
     this.extra = '',
     this.term = '',
+    this.allTerms = false,
     this.page = 1,
     this.day,
     this.period,
@@ -30,6 +31,7 @@ class RecordScope {
     filter: filter,
     extra: extra,
     term: term,
+    allTerms: allTerms,
     page: page,
     day: day,
     period: period,
@@ -39,7 +41,7 @@ class RecordScope {
   final links = <int, RecordScope>{};
   final String filter, extra, term;
   final int page;
-  final bool explicitPage;
+  final bool explicitPage, allTerms;
   final String? day, period;
   AiReadTopic? get topic => AiReadTopic.values.asNameMap()[kind.name];
   FeatureId? get feature =>
@@ -117,11 +119,15 @@ class RecordScope {
     final filter = extract(q.filter, 100),
         extra = extract(q.extra, 100),
         term = extract(q.term, 64),
+        allTerms = extract(q.allTerms, 64),
         day = extract(q.day, 24),
         period = extract(q.period, 24);
     if (filter == null ||
         extra == null ||
         term == null ||
+        allTerms == null ||
+        (allTerms.isNotEmpty &&
+            (term.isNotEmpty || q.topic != BridgeRecordTopic.grades)) ||
         day == null ||
         period == null) {
       return null;
@@ -134,6 +140,7 @@ class RecordScope {
       filter: filter,
       extra: extra,
       term: term,
+      allTerms: allTerms.isNotEmpty,
       page: q.page ?? 1,
       explicitPage: q.page != null,
       day: date,

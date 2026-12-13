@@ -45,29 +45,50 @@ extension on ChatDriver {
     expect(failures, isEmpty);
   }
 
-  void verifyBoyaCard() {
-    expect(calls, ['propose_task', 'submit']);
-    expect(traces.every((t) => t['family'] == 'boya'), isTrue);
-    expect(traces.first['enrollment'], isFalse);
-    expect(traces.last['intent'], 'suggestion');
-    expect(traces.last['topic'], isTrue);
-    expect(traces.last['termsGrounded'], isTrue);
-    expect(traces.last['unresolved'], isFalse);
-    final card = find.ancestor(
-      of: find.text('博雅可选推荐'),
-      matching: find.byType(Card),
-    );
-    expect(card, findsOneWidget);
-    final content = tester
-        .widgetList<Text>(
-          find.descendant(of: card, matching: find.byType(Text)),
-        )
-        .map((w) => w.data ?? '')
-        .join('\n');
-    expect(content.contains('仅按学校可选状态和已知余量排序，未核对日程。'), isTrue);
-    expect(content.contains('图论与城市交通'), isTrue);
-    expect(content.contains('图论与通信'), isFalse);
-    expect(content.contains('音乐与建筑'), isFalse);
+  Future<({AiConversation row, AiPreview history})>
+  verifyBoyaRecommendation() async {
+    var stage = 'B1'; // 工具和参数
+    try {
+      expect(requests, isNotEmpty);
+      expect(traces.any((t) => t['family'] == 'business'), isFalse);
+      expect(requests.first['boyaTool'], isTrue);
+      expect(calls, ['propose_task', 'submit']);
+      expect(traces.every((t) => t['family'] == 'boya'), isTrue);
+      expect(traces.first['enrollment'], isFalse);
+      expect(traces.last['intent'], 'suggestion');
+      expect(traces.last['topic'], isTrue);
+      expect(traces.last['termsGrounded'], isTrue);
+      expect(traces.last['unresolved'], isFalse);
+      stage = 'B2'; // 卡片交付
+      final card = find.ancestor(
+        of: find.text('博雅可选推荐'),
+        matching: find.byType(Card),
+      );
+      expect(card, findsOneWidget);
+      stage = 'B3'; // 卡片内容
+      final content = tester
+          .widgetList<Text>(
+            find.descendant(of: card, matching: find.byType(Text)),
+          )
+          .map((w) => w.data ?? '')
+          .join('\n');
+      expect(content.contains('仅按学校可选状态和已知余量排序，未核对日程。'), isTrue);
+      expect(content.contains('图论与城市交通'), isTrue);
+      expect(content.contains('图论与通信'), isFalse);
+      expect(content.contains('音乐与建筑'), isFalse);
+      stage = 'B4'; // 只读、无办理回执
+      expect(dialogs, isEmpty);
+      expect(server.enrollAttempts, 0);
+      expect(receipt, isEmpty);
+      expect(phase('办理成功'), isFalse);
+      expect(server.renewAttempts, 0);
+      stage = 'B5'; // 会话历史
+      expect(saved, isTrue);
+      return await onlyHistory();
+    } catch (_) {
+      if (_live) debugPrint('验收：博雅推荐失败 $stage');
+      rethrow;
+    }
   }
 
   // 按完整摘要比对，防止在状态旁附上原始回执、候选、编号或文件信息。
@@ -129,17 +150,7 @@ void main() {
     final d = await _open(tester);
     d.school.compareElectives = true;
     await d.ask('请推荐一门图论方向的博雅课。');
-    expect(d.requests, isNotEmpty);
-    expect(d.traces.any((t) => t['family'] == 'business'), isFalse);
-    expect(d.requests.first['boyaTool'], isTrue);
-    d.verifyBoyaCard();
-    expect(d.dialogs, isEmpty);
-    expect(d.server.enrollAttempts, 0);
-    expect(d.receipt, isEmpty);
-    expect(d.phase('办理成功'), isFalse);
-    expect(d.server.renewAttempts, 0);
-    expect(d.saved, isTrue);
-    final prior = await d.onlyHistory();
+    final prior = await d.verifyBoyaRecommendation();
     final reads = d.school.catalogReads;
     if (const String.fromEnvironment('UBAA_SCENARIO_FOCUS') == 'delegate') {
       d.startTarget();

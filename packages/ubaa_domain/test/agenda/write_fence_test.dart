@@ -57,6 +57,22 @@ void main() {
         ),
         _superseded,
       ),
+      expectLater(
+        service.complete('id', null, true, _now, beforeWrite: valid),
+        _superseded,
+      ),
+      expectLater(
+        service.setOverlay(
+          AgendaOverlayDraft(
+            key: SchoolAgendaKey(source: 'spoc', upstreamId: 'synthetic'),
+            completionOverride: true,
+            hidden: false,
+          ),
+          _now,
+          beforeWrite: valid,
+        ),
+        _superseded,
+      ),
     ];
     allowed = false;
     backend.release.complete();

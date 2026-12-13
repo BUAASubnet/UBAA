@@ -625,3 +625,66 @@ async fn business_summary_belongs_to_the_original_revision_and_only_one_turn() {
         );
     }
 }
+
+#[tokio::test]
+async fn both_rig_calls_receive_the_same_local_count_but_not_a_proposed_answer() {
+    let (root, host, _) = fixture();
+    let page = TemporaryConversation::default();
+    let mut first = verb(moved(), "推迟一小时");
+    first["reading"]["force"] = json!("request");
+    first["selection"] = json!(null);
+    let (ai, http) = model(
+        &root,
+        vec![
+            extraction(&proposal()),
+            propose(&[json!({"task":"agenda","proposal":first})]),
+            extraction(&moved()),
+        ],
+    );
+    let chat = AgendaChat::with_destination(
+        binding(&ai),
+        host.clone(),
+        AgendaDestination::Temporary(&page),
+    )
+    .unwrap();
+    let item = chat
+        .handle(binding(&ai), 1, Full, user(CREATE, proposal()), now())
+        .await
+        .unwrap();
+    let gate = Actions::new(chat.context().unwrap(), false, true);
+    ai.with_actions(gate.clone())
+        .stream_temporary(&page, MOVE, |_| panic!())
+        .await
+        .unwrap();
+    let Some(Task::Agenda { proposal }) = gate.proposal() else {
+        panic!("缺少改期提议")
+    };
+    let moved = chat
+        .handle(
+            binding(&ai),
+            2,
+            Full,
+            ChatInput::User(MOVE, proposal.clone()),
+            now(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(item.item_id, moved.item_id);
+    assert_eq!(host.writes.lock().unwrap().len(), 2);
+    let requests = http.requests();
+    assert_eq!(requests.len(), 3);
+    for r in &requests[1..] {
+        let wire = String::from_utf8_lossy(&r.body);
+        assert!(wire.contains("本机已核实的事项共 1 项"));
+        assert!(!wire.contains(&item.item_id.unwrap().to_string()));
+    }
+    let review: Value = serde_json::from_slice(&requests[2].body).unwrap();
+    let users: Vec<_> = review["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .collect();
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0]["content"], MOVE);
+}

@@ -525,6 +525,12 @@
       ]
     },
     "ai/actions.dart": {
+      "class BridgeAiAgendaCourse": [
+        "const new ({required this.name, this.teacher, this.code})",
+        "final String name",
+        "final String? code",
+        "final String? teacher"
+      ],
       "class BridgeAiAgendaInput": [
         "const new ({required this.mode, this.notice, required this.alias, required this.service, required this.number, required this.prompt, required this.fullAccess, required this.requestCampus, required this.chooseCampus, this.selection})",
         "final BigInt number",
@@ -545,19 +551,24 @@
         "final bool historyUnsaved"
       ],
       "class BridgeAiAgendaReply": [
-        "const new ({this.item, required this.ids, required this.confirmed, this.appliedId, required this.unknown})",
+        "const new ({this.item, required this.ids, required this.confirmed, this.appliedId, this.courseKey, this.assignmentFound, this.overlayVerified, required this.unknown})",
         "final BridgeAgendaItem? item",
         "final List<String> ids",
         "final String? appliedId",
+        "final String? courseKey",
         "final bool confirmed",
-        "final bool unknown"
+        "final bool unknown",
+        "final bool? assignmentFound",
+        "final bool? overlayVerified"
       ],
       "class BridgeAiAgendaRequest": [
-        "const new ({required this.action, this.batchSize, this.id, this.date, this.title, this.before, this.after, this.series})",
+        "const new ({required this.action, this.batchSize, this.id, this.date, this.title, this.before, this.after, this.series, this.course, this.mark})",
         "final BridgeAgendaContent? after",
         "final BridgeAgendaContent? before",
         "final BridgeAiAgendaAction action",
+        "final BridgeAiAgendaCourse? course",
         "final BridgeAiAgendaSeries? series",
+        "final BridgeAiTaskMark? mark",
         "final String? date",
         "final String? id",
         "final String? title",
@@ -587,6 +598,12 @@
         "final String cardId",
         "final Uint8List numbers"
       ],
+      "class BridgeAiTaskMark": [
+        "const new ({required this.origin, required this.completed, this.at})",
+        "final BridgeAgendaTime? at",
+        "final BridgeAiTaskOrigin origin",
+        "final bool completed"
+      ],
       "enum BridgeAiActionMode": [
         "agenda",
         "businessEnabled",
@@ -595,6 +612,8 @@
       "enum BridgeAiAgendaAction": [
         "get_",
         "find",
+        "resolveCourse",
+        "resolveAssignment",
         "confirm",
         "reviewConflicts",
         "apply"
@@ -613,6 +632,12 @@
         "cancelled",
         "skipped",
         "handoff"
+      ],
+      "enum BridgeAiTaskOrigin": [
+        "local",
+        "assignment",
+        "spoc",
+        "judge"
       ]
     },
     "ai/business.dart": {
@@ -742,7 +767,8 @@
         "exam",
         "spoc",
         "judge",
-        "personal"
+        "personal",
+        "cgyy"
       ]
     },
     "ai/guide.dart": {
@@ -1016,7 +1042,8 @@
     },
     "ai/records.dart": {
       "class BridgeRecordQuery": [
-        "const new ({required this.topic, this.page, this.filter, this.term, this.evidence, this.extra, this.day, this.period, this.row, this.card})",
+        "const new ({required this.topic, this.page, this.filter, this.term, this.allTerms, this.evidence, this.extra, this.day, this.period, this.row, this.card})",
+        "final BridgeRecordSpan? allTerms",
         "final BridgeRecordSpan? day",
         "final BridgeRecordSpan? evidence",
         "final BridgeRecordSpan? extra",
@@ -3883,5 +3910,5 @@
       ]
     }
   },
-  "version": 126
+  "version": 127
 }

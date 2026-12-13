@@ -81,6 +81,24 @@ pub(crate) fn complete(prompt: &str, instruction: Option<&str>, action: Option<&
 }
 
 impl Reading {
+    /// 只比较两轮语义，不授予执行权。调用方仍须分别核实本人原话和实际参数。
+    pub(crate) fn agrees(&self, other: &Self) -> bool {
+        self.limits == other.limits
+            && (self.force == other.force
+                || matches!(
+                    (self.force, other.force),
+                    (Force::Command, Force::Request) | (Force::Request, Force::Command)
+                ))
+    }
+
+    /// 普通日程字段比对时允许冗余的正向分类，不提供任何操作证据。
+    pub(crate) fn redundant(&self, prompt: &str) -> bool {
+        self.limits.is_empty()
+            && (self.force == Force::Request
+                || self.force == Force::Command && !prompt.trim_end().ends_with(['？', '?', '吗']))
+            && !unquoted(prompt).any(|(_, c)| matches!(c, '不' | '别' | '勿' | '莫' | '只' | '仅'))
+    }
+
     // 只检查否定是否被从动作或限制中截掉。限制必须各自回到本轮原话和已核实的实参。
     pub(crate) fn matches(
         &self,
@@ -156,6 +174,25 @@ pub(crate) fn direct(prompt: &str, action: &str) -> bool {
         && !unquoted(prompt).any(|(_, c)| matches!(c, '不' | '别' | '勿' | '莫' | '只' | '仅'))
 }
 
+const NON_ACTION: &str = "请帮替我给为就只仅的是指要说第这那项条个";
+
+// 只用于博雅委托。剥离句首非动作字和从已核实目标开始的宾语，数量本身不能充当动作。
+pub(super) fn choice_core<'a>(excerpt: &'a str, terms: &[String]) -> Option<&'a str> {
+    let excerpt = excerpt.trim_end_matches(END);
+    if excerpt.contains(END) {
+        return None;
+    }
+    let end = terms
+        .iter()
+        .filter_map(|t| excerpt.find(t.trim()))
+        .min()
+        .unwrap_or(excerpt.len());
+    let core = excerpt[..end]
+        .trim_start_matches(|c: char| c.is_whitespace() || NON_ACTION.contains(c))
+        .trim_end();
+    (!core.is_empty() && !core.starts_with(super::numeral)).then_some(core)
+}
+
 pub(crate) fn same_phrase(prompt: &str, first: Option<&str>, second: Option<&str>) -> bool {
     let excerpt = |s: Option<&str>| span(prompt, s?);
     let (Some(a), Some(b)) = (excerpt(first), excerpt(second)) else {
@@ -166,11 +203,9 @@ pub(crate) fn same_phrase(prompt: &str, first: Option<&str>, second: Option<&str
     long.start <= short.start
         && short.end <= long.end
         && raw.chars().filter(|c| c.is_alphabetic()).nth(1).is_some()
-        && raw.chars().any(|c| {
-            c.is_alphabetic()
-                && !super::numeral(c)
-                && !"请帮替我给为就只仅的是指要说第这那项条个".contains(c)
-        })
+        && raw
+            .chars()
+            .any(|c| c.is_alphabetic() && !super::numeral(c) && !NON_ACTION.contains(c))
 }
 
 #[cfg(test)]

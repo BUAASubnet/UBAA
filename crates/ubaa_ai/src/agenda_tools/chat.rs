@@ -62,6 +62,7 @@ impl Prior {
 enum Resolution {
     Ready(Vec<Change>),
     NeedScope(Arc<AgendaItem>),
+    NeedCourse,
 }
 
 pub struct AgendaChat {
@@ -238,7 +239,13 @@ impl AgendaChat {
         let facts = prior.facts(&mut proposal, text)?;
         let mut intent = binding
             .assistant
-            .verify_agenda(text, AgendaTime::new(now.datetime), &context, facts)
+            .verify_agenda(
+                text,
+                AgendaTime::new(now.datetime),
+                &context,
+                facts,
+                proposal.receipt_review(previous.len(), pending),
+            )
             .await?;
         self.session.check_turn(turn)?;
         if let Some(recording) = &recording {
@@ -250,6 +257,7 @@ impl AgendaChat {
             }
             return Err(ToolError::NotRequested);
         }
+        proposal.check_task(&mut intent, text, pending)?;
         proposal.reconcile_receipts(&mut intent, text, pending, &mut previous)?;
         if !proposal.checked_against(&intent, previous.len(), facts.unwrap_or(text), pending) {
             return Err(ToolError::Clarify);
@@ -319,6 +327,10 @@ impl AgendaChat {
             .await?
         {
             Resolution::Ready(changes) => changes,
+            Resolution::NeedCourse => {
+                intent.missing = Some(Missing::Course);
+                return self.ask(turn, intent, previous, recording.as_ref(), None);
+            }
             Resolution::NeedScope(item) => {
                 intent.missing = Some(Missing::Scope);
                 return self.ask(turn, intent, previous, recording.as_ref(), Some(item));
@@ -357,6 +369,23 @@ impl AgendaChat {
         tool.recording = recording;
         tool.execute_selected().await
     }
+    async fn create_change(&self, turn: Uuid, intent: &Proposal) -> Result<Resolution, ToolError> {
+        let mut content = intent.create()?;
+        if let Some(scope) = &intent.course {
+            let key = self.session.host.course(scope).await;
+            self.session.check_turn(turn)?;
+            let Some(key) = key.filter(|k| !k.trim().is_empty()) else {
+                return Ok(Resolution::NeedCourse);
+            };
+            content.course_key = Some(key);
+            content.course_name = Some(scope.name.clone());
+        }
+        let change = match &intent.repeat {
+            Some(repeat) => repeat.create(content)?,
+            None => Change::Create(content),
+        };
+        Ok(Resolution::Ready(vec![change]))
+    }
     async fn changes(
         &self,
         turn: Uuid,
@@ -365,12 +394,15 @@ impl AgendaChat {
         bound: Option<&AgendaItem>,
     ) -> Result<Resolution, ToolError> {
         if intent.operation == Action::Create {
-            let content = intent.create()?;
-            let change = match &intent.repeat {
-                Some(repeat) => repeat.create(content)?,
-                None => Change::Create(content),
-            };
-            return Ok(Resolution::Ready(vec![change]));
+            return self.create_change(turn, intent).await;
+        }
+        if let Some(mark) = intent.assignment()? {
+            let found = self.session.host.find_assignment(&mark).await;
+            self.session.check_turn(turn)?;
+            if !found {
+                return Ok(Resolution::NeedCourse);
+            }
+            return Ok(Resolution::Ready(vec![Change::Completion(Box::new(mark))]));
         }
         let targets = if intent.batch {
             if !intent.recent || previous.is_empty() || intent.title.is_some() {
@@ -386,9 +418,26 @@ impl AgendaChat {
                 [item] => Some(item.as_ref()),
                 _ => None,
             };
+            let course_key = if let Some(course) = &intent.course {
+                let key = self
+                    .session
+                    .host
+                    .course(course)
+                    .await
+                    .ok_or(ToolError::Clarify)?;
+                self.session.check_turn(turn)?;
+                Some(key)
+            } else {
+                None
+            };
             let target = self.resolve(turn, sole, intent).await?;
-            if bound.is_some_and(|expected| !target.matches_receipt(expected)) {
+            if bound.is_some_and(|expected| !target.matches_receipt(expected))
+                || course_key.is_some() && target.item().content.course_key != course_key
+            {
                 return Err(ToolError::Clarify);
+            }
+            if intent.operation.marking() {
+                return Ok(Resolution::Ready(vec![intent.complete(target)?]));
             }
             if target.item().rrule.is_some() {
                 if intent.missing == Some(Missing::Scope)
@@ -412,7 +461,12 @@ impl AgendaChat {
             .into_iter()
             .map(|target| {
                 intent.check_target(&target.item().content)?;
-                if intent.operation == Action::Cancel {
+                if intent.operation.marking() {
+                    if intent.course.is_some() {
+                        return Err(ToolError::Clarify);
+                    }
+                    intent.complete(target)
+                } else if intent.operation == Action::Cancel {
                     Ok(Change::Delete(target))
                 } else {
                     let updated = intent.reschedule(&target.item().content)?;
@@ -583,19 +637,24 @@ impl AgendaChat {
             return self.session.just_created(turn, previous).await;
         }
         let (date, title) = intent.named()?;
-        let ids = self.session.host.find_local(date, title).await;
+        let host = &self.session.host;
+        let ids = match date {
+            Some(day) => host.find_local(day, title).await,
+            None => {
+                host.find_course_task(intent.course.as_ref().ok_or(ToolError::Clarify)?, title)
+                    .await
+            }
+        };
         self.session.check_turn(turn)?;
         let [id] = ids.as_slice() else {
             return Err(ToolError::Clarify);
         };
         let target = self.session.load_target(*id).await?;
-        if target.item().rrule.is_none()
-            && target
-                .item()
-                .content
-                .anchor()
-                .map(|t| t.datetime.date_naive())
-                != Some(date)
+        self.session.check_turn(turn)?;
+        let item = target.item();
+        if item.rrule.is_some() && date.is_none()
+            || item.rrule.is_none()
+                && item.content.anchor().map(|t| t.datetime.date_naive()) != date
         {
             return Err(ToolError::Clarify);
         }

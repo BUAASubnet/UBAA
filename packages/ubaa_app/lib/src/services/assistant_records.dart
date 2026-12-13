@@ -11,6 +11,7 @@ import '../bridge/bridge_adapter.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
+import 'grade_terms.dart';
 import 'records/intent.dart';
 import 'records/guide.dart';
 import 'records/reader.dart';

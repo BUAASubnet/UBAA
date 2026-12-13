@@ -10,6 +10,17 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 class _Agenda implements AgendaBackend {
   AgendaItem? stored;
+  final marks = <(String, String?, bool)>[];
+  @override
+  Future<void> complete(
+    String itemId,
+    AgendaTime? at,
+    bool completed,
+    AgendaTime now,
+  ) async {
+    marks.add((itemId, at?.rfc3339, completed));
+  }
+
   AgendaDraft? created;
   final edits = <(String, AgendaEditScope, String?, String?)>[];
   @override
@@ -71,6 +82,58 @@ class _Agenda implements AgendaBackend {
 }
 
 void main() {
+  test('本地恢复按原始发生时间交付一次，刷新一次，不能进入删除分支', () async {
+    final data = _Agenda();
+    final api = AgendaService(data);
+    await api.openAccount('a');
+    addTearDown(api.dispose);
+    var updates = 0;
+    final host = AssistantAgendaHost(
+      api,
+      AiAgendaTurn(
+        session: Object(),
+        number: 1,
+        confirm: (_, _) async => fail('不能显示删除'),
+        reviewTask: (task, done, school) async =>
+            task.title == '实验' && !done && !school,
+        onReceipt: (_, _) {},
+      ),
+      () async => true,
+      () => updates++,
+    );
+    final at = toAgendaTime(agendaTime(DateTime.utc(2026, 12, 21, 8)));
+    BridgeAiAgendaRequest request(BridgeAiAgendaAction action) =>
+        BridgeAiAgendaRequest(
+          action: action,
+          id: 'task',
+          before: BridgeAgendaContent(
+            title: '实验',
+            kind: BridgeAgendaKind.task,
+            allDay: false,
+            due: at,
+          ),
+          mark: BridgeAiTaskMark(
+            origin: BridgeAiTaskOrigin.local,
+            completed: false,
+            at: at,
+          ),
+        );
+    expect(
+      (await host.call(request(BridgeAiAgendaAction.confirm))).confirmed,
+      isTrue,
+    );
+    expect(
+      (await host.call(request(BridgeAiAgendaAction.apply))).appliedId,
+      'task',
+    );
+    expect(
+      (await host.call(request(BridgeAiAgendaAction.apply))).unknown,
+      isTrue,
+    );
+    expect(data.marks, [('task', at.rfc3339, false)]);
+    expect(data.edits, isEmpty);
+    expect(updates, 1);
+  });
   test('系列经 AgendaService 单笔创建、拆分和取消，回传新 ID 并通知日程更新', () async {
     final backend = _Agenda();
     final api = AgendaService(backend);

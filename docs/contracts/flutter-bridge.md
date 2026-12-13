@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v126）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 126`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 126`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v127）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 127`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 127`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -92,9 +92,15 @@ v124 的 `BridgeAiTurn.probe()` 用合成问题检测文本回答和流式输出
 
 `BridgeAiAgendaRequest` 通过宿主读取事项、查找本机候选、检查冲突、请求确认或调用 `AgendaService`。冲突详情仅在本机展示。学校数据按当前路线和学期查询，缺失或过期时在许可范围内补读，仍不完整时交给用户复核。App 在交付前核对账号代次、服务和权限。`BridgeAiAgendaReceipt` 区分已执行、拒绝、失败和结果未知。已交付的写入不重试，`historyUnsaved` 不改变操作结果。日程变更通知首页和日程刷新，云盘同步沿用原服务。
 
+v127 通过 `BridgeAiAgendaRequest.mark` 区分待办完成和恢复未完成。`BridgeAiTaskMark.origin` 为 `local` 时，宿主按原事项和发生时间 `at` 调用 `AgendaService.complete`。无日期待办不传发生时间。`assignment`、`spoc`、`judge` 只允许对本机唯一匹配的学校作业调用 `setOverlay`，保留备注和隐藏状态。只改 UBAA 完成标记，不提交或撤回学校作业。开启日程云盘同步后，完成标记也会同步。学校作业键留在本轮宿主内。`assignmentFound` 只表示找到目标，`overlayVerified` 表示覆盖已写入并核实。个人待办按原发生项回查，读回不符按结果未知处理。首页、课程主页和作业列表沿用日程页的刷新通知。
+
+创建课程待办时，`course` 只携带本人指明的课程名、教师或课程号。宿主获得校园查询许可后，按需补齐当前学期的完整课表和 SPOC 课程，复用课程主页的 `courseKey`。研究生按 SPOC 学期和课程核实，不要求本科课表。写入前再次核对课程。重名时可以补充教师或课程号，不能借补答改变标题或期限。找不到唯一的课程时不创建无关联待办。无截止课程待办可在新对话中按课程和标题标记完成或恢复。此时 `find` 携带 `course` 和 `title`，`date` 为空。宿主只返回本账号该课程下同名无截止待办的候选，写入前仍须唯一匹配。模型不能指定或读取课程键。
+
 v126 的 `BridgeAiAgendaRequest.series` 仅在办理重复事项时携带 `BridgeAiAgendaSeries`。`scope` 指定仅此次、此次及以后或整个系列，`at` 是所选发生项的原始时间。`rule`、`exdates` 和 `summary` 分别提供本机规则、例外日期与范围说明。确认和冲突复核使用 `preview` 中的实际发生项，最多预查 366 天。`incomplete` 表示可能还有未覆盖的时段，提交时不再传预览。缺少重复条件时不能改建单次事项，改撤范围不明时先追问。系列范围与上一批独立日程的选择分开处理。对最近收据发起新操作时，两轮都须摘录本轮改撤动作，序号和范围不能代替动作。面对多项收据，两轮都须从本人本轮非引文中摘录明确范围 `selection.evidence`，并核实全称量词、与实际项数相符的数量或指定的序号。`batch`、收据数量或单数指代都不能授权整批操作。范围不明时原地追问，不修改任何事项。仅补答范围用 `reading.force=selection`。保留其他项的要求仅能绑定到已核对的单项序号。只有本机正在追问范围时才能单独补答选择，仍须核对原操作、目标和参数。
 
-获得校园查询许可后，普通对话用 `propose_task` 的 `study` 范围提议复习规划。独立核对区分建议和实际排期。只读轮次仍使用 `suggest_study_plan`。复习建议根据课表、考试、作业和个人日程生成，只展示可选卡片，不写入。`BridgeAiStudySelection` 只接受当前卡片的 `studyId` 和用户选择的编号。用户直接委托助手排定复习时段时，无须额外说明保存方式。首轮和独立核对分别摘录本人委托排期的完整分句 `instruction` 和动作短语 `directive`。动作被否定、只询问可行性或仅需建议时不写入。本轮委托的 `reading.force` 和 `reading.limits` 由两次请求独立提取。否定、意图不一致、无法用实际参数落实的限制都不能触发写入。两次判断的日期、次数、时长、明确时段、科目和考试限制须一致，未指定的作息和排序以独立核对结果为准。达到用户要求的次数即可完成排期；用户点名的课程或明确要求的全科须全部排入。卡片显示实际覆盖的课程数，未满足委托条件时不自动写入。核对只判断本人要求，实际课表、考试与空档由本机查询。时间、目标、限制或任务范围仍有歧义时，助手展示对应追问，不执行排期。委托排期的本机卡片没有 `studyId`，不能再次提交。咨询方法、只要建议或要求先看草案均不授权写入。课程、题目和截止时间用于本机卡片和日程。选定后及每次交付前均复核原时段，按权限逐笔确认和写入。拒绝、失败或结果未知时停止，保留已有回执。只有实际写入并逐项回读一致的目标才能用于后续改期或取消。改期后使用更新的回执。单一目标可以省略描述，用户明确限定的标题和类型必须与真实记录一致。多个目标必须明确操作范围，不能从历史文字恢复授权。
+获得校园查询许可后，普通对话用 `propose_task` 的 `study` 范围提议复习规划。独立核对区分建议和实际排期。只读轮次仍使用 `suggest_study_plan`。复习建议根据课表、考试、作业、个人日程和北京研讨室预约生成，只展示可选卡片，不写入。`BridgeAiStudySelection` 只接受当前卡片的 `studyId` 和用户选择的编号。用户直接委托助手排定复习时段时，无须额外说明保存方式。首轮和独立核对分别摘录本人委托排期的完整分句 `instruction` 和动作短语 `directive`。动作被否定、只询问可行性或仅需建议时不写入。本轮委托的 `reading.force` 和 `reading.limits` 由两次请求独立提取。否定、意图不一致、无法用实际参数落实的限制都不能触发写入。两次判断的日期、次数、时长、明确时段、科目和考试限制须一致，未指定的作息和排序以独立核对结果为准。达到用户要求的次数即可完成排期；用户点名的课程或明确要求的全科须全部排入。卡片显示实际覆盖的课程数，未满足委托条件时不自动写入。核对只判断本人要求，实际课表、考试与空档由本机查询。时间、目标、限制或任务范围仍有歧义时，助手展示对应追问，不执行排期。委托排期的本机卡片没有 `studyId`，不能再次提交。咨询方法、只要建议或要求先看草案均不授权写入。课程、题目和截止时间用于本机卡片和日程。选定后及每次交付前均复核原时段，按权限逐笔确认和写入。拒绝、失败或结果未知时停止，保留已有回执。只有实际写入并逐项回读一致的目标才能用于后续改期或取消。改期后使用更新的回执。单一目标可以省略描述，用户明确限定的标题和类型必须与真实记录一致。多个目标必须明确操作范围，不能从历史文字恢复授权。
+
+v127 的 `BridgeAiSource.cgyy` 表示北京研讨室预约。宿主根据当前账号的校区判断是否适用，杭州账号不要求北京预约数据。校园查询、日程冲突检查和复习规划只计入有效预约。冲突查询只向模型和 MCP 返回冲突数，具体冲突时段留在本机，不提供房间、地点、订单号或预约正文。宿主在许可范围内按同一路线补读订单分页。缺页、过期或无法核实占用时段时保留已知冲突，不能据此判定空闲或自动排期。
 
 ### 课堂问答
 
@@ -119,6 +125,8 @@ v125 在 `bindRecord` 后通过 `BridgeAiTurn.bindGuide` 绑定 `campus_guide`�
 ### 本机资料查询
 
 v123 扩展 `BridgeAiTurn.bindRecord` 的只读工具 `read_selected_record`。普通和临时对话均可一次查询多项本机资料。Agent 只提议主题；独立核对只读取本人本轮输入，逐项提取请求原话、筛选条件、学期、日期和时段。`BridgeRecordQuery` 的文本区间按 Unicode 码点从零计，含起点不含终点。App 从原话取得对应文字，不能确认范围时要求补充。模型只收到主题和状态，不接收卡片详情。
+
+v127 的 `BridgeRecordQuery.allTerms` 仅用于成绩查询，标明本人明确要求汇总全部学期的原文区间，不能与单学期 `term` 同时提供。本科成绩复用成绩页的学期索引及各学期读取结果；未取得索引时不把当前学期当作全部学期。部分学期未能读取时，卡片标明实际覆盖范围和部分统计。研究生成绩使用已有总览。
 
 用户手选资料时只能读取该项一次，模型传空对象。手选记忆主题时不注册资料工具。自动查询只消费本轮核准且未交付的主题；同问已授权的课表或空教室时须并列提议，不能从资料结果转入记忆或写入。`previous` 和 `previousDetail` 只在同账号代次、接收方和会话的上一轮真实卡片中匹配。卡片和行号从 1 开始，无法唯一确定目标时不打开详情。切换账号、服务或会话后旧卡片不能用于查询。
 

@@ -1,3 +1,4 @@
+mod cgyy;
 mod fixture;
 use super::{
     assistant::{body, model},
@@ -19,6 +20,7 @@ use std::{fs, sync::atomic::Ordering};
 #[tokio::test]
 async fn study_rig_uses_real_class_exam_and_local_events_without_writing() {
     let f = Setup::new(Some(0));
+    cgyy::reserve(&f);
     let day = f.request.from;
     let (ai, client) = model([
         turn(
@@ -53,7 +55,7 @@ async fn study_rig_uses_real_class_exam_and_local_events_without_writing() {
     assert_eq!(result.options.len(), 2);
     assert_eq!(
         result.options[0].interval.start,
-        at(day, "09:00").recurrence_id()
+        at(day, "10:00").recurrence_id()
     );
     assert_eq!(
         result.options[1].interval.start,
@@ -63,7 +65,7 @@ async fn study_rig_uses_real_class_exam_and_local_events_without_writing() {
         result.exam_start,
         Some(at(day + Days::new(1), "10:00").recurrence_id())
     );
-    assert_eq!(result.conflicts, Some(1));
+    assert_eq!(result.conflicts, Some(2));
     assert_eq!(client.requests().len(), 2);
     let payload = body(&client, 1);
     let feedback = payload["messages"].as_array().unwrap().last().unwrap();
@@ -73,6 +75,8 @@ async fn study_rig_uses_real_class_exam_and_local_events_without_writing() {
         "个人约会",
         "私人地点",
         "私人备注",
+        "私密",
+        "7654321",
         "课程标题",
         "考试标题",
         "内部键",
