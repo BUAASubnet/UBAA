@@ -23,32 +23,86 @@ String? _target(ChatTaskView task, AiTaskConfirmation action) {
 }
 
 extension _InlineChoices on ChatTaskPanel {
+  Widget _permission(AiChatTurn turn, AiTaskPermission step) {
+    final profile = turn.profile;
+    void choose(AiTaskPermissionChoice value) =>
+        onAnswer(step, () => step.respond(value));
+    return _inlineCard('允许使用${step.category.label}？', [
+      Text(
+        aiTaskSummaries.contains(step.category)
+            ? '将本次所需资料发送给 ${profile.name}（${Uri.parse(profile.baseUrl).host}）。'
+            : '资料仅在本机展示，不会把清单内容交给模型。',
+      ),
+      const Text('始终允许会记住这项选择，可在模型服务中撤销。'),
+      Wrap(
+        spacing: 8,
+        children: [
+          FilledButton(
+            onPressed: () => choose(AiTaskPermissionChoice.once),
+            child: const Text('仅本次'),
+          ),
+          OutlinedButton(
+            onPressed: () => choose(AiTaskPermissionChoice.always),
+            child: const Text('始终允许'),
+          ),
+          TextButton(
+            onPressed: () => choose(AiTaskPermissionChoice.deny),
+            child: const Text('不允许'),
+          ),
+        ],
+      ),
+    ]);
+  }
+
   Widget _question(AiChatTurn turn, AiTaskEvent step) {
     void answer(VoidCallback reply) => onAnswer(step, reply);
     switch (step) {
       case AiTaskPermission():
-        final profile = turn.profile;
-        void choose(AiTaskPermissionChoice value) =>
-            answer(() => step.respond(value));
-        return _inlineCard('允许使用${step.category.label}？', [
-          Text(
-            '将本次所需资料发送给 ${profile.name}（${Uri.parse(profile.baseUrl).host}）。',
+        return _permission(turn, step);
+      case AiTaskOptions(:final selection):
+        void pick(int? index) => answer(() => step.respond(index));
+        return _inlineCard(selection.operation, [
+          if (selection.choices.isEmpty) const Text('本页没有可办理的项目。'),
+          for (final (i, label) in selection.choices.indexed)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(label),
+              onTap: () => pick(i),
+              trailing: const Icon(Icons.chevron_right),
+            ),
+          Wrap(
+            children: [
+              if (selection.page > 1)
+                TextButton(
+                  onPressed: () => pick(AiBusinessSelection.previousPage),
+                  child: const Text('上一页'),
+                ),
+              if (selection.hasMore)
+                TextButton(
+                  onPressed: () => pick(AiBusinessSelection.nextPage),
+                  child: const Text('下一页'),
+                ),
+              TextButton(
+                onPressed: () => pick(null),
+                child: const Text('取消选择'),
+              ),
+            ],
           ),
-          const Text('始终允许会记住这项选择，可在模型服务中撤销。'),
+        ]);
+      case AiTaskApproval():
+        return _inlineCard('请确认${step.operation}', [
+          SelectionArea(child: Text(step.target)),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             children: [
               FilledButton(
-                onPressed: () => choose(AiTaskPermissionChoice.once),
-                child: const Text('仅本次'),
-              ),
-              OutlinedButton(
-                onPressed: () => choose(AiTaskPermissionChoice.always),
-                child: const Text('始终允许'),
+                onPressed: () => answer(() => step.respond(true)),
+                child: const Text('确认办理'),
               ),
               TextButton(
-                onPressed: () => choose(AiTaskPermissionChoice.deny),
-                child: const Text('不允许'),
+                onPressed: () => answer(() => step.respond(false)),
+                child: const Text('不办理'),
               ),
             ],
           ),

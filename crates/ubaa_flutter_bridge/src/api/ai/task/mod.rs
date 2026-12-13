@@ -16,8 +16,7 @@ use delivery::WriteData;
 use facts::Facts;
 use std::sync::MutexGuard;
 use types::{
-    BridgeTaskAccess, BridgeTaskEntry, BridgeTaskEvent, BridgeTaskEventKind, BridgeTaskReply,
-    BridgeTaskRoute, BridgeTaskTicket,
+    BridgeTaskAccess, BridgeTaskEvent, BridgeTaskEventKind, BridgeTaskReply, BridgeTaskTicket,
 };
 use ubaa_ai::{
     AiError, HistoryCard,
@@ -25,13 +24,18 @@ use ubaa_ai::{
         Limits, TaskError,
         calendar::CalendarRead,
         policy::{Step, Stop},
-        session::{Event, Phase, Request, TaskAccess, TaskSession, Ticket, choose},
+        session::{Event, Phase, Request, TaskAccess, TaskSession, Ticket},
     },
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    Chat,
+    Dedicated,
+}
+
 pub(super) struct Slot {
-    route: Option<BridgeTaskRoute>,
-    input: Option<(String, bool)>,
+    route: Option<Owner>,
     calendar: Option<Calendar>,
     waiting: Option<Waiting>,
 }
@@ -57,21 +61,19 @@ impl Slot {
     pub(super) fn empty() -> Self {
         Self {
             route: None,
-            input: None,
             calendar: None,
             waiting: None,
         }
     }
 
     fn started(&self) -> bool {
-        self.route.is_some() && self.input.is_none()
+        self.route.is_some()
     }
 
     pub(super) fn cancel(&mut self) {
         if let Some(mut wait) = self.waiting.take() {
             let _ = wait.run.session.cancel();
         }
-        self.input = None;
         self.calendar = None;
     }
 
@@ -98,49 +100,45 @@ impl BridgeAiTurn {
     /// 旧入口可直接使用原句柄；进入任务后不允许回到旧工具或业务执行器。
     pub(super) fn legacy(&self) -> Result<(), BridgeAiError> {
         let mut slot = self.task_slot()?;
-        if *slot.route.get_or_insert(BridgeTaskRoute::Legacy) != BridgeTaskRoute::Legacy {
+        if *slot.route.get_or_insert(Owner::Dedicated) != Owner::Dedicated {
             return Err(AiError::Cancelled.into());
         }
         Ok(())
     }
 
-    /// 在任何模型调用和业务分派前选路一次，后续不再传入可替换的原话。
-    /// # Errors
-    /// 同一轮已选路，或当前账号已撤销。
-    pub fn route_task(
-        &self,
-        prompt: String,
-        entry: BridgeTaskEntry,
-    ) -> Result<BridgeTaskRoute, BridgeAiError> {
-        self.active_task()?;
-        let mut slot = self.task_slot()?;
-        if slot.route.is_some() {
-            return Err(AiError::Cancelled.into());
-        }
-        let route = BridgeTaskRoute::from(choose(&prompt, entry.into()));
-        slot.route = Some(route);
-        if route == BridgeTaskRoute::Task {
-            slot.input = Some((prompt, entry == BridgeTaskEntry::ReadOnly));
-        }
-        Ok(route)
+    /// 宿主的候选选择和表单可以跨越多次界面交互，每次交付前都要核对当前票与历史修订。
+    pub fn task_current(&self, ticket: BridgeTaskTicket, access: BridgeTaskAccess) -> bool {
+        self.active_task().is_ok()
+            && self.task_slot().is_ok_and(|slot| {
+                slot.waiting.as_ref().is_some_and(|wait| {
+                    wait.run
+                        .session
+                        .accepts(ticket.into(), &access.current(wait.run.read_only))
+                })
+            })
     }
 
     fn start(
         &self,
         page: &BridgeAiConversation,
+        prompt: &str,
+        read_only: bool,
         access: BridgeTaskAccess,
     ) -> Result<(Run, TaskAccess), TaskError> {
         self.active_task()?;
-        let (prompt, read_only, calendar) = {
+        let calendar = {
             let mut slot = self.task_slot()?;
-            let (prompt, read_only) = slot.input.take().ok_or(TaskError::InvalidCall)?;
-            (prompt, read_only, slot.calendar.take())
+            if slot.route.is_some() {
+                return Err(TaskError::InvalidCall);
+            }
+            slot.route = Some(Owner::Chat);
+            slot.calendar.take()
         };
         let current = access.current(read_only);
         let history = self.task_history(page, &current)?;
         let session = TaskSession::new(
             &self.assistant,
-            &prompt,
+            prompt,
             project::now(),
             current.clone(),
             Limits {
@@ -167,10 +165,12 @@ impl BridgeAiTurn {
     pub async fn start_task(
         &self,
         conversation: &BridgeAiConversation,
+        prompt: String,
+        read_only: bool,
         access: BridgeTaskAccess,
         sink: StreamSink<BridgeTaskEvent>,
     ) {
-        match self.start(conversation, access) {
+        match self.start(conversation, &prompt, read_only, access) {
             Ok((run, current)) => self.drive(run, Event::Continue, current, &sink).await,
             Err(error) => {
                 let _ = sink.add(BridgeTaskEvent::end(error.into()));
@@ -316,7 +316,7 @@ impl BridgeAiTurn {
             if slot.route.is_some() {
                 return Err(AiError::Cancelled);
             }
-            slot.route = Some(BridgeTaskRoute::Task);
+            slot.route = Some(Owner::Chat);
             wait.run.calendar = slot.calendar.take();
             Ok(wait)
         };

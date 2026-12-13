@@ -11,10 +11,12 @@ import '../../client.dart';
 import '../../read.dart';
 import '../../read/verification.dart';
 import '../../write.dart';
+import '../business.dart';
 import '../cards.dart';
+import '../records.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`
 
 class BridgeTaskAccess {
   final String account;
@@ -24,6 +26,8 @@ class BridgeTaskAccess {
   final bool enabled;
   final bool automatic;
   final bool school;
+  final bool records;
+  final bool files;
   final bool agenda;
   final List<BridgeTaskCategory> categories;
 
@@ -35,6 +39,8 @@ class BridgeTaskAccess {
     required this.enabled,
     required this.automatic,
     required this.school,
+    required this.records,
+    required this.files,
     required this.agenda,
     required this.categories,
   });
@@ -48,6 +54,8 @@ class BridgeTaskAccess {
       enabled.hashCode ^
       automatic.hashCode ^
       school.hashCode ^
+      records.hashCode ^
+      files.hashCode ^
       agenda.hashCode ^
       categories.hashCode;
 
@@ -63,6 +71,8 @@ class BridgeTaskAccess {
           enabled == other.enabled &&
           automatic == other.automatic &&
           school == other.school &&
+          records == other.records &&
+          files == other.files &&
           agenda == other.agenda &&
           categories == other.categories;
 }
@@ -156,7 +166,25 @@ class BridgeTaskCard {
           rows == other.rows;
 }
 
-enum BridgeTaskCategory { calendar, agenda, loans, venues }
+enum BridgeTaskCategory {
+  calendar,
+  agenda,
+  loans,
+  venues,
+  assignments,
+  boya,
+  grades,
+  profile,
+  cardBalance,
+  unreadMail,
+  network,
+  ihome,
+  exercise,
+  notices,
+  finance,
+  health,
+  files,
+}
 
 class BridgeTaskCheck {
   final BridgeCallerPinnedLibraryLoans? loans;
@@ -195,8 +223,6 @@ class BridgeTaskDelivery {
           cards == other.cards &&
           summary == other.summary;
 }
-
-enum BridgeTaskEntry { chat, readOnly, notice, single, legacy }
 
 enum BridgeTaskError {
   model,
@@ -306,12 +332,16 @@ enum BridgeTaskFinding {
 }
 
 class BridgeTaskFinished {
+  final String? message;
+  final BridgeTaskLocalStatus? localStatus;
   final BridgeTaskStop? stop;
   final BridgeTaskError? error;
   final BridgeAiFailure? failure;
   final bool? historySaved;
 
   const BridgeTaskFinished({
+    this.message,
+    this.localStatus,
     this.stop,
     this.error,
     this.failure,
@@ -320,17 +350,36 @@ class BridgeTaskFinished {
 
   @override
   int get hashCode =>
-      stop.hashCode ^ error.hashCode ^ failure.hashCode ^ historySaved.hashCode;
+      message.hashCode ^
+      localStatus.hashCode ^
+      stop.hashCode ^
+      error.hashCode ^
+      failure.hashCode ^
+      historySaved.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeTaskFinished &&
           runtimeType == other.runtimeType &&
+          message == other.message &&
+          localStatus == other.localStatus &&
           stop == other.stop &&
           error == other.error &&
           failure == other.failure &&
           historySaved == other.historySaved;
+}
+
+enum BridgeTaskLocalStatus {
+  shown,
+  applied,
+  declined,
+  cancelled,
+  skipped,
+  handoff,
+  partial,
+  failed,
+  unknown,
 }
 
 class BridgeTaskMatch {
@@ -352,6 +401,8 @@ class BridgeTaskMatch {
 }
 
 class BridgeTaskNeed {
+  final BridgeAiBusinessDecision? business;
+  final List<BridgeTaskRecord>? records;
   final BridgeTaskTicket ticket;
   final BridgeTaskNeedKind kind;
   final BridgeTaskCategory? category;
@@ -362,6 +413,8 @@ class BridgeTaskNeed {
   final List<String> choices;
 
   const BridgeTaskNeed({
+    this.business,
+    this.records,
     required this.ticket,
     required this.kind,
     this.category,
@@ -374,6 +427,8 @@ class BridgeTaskNeed {
 
   @override
   int get hashCode =>
+      business.hashCode ^
+      records.hashCode ^
       ticket.hashCode ^
       kind.hashCode ^
       category.hashCode ^
@@ -388,6 +443,8 @@ class BridgeTaskNeed {
       identical(this, other) ||
       other is BridgeTaskNeed &&
           runtimeType == other.runtimeType &&
+          business == other.business &&
+          records == other.records &&
           ticket == other.ticket &&
           kind == other.kind &&
           category == other.category &&
@@ -399,6 +456,8 @@ class BridgeTaskNeed {
 }
 
 enum BridgeTaskNeedKind {
+  business,
+  records,
   permission,
   authentication,
   reads,
@@ -551,7 +610,60 @@ class BridgeTaskReceipt {
           outcome == other.outcome;
 }
 
+/// 选择条件只用于查询，资料内容不通过此类型返回模型。
+class BridgeTaskRecord {
+  final BridgeRecordTopic topic;
+  final int? page;
+  final String? filter;
+  final String? term;
+  final bool allTerms;
+  final String? day;
+  final String? period;
+  final int? row;
+  final int? card;
+
+  const BridgeTaskRecord({
+    required this.topic,
+    this.page,
+    this.filter,
+    this.term,
+    required this.allTerms,
+    this.day,
+    this.period,
+    this.row,
+    this.card,
+  });
+
+  @override
+  int get hashCode =>
+      topic.hashCode ^
+      page.hashCode ^
+      filter.hashCode ^
+      term.hashCode ^
+      allTerms.hashCode ^
+      day.hashCode ^
+      period.hashCode ^
+      row.hashCode ^
+      card.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTaskRecord &&
+          runtimeType == other.runtimeType &&
+          topic == other.topic &&
+          page == other.page &&
+          filter == other.filter &&
+          term == other.term &&
+          allTerms == other.allTerms &&
+          day == other.day &&
+          period == other.period &&
+          row == other.row &&
+          card == other.card;
+}
+
 class BridgeTaskReply {
+  final BridgeTaskLocalStatus? localStatus;
   final BridgeTaskReplyKind kind;
   final bool? accepted;
   final String? reference;
@@ -561,6 +673,7 @@ class BridgeTaskReply {
   final BridgeTaskCheck? check;
 
   const BridgeTaskReply({
+    this.localStatus,
     required this.kind,
     this.accepted,
     this.reference,
@@ -572,6 +685,7 @@ class BridgeTaskReply {
 
   @override
   int get hashCode =>
+      localStatus.hashCode ^
       kind.hashCode ^
       accepted.hashCode ^
       reference.hashCode ^
@@ -585,6 +699,7 @@ class BridgeTaskReply {
       identical(this, other) ||
       other is BridgeTaskReply &&
           runtimeType == other.runtimeType &&
+          localStatus == other.localStatus &&
           kind == other.kind &&
           accepted == other.accepted &&
           reference == other.reference &&
@@ -595,6 +710,7 @@ class BridgeTaskReply {
 }
 
 enum BridgeTaskReplyKind {
+  local,
   permission,
   permissionSaved,
   authenticate,
@@ -668,8 +784,6 @@ class BridgeTaskReview {
           eligible == other.eligible &&
           alreadyExists == other.alreadyExists;
 }
-
-enum BridgeTaskRoute { task, legacy, unsupported }
 
 class BridgeTaskRow {
   final String? reference;
@@ -828,7 +942,7 @@ class BridgeTaskUsage {
 }
 
 class BridgeTaskVenue {
-  final String name;
+  final List<String> levels;
   final BridgeAgendaTime start;
   final BridgeAgendaTime end;
   final bool available;
@@ -836,7 +950,7 @@ class BridgeTaskVenue {
   final List<BridgeCgyyReservationTarget> targets;
 
   const BridgeTaskVenue({
-    required this.name,
+    required this.levels,
     required this.start,
     required this.end,
     required this.available,
@@ -846,7 +960,7 @@ class BridgeTaskVenue {
 
   @override
   int get hashCode =>
-      name.hashCode ^
+      levels.hashCode ^
       start.hashCode ^
       end.hashCode ^
       available.hashCode ^
@@ -858,7 +972,7 @@ class BridgeTaskVenue {
       identical(this, other) ||
       other is BridgeTaskVenue &&
           runtimeType == other.runtimeType &&
-          name == other.name &&
+          levels == other.levels &&
           start == other.start &&
           end == other.end &&
           available == other.available &&

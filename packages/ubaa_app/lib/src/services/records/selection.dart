@@ -43,6 +43,29 @@ extension RecordRequest on AssistantRecords {
     required void Function(AiToolCard) deliver,
     RecordTurn? turn,
   }) async {
+    if ((selected == null) == (query == null))
+      return BridgeRecordState.cancelled;
+    final scope = selected != null
+        ? RecordScope.selected(selected)
+        : RecordScope.resolve(query!, prompt);
+    return readScope(
+      scope,
+      query,
+      owner: owner,
+      valid: valid,
+      deliver: deliver,
+      turn: turn,
+    );
+  }
+
+  Future<BridgeRecordState> readScope(
+    RecordScope? selection,
+    BridgeRecordQuery? query, {
+    required String owner,
+    required Future<bool> Function() valid,
+    required void Function(AiToolCard) deliver,
+    RecordTurn? turn,
+  }) async {
     Future<bool> current() async {
       try {
         return await valid() &&
@@ -56,14 +79,8 @@ extension RecordRequest on AssistantRecords {
     }
 
     if (!await current()) return BridgeRecordState.cancelled;
-    RecordScope? selection;
-    if (selected != null) {
-      if (query != null) return BridgeRecordState.cancelled;
-      selection = RecordScope.selected(selected);
-    } else {
-      if (query == null) return BridgeRecordState.cancelled;
-      selection = RecordScope.resolve(query, prompt);
-      if (selection == null) return BridgeRecordState.needsSelection;
+    if (selection == null) return BridgeRecordState.needsSelection;
+    if (query != null) {
       if (selection.kind == BridgeRecordTopic.previous ||
           selection.kind == BridgeRecordTopic.previousDetail) {
         final hit = turn?.resolve(selection, query);
@@ -79,7 +96,10 @@ extension RecordRequest on AssistantRecords {
               : BridgeRecordState.shown;
         }
         selection = hit.detail;
-        if (selection == null) return BridgeRecordState.needsSelection;
+        if (selection == null ||
+            query.topic != BridgeRecordTopic.previousDetail &&
+                selection.kind != query.topic)
+          return BridgeRecordState.needsSelection;
       }
     }
     final scope = selection;

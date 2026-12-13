@@ -118,13 +118,38 @@ pub struct BridgeAiBusinessPlan {
     pub new_name: Option<String>,
 }
 
-/// 普通提议与隔离核实一致后交给本轮宿主，不能替代本机授权。
+/// 模型给出的查询范围，不能替代本机候选核实和本人确认。
 pub struct BridgeAiBusinessDecision {
     pub plan: BridgeAiBusinessPlan,
     pub fields: Option<Vec<String>>,
     pub allow_choice: bool,
     pub preferred: Vec<String>,
     pub latest: Option<bool>,
+}
+
+impl From<&ubaa_ai::task::local::Business> for BridgeAiBusinessDecision {
+    fn from(value: &ubaa_ai::task::local::Business) -> Self {
+        Self {
+            plan: BridgeAiBusinessPlan {
+                operation: value.operation.into(),
+                terms: value.terms.clone(),
+                exclude: value.exclude.clone(),
+                day: value.day.map(|day| day.to_string()),
+                period: value.period.clone(),
+                folder: value.folder.clone(),
+                destination: value.destination.clone(),
+                new_name: value.new_name.clone(),
+            },
+            fields: value.fields.clone(),
+            allow_choice: value.suggest
+                || value
+                    .fields
+                    .as_ref()
+                    .is_some_and(|fields| fields.iter().any(|f| f == "batchAll")),
+            preferred: value.preferred.clone(),
+            latest: value.latest,
+        }
+    }
 }
 
 impl BridgeAiTurn {

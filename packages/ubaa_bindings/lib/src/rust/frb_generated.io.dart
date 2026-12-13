@@ -1062,6 +1062,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskFinished dco_decode_box_autoadd_bridge_task_finished(dynamic raw);
 
   @protected
+  BridgeTaskLocalStatus dco_decode_box_autoadd_bridge_task_local_status(
+    dynamic raw,
+  );
+
+  @protected
   BridgeTaskNeed dco_decode_box_autoadd_bridge_task_need(dynamic raw);
 
   @protected
@@ -2671,9 +2676,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskDelivery dco_decode_bridge_task_delivery(dynamic raw);
 
   @protected
-  BridgeTaskEntry dco_decode_bridge_task_entry(dynamic raw);
-
-  @protected
   BridgeTaskError dco_decode_bridge_task_error(dynamic raw);
 
   @protected
@@ -2690,6 +2692,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskFinished dco_decode_bridge_task_finished(dynamic raw);
+
+  @protected
+  BridgeTaskLocalStatus dco_decode_bridge_task_local_status(dynamic raw);
 
   @protected
   BridgeTaskMatch dco_decode_bridge_task_match(dynamic raw);
@@ -2722,6 +2727,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskReceipt dco_decode_bridge_task_receipt(dynamic raw);
 
   @protected
+  BridgeTaskRecord dco_decode_bridge_task_record(dynamic raw);
+
+  @protected
   BridgeTaskReply dco_decode_bridge_task_reply(dynamic raw);
 
   @protected
@@ -2732,9 +2740,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskReview dco_decode_bridge_task_review(dynamic raw);
-
-  @protected
-  BridgeTaskRoute dco_decode_bridge_task_route(dynamic raw);
 
   @protected
   BridgeTaskRow dco_decode_bridge_task_row(dynamic raw);
@@ -3233,6 +3238,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeTaskRecord> dco_decode_list_bridge_task_record(dynamic raw);
+
+  @protected
   List<BridgeTaskRow> dco_decode_list_bridge_task_row(dynamic raw);
 
   @protected
@@ -3722,6 +3730,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeTaskLocalStatus? dco_decode_opt_box_autoadd_bridge_task_local_status(
+    dynamic raw,
+  );
+
+  @protected
   BridgeTaskNeed? dco_decode_opt_box_autoadd_bridge_task_need(dynamic raw);
 
   @protected
@@ -3786,6 +3799,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String>? dco_decode_opt_list_String(dynamic raw);
+
+  @protected
+  List<BridgeTaskRecord>? dco_decode_opt_list_bridge_task_record(dynamic raw);
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
@@ -4861,6 +4877,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskFinished sse_decode_box_autoadd_bridge_task_finished(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeTaskLocalStatus sse_decode_box_autoadd_bridge_task_local_status(
     SseDeserializer deserializer,
   );
 
@@ -7022,9 +7043,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeTaskEntry sse_decode_bridge_task_entry(SseDeserializer deserializer);
-
-  @protected
   BridgeTaskError sse_decode_bridge_task_error(SseDeserializer deserializer);
 
   @protected
@@ -7047,6 +7065,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskFinished sse_decode_bridge_task_finished(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeTaskLocalStatus sse_decode_bridge_task_local_status(
     SseDeserializer deserializer,
   );
 
@@ -7091,6 +7114,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeTaskRecord sse_decode_bridge_task_record(SseDeserializer deserializer);
+
+  @protected
   BridgeTaskReply sse_decode_bridge_task_reply(SseDeserializer deserializer);
 
   @protected
@@ -7103,9 +7129,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskReview sse_decode_bridge_task_review(SseDeserializer deserializer);
-
-  @protected
-  BridgeTaskRoute sse_decode_bridge_task_route(SseDeserializer deserializer);
 
   @protected
   BridgeTaskRow sse_decode_bridge_task_row(SseDeserializer deserializer);
@@ -7760,6 +7783,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeTaskRecord> sse_decode_list_bridge_task_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<BridgeTaskRow> sse_decode_list_bridge_task_row(
     SseDeserializer deserializer,
   );
@@ -8379,6 +8407,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeTaskLocalStatus? sse_decode_opt_box_autoadd_bridge_task_local_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeTaskNeed? sse_decode_opt_box_autoadd_bridge_task_need(
     SseDeserializer deserializer,
   );
@@ -8457,6 +8490,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<BridgeTaskRecord>? sse_decode_opt_list_bridge_task_record(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -9732,6 +9770,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_task_finished(
     BridgeTaskFinished self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_task_local_status(
+    BridgeTaskLocalStatus self,
     SseSerializer serializer,
   );
 
@@ -12454,12 +12498,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_task_entry(
-    BridgeTaskEntry self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_task_error(
     BridgeTaskError self,
     SseSerializer serializer,
@@ -12492,6 +12530,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_task_finished(
     BridgeTaskFinished self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_task_local_status(
+    BridgeTaskLocalStatus self,
     SseSerializer serializer,
   );
 
@@ -12556,6 +12600,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_task_record(
+    BridgeTaskRecord self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_task_reply(
     BridgeTaskReply self,
     SseSerializer serializer,
@@ -12576,12 +12626,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_task_review(
     BridgeTaskReview self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_task_route(
-    BridgeTaskRoute self,
     SseSerializer serializer,
   );
 
@@ -13390,6 +13434,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_bridge_task_record(
+    List<BridgeTaskRecord> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_bridge_task_row(
     List<BridgeTaskRow> self,
     SseSerializer serializer,
@@ -14090,6 +14140,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_task_local_status(
+    BridgeTaskLocalStatus? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_task_need(
     BridgeTaskNeed? self,
     SseSerializer serializer,
@@ -14181,6 +14237,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_bridge_task_record(
+    List<BridgeTaskRecord>? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_list_prim_u_8_strict(

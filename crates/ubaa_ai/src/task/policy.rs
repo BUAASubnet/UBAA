@@ -2,20 +2,20 @@
 mod events;
 mod facts;
 mod outcome;
-mod scope;
+pub(super) mod scope;
 #[cfg(test)]
 mod tests;
 
 pub use events::{Access, Reply, Step, Stop};
 pub use facts::{Finding, ReadSummary};
-pub use scope::Scope;
+use scope::{Anchor, Pick, Plan, Scope};
 
 use super::{
     Declaration, Proposal, ReadQuery, ReadReply, ReadRequest, SchoolKind, VerifiedReceipt,
 };
 use chrono::NaiveDateTime;
 use facts::Facts;
-use scope::{Boundary, Timing};
+use scope::Boundary;
 use ubaa_core::facade::ConnectionMode;
 
 /// 一个实例对应一个任务句柄。等待选择、确认或回查时，不持有业务服务。
@@ -31,31 +31,16 @@ pub struct Policy {
 }
 
 impl Policy {
-    #[must_use]
-    pub fn from_turn(
-        question: &str,
-        now: NaiveDateTime,
-        access: Access,
-        declaration: Option<Declaration>,
-    ) -> Self {
-        Self::new(
-            now,
-            Scope::from_turn(question, now, declaration),
-            access,
-            declaration,
-        )
-    }
-
-    #[must_use]
-    pub fn new(
-        now: NaiveDateTime,
-        scope: Scope,
-        mut access: Access,
-        declaration: Option<Declaration>,
-    ) -> Self {
-        access.enabled &= scope.now == now && scope.automatic == declaration.unwrap_or_default();
+    pub(super) fn new(now: NaiveDateTime, access: Access) -> Self {
         Self {
-            scope,
+            scope: Scope {
+                now,
+                plan: Plan::default(),
+                automatic: false,
+                selected: None,
+                agenda: None,
+                requires_confirmation: false,
+            },
             access,
             facts: Facts::default(),
             reading: vec![],
@@ -64,6 +49,13 @@ impl Policy {
             approved: false,
             done: vec![],
         }
+    }
+
+    pub(super) fn bind(&mut self, plan: &Plan, question: &str, ceiling: Option<Declaration>) {
+        self.scope.plan = plan.clone();
+        self.scope.automatic = self.access.automatic
+            && !self.scope.requires_confirmation
+            && scope::automatic_renewal(question, plan, ceiling);
     }
 
     /// 外部正文或相应历史参与决策后，后续所有操作都要确认。
@@ -101,9 +93,10 @@ impl Policy {
             return Err(Stop::Duplicate);
         }
         for (index, req) in batch.iter().enumerate() {
-            if let Err(reason) = self.scope.permit(&req.query) {
+            if matches!(&req.query, ReadQuery::Venues{campus:Some(c),..} if c.trim_end_matches("校区")=="杭州")
+            {
                 self.cancel();
-                return Err(reason);
+                return Err(Stop::Unsupported);
             }
             if batch[..index]
                 .iter()
@@ -150,20 +143,30 @@ impl Policy {
         if self.pending.is_some() || !self.reading.is_empty() {
             return Step::Ignored;
         }
-        if let Some(Err(reason)) = self.scope.school {
-            return self.publish(Err(reason));
+        if self.scope.plan.deliver
+            || proposal.as_ref().is_some_and(|action| {
+                matches!(action, Proposal::School { .. })
+                    && self.scope.plan.action.then_kind.is_none()
+                    && self.scope.plan.action.anchor.is_some()
+            })
+        {
+            return self.publish(Err(Stop::Unrelated));
         }
         self.serial += 1;
         let next = match proposal {
             Some(Proposal::School { action, target }) => self.choose(action, Some(target)),
-            Some(action @ Proposal::Agenda { .. }) => self.agenda(Some(&action)),
+            Some(action @ Proposal::Agenda { .. }) => {
+                self.scope.agenda = Some(action);
+                self.agenda()
+            }
             None if self.scope.uses_slot() => {
                 self.facts.unique_slot(&self.scope).map(|_| Step::Ignored)
             }
             None => self
                 .scope
-                .school
-                .map_or(Ok(Step::Ignored), |kind| self.choose(kind?, None)),
+                .plan
+                .single_domain()
+                .map_or(Err(Stop::Incomplete), |kind| self.choose(kind, None)),
         };
         self.publish(next)
     }
@@ -187,10 +190,18 @@ impl Policy {
     }
 
     fn choose(&mut self, action: SchoolKind, target: Option<String>) -> Result<Step, Stop> {
-        if self.scope.school != Some(Ok(action)) {
+        if self.scope.plan.deliver
+            || !self
+                .scope
+                .plan
+                .queries
+                .iter()
+                .any(|(q, _)| Scope::relevant(q, action))
+        {
             return Err(Stop::Unrelated);
         }
-        if !self.access.school {
+        self.scope.selected = Some(action);
+        if !self.access.catalog.school {
             return Err(Stop::Denied);
         }
         if self
@@ -213,10 +224,10 @@ impl Policy {
         {
             return Err(Stop::Ineligible);
         }
-        let automatic = self.scope.automatic;
-        if choices.len() > 1
-            && !(self.scope.choice && (!self.access.automatic || automatic.allow_choice))
-        {
+        if choices.len() > 1 && (target.is_none() || self.scope.plan.action.pick != Pick::Suggest) {
+            if self.scope.plan.action.pick == Pick::Unique {
+                return Err(Stop::Incomplete);
+            }
             return Ok(Step::Select {
                 id: self.serial,
                 targets: choices.keys().map(|s| (*s).to_owned()).collect(),
@@ -227,7 +238,7 @@ impl Policy {
         };
         Ok(self.authorize(
             Proposal::School { action, target },
-            automatic.school == Some(action),
+            action == SchoolKind::Renew && self.scope.automatic,
         ))
     }
 
@@ -266,23 +277,39 @@ impl Policy {
                 ..
             } => {
                 *query == ReadQuery::Loans
-                    || matches!(self.scope.due_before, Some(Boundary::Next(k)) if calendar(k))
+                    || matches!(self.scope.due_before(), Some(Boundary::Next(k)) if calendar(k))
             }
             Proposal::School {
                 action: SchoolKind::Reserve,
-                ..
-            } => matches!(query, ReadQuery::Venues { .. }) || self.conflicts(query),
+                target,
+            } => {
+                let Some((source @ ReadQuery::Venues { date, .. }, _)) = self.facts.find(target)
+                else {
+                    return false;
+                };
+                let unique = self.scope.plan.action.pick == Pick::Unique;
+                match query {
+                    ReadQuery::Venues { .. } => unique || source == query,
+                    ReadQuery::Calendar {
+                        kind,
+                        date: Some(day),
+                    } if unique || day == date => self
+                        .scope
+                        .plan
+                        .conflict_sources(*day)
+                        .any(|s| scope::calendar_source(*kind) == s),
+                    ReadQuery::Loans | ReadQuery::Calendar { .. } => false,
+                }
+            }
             Proposal::Agenda { .. } => {
                 self.scope.uses_slot()
-                    || matches!(&self.scope.agenda, Some(Ok(a)) if matches!(a.when, Timing::Next(k, _) if calendar(k)))
+                    || match self.scope.plan.action.anchor {
+                        Some(Anchor::NextExam) => calendar(super::CalendarKind::Exams),
+                        Some(Anchor::NextClass) => calendar(super::CalendarKind::Schedule),
+                        _ => false,
+                    }
             }
         }
-    }
-
-    fn conflicts(&self, query: &ReadQuery) -> bool {
-        self.scope.reads.conflict_sources().any(|source| {
-            matches!(query, ReadQuery::Calendar { kind, .. } if scope::calendar_source(*kind) == source)
-        })
     }
 
     fn recheck(
@@ -294,12 +321,25 @@ impl Policy {
         let mut current = Facts::default();
         current.add(requests, reads)?;
         match &action {
-            Proposal::School { action: kind, .. } => {
-                if current.candidates(&self.scope, *kind)?
-                    != self.facts.candidates(&self.scope, *kind)?
+            Proposal::School {
+                action: kind,
+                target,
+            } => {
+                let original = self.facts.find(target).ok_or(Stop::Changed)?;
+                let fresh = current.find(target).ok_or(Stop::Changed)?;
+                if fresh != original
                     || (*kind == SchoolKind::Renew
                         && current.boundary(&self.scope)? != self.facts.boundary(&self.scope)?)
                 {
+                    return Err(Stop::Changed);
+                }
+                // 固定目标只要求原行和依赖不变。唯一性是显式条件，免确认也必须保持唯一。
+                if !self.approved || self.scope.plan.action.pick == Pick::Unique {
+                    let choices = current.candidates(&self.scope, *kind)?;
+                    if choices.len() != 1 || !choices.contains_key(target.as_str()) {
+                        return Err(Stop::Changed);
+                    }
+                } else if !current.eligible(&self.scope, target)? {
                     return Err(Stop::Changed);
                 }
             }
@@ -307,7 +347,7 @@ impl Policy {
                 let changed = if self.scope.uses_slot() {
                     current.unique_slot(&self.scope)? != self.facts.unique_slot(&self.scope)?
                 } else {
-                    self.agenda_action(&current, Some(&action))? != action
+                    self.agenda_action(&current)? != action
                 };
                 if changed {
                     return Err(Stop::Changed);
@@ -348,9 +388,8 @@ impl Policy {
             (_, Reply::Rejected) => Err(Stop::Rejected),
             (Step::Select { targets, .. }, Reply::Select(target)) if targets.contains(&target) => {
                 self.scope
-                    .school
-                    .transpose()
-                    .and_then(|kind| kind.ok_or(Stop::Unrelated))
+                    .selected
+                    .ok_or(Stop::Unrelated)
                     .map(|action| self.authorize(Proposal::School { action, target }, false))
             }
             (Step::Confirm { action, .. }, Reply::Confirm(true)) => {

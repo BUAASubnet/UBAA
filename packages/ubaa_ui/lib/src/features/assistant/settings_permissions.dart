@@ -14,8 +14,18 @@ typedef AiSettingsAccess = ({
 String _label(AiDataCategory category) =>
     category == AiDataCategory.venues ? '场地预约' : category.label;
 
-String _summary(AiModelProfile draft) =>
-    aiTaskCategories.where(draft.allows).map(_label).join('、');
+String _summary(AiModelProfile draft) {
+  final remote = aiTaskSummaries.where(draft.allows).map(_label).join('、');
+  final local = aiTaskCategories
+      .difference(aiTaskSummaries)
+      .where(draft.allows)
+      .map(_label)
+      .join('、');
+  return [
+    if (remote.isNotEmpty) '按需发送：$remote',
+    if (local.isNotEmpty) '仅在本机：$local',
+  ].join('；');
+}
 
 String accessSummary(AiModelProfile draft) {
   final categories = _summary(draft);
@@ -27,8 +37,8 @@ String accessSummary(AiModelProfile draft) {
 }
 
 const _scopeNotice =
-    '这四个开关主要用于组合任务，助手只向当前模型服务发送所需的资料摘要。'
-    '其他查询若需更多资料（如作业、日程和时间冲突），助手会单独询问，授权仅限本次查询。';
+    '助手按需读取你允许的资料。课表、考试、借阅、场地和忙闲可向模型提供必要摘要。'
+    '其他资料在本机展示。未开启的类别会在使用前询问。';
 
 const _renewalNotice = '明确委托后，助手可直接续借一本书，会消耗一次续借机会。预约、日程和批量操作仍需确认。';
 
@@ -79,23 +89,9 @@ class _AiPermissionsPageState extends State<AiPermissionsPage> {
         UiFormSection(
           title: '按需发送资料',
           description: undecided
-              ? '$_scopeNotice\n选择「保留原权限」后，这四个开关仍然关闭。'
+              ? '$_scopeNotice\n选择「保留原权限」后，未授权的开关仍然关闭。'
               : _scopeNotice,
-          children: [
-            for (final category in aiTaskCategories)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _categories.contains(category),
-                title: Text(_label(category)),
-                onChanged: (allow) => setState(() {
-                  if (allow) {
-                    _categories.add(category);
-                  } else {
-                    _categories.remove(category);
-                  }
-                }),
-              ),
-          ],
+          children: [for (final category in aiTaskSummaries) _item(category)],
         ),
         if (draft.supportsAutomaticRenewal)
           SwitchListTile(
@@ -107,6 +103,14 @@ class _AiPermissionsPageState extends State<AiPermissionsPage> {
           )
         else
           const Text('当前模型办理业务前需要逐笔确认。'),
+        ExpansionTile(
+          title: const Text('仅在本机展示的资料'),
+          tilePadding: EdgeInsets.zero,
+          children: [
+            for (final category in aiTaskCategories.difference(aiTaskSummaries))
+              _item(category),
+          ],
+        ),
         if (draft.fullAccess || draft.campusAccess) ...[
           const Divider(),
           _legacy(draft),
@@ -114,6 +118,19 @@ class _AiPermissionsPageState extends State<AiPermissionsPage> {
       ],
     );
   }
+
+  Widget _item(AiDataCategory category) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    value: _categories.contains(category),
+    title: Text(_label(category)),
+    onChanged: (allow) => setState(() {
+      if (allow) {
+        _categories.add(category);
+      } else {
+        _categories.remove(category);
+      }
+    }),
+  );
 
   Widget _legacy(AiModelProfile draft) => UiFormSection(
     title: '已有授权',
@@ -153,7 +170,7 @@ Future<bool> confirmAiAccess(
     if (moved)
       '更换地址后保留本机历史对话，原有权限会重置。保存后可为新地址设置权限。'
     else if (categories.isNotEmpty)
-      '按需发送：$categories。你可以随时逐项关闭。'
+      '$categories。你可以随时逐项关闭。'
     else
       '不持续授权校园资料。',
     if (grantingRenewal) _renewalNotice,

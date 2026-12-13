@@ -12,6 +12,19 @@ pub enum Category {
     Agenda,
     Loans,
     Venues,
+    Assignments,
+    Boya,
+    Grades,
+    Profile,
+    CardBalance,
+    UnreadMail,
+    Network,
+    Ihome,
+    Exercise,
+    Notices,
+    Finance,
+    Health,
+    Files,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +101,7 @@ pub enum Event {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
+    Local(crate::task::local::Command),
     Permission(Category),
     Reads(Vec<ReadRequest>),
     Action(Step),
@@ -96,6 +110,7 @@ pub enum Request {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Response {
+    Local(crate::task::local::Status),
     Permission(bool),
     /// 宿主已在原账号与接收方下追加持久许可，后续步骤仍需复核。
     PermissionSaved,
@@ -123,6 +138,12 @@ fn categories(query: &ReadQuery) -> &'static [Category] {
 impl Request {
     pub(super) fn categories(&self) -> Vec<Category> {
         let (reads, action): (&[_], _) = match self {
+            Self::Local(crate::task::local::Command::Records(items)) => {
+                return items
+                    .iter()
+                    .flat_map(|record| record.categories().iter().copied())
+                    .collect();
+            }
             Self::Reads(batch) => (batch, None),
             Self::Action(
                 Step::Review { action, reads, .. } | Step::Check { action, reads, .. },
@@ -130,7 +151,8 @@ impl Request {
             Self::Action(Step::Confirm { action, .. } | Step::Submit { action, .. }) => {
                 (&[], Some(action))
             }
-            Self::Permission(_)
+            Self::Local(crate::task::local::Command::Business(_))
+            | Self::Permission(_)
             | Self::Authenticate
             | Self::Action(
                 Step::Select { .. } | Step::Ignored | Step::Verified(_) | Step::Stop(_),
@@ -163,7 +185,7 @@ impl Request {
             Self::Authenticate => Phase::Authentication,
             Self::Action(Step::Submit { .. }) => Phase::Executing,
             Self::Action(Step::Check { .. }) => Phase::Checking,
-            Self::Reads(_) | Self::Action(_) => Phase::Host,
+            Self::Local(_) | Self::Reads(_) | Self::Action(_) => Phase::Host,
         }
     }
 }

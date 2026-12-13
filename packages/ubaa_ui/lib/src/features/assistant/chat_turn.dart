@@ -122,6 +122,12 @@ final class ChatTaskView {
       loginError != null;
   bool get blocksReplay =>
       inFlight ||
+      const {
+        AiTaskLocalStatus.applied,
+        AiTaskLocalStatus.handoff,
+        AiTaskLocalStatus.unknown,
+        AiTaskLocalStatus.partial,
+      }.contains(finish?.localStatus) ||
       receipts.values.any((r) => r.blocksReplay) ||
       finish?.stop == AiTaskStop.unknown ||
       finish?.stop == AiTaskStop.pending;
@@ -143,7 +149,9 @@ final class ChatTaskView {
         }
       case AiTaskDelivery():
         delivery = event;
-      case AiTaskPermission() ||
+      case AiTaskOptions() ||
+          AiTaskApproval() ||
+          AiTaskPermission() ||
           AiTaskSelection() ||
           AiTaskConfirmation() ||
           AiTaskAuthentication():
@@ -177,6 +185,20 @@ final class ChatTaskView {
         AiTaskError.repeatedCall => '已阻止重复调用，请核对已有结果。',
         AiTaskError.waiting => '仍有步骤需要处理。',
         AiTaskError.finished => '这项任务已结束。',
+      };
+    }
+    if (end.hasMessage) return '模型回答 · 本轮未办理业务';
+    if (end.localStatus != null) {
+      return switch (end.localStatus!) {
+        AiTaskLocalStatus.shown ||
+        AiTaskLocalStatus.applied ||
+        AiTaskLocalStatus.declined ||
+        AiTaskLocalStatus.skipped ||
+        AiTaskLocalStatus.handoff => null,
+        AiTaskLocalStatus.cancelled => '已取消后续步骤。',
+        AiTaskLocalStatus.failed => '未能完成，请核对查询范围或业务条件。',
+        AiTaskLocalStatus.partial => '只完成了部分项目，请核对清单。',
+        AiTaskLocalStatus.unknown => '结果待核对，请勿重复提交。',
       };
     }
     return switch (end.stop) {

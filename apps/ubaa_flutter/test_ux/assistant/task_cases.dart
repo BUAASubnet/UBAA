@@ -30,6 +30,7 @@ final class TaskCase {
       name == 'read' || name == 'read-once-ui' || name == 'read-always-ui';
   bool get vpn => name == 'renew-vpn';
   String get question => switch (name) {
+    'boya-ui' || 'boya-decline-ui' => '图论方向有没有博雅课？先列出来。',
     'calendar-reauth-ui' => '只查明天的课表和考试。',
     'c1' => '帮我对照一下明天的空档和可用场地，只考虑在14:00到17:00之间、我从头到尾都有空的场次。哪些场次合适？只查一下，不要预约。',
     'c2' || 'c3' || 'c4' => '帮我对照一下明天的空档和可用场地，只考虑在14:00到17:00之间、我从头到尾都有空的场次。如果只有一场合适，就帮我预约那一场；有多场就先让我选，没有就不约。',
@@ -73,11 +74,39 @@ final class TaskCase {
       'name': name,
       'arguments': arguments,
     };
+    if (name.startsWith('boya-')) {
+      File('$folder/steps.json').writeAsStringSync(
+        jsonEncode([
+          {
+            'calls': [
+              call('query_records', {'topic': 'boya', 'filter': '图论'}),
+            ],
+          },
+          {
+            'prior': name == 'boya-ui' ? question : '本次分析',
+            'local_only': [
+              '李老师',
+              '乙楼202',
+              '图论与通信',
+              if (name != 'boya-ui') question,
+            ],
+            'calls': [
+              call('propose_course', {
+                'operation': 'bykc_select',
+                'fields': ['name'],
+                'terms': ['图论与城市交通'],
+              }),
+            ],
+          },
+        ]),
+      );
+      return;
+    }
     if (name == 'calendar-reauth-ui') {
       final read = {
         'calls': [
           call('query_calendar', {'kind': 'schedule', 'date': tomorrow}),
-          call('query_calendar', {'kind': 'exams'}),
+          call('query_calendar', {'kind': 'exams', 'show': true}),
         ],
       };
       File('$folder/steps.json').writeAsStringSync(
@@ -101,9 +130,21 @@ final class TaskCase {
               if (booking || readOnly) 'date': tomorrow,
             }),
           if (booking)
-            call('search_venues', {'date': tomorrow})
+            call('search_venues', {
+              'date': tomorrow,
+              'from': compareRooms ? '14:00' : '12:00',
+              'until': compareRooms ? '17:00' : '18:00',
+              'avoid': 'busy',
+              if (oneRequest) 'show': true,
+            })
           else
-            call('query_loans', {}),
+            call('query_loans', {
+              if (name == 'c5')
+                'exclude': ['城南散记']
+              else if (!readOnly)
+                'before_next': 'exams',
+              if (oneRequest) 'show': true,
+            }),
         ],
       },
       if (noProposal)
@@ -114,6 +155,13 @@ final class TaskCase {
             call('propose_school_action', {
               'action': booking ? 'reserve' : 'renew',
               'target': target,
+              if (booking && !compareRooms) ...{
+                'pick': 'suggest',
+                'then_kind': 'todo',
+                'then_title': '准备讨论材料',
+                'anchor': 'start',
+                'offset_minutes': -30,
+              },
             }),
           ],
         },
@@ -133,6 +181,13 @@ final class TaskCase {
       expect(row['live'], isFalse);
       expect(row['status'], 200);
       expect(row['turn'], 1);
+    }
+    if (name.startsWith('boya-')) {
+      expect(rows.map((r) => r['tools']), [
+        ['query_records'],
+        ['propose_course'],
+      ]);
+      return;
     }
     if (name == 'calendar-reauth-ui') {
       for (final row in rows) {

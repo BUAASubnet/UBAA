@@ -12,6 +12,8 @@ import '../assistant_campus.dart';
 import '../assistant_failure.dart';
 import '../assistant_probe.dart';
 import '../assistant_profiles.dart';
+import '../assistant_records.dart';
+import '../records/intent.dart';
 import '../assistant_turn_tools.dart';
 import '../task_business.dart';
 import 'projection.dart';
@@ -19,6 +21,7 @@ import 'projection.dart';
 part 'access.dart';
 part 'interaction.dart';
 part 'history.dart';
+part 'local.dart';
 
 /// 只把当前账号的原业务服务和本机资源交给任务。
 final class AssistantTasks {
@@ -28,7 +31,11 @@ final class AssistantTasks {
     this.campus,
     this.business,
     this.resources,
+    this.records,
+    this.window,
   );
+  final AssistantRecords? records;
+  final RecordWindow window;
   final AiService service;
   final AssistantConnections connection;
   final AssistantCampus? campus;
@@ -58,8 +65,15 @@ final class AssistantTasks {
 
 /// 一份聊天订阅依次消费 Rust 的流段。这里只持有当前交接和取消信号。
 final class AssistantTask {
-  AssistantTask(this.owner, this.active, this.profile, this.tools, this.output)
-    : sessionGeneration = owner.resources?.sessionGeneration,
+  AssistantTask(
+    this.owner,
+    this.active,
+    this.profile,
+    this.tools,
+    this.output,
+    this.prompt,
+    this.conversationId,
+  ) : sessionGeneration = owner.resources?.sessionGeneration,
       initialProfile = profile,
       revision = owner.revision;
   AssistantTasks owner;
@@ -69,6 +83,10 @@ final class AssistantTask {
   final AiModelProfile initialProfile;
   AiModelProfile profile;
   final AiTurnTools tools;
+  final String prompt;
+  final String? conversationId;
+  RecordTurn? _records;
+  AiBusinessInteraction? _form;
   final StreamController<String> output;
   TaskBusiness? business;
   final _stopped = Completer<void>();
@@ -93,6 +111,7 @@ final class AssistantTask {
       answer.complete(null);
     }
     business?.dismiss();
+    _form?.dismiss?.call();
     active.turn.cancel();
   }
 
@@ -110,7 +129,25 @@ final class AssistantTask {
   Future<void> start(BridgeAiConversation page) async {
     await owner._bindCalendar(active, selected: tools.campus);
     final access = await _access();
-    var stream = active.turn.startTask(conversation: page, access: access);
+    _records = owner.window.begin(
+      (
+        access.account,
+        active.binding.generation,
+        profile.id,
+        profile.baseUrl,
+        profile.model,
+        conversationId,
+        tools.agenda?.session,
+      ),
+      source: active.turn,
+      calendarAccess: profile.allows(AiDataCategory.calendar),
+    );
+    var stream = active.turn.startTask(
+      conversation: page,
+      prompt: prompt,
+      readOnly: tools.readOnly,
+      access: access,
+    );
     while (current) {
       final need = await _segment(stream);
       _previous?.dispose();
@@ -176,6 +213,7 @@ final class AssistantTask {
           emit(AiTaskProgress(AiTaskPhase.values.byName(event.phase.name)));
           return need;
         case BridgeTaskEventKind.finished:
+          if (event.finished!.message case final text?) output.add(text);
           emit(projectTaskFinished(event.finished!));
           return null;
       }
@@ -211,6 +249,7 @@ final class AssistantTask {
   }
 
   Future<Stream<BridgeTaskEvent>> _handoff(BridgeTaskNeed need) async {
+    _records = null;
     final prior = active;
     final fresh = await owner.connection.begin(
       expectedProfile: profile,

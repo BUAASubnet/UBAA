@@ -1,11 +1,7 @@
 part of 'session.dart';
 
-AiDataCategory _category(BridgeTaskCategory value) => switch (value) {
-  BridgeTaskCategory.calendar => AiDataCategory.calendar,
-  BridgeTaskCategory.agenda => AiDataCategory.agenda,
-  BridgeTaskCategory.loans => AiDataCategory.loans,
-  BridgeTaskCategory.venues => AiDataCategory.venues,
-};
+AiDataCategory _category(BridgeTaskCategory value) =>
+    AiDataCategory.values.byName(value.name);
 
 extension _TaskAccess on AssistantTask {
   void _check(BridgeTaskNeed? need) {
@@ -140,6 +136,8 @@ extension _TaskProfileAccess on AssistantTasks {
       enabled: true,
       automatic: automatic,
       school: school,
+      records: records != null,
+      files: school && tools.filesAvailable,
       agenda: agenda,
       // Rust 持有启动时的类别快照。新增类别本轮通过原票回复，下一轮才进入快照。
       categories: [

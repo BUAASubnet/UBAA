@@ -59,7 +59,16 @@ fn 复读按原借阅身份匹配且保留原始应还值() {
     assert_eq!(baseline.due_date.as_deref(), Some("2026-12-24 09:00:00"));
     let mut changed = books(&["first", "second"]);
     changed.loans.as_mut().unwrap().entries[0].renew_times = Some(1);
-    assert!(facts.business(&loans(), changed, true).is_err());
+    let fresh = facts.business(&loans(), changed, true).unwrap();
+    let Row::Loan {
+        reference: changed, ..
+    } = &fresh.rows[0]
+    else {
+        panic!()
+    };
+    assert_ne!(changed, reference);
+    assert!(facts.loan(changed).is_none());
+    assert_eq!(fresh.rows[1], first.rows[1]);
 }
 
 #[test]
@@ -80,6 +89,8 @@ fn 借阅受限或缺页不能变成完整空集() {
 
 fn access() -> BridgeTaskAccess {
     BridgeTaskAccess {
+        records: true,
+        files: true,
         account: "b".repeat(32),
         generation: 1,
         service: "A".into(),
@@ -122,19 +133,13 @@ async fn 同轮不能同时走旧办理和新任务且只读不能提权() {
     let (turn, db, id) = conversation(&root).await;
     let page = db.conversation("A".into(), id.clone());
     let prompt = "下一场考试前会到期的书还有几本？";
-    assert_eq!(
-        turn.route_task(prompt.into(), BridgeTaskEntry::ReadOnly)
-            .unwrap(),
-        BridgeTaskRoute::Task
-    );
+    let (mut run, active) = turn.start(&page, prompt, true, access()).unwrap();
     assert!(turn.legacy().is_err());
+    assert!(!active.access.catalog.business && !active.access.catalog.files);
     assert!(
-        turn.route_task(prompt.into(), BridgeTaskEntry::Single)
-            .is_err()
+        !active.access.catalog.school && !active.access.catalog.agenda && !active.access.automatic
     );
-    let (mut run, active) = turn.start(&page, access()).unwrap();
-    assert!(!active.access.school && !active.access.agenda && !active.access.automatic);
-    assert!(turn.start(&page, access()).is_err());
+    assert!(turn.start(&page, prompt, false, access()).is_err());
     let _ = run.session.cancel();
     assert_eq!(db.messages(id).await.unwrap().messages.len(), 0);
 }
@@ -177,7 +182,7 @@ fn 复查场地不能切换路线或替换时段且备注不外发() {
         fetched_at_ms: Some(1),
         loans: None,
         venues: vec![BridgeTaskVenue {
-            name: "合成场地".into(),
+            levels: vec!["合成场地".into()],
             start: super::project::time("2026-12-24T14:00:00".parse().unwrap()),
             end: super::project::time("2026-12-24T15:00:00".parse().unwrap()),
             available: true,
@@ -199,7 +204,21 @@ fn 复查场地不能切换路线或替换时段且备注不外发() {
     };
     assert_eq!(restriction.as_deref(), Some("受限"));
     assert!(facts.business(&request, venue(WebVpn, 3), true).is_err());
-    assert!(facts.business(&request, venue(Direct, 4), true).is_err());
+    let other = facts.business(&request, venue(Direct, 4), true).unwrap();
+    let Row::Venue { reference, .. } = &other.rows[0] else {
+        panic!()
+    };
+    assert!(
+        facts
+            .action(
+                &ubaa_ai::task::Proposal::School {
+                    action: ubaa_ai::task::SchoolKind::Reserve,
+                    target: reference.clone()
+                },
+                None
+            )
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -210,9 +229,7 @@ async fn 重开历史只保留助手卡片摘要且刷新不能沿用旧修订()
     let (turn, db, id) = conversation(&root).await;
     let page = db.conversation("A".into(), id.clone());
     let prompt = "下一场考试前会到期的书还有几本？";
-    turn.route_task(prompt.into(), BridgeTaskEntry::ReadOnly)
-        .unwrap();
-    let (mut run, active) = turn.start(&page, access()).unwrap();
+    let (mut run, active) = turn.start(&page, prompt, true, access()).unwrap();
     let data = run
         .facts
         .business(&loans(), books(&["first"]), false)
@@ -268,12 +285,9 @@ async fn 续借结果未知只按原路线和原身份读回() {
     let root = ubaa_test_support::test_temp_dir("bridge-task-unknown").unwrap();
     let (turn, db, id) = conversation(&root).await;
     let page = db.conversation("A".into(), id);
-    turn.route_task(
-        "下一场考试前会到期的书，只有一本就帮我续借。".into(),
-        BridgeTaskEntry::Chat,
-    )
-    .unwrap();
-    let (mut run, _) = turn.start(&page, access()).unwrap();
+    let (mut run, _) = turn
+        .start(&page, "只有一本就帮我续借", false, access())
+        .unwrap();
     run.facts
         .business(&loans(), books(&["first"]), false)
         .unwrap();
@@ -294,6 +308,7 @@ async fn 续借结果未知只按原路线和原身份读回() {
         action: action.clone(),
     });
     let reply = |kind| BridgeTaskReply {
+        local_status: None,
         kind,
         accepted: None,
         reference: None,

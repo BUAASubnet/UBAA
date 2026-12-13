@@ -1,11 +1,28 @@
 part of 'assistant.dart';
 
 /// 当前组合任务实际支持的资料类别。扩大范围需要另行征得用户同意。
-const Set<AiDataCategory> aiTaskCategories = {
+const Set<AiDataCategory> aiTaskSummaries = {
   AiDataCategory.calendar,
   AiDataCategory.loans,
   AiDataCategory.venues,
   AiDataCategory.agenda,
+};
+
+const Set<AiDataCategory> aiTaskCategories = {
+  ...aiTaskSummaries,
+  AiDataCategory.assignments,
+  AiDataCategory.boya,
+  AiDataCategory.grades,
+  AiDataCategory.profile,
+  AiDataCategory.cardBalance,
+  AiDataCategory.unreadMail,
+  AiDataCategory.network,
+  AiDataCategory.ihome,
+  AiDataCategory.exercise,
+  AiDataCategory.notices,
+  AiDataCategory.finance,
+  AiDataCategory.health,
+  AiDataCategory.files,
 };
 
 extension AiTaskProfile on AiModelProfile {
@@ -37,7 +54,12 @@ extension AiTaskProfile on AiModelProfile {
 
 /// 卡片通过本轮回调交付，文字流仍只接收回答正文。
 final class AiTurnFeedback {
-  const AiTurnFeedback({this.onTask, this.onBusinessHistory});
+  const AiTurnFeedback({
+    this.onTask,
+    this.onBusinessHistory,
+    this.filesAvailable = false,
+  });
+  final bool filesAvailable;
   final void Function(AiTaskEvent event)? onTask;
   final void Function(bool saved)? onBusinessHistory;
 }
@@ -80,6 +102,19 @@ final class AiTaskSelection extends AiTaskEvent {
   const AiTaskSelection(this.choices, this.respond);
   final List<String> choices;
   final void Function(String? reference) respond;
+}
+
+/// 业务候选和确认只在本机渲染。回调只接受当前清单的一次回答。
+final class AiTaskOptions extends AiTaskEvent {
+  const AiTaskOptions(this.selection, this.respond);
+  final AiBusinessSelection selection;
+  final void Function(int? index) respond;
+}
+
+final class AiTaskApproval extends AiTaskEvent {
+  const AiTaskApproval(this.operation, this.target, this.respond);
+  final String operation, target;
+  final void Function(bool accepted) respond;
 }
 
 enum AiTaskAction { renew, reserve, todo, event }
@@ -255,17 +290,33 @@ enum AiTaskError {
   finished,
 }
 
+enum AiTaskLocalStatus {
+  shown,
+  applied,
+  declined,
+  cancelled,
+  skipped,
+  handoff,
+  partial,
+  failed,
+  unknown,
+}
+
 final class AiTaskFinished extends AiTaskEvent {
   const AiTaskFinished({
     this.stop,
     this.error,
     this.message,
     this.historySaved,
+    this.localStatus,
+    this.hasMessage = false,
   });
   final AiTaskStop? stop;
   final AiTaskError? error;
   final String? message;
   final bool? historySaved;
+  final AiTaskLocalStatus? localStatus;
+  final bool hasMessage;
 }
 
 enum AiHistoryCardKind {

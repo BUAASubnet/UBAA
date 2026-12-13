@@ -18,11 +18,11 @@ fn unique<T>(mut items: impl Iterator<Item = T>) -> Result<T, Stop> {
 
 impl Facts {
     pub(in crate::task::policy) fn unique_slot(&self, scope: &Scope) -> Result<Slot<'_>, Stop> {
-        if !scope.reads.covered(self.requests()) {
+        if !scope.plan.covered() {
             return Err(Stop::Incomplete);
         }
         let sources = self.rows(|_| true)?;
-        if scope.reads.venues() {
+        if scope.plan.venues() {
             let candidates = self.candidates(scope, SchoolKind::Reserve)?;
             let row = unique(candidates.into_values())?;
             let Row::Venue { start, end, .. } = row else {
@@ -34,11 +34,17 @@ impl Facts {
                 source: Some(row),
             });
         }
-        let window = scope.window?;
-        let filters = scope.filters.as_ref().map_err(|e| *e)?;
+        let (first, _) = sources.first().ok_or(Stop::Incomplete)?;
+        let ReadQuery::Calendar {
+            date: Some(date), ..
+        } = first
+        else {
+            return Err(Stop::Incomplete);
+        };
+        let window = scope.plan.filter(first)?.window(*date)?;
         let mut slots = vec![];
         let mut busy = vec![];
-        let schedule = scope.reads.has(CalendarKind::Schedule);
+        let schedule = scope.plan.has(CalendarKind::Schedule);
         let mut free = false;
         for (query, rows) in sources {
             let ReadQuery::Calendar {
@@ -76,8 +82,8 @@ impl Facts {
                     (*start, *end)
                 };
                 if a < b
-                    && filters.matches(name)?
-                    && self.interval(scope, a, b)? == Finding::Eligible
+                    && scope.plan.filter(query)?.matches(name, &[])?
+                    && self.interval(scope, query, a, b)? == Finding::Eligible
                 {
                     slots.push(Slot {
                         start: a,

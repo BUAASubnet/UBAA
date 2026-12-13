@@ -78,6 +78,9 @@ extension _TaskInteraction on AssistantTask {
               !_stopped.isCompleted,
         );
         emit(auth);
+      case BridgeTaskNeedKind.business || BridgeTaskNeedKind.records:
+        _answer = null;
+        return Future.any([_local(need), _stopped.future.then((_) => null)]);
       case BridgeTaskNeedKind.reads ||
           BridgeTaskNeedKind.review ||
           BridgeTaskNeedKind.submit ||

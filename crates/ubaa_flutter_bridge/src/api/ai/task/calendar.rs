@@ -2,9 +2,7 @@
 use super::{
     BridgeAiConversation, BridgeAiTurn,
     history::BridgeAiHistoryCardKey,
-    types::{
-        BridgeTaskAccess, BridgeTaskCard, BridgeTaskEvidence, BridgeTaskOrigin, BridgeTaskRoute,
-    },
+    types::{BridgeTaskAccess, BridgeTaskCard, BridgeTaskEvidence, BridgeTaskOrigin},
 };
 use crate::api::{
     agenda::BridgeAgendaStore,
@@ -107,7 +105,7 @@ impl BridgeAiTurn {
                 return Err(AiError::Cancelled.into());
             }
             let calendar = slot.calendar.take().ok_or(AiError::Cancelled)?;
-            slot.route = Some(BridgeTaskRoute::Task);
+            slot.route = Some(super::Owner::Chat);
             calendar
         };
         if !calendar

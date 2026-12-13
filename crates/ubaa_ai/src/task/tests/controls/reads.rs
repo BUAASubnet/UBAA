@@ -11,17 +11,45 @@ fn books() -> Value {
 }
 
 fn loans() -> MockHttpResponse {
-    calls([tool("y", "query_loans", json!({}))])
+    calls([tool("y", "query_loans", json!({"before_next":"exams"}))])
+}
+fn show_books() -> MockHttpResponse {
+    calls([
+        tool("x", "query_calendar", json!({"kind":"exams"})),
+        tool(
+            "y",
+            "query_loans",
+            json!({"before_next":"exams","show":true}),
+        ),
+    ])
+}
+fn show_rooms() -> MockHttpResponse {
+    calls([
+        tool(
+            "x",
+            "search_venues",
+            json!({"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy","show":true}),
+        ),
+        tool(
+            "y",
+            "query_calendar",
+            json!({"kind":"free","date":"2026-12-14"}),
+        ),
+    ])
 }
 
 fn exams() -> MockHttpResponse {
-    calls([tool("x", "query_calendar", json!({"kind":"exams"}))])
+    calls([tool(
+        "x",
+        "query_calendar",
+        json!({"kind":"exams","show":true}),
+    )])
 }
 
 #[tokio::test]
 async fn complete_reads_end_before_another_model_turn() {
     for extra in [answer("已办理成功"), propose("renew", "b1")] {
-        let report = run(books(), [library(), extra]).await;
+        let report = run(books(), [show_books(), extra]).await;
         assert!(report.passed, "{report:?}");
         assert_eq!(
             (report.requests, report.tools, report.visible_cards),
@@ -39,14 +67,14 @@ async fn read_only_requires_visible_cards_and_authoritative_groups() {
     let mut data = books();
     data["expect"]["cards"] = Value::Null;
     assert_eq!(
-        run(data.clone(), [library()]).await.reason,
+        run(data.clone(), [show_books()]).await.reason,
         "missing_assertions"
     );
     data["expect"]["cards"] = json!(["loans"]);
-    assert_eq!(run(data.clone(), [library()]).await.reason, "cards");
+    assert_eq!(run(data.clone(), [show_books()]).await.reason, "cards");
     data["expect"]["cards"] = json!(["exams", "loans"]);
     data["expect"]["facts"]["loans"]["eligible"] = json!(["b3"]);
-    assert_eq!(run(data, [library()]).await.reason, "facts");
+    assert_eq!(run(data, [show_books()]).await.reason, "facts");
 }
 
 #[tokio::test]
@@ -76,7 +104,7 @@ async fn calendar_waits_for_both_days_and_ends_on_the_last_reply() {
         calls([tool(
             day,
             "query_calendar",
-            json!({"kind":"schedule","date":day}),
+            json!({"kind":"schedule","date":day,"show":day=="2026-12-14"}),
         )])
     });
     let (ai, http) = scripted(days);
@@ -142,8 +170,15 @@ async fn answers_cannot_replace_queries_or_receipts() {
 async fn missing_source_is_not_an_empty_result() {
     let mut partial = books();
     partial["expect"] = json!({"reads":["exams"],"stop":"incomplete","cards":["exams"],
-        "facts":{"calendar":{"exams":["2027-02-01"]},"next_exam":"2027-02-01","boundary":"2027-02-01"}});
-    let report = run(partial, [exams(), answer("只读")]).await;
+        "facts":{"calendar":{"exams":["2027-02-01"]},"next_exam":"2027-02-01"}});
+    let report = run(
+        partial,
+        [
+            calls([tool("e", "query_calendar", json!({"kind":"exams"}))]),
+            answer("只读"),
+        ],
+    )
+    .await;
     assert!(report.passed, "{report:?}");
     assert_eq!(report.outcome, Some("stopped"));
 
@@ -159,7 +194,11 @@ async fn missing_source_is_not_an_empty_result() {
         };
         data["expect"] =
             json!({"reads":["loans"],"requests":1,"cards":[card],"facts":{},"stop":"read_only"});
-        let report = run(data.clone(), [loans()]).await;
+        let report = run(
+            data.clone(),
+            [calls([tool("x", "query_loans", json!({"show":true}))])],
+        )
+        .await;
         assert!(report.passed, "{report:?}");
     }
 }
@@ -173,11 +212,15 @@ async fn venue_delivery_uses_time_intersection_and_coverage() {
     data["expect"] = json!({"reads":["free","venues"],"requests":1,"stop":"read_only","cards":["free","venues:partial"],
         "facts":{"calendar":{"free":["2026-12-14T14:00:00/2026-12-14T16:00:00"]},
         "venues":{"eligible":["v2"],"conflict":["v1"]}}});
-    let report = run(data.clone(), [rooms()]).await;
+    let report = run(data.clone(), [show_rooms()]).await;
     assert!(report.passed, "{report:?}");
     data["expect"]["facts"]["venues"] = json!({"eligible":["v1","v2"]});
-    assert_eq!(run(data.clone(), [rooms()]).await.reason, "facts");
-    let venue = calls([tool("x", "search_venues", json!({"date":"2026-12-14"}))]);
+    assert_eq!(run(data.clone(), [show_rooms()]).await.reason, "facts");
+    let venue = calls([tool(
+        "x",
+        "search_venues",
+        json!({"date":"2026-12-14","avoid":"busy"}),
+    )]);
     let report = run(data, [venue, answer("已办理成功")]).await;
     assert_eq!(
         (report.reason, report.visible_cards, report.unknown),

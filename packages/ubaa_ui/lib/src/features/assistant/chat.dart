@@ -491,6 +491,7 @@ class _AiChatPageState extends State<AiChatPage> {
               return _interaction(turn, widget.service, turn.profile);
             },
       feedback: AiTurnFeedback(
+        filesAvailable: widget.files != null,
         onTask: (event) => _onTask(turn, event),
         onBusinessHistory: (saved) {
           if (!mounted || _active != turn) return;

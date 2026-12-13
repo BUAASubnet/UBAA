@@ -110,6 +110,33 @@ final class AssistantBusiness {
         )) {
       return skipped('业务条件与本轮请求不符，未提交。');
     }
+    return runConfirmed(
+      decision,
+      ui,
+      prompt: prompt,
+      fullAccess: fullAccess,
+      current: current,
+      sources: sources,
+      onPhase: onPhase,
+    );
+  }
+
+  /// 模型只给筛选条件，办理目标和回执由本机业务入口核实。
+  Future<String> runConfirmed(
+    BridgeAiBusinessDecision decision,
+    AiBusinessInteraction ui, {
+    required String prompt,
+    bool fullAccess = false,
+    required Future<bool> Function() current,
+    BusinessSources sources = const BusinessSources(),
+    void Function(AiPhase)? onPhase,
+  }) async {
+    String skipped(String reason) {
+      onPhase?.call(AiPhase.skipped);
+      return reason;
+    }
+
+    final plan = decision.plan;
     if ((plan.day != null || plan.period != null) &&
         !_timedOperations.contains(plan.operation))
       return skipped('该业务无法按时间核实目标，请补充名称，未提交。');

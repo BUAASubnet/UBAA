@@ -1,6 +1,7 @@
 //! 校园助手的单次任务。宿主通过 `session::TaskSession` 步进，业务身份和提交参数留在本机。
 pub mod calendar;
 pub mod host;
+pub mod local;
 mod model;
 pub mod policy;
 pub mod session;
@@ -50,10 +51,14 @@ impl From<AiError> for TaskError {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
+    Local(local::Command),
     /// 同一批查询互不依赖，宿主按权限并行执行。
     Read(Vec<ReadRequest>),
     /// 仅通过工具参数和短引用校验。当前委托、资格和执行许可由本机策略判定。
-    Propose { id: u32, proposal: Proposal },
+    Propose {
+        id: u32,
+        proposal: Proposal,
+    },
     /// 模型停止提议。宿主展示已查到的事实、本机选项和真实回执。
     Answer(Answer),
 }
@@ -175,7 +180,7 @@ pub enum Row {
     },
     Venue {
         reference: String,
-        name: String,
+        levels: Vec<String>,
         start: NaiveDateTime,
         end: NaiveDateTime,
         available: bool,

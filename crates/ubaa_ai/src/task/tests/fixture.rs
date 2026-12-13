@@ -180,7 +180,7 @@ impl Datum {
                 bind(&reference, id)?;
                 Row::Venue {
                     reference,
-                    name,
+                    levels: vec![name],
                     start,
                     end,
                     available,
@@ -249,12 +249,15 @@ impl Input {
 
     pub fn access(&self) -> Access {
         Access {
+            catalog: crate::task::local::Catalog {
+                school: self.allow_school.unwrap_or(true),
+                agenda: self.allow_agenda.unwrap_or(true),
+                ..crate::task::local::Catalog::BASIC
+            },
             binding: 1,
             route: self.route.unwrap_or(ConnectionMode::Direct),
             enabled: true,
             automatic: self.automatic,
-            school: self.allow_school.unwrap_or(true),
-            agenda: self.allow_agenda.unwrap_or(true),
         }
     }
 

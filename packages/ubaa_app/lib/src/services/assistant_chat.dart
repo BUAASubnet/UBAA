@@ -1,19 +1,5 @@
 part of 'assistant.dart';
 
-BridgeTaskEntry _entry(AiTurnTools? tools) {
-  if (tools?.business != null) return BridgeTaskEntry.single;
-  if (tools?.notice != null) return BridgeTaskEntry.notice;
-  if (tools?.record != null ||
-      tools?.recall != null ||
-      tools?.agenda?.selection != null ||
-      tools?.campusQuery == true) {
-    return BridgeTaskEntry.legacy;
-  }
-  return tools?.readOnly == true
-      ? BridgeTaskEntry.readOnly
-      : BridgeTaskEntry.chat;
-}
-
 /// 文字流的订阅拥有这一轮；选择入口后不再尝试另一条执行路径。
 final class _AssistantChat {
   _AssistantChat(
@@ -76,24 +62,9 @@ final class _AssistantChat {
       );
       turn = active.turn;
       if (!current) return;
-      final route = await active.turn.routeTask(
-        prompt: prompt,
-        entry: _entry(tools),
-      );
-      if (!current) return;
-      if (route != BridgeTaskRoute.legacy ||
-          single != null ||
-          tools == null ||
-          tools?.recall != null) {
+      if (single != null || tools == null || tools?.recall != null)
         owner._recordWindow.clear();
-      }
-      if (route == BridgeTaskRoute.unsupported) {
-        throw const AiException('暂不支持这组操作，请分开查询或到原业务页办理。');
-      }
       if (single != null) {
-        if (route != BridgeTaskRoute.legacy) {
-          throw const AiException('请单独发起一笔业务');
-        }
         final result = await owner._runBusiness(
           single,
           active.turn,
@@ -104,9 +75,6 @@ final class _AssistantChat {
         );
         if (current) output.add(result);
         return;
-      }
-      if (route == BridgeTaskRoute.task && tools?.onTask == null) {
-        throw const AiException('请在支持任务卡片的聊天页提问。');
       }
       final agenda = tools?.agenda;
       final page = await owner._chatPage(
@@ -120,13 +88,20 @@ final class _AssistantChat {
       if (page == null) return;
       if (id != null && agenda == null) saved = page;
       if (!current) return;
-      if (route == BridgeTaskRoute.task) {
+      if (tools?.onTask != null &&
+          tools?.notice == null &&
+          tools?.record == null &&
+          tools?.recall == null &&
+          tools?.campusQuery != true &&
+          agenda?.selection == null) {
         final run = AssistantTask(
           owner._tasks,
           active,
           profile,
           tools!,
           output,
+          prompt,
+          id,
         );
         task = owner._tasks.task = run;
         // 任务可跨主动同号换代，由执行器单独释放原句柄和接任句柄。

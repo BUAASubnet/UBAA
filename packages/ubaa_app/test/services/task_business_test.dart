@@ -415,7 +415,7 @@ void main() {
     h.api.secondStart = '15:00';
     final rows = (await h.read([venues])).reads.single.venues;
     for (final row in rows) {
-      expect(row.name, isNot(contains(h.api.remark!)));
+      expect(row.levels.join(' · '), isNot(contains(h.api.remark!)));
       expect(row.restriction, row.targets.contains(target) ? '受限' : null);
     }
   });

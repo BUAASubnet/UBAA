@@ -154,7 +154,7 @@ async fn only_the_verified_target_can_be_used_for_a_follow_up() {
         status: Coverage::Complete,
         rows: vec![Row::Venue {
             reference: "v2".into(),
-            name: "研讨室".into(),
+            levels: vec!["研讨室".into()],
             start,
             end,
             available: true,

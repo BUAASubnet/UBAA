@@ -1,7 +1,6 @@
 //! 一轮对话只持有一个任务。暂停时交还控制权，恢复只消费当前票据。
 mod event;
 mod recovery;
-mod route;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -9,7 +8,6 @@ mod write;
 pub use event::{
     Category, Event, Phase, Request, Response, TaskAccess, Ticket, WriteRecord, WriteStatus,
 };
-pub use route::{Entry, Route, choose};
 
 use super::{
     Declaration, Limits, SchoolKind, TaskError, TaskUsage,
@@ -43,6 +41,8 @@ pub struct TaskSession {
     ceiling: Declaration,
     writes: Vec<WriteRecord>,
     check_only: bool,
+    message: Option<String>,
+    local_status: Option<super::local::Status>,
 }
 
 impl TaskSession {
@@ -87,7 +87,18 @@ impl TaskSession {
             },
             writes: vec![],
             check_only: false,
+            message: None,
+            local_status: None,
         })
+    }
+
+    #[must_use]
+    pub fn local_status(&self) -> Option<super::local::Status> {
+        self.local_status
+    }
+
+    pub fn take_message(&mut self) -> Option<String> {
+        self.message.take()
     }
 
     #[must_use]
@@ -183,6 +194,11 @@ impl TaskSession {
 
     fn dispatch(&mut self, dispatch: Result<Dispatch, TaskError>) -> Event {
         match dispatch {
+            Ok(Dispatch::Message(text)) => {
+                self.message = Some(text);
+                self.stop(Stop::Finished)
+            }
+            Ok(Dispatch::Local(command)) => self.issue(Request::Local(command)),
             Ok(Dispatch::Read(batch)) => self.issue(Request::Reads(batch)),
             Ok(Dispatch::ReadProgress) => Event::Delivery(self.host.delivery().clone()),
             Ok(Dispatch::ReadOnly(delivery)) => {
@@ -228,6 +244,21 @@ impl TaskSession {
             return Event::Ignored;
         };
         match (request, response) {
+            (Request::Local(command), Response::Local(status)) => {
+                use super::local::{Command, Status};
+                let accepts = match command {
+                    Command::Records(_) => matches!(
+                        status,
+                        Status::Shown | Status::Partial | Status::Failed | Status::Cancelled
+                    ),
+                    Command::Business(_) => status != Status::Shown,
+                };
+                if !accepts {
+                    return self.error(TaskError::InvalidReply);
+                }
+                self.local_status = Some(status);
+                self.stop(Stop::Finished)
+            }
             (Request::Permission(category), Response::Permission(true)) => {
                 if let Some(turn) = self.host.model.history.as_mut()
                     && let Err(error) = turn.mark_once()

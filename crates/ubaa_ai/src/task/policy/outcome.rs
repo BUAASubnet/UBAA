@@ -1,9 +1,7 @@
 //! 先交付业务回执。只有已核实且符合原条件的结果才能触发下一项委托。
-use super::scope::Title;
-use super::{
-    Facts, Policy, Proposal, ReadRequest, Reply, SchoolKind, Step, Stop, Timing, VerifiedReceipt,
-};
-use crate::task::{AgendaKind, Row};
+use super::scope::{Anchor, clock};
+use super::{Facts, Policy, Proposal, ReadRequest, Reply, SchoolKind, Step, Stop, VerifiedReceipt};
+use crate::task::{AgendaKind, CalendarKind};
 use chrono::Duration;
 use ubaa_core::facade::CgyyOrderState;
 
@@ -41,7 +39,11 @@ impl Policy {
         let reads = self
             .facts
             .requests()
-            .filter(|req| order_id.is_some() && self.conflicts(&req.query))
+            .filter(|req| {
+                order_id.is_some()
+                    && matches!(req.query, crate::task::ReadQuery::Calendar { .. })
+                    && self.needs(&action, &req.query)
+            })
             .cloned()
             .collect();
         Ok(Step::Check {
@@ -94,7 +96,8 @@ impl Policy {
         }
         let mut actual = Facts::default();
         actual.add(requests, &reads)?;
-        if actual.interval(&self.scope, start, end)? != super::Finding::Eligible {
+        let (query, _) = self.facts.find(&target).ok_or(Stop::Changed)?;
+        if actual.interval(&self.scope, query, start, end)? != super::Finding::Eligible {
             return Err(Stop::Conflict);
         }
         self.verified(VerifiedReceipt::Reserved {
@@ -107,15 +110,14 @@ impl Policy {
     fn verified(&mut self, receipt: VerifiedReceipt) -> Result<Step, Stop> {
         self.done.push(receipt.clone());
         if !matches!(receipt, VerifiedReceipt::Created { .. })
-            && self.scope.agenda.is_some()
-            && self.scope.requested_agenda()?.after_school
+            && self.scope.plan.action.then_kind.is_some()
         {
-            return self.agenda(None);
+            return self.agenda();
         }
         Ok(Step::Verified(receipt))
     }
 
-    pub(super) fn agenda(&mut self, proposal: Option<&Proposal>) -> Result<Step, Stop> {
+    pub(super) fn agenda(&mut self) -> Result<Step, Stop> {
         if self
             .done
             .iter()
@@ -123,84 +125,76 @@ impl Policy {
         {
             return Err(Stop::Duplicate);
         }
-        let requested = self.scope.requested_agenda()?;
-        if !self.access.agenda {
+        if !self.access.catalog.agenda {
             return Err(Stop::Denied);
         }
-        let action = self.agenda_action(&self.facts, proposal)?;
-        if proposal.is_some_and(|p| p != &action) {
-            return Err(Stop::Unrelated);
-        }
-        let declared = self.scope.automatic;
-        let automatic = declared.agenda == Some(requested.kind)
-            && declared.after_school == requested.after_school
-            && (!requested.after_school || declared.school == self.scope.school.transpose()?)
-            && matches!(requested.title, Title::Exact(_));
-        Ok(self.authorize(action, automatic))
+        let action = self.agenda_action(&self.facts)?;
+        Ok(self.authorize(action, false))
     }
 
-    pub(super) fn agenda_action(
-        &self,
-        facts: &Facts,
-        proposal: Option<&Proposal>,
-    ) -> Result<Proposal, Stop> {
-        let request = self.scope.requested_agenda()?;
-        if request.after_school
-            && !matches!(
-                self.done.last(),
-                Some(VerifiedReceipt::Renewed { .. } | VerifiedReceipt::Reserved { .. })
-            )
-        {
-            return Err(Stop::Incomplete);
-        }
-        let mut title = match &request.title {
-            Title::Exact(name) => Some(name.clone()),
-            Title::Excerpt(_) => None,
-        };
-        let shift = |at: chrono::NaiveDateTime, offset: i32| {
-            at.checked_add_signed(Duration::minutes(i64::from(offset)))
-                .ok_or(Stop::Incomplete)
-        };
-        let (at, end) = match request.when {
-            Timing::Fixed(start, end) => (start, end),
-            Timing::Slot(anchor, offset) => {
-                let slot = facts.unique_slot(&self.scope)?;
-                let base = anchor.time(slot.start, slot.end);
-                (
-                    shift(base, offset)?,
-                    (request.kind == AgendaKind::Event).then_some(slot.end),
-                )
-            }
-            Timing::Next(kind, offset) => {
-                let (_, start) = facts.next(kind, self.scope.now)?;
-                (shift(start.ok_or(Stop::Incomplete)?, offset)?, None)
-            }
-            Timing::Reservation(anchor, offset) => {
-                let Some(VerifiedReceipt::Reserved {
-                    reference,
-                    start,
+    pub(super) fn agenda_action(&self, facts: &Facts) -> Result<Proposal, Stop> {
+        let terms = &self.scope.plan.action;
+        let (kind, title, at, end) = match (&self.scope.agenda, self.done.last()) {
+            (
+                Some(Proposal::Agenda {
+                    kind,
+                    title,
+                    at,
                     end,
-                }) = self.done.last()
-                else {
+                    source: None,
+                    ..
+                }),
+                None,
+            ) => (*kind, title.clone(), *at, *end),
+            (None, Some(VerifiedReceipt::Renewed { .. } | VerifiedReceipt::Reserved { .. })) => (
+                terms.then_kind.ok_or(Stop::Incomplete)?,
+                terms.then_title.clone().ok_or(Stop::Incomplete)?,
+                None,
+                None,
+            ),
+            _ => return Err(Stop::Unrelated),
+        };
+        let shift = |at: chrono::NaiveDateTime| {
+            at.checked_add_signed(Duration::minutes(i64::from(
+                terms.offset_minutes.unwrap_or_default(),
+            )))
+            .ok_or(Stop::Incomplete)
+        };
+        let (start, end) = match terms.anchor {
+            Some(Anchor::Start | Anchor::End) => {
+                let (start, end) = if self.scope.uses_slot() {
+                    let slot = facts.unique_slot(&self.scope)?;
+                    (slot.start, slot.end)
+                } else if let Some(VerifiedReceipt::Reserved { start, end, .. }) = self.done.last()
+                {
+                    (*start, *end)
+                } else {
                     return Err(Stop::Incomplete);
                 };
-                let base = anchor.time(*start, *end);
-                let end = if request.kind == AgendaKind::Event {
-                    if title.is_none()
-                        && let Some(Row::Venue { name, .. }) = self
-                            .facts
-                            .candidates(&self.scope, SchoolKind::Reserve)?
-                            .get(reference.as_str())
-                    {
-                        title = Some(name.clone());
-                    }
-                    Some(shift(*end, offset)?)
-                } else {
-                    None
-                };
-                (shift(base, offset)?, end)
+                if kind == AgendaKind::Event && terms.anchor == Some(Anchor::End) {
+                    return Err(Stop::Incomplete);
+                }
+                (
+                    shift(if terms.anchor == Some(Anchor::Start) {
+                        start
+                    } else {
+                        end
+                    })?,
+                    (kind == AgendaKind::Event)
+                        .then(|| shift(end))
+                        .transpose()?,
+                )
             }
-            Timing::Renewal(days, time) => {
+            Some(Anchor::NextClass | Anchor::NextExam) => {
+                let source = if terms.anchor == Some(Anchor::NextExam) {
+                    CalendarKind::Exams
+                } else {
+                    CalendarKind::Schedule
+                };
+                let (_, start) = facts.next(source, self.scope.now)?;
+                (shift(start.ok_or(Stop::Incomplete)?)?, None)
+            }
+            Some(Anchor::Due) => {
                 let Some(VerifiedReceipt::Renewed {
                     due_date: Some(day),
                     ..
@@ -208,33 +202,30 @@ impl Policy {
                 else {
                     return Err(Stop::Incomplete);
                 };
+                let date = day
+                    .checked_add_signed(
+                        Duration::try_days(i64::from(terms.offset_days.unwrap_or_default()))
+                            .ok_or(Stop::Incomplete)?,
+                    )
+                    .ok_or(Stop::Incomplete)?;
                 (
-                    day.checked_add_signed(Duration::days(i64::from(days)))
-                        .ok_or(Stop::Incomplete)?
-                        .and_time(time),
+                    date.and_time(clock(terms.due_time.as_deref().ok_or(Stop::Incomplete)?)?),
                     None,
                 )
             }
+            None => (at.ok_or(Stop::Incomplete)?, end),
         };
-        if at <= self.scope.now || (request.kind == AgendaKind::Event) != end.is_some() {
+        if title.trim().is_empty()
+            || start <= self.scope.now
+            || (kind == AgendaKind::Event) != end.is_some()
+            || end.is_some_and(|until| until <= start)
+        {
             return Err(Stop::Conflict);
         }
-        if title.is_none()
-            && let Some(Proposal::Agenda {
-                title: proposed, ..
-            }) = proposal
-        {
-            if !matches!(&request.title, Title::Excerpt(text) if text.contains(proposed)) {
-                return Err(Stop::Unrelated);
-            }
-            title = Some(proposed.clone());
-        }
         Ok(Proposal::Agenda {
-            kind: request.kind,
-            title: title
-                .filter(|s| !s.trim().is_empty())
-                .ok_or(Stop::Incomplete)?,
-            at: Some(at),
+            kind,
+            title,
+            at: Some(start),
             end,
             source: None,
             offset_minutes: None,

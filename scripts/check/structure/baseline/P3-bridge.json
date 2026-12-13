@@ -468,11 +468,11 @@
         "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
         "Future<BridgeTaskCard> refreshHistoryCalendar ({required BridgeAiConversation conversation, required BridgeTaskAccess access, required BridgeAiHistoryCardKey key})",
         "Future<BridgeTaskRead> historyCardQuery ({required BridgeAiConversation conversation, required BridgeTaskAccess access, required BridgeAiHistoryCardKey key})",
-        "Future<BridgeTaskRoute> routeTask ({required String prompt, required BridgeTaskEntry entry})",
         "Future<String> recognizeRecordingSlide ({required List<int> png})",
         "Future<bool> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
         "Future<bool> businessCurrent ({required BridgeAiConversation conversation})",
         "Future<bool> recordBusiness ({required BridgeAiConversation conversation, required BridgeAiBusinessStatus status})",
+        "Future<bool> taskCurrent ({required BridgeTaskTicket ticket, required BridgeTaskAccess access})",
         "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
         "Future<void> bindGuide ({required FutureOr<BridgeRecordState> Function(BridgeGuidePlan) run})",
         "Future<void> bindRecord ({required bool selected, required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read})",
@@ -481,7 +481,7 @@
         "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
         "Stream<BridgeTaskEvent> handoffTask ({required BridgeAiTurn previous, required BridgeTaskTicket ticket, required BridgeTaskAccess access})",
         "Stream<BridgeTaskEvent> resumeTask ({required BridgeTaskTicket ticket, required BridgeTaskReply reply, required BridgeTaskAccess access})",
-        "Stream<BridgeTaskEvent> startTask ({required BridgeAiConversation conversation, required BridgeTaskAccess access})",
+        "Stream<BridgeTaskEvent> startTask ({required BridgeAiConversation conversation, required String prompt, required bool readOnly, required BridgeTaskAccess access})",
         "static Future<BridgeAiTurn> open ({required BridgeSharedAccount scope, required String baseUrl, required String model, required String apiKey, BridgeAiProviderOptions? options})",
         "static Future<List<String>> listModels ({required BridgeSharedAccount scope, required String baseUrl, required String apiKey, required BridgeAiDialect dialect})",
         "void cancel ()"
@@ -1232,7 +1232,7 @@
     },
     "ai/task/types.dart": {
       "class BridgeTaskAccess": [
-        "const new ({required this.account, required this.generation, required this.service, required this.binding, required this.enabled, required this.automatic, required this.school, required this.agenda, required this.categories})",
+        "const new ({required this.account, required this.generation, required this.service, required this.binding, required this.enabled, required this.automatic, required this.school, required this.records, required this.files, required this.agenda, required this.categories})",
         "final BigInt binding",
         "final BigInt generation",
         "final List<BridgeTaskCategory> categories",
@@ -1241,6 +1241,8 @@
         "final bool agenda",
         "final bool automatic",
         "final bool enabled",
+        "final bool files",
+        "final bool records",
         "final bool school"
       ],
       "class BridgeTaskAction": [
@@ -1293,10 +1295,12 @@
         "final PlatformInt64? verifiedAtMs"
       ],
       "class BridgeTaskFinished": [
-        "const new ({this.stop, this.error, this.failure, this.historySaved})",
+        "const new ({this.message, this.localStatus, this.stop, this.error, this.failure, this.historySaved})",
         "final BridgeAiFailure? failure",
         "final BridgeTaskError? error",
+        "final BridgeTaskLocalStatus? localStatus",
         "final BridgeTaskStop? stop",
+        "final String? message",
         "final bool? historySaved"
       ],
       "class BridgeTaskMatch": [
@@ -1305,13 +1309,15 @@
         "final String reference"
       ],
       "class BridgeTaskNeed": [
-        "const new ({required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.automatic, required this.reads, this.action, required this.choices})",
+        "const new ({this.business, this.records, required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.automatic, required this.reads, this.action, required this.choices})",
+        "final BridgeAiBusinessDecision? business",
         "final BridgeTaskAction? action",
         "final BridgeTaskCategory? category",
         "final BridgeTaskNeedKind kind",
         "final BridgeTaskTicket ticket",
         "final List<BridgeTaskCategory> requiredCategories",
         "final List<BridgeTaskRead> reads",
+        "final List<BridgeTaskRecord>? records",
         "final List<String> choices",
         "final bool automatic"
       ],
@@ -1345,9 +1351,22 @@
         "final int index",
         "final int? orderId"
       ],
+      "class BridgeTaskRecord": [
+        "const new ({required this.topic, this.page, this.filter, this.term, required this.allTerms, this.day, this.period, this.row, this.card})",
+        "final BridgeRecordTopic topic",
+        "final String? day",
+        "final String? filter",
+        "final String? period",
+        "final String? term",
+        "final bool allTerms",
+        "final int? card",
+        "final int? page",
+        "final int? row"
+      ],
       "class BridgeTaskReply": [
-        "const new ({required this.kind, this.accepted, this.reference, required this.reads, this.review, this.result, this.check})",
+        "const new ({this.localStatus, required this.kind, this.accepted, this.reference, required this.reads, this.review, this.result, this.check})",
         "final BridgeTaskCheck? check",
+        "final BridgeTaskLocalStatus? localStatus",
         "final BridgeTaskReplyKind kind",
         "final BridgeTaskResult? result",
         "final BridgeTaskReview? review",
@@ -1403,11 +1422,11 @@
         "final int tools"
       ],
       "class BridgeTaskVenue": [
-        "const new ({required this.name, required this.start, required this.end, required this.available, this.restriction, required this.targets})",
+        "const new ({required this.levels, required this.start, required this.end, required this.available, this.restriction, required this.targets})",
         "final BridgeAgendaTime end",
         "final BridgeAgendaTime start",
         "final List<BridgeCgyyReservationTarget> targets",
-        "final String name",
+        "final List<String> levels",
         "final String? restriction",
         "final bool available"
       ],
@@ -1421,7 +1440,20 @@
         "calendar",
         "agenda",
         "loans",
-        "venues"
+        "venues",
+        "assignments",
+        "boya",
+        "grades",
+        "profile",
+        "cardBalance",
+        "unreadMail",
+        "network",
+        "ihome",
+        "exercise",
+        "notices",
+        "finance",
+        "health",
+        "files"
       ],
       "enum BridgeTaskCoverage": [
         "complete",
@@ -1429,13 +1461,6 @@
         "stale",
         "failed",
         "unsupported"
-      ],
-      "enum BridgeTaskEntry": [
-        "chat",
-        "readOnly",
-        "notice",
-        "single",
-        "legacy"
       ],
       "enum BridgeTaskError": [
         "model",
@@ -1466,7 +1491,20 @@
         "outsideWindow",
         "conflict"
       ],
+      "enum BridgeTaskLocalStatus": [
+        "shown",
+        "applied",
+        "declined",
+        "cancelled",
+        "skipped",
+        "handoff",
+        "partial",
+        "failed",
+        "unknown"
+      ],
       "enum BridgeTaskNeedKind": [
+        "business",
+        "records",
         "permission",
         "authentication",
         "reads",
@@ -1507,6 +1545,7 @@
         "venues"
       ],
       "enum BridgeTaskReplyKind": [
+        "local",
         "permission",
         "permissionSaved",
         "authenticate",
@@ -1519,11 +1558,6 @@
         "check",
         "cancel",
         "interrupted"
-      ],
-      "enum BridgeTaskRoute": [
-        "task",
-        "legacy",
-        "unsupported"
       ],
       "enum BridgeTaskStop": [
         "denied",
@@ -4338,5 +4372,5 @@
       ]
     }
   },
-  "version": 130
+  "version": 131
 }

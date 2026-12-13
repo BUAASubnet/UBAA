@@ -215,16 +215,16 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeTaskAccess access,
   });
 
-  /// 在任何模型调用和业务分派前选路一次，后续不再传入可替换的原话。
-  /// # Errors
-  /// 同一轮已选路，或当前账号已撤销。
-  Future<BridgeTaskRoute> routeTask({
-    required String prompt,
-    required BridgeTaskEntry entry,
-  });
-
   Stream<BridgeTaskEvent> startTask({
     required BridgeAiConversation conversation,
+    required String prompt,
+    required bool readOnly,
+    required BridgeTaskAccess access,
+  });
+
+  /// 宿主的候选选择和表单可以跨越多次界面交互，每次交付前都要核对当前票与历史修订。
+  Future<bool> taskCurrent({
+    required BridgeTaskTicket ticket,
     required BridgeTaskAccess access,
   });
 

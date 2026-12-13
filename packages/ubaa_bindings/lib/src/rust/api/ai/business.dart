@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `business_task`, `propose_business`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Proposal`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `eq`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `eq`, `from`, `from`
 
 /// 仅为本机提供操作建议，不携带学校目标或权限。
 enum BridgeAiBusiness {
@@ -60,7 +60,7 @@ enum BridgeAiBusiness {
   scanDelete,
 }
 
-/// 普通提议与隔离核实一致后交给本轮宿主，不能替代本机授权。
+/// 模型给出的查询范围，不能替代本机候选核实和本人确认。
 class BridgeAiBusinessDecision {
   final BridgeAiBusinessPlan plan;
   final List<String>? fields;

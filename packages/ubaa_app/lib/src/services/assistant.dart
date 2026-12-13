@@ -101,6 +101,8 @@ final class AccountAssistant
     campus,
     business,
     resources,
+    records,
+    _recordWindow,
   );
   final _turns = <BridgeAiTurn>{};
   final _businessDialogs = Map<BridgeAiTurn, AiBusinessInteraction>.identity();

@@ -51,7 +51,8 @@ impl TaskSession {
                 return self.stop(Stop::Rejected);
             }
             Response::Action(reply) => reply,
-            Response::Permission(_)
+            Response::Local(_)
+            | Response::Permission(_)
             | Response::PermissionSaved
             | Response::Reads(_)
             | Response::Authenticate

@@ -159,9 +159,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     final selected =
         choice?.permissions ??
         (previous == null
-            ? AiProfilePermissions(
-                categories: aiTaskCategories.where((c) => !c.sensitive),
-              )
+            ? AiProfilePermissions(categories: aiTaskSummaries)
             : previous.permissions);
     final probe = _probe;
     final supports = connection.copyWith(probe: probe).supportsAutomaticRenewal;

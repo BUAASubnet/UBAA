@@ -3,6 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../support/sim_campus_state.dart';
+import '../support/sim_campus_client.dart';
+
+import 'package:ubaa_app/ubaa_app.dart';
+
 import 'driver.dart';
 import 'task_cases.dart';
 
@@ -15,12 +19,63 @@ final class TaskChat {
   Iterable<TaskEndpoint> get endpoints => campus.calls.map((c) => c.endpoint);
 
   Future<void> run() => switch (scenario.name) {
+    'boya-ui' || 'boya-decline-ui' => boyaInChat(),
     'renew-ui' => renewInChat(),
     'book-no-id-ui' || 'book-ui' => bookInChat(),
     'read-once-ui' || 'read-always-ui' => authorizeInChat(),
     'renew-reauth-ui' || 'calendar-reauth-ui' => loginInChat(),
     _ => throw StateError('没有对应的聊天场景'),
   };
+
+  Future<void> boyaInChat() async {
+    final accept = scenario.name == 'boya-ui';
+    final server = d.stack.server;
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.tap(find.text(accept ? '始终允许' : '仅本次'));
+      },
+    );
+    expect(find.textContaining('图论与城市交通'), findsWidgets);
+    expect(server.enrollAttempts, 0);
+    await d.ask(
+      '那就帮忙报上图论与城市交通这门吧',
+      afterSend: () async {
+        await d.wait(find.text('请确认博雅选课'));
+        expect(server.enrollAttempts, 0);
+        expect(find.textContaining('图论与城市交通'), findsWidgets);
+        await d.tap(find.text(accept ? '确认办理' : '不办理'));
+      },
+    );
+    expect(server.enrollAttempts, accept ? 1 : 0);
+    expect(find.text('本机办理结果'), findsOneWidget);
+    if (accept) {
+      final chosen = await d.tester.runAsync(() async {
+        final reader = await student(server);
+        final fresh = await reader.fetchCoreSlot(
+          CoreSlotId.bykcChosen,
+          forceRefresh: true,
+        ) as FeatureResult;
+        return fresh.details
+            .map((e) => e.presentation)
+            .whereType<BykcChosenPresentation>()
+            .singleOrNull;
+      });
+      expect(chosen?.courseId, 42);
+      expect(chosen?.courseName, '图论与城市交通');
+      final question = find.text('那就帮忙报上图论与城市交通这门吧');
+      expect(question, findsOneWidget);
+      final line = find
+          .ancestor(of: question, matching: find.byType(Row))
+          .first;
+      expect(
+        find.descendant(of: line, matching: find.byTooltip('重新提问')),
+        findsNothing,
+      );
+    }
+    scenario.checkRelay(null);
+  }
 
   Future<void> bookInChat() async {
     final server = d.stack.server;

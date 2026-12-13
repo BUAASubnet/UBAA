@@ -69,9 +69,9 @@ impl Facts {
                     self.register(r, SchoolKind::Renew)?;
                     json!({"ref":r,"title":short(title)?,"due_date":due_date,"can_renew_times":can_renew_times})
                 }
-                (ReadQuery::Venues { .. }, Row::Venue { reference:r, name, start, end, available, restriction }) => {
+                (ReadQuery::Venues { .. }, Row::Venue { reference:r, levels, start, end, available, restriction }) => {
                     self.register(r, SchoolKind::Reserve)?;
-                    json!({"ref":r,"name":short(name)?,"start":start,"end":end,"available":available,"restriction":restriction.as_deref().map(short).transpose()?})
+                    json!({"ref":r,"name":short(&levels.join(" · "))?,"start":start,"end":end,"available":available,"restriction":restriction.as_deref().map(short).transpose()?})
                 }
                 _ => return Err(TaskError::InvalidReply),
             });

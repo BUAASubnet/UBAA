@@ -1,388 +1,307 @@
-//! 只认本轮本人直接提出的操作。引文可提供名称，不能提供动作、日期或查询权限。
-mod limits;
-mod reads;
-pub(super) use reads::calendar_source;
-mod time;
-use limits::Filters;
-
+//! 模型给出查询条件。本机只对照已查询的事实，不从用户句子推断日期、业务或动作。
 use super::Stop;
-use crate::{
-    records::unquoted,
-    task::{AgendaKind, CalendarKind, Declaration, ReadQuery, SchoolKind},
-};
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
-use time::Window;
+use crate::task::{AgendaKind, CalendarKind, Declaration, Proposal, ReadQuery, SchoolKind};
+use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
+use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Boundary {
+pub(in crate::task) enum Boundary {
     Date(NaiveDate),
-    Unverified,
     Next(CalendarKind),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Anchor {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::task) enum Anchor {
     Start,
     End,
+    NextExam,
+    NextClass,
+    Due,
 }
 
-impl Anchor {
-    pub fn time(self, start: NaiveDateTime, end: NaiveDateTime) -> NaiveDateTime {
-        match self {
-            Self::Start => start,
-            Self::End => end,
-        }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::task) enum Pick {
+    #[default]
+    Ask,
+    Suggest,
+    Unique,
+}
+
+/// 每个查询独立携带条件，跨批次继续提问不能冲掉已绑定的筛选条件。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(in crate::task) struct Filter {
+    pub only: Option<String>,
+    pub exclude: Vec<String>,
+    pub minimum_renewals: Option<u32>,
+    pub before_date: Option<NaiveDate>,
+    pub before_next: Option<CalendarKind>,
+    pub from: Option<String>,
+    pub until: Option<String>,
+    pub exact_start: bool,
+    pub min_minutes: Option<u16>,
+    pub minutes: Option<u16>,
+    pub avoid: Option<CalendarKind>,
+}
+
+impl Filter {
+    pub fn boundary(&self) -> Option<Boundary> {
+        self.before_date
+            .map(Boundary::Date)
+            .or_else(|| self.before_next.map(Boundary::Next))
     }
+
+    pub fn matches(&self, name: &str, levels: &[String]) -> Result<bool, Stop> {
+        let hit = |term: &str| {
+            name.trim() == term.trim() || levels.iter().any(|part| part.trim() == term.trim())
+        };
+        if name.trim().is_empty() && (self.only.is_some() || !self.exclude.is_empty()) {
+            return Err(Stop::Incomplete);
+        }
+        Ok(self.only.as_deref().is_none_or(hit) && !self.exclude.iter().any(|s| hit(s)))
+    }
+
+    pub fn window(&self, date: NaiveDate) -> Result<Window, Stop> {
+        let start = date.and_time(
+            self.from
+                .as_deref()
+                .map(clock)
+                .transpose()?
+                .unwrap_or_default(),
+        );
+        let end = match self.until.as_deref() {
+            None | Some("24:00") => date
+                .succ_opt()
+                .ok_or(Stop::Incomplete)?
+                .and_time(NaiveTime::MIN),
+            Some(until) => date.and_time(clock(until)?),
+        };
+        if start >= end
+            || self.exact_start && self.from.is_none()
+            || self.minutes.is_some() && self.min_minutes.is_some()
+            || self.minutes.or(self.min_minutes) == Some(0)
+        {
+            return Err(Stop::Conflict);
+        }
+        Ok(Window {
+            start,
+            end,
+            exact_start: self.exact_start,
+            minimum: Duration::minutes(i64::from(
+                self.minutes.or(self.min_minutes).unwrap_or_default(),
+            )),
+            exact_length: self.minutes.is_some(),
+        })
+    }
+}
+
+pub(in crate::task) fn clock(value: &str) -> Result<NaiveTime, Stop> {
+    NaiveTime::parse_from_str(value, "%H:%M")
+        .or_else(|_| NaiveTime::parse_from_str(value, "%H:%M:%S"))
+        .map_err(|_| Stop::Incomplete)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Timing {
-    Fixed(NaiveDateTime, Option<NaiveDateTime>),
-    Slot(Anchor, i32),
-    Next(CalendarKind, i32),
-    Reservation(Anchor, i32),
-    Renewal(i32, NaiveTime),
+pub(in crate::task) struct Window {
+    pub start: NaiveDateTime,
+    pub end: NaiveDateTime,
+    exact_start: bool,
+    minimum: Duration,
+    exact_length: bool,
 }
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Title {
-    Exact(String),
-    Excerpt(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Agenda {
-    pub kind: AgendaKind,
-    pub title: Title,
-    pub when: Timing,
-    pub after_school: bool,
-}
-
-/// 只通过本轮输入生成；外部不能按模型选择的对象回填范围。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Scope {
-    pub(super) now: NaiveDateTime,
-    pub(super) automatic: Declaration,
-    pub(super) school: Option<Result<SchoolKind, Stop>>,
-    pub(super) agenda: Option<Result<Agenda, Stop>>,
-    pub(super) due_before: Option<Boundary>,
-    pub(super) window: Result<Window, Stop>,
-    pub(super) choice: bool,
-    pub(super) requires_confirmation: bool,
-    pub(super) reads: reads::Reads,
-    pub(super) filters: Result<Filters, Stop>,
-}
-
-// 跳过整段引文并保留边界，避免引文两侧的字符拼成新指令。
-fn personal(question: &str) -> (String, Vec<String>) {
-    let mut text = String::new();
-    let mut names = Vec::new();
-    let mut prev = 0;
-    for (at, ch) in unquoted(question).chain([(question.len(), ' ')]) {
-        if prev < at {
-            let raw = &question[prev..at];
-            let mut inner = raw.chars();
-            inner.next();
-            inner.next_back();
-            names.push(inner.as_str().trim().to_owned());
-            text.push('□');
-        }
-        text.push(ch);
-        prev = at + ch.len_utf8();
-    }
-    (text, names)
-}
-
-const CLAUSE: [char; 9] = ['。', '，', ',', '！', '!', '；', ';', '\n', '、'];
-const NEGATION: [char; 4] = ['不', '别', '勿', '莫'];
-
-fn clauses(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|ch| CLAUSE.contains(&ch) || matches!(ch, '?' | '？'))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-}
-
-fn negated(clause: &str) -> bool {
-    clause.match_indices(NEGATION).any(|(i, _)| {
-        // 否定的是交集中的冲突，不是否定查询或后续直接委托。
-        clause[i..]
-            .split_once("冲突")
-            .is_none_or(|(prefix, _)| prefix.contains(['查', '读', '建', '约', '借']))
-    })
-}
-
-// 否定在条件的后件才局部生效。条件本身不授予操作或免确认的权限。
-fn conditional_stop(prefix: &str) -> bool {
-    prefix
-        .rsplit_once(['就', '则', '时'])
-        .is_some_and(|(condition, effect)| {
-            (condition.contains(['没', '无', '零']) || negated(condition)) && negated(effect)
-        })
-}
-
-// 同一动作的长短写法共享一次否决。即使已找到直接委托，也要检查后续的拒绝。
-fn directive(text: &str, verbs: &[&str]) -> Option<usize> {
-    if text.contains("只查") || text.contains("只列") {
-        return None;
-    }
-    let mut grant = None;
-    let mut end = 0;
-    for (i, _) in text.char_indices() {
-        if i < end {
-            continue;
-        }
-        let Some(verb) = verbs.iter().find(|&&v| text[i..].starts_with(v)) else {
-            continue;
-        };
-        end = i + verb.len();
-        let before = text[..i].rsplit(CLAUSE).next()?.trim();
-        let object = text[end..].split(CLAUSE).next()?.trim();
-        if negated(before) {
-            if !object.contains('□') && !conditional_stop(before) {
-                return None;
-            }
-            continue;
-        }
-        // “续”可用于拒绝，单独出现不能授予续借权限。
-        if *verb == "续"
-            || before.contains(['？', '?', '：', '说'])
-            || object.contains(['?', '？', '吗'])
-        {
-            continue;
-        }
-        let direct = before.ends_with("帮我")
-            || before.ends_with("给我")
-            || before.ends_with("后再")
-            || matches!(before, "请" | "再" | "请再" | "然后");
-        let bare = before.is_empty()
-            && (object.is_empty() || object.starts_with(['□', '一']) || object == "日程");
-        if direct || bare {
-            grant.get_or_insert(i);
-        }
-    }
-    grant
-}
-
-fn school_action(text: &str) -> Option<Result<SchoolKind, Stop>> {
-    let renew = directive(text, &["续借", "续"]).is_some();
-    let reserve = directive(text, &["预约", "约"]).is_some();
-    // 单独的否定命令没有可识别的动作或对象时，不能把它当作可确认的委托。
-    if clauses(text).any(|s| {
-        s.starts_with(NEGATION)
-            && negated(s)
-            && !conditional_stop(s)
-            && !s.contains(['□', '查', '读', '建', '约', '续'])
-            && !s.contains("加入")
-    }) {
-        return None;
-    }
-    match (renew, reserve) {
-        (true, false) => Some(Ok(SchoolKind::Renew)),
-        (false, true) => Some(Ok(SchoolKind::Reserve)),
-        (true, true) => Some(Err(Stop::Unsupported)),
-        (false, false) => None,
+impl Window {
+    pub fn includes(self, start: NaiveDateTime, end: NaiveDateTime) -> bool {
+        start >= self.start
+            && (!self.exact_start || start == self.start)
+            && end <= self.end
+            && start < end
+            && end - start >= self.minimum
+            && (!self.exact_length || end - start == self.minimum)
     }
 }
 
-fn one_day(days: &[NaiveDate]) -> Result<NaiveDate, Stop> {
-    if let [day] = days {
-        Ok(*day)
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(in crate::task) struct ActionTerms {
+    pub pick: Pick,
+    pub then_kind: Option<AgendaKind>,
+    pub then_title: Option<String>,
+    pub anchor: Option<Anchor>,
+    pub offset_minutes: Option<i32>,
+    pub offset_days: Option<i32>,
+    pub due_time: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(in crate::task) struct Plan {
+    pub queries: Vec<(ReadQuery, Filter)>,
+    pub deliver: bool,
+    pub action: ActionTerms,
+}
+
+pub(super) fn calendar_source(kind: CalendarKind) -> CalendarKind {
+    if kind == CalendarKind::Free {
+        CalendarKind::Busy
     } else {
-        Err(Stop::Incomplete)
+        kind
     }
 }
 
-fn next_kind(text: &str) -> Option<CalendarKind> {
-    if text.contains("考试") {
-        Some(CalendarKind::Exams)
-    } else if text.contains("课") {
-        Some(CalendarKind::Schedule)
-    } else {
-        None
+impl Plan {
+    pub fn filter(&self, query: &ReadQuery) -> Result<&Filter, Stop> {
+        self.queries
+            .iter()
+            .find(|(q, _)| q == query)
+            .map(|(_, f)| f)
+            .ok_or(Stop::Incomplete)
     }
-}
-
-fn agenda(
-    text: &str,
-    names: &[String],
-    school: Option<SchoolKind>,
-    days: &[NaiveDate],
-    conditional: bool,
-    derived: bool,
-) -> Result<Agenda, Stop> {
-    let kind = match (text.contains("待办"), text.contains("日程")) {
-        (true, false) => AgendaKind::Todo,
-        (false, true) => AgendaKind::Event,
-        _ => return Err(Stop::Incomplete),
-    };
-    let title = match names {
-        [s] if !s.is_empty() => Title::Exact(s.clone()),
-        [] => Title::Excerpt(text.to_owned()),
-        _ => return Err(Stop::Incomplete),
-    };
-    let when = if derived {
-        let (anchor, offset) = match kind {
-            AgendaKind::Event => (Anchor::Start, 0),
-            AgendaKind::Todo => {
-                let anchor = match (text.contains("开始"), text.contains("结束")) {
-                    (true, false) => Anchor::Start,
-                    (false, true) => Anchor::End,
-                    _ => return Err(Stop::Incomplete),
-                };
-                (anchor, time::offset(text)?.unwrap_or(0))
-            }
-        };
-        Timing::Slot(anchor, offset)
-    } else if school == Some(SchoolKind::Reserve)
-        && (text.contains("预约") || kind == AgendaKind::Event)
-    {
-        let offset = time::offset(text)?
-            .or((kind == AgendaKind::Event).then_some(0))
-            .ok_or(Stop::Incomplete)?;
-        let anchor = match (text.contains("开始"), text.contains("结束")) {
-            (true, false) => Anchor::Start,
-            (false, true) if kind == AgendaKind::Todo => Anchor::End,
-            (false, false) if kind == AgendaKind::Event => Anchor::Start,
-            _ => return Err(Stop::Incomplete),
-        };
-        Timing::Reservation(anchor, offset)
-    } else if school == Some(SchoolKind::Renew) && text.contains("还") {
-        let (days, time) = time::renewal(text)?;
-        Timing::Renewal(days, time)
-    } else if let Some(offset) = time::offset(text)? {
-        if text.contains("结束") {
-            return Err(Stop::Unsupported);
-        }
-        Timing::Next(next_kind(text).ok_or(Stop::Incomplete)?, offset)
-    } else {
-        let (start, end) = time::fixed(text, one_day(days)?)?;
-        Timing::Fixed(start, end)
-    };
-    let after_school = conditional || matches!(when, Timing::Reservation(..) | Timing::Renewal(..));
-    Ok(Agenda {
-        kind,
-        title,
-        when,
-        after_school,
-    })
-}
-
-impl Scope {
-    #[must_use]
-    pub fn from_turn(question: &str, now: NaiveDateTime, declaration: Option<Declaration>) -> Self {
-        let direct = question
-            .lines()
-            .filter(|line| !line.trim_start().starts_with('>'))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let (raw, names) = personal(&direct);
-        let text = raw.trim();
-        let days = time::dates(text, now.date());
-        let requested = school_action(text);
-        let school = requested.and_then(Result::ok);
-        let reads = reads::Reads::bind(text, &days, now.date());
-        let derived = reads.derives_slot(school);
-        let agenda_at = directive(text, &["创建", "建", "加入"]);
-        let limit = agenda_at.unwrap_or(text.len());
-        let head = &text[..limit];
-        let count = head.matches('□').count().min(names.len());
-        let agenda = agenda_at.map(|i| {
-            let source = if school.is_none() && !derived {
-                text
-            } else {
-                &text[i..]
-            };
-            let conditional = school.is_some()
-                && head
-                    .trim_end_matches(CLAUSE)
-                    .trim_end_matches('再')
-                    .trim_end_matches(CLAUSE)
-                    .ends_with('后');
-            let local = time::dates(source, now.date());
-            agenda(
-                source,
-                &names[count..],
-                school,
-                if local.is_empty() { &days } else { &local },
-                conditional,
-                derived,
-            )
-        });
-        let filters = Filters::bind(head, &names[..count]);
-        let head_days = time::dates(head, now.date());
-        // 借阅只知道应还日，无法比较开考时刻，也不能把无法换算的日期当成无限制。
-        let due_before = if head.contains("考试前") || head.contains("课前") {
-            next_kind(head).map(Boundary::Next)
-        } else if head.contains('前') && head.contains("到期") {
-            Some(match head_days.as_slice() {
-                [day] if !head.contains("开始前") => Boundary::Date(*day),
-                _ => Boundary::Unverified,
+    pub fn loans(&self) -> Option<&Filter> {
+        self.filter(&ReadQuery::Loans).ok()
+    }
+    pub fn venues(&self) -> bool {
+        self.queries
+            .iter()
+            .any(|(q, _)| matches!(q, ReadQuery::Venues { .. }))
+    }
+    pub fn has(&self, source: CalendarKind) -> bool {
+        self.queries.iter().any(
+            |(q, _)| matches!(q,ReadQuery::Calendar{kind,..} if calendar_source(*kind)==source),
+        )
+    }
+    pub fn conflict_sources(&self, day: NaiveDate) -> impl Iterator<Item = CalendarKind> + '_ {
+        [CalendarKind::Busy, CalendarKind::Schedule]
+            .into_iter()
+            .filter(move |kind| {
+                self.queries.iter().any(|(q, filter)| match q {
+                    ReadQuery::Calendar {
+                        kind: source,
+                        date: Some(date),
+                    } => {
+                        *date == day
+                            && calendar_source(*source) == *kind
+                            && (*kind == CalendarKind::Busy || self.venues())
+                    }
+                    ReadQuery::Venues { date, .. } => {
+                        *date == day && filter.avoid.map(calendar_source) == Some(*kind)
+                    }
+                    ReadQuery::Loans | ReadQuery::Calendar { date: None, .. } => false,
+                })
             })
-        } else {
-            None
-        };
-        let window = if derived && head_days.is_empty() {
-            one_day(&days).and_then(|day| Window::parse(text, day))
-        } else {
-            one_day(&head_days).and_then(|day| Window::parse(head, day))
-        };
-        let requires_confirmation = derived
-            || school.is_some_and(|kind| limits::needs_confirmation(head, kind, agenda.is_some()));
-        // 限定候选数量不等于让助手代选；量词须修饰预约的宾语。
-        let choice = !head.contains("我选")
-            && !clauses(head).any(conditional_stop)
-            && (head.contains("代选")
-                || head
-                    .split_once('约')
-                    .is_some_and(|(_, object)| object.trim_start().starts_with("一间")));
-        Self {
-            now,
-            automatic: declaration.unwrap_or_default(),
-            school: requested,
-            agenda,
-            due_before,
-            window,
-            choice,
-            requires_confirmation,
-            reads,
-            filters,
+    }
+    pub fn single_domain(&self) -> Option<SchoolKind> {
+        match (self.loans().is_some(), self.venues()) {
+            (true, false) => Some(SchoolKind::Renew),
+            (false, true) => Some(SchoolKind::Reserve),
+            _ => None,
         }
     }
-
-    pub(super) fn uses_slot(&self) -> bool {
-        matches!(&self.agenda, Some(Ok(a)) if matches!(a.when, Timing::Slot(..)))
-    }
-
-    pub(super) fn requested_agenda(&self) -> Result<&Agenda, Stop> {
-        self.agenda
-            .as_ref()
-            .ok_or(Stop::Unrelated)?
-            .as_ref()
-            .map_err(|e| *e)
-    }
-
-    pub(super) fn permit(&self, query: &ReadQuery) -> Result<(), Stop> {
-        if !self.reads.permits(query) {
-            return Err(Stop::Unrelated);
-        }
-        if let ReadQuery::Venues {
-            campus: Some(campus),
-            ..
-        } = query
-            && campus.trim_end_matches("校区") == "杭州"
-        {
-            return Err(Stop::Unsupported);
-        }
-        Ok(())
+    pub fn covered(&self) -> bool {
+        self.queries.iter().all(|(q,f)| {
+            if f.before_next.is_some_and(|k| !self.has(k)) {return false;}
+            if let ReadQuery::Venues{date,..}=q && let Some(avoid)=f.avoid {
+                return self.queries.iter().any(|(query,_)|matches!(query, ReadQuery::Calendar{kind,date:Some(day)} if day==date && calendar_source(*kind)==calendar_source(avoid)));
+            }
+            true
+        })
     }
 }
 
-fn personal_time(text: &str) -> Option<&'static str> {
-    // 可用名额属于场地属性，不构成个人日历读取许可。
-    ["占用", "空档", "空闲", "有空", "冲突"]
-        .into_iter()
-        .find(|word| {
-            text.match_indices(word)
-                .any(|(i, _)| !text[i + word.len()..].starts_with('位'))
-        })
+pub(super) struct Scope {
+    pub now: NaiveDateTime,
+    pub plan: Plan,
+    pub automatic: bool,
+    pub selected: Option<SchoolKind>,
+    pub agenda: Option<Proposal>,
+    pub requires_confirmation: bool,
+}
+impl Scope {
+    pub fn uses_slot(&self) -> bool {
+        self.selected.is_none()
+            && matches!(self.plan.action.anchor, Some(Anchor::Start | Anchor::End))
+    }
+    pub fn due_before(&self) -> Option<Boundary> {
+        self.plan.loans().and_then(Filter::boundary)
+    }
+    pub fn relevant(query: &ReadQuery, kind: SchoolKind) -> bool {
+        matches!(
+            (query, kind),
+            (ReadQuery::Loans, SchoolKind::Renew) | (ReadQuery::Venues { .. }, SchoolKind::Reserve)
+        )
+    }
+}
+
+/// 免确认只覆盖能逐项核实的单本续借。其他说法仍走同一工具和确认卡。
+pub(super) fn automatic_renewal(text: &str, plan: &Plan, ceiling: Option<Declaration>) -> bool {
+    let Some(terms) = plan.loans() else {
+        return false;
+    };
+    if ceiling.and_then(|v| v.school) != Some(SchoolKind::Renew)
+        || plan.venues()
+        || plan.action.then_kind.is_some()
+        || plan.action.pick == Pick::Suggest
+        || !terms.exclude.is_empty()
+        || terms.minimum_renewals.unwrap_or(1) != 1
+        || terms.before_date.is_some()
+    {
+        return false;
+    }
+    // 免确认许可只认一条完整、独立的指令。普通确认路径不解读原句。
+    let direct = |clause: &str| {
+        let clause = clause.strip_prefix('请').unwrap_or(clause);
+        let command = clause
+            .strip_prefix("帮我")
+            .or_else(|| clause.strip_prefix("给我"))
+            .unwrap_or(clause);
+        command
+            .strip_prefix("续借")
+            .is_some_and(|object| match terms.only.as_deref() {
+                Some(title) => {
+                    object == title
+                        || object.strip_prefix('《').and_then(|s| s.strip_suffix('》'))
+                            == Some(title)
+                }
+                None => object.is_empty() || object == "这一本",
+            })
+    };
+    let mut clauses = text
+        .split(['。', '！', '，', ',', ';', '；', '\n'])
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let Some(first) = clauses.next() else {
+        return false;
+    };
+    if terms.before_next.is_none() {
+        return terms.only.is_some() && direct(first) && clauses.next().is_none();
+    }
+    if terms.before_next != Some(CalendarKind::Exams) || terms.only.is_some() {
+        return false;
+    }
+    // 期限和唯一性都是硬条件。表示例外、改口或增加限制的句子不属于这份许可。
+    let first = first.strip_prefix('请').unwrap_or(first);
+    let range = first
+        .strip_prefix("看看")
+        .or_else(|| first.strip_prefix("查一下"))
+        .or_else(|| first.strip_prefix('查'))
+        .unwrap_or(first);
+    let Some(due) = range.strip_prefix("下一场考试前") else {
+        return false;
+    };
+    if !matches!(due, "哪些书会到期" | "到期的书" | "到期的借阅") {
+        return false;
+    }
+    let mut clauses = clauses.peekable();
+    if matches!(
+        clauses.peek(),
+        Some(&"只考虑还有续借次数的书" | &"只考虑可续借的书")
+    ) {
+        clauses.next();
+    }
+    let Some((quantity, command)) = clauses.next().and_then(|s| s.split_once('就')) else {
+        return false;
+    };
+    matches!(quantity, "正好一本" | "只有一本" | "只剩一本" | "恰好一本")
+        && direct(command)
+        && clauses.all(|s| matches!(s, "多本让我选" | "多本先问我" | "其他别动"))
 }

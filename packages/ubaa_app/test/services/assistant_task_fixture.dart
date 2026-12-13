@@ -67,7 +67,7 @@ const taskCards = BridgeTaskEvent(
 
 final class FakeTaskTurn extends FakeAssistantTurn {
   final segments = <List<BridgeTaskEvent>>[];
-  final entries = <BridgeTaskEntry>[];
+  final entries = <bool>[];
   final repliesSent = <BridgeTaskReply>[];
   final tickets = <int>[];
   final accessLog = <BridgeTaskAccess>[];
@@ -116,16 +116,6 @@ final class FakeTaskTurn extends FakeAssistantTurn {
     calendarTickets.add(ticket.serial);
   }
 
-  BridgeTaskRoute route = BridgeTaskRoute.task;
-  @override
-  Future<BridgeTaskRoute> routeTask({
-    required String prompt,
-    required BridgeTaskEntry entry,
-  }) async {
-    entries.add(entry);
-    return route;
-  }
-
   Stream<BridgeTaskEvent> _next(BridgeTaskAccess access) {
     accessLog.add(access);
     return Stream.fromIterable(segments.removeAt(0));
@@ -135,7 +125,13 @@ final class FakeTaskTurn extends FakeAssistantTurn {
   Stream<BridgeTaskEvent> startTask({
     required BridgeAiConversation conversation,
     required BridgeTaskAccess access,
-  }) => _next(access);
+    required String prompt,
+    required bool readOnly,
+  }) {
+    entries.add(readOnly);
+    return _next(access);
+  }
+
   @override
   Stream<BridgeTaskEvent> resumeTask({
     required BridgeTaskTicket ticket,

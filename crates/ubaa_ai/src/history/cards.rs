@@ -198,14 +198,14 @@ impl HistoryCard {
                     ..HistoryRow::default()
                 },
                 Row::Venue {
-                    name,
+                    levels,
                     start,
                     end,
                     available,
                     restriction,
                     ..
                 } => HistoryRow {
-                    title: label(name),
+                    title: label(&levels.join(" · ")),
                     start: Some(*start),
                     end: Some(*end),
                     available: restriction.is_none().then_some(*available),

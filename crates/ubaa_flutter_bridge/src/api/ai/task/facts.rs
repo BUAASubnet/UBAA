@@ -69,14 +69,20 @@ impl Facts {
         }
     }
 
-    fn reference(&mut self, target: Target, review: bool) -> Result<String, TaskError> {
+    fn reference(
+        &mut self,
+        target: Target,
+        review: bool,
+        query: u32,
+        ordinal: usize,
+    ) -> Result<String, TaskError> {
         if review {
-            return self
+            // 复读可出现新对象。只给比较用的临时标识，绝不能用新对象替换原执行目标。
+            return Ok(self
                 .targets
                 .iter()
                 .find(|(_, t)| **t == target)
-                .map(|(k, _)| k.clone())
-                .ok_or(TaskError::InvalidReply);
+                .map_or_else(|| format!("fresh{query}_{ordinal}"), |(key, _)| key.clone()));
         }
         if self.targets.values().any(|old| match (old, &target) {
             (Target::Loan(a), Target::Loan(b)) => a.loan_id == b.loan_id,
@@ -138,7 +144,12 @@ impl Facts {
                         status = Coverage::Partial;
                     }
                     for loan in LibraryLoans::from(loans).entries {
-                        let reference = self.reference(Target::Loan((&loan).into()), review)?;
+                        let reference = self.reference(
+                            Target::Loan((&loan).into()),
+                            review,
+                            req.id,
+                            rows.len(),
+                        )?;
                         rows.push(Row::Loan {
                             reference,
                             due_date: loan.due_day(),
@@ -174,10 +185,15 @@ impl Facts {
                     {
                         return Err(TaskError::InvalidReply);
                     }
-                    let reference = self.reference(Target::Venue(route, venue.targets), review)?;
+                    let reference = self.reference(
+                        Target::Venue(route, venue.targets),
+                        review,
+                        req.id,
+                        rows.len(),
+                    )?;
                     rows.push(Row::Venue {
                         reference,
-                        name: venue.name,
+                        levels: venue.levels,
                         start,
                         end,
                         available: venue.available,

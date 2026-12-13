@@ -118,12 +118,17 @@ bool _appendSite(
         selected.map((s) => s.action),
       );
       final row = BridgeTaskVenue(
-        name: businessLabel([
-          site.campusName,
-          site.venueName,
-          site.siteName,
-          slot.facts[TargetField.space],
-        ]),
+        levels:
+            [
+                  site.campusName,
+                  site.venueName,
+                  site.siteName,
+                  slot.facts[TargetField.space],
+                ]
+                .whereType<String>()
+                .map((s) => s.trim())
+                .where((s) => s.isNotEmpty)
+                .toList(),
         start: _slotTime(date, from),
         end: _slotTime(date, end),
         available: true,

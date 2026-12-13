@@ -1,5 +1,6 @@
 mod authority;
 mod orders;
+mod planning;
 use super::*;
 use crate::task::{
     CalendarKind, Coverage, Proposal, ReadQuery, ReadReply, Row, VerifiedReceipt,
@@ -22,12 +23,11 @@ fn access() -> TaskAccess {
         generation: 1,
         service: "demo".into(),
         access: Access {
+            catalog: crate::task::local::Catalog::BASIC,
             binding: 1,
             route: ConnectionMode::Direct,
             enabled: true,
             automatic: true,
-            school: true,
-            agenda: true,
         },
         categories: vec![
             Category::Loans,
@@ -54,6 +54,12 @@ fn start(
     .unwrap();
     (task, http)
 }
+fn read_only() -> [MockHttpResponse; 1] {
+    [calls([
+        tool("l", "query_loans", json!({"show":true})),
+        tool("e", "query_calendar", json!({"kind":"exams"})),
+    ])]
+}
 fn renew(declare: bool) -> [MockHttpResponse; 2] {
     [
         calls([
@@ -61,9 +67,9 @@ fn renew(declare: bool) -> [MockHttpResponse; 2] {
                 "l",
                 "query_loans",
                 if declare {
-                    json!({"school":"renew"})
+                    json!({"school":"renew","before_next":"exams"})
                 } else {
-                    json!({})
+                    json!({"before_next":"exams"})
                 },
             ),
             tool("e", "query_calendar", json!({"kind":"exams"})),
@@ -132,7 +138,7 @@ async fn read(task: &mut TaskSession, profile: &TaskAccess, rows: Vec<ReadReply>
 async fn grant_by_source_then_stop_at_local_delivery_without_second_request() {
     let mut profile = access();
     profile.categories.clear();
-    let (mut task, http) = start("只查借阅和考试", &profile, renew(false));
+    let (mut task, http) = start("只查借阅和考试", &profile, read_only());
     let (first, request) = need(task.next(&profile).await);
     assert_eq!(request, Request::Permission(Category::Loans));
     assert_eq!(

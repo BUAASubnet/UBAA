@@ -105,7 +105,7 @@ final class TaskBusiness {
           ),
         for (final venue in result.venues)
           BridgeTaskRow(
-            title: venue.name,
+            title: venue.levels.join(' · '),
             start: venue.start,
             end: venue.end,
             available: venue.available,
@@ -132,6 +132,8 @@ final class TaskBusiness {
         BridgeTaskNeedKind.review => await _review(need, valid, readCalendar),
         BridgeTaskNeedKind.submit => await _submit(need, valid),
         BridgeTaskNeedKind.check => await _check(need.action!, valid),
+        BridgeTaskNeedKind.business ||
+        BridgeTaskNeedKind.records ||
         BridgeTaskNeedKind.selection ||
         BridgeTaskNeedKind.confirmation ||
         BridgeTaskNeedKind.authentication ||

@@ -173,6 +173,8 @@ impl Run {
     ) -> BridgeTaskFinished {
         let mut result = match status {
             Ok(stop) => BridgeTaskFinished {
+                local_status: self.session.local_status().map(Into::into),
+                message: self.session.take_message(),
                 stop: Some(stop.into()),
                 error: None,
                 failure: None,
@@ -187,6 +189,12 @@ impl Run {
         }
         if self.session.history().is_some() {
             let mut lines = Vec::new();
+            if let Some(message) = result.message.as_deref() {
+                lines.push(message);
+            }
+            if let Some(status) = self.session.local_status() {
+                lines.push(status.summary());
+            }
             for record in self.session.writes() {
                 if let WriteStatus::Verified(receipt) = &record.status {
                     lines.push(match receipt {

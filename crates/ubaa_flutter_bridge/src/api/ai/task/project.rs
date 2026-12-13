@@ -1,16 +1,17 @@
 //! 显式投影本机枚举，不依赖 Rust 与 Dart 的枚举顺序。
 use super::types::{
-    BridgeTaskAccess, BridgeTaskCategory, BridgeTaskCoverage, BridgeTaskEntry, BridgeTaskError,
-    BridgeTaskFinding, BridgeTaskFinished, BridgeTaskMatch, BridgeTaskPhase, BridgeTaskRead,
-    BridgeTaskReadKind, BridgeTaskRoute, BridgeTaskRow, BridgeTaskStop, BridgeTaskSummary,
+    BridgeTaskAccess, BridgeTaskCategory, BridgeTaskCoverage, BridgeTaskError, BridgeTaskFinding,
+    BridgeTaskFinished, BridgeTaskLocalStatus, BridgeTaskMatch, BridgeTaskPhase, BridgeTaskRead,
+    BridgeTaskReadKind, BridgeTaskRecord, BridgeTaskRow, BridgeTaskStop, BridgeTaskSummary,
     BridgeTaskTicket, BridgeTaskUsage,
 };
 use crate::api::{agenda::models::BridgeAgendaTime, ai::BridgeAiError};
 use chrono::{NaiveDateTime, Utc};
 use ubaa_ai::task::{
     CalendarKind, Coverage, ReadQuery, ReadRequest, Row, TaskError, TaskUsage,
+    local::{Catalog, Record, Status},
     policy::{Access, Finding, ReadSummary, Stop},
-    session::{Category, Entry, Phase, Route, TaskAccess, Ticket},
+    session::{Category, Phase, TaskAccess, Ticket},
 };
 use ubaa_core::facade::{AgendaTime, ConnectionMode};
 
@@ -23,10 +24,10 @@ macro_rules! project {
         }
     };
 }
-project!(BridgeTaskEntry => Entry: Chat, ReadOnly, Notice, Single, Legacy);
-project!(Route => BridgeTaskRoute: Task, Legacy, Unsupported);
-project!(Category => BridgeTaskCategory: Calendar, Agenda, Loans, Venues);
-project!(BridgeTaskCategory => Category: Calendar, Agenda, Loans, Venues);
+project!(Status => BridgeTaskLocalStatus: Shown, Applied, Declined, Cancelled, Skipped, Handoff, Partial, Failed, Unknown);
+project!(BridgeTaskLocalStatus => Status: Shown, Applied, Declined, Cancelled, Skipped, Handoff, Partial, Failed, Unknown);
+project!(Category => BridgeTaskCategory: Calendar, Agenda, Loans, Venues, Assignments, Boya, Grades, Profile, CardBalance, UnreadMail, Network, Ihome, Exercise, Notices, Finance, Health, Files);
+project!(BridgeTaskCategory => Category: Calendar, Agenda, Loans, Venues, Assignments, Boya, Grades, Profile, CardBalance, UnreadMail, Network, Ihome, Exercise, Notices, Finance, Health, Files);
 project!(Phase => BridgeTaskPhase: Running, User, Authentication, Host, Executing, Checking, Finished);
 project!(Coverage => BridgeTaskCoverage: Complete, Partial, Stale, Failed, Unsupported);
 project!(BridgeTaskCoverage => Coverage: Complete, Partial, Stale, Failed, Unsupported);
@@ -59,13 +60,18 @@ impl BridgeTaskAccess {
             generation: self.generation,
             service: self.service,
             access: Access {
+                catalog: Catalog {
+                    school: !read_only && self.school,
+                    agenda: !read_only && self.agenda,
+                    records: self.records,
+                    business: !read_only && self.school,
+                    files: !read_only && self.school && self.files,
+                },
                 binding: self.binding,
                 // 借阅只允许 Direct。真正的来源证据在本次读取结果中。
                 route: ConnectionMode::Direct,
                 enabled: self.enabled,
                 automatic: !read_only && self.school && self.automatic,
-                school: !read_only && self.school,
-                agenda: !read_only && self.agenda,
             },
             categories: self.categories.into_iter().map(Into::into).collect(),
         }
@@ -133,14 +139,14 @@ impl From<Row> for BridgeTaskRow {
             },
             Row::Venue {
                 reference,
-                name,
+                levels,
                 start,
                 end,
                 available,
                 restriction,
             } => Self {
                 reference: Some(reference),
-                title: name,
+                title: levels.join(" · "),
                 start: Some(time(start)),
                 end: Some(time(end)),
                 available: Some(available),
@@ -195,7 +201,25 @@ impl From<TaskError> for BridgeTaskFinished {
             stop: None,
             error: Some(error),
             failure,
+            message: None,
+            local_status: None,
             history_saved: None,
+        }
+    }
+}
+
+impl From<&Record> for BridgeTaskRecord {
+    fn from(query: &Record) -> Self {
+        Self {
+            topic: query.topic.into(),
+            page: query.page,
+            filter: query.filter.clone(),
+            term: query.term.clone(),
+            all_terms: query.all_terms,
+            day: query.day.map(|d| d.to_string()),
+            period: query.period.clone(),
+            row: query.row,
+            card: query.card,
         }
     }
 }

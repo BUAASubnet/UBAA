@@ -15,7 +15,7 @@ fn facilities() -> ReadQuery {
 fn venue(id: &str, name: &str, hour: u32) -> Row {
     Row::Venue {
         reference: id.into(),
-        name: name.into(),
+        levels: vec![name.into()],
         start: tomorrow(hour),
         end: tomorrow(hour + 1),
         available: true,
@@ -38,9 +38,28 @@ fn data() -> Vec<ReadReply> {
         ),
     ]
 }
-const COMPARE: &str =
-    "12 月 14 日 09:00 到 12:00，沙河校区哪些可约场次和个人占用不冲突？排除南馆。";
-const CREATE: &str = "12月14日 09:00 到 12:00，查沙河场地和我的占用，排除南馆。只剩一场时按它的起止时间给我建一个叫「锻炼」的个人日程。不要帮我预约场地。";
+fn derived(source: CalendarKind, venues: bool) -> Policy {
+    let mut p = Policy::new(now(), ACCESS);
+    let mut spec = plan(&batch(if venues {
+        vec![facilities(), times(source)]
+    } else {
+        vec![times(source)]
+    }));
+    spec.queries[0].1 = Filter {
+        from: Some("09:00".into()),
+        until: Some("12:00".into()),
+        exclude: if venues {
+            vec!["南馆".into()]
+        } else {
+            vec![]
+        },
+        avoid: venues.then_some(source),
+        ..Filter::default()
+    };
+    spec.action.anchor = Some(Anchor::Start);
+    p.bind(&spec, "", None);
+    p
+}
 fn event() -> Proposal {
     Proposal::Agenda {
         kind: AgendaKind::Event,
@@ -55,7 +74,8 @@ fn event() -> Proposal {
 #[test]
 fn alias_and_equivalent_coverage_are_independent_of_order() {
     for kind in [CalendarKind::Free, CalendarKind::Busy] {
-        let mut p = task(COMPARE, SchoolKind::Reserve);
+        let mut p = derived(kind, true);
+        p.scope.plan.deliver = true;
         assert!(!p.read_complete());
         let mut partial = data().remove(0);
         partial.status = Coverage::Partial;
@@ -94,7 +114,7 @@ fn alias_and_equivalent_coverage_are_independent_of_order() {
 fn only_the_locally_derived_event_can_be_issued_and_all_sources_must_be_reviewed() {
     let requests = batch(vec![facilities(), times(CalendarKind::Busy)]);
     for change in 0..4 {
-        let mut p = task(CREATE, SchoolKind::Reserve);
+        let mut p = derived(CalendarKind::Busy, true);
         let mut reads = data();
         read(&mut p, &requests, &reads);
         assert!(!p.read_complete());
@@ -132,7 +152,7 @@ fn only_the_locally_derived_event_can_be_issued_and_all_sources_must_be_reviewed
 fn no_matching_slot_cannot_be_replaced_by_a_fixed_window_or_a_school_action() {
     let requests = batch(vec![facilities(), times(CalendarKind::Busy)]);
     for action in [None, Some(event()), Some(school(SchoolKind::Reserve, "r3"))] {
-        let mut p = task(CREATE, SchoolKind::Reserve);
+        let mut p = derived(CalendarKind::Busy, true);
         let mut reads = data();
         reads[1].rows = vec![calendar(tomorrow(10), tomorrow(12))];
         read(&mut p, &requests, &reads);
@@ -159,7 +179,7 @@ fn calendar_and_free_window_support_independent_agenda_actions() {
             CalendarKind::Busy,
         ),
     ] {
-        let mut p = task(text, SchoolKind::Reserve);
+        let mut p = derived(kind, false);
         let original = if kind == CalendarKind::Busy {
             calendar(tomorrow(9), tomorrow(11))
         } else {
@@ -186,10 +206,13 @@ fn calendar_and_free_window_support_independent_agenda_actions() {
 #[test]
 fn todo_uses_slot_end_and_does_not_require_school_authority() {
     let mut access = ACCESS;
-    access.school = false;
-    let text = "明天查沙河校区的场地，按唯一场次给我建一条「整理」待办，截止为结束后 15 分钟。不要帮我预约。";
-    let mut p = Policy::from_turn(text, now(), access, None);
+    access.catalog.school = false;
+    let mut p = Policy::new(now(), access);
     let requests = batch(vec![facilities()]);
+    let mut spec = plan(&requests);
+    spec.action.anchor = Some(Anchor::End);
+    spec.action.offset_minutes = Some(15);
+    p.bind(&spec, "", None);
     let result = vec![complete(1, vec![venue("a", "南馆", 10)])];
     p.begin_reads(&requests, access).unwrap();
     p.finish_reads(&result, access).unwrap();
@@ -216,8 +239,7 @@ fn todo_uses_slot_end_and_does_not_require_school_authority() {
 
 #[test]
 fn conflicting_schedule_and_venue_require_rechecking_the_actual_schedule() {
-    let text = "明天的沙河场地，选不与课表冲突的场次。排除南馆，剩一场才给我建「锻炼」日程。";
-    let mut p = task(text, SchoolKind::Reserve);
+    let mut p = derived(CalendarKind::Schedule, true);
     let requests = batch(vec![facilities(), times(CalendarKind::Schedule)]);
     let mut result = data();
     read(&mut p, &requests, &result);
@@ -237,82 +259,53 @@ fn conflicting_schedule_and_venue_require_rechecking_the_actual_schedule() {
 }
 
 #[test]
-fn two_school_operations_are_not_a_read_only_goal() {
-    let mut p = task(
-        "请帮我续借一本书，明天帮我约一间研讨室。",
-        SchoolKind::Renew,
-    );
-    read(
-        &mut p,
-        &batch(vec![
-            ReadQuery::Loans,
-            ReadQuery::Venues {
-                date: tomorrow(0).date(),
-                campus: None,
+fn 相对下一场考试的待办必须由真实开考时间算出且复查一致() {
+    for changed in [false, true] {
+        let requests = &library()[..1];
+        let mut spec = plan(requests);
+        spec.action = ActionTerms {
+            anchor: Some(Anchor::NextExam),
+            offset_minutes: Some(-30),
+            ..ActionTerms::default()
+        };
+        let mut p = Policy::new(now(), ACCESS);
+        p.bind(&spec, "", None);
+        let mut data = vec![complete(1, vec![calendar(tomorrow(10), tomorrow(11))])];
+        if !changed {
+            data[0].rows = vec![Row::Calendar {
+                name: "期末".into(),
+                start: None,
+                end: None,
+                date: Some(tomorrow(10).date()),
+                not_arranged: false,
+            }];
+        }
+        read(&mut p, requests, &data);
+        let step = p.propose(
+            Proposal::Agenda {
+                kind: AgendaKind::Todo,
+                title: "准备".into(),
+                at: None,
+                end: None,
+                source: None,
+                offset_minutes: None,
             },
-        ]),
-        &[complete(1, vec![]), complete(2, vec![])],
-    );
-    assert!(!p.read_complete());
-    assert_eq!(p.selection(ACCESS), Step::Stop(Stop::Unsupported));
-}
-
-#[test]
-fn missing_day_or_source_never_finishes_but_failed_reads_are_explicit() {
-    let mut p = task("查考试和课表。", SchoolKind::Renew);
-    read(&mut p, &library()[..1], &[complete(1, vec![])]);
-    assert!(!p.read_complete());
-    let mut p = task("明天沙河和学院路的场地都有空位吗？", SchoolKind::Reserve);
-    read(&mut p, &batch(vec![facilities()]), &[complete(1, vec![])]);
-    assert!(!p.read_complete());
-    let request = ReadRequest {
-        id: 2,
-        query: ReadQuery::Venues {
-            date: tomorrow(0).date(),
-            campus: Some("学院路校区".into()),
-        },
-    };
-    read(
-        &mut p,
-        &[request],
-        &[ReadReply {
-            id: 2,
-            status: Coverage::Failed,
-            rows: vec![],
-        }],
-    );
-    assert!(p.read_complete());
-}
-
-#[test]
-fn disabling_or_declining_the_only_authorized_action_stops_the_task() {
-    let requests = batch(vec![facilities(), times(CalendarKind::Busy)]);
-    for disable in [true, false] {
-        let mut p = task(CREATE, SchoolKind::Reserve);
-        read(&mut p, &requests, &data());
-        let Step::Confirm { id, .. } = p.propose(event(), ACCESS) else {
+            ACCESS,
+        );
+        if !changed {
+            assert_eq!(step, Step::Stop(Stop::Incomplete));
+            continue;
+        }
+        assert!(
+            matches!(&step,Step::Confirm{action:Proposal::Agenda{at:Some(at),..},..} if *at==tomorrow(10)-Duration::minutes(30))
+        );
+        let Step::Review { id, .. } = approve(&mut p, &step) else {
             panic!()
         };
-        let access = Access {
-            enabled: !disable,
-            ..ACCESS
-        };
-        let expected = if disable {
-            Stop::Denied
-        } else {
-            Stop::Cancelled
-        };
+        data[0].rows = vec![calendar(tomorrow(11), tomorrow(12))];
         assert_eq!(
-            p.reply(id, Reply::Confirm(disable), access),
-            Step::Stop(expected)
+            p.reply(id, reviewed(data), ACCESS),
+            Step::Stop(Stop::Changed)
         );
-        assert_eq!(p.reply(id, Reply::Confirm(true), ACCESS), Step::Ignored);
-        assert_eq!(p.receipts(), []);
     }
-    let mut p = task(CREATE, SchoolKind::Reserve);
-    read(&mut p, &requests, &data());
-    assert_eq!(
-        p.propose(school(SchoolKind::Reserve, "r3"), ACCESS),
-        Step::Stop(Stop::Unrelated)
-    );
 }

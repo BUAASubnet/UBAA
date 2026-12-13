@@ -14,12 +14,6 @@ import 'business_fixture.dart';
 import 'assistant_storage_fakes.dart';
 
 class _Model implements BridgeAiTurn {
-  @override
-  Future<BridgeTaskRoute> routeTask({
-    required String prompt,
-    required BridgeTaskEntry entry,
-  }) async => BridgeTaskRoute.legacy;
-
   _Model(this.file);
   final bool file;
   int proposals = 0;

@@ -31,17 +31,18 @@ pub struct ReadSummary {
 }
 
 impl Policy {
-    #[must_use]
-    pub fn read_only(&self) -> bool {
-        self.scope.school.is_none() && self.scope.agenda.is_none()
-    }
-
-    /// 仅判定只读交付是否覆盖本轮范围。缺页、失败和空集都保留来源卡的实际状态。
+    /// 只在模型明确要求直接展示这批来源卡时提前结束。
     #[must_use]
     pub fn read_complete(&self) -> bool {
-        self.read_only()
+        self.scope.plan.deliver
             && self.reading.is_empty()
-            && self.scope.reads.covered(self.facts.requests())
+            && self.scope.plan.covered()
+            && self
+                .scope
+                .plan
+                .queries
+                .iter()
+                .all(|(q, _)| self.facts.requests().any(|r| r.query == *q))
     }
 
     /// 按初读顺序交付，覆盖状态和原始行由宿主保留。不能从回答文字推断候选。
@@ -76,6 +77,16 @@ pub(super) struct Facts(Vec<(ReadRequest, ReadReply)>);
 pub(super) type Candidates<'a> = BTreeMap<&'a str, &'a Row>;
 
 impl Facts {
+    pub fn find(&self, target: &str) -> Option<(&ReadQuery, &Row)> {
+        self.0.iter().find_map(|(req,reply)|reply.rows.iter().find(|row| matches!(row, Row::Loan{reference,..}|Row::Venue{reference,..} if reference==target)).map(|row|(&req.query,row)))
+    }
+
+    pub fn eligible(&self, scope: &Scope, target: &str) -> Result<bool, Stop> {
+        let (query, row) = self.find(target).ok_or(Stop::Changed)?;
+        self.rows(|q| q == query)?;
+        Ok(self.classify(scope, query, row, self.boundary(scope))? == Finding::Eligible)
+    }
+
     pub fn requests(&self) -> impl Iterator<Item = &ReadRequest> {
         self.0.iter().map(|(r, _)| r)
     }
@@ -223,16 +234,23 @@ impl Facts {
     pub fn interval(
         &self,
         scope: &Scope,
+        query: &ReadQuery,
         start: NaiveDateTime,
         end: NaiveDateTime,
     ) -> Result<Finding, Stop> {
         if start >= end {
             return Err(Stop::Incomplete);
         }
-        if start <= scope.now || !scope.window?.includes(start, end) {
+        if start <= scope.now
+            || !scope
+                .plan
+                .filter(query)?
+                .window(start.date())?
+                .includes(start, end)
+        {
             return Ok(Finding::OutsideWindow);
         }
-        for source in scope.reads.conflict_sources() {
+        for source in scope.plan.conflict_sources(start.date()) {
             if !self.available(source, start, end)? {
                 return Ok(Finding::Conflict);
             }
@@ -241,9 +259,8 @@ impl Facts {
     }
 
     pub fn boundary(&self, scope: &Scope) -> Result<Option<NaiveDate>, Stop> {
-        match scope.due_before {
+        match scope.due_before() {
             Some(Boundary::Date(day)) => Ok(Some(day)),
-            Some(Boundary::Unverified) => Err(Stop::Incomplete),
             Some(Boundary::Next(kind)) => self.next(kind, scope.now).map(|v| Some(v.0)),
             None => Ok(None),
         }
@@ -256,7 +273,7 @@ impl Facts {
         row: &Row,
         before: Result<Option<NaiveDate>, Stop>,
     ) -> Result<Finding, Stop> {
-        let filters = scope.filters.as_ref().map_err(|e| *e)?;
+        let filters = scope.plan.filter(query)?;
         match row {
             Row::Loan {
                 title,
@@ -264,13 +281,13 @@ impl Facts {
                 can_renew_times,
                 ..
             } => {
-                if !filters.matches(title)? {
+                if !filters.matches(title, &[])? {
                     return Ok(Finding::Excluded);
                 }
                 let (Some(due), Some(times)) = (*due_date, *can_renew_times) else {
                     return Err(Stop::Incomplete);
                 };
-                if times < filters.minimum_renewals {
+                if times < filters.minimum_renewals.unwrap_or(1).max(1) {
                     return Ok(Finding::Ineligible);
                 }
                 Ok(match before? {
@@ -280,7 +297,7 @@ impl Facts {
                 })
             }
             Row::Venue {
-                name,
+                levels,
                 start,
                 end,
                 available,
@@ -290,7 +307,7 @@ impl Facts {
                 if !matches!(query, ReadQuery::Venues { date, .. } if *date == start.date()) {
                     return Err(Stop::Incomplete);
                 }
-                if !filters.matches(name)? {
+                if !filters.matches(&levels.join(" · "), levels)? {
                     return Ok(Finding::Excluded);
                 }
                 if !available {
@@ -299,7 +316,7 @@ impl Facts {
                 if restriction.is_some() {
                     return Ok(Finding::Restricted);
                 }
-                self.interval(scope, *start, *end)
+                self.interval(scope, query, *start, *end)
             }
             Row::Calendar { .. } => Err(Stop::Unrelated),
         }
@@ -318,15 +335,6 @@ impl Facts {
                     | (SchoolKind::Reserve, ReadQuery::Venues { .. })
             )
         })?;
-        let names = sources
-            .iter()
-            .flat_map(|(_, rows)| rows.iter())
-            .filter_map(|row| match row {
-                Row::Loan { title, .. } => Some(title.as_str()),
-                Row::Venue { name, .. } => Some(name.as_str()),
-                Row::Calendar { .. } => None,
-            });
-        scope.filters.as_ref().map_err(|e| *e)?.resolve(&names)?;
         let mut out = Candidates::new();
         for (source, rows) in sources {
             for row in rows {

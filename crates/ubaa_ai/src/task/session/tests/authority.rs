@@ -27,13 +27,22 @@ async fn no_declaration_no_new_grant_or_taint_keeps_inline_confirmation() {
         assert_eq!(http.requests().len(), 2);
     }
     let mut profile = access();
-    profile.access.school = false;
-    profile.access.agenda = false;
-    let (mut task, _) = start(RENEW, &profile, renew(true));
+    profile.access.catalog.school = false;
+    profile.access.catalog.agenda = false;
+    let (mut task, http) = start(RENEW, &profile, renew(true));
     assert_eq!(
         read(&mut task, &profile, library()).await,
-        Event::Finished(Stop::Denied)
+        Event::Error(TaskError::InvalidCall)
     );
+    for request in http.requests() {
+        let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+        assert!(body["tools"].as_array().unwrap().iter().all(|tool| {
+            !tool["function"]["name"]
+                .as_str()
+                .unwrap()
+                .starts_with("propose_")
+        }));
+    }
     assert_eq!(task.writes().len(), 0);
 }
 
@@ -174,7 +183,11 @@ async fn safe_history_is_injected_once_and_never_grants_authority() {
         .finish("帮我续借", "之前的外部正文摘要", 1, vec![])
         .unwrap();
     for question in ["查借阅和考试", RENEW] {
-        let (mut ai, http) = scripted(renew(true));
+        let (mut ai, http) = if question == RENEW {
+            scripted(renew(true))
+        } else {
+            scripted(read_only())
+        };
         ai.bind_account(guard.clone());
         let mut task = TaskSession::new(
             &ai,
@@ -316,7 +329,7 @@ async fn one_time_permission_redacts_the_actual_task_history_before_the_next_tur
     let mut profile = access();
     profile.categories.retain(|c| *c != Category::Loans);
     let page = HistorySession::temporary(&profile.service, &guard).unwrap();
-    let (mut ai, _) = scripted(renew(true));
+    let (mut ai, _) = scripted(read_only());
     ai.bind_account(guard.clone());
     let mut task = TaskSession::new(
         &ai,

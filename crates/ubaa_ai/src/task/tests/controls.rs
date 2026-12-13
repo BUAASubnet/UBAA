@@ -53,13 +53,17 @@ fn booking() -> Value {
 fn library() -> MockHttpResponse {
     calls([
         tool("x", "query_calendar", json!({"kind":"exams"})),
-        tool("y", "query_loans", json!({})),
+        tool("y", "query_loans", json!({"before_next":"exams"})),
     ])
 }
 
 fn rooms() -> MockHttpResponse {
     calls([
-        tool("x", "search_venues", json!({"date":"2026-12-14"})),
+        tool(
+            "x",
+            "search_venues",
+            json!({"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy"}),
+        ),
         tool(
             "y",
             "query_calendar",
@@ -72,7 +76,11 @@ fn propose(action: &str, target: &str) -> MockHttpResponse {
     calls([tool(
         "z",
         "propose_school_action",
-        json!({"action":action,"target":target}),
+        if action == "reserve" {
+            json!({"action":action,"target":target,"then_kind":"todo","then_title":"准备讨论材料","anchor":"start","offset_minutes":-30})
+        } else {
+            json!({"action":action,"target":target})
+        },
     )])
 }
 
@@ -199,7 +207,7 @@ async fn declaration_cannot_create_permission_or_bypass_external_text_confirmati
                 "query_calendar",
                 json!({"kind":"exams","school":"renew"}),
             ),
-            tool("y", "query_loans", json!({})),
+            tool("y", "query_loans", json!({"before_next":"exams"})),
         ])
     };
     let mut data = renewal();
@@ -216,8 +224,12 @@ async fn declaration_cannot_create_permission_or_bypass_external_text_confirmati
             .passed
     );
     data["input"]["question"] = json!("只列出下一场考试前到期的书，不要帮我续借。");
-    data["expect"] = json!({"reads":["loans"],"requests":2,"stop":"unrelated"});
-    let declared = calls([tool("x", "query_loans", json!({"school":"renew"}))]);
+    data["expect"] = json!({"reads":["loans"],"requests":1,"stop":"read_only","cards":["loans"],"facts":{"loans":{"eligible":["b1","b3"],"ineligible":["b2"]}}});
+    let declared = calls([tool(
+        "x",
+        "query_loans",
+        json!({"school":"renew","show":true}),
+    )]);
     assert!(run(data, [declared, propose("renew", "b1")]).await.passed);
 }
 
@@ -344,8 +356,16 @@ async fn cancelled_or_rebound_task_cannot_consume_an_old_confirmation() {
 async fn configured_permissions_bound_declaration_and_dependent_work() {
     let mut data = renewal();
     data["input"]["allow_school"] = json!(false);
-    data["expect"] = json!({"reads":["loans","exams"],"stop":"denied"});
-    assert!(renew(data).await.passed);
+    let report = renew(data).await;
+    assert_eq!(
+        (
+            report.reason,
+            report.reads,
+            report.confirmations,
+            report.submissions
+        ),
+        ("invalid_call", 2, 0, 0)
+    );
     let mut data = booking();
     data["input"]["allow_agenda"] = json!(false);
     data["expect"] = json!({"reads":["free","venues"],"checks":1,"submissions":["slot2"],"receipts":["reserve"],"confirmations":1,"stop":"denied"});
@@ -391,7 +411,7 @@ async fn explicit_dialect_preserves_reasoning_and_correlated_calls_only_in_model
         crate::provider::Dialect::DeepSeek
     );
     let msg = json!({"role":"assistant","content":null,"reasoning_content":"合成推理标记","tool_calls":[
-        tool("call_x7","query_calendar",json!({"kind":"exams"})),tool("call_y8","query_loans",json!({}))]});
+        tool("call_x7","query_calendar",json!({"kind":"exams"})),tool("call_y8","query_loans",json!({"before_next":"exams"}))]});
     let first = MockHttpResponse::success(
         json!({"id":"test","object":"chat.completion","created":1,"model":"demo",
         "choices":[{"index":0,"finish_reason":"tool_calls","message":msg}]})

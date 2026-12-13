@@ -249,7 +249,9 @@ def completion(body, msg):
     return 'application/json', payload.encode()
 
 
-TASK_TOOLS = {'query_calendar', 'query_loans', 'search_venues', 'propose_school_action', 'propose_agenda_change'}
+TASK_TOOLS = {'query_calendar', 'query_loans', 'search_venues', 'propose_school_action', 'propose_agenda_change',
+              'query_records', 'propose_booking', 'propose_course', 'propose_ihome', 'propose_course_file',
+              'propose_print', 'propose_drive'}
 DEFAULT_TOTAL_REQUESTS = 48
 
 
@@ -266,7 +268,13 @@ class ReplyScript:
         if self.steps is None:
             self.steps = json.loads(Path(self.path.read_text()).read_text())
         step = self.steps[self.index]
-        if step.get('after_login'):
+        if prior := step.get('prior'):
+            history = [text(m) for m in body['messages'] if m['role'] == 'user']
+            if len(history) < 2 or prior not in history[-2] or any(
+                word in text(m) for word in step.get('local_only', []) for m in body['messages']
+            ):
+                raise ValueError('续问缺少上轮问题或带出了本机清单')
+        elif step.get('after_login'):
             if not self.pending or [m['role'] for m in body['messages'] if m['role'] != 'system'] != ['user']:
                 raise ValueError('登录后只应按本轮提问重新查询')
         elif self.index:

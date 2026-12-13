@@ -303,6 +303,7 @@ impl Campus {
         let mut next = host.next(access).await;
         loop {
             match next.map_err(task_error)? {
+                Dispatch::Local(_) => return Err("unsupported"),
                 Dispatch::Read(requests) => {
                     let batch = input.read(&requests, Phase::Initial).await?;
                     self.batches += 1;
@@ -325,7 +326,9 @@ impl Campus {
                     self.show_reads(&delivery)?;
                     return Ok("read_only");
                 }
-                Dispatch::RejectedAnswer(Answer::Unverified) => return Err("unverified_answer"),
+                Dispatch::Message(_) | Dispatch::RejectedAnswer(Answer::Unverified) => {
+                    return Err("unverified_answer");
+                }
                 Dispatch::RejectedAnswer(
                     Answer::Insufficient | Answer::NeedsChoice | Answer::ReadOnly,
                 ) => return Err("answer_mismatch"),

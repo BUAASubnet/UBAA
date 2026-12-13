@@ -142,7 +142,7 @@ void main() {
       },
     ).toList();
     expect(result, isEmpty);
-    expect(turn.entries, [BridgeTaskEntry.chat]);
+    expect(turn.entries, [false]);
     expect(turn.prompts, isEmpty);
     expect(connections.single.dialect, BridgeAiDialect.deepSeek);
     expect(connections.single.nonStreaming, isTrue);
@@ -357,7 +357,7 @@ void main() {
     expect(await old, isEmpty);
     expect(turn.cancelled, isTrue);
     expect(turn.tickets, isEmpty);
-    expect(next.entries.single, BridgeTaskEntry.readOnly);
+    expect(next.entries.single, isTrue);
     expect(
       next.accessLog.single.school ||
           next.accessLog.single.agenda ||
@@ -525,12 +525,12 @@ void main() {
     expect(writes.sent, isEmpty);
   });
 
-  test('不支持的组合不回退聊天或第二次路由', () async {
-    turn.route = BridgeTaskRoute.unsupported;
+  test('任务启动后空流中断不会转到其他执行路径', () async {
+    turn.segments.add([]);
     await expectLater(chat().drain<void>(), throwsA(isA<AiException>()));
-    expect(turn.entries, [BridgeTaskEntry.chat]);
+    expect(turn.entries, [false]);
     expect(turn.prompts, isEmpty);
-    expect(turn.accessLog, isEmpty);
+    expect(writes.sent, isEmpty);
   });
 
   test('撤销工具能力后不能沿用先前的免确认执行许可', () async {

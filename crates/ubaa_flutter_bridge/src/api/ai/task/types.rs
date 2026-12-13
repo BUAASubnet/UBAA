@@ -10,26 +10,50 @@ use crate::api::{
     write::{BridgeCgyyReservationReceipt, BridgeLibraryLoanRenewRequest},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum BridgeTaskEntry {
-    Chat,
-    ReadOnly,
-    Notice,
-    Single,
-    Legacy,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BridgeTaskRoute {
-    Task,
-    Legacy,
-    Unsupported,
-}
 #[derive(Clone, Copy)]
 pub enum BridgeTaskCategory {
     Calendar,
     Agenda,
     Loans,
     Venues,
+    Assignments,
+    Boya,
+    Grades,
+    Profile,
+    CardBalance,
+    UnreadMail,
+    Network,
+    Ihome,
+    Exercise,
+    Notices,
+    Finance,
+    Health,
+    Files,
+}
+#[derive(Clone, Copy)]
+pub enum BridgeTaskLocalStatus {
+    Shown,
+    Applied,
+    Declined,
+    Cancelled,
+    Skipped,
+    Handoff,
+    Partial,
+    Failed,
+    Unknown,
+}
+
+/// 选择条件只用于查询，资料内容不通过此类型返回模型。
+pub struct BridgeTaskRecord {
+    pub topic: super::super::records::BridgeRecordTopic,
+    pub page: Option<u16>,
+    pub filter: Option<String>,
+    pub term: Option<String>,
+    pub all_terms: bool,
+    pub day: Option<String>,
+    pub period: Option<String>,
+    pub row: Option<u16>,
+    pub card: Option<u16>,
 }
 #[derive(Clone, Copy)]
 pub enum BridgeTaskPhase {
@@ -59,6 +83,8 @@ pub struct BridgeTaskAccess {
     pub enabled: bool,
     pub automatic: bool,
     pub school: bool,
+    pub records: bool,
+    pub files: bool,
     pub agenda: bool,
     pub categories: Vec<BridgeTaskCategory>,
 }
@@ -94,7 +120,7 @@ pub struct BridgeTaskRead {
     pub campus: Option<String>,
 }
 pub struct BridgeTaskVenue {
-    pub name: String,
+    pub levels: Vec<String>,
     pub start: BridgeAgendaTime,
     pub end: BridgeAgendaTime,
     pub available: bool,
@@ -128,6 +154,8 @@ pub struct BridgeTaskAction {
     pub order_id: Option<i32>,
 }
 pub enum BridgeTaskNeedKind {
+    Business,
+    Records,
     Permission,
     Authentication,
     Reads,
@@ -138,6 +166,8 @@ pub enum BridgeTaskNeedKind {
     Check,
 }
 pub struct BridgeTaskNeed {
+    pub business: Option<super::super::business::BridgeAiBusinessDecision>,
+    pub records: Option<Vec<BridgeTaskRecord>>,
     pub ticket: BridgeTaskTicket,
     pub kind: BridgeTaskNeedKind,
     pub category: Option<BridgeTaskCategory>,
@@ -173,6 +203,7 @@ pub struct BridgeTaskCheck {
     pub order: Option<BridgeCallerPinnedCgyyOrder>,
 }
 pub enum BridgeTaskReplyKind {
+    Local,
     Permission,
     PermissionSaved,
     Authenticate,
@@ -187,6 +218,7 @@ pub enum BridgeTaskReplyKind {
     Interrupted,
 }
 pub struct BridgeTaskReply {
+    pub local_status: Option<BridgeTaskLocalStatus>,
     pub kind: BridgeTaskReplyKind,
     pub accepted: Option<bool>,
     pub reference: Option<String>,
@@ -307,6 +339,8 @@ pub enum BridgeTaskError {
     Finished,
 }
 pub struct BridgeTaskFinished {
+    pub message: Option<String>,
+    pub local_status: Option<BridgeTaskLocalStatus>,
     pub stop: Option<BridgeTaskStop>,
     pub error: Option<BridgeTaskError>,
     pub failure: Option<BridgeAiFailure>,

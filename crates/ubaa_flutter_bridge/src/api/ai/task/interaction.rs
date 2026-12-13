@@ -18,7 +18,9 @@ use ubaa_core::facade::{CgyyOrderState, LibraryRenewStatus, SharedAccountGuard};
 pub(super) fn queries(request: &Request) -> &[ReadRequest] {
     match request {
         Request::Reads(reads) | Request::Action(Step::Review { reads, .. }) => reads,
-        Request::Action(_) | Request::Authenticate | Request::Permission(_) => &[],
+        Request::Local(_) | Request::Action(_) | Request::Authenticate | Request::Permission(_) => {
+            &[]
+        }
     }
 }
 
@@ -30,6 +32,8 @@ impl Run {
     ) -> Result<BridgeTaskNeed, TaskError> {
         use BridgeTaskNeedKind as Kind;
         let mut result = BridgeTaskNeed {
+            business: None,
+            records: None,
             ticket: ticket.into(),
             kind: Kind::Reads,
             category: None,
@@ -45,6 +49,14 @@ impl Run {
             choices: vec![],
         };
         result.kind = match request {
+            Request::Local(ubaa_ai::task::local::Command::Business(plan)) => {
+                result.business = Some(plan.as_ref().into());
+                Kind::Business
+            }
+            Request::Local(ubaa_ai::task::local::Command::Records(records)) => {
+                result.records = Some(records.iter().map(Into::into).collect());
+                Kind::Records
+            }
             Request::Permission(category) => {
                 result.category = Some((*category).into());
                 Kind::Permission
@@ -140,6 +152,9 @@ impl Run {
         use BridgeTaskReplyKind as Kind;
         let accepted = || reply.accepted.ok_or(TaskError::InvalidReply);
         Ok(Some(match (request, reply.kind) {
+            (Request::Local(_), Kind::Local) => {
+                Response::Local(reply.local_status.ok_or(TaskError::InvalidReply)?.into())
+            }
             (_, Kind::Interrupted) => Response::Interrupted,
             (_, Kind::Cancel) => Response::Action(Reply::Cancel),
             (Request::Permission(_), Kind::Permission) => Response::Permission(accepted()?),

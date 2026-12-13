@@ -10,6 +10,8 @@ use chrono::NaiveDateTime;
 /// 同批初读可以并发。只读终点不包含模型自述的结果。
 #[derive(Debug, PartialEq, Eq)]
 pub enum Dispatch {
+    Local(super::local::Command),
+    Message(String),
     Read(Vec<ReadRequest>),
     /// 先展示 `TaskHost::delivery` 的最新快照，再用 `TaskHost::next` 继续。
     ReadProgress,
@@ -64,8 +66,15 @@ impl TaskHost {
         limits: Limits,
         history: Option<HistoryTurn>,
     ) -> Result<Self, TaskError> {
-        let (model, tainted) =
-            ModelTask::with_history(assistant, question, now, access.automatic, limits, history)?;
+        let (model, tainted) = ModelTask::with_history(
+            assistant,
+            question,
+            now,
+            access.automatic,
+            limits,
+            history,
+            access.catalog,
+        )?;
         Ok(Self {
             model,
             question: question.to_owned(),
@@ -140,19 +149,19 @@ impl TaskHost {
             return Ok(Dispatch::Action(Step::Stop(Stop::Denied)));
         }
         let decision = self.model.next().await?;
-        let policy = self.policy.get_or_insert_with(|| {
-            let mut policy = Policy::from_turn(
-                &self.question,
-                self.now,
-                self.initial,
-                ceiling(self.model.declaration()),
-            );
-            if self.tainted {
-                policy.taint();
-            }
-            policy
-        });
+        let policy = self
+            .policy
+            .get_or_insert_with(|| Policy::new(self.now, self.initial));
+        if self.tainted {
+            policy.taint();
+        }
+        policy.bind(
+            &self.model.plan,
+            &self.question,
+            ceiling(self.model.declaration()),
+        );
         Ok(match decision {
+            Decision::Local(command) => Dispatch::Local(command),
             Decision::Read(batch) => match policy.begin_reads(&batch, access) {
                 Ok(()) => {
                     self.pending.clone_from(&batch);
@@ -164,11 +173,21 @@ impl TaskHost {
                 Dispatch::Action(policy.propose(proposal, access))
             }
             Decision::Answer(answer) => {
+                if answer == Answer::Unverified
+                    && let Some(message) = self.model.message.take()
+                    && self
+                        .delivery
+                        .cards
+                        .iter()
+                        .all(|card| card.data.status == super::Coverage::Complete)
+                {
+                    return Ok(Dispatch::Message(message));
+                }
                 if self.delivery.cards.is_empty() || answer == Answer::Unverified {
                     return Ok(Dispatch::RejectedAnswer(answer));
                 }
                 // 读齐就已在本机结束。此处的结束语不能补上尚未查询的来源。
-                if policy.read_only() && matches!(answer, Answer::ReadOnly | Answer::Insufficient) {
+                if answer == Answer::ReadOnly || !self.model.plan.covered() {
                     policy.cancel();
                     return Ok(Dispatch::Action(Step::Stop(Stop::Incomplete)));
                 }
@@ -224,7 +243,7 @@ impl TaskHost {
         self.model.resume_reads(replies)?;
         self.delivery.cards.extend(cards);
         self.delivery.summary = policy.summary();
-        if policy.read_complete() {
+        if self.model.records.is_empty() && policy.read_complete() {
             self.model.cancel();
             return Ok(Dispatch::ReadOnly(self.delivery.clone()));
         }

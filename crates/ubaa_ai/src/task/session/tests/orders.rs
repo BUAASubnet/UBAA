@@ -18,7 +18,7 @@ fn booking(declare: bool) -> [MockHttpResponse; 2] {
         calls([tool(
             "order",
             "propose_school_action",
-            json!({"action":"reserve","target":"v2"}),
+            json!({"action":"reserve","target":"v2","then_title":"准备讨论材料","then_kind":"todo","anchor":"start","offset_minutes":-30}),
         )]),
     ]
 }
@@ -43,7 +43,7 @@ fn rooms() -> Vec<ReadReply> {
             1,
             Row::Venue {
                 reference: "v2".into(),
-                name: "乙室".into(),
+                levels: vec!["乙室".into()],
                 start: at("14:00"),
                 end: at("15:00"),
                 available: true,

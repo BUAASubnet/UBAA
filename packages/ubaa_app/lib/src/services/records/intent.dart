@@ -100,6 +100,37 @@ class RecordScope {
     BridgeRecordTopic.hangzhouVenues,
   };
 
+  static RecordScope? fromTask(
+    BridgeTaskRecord item,
+    BridgeRecordQuery origin,
+  ) {
+    // 引用上一张卡查详情时必须声明实际资料主题，沿用该主题本轮的读取许可。
+    if (item.topic == BridgeRecordTopic.previousDetail) return null;
+    if (item.row != null && item.topic != BridgeRecordTopic.previous) {
+      if (item.page != null ||
+          item.term != null ||
+          item.day != null ||
+          item.period != null ||
+          item.allTerms)
+        return null;
+      return RecordScope(
+        BridgeRecordTopic.previousDetail,
+        filter: item.filter ?? '',
+      );
+    }
+    final scope = RecordScope(
+      item.topic,
+      filter: item.filter ?? '',
+      term: item.term ?? '',
+      allTerms: item.allTerms,
+      day: item.day,
+      period: item.period,
+      page: item.page ?? 1,
+      explicitPage: item.page != null,
+    );
+    return scope._supports(origin) ? scope : null;
+  }
+
   static RecordScope? resolve(BridgeRecordQuery q, String prompt) {
     final runes = prompt.runes.toList();
     final proof = q.evidence;
@@ -181,7 +212,8 @@ class RecordScope {
       BridgeRecordTopic.dueSoon,
       BridgeRecordTopic.overdue,
     };
-    if (q.day != null && (day == null || !dated.contains(k))) return false;
+    if ((q.day != null && day == null) || (day != null && !dated.contains(k)))
+      return false;
     if (time != null) {
       if (!timed.contains(k)) return false;
       if (businessWindow(time) == null &&

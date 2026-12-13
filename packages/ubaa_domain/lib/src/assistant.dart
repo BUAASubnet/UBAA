@@ -343,6 +343,7 @@ final class AiTurnTools {
   void Function(bool saved)? get onBusinessHistory =>
       feedback?.onBusinessHistory;
   final bool readOnly;
+  bool get filesAvailable => feedback?.filesAvailable == true;
   final String? notice;
   final AiGuideRun? guide;
   final bool campusQuery;

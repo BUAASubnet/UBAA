@@ -33,7 +33,11 @@ pub struct ModelTask {
     run: AgentRun,
     preamble: String,
     automatic: bool,
+    catalog: super::local::Catalog,
+    pub(super) records: Vec<super::local::Record>,
+    pub(super) message: Option<String>,
     declaration: Option<Declaration>,
+    pub(super) plan: super::policy::scope::Plan,
     limits: Limits,
     usage: TaskUsage,
     facts: Facts,
@@ -68,8 +72,16 @@ impl ModelTask {
         automatic: bool,
         limits: Limits,
     ) -> Result<Self, TaskError> {
-        Self::with_history(assistant, question, now, automatic, limits, None)
-            .map(|(model, _)| model)
+        Self::with_history(
+            assistant,
+            question,
+            now,
+            automatic,
+            limits,
+            None,
+            super::local::Catalog::BASIC,
+        )
+        .map(|(model, _)| model)
     }
 
     pub(super) fn with_history(
@@ -79,13 +91,18 @@ impl ModelTask {
         automatic: bool,
         limits: Limits,
         history: Option<HistoryTurn>,
+        catalog: super::local::Catalog,
     ) -> Result<(Self, bool), TaskError> {
         assistant.check_account()?;
         privacy::check(question)?;
-        let preamble = tools::preamble(now, automatic);
+        let mut preamble = tools::preamble(now, automatic);
+        if catalog.business || catalog.files {
+            preamble.push_str("提议其他业务用对应的 propose 工具。terms 为必须同时匹配的条件，fields 是一一对应的字段名；排除项用 exclude。按主题挑选博雅用 topic。代选时才设 suggest=true，仍须本人确认。引用上轮卡片用 previous 或 previousCard、previousRow；只取原文中的指代或序号，不要发送用户身份、密码、表单、文件内容或链接。点名多项逐项用 batchName，明确要求全部时才用 batchAll 和全体量词。无法满足的硬条件先向本人说明。日期按北京时间换算，period 使用 HH:MM 或 HH:MM-HH:MM。");
+        }
         let mut run = AgentRun::new(question).max_turns(limits.requests);
         let tainted = if let Some(turn) = &history {
-            let context = turn.context(question, &preamble, &tools::definitions(automatic)?)?;
+            let context =
+                turn.context(question, &preamble, &tools::catalog(automatic, catalog)?)?;
             run = run.with_history(context.messages);
             context.tainted
         } else {
@@ -99,7 +116,11 @@ impl ModelTask {
                 history,
                 preamble,
                 automatic,
+                catalog,
+                records: vec![],
+                message: None,
                 declaration: None,
+                plan: super::policy::scope::Plan::default(),
                 limits,
                 usage: TaskUsage::default(),
                 facts: Facts::default(),
@@ -143,6 +164,12 @@ impl ModelTask {
             State::Finished => return Err(TaskError::Finished),
             State::Reads(_) | State::Proposal { .. } => return Err(TaskError::Waiting),
         }
+        if !self.records.is_empty() {
+            self.check_account()?;
+            return Ok(Decision::Local(super::local::Command::Records(
+                std::mem::take(&mut self.records),
+            )));
+        }
         // 只有实际交付给宿主时才重新打开恢复入口。模型请求失败或被取消后不自动重发。
         loop {
             self.check_account()?;
@@ -171,7 +198,11 @@ impl ModelTask {
                         "待选择" => Answer::NeedsChoice,
                         "条件不足" => Answer::Insufficient,
                         "" => return Err(AiError::InvalidResponse.into()),
-                        _ => Answer::Unverified,
+                        _ => {
+                            privacy::check(&text)?;
+                            self.message = Some(text);
+                            Answer::Unverified
+                        }
                     };
                     return Ok(Decision::Answer(answer));
                 }
@@ -185,7 +216,7 @@ impl ModelTask {
         history: Vec<Arc<Message>>,
         turn: usize,
     ) -> Result<(), TaskError> {
-        let tools = tools::definitions(self.automatic && turn == 1)?;
+        let tools = tools::catalog(self.automatic && turn == 1, self.catalog)?;
         let names = tools.iter().map(|t| t.name.to_string()).collect();
         let policy = TurnPolicy::new(names, None, None).map_err(|_| AiError::Configuration)?;
         let request = CompletionRequest::new((*prompt).clone())
@@ -240,7 +271,28 @@ impl ModelTask {
                 return Err(TaskError::InvalidCall);
             };
             let id = u32::try_from(start + index + 1).map_err(|_| TaskError::Budget)?;
-            match tools::decode(&call, declare, &mut declaration)? {
+            let name = call.name().as_str();
+            if let Some(command) = self.catalog.decode(
+                name,
+                &serde_json::Value::Object(call.tool_call().function.arguments.clone()),
+            )? {
+                match command {
+                    super::local::Command::Records(mut records) => {
+                        if self.records.contains(&records[0]) {
+                            return Err(TaskError::RepeatedCall);
+                        }
+                        self.records.append(&mut records);
+                        continue;
+                    }
+                    super::local::Command::Business(_) => {
+                        if count != 1 || self.plan.deliver {
+                            return Err(TaskError::InvalidCall);
+                        }
+                        return Ok(Some(Decision::Local(command)));
+                    }
+                }
+            }
+            match tools::decode(&call, declare, &mut declaration, &mut self.plan)? {
                 Action::Read(query) => {
                     if let Some(result) = self.facts.cached(&query)? {
                         cached.push(call.answer(result));
@@ -279,6 +331,11 @@ impl ModelTask {
             .answer_all(cached)
             .map_err(|_| TaskError::InvalidCall)?;
         if reads.is_empty() {
+            if !self.records.is_empty() {
+                return Ok(Some(Decision::Local(super::local::Command::Records(
+                    std::mem::take(&mut self.records),
+                ))));
+            }
             return Ok(None);
         }
         let requests = reads.iter().map(|read| read.request.clone()).collect();

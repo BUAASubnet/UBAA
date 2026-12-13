@@ -69,7 +69,7 @@ extension on TaskBusiness {
         if (original == null ||
             fresh == null ||
             input == null ||
-            fresh.row.name != original.row.name ||
+            !listEquals(fresh.row.levels, original.row.levels) ||
             fresh.row.start != original.row.start ||
             fresh.row.end != original.row.end) {
           return _changed;
@@ -154,7 +154,7 @@ extension on TaskBusiness {
         actions: venue.actions,
         route: venue.route,
         label: businessLabel([
-          row.name,
+          ...row.levels,
           venue.actions.first.reservationDate,
           '${row.start.rfc3339.substring(11, 16)}–${row.end.rfc3339.substring(11, 16)}',
         ]),

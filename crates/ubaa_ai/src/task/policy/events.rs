@@ -4,17 +4,12 @@ use ubaa_core::facade::ConnectionMode;
 
 /// 宿主在每次交接时取当前值。绑定覆盖账号、代次、接收方和读授权版本。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "启用、自动办理、学校操作和本机事项是四个独立授权项"
-)]
 pub struct Access {
+    pub catalog: crate::task::local::Catalog,
     pub binding: u64,
     pub route: ConnectionMode,
     pub enabled: bool,
     pub automatic: bool,
-    pub school: bool,
-    pub agenda: bool,
 }
 
 /// 步骤号仅在当前任务句柄内有效。宿主执行一次后，按原号交回结构化结果。

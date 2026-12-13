@@ -107,4 +107,8 @@ AiTaskFinished projectTaskFinished(BridgeTaskFinished result) => AiTaskFinished(
       ? null
       : assistantFailure(BridgeAiError(failure: result.failure!)).message,
   historySaved: result.historySaved,
+  localStatus: result.localStatus == null
+      ? null
+      : AiTaskLocalStatus.values.byName(result.localStatus!.name),
+  hasMessage: result.message != null,
 );
