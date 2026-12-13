@@ -140,6 +140,7 @@ class TaskFixture with AppSessionWrites {
     resources: store,
     tools: AiTurnTools(
       onCard: cards.add,
+      onTask: (_) => fail('不由预约表单发起任务'),
       onBusiness: () => AiBusinessInteraction(
         choose: (_) async => fail('不由宿主代选'),
         confirm: (_, _) async => fail('不由表单决定提交'),

@@ -16,7 +16,6 @@ import '../assistant_probe.dart';
 import '../assistant_profiles.dart';
 import '../assistant_records.dart';
 import '../records/intent.dart';
-import '../assistant_turn_tools.dart';
 import '../task_business.dart';
 import 'projection.dart';
 import 'planning.dart';
@@ -127,25 +126,21 @@ final class AssistantTask {
   }
 
   void emit(AiTaskEvent event) {
-    if (current) tools.onTask!(event);
+    if (current) tools.onTask(event);
   }
 
   Future<void> start(BridgeAiConversation page) async {
     await owner._bindCalendar(active, selected: tools.campus);
     final access = await _access();
-    _records = owner.window.begin(
-      (
-        access.account,
-        active.binding.generation,
-        profile.id,
-        profile.baseUrl,
-        profile.model,
-        conversationId,
-        tools.agenda?.session,
-      ),
-      source: active.turn,
-      calendarAccess: profile.allows(AiDataCategory.calendar),
-    );
+    _records = owner.window.begin((
+      access.account,
+      active.binding.generation,
+      profile.id,
+      profile.baseUrl,
+      profile.model,
+      conversationId,
+      tools.agenda?.session,
+    ), calendarAccess: profile.allows(AiDataCategory.calendar));
     final selection = tools.agenda?.selection;
     if (selection != null &&
         (selection.numbers.isEmpty ||

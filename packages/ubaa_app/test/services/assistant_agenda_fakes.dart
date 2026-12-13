@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
 import 'assistant_storage_fakes.dart';
@@ -26,67 +26,23 @@ class FakeAssistantTurn implements BridgeAiTurn {
     return response.future;
   }
 
-  bool? selected;
-  FutureOr<BridgeRecordState> Function(BridgeRecordQuery?)? read;
-  @override
-  Future<void> bindRecord({
-    required bool selected,
-    required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read,
-  }) async {
-    this.selected = selected;
-    this.read = read;
-  }
-
-  BridgeAiRecall? recall;
-  FutureOr<int> Function(BridgeAiMemoryRequest)? decide;
-  @override
-  Future<bool> bindMemories({
-    required BridgeAiMemories memories,
-    BridgeAiRecall? recall,
-    required FutureOr<int> Function(BridgeAiMemoryRequest) decide,
-  }) async {
-    this.recall = recall;
-    this.decide = decide;
-    return true;
-  }
-
   final prompts = <String>[];
-  @override
-  Future<BridgeAiAgendaReceipt?> prepareActions({
-    required BridgeAiConversation conversation,
-    required BridgeAiAgendaInput input,
-    required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host,
-  }) async {
-    expect(input.requestCampus, isTrue);
-    return null;
-  }
-
-  @override
-  Future<BridgeAiNext> finishActions({
-    required BridgeAiConversation conversation,
-  }) async {
-    expect(conversation, same(page));
-    return BridgeAiNext(
-      requestCampus: prompts.length == 1,
-      chooseCampus: false,
-    );
-  }
-
   final started = Completer<void>();
-  final replies = StreamController<BridgeAiChunk>();
+  final replies = StreamController<BridgeTaskEvent>();
   late FakeAiPage page;
   bool cancelled = false;
   bool released = false;
+  late BridgeTaskAccess access;
   @override
-  Stream<BridgeAiChunk> chat({
+  Stream<BridgeTaskEvent> startTask({
+    BridgeTaskEntry? entry,
     required String prompt,
+    required bool readOnly,
+    required BridgeTaskAccess access,
     required BridgeAiConversation conversation,
   }) {
+    this.access = access;
     prompts.add(prompt);
-    if (started.isCompleted) {
-      expect(conversation, same(page));
-      return Stream.value(const BridgeAiChunk(text: '已查询'));
-    }
     page = conversation as FakeAiPage;
     started.complete();
     return replies.stream;
@@ -106,3 +62,11 @@ class FakeAssistantTurn implements BridgeAiTurn {
   @override
   dynamic noSuchMethod(Invocation invocation) => throw StateError('意外调用');
 }
+
+AiTurnTools testChatTools([void Function(AiTaskEvent)? receive]) =>
+    AiTurnTools(onCard: (_) {}, onTask: receive ?? (_) {});
+BridgeTaskEvent textReply([String? text]) => BridgeTaskEvent(
+  kind: BridgeTaskEventKind.finished,
+  phase: BridgeTaskPhase.finished,
+  finished: BridgeTaskFinished(stop: BridgeTaskStop.finished, message: text),
+);

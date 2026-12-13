@@ -1,6 +1,6 @@
 part of 'assistant.dart';
 
-/// 文字流的订阅拥有这一轮；选择入口后不再尝试另一条执行路径。
+/// 订阅持有一轮任务，停止生成时同时取消尚未交付的交互。
 final class _AssistantChat {
   _AssistantChat(
     this.owner,
@@ -16,7 +16,7 @@ final class _AssistantChat {
   final AiModelProfile profile;
   final String? id;
   final int? authorizedRevision;
-  final AiTurnTools? tools;
+  final AiTurnTools tools;
   late final output = StreamController<String>(
     onListen: start,
     onCancel: cancel,
@@ -36,14 +36,13 @@ final class _AssistantChat {
     if (ended) return;
     ended = phase != AiPhase.started;
     if (!owner._closed && revision == owner._revision) {
-      tools?.onEvent?.call(AiActivity.assistant, phase);
+      tools.onEvent?.call(AiActivity.assistant, phase);
     }
   }
 
   void cancel() {
     lifecycle(AiPhase.cancelled);
     task?.cancel();
-    owner._businessDialogs.remove(turn)?.dismiss?.call();
     turn?.cancel();
   }
 
@@ -54,29 +53,14 @@ final class _AssistantChat {
       number = ++owner._chatNumber;
       owner._tasks.task?.cancel();
       lifecycle(AiPhase.started);
-      owner._checkChatInput(prompt, tools?.notice);
-      final single = businessRequest(tools, prompt, id, authorizedRevision);
+      owner._checkChatInput(prompt, tools.notice);
       final active = await owner._begin(
         expectedProfile: profile,
         input: prompt,
       );
       turn = active.turn;
       if (!current) return;
-      if (single != null || tools == null || tools?.recall != null)
-        owner._recordWindow.clear();
-      if (single != null) {
-        final result = await owner._runBusiness(
-          single,
-          active.turn,
-          prompt,
-          profile,
-          () => current,
-          tools,
-        );
-        if (current) output.add(result);
-        return;
-      }
-      final agenda = tools?.agenda;
+      final agenda = tools.agenda;
       final page = await owner._chatPage(
         active.service,
         id,
@@ -88,24 +72,20 @@ final class _AssistantChat {
       if (page == null) return;
       if (id != null && agenda == null) saved = page;
       if (!current) return;
-      if (tools?.onTask != null) {
-        final run = AssistantTask(
-          owner._tasks,
-          active,
-          profile,
-          tools!,
-          output,
-          prompt,
-          id,
-        );
-        task = owner._tasks.task = run;
-        // 任务可跨主动同号换代，由执行器单独释放原句柄和接任句柄。
-        owner._turns.remove(active.turn);
-        turn = null;
-        await run.start(page);
-      } else {
-        await owner._answer(active, page, prompt, profile, tools, id, output);
-      }
+      final run = AssistantTask(
+        owner._tasks,
+        active,
+        profile,
+        tools,
+        output,
+        prompt,
+        id,
+      );
+      task = owner._tasks.task = run;
+      // 主动同号换代时，任务释放原句柄和接任句柄。
+      owner._turns.remove(active.turn);
+      turn = null;
+      await run.start(page);
     } on Object catch (error) {
       lifecycle(assistantFailurePhase(error));
       if (output.hasListener && (task?.canReport ?? !owner._closed)) {

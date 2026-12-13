@@ -149,7 +149,7 @@ void main() {
     final service = await _openPhoneChat(tester);
     await askChat(tester, '创建待办');
     final answers = <bool>[];
-    service.lastTools!.onTask!(
+    service.lastTools!.onTask(
       AiTaskConfirmation(
         AiTaskAction.todo,
         null,

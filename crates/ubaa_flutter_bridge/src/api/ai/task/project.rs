@@ -218,6 +218,7 @@ impl From<&Record> for BridgeTaskRecord {
             topic: query.topic.into(),
             page: query.page,
             filter: query.filter.clone(),
+            extra: query.extra.clone(),
             term: query.term.clone(),
             all_terms: query.all_terms,
             day: query.day.map(|d| d.to_string()),

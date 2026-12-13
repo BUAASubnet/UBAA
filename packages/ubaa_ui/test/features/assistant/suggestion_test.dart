@@ -324,7 +324,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.created, 1);
     expect(service.prompts, ['只发修改后的问题']);
-    expect(service.lastTools!.campusQuery, isFalse);
   });
 
   testWidgets('日程从更多菜单核对当前日期，返回不创建对话、不改日程', (tester) async {

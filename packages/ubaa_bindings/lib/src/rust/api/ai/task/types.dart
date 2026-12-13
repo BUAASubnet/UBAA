@@ -724,6 +724,7 @@ class BridgeTaskRecord {
   final BridgeRecordTopic topic;
   final int? page;
   final String? filter;
+  final String? extra;
   final String? term;
   final bool allTerms;
   final String? day;
@@ -735,6 +736,7 @@ class BridgeTaskRecord {
     required this.topic,
     this.page,
     this.filter,
+    this.extra,
     this.term,
     required this.allTerms,
     this.day,
@@ -748,6 +750,7 @@ class BridgeTaskRecord {
       topic.hashCode ^
       page.hashCode ^
       filter.hashCode ^
+      extra.hashCode ^
       term.hashCode ^
       allTerms.hashCode ^
       day.hashCode ^
@@ -763,6 +766,7 @@ class BridgeTaskRecord {
           topic == other.topic &&
           page == other.page &&
           filter == other.filter &&
+          extra == other.extra &&
           term == other.term &&
           allTerms == other.allTerms &&
           day == other.day &&

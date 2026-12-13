@@ -16,7 +16,7 @@ void probeCases(
   Function()
   fixture,
   Future<void> Function() switchOwner,
-  ({int requests, int campus, List<int>? key}) Function() counts,
+  ({int requests, List<int>? key}) Function() counts,
 ) {
   for (final prompt in [
     'fn login(password: &str) -> bool { !password.is_empty() }',
@@ -26,43 +26,27 @@ void probeCases(
       test('普通和临时聊天不把编程示例当作办理参数：$id $prompt', () async {
         final (:service, :turn, :selected, history: _) = fixture();
         final result = service
-            .chat(prompt, expectedProfile: selected, conversationId: id)
+            .chat(
+              prompt,
+              expectedProfile: selected,
+              tools: testChatTools(),
+              conversationId: id,
+            )
             .toList();
-        turn.replies.add(const BridgeAiChunk(text: '解释'));
+        turn.replies.add(textReply('解释'));
         turn.replies.close();
         expect(await result, ['解释']);
         expect(turn.prompts, [prompt]);
       });
     }
   }
-  test('独立办理仍拒绝身份和文件参数', () async {
-    final (:service, :selected, history: _, turn: _) = fixture();
-    final tools = AiTurnTools(
-      onCard: (_) {},
-      business: AiBusinessInteraction(
-        choose: (_) async => null,
-        confirm: (_, _) async => false,
-      ),
-    );
-    for (final prompt in ['我的学号是12345678', '上传 /tmp/demo.txt', '提取码 1234']) {
-      await expectLater(
-        service
-            .chat(prompt, expectedProfile: selected, tools: tools)
-            .drain<void>(),
-        throwsA(isA<AiException>()),
-      );
-    }
-    expect(counts().requests, 0);
-  });
   test('测试模型连接不绑定个人记忆', () async {
     final (:service, :turn, :selected, :history) = fixture();
     final result = service.test(selected, null);
     await turn.started.future;
     expect(counts().key, isNull);
-    expect(turn.decide, isNull);
     expect(turn.probes, 1);
     expect(history.opened, isFalse);
-    expect(counts().campus, 0);
     turn.capability.complete(
       const BridgeAiCapabilities(
         streaming: true,
@@ -117,6 +101,7 @@ void probeCases(
           .chat(
             raw,
             expectedProfile: current,
+            tools: testChatTools(),
             conversationId: '对话',
             authorizedRevision: 42,
           )

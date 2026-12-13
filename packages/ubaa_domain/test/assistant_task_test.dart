@@ -46,26 +46,20 @@ void main() {
       expect(other.automaticRenewal, isFalse);
     }
   });
-  test('卡片、权限和逐项回执不占用文字通道，旧业务历史仍可独立通知', () {
+  test('卡片、权限和逐项回执不占用文字通道', () {
     final events = <AiTaskEvent>[];
-    final saved = <bool>[];
     final tools = AiTurnTools(
       onCard: (_) => fail('任务不能转成旧卡片再发一次'),
-      feedback: AiTurnFeedback(
-        onTask: events.add,
-        onBusinessHistory: saved.add,
-      ),
+      onTask: events.add,
     );
-    tools.onTask!(
+    tools.onTask(
       const AiTaskReceipt(
         index: 1,
         kind: AiTaskAction.renew,
         status: AiTaskWriteStatus.unknown,
       ),
     );
-    tools.onBusinessHistory!(false);
     expect((events.single as AiTaskReceipt).status, AiTaskWriteStatus.unknown);
-    expect(saved, [false]);
   });
 
   test('已发送或发送状态未知的回执不能作为重发入口', () {

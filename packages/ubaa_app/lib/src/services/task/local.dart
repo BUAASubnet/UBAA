@@ -48,16 +48,9 @@ extension _LocalTask on AssistantTask {
   ) async {
     final rows = <BridgeTaskRecordResult>[];
     for (final item in items) {
-      final query = BridgeRecordQuery(
-        topic: item.topic,
-        row: item.row,
-        card: item.card,
-        page: item.page,
-      );
       var visible = 0;
-      final result = await owner.records!.readScope(
-        RecordScope.fromTask(item, query),
-        query,
+      final result = await owner.records!.request(
+        item,
         owner: active.binding.account.id,
         valid: valid,
         deliver: (card) {
@@ -135,7 +128,6 @@ extension _LocalTask on AssistantTask {
       final summary = await owner.business!.runConfirmed(
         need.business!,
         ui,
-        prompt: prompt,
         current: valid,
         sources: BusinessSources(
           resources: owner.resources,

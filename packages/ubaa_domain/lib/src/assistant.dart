@@ -8,7 +8,6 @@ export 'assistant_guide.dart';
 import 'assistant_business.dart';
 import 'agenda/models.dart';
 import 'agenda/school.dart';
-import 'assistant_records.dart';
 export 'assistant_records.dart';
 
 import 'assistant_profile.dart';
@@ -248,7 +247,7 @@ abstract interface class AiService {
     required AiModelProfile expectedProfile,
     String? conversationId,
     int? authorizedRevision,
-    AiTurnTools? tools,
+    required AiTurnTools tools,
   });
   void resetTemporary();
 }
@@ -325,62 +324,29 @@ typedef AiGuideRun =
       Future<bool> Function() valid,
     );
 
+/// 聊天只通过当前订阅交付卡片、内联交互和回执。
 final class AiTurnTools {
   const AiTurnTools({
     required this.onCard,
+    required this.onTask,
     this.onEvent,
-    this.business,
     this.onBusiness,
-    this.feedback,
+    this.filesAvailable = false,
     this.readOnly = false,
     this.notice,
     this.guide,
-    this.campusQuery = false,
-    this.requestCampus,
     this.agenda,
-    this.record,
     this.campus,
-    this.recall,
-    this.decide,
   });
   final void Function(AiToolCard) onCard;
+  final void Function(AiTaskEvent) onTask;
   final AiEventSink? onEvent;
-  final AiBusinessInteraction? business;
   final AiBusinessInteraction Function()? onBusiness;
-  final AiTurnFeedback? feedback;
-  void Function(AiTaskEvent)? get onTask => feedback?.onTask;
-  void Function(bool saved)? get onBusinessHistory =>
-      feedback?.onBusinessHistory;
-  final bool readOnly;
-  bool get filesAvailable => feedback?.filesAvailable == true;
+  final bool filesAvailable, readOnly;
   final String? notice;
   final AiGuideRun? guide;
-  final bool campusQuery;
-  final Future<({AiCampus? campus})?> Function(bool chooseCampus)?
-  requestCampus;
   final AiAgendaTurn? agenda;
-  final AiRecordSelection? record;
   final AiCampus? campus;
-  final AiRecall? recall;
-  final Future<int> Function(AiMemoryRequest)? decide;
-}
-
-typedef AiRecall = ({AiMemoryKind kind, String topic});
-
-enum AiMemoryAction { confirm, show, choose }
-
-final class AiMemoryRequest {
-  const AiMemoryRequest(
-    this.action, {
-    this.kind,
-    this.topic = '',
-    this.text = '',
-    this.choices = const [],
-  });
-  final AiMemoryAction action;
-  final AiMemoryKind? kind;
-  final String topic, text;
-  final List<String> choices;
 }
 
 typedef AiStudySelection = ({String cardId, List<int> numbers});

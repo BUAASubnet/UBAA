@@ -79,7 +79,7 @@ void main() {
       final service = _Service();
       await _mount(tester, service);
       await _ask(tester, '请续借这本书');
-      final emit = service.lastTools!.onTask!;
+      final emit = service.lastTools!.onTask;
       emit(
         const AiTaskReceipt(
           index: 0,

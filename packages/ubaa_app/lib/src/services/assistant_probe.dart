@@ -7,7 +7,13 @@ import 'package:ubaa_platform/shared_accounts.dart';
 import '../session/account_lifecycle.dart' show captureNativeAccount;
 import 'assistant_failure.dart';
 import 'assistant_profiles.dart';
-import 'assistant_turn_tools.dart';
+
+typedef ActiveAssistantTurn = ({
+  BridgeAiTurn turn,
+  SharedAccountBinding binding,
+  String service,
+  bool Function(String) usesKey,
+});
 
 typedef AssistantOpen =
     Future<BridgeAiTurn> Function({
@@ -121,7 +127,6 @@ final class AssistantConnections {
       binding: binding,
       service: saved.id,
       usesKey: (key) => key == saved.apiKey,
-      campusAccess: saved.campusAccess && expectedProfile.campusAccess,
     );
   }
 

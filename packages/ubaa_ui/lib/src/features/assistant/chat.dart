@@ -459,10 +459,8 @@ class _AiChatPageState extends State<AiChatPage> {
       onBusiness: general
           ? () => _interaction(turn, service, turn.profile)
           : null,
-      feedback: AiTurnFeedback(
-        filesAvailable: widget.files != null,
-        onTask: (event) => _onTask(turn, event),
-      ),
+      filesAvailable: widget.files != null,
+      onTask: (event) => _onTask(turn, event),
       agenda: _agendaTurn(turn, selection, active),
       guide: general ? _guideRun(turn, service, active, event) : null,
       onCard: (card) {

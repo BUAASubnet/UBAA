@@ -144,15 +144,13 @@ void main() {
             tools: AiTurnTools(
               onCard: (_) => fail('不能转入旧链路'),
               onBusiness: () => fail('不应打开表单'),
-              feedback: AiTurnFeedback(
-                onTask: (event) {
-                  if (event is AiTaskAuthentication) pending.complete(event);
-                  if (event is AiTaskPermission) {
-                    permissions++;
-                    event.respond(AiTaskPermissionChoice.always);
-                  }
-                },
-              ),
+              onTask: (event) {
+                if (event is AiTaskAuthentication) pending.complete(event);
+                if (event is AiTaskPermission) {
+                  permissions++;
+                  event.respond(AiTaskPermissionChoice.always);
+                }
+              },
             ),
           )
           .toList();
@@ -202,7 +200,10 @@ void main() {
         );
         expect(next.previous, same(turn));
         expect(next.tickets, [2, 3]);
-        expect(next.repliesSent.single.accepted, isTrue);
+        expect(
+          next.repliesSent.single.kind,
+          BridgeTaskReplyKind.permissionSaved,
+        );
         expect(
           next.accessLog.every((a) => !a.automatic && a.categories.isEmpty),
           isTrue,

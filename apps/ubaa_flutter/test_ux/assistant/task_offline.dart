@@ -109,7 +109,7 @@ final class _Turn {
   Future<void> start(AiModelProfile profile) async {
     final tools = AiTurnTools(
       readOnly: scenario.readOnly,
-      feedback: AiTurnFeedback(onTask: events.add),
+      onTask: events.add,
       onCard: localCards.add,
       onBusiness: scenario.readOnly
           ? null

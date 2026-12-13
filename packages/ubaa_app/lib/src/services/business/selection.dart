@@ -64,12 +64,7 @@ extension BusinessSelection on BusinessJob {
     if (reference != null && libraryPath == null && choices.length != 1)
       return businessChanged;
     final unique = choices.length == 1 && !allowChoice;
-    final selected = await pick(
-      operation,
-      choices,
-      (c) => fullAccess ? submissionLabel(c) : c.label,
-      submit: fullAccess,
-    );
+    final selected = await pick(operation, choices, (c) => c.label);
     if (choices.where((c) => c.label == selected.label).length != 1)
       return '无法区分同名目标，未提交。';
     if (selected.reason) onPhase?.call(AiPhase.interaction);
@@ -78,7 +73,7 @@ extension BusinessSelection on BusinessJob {
       return cancelInput();
     }
     if (!await current()) return businessCancelled;
-    if (!fullAccess && !await confirm(operation, submissionLabel(selected)))
+    if (!await confirm(operation, submissionLabel(selected)))
       return businessCancelled;
     if (!await current()) return businessCancelled;
     if (reference != null && !await reference!.recheck(current))

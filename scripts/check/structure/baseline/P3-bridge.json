@@ -460,27 +460,17 @@
       "abstract class BridgeAiTurn implements RustOpaqueInterface": [
         "Future<BridgeAgendaContent> draft ({required String notice, required BridgeAgendaTime now})",
         "Future<BridgeAgendaItem> recheckHistoryItem ({required BridgeAiConversation conversation, required BridgeTaskAccess access, required BridgeAiHistoryCardKey key, required BridgeAgendaStore agenda})",
-        "Future<BridgeAiAgendaReceipt?> prepareActions ({required BridgeAiConversation conversation, required BridgeAiAgendaInput input, required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host})",
-        "Future<BridgeAiBusiness> bindBusiness ({required String prompt})",
-        "Future<BridgeAiBusinessDecision?> verifyBusiness ({required String prompt, required BridgeAiBusiness proposed})",
         "Future<BridgeAiCapabilities> probe ()",
-        "Future<BridgeAiNext> finishActions ({required BridgeAiConversation conversation})",
         "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
         "Future<BridgeTaskCard> refreshHistoryCalendar ({required BridgeAiConversation conversation, required BridgeTaskAccess access, required BridgeAiHistoryCardKey key})",
         "Future<BridgeTaskPlan> runTaskPlan ({required BridgeTaskTicket ticket, required BridgeTaskAccess access, required BigInt number, required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host, required FutureOr<bool> Function(BridgeAiCard) review})",
         "Future<BridgeTaskRead> historyCardQuery ({required BridgeAiConversation conversation, required BridgeTaskAccess access, required BridgeAiHistoryCardKey key})",
         "Future<String> recognizeRecordingSlide ({required List<int> png})",
-        "Future<bool> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
-        "Future<bool> businessCurrent ({required BridgeAiConversation conversation})",
-        "Future<bool> recordBusiness ({required BridgeAiConversation conversation, required BridgeAiBusinessStatus status})",
         "Future<bool> taskCurrent ({required BridgeTaskTicket ticket, required BridgeTaskAccess access})",
         "Future<void> bindCampus ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input, required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh})",
-        "Future<void> bindGuide ({required FutureOr<BridgeRecordState> Function(BridgeGuidePlan) run})",
-        "Future<void> bindRecord ({required bool selected, required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read})",
         "Future<void> bindStudyLabels ({required BridgeAiMemories memories})",
         "Future<void> bindTaskCalendar ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeAiCampusInput input})",
         "Future<void> readTaskCalendar ({required BridgeTaskTicket ticket, required BridgeTaskAccess access})",
-        "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
         "Stream<BridgeTaskEvent> handoffTask ({required BridgeAiTurn previous, required BridgeTaskTicket ticket, required BridgeTaskAccess access})",
         "Stream<BridgeTaskEvent> resumeTask ({required BridgeTaskTicket ticket, required BridgeTaskReply reply, required BridgeTaskAccess access})",
         "Stream<BridgeTaskEvent> startTask ({required BridgeAiConversation conversation, required String prompt, required bool readOnly, required BridgeTaskAccess access, BridgeTaskEntry? entry})",
@@ -488,29 +478,9 @@
         "static Future<List<String>> listModels ({required BridgeSharedAccount scope, required String baseUrl, required String apiKey, required BridgeAiDialect dialect})",
         "void cancel ()"
       ],
-      "class BridgeAiChunk": [
-        "const new ({this.event, required this.text, this.failure, this.card})",
-        "final BridgeAiCard? card",
-        "final BridgeAiEvent? event",
-        "final BridgeAiFailure? failure",
-        "final String text"
-      ],
       "class BridgeAiError implements FrbException": [
         "const new ({required this.failure})",
         "final BridgeAiFailure failure"
-      ],
-      "class BridgeAiEvent": [
-        "const new ({required this.activity, required this.phase})",
-        "final BridgeAiActivity activity",
-        "final BridgeAiPhase phase"
-      ],
-      "enum BridgeAiActivity": [
-        "campus",
-        "classrooms",
-        "study",
-        "records",
-        "guide",
-        "memory"
       ],
       "enum BridgeAiFailure": [
         "configuration",
@@ -525,15 +495,6 @@
         "agendaHistory",
         "cancelled",
         "history"
-      ],
-      "enum BridgeAiPhase": [
-        "started",
-        "completed",
-        "failed",
-        "saved",
-        "forgotten",
-        "recalled",
-        "skipped"
       ]
     },
     "ai/actions.dart": {
@@ -542,19 +503,6 @@
         "final String name",
         "final String? code",
         "final String? teacher"
-      ],
-      "class BridgeAiAgendaInput": [
-        "const new ({required this.mode, this.notice, required this.alias, required this.service, required this.number, required this.prompt, required this.fullAccess, required this.requestCampus, required this.chooseCampus, this.selection})",
-        "final BigInt number",
-        "final BridgeAiActionMode mode",
-        "final BridgeAiStudySelection? selection",
-        "final String alias",
-        "final String prompt",
-        "final String service",
-        "final String? notice",
-        "final bool chooseCampus",
-        "final bool fullAccess",
-        "final bool requestCampus"
       ],
       "class BridgeAiAgendaReceipt": [
         "const new ({required this.message, required this.status, required this.historyUnsaved})",
@@ -596,15 +544,6 @@
         "final String summary",
         "final bool incomplete"
       ],
-      "class BridgeAiNext": [
-        "const new ({this.business, this.receipt, this.question, required this.requestCampus, required this.chooseCampus})",
-        "final BridgeAiAgendaReceipt? receipt",
-        "final BridgeAiBusiness? business",
-        "final String? question",
-        "final bool chooseCampus",
-        "final bool requestCampus",
-        "static Future<BridgeAiNext> default_ ()"
-      ],
       "class BridgeAiStudySelection": [
         "const new ({required this.cardId, required this.numbers})",
         "final String cardId",
@@ -615,11 +554,6 @@
         "final BridgeAgendaTime? at",
         "final BridgeAiTaskOrigin origin",
         "final bool completed"
-      ],
-      "enum BridgeAiActionMode": [
-        "agenda",
-        "businessEnabled",
-        "readOnly"
       ],
       "enum BridgeAiAgendaAction": [
         "get_",
@@ -635,15 +569,6 @@
         "declined",
         "failed",
         "unknown"
-      ],
-      "enum BridgeAiBusinessStatus": [
-        "applied",
-        "declined",
-        "failed",
-        "unknown",
-        "cancelled",
-        "skipped",
-        "handoff"
       ],
       "enum BridgeAiTaskOrigin": [
         "local",
@@ -953,14 +878,6 @@
         "final String topic",
         "final bool inferred"
       ],
-      "class BridgeAiMemoryRequest": [
-        "const new ({required this.action, this.kind, required this.topic, required this.text, required this.choices})",
-        "final BridgeAiMemoryAction action",
-        "final BridgeAiMemoryKind? kind",
-        "final List<String> choices",
-        "final String text",
-        "final String topic"
-      ],
       "class BridgeAiMemorySnapshot": [
         "const new ({required this.enabled, required this.items})",
         "final List<BridgeAiMemory> items",
@@ -979,11 +896,6 @@
         "final bool followUp",
         "final int? progress"
       ],
-      "class BridgeAiRecall": [
-        "const new ({required this.kind, required this.topic})",
-        "final BridgeAiMemoryKind kind",
-        "final String topic"
-      ],
       "class BridgeAiSeatPreference": [
         "const new ({this.library_, this.floor, this.area, this.name, this.seat})",
         "final String? area",
@@ -996,11 +908,6 @@
         "active",
         "paused",
         "completed"
-      ],
-      "enum BridgeAiMemoryAction": [
-        "confirm",
-        "show_",
-        "choose"
       ],
       "enum BridgeAiMemoryKind": [
         "preference",
@@ -1092,25 +999,6 @@
       ]
     },
     "ai/records.dart": {
-      "class BridgeRecordQuery": [
-        "const new ({required this.topic, this.page, this.filter, this.term, this.allTerms, this.evidence, this.extra, this.day, this.period, this.row, this.card})",
-        "final BridgeRecordSpan? allTerms",
-        "final BridgeRecordSpan? day",
-        "final BridgeRecordSpan? evidence",
-        "final BridgeRecordSpan? extra",
-        "final BridgeRecordSpan? filter",
-        "final BridgeRecordSpan? period",
-        "final BridgeRecordSpan? term",
-        "final BridgeRecordTopic topic",
-        "final int? card",
-        "final int? page",
-        "final int? row"
-      ],
-      "class BridgeRecordSpan": [
-        "const new ({required this.start, required this.end})",
-        "final int end",
-        "final int start"
-      ],
       "enum BridgeRecordState": [
         "shown",
         "empty",
@@ -1382,9 +1270,10 @@
         "final int? orderId"
       ],
       "class BridgeTaskRecord": [
-        "const new ({required this.topic, this.page, this.filter, this.term, required this.allTerms, this.day, this.period, this.row, this.card})",
+        "const new ({required this.topic, this.page, this.filter, this.extra, this.term, required this.allTerms, this.day, this.period, this.row, this.card})",
         "final BridgeRecordTopic topic",
         "final String? day",
+        "final String? extra",
         "final String? filter",
         "final String? period",
         "final String? term",
@@ -4421,5 +4310,5 @@
       ]
     }
   },
-  "version": 137
+  "version": 138
 }

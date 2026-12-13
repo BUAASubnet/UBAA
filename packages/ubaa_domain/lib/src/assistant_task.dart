@@ -54,17 +54,6 @@ extension AiTaskProfile on AiModelProfile {
 }
 
 /// 卡片通过本轮回调交付，文字流仍只接收回答正文。
-final class AiTurnFeedback {
-  const AiTurnFeedback({
-    this.onTask,
-    this.onBusinessHistory,
-    this.filesAvailable = false,
-  });
-  final bool filesAvailable;
-  final void Function(AiTaskEvent event)? onTask;
-  final void Function(bool saved)? onBusinessHistory;
-}
-
 sealed class AiTaskEvent {
   const AiTaskEvent();
 }

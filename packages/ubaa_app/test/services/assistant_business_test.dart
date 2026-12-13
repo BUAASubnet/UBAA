@@ -6,14 +6,12 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
 
 import 'business_fixture.dart';
-import 'business_access.dart';
 
 part 'business_handoff.dart';
 
 void main() {
   handoffTests();
   signTests();
-  accessTests();
   late FakeBridgeSessionClient client;
   late LoanWrites writes;
   late AssistantBusiness business;
@@ -45,30 +43,26 @@ void main() {
     picks = confirmations = 0;
     afterPick = () {};
   });
-  Future<String> run({
-    bool full = false,
-    BridgeAiBusiness action = BridgeAiBusiness.loanRenew,
-  }) => business.runVerified(
-    decisionFor(action),
-    onPhase: phases.add,
-    prompt: action.name,
-    AiBusinessInteraction(
-      choose: (request) async {
-        picks++;
-        expect(request.choices, hasLength(1));
-        expect(request.choices.single, isNot(contains('本机编号')));
-        afterPick();
-        return 0;
-      },
-      confirm: (label, title) async {
-        confirmations++;
-        afterPick();
-        return confirm;
-      },
-    ),
-    fullAccess: full,
-    current: () async => current,
-  );
+  Future<String> run({BridgeAiBusiness action = BridgeAiBusiness.loanRenew}) =>
+      business.runConfirmed(
+        decisionFor(action),
+        onPhase: phases.add,
+        AiBusinessInteraction(
+          choose: (request) async {
+            picks++;
+            expect(request.choices, hasLength(1));
+            expect(request.choices.single, isNot(contains('本机编号')));
+            afterPick();
+            return 0;
+          },
+          confirm: (label, title) async {
+            confirmations++;
+            afterPick();
+            return confirm;
+          },
+        ),
+        current: () async => current,
+      );
   test('从真实候选逐笔确认，再读后才提交；只交付真实回执', () async {
     expect(await run(), contains('续借到合成日期'));
     expect((writes.sent.single as LibraryLoanRenewRequest).loanId, '本机编号');
@@ -107,7 +101,7 @@ void main() {
   });
   test('提交失联不重放、不泄露异常、不假报成功', () async {
     writes.unknown = true;
-    final result = await run(full: true);
+    final result = await run();
     expect(writes.sent, hasLength(1));
     expect(result, contains('核对'));
     expect(
@@ -116,7 +110,7 @@ void main() {
     );
     expect(result, contains('合成日期'));
     expect(result, isNot(contains('异常正文')));
-    expect(confirmations, 0);
+    expect(confirmations, 1);
     expect(phases, containsAllInOrder([AiPhase.submitting, AiPhase.unknown]));
     expect(phases, isNot(contains(AiPhase.applied)));
   });
@@ -178,15 +172,13 @@ void main() {
       ihome: () => null,
       report: (_) {},
     );
-    await job.runVerified(
+    await job.runConfirmed(
       decisionFor(BridgeAiBusiness.bykcSelect),
-      prompt: '帮我选课',
       AiBusinessInteraction(
         choose: (r) async =>
             r.choices.isEmpty ? AiBusinessSelection.nextPage : 0,
         confirm: (_, _) async => true,
       ),
-      fullAccess: false,
       current: () async => true,
     );
     expect(executor.sent, [action]);
@@ -195,62 +187,57 @@ void main() {
 }
 
 void signTests() {
-  for (final full in [false, true]) {
-    final mode = full ? '全权' : '逐条确认';
-    for (final (kind, op) in [
-      (BykcSignKind.signIn, BridgeAiBusiness.bykcSignIn),
-      (BykcSignKind.signOut, BridgeAiBusiness.bykcSignOut),
-    ]) {
-      test('博雅 $mode ${kind.name}：无签到点不进入确认，提交前复查，回执不可重放', () async {
-        final client = FakeBridgeSessionClient();
-        final writes = HandoffWrites();
-        final service = AssistantBusiness(
-          client,
-          writes,
-          ihome: () => null,
-          report: (_) {},
-        );
-        final phases = <AiPhase>[];
-        final reads = <(CoreSlotId, bool)>[];
-        var confirms = 0;
-        final ui = AiBusinessInteraction(
-          choose: (_) async => fail('唯一目标不应要求选择'),
-          confirm: (_, _) async {
-            confirms++;
-            return true;
-          },
-        );
-        Future<String> run(BridgeAiBusinessDecision decision) =>
-            service.runVerified(
-              decision,
-              ui,
-              prompt: op.name,
-              fullAccess: full,
-              current: () async => true,
-              onPhase: phases.add,
-            );
-        final valid = signPage(kind), missing = signPage(kind, hasPoint: false);
-        final pages = [missing, valid, missing, valid, valid];
-        client.onFetchCoreSlot = (id, force, _) async {
-          reads.add((id, force));
-          return pages.removeAt(0);
-        };
-        expect(await run(decisionFor(op)), contains('未提交'));
-        expect(phases, [AiPhase.skipped]);
-        expect(confirms, 0);
-        expect(writes.sent, isEmpty);
-        expect(await run(decisionFor(op)), contains('资格已变化'));
-        expect(writes.sent, isEmpty);
-        expect(confirms, full ? 0 : 1);
-        final request = decisionFor(op);
-        expect(await run(request), contains('合成回执'));
-        expect(await run(request), contains('已处理'));
-        expect(confirms, full ? 0 : 2);
-        expect(writes.sent, [kind]);
-        expect(phases.where((p) => p == AiPhase.submitting), hasLength(1));
-        expect(phases, isNot(contains(AiPhase.interaction)));
-        expect(reads, List.filled(5, (CoreSlotId.bykcChosen, true)));
-      });
-    }
+  for (final (kind, op) in [
+    (BykcSignKind.signIn, BridgeAiBusiness.bykcSignIn),
+    (BykcSignKind.signOut, BridgeAiBusiness.bykcSignOut),
+  ]) {
+    test('博雅 ${kind.name}：无签到点不进入确认，提交前复查，回执不可重放', () async {
+      final client = FakeBridgeSessionClient();
+      final writes = HandoffWrites();
+      final service = AssistantBusiness(
+        client,
+        writes,
+        ihome: () => null,
+        report: (_) {},
+      );
+      final phases = <AiPhase>[];
+      final reads = <(CoreSlotId, bool)>[];
+      var confirms = 0;
+      final ui = AiBusinessInteraction(
+        choose: (_) async => fail('唯一目标不应要求选择'),
+        confirm: (_, _) async {
+          confirms++;
+          return true;
+        },
+      );
+      Future<String> run(BridgeAiBusinessDecision decision) =>
+          service.runConfirmed(
+            decision,
+            ui,
+            current: () async => true,
+            onPhase: phases.add,
+          );
+      final valid = signPage(kind), missing = signPage(kind, hasPoint: false);
+      final pages = [missing, valid, missing, valid, valid];
+      client.onFetchCoreSlot = (id, force, _) async {
+        reads.add((id, force));
+        return pages.removeAt(0);
+      };
+      expect(await run(decisionFor(op)), contains('未提交'));
+      expect(phases, [AiPhase.skipped]);
+      expect(confirms, 0);
+      expect(writes.sent, isEmpty);
+      expect(await run(decisionFor(op)), contains('资格已变化'));
+      expect(writes.sent, isEmpty);
+      expect(confirms, 1);
+      final request = decisionFor(op);
+      expect(await run(request), contains('合成回执'));
+      expect(await run(request), contains('已处理'));
+      expect(confirms, 2);
+      expect(writes.sent, [kind]);
+      expect(phases.where((p) => p == AiPhase.submitting), hasLength(1));
+      expect(phases, isNot(contains(AiPhase.interaction)));
+      expect(reads, List.filled(5, (CoreSlotId.bykcChosen, true)));
+    });
   }
 }

@@ -7,7 +7,7 @@ import '../business/targets.dart' show RecordTarget;
 
 part 'reference.dart';
 
-/// 语义判断在 Rust 隔离完成。这里只接受逐字证据内的条件，不从历史补造筛选值。
+/// 模型给出筛选条件，本机只接受对应资料源可以核实的字段。
 class RecordScope {
   RecordScope(
     this.kind, {
@@ -100,14 +100,15 @@ class RecordScope {
     BridgeRecordTopic.hangzhouVenues,
   };
 
-  static RecordScope? fromTask(
-    BridgeTaskRecord item,
-    BridgeRecordQuery origin,
-  ) {
+  static RecordScope? fromTask(BridgeTaskRecord item) {
     // 引用上一张卡查详情时必须声明实际资料主题，沿用该主题本轮的读取许可。
-    if (item.topic == BridgeRecordTopic.previousDetail) return null;
+    if (item.topic == BridgeRecordTopic.previousDetail ||
+        item.allTerms &&
+            (item.topic != BridgeRecordTopic.grades || item.term != null))
+      return null;
     if (item.row != null && item.topic != BridgeRecordTopic.previous) {
-      if (item.page != null ||
+      if (item.extra != null ||
+          item.page != null ||
           item.term != null ||
           item.day != null ||
           item.period != null ||
@@ -121,6 +122,7 @@ class RecordScope {
     final scope = RecordScope(
       item.topic,
       filter: item.filter ?? '',
+      extra: item.extra ?? '',
       term: item.term ?? '',
       allTerms: item.allTerms,
       day: item.day,
@@ -128,65 +130,10 @@ class RecordScope {
       page: item.page ?? 1,
       explicitPage: item.page != null,
     );
-    return scope._supports(origin) ? scope : null;
+    return scope._supports(item) ? scope : null;
   }
 
-  static RecordScope? resolve(BridgeRecordQuery q, String prompt) {
-    final runes = prompt.runes.toList();
-    final proof = q.evidence;
-    if (proof == null ||
-        proof.start < 0 ||
-        proof.end > runes.length ||
-        proof.end <= proof.start ||
-        String.fromCharCodes(runes, proof.start, proof.end).trim().isEmpty) {
-      return null;
-    }
-    String? extract(BridgeRecordSpan? span, int limit) {
-      if (span == null) return '';
-      if (span.start < proof.start ||
-          span.end > proof.end ||
-          span.end <= span.start ||
-          span.end - span.start > limit) {
-        return null;
-      }
-      final value = String.fromCharCodes(runes, span.start, span.end).trim();
-      return value.isEmpty || value.length > limit ? null : value;
-    }
-
-    final filter = extract(q.filter, 100),
-        extra = extract(q.extra, 100),
-        term = extract(q.term, 64),
-        allTerms = extract(q.allTerms, 64),
-        day = extract(q.day, 24),
-        period = extract(q.period, _venues.contains(q.topic) ? 100 : 24);
-    if (filter == null ||
-        extra == null ||
-        term == null ||
-        allTerms == null ||
-        (allTerms.isNotEmpty &&
-            (term.isNotEmpty || q.topic != BridgeRecordTopic.grades)) ||
-        day == null ||
-        period == null) {
-      return null;
-    }
-    final k = q.topic;
-    final date = day.isEmpty ? null : businessDate(day);
-    final time = period.isEmpty ? null : period;
-    final result = RecordScope(
-      k,
-      filter: filter,
-      extra: extra,
-      term: term,
-      allTerms: allTerms.isNotEmpty,
-      page: q.page ?? 1,
-      explicitPage: q.page != null,
-      day: date,
-      period: time,
-    );
-    return result._supports(q) ? result : null;
-  }
-
-  bool _supports(BridgeRecordQuery q) {
+  bool _supports(BridgeTaskRecord q) {
     final k = kind;
     final time = period;
     const prints = {
@@ -238,7 +185,16 @@ class RecordScope {
             !prints.contains(k)) {
       return false;
     }
-    if (extra.isNotEmpty && filter.isEmpty) return false;
+    if (extra.isNotEmpty &&
+        (filter.isEmpty ||
+            !{
+              ..._venues,
+              BridgeRecordTopic.libraries,
+              BridgeRecordTopic.drive,
+              BridgeRecordTopic.courseFiles,
+              BridgeRecordTopic.classroom,
+            }.contains(k)))
+      return false;
     if (filter.isNotEmpty &&
         (topic != null &&
                 topic!.hint == null &&
@@ -292,34 +248,20 @@ typedef _Result = ({
 /// 只保留同一页面的上一轮本机展示，不序列化，不继承之前的许可或操作参数。
 class RecordWindow {
   Object? _key;
-  RecordTurn? _turn;
   bool _calendarAccess = false;
-  RecordTurn? forSource(Object source) =>
-      identical(source, _source?.target) ? _turn : null;
-  WeakReference<Object>? _source;
   List<_Result> _cards = [];
   void clear() {
-    _turn = null;
     _calendarAccess = false;
     _key = null;
-    _source = null;
     _cards = [];
   }
 
-  AiToolCard campus(Object source, AiToolCard card) {
-    if (identical(_source?.target, source)) {
-      _cards.add((card: card, links: const {}, actions: const {}));
-    }
-    return card;
-  }
-
-  RecordTurn begin(Object key, {Object? source, bool calendarAccess = false}) {
+  RecordTurn begin(Object key, {bool calendarAccess = false}) {
     _calendarAccess = calendarAccess;
-    _source = source == null ? null : WeakReference(source);
     final previous = _key == key ? _cards : const <_Result>[];
     _key = key;
     final cards = _cards = [];
-    return _turn = RecordTurn._(
+    return RecordTurn._(
       previous,
       cards,
       () => identical(cards, _cards),
@@ -348,7 +290,7 @@ class RecordTurn {
   ));
   ({AiToolCard card, RecordScope? detail, RecordActions actions})? resolve(
     RecordScope scope,
-    BridgeRecordQuery q,
+    BridgeTaskRecord q,
   ) {
     if (!current) return null;
     final number = q.card;

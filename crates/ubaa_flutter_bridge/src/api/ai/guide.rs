@@ -1,7 +1,4 @@
-use super::{BridgeAiError, BridgeAiTurn, records::BridgeRecordState};
-use flutter_rust_bridge::DartFnFuture;
-use std::sync::Arc;
-use ubaa_ai::{AiError, GuideCommand, RecordState};
+use ubaa_ai::GuideCommand;
 
 pub enum BridgeGuideCommand {
     BellTimes,
@@ -227,36 +224,5 @@ impl From<&ubaa_ai::GuidePlan> for BridgeGuidePlan {
             through: plan.through.clone(),
             include_completed: plan.include_completed,
         }
-    }
-}
-impl BridgeAiTurn {
-    /// 在账号已经绑定的普通对话上注册本机能力。回调只能返回枚举状态。
-    /// # Errors
-    /// 本轮查询被取消、切号或未绑定。
-    pub fn bind_guide(
-        &self,
-        run: impl Fn(BridgeGuidePlan) -> DartFnFuture<BridgeRecordState> + Send + Sync + 'static,
-    ) -> Result<(), BridgeAiError> {
-        self.guard.check().map_err(|_| AiError::Cancelled)?;
-        let mut slot = self.record.lock().map_err(|_| AiError::Cancelled)?;
-        let record = slot.as_mut().ok_or(AiError::Cancelled)?;
-        let cancelled = self.cancelled.clone();
-        let run = Arc::new(run);
-        record.bind_guide(move |p| {
-            let run = run.clone();
-            let stop = cancelled.clone();
-            async move {
-                if *stop.borrow() {
-                    return RecordState::Cancelled;
-                }
-                let result = run((&p).into()).await;
-                if *stop.borrow() {
-                    RecordState::Cancelled
-                } else {
-                    result.into()
-                }
-            }
-        });
-        Ok(())
     }
 }

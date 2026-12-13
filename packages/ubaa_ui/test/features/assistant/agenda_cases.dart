@@ -66,7 +66,7 @@ void _agendaTests() {
     const question = '下周三下午帮我找能连续自习两个小时的空教室。';
     await _ask(tester, question);
     int? selected;
-    service.lastTools!.onTask!(
+    service.lastTools!.onTask(
       AiTaskOptions(
         const AiBusinessSelection('选择校区', ['学院路', '沙河', '杭州'], submit: false),
         (choice) => selected = choice,

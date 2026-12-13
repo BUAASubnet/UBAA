@@ -78,7 +78,7 @@ void main() {
       );
       final phases = <AiPhase>[];
       var confirmations = 0;
-      final result = await business.runVerified(
+      final result = await business.runConfirmed(
         BridgeAiBusinessDecision(
           allowChoice: false,
           preferred: [],
@@ -98,8 +98,6 @@ void main() {
             return accept;
           },
         ),
-        prompt: '帮我评教高数和英语',
-        fullAccess: false,
         current: () async => true,
         onPhase: phases.add,
       );

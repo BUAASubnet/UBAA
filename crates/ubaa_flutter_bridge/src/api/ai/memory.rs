@@ -271,117 +271,6 @@ impl BridgeAiMemories {
     }
 }
 
-use flutter_rust_bridge::DartFnFuture;
-use std::sync::Arc;
-use ubaa_ai::{Assistant, MemoryDecision, MemoryRequest, MemoryTurn};
-
-pub struct BridgeAiRecall {
-    pub kind: BridgeAiMemoryKind,
-    pub topic: String,
-}
-
-#[derive(Clone, Copy)]
-pub enum BridgeAiMemoryAction {
-    Confirm,
-    Show,
-    Choose,
-}
-pub struct BridgeAiMemoryRequest {
-    pub action: BridgeAiMemoryAction,
-    pub kind: Option<BridgeAiMemoryKind>,
-    pub topic: String,
-    pub text: String,
-    pub choices: Vec<String>,
-}
-
-pub(super) struct PendingMemory {
-    memories: PersonalMemories,
-    recall: Option<BridgeAiRecall>,
-    decide: Arc<dyn Fn(BridgeAiMemoryRequest) -> DartFnFuture<i32> + Send + Sync>,
-}
-
-impl super::BridgeAiTurn {
-    /// 只为普通聊天借用原账号的记忆句柄。宿主返回负值拒绝，零确认或展示，候选按零起算。
-    /// # Errors
-    /// 账号或本轮已失效。
-    pub async fn bind_memories(
-        &self,
-        memories: &BridgeAiMemories,
-        recall: Option<BridgeAiRecall>,
-        decide: impl Fn(BridgeAiMemoryRequest) -> DartFnFuture<i32> + Send + Sync + 'static,
-    ) -> Result<bool, BridgeAiError> {
-        let enabled = memories.access(PersonalMemories::memory_enabled).await?;
-        self.guard.check().map_err(|_| AiError::Cancelled)?;
-        *self.memory.lock().map_err(|_| AiError::Cancelled)? = enabled.then(|| PendingMemory {
-            memories: memories.inner.clone(),
-            recall,
-            decide: Arc::new(decide),
-        });
-        Ok(enabled)
-    }
-
-    pub(super) fn memory_tool(&self, assistant: &Assistant, prompt: &str) -> Option<Assistant> {
-        let PendingMemory {
-            memories,
-            recall,
-            decide,
-        } = self.memory.lock().ok()?.take()?;
-        let turn = MemoryTurn::Regular {
-            memories,
-            account: self.guard.clone(),
-            user: prompt,
-            reference: None,
-            recall_scope: recall.as_ref().map(|r| (r.kind.into(), r.topic.as_str())),
-        };
-        Some(assistant.with_memory(turn, move |request| {
-            let decide = decide.clone();
-            async move {
-                let input = BridgeAiMemoryRequest::from(request);
-                let count = input.choices.len();
-                let action = input.action;
-                let response = decide(input).await;
-                decision(action, response, count)
-            }
-        }))
-    }
-}
-
-fn decision(action: BridgeAiMemoryAction, response: i32, count: usize) -> MemoryDecision {
-    match (action, usize::try_from(response)) {
-        (BridgeAiMemoryAction::Confirm, Ok(0)) => MemoryDecision::Confirmed,
-        (BridgeAiMemoryAction::Show, Ok(0)) => MemoryDecision::Shown,
-        (BridgeAiMemoryAction::Choose, Ok(index)) if index < count => MemoryDecision::Chosen(index),
-        _ => MemoryDecision::Declined,
-    }
-}
-
-impl From<MemoryRequest> for BridgeAiMemoryRequest {
-    fn from(request: MemoryRequest) -> Self {
-        let mut result = Self {
-            action: BridgeAiMemoryAction::Show,
-            kind: None,
-            topic: String::new(),
-            text: String::new(),
-            choices: vec![],
-        };
-        match request {
-            MemoryRequest::Confirm { kind, topic, text } => {
-                result.action = BridgeAiMemoryAction::Confirm;
-                result.kind = Some(kind.into());
-                result.topic = topic;
-                result.text = text;
-            }
-            MemoryRequest::Show => {}
-            MemoryRequest::Choose { topic, choices } => {
-                result.action = BridgeAiMemoryAction::Choose;
-                result.topic = topic;
-                result.choices = choices;
-            }
-        }
-        result
-    }
-}
-
 impl From<MemoryKind> for BridgeAiMemoryKind {
     fn from(value: MemoryKind) -> Self {
         match value {
@@ -398,7 +287,7 @@ mod tests {
     use std::fs;
 
     #[tokio::test]
-    async fn disabled_memory_is_not_activated_by_a_later_change_in_settings() {
+    async fn 停用记忆时不提供座位偏好() {
         let root = ubaa_test_support::test_temp_dir("bridge_memory_off").unwrap();
         for (name, value) in [
             ("materials.lock", ""),
@@ -413,26 +302,8 @@ mod tests {
         let db = BridgeAiMemories::open(&history, &scope, vec![7; 32])
             .await
             .unwrap();
-        let turn = super::super::BridgeAiTurn::open(
-            &scope,
-            "https://example.org".into(),
-            "demo".into(),
-            "demo".into(),
-            None,
-        )
-        .unwrap();
-        assert!(
-            !turn
-                .bind_memories(&db, None, |_| panic!("未授权"))
-                .await
-                .unwrap()
-        );
         assert!(db.seat_preference().await.unwrap().is_none());
-        db.set_enabled(true).await.unwrap();
-        assert!(
-            turn.memory_tool(&turn.assistant, "帮我排个复习计划")
-                .is_none()
-        );
+        assert!(!db.snapshot().await.unwrap().enabled);
     }
 
     #[test]

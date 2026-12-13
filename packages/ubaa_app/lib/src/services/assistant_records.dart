@@ -1,9 +1,8 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
         BridgeAiBusiness,
-        BridgeAiTurn,
         BridgeRecordState,
-        BridgeRecordQuery,
+        BridgeTaskRecord,
         BridgeRecordTopic;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
@@ -13,7 +12,6 @@ import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
 import 'grade_terms.dart';
 import 'records/intent.dart';
-import 'records/guide.dart';
 import 'records/reader.dart';
 import 'records/catalog.dart';
 import 'records/availability.dart';

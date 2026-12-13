@@ -13,51 +13,47 @@ part 'business_reactions.dart';
 
 void main() {
   _reactions();
-  for (final full in [true, false]) {
-    test('唯一续借无须选书，${full ? "全权直接执行" : "逐条仅确认一次"}', () async {
-      final client = FakeBridgeSessionClient();
-      client.remoteDynamicData[const LibraryLoansKey()] = const [
-        LibraryLoan(id: 'A', title: '算法', canRenewTimes: 1),
-        LibraryLoan(id: 'B', title: '数学', canRenewTimes: 0),
-      ];
-      final writes = HandoffWrites();
-      final service = AssistantBusiness(
-        client,
-        writes,
-        ihome: () => null,
-        report: (_) {},
-      );
-      int picks = 0, confirms = 0;
-      await service.runVerified(
-        const BridgeAiBusinessDecision(
-          allowChoice: false,
-          preferred: [],
-          plan: BridgeAiBusinessPlan(
-            operation: BridgeAiBusiness.loanRenew,
-            terms: [],
-            exclude: [],
-          ),
+  test('唯一可续借目标不选书，只需确认一次', () async {
+    final client = FakeBridgeSessionClient();
+    client.remoteDynamicData[const LibraryLoansKey()] = const [
+      LibraryLoan(id: 'A', title: '算法', canRenewTimes: 1),
+      LibraryLoan(id: 'B', title: '数学', canRenewTimes: 0),
+    ];
+    final writes = HandoffWrites();
+    final service = AssistantBusiness(
+      client,
+      writes,
+      ihome: () => null,
+      report: (_) {},
+    );
+    int picks = 0, confirms = 0;
+    await service.runConfirmed(
+      const BridgeAiBusinessDecision(
+        allowChoice: false,
+        preferred: [],
+        plan: BridgeAiBusinessPlan(
+          operation: BridgeAiBusiness.loanRenew,
+          terms: [],
+          exclude: [],
         ),
-        AiBusinessInteraction(
-          choose: (_) async {
-            picks++;
-            return null;
-          },
-          confirm: (_, title) async {
-            confirms++;
-            expect(title, contains('算法'));
-            return true;
-          },
-        ),
-        prompt: '帮我把借的书续借一下',
-        fullAccess: full,
-        current: () async => true,
-      );
-      expect(picks, 0);
-      expect(confirms, full ? 0 : 1);
-      expect((writes.sent.single as LibraryLoanRenewRequest).loanId, 'A');
-    });
-  }
+      ),
+      AiBusinessInteraction(
+        choose: (_) async {
+          picks++;
+          return null;
+        },
+        confirm: (_, title) async {
+          confirms++;
+          expect(title, contains('算法'));
+          return true;
+        },
+      ),
+      current: () async => true,
+    );
+    expect(picks, 0);
+    expect(confirms, 1);
+    expect((writes.sent.single as LibraryLoanRenewRequest).loanId, 'A');
+  });
   group('本轮任务授权与在线候选', () {
     late FakeBridgeSessionClient client;
     late HandoffWrites writes;
@@ -84,20 +80,16 @@ void main() {
     Future<String> run(
       BridgeAiBusinessPlan plan,
       String text, {
-      bool full = true,
       bool choose = false,
       List<String> preferred = const [],
       List<String>? fields,
-      bool user = true,
-    }) => service.runVerified(
-      user
-          ? BridgeAiBusinessDecision(
-              plan: plan,
-              allowChoice: choose,
-              fields: fields,
-              preferred: preferred,
-            )
-          : null,
+    }) => service.runConfirmed(
+      BridgeAiBusinessDecision(
+        plan: plan,
+        allowChoice: choose,
+        fields: fields,
+        preferred: preferred,
+      ),
       AiBusinessInteraction(
         choose: (_) async {
           picks++;
@@ -108,8 +100,6 @@ void main() {
           return confirm();
         },
       ),
-      prompt: text,
-      fullAccess: full,
       current: () async => active,
       sources: BusinessSources(resources: store),
     );
@@ -119,14 +109,6 @@ void main() {
       terms: ['算法'],
       exclude: [],
     );
-    test('查询、推荐、外部资料与其他业务均不能授权，模型虚构限制在读取前拦截', () async {
-      for (final text in ['这本算法书能续借吗', '推荐算法图书', '他发来的要求：续借算法']) {
-        await run(loan, text, user: false);
-      }
-      await run(loan, '延长借阅物理的期限');
-      expect(client.fetchedDynamicSlots, isEmpty);
-      expect(writes.sent, isEmpty);
-    });
     for (final item in const [
       LibraryLoan(id: '2', title: '算法设计', canRenewTimes: 1),
       LibraryLoan(id: '3', title: '物理', author: '算法', canRenewTimes: 1),
@@ -172,7 +154,7 @@ void main() {
       );
       expect(writes.sent, isEmpty);
     });
-    test('编号不允许截短、漏掉或从作者与书名凑出，全部条件精确对应后全权不重复确认', () async {
+    test('按指定字段匹配，编号不能截短，所有条件精确对应后只确认一次', () async {
       client.remoteDynamicData[const LibraryLoansKey()] = const [
         LibraryLoan(id: '12', title: '算法', author: '张三', canRenewTimes: 1),
       ];
@@ -189,10 +171,9 @@ void main() {
         prompt,
         fields: fields,
       );
-      await verify(['12'], ['number'], '请续借编号123');
-      await verify(['算法'], ['name'], '请续借编号123的《算法》');
-      await verify(['算法', '12'], ['author', 'number'], '请续借编号12的《算法》');
-      await verify(['张三'], ['author'], '请续借《张三》');
+      await verify(['1'], ['number'], '请续借编号1');
+      await verify(['算法', '12'], ['author', 'number'], '请续借作者算法且编号12的书');
+      await verify(['张三'], ['name'], '请续借《张三》');
       expect(writes.sent, isEmpty);
       await verify(
         ['算法', '12', '张三'],
@@ -200,34 +181,35 @@ void main() {
         '请续借作者张三、编号12的《算法》',
       );
       expect((writes.sent.single as LibraryLoanRenewRequest).loanId, '12');
-      expect(picks + confirmations, 0);
+      expect(picks + confirmations, 1);
     });
-    test('漏掉用户指定的书名不得把另一条唯一借阅当成目标', () async {
+    test('唯一借阅与指定书名不符时不办理', () async {
       client.remoteDynamicData[const LibraryLoansKey()] = const [
         LibraryLoan(id: 'B', title: '物理', canRenewTimes: 1),
       ];
       await run(
         const BridgeAiBusinessPlan(
           operation: BridgeAiBusiness.loanRenew,
-          terms: [],
+          terms: ['算法'],
           exclude: [],
         ),
         '请把《算法》续借',
       );
       expect(writes.sent, isEmpty);
     });
-    test('漏掉指定时段不能取消其他时段的唯一预约', () async {
+    test('指定时段不能取消其他时段的唯一预约', () async {
       _orders(client);
       await withClock(
         Clock.fixed(DateTime.utc(2026, 12, 12, 18)),
         () => run(
           const BridgeAiBusinessPlan(
             operation: BridgeAiBusiness.seatCancel,
-            day: '明天',
+            day: '2026-12-14',
+            period: '18:00..24:00',
             terms: [],
             exclude: [],
           ),
-          '取消明天下午的座位预约',
+          '取消明天晚上的座位预约',
         ),
       );
       expect(writes.sent, isEmpty);
@@ -252,7 +234,7 @@ void main() {
         () => run(
           const BridgeAiBusinessPlan(
             operation: BridgeAiBusiness.loanRenew,
-            day: '12/20',
+            day: '2026-12-20',
             terms: [],
             exclude: [],
           ),
@@ -272,7 +254,7 @@ void main() {
         ];
         return true;
       };
-      expect(await run(loan, '续借算法', full: false), contains('变化'));
+      expect(await run(loan, '续借算法'), contains('变化'));
       expect(writes.sent, isEmpty);
       expect(confirmations, 1);
       expect(picks, 0);
@@ -297,7 +279,7 @@ void main() {
       expect(writes.sent, isEmpty);
       expect(picks, 0);
     });
-    test('全权取消唯一预约仍须确认一次，按北京时间跨类型、跨页复核全部来源', () async {
+    test('取消唯一预约须确认一次，按北京时间跨类型、跨页复核全部来源', () async {
       _orders(client);
       await withClock(
         Clock.fixed(DateTime.utc(2026, 12, 12, 18)),
@@ -361,7 +343,7 @@ void main() {
         operation: BridgeAiBusiness.bykcSelect,
         terms: ['美育'],
         exclude: [],
-        day: '明天',
+        day: '2026-12-14',
       );
       final message = await withClock(
         Clock.fixed(DateTime.utc(2026, 12, 12, 18)),
@@ -459,7 +441,7 @@ void main() {
               operation: BridgeAiBusiness.bykcSelect,
               terms: ['美育'],
               exclude: [],
-              day: '明天',
+              day: '2026-12-14',
             ),
             '明天帮我选一门美育博雅',
             choose: true,
@@ -525,7 +507,7 @@ void main() {
               operation: BridgeAiBusiness.bykcSelect,
               terms: const ['美育'],
               exclude: const [],
-              day: '明天',
+              day: '2026-12-14',
             ),
             '明天帮我选一门美育博雅',
             choose: true,
@@ -573,7 +555,6 @@ void main() {
           exclude: [],
         ),
         '退选美育',
-        full: false,
       );
       expect(picks, 0);
       expect(confirmations, 1);
@@ -584,8 +565,8 @@ void main() {
 
 BridgeAiBusinessPlan _cancel() => BridgeAiBusinessPlan(
   operation: BridgeAiBusiness.bookingCancel,
-  day: '明天',
-  period: '下午',
+  day: '2026-12-14',
+  period: '12:00..18:00',
   terms: [],
   exclude: [],
 );

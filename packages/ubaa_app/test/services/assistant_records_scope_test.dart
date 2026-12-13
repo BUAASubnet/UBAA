@@ -30,14 +30,14 @@ void main() {
     BridgeRecordTopic topic, {
     int? row,
     int? card,
-    BridgeRecordSpan? filter,
-    BridgeRecordSpan? extra,
-    BridgeRecordSpan? day,
-    BridgeRecordSpan? period,
+    String? filter,
+    String? extra,
+    String? day,
+    String? period,
   }) => reader.request(
-    BridgeRecordQuery(
+    BridgeTaskRecord(
+      allTerms: false,
       topic: topic,
-      evidence: BridgeRecordSpan(start: 0, end: prompt.runes.length),
       row: row,
       card: card,
       filter: filter,
@@ -45,8 +45,6 @@ void main() {
       day: day,
       period: period,
     ),
-    selected: null,
-    prompt: prompt,
     owner: '甲',
     valid: () async => active,
     deliver: cards.add,
@@ -70,33 +68,6 @@ void main() {
     ], updatedAt: now);
   }
 
-  test('本机指代也能引用已经授权并交付的课表卡片，不能沿用写操作凭据或错接晚到卡片', () async {
-    final source = Object();
-    final key = ('甲', '服务', '会话', store.sessionGeneration);
-    turn = memory.begin(key, source: source);
-    const card = AiToolCard(
-      title: '课表',
-      range: '本周',
-      rows: [(title: '数学', timing: '09:00', location: '教学楼', source: null)],
-      coverage: [],
-      unknown: false,
-      studyId: '仅供当轮',
-    );
-    memory.campus(source, card);
-    memory.campus(Object(), card);
-    turn = memory.begin(key);
-    expect(
-      await ask('刚才那门课在哪里', BridgeRecordTopic.previous),
-      BridgeRecordState.shown,
-    );
-    expect(cards.single.rows.single.location, '教学楼');
-    expect(cards.single.studyId, isNull);
-    memory.clear();
-    expect(
-      await ask('刚才那门课在哪里', BridgeRecordTopic.previous),
-      BridgeRecordState.needsSelection,
-    );
-  });
   test('上一轮真实借阅的第二本，只在本机细看，不从回答猜测或重查', () async {
     loans();
     expect(
@@ -207,7 +178,7 @@ void main() {
     await ask('SPOC 作业列出来', BridgeRecordTopic.spoc);
     turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
     expect(
-      await ask('第二项的具体要求呢', BridgeRecordTopic.previousDetail, row: 2),
+      await ask('第二项的具体要求呢', BridgeRecordTopic.spoc, row: 2),
       BridgeRecordState.shown,
     );
     expect(client.fetchedDynamicSlots, [const SpocDetailKey('二')]);
@@ -238,8 +209,8 @@ void main() {
       await ask(
         '下午音乐博雅有吗',
         BridgeRecordTopic.boya,
-        period: const BridgeRecordSpan(start: 0, end: 2),
-        filter: const BridgeRecordSpan(start: 2, end: 4),
+        period: '12:00..18:00',
+        filter: '音乐',
       ),
       BridgeRecordState.shown,
     );
@@ -292,7 +263,7 @@ void main() {
       await ask(
         '2026-12-23有座吗',
         BridgeRecordTopic.libraries,
-        day: const BridgeRecordSpan(start: 0, end: 10),
+        day: '2026-12-23',
       ),
       BridgeRecordState.shown,
     );
@@ -308,11 +279,7 @@ void main() {
       updatedAt: now,
     );
     expect(
-      await ask(
-        '演示课能看回放吗',
-        BridgeRecordTopic.classroom,
-        filter: const BridgeRecordSpan(start: 0, end: 2),
-      ),
+      await ask('演示课能看回放吗', BridgeRecordTopic.classroom, filter: '演示'),
       BridgeRecordState.shown,
     );
     expect(cards.last.rows.first.timing, contains('可回放'));
@@ -342,7 +309,7 @@ void main() {
     await ask('有哪些博雅能报', BridgeRecordTopic.boya);
     turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
     expect(
-      await ask('那门的简介呢', BridgeRecordTopic.previousDetail),
+      await ask('那门的简介呢', BridgeRecordTopic.boya, row: 1),
       BridgeRecordState.shown,
     );
     expect(cards.last.rows.single.timing, contains('电影史'));
@@ -371,28 +338,20 @@ void main() {
       );
     };
     expect(
-      await ask(
-        '2026-12-21约了哪里',
-        BridgeRecordTopic.rooms,
-        day: const BridgeRecordSpan(start: 0, end: 10),
-      ),
+      await ask('2026-12-21约了哪里', BridgeRecordTopic.rooms, day: '2026-12-21'),
       BridgeRecordState.shown,
     );
     expect(cards.single.rows.single.title, '场地1');
   });
   test('云盘筛选和本轮复查都绑定根目录下的文件和父句柄', () async {
     expect(
-      await ask(
-        '查计划书',
-        BridgeRecordTopic.drive,
-        filter: const BridgeRecordSpan(start: 1, end: 4),
-      ),
+      await ask('查计划书', BridgeRecordTopic.drive, filter: '计划书'),
       BridgeRecordState.shown,
     );
     expect(cards.single.rows.single.title, '计划书');
     final next = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
-    final target = next.takeTarget(BridgeAiBusiness.bhpanDownload, '下载第一项', {
-      'previousRow': '第一项',
+    final target = next.takeTarget(BridgeAiBusiness.bhpanDownload, {
+      'previousRow': '1',
     });
     expect(target?.key, (parent: '个人根', id: '根下文件', title: '计划书'));
     expect(await target!.recheck(() async => true), isTrue);
@@ -405,12 +364,7 @@ void main() {
   });
   test('指定根下目录和文件时先解析真实目录再搜其内容', () async {
     expect(
-      await ask(
-        '课程报告',
-        BridgeRecordTopic.drive,
-        filter: const BridgeRecordSpan(start: 0, end: 2),
-        extra: const BridgeRecordSpan(start: 2, end: 4),
-      ),
+      await ask('课程报告', BridgeRecordTopic.drive, filter: '课程', extra: '报告'),
       BridgeRecordState.shown,
     );
     expect(cards.single.rows.single.title, '报告.pdf');
@@ -423,7 +377,7 @@ void main() {
     );
     turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
     expect(
-      await ask('打开第二项看看', BridgeRecordTopic.previousDetail, row: 2),
+      await ask('打开第二项看看', BridgeRecordTopic.drive, row: 2),
       BridgeRecordState.shown,
     );
     expect(cards.last.rows.single.title, '报告.pdf');

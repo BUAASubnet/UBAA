@@ -134,12 +134,10 @@ void main() {
       final cards = <AiToolCard>[];
       await withClock(Clock.fixed(now), () async {
         await AssistantRecords(store, client).request(
-          const BridgeRecordQuery(
+          const BridgeTaskRecord(
+            allTerms: false,
             topic: BridgeRecordTopic.boyaFit,
-            evidence: BridgeRecordSpan(start: 0, end: 4),
           ),
-          selected: null,
-          prompt: '推荐博雅',
           owner: '甲',
           valid: () async => true,
           deliver: cards.add,
@@ -184,20 +182,20 @@ void main() {
           writes,
           ihome: () => null,
           report: (_) {},
-        ).runVerified(
+        ).runConfirmed(
           const BridgeAiBusinessDecision(
             allowChoice: false,
             preferred: [],
             fields: ['previousRow'],
             plan: BridgeAiBusinessPlan(
               operation: BridgeAiBusiness.bykcSelect,
-              terms: ['第二门'],
+              terms: ['2'],
               exclude: [],
             ),
           ),
           AiBusinessInteraction(
             choose: (_) async => fail('不能换目标'),
-            confirm: (_, _) async => fail('全权无需确认'),
+            confirm: (_, title) async => title.contains('音乐15'),
           ),
           sources: BusinessSources(
             previous: window.begin(
@@ -207,8 +205,6 @@ void main() {
             ),
             resources: store,
           ),
-          prompt: '帮我选上第二门',
-          fullAccess: true,
           current: () async => true,
         );
         expect(

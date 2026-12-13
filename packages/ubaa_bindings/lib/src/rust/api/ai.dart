@@ -28,7 +28,7 @@ import 'shared_account.dart';
 import 'write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `while_active`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `fmt`, `fmt`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiTurn>>
 abstract class BridgeAiTurn implements RustOpaqueInterface {
@@ -39,11 +39,6 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeRecordingRequest request,
   });
 
-  /// 当前消息只用于识别业务类型，返回值不能直接执行写入。
-  /// # Errors
-  /// 账号变化、请求取消或未识别出明确的业务时拒绝办理。
-  Future<BridgeAiBusiness> bindBusiness({required String prompt});
-
   /// # Errors
   /// 账号失效、日程与缓存不属于同一个账号或本轮已取消。
   Future<void> bindCampus({
@@ -51,30 +46,6 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeAgendaStore agenda,
     required BridgeAiCampusInput input,
     required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh,
-  });
-
-  /// 在账号已经绑定的普通对话上注册本机能力。回调只能返回枚举状态。
-  /// # Errors
-  /// 本轮查询被取消、切号或未绑定。
-  Future<void> bindGuide({
-    required FutureOr<BridgeRecordState> Function(BridgeGuidePlan) run,
-  });
-
-  /// 只为普通聊天借用原账号的记忆句柄。宿主返回负值拒绝，零确认或展示，候选按零起算。
-  /// # Errors
-  /// 账号或本轮已失效。
-  Future<bool> bindMemories({
-    required BridgeAiMemories memories,
-    BridgeAiRecall? recall,
-    required FutureOr<int> Function(BridgeAiMemoryRequest) decide,
-  });
-
-  /// 绑定自动或本机预选读取。宿主独立核验账号，只在本机交付卡片。
-  /// # Errors
-  /// 账号代次失效或请求已取消。
-  Future<void> bindRecord({
-    required bool selected,
-    required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read,
   });
 
   /// 普通对话排期按本机开关使用学习标签，不读正文。
@@ -91,29 +62,13 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeAiCampusInput input,
   });
 
-  /// 互动期间仍须匹配发起提议的账号、会话、轮次和接收方授权版本。
-  Future<bool> businessCurrent({required BridgeAiConversation conversation});
-
   void cancel();
-
-  /// 文本和失败通过同一订阅交付。FRB 的流方法返回值不进入 Dart 消息流。
-  Stream<BridgeAiChunk> chat({
-    required String prompt,
-    required BridgeAiConversation conversation,
-  });
 
   /// # Errors
   /// 任务被取消、服务不可用或通知未能确定唯一有效的事项。
   Future<BridgeAgendaContent> draft({
     required String notice,
     required BridgeAgendaTime now,
-  });
-
-  /// 只消费本轮实际收到的提议，普通文字回答没有后续操作。
-  /// # Errors
-  /// 会话、账号或授权失效，原话与提议不匹配，或本轮已结束。
-  Future<BridgeAiNext> finishActions({
-    required BridgeAiConversation conversation,
   });
 
   /// 只接收账号服务已核实的同号原地重认证。新账号从不接收旧会话的模型消息。
@@ -164,15 +119,6 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     options: options,
   );
 
-  /// 手工选择的复习时段直接核对；普通聊天仅绑定提议工具，不提前请求模型。
-  /// # Errors
-  /// 用户意图不完整、账号失效、消息已消费或提取失败。
-  Future<BridgeAiAgendaReceipt?> prepareActions({
-    required BridgeAiConversation conversation,
-    required BridgeAiAgendaInput input,
-    required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host,
-  });
-
   /// # Errors
   /// 账号已失效、请求取消或服务未能返回文本回答。
   Future<BridgeAiCapabilities> probe();
@@ -198,12 +144,6 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   /// # Errors
   /// 图片不合法、账号或接收方失效、服务不支持识别。
   Future<String> recognizeRecordingSlide({required List<int> png});
-
-  /// 只消费一次普通对话的本机摘要。失败时不能通过重办业务来修复历史。
-  Future<bool> recordBusiness({
-    required BridgeAiConversation conversation,
-    required BridgeAiBusinessStatus status,
-  });
 
   /// 用当前账号的独立句柄刷新一张历史日历卡，不启动模型或办理流程。
   /// # Errors
@@ -244,44 +184,6 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeTaskTicket ticket,
     required BridgeTaskAccess access,
   });
-
-  /// 仅发送本轮用户原话。提议不一致、查询推荐或证据不足时不交付办理计划。
-  /// # Errors
-  /// 账号变化、取消或模型提取失败。
-  Future<BridgeAiBusinessDecision?> verifyBusiness({
-    required String prompt,
-    required BridgeAiBusiness proposed,
-  });
-}
-
-enum BridgeAiActivity { campus, classrooms, study, records, guide, memory }
-
-class BridgeAiChunk {
-  final BridgeAiEvent? event;
-  final String text;
-  final BridgeAiFailure? failure;
-  final BridgeAiCard? card;
-
-  const BridgeAiChunk({
-    this.event,
-    required this.text,
-    this.failure,
-    this.card,
-  });
-
-  @override
-  int get hashCode =>
-      event.hashCode ^ text.hashCode ^ failure.hashCode ^ card.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiChunk &&
-          runtimeType == other.runtimeType &&
-          event == other.event &&
-          text == other.text &&
-          failure == other.failure &&
-          card == other.card;
 }
 
 class BridgeAiError implements FrbException {
@@ -300,25 +202,6 @@ class BridgeAiError implements FrbException {
           failure == other.failure;
 }
 
-/// 不发送模型生成的名称、参数、调用标识或结果正文。
-class BridgeAiEvent {
-  final BridgeAiActivity activity;
-  final BridgeAiPhase phase;
-
-  const BridgeAiEvent({required this.activity, required this.phase});
-
-  @override
-  int get hashCode => activity.hashCode ^ phase.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiEvent &&
-          runtimeType == other.runtimeType &&
-          activity == other.activity &&
-          phase == other.phase;
-}
-
 enum BridgeAiFailure {
   configuration,
   authentication,
@@ -332,14 +215,4 @@ enum BridgeAiFailure {
   agendaHistory,
   cancelled,
   history,
-}
-
-enum BridgeAiPhase {
-  started,
-  completed,
-  failed,
-  saved,
-  forgotten,
-  recalled,
-  skipped,
 }

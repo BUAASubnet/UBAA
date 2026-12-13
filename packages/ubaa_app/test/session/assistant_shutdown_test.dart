@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_app/src/services/assistant_records.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -95,7 +94,10 @@ void main() {
         .chat(
           '我还借了哪些书',
           expectedProfile: selected,
-          tools: AiTurnTools(onCard: (_) => fail('关闭后不应再交付资料')),
+          tools: AiTurnTools(
+            onTask: (_) => fail('关闭后不得再交付'),
+            onCard: (_) => fail('关闭后不应再交付资料'),
+          ),
         )
         .toList();
     await turn.started.future;
@@ -106,16 +108,9 @@ void main() {
     expect(await response, isEmpty);
     expect(turn.released, isTrue);
     expect(
-      await turn.read!(
-        const BridgeRecordQuery(
-          topic: BridgeRecordTopic.loans,
-          evidence: BridgeRecordSpan(start: 0, end: 7),
-        ),
-      ),
-      BridgeRecordState.cancelled,
-    );
-    expect(
-      await service.chat('新请求', expectedProfile: selected).toList(),
+      await service
+          .chat('新请求', expectedProfile: selected, tools: testChatTools())
+          .toList(),
       isEmpty,
     );
     final stopped = throwsA(isA<AiException>());

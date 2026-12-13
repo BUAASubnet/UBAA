@@ -189,7 +189,7 @@ Future<void> seatPreferenceCases(
     bool wrongField = false,
   }) async {
     var valid = true;
-    await service.runVerified(
+    await service.runConfirmed(
       BridgeAiBusinessDecision(
         allowChoice: choose,
         fields: [if (seat != null) 'seat'],
@@ -204,7 +204,7 @@ Future<void> seatPreferenceCases(
       ),
       AiBusinessInteraction(
         choose: (_) async => null,
-        confirm: (_, _) async => fail('不重复确认'),
+        confirm: (_, _) async => true,
       ),
       sources: BusinessSources(
         seatPreference: () async {
@@ -219,8 +219,6 @@ Future<void> seatPreferenceCases(
           );
         },
       ),
-      prompt: '$today 13:00-15:00 预约座位${seat ?? ''}',
-      fullAccess: true,
       current: () async => valid,
     );
   }

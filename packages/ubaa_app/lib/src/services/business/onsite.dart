@@ -85,8 +85,7 @@ extension on BusinessJob {
       _signinLabel,
     );
     final course = target.presentation! as SigninPresentation;
-    if (!fullAccess && !await confirm('扫码签到', _signinLabel(target)))
-      return businessCancelled;
+    if (!await confirm('扫码签到', _signinLabel(target))) return businessCancelled;
     if (!await current()) return businessCancelled;
     Future<bool> recheck() async {
       final fresh = await read(CoreSlotId.signinToday);

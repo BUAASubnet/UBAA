@@ -39,14 +39,14 @@ void main() {
       details: rows,
       pagination: pagination,
     );
-    return business.runVerified(
+    return business.runConfirmed(
       BridgeAiBusinessDecision(
         allowChoice: true,
         preferred: [],
         fields: ['batchAll'],
         plan: BridgeAiBusinessPlan(
           operation: BridgeAiBusiness.evaluation,
-          terms: ['全部'],
+          terms: ['*'],
           exclude: exclude,
         ),
       ),
@@ -57,8 +57,6 @@ void main() {
           return approve;
         },
       ),
-      prompt: prompt,
-      fullAccess: true,
       current: () async => true,
     );
   }

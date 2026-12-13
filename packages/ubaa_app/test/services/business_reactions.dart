@@ -82,7 +82,7 @@ void _reactions() {
     );
     var agree = false;
     final phases = <AiPhase>[];
-    Future<String> run(BridgeAiBusiness op) => business.runVerified(
+    Future<String> run(BridgeAiBusiness op) => business.runConfirmed(
       BridgeAiBusinessDecision(
         plan: BridgeAiBusinessPlan(
           operation: op,
@@ -97,8 +97,6 @@ void _reactions() {
         choose: (_) async => fail('明确诉求不再手选'),
         confirm: (_, _) async => agree,
       ),
-      prompt: '处理编号1的这条诉求',
-      fullAccess: false,
       onPhase: phases.add,
       current: () async => true,
     );

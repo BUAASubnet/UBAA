@@ -9,10 +9,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-part 'assistant_agenda_probe.dart';
-
 void main() {
-  _agendaProbe();
   const library = String.fromEnvironment('UBAA_PROBE_TEST_LIBRARY');
 
   setUpAll(() async {
@@ -41,6 +38,38 @@ void main() {
     } finally {
       scope.dispose();
     }
+  }
+
+  Future<void> expectCancelled(
+    BridgeAiTurn turn,
+    BridgeAiConversation page,
+    String prompt,
+  ) async {
+    final stream = turn.startTask(
+      conversation: page,
+      prompt: prompt,
+      readOnly: false,
+      access: BridgeTaskAccess(
+        guide: true,
+        memory: true,
+        account: '0123456789abcdef0123456789abcdef',
+        generation: BigInt.one,
+        service: 'a',
+        binding: BigInt.one,
+        enabled: true,
+        automatic: false,
+        school: true,
+        records: true,
+        files: true,
+        agenda: true,
+        categories: const [],
+      ),
+    );
+    final result = await stream.single;
+    expect(result.kind, BridgeTaskEventKind.finished);
+    expect(result.finished?.failure, BridgeAiFailure.cancelled);
+    expect(result.need, isNull);
+    expect(result.delivery, isNull);
   }
 
   test('课堂资料为空时原生问答只交付缺失状态，不访问模型', () async {
@@ -242,39 +271,18 @@ void main() {
     );
     addTearDown(memory.dispose);
     await memory.setEnabled(enabled: true);
-    await turn.bindMemories(memories: memory, decide: (_) => fail('取消时不确认'));
+    await turn.bindStudyLabels(memories: memory);
     final chat = await history.create(service: 'a', title: '合成');
     final page = history.conversation(service: 'a', id: chat);
     addTearDown(page.dispose);
     turn.cancel();
-    final result = await turn.chat(prompt: '我的记忆', conversation: page).single;
-    expect(result.failure, BridgeAiFailure.cancelled);
-    expect(result.card, isNull);
+    await expectCancelled(turn, page, '我的记忆');
     expect(await history.list(), isEmpty);
   });
 
-  test('原生资料回调绑定本轮账号，临时对话取消不读取，撤销后拒绝再次绑定', () async {
-    final dir = await Directory.systemTemp.createTemp('ubaa_record_');
-    addTearDown(() => dir.delete(recursive: true));
-    final turn = await openTurn(dir);
-    addTearDown(turn.dispose);
-    Future<void> bind() =>
-        turn.bindRecord(selected: false, read: (_) => fail('不应读取本机资料'));
-    await bind();
-    turn.cancel();
-    final page = BridgeAiConversation.temporary();
-    addTearDown(page.dispose);
-    final result = await turn
-        .chat(prompt: '我还借了哪些书', conversation: page)
-        .single;
-    expect(result.failure, BridgeAiFailure.cancelled);
-    await File('${dir.path}/account-generation.v1').writeAsString('UBAA1:2');
-    await expectLater(bind(), throwsA(isA<BridgeAiError>()));
-  });
-
-  test('原生业务提议在取消和账号撤销后均不发出模型请求', () async {
+  test('临时会话取消或跨进程撤销后只交付终态，不打开资料、确认或业务执行', () async {
     for (final cancel in [true, false]) {
-      final dir = await Directory.systemTemp.createTemp('ubaa_ai_business_');
+      final dir = await Directory.systemTemp.createTemp('ubaa_ai_cancel_');
       addTearDown(() => dir.delete(recursive: true));
       final turn = await openTurn(dir);
       addTearDown(turn.dispose);
@@ -284,30 +292,10 @@ void main() {
         await File('${dir.path}/account-generation.v1')
             .writeAsString('UBAA1:2');
       }
-      await expectLater(
-        turn.bindBusiness(prompt: '帮我办理续借'),
-        throwsA(
-          isA<BridgeAiError>().having(
-            (e) => e.failure,
-            '状态',
-            BridgeAiFailure.cancelled,
-          ),
-        ),
-      );
+      final page = BridgeAiConversation.temporary();
+      addTearDown(page.dispose);
+      await expectCancelled(turn, page, '查一下借阅，有能续的就帮我续借。');
     }
-  });
-
-  test('已取消的模型请求通过订阅交付终态，不产生未处理异步异常', () async {
-    final dir = await Directory.systemTemp.createTemp('ubaa_ai_cancel_');
-    addTearDown(() => dir.delete(recursive: true));
-    final turn = await openTurn(dir);
-    addTearDown(turn.dispose);
-    turn.cancel();
-    final page = BridgeAiConversation.temporary();
-    addTearDown(page.dispose);
-    final chunk = await turn.chat(prompt: '取消', conversation: page).single;
-    expect(chunk.failure, BridgeAiFailure.cancelled);
-    expect(chunk.text, isEmpty);
   });
 
   test('原生历史绑定创建时的代次，外部撤销后不发请求、不保存首轮标题', () async {
@@ -331,8 +319,7 @@ void main() {
     // 模拟其他进程在创建句柄后撤销账号，不调用本进程的 cancel。
     await File('${dir.path}/account-generation.v1').writeAsString('UBAA1:2');
     final page = history.conversation(service: 'a', id: id);
-    final result = await turn.chat(prompt: '取消', conversation: page).single;
-    expect(result.failure, BridgeAiFailure.cancelled);
+    await expectCancelled(turn, page, '取消');
     page.dispose();
     turn.dispose();
     expect(await history.list(), isEmpty);

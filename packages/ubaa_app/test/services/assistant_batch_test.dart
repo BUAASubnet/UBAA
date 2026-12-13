@@ -149,12 +149,10 @@ void main() {
       ]);
       final cards = <AiToolCard>[];
       await reader.request(
-        const BridgeRecordQuery(
+        const BridgeTaskRecord(
+          allTerms: false,
           topic: BridgeRecordTopic.venues,
-          evidence: BridgeRecordSpan(start: 0, end: 2),
         ),
-        selected: null,
-        prompt: '场馆',
         owner: '甲',
         valid: () async => true,
         deliver: cards.add,
@@ -162,14 +160,14 @@ void main() {
       );
       expect(cards.single.rows, hasLength(2));
       var forms = 0;
-      final receipt = await business.runVerified(
+      final receipt = await business.runConfirmed(
         const BridgeAiBusinessDecision(
           allowChoice: false,
           preferred: [],
           fields: ['previousRow'],
           plan: BridgeAiBusinessPlan(
             operation: BridgeAiBusiness.venueReserve,
-            terms: ['第二项'],
+            terms: ['2'],
             exclude: [],
             period: '13:00-15:00',
             day: date,
@@ -194,8 +192,6 @@ void main() {
             );
           },
         ),
-        prompt: '请预约第二项 $date 13:00-15:00',
-        fullAccess: true,
         current: () async => true,
         sources: BusinessSources(
           previous: window.begin('会话'),
@@ -250,7 +246,7 @@ void main() {
       );
       Future<String> book(List<FeatureDetail> rows, String time) {
         client.remoteDynamicData[key] = day(rows);
-        return business.runVerified(
+        return business.runConfirmed(
           BridgeAiBusinessDecision(
             allowChoice: false,
             preferred: [],
@@ -266,8 +262,6 @@ void main() {
             ),
           ),
           ui,
-          prompt: '预约一室 $date $time',
-          fullAccess: true,
           current: () async => true,
         );
       }
@@ -286,7 +280,7 @@ void main() {
           : (writes.sent.single as CgyySubmitInput).actions;
       expect(actions.map((a) => a.timeId), [13, 14]);
       await book([slot(13), slot(14), slot(15)], '13:00-16:00');
-      await book([slot(13), slot(14), slot(15)], '13:00-14:00、15:00-16:00');
+      await book([slot(13), slot(14), slot(15)], '13:00-14:00,15:00-16:00');
       expect(writes.sent, hasLength(hz ? 3 : 1));
       if (hz)
         expect(
@@ -295,9 +289,8 @@ void main() {
           ),
           [13, 15],
         );
-      await book([slot(13), slot(14)], '下午一点到三点');
-      expect(writes.sent, hasLength(hz ? 4 : 2));
-      writes.sent.removeLast();
+      await book([slot(13), slot(14)], '13:00-15:00,14:00-15:00');
+      expect(writes.sent, hasLength(hz ? 3 : 1));
       changed = true;
       await book([slot(13), slot(14)], period);
       expect(writes.sent, hasLength(hz ? 3 : 1));
@@ -337,7 +330,7 @@ void main() {
       Future<String> cancel({
         bool change = false,
         String period = '13:00-15:00',
-      }) => business.runVerified(
+      }) => business.runConfirmed(
         BridgeAiBusinessDecision(
           allowChoice: false,
           preferred: [],
@@ -358,13 +351,11 @@ void main() {
           confirm: (_, label) async {
             if (change)
               client.remoteDynamicData[key] = businessPage([
-                order(1, '$date 15:00:00', detail: '13:00-14:00、14:30-15:00'),
+                order(1, '$date 15:00:00', detail: '13:00-14:00,14:30-15:00'),
               ]);
             return true;
           },
         ),
-        prompt: '取消一室 $date $period',
-        fullAccess: false,
         current: () async => true,
       );
       client.remoteDynamicData[key] = businessPage([
@@ -376,7 +367,7 @@ void main() {
       await cancel();
       expect(writes.sent, isEmpty);
       if (hz) {
-        await cancel(period: '13:00-14:00、14:30-15:00');
+        await cancel(period: '13:00-14:00,14:30-15:00');
         expect(writes.sent, hasLength(1));
         writes.sent.clear();
       }
@@ -407,55 +398,48 @@ void main() {
     );
     expect(actions[3].canAppendTo([actions.first], hangzhou: false), isFalse);
   });
-  for (final full in [false, true]) {
-    test('评教按实际目标逐门核权，未知时停止并逐项回执：全权=$full', () async {
-      final rows = [course('高数'), course('英语'), course('力学'), course('高数补课')];
-      client.remoteCoreData[CoreSlotId.evaluation] = businessPage(rows);
-      var confirmations = 0;
-      final ui = AiBusinessInteraction(
-        choose: (_) async => fail('不应让手选'),
-        confirm: (_, _) async {
-          confirmations++;
-          return true;
-        },
-      );
-      final decision = BridgeAiBusinessDecision(
-        allowChoice: false,
-        preferred: [],
-        fields: ['batchName', 'batchName', 'batchName'],
-        plan: BridgeAiBusinessPlan(
-          operation: BridgeAiBusiness.evaluation,
-          terms: ['高数', '英语', '力学'],
-          exclude: [],
-        ),
-      );
-      writes.unknown = true;
-      Future<String> run() => business.runVerified(
-        decision,
-        ui,
-        prompt: '帮我评教高数、英语和力学',
-        fullAccess: full,
-        current: () async => true,
-      );
-      final result = await run();
-      expect(writes.sent.cast<EvaluationSubmitTarget>().map((e) => e.kcdm), [
-        '高数',
-        '英语',
-      ]);
-      expect(writes.sizes, [1, 1]);
-      expect(
-        client.fetchedCoreSlots.where((v) => v == CoreSlotId.evaluation),
-        hasLength(4),
-        reason: '列出、逐门检查、未知后只读核对',
-      );
-      expect(confirmations, 1);
-      for (final word in ['已完成', '未确认', '未执行', '英语当前显示待评']) {
-        expect(result, contains(word));
-      }
-      await run();
-      expect(writes.sent, hasLength(2));
-    });
-  }
+  test('评教按实际目标逐门核权，未知时停止并逐项回执', () async {
+    final rows = [course('高数'), course('英语'), course('力学'), course('高数补课')];
+    client.remoteCoreData[CoreSlotId.evaluation] = businessPage(rows);
+    var confirmations = 0;
+    final ui = AiBusinessInteraction(
+      choose: (_) async => fail('不应让手选'),
+      confirm: (_, _) async {
+        confirmations++;
+        return true;
+      },
+    );
+    final decision = BridgeAiBusinessDecision(
+      allowChoice: false,
+      preferred: [],
+      fields: ['batchName', 'batchName', 'batchName'],
+      plan: BridgeAiBusinessPlan(
+        operation: BridgeAiBusiness.evaluation,
+        terms: ['高数', '英语', '力学'],
+        exclude: [],
+      ),
+    );
+    writes.unknown = true;
+    Future<String> run() =>
+        business.runConfirmed(decision, ui, current: () async => true);
+    final result = await run();
+    expect(writes.sent.cast<EvaluationSubmitTarget>().map((e) => e.kcdm), [
+      '高数',
+      '英语',
+    ]);
+    expect(writes.sizes, [1, 1]);
+    expect(
+      client.fetchedCoreSlots.where((v) => v == CoreSlotId.evaluation),
+      hasLength(4),
+      reason: '列出、逐门检查、未知后只读核对',
+    );
+    expect(confirmations, 1);
+    for (final word in ['已完成', '未确认', '未执行', '英语当前显示待评']) {
+      expect(result, contains(word));
+    }
+    await run();
+    expect(writes.sent, hasLength(2));
+  });
   for (final change in ['撤销', '失格', '已评移出', '同名替换']) {
     test('每门评教发出前重新核准原目标，第一门后$change', () async {
       var active = true;
@@ -469,7 +453,7 @@ void main() {
           if (change != '失格') course('乙课', id: change == '同名替换' ? '另一个' : null),
         ]);
       };
-      final receipt = await business.runVerified(
+      final receipt = await business.runConfirmed(
         const BridgeAiBusinessDecision(
           allowChoice: false,
           preferred: [],
@@ -484,8 +468,6 @@ void main() {
           choose: (_) async => fail('不手选'),
           confirm: (_, _) async => true,
         ),
-        prompt: '评教甲课和乙课',
-        fullAccess: true,
         current: () async => active,
       );
       expect(writes.sizes, change == '已评移出' ? [1, 1] : [1]);
@@ -495,12 +477,7 @@ void main() {
       }
     });
   }
-  for (final (term, expected) in [
-    ('倒数第 2 门', '丙'),
-    ('倒数 第 二 门', '丙'),
-    ('第 2 门', '乙'),
-    ('最后 1 门', '丁'),
-  ]) {
+  for (final (term, expected) in [('-2', '丙'), ('2', '乙'), ('-1', '丁')]) {
     test('评教按原清单方向定位：$term', () async {
       final store = ResourceStore(client: client);
       addTearDown(store.dispose);
@@ -510,19 +487,17 @@ void main() {
       final window = RecordWindow();
       final cards = <AiToolCard>[];
       await AssistantRecords(store, client).request(
-        const BridgeRecordQuery(
+        const BridgeTaskRecord(
+          allTerms: false,
           topic: BridgeRecordTopic.evaluation,
-          evidence: BridgeRecordSpan(start: 0, end: 2),
         ),
-        selected: null,
-        prompt: '评教',
         owner: '甲',
         valid: () async => true,
         deliver: cards.add,
         turn: window.begin('会话'),
       );
       expect(cards.single.rows, hasLength(4));
-      final result = await business.runVerified(
+      final result = await business.runConfirmed(
         BridgeAiBusinessDecision(
           allowChoice: false,
           preferred: [],
@@ -537,8 +512,6 @@ void main() {
           choose: (_) async => fail('不手选'),
           confirm: (_, _) async => true,
         ),
-        prompt: '评教$term',
-        fullAccess: true,
         current: () async => true,
         sources: BusinessSources(previous: window.begin('会话')),
       );
@@ -555,9 +528,8 @@ void main() {
     Future<String> run(
       bool delegated,
       List<String> fields,
-      List<String> terms, {
-      String? prompt,
-    }) => business.runVerified(
+      List<String> terms,
+    ) => business.runConfirmed(
       BridgeAiBusinessDecision(
         allowChoice: delegated,
         preferred: [],
@@ -569,8 +541,6 @@ void main() {
         ),
       ),
       ui,
-      prompt: prompt ?? '请帮我评教${terms.join('和')}',
-      fullAccess: true,
       current: () async => true,
     );
     client.remoteCoreData[CoreSlotId.evaluation] = businessPage([
@@ -581,9 +551,7 @@ void main() {
     expect(writes.sent, isEmpty, reason: '明确课程名不能充当全体委托');
     await run(true, ['batchAll'], ['高数全部']);
     expect(writes.sent, isEmpty, reason: '不能把名称和范围拼成量词');
-    await run(true, ['batchAll'], ['全部'], prompt: '帮我把高数的评教全部提交');
-    expect(writes.sent, isEmpty, reason: '本轮点名限制不能被量词替代');
-    await run(false, ['batchAll'], ['全部']);
+    await run(false, ['batchAll'], ['*']);
     await run(false, ['batchName', 'batchName'], ['高数', '英文']);
     expect(writes.sent, isEmpty);
     client.remoteCoreData[CoreSlotId.evaluation] = businessPage([
@@ -597,7 +565,7 @@ void main() {
       course('高数'),
       course('英语'),
     ]);
-    await run(true, ['batchAll'], ['全部']);
+    await run(true, ['batchAll'], ['*']);
     expect(writes.sent, hasLength(2));
     writes.sent.clear();
     client.remoteCoreData[CoreSlotId.evaluation] = businessPage([
@@ -610,7 +578,7 @@ void main() {
       ),
       course('英语'),
     ]);
-    await run(true, ['batchAll'], ['全部'], prompt: '提交高数的全部评教');
+    await run(false, ['batchName', 'batchName'], ['高数', '英语']);
     expect(writes.sent, isEmpty, reason: '已评或不具备资格的课程也不能被忽略后扩权');
   });
 }

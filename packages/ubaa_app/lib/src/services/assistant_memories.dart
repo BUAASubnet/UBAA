@@ -100,55 +100,6 @@ final class AccountMemories implements AiMemoryService, AiMemoryEvents {
     final item = await handle.seatPreference();
     return item?.toDomain();
   });
-
-  Future<bool> bind(
-    BridgeAiTurn turn,
-    AiTurnTools tools,
-    Future<bool> Function() valid,
-    bool Function() current,
-  ) async {
-    final decide = tools.decide;
-    if (decide == null || !current()) return false;
-    final scope = tools.recall;
-    return _withMemories((handle) async {
-      if (!await valid() || !current()) return false;
-      return turn.bindMemories(
-        memories: handle,
-        recall: scope == null
-            ? null
-            : BridgeAiRecall(kind: _bridgeKind(scope.kind), topic: scope.topic),
-        decide: (input) async {
-          try {
-            if (!await valid() || !current()) return -1;
-            final request = AiMemoryRequest(
-              switch (input.action) {
-                BridgeAiMemoryAction.confirm => AiMemoryAction.confirm,
-                BridgeAiMemoryAction.show_ => AiMemoryAction.show,
-                BridgeAiMemoryAction.choose => AiMemoryAction.choose,
-              },
-              kind: input.kind == null ? null : _memoryKind(input.kind!),
-              topic: input.topic,
-              text: input.text,
-              choices: input.choices,
-            );
-            tools.onEvent?.call(
-              AiActivity.memory,
-              input.action == BridgeAiMemoryAction.confirm
-                  ? AiPhase.suggestion
-                  : AiPhase.interaction,
-            );
-            final result = await decide(request);
-            if (!await valid() || !current()) return -1;
-            if (result < 0)
-              tools.onEvent?.call(AiActivity.memory, AiPhase.declined);
-            return result;
-          } on Object {
-            return -1;
-          }
-        },
-      );
-    });
-  }
 }
 
 extension on BridgeAiSeatPreference {

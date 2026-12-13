@@ -31,19 +31,16 @@ void main() {
         for (final hour in [13, 14, 15, 17]) slot(hour),
       ]);
       Future<void> query(String period, List<int> expected) async {
-        final prompt = '$date $period';
         final cards = <AiToolCard>[];
         final state = await reader.request(
-          BridgeRecordQuery(
+          BridgeTaskRecord(
+            allTerms: false,
             topic: hz
                 ? BridgeRecordTopic.hangzhouVenues
                 : BridgeRecordTopic.venues,
-            evidence: BridgeRecordSpan(start: 0, end: prompt.length),
-            day: const BridgeRecordSpan(start: 0, end: 10),
-            period: BridgeRecordSpan(start: 11, end: prompt.length),
+            day: date,
+            period: period,
           ),
-          selected: null,
-          prompt: prompt,
           owner: '甲',
           valid: () async => true,
           deliver: cards.add,
@@ -61,12 +58,12 @@ void main() {
       }
 
       await query('14:00-16:00', [14, 15]);
-      await query('14:00-15:00、17:00-18:00', [14, 17]);
-      await query('13:00-14:00 和 15:00-16:00 和 17:00-18:00', [13, 15, 17]);
+      await query('14:00-15:00,17:00-18:00', [14, 17]);
+      await query('13:00-14:00,15:00-16:00,17:00-18:00', [13, 15, 17]);
       await query('14:30-16:00', [15]);
       await query('16:00-17:00', []);
       await query('14:00', [14]);
-      await query('下午', [13, 14, 15, 17]);
+      await query('12:00..18:00', [13, 14, 15, 17]);
     });
   }
 }

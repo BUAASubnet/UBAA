@@ -1,59 +1,4 @@
-use super::{BridgeAiError, BridgeAiTurn};
-use ubaa_ai::{
-    AiError, ReviewedBusiness, SchoolAction,
-    agenda_tools::{Actions, Task},
-};
-
-pub(super) struct Proposal {
-    prompt: String,
-    operation: SchoolAction,
-    all_evidence: Option<String>,
-    reviewed: Option<ReviewedBusiness>,
-}
-
-impl BridgeAiTurn {
-    pub(super) fn business_task(
-        &self,
-        prompt: &str,
-        gate: &Actions,
-    ) -> Result<Option<BridgeAiBusiness>, BridgeAiError> {
-        let (operation, all_evidence, reviewed) = match gate.proposal() {
-            Some(Task::Business {
-                operation,
-                all_evidence,
-            }) => (*operation, all_evidence.clone(), None),
-            Some(Task::Boya { .. }) => {
-                let Some(plan) = gate.take_boya() else {
-                    return Ok(None);
-                };
-                (SchoolAction::BykcSelect, None, Some(plan))
-            }
-            _ => return Err(AiError::InvalidResponse.into()),
-        };
-        self.propose_business(prompt, operation, all_evidence, reviewed)
-            .map(Some)
-    }
-
-    fn propose_business(
-        &self,
-        prompt: &str,
-        operation: SchoolAction,
-        all_evidence: Option<String>,
-        reviewed: Option<ReviewedBusiness>,
-    ) -> Result<BridgeAiBusiness, BridgeAiError> {
-        let mut slot = self.business.lock().map_err(|_| AiError::Cancelled)?;
-        if slot.is_some() {
-            return Err(AiError::Cancelled.into());
-        }
-        *slot = Some(Proposal {
-            prompt: prompt.to_owned(),
-            operation,
-            all_evidence,
-            reviewed,
-        });
-        Ok(operation.into())
-    }
-}
+use ubaa_ai::SchoolAction;
 
 /// 仅为本机提供操作建议，不携带学校目标或权限。
 #[derive(PartialEq, Eq)]
@@ -152,73 +97,6 @@ impl From<&ubaa_ai::task::local::Business> for BridgeAiBusinessDecision {
     }
 }
 
-impl BridgeAiTurn {
-    /// 仅发送本轮用户原话。提议不一致、查询推荐或证据不足时不交付办理计划。
-    /// # Errors
-    /// 账号变化、取消或模型提取失败。
-    pub async fn verify_business(
-        &self,
-        prompt: String,
-        proposed: BridgeAiBusiness,
-    ) -> Result<Option<BridgeAiBusinessDecision>, BridgeAiError> {
-        let Some(proposal) = self.business.lock().map_err(|_| AiError::Cancelled)?.take() else {
-            return Ok(None);
-        };
-        if proposal.prompt != prompt || proposed != BridgeAiBusiness::from(proposal.operation) {
-            return Ok(None);
-        }
-        let decision = if let Some(verified) = proposal.reviewed {
-            self.guard.check().map_err(|_| AiError::Cancelled)?;
-            if *self.cancelled.borrow() {
-                return Err(AiError::Cancelled.into());
-            }
-            verified
-        } else {
-            let Some(verified) = self
-                .while_active(
-                    self.assistant
-                        .review_business(&prompt, proposal.all_evidence.as_deref()),
-                )
-                .await?
-            else {
-                return Ok(None);
-            };
-            verified
-        };
-        if decision.plan.operation != proposal.operation {
-            return Ok(None);
-        }
-        let plan = decision.plan;
-        Ok(Some(BridgeAiBusinessDecision {
-            plan: BridgeAiBusinessPlan {
-                operation: proposed,
-                terms: plan.terms,
-                exclude: plan.exclude,
-                day: plan.day,
-                period: plan.period,
-                folder: plan.folder,
-                destination: plan.destination,
-                new_name: plan.new_name,
-            },
-            allow_choice: decision.allow_choice,
-            fields: decision.fields,
-            preferred: decision.preferred,
-            latest: decision.latest,
-        }))
-    }
-
-    /// 当前消息只用于识别业务类型，返回值不能直接执行写入。
-    /// # Errors
-    /// 账号变化、请求取消或未识别出明确的业务时拒绝办理。
-    pub async fn bind_business(&self, prompt: String) -> Result<BridgeAiBusiness, BridgeAiError> {
-        self.legacy()?;
-        let plan = self
-            .while_active(self.assistant.business_plan(&prompt))
-            .await?;
-        self.propose_business(&prompt, plan.operation, plan.all_evidence, None)
-    }
-}
-
 impl From<SchoolAction> for BridgeAiBusiness {
     fn from(action: SchoolAction) -> Self {
         match action {
@@ -268,50 +146,6 @@ impl From<SchoolAction> for BridgeAiBusiness {
             SchoolAction::ScanPreview => BridgeAiBusiness::ScanPreview,
             SchoolAction::PrintDelete => BridgeAiBusiness::PrintDelete,
             SchoolAction::ScanDelete => BridgeAiBusiness::ScanDelete,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[tokio::test]
-    async fn 换原话或换操作后不能重放同一提议() {
-        let scope = super::super::BridgeSharedAccount::capture(
-            std::env::temp_dir().to_string_lossy().into_owned(),
-            1,
-            false,
-        )
-        .unwrap();
-        for change_prompt in [true, false] {
-            let turn = BridgeAiTurn::open(
-                &scope,
-                "https://example.invalid".into(),
-                "示例".into(),
-                "demo".into(),
-                None,
-            )
-            .unwrap();
-            let prompt = "提交高数评教";
-            turn.propose_business(prompt, SchoolAction::Evaluation, None, None)
-                .unwrap();
-            let (text, op) = if change_prompt {
-                ("提交全部评教", BridgeAiBusiness::Evaluation)
-            } else {
-                (prompt, BridgeAiBusiness::LoanRenew)
-            };
-            assert!(
-                turn.verify_business(text.into(), op)
-                    .await
-                    .unwrap()
-                    .is_none()
-            );
-            assert!(
-                turn.verify_business(prompt.into(), BridgeAiBusiness::Evaluation)
-                    .await
-                    .unwrap()
-                    .is_none()
-            );
         }
     }
 }

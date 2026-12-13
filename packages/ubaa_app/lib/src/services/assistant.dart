@@ -10,16 +10,12 @@ import '../bridge/agenda/models.dart';
 import '../bridge/features/spoc/recording.dart';
 import '../session/account_lifecycle.dart' show captureNativeAccount;
 import '../store/resource_store.dart';
-import 'assistant_agenda.dart';
 import 'assistant_business.dart';
 import 'assistant_campus.dart';
 import 'assistant_failure.dart';
 import 'assistant_memories.dart';
 import 'assistant_profiles.dart';
 import 'assistant_records.dart';
-import 'assistant_turn_tools.dart';
-import 'business/request.dart';
-import 'business/turn.dart';
 import 'records/intent.dart';
 import 'task/projection.dart';
 import 'task/session.dart';
@@ -105,7 +101,6 @@ final class AccountAssistant
     _recordWindow,
   );
   final _turns = <BridgeAiTurn>{};
-  final _businessDialogs = Map<BridgeAiTurn, AiBusinessInteraction>.identity();
   int _revision = 0;
   int _chatNumber = 0;
 
@@ -146,10 +141,6 @@ final class AccountAssistant
     _tasks.cancel();
     _connections.cancel();
     _dropSavedPage();
-    for (final dialog in _businessDialogs.values.toList()) {
-      dialog.dismiss?.call();
-    }
-    _businessDialogs.clear();
     resetTemporary();
     for (final turn in _turns) {
       turn.cancel();
@@ -501,146 +492,13 @@ final class AccountAssistant
     return _conversation(db, session, id, service);
   }
 
-  Future<String> _runBusiness(
-    AiBusinessInteraction interaction,
-    BridgeAiTurn turn,
-    String prompt,
-    AiModelProfile expectedProfile,
-    bool Function() current,
-    AiTurnTools? tools, {
-    ({
-      BridgeAiBusiness operation,
-      AssistantTurnTools binding,
-      BridgeAiConversation page,
-    })?
-    proposed,
-  }) async {
-    final source = business;
-    if (source == null) throw const AiException('本账号暂时无法办理业务');
-    _businessDialogs[turn] = interaction;
-    try {
-      final session = BusinessTurn(
-        turn,
-        _store,
-        expectedProfile,
-        current,
-        tools,
-        page: proposed?.page,
-      );
-      return await session.run(
-        source,
-        interaction,
-        prompt,
-        BusinessSources(
-          resources: resources,
-          seatPreference: proposed?.binding.seatPreference,
-          previous: proposed == null ? null : _recordWindow.forSource(turn),
-        ),
-        proposed?.operation,
-      );
-    } finally {
-      _businessDialogs.remove(turn);
-    }
-  }
-
-  Future<void> _answer(
-    ActiveAssistantTurn active,
-    BridgeAiConversation page,
-    String prompt,
-    AiModelProfile expectedProfile,
-    AiTurnTools? tools,
-    String? conversationId,
-    StreamController<String> output,
-  ) async {
-    final revision = _revision;
-    bool current() => !_closed && revision == _revision && output.hasListener;
-    final binding = AssistantTurnTools(
-      active: active,
-      tools: tools,
-      owner: _store.accountId,
-      window: _recordWindow,
-      recipient: (
-        expectedProfile.baseUrl,
-        expectedProfile.model,
-        expectedProfile.fullAccess,
-      ),
-      records: records,
-      campus: campus,
-      memories: memories,
-      current: current,
-      validateOwner: () => _validateOwner(revision),
-    );
-    final agenda = tools?.agenda;
-    final actions = agenda == null
-        ? null
-        : AssistantActions(
-            onEvent: binding.observe,
-            onCard: binding.card,
-            accountId: _store.accountId,
-            resources: resources,
-            campus: campus,
-            profiles: profiles,
-            validateOwner: () => _validateOwner(revision),
-            current: current,
-          );
-    if (actions != null) {
-      final receipt = await actions.prepare(
-        active.turn,
-        page,
-        prompt,
-        expectedProfile,
-        tools!,
-        campusAccess: active.campusAccess,
-      );
-      if (!current()) return;
-      if (receipt != null) {
-        _recordWindow.clear();
-        output.add(receipt);
-        return;
-      }
-    }
-    if (tools != null) {
-      await binding.bind(prompt, conversationId);
-      if (!current()) return;
-    }
-    await for (final text in assistantReply(
-      active.turn,
-      prompt,
-      page,
-      onCard: binding.card,
-      onEvent: binding.observe,
-    )) {
-      if (_closed || revision != _revision || !output.hasListener) break;
-      output.add(text);
-    }
-    if (actions != null && current()) {
-      await actions.finish(
-        turn: active.turn,
-        page: page,
-        tools: tools!,
-        prompt: prompt,
-        emit: output.add,
-        business: (interaction, operation) => _runBusiness(
-          interaction,
-          active.turn,
-          prompt,
-          expectedProfile,
-          current,
-          tools,
-          proposed: (operation: operation, binding: binding, page: page),
-        ),
-        rebind: () => binding.bind(prompt, conversationId, reads: false),
-      );
-    }
-  }
-
   @override
   Stream<String> chat(
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
     int? authorizedRevision,
-    AiTurnTools? tools,
+    required AiTurnTools tools,
   }) => _AssistantChat(
     this,
     prompt,

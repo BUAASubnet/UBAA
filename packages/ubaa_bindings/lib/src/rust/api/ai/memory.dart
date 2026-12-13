@@ -9,9 +9,8 @@ import '../shared_account.dart';
 import 'history.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `access`, `decision`, `memory_tool`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingMemory`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `access`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiMemories>>
 abstract class BridgeAiMemories implements RustOpaqueInterface {
@@ -112,44 +111,7 @@ class BridgeAiMemory {
           updatedAtMs == other.updatedAtMs;
 }
 
-enum BridgeAiMemoryAction { confirm, show_, choose }
-
 enum BridgeAiMemoryKind { preference, goal, learningExperience }
-
-class BridgeAiMemoryRequest {
-  final BridgeAiMemoryAction action;
-  final BridgeAiMemoryKind? kind;
-  final String topic;
-  final String text;
-  final List<String> choices;
-
-  const BridgeAiMemoryRequest({
-    required this.action,
-    this.kind,
-    required this.topic,
-    required this.text,
-    required this.choices,
-  });
-
-  @override
-  int get hashCode =>
-      action.hashCode ^
-      kind.hashCode ^
-      topic.hashCode ^
-      text.hashCode ^
-      choices.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiMemoryRequest &&
-          runtimeType == other.runtimeType &&
-          action == other.action &&
-          kind == other.kind &&
-          topic == other.topic &&
-          text == other.text &&
-          choices == other.choices;
-}
 
 class BridgeAiMemorySnapshot {
   final bool enabled;
@@ -222,24 +184,6 @@ class BridgeAiMemoryStudy {
           course == other.course &&
           term == other.term &&
           favorite == other.favorite;
-}
-
-class BridgeAiRecall {
-  final BridgeAiMemoryKind kind;
-  final String topic;
-
-  const BridgeAiRecall({required this.kind, required this.topic});
-
-  @override
-  int get hashCode => kind.hashCode ^ topic.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiRecall &&
-          runtimeType == other.runtimeType &&
-          kind == other.kind &&
-          topic == other.topic;
 }
 
 /// 仅在本机对满足本轮条件的图书馆座位排序。字段缺失时不猜测。

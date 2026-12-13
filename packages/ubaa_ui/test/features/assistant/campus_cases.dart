@@ -7,7 +7,7 @@ void _campusTests() {
     await _ask(tester, '看一下博雅课中有没有高阶导数');
     final tools = service.lastTools!;
     final replies = <AiTaskPermissionChoice>[];
-    tools.onTask!(
+    tools.onTask(
       AiTaskPermission(AiDataCategory.boya, replies.add, summaryOnly: true),
     );
     await tester.pump();
@@ -19,15 +19,15 @@ void _campusTests() {
     await _tapText(tester, '不允许');
     stale();
     expect(replies, [AiTaskPermissionChoice.deny]);
-    tools.onTask!(const AiTaskFinished(stop: AiTaskStop.denied));
+    tools.onTask(const AiTaskFinished(stop: AiTaskStop.denied));
     await _reply(tester, service, '');
   });
   testWidgets('普通对话可逐次选择引用记忆，临时对话不装载个人记忆', (tester) async {
     final service = _Service();
     await _mount(tester, service);
     await _ask(tester, '参考我的复习笔记');
-    expect(service.lastTools!.onTask, isNotNull);
-    final emit = service.lastTools!.onTask!;
+
+    final emit = service.lastTools!.onTask;
     int? index;
     emit(
       AiTaskOptions(
@@ -64,7 +64,7 @@ void _campusTests() {
     await _reply(tester, service, '');
     await _tapText(tester, '临时对话');
     await _ask(tester, '临时提问');
-    expect(service.lastTools!.onTask, isNotNull);
+
     expect(service.prompts, ['参考我的复习笔记', '临时提问']);
     await _reply(tester, service, '回答');
   });

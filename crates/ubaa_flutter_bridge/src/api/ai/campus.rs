@@ -1,13 +1,11 @@
 //! 聊天专用绑定。只在用户允许查询的本轮借用宿主已经打开的日程与缓存。
-use super::{BridgeAiChunk, BridgeAiError, BridgeAiTurn, cards::BridgeAiSource};
+use super::{BridgeAiError, BridgeAiTurn, cards::BridgeAiSource};
 use crate::api::{agenda::BridgeAgendaStore, client::BridgeClient, read::BridgeWeek};
-use crate::frb_generated::StreamSink;
 use chrono::Timelike;
 use flutter_rust_bridge::DartFnFuture;
 use std::sync::Arc;
 use ubaa_ai::{
-    AiError, Assistant, CampusContext, CampusTool, ClassroomTool, campus::CampusTtl,
-    classrooms::Campus,
+    AiError, CampusContext, CampusTool, ClassroomTool, campus::CampusTtl, classrooms::Campus,
 };
 
 pub enum BridgeAiCampus {
@@ -147,44 +145,6 @@ impl BridgeAiTurn {
         let pending = slot.as_mut().ok_or(AiError::Cancelled)?;
         pending.labels = enabled.then(|| (memories.inner.clone(), memories.guard.clone()));
         Ok(())
-    }
-
-    pub(super) fn campus_tool(
-        &self,
-        sink: Arc<StreamSink<BridgeAiChunk>>,
-        study: Option<super::actions::StudyReceiver>,
-    ) -> Option<Assistant> {
-        let pending = self.campus.lock().ok()?.take()?;
-        let rooms = pending.rooms.clone();
-        *self.rooms.lock().ok()? = Some(rooms.clone());
-        let room_sink = sink.clone();
-        let room_tool = rooms.with_card(move |answer| {
-            room_sink
-                .add(BridgeAiChunk {
-                    event: None,
-                    text: String::new(),
-                    failure: None,
-                    card: Some(answer.into()),
-                })
-                .is_ok()
-        });
-        let campus = pending.into_tool(self, move |card| {
-            sink.add(BridgeAiChunk {
-                event: None,
-                text: String::new(),
-                failure: None,
-                card: Some(card.into()),
-            })
-            .is_ok()
-        });
-        let assistant = self
-            .assistant
-            .with_classrooms(room_tool)
-            .with_campus(campus.clone());
-        Some(match study {
-            Some(study) => assistant.with_study(study.tool(campus)),
-            None => assistant,
-        })
     }
 }
 

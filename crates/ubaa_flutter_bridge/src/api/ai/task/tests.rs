@@ -130,13 +130,12 @@ async fn conversation(root: &std::path::Path) -> (BridgeAiTurn, BridgeAiHistory,
 }
 
 #[tokio::test]
-async fn 同轮不能同时走旧办理和新任务且只读不能提权() {
+async fn 同轮只能启动一次且只读不能提权() {
     let root = ubaa_test_support::test_temp_dir("bridge-task-history").unwrap();
     let (turn, db, id) = conversation(&root).await;
     let page = db.conversation("A".into(), id.clone());
     let prompt = "下一场考试前会到期的书还有几本？";
     let (mut run, active) = turn.start(&page, prompt, true, access()).unwrap();
-    assert!(turn.legacy().is_err());
     assert!(!active.access.catalog.business && !active.access.catalog.files);
     assert!(
         !active.access.catalog.school && !active.access.catalog.agenda && !active.access.automatic

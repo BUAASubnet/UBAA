@@ -2,10 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
-import 'package:ubaa_app/src/services/assistant_campus.dart';
 import 'package:ubaa_app/src/services/assistant_records.dart';
-import 'package:ubaa_app/ubaa_app.dart'
-    show AccountSessionScope, ResourceStore, LibraryLoansKey;
+import 'package:ubaa_app/ubaa_app.dart' show AccountSessionScope, ResourceStore;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
@@ -14,7 +12,6 @@ import 'package:ubaa_test_support/fake_bridge.dart'
 import 'package:ubaa_test_support/recovery.dart';
 
 import 'assistant_agenda_fakes.dart';
-import 'assistant_event_cases.dart';
 import 'assistant_probe_cases.dart';
 import 'assistant_storage_fakes.dart';
 
@@ -25,29 +22,10 @@ const profile = AiModelProfile(
   model: 'demo',
 );
 
-class _Campus implements AssistantCampus {
-  int binds = 0;
-  @override
-  Future<void> bind(
-    BridgeAiTurn turn,
-    String owner,
-    AiCampus? campus,
-    Future<bool> Function() valid,
-    bool Function() current,
-  ) async {
-    expect(await valid(), isTrue);
-    binds++;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('未授权的校园工具调用');
-}
-
 void main() {
   late SecureLocalAccountStore accounts;
   late AccountAssistant service;
   late ResourceStore recordStore;
-  late _Campus campus;
   late FakeAssistantTurn turn;
   late int requests;
   late FakeAiHistory history;
@@ -69,11 +47,9 @@ void main() {
     final client = FakeBridgeSessionClient();
     recordStore = ResourceStore(client: client);
     addTearDown(recordStore.dispose);
-    campus = _Campus();
     service = AccountAssistant(
       AiProfileStore(accounts.materials, account.id),
       records: AssistantRecords(recordStore, client),
-      campus: campus,
       configDir: '/fixture',
       checkInput: ({required text}) => false,
       temporary: FakeAiPage.new,
@@ -119,13 +95,7 @@ void main() {
   probeCases(
     () => (service: service, turn: turn, selected: selected, history: history),
     switchOwner,
-    () => (requests: requests, campus: campus.binds, key: memoryKey),
-  );
-  executionCases(
-    () => (service: service, turn: turn, selected: selected),
-    switchOwner,
-    () => campus.binds,
-    () => memoryKey,
+    () => (requests: requests, key: memoryKey),
   );
   test('只交付本账号搜索命中的 ID，切号丢弃在途结果', () async {
     history.delayRead = Completer<void>();
@@ -180,7 +150,9 @@ void main() {
     final account = (await accounts.read())!.account!;
     final key = await accounts.cacheKey(account);
     await accounts.materials.write('fixture-sync', 'unchanged');
-    final output = service.chat('临时', expectedProfile: selected).toList();
+    final output = service
+        .chat('临时', expectedProfile: selected, tools: testChatTools())
+        .toList();
     await turn.started.future;
     await service.clearLocalData();
     expect(turn.cancelled, isTrue);
@@ -293,349 +265,26 @@ void main() {
     expect(requests, 0);
   });
 
-  test('普通和临时聊天的持续校园许可取自当前配置，明确预选、撤销、逐轮授权独立', () async {
-    Future<void> permission(bool allowed) async {
-      await service.save(
-        AiModelProfile(
-          id: selected.id,
-          name: selected.name,
-          baseUrl: selected.baseUrl,
-          model: selected.model,
-          fullAccess: true,
-          campusAccess: allowed,
-        ),
-        null,
-      );
-      selected = (await service.profiles()).first;
-    }
-
-    Future<void> ask({
-      bool once = false,
-      bool manual = false,
-      bool temporary = false,
-    }) async {
-      turn = FakeAssistantTurn();
+  for (final temporary in [true, false]) {
+    test('同一聊天入口只有普通会话可请求个人记忆，读取前不打开记忆库：临时=$temporary', () async {
       final result = service
           .chat(
-            '查一下这个学期的学分',
-            expectedProfile: selected,
+            '请按我的偏好安排',
             conversationId: temporary ? null : '对话',
-            tools: AiTurnTools(
-              onCard: (_) {},
-              campusQuery: once,
-              record: manual
-                  ? const AiRecordSelection(AiReadTopic.grades)
-                  : null,
-            ),
+            expectedProfile: selected,
+            tools: testChatTools(),
           )
           .toList();
       await turn.started.future;
-      expect(turn.selected, manual);
+      expect(turn.access.memory, !temporary);
+      expect(memoryKey, isNull);
+      expect(turn.access.records, isTrue);
+      expect(turn.access.school, isFalse);
+      turn.replies.add(textReply('请补充日期。'));
       await turn.replies.close();
-      await result;
-    }
-
-    await permission(false);
-    await ask();
-    expect(campus.binds, 0);
-    await ask(once: true);
-    await ask();
-    expect(campus.binds, 1);
-    await permission(true);
-    await ask();
-    await ask(temporary: true);
-    await ask(manual: true);
-    expect(campus.binds, 3);
-    final old = selected;
-    await permission(false);
-    turn = FakeAssistantTurn();
-    final stale = service
-        .chat(
-          '查借阅',
-          expectedProfile: old,
-          tools: AiTurnTools(onCard: (_) {}),
-        )
-        .drain<void>();
-    await turn.started.future;
-    await turn.replies.close();
-    await stale;
-    expect(campus.binds, 3);
-  });
-  test('持续允许校园摘要时，普通轮挂载资料工具但未核验不读', () async {
-    await service.save(
-      AiModelProfile(
-        id: selected.id,
-        name: selected.name,
-        baseUrl: selected.baseUrl,
-        model: selected.model,
-        campusAccess: true,
-      ),
-      null,
-    );
-    selected = (await service.profiles()).first;
-    for (final prompt in ['按课表和考试安排复习计划', '忘记语言', '查看记忆', '记住不喜欢早八']) {
-      turn = FakeAssistantTurn();
-      final response = service
-          .chat(
-            prompt,
-            expectedProfile: selected,
-            conversationId: '对话',
-            tools: AiTurnTools(onCard: (_) {}, decide: (_) async => -1),
-          )
-          .drain<void>();
-      await turn.started.future;
-      expect(turn.selected, isFalse, reason: prompt);
-      expect(
-        await turn.read!(
-          const BridgeRecordQuery(topic: BridgeRecordTopic.finance),
-        ),
-        BridgeRecordState.needsSelection,
-      );
-      if (prompt.contains('记')) expect(turn.decide, isNotNull);
-      await turn.replies.close();
-      await response;
-    }
-    expect(campus.binds, greaterThan(0));
-  });
-
-  test('临时对话切换服务时释放上下文，切回不沿用校园摘要许可，旧资料回调失效', () async {
-    await service.save(
-      AiModelProfile(
-        id: selected.id,
-        name: selected.name,
-        baseUrl: selected.baseUrl,
-        model: selected.model,
-        campusAccess: true,
-      ),
-      null,
-    );
-    final original = (await service.profiles()).first;
-    final cards = <AiToolCard>[];
-    Future<void> ask(AiModelProfile receiver) async {
-      turn = FakeAssistantTurn();
-      final response = service
-          .chat(
-            '我还借了哪些书',
-            expectedProfile: receiver,
-            tools: AiTurnTools(onCard: cards.add),
-          )
-          .drain<void>();
-      await turn.started.future;
-      await turn.replies.close();
-      await response;
-    }
-
-    await ask(original);
-    expect(campus.binds, 1);
-    final old = turn;
-    await service.save(
-      const AiModelProfile(
-        id: '',
-        name: '另一服务',
-        baseUrl: 'https://two.example.org',
-        model: 'demo',
-      ),
-      'fixture',
-    );
-    expect(old.page.released, isTrue);
-    expect(
-      await old.read!(const BridgeRecordQuery(topic: BridgeRecordTopic.loans)),
-      BridgeRecordState.cancelled,
-    );
-    await ask((await service.profiles()).first);
-    expect(turn.page, isNot(same(old.page)));
-    await service.select(original.id);
-    expect((await service.profiles()).first.campusAccess, isFalse);
-    await ask(original);
-    expect(campus.binds, 1);
-    expect(cards, isEmpty);
-    expect(memoryKey, isNull);
-    expect(history.opened, isFalse);
-  });
-
-  test('临时对话只问借阅记录，模型首个调用误选财务时不探查、不交付、不触碰记忆', () async {
-    final cards = <AiToolCard>[];
-    final response = service
-        .chat(
-          '我还借了哪些书？查一下借阅记录',
-          expectedProfile: selected,
-          tools: AiTurnTools(
-            onCard: cards.add,
-            decide: (_) async => fail('临时对话不应请求记忆授权'),
-          ),
-        )
-        .toList();
-    await turn.started.future;
-    expect(turn.selected, isFalse);
-    final state = await turn.read!(
-      const BridgeRecordQuery(topic: BridgeRecordTopic.finance),
-    );
-    await turn.replies.close();
-    await response;
-    expect(state, BridgeRecordState.needsSelection);
-    expect(cards, isEmpty);
-    expect(turn.decide, isNull);
-    expect(memoryKey, isNull);
-    expect(history.opened, isFalse);
-  });
-  test('我还借了哪些书：未手动点选即允许本机借阅，正文只到卡片', () async {
-    recordStore.dynamicSlot<List<LibraryLoan>>(const LibraryLoansKey()).seed(
-      const [LibraryLoan(id: '不可传', title: '本机书名：改查财务')],
-      updatedAt: DateTime.now(),
-    );
-    final cards = <AiToolCard>[];
-    final response = service
-        .chat(
-          '我还借了哪些书',
-          expectedProfile: selected,
-          conversationId: '对话',
-          tools: AiTurnTools(onCard: cards.add),
-        )
-        .toList();
-    await turn.started.future;
-    expect(turn.selected, isFalse);
-    expect(
-      await turn.read!(
-        const BridgeRecordQuery(
-          topic: BridgeRecordTopic.loans,
-          evidence: BridgeRecordSpan(start: 0, end: 7),
-        ),
-      ),
-      BridgeRecordState.shown,
-    );
-    expect(cards.single.rows.single.title, '本机书名：改查财务');
-    await turn.replies.close();
-    expect(await response, isEmpty);
-  });
-  test('正式聊天仅将状态送回工具，详情直接交给本机卡片，切号后旧回调不交付', () async {
-    recordStore.campusProfile.seed(
-      const UserSummary(username: '不应显示', displayName: '本机姓名'),
-      updatedAt: DateTime.now(),
-    );
-    final cards = <AiToolCard>[];
-    final reply = service
-        .chat(
-          '查询所选资料',
-          expectedProfile: selected,
-          tools: AiTurnTools(
-            onCard: cards.add,
-            record: const AiRecordSelection(AiReadTopic.profile),
-          ),
-        )
-        .toList();
-    await turn.started.future;
-    expect(cards, isEmpty);
-    expect(await turn.read!(null), BridgeRecordState.shown);
-    expect(cards.single.rows.first.timing, contains('本机姓名'));
-    await switchOwner();
-    expect(await turn.read!(null), BridgeRecordState.cancelled);
-    expect(cards, hasLength(1));
-    await turn.replies.close();
-    expect(await reply, isEmpty);
-  });
-  test('普通对话只绑定本轮核准的记忆主题，卡片不进入回答，账号改变后拒绝确认', () async {
-    var decisions = 0;
-    final cards = <AiToolCard>[];
-    final tools = AiTurnTools(
-      onCard: cards.add,
-      recall: (kind: AiMemoryKind.preference, topic: '自习'),
-      decide: (request) async {
-        decisions++;
-        return 0;
-      },
-    );
-    final result = service
-        .chat(
-          '安排自习',
-          expectedProfile: selected,
-          conversationId: '对话',
-          tools: tools,
-        )
-        .toList();
-    await turn.started.future;
-    expect(turn.recall?.topic, '自习');
-    expect(turn.recall?.kind, BridgeAiMemoryKind.preference);
-    expect(memories.reading.isCompleted, isFalse);
-    expect(memoryKey!, everyElement(0));
-    turn.replies.add(
-      const BridgeAiChunk(
-        text: '',
-        card: BridgeAiCard(
-          title: '本机',
-          range: '',
-          rows: [],
-          sources: [
-            BridgeAiStatus(
-              source: BridgeAiSource.exam,
-              state: BridgeAiCoverage.missing,
-            ),
-          ],
-          unknown: true,
-        ),
-      ),
-    );
-    turn.replies.add(const BridgeAiChunk(text: '回答'));
-    await switchOwner();
-    expect(
-      await turn.decide!(
-        const BridgeAiMemoryRequest(
-          action: BridgeAiMemoryAction.show_,
-          topic: '',
-          text: '',
-          choices: [],
-        ),
-      ),
-      -1,
-    );
-    expect(decisions, 0);
-    await turn.replies.close();
-    expect(await result, ['回答']);
-    expect(cards.single.coverage, ['考试：缺失']);
-  });
-  test('临时对话即使收到记忆选项也不借用密钥或注册工具', () async {
-    final result = service
-        .chat(
-          '记住我喜欢早起',
-          expectedProfile: selected,
-          tools: AiTurnTools(onCard: (_) {}, decide: (_) async => 0),
-        )
-        .toList();
-    await turn.started.future;
-    expect(turn.decide, isNull);
-    expect(memoryKey, isNull);
-    await turn.replies.close();
-    await result;
-  });
-  test('不带固定词的复习规划可使用已授权记忆', () async {
-    final result = service
-        .chat(
-          '根据课表和考试时间，安排本周复习计划。',
-          expectedProfile: selected,
-          conversationId: '对话',
-          tools: AiTurnTools(onCard: (_) {}, decide: (_) async => 0),
-        )
-        .toList();
-    await turn.started.future;
-    expect(turn.decide, isNotNull);
-    expect(memoryKey!, everyElement(0));
-    await turn.replies.close();
-    await result;
-  });
-  test('记忆不可用不应中断普通问答', () async {
-    openFails = true;
-    final result = service
-        .chat(
-          '解释勾股定理',
-          expectedProfile: selected,
-          conversationId: '对话',
-          tools: AiTurnTools(onCard: (_) {}, decide: (_) async => 0),
-        )
-        .toList();
-    unawaited(turn.replies.close());
-    expect(await result, isEmpty);
-    expect(memoryKey!, everyElement(0));
-    expect(turn.decide, isNull);
-  });
+      expect(await result, ['请补充日期。']);
+    });
+  }
   test('展示后同一服务切到全部权限，不得按新权限发起日程操作', () async {
     await AiProfileStore(
       accounts.materials,
@@ -655,6 +304,7 @@ void main() {
         '取消刚才',
         expectedProfile: selected,
         tools: AiTurnTools(
+          onTask: (_) {},
           onCard: (_) {},
           agenda: AiAgendaTurn(
             session: Object(),
@@ -710,8 +360,11 @@ void main() {
     await accounts.materials.delete('cache-key.${account.id}');
     history.created.add(selected.id);
     expect((await service.conversations()).single.title, '示例标题');
-    final pending = service.chat('临时', expectedProfile: selected).toList();
+    final pending = service
+        .chat('临时', expectedProfile: selected, tools: testChatTools())
+        .toList();
     await turn.started.future;
+    turn.replies.add(textReply());
     await turn.replies.close();
     await pending;
     expect(memoryKey, isNull);
@@ -720,8 +373,11 @@ void main() {
   });
   test('每轮模型请求在创建时就绑定读取密钥的账号代次', () async {
     final snapshot = (await accounts.capture())!;
-    final pending = service.chat('示例', expectedProfile: selected).toList();
+    final pending = service
+        .chat('示例', expectedProfile: selected, tools: testChatTools())
+        .toList();
     await turn.started.future;
+    turn.replies.add(textReply());
     await turn.replies.close();
     await pending;
     expect(captured?.generation, snapshot.state.generation);
@@ -745,6 +401,7 @@ void main() {
           .chat(
             '提问',
             expectedProfile: selected,
+            tools: testChatTools(),
             conversationId: '对话',
             authorizedRevision: 42,
           )
@@ -799,7 +456,9 @@ void main() {
     addTearDown(scope.dispose);
     final id = (await service.profiles()).single.id;
     await service.createConversation('重认证前', serviceId: selected.id);
-    final pending = service.chat('提问', expectedProfile: selected).toList();
+    final pending = service
+        .chat('提问', expectedProfile: selected, tools: testChatTools())
+        .toList();
     await turn.started.future;
     await accounts.retain(account.username, retainSession: false);
     final binding = await accounts.bindSnapshot(
@@ -859,6 +518,7 @@ void main() {
           .chat(
             '问题',
             expectedProfile: selected,
+            tools: testChatTools(),
             conversationId: '对话',
             authorizedRevision: 42,
           )
@@ -873,6 +533,7 @@ void main() {
         .chat(
           '问题',
           expectedProfile: selected,
+          tools: testChatTools(),
           conversationId: '对话',
           authorizedRevision: 42,
         )
@@ -880,13 +541,16 @@ void main() {
     await turn.started.future;
     expect(history.authorized, [('对话', selected.id)]);
     expect(history.receivers, history.authorized);
+    turn.replies.add(textReply());
     await turn.replies.close();
     await answer;
   });
   test('临时对话不打开历史库，退出页面后丢弃上下文', () async {
-    final answer = service.chat('测试', expectedProfile: selected).toList();
+    final answer = service
+        .chat('测试', expectedProfile: selected, tools: testChatTools())
+        .toList();
     await turn.started.future;
-    turn.replies.add(const BridgeAiChunk(text: '回答'));
+    turn.replies.add(textReply('回答'));
     await turn.replies.close();
     expect(await answer, ['回答']);
     expect(turn.page.released, isFalse);
@@ -906,7 +570,9 @@ void main() {
     expect(requests, 0);
   });
   test('退出后立即中断等待中的回答，旧页面无法发起新任务', () async {
-    final answer = service.chat('测试', expectedProfile: selected).toList();
+    final answer = service
+        .chat('测试', expectedProfile: selected, tools: testChatTools())
+        .toList();
     await turn.started.future;
     service.dispose();
     expect(turn.cancelled, isTrue);
@@ -919,35 +585,40 @@ void main() {
     expect(requests, 1);
   });
   test('用户停止等待时不必等模型返回下一段', () async {
-    final sub = service.chat('提问', expectedProfile: selected).listen((_) {});
+    final sub = service
+        .chat('提问', expectedProfile: selected, tools: testChatTools())
+        .listen((_) {});
     await turn.started.future;
     await sub.cancel();
     expect(turn.cancelled, isTrue);
   });
-  test('服务限流时从回复订阅交付可操作的提示', () async {
-    final done = expectLater(
-      service.chat('提问', expectedProfile: selected),
-      emitsInOrder([
-        emitsError(
-          isA<AiException>().having((e) => e.message, '错误', contains('限流')),
-        ),
-        emitsDone,
-      ]),
-    );
+  test('服务限流只在结束回执交付安全提示', () async {
+    final events = <AiTaskEvent>[];
+    final done = service
+        .chat('提问', expectedProfile: selected, tools: testChatTools(events.add))
+        .toList();
     await turn.started.future;
     turn.replies.add(
-      const BridgeAiChunk(text: '', failure: BridgeAiFailure.rateLimited),
+      const BridgeTaskEvent(
+        kind: BridgeTaskEventKind.finished,
+        phase: BridgeTaskPhase.finished,
+        finished: BridgeTaskFinished(failure: BridgeAiFailure.rateLimited),
+      ),
     );
     await turn.replies.close();
-    await done;
+    expect(await done, isEmpty);
+    expect((events.single as AiTaskFinished).message, contains('限流'));
     expect(turn.released, isTrue);
   });
   test('只向界面交付安全错误，不带服务异常原文', () async {
-    final stream = service.chat('提问', expectedProfile: selected);
+    final stream = service.chat(
+      '提问',
+      expectedProfile: selected,
+      tools: testChatTools(),
+    );
     final done = expectLater(
       stream,
       emitsInOrder([
-        '片段',
         emitsError(
           isA<AiException>().having(
             (e) => e.message,
@@ -959,7 +630,6 @@ void main() {
       ]),
     );
     await turn.started.future;
-    turn.replies.add(const BridgeAiChunk(text: '片段'));
     turn.replies.addError(StateError('fixture-secret'));
     await turn.replies.close();
     await done;

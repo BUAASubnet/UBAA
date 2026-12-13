@@ -29,14 +29,8 @@ use ubaa_ai::{
     },
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Owner {
-    Chat,
-    Dedicated,
-}
-
 pub(super) struct Slot {
-    route: Option<Owner>,
+    started: bool,
     calendar: Option<Calendar>,
     waiting: Option<Waiting>,
 }
@@ -63,14 +57,10 @@ struct Run {
 impl Slot {
     pub(super) fn empty() -> Self {
         Self {
-            route: None,
+            started: false,
             calendar: None,
             waiting: None,
         }
-    }
-
-    fn started(&self) -> bool {
-        self.route.is_some()
     }
 
     pub(super) fn cancel(&mut self) {
@@ -100,15 +90,6 @@ impl BridgeAiTurn {
         self.task.lock().map_err(|_| AiError::Cancelled)
     }
 
-    /// 旧入口可直接使用原句柄；进入任务后不允许回到旧工具或业务执行器。
-    pub(super) fn legacy(&self) -> Result<(), BridgeAiError> {
-        let mut slot = self.task_slot()?;
-        if *slot.route.get_or_insert(Owner::Dedicated) != Owner::Dedicated {
-            return Err(AiError::Cancelled.into());
-        }
-        Ok(())
-    }
-
     /// 宿主的候选选择和表单可以跨越多次界面交互，每次交付前都要核对当前票与历史修订。
     pub fn task_current(&self, ticket: BridgeTaskTicket, access: BridgeTaskAccess) -> bool {
         self.active_task().is_ok()
@@ -131,10 +112,10 @@ impl BridgeAiTurn {
         self.active_task()?;
         let calendar = {
             let mut slot = self.task_slot()?;
-            if slot.route.is_some() {
+            if slot.started {
                 return Err(TaskError::InvalidCall);
             }
-            slot.route = Some(Owner::Chat);
+            slot.started = true;
             slot.calendar.take()
         };
         let current = access.current(read_only);
@@ -339,10 +320,10 @@ impl BridgeAiTurn {
             let mut wait = old.take(ticket.into()).ok_or(AiError::Cancelled)?;
             drop(old);
             let mut slot = self.task_slot()?;
-            if slot.route.is_some() {
+            if slot.started {
                 return Err(AiError::Cancelled);
             }
-            slot.route = Some(Owner::Chat);
+            slot.started = true;
             wait.run.calendar = slot.calendar.take();
             Ok(wait)
         };

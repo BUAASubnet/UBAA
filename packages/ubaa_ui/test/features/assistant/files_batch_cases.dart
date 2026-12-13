@@ -88,7 +88,7 @@ void _batchTests() {
       ..criteria = const AiBusinessCriteria(
         folder: '根目录',
         fields: [AiBusinessField.batchAll],
-        terms: ['全部文件'],
+        terms: ['*'],
         exclude: ['备份'],
       );
     await _propose(
@@ -203,7 +203,7 @@ void _batchTests() {
               )
             : AiBusinessCriteria(
                 fields: const [AiBusinessField.batchAll],
-                terms: const ['全部'],
+                terms: const ['*'],
                 exclude: reason == '排除作业' ? ['实验甲'] : [],
               );
       final seen = <String>[];

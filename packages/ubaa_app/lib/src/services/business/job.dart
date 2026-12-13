@@ -1,6 +1,5 @@
 import 'package:clock/clock.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show BridgeAiBusiness, BridgeAiBusinessDecision;
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeAiBusiness;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../bridge/bridge_adapter.dart';
 import '../../controller/error_mapper.dart';
@@ -16,7 +15,6 @@ export 'period.dart';
 part 'selection.dart';
 part 'conflicts.dart';
 part 'orders.dart';
-part 'plan.dart';
 
 const businessChanged = '可办理的目标或资格已变化，未提交。请重新选择。';
 const businessCancelled = '已取消，未提交。';
@@ -52,8 +50,7 @@ final class BusinessJob {
     this.ihome,
     this.report,
     this.ui,
-    this.current,
-    this.fullAccess, {
+    this.current, {
     required this.criteria,
     this.onPhase,
     this.allowChoice = false,
@@ -97,7 +94,6 @@ final class BusinessJob {
   final void Function(UiError) report;
   final AiBusinessInteraction ui;
   final BusinessCurrent current;
-  final bool fullAccess;
   final Future<AiSeatPreference?> Function()? seatPreference;
   AiBusinessFacts seatHints = const {};
   int page = 1;
@@ -151,16 +147,15 @@ final class BusinessJob {
   Future<T> pick<T>(
     String title,
     List<T> values,
-    String Function(T) label, {
-    bool submit = false,
-  }) async {
+    String Function(T) label,
+  ) async {
     if (!await current()) throw const AiException(businessCancelled);
     if (values.isEmpty) throw AiException('没有可用的「$title」候选，未提交。');
     if (values.length == 1 || allowChoice) return values.first;
     final labels = values.map(label).toList();
     onPhase?.call(AiPhase.interaction);
     final index = await ui.choose(
-      AiBusinessSelection(title, labels, submit: submit),
+      AiBusinessSelection(title, labels, submit: false),
     );
     if (index == null) outcome = AiPhase.declined;
     if (index == null ||
@@ -272,5 +267,21 @@ final class BusinessJob {
       // 核对失败不覆盖原有的未知结果。
     }
     return businessUnknown;
+  }
+}
+
+extension BusinessTime on BusinessJob {
+  bool inTime({String? day, String? start, String? end}) {
+    final date = criteria.day;
+    final period = criteria.period;
+    if (date != null && businessDate(day ?? start) != date) return false;
+    if (period == null) return true;
+    final time = businessMinute(start);
+    final range = businessWindow(period);
+    return range != null &&
+        time != null &&
+        time >= range.from &&
+        time < range.to &&
+        (range.end == null || businessMinute(end) == range.end);
   }
 }

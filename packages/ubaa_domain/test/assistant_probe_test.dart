@@ -18,8 +18,23 @@ void main() {
       structuredOutput: true,
     ));
   });
-  test('配置页只显示当前任务可用的类别，不包含其余日常信息', () {
-    expect(aiTaskCategories, {
+  test('仅四类读取可授权摘要，敏感资料限本机展示且不开放邮件正文和消费明细', () {
+    expect(
+      aiTaskCategories,
+      containsAll([
+        AiDataCategory.files,
+        AiDataCategory.finance,
+        AiDataCategory.health,
+      ]),
+    );
+    expect(
+      aiTaskCategories.intersection({
+        AiDataCategory.mailBody,
+        AiDataCategory.cardTransactions,
+      }),
+      isEmpty,
+    );
+    expect(aiTaskSummaries, {
       AiDataCategory.calendar,
       AiDataCategory.loans,
       AiDataCategory.venues,

@@ -5,7 +5,7 @@ import '../assistant_agenda_host.dart';
 import '../assistant_campus.dart';
 import '../assistant_memories.dart';
 import '../../store/resource_store.dart';
-import '../assistant_turn_tools.dart';
+import '../assistant_probe.dart';
 
 /// 只借用当前暂停步骤的账号和日程服务，不从模型参数重建排期。
 final class TaskPlanning {

@@ -144,7 +144,7 @@ extension on TaskBusiness {
   }
 
   Future<CgyySubmitInput?> _form(_Venue venue, BusinessCurrent current) async {
-    final dialog = tools?.business ?? tools?.onBusiness?.call();
+    final dialog = tools?.onBusiness?.call();
     final form = dialog?.venue;
     if (form == null) throw const AiException('当前设备无法填写预约表');
     _dialog = dialog;

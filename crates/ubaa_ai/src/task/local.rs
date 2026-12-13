@@ -76,6 +76,7 @@ pub struct Record {
     pub topic: RecordTopic,
     pub page: Option<u16>,
     pub filter: Option<String>,
+    pub extra: Option<String>,
     pub term: Option<String>,
     #[serde(default)]
     pub all_terms: bool,
@@ -289,10 +290,10 @@ impl Catalog {
             if let Some(values) = topic["enum"].as_array_mut() {
                 values.retain(|value| value != "previous_detail");
             }
-            tools.push(ToolDefinition::new("query_records".try_into().map_err(|_|AiError::Configuration)?,"按主题在本机展示资料，可并列多个查询。boya_fit 对照空闲推荐博雅，rooms 是北京已有预约，hangzhou 是杭州已有预约。previous 重看上一轮的卡和行；查详情用实际主题加 row，可带 card，从 1 开始。",json!({"type":"object","properties":{"topic":topic,"page":index,"filter":text,"term":text,"all_terms":flag,"day":day,"period":text,"card":index,"row":index},"required":["topic"],"additionalProperties":false})));
+            tools.push(ToolDefinition::new("query_records".try_into().map_err(|_|AiError::Configuration)?,"按主题在本机展示资料，可并列多个查询。boya_fit 对照空闲推荐博雅，rooms 是北京已有预约，hangzhou 是杭州已有预约。previous 重看上一轮的卡和行；查详情用实际主题加 row，可带 card，从 1 开始。",json!({"type":"object","properties":{"topic":topic,"page":index,"filter":text,"extra":{"type":"string","description":"在 filter 确定的目录、图书馆、场馆或课程内再按文件、楼层、场地或课节名称筛选"},"term":text,"all_terms":flag,"day":day,"period":text,"card":index,"row":index},"required":["topic"],"additionalProperties":false})));
         }
         for (name, description, ops) in self.groups() {
-            let mut fields = json!({"operation":{"type":"string","enum":ops}, "terms":texts, "fields":{"type":"array","description":"与 terms 逐一对应；多个点名对象用多个 batchName，明确要求全部才用 batchAll，排除项填 exclude。","items":{"type":"string","enum":FIELDS}}, "exclude":texts});
+            let mut fields = json!({"operation":{"type":"string","enum":ops}, "terms":texts, "fields":{"type":"array","description":"与 terms 逐一对应；多个点名对象用多个 batchName，明确要求全部才用 batchAll（对应 terms 固定为 *），排除项填 exclude。","items":{"type":"string","enum":FIELDS}}, "exclude":texts});
             if *name == "propose_drive" {
                 fields["folder"] = text.clone();
                 fields["destination"] = text.clone();
@@ -338,7 +339,9 @@ impl Catalog {
         if !allowed.contains(&cmd.operation)
             || cmd.fields.as_ref().is_some_and(|fields| {
                 fields.len() != cmd.terms.len()
-                    || fields.iter().any(|s| !FIELDS.contains(&s.as_str()))
+                    || fields.iter().zip(&cmd.terms).any(|(field, term)| {
+                        !FIELDS.contains(&field.as_str()) || field == "batchAll" && term != "*"
+                    })
             })
         {
             return Err(TaskError::InvalidCall);

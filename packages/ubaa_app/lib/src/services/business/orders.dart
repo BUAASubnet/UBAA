@@ -190,7 +190,6 @@ extension BusinessOrders on BusinessJob {
       };
       final action = row.action<EvaluationSubmitAction>();
       final presentation = row.presentation;
-      if (!criteria.coversBatchNames(facts)) return [];
       if (presentation is EvaluationCoursePresentation &&
           presentation.isEvaluated)
         continue;

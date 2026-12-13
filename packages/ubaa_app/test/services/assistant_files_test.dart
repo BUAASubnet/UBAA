@@ -37,11 +37,9 @@ void main() {
     for (final kind in AiFileKind.values) {
       final op = BridgeAiBusiness.values.byName(kind.name);
       expect(
-        await business.runVerified(
+        await business.runConfirmed(
           decisionFor(op),
-          prompt: op.name,
           ui,
-          fullAccess: false,
           current: () async => true,
         ),
         '本机回执',
@@ -51,11 +49,9 @@ void main() {
     expect(seen, AiFileKind.values);
     expect(client.fetchedDynamicSlots, isEmpty);
     expect(
-      await business.runVerified(
+      await business.runConfirmed(
         decisionFor(BridgeAiBusiness.scanSave),
-        prompt: '保存扫描件',
         AiBusinessInteraction(choose: ui.choose, confirm: ui.confirm),
-        fullAccess: true,
         current: () async => true,
       ),
       contains('不支持'),
@@ -72,7 +68,7 @@ void main() {
   ]) {
     test('文件历史按结构化回执记录 $outcome，不依赖文案', () async {
       final phases = <AiPhase>[];
-      await business.runVerified(
+      await business.runConfirmed(
         decisionFor(BridgeAiBusiness.scanSave),
         AiBusinessInteraction(
           choose: (_) async => fail('不应选取'),
@@ -80,15 +76,13 @@ void main() {
           files: (_, _, {criteria}) async =>
               (summary: '本机回执', outcome: outcome),
         ),
-        prompt: '保存扫描件',
-        fullAccess: true,
         current: () async => true,
         onPhase: phases.add,
       );
       expect(phases, [AiPhase.interaction, phase]);
     });
   }
-  test('办理消息中的身份信息、文件、链接和提取码在打开模型前拦下', () async {
+  test('凭据、口令和带令牌的链接在打开模型前拦下', () async {
     final accounts = await savedAccounts() as SecureLocalAccountStore;
     final id = (await accounts.read())!.account!.id;
     final store = AiProfileStore(accounts.materials, id);
@@ -126,69 +120,19 @@ void main() {
     );
     addTearDown(service.dispose);
     final selected = (await service.profiles()).single;
-    for (final input in [
-      '上传 /fixture/example.pdf',
-      r'上传 C:\fixture\example',
-      '转存 https://fixture.invalid/share',
-      '转存收到的分享，提取码为 1234',
-      '提交报告.pdf',
-      '帮我签到，学号：12345678',
-      '帮我预约，联系 00000000000',
-      '报名时填写姓名：合成同学',
-      '预约时用邮箱 demo@example.invalid',
-    ]) {
-      await expectLater(
-        service.chat(
-          input,
-          expectedProfile: selected,
-          tools: AiTurnTools(
-            business: AiBusinessInteraction(
-              choose: (_) async => fail('不应选择'),
-              confirm: (_, _) async => fail('不应确认'),
-            ),
-            onCard: (_) => fail('不应产生卡片'),
-          ),
-        ),
-        emitsError(
-          isA<AiException>().having((e) => e.message, '提示', contains('本机')),
-        ),
-      );
-    }
     for (final input in sensitive) {
       await expectLater(
         service.chat(
           input,
           expectedProfile: selected,
           tools: AiTurnTools(
+            onTask: (_) => fail('不应发起任务'),
             onBusiness: () => fail('不应办理'),
             onCard: (_) => fail('不应产生卡片'),
           ),
         ),
         emitsError(
           isA<AiException>().having((e) => e.message, '提示', contains('本机')),
-        ),
-      );
-    }
-    final interaction = AiBusinessInteraction(
-      choose: (_) async => fail('不应选择'),
-      confirm: (_, _) async => fail('不应提交'),
-    );
-    for (final historical in [false, true]) {
-      await expectLater(
-        service.chat(
-          '上传到云盘',
-          expectedProfile: selected,
-          conversationId: historical ? '旧会话' : null,
-          tools: AiTurnTools(
-            business: interaction,
-            onCard: (_) => fail('不应交付'),
-            record: historical
-                ? null
-                : const AiRecordSelection(AiReadTopic.grades),
-          ),
-        ),
-        emitsError(
-          isA<AiException>().having((e) => e.message, '提示', contains('单独')),
         ),
       );
     }

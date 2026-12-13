@@ -85,7 +85,7 @@ void main() {
       device: GuideShell(current: () => true, feature: opened.add),
     );
     await askChat(tester, '预约研讨室');
-    final emit = service.lastTools!.onTask!;
+    final emit = service.lastTools!.onTask;
     emit(
       const AiTaskReceipt(
         index: 0,

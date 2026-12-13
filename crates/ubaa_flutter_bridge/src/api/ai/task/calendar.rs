@@ -63,7 +63,7 @@ impl BridgeAiTurn {
             .check()
             .map_err(|_| AiError::Cancelled)?;
         let mut slot = self.task_slot()?;
-        if slot.calendar.is_some() || slot.started() {
+        if slot.calendar.is_some() || slot.started {
             return Err(AiError::Cancelled.into());
         }
         slot.calendar = Some(Calendar {
@@ -101,11 +101,11 @@ impl BridgeAiTurn {
         }
         let calendar = {
             let mut slot = self.task_slot()?;
-            if slot.route.is_some() {
+            if slot.started {
                 return Err(AiError::Cancelled.into());
             }
             let calendar = slot.calendar.take().ok_or(AiError::Cancelled)?;
-            slot.route = Some(super::Owner::Chat);
+            slot.started = true;
             calendar
         };
         if !calendar

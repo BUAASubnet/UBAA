@@ -49,21 +49,13 @@ void main() {
     expect(media.locationProvider, isNull);
     expect(media.permissionGateway, isNull);
   });
-  for (final fullAccess in [false, true]) {
-    test(
-      '无签到点：${fullAccess ? '全部权限' : '逐条确认'}下不交互、不提交上下课',
-      () => _attendance(withPoints: false, fullAccess: fullAccess),
-    );
-  }
+  test('无签到点时不交互、不提交上下课', () => _attendance(withPoints: false));
   test('有签到点：拒绝、成功和回执丢失均不重放', () => _attendance(withPoints: true));
   test('仅匹配有效签到请求，服务端拒绝重复提交', _strictWrites);
   test('学生间隔离，合成点位不需设备坐标，重启保留，重置清除', _persistence);
 }
 
-Future<void> _attendance({
-  required bool withPoints,
-  bool fullAccess = false,
-}) async {
+Future<void> _attendance({required bool withPoints}) async {
   final stack = await RealStackTestEnv.create();
   addTearDown(stack.dispose);
   final server = stack.server;
@@ -86,13 +78,9 @@ Future<void> _attendance({
   await session.setAssistantEnabled(true);
   final business = (session.assistant! as AccountAssistant).business!;
   // 从正式会话的已核实办理入口开始，替代界面选择，不创建模型或调用定位插件。
-  Future<String> run(
-    BridgeAiBusinessDecision task, {
-    bool confirm = true,
-    bool? autonomous,
-  }) {
+  Future<String> run(BridgeAiBusinessDecision task, {bool confirm = true}) {
     phases.clear();
-    return business.runVerified(
+    return business.runConfirmed(
       task,
       AiBusinessInteraction(
         choose: (_) async {
@@ -104,10 +92,6 @@ Future<void> _attendance({
           return confirm;
         },
       ),
-      prompt: task.plan.operation == BridgeAiBusiness.bykcSignIn
-          ? '请帮我博雅上课'
-          : '请帮我博雅下课',
-      fullAccess: autonomous ?? fullAccess,
       current: () async => session.store.activeBridgeClient == client,
       onPhase: phases.add,
     );
@@ -156,15 +140,15 @@ Future<void> _attendance({
 
   final exit = _decision(BridgeAiBusiness.bykcSignOut);
   server.fault = SimFault.unknown;
-  final receipt = await run(exit, autonomous: true);
-  expect(phases, [AiPhase.submitting, AiPhase.unknown]);
+  final receipt = await run(exit);
+  expect(phases, [AiPhase.confirmation, AiPhase.submitting, AiPhase.unknown]);
   expect(receipt, contains('最新状态'));
   await run(exit);
   expect(phases, [AiPhase.skipped]);
   server.fault = SimFault.none;
   expect(await _checkin(client), 1);
   expect(server.boyaSignAttempts, 2);
-  expect(prompts, 2);
+  expect(prompts, 3);
   expect(server.requests, isEmpty);
 }
 

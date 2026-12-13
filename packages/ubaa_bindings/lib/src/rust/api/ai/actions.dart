@@ -5,14 +5,11 @@
 
 import '../../frb_generated.dart';
 import '../agenda/models.dart';
-import 'business.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `call`, `change`, `command`, `completion`, `delegated_card`, `find`, `local_item`, `matches`, `new`, `not_pending`, `open`, `outcome`, `receiver`, `request`, `start`, `study_question`, `summary`, `tool`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Call`, `Host`, `Pending`, `Session`, `StudyReceiver`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply_overlay`, `apply`, `begin_batch`, `clone`, `confirm`, `course`, `find_assignment`, `find_course_task`, `find_local`, `from`, `get`, `is_current`, `review_conflicts`
-
-enum BridgeAiActionMode { agenda, businessEnabled, readOnly }
+// These functions are ignored because they are not marked as `pub`: `call`, `change`, `completion`, `find`, `local_item`, `new`, `not_pending`, `open`, `outcome`, `request`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Call`, `Host`, `Session`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply_overlay`, `apply`, `begin_batch`, `confirm`, `course`, `find_assignment`, `find_course_task`, `find_local`, `from`, `get`, `is_current`, `review_conflicts`
 
 enum BridgeAiAgendaAction {
   get_,
@@ -42,61 +39,6 @@ class BridgeAiAgendaCourse {
           name == other.name &&
           teacher == other.teacher &&
           code == other.code;
-}
-
-class BridgeAiAgendaInput {
-  final BridgeAiActionMode mode;
-  final String? notice;
-  final String alias;
-  final String service;
-  final BigInt number;
-  final String prompt;
-  final bool fullAccess;
-  final bool requestCampus;
-  final bool chooseCampus;
-  final BridgeAiStudySelection? selection;
-
-  const BridgeAiAgendaInput({
-    required this.mode,
-    this.notice,
-    required this.alias,
-    required this.service,
-    required this.number,
-    required this.prompt,
-    required this.fullAccess,
-    required this.requestCampus,
-    required this.chooseCampus,
-    this.selection,
-  });
-
-  @override
-  int get hashCode =>
-      mode.hashCode ^
-      notice.hashCode ^
-      alias.hashCode ^
-      service.hashCode ^
-      number.hashCode ^
-      prompt.hashCode ^
-      fullAccess.hashCode ^
-      requestCampus.hashCode ^
-      chooseCampus.hashCode ^
-      selection.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiAgendaInput &&
-          runtimeType == other.runtimeType &&
-          mode == other.mode &&
-          notice == other.notice &&
-          alias == other.alias &&
-          service == other.service &&
-          number == other.number &&
-          prompt == other.prompt &&
-          fullAccess == other.fullAccess &&
-          requestCampus == other.requestCampus &&
-          chooseCampus == other.chooseCampus &&
-          selection == other.selection;
 }
 
 class BridgeAiAgendaReceipt {
@@ -271,55 +213,6 @@ class BridgeAiAgendaSeries {
 }
 
 enum BridgeAiAgendaStatus { applied, declined, failed, unknown }
-
-/// 只接受宿主从实际办理流程取得的状态，不接收回执正文、目标或表单。
-enum BridgeAiBusinessStatus {
-  applied,
-  declined,
-  failed,
-  unknown,
-  cancelled,
-  skipped,
-  handoff,
-}
-
-class BridgeAiNext {
-  final BridgeAiBusiness? business;
-  final BridgeAiAgendaReceipt? receipt;
-  final String? question;
-  final bool requestCampus;
-  final bool chooseCampus;
-
-  const BridgeAiNext({
-    this.business,
-    this.receipt,
-    this.question,
-    required this.requestCampus,
-    required this.chooseCampus,
-  });
-
-  static Future<BridgeAiNext> default_() =>
-      RustLib.instance.api.crateApiAiActionsBridgeAiNextDefault();
-
-  @override
-  int get hashCode =>
-      business.hashCode ^
-      receipt.hashCode ^
-      question.hashCode ^
-      requestCampus.hashCode ^
-      chooseCampus.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiNext &&
-          runtimeType == other.runtimeType &&
-          business == other.business &&
-          receipt == other.receipt &&
-          question == other.question &&
-          requestCampus == other.requestCampus &&
-          chooseCampus == other.chooseCampus;
-}
 
 class BridgeAiStudySelection {
   final String cardId;

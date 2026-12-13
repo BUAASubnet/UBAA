@@ -21,11 +21,9 @@ void handoffTests() {
   Future<int?> first(AiBusinessSelection options) async => 0;
   Future<bool> confirm(String operation, String label) async => true;
   Future<String> run(BridgeAiBusiness task, AiBusinessInteraction ui) =>
-      business.runVerified(
+      business.runConfirmed(
         decisionFor(task),
         ui,
-        prompt: task.name,
-        fullAccess: false,
         current: () async => active,
         onPhase: phases.add,
       );
@@ -224,7 +222,7 @@ void handoffTests() {
       ...original.details,
     ]);
     values[LibbookAreasKey(premisesId: 'X', day: today)] = businessPage([]);
-    await business.runVerified(
+    await business.runConfirmed(
       BridgeAiBusinessDecision(
         allowChoice: true,
         fields: const ['library'],
@@ -239,10 +237,8 @@ void handoffTests() {
       ),
       AiBusinessInteraction(
         choose: (_) async => fail('明确的时段和座位无需逐级选择'),
-        confirm: (_, _) async => fail('全权不重复确认'),
+        confirm: (_, _) async => true,
       ),
-      prompt: '馆 $today 13:00-15:00 约个座位',
-      fullAccess: true,
       current: () async => active,
     );
     expect(writes.sent, [action]);
@@ -401,14 +397,14 @@ void handoffTests() {
           ),
         ),
       ]);
-      final res = await business.runVerified(
+      final res = await business.runConfirmed(
         BridgeAiBusinessDecision(
           allowChoice: true,
           preferred: const [],
           plan: BridgeAiBusinessPlan(
             operation: op,
             day: '2026-12-13',
-            period: '下午',
+            period: '12:00..18:00',
             terms: const [],
             exclude: const [],
           ),
@@ -419,8 +415,6 @@ void handoffTests() {
           venue: ui.venue,
           hangzhou: ui.hangzhou,
         ),
-        prompt: '2026-12-13 下午约一个场馆',
-        fullAccess: false,
         current: () async => true,
       );
       expect(res, contains('合成回执'));
@@ -528,44 +522,38 @@ void handoffTests() {
         ),
       ]);
     });
-    for (final full in [false, true]) {
-      for (final (op, warning, expected) in [
-        (
-          BridgeAiBusiness.loanRenew,
-          '续借会更新应还日期，并消耗一次续借机会。',
-          isA<LibraryLoanRenewRequest>(),
-        ),
-        (BridgeAiBusiness.seatCancel, '取消后座位可能被他人预约，无法恢复。', equals('b')),
-        (BridgeAiBusiness.venueCancel, '取消后时段可能被他人预约，无法恢复。', equals(4)),
-      ]) {
-        test('${full ? '全权唯一目标' : '逐笔确认'} ${op.name} 只提交一次', () async {
-          final picks = <String>[];
-          final confirmations = <String>[];
-          final ui = AiBusinessInteraction(
-            choose: (request) async {
-              picks.add(request.choices.single);
-              return 0;
-            },
-            confirm: (_, title) async {
-              confirmations.add(title);
-              return true;
-            },
-          );
-          await business.runVerified(
-            decisionFor(op),
-            prompt: op.name,
-            ui,
-            fullAccess: full,
-            current: () async => active,
-          );
-          expect(picks, isEmpty);
-          final automatic = full && op == BridgeAiBusiness.loanRenew;
-          expect(confirmations, hasLength(automatic ? 0 : 1));
-          if (!automatic)
-            expect(confirmations.single, endsWith(warning), reason: op.name);
-          expect(writes.sent.single, expected);
-        });
-      }
+    for (final (op, warning, expected) in [
+      (
+        BridgeAiBusiness.loanRenew,
+        '续借会更新应还日期，并消耗一次续借机会。',
+        isA<LibraryLoanRenewRequest>(),
+      ),
+      (BridgeAiBusiness.seatCancel, '取消后座位可能被他人预约，无法恢复。', equals('b')),
+      (BridgeAiBusiness.venueCancel, '取消后时段可能被他人预约，无法恢复。', equals(4)),
+    ]) {
+      test('逐笔确认 ${op.name} 只提交一次', () async {
+        final picks = <String>[];
+        final confirmations = <String>[];
+        final ui = AiBusinessInteraction(
+          choose: (request) async {
+            picks.add(request.choices.single);
+            return 0;
+          },
+          confirm: (_, title) async {
+            confirmations.add(title);
+            return true;
+          },
+        );
+        await business.runConfirmed(
+          decisionFor(op),
+          ui,
+          current: () async => active,
+        );
+        expect(picks, isEmpty);
+        expect(confirmations, hasLength(1));
+        expect(confirmations.single, endsWith(warning), reason: op.name);
+        expect(writes.sent.single, expected);
+      });
     }
   });
   test('取消杭州订单的原因只来自本机用户', () async {

@@ -109,7 +109,7 @@ typedef AiSeatPreference = ({
   String? seat,
 });
 
-/// 仅包含经过本轮原话核验的限制。文件句柄和实际写入对象由在线业务列表提供。
+/// 模型提供条件，本机展示实际匹配的清单。文件句柄和实际写入对象由在线业务列表提供。
 final class AiBusinessCriteria {
   const AiBusinessCriteria({
     this.terms = const [],
@@ -121,15 +121,12 @@ final class AiBusinessCriteria {
     this.destination,
     this.newName,
     this.reference,
-    this.batchRequest,
   });
   final AiFileReference? reference;
 
-  /// 仅本机比对全体委托中被遗漏的真实名称，不写入历史或回传工具。
-  final String? batchRequest;
   final List<String> terms;
 
-  /// 仅含经过原文核验的目标值，如“高数”，不含“除了”等限定词。
+  /// 仅含要排除的目标值，如“高数”，不含“除了”等限定词。
   final List<String> exclude;
   final List<AiBusinessField> fields;
   final String? day, period, folder, destination, newName;
@@ -154,9 +151,9 @@ final class AiBusinessCriteria {
     final names = batchNames;
     if (batchAll) {
       final i = fields.indexOf(AiBusinessField.batchAll);
-      if (names.isNotEmpty ||
-          fields.lastIndexOf(AiBusinessField.batchAll) != i ||
-          RegExp('[0-9零〇一二两三四五六七八九十百]').hasMatch(terms[i]))
+      if (terms[i] != '*' ||
+          names.isNotEmpty ||
+          fields.lastIndexOf(AiBusinessField.batchAll) != i)
         return [];
     } else if (names.length < 2 || names.toSet().length != names.length) {
       return [];
@@ -167,7 +164,6 @@ final class AiBusinessCriteria {
     final assignments = <String>{};
     for (final item in candidates) {
       final values = facts(item);
-      if (!coversBatchNames(values)) return [];
       if (batchAll) {
         for (final text in values.values.whereType<String>()) {
           missing.removeWhere(text.contains);
@@ -203,25 +199,6 @@ final class AiBusinessCriteria {
   }
 
   bool _excluded(String text) => exclude.any(text.contains);
-
-  /// 名称即使因已办或不具备资格被筛掉，也不能改为办理其他目标。
-  bool coversBatchNames(AiBusinessFacts facts) {
-    final index = fields.indexOf(AiBusinessField.batchAll);
-    if (index < 0) return true;
-    if (index >= terms.length) return false;
-    final quantifier = terms[index];
-    for (final value in facts.values.whereType<String>()) {
-      if (value.isEmpty) continue;
-      if (quantifier.contains(value)) return false;
-      if (batchRequest?.contains(value) == true &&
-          !terms.contains(value) &&
-          !_excluded(value) &&
-          value != folder &&
-          value != destination)
-        return false;
-    }
-    return true;
-  }
 
   bool matches(
     AiBusinessFacts facts, {

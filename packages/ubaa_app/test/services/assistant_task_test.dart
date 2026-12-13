@@ -102,12 +102,10 @@ void main() {
       onCard: (_) => fail('不应进入旧路径'),
       readOnly: readOnly,
       onBusiness: () => fail('无需打开表单'),
-      feedback: AiTurnFeedback(
-        onTask: (event) {
-          events.add(event);
-          respond?.call(event);
-        },
-      ),
+      onTask: (event) {
+        events.add(event);
+        respond?.call(event);
+      },
     ),
   );
 

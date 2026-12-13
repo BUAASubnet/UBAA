@@ -101,8 +101,11 @@ impl ModelTask {
         assistant.check_account()?;
         privacy::check(question)?;
         let mut preamble = tools::preamble(now, automatic);
+        if catalog.records || catalog.business || catalog.files {
+            preamble.push_str("日期按北京时间换算。period 具体时刻 HH:MM，精确起止 HH:MM-HH:MM，多段用英文逗号隔开；如果是上午、下午等开始时间范围，使用 HH:MM..HH:MM（左闭右开）。");
+        }
         if catalog.business || catalog.files {
-            preamble.push_str("提议其他业务用对应的 propose 工具。terms 为必须同时匹配的条件，fields 是一一对应的字段名；排除项用 exclude。按主题挑选博雅用 topic。代选时才设 suggest=true，仍须本人确认。引用上轮卡片用 previous 或 previousCard、previousRow；只取原文中的指代或序号，不要发送用户身份、密码、表单、文件内容或链接。点名多项逐项用 batchName，明确要求全部时才用 batchAll 和全体量词。无法满足的硬条件先向本人说明。日期按北京时间换算，period 使用 HH:MM 或 HH:MM-HH:MM。");
+            preamble.push_str("提议其他业务用对应的 propose 工具。terms 为必须同时匹配的条件，fields 是一一对应的字段名；排除项用 exclude。按主题挑选博雅用 topic。代选时才设 suggest=true，仍须本人确认。引用上轮单项用 previous，指定卡片和行用 previousCard、previousRow，terms 填从 1 开始的十进制序号字符串，倒数用负数。不要发送用户身份、密码、表单、文件内容或链接。点名多项逐项用 batchName，明确要求全部时才用 batchAll，对应的 term 固定为 *。无法满足的硬条件先向本人说明。");
         }
         let mut run = AgentRun::new(question).max_turns(limits.requests);
         let tainted = if let Some(turn) = &history {

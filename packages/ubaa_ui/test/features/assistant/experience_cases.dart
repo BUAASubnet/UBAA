@@ -114,7 +114,7 @@ void _experienceTests() {
     expect(find.text('本轮校园查询'), findsNothing);
     await tester.enterText(find.byType(TextField), '');
     await _ask(tester, '记住新的要求');
-    expect(service.lastTools!.onTask, isNotNull);
+
     await _reply(tester, service, '回答');
     expect(find.text('合成日程'), findsOneWidget);
   });

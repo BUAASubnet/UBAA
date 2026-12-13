@@ -49,6 +49,7 @@ pub struct BridgeTaskRecord {
     pub topic: super::super::records::BridgeRecordTopic,
     pub page: Option<u16>,
     pub filter: Option<String>,
+    pub extra: Option<String>,
     pub term: Option<String>,
     pub all_terms: bool,
     pub day: Option<String>,

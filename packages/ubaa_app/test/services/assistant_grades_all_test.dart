@@ -72,24 +72,12 @@ void main() {
     cards = [];
   });
 
-  const prompt = '从入学到现在我的绩点如何';
-  const all = BridgeRecordSpan(start: 0, end: 6);
   Future<BridgeRecordState> read({
     BridgeRecordTopic topic = BridgeRecordTopic.grades,
-    BridgeRecordSpan? allTerms = all,
-    BridgeRecordSpan? term,
-    BridgeRecordSpan? filter,
-    String text = prompt,
+    String? term,
+    String? filter,
   }) => AssistantRecords(store, client).request(
-    BridgeRecordQuery(
-      topic: topic,
-      evidence: BridgeRecordSpan(start: 0, end: text.runes.length),
-      allTerms: allTerms,
-      term: term,
-      filter: filter,
-    ),
-    selected: null,
-    prompt: text,
+    BridgeTaskRecord(topic: topic, allTerms: true, term: term, filter: filter),
     owner: 'fixture',
     valid: () async => authorized,
     deliver: cards.add,
@@ -106,13 +94,7 @@ void main() {
     expect(card.rows.skip(1).map((r) => r.source), ['a', 'a', 'b']);
     expect(card.unknown, isFalse);
     cards.clear();
-    expect(
-      await read(
-        text: '从入学到现在代数成绩',
-        filter: const BridgeRecordSpan(start: 6, end: 8),
-      ),
-      BridgeRecordState.shown,
-    );
+    expect(await read(filter: '代数'), BridgeRecordState.shown);
     expect(cards.single.rows.first.timing, contains('GPA 4'));
     expect(cards.single.rows.last.title, '代数');
     expect(client.fetchedDynamicSlots, hasLength(2));
@@ -135,12 +117,8 @@ void main() {
     expect(client.fetchedCoreSlots, [CoreSlotId.scheduleTerms]);
   });
 
-  test('冲突、越界或非成绩范围都不启动查询', () async {
-    expect(await read(term: all), BridgeRecordState.needsSelection);
-    expect(
-      await read(allTerms: const BridgeRecordSpan(start: 0, end: 80)),
-      BridgeRecordState.needsSelection,
-    );
+  test('全学期只用于成绩且不能指定单学期', () async {
+    expect(await read(term: '2026'), BridgeRecordState.needsSelection);
     expect(
       await read(topic: BridgeRecordTopic.health),
       BridgeRecordState.needsSelection,

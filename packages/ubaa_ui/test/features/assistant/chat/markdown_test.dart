@@ -160,7 +160,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
     await tester.pumpAndSettle();
     await askChat(tester, '预约');
-    final emit = service.lastTools!.onTask!;
+    final emit = service.lastTools!.onTask;
     service.output.add('模型说明');
     emit(
       const AiTaskDelivery(
