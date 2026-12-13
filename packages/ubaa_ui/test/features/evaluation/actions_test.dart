@@ -418,6 +418,11 @@ void _registerEvaluationWriteTests() {
 
       expect(submitCalls, 1);
       expect(completedCalls, expectsCompletion ? 1 : 0);
+      if (result?.evaluationResult?.outcomeUnknown == true ||
+          error?.action == UiErrorAction.verify) {
+        expect(find.widgetWithText(FilledButton, '提交评教'), findsNothing);
+        expect(find.textContaining('重试'), findsNothing);
+      }
       if (expectedMessage case final message?) {
         expect(find.text(message), findsOneWidget);
       }
@@ -474,6 +479,32 @@ void _registerEvaluationWriteTests() {
     ),
     expectsCompletion: false,
     expectedMessage: '部分课程未提交',
+  );
+  registerSubmitCase(
+    name: '评教按逐门未知回执提示核对，既不重提也不另行刷新',
+    result: const ActionResult(
+      operation: WriteOperation.evaluationSubmitCourses,
+      success: false,
+      message: '部分或全部评教未提交成功',
+      evaluationResult: EvaluationBatchResult(
+        success: false,
+        outcomeUnknown: true,
+        items: [
+          EvaluationCourseResult(
+            target: EvaluationSubmitTarget(
+              rwid: 'task-readback',
+              wjid: 'questionnaire-readback',
+              kcdm: 'course-readback',
+            ),
+            courseName: '课程',
+            outcome: EvaluationCourseOutcome.outcomeUnknown,
+            message: '评教提交超时，结果未知，请刷新课程后核对，勿重复提交',
+          ),
+        ],
+      ),
+    ),
+    expectsCompletion: false,
+    expectedMessage: '评教提交超时，结果未知，请刷新课程后核对，勿重复提交',
   );
   registerSubmitCase(
     name: '评教抛出 outcomeUnknown 不自动重试且展示核对提示',
@@ -541,7 +572,7 @@ void main() {
               ),
               onBack: () {},
               onRetry: () async {},
-              onSubmit: (_) async {},
+              onSubmit: (_) async => null,
             ),
           ),
         ),
@@ -570,6 +601,7 @@ void main() {
             writesEnabled: true,
             onSubmit: (targets) async {
               submitted.add(targets);
+              return null;
             },
             details: [
               const FeatureDetail(

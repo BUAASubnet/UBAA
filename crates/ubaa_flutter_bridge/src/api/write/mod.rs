@@ -492,18 +492,33 @@ impl BridgeClient {
                 .await
                 .map_err(BridgeError::from_routed)?;
             let route = map_route(res.resolution).resolved_route;
-            let batch = validation::map_evaluation_batch(res.data);
-            let message = if batch.success {
-                "评教提交完成".to_owned()
-            } else {
-                "部分或全部评教未提交成功".to_owned()
-            };
-            let mut action = BridgeActionResult::simple(batch.success, message, route);
-            action.evaluation_result = Some(batch);
-            Ok(action)
+            Ok(evaluation_action(
+                validation::map_evaluation_batch(res.data),
+                route,
+            ))
         })
         .await
     }
+}
+
+fn evaluation_action(
+    batch: BridgeEvaluationBatchResult,
+    route: BridgeConnectionMode,
+) -> BridgeActionResult {
+    let message = if let Some(item) = batch
+        .items
+        .iter()
+        .find(|item| item.outcome == BridgeEvaluationCourseOutcome::OutcomeUnknown)
+    {
+        item.message.clone()
+    } else if batch.success {
+        "评教提交完成".to_owned()
+    } else {
+        "部分或全部评教未提交成功".to_owned()
+    };
+    let mut action = BridgeActionResult::simple(batch.success, message, route);
+    action.evaluation_result = Some(batch);
+    action
 }
 
 #[cfg(test)]

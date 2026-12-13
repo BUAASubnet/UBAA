@@ -434,9 +434,11 @@ fn batch(fixture: BatchFixture, targets: &[EvaluationSubmitTarget]) -> Evaluatio
                 outcome,
                 message: match outcome {
                     EvaluationCourseOutcome::Success => "评教已提交",
-                    EvaluationCourseOutcome::Failure | EvaluationCourseOutcome::OutcomeUnknown => {
+                    EvaluationCourseOutcome::Failure => {
                         "评教未提交，请刷新课程后重试"
                     }
+                    EvaluationCourseOutcome::OutcomeUnknown => "评教提交超时，结果未知，请刷新课程后核对，勿重复提交",
+                    EvaluationCourseOutcome::Unattempted if matches!(fixture, BatchFixture::OutcomeUnknown) => "前序课程结果未知，本课程未尝试",
                     EvaluationCourseOutcome::Unattempted => "请先更新客户端，本课程未尝试",
                 }
                 .into(),
@@ -450,7 +452,8 @@ fn batch(fixture: BatchFixture, targets: &[EvaluationSubmitTarget]) -> Evaluatio
         interruption: match fixture {
             BatchFixture::UpdateRequired => Some(UbaaError::update_required()),
             BatchFixture::Network => Some(UbaaError::new(ErrorCode::NetworkError, ErrorKind::Network, false, "评教请求网络异常")),
-            BatchFixture::Success | BatchFixture::Partial | BatchFixture::OutcomeUnknown => None,
+            BatchFixture::OutcomeUnknown => Some(UbaaError::new(ErrorCode::Timeout, ErrorKind::Network, false, "合成超时")),
+            BatchFixture::Success | BatchFixture::Partial => None,
         },
     }
 }
@@ -534,6 +537,11 @@ async fn 评教结果未知和网络中断保留批次及实际错误码() {
             assert_eq!(value["schemaVersion"], 25);
             assert_eq!(value["error"]["code"], code);
             assert_eq!(value["data"]["items"][0]["outcome"], outcome);
+            if matches!(fixture, BatchFixture::OutcomeUnknown) {
+                assert_eq!(value["error"]["retryable"], false);
+                assert!(value["error"]["message"].as_str().unwrap().contains("超时"));
+                assert!(value["error"]["message"].as_str().unwrap().contains("核对"));
+            }
             if count == 2 {
                 assert_eq!(value["data"]["items"][1]["outcome"], "unattempted");
             }
@@ -561,4 +569,22 @@ async fn 部分待评结果保留成功课程及失败范围_提交仍拒绝() {
     let (exit, _, _) = run_json(submit_pending_cli(), &mut backend).await;
     assert_ne!(exit, 0);
     assert_eq!(backend.submit_calls, 0);
+}
+
+#[tokio::test]
+async fn 评教超时的人类可读摘要提示核对而非确定失败() {
+    let mut backend = EvaluationBackend {
+        courses: vec![pending_course("first", ActionEligibility::Allowed, Some(target("first", None)))],
+        batch: BatchFixture::OutcomeUnknown,
+        ..EvaluationBackend::default()
+    };
+    let cli = Cli::try_parse_from(["ubaa-cli", "evaluation", "submit-pending", "--confirm-write"]).unwrap();
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    assert_eq!(run_command(cli, &mut backend, &mut stdout, &mut stderr).await, 5);
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.lines().next().unwrap().contains("核对"));
+    assert!(text.contains("超时"));
+    assert!(!text.contains("失败"));
+    assert_eq!(backend.submit_calls, 1);
 }

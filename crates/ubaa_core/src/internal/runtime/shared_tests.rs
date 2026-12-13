@@ -352,12 +352,44 @@ async fn 写连接池等待期间账号失效时保持零发送() {
         std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
         release.notify_one();
     };
-    let (result, ()) = tokio::join!(
-        runtime
-            .request_non_idempotent(HttpRequest::post("https://synthetic.invalid/write", vec![])),
+    let ((result, sent), ()) = tokio::join!(
+        runtime.request_non_idempotent_with_send_state(HttpRequest::post(
+            "https://synthetic.invalid/write",
+            vec![]
+        )),
         revoke
     );
     assert!(result.unwrap_err().is_shared_account_conflict());
+    assert!(!sent);
     assert!(!runtime.has_sent_write());
     assert_eq!(requests.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn 同批后续请求取消只影响本次发送状态() {
+    let root = crate::test_tmp::test_temp_dir("write_batch_boundary").unwrap();
+    let requests = Arc::new(AtomicU64::new(0));
+    let mut runtime = ClientRuntime::new(
+        ConnectionMode::Direct,
+        CountingTransport(requests.clone()),
+        FileSessionStore::new(&root).unwrap(),
+    )
+    .unwrap();
+    let request = || HttpRequest::post("https://synthetic.invalid/write", vec![]);
+    runtime.begin_non_idempotent_operation();
+    let (first, sent) = runtime
+        .request_non_idempotent_with_send_state(request())
+        .await;
+    first.unwrap();
+    assert!(sent);
+    runtime.ctx.cancellation.cancel();
+    let (second, sent) = runtime
+        .request_non_idempotent_with_send_state(request())
+        .await;
+    assert!(second.is_err());
+    assert!(!sent);
+    assert!(runtime.has_sent_write());
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+    drop(runtime);
+    std::fs::remove_dir_all(root).unwrap();
 }

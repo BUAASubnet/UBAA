@@ -46,7 +46,7 @@ typedef CgyyCancelExecutor =
 
 /// 教学评教启动回调；不得从展示字段重建任务、问卷、课程或教师代码。
 typedef EvaluationSubmitStarter =
-    Future<void> Function(List<EvaluationSubmitTarget> targets);
+    Future<ActionResult?> Function(List<EvaluationSubmitTarget> targets);
 
 /// 教学评教直接写入回调。
 typedef EvaluationSubmitExecutor =

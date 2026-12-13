@@ -18,6 +18,7 @@ use ubaa_test_support::{ExpectedRequest, MockTransport};
 mod cgyy;
 mod contract;
 mod direct_writes;
+mod evaluation;
 mod panics;
 mod signin;
 mod validation;

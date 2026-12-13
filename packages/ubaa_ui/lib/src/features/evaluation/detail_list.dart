@@ -33,10 +33,29 @@ class EvaluationDetailList extends StatefulWidget {
 class _EvaluationDetailListState extends State<EvaluationDetailList> {
   int _filterGeneration = 0;
   final Set<String> _selected = <String>{};
+  bool _awaitingReadback = false;
+
+  bool get _canSubmit => widget.onSubmit != null && !_awaitingReadback;
+
+  Future<void> _submit(List<EvaluationSubmitTarget> targets) async {
+    final details = widget.details;
+    final result = await widget.onSubmit!(targets);
+    if (!mounted || result?.issue?.action != UiErrorAction.verify) return;
+    // 核对事件可能先于回执到达。只撤下发起本次提交的旧列表。
+    if (identical(widget.details, details)) {
+      setState(() {
+        _selected.clear();
+        _awaitingReadback = true;
+      });
+    }
+  }
 
   @override
   void didUpdateWidget(covariant EvaluationDetailList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.details, oldWidget.details)) {
+      _awaitingReadback = false;
+    }
     if (oldWidget.filter != widget.filter) _filterGeneration++;
     _selected.removeWhere(
       (key) => !widget.details.any(
@@ -90,7 +109,7 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
             ),
           ),
         ),
-        if (targets.isNotEmpty && widget.onSubmit != null)
+        if (targets.isNotEmpty && _canSubmit)
           Material(
             color: Theme.of(context).colorScheme.surfaceContainer,
             child: Padding(
@@ -126,7 +145,7 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
                   FilledButton(
                     onPressed: !widget.writesEnabled || selected.isEmpty
                         ? null
-                        : () => widget.onSubmit!(selected),
+                        : () => _submit(selected),
                     child: Text(
                       selected.length <= 1 ? '提交评教' : '提交 ${selected.length} 门',
                     ),
@@ -239,7 +258,7 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
     );
     return Card(
       color: selected ? theme.colorScheme.primaryContainer : null,
-      child: target != null && widget.onSubmit != null
+      child: target != null && _canSubmit
           ? CheckboxListTile(
               key: ValueKey<String>('evaluation-${target.selectionKey}'),
               value: selected,

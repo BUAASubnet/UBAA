@@ -1,10 +1,11 @@
+use super::evaluation_support::{
+    EvaluationMock, FinalReply, ReviseReply, count_path, runtime, two_course_request, two_courses,
+};
 use super::*;
+use ubaa_core::facade::{CacheKey, CacheLimits, CoreEvent, OfflineCache};
 
 #[test]
 fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
-    use super::evaluation_support::{EvaluationMock, FinalReply, Scenario, course_row, runtime};
-    use ubaa_core::facade::{CacheKey, CacheLimits, CoreEvent, OfflineRepository};
-
     for (label, replies, posts, should_reconcile) in [
         (
             "eval-readback-partial",
@@ -19,6 +20,18 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
             true,
         ),
         (
+            "eval-readback-timeout",
+            vec![FinalReply::TransportFailure],
+            1,
+            true,
+        ),
+        (
+            "eval-readback-network",
+            vec![FinalReply::NetworkFailure],
+            1,
+            true,
+        ),
+        (
             "eval-readback-rejected",
             vec![FinalReply::Failure, FinalReply::Failure],
             2,
@@ -28,12 +41,7 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
         let root = test_root(label);
         let store = FileSessionStore::new(&root).unwrap();
         save_both_routes(&store);
-        let mut scenario = Scenario::one_course();
-        scenario.course_rounds[0].push(course_row(
-            "course-2",
-            Some("teacher-2"),
-            &serde_json::json!(0),
-        ));
+        let mut scenario = two_courses();
         scenario.final_replies = replies;
         let transport = EvaluationMock::new(scenario);
         let client = UbaaClient::with_routing(
@@ -44,51 +52,104 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
             NeverProbe,
         )
         .unwrap();
-        client.bind_sqlite_repository(
-            OfflineRepository::open(
-                &root,
-                "0123456789abcdef0123456789abcdef",
-                CacheKey::new([5; 32]),
-                CacheLimits::default(),
-            )
-            .unwrap(),
+        let cache = OfflineCache::open(
+            &root,
+            "0123456789abcdef0123456789abcdef",
+            "fixture-user",
+            CacheKey::new([5; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        client.bind_offline_cache(&cache).unwrap();
+        client.remember_account_username("TEST-0001");
+        let rt = runtime();
+        rt.block_on(client.scan_evaluation()).unwrap();
+        assert!(
+            cache
+                .read_evaluation(ConnectionMode::Direct)
+                .unwrap()
+                .is_some()
         );
         let mut events = client.subscribe_events();
-        let result = runtime()
-            .block_on(
-                client.evaluation_submit_courses(EvaluationSubmitCoursesRequest {
-                    targets: vec![
-                        evaluation_support::target("course-1", Some("teacher-1")),
-                        evaluation_support::target("course-2", Some("teacher-2")),
-                    ],
-                }),
-            )
+        let result = rt
+            .block_on(client.evaluation_submit_courses(two_course_request()))
             .unwrap();
         assert_eq!(result.data.items.len(), 2);
-        let mut readbacks = 0;
-        while let Some(event) = events.try_recv() {
-            match event {
-                CoreEvent::ResourceNeedsRefresh { resource, .. } => {
-                    assert_eq!(resource, "evaluation");
-                    readbacks += 1;
-                }
-                CoreEvent::ResourceUpdated { resource, .. } => panic!("意外缓存更新：{resource}"),
-                CoreEvent::RequestL0bCredential { .. }
-                | CoreEvent::AuthNeedsInteraction { .. }
-                | CoreEvent::SessionChanged { .. }
-                | CoreEvent::ScheduleImportProgress { .. } => {}
-            }
-        }
-        assert_eq!(readbacks, usize::from(should_reconcile));
+        let readbacks = count_refreshes(&mut events);
+        assert_eq!(readbacks, usize::from(should_reconcile), "{label}");
         assert_eq!(
-            transport
-                .requests()
-                .iter()
-                .filter(|request| request.url.contains("submitSaveEvaluation"))
-                .count(),
-            posts
+            cache
+                .read_evaluation(ConnectionMode::Direct)
+                .unwrap()
+                .is_none(),
+            should_reconcile,
+            "{label}"
         );
+        assert_eq!(count_path(&transport, "submitSaveEvaluation"), posts);
+        drop((client, cache));
+        std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+fn count_refreshes(events: &mut ubaa_core::facade::CoreEventReceiver) -> usize {
+    let mut readbacks = 0;
+    while let Some(event) = events.try_recv() {
+        match event {
+            CoreEvent::ResourceNeedsRefresh {
+                resource,
+                mutation_seq,
+            } => {
+                assert!(mutation_seq.is_some());
+                assert_eq!(resource, "evaluation");
+                readbacks += 1;
+            }
+            CoreEvent::ResourceUpdated { resource, .. } => panic!("意外缓存更新：{resource}"),
+            CoreEvent::RequestL0bCredential { .. }
+            | CoreEvent::AuthNeedsInteraction { .. }
+            | CoreEvent::SessionChanged { .. }
+            | CoreEvent::ScheduleImportProgress { .. } => {}
+        }
+    }
+    readbacks
+}
+
+#[test]
+fn 首门成功后第二门鉴权失败不重放整批并通知核对() {
+    let root = test_root("auth-after-first-final");
+    let store = FileSessionStore::new(&root).unwrap();
+    save_both_routes(&store);
+    let mut scenario = two_courses();
+    scenario.revise_replies = vec![ReviseReply::Success, ReviseReply::AuthenticationFailure];
+    let transport = EvaluationMock::new(scenario);
+    let client = UbaaClient::with_routing(
+        transport.clone(),
+        CountingTransport(Arc::default()),
+        store,
+        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        NeverProbe,
+    )
+    .unwrap();
+    let mut events = client.subscribe_events();
+    let result = runtime().block_on(client.evaluation_submit_courses(two_course_request()));
+    assert_eq!(
+        result.unwrap_err().error.code,
+        ErrorCode::AuthenticationRequired
+    );
+    assert_eq!(
+        count_path(&transport, "listObtainPersonnelEvaluationTasks"),
+        1
+    );
+    assert_eq!(count_path(&transport, "submitSaveEvaluation"), 1);
+    let mut refreshes = 0;
+    while let Some(event) = events.try_recv() {
+        if let CoreEvent::ResourceNeedsRefresh { resource, .. } = event {
+            assert_eq!(resource, "evaluation");
+            refreshes += 1;
+        }
+    }
+    assert_eq!(refreshes, 1);
+    drop(client);
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

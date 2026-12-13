@@ -317,7 +317,15 @@ mixin AppSessionWrites {
       WriteOperation.evaluationSubmitCourses,
       () => client.evaluationSubmitCourses(targets),
     );
-    if (identical(client, writeStore.activeBridgeClient)) {
+    final batch = result.evaluationResult;
+    final changed =
+        result.success ||
+        batch?.outcomeUnknown == true ||
+        batch?.items.any(
+              (item) => item.outcome == EvaluationCourseOutcome.success,
+            ) ==
+            true;
+    if (changed && identical(client, writeStore.activeBridgeClient)) {
       writeStore.evaluation.markStale();
       markMutationCommitted(FeatureId.evaluation);
     }

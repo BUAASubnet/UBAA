@@ -224,12 +224,12 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     );
   }
 
-  Future<void> _startEvaluation(List<EvaluationSubmitTarget> targets) async {
-    final execute = widget.details.evaluationAccess.submit;
-    if (execute == null || targets.isEmpty || _writeBusy) return;
-    await _runDirectWrite(
+  Future<ActionResult?> _startEvaluation(List<EvaluationSubmitTarget> targets) {
+    final execute = widget.details.evaluationAccess.submitWithFeedback;
+    if (execute == null || targets.isEmpty) return Future.value();
+    return _runDirectWrite(
       action: () => execute(targets),
-      failureMessage: '评教失败，请刷新后重试',
+      failureMessage: '未收到评教结果，请刷新课程后核对，勿重复提交',
       operation: WriteOperation.evaluationSubmitCourses,
       confirmFirst: () => uiConfirmIrreversible(
         context,

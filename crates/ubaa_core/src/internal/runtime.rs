@@ -656,14 +656,36 @@ impl ClientRuntime {
         &mut self,
         request: HttpRequest,
     ) -> Result<HttpResponse> {
-        self.request_non_idempotent_with_pre_send_check(request, |_| Ok(()))
-            .await
+        self.request_non_idempotent_with_send_state(request).await.0
+    }
+
+    /// 返回本次请求是否可能到达上游。整批防重放仍使用 `has_sent_write`。
+    pub(crate) async fn request_non_idempotent_with_send_state(
+        &mut self,
+        request: HttpRequest,
+    ) -> (Result<HttpResponse>, bool) {
+        let sent = AtomicBool::new(false);
+        let result = self.send_non_idempotent(request, |_| Ok(()), &sent).await;
+        (result, sent.into_inner())
     }
 
     pub(crate) async fn request_non_idempotent_with_pre_send_check<F>(
         &mut self,
+        request: HttpRequest,
+        pre_send_check: F,
+    ) -> Result<HttpResponse>
+    where
+        F: Fn(&Self) -> Result<()> + Sync,
+    {
+        self.send_non_idempotent(request, pre_send_check, &AtomicBool::new(false))
+            .await
+    }
+
+    async fn send_non_idempotent<F>(
+        &mut self,
         mut request: HttpRequest,
         pre_send_check: F,
+        sent: &AtomicBool,
     ) -> Result<HttpResponse>
     where
         F: Fn(&Self) -> Result<()> + Sync,
@@ -689,7 +711,6 @@ impl ClientRuntime {
             observer.store(true, Ordering::SeqCst);
         }
         let transport = self.transport();
-        let sent = AtomicBool::new(false);
         let check = || {
             let permit = self.acquire_write_send_permit()?;
             pre_send_check(self)?;
@@ -702,6 +723,7 @@ impl ClientRuntime {
             Ok(response) => response,
             Err(mut error) => {
                 if !sent.load(Ordering::Relaxed) || error.is_zero_byte_connect_failure() {
+                    sent.store(false, Ordering::Relaxed);
                     self.ctx.non_idempotent_boundary_crossed = prev_crossed;
                 }
                 if error.is_zero_byte_connect_failure()
@@ -718,6 +740,7 @@ impl ClientRuntime {
         if self.mode() == ConnectionMode::Direct
             && crate::routing::is_campus_network_page(response.status, &response.body)
         {
+            sent.store(false, Ordering::Relaxed);
             self.ctx.non_idempotent_boundary_crossed = prev_crossed;
             return Err(UbaaError::campus_network_required(response.status));
         }
