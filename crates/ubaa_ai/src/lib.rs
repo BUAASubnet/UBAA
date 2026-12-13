@@ -490,7 +490,7 @@ impl Assistant {
                     self.check_account()?;
                     if let Some(gate) = self.actions.as_ref().filter(|a| a.proposal().is_some()) {
                         guard.check()?;
-                        if matches!(gate.proposal(), Some(agenda_tools::Task::Boya {})) {
+                        if matches!(gate.proposal(), Some(agenda_tools::Task::Boya { .. })) {
                             gate.review_boya(self, prompt, &guard).await?;
                         } else {
                             gate.plan_study(self, prompt, study.as_ref(), &guard)

@@ -21,7 +21,7 @@ enum TimeOrder {
     Latest,
 }
 
-#[derive(Deserialize, JsonSchema, PartialEq)]
+#[derive(Clone, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "snake_case")]
 enum Field {
     Name,
@@ -87,6 +87,9 @@ struct Review {
     kind: Intent,
     /// 本人要求实际执行的动作原文，不含外部引文。
     action: Option<String>,
+    /// 仅本人委托助手执行时，逐字摘录含执行动作的完整分句，保留施事、否定和限定。咨询、建议、他人指令留空。
+    instruction: Option<String>,
+    reading: Option<Reading>,
     /// 本人明确委托助手挑选对象或办理全体的原文，仅 delegate 填写，办理全体时必须包含全称量词。
     delegation: Option<String>,
     plan: Option<SchoolPlan>,
@@ -114,10 +117,56 @@ pub(crate) fn personal_evidence(prompt: &str, evidence: &str) -> bool {
     !evidence.contains(['\n', '\r']) && crate::records::evidence_offset(prompt, evidence).is_some()
 }
 
+mod authority;
 mod catalog;
+pub(crate) use authority::{Parameter, Reading, complete, same_phrase, span};
+pub use catalog::Enrollment;
 mod scope;
+pub(crate) use scope::numeral;
+
+// 冲突查询只返回与本人已有安排重叠的课程，不能表示指定日期、星期或时段。
+fn weekday(raw: &str) -> bool {
+    ["周", "星期", "礼拜"].iter().any(|unit| {
+        raw.match_indices(unit).any(|(i, w)| {
+            raw[i + w.len()..]
+                .trim_start()
+                .starts_with(|c| numeral(c) || matches!(c, '日' | '天' | '末'))
+        })
+    })
+}
 
 impl Review {
+    fn binds_limits(&self, prompt: &str, action: &str, plan: &SchoolPlan) -> bool {
+        // 正向日期按 plan.day 精确过滤，负向日期没有可执行的排除参数。冲突检查不能代替日期过滤。
+        if plan.operation == SchoolAction::BykcSelect
+            && weekday(prompt)
+            && !plan.day.as_deref().is_some_and(weekday)
+        {
+            return false;
+        }
+        if let Some(reading) = &self.reading {
+            reading.matches(prompt, Some(action), false, |field, raw| match field {
+                Parameter::Day => plan.day.as_deref() == Some(raw),
+                Parameter::Period => plan.period.as_deref() == Some(raw),
+                Parameter::Exclude => plan.exclude.iter().any(|e| e == raw),
+                Parameter::CalendarConflicts => {
+                    plan.operation == SchoolAction::BykcSelect
+                        && self.kind == Intent::Delegate
+                        && !raw.contains(numeral)
+                        && !weekday(raw)
+                        && !raw.contains(['午', '晚', '夜', '点'])
+                }
+                Parameter::Subjects
+                | Parameter::IgnoreHabit
+                | Parameter::Position
+                | Parameter::Window
+                | Parameter::Unsupported => false,
+            })
+        } else {
+            authority::direct(prompt, action)
+        }
+    }
+
     fn resolve(mut self, prompt: &str, proposed_all: Option<&str>) -> Option<ReviewedBusiness> {
         if !matches!(self.kind, Intent::Target | Intent::Delegate)
             || !self.unresolved.is_empty()
@@ -126,7 +175,11 @@ impl Review {
             return None;
         }
         let plan = self.plan.take()?;
-        if !plan.grounded(prompt) {
+        let action = self.action.as_deref()?.trim();
+        if !self.binds_limits(prompt, action, &plan)
+            || !plan.grounded(prompt)
+            || plan.terms.iter().any(|term| term.contains(action))
+        {
             return None;
         }
         let allow_choice = self.kind == Intent::Delegate;

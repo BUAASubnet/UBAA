@@ -22,9 +22,18 @@ pub enum Task {
     /// 依据课表与考试规划复习，含建议、草案和实际排期。
     Study {
         request: crate::study::StudyRequest,
+        /// 仅本人要求实际排期时逐字摘录委托排期的完整动作短语，不摘单字。建议、草案和咨询填 null。
+        directive: Option<String>,
+        /// 仅本人委托助手执行时，逐字摘录含执行动作的完整分句，保留施事、否定和限定。咨询、建议、他人指令留空。
+        instruction: Option<String>,
+        /// 实际委托必须同时给出本人意图及每项附加限制对应的实参。无法执行的限制不能省略。
+        reading: Option<Box<crate::business::review::Reading>>,
     },
     /// 博雅可选课程查询、推荐或选课。仅确定范围，不表示办理或授权。
-    Boya {},
+    Boya {
+        /// 本人要求实际选课时填写。只查可选课程或推荐时填 null。
+        enrollment: Option<Box<crate::business::review::Enrollment>>,
+    },
     /// 用户本人明确要求办理的一笔学校业务，不能由推荐或查询发起。
     Business {
         operation: SchoolAction,
@@ -144,7 +153,7 @@ impl Actions {
             preamble.push_str(if catalog {
                 "博雅可选课程、推荐和选课统一用 propose_task 的 boya，退课和上下课用 business。"
             } else {
-                "bykc 为博雅选退和上下课。"
+                "bykc 为博雅退课和上下课。"
             });
             preamble.push_str(crate::business::OPERATIONS);
             preamble.push_str(
@@ -220,12 +229,15 @@ impl Tool for Actions {
             });
         }
         if let Some(defs) = schema["$defs"].as_object_mut() {
+            if self.mode != Mode::Catalog {
+                defs.remove("Enrollment");
+                defs.remove("Field");
+            }
             if !self.business() {
                 defs.remove("SchoolAction");
-            } else if self.mode == Mode::Catalog
-                && let Some(values) = defs
-                    .get_mut("SchoolAction")
-                    .and_then(|s| s["enum"].as_array_mut())
+            } else if let Some(values) = defs
+                .get_mut("SchoolAction")
+                .and_then(|s| s["enum"].as_array_mut())
             {
                 values.retain(|v| v != "bykc_select");
             }
@@ -278,12 +290,12 @@ impl AgentHook for Actions {
         let task = match task {
             Some(Task::Study { .. }) if !self.study => Task::Clarify,
             Some(Task::Agenda { .. }) if !self.agenda() => Task::Clarify,
-            Some(Task::Boya {}) if self.mode != Mode::Catalog => Task::Clarify,
-            Some(Task::Business {
-                operation: SchoolAction::BykcSelect,
-                ..
-            }) if self.mode == Mode::Catalog => Task::Clarify,
-            Some(Task::Business { .. }) if !self.business() => Task::Clarify,
+            Some(Task::Boya { .. }) if self.mode != Mode::Catalog => Task::Clarify,
+            Some(Task::Business { operation, .. })
+                if !self.business() || operation == SchoolAction::BykcSelect =>
+            {
+                Task::Clarify
+            }
             Some(Task::Campus) if !self.campus => Task::Clarify,
             Some(Task::Classroom) if !self.classroom => Task::Clarify,
             Some(task) => task,

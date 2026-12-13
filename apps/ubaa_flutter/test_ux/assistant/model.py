@@ -51,23 +51,23 @@ def agenda(prompt, previous, rules):
     multiple = bool(count and int(count[1]) > 1)
     # 提议与复核分别读取本机带来的待补动作，不能从前轮原话或测试轮次猜测。
     pending = re.search(r'待补事项（[^）]*）：(?=\{)', rules)
-    if multiple and pending and (whole := re.search('整批|全部', prompt)):
+    if multiple and pending and (whole := re.fullmatch(r'(?:我指的是)?(整批|全部)。?', prompt)):
         prior, _ = json.JSONDecoder().raw_decode(rules[pending.end():])
         operation = prior.get('operation')
         if prior.get('missing') == 'selection' and prior.get('recent') and operation in ('move', 'cancel'):
-            item = dict(operation=operation, recent=True, batch=True,
-                        selection=dict(range='whole', evidence=whole[0]))
+            item = dict(operation=operation, recent=True, batch=True, reading=dict(force="selection", limits=[]),
+                        selection=dict(range='whole', evidence=whole[1]))
             if operation == 'move':
                 item['minutes'] = prior['minutes']
             return item
     if '刚' in prompt:
-        recent = dict(recent=True, batch=multiple)
-        if multiple and re.search('[这那一某][条项件]', prompt):
-            recent.update(batch=False, missing='selection')
-        if re.search('推迟|往后挪', prompt) and re.search('一个?小时|六十分钟', prompt):
-            return dict(operation='move', minutes=60, **recent)
-        if re.search('取消|删掉', prompt):
-            return dict(operation='cancel', **recent)
+        recent = dict(recent=True, batch=False, reading=dict(force="command", limits=[]))
+        if multiple:
+            recent['missing'] = 'selection'
+        if (verb := re.search('推迟|往后挪', prompt)) and re.search('一个?小时|六十分钟', prompt):
+            return dict(operation='move', directive=verb[0], minutes=60, **recent)
+        if verb := re.search('取消|删掉', prompt):
+            return dict(operation='cancel', directive=verb[0], **recent)
     if '日程' not in prompt or not re.search('通知|消息', prompt):
         return None
     for source, material in [('current', prompt), ('previous_notice', previous)]:
@@ -113,11 +113,13 @@ def business(prompt, tasks, fields, standalone):
     if standalone:
         return 'school_action', dict(operation=op, terms=[term])
     if course and 'boya' in tasks:
-        return 'propose_task', dict(task='boya')
-    if 'business' in tasks:
+        proof = dict(instruction=prompt, reading=dict(force="command", limits=[]), action=action, delegation=delegation, terms=[term], fields=[field])
+        return 'propose_task', dict(task='boya', enrollment=proof)
+    if 'business' in tasks and not course:
         return 'propose_task', dict(task='business', operation=op)
     if 'plan' in fields and 'delegation' in fields:
         return 'submit', dict(kind='delegate' if delegation else 'target', action=action,
+                              instruction=prompt if course else None, reading=dict(force="command", limits=[]) if course else None,
                               delegation=delegation, fields=[field], unresolved=[],
                               plan=dict(operation=op, terms=[term]))
     return None
@@ -167,11 +169,14 @@ def choose(messages, names):
     if re.search('复习.*计划|课表.*复习|备考', prompt):
         req = study(prompt, context, day)
         suggestion = '只提建议' in prompt
+        reading = None if suggestion else dict(force='command', limits=[])
         if 'intent' in fields:
             return 'submit', dict(intent='suggestion' if suggestion else 'schedule',
+                                  reading=reading, instruction=None if suggestion else prompt,
                                   directive=None if suggestion else prompt.rstrip('。'), request=req, unresolved=[])
         if 'study' in tasks and (not suggestion or 'suggest_study_plan' not in names):
-            return 'propose_task', dict(task='study', request=req)
+            return 'propose_task', dict(task='study', request=req, reading=reading, instruction=None if suggestion else prompt,
+                                        directive=None if suggestion else prompt.rstrip('。'))
         if 'suggest_study_plan' in names:
             return 'suggest_study_plan', req
     if 'campus_agenda' in names:

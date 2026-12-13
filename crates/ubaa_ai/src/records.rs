@@ -11,7 +11,7 @@ use rig_core::{
     tool::{Tool, ToolContext, ToolExecutionError},
 };
 use schemars::JsonSchema;
-pub(crate) use scope::{Scope, evidence_offset};
+pub(crate) use scope::{Scope, evidence_offset, unquoted};
 use serde::{Deserialize, Serialize};
 use std::sync::{
     Arc,

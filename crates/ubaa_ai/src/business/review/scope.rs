@@ -1,7 +1,7 @@
 //! 只核对本轮证据和操作范围。卡片序号由宿主在本地解析，不接收模型提供的对象标识。
 use super::{Field, Intent, Review, SchoolAction, SchoolPlan, personal_evidence};
 
-fn numeral(c: char) -> bool {
+pub(crate) fn numeral(c: char) -> bool {
     c.is_ascii_digit() || "零〇一二三四五六七八九十百两".contains(c)
 }
 
@@ -50,16 +50,10 @@ impl Review {
         if card + row > 0 {
             let action = self.action.as_deref()?;
             // 只接受当轮肯定的动作证据。序号、指代或问题不能自己成为办理动作。
-            let (lead, _) = prompt.split_once(action)?;
-            let clause = lead.rsplit(['。', '；', ';', '，', ',']).next()?;
             if self.kind != Intent::Target
                 || card > 1
                 || row != 1
                 || names + all > 0
-                || prompt.contains(['?', '？', '吗'])
-                || clause.contains(['不', '别', '勿'])
-                || action.contains(['不', '别', '勿'])
-                || plan.terms.iter().any(|term| term.contains(action.trim()))
                 || fields.iter().zip(&plan.terms).any(|(field, term)| {
                     if matches!(field, Field::PreviousRow | Field::PreviousCard) {
                         return !personal_evidence(prompt, term) || !ordinal(prompt, term);

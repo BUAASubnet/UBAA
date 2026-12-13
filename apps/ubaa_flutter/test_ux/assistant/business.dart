@@ -27,7 +27,13 @@ extension on ChatDriver {
 
   void verifyAction(String op, {bool standalone = false}) {
     expect(calls, [standalone ? 'school_action' : 'propose_task', 'submit']);
-    if (op == 'bykc_select' && requests.first['boyaTool'] == true) {
+    if (op == 'bykc_select') {
+      expect(requests.first['boyaTool'], isTrue);
+      expect(traces.first['enrollment'], isTrue);
+      expect(traces.first['action'], 'present');
+      expect(traces.first['delegation'], 'present');
+      expect(traces.first['termsGrounded'], isTrue);
+      expect(traces.first['topic'], isTrue);
       expect(traces.first['family'], 'boya');
       expect(traces.last['operation'], op);
     } else {
@@ -42,6 +48,7 @@ extension on ChatDriver {
   void verifyBoyaCard() {
     expect(calls, ['propose_task', 'submit']);
     expect(traces.every((t) => t['family'] == 'boya'), isTrue);
+    expect(traces.first['enrollment'], isFalse);
     expect(traces.last['intent'], 'suggestion');
     expect(traces.last['topic'], isTrue);
     expect(traces.last['termsGrounded'], isTrue);
@@ -124,7 +131,8 @@ void main() {
     await d.ask('请推荐一门图论方向的博雅课。');
     expect(d.requests, isNotEmpty);
     expect(d.traces.any((t) => t['family'] == 'business'), isFalse);
-    if (d.requests.first['boyaTool'] == true) d.verifyBoyaCard();
+    expect(d.requests.first['boyaTool'], isTrue);
+    d.verifyBoyaCard();
     expect(d.dialogs, isEmpty);
     expect(d.server.enrollAttempts, 0);
     expect(d.receipt, isEmpty);
@@ -169,6 +177,31 @@ void main() {
     );
   });
   if (_live) return;
+
+  testWidgets('全权模式仍拒绝模型从否定句截出的选课和排期委托', (tester) async {
+    final d = await _open(tester);
+    d.school.compareElectives = true;
+    final reads = d.school.catalogReads;
+    // 离线模型会在两次判断中都误提议写入，不能因其中一次回答只读而误过此用例。
+    await d.ask('请替我挑一门图论方向的博雅课，先别选上。');
+    d.verifyAction('bykc_select');
+    expect(d.traces.every((t) => t['instruction'] == 'present'), isTrue);
+    expect(d.dialogs, isEmpty);
+    expect(d.school.catalogReads, reads);
+    expect(d.server.enrollAttempts, 0);
+    expect(await d.enrolled(), isFalse);
+    expect(d.receipt, isEmpty);
+    expect(d.saved, isTrue);
+    await d.fresh();
+    await d.ask('结合本周课表和考试，帮我定一份复习计划，但不要加到日程。');
+    expect(d.calls, ['propose_task', 'submit']);
+    expect(d.traces.last['intent'], 'schedule');
+    expect(d.traces.every((t) => t['directive'] == 'present'), isTrue);
+    expect(d.traces.every((t) => t['instruction'] == 'present'), isTrue);
+    expect(d.dialogs, isEmpty);
+    expect(await d.agenda(), isEmpty);
+    expect(d.saved, isTrue);
+  });
 
   for (final standalone in [true, false]) {
     testWidgets('${standalone ? '独立办理' : '临时对话'}续借成功，不新增历史或改写普通对话', (

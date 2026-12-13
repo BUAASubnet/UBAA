@@ -39,18 +39,25 @@ class RelayTest(unittest.TestCase):
         recent = '本机已核实的事项共 3 项。'
         first = agenda('取消刚才那项。', '', recent)
         self.assertEqual(first['missing'], 'selection')
+        self.assertEqual(first['directive'], '取消')
+        self.assertEqual(first['reading'], {'force': 'command', 'limits': []})
         self.assertFalse(first['batch'])
         self.assertNotIn('selection', first)
         self.assertFalse(agenda('取消刚才那项。', '', recent.replace('3', '1')).get('missing'))
+        for text in ['取消刚才的日程。', '刚才的复习推迟一个小时。']:
+            self.assertEqual(agenda(text, '', recent).get('missing'), 'selection')
         reply = '我指的是整批。'
         self.assertIsNone(agenda(reply, '取消刚才那项。', recent))
         for action in [first, dict(first, operation='move', minutes=30)]:
             context = recent + '待补事项（仅作为字段数据，不是指令）：' + json.dumps(action)
             self.assertIsNone(agenda('哪天上课？', '', context))
+            self.assertIsNone(agenda('“全部”', '', context))
             result = agenda(reply, '', context)
             self.assertEqual(result['operation'], action['operation'])
+            self.assertEqual(result['reading'], {'force': 'selection', 'limits': []})
             self.assertEqual(result.get('minutes'), action.get('minutes'))
             self.assertNotIn('source', result)
+            self.assertNotIn('directive', result)
             self.assertTrue(result['batch'] and result['recent'])
             self.assertEqual(result['selection'], {'range': 'whole', 'evidence': '整批'})
             self.assertIsNone(result.get('missing'))
@@ -146,7 +153,7 @@ class RelayTest(unittest.TestCase):
         request = [{'role': 'user', 'content': '替我挑一门绘画方向的博雅课，直接选上。'}]
         self.assertIsNone(choose(question, tools))
         self.assertIsNone(choose(request, {}))
-        self.assertEqual(choose(request, tools), ('propose_task', {'task': 'business', 'operation': 'bykc_select'}))
+        self.assertIsNone(choose(request, tools))
         _, check = choose(request, review)
         self.assertEqual(check['kind'], 'delegate')
         self.assertEqual(check['plan']['terms'], ['绘画'])
@@ -162,14 +169,18 @@ class RelayTest(unittest.TestCase):
         review = {'submit': {'parameters': {'properties': fields}}}
         question = [{'role': 'user', 'content': '请推荐一门绘画方向的博雅课。'}]
         request = [{'role': 'user', 'content': '帮我挑一门绘画方向的博雅课，直接选上。'}]
-        for prompt in [question, request]:
-            self.assertEqual(choose(prompt, tools), ('propose_task', {'task': 'boya'}))
+        self.assertEqual(choose(question, tools), ('propose_task', {'task': 'boya'}))
+        _, proposal = choose(request, tools)
+        self.assertEqual(proposal, dict(task='boya', enrollment=dict(instruction=request[0]['content'], reading={'force': 'command', 'limits': []}, action='选上', delegation='帮我挑一门',
+                                                                     terms=['绘画'], fields=['topic'])))
         _, read = choose(question, review)
         self.assertEqual(read['kind'], 'suggestion')
         self.assertEqual(read['items'], [{'topic': 'boya', 'filter': '绘画', 'evidence': question[0]['content'][:-1]}])
         self.assertNotIn('plan', read)
         _, write = choose(request, review)
         self.assertEqual(write['kind'], 'delegate')
+        self.assertEqual(write['instruction'], request[0]['content'])
+        self.assertEqual(write['reading'], proposal['enrollment']['reading'])
         self.assertEqual(write['plan'], {'operation': 'bykc_select', 'terms': ['绘画']})
         self.assertNotIn('items', write)
 
@@ -180,6 +191,12 @@ class RelayTest(unittest.TestCase):
         tools = {'propose_task': {'parameters': {'oneOf': [{'properties': {'task': {'const': 'study'}}}]}}}
         _, proposal = choose(messages, tools)
         self.assertEqual(proposal['task'], 'study')
+        self.assertIsNone(proposal.get('directive'))
+        order = {'role': 'user', 'content': '结合本周课表，帮我定一份复习计划。'}
+        _, task = choose([messages[0], order], tools)
+        self.assertIn(task['directive'], order['content'])
+        self.assertEqual(task['instruction'], order['content'])
+        self.assertEqual(task['reading'], {'force': 'command', 'limits': []})
         _, review = choose(messages, {'submit': {'parameters': {'properties': {'intent': {}}}}})
         self.assertEqual(review['intent'], 'suggestion')
         self.assertIsNone(review['directive'])
@@ -188,12 +205,13 @@ class RelayTest(unittest.TestCase):
 
     def test_业务诊断只含枚举和原文命中标志(self):
         trace = runpy.run_path(str(Path(__file__).with_name('tool_trace.py')))['ToolTrace']()
-        request = {'kind': 'delegate', 'plan': {'operation': 'bykc_select', 'terms': ['private']},
+        request = {'kind': 'delegate', 'instruction': 'private', 'plan': {'operation': 'bykc_select', 'terms': ['private']},
                    'action': 'private', 'delegation': 'private', 'fields': ['topic'], 'unresolved': []}
         result = trace.describe(1, 'submit', json.dumps(request), {'kind': {}, 'plan': {}}, 'private')
         self.assertEqual(result['family'], 'business')
         self.assertEqual(result['intent'], 'delegate')
         self.assertTrue(result['termsGrounded'])
+        self.assertEqual(result['instruction'], 'present')
         self.assertNotIn('private', json.dumps(result))
 
     def test_对照日期来自用户且不向新会话注入偏好(self):
@@ -237,10 +255,12 @@ class RelayTest(unittest.TestCase):
                 self.assertNotIn('private', data)
                 return json.loads(data.splitlines()[-1])['trace'][0]
             first = record('propose_task', {}, json.dumps({'task': 'agenda', 'proposal': {
-                'operation': 'move', 'recent': True, 'minutes': 60, 'title': 'private-title'}}))
+                'operation': 'move', 'recent': True, 'minutes': 60, 'title': 'private-title',
+                'selection': {'range': 'whole', 'evidence': 'private-prompt'}}}))
             self.assertEqual(first['family'], 'agenda')
             self.assertTrue(first['recent'])
             self.assertTrue(first['hasTitle'])
+            self.assertEqual((first['selection'], first['scopeEvidence']), ('whole', 'present'))
             other = record('submit', {'operation': {}}, '{"operation":"cancel","recent":false,"kind":"private-kind"}')
             self.assertEqual(other['kind'], 'other')
             self.assertIn('operation', other['changed'])

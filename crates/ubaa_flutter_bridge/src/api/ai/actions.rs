@@ -497,7 +497,7 @@ impl Pending {
             None => ChatInput::Material(&input.prompt),
             Some(
                 Task::Business { .. }
-                | Task::Boya {}
+                | Task::Boya { .. }
                 | Task::Clarify
                 | Task::Campus
                 | Task::Classroom,
@@ -591,7 +591,7 @@ impl BridgeAiTurn {
         }
         let question = match (task, result) {
             (None, Err(ToolError::NotRequested)) => return Ok(next),
-            (Some(Task::Business { .. } | Task::Boya {}), Err(ToolError::NotRequested))
+            (Some(Task::Business { .. } | Task::Boya { .. }), Err(ToolError::NotRequested))
                 if matches!(input.mode, BridgeAiActionMode::BusinessEnabled) =>
             {
                 next.business = self.business_task(&input.prompt, &pending.gate)?;

@@ -261,16 +261,16 @@ async fn manual_import_only_extracts_one_draft_and_still_requires_confirmation()
 async fn a_recent_receipt_survives_optional_differences_but_not_a_changed_target_or_offset() {
     let mut create = proposal();
     create["title"] = json!("复习");
-    let mut first = review_move();
+    let mut first = verb(review_move(), "往后挪");
     first["kind"] = json!("event");
-    let mut last = cancel();
+    let mut last = verb(cancel(), "删掉");
     last["kind"] = json!("event");
-    let (_root, host, _, chat, ai) = chat(&[create.clone(), moved(), last]);
+    let (_root, host, _, chat, ai) = chat(&[create.clone(), verb(moved(), "往后挪"), last]);
     let mut id = None;
     for (n, text, plan) in [
         (1, "明天 16-17 在教室复习，加入日程", create),
         (2, "刚排的复习往后挪六十分钟。", first),
-        (3, "请删掉刚加的那条日程。", cancel()),
+        (3, "请删掉刚加的那条日程。", verb(cancel(), "删掉")),
     ] {
         let report = chat
             .handle(binding(&ai), n, Full, user(text, plan), now())

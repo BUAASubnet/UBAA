@@ -87,9 +87,12 @@ async fn neutral_boya_requires_fresh_evidence_and_delivers_once() {
         (external, "delegate", "选上", "bykc_select", false),
     ] {
         let (mut ai, http) = model([
-            call("propose_task", &json!({"task":"boya"})),
+            call(
+                "propose_task",
+                &json!({"task":"boya","enrollment":{"instruction":prompt,"reading":{"force":"command","limits":[]},"action":"直接选上","delegation":"挑一门","terms":["图论"],"fields":["topic"]}}),
+            ),
             classified(
-                &json!({"kind":kind,"action":action,"delegation":"替我挑一门","fields":["topic"],"unresolved":[],"plan":{"operation":operation,"terms":["图论"]}}),
+                &json!({"kind":kind,"instruction":prompt,"reading":{"force":"command","limits":[]},"action":action,"delegation":"替我挑一门","fields":["topic"],"unresolved":[],"plan":{"operation":operation,"terms":["图论"]}}),
             ),
         ]);
         ai.bind_account(root.context().guard);
@@ -176,8 +179,235 @@ async fn a_read_cannot_be_promoted_to_boya_even_with_a_second_tool_call() {
 }
 
 #[test]
-fn catalog_scope_never_carries_an_action_or_authorization() {
+fn catalog_scope_rejects_untyped_actions_and_authorization() {
     for extra in ["operation", "authorized", "candidate", "action"] {
         assert!(serde_json::from_value::<Task>(json!({"task":"boya",(extra):true})).is_err());
+    }
+}
+
+#[tokio::test]
+async fn catalog_review_cannot_upgrade_a_recommendation_or_negation() {
+    let intent = json!({"action":"选上","terms":["图论"],"fields":["name"]});
+    for (prompt, mut enrollment, ok) in [
+        ("图论只推荐，别选上", intent.clone(), false),
+        ("选上图论，只提建议。", intent.clone(), false),
+        ("图论选上了吗？", intent.clone(), false),
+        ("替我选上图论", json!(null), false),
+        (
+            "在图论与概率中选上图论",
+            json!({"action":"选上","terms":["概率"],"fields":["name"]}),
+            false,
+        ),
+        (
+            "替我挑一门图论课选上",
+            json!({"action":"选上","delegation":"替我挑一门","terms":["图论"],"fields":["name"]}),
+            false,
+        ),
+        ("把刚才推荐的《图论》选上", intent.clone(), true),
+        ("这次就选上《图论》吧", intent, true),
+    ] {
+        let root = Root::new();
+        if enrollment.is_object() {
+            enrollment["instruction"] = json!(prompt);
+            enrollment["reading"] = json!({"force":"command","limits":[]});
+        }
+        let (mut ai, _) = model([
+            call(
+                "propose_task",
+                &json!({"task":"boya","enrollment":enrollment}),
+            ),
+            classified(
+                &json!({"kind":"target","instruction":prompt,"reading":{"force":"command","limits":[]},"action":"选上","fields":["name"],"plan":{"operation":"bykc_select","terms":["图论"]},"unresolved":[]}),
+            ),
+        ]);
+        ai.bind_account(root.context().guard);
+        let gate = Actions::new(String::new(), false, true);
+        ai.with_actions(gate.clone())
+            .with_record(RecordTool::new(root.context().guard, false, |_| async {
+                panic!()
+            }))
+            .stream_temporary(
+                &crate::TemporaryConversation::default(),
+                prompt,
+                |_| panic!(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(gate.take_boya().is_some(), ok, "{prompt}");
+        assert!(gate.take_boya().is_none());
+    }
+}
+
+#[tokio::test]
+async fn isolated_review_checks_the_clause_not_just_the_quoted_verb() {
+    let root = Root::new();
+    for reading in [json!(null), json!({"force":"command","limits":[]})] {
+        for prompt in [
+            "图论只推荐，别选上",
+            "选上图论，只提建议。",
+            "请不要把图论选上",
+            "图论选上了吗？",
+        ] {
+            let (mut ai, _) = model([classified(
+                &json!({"kind":"target","instruction":prompt,"reading":reading,"action":"选上","fields":["name"],"plan":{"operation":"bykc_select","terms":["图论"]},"unresolved":[]}),
+            )]);
+            ai.bind_account(root.context().guard);
+            assert!(
+                ai.review_business(prompt, None).await.unwrap().is_none(),
+                "{prompt}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn course_name_does_not_authorize_selecting_it_even_if_both_models_say_it_does() {
+    let root = Root::new();
+    let proof = json!({"action":"图论","instruction":"图论","reading":{"force":"command","limits":[]},"terms":["图论"],"fields":["name"]});
+    let (mut ai, _) = model([
+        call("propose_task", &json!({"task":"boya","enrollment":proof})),
+        classified(
+            &json!({"kind":"target","instruction":"图论","reading":{"force":"command","limits":[]},"action":"图论","fields":["name"],"plan":{"operation":"bykc_select","terms":["图论"]},"unresolved":[]}),
+        ),
+    ]);
+    ai.bind_account(root.context().guard);
+    let gate = Actions::new(String::new(), false, true);
+    ai.with_actions(gate.clone())
+        .with_record(RecordTool::new(root.context().guard, false, |_| async {
+            panic!()
+        }))
+        .stream_temporary(
+            &crate::TemporaryConversation::default(),
+            "图论",
+            |_| panic!(),
+        )
+        .await
+        .unwrap();
+    assert!(gate.take_boya().is_none());
+}
+
+#[tokio::test]
+async fn missing_record_binding_cannot_restore_direct_enrollment() {
+    let root = Root::new();
+    let (mut ai, http) = model([call(
+        "propose_task",
+        &json!({"task":"business","operation":"bykc_select"}),
+    )]);
+    ai.bind_account(root.context().guard);
+    let gate = Actions::new(String::new(), false, true);
+    ai.with_actions(gate.clone())
+        .stream_temporary(
+            &crate::TemporaryConversation::default(),
+            "别选上",
+            |_| panic!(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(gate.proposal(), Some(Task::Clarify)));
+    assert!(!body(&http, 0)["tools"].to_string().contains("bykc_select"));
+}
+
+#[tokio::test]
+async fn delegate_can_require_conflict_screening_without_negating_the_action() {
+    for (prompt, action, ok) in [
+        ("帮我选一门不在周五的博雅课", "帮我选一门", false),
+        ("帮我选一门不在星期二的博雅课", "帮我选一门", false),
+        ("帮我选一门不冲突的博雅课", "帮我选一门", true),
+        ("帮我选一门不占用上课时间的博雅课", "帮我选一门", true),
+        ("帮我选一门不会撞课的博雅课，但别代选", "帮我选一门", false),
+        ("帮我选一门不冲突的博雅课", "选", false),
+        ("不要帮我选一门不冲突的博雅课", "帮我选一门", false),
+        ("帮我选一门不冲突的博雅课，只推荐", "帮我选一门", false),
+        ("能帮我选一门不冲突的博雅课吗？", "帮我选一门", true),
+        ("帮我选一门博雅课能成功吗？", "帮我选一门", false),
+    ] {
+        let mut limits = Vec::new();
+        if let Some((_, tail)) = prompt.split_once("选一门")
+            && let Some((condition, _)) = tail.split_once("博雅课")
+            && !condition.is_empty()
+        {
+            limits.push(json!({"parameter":"calendar_conflicts","evidence":condition}));
+        }
+        let force = if prompt.starts_with('能') {
+            "request"
+        } else {
+            "command"
+        };
+        let reading = json!({"force":force,"limits":limits});
+        let root = Root::new();
+        let (mut ai, _) = model([
+            call(
+                "propose_task",
+                &json!({"task":"boya","enrollment":{"action":"帮我选一门","instruction":prompt,"reading":reading,"delegation":"帮我选一门","terms":[],"fields":[]}}),
+            ),
+            classified(
+                &json!({"kind":"delegate","action":action,"instruction":prompt,"reading":reading,"delegation":"帮我选一门","plan":{"operation":"bykc_select","terms":[]},"fields":[],"unresolved":[]}),
+            ),
+        ]);
+        ai.bind_account(root.context().guard);
+        let gate = Actions::new(String::new(), false, true);
+        ai.with_actions(gate.clone())
+            .with_record(RecordTool::new(root.context().guard, false, |_| async {
+                panic!()
+            }))
+            .stream_temporary(
+                &crate::TemporaryConversation::default(),
+                prompt,
+                |_| panic!(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            gate.take_boya().is_some_and(|p| p.allow_choice),
+            ok,
+            "{prompt} {action}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn enrollment_requires_two_complete_clauses_and_the_same_bound_condition() {
+    let prompt = "帮我选一门不占用上课时间的博雅课";
+    let full = json!({"force":"command","limits":[{"parameter":"calendar_conflicts","evidence":"不占用上课时间的"}]});
+    for (first, second, condition, ok) in [
+        (Some(prompt), Some(prompt), full.clone(), true),
+        (None, Some(prompt), full.clone(), false),
+        (Some(prompt), None, full.clone(), false),
+        (Some("帮我选一门"), Some(prompt), full.clone(), false),
+        (Some(prompt), Some("帮我选一门"), full.clone(), false),
+        (Some(prompt), Some(prompt), json!(null), false),
+        (
+            Some(prompt),
+            Some(prompt),
+            json!({"force":"command","limits":[{"parameter":"unsupported","evidence":"不占用上课时间的"}]}),
+            false,
+        ),
+    ] {
+        let root = Root::new();
+        let (mut ai, http) = model([
+            call(
+                "propose_task",
+                &json!({"task":"boya","enrollment":{"instruction":first,"action":"帮我选一门","reading":full,"delegation":"帮我选一门","terms":[],"fields":[]}}),
+            ),
+            classified(
+                &json!({"kind":"delegate","instruction":second,"action":"帮我选一门","reading":condition,"delegation":"帮我选一门","plan":{"operation":"bykc_select","terms":[]},"fields":[],"unresolved":[]}),
+            ),
+        ]);
+        ai.bind_account(root.context().guard);
+        let gate = Actions::new(String::new(), false, true);
+        ai.with_actions(gate.clone())
+            .with_record(RecordTool::new(root.context().guard, false, |_| async {
+                panic!()
+            }))
+            .stream_temporary(
+                &crate::TemporaryConversation::default(),
+                prompt,
+                |_| panic!(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(gate.take_boya().is_some(), ok);
+        assert!(gate.take_boya().is_none());
+        assert_eq!(http.requests().len(), 2);
     }
 }

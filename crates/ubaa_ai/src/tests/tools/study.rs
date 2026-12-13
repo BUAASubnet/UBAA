@@ -308,11 +308,11 @@ async fn saved_study_card_selection_moves_and_cancels_only_the_actual_item() {
     use crate::agenda_tools::{AgendaBinding, ChatInput};
     use crate::tests::now;
     for (numbers, batch) in [(&[1][..], false), (&[1, 2][..], false), (&[1, 2][..], true)] {
-        let mut movement = json!({"operation":"move","recent":true,"minutes":60});
-        let mut cancel = json!({"operation":"cancel","recent":true});
+        let mut movement = json!({"operation":"move","recent":true,"reading":{"force":"command","limits":[]},"minutes":60,"directive":if batch {"往后挪"} else {"推迟"}});
+        let mut cancel = json!({"operation":"cancel","recent":true,"reading":{"force":"command","limits":[]},"directive":"取消"});
         if batch {
-            movement["batch"] = json!(true);
-            cancel["batch"] = json!(true);
+            movement["selection"] = json!({"range":"whole", "evidence":"这组"});
+            cancel["selection"] = json!({"range":"whole", "evidence":"这批"});
         }
         let f = Setup::new(Some(0));
         let (mut ai, client) = model(study_responses(&f.request, &movement, &cancel));
@@ -469,14 +469,14 @@ async fn delegated_study_requires_matching_fresh_request_and_never_publishes_a_c
     for accept in [true, false] {
         let mut f = Setup::new(Some(0));
         f.request.sessions = 2;
-        let proposal = json!({"task":"study","request":f.request});
+        let proposal = json!({"task":"study","reading":{"force":"command","limits":[]},"instruction":"帮我写进日历","directive":"写进日历","request":f.request});
         let (mut ai, http) = model([
             turn(
                 &json!({"role":"assistant","tool_calls":[{"index":0,"id":"p","type":"function","function":{"name":"propose_task","arguments":proposal.to_string()}}]}),
                 "tool_calls",
             ),
             checked(
-                &json!({"intent":"schedule","directive":"帮我写进日历","request":f.request,"unresolved":[]}),
+                &json!({"intent":"schedule","reading":{"force":"command","limits":[]},"instruction":"帮我写进日历","directive":"帮我写进日历","request":f.request,"unresolved":[]}),
             ),
         ]);
         ai.bind_account(f.root.context().guard);

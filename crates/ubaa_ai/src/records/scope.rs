@@ -37,16 +37,26 @@ struct Extracted {
 
 // 匹配本人表述中的位置。书名等引文可以作为筛选值，不能单独为工具提供授权。
 pub(crate) fn evidence_offset(prompt: &str, text: &str) -> Option<usize> {
-    if text.trim().is_empty() {
+    if text.trim().is_empty() || text.contains(['\r', '\n']) {
         return None;
     }
+    unquoted(prompt).find_map(|(at, _)| {
+        if !prompt[at..].starts_with(text) {
+            return None;
+        }
+        let line = prompt[..at].rsplit(['\n', '\r']).next()?;
+        (!line.trim_start().starts_with('>')).then_some(at)
+    })
+}
+
+pub(crate) fn unquoted(prompt: &str) -> impl Iterator<Item = (usize, char)> + '_ {
     let mut close = None;
-    for (at, ch) in prompt.char_indices() {
+    prompt.char_indices().filter(move |&(_, ch)| {
         if let Some(end) = close {
             if ch == end {
                 close = None;
             }
-            continue;
+            return false;
         }
         close = match ch {
             '‘' => Some('’'),
@@ -57,11 +67,8 @@ pub(crate) fn evidence_offset(prompt: &str, text: &str) -> Option<usize> {
             '"' | '`' | '\'' => Some(ch),
             _ => None,
         };
-        if close.is_none() && prompt[at..].starts_with(text) {
-            return Some(at);
-        }
-    }
-    None
+        close.is_none()
+    })
 }
 
 impl Scope {

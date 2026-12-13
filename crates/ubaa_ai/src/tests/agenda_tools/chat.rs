@@ -35,20 +35,24 @@ fn user(text: &str, plan: Value) -> ChatInput<'_> {
 fn suggested(text: &str) -> ChatInput<'_> {
     user(text, proposal())
 }
+fn verb(mut plan: Value, action: &str) -> Value {
+    plan["directive"] = json!(action);
+    plan
+}
 fn moved() -> Value {
-    json!({"operation":"move","minutes":60,"recent":true})
+    json!({"operation":"move","minutes":60,"recent":true,"reading":{"force":"command","limits":[]},"directive":"推迟"})
 }
 fn review_move() -> Value {
-    json!({"operation":"move","minutes":60,"recent":true,"title":"复习"})
+    json!({"operation":"move","minutes":60,"recent":true,"reading":{"force":"command","limits":[]},"directive":"推迟","title":"复习"})
 }
 fn cancel() -> Value {
-    json!({"operation":"cancel","recent":true})
+    json!({"operation":"cancel","recent":true,"reading":{"force":"command","limits":[]},"directive":"取消"})
 }
 fn named() -> Value {
     json!({"operation":"cancel","title":"组会","date":"2026-12-13","kind":"event"})
 }
 fn earlier() -> Value {
-    json!({"operation":"move","recent":true,"minutes":-30,"kind":"task"})
+    json!({"operation":"move","recent":true,"reading":{"force":"command","limits":[]},"directive":"提前","minutes":-30,"kind":"task"})
 }
 fn binding(assistant: &Assistant) -> AgendaBinding<'_> {
     AgendaBinding {

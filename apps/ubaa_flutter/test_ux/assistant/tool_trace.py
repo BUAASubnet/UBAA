@@ -42,6 +42,28 @@ def _describe(name, args, fields, prompt):
     if family == 'business' and 'items' in fields and args.get('kind') == 'suggestion':
         family = 'boya'
     result = {'family': family, 'review': name == 'submit'}
+    if family in ('study', 'boya', 'business'):
+        order = args.get('enrollment') if family == 'boya' and name == 'propose_task' else args
+        if isinstance(order, dict):
+            result['instruction'] = _evidence(order.get('instruction'), prompt)
+    details = args.get('proposal') or args.get('enrollment') or args
+    reading = details.get('reading') if isinstance(details, dict) else None
+    if isinstance(reading, dict):
+        result['force'] = _enum(reading.get('force'), 'command request selection negated consultation uncertain')
+        limits = reading.get('limits')
+        result['hasLimits'] = bool(limits)
+        result['unbound'] = isinstance(limits, list) and any(
+            isinstance(entry, dict) and entry.get('parameter') == 'unsupported' for entry in limits)
+    if family == 'boya' and name == 'propose_task':
+        proof = args.get('enrollment')
+        result['enrollment'] = isinstance(proof, dict)
+        if isinstance(proof, dict):
+            terms = proof.get('terms')
+            result.update(action=_evidence(proof.get('action'), prompt),
+                          delegation=_evidence(proof.get('delegation'), prompt),
+                          topic=proof.get('fields') == ['topic'],
+                          termsGrounded=isinstance(terms, list) and bool(terms) and
+                          all(_evidence(term, prompt) == 'present' for term in terms))
     if family == 'boya' and name == 'submit':
         items = args.get('items')
         item = items[0] if isinstance(items, list) and len(items) == 1 else None
@@ -67,7 +89,11 @@ def _describe(name, args, fields, prompt):
         item = args.get('proposal') if name == 'propose_task' else args
         if not isinstance(item, dict):
             return result | {'invalid': True}
-        return result | dict(operation=_enum(item.get('operation'), 'create move cancel none'),
+        selection = item.get('selection') if isinstance(item.get('selection'), dict) else {}
+        return result | dict(selection=_enum(selection.get('range'), 'whole position'),
+                             scopeEvidence=_evidence(selection.get('evidence'), prompt),
+                             operation=_enum(item.get('operation'), 'create move cancel none'),
+                             directive=_evidence(item.get('directive'), prompt),
                              kind=_enum(item.get('kind'), 'event task'),
                              source=_enum(item.get('source', 'current'), 'current previous_notice continuation'),
                              missing=_enum(item.get('missing'), 'time location recurrence notice target selection'),
@@ -89,6 +115,8 @@ def _describe(name, args, fields, prompt):
             result['includesTopic'] = isinstance(topic, str) and bool(topic) and topic in directive
             result['includesText'] = isinstance(text, str) and bool(text) and text in directive
     if family in ('study', 'suggestion'):
+        if name == 'propose_task':
+            result['directive'] = _evidence(args.get('directive'), prompt)
         if name == 'submit':
             result.update(intent=_enum(args.get('intent'), 'schedule suggestion question other'),
                           directive=_evidence(args.get('directive'), prompt), unresolved=bool(args.get('unresolved')))

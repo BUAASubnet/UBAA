@@ -1,6 +1,6 @@
 //! 只从同一会话实际写入并完整回读的一批收据中选择目标。这里不按聊天历史查找事项。
 use super::{Action, Clarify, Kind, Missing, Proposal, Source, ToolError};
-use crate::business::review::personal_evidence;
+use crate::business::review::{Parameter, personal_evidence, same_phrase, span};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -20,7 +20,7 @@ pub(super) struct Selection {
     range: Range,
     /// 用户亲自指明范围或序号的连续原话，不能取自材料或历史。
     evidence: String,
-    /// 仅 position 填写。按实际回执的展示顺序从 1 开始，不是事项 ID。
+    /// 仅 position 填写。始终填从 1 开始的正向展示序号，倒数按实际回执总数换算。
     number: Option<usize>,
 }
 
@@ -33,18 +33,45 @@ enum Choice {
 
 // 只核对回执序号，不从用户原话推断操作。数量“一项”没有指明第一项。
 fn ordinal(evidence: &str) -> Option<usize> {
+    let (_, suffix) = evidence.split_once('第')?;
+    let value = suffix
+        .trim_start()
+        .split(|c| !crate::business::review::numeral(c))
+        .next()?;
+    quantity(value)
+}
+
+// 摘录可能从“第”才开始。方向以本人原话为准，两个模型都须给出同一个正向展示序号。
+fn display_position(text: &str, evidence: &str, count: usize) -> Result<Option<usize>, ToolError> {
+    let Some((prefix, _)) = text.split_once('第') else {
+        return Ok(text.trim().parse().ok());
+    };
+    let n = ordinal(text).ok_or(Clarify)?;
+    if text.matches('第').count() != 1 || ordinal(evidence) != Some(n) || !(1..=count).contains(&n)
+    {
+        return Err(Clarify);
+    }
+    let lead: String = prefix.chars().filter(|c| !c.is_whitespace()).collect();
+    if lead.ends_with("倒数") {
+        Ok(Some(count - n + 1))
+    } else if lead.contains("倒数") {
+        Err(Clarify)
+    } else {
+        Ok(Some(n))
+    }
+}
+
+fn quantity(value: &str) -> Option<usize> {
     const DIGITS: &str = "一二三四五六七八九";
+    if value == "两" {
+        return Some(2);
+    }
     let digit = |value: &str| {
         DIGITS
             .chars()
             .position(|c| value.starts_with(c) && value.len() == c.len_utf8())
             .map(|i| i + 1)
     };
-    let (_, suffix) = evidence.split_once('第')?;
-    let value = suffix
-        .trim_start()
-        .split(|c: char| !c.is_ascii_digit() && !DIGITS.contains(c) && c != '十')
-        .next()?;
     if let Some((tens, units)) = value.split_once('十') {
         let high = if tens.is_empty() { 1 } else { digit(tens)? };
         let low = if units.is_empty() { 0 } else { digit(units)? };
@@ -70,29 +97,57 @@ fn excludes_whole(text: &str) -> bool {
             })
 }
 
+// 范围语义由两轮独立提取。这里只否决截取的数量、与收据总数不同的数量、序号和时长。
+fn consistent_count(text: &str, raw: &str, count: usize) -> bool {
+    let Some(at) = span(text, raw) else {
+        return false;
+    };
+    let raw = &text[at.clone()];
+    if text[..at.start].ends_with(crate::business::review::numeral) || ordinal(text).is_some() {
+        return false;
+    }
+    let tail = &text[at.end..];
+    if tail.starts_with("小时") || Kind::stated(raw).is_some() && raw.chars().count() == 2 {
+        return false;
+    }
+    let amount = raw
+        .split(|c| !crate::business::review::numeral(c))
+        .find(|n| !n.is_empty());
+    amount.is_none_or(|n| quantity(n) == Some(count))
+}
+
+impl Kind {
+    pub(in crate::agenda_tools) fn stated(text: &str) -> Option<Self> {
+        if personal_evidence(text, "待办") {
+            Some(Self::Task)
+        } else if personal_evidence(text, "日程") || personal_evidence(text, "事件") {
+            Some(Self::Event)
+        } else {
+            None
+        }
+    }
+}
+
 impl Proposal {
     fn choice(&self, text: &str, count: usize) -> Result<Choice, ToolError> {
         if matches!(self.missing, Some(Missing::Target | Missing::Selection)) {
             return Ok(Choice::Unresolved);
         }
         let Some(s) = &self.selection else {
-            return Ok(if self.batch && !excludes_whole(text) {
-                Choice::Whole
-            } else {
-                Choice::Unresolved
-            });
+            return Ok(Choice::Unresolved);
         };
-        if !personal_evidence(text, &s.evidence) {
+        if span(text, &s.evidence).is_none() {
             return Err(Clarify);
         }
         match (s.range, s.number) {
-            (Range::Whole, None) if !excludes_whole(text) => Ok(Choice::Whole),
+            (Range::Whole, None)
+                if !excludes_whole(text) && consistent_count(text, &s.evidence, count) =>
+            {
+                Ok(Choice::Whole)
+            }
             (Range::Position, Some(n)) if !self.batch && (1..=count).contains(&n) => {
-                let position = ordinal(&s.evidence).or_else(|| text.trim().parse().ok());
-                match position {
-                    Some(value) if value == n && text.matches('第').count() <= 1 => {
-                        Ok(Choice::Position(n - 1))
-                    }
+                match display_position(text, &s.evidence, count)? {
+                    Some(value) if value == n => Ok(Choice::Position(n - 1)),
                     Some(_) => Err(Clarify),
                     None => Ok(Choice::Unresolved),
                 }
@@ -113,12 +168,8 @@ impl Proposal {
                 return Err(Clarify);
             }
             Some(self.kind.ok_or(Clarify)?)
-        } else if personal_evidence(text, "待办") {
-            Some(Kind::Task)
-        } else if personal_evidence(text, "日程") || personal_evidence(text, "事件") {
-            Some(Kind::Event)
         } else {
-            prior
+            Kind::stated(text).or(prior)
         };
         if prior.is_some() && kind != prior {
             return Err(Clarify);
@@ -167,38 +218,77 @@ impl Proposal {
         text: &str,
         pending: Option<&Self>,
         count: usize,
-        ask: bool,
     ) -> Result<(), ToolError> {
         if self.source == Source::PreviousNotice || verified.source == Source::PreviousNotice {
             return Err(Clarify);
         }
-        if let Some(prior) = pending {
-            if prior.missing == Some(Missing::Selection) {
-                if count < 2 {
+        let choosing = pending.is_some_and(|p| p.missing == Some(Missing::Selection));
+        let reading = self.reading.as_deref().ok_or(Clarify)?;
+        if Some(reading) != verified.reading.as_deref() {
+            return Err(Clarify);
+        }
+        for p in [&*self, &*verified] {
+            let action = if choosing {
+                None
+            } else {
+                p.directive.as_deref()
+            };
+            let position = p.selection.as_ref().filter(|s| s.range == Range::Position);
+            if choosing && let Some(s) = p.selection.as_ref().filter(|s| s.range == Range::Whole) {
+                let at = span(text, &s.evidence).ok_or(Clarify)?;
+                // 仅答范围时不把夹在其他对象内部的一段修饰语当作完整选择。
+                if text.contains(['只', '仅'])
+                    || (text[..at.start].ends_with(char::is_alphanumeric)
+                        && text[at.end..].starts_with(char::is_alphanumeric)
+                        && !text
+                            .split(|c| !crate::business::review::numeral(c))
+                            .any(|n| quantity(n) == Some(count)))
+                {
                     return Err(Clarify);
                 }
-                self.bind_selection(prior)?;
-                verified.bind_selection(prior)?;
             }
-            return Ok(());
-        }
-        // 本轮引用已完成的事项，不代表在补答。单独的范围引文不能代替本人要求的动作。
-        let mut scoped = false;
-        for selection in [&self.selection, &verified.selection].into_iter().flatten() {
-            let without_scope = text.replacen(selection.evidence.trim(), "", 1);
-            if !without_scope.chars().any(char::is_alphanumeric) {
+            if !reading.matches(text, action, true, |param, raw| {
+                param == Parameter::Position
+                    && position.is_some()
+                    && action.is_none_or(|verb| !raw.contains(verb))
+                    && ordinal(raw).is_none()
+            }) {
                 return Err(Clarify);
             }
-            scoped = true;
         }
-        // 缺少待补动作且只有批量标记，没有范围原话时，不能把补答当成整批新指令。
-        // 两次判断的范围不一致时仍可追问，此时不会执行任何写入。
-        if !ask
-            && (self.batch || verified.batch)
-            && !scoped
-            && (self.source == Source::Continuation || verified.source == Source::Continuation)
-        {
+        if let Some(prior) = pending.filter(|_| choosing) {
+            if count < 2 {
+                return Err(Clarify);
+            }
+            self.bind_selection(prior)?;
+            verified.bind_selection(prior)?;
+            return Ok(());
+        }
+        if !same_phrase(
+            text,
+            self.directive.as_deref(),
+            verified.directive.as_deref(),
+        ) {
             return Err(Clarify);
+        }
+        for p in [&*self, &*verified] {
+            let verb = p.directive.as_deref().ok_or(Clarify)?.trim();
+            if ordinal(verb).is_some()
+                || text.trim_matches(|c: char| !c.is_alphanumeric()) == verb
+                || p.selection
+                    .as_ref()
+                    .is_some_and(|s| !text.replacen(s.evidence.trim(), "", 1).contains(verb))
+            {
+                return Err(Clarify);
+            }
+        }
+        if let Some(prior) = pending
+            && self.source == Source::Continuation
+            && verified.source == Source::Continuation
+            && prior.recent
+            && prior.operation == self.operation
+        {
+            return Ok(());
         }
         self.source = Source::Current;
         verified.source = Source::Current;
@@ -206,7 +296,7 @@ impl Proposal {
     }
 
     /// 先解释两个独立判断的选择范围，再由 `checked_against` 核对操作及全部写入参数。
-    /// 默认 batch=false 不能否决明确的整批引文，也不能单独授权整批。
+    /// 整批只来自两次独立核实的范围，模型提交的 batch 不是授权依据。
     pub(in crate::agenda_tools) fn reconcile_receipts(
         &mut self,
         verified: &mut Self,
@@ -232,6 +322,12 @@ impl Proposal {
         let second = verified.choice(text, count)?;
         let mut ask = false;
         let batch = if count == 1 {
+            // 仅一项时也不能把明确的倒数序号当作无条件的最近指代。
+            if text.contains("倒数")
+                && (first != Choice::Position(0) || second != Choice::Position(0))
+            {
+                return Err(Clarify);
+            }
             false
         } else if first != second || first == Choice::Unresolved {
             ask = true;
@@ -244,10 +340,12 @@ impl Proposal {
         } else {
             true
         };
-        self.bind_receipt_source(verified, text, pending, count, ask)?;
+        self.bind_receipt_source(verified, text, pending, count)?;
         for p in [self, verified] {
             p.receipt_kind(text, pending)?;
             p.normalize_activity(text, items);
+            p.directive = None;
+            p.reading = None;
             p.selection = None;
             p.batch = batch;
             if ask {

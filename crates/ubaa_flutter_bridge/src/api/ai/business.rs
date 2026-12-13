@@ -22,7 +22,7 @@ impl BridgeAiTurn {
                 operation,
                 all_evidence,
             }) => (*operation, all_evidence.clone(), None),
-            Some(Task::Boya {}) => {
+            Some(Task::Boya { .. }) => {
                 let Some(plan) = gate.take_boya() else {
                     return Ok(None);
                 };

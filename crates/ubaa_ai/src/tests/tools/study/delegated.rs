@@ -10,32 +10,36 @@ fn propose(task: &Value) -> rig_http::test_utils::MockHttpResponse {
     )
 }
 
+const DELEGATIONS: [(Permission, &str, &str); 3] = [
+    (
+        Permission::Full,
+        "根据课表和考试时间，安排本周复习计划。",
+        "安排本周复习计划",
+    ),
+    (
+        Permission::ConfirmEach,
+        "把课表和考试都考虑进去，这周的复习时间你帮我排一下。",
+        "你帮我排一下",
+    ),
+    (
+        Permission::Full,
+        "这周备考的时段就交给你定，避开上课和考试。",
+        "交给你定",
+    ),
+];
+
 #[tokio::test]
 async fn consent_resumes_only_the_original_question_and_publishes_each_real_receipt() {
-    for (permission, prompt, directive) in [
-        (
-            Permission::Full,
-            "根据课表和考试时间，安排本周复习计划。",
-            "安排本周复习计划",
-        ),
-        (
-            Permission::ConfirmEach,
-            "把课表和考试都考虑进去，这周的复习时间你帮我排一下。",
-            "你帮我排一下",
-        ),
-        (
-            Permission::Full,
-            "这周备考的时段就交给你定，避开上课和考试。",
-            "交给你定",
-        ),
-    ] {
+    for (permission, prompt, directive) in DELEGATIONS {
         let mut f = Setup::new(Some(0));
         f.request.sessions = 2;
         let (mut ai, http) = model([
             propose(&json!({"task":"campus"})),
-            propose(&json!({"task":"study","request":f.request})),
+            propose(
+                &json!({"task":"study","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":directive,"request":f.request}),
+            ),
             checked(
-                &json!({"intent":"schedule","directive":directive,"request":f.request,"unresolved":[]}),
+                &json!({"intent":"schedule","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":directive,"request":f.request,"unresolved":[]}),
             ),
         ]);
         ai.bind_account(f.root.context().guard);
@@ -139,9 +143,11 @@ async fn a_matching_plan_and_a_quoted_verb_do_not_imply_a_scheduling_order() {
         let mut f = Setup::new(Some(0));
         f.request.sessions = 2;
         let (mut ai, http) = model([
-            propose(&json!({"task":"study","request":f.request})),
+            propose(
+                &json!({"task":"study","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":directive,"request":f.request}),
+            ),
             checked(
-                &json!({"intent":intent,"directive":directive,"request":f.request,"unresolved":[]}),
+                &json!({"intent":intent,"instruction":prompt,"reading":{"force":"command","limits":[]},"directive":directive,"request":f.request,"unresolved":[]}),
             ),
         ]);
         ai.bind_account(f.root.context().guard);
@@ -165,11 +171,14 @@ async fn a_matching_plan_and_a_quoted_verb_do_not_imply_a_scheduling_order() {
 
 #[tokio::test]
 async fn insufficient_slots_explain_the_result_without_authorizing_a_partial_write() {
+    let prompt = "考前帮我排三次复习";
     let f = Setup::new(Some(0));
     let (mut ai, _) = model([
-        propose(&json!({"task":"study","request":f.request})),
+        propose(
+            &json!({"task":"study","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":"排三次复习","request":f.request}),
+        ),
         checked(
-            &json!({"intent":"schedule","directive":"帮我排三次复习","request":f.request,"unresolved":[]}),
+            &json!({"intent":"schedule","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":"帮我排三次复习","request":f.request,"unresolved":[]}),
         ),
     ]);
     ai.bind_account(f.root.context().guard);
@@ -202,9 +211,11 @@ async fn only_the_isolated_review_supplies_implicit_preferences_without_expandin
             first.sessions = 1;
         }
         let (mut ai, _) = model([
-            propose(&json!({"task":"study","request":first})),
+            propose(
+                &json!({"task":"study","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":"安排两次复习","request":first}),
+            ),
             checked(
-                &json!({"intent":"schedule","directive":"安排两次复习","request":f.request,"unresolved":[]}),
+                &json!({"intent":"schedule","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":"安排两次复习","request":f.request,"unresolved":[]}),
             ),
         ]);
         ai.bind_account(f.root.context().guard);
@@ -226,15 +237,18 @@ async fn only_the_isolated_review_supplies_implicit_preferences_without_expandin
 
 #[tokio::test]
 async fn duplicate_subjects_cannot_hide_a_changed_course_scope() {
+    let prompt = "请给课程标题和考试标题安排三次复习";
     let mut f = Setup::new(Some(0));
     f.request.before_next_exam = false;
     f.request.subjects = vec!["课程标题".into(), "考试标题".into()];
     let mut first = f.request.clone();
     first.subjects[1] = "课程标题".into();
     let (mut ai, _) = model([
-        propose(&json!({"task":"study","request":first})),
+        propose(
+            &json!({"task":"study","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":"安排三次复习","request":first}),
+        ),
         checked(
-            &json!({"intent":"schedule","directive":"安排三次复习","request":f.request,"unresolved":[]}),
+            &json!({"intent":"schedule","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":"安排三次复习","request":f.request,"unresolved":[]}),
         ),
     ]);
     ai.bind_account(f.root.context().guard);
@@ -277,9 +291,11 @@ async fn review_separates_delegated_local_work_from_unresolved_user_constraints(
             format!("按{start}的课表和考试时间，帮我定一份复习计划。")
         };
         let (mut ai, http) = model([
-            propose(&json!({"task":"study","request":f.request})),
+            propose(
+                &json!({"task":"study","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":prompt,"request":f.request}),
+            ),
             checked(
-                &json!({"intent":"schedule","directive":prompt,"request":f.request,"unresolved":blocker.into_iter().collect::<Vec<_>>()}),
+                &json!({"intent":"schedule","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":prompt,"request":f.request,"unresolved":blocker.into_iter().collect::<Vec<_>>()}),
             ),
         ]);
         ai.bind_account(f.root.context().guard);
@@ -341,4 +357,143 @@ async fn neutral_study_route_delivers_suggestions_only_for_local_selection() {
     assert_eq!(f.cards.lock().unwrap().len(), 1);
     assert!(gate.take_plan().is_none());
     assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn isolated_schedule_cannot_upgrade_an_undirected_or_negated_proposal() {
+    for (prompt, first, second) in [
+        ("仅建议，不要帮我排到日程", Some("排到日程"), "帮我排到日程"),
+        ("帮我排到日程？", Some("排到日程"), "帮我排到日程"),
+        (
+            "帮我排到日程，只要建议",
+            Some("帮我排到日程"),
+            "帮我排到日程",
+        ),
+        ("帮我排到日程", None, "帮我排到日程"),
+        ("初稿里写着‘帮我排到日程’", Some("帮我排到日程"), "排到日程"),
+        ("这周的复习我自己决定", Some("复习"), "我自己决定"),
+        ("只给我一份复习方案看看", Some("给我一份"), "给我一份"),
+    ] {
+        let mut f = Setup::new(Some(0));
+        f.request.sessions = 2;
+        let (mut ai, _) = model([
+            propose(
+                &json!({"task":"study","instruction":prompt,"reading":{"force":"command","limits":[]},"request":f.request,"directive":first}),
+            ),
+            checked(
+                &json!({"intent":"schedule","instruction":prompt,"reading":{"force":"command","limits":[]},"directive":second,"request":f.request,"unresolved":[]}),
+            ),
+        ]);
+        ai.bind_account(f.root.context().guard);
+        let gate = Actions::new(String::new(), false, true);
+        ai.with_actions(gate.clone())
+            .with_study(f.tool)
+            .with_campus(f.campus)
+            .stream_temporary(
+                &crate::TemporaryConversation::default(),
+                prompt,
+                |_| panic!(),
+            )
+            .await
+            .unwrap();
+        assert!(gate.take_plan().is_none(), "{prompt}");
+        assert!(f.cards.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_preference_constraint_must_be_distinct_from_a_veto_on_scheduling() {
+    for (prompt, modifier, object, ok) in [
+        (
+            "安排复习，这回不考虑平时习惯",
+            "这回不考虑平时习惯",
+            "平时习惯",
+            true,
+        ),
+        (
+            "这一次不沿用我的作息，安排复习",
+            "这一次不沿用我的作息",
+            "我的作息",
+            true,
+        ),
+        ("安排复习，但不要安排复习", "但不要安排复习", "复习", false),
+        ("安排复习，不写进日程", "不写进日程", "日程", false),
+        ("安排复习，别写入", "别写入", "写入", false),
+        ("不要安排复习", "不要", "习惯", false),
+        ("安排复习，只给建议", "只给建议", "建议", false),
+        (
+            "安排复习，不考虑作息，但别写入",
+            "不考虑作息",
+            "作息",
+            false,
+        ),
+    ] {
+        let mut f = Setup::new(Some(0));
+        f.request.sessions = 2;
+        f.request.ignore_habit = Some(true);
+        let request = json!(f.request);
+        assert!(modifier.ends_with(object) || !ok);
+        let reading =
+            json!({"force":"command","limits":[{"parameter":"ignore_habit","evidence":modifier}]});
+        let (mut ai, _) = model([
+            propose(
+                &json!({"task":"study","instruction":prompt,"reading":reading,"request":request,"directive":"安排复习"}),
+            ),
+            checked(
+                &json!({"intent":"schedule","instruction":prompt,"reading":reading,"directive":"安排复习","request":request,"unresolved":[]}),
+            ),
+        ]);
+        ai.bind_account(f.root.context().guard);
+        let gate = Actions::new(String::new(), false, true);
+        ai.with_actions(gate.clone())
+            .with_study(f.tool)
+            .with_campus(f.campus)
+            .stream_temporary(
+                &crate::TemporaryConversation::default(),
+                prompt,
+                |_| panic!(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(gate.take_plan().is_some(), ok, "{prompt}");
+        assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[tokio::test]
+async fn neither_turn_can_supply_the_other_turns_missing_speech_act() {
+    let prompt = "请帮我安排两次复习";
+    for (first, second, ok) in [
+        (None, None, false),
+        (Some(prompt), None, false),
+        (None, Some(prompt), false),
+        (Some("安排"), Some(prompt), false),
+        (Some(prompt), Some("安排两次复习"), false),
+        (Some(prompt), Some(prompt), true),
+    ] {
+        let mut f = Setup::new(Some(0));
+        f.request.sessions = 2;
+        let mut proposal = json!({"task":"study","request":f.request,"reading":{"force":"command","limits":[]},"directive":"安排"});
+        let mut review = json!({"intent":"schedule","reading":{"force":"command","limits":[]},"directive":"帮我安排","request":f.request,"unresolved":[]});
+        if let Some(s) = first {
+            proposal["instruction"] = json!(s);
+        }
+        if let Some(s) = second {
+            review["instruction"] = json!(s);
+        }
+        let (mut ai, _) = model([propose(&proposal), checked(&review)]);
+        ai.bind_account(f.root.context().guard);
+        let gate = Actions::new(String::new(), false, true);
+        ai.with_actions(gate.clone())
+            .with_study(f.tool)
+            .with_campus(f.campus)
+            .stream_temporary(
+                &crate::TemporaryConversation::default(),
+                prompt,
+                |_| panic!(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(gate.take_plan().is_some(), ok);
+    }
 }
