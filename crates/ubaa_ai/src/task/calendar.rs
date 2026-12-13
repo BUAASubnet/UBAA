@@ -33,6 +33,8 @@ pub enum CalendarOrigin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CalendarEvidence {
     pub source: Source,
+    /// 学校明确要求认证时，交还当前任务票，不拿旧缓存替代在线核实。
+    pub authentication_required: bool,
     pub origin: CalendarOrigin,
     pub status: Coverage,
     pub route: Option<ConnectionMode>,

@@ -1,7 +1,7 @@
 //! 服务模块（博雅、研讨室、图书馆）的 SQLite v9 / 内存缓存读回。
 
 use super::mappers::{map_bykc_category, map_bykc_subcategory};
-use super::{BridgeBykcCourseCategory, BridgeBykcCourseSubCategory};
+use super::{BridgeBykcCourseCategory, BridgeBykcCourseSubCategory, BridgeCgyyOrderState};
 use crate::api::cache::{cache_error, local_task};
 use crate::api::client::{BridgeClient, BridgeConnectionMode, BridgeError};
 use ubaa_core::facade as core;
@@ -52,6 +52,7 @@ pub struct BridgeCachedBykcChosenRecord {
 
 #[derive(Clone, Debug)]
 pub struct BridgeCachedCgyyOrder {
+    pub state: BridgeCgyyOrderState,
     pub id: i32,
     pub venue_site_id: Option<i32>,
     pub reservation_date: Option<String>,
@@ -115,6 +116,7 @@ fn map_cached_bykc_chosen_course(v: core::CachedBykcChosenCourse) -> BridgeCache
 
 fn map_cached_cgyy_order(v: core::CachedCgyyOrder) -> BridgeCachedCgyyOrder {
     BridgeCachedCgyyOrder {
+        state: core::CgyyOrderState::from_statuses(v.order_status, v.check_status).into(),
         id: v.id,
         venue_site_id: v.venue_site_id,
         reservation_date: v.reservation_date,

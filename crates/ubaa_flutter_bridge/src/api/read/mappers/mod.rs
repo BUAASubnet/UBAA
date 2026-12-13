@@ -27,6 +27,7 @@ mod cgyy;
 pub(super) use cgyy::map_cgyy_lock_code;
 pub(crate) use cgyy::{
     map_cgyy_day_info, map_cgyy_order, map_cgyy_orders, map_cgyy_purpose_types, map_cgyy_sites,
+    map_hangzhou_orders,
 };
 
 // 转换函数保持显式字段清单；禁止使用 serde/json 反射把 Core DTO 整体透传。

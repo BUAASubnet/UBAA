@@ -18481,24 +18481,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeCachedCgyyOrder dco_decode_bridge_cached_cgyy_order(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return BridgeCachedCgyyOrder(
-      id: dco_decode_i_32(arr[0]),
-      venueSiteId: dco_decode_opt_box_autoadd_i_32(arr[1]),
-      reservationDate: dco_decode_opt_String(arr[2]),
-      reservationDateDetail: dco_decode_opt_String(arr[3]),
-      venueSpaceName: dco_decode_opt_String(arr[4]),
-      campusName: dco_decode_opt_String(arr[5]),
-      venueName: dco_decode_opt_String(arr[6]),
-      siteName: dco_decode_opt_String(arr[7]),
-      reservationStartDate: dco_decode_opt_String(arr[8]),
-      reservationEndDate: dco_decode_opt_String(arr[9]),
-      orderStatus: dco_decode_opt_box_autoadd_i_32(arr[10]),
-      checkStatus: dco_decode_opt_box_autoadd_i_32(arr[11]),
-      theme: dco_decode_opt_String(arr[12]),
-      purposeTypeName: dco_decode_opt_String(arr[13]),
-      joinerNum: dco_decode_opt_box_autoadd_i_32(arr[14]),
+      state: dco_decode_bridge_cgyy_order_state(arr[0]),
+      id: dco_decode_i_32(arr[1]),
+      venueSiteId: dco_decode_opt_box_autoadd_i_32(arr[2]),
+      reservationDate: dco_decode_opt_String(arr[3]),
+      reservationDateDetail: dco_decode_opt_String(arr[4]),
+      venueSpaceName: dco_decode_opt_String(arr[5]),
+      campusName: dco_decode_opt_String(arr[6]),
+      venueName: dco_decode_opt_String(arr[7]),
+      siteName: dco_decode_opt_String(arr[8]),
+      reservationStartDate: dco_decode_opt_String(arr[9]),
+      reservationEndDate: dco_decode_opt_String(arr[10]),
+      orderStatus: dco_decode_opt_box_autoadd_i_32(arr[11]),
+      checkStatus: dco_decode_opt_box_autoadd_i_32(arr[12]),
+      theme: dco_decode_opt_String(arr[13]),
+      purposeTypeName: dco_decode_opt_String(arr[14]),
+      joinerNum: dco_decode_opt_box_autoadd_i_32(arr[15]),
     );
   }
 
@@ -19071,31 +19072,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeCgyyOrder dco_decode_bridge_cgyy_order(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 18)
-      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    if (arr.length != 19)
+      throw Exception('unexpected arr length: expect 19 but see ${arr.length}');
     return BridgeCgyyOrder(
       id: dco_decode_i_32(arr[0]),
-      venueSiteId: dco_decode_opt_box_autoadd_i_32(arr[1]),
-      reservationDate: dco_decode_opt_String(arr[2]),
-      reservationDateDetail: dco_decode_opt_String(arr[3]),
-      venueSpaceName: dco_decode_opt_String(arr[4]),
-      campusName: dco_decode_opt_String(arr[5]),
-      venueName: dco_decode_opt_String(arr[6]),
-      siteName: dco_decode_opt_String(arr[7]),
-      reservationStartDate: dco_decode_opt_String(arr[8]),
-      reservationEndDate: dco_decode_opt_String(arr[9]),
-      orderStatus: dco_decode_opt_box_autoadd_i_32(arr[10]),
-      checkStatus: dco_decode_opt_box_autoadd_i_32(arr[11]),
-      theme: dco_decode_opt_String(arr[12]),
-      purposeTypeName: dco_decode_opt_String(arr[13]),
-      joinerNum: dco_decode_opt_box_autoadd_i_32(arr[14]),
-      cancelEligibility: dco_decode_bridge_action_eligibility(arr[15]),
+      state: dco_decode_bridge_cgyy_order_state(arr[1]),
+      venueSiteId: dco_decode_opt_box_autoadd_i_32(arr[2]),
+      reservationDate: dco_decode_opt_String(arr[3]),
+      reservationDateDetail: dco_decode_opt_String(arr[4]),
+      venueSpaceName: dco_decode_opt_String(arr[5]),
+      campusName: dco_decode_opt_String(arr[6]),
+      venueName: dco_decode_opt_String(arr[7]),
+      siteName: dco_decode_opt_String(arr[8]),
+      reservationStartDate: dco_decode_opt_String(arr[9]),
+      reservationEndDate: dco_decode_opt_String(arr[10]),
+      orderStatus: dco_decode_opt_box_autoadd_i_32(arr[11]),
+      checkStatus: dco_decode_opt_box_autoadd_i_32(arr[12]),
+      theme: dco_decode_opt_String(arr[13]),
+      purposeTypeName: dco_decode_opt_String(arr[14]),
+      joinerNum: dco_decode_opt_box_autoadd_i_32(arr[15]),
+      cancelEligibility: dco_decode_bridge_action_eligibility(arr[16]),
       cancelTarget: dco_decode_opt_box_autoadd_bridge_cgyy_cancel_order_target(
-        arr[16],
+        arr[17],
       ),
       cancelledTarget:
-          dco_decode_opt_box_autoadd_bridge_cgyy_cancel_order_target(arr[17]),
+          dco_decode_opt_box_autoadd_bridge_cgyy_cancel_order_target(arr[18]),
     );
+  }
+
+  @protected
+  BridgeCgyyOrderState dco_decode_bridge_cgyy_order_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeCgyyOrderState.values[raw as int];
   }
 
   @protected
@@ -29589,6 +29597,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_state = sse_decode_bridge_cgyy_order_state(deserializer);
     var var_id = sse_decode_i_32(deserializer);
     var var_venueSiteId = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_reservationDate = sse_decode_opt_String(deserializer);
@@ -29605,6 +29614,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_purposeTypeName = sse_decode_opt_String(deserializer);
     var var_joinerNum = sse_decode_opt_box_autoadd_i_32(deserializer);
     return BridgeCachedCgyyOrder(
+      state: var_state,
       id: var_id,
       venueSiteId: var_venueSiteId,
       reservationDate: var_reservationDate,
@@ -30273,6 +30283,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeCgyyOrder sse_decode_bridge_cgyy_order(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_i_32(deserializer);
+    var var_state = sse_decode_bridge_cgyy_order_state(deserializer);
     var var_venueSiteId = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_reservationDate = sse_decode_opt_String(deserializer);
     var var_reservationDateDetail = sse_decode_opt_String(deserializer);
@@ -30300,6 +30311,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         );
     return BridgeCgyyOrder(
       id: var_id,
+      state: var_state,
       venueSiteId: var_venueSiteId,
       reservationDate: var_reservationDate,
       reservationDateDetail: var_reservationDateDetail,
@@ -30318,6 +30330,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       cancelTarget: var_cancelTarget,
       cancelledTarget: var_cancelledTarget,
     );
+  }
+
+  @protected
+  BridgeCgyyOrderState sse_decode_bridge_cgyy_order_state(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeCgyyOrderState.values[inner];
   }
 
   @protected
@@ -42485,6 +42506,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_cgyy_order_state(self.state, serializer);
     sse_encode_i_32(self.id, serializer);
     sse_encode_opt_box_autoadd_i_32(self.venueSiteId, serializer);
     sse_encode_opt_String(self.reservationDate, serializer);
@@ -42991,6 +43013,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.id, serializer);
+    sse_encode_bridge_cgyy_order_state(self.state, serializer);
     sse_encode_opt_box_autoadd_i_32(self.venueSiteId, serializer);
     sse_encode_opt_String(self.reservationDate, serializer);
     sse_encode_opt_String(self.reservationDateDetail, serializer);
@@ -43014,6 +43037,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       self.cancelledTarget,
       serializer,
     );
+  }
+
+  @protected
+  void sse_encode_bridge_cgyy_order_state(
+    BridgeCgyyOrderState self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

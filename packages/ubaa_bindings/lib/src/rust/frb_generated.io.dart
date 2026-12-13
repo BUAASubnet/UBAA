@@ -1810,6 +1810,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCgyyOrder dco_decode_bridge_cgyy_order(dynamic raw);
 
   @protected
+  BridgeCgyyOrderState dco_decode_bridge_cgyy_order_state(dynamic raw);
+
+  @protected
   BridgeCgyyOrdersPage dco_decode_bridge_cgyy_orders_page(dynamic raw);
 
   @protected
@@ -5872,6 +5875,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCgyyOrder sse_decode_bridge_cgyy_order(SseDeserializer deserializer);
+
+  @protected
+  BridgeCgyyOrderState sse_decode_bridge_cgyy_order_state(
+    SseDeserializer deserializer,
+  );
 
   @protected
   BridgeCgyyOrdersPage sse_decode_bridge_cgyy_orders_page(
@@ -11008,6 +11016,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_cgyy_order(
     BridgeCgyyOrder self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_cgyy_order_state(
+    BridgeCgyyOrderState self,
     SseSerializer serializer,
   );
 

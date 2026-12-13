@@ -12,11 +12,11 @@ use super::mappers::{
     map_bykc_catalog, map_bykc_chosen_courses, map_bykc_course, map_bykc_course_page,
     map_bykc_full_detail, map_bykc_profile, map_bykc_statistics, map_cgyy_day_info,
     map_cgyy_lock_code, map_cgyy_order, map_cgyy_orders, map_cgyy_purpose_types, map_cgyy_sites,
-    map_classroom_query, map_exam_arrangement, map_grade_data, map_judge_detail, map_judge_details,
-    map_judge_summaries, map_libbook_area_detail, map_libbook_area_schedule, map_libbook_areas,
-    map_libbook_bookings, map_libbook_libraries, map_libbook_seats, map_signin_classes,
-    map_spoc_assignments, map_spoc_detail, map_terms, map_today_classes, map_weekly_schedule,
-    map_weeks, map_ygdk_overview, map_ygdk_records,
+    map_classroom_query, map_exam_arrangement, map_grade_data, map_hangzhou_orders,
+    map_judge_detail, map_judge_details, map_judge_summaries, map_libbook_area_detail,
+    map_libbook_area_schedule, map_libbook_areas, map_libbook_bookings, map_libbook_libraries,
+    map_libbook_seats, map_signin_classes, map_spoc_assignments, map_spoc_detail, map_terms,
+    map_today_classes, map_weekly_schedule, map_weeks, map_ygdk_overview, map_ygdk_records,
 };
 use super::{
     BridgeCallerPinnedCgyyOrder, BridgeCallerPinnedCgyyOrders, BridgeCallerPinnedEvaluation,
@@ -664,7 +664,7 @@ impl BridgeClient {
             .execute_read(
                 None,
                 |client| Box::pin(async move { client.hangzhou_cgyy_orders(page, size).await }),
-                map_cgyy_orders,
+                map_hangzhou_orders,
             )
             .await?;
         Ok(BridgeRoutedCgyyOrders { data, route })
@@ -705,7 +705,7 @@ impl BridgeClient {
                             .await
                     })
                 },
-                map_cgyy_orders,
+                map_hangzhou_orders,
             )
             .await?;
         ensure_caller_pinned_route(route, pinned_route)?;

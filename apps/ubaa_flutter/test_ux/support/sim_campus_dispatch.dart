@@ -257,6 +257,8 @@ extension DynamicSchoolRoutes on SimCampusRoutes {
     const home = '/jwapp/sys/homeapp/api/home';
     switch (uri.host) {
       case 'byxt.buaa.edu.cn':
+        if (school.task?.needsLogin == true)
+          return const SimHttpReply(status: 401);
         if (req.method == 'GET' && path == '/jwapp/sys/homeapp/index.do') {
           return _handleByxt(req, uri);
         }

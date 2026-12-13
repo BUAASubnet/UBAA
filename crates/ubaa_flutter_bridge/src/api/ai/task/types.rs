@@ -174,6 +174,7 @@ pub struct BridgeTaskCheck {
 }
 pub enum BridgeTaskReplyKind {
     Permission,
+    PermissionSaved,
     Authenticate,
     Authenticated,
     Reads,

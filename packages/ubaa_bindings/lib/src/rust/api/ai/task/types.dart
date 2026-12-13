@@ -596,6 +596,7 @@ class BridgeTaskReply {
 
 enum BridgeTaskReplyKind {
   permission,
+  permissionSaved,
   authenticate,
   authenticated,
   reads,

@@ -168,22 +168,19 @@ void main() {
   test('场馆取消 action 只保留 Core 核对的 typed 目标与三态资格', () {
     const action = CgyyCancelAction(
       orderId: 17,
-      orderStatus: 1,
-      checkStatus: 2,
+      state: CgyyOrderState.pending,
       targetOrderId: 17,
       eligibility: ActionEligibility.allowed,
     );
     const denied = CgyyCancelAction(
       orderId: 17,
-      orderStatus: 2,
-      checkStatus: 2,
+      state: CgyyOrderState.cancelled,
       targetOrderId: null,
       eligibility: ActionEligibility.denied,
     );
     const cancelled = CgyyCancelAction(
       orderId: 17,
-      orderStatus: 2,
-      checkStatus: 2,
+      state: CgyyOrderState.cancelled,
       targetOrderId: null,
       cancelledTargetOrderId: 17,
       eligibility: ActionEligibility.denied,
@@ -198,8 +195,7 @@ void main() {
     expect(
       const CgyyCancelAction(
         orderId: 17,
-        orderStatus: 1,
-        checkStatus: 2,
+        state: CgyyOrderState.pending,
         targetOrderId: 18,
         eligibility: ActionEligibility.allowed,
       ).hasCanonicalTarget,
@@ -208,8 +204,7 @@ void main() {
     expect(
       const CgyyCancelAction(
         orderId: 0,
-        orderStatus: 1,
-        checkStatus: 2,
+        state: CgyyOrderState.pending,
         targetOrderId: 0,
         eligibility: ActionEligibility.allowed,
       ).hasCanonicalTarget,

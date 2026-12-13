@@ -16,7 +16,12 @@ extension _TaskInteraction on AssistantTask {
       case BridgeTaskNeedKind.permission:
         final category = _category(need.category!);
         if (profile.allows(category)) {
-          accept(BridgeTaskReplyKind.permission, true);
+          reply(
+            const BridgeTaskReply(
+              kind: BridgeTaskReplyKind.permissionSaved,
+              reads: [],
+            ),
+          );
           break;
         }
         emit(

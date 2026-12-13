@@ -180,6 +180,11 @@ impl Run {
             },
             Err(error) => error.into(),
         };
+        // 换代后旧页不再有保存权。即使办理成功，界面也需提示当场保留结果。
+        if self.session.history().is_none() && !matches!(status, Ok(Stop::Denied | Stop::Cancelled))
+        {
+            result.history_saved = Some(false);
+        }
         if self.session.history().is_some() {
             let mut lines = Vec::new();
             for record in self.session.writes() {

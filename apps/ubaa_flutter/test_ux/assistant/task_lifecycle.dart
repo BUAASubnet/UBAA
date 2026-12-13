@@ -87,19 +87,7 @@ extension on _Turn {
     final host = tester.widget<AssistantEntry>(entry);
     host.onTaskLogin!(tester.element(entry), event);
     await tester.pump();
-    final password = find.byWidgetPredicate(
-      (w) => w is TextField && w.obscureText,
-    );
-    await d.wait(password);
-    await tester.enterText(password, 'fixture-password');
-    await d.tap(find.widgetWithText(FilledButton, '登录'));
-    final code = find.byKey(const ValueKey('captcha-answer-direct'));
-    await d.wait(code);
-    expect(campus.images, greaterThan(0));
-    expect(campus.answers, 0);
-    expect(server.renewAttempts, 1);
-    await tester.enterText(code, 'a2b3c4');
-    await d.tap(find.byKey(const ValueKey('captcha-submit')));
+    await TaskChat(d, scenario, campus).solveLogin(1);
     await pumpUntilReal(tester, () => done, reason: '同号换代后仅恢复原书核对');
     final after = (await tester.runAsync(d.stack.localAccountStore.read))!;
     expect(after.account!.id == prior.account!.id, isTrue);
@@ -111,97 +99,5 @@ extension on _Turn {
     expect(campus.answers, 1);
     expect(server.renewAttempts, 1);
     expect(approvals, hasLength(1));
-  }
-
-  /// 从正式聊天页发起，恢复历史后只刷新借阅列表，不再次执行续借。
-  Future<void> renewInChat() async {
-    final tester = d.tester;
-    final server = d.stack.server;
-    await d.tap(find.byTooltip('打开 UBAA 助手'));
-    await d.ask(
-      scenario.question,
-      afterSend: () async {
-        await d.wait(find.text('请确认续借'));
-        expect(find.byType(AlertDialog), findsNothing);
-        expect(find.text('当前借阅 · 完整'), findsOneWidget);
-        expect(
-          find.textContaining('拓扑学导论\n应还 ${d.school.day(2)}'),
-          findsOneWidget,
-        );
-        expect(server.renewAttempts, 0);
-        await d.tap(find.widgetWithText(FilledButton, '确认续借'));
-      },
-    );
-    expect(d.saved, isTrue);
-    expect(d.savedAnswer == '已核实续借生效。', isTrue);
-    expect(server.renewAttempts, 1);
-    expect(find.text('续借回执 · 已核实续借生效'), findsOneWidget);
-    expect(find.text('应还日：${d.school.day(16)}'), findsOneWidget);
-    expect(find.byTooltip('重新提问'), findsNothing);
-    final conversation = (await tester.runAsync(d.assistant.conversations))!
-        .single;
-    final history = (await tester.runAsync(
-      () => d.assistant.messages(conversation.id),
-    ))!;
-    final cards = history.messages.last.cards;
-    expect(
-      cards.map((c) => c.kind),
-      unorderedEquals([
-        AiHistoryCardKind.exams,
-        AiHistoryCardKind.loans,
-        AiHistoryCardKind.renewed,
-      ]),
-    );
-    expect(
-      cards.expand((c) => c.rows).every((row) => row.reference == null),
-      isTrue,
-    );
-    expect(
-      cards
-          .singleWhere((c) => c.kind == AiHistoryCardKind.loans)
-          .rows
-          .single
-          .date,
-      d.school.day(2),
-    );
-    expect(
-      cards
-          .singleWhere((c) => c.kind == AiHistoryCardKind.renewed)
-          .rows
-          .single
-          .date,
-      d.school.day(16),
-    );
-    await d.fresh();
-    await d.tap(find.byTooltip('历史对话'));
-    await d.tap(find.widgetWithText(ListTile, conversation.title));
-    await d.wait(find.text('历史记录 · 续借回执'));
-    expect(find.byTooltip('复制提问'), findsOneWidget);
-    expect(find.byTooltip('重新提问'), findsNothing);
-    expect(find.text('确认续借'), findsNothing);
-    final loans = find.ancestor(
-      of: find.text('历史记录 · 当前借阅'),
-      matching: find.byType(Card),
-    );
-    expect(
-      find.descendant(of: loans, matching: find.text('去原页查看')),
-      findsOneWidget,
-    );
-    campus.calls.clear();
-    await d.tap(find.descendant(of: loans, matching: find.text('刷新')));
-    await d.wait(find.text('刷新结果 · 当前借阅'));
-    expect(
-      find.textContaining('应还 ${d.school.day(16)} · 剩余续借 1 次'),
-      findsOneWidget,
-    );
-    expect(endpoints.where((e) => e == TaskEndpoint.loans), hasLength(1));
-    expect(server.renewAttempts, 1);
-    expect(server.roomSubmitCount, 0);
-    expect(await d.agenda(), isEmpty);
-    final after = (await tester.runAsync(
-      () => d.assistant.messages(conversation.id),
-    ))!;
-    expect(after.revision, history.revision);
-    scenario.checkRelay(null);
   }
 }

@@ -229,7 +229,16 @@ impl TaskSession {
         };
         match (request, response) {
             (Request::Permission(category), Response::Permission(true)) => {
+                if let Some(turn) = self.host.model.history.as_mut()
+                    && let Err(error) = turn.mark_once()
+                {
+                    return self.error(error.into());
+                }
                 self.once.push(category);
+                self.restore()
+            }
+            (Request::Permission(category), Response::PermissionSaved) => {
+                self.required.push(category);
                 self.restore()
             }
             (Request::Permission(_), Response::Permission(false)) => self.stop(Stop::Denied),

@@ -56,6 +56,37 @@ Future<void> _end(WidgetTester tester, ChatTestService service) async {
 }
 
 void main() {
+  testWidgets('办理任务同时展示核对清单与学校给出的拒绝原因', (tester) async {
+    final service = await _ask(tester, '帮我办理');
+    final tools = service.lastTools!;
+    tools.onTask!(const AiTaskProgress(AiTaskPhase.checking));
+    tools.onCard(
+      const AiToolCard(
+        title: '我的预约',
+        range: '首页',
+        rows: [
+          (title: '模拟研讨室', location: null, timing: '12:00', source: '待审批'),
+        ],
+        coverage: [],
+        unknown: true,
+        note: '请在我的预约中核对。',
+      ),
+    );
+    tools.onCard(
+      const AiToolCard(
+        title: '学校未接受续借',
+        range: '',
+        rows: [],
+        coverage: [],
+        unknown: false,
+        note: '已达到续借次数上限',
+      ),
+    );
+    tools.onTask!(const AiTaskFinished(stop: AiTaskStop.unknown));
+    await _end(tester, service);
+    expect(find.textContaining('已达到续借次数上限'), findsOneWidget);
+    expect(find.textContaining('模拟研讨室'), findsOneWidget);
+  });
   for (final example in ['下一场考试前会到期的书还有几本？', '查明天的课表和考试']) {
     testWidgets('首问“$example”只填草稿，确认发送走组合只读入口', (tester) async {
       final service = ChatTestService()

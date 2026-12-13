@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn 北京订单结论按核心状态投影且不补齐取消证明() {
+    use super::super::BridgeCgyyOrderState as State;
+    for (order, check, expected) in [
+        (Some(2), Some(-2), State::Cancelled),
+        (Some(1), Some(1), State::Established),
+        (Some(1), Some(6), State::Pending),
+        (Some(1), Some(-3), State::Rejected),
+        (Some(1), None, State::Unknown),
+    ] {
+        let projected = map_cgyy_order(domain::CgyyOrder {
+            id: 42,
+            order_status: order,
+            check_status: check,
+            ..domain::CgyyOrder::default()
+        });
+        assert_eq!(projected.state, expected);
+        assert!(projected.cancelled_target.is_none());
+    }
+}
+
+#[test]
 fn 场馆订单读取只投影typed取消资格与canonical目标() {
     let allowed = map_cgyy_order(domain::CgyyOrder {
         id: 42,

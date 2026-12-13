@@ -3,6 +3,16 @@ part of 'business.dart';
 const _verified = '续借回执 · 已核实续借生效';
 
 extension on ChatDriver {
+  Future<void> verifyOnce() async {
+    final data = await onlyHistory();
+    expect(data.row.title, '本次分析');
+    expect(data.history.messages.map((m) => m.text), [
+      '本次分析',
+      '已结束本次分析，未保留明细。',
+    ]);
+    expect(data.history.messages.expand((m) => m.cards), isEmpty);
+  }
+
   // 旧版全部权限不能代替类别授权或免确认。每次仅同意本轮读借阅。
   Future<void> renewTask({bool? accept, String? fault, String? hold}) async {
     final old = (await tester.runAsync(assistant.profiles))!.single;
@@ -113,10 +123,10 @@ void _renewalTests() {
       if (lost) {
         expect(d.has('续借回执 · 可能已提交，待核对'), isTrue);
         expect(find.byTooltip('重新提问'), findsNothing);
-        d.verifyHistory('办理结果待核对。');
+        await d.verifyOnce();
       } else {
         expect(d.has('应还日：${d.school.day(16)}'), isTrue);
-        d.verifyHistory('已核实续借生效。');
+        await d.verifyOnce();
       }
       task.failRenewalCheck = false;
       final latest = await d.loan();
@@ -153,7 +163,7 @@ void _renewalTests() {
     expect(d.server.loanAttempts, greaterThan(reads));
     expect(d.has('当前借阅 · 未能读取'), isTrue);
     expect(d.has('资料不完整，已停止后续步骤。'), isTrue);
-    d.verifyHistory('任务未全部完成。');
+    await d.verifyOnce();
     expect(d.has(_verified), isFalse);
     expect(find.textContaining('已成功续借图书', findRichText: true), findsNothing);
     d.server.fault = SimFault.none;

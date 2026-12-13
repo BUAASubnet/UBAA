@@ -301,3 +301,42 @@ async fn a_new_declaration_after_authentication_cannot_expand_the_original_grant
     assert!(matches!(submit, Request::Action(Step::Submit { .. })));
     assert!(!task.automatic_submit());
 }
+
+#[tokio::test]
+async fn one_time_permission_redacts_the_actual_task_history_before_the_next_turn() {
+    let root = test_temp_dir("task_grant").unwrap();
+    for (file, data) in [
+        ("materials.lock", ""),
+        ("transaction.v1", "UBAA1:C"),
+        ("account-generation.v1", "UBAA1:1"),
+    ] {
+        fs::write(root.join(file), data).unwrap();
+    }
+    let guard = SharedAccountGuard::new(&root, 1).unwrap();
+    let mut profile = access();
+    profile.categories.retain(|c| *c != Category::Loans);
+    let page = HistorySession::temporary(&profile.service, &guard).unwrap();
+    let (mut ai, _) = scripted(renew(true));
+    ai.bind_account(guard.clone());
+    let mut task = TaskSession::new(
+        &ai,
+        "查借阅和考试",
+        "2026-12-13T09:00:00".parse().unwrap(),
+        profile.clone(),
+        LIMITS,
+        Some(page.begin().unwrap()),
+    )
+    .unwrap();
+    let (ask, _) = need(task.next(&profile).await);
+    let (batch, _) = need(task.resume(ask, Response::Permission(true), &profile));
+    assert!(matches!(
+        task.resume(batch, Response::Reads(library()), &profile),
+        Event::Delivery(_)
+    ));
+    assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
+    task.finish_history("本轮专用资料", vec![]).unwrap();
+    let next = page.begin().unwrap().context("接着说", "", &[]).unwrap();
+    let wire = serde_json::to_string(&next.messages).unwrap();
+    assert!(!wire.contains("本轮专用资料") && !wire.contains("查借阅和考试"));
+    assert!(wire.contains("未保留明细"));
+}

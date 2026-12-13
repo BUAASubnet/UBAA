@@ -97,6 +97,8 @@ pub enum Request {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Response {
     Permission(bool),
+    /// 宿主已在原账号与接收方下追加持久许可，后续步骤仍需复核。
+    PermissionSaved,
     Reads(Vec<ReadReply>),
     Action(Reply),
     Authenticate,

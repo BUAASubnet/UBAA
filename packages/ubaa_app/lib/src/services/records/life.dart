@@ -350,12 +350,7 @@ extension _Life on RecordRead {
         bj != null &&
         bj.hasCanonicalTarget &&
         bj.orderId == id) {
-      action(BridgeAiBusiness.venueCancel, (
-        bj.targetOrderId,
-        route,
-        bj.orderStatus,
-        bj.checkStatus,
-      ));
+      action(BridgeAiBusiness.venueCancel, (bj.targetOrderId, route, bj.state));
     }
   }
 

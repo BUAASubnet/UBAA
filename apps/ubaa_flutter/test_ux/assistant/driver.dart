@@ -205,9 +205,15 @@ class ChatDriver {
       }))!;
 
   Future<bool> persisted() async => (await tester.runAsync(() async {
-    for (final row in await assistant.conversations()) {
+    // 同号原地重认证后，历史只从宿主当前账号服务读取。
+    final current = tester
+        .widget<AssistantEntry>(
+          find.byType(AssistantEntry, skipOffstage: false),
+        )
+        .service;
+    for (final row in await current.conversations()) {
       if (previous.contains(row.id)) continue;
-      final history = (await assistant.messages(row.id)).messages;
+      final history = (await current.messages(row.id)).messages;
       if (history.length >= 2) {
         final user = history[history.length - 2];
         if (user.fromUser &&

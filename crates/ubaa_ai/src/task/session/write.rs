@@ -52,6 +52,7 @@ impl TaskSession {
             }
             Response::Action(reply) => reply,
             Response::Permission(_)
+            | Response::PermissionSaved
             | Response::Reads(_)
             | Response::Authenticate
             | Response::Authenticated(_)

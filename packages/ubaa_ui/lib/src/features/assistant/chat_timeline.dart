@@ -127,6 +127,7 @@ extension _Timeline on _AiChatPageState {
               generating: false,
               stopped: false,
             ),
+          ...turn.resultCards(),
           ChatTaskPanel(
             turn: turn,
             active: live,

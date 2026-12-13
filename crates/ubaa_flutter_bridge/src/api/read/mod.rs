@@ -680,9 +680,20 @@ pub struct BridgeCgyyDayInfo {
 pub struct BridgeCgyyCancelOrderTarget {
     pub order_id: i32,
 }
+/// 北京研讨室的订单结论。原始状态码只用于展示审批环节。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeCgyyOrderState {
+    Established,
+    Pending,
+    Rejected,
+    Cancelled,
+    Unknown,
+}
+
 #[derive(Clone, Debug)]
 pub struct BridgeCgyyOrder {
     pub id: i32,
+    pub state: BridgeCgyyOrderState,
     pub venue_site_id: Option<i32>,
     pub reservation_date: Option<String>,
     pub reservation_date_detail: Option<String>,

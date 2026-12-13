@@ -190,7 +190,7 @@ void main() {
     expect(events.whereType<AiTaskDelivery>(), hasLength(1));
     expect(events.last, isA<AiTaskFinished>());
     expect(turn.tickets, [1, 2]);
-    expect(turn.repliesSent.first.accepted, isTrue);
+    expect(turn.repliesSent.first.kind, BridgeTaskReplyKind.permissionSaved);
     expect(turn.accessLog.every((a) => a.categories.isEmpty), isTrue);
     expect(turn.entries, hasLength(1));
     expect(connections, hasLength(1));
@@ -236,7 +236,7 @@ void main() {
     ).drain<void>();
     expect(events.whereType<AiTaskPermission>(), hasLength(1));
     expect(next.accessLog.first.categories, [BridgeTaskCategory.loans]);
-    expect(next.repliesSent.single.accepted, isTrue);
+    expect(next.repliesSent.single.kind, BridgeTaskReplyKind.permissionSaved);
     expect(next.accessLog.any((a) => a.automatic), isFalse);
   });
 

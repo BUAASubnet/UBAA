@@ -18,6 +18,7 @@ import '../support/real_stack_app.dart';
 import '../support/sim_campus_state.dart';
 import 'driver.dart';
 import 'task_cases.dart';
+import 'task_ui.dart';
 
 part 'task_checks.dart';
 part 'task_holdout.dart';
@@ -52,13 +53,13 @@ void main() {
     if (scenario.compareRooms) await _occupy(driver, scenario.name);
     final before = await driver.agenda();
     if (!scenario.compareRooms) expect(before, isEmpty);
-    final run = _Turn(driver, scenario, campus);
     campus.calls.clear();
     campus.loanList = null;
-    if (scenario.name == 'renew-ui') {
-      await run.renewInChat();
+    if (scenario.name.endsWith('-ui')) {
+      await TaskChat(driver, scenario, campus).run();
       return;
     }
+    final run = _Turn(driver, scenario, campus);
     if (scenario.name.endsWith('-stop')) {
       await run.stopInFlight(profile);
       return;

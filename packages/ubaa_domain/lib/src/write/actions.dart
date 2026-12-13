@@ -231,9 +231,12 @@ class CgyyReserveAction extends FeatureAction {
   WriteOperation get operation => WriteOperation.cgyySubmitReservation;
 }
 
+/// Core 给出的北京研讨室订单状态。审批环节的原始代码仅用于展示。
+enum CgyyOrderState { established, pending, rejected, cancelled, unknown }
+
 /// 单条研讨室订单的 typed 取消能力。
 ///
-/// [orderId]、[orderStatus] 和 [checkStatus] 仅用于兼容展示；只有
+/// 只有
 /// [eligibility] 为 [ActionEligibility.allowed] 时 Core 才会给出
 /// canonical [targetOrderId]，只有 strict 已取消时才给出
 /// [cancelledTargetOrderId]。界面和 App 层不得从展示值重建证明。
@@ -241,16 +244,14 @@ class CgyyReserveAction extends FeatureAction {
 class CgyyCancelAction extends FeatureAction {
   const CgyyCancelAction({
     required this.orderId,
-    required this.orderStatus,
-    required this.checkStatus,
+    required this.state,
     required this.targetOrderId,
     this.cancelledTargetOrderId,
     required this.eligibility,
   });
 
   final int orderId;
-  final int? orderStatus;
-  final int? checkStatus;
+  final CgyyOrderState state;
   final int? targetOrderId;
 
   /// Core 仅在 strict 正整数身份且 strict 已取消状态同时成立时提供。
@@ -269,7 +270,9 @@ class CgyyCancelAction extends FeatureAction {
   bool confirmsCancellationOf(int expectedOrderId) =>
       expectedOrderId > 0 &&
       orderId == expectedOrderId &&
-      orderStatus == 2 &&
+      state == CgyyOrderState.cancelled &&
+      eligibility == ActionEligibility.denied &&
+      targetOrderId == null &&
       cancelledTargetOrderId == expectedOrderId;
 
   @override

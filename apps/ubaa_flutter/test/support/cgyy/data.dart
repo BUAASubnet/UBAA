@@ -146,8 +146,11 @@ FeatureResult roomData(FeatureQuery query, String state) {
             actions: [
               CgyyCancelAction(
                 orderId: id,
-                orderStatus: id == 102 ? 2 : 1,
-                checkStatus: id == 103 ? null : 1,
+                state: id == 102
+                    ? CgyyOrderState.cancelled
+                    : id == 103
+                    ? CgyyOrderState.unknown
+                    : CgyyOrderState.established,
                 targetOrderId: id == 101 ? id : null,
                 cancelledTargetOrderId: id == 102 ? id : null,
                 eligibility: id == 101

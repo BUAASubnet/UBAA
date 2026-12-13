@@ -213,6 +213,7 @@ class BridgeCachedCgyyDetailRecord {
 }
 
 class BridgeCachedCgyyOrder {
+  final BridgeCgyyOrderState state;
   final int id;
   final int? venueSiteId;
   final String? reservationDate;
@@ -230,6 +231,7 @@ class BridgeCachedCgyyOrder {
   final int? joinerNum;
 
   const BridgeCachedCgyyOrder({
+    required this.state,
     required this.id,
     this.venueSiteId,
     this.reservationDate,
@@ -249,6 +251,7 @@ class BridgeCachedCgyyOrder {
 
   @override
   int get hashCode =>
+      state.hashCode ^
       id.hashCode ^
       venueSiteId.hashCode ^
       reservationDate.hashCode ^
@@ -270,6 +273,7 @@ class BridgeCachedCgyyOrder {
       identical(this, other) ||
       other is BridgeCachedCgyyOrder &&
           runtimeType == other.runtimeType &&
+          state == other.state &&
           id == other.id &&
           venueSiteId == other.venueSiteId &&
           reservationDate == other.reservationDate &&

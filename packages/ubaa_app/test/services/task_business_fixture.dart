@@ -384,6 +384,7 @@ class FixtureApi implements BridgeClient {
   }
 
   static const order = BridgeCgyyOrder(
+    state: BridgeCgyyOrderState.established,
     id: 41,
     venueSiteId: 7,
     reservationDate: day,

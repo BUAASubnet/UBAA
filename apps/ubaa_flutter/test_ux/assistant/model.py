@@ -265,7 +265,11 @@ class ReplyScript:
     def reply(self, body):
         if self.steps is None:
             self.steps = json.loads(Path(self.path.read_text()).read_text())
-        if self.index:
+        step = self.steps[self.index]
+        if step.get('after_login'):
+            if not self.pending or [m['role'] for m in body['messages'] if m['role'] != 'system'] != ['user']:
+                raise ValueError('登录后只应按本轮提问重新查询')
+        elif self.index:
             replies = []
             for message in reversed(body['messages']):
                 if message['role'] != 'tool':
@@ -274,7 +278,6 @@ class ReplyScript:
             if not self.pending or sorted(replies) != sorted(self.pending):
                 raise ValueError('工具回复不匹配')
 
-        step = self.steps[self.index]
         self.index += 1
         msg = dict(role='assistant')
         self.pending = []

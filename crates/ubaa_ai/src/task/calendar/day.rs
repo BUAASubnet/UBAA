@@ -148,6 +148,7 @@ impl Reader<'_> {
 fn personal(scope: &AgendaQuery) -> CalendarEvidence {
     CalendarEvidence {
         source: Source::Personal,
+        authentication_required: false,
         origin: CalendarOrigin::Local,
         status: Coverage::Complete,
         route: None,

@@ -125,12 +125,7 @@ extension BusinessOrders on BusinessJob {
         if (!_matchesVenue(p)) continue;
         result.add(
           BusinessChoice(
-            (
-              action.targetOrderId,
-              data.resolvedRoute,
-              action.orderStatus,
-              action.checkStatus,
-            ),
+            (action.targetOrderId, data.resolvedRoute, action.state),
             label,
             (_) => submit(() => writes.cgyyCancelOrder(action)),
             facts: _orderFacts(p),

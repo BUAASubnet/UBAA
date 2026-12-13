@@ -17,6 +17,7 @@ impl Snapshot {
         Self {
             evidence: CalendarEvidence {
                 source,
+                authentication_required: false,
                 origin: CalendarOrigin::Missing,
                 status: Coverage::Complete,
                 route: None,
@@ -98,6 +99,7 @@ struct Publication {
 
 enum Issue {
     Cancelled,
+    Authentication,
     Incomplete(Coverage),
 }
 
@@ -120,6 +122,11 @@ impl From<OfflineReadError> for Issue {
         match error {
             OfflineReadError::IdentityMismatch { .. } => Self::Cancelled,
             OfflineReadError::Cache(error) => error.into(),
+            OfflineReadError::Read(error)
+                if error.error.code == ErrorCode::AuthenticationRequired =>
+            {
+                Self::Authentication
+            }
             OfflineReadError::Read(error) => {
                 Self::Incomplete(if error.error.code == ErrorCode::Unsupported {
                     Coverage::Unsupported
@@ -190,6 +197,11 @@ impl Reader<'_> {
             match result {
                 Ok(value) => Some(value),
                 Err(Issue::Cancelled) => return Err(cancelled()),
+                Err(Issue::Authentication) => {
+                    source.evidence.authentication_required = true;
+                    source.evidence.degrade(Coverage::Failed);
+                    return Ok(None);
+                }
                 Err(Issue::Incomplete(status)) => {
                     source.evidence.degrade(status);
                     None

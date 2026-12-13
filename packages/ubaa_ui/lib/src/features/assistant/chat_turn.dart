@@ -48,6 +48,22 @@ final class AiChatTurn {
     task?.login = null;
   }
 
+  Iterable<Widget> resultCards({
+    AiToolCard? availablePlan,
+    ValueChanged<AiStudySelection>? onSelect,
+  }) sync* {
+    for (final card in cards) {
+      if (card.title == publicCampusTitle) {
+        yield SelectionArea(child: AiResultCard(card));
+      } else {
+        yield AiResultCard(
+          card,
+          onSelect: card == availablePlan ? onSelect : null,
+        );
+      }
+    }
+  }
+
   List<Widget> messages(
     BuildContext context, {
     required bool active,
@@ -59,11 +75,7 @@ final class AiChatTurn {
     return [
       question(prompt),
       ?tools.status(context, active),
-      for (final card in cards)
-        if (card.title == publicCampusTitle)
-          SelectionArea(child: AiResultCard(card))
-        else
-          AiResultCard(card, onSelect: card == availablePlan ? onSelect : null),
+      ...resultCards(availablePlan: availablePlan, onSelect: onSelect),
       if (!local || explanation.isNotEmpty)
         AiChatMessage(
           model: model,

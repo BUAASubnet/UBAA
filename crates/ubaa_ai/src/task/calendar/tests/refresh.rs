@@ -163,6 +163,7 @@ async fn 在线复查核实四个来源并只排除本单() {
 async fn 刷新失败或上游不支持时不把新鲜旧缓存标为在线或确实为空() {
     for (code, status) in [
         (ErrorCode::Unsupported, Coverage::Unsupported),
+        (ErrorCode::AuthenticationRequired, Coverage::Failed),
         (ErrorCode::UpstreamUnavailable, Coverage::Failed),
     ] {
         let f = Fixture::new(School {
@@ -175,7 +176,16 @@ async fn 刷新失败或上游不支持时不把新鲜旧缓存标为在线或�
         );
         let data = f.read(CalendarKind::Exams, ONLINE).await;
         assert_eq!(data.reply.status, status);
-        assert_eq!(data.sources[0].origin, CalendarOrigin::Cache);
+        let authenticate = code == ErrorCode::AuthenticationRequired;
+        assert_eq!(data.sources[0].authentication_required, authenticate);
+        assert_eq!(
+            data.sources[0].origin,
+            if authenticate {
+                CalendarOrigin::Missing
+            } else {
+                CalendarOrigin::Cache
+            }
+        );
         assert_eq!(data.reply.rows, []);
     }
 }

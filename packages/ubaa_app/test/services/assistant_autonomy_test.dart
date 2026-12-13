@@ -633,8 +633,7 @@ void _orders(FakeBridgeSessionClient client, {bool other = false}) {
         CgyyCancelAction(
           orderId: 17,
           targetOrderId: 17,
-          orderStatus: 1,
-          checkStatus: 1,
+          state: CgyyOrderState.established,
           eligibility: ActionEligibility.allowed,
         ),
       ],

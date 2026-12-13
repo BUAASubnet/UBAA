@@ -535,8 +535,7 @@ void _registerCgyyStateTest() {
                     actions: <FeatureAction>[
                       CgyyCancelAction(
                         orderId: 18,
-                        orderStatus: 2,
-                        checkStatus: 1,
+                        state: CgyyOrderState.cancelled,
                         targetOrderId: null,
                         eligibility: ActionEligibility.denied,
                       ),
@@ -547,8 +546,7 @@ void _registerCgyyStateTest() {
                     actions: <FeatureAction>[
                       CgyyCancelAction(
                         orderId: 19,
-                        orderStatus: 1,
-                        checkStatus: -2,
+                        state: CgyyOrderState.rejected,
                         targetOrderId: null,
                         eligibility: ActionEligibility.denied,
                       ),
@@ -559,8 +557,7 @@ void _registerCgyyStateTest() {
                     actions: <FeatureAction>[
                       CgyyCancelAction(
                         orderId: 20,
-                        orderStatus: 1,
-                        checkStatus: 2,
+                        state: CgyyOrderState.pending,
                         targetOrderId: 20,
                         eligibility: ActionEligibility.allowed,
                       ),
@@ -571,8 +568,7 @@ void _registerCgyyStateTest() {
                     actions: <FeatureAction>[
                       CgyyCancelAction(
                         orderId: 21,
-                        orderStatus: 1,
-                        checkStatus: 1,
+                        state: CgyyOrderState.established,
                         targetOrderId: null,
                         eligibility: ActionEligibility.denied,
                       ),
@@ -583,8 +579,7 @@ void _registerCgyyStateTest() {
                     actions: <FeatureAction>[
                       CgyyCancelAction(
                         orderId: 22,
-                        orderStatus: 9,
-                        checkStatus: 1,
+                        state: CgyyOrderState.unknown,
                         targetOrderId: null,
                         eligibility: ActionEligibility.unknown,
                       ),
@@ -595,8 +590,7 @@ void _registerCgyyStateTest() {
                     actions: <FeatureAction>[
                       CgyyCancelAction(
                         orderId: 23,
-                        orderStatus: 1,
-                        checkStatus: 2,
+                        state: CgyyOrderState.pending,
                         targetOrderId: 24,
                         eligibility: ActionEligibility.allowed,
                       ),

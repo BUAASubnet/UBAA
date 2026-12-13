@@ -328,8 +328,7 @@ void main() {
               else
                 CgyyCancelAction(
                   orderId: id,
-                  orderStatus: 1,
-                  checkStatus: 1,
+                  state: CgyyOrderState.established,
                   targetOrderId: id,
                   eligibility: ActionEligibility.allowed,
                 ),

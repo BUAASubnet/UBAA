@@ -2,9 +2,9 @@ use ubaa_core::facade as domain;
 
 use super::super::{
     BridgeActionEligibility, BridgeCgyyCancelOrderTarget, BridgeCgyyDayInfo, BridgeCgyyLockCode,
-    BridgeCgyyOrder, BridgeCgyyOrdersPage, BridgeCgyyPurposeSource, BridgeCgyyPurposeType,
-    BridgeCgyyPurposeTypes, BridgeCgyyReservationTarget, BridgeCgyySlotStatus,
-    BridgeCgyySpaceAvailability, BridgeCgyyTimeSlot, BridgeCgyyVenueSite,
+    BridgeCgyyOrder, BridgeCgyyOrderState, BridgeCgyyOrdersPage, BridgeCgyyPurposeSource,
+    BridgeCgyyPurposeType, BridgeCgyyPurposeTypes, BridgeCgyyReservationTarget,
+    BridgeCgyySlotStatus, BridgeCgyySpaceAvailability, BridgeCgyyTimeSlot, BridgeCgyyVenueSite,
 };
 use super::map_action_eligibility;
 
@@ -104,7 +104,21 @@ pub(crate) fn map_cgyy_day_info(v: domain::CgyyDayInfo) -> BridgeCgyyDayInfo {
     }
 }
 
+impl From<domain::CgyyOrderState> for BridgeCgyyOrderState {
+    fn from(state: domain::CgyyOrderState) -> Self {
+        use domain::CgyyOrderState as State;
+        match state {
+            State::Established => Self::Established,
+            State::Pending => Self::Pending,
+            State::Rejected => Self::Rejected,
+            State::Cancelled => Self::Cancelled,
+            State::Unknown => Self::Unknown,
+        }
+    }
+}
+
 pub(crate) fn map_cgyy_order(v: domain::CgyyOrder) -> BridgeCgyyOrder {
+    let state = v.state();
     let core_cancel_target_is_none = v.cancel_target.is_none();
     let (cancel_eligibility, cancel_target) = match (v.cancel_eligibility, v.cancel_target) {
         (domain::ActionEligibility::Allowed, Some(target))
@@ -126,7 +140,7 @@ pub(crate) fn map_cgyy_order(v: domain::CgyyOrder) -> BridgeCgyyOrder {
             target.order_id > 0
                 && target.order_id == v.id
                 && matches!(cancel_eligibility, BridgeActionEligibility::Denied)
-                && v.order_status == Some(2)
+                && state == domain::CgyyOrderState::Cancelled
                 && core_cancel_target_is_none
                 && cancel_target.is_none()
         })
@@ -134,6 +148,7 @@ pub(crate) fn map_cgyy_order(v: domain::CgyyOrder) -> BridgeCgyyOrder {
             order_id: target.order_id,
         });
     BridgeCgyyOrder {
+        state: state.into(),
         id: v.id,
         venue_site_id: v.venue_site_id,
         reservation_date: v.reservation_date,
@@ -153,6 +168,15 @@ pub(crate) fn map_cgyy_order(v: domain::CgyyOrder) -> BridgeCgyyOrder {
         cancel_target,
         cancelled_target,
     }
+}
+
+pub(crate) fn map_hangzhou_orders(v: domain::CgyyOrdersPage) -> BridgeCgyyOrdersPage {
+    let mut page = map_cgyy_orders(v);
+    // 杭州复用列表结构，但不能用北京审批规则判定订单成立。
+    for order in &mut page.content {
+        order.state = BridgeCgyyOrderState::Unknown;
+    }
+    page
 }
 
 pub(crate) fn map_cgyy_orders(v: domain::CgyyOrdersPage) -> BridgeCgyyOrdersPage {

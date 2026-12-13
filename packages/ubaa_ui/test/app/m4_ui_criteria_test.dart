@@ -316,8 +316,7 @@ void main() {
                           actions: [
                             CgyyCancelAction(
                               orderId: 11,
-                              orderStatus: 1,
-                              checkStatus: 1,
+                              state: CgyyOrderState.established,
                               targetOrderId: 11,
                               eligibility: ActionEligibility.allowed,
                             ),

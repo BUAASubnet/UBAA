@@ -126,8 +126,7 @@ void _registerCallbackTests() {
     final cgyyCancel = await shell.details.cgyyAccess.cancel!(
       const CgyyCancelAction(
         orderId: 41006,
-        orderStatus: 1,
-        checkStatus: 2,
+        state: CgyyOrderState.pending,
         targetOrderId: 41006,
         eligibility: ActionEligibility.allowed,
       ),

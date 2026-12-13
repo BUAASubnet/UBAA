@@ -181,6 +181,13 @@ impl From<CalendarEvidence> for BridgeTaskEvidence {
     }
 }
 
+pub(super) fn needs_login(reads: &[CalendarRead]) -> bool {
+    reads
+        .iter()
+        .flat_map(|read| &read.sources)
+        .any(|e| e.authentication_required)
+}
+
 pub(super) async fn batch(
     calendar: Option<&Calendar>,
     guard: &ubaa_core::facade::SharedAccountGuard,

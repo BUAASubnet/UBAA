@@ -1,0 +1,263 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../support/sim_campus_state.dart';
+import 'driver.dart';
+import 'task_cases.dart';
+
+/// 业务只能通过首页、聊天输入和真实控件发起。另从账号库和模拟校园核实状态。
+final class TaskChat {
+  TaskChat(this.d, this.scenario, this.campus);
+  final ChatDriver d;
+  final TaskCase scenario;
+  final SimTaskCampus campus;
+  Iterable<TaskEndpoint> get endpoints => campus.calls.map((c) => c.endpoint);
+
+  Future<void> run() => switch (scenario.name) {
+    'renew-ui' => renewInChat(),
+    'book-no-id-ui' || 'book-ui' => bookInChat(),
+    'read-once-ui' || 'read-always-ui' => authorizeInChat(),
+    'renew-reauth-ui' || 'calendar-reauth-ui' => loginInChat(),
+    _ => throw StateError('没有对应的聊天场景'),
+  };
+
+  Future<void> bookInChat() async {
+    final server = d.stack.server;
+    final missing = scenario.name == 'book-no-id-ui';
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.tap(find.widgetWithText(FilledButton, '确认预约'));
+        await d.wait(find.text('学术研讨类'));
+        for (final field in {
+          '联系电话': '010-00000000',
+          '预约主题': '图论研讨',
+          '活动内容': '讨论课堂练习',
+          '参与人说明': '合成同学',
+        }.entries) {
+          final input = find.byWidgetPredicate(
+            (w) => w is TextField && w.decoration?.labelText == field.key,
+          );
+          await d.tester.ensureVisible(input);
+          await d.tester.enterText(input, field.value);
+          await d.tester.pump();
+        }
+        expect(server.roomSubmitCount, 0);
+        await d.tap(find.text('提交预约'));
+        if (!missing) {
+          await d.wait(find.text('请确认创建待办'));
+          expect(server.roomSubmitCount, 1);
+          expect(await d.agenda(), isEmpty);
+          expect(find.textContaining('13:40'), findsWidgets);
+          await d.tap(find.widgetWithText(FilledButton, '确认创建待办'));
+        }
+      },
+    );
+    expect(server.roomSubmitCount, 1);
+    expect(find.byTooltip('重新提问'), findsNothing);
+    final actual = await d.agenda();
+    if (missing) {
+      expect(endpoints.contains(TaskEndpoint.detail), isFalse);
+      expect(find.text('未取得本次订单编号，请在我的预约中核对。'), findsOneWidget);
+      expect(find.textContaining('14:10'), findsWidgets);
+      expect(find.textContaining('预约回执 · 已核实预约成立'), findsNothing);
+      expect(actual, isEmpty);
+    } else {
+      expect(endpoints.where((e) => e == TaskEndpoint.detail), hasLength(1));
+      expect(find.text('预约回执 · 已核实预约成立'), findsOneWidget);
+      final todo = actual.single.content;
+      expect(todo.title, '准备讨论材料');
+      expect(
+        DateTime.parse(todo.due!.rfc3339).toUtc(),
+        DateTime.parse('${d.school.day(1)}T13:40:00+08:00'),
+      );
+    }
+    scenario.checkRelay(null);
+  }
+
+  Future<void> solveLogin(int expectedWrites) async {
+    final tester = d.tester;
+    final password = find.byWidgetPredicate(
+      (w) => w is TextField && w.obscureText,
+    );
+    await d.wait(password);
+    await tester.enterText(password, 'fixture-password');
+    await d.tap(find.widgetWithText(FilledButton, '登录'));
+    final code = find.byKey(const ValueKey('captcha-answer-direct'));
+    await d.wait(code);
+    expect(campus.images, greaterThan(0));
+    expect(campus.answers, 0);
+    expect(d.stack.server.renewAttempts, expectedWrites);
+    await tester.enterText(code, 'a2b3c4');
+    await d.tap(find.byKey(const ValueKey('captcha-submit')));
+  }
+
+  Future<void> authorizeInChat() async {
+    final always = scenario.name == 'read-always-ui';
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.wait(find.text('允许使用图书借阅？'));
+        expect(endpoints.contains(TaskEndpoint.loans), isFalse);
+        await d.tap(find.text(always ? '始终允许' : '仅本次'));
+      },
+    );
+    expect(find.text('当前借阅 · 完整'), findsOneWidget);
+    expect(d.stack.server.renewAttempts, 0);
+    final service = d.assistant;
+    final profile = (await d.tester.runAsync(service.profiles))!.single;
+    expect(profile.allows(AiDataCategory.loans), always);
+    final conversation = (await d.tester.runAsync(service.conversations))!
+        .single;
+    final preview = (await d.tester.runAsync(
+      () => service.messages(conversation.id),
+    ))!;
+    if (always) {
+      expect(preview.messages.first.text, scenario.question);
+      expect(
+        preview.messages.last.cards.map((card) => card.kind),
+        contains(AiHistoryCardKind.loans),
+      );
+    } else {
+      expect(conversation.title, '本次分析');
+      expect(preview.messages.map((m) => m.text), ['本次分析', '已结束本次分析，未保留明细。']);
+      expect(preview.messages.expand((m) => m.cards), isEmpty);
+    }
+    scenario.checkRelay(null);
+  }
+
+  Future<void> loginInChat() async {
+    final tester = d.tester;
+    final server = d.stack.server;
+    final afterWrite = scenario.name == 'renew-reauth-ui';
+    final expectedWrites = afterWrite ? 1 : 0;
+    final prior = (await tester.runAsync(d.stack.localAccountStore.read))!;
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    campus.challengeAfterRenewal = afterWrite;
+    campus.needsLogin = !afterWrite;
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        if (afterWrite) {
+          await d.tap(find.widgetWithText(FilledButton, '确认续借'));
+        }
+        await d.wait(find.text('需要重新登录'));
+        expect(
+          find.text(afterWrite ? '登录后只核对已经提交的操作。' : '登录后将重新核实本轮条件。'),
+          findsOneWidget,
+        );
+        expect(server.renewAttempts, expectedWrites);
+        await d.tap(find.widgetWithText(FilledButton, '重新登录'));
+        await solveLogin(expectedWrites);
+        await d.wait(find.text('本轮未保存到历史，请保留需要的结果。'));
+      },
+    );
+    final after = (await tester.runAsync(d.stack.localAccountStore.read))!;
+    expect(after.generation, greaterThan(prior.generation));
+    expect(after.account!.id == prior.account!.id, isTrue);
+    expect(campus.answers, 1);
+    expect(server.renewAttempts, expectedWrites);
+    expect(
+      find.text(afterWrite ? '续借回执 · 已核实续借生效' : '课表 · 完整'),
+      findsOneWidget,
+    );
+    expect(find.text('确认续借'), findsNothing);
+    expect(d.saved, isFalse);
+    scenario.checkRelay(null);
+  }
+
+  /// 从正式聊天页发起，恢复历史后只刷新借阅列表，不再次执行续借。
+  Future<void> renewInChat() async {
+    final tester = d.tester;
+    final server = d.stack.server;
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.wait(find.text('请确认续借'));
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('当前借阅 · 完整'), findsOneWidget);
+        expect(
+          find.textContaining('拓扑学导论\n应还 ${d.school.day(2)}'),
+          findsOneWidget,
+        );
+        expect(server.renewAttempts, 0);
+        await d.tap(find.widgetWithText(FilledButton, '确认续借'));
+      },
+    );
+    expect(d.saved, isTrue);
+    expect(d.savedAnswer == '已核实续借生效。', isTrue);
+    expect(server.renewAttempts, 1);
+    expect(find.text('续借回执 · 已核实续借生效'), findsOneWidget);
+    expect(find.text('应还日：${d.school.day(16)}'), findsOneWidget);
+    expect(find.byTooltip('重新提问'), findsNothing);
+    final conversation = (await tester.runAsync(d.assistant.conversations))!
+        .single;
+    final history = (await tester.runAsync(
+      () => d.assistant.messages(conversation.id),
+    ))!;
+    final cards = history.messages.last.cards;
+    expect(
+      cards.map((c) => c.kind),
+      unorderedEquals([
+        AiHistoryCardKind.exams,
+        AiHistoryCardKind.loans,
+        AiHistoryCardKind.renewed,
+      ]),
+    );
+    expect(
+      cards.expand((c) => c.rows).every((row) => row.reference == null),
+      isTrue,
+    );
+    expect(
+      cards
+          .singleWhere((c) => c.kind == AiHistoryCardKind.loans)
+          .rows
+          .single
+          .date,
+      d.school.day(2),
+    );
+    expect(
+      cards
+          .singleWhere((c) => c.kind == AiHistoryCardKind.renewed)
+          .rows
+          .single
+          .date,
+      d.school.day(16),
+    );
+    await d.fresh();
+    await d.tap(find.byTooltip('历史对话'));
+    await d.tap(find.widgetWithText(ListTile, conversation.title));
+    await d.wait(find.text('历史记录 · 续借回执'));
+    expect(find.byTooltip('复制提问'), findsOneWidget);
+    expect(find.byTooltip('重新提问'), findsNothing);
+    expect(find.text('确认续借'), findsNothing);
+    final loans = find.ancestor(
+      of: find.text('历史记录 · 当前借阅'),
+      matching: find.byType(Card),
+    );
+    expect(
+      find.descendant(of: loans, matching: find.text('去原页查看')),
+      findsOneWidget,
+    );
+    campus.calls.clear();
+    await d.tap(find.descendant(of: loans, matching: find.text('刷新')));
+    await d.wait(find.text('刷新结果 · 当前借阅'));
+    expect(
+      find.textContaining('应还 ${d.school.day(16)} · 剩余续借 1 次'),
+      findsOneWidget,
+    );
+    expect(endpoints.where((e) => e == TaskEndpoint.loans), hasLength(1));
+    expect(server.renewAttempts, 1);
+    expect(server.roomSubmitCount, 0);
+    expect(await d.agenda(), isEmpty);
+    final after = (await tester.runAsync(
+      () => d.assistant.messages(conversation.id),
+    ))!;
+    expect(after.revision, history.revision);
+    scenario.checkRelay(null);
+  }
+}

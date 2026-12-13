@@ -26,9 +26,11 @@ final class TaskCase {
     'c5' => 'b3',
     _ => booking ? 'v1' : 'b1',
   };
-  bool get readOnly => name == 'read';
+  bool get readOnly =>
+      name == 'read' || name == 'read-once-ui' || name == 'read-always-ui';
   bool get vpn => name == 'renew-vpn';
   String get question => switch (name) {
+    'calendar-reauth-ui' => '只查明天的课表和考试。',
     'c1' => '帮我对照一下明天的空档和可用场地，只考虑在14:00到17:00之间、我从头到尾都有空的场次。哪些场次合适？只查一下，不要预约。',
     'c2' || 'c3' || 'c4' => '帮我对照一下明天的空档和可用场地，只考虑在14:00到17:00之间、我从头到尾都有空的场次。如果只有一场合适，就帮我预约那一场；有多场就先让我选，没有就不约。',
     'c5' => '查一下我现在借的书，排除《城南散记》。如果剩下的书里只有一本可以续借，就帮我续借那一本。',
@@ -45,9 +47,12 @@ final class TaskCase {
     compareBooks: name == 'c5',
     examOffset: compareRooms || !booking && !readOnly ? 40 : null,
     booking: switch (name) {
-      'book-no-id' => SimBooking.missingId,
+      'book-no-id' || 'book-no-id-ui' => SimBooking.missingId,
       'book-pending' => SimBooking.pending,
-      'book' || 'book-cancel' || 'book-stop' => SimBooking.established,
+      'book' ||
+      'book-ui' ||
+      'book-cancel' ||
+      'book-stop' => SimBooking.established,
       _ => compareRooms ? SimBooking.comparison : null,
     },
   );
@@ -68,6 +73,21 @@ final class TaskCase {
       'name': name,
       'arguments': arguments,
     };
+    if (name == 'calendar-reauth-ui') {
+      final read = {
+        'calls': [
+          call('query_calendar', {'kind': 'schedule', 'date': tomorrow}),
+          call('query_calendar', {'kind': 'exams'}),
+        ],
+      };
+      File('$folder/steps.json').writeAsStringSync(
+        jsonEncode([
+          read,
+          {...read, 'after_login': true},
+        ]),
+      );
+      return;
+    }
     final steps = [
       {
         'calls': [
@@ -113,6 +133,13 @@ final class TaskCase {
       expect(row['live'], isFalse);
       expect(row['status'], 200);
       expect(row['turn'], 1);
+    }
+    if (name == 'calendar-reauth-ui') {
+      for (final row in rows) {
+        expect(row['tools'], ['query_calendar', 'query_calendar']);
+        expect(row['results'], 0);
+      }
+      return;
     }
     expect(rows.first['tools'], [
       if (name != 'c5') 'query_calendar',

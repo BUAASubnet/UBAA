@@ -143,6 +143,13 @@ impl Run {
             (_, Kind::Interrupted) => Response::Interrupted,
             (_, Kind::Cancel) => Response::Action(Reply::Cancel),
             (Request::Permission(_), Kind::Permission) => Response::Permission(accepted()?),
+            (Request::Permission(_), Kind::PermissionSaved) => Response::PermissionSaved,
+            (Request::Reads(_), Kind::Reads)
+            | (Request::Action(Step::Review { .. }), Kind::Review)
+                if calendar::needs_login(&self.calendar_reads) =>
+            {
+                Response::Authenticate
+            }
             (Request::Authenticate, Kind::Authenticated) => Response::Authenticated(accepted()?),
             (
                 Request::Reads(_) | Request::Action(Step::Review { .. } | Step::Check { .. }),
@@ -332,16 +339,17 @@ impl Run {
                     && start.zip(end).is_some_and(|(a, b)| {
                         a < b && a.date().to_string() == slot.reservation_date
                     }) {
-                    calendar::batch(
+                    let checked = calendar::batch(
                         self.calendar.as_ref(),
                         guard,
                         reads,
                         Some((route.into(), order.id)),
                     )
-                    .await?
-                    .into_iter()
-                    .map(|r| r.reply)
-                    .collect()
+                    .await?;
+                    if calendar::needs_login(&checked) {
+                        return Ok(Response::Authenticate);
+                    }
+                    checked.into_iter().map(|r| r.reply).collect()
                 } else if state == CgyyOrderState::Established {
                     return Ok(unknown);
                 } else {

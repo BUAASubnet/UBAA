@@ -22339,6 +22339,7 @@ impl SseDecode for crate::api::read::cached_services::BridgeCachedCgyyDetailReco
 impl SseDecode for crate::api::read::cached_services::BridgeCachedCgyyOrder {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_state = <crate::api::read::BridgeCgyyOrderState>::sse_decode(deserializer);
         let mut var_id = <i32>::sse_decode(deserializer);
         let mut var_venueSiteId = <Option<i32>>::sse_decode(deserializer);
         let mut var_reservationDate = <Option<String>>::sse_decode(deserializer);
@@ -22355,6 +22356,7 @@ impl SseDecode for crate::api::read::cached_services::BridgeCachedCgyyOrder {
         let mut var_purposeTypeName = <Option<String>>::sse_decode(deserializer);
         let mut var_joinerNum = <Option<i32>>::sse_decode(deserializer);
         return crate::api::read::cached_services::BridgeCachedCgyyOrder {
+            state: var_state,
             id: var_id,
             venue_site_id: var_venueSiteId,
             reservation_date: var_reservationDate,
@@ -23037,6 +23039,7 @@ impl SseDecode for crate::api::read::BridgeCgyyOrder {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_id = <i32>::sse_decode(deserializer);
+        let mut var_state = <crate::api::read::BridgeCgyyOrderState>::sse_decode(deserializer);
         let mut var_venueSiteId = <Option<i32>>::sse_decode(deserializer);
         let mut var_reservationDate = <Option<String>>::sse_decode(deserializer);
         let mut var_reservationDateDetail = <Option<String>>::sse_decode(deserializer);
@@ -23059,6 +23062,7 @@ impl SseDecode for crate::api::read::BridgeCgyyOrder {
             <Option<crate::api::read::BridgeCgyyCancelOrderTarget>>::sse_decode(deserializer);
         return crate::api::read::BridgeCgyyOrder {
             id: var_id,
+            state: var_state,
             venue_site_id: var_venueSiteId,
             reservation_date: var_reservationDate,
             reservation_date_detail: var_reservationDateDetail,
@@ -23076,6 +23080,21 @@ impl SseDecode for crate::api::read::BridgeCgyyOrder {
             cancel_eligibility: var_cancelEligibility,
             cancel_target: var_cancelTarget,
             cancelled_target: var_cancelledTarget,
+        };
+    }
+}
+
+impl SseDecode for crate::api::read::BridgeCgyyOrderState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::read::BridgeCgyyOrderState::Established,
+            1 => crate::api::read::BridgeCgyyOrderState::Pending,
+            2 => crate::api::read::BridgeCgyyOrderState::Rejected,
+            3 => crate::api::read::BridgeCgyyOrderState::Cancelled,
+            4 => crate::api::read::BridgeCgyyOrderState::Unknown,
+            _ => unreachable!("Invalid variant for BridgeCgyyOrderState: {}", inner),
         };
     }
 }
@@ -27628,16 +27647,17 @@ impl SseDecode for crate::api::ai::task::types::BridgeTaskReplyKind {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
             0 => crate::api::ai::task::types::BridgeTaskReplyKind::Permission,
-            1 => crate::api::ai::task::types::BridgeTaskReplyKind::Authenticate,
-            2 => crate::api::ai::task::types::BridgeTaskReplyKind::Authenticated,
-            3 => crate::api::ai::task::types::BridgeTaskReplyKind::Reads,
-            4 => crate::api::ai::task::types::BridgeTaskReplyKind::Selection,
-            5 => crate::api::ai::task::types::BridgeTaskReplyKind::Confirmation,
-            6 => crate::api::ai::task::types::BridgeTaskReplyKind::Review,
-            7 => crate::api::ai::task::types::BridgeTaskReplyKind::Result,
-            8 => crate::api::ai::task::types::BridgeTaskReplyKind::Check,
-            9 => crate::api::ai::task::types::BridgeTaskReplyKind::Cancel,
-            10 => crate::api::ai::task::types::BridgeTaskReplyKind::Interrupted,
+            1 => crate::api::ai::task::types::BridgeTaskReplyKind::PermissionSaved,
+            2 => crate::api::ai::task::types::BridgeTaskReplyKind::Authenticate,
+            3 => crate::api::ai::task::types::BridgeTaskReplyKind::Authenticated,
+            4 => crate::api::ai::task::types::BridgeTaskReplyKind::Reads,
+            5 => crate::api::ai::task::types::BridgeTaskReplyKind::Selection,
+            6 => crate::api::ai::task::types::BridgeTaskReplyKind::Confirmation,
+            7 => crate::api::ai::task::types::BridgeTaskReplyKind::Review,
+            8 => crate::api::ai::task::types::BridgeTaskReplyKind::Result,
+            9 => crate::api::ai::task::types::BridgeTaskReplyKind::Check,
+            10 => crate::api::ai::task::types::BridgeTaskReplyKind::Cancel,
+            11 => crate::api::ai::task::types::BridgeTaskReplyKind::Interrupted,
             _ => unreachable!("Invalid variant for BridgeTaskReplyKind: {}", inner),
         };
     }
@@ -36019,6 +36039,7 @@ impl
 impl flutter_rust_bridge::IntoDart for crate::api::read::cached_services::BridgeCachedCgyyOrder {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.state.into_into_dart().into_dart(),
             self.id.into_into_dart().into_dart(),
             self.venue_site_id.into_into_dart().into_dart(),
             self.reservation_date.into_into_dart().into_dart(),
@@ -36979,6 +37000,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::read::BridgeCgyyOrder {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.id.into_into_dart().into_dart(),
+            self.state.into_into_dart().into_dart(),
             self.venue_site_id.into_into_dart().into_dart(),
             self.reservation_date.into_into_dart().into_dart(),
             self.reservation_date_detail.into_into_dart().into_dart(),
@@ -37008,6 +37030,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::read::BridgeCgyyOrder>
     for crate::api::read::BridgeCgyyOrder
 {
     fn into_into_dart(self) -> crate::api::read::BridgeCgyyOrder {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::read::BridgeCgyyOrderState {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Established => 0.into_dart(),
+            Self::Pending => 1.into_dart(),
+            Self::Rejected => 2.into_dart(),
+            Self::Cancelled => 3.into_dart(),
+            Self::Unknown => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::read::BridgeCgyyOrderState
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::read::BridgeCgyyOrderState>
+    for crate::api::read::BridgeCgyyOrderState
+{
+    fn into_into_dart(self) -> crate::api::read::BridgeCgyyOrderState {
         self
     }
 }
@@ -43227,16 +43273,17 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::task::types::BridgeTaskRe
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
             Self::Permission => 0.into_dart(),
-            Self::Authenticate => 1.into_dart(),
-            Self::Authenticated => 2.into_dart(),
-            Self::Reads => 3.into_dart(),
-            Self::Selection => 4.into_dart(),
-            Self::Confirmation => 5.into_dart(),
-            Self::Review => 6.into_dart(),
-            Self::Result => 7.into_dart(),
-            Self::Check => 8.into_dart(),
-            Self::Cancel => 9.into_dart(),
-            Self::Interrupted => 10.into_dart(),
+            Self::PermissionSaved => 1.into_dart(),
+            Self::Authenticate => 2.into_dart(),
+            Self::Authenticated => 3.into_dart(),
+            Self::Reads => 4.into_dart(),
+            Self::Selection => 5.into_dart(),
+            Self::Confirmation => 6.into_dart(),
+            Self::Review => 7.into_dart(),
+            Self::Result => 8.into_dart(),
+            Self::Check => 9.into_dart(),
+            Self::Cancel => 10.into_dart(),
+            Self::Interrupted => 11.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -46922,6 +46969,7 @@ impl SseEncode for crate::api::read::cached_services::BridgeCachedCgyyDetailReco
 impl SseEncode for crate::api::read::cached_services::BridgeCachedCgyyOrder {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::read::BridgeCgyyOrderState>::sse_encode(self.state, serializer);
         <i32>::sse_encode(self.id, serializer);
         <Option<i32>>::sse_encode(self.venue_site_id, serializer);
         <Option<String>>::sse_encode(self.reservation_date, serializer);
@@ -47383,6 +47431,7 @@ impl SseEncode for crate::api::read::BridgeCgyyOrder {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.id, serializer);
+        <crate::api::read::BridgeCgyyOrderState>::sse_encode(self.state, serializer);
         <Option<i32>>::sse_encode(self.venue_site_id, serializer);
         <Option<String>>::sse_encode(self.reservation_date, serializer);
         <Option<String>>::sse_encode(self.reservation_date_detail, serializer);
@@ -47407,6 +47456,25 @@ impl SseEncode for crate::api::read::BridgeCgyyOrder {
         );
         <Option<crate::api::read::BridgeCgyyCancelOrderTarget>>::sse_encode(
             self.cancelled_target,
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::read::BridgeCgyyOrderState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::read::BridgeCgyyOrderState::Established => 0,
+                crate::api::read::BridgeCgyyOrderState::Pending => 1,
+                crate::api::read::BridgeCgyyOrderState::Rejected => 2,
+                crate::api::read::BridgeCgyyOrderState::Cancelled => 3,
+                crate::api::read::BridgeCgyyOrderState::Unknown => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
             serializer,
         );
     }
@@ -50762,16 +50830,17 @@ impl SseEncode for crate::api::ai::task::types::BridgeTaskReplyKind {
         <i32>::sse_encode(
             match self {
                 crate::api::ai::task::types::BridgeTaskReplyKind::Permission => 0,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Authenticate => 1,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Authenticated => 2,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Reads => 3,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Selection => 4,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Confirmation => 5,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Review => 6,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Result => 7,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Check => 8,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Cancel => 9,
-                crate::api::ai::task::types::BridgeTaskReplyKind::Interrupted => 10,
+                crate::api::ai::task::types::BridgeTaskReplyKind::PermissionSaved => 1,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Authenticate => 2,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Authenticated => 3,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Reads => 4,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Selection => 5,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Confirmation => 6,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Review => 7,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Result => 8,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Check => 9,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Cancel => 10,
+                crate::api::ai::task::types::BridgeTaskReplyKind::Interrupted => 11,
                 _ => {
                     unimplemented!("");
                 }

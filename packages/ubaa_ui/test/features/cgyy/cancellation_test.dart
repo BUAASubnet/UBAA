@@ -9,8 +9,7 @@ void _registerCgyyCancellationWriteTest() {
   testWidgets('场馆取消确认后只消费 typed Allowed action 并直接提交', (tester) async {
     const action = CgyyCancelAction(
       orderId: 17,
-      orderStatus: 1,
-      checkStatus: 2,
+      state: CgyyOrderState.pending,
       targetOrderId: 17,
       eligibility: ActionEligibility.allowed,
     );
@@ -89,8 +88,7 @@ void _registerCgyyCancellationWriteTest() {
   testWidgets('场馆取消结果未知不自动重试且不触发完成刷新', (tester) async {
     const action = CgyyCancelAction(
       orderId: 17,
-      orderStatus: 1,
-      checkStatus: 2,
+      state: CgyyOrderState.pending,
       targetOrderId: 17,
       eligibility: ActionEligibility.allowed,
     );
@@ -125,22 +123,19 @@ void _registerCgyyCancellationWriteTest() {
     for (final action in const <CgyyCancelAction>[
       CgyyCancelAction(
         orderId: 17,
-        orderStatus: 2,
-        checkStatus: 2,
+        state: CgyyOrderState.cancelled,
         targetOrderId: null,
         eligibility: ActionEligibility.denied,
       ),
       CgyyCancelAction(
         orderId: 17,
-        orderStatus: null,
-        checkStatus: null,
+        state: CgyyOrderState.unknown,
         targetOrderId: null,
         eligibility: ActionEligibility.unknown,
       ),
       CgyyCancelAction(
         orderId: 17,
-        orderStatus: 1,
-        checkStatus: 2,
+        state: CgyyOrderState.pending,
         targetOrderId: 18,
         eligibility: ActionEligibility.allowed,
       ),
@@ -210,8 +205,7 @@ void main() {
 
 const _allowedCancel = CgyyCancelAction(
   orderId: 17,
-  orderStatus: 1,
-  checkStatus: 2,
+  state: CgyyOrderState.pending,
   targetOrderId: 17,
   eligibility: ActionEligibility.allowed,
 );

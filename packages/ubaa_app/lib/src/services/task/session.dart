@@ -123,8 +123,7 @@ final class AssistantTask {
       if (reply == null) {
         await _allowAlways(need);
         reply = const BridgeTaskReply(
-          kind: BridgeTaskReplyKind.permission,
-          accepted: true,
+          kind: BridgeTaskReplyKind.permissionSaved,
           reads: [],
         );
       }

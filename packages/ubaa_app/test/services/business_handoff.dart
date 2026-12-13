@@ -520,8 +520,7 @@ void handoffTests() {
           actions: [
             CgyyCancelAction(
               orderId: 4,
-              orderStatus: 1,
-              checkStatus: 1,
+              state: CgyyOrderState.established,
               targetOrderId: 4,
               eligibility: ActionEligibility.allowed,
             ),
