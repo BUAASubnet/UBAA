@@ -25,6 +25,7 @@ import 'read/cached_services.dart';
 import 'read/graduate.dart';
 import 'read/spoc_classroom.dart';
 import 'read/spoc_files.dart';
+import 'read/verification.dart';
 import 'sensitive.dart';
 import 'shared_account.dart';
 import 'write.dart';
@@ -230,6 +231,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<BridgeActionResult> cgyySubmitReservation({
     required BridgeCgyySubmitReservationRequest request,
+  });
+
+  Future<BridgeActionResult> cgyySubmitReservationIfRouteMatches({
+    required BridgeCgyySubmitReservationRequest request,
+    required BridgeConnectionMode expectedRoute,
   });
 
   /// 读取当前账号业务缓存与日程双水位，供前台切回时同步跨进程 CLI 写入。
@@ -524,6 +530,17 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeLibraryLoanRenewRequest request,
   });
 
+  Future<BridgeActionResult> libraryLoanRenewIfRouteMatches({
+    required BridgeLibraryLoanRenewRequest request,
+    required BridgeConnectionMode expectedRoute,
+  });
+
+  /// # Errors
+  /// 非直连、原会话已撤销、响应无效或返回路线不符。
+  Future<BridgeCallerPinnedLibraryLoans> libraryLoansOnRoute({
+    required BridgeConnectionMode route,
+  });
+
   /// 提交双路线账号密码。
   ///
   /// # Errors
@@ -636,6 +653,18 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   /// 在线读取门户身份与学院，不写业务缓存。
   Future<BridgePortalProfileResult> portalProfile();
+
+  /// # Errors
+  /// 表单不完整、时段或资格已变化，或当前路线不可用。
+  Future<BridgeCgyyReservationPreflight> preflightCgyyReservation({
+    required BridgeCgyySubmitReservationRequest request,
+  });
+
+  /// # Errors
+  /// 借阅身份、资格或当前路线无效。
+  Future<BridgeLibraryLoanPreflight> preflightLibraryLoanRenew({
+    required String loanId,
+  });
 
   static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExport({
     required List<String> urls,

@@ -1,0 +1,330 @@
+//! 任务边界只传宿主需要的值。票据是暂停位置，不是账号凭据或学校操作参数。
+use crate::api::{
+    agenda::models::{BridgeAgendaContent, BridgeAgendaItem, BridgeAgendaTime},
+    ai::{BridgeAiFailure, cards::BridgeAiSource},
+    campus::BridgeLibraryLoans,
+    client::{BridgeConnectionMode, BridgeErrorCode},
+    read::{
+        BridgeCallerPinnedCgyyOrder, BridgeCallerPinnedLibraryLoans, BridgeCgyyReservationTarget,
+    },
+    write::{BridgeCgyyReservationReceipt, BridgeLibraryLoanRenewRequest},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BridgeTaskEntry {
+    Chat,
+    ReadOnly,
+    Notice,
+    Single,
+    Legacy,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeTaskRoute {
+    Task,
+    Legacy,
+    Unsupported,
+}
+#[derive(Clone, Copy)]
+pub enum BridgeTaskCategory {
+    Calendar,
+    Agenda,
+    Loans,
+    Venues,
+}
+#[derive(Clone, Copy)]
+pub enum BridgeTaskPhase {
+    Running,
+    User,
+    Authentication,
+    Host,
+    Executing,
+    Checking,
+    Finished,
+}
+#[derive(Clone, Copy)]
+pub struct BridgeTaskTicket {
+    pub task: u64,
+    pub serial: u32,
+}
+
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "逐项对应任务授权，读权限与两种写能力相互独立"
+)]
+pub struct BridgeTaskAccess {
+    pub account: String,
+    pub generation: u64,
+    pub service: String,
+    pub binding: u64,
+    pub enabled: bool,
+    pub automatic: bool,
+    pub school: bool,
+    pub agenda: bool,
+    pub categories: Vec<BridgeTaskCategory>,
+}
+
+#[derive(Clone, Copy)]
+pub enum BridgeTaskReadKind {
+    Exams,
+    Schedule,
+    Busy,
+    Free,
+    Loans,
+    Venues,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeTaskCoverage {
+    Complete,
+    Partial,
+    Stale,
+    Failed,
+    Unsupported,
+}
+#[derive(Clone, Copy)]
+pub enum BridgeTaskOrigin {
+    Online,
+    Cache,
+    Local,
+    Missing,
+}
+pub struct BridgeTaskRead {
+    pub id: u32,
+    pub kind: BridgeTaskReadKind,
+    pub date: Option<String>,
+    pub campus: Option<String>,
+}
+pub struct BridgeTaskVenue {
+    pub name: String,
+    pub start: BridgeAgendaTime,
+    pub end: BridgeAgendaTime,
+    pub available: bool,
+    pub restriction: Option<String>,
+    pub targets: Vec<BridgeCgyyReservationTarget>,
+}
+pub struct BridgeTaskReadResult {
+    pub id: u32,
+    pub coverage: BridgeTaskCoverage,
+    pub resolved_route: Option<BridgeConnectionMode>,
+    pub fetched_at_ms: Option<i64>,
+    pub loans: Option<BridgeLibraryLoans>,
+    pub venues: Vec<BridgeTaskVenue>,
+}
+
+#[derive(Clone, Copy)]
+pub enum BridgeTaskActionKind {
+    Renew,
+    Reserve,
+    Todo,
+    Event,
+}
+/// 仅执行器接收原路线和业务身份。用户卡片通过短引用查展示行。
+pub struct BridgeTaskAction {
+    pub kind: BridgeTaskActionKind,
+    pub reference: Option<String>,
+    pub expected_route: Option<BridgeConnectionMode>,
+    pub loan: Option<BridgeLibraryLoanRenewRequest>,
+    pub targets: Vec<BridgeCgyyReservationTarget>,
+    pub content: Option<BridgeAgendaContent>,
+    pub order_id: Option<i32>,
+}
+pub enum BridgeTaskNeedKind {
+    Permission,
+    Authentication,
+    Reads,
+    Selection,
+    Confirmation,
+    Review,
+    Submit,
+    Check,
+}
+pub struct BridgeTaskNeed {
+    pub ticket: BridgeTaskTicket,
+    pub kind: BridgeTaskNeedKind,
+    pub category: Option<BridgeTaskCategory>,
+    pub required_categories: Vec<BridgeTaskCategory>,
+    pub automatic: bool,
+    pub reads: Vec<BridgeTaskRead>,
+    pub action: Option<BridgeTaskAction>,
+    pub choices: Vec<String>,
+}
+
+pub struct BridgeTaskReview {
+    pub same_target: bool,
+    pub eligible: bool,
+    pub already_exists: bool,
+}
+#[derive(Clone, Copy)]
+pub enum BridgeTaskOutcome {
+    NotSent,
+    Rejected,
+    Unknown,
+    Submitted,
+    Created,
+}
+pub struct BridgeTaskResult {
+    pub outcome: BridgeTaskOutcome,
+    pub resolved_route: Option<BridgeConnectionMode>,
+    pub error_code: Option<BridgeErrorCode>,
+    pub cgyy_receipt: Option<BridgeCgyyReservationReceipt>,
+    pub agenda_item: Option<BridgeAgendaItem>,
+}
+pub struct BridgeTaskCheck {
+    pub loans: Option<BridgeCallerPinnedLibraryLoans>,
+    pub order: Option<BridgeCallerPinnedCgyyOrder>,
+}
+pub enum BridgeTaskReplyKind {
+    Permission,
+    Authenticate,
+    Authenticated,
+    Reads,
+    Selection,
+    Confirmation,
+    Review,
+    Result,
+    Check,
+    Cancel,
+    Interrupted,
+}
+pub struct BridgeTaskReply {
+    pub kind: BridgeTaskReplyKind,
+    pub accepted: Option<bool>,
+    pub reference: Option<String>,
+    pub reads: Vec<BridgeTaskReadResult>,
+    pub review: Option<BridgeTaskReview>,
+    pub result: Option<BridgeTaskResult>,
+    pub check: Option<BridgeTaskCheck>,
+}
+
+#[derive(Clone)]
+pub struct BridgeTaskEvidence {
+    pub source: BridgeAiSource,
+    pub origin: BridgeTaskOrigin,
+    pub coverage: BridgeTaskCoverage,
+    pub route: Option<BridgeConnectionMode>,
+    pub verified_at_ms: Option<i64>,
+    pub ttl_seconds: Option<i64>,
+}
+#[derive(Default)]
+pub struct BridgeTaskRow {
+    pub reference: Option<String>,
+    pub title: String,
+    pub date: Option<String>,
+    pub start: Option<BridgeAgendaTime>,
+    pub end: Option<BridgeAgendaTime>,
+    pub not_arranged: bool,
+    pub remaining: Option<u32>,
+    pub available: Option<bool>,
+    pub restriction: Option<String>,
+}
+pub struct BridgeTaskCard {
+    pub query_id: u32,
+    pub kind: BridgeTaskReadKind,
+    pub resolved_route: Option<BridgeConnectionMode>,
+    pub coverage: BridgeTaskCoverage,
+    pub sources: Vec<BridgeTaskEvidence>,
+    pub fetched_at_ms: Option<i64>,
+    pub rows: Vec<BridgeTaskRow>,
+}
+pub enum BridgeTaskFinding {
+    Eligible,
+    SameDay,
+    Later,
+    Ineligible,
+    Unknown,
+    Excluded,
+    Unavailable,
+    Restricted,
+    OutsideWindow,
+    Conflict,
+}
+pub struct BridgeTaskMatch {
+    pub reference: String,
+    pub finding: BridgeTaskFinding,
+}
+pub struct BridgeTaskSummary {
+    pub next_exam: Option<String>,
+    pub next_exam_start: Option<BridgeAgendaTime>,
+    pub boundary: Option<String>,
+    pub loans: Vec<BridgeTaskMatch>,
+    pub venues: Vec<BridgeTaskMatch>,
+}
+pub struct BridgeTaskDelivery {
+    pub cards: Vec<BridgeTaskCard>,
+    pub summary: BridgeTaskSummary,
+}
+pub enum BridgeTaskWriteStatus {
+    NotExecuted,
+    NotSent,
+    PossiblySent,
+    Rejected,
+    Unknown,
+    Verified,
+}
+pub struct BridgeTaskReceipt {
+    pub index: u32,
+    pub kind: BridgeTaskActionKind,
+    pub status: BridgeTaskWriteStatus,
+    pub reference: Option<String>,
+    pub resolved_route: Option<BridgeConnectionMode>,
+    pub order_id: Option<i32>,
+    pub due_date: Option<String>,
+    pub start: Option<BridgeAgendaTime>,
+    pub end: Option<BridgeAgendaTime>,
+    pub error_code: Option<BridgeErrorCode>,
+    pub outcome: Option<BridgeTaskOutcome>,
+}
+pub struct BridgeTaskUsage {
+    pub requests: u32,
+    pub tools: u32,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+}
+pub enum BridgeTaskStop {
+    Denied,
+    Unrelated,
+    Incomplete,
+    Unsupported,
+    Ineligible,
+    Changed,
+    Conflict,
+    NoMatch,
+    Duplicate,
+    Rejected,
+    Pending,
+    Cancelled,
+    Unknown,
+    Failed,
+    Finished,
+}
+pub enum BridgeTaskError {
+    Model,
+    Budget,
+    InvalidCall,
+    RepeatedCall,
+    InvalidReply,
+    Waiting,
+    Finished,
+}
+pub struct BridgeTaskFinished {
+    pub stop: Option<BridgeTaskStop>,
+    pub error: Option<BridgeTaskError>,
+    pub failure: Option<BridgeAiFailure>,
+    pub history_saved: Option<bool>,
+}
+pub enum BridgeTaskEventKind {
+    Progress,
+    Card,
+    Need,
+    Receipt,
+    Usage,
+    Finished,
+}
+pub struct BridgeTaskEvent {
+    pub kind: BridgeTaskEventKind,
+    pub phase: BridgeTaskPhase,
+    pub delivery: Option<BridgeTaskDelivery>,
+    pub need: Option<BridgeTaskNeed>,
+    pub receipt: Option<BridgeTaskReceipt>,
+    pub usage: Option<BridgeTaskUsage>,
+    pub finished: Option<BridgeTaskFinished>,
+}

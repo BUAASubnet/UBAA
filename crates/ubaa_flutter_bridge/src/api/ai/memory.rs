@@ -399,6 +399,7 @@ mod tests {
             "https://example.org".into(),
             "demo".into(),
             "demo".into(),
+            None,
         )
         .unwrap();
         assert!(

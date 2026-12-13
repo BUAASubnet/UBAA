@@ -10,6 +10,7 @@ pub mod probe;
 pub mod recording;
 pub mod records;
 pub mod sync;
+pub mod task;
 use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
 use super::shared_account::BridgeSharedAccount;
 use history::{BridgeAiConversation, Conversation};
@@ -124,6 +125,8 @@ impl From<AiError> for BridgeAiError {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiTurn {
     assistant: Assistant,
+    recipient: (String, String, probe::BridgeAiDialect),
+    task: std::sync::Mutex<task::Slot>,
     guard: ubaa_core::facade::SharedAccountGuard,
     campus: std::sync::Mutex<Option<campus::PendingCampus>>,
     rooms: std::sync::Mutex<Option<ubaa_ai::ClassroomTool>>,
@@ -144,11 +147,15 @@ impl BridgeAiTurn {
         base_url: String,
         model: String,
         api_key: String,
+        options: Option<probe::BridgeAiProviderOptions>,
     ) -> Result<Self, BridgeAiError> {
-        let mut assistant = Assistant::new(base_url, model, api_key)?;
+        let options = options.unwrap_or_default();
+        let mut assistant = Assistant::with_options(&base_url, &model, api_key, options.into())?;
         assistant.bind_account(scope.guard.clone());
         Ok(Self {
             assistant,
+            recipient: (base_url, model, options.dialect),
+            task: std::sync::Mutex::new(task::Slot::empty()),
             guard: scope.guard.clone(),
             campus: std::sync::Mutex::new(None),
             rooms: std::sync::Mutex::new(None),
@@ -164,6 +171,9 @@ impl BridgeAiTurn {
     #[flutter_rust_bridge::frb(sync)]
     pub fn cancel(&self) {
         self.cancelled.send_replace(true);
+        if let Ok(mut task) = self.task.lock() {
+            task.cancel();
+        }
         if let Some(tool) = self.rooms.lock().ok().and_then(|mut slot| slot.take()) {
             tool.cancel();
         }
@@ -202,6 +212,17 @@ impl BridgeAiTurn {
         sink: crate::frb_generated::StreamSink<BridgeAiChunk>,
     ) {
         let sink = std::sync::Arc::new(sink);
+        let fail = |error: BridgeAiError| {
+            let _ = sink.add(BridgeAiChunk {
+                event: None,
+                text: String::new(),
+                failure: Some(error.failure),
+                card: None,
+            });
+        };
+        if let Err(error) = self.legacy() {
+            return fail(error);
+        }
         let agenda = conversation.agenda.try_lock().ok();
         let study = agenda
             .as_deref()
@@ -222,15 +243,7 @@ impl BridgeAiTurn {
         });
         let actions = match actions.transpose() {
             Ok(actions) => actions.map(|gate| base.with_actions(gate)),
-            Err(error) => {
-                let _ = sink.add(BridgeAiChunk {
-                    event: None,
-                    text: String::new(),
-                    failure: Some(error.failure),
-                    card: None,
-                });
-                return;
-            }
+            Err(error) => return fail(error),
         };
         let events = sink.clone();
         let cancelled = self.cancelled.clone();
@@ -283,12 +296,7 @@ impl BridgeAiTurn {
             })
             .await;
         if let Err(error) = result {
-            let _ = sink.add(BridgeAiChunk {
-                event: None,
-                text: String::new(),
-                failure: Some(error.failure),
-                card: None,
-            });
+            fail(error);
         } else if let Some(card) = self.delegated_card() {
             let _ = sink.add(BridgeAiChunk {
                 event: None,
@@ -317,6 +325,7 @@ mod tests {
             "https://example.invalid".into(),
             "示例".into(),
             "demo".into(),
+            None,
         )
         .unwrap();
         turn.cancel();

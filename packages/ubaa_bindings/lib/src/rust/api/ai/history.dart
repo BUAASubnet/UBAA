@@ -4,10 +4,13 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../agenda/models.dart';
 import '../ai.dart';
 import '../shared_account.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'sync.dart';
+import 'task/history.dart';
+import 'task/types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `task`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Conversation`
@@ -88,11 +91,16 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
 class BridgeAiMessage {
   final String text;
   final bool fromUser;
+  final List<BridgeAiHistoryCard> cards;
 
-  const BridgeAiMessage({required this.text, required this.fromUser});
+  const BridgeAiMessage({
+    required this.text,
+    required this.fromUser,
+    required this.cards,
+  });
 
   @override
-  int get hashCode => text.hashCode ^ fromUser.hashCode;
+  int get hashCode => text.hashCode ^ fromUser.hashCode ^ cards.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -100,7 +108,8 @@ class BridgeAiMessage {
       other is BridgeAiMessage &&
           runtimeType == other.runtimeType &&
           text == other.text &&
-          fromUser == other.fromUser;
+          fromUser == other.fromUser &&
+          cards == other.cards;
 }
 
 class BridgeAiPreview {

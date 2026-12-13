@@ -358,13 +358,34 @@ impl BridgeClient {
         &self,
         request: BridgeLibraryLoanRenewRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
+        self.renew_loan(request, None).await
+    }
+
+    pub async fn library_loan_renew_if_route_matches(
+        &self,
+        request: BridgeLibraryLoanRenewRequest,
+        expected_route: BridgeConnectionMode,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        self.renew_loan(request, Some(expected_route)).await
+    }
+
+    async fn renew_loan(
+        &self,
+        request: BridgeLibraryLoanRenewRequest,
+        expected_route: Option<BridgeConnectionMode>,
+    ) -> Result<BridgeActionResult, BridgeError> {
         let req = validation::validate_library_loan_renew(&request)?;
         let client = self.current_client()?;
         catch_panic(async move {
-            let res = client
-                .library_loan_renew(req)
-                .await
-                .map_err(BridgeError::from_routed)?;
+            let res = match expected_route {
+                Some(route) => {
+                    client
+                        .library_loan_renew_if_route_matches(req, route.into())
+                        .await
+                }
+                None => client.library_loan_renew(req).await,
+            }
+            .map_err(BridgeError::from_routed)?;
             let route = map_route(res.resolution).resolved_route;
             let message = if res.data.success {
                 "续借成功".to_owned()
@@ -399,13 +420,34 @@ impl BridgeClient {
         &self,
         request: BridgeCgyySubmitReservationRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
+        self.submit_venue(request, None).await
+    }
+
+    pub async fn cgyy_submit_reservation_if_route_matches(
+        &self,
+        request: BridgeCgyySubmitReservationRequest,
+        expected_route: BridgeConnectionMode,
+    ) -> Result<BridgeActionResult, BridgeError> {
+        self.submit_venue(request, Some(expected_route)).await
+    }
+
+    async fn submit_venue(
+        &self,
+        request: BridgeCgyySubmitReservationRequest,
+        expected_route: Option<BridgeConnectionMode>,
+    ) -> Result<BridgeActionResult, BridgeError> {
         let req = validation::validate_cgyy_submit(&request)?;
         let client = self.current_client()?;
         catch_panic(async move {
-            let res = client
-                .cgyy_submit_reservation(req)
-                .await
-                .map_err(BridgeError::from_routed)?;
+            let res = match expected_route {
+                Some(route) => {
+                    client
+                        .cgyy_submit_reservation_if_route_matches(req, route.into())
+                        .await
+                }
+                None => client.cgyy_submit_reservation(req).await,
+            }
+            .map_err(BridgeError::from_routed)?;
             let route = map_route(res.resolution).resolved_route;
             let mut action = BridgeActionResult::simple(res.data.success, res.data.message, route);
             action.cgyy_receipt = validation::map_cgyy_receipt(res.data.receipt);

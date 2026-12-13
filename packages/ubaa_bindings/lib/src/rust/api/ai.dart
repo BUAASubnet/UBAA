@@ -16,11 +16,16 @@ import 'ai/memory.dart';
 import 'ai/probe.dart';
 import 'ai/recording.dart';
 import 'ai/records.dart';
+import 'ai/task/history.dart';
+import 'ai/task/types.dart';
+import 'campus.dart';
 import 'client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read.dart';
 import 'read/spoc_classroom.dart';
+import 'read/verification.dart';
 import 'shared_account.dart';
+import 'write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `while_active`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
@@ -72,6 +77,15 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required FutureOr<BridgeRecordState> Function(BridgeRecordQuery?) read,
   });
 
+  /// 仅绑定本轮资源，不探测路线，不提前查询用户资料。
+  /// # Errors
+  /// 客户端无效、账号已撤销或缓存和日程不属于同一账号。
+  Future<void> bindTaskCalendar({
+    required BridgeClient client,
+    required BridgeAgendaStore agenda,
+    required BridgeAiCampusInput input,
+  });
+
   /// 互动期间仍须匹配发起提议的账号、会话、轮次和接收方授权版本。
   Future<bool> businessCurrent({required BridgeAiConversation conversation});
 
@@ -97,6 +111,37 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeAiConversation conversation,
   });
 
+  /// 只接收账号服务已核实的同号原地重认证。新账号从不接收旧会话的模型消息。
+  Stream<BridgeTaskEvent> handoffTask({
+    required BridgeAiTurn previous,
+    required BridgeTaskTicket ticket,
+    required BridgeTaskAccess access,
+  });
+
+  /// 仅还原查询条件；原授权不随卡片恢复。
+  /// # Errors
+  /// 账号、历史修订或卡片不匹配。
+  Future<BridgeTaskRead> historyCardQuery({
+    required BridgeAiConversation conversation,
+    required BridgeTaskAccess access,
+    required BridgeAiHistoryCardKey key,
+  });
+
+  /// 仅在用户请求时列出模型，无须先填写模型名。
+  /// # Errors
+  /// 共享账号已撤销，或连接和模型列表不可用。
+  static Future<List<String>> listModels({
+    required BridgeSharedAccount scope,
+    required String baseUrl,
+    required String apiKey,
+    required BridgeAiDialect dialect,
+  }) => RustLib.instance.api.crateApiAiBridgeAiTurnListModels(
+    scope: scope,
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    dialect: dialect,
+  );
+
   /// 创建时绑定已核实的共享账号代次，后续请求不能更换身份。
   /// # Errors
   /// 配置不合法或无法创建模型客户端。
@@ -105,11 +150,13 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required String baseUrl,
     required String model,
     required String apiKey,
+    BridgeAiProviderOptions? options,
   }) => RustLib.instance.api.crateApiAiBridgeAiTurnOpen(
     scope: scope,
     baseUrl: baseUrl,
     model: model,
     apiKey: apiKey,
+    options: options,
   );
 
   /// 手工选择的复习时段直接核对；普通聊天仅绑定提议工具，不提前请求模型。
@@ -125,6 +172,23 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   /// 账号已失效、请求取消或服务未能返回文本回答。
   Future<BridgeAiCapabilities> probe();
 
+  /// 只执行当前批次里的日历查询。宿主可同时读取借阅及场地，再按同一票整批恢复。
+  /// # Errors
+  /// 绑定失效、票据不匹配或日历无法读取。
+  Future<void> readTaskCalendar({
+    required BridgeTaskTicket ticket,
+    required BridgeTaskAccess access,
+  });
+
+  /// # Errors
+  /// 账号、权限、卡片或所关联的事项版本已经变化。
+  Future<BridgeAgendaItem> recheckHistoryItem({
+    required BridgeAiConversation conversation,
+    required BridgeTaskAccess access,
+    required BridgeAiHistoryCardKey key,
+    required BridgeAgendaStore agenda,
+  });
+
   /// 单次选页授权，仅接收当前预览过的 PNG 像素。
   /// # Errors
   /// 图片不合法、账号或接收方失效、服务不支持识别。
@@ -134,6 +198,34 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   Future<bool> recordBusiness({
     required BridgeAiConversation conversation,
     required BridgeAiBusinessStatus status,
+  });
+
+  /// 用当前账号的独立句柄刷新一张历史日历卡，不启动模型或办理流程。
+  /// # Errors
+  /// 账号、接收方、修订或来源授权不符，未绑定日历，或句柄已使用。
+  Future<BridgeTaskCard> refreshHistoryCalendar({
+    required BridgeAiConversation conversation,
+    required BridgeTaskAccess access,
+    required BridgeAiHistoryCardKey key,
+  });
+
+  Stream<BridgeTaskEvent> resumeTask({
+    required BridgeTaskTicket ticket,
+    required BridgeTaskReply reply,
+    required BridgeTaskAccess access,
+  });
+
+  /// 在任何模型调用和业务分派前选路一次，后续不再传入可替换的原话。
+  /// # Errors
+  /// 同一轮已选路，或当前账号已撤销。
+  Future<BridgeTaskRoute> routeTask({
+    required String prompt,
+    required BridgeTaskEntry entry,
+  });
+
+  Stream<BridgeTaskEvent> startTask({
+    required BridgeAiConversation conversation,
+    required BridgeTaskAccess access,
   });
 
   /// 仅发送本轮用户原话。提议不一致、查询推荐或证据不足时不交付办理计划。

@@ -40,7 +40,7 @@ pub(super) struct PendingCampus {
     refresh: Arc<dyn Fn(BridgeAiRefresh) -> DartFnFuture<Vec<BridgeWeek>> + Send + Sync>,
 }
 
-fn weeks(input: Vec<BridgeWeek>, term: &str) -> Vec<Week> {
+pub(super) fn weeks(input: Vec<BridgeWeek>, term: &str) -> Vec<Week> {
     input
         .into_iter()
         .filter(|w| w.term == term)

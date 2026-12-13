@@ -1,7 +1,7 @@
 //! 本机历史归账号，续聊句柄绑定接收方，临时对话仅保留在内存中。
-use super::BridgeAiError;
+use super::{BridgeAiError, task::history::BridgeAiHistoryCard};
 use std::path::Path;
-use ubaa_ai::{AiError, History, TemporaryConversation, VisibleMessage};
+use ubaa_ai::{AiError, History, TemporaryConversation};
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiHistory {
@@ -23,6 +23,7 @@ pub struct BridgeAiPreview {
 pub struct BridgeAiMessage {
     pub text: String,
     pub from_user: bool,
+    pub cards: Vec<BridgeAiHistoryCard>,
 }
 
 pub(super) enum Conversation {
@@ -111,23 +112,21 @@ impl BridgeAiHistory {
     pub async fn messages(&self, id: String) -> Result<BridgeAiPreview, BridgeAiError> {
         let db = self.inner.clone();
         task(move || {
-            let (revision, messages) = db.preview(&id)?;
-            Ok(BridgeAiPreview {
-                revision,
-                messages: messages
-                    .into_iter()
-                    .map(|message| match message {
-                        VisibleMessage::User(text) => BridgeAiMessage {
-                            text,
-                            from_user: true,
-                        },
-                        VisibleMessage::Assistant(text) => BridgeAiMessage {
-                            text,
-                            from_user: false,
-                        },
-                    })
-                    .collect(),
-            })
+            let (revision, turns) = db.preview_cards(&id)?;
+            let mut messages = Vec::with_capacity(turns.len() * 2);
+            for turn in turns {
+                messages.push(BridgeAiMessage {
+                    text: turn.prompt,
+                    from_user: true,
+                    cards: vec![],
+                });
+                messages.push(BridgeAiMessage {
+                    text: turn.answer,
+                    from_user: false,
+                    cards: turn.cards.into_iter().map(Into::into).collect(),
+                });
+            }
+            Ok(BridgeAiPreview { revision, messages })
         })
         .await
     }

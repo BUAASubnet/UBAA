@@ -186,6 +186,7 @@ impl BridgeAiTurn {
     /// # Errors
     /// 账号变化、请求取消或未识别出明确的业务时拒绝办理。
     pub async fn bind_business(&self, prompt: String) -> Result<BridgeAiBusiness, BridgeAiError> {
+        self.legacy()?;
         let plan = self
             .while_active(self.assistant.business_plan(&prompt))
             .await?;
@@ -263,6 +264,7 @@ mod tests {
                 "https://example.invalid".into(),
                 "示例".into(),
                 "demo".into(),
+                None,
             )
             .unwrap();
             let prompt = "提交高数评教";

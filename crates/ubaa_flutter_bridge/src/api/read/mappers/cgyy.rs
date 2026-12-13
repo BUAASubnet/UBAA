@@ -50,6 +50,19 @@ pub(crate) fn map_cgyy_time_slot(v: domain::CgyyTimeSlot) -> BridgeCgyyTimeSlot 
     }
 }
 
+impl From<domain::CgyyReservationTarget> for BridgeCgyyReservationTarget {
+    fn from(target: domain::CgyyReservationTarget) -> Self {
+        Self {
+            venue_site_id: target.venue_site_id,
+            reservation_date: target.reservation_date,
+            space_id: target.space_id,
+            time_id: target.time_id,
+            venue_space_group_id: target.venue_space_group_id,
+            time_ordinal: target.time_ordinal,
+        }
+    }
+}
+
 fn map_cgyy_slot(v: domain::CgyySlotStatus, total_num: Option<i32>) -> BridgeCgyySlotStatus {
     BridgeCgyySlotStatus {
         admin_remark: v.admin_remark,
@@ -59,16 +72,7 @@ fn map_cgyy_slot(v: domain::CgyySlotStatus, total_num: Option<i32>) -> BridgeCgy
         time_id: v.time_id,
         reservation_status: v.reservation_status,
         reservation_eligibility: map_action_eligibility(v.reservation_eligibility),
-        reservation_target: v
-            .reservation_target
-            .map(|target| BridgeCgyyReservationTarget {
-                venue_site_id: target.venue_site_id,
-                reservation_date: target.reservation_date,
-                space_id: target.space_id,
-                time_id: target.time_id,
-                venue_space_group_id: target.venue_space_group_id,
-                time_ordinal: target.time_ordinal,
-            }),
+        reservation_target: v.reservation_target.map(Into::into),
         start_date: v.start_date,
         end_date: v.end_date,
     }

@@ -19,6 +19,8 @@ mod evaluation;
 mod mappers;
 pub(crate) use mappers::{map_today_classes, map_week, map_weekly_schedule};
 mod methods;
+pub mod verification;
+pub use verification::BridgeCallerPinnedLibraryLoans;
 pub mod spoc_classroom;
 #[cfg(test)]
 mod spoc_classroom_tests;
@@ -634,7 +636,7 @@ pub struct BridgeCgyyTimeSlot {
     pub end_time: String,
     pub label: String,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BridgeCgyyReservationTarget {
     pub venue_site_id: i32,
     pub reservation_date: String,

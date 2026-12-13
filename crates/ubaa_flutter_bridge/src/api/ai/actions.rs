@@ -299,7 +299,7 @@ impl Host {
     }
 }
 
-fn local_item(row: BridgeAgendaItem) -> Option<AgendaItem> {
+pub(super) fn local_item(row: BridgeAgendaItem) -> Option<AgendaItem> {
     if row.deleted_at.is_some()
         || (row.rrule.is_none() && (!row.overrides.is_empty() || !row.exdates.is_empty()))
     {
@@ -488,6 +488,7 @@ impl BridgeAiTurn {
         + Sync
         + 'static,
     ) -> Result<Option<BridgeAiAgendaReceipt>, BridgeAiError> {
+        self.legacy()?;
         let binding = AgendaBinding {
             alias: &input.alias,
             service: &input.service,
