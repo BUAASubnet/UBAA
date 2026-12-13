@@ -190,16 +190,7 @@ impl UbaaClient {
         };
 
         let effect = cache_effect(&final_res, final_sent);
-        if effect != WriteCacheEffect::Preserve && self.guard_latest_session_ownership().is_ok() {
-            self.invalidate_write_cache(
-                resolution.mode,
-                spec.resource_name,
-                &spec.impacts,
-                &spec.extra_queries,
-                spec.singleflight_domains,
-                effect == WriteCacheEffect::Reconcile,
-            );
-        }
+        self.apply_write_cache_effect(resolution.mode, &spec, effect);
 
         match final_res {
             Ok(value) => Ok(Routed {
@@ -210,6 +201,24 @@ impl UbaaClient {
                 self.cleanup_write_failure(resolution.mode, &error);
                 Err(super::routing::routed_error(error, resolution))
             }
+        }
+    }
+
+    pub(super) fn apply_write_cache_effect(
+        &self,
+        mode: ConnectionMode,
+        spec: &WriteCommandSpec<'_>,
+        effect: WriteCacheEffect,
+    ) {
+        if effect != WriteCacheEffect::Preserve && self.guard_latest_session_ownership().is_ok() {
+            self.invalidate_write_cache(
+                mode,
+                spec.resource_name,
+                &spec.impacts,
+                &spec.extra_queries,
+                spec.singleflight_domains,
+                effect == WriteCacheEffect::Reconcile,
+            );
         }
     }
 

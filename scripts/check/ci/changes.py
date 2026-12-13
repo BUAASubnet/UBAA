@@ -7,10 +7,11 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
-from changed_checks import (BRIDGE_SRC, CORE, NATIVE_PARTS, OHOS, PACKAGES, dependents,
+from changed_checks import (BRIDGE_SRC, CORE, NATIVE_PARTS, NATIVE_RUST_CRATES, OHOS, PACKAGES, dependents,
                             generated_binding_input, git_paths, rust_test_input)
 from plan import codegen_required
 from repo import ROOT
+from rust_workspace import DESKTOP_CRATES, RUNTIME, SHARED_RUNTIME, UX_COMMAND_INPUTS, VAULT_NATIVE_INPUTS
 from source_files import handwritten_paths
 
 
@@ -26,14 +27,16 @@ CHANNEL_SOURCES = (
 )
 NATIVE_SOURCE_SUFFIXES = {'.kt', '.java', '.swift', '.m', '.mm', '.c', '.cc', '.cpp', '.h', '.hpp', '.ets'}
 
-COMMON_BUILD_INPUTS = (
+RUST_BUILD_INPUTS = (
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'version.toml',
-    'crates/ubaa_core/', 'crates/ubaa_command/', 'crates/ubaa_flutter_bridge/',
-    'packages/ubaa_bindings/flutter_rust_bridge.yaml',
+    'crates/ubaa_core/', *SHARED_RUNTIME,
     'justfile', 'scripts/lib/', 'scripts/tools/versions.env',
     '.github/actions/toolchain/', '.github/actions/versions/',
     '.github/workflows/flutter-platforms.yml', 'scripts/check/ci/changes.py',
     'scripts/check/ci/native_matrix.json',
+)
+COMMON_BUILD_INPUTS = (
+    *RUST_BUILD_INPUTS, *NATIVE_RUST_CRATES, 'packages/ubaa_bindings/flutter_rust_bridge.yaml',
 )
 OFFICIAL_TOOLCHAIN_INPUTS = (
     *sorted(FLUTTER_WORKSPACE_INPUTS), 'scripts/bootstrap/flutter.sh',
@@ -59,8 +62,7 @@ OFFICIAL_GUI_INPUTS = (
     'scripts/release/verify-flutter-artifact.sh',
 )
 CLI_INPUTS = (
-    *COMMON_BUILD_INPUTS, *OFFICIAL_TOOLCHAIN_INPUTS, *SHARED_DART_INPUTS,
-    'apps/ubaa_flutter/bin/', 'apps/ubaa_flutter/pubspec.yaml',
+    *RUST_BUILD_INPUTS, 'crates/ubaa_command/', 'crates/ubaa_tools/',
     'packages/ubaa_platform/native/linux/', 'scripts/build/command.py',
     'scripts/tests/platform/desktop_command.py',
 )
@@ -74,7 +76,7 @@ BUILD_INPUTS = {
              'scripts/tests/secure-storage-ohos.sh', 'scripts/tests/platform-plugins-ohos.sh'),
 }
 for desktop in ('macos', 'windows'):
-    BUILD_INPUTS[desktop] += ('scripts/tests/platform/desktop_command.py',)
+    BUILD_INPUTS[desktop] += ('crates/ubaa_command/', 'scripts/build/command.py', 'scripts/tests/platform/desktop_command.py')
 BUILD_INPUTS['macos'] += ('apps/ubaa_flutter/integration_test/',)
 BUILD_INPUTS['linux-bundle'] = (*BUILD_INPUTS['linux'], *CLI_INPUTS,
                                 'scripts/tests/linux-secure-storage.sh')
@@ -131,20 +133,27 @@ def flutter_packages(paths, shared):
 
 def select(paths):
     if paths is None:
-        return {'rust': True, 'flutter': True, 'flutter_packages': list(PACKAGES), 'worker': True,
-                'build_targets': build_targets(None), 'codegen': True, 'cargokit': True}
+        return {'rust': True, 'desktop_rust_only': False, 'flutter': True, 'flutter_packages': list(PACKAGES),
+                'worker': True, 'build_targets': build_targets(None), 'codegen': True, 'cargokit': True}
     shared = any(path.startswith(('.github/', 'scripts/')) or path == 'justfile' for path in paths)
     packages = flutter_packages(paths, shared)
     cargokit = shared or any(path.startswith(CARGOKIT_INPUTS) for path in paths)
+    codegen = codegen_required(paths)
+    # 未知范围或依赖解析失败时生成检查会保守开启，此时也保留原有 FFI 验收。
+    desktop_only = (bool(paths) and not codegen and not UX_COMMAND_INPUTS.intersection(paths)
+                    and all(path.startswith((*DESKTOP_CRATES, RUNTIME)) and not path.startswith(SHARED_RUNTIME)
+                            for path in paths))
     return {
-        'rust': shared or any(path.startswith(('crates/', 'tools/', 'fixtures/', '.cargo/')) or
+        'desktop_rust_only': desktop_only,
+        'rust': shared or any(path in VAULT_NATIVE_INPUTS or
+                             path.startswith(('crates/', 'tools/', 'fixtures/', '.cargo/')) or
                              path in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
                                       'rustfmt.toml', 'deny.toml',
                                       'docs/contracts/cli-json.schema.json'} for path in paths),
         'flutter': cargokit or bool(packages) or any(path.startswith(('apps/', 'packages/')) for path in paths),
         'flutter_packages': packages,
         'build_targets': build_targets(paths),
-        'codegen': codegen_required(paths),
+        'codegen': codegen,
         'cargokit': cargokit,
         'worker': shared or any(path.startswith(('services/app_service/', 'docs/contracts/app-service',
                                                  'docs/site/announcements/')) or

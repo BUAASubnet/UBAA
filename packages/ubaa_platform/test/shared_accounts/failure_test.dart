@@ -40,6 +40,46 @@ void main() {
     expect((await accounts.read())!.canRestore, isFalse);
   });
 
+  test('删除账号和保留别名的清号分别删除目标账号的 MCP 许可', () async {
+    final a = await accounts.retain('fixture-a', retainSession: true);
+    final b = await accounts.retain('fixture-b', retainSession: true);
+    final first = 'mcp-grant.v1.${a.account!.id}';
+    final second = 'mcp-grant.v1.${b.account!.id}';
+    await material.write(first, 'fixture-a');
+    await material.write(second, 'fixture-b');
+    await accounts.removeAccount(a.account!.id);
+    expect(await material.read(first), isNull);
+    expect(await material.read(second), 'fixture-b');
+    await accounts.resetAccountCacheKey(b.account!.id);
+    expect(await material.read(second), isNull);
+    expect((await accounts.read())!.account!.id, b.account!.id);
+  });
+
+  test('重置中断保留别名，续办时也清理尚未建立缓存的账号许可', () async {
+    final state = await accounts.retain('fixture-a', retainSession: true);
+    final key = 'mcp-grant.v1.${state.account!.id}';
+    final profile = 'ai-profiles.v1.${state.account!.id}';
+    await material.write(profile, 'fixture-profile');
+    await material.write(key, 'fixture');
+    await File('${root.path}/transaction.v1').writeAsString('UBAA1:B:remove');
+    transport.failDelete = true;
+    await expectLater(
+      accounts.reconcileForStartup(),
+      throwsA(isA<SecureMaterialException>()),
+    );
+    final raw = transport.values['ubaa.material.v2.account-index.v1']!;
+    expect(raw, contains(state.account!.id));
+    expect(jsonDecode(raw)['canRestore'], isFalse);
+    transport.failDelete = false;
+    expect(
+      await accounts.reconcileForStartup(),
+      MaterialTransactionRecovery.reset,
+    );
+    expect(await material.read(profile), isNull);
+    expect(await material.read(key), isNull);
+    expect((await accounts.read())!.account, isNull);
+  });
+
   test('删除账号在发布撤销后失败，重启补完密钥清理', () async {
     final state = await accounts.retain('fixture-a', retainSession: true);
     await accounts.cacheKey(state.account!);
@@ -350,6 +390,27 @@ void main() {
       'invalid',
     );
   });
+  test('恢复取钥在材料事务内核对原代，不能读同名新登录的自动凭据', () async {
+    final vault = PlatformCredentialVault(
+      store: MaterialCredentialStore(material),
+    );
+    await vault.save(
+      const Credential(
+        username: 'fixture-a',
+        password: 'fixture-only',
+        autoLogin: true,
+      ),
+    );
+    await accounts.retain('fixture-a', retainSession: true);
+    final original = (await accounts.capture())!;
+    expect(await vault.readForRestore(original), isNotNull);
+    await SecureLocalAccountStore(
+      material,
+    ).retain('fixture-a', retainSession: true);
+    expect(await vault.readForRestore(original), isNull);
+    expect(await vault.readForRestore(null), isNull);
+    expect(await vault.readForRestore(await accounts.capture()), isNotNull);
+  });
   test('凭据许可改变先撤销恢复，旧快照不能读自动登录密码或重新启用', () async {
     final vault = MaterialCredentialStore(material);
     await vault.write(
@@ -501,7 +562,9 @@ void main() {
             await material
                 .write('fixture-value', 'old')
                 .timeout(const Duration(milliseconds: 10));
-          } on TimeoutException {}
+          } on TimeoutException {
+            // 只结束上层等待，底层仍有一次写入尚未返回。
+          }
         })
         .whenComplete(() {
           finished = true;
@@ -574,14 +637,16 @@ class _Materials implements SecureMaterialTransport {
     mutations++;
     if (unavailable) throw const SecureMaterialException();
     if (delayWrite != null) await delayWrite!();
-    if (failWrite != null && key.endsWith(failWrite!))
+    if (failWrite != null && key.endsWith(failWrite!)) {
       throw StateError('synthetic');
+    }
     values[key] = value;
     if (failAfterWrite != null && key.endsWith(failAfterWrite!)) {
       throw StateError('合成落地后失败');
     }
-    if (failAfterProbeWrite && key.contains(".capability."))
+    if (failAfterProbeWrite && key.contains(".capability.")) {
       throw StateError("synthetic");
+    }
   }
 
   @override

@@ -40,6 +40,7 @@ done <<<"$package_list"
 # Pub workspace 由根 manifest 统一解析并生成唯一锁文件。OHOS 宿主没有加入
 # 这个 workspace，仍由自己的工具链和锁文件独立处理。
 cd "$repo_root"
+ubaa_clear_git_context
 if [[ -f pubspec.yaml ]] && grep -Eq '^workspace:' pubspec.yaml; then
   "$flutter_bin" pub get --enforce-lockfile
 else

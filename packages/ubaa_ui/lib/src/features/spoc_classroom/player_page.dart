@@ -16,9 +16,12 @@ import 'classroom_format.dart';
 import 'classroom_panels.dart';
 import 'player_controls.dart';
 import 'player_gestures.dart' show ClassroomPlayerGestures;
+import 'recording_learning.dart';
+import 'recording_study.dart';
 import 'slide_export_page.dart' show ClassroomSlideExportPage;
 import 'slide_strip.dart';
 
+part 'player_learning.dart';
 part 'player_view.dart';
 
 // 两路回放共用同一时间轴：2026-11-26 用真实回放校准，PPT 路比教师路只晚约 2–3 秒，
@@ -33,10 +36,12 @@ class ClassroomPlayerPage extends StatefulWidget {
     required this.access,
     required this.courseId,
     required this.courseTitle,
+    this.term,
     required this.session,
   });
   final SpocClassroomAccess access;
   final String courseId, courseTitle;
+  final String? term;
   final ClassroomSessionSummary session;
 
   @override
@@ -64,6 +69,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   ClassroomLoad<ClassroomTranscript>? _transcript;
   ClassroomLoad<ClassroomSummary>? _summary;
   ClassroomLoad<ClassroomSlides>? _slides;
+  final _recognized = <int, RecordingSlideText>{};
+  StreamSubscription<void>? _ocrChanges;
   int _openGeneration = 0;
 
   ClassroomPlayerCapability? get _capability => widget.access.playback;
@@ -75,12 +82,31 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.access.studyBinding?.addListener(_studyChanged);
+    _listenStudy();
     _loadSession();
+  }
+
+  void _clearCloudText() => _recognized.removeWhere((_, value) => !value.local);
+
+  void _listenStudy() {
+    _ocrChanges = widget.access.study?.recordingInvalidated.listen(
+      (_) => _clearCloudText(),
+    );
+  }
+
+  void _studyChanged() {
+    unawaited(_ocrChanges?.cancel());
+    _listenStudy();
+    setState(_clearCloudText);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.access.studyBinding?.removeListener(_studyChanged);
+    unawaited(_ocrChanges?.cancel());
+    _recognized.clear();
     _openGeneration++;
     // 全屏路由可能仍在树中，等当前卸载结束再通知它。
     scheduleMicrotask(() {
@@ -516,6 +542,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
           ],
         ),
         actions: [
+          if (_session?.status == ClassroomStatus.replay && _transcript != null)
+            ..._learningActions(),
           if (!_isLive && widget.access.exportSlides != null && _slides != null)
             _exportAction(_slides!, widget.access.exportSlides!),
         ],

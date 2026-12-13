@@ -274,7 +274,12 @@ CampusAccountOverview computeCampusOverview(
 CampusSection<T> _toCampusSection<T>(T? data, SlotState<dynamic> slot) {
   if (slot.isBusy && data == null) return const CampusSection.loading();
   if (slot.issue != null) {
-    return CampusSection.failed(slot.issue!.message, data, slot.issue!.code);
+    return CampusSection.failed(
+      slot.issue!.message,
+      data,
+      slot.issue!.code,
+      slot.issue,
+    );
   }
   if (slot.isBusy && data != null) return CampusSection.loading(data);
   if (data != null) return CampusSection.ready(data);

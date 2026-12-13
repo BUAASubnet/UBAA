@@ -70,5 +70,6 @@ extension UbaaShellSync on _UbaaMainShellState {
       campusListenable: widget.campus.campusOverview,
     ),
     refresh: refresh,
+    retrySource: widget.home.onRetryHomeSource ?? widget.reads.onRetryFeature,
   );
 }

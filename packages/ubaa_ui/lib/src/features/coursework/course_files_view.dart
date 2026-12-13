@@ -144,7 +144,12 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     if (download == null || _downloadingId != null) return;
     setState(() => _downloadingId = file.id);
     try {
-      final receipt = await download(file);
+      final route = ModalRoute.of(context);
+      final generation = _generation;
+      final receipt = await download(
+        file,
+        () => _current(generation) && route?.isActive != false,
+      );
       if (!mounted) return;
       if (receipt != null) {
         UbaaFeedback.show(

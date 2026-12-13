@@ -1,0 +1,242 @@
+import 'package:clock/clock.dart';
+import 'package:flutter/material.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../shared/dialogs/date_range.dart';
+import '../../shared/dialogs/scope_boundary.dart';
+import '../spoc_classroom/classroom_format.dart';
+import '../spoc_classroom/player_page.dart';
+import 'guide.dart' show AssistantLink;
+import 'guide_shell.dart';
+
+class GuideCancelled implements Exception {}
+
+/// 真实节次、日期范围与本地保存位置均不交给模型。只有缺少选择条件才询问。
+class GuidePlatform {
+  GuidePlatform(
+    this.context,
+    this.generation,
+    this.shell,
+    this.current,
+    this.active, {
+    this.onInteraction,
+  });
+  final VoidCallback? onInteraction;
+  final BuildContext context;
+  final ValueNotifier<int> generation;
+  final GuideShell shell;
+  final Future<bool> Function() current;
+  final bool Function() active;
+
+  Future<T?> _choose<T extends Object>(
+    String title,
+    List<T> items,
+    String Function(T) label,
+  ) async {
+    if (items.isEmpty) return null;
+    if (items.length == 1) return items.single;
+    if (!await current() || !context.mounted) return null;
+    onInteraction?.call();
+    final answer = await showDialog<T>(
+      context: context,
+      builder: (context) => UiScopeBoundary(
+        generation: generation,
+        child: SimpleDialog(
+          title: Text(title),
+          children: [
+            for (final item in items)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, item),
+                child: Text(label(item)),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (answer == null) throw GuideCancelled();
+    return answer;
+  }
+
+  Future<AssistantLink?> course(AiGuidePlan plan) async {
+    final pages = shell.pages, source = shell.pages?.hub.courseHub;
+    if (pages == null || source == null) return null;
+    if (source.value.courses.isEmpty) {
+      await pages.hub.onRefreshCourseHub?.call();
+      if (!await current()) return null;
+    }
+    final snapshot = source.value;
+    final filter = plan.course?.toLowerCase() ?? '';
+    final courses = snapshot.courses
+        .where((c) => c.key.isNotEmpty && c.name.toLowerCase().contains(filter))
+        .toList();
+    final exact = courses.where((c) => c.name.toLowerCase() == filter).toList();
+    final course = await _choose(
+      '选择课程主页',
+      exact.isEmpty ? courses : exact,
+      (c) => [c.name, ...c.teachers, ?c.courseCode].join(' · '),
+    );
+    if (course == null || !await current()) return null;
+    return (
+      label: '${course.name} · 课程主页',
+      icon: Icons.school_outlined,
+      open: () {
+        final now = source.value;
+        if (shell.current() &&
+            snapshot.termCode == now.termCode &&
+            now.courses.any(
+              (c) => c.key == course.key && c.name == course.name,
+            )) {
+          pages.openCourse(course.key);
+        }
+      },
+    );
+  }
+
+  Future<GuideEffect?> play(AiGuidePlan plan) async {
+    final access = shell.details.assignmentAccess.classroom;
+    if (access == null) return null;
+    final courses = await access.courses();
+    if (!await current()) return null;
+    final options = courses.data
+        .where(
+          (c) =>
+              c.courseId.isNotEmpty &&
+              c.name.toLowerCase().contains(plan.course?.toLowerCase() ?? ''),
+        )
+        .toList();
+    final course = await _choose(
+      '选择课程',
+      options,
+      (c) => [c.name, ?c.teacher].join(' · '),
+    );
+    if (course == null || !await current()) return null;
+    final catalog = await access.service.catalog(course.courseId);
+    if (!await current() || catalog.data.courseId.isEmpty) return null;
+    final status = plan.command == AiGuideCommand.replay
+        ? ClassroomStatus.replay
+        : ClassroomStatus.live;
+    String label(ClassroomSessionSummary s) => [
+      s.title,
+      if (s.week != null) '第${s.week}周',
+      sessionStart(s).toString().split(' ').first,
+      sessionTimeRange(s),
+      s.lecturer,
+    ].join(' · ');
+    final periods = catalog.data.sessions
+        .where(
+          (s) =>
+              s.status == status &&
+              s.subId.isNotEmpty &&
+              label(
+                s,
+              ).toLowerCase().contains(plan.session?.toLowerCase() ?? ''),
+        )
+        .toList();
+    final item = await _choose('选择节次', periods, label);
+    if (item == null || !await current()) return null;
+    return GuideEffect(
+      '将打开${course.name}的播放器：${label(item)}。不会下载或上传媒体。',
+      () async {
+        final fresh = await access.service.catalog(course.courseId);
+        if (!await current() ||
+            fresh.route != catalog.route ||
+            fresh.data.courseId != catalog.data.courseId) {
+          return null;
+        }
+        final actual = fresh.data.sessions
+            .where(
+              (s) =>
+                  s.subId == item.subId &&
+                  s.status == status &&
+                  label(s) == label(item),
+            )
+            .singleOrNull;
+        if (actual == null || !context.mounted) return null;
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => UiScopeBoundary(
+              generation: generation,
+              child: ClassroomPlayerPage(
+                access: access,
+                courseId: fresh.data.courseId,
+                courseTitle: fresh.data.title,
+                session: actual,
+              ),
+            ),
+          ),
+        );
+        return '已返回助手，播放状态以课堂页面为准。';
+      },
+    );
+  }
+
+  Future<GuideEffect?> export(AiGuidePlan plan) async {
+    final access = shell.details.agenda;
+    final live = access.liveState?.value;
+    final service = live == null ? access.service : live.service;
+    final save = access.saveFile;
+    final term = live?.term ?? access.term;
+    if (service == null || save == null || !active()) return null;
+    final start = homeParseDate(plan.from ?? ''),
+        last = homeParseDate(plan.through ?? '');
+    if ((plan.from != null || plan.through != null) &&
+        (start == null ||
+            last == null ||
+            start.isAfter(last) ||
+            start.year < 2000 ||
+            last.isAfter(DateTime(2100)))) {
+      return null;
+    }
+    if (start == null || last == null) onInteraction?.call();
+    final dates = start != null && last != null
+        ? DateTimeRange(start: start, end: last)
+        : await uiShowDateRangePicker(
+            context,
+            firstDate: DateTime(2000),
+            lastDate: DateTime(2100),
+            helpText: '选择日历导出日期范围',
+            builder: (_, child) =>
+                UiScopeBoundary(generation: generation, child: child!),
+          );
+    if (dates == null) throw GuideCancelled();
+    if (!await current()) return null;
+    final include =
+        plan.includeCompleted ??
+        await _choose('导出内容', [false, true], (v) => v ? '包含已完成事项' : '仅未完成事项');
+    if (include == null || !await current()) return null;
+    final from = agendaDate(dates.start), end = agendaDate(dates.end);
+    bool usable() => active() && access.liveState?.value == live;
+    return GuideEffect(
+      '将把 $from 至 $end 的${include ? "可见事项（含已完成）" : "未完成事项"}导出为未加密的 ICS。由你选择保存位置，不开启同步。${term.trim().isEmpty ? '尚无学期信息，仅导出自建日程。' : ''}',
+      () async {
+        if (!usable()) return null;
+        final result = await service.exportIcs(
+          AgendaQuery(
+            route: ConnectionMode.direct,
+            term: term,
+            from: from,
+            to: agendaDate(
+              DateTime(dates.end.year, dates.end.month, dates.end.day + 1),
+            ),
+            now: agendaTime(campusDate(clock.now())),
+            includeHidden: false,
+            ygdkEnabled: false,
+            ygdkWeekDone: false,
+            ygdkTermDone: false,
+          ),
+          includeCompleted: include,
+        );
+        if (!await current() || !usable()) return null;
+        onInteraction?.call();
+        final saved = await save(result, 'UBAA-$from-$end.ics', usable);
+        if (!usable()) return null;
+        return switch (saved) {
+          AgendaFileResult.saved =>
+            '已导出 ${result.exportedCount} 项，跳过 ${result.skippedUnknownTimeCount} 项时间未定事项。',
+          AgendaFileResult.cancelled => throw GuideCancelled(),
+          AgendaFileResult.superseded ||
+          AgendaFileResult.savedBeforeScopeChange => null,
+        };
+      },
+    );
+  }
+}

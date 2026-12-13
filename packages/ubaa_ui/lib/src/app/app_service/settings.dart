@@ -59,16 +59,11 @@ class AppServiceSettings extends StatelessWidget {
       );
       return;
     }
-    final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       await controls.onTelemetryChanged(value);
-    } on Object {
-      if (messenger != null) {
-        UbaaFeedback.showOn(
-          messenger,
-          '统计设置未能保存，请重试',
-          kind: UbaaFeedbackKind.error,
-        );
+    } on Object catch (error) {
+      if (context.mounted) {
+        UbaaFeedback.showError(context, '统计设置未能保存，请重试', error);
       }
     }
   }

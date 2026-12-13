@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -8,141 +7,12 @@ import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_test_support/materials.dart';
-import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 
-final class _CaptchaFakeClient extends FakeBridgeSessionClient
-    implements InteractiveLoginSessionClient {
-  _CaptchaFakeClient({super.accountId});
-
-  final ticketBindings = <(String?, List<int>?)>[];
-  int activateCalls = 0;
-
-  @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {
-    ticketBindings.add((accountId, key?.toList()));
-  }
-
-  int startCalls = 0;
-  int submitCalls = 0;
-  int completeCalls = 0;
-  int cancelCalls = 0;
-  bool requireCaptcha = true;
-  bool failComplete = false;
-  String? _loginUsername;
-  String? profileUsername;
-  Map<ConnectionMode, String>? lastAnswers;
-
-  @override
-  Future<BootstrapData> activateAccount({
-    required String accountId,
-    required String expectedIdentity,
-    required List<int> cacheKey,
-  }) {
-    activateCalls++;
-    return super.activateAccount(
-      accountId: accountId,
-      expectedIdentity: expectedIdentity,
-      cacheKey: cacheKey,
-    );
-  }
-
-  @override
-  Future<InteractiveLoginAttempt> startInteractiveLogin(
-    String username,
-    String password,
-  ) async {
-    startCalls++;
-    _loginUsername = username;
-    if (requireCaptcha) {
-      return InteractiveLoginAttempt(
-        verification: LoginVerificationState(
-          routes: <LoginRouteVerification>[
-            LoginRouteVerification(
-              route: ConnectionMode.direct,
-              status: LoginRouteVerificationStatus.captchaRequired,
-              revision: 1,
-              validFor: const Duration(minutes: 2),
-            ),
-          ],
-        ),
-        readiness: BridgeLoginReadiness.noneReady,
-        rawOutcome: 'synthetic-captcha',
-      );
-    }
-    return InteractiveLoginAttempt(
-      verification: LoginVerificationState(
-        routes: <LoginRouteVerification>[
-          LoginRouteVerification(
-            route: ConnectionMode.direct,
-            status: LoginRouteVerificationStatus.ready,
-            revision: 1,
-            validFor: const Duration(minutes: 2),
-          ),
-        ],
-      ),
-      readiness: BridgeLoginReadiness.allReady,
-      rawOutcome: 'synthetic-ready',
-    );
-  }
-
-  @override
-  Future<InteractiveLoginAttempt> submitInteractiveCaptcha(
-    InteractiveLoginAttempt current, {
-    required String username,
-    required String password,
-    required Map<ConnectionMode, String> answers,
-  }) async {
-    submitCalls++;
-    lastAnswers = Map<ConnectionMode, String>.of(answers);
-    return InteractiveLoginAttempt(
-      verification: LoginVerificationState(
-        routes: <LoginRouteVerification>[
-          LoginRouteVerification(
-            route: ConnectionMode.direct,
-            status: LoginRouteVerificationStatus.ready,
-            revision: 2,
-            validFor: const Duration(minutes: 2),
-          ),
-        ],
-      ),
-      readiness: BridgeLoginReadiness.allReady,
-      rawOutcome: 'synthetic-ready',
-    );
-  }
-
-  @override
-  Future<InteractiveLoginAttempt> refreshInteractiveCaptcha(
-    InteractiveLoginAttempt current,
-    ConnectionMode route,
-  ) async => current;
-
-  @override
-  Future<BridgeLoginOutcome> completeInteractiveLogin(
-    InteractiveLoginAttempt current,
-  ) async {
-    completeCalls++;
-    if (failComplete) {
-      ticketBindings.clear();
-      throw const BackendException(UbaaErrorCode.invalidCredentials);
-    }
-    return BridgeLoginOutcome(
-      readiness: BridgeLoginReadiness.allReady,
-      routes: const <BridgeRouteLoginResult>[],
-      profile: BridgeUserProfile(username: profileUsername ?? _loginUsername),
-    );
-  }
-
-  @override
-  void cancelInteractiveLogin(InteractiveLoginAttempt? current) {
-    cancelCalls++;
-    current?.verification.releaseFrames();
-  }
-}
+import 'captcha_fake_client.dart';
 
 void main() {
   test('首次登录为当前账号绑定 i 北航票据密钥', () async {
-    final client = _CaptchaFakeClient(accountId: '20200001')
+    final client = CaptchaFakeClient(accountId: '20200001')
       ..requireCaptcha = false;
     final accounts = MemoryLocalAccountStore();
     final session = AppSession(
@@ -165,7 +35,7 @@ void main() {
   });
 
   test('P0-1: 交互式登录验证码流可展示、输入、提交完成登录并支持取消', () async {
-    final client = _CaptchaFakeClient(accountId: '20200001');
+    final client = CaptchaFakeClient(accountId: '20200001');
     final session = AppSession(
       configDir: '/tmp/ubaa-audit-p0-1',
       bridge: FakeBridgeAdapter(
@@ -196,7 +66,7 @@ void main() {
   });
 
   test('P0-2: 原地重认证拒绝不一致账号且失败时绝不踢回登录页或清空缓存', () async {
-    final client = _CaptchaFakeClient(accountId: '20200002')
+    final client = CaptchaFakeClient(accountId: '20200002')
       ..requireCaptcha = false;
     final accounts = MemoryLocalAccountStore();
     final session = AppSession(
@@ -298,7 +168,36 @@ void main() {
     expect(session.phase.value, AppPhase.home);
   });
 
-  test('P1-9: 清理业务库及 WAL/SHM，保留本账号日程、别名与其他账号文件', () async {
+  test('清缓存和普通退出保留账号的 AI 历史库', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_keep_history_');
+    addTearDown(() => dir.delete(recursive: true));
+    final materials = syntheticMaterials(MemoryMaterials());
+    await materials.probe();
+    final store = SecureLocalAccountStore(materials);
+    final session = AppSession(
+      configDir: dir.path,
+      bridge: FakeBridgeAdapter(
+        openClientFactory: () => CaptchaFakeClient()..requireCaptcha = false,
+      ),
+      localAccountStore: store,
+    );
+    addTearDown(session.dispose);
+    await session.login(
+      const LoginInput(username: 'fixture-a', password: 'fixture-password'),
+      triggerStartupRevalidation: false,
+    );
+    final id = (await store.read())!.account!.id;
+    final history = await File(
+      '${dir.path}/ai/$id.sqlite',
+    ).create(recursive: true);
+    await history.writeAsString('synthetic');
+    await session.clearBusinessCache();
+    expect(await history.readAsString(), 'synthetic');
+    await session.logout();
+    expect(await history.readAsString(), 'synthetic');
+  });
+
+  test('P1-9: 清理业务库、AI 历史和附属文件，保留日程、别名与其他账号文件', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_sqlite_cleanup_');
     addTearDown(() async {
       if (await dir.exists()) await dir.delete(recursive: true);
@@ -316,14 +215,16 @@ void main() {
     final idA = account.id;
     const idB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     final targetFiles = <File>[
-      File('${dir.path}/business-cache/$idA.sqlite'),
-      File('${dir.path}/business-cache/$idA.sqlite-wal'),
-      File('${dir.path}/business-cache/$idA.sqlite-shm'),
+      for (final folder in ['business-cache', 'ai'])
+        for (final suffix in ['', '-journal', '-wal', '-shm'])
+          File('${dir.path}/$folder/$idA.sqlite$suffix'),
     ];
     final otherFiles = <File>[
       File('${dir.path}/agenda/$idA.sqlite'),
       File('${dir.path}/agenda/$idA.sqlite-wal'),
       File('${dir.path}/business-cache/$idB.sqlite'),
+      File('${dir.path}/ai/$idB.sqlite'),
+      File('${dir.path}/ai/$idB.sqlite-wal'),
       File('${dir.path}/agenda/$idB.sqlite'),
     ];
     for (final f in [...targetFiles, ...otherFiles]) {
@@ -392,23 +293,29 @@ void main() {
     final agenda = await File(
       '${root.path}/agenda/${a.account.id}.sqlite',
     ).create(recursive: true);
+    final history = await File(
+      '${root.path}/ai/${a.account.id}.sqlite',
+    ).create(recursive: true);
     final b = await login('fixture-b');
     var loggedOut = false;
-    await lifecycle.logoutAccount(
+    Future<void> logout(bool clearAccount) => lifecycle.logoutAccount(
       account: a.account,
       snapshot: a.binding!.snapshot,
-      clearAccount: true,
+      clearAccount: clearAccount,
       logout: (_) async => loggedOut = true,
     );
+    await logout(false);
+    await expectLater(logout(true), throwsA(isA<LocalAccountConflict>()));
     expect(loggedOut, isFalse);
     expect((await vault.read())?.username, b.account.username);
     expect(await store.validate(b.binding!.snapshot), isTrue);
     expect(await business.exists(), isTrue);
+    expect(await history.exists(), isTrue);
     expect(await agenda.exists(), isTrue);
   });
 
   test('登录返回其他账号时不登记账号、不保存密码且不激活缓存', () async {
-    final client = _CaptchaFakeClient()..requireCaptcha = false;
+    final client = CaptchaFakeClient()..requireCaptcha = false;
     client.profileUsername = 'fixture-b';
     final accounts = MemoryLocalAccountStore();
     final vault = CredentialVault.memory();

@@ -2,7 +2,6 @@ use super::*;
 use crate::api::{
     agenda::models::{BridgeAgendaContent, BridgeAgendaDraft, BridgeAgendaKind},
     client::BridgeErrorCode,
-    command::BridgeCommand,
     shared_account::BridgeSharedAccount,
 };
 use async_trait::async_trait;
@@ -57,7 +56,7 @@ fn shared_owner(root: &Path) -> BridgeSharedAccount {
 }
 
 #[tokio::test]
-async fn gui与命令未登录时保留日程并返回认证错误() {
+async fn gui未登录时保留日程并返回认证错误() {
     let root = root();
     let directory = root.join("core");
     let bridge = bridge_client(&directory, core::RoutePolicy::Direct);
@@ -104,37 +103,6 @@ async fn gui与命令未登录时保留日程并返回认证错误() {
     );
     assert_eq!(agenda.unsynced_count().await.unwrap(), 1);
     assert!(!agenda.sync_enabled().await.unwrap());
-    let command = BridgeCommand::parse(
-        ["ubaa-cli", "--json", "agenda", "sync", "--confirm-write"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-        120_000,
-    );
-    command.prepare(vec![]).await;
-    let result = command
-        .execute_agenda_sync(&bridge, &agenda, &owner, directory.to_string_lossy().into())
-        .await
-        .unwrap();
-    let delivery = result.deliver().await;
-    let mut bytes = vec![];
-    while let Some(chunk) = delivery.next_stdout().await.unwrap() {
-        bytes.extend(chunk);
-        delivery.acknowledge_stdout().unwrap();
-    }
-    while delivery.next_stderr().await.unwrap().is_some() {
-        delivery.acknowledge_stderr().unwrap();
-    }
-    assert_eq!(delivery.finish().await, 3);
-    let output = String::from_utf8(bytes).unwrap();
-    assert!(output.contains("\"code\":\"authentication_required\""));
-    assert!(!agenda.sync_enabled().await.unwrap());
-    assert!(
-        command
-            .execute_agenda_sync(&bridge, &agenda, &owner, directory.to_string_lossy().into())
-            .await
-            .is_err()
-    );
     bridge.dispose().await.unwrap();
     let closed = bridge
         .sync_agenda(&service, BridgeAgendaSyncAction::Push, now())

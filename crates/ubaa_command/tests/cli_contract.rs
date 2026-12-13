@@ -12,6 +12,8 @@ mod evaluation;
 mod exit;
 #[path = "cli_contract/help.rs"]
 mod help;
+#[path = "cli_contract/identity_lifecycle.rs"]
+mod identity_lifecycle;
 #[path = "cli_contract/libbook_cancel.rs"]
 mod libbook_cancel;
 #[path = "cli_contract/output.rs"]

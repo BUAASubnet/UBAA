@@ -57,9 +57,5 @@
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/agenda/projection.rs:BridgeAgendaFeature::from:ReadonlyFeature": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/app_service/mod.rs:BridgeError::from:AppServiceError": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/client.rs:BridgeError::local:BridgeErrorCode": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:BridgeCommand::failure:BridgeCommandFailure": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:BridgeCommandResult::registration_failed:Body": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:BridgeCommandResult::registration_succeeded:Body": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:failure_error:BridgeCommandFailure": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/read/evaluation.rs:map_evaluation_course:BridgeActionEligibility": 1
 }

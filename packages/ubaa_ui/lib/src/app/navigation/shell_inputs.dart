@@ -79,6 +79,8 @@ final class ShellWriteInputs {
 
   final bool enabled;
   final Future<ActionResult> Function(BhpanMutation request)? onBhpanWrite;
+
+  /// 提交成功或结果未知时仅刷新当前查询，不调用写入口。
   final Future<void> Function(WriteOperation operation)? onWriteCompleted;
 }
 

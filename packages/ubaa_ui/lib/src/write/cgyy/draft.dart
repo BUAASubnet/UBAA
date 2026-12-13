@@ -1,20 +1,21 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../write_callbacks.dart' show CgyyReservationStarter;
 
 /// 仅当前读取帧内存；不写入账号存储、日志或学校接口。
 class CgyyFormDraft extends ChangeNotifier {
-  String phone = '', theme = '', people = '', content = '', joiners = '';
+  // null 表示尚未编辑。空字符串表示用户已清空，不再回填。
+  String? phone, theme, people, content, joiners;
   int? purpose;
-  bool philosophy = false, offSchool = false;
+  bool? philosophy, offSchool;
   int generation = 0;
 
   void clear() {
-    phone = theme = content = joiners = '';
-    people = '';
+    phone = theme = people = content = joiners = null;
     purpose = null;
-    philosophy = offSchool = false;
+    philosophy = offSchool = null;
     generation++;
     notifyListeners();
   }
@@ -24,15 +25,17 @@ class CgyyFormContext {
   const CgyyFormContext({
     required this.draft,
     this.loadPurposes,
+    this.generationSignal,
     this.loadDefaults,
     this.saveDefaults,
     this.route,
     this.submit,
   });
   final CgyyFormDraft draft;
+  final ValueListenable<int>? generationSignal;
   final Future<FeatureResult> Function(bool forceRefresh)? loadPurposes;
 
-  /// 上一次填写内容：未改动的输入框以灰字显示并按原值提交。
+  /// 只预填尚未编辑的字段，提交时使用输入框的当前内容。
   final Future<CgyyReservationDefaults?> Function()? loadDefaults;
   final Future<void> Function(CgyyReservationDefaults)? saveDefaults;
   final ConnectionMode? route;
@@ -42,6 +45,7 @@ class CgyyFormContext {
 
   CgyyFormContext withSubmit(CgyyReservationStarter? submit) => CgyyFormContext(
     draft: draft,
+    generationSignal: generationSignal,
     loadPurposes: loadPurposes,
     loadDefaults: loadDefaults,
     saveDefaults: saveDefaults,

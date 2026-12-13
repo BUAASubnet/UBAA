@@ -7,7 +7,8 @@ use ubaa_core::facade::testing::{
     FileSessionStore, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
 };
 use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, ErrorKind, EvaluationSubmitTarget, Result, RouteClient, UbaaError,
+    ConnectionMode, ErrorCode, ErrorKind, EvaluationSubmitCoursesRequest, EvaluationSubmitTarget,
+    Result, RouteClient, UbaaError,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,6 +26,9 @@ pub(super) enum FinalReply {
     Failure,
     Ambiguous,
     TransportFailure,
+    NetworkFailure,
+    NotConnected,
+    InvalidCookie,
 }
 
 #[derive(Clone, Debug)]
@@ -87,7 +91,17 @@ impl EvaluationMock {
 #[async_trait]
 impl HttpTransport for EvaluationMock {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        if let Some(ticket) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
+            return Ok(ticket);
+        }
         let url = url::Url::parse(&request.url).expect("合成评教 URL");
+        if url.path() == "/serviceValidate" {
+            return Ok(ubaa_core::facade::testing::sso_fixture_response(
+                200,
+                request.url,
+                include_bytes!("../../../../fixtures/auth/userinfo-success.json").to_vec(),
+            ));
+        }
         let path = url.path().to_owned();
         let mut state = self.state.lock().unwrap();
         state.requests.push(request.clone());
@@ -163,25 +177,53 @@ impl HttpTransport for EvaluationMock {
                     .copied()
                     .unwrap_or(FinalReply::Success);
                 state.final_index += 1;
-                match reply {
-                    FinalReply::CampusOnly => response(&request, 200, campus_page()),
-                    FinalReply::Success => response(&request, 200, r#"{"code":200}"#),
-                    FinalReply::Failure => response(&request, 200, r#"{"code":500}"#),
-                    FinalReply::Ambiguous => response(&request, 200, r#"{"message":"unknown"}"#),
-                    FinalReply::TransportFailure => {
-                        return Err(UbaaError::new(
-                            ErrorCode::Timeout,
-                            ErrorKind::Network,
-                            true,
-                            "合成 final timeout",
-                        ));
-                    }
-                }
+                return final_reply(&request, reply);
             }
             _ => panic!("未预期的评教请求路径：{path}"),
         };
         Ok(response)
     }
+}
+
+fn final_reply(request: &HttpRequest, reply: FinalReply) -> Result<HttpResponse> {
+    Ok(match reply {
+        FinalReply::CampusOnly => response(request, 200, campus_page()),
+        FinalReply::Success => response(request, 200, r#"{"code":200}"#),
+        FinalReply::Failure => response(
+            request,
+            200,
+            r#"{"code":500,"message":"fixture-private-detail"}"#,
+        ),
+        FinalReply::Ambiguous => response(request, 200, r#"{"message":"fixture-private-detail"}"#),
+        FinalReply::InvalidCookie => {
+            let mut result = response(request, 200, r#"{"code":200}"#);
+            result
+                .headers
+                .insert("Set-Cookie".into(), vec!["fixture-private-detail".into()]);
+            result
+        }
+        FinalReply::NotConnected => {
+            return Err(ubaa_core::facade::testing::zero_byte_connect_error(
+                "合成连接失败",
+            ));
+        }
+        FinalReply::NetworkFailure => {
+            return Err(UbaaError::new(
+                ErrorCode::NetworkError,
+                ErrorKind::Network,
+                true,
+                "合成连接中断 fixture-private-detail",
+            ));
+        }
+        FinalReply::TransportFailure => {
+            return Err(UbaaError::new(
+                ErrorCode::Timeout,
+                ErrorKind::Network,
+                true,
+                "合成超时 fixture-private-detail",
+            ));
+        }
+    })
 }
 
 fn topic_reply(request: &HttpRequest, url: &url::Url, scenario: &Scenario) -> HttpResponse {
@@ -298,4 +340,37 @@ fn query_value(url: &url::Url, key: &str) -> String {
     url.query_pairs()
         .find_map(|(candidate, value)| (candidate == key).then(|| value.into_owned()))
         .unwrap_or_default()
+}
+
+pub(super) fn two_courses() -> Scenario {
+    let mut scenario = Scenario::one_course();
+    scenario.course_rounds = vec![vec![
+        course_row("course-1", Some("teacher-1"), &json!(0)),
+        course_row("course-2", Some("teacher-2"), &json!(0)),
+    ]];
+    scenario.revise_replies = vec![ReviseReply::Success, ReviseReply::Success];
+    scenario.final_replies = vec![FinalReply::Success, FinalReply::Success];
+    scenario
+}
+
+pub(super) fn two_course_request() -> EvaluationSubmitCoursesRequest {
+    EvaluationSubmitCoursesRequest {
+        targets: vec![
+            target("course-1", Some("teacher-1")),
+            target("course-2", Some("teacher-2")),
+        ],
+    }
+}
+
+pub(super) fn count_path(transport: &EvaluationMock, suffix: &str) -> usize {
+    transport
+        .requests()
+        .iter()
+        .filter(|request| {
+            url::Url::parse(&request.url)
+                .unwrap()
+                .path()
+                .ends_with(suffix)
+        })
+        .count()
 }

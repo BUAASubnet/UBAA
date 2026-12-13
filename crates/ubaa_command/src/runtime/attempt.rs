@@ -28,7 +28,7 @@ pub struct ResultHandle {
 enum ExtraResult {
     Auth(Box<crate::execute::aggregate::AggregateResult>),
 }
-/// 只有明确路线的只读认证过期才允许上层安排一次恢复。
+/// 单次尝试的结果。仅只读命令可报告认证过期或共享状态变化。
 pub enum AttemptOutcome {
     Completed(ResultHandle),
     AuthExpired {
@@ -313,19 +313,23 @@ pub async fn execute_attempt<B: RoutedCliBackend + Send>(
     backend: &mut B,
     control: &CommandControl,
 ) -> AttemptOutcome {
-    let cli = prepared.plan.cli.clone();
-    let result = control
-        .run(crate::execute::routed::execute_routed(
-            cli,
-            backend,
-            &mut Cursor::new(&prepared.input),
-            prepared.ygdk_request.clone(),
-            prepared.bhpan_input.clone(),
-        ))
-        .await;
-    outcome(prepared, result)
+    outcome(prepared, control.run(run_prepared(prepared, backend)).await)
 }
-fn outcome(
+
+pub(super) async fn run_prepared<B: RoutedCliBackend + Send>(
+    prepared: &PreparedCommand,
+    backend: &mut B,
+) -> RoutedResult<CommandOutput> {
+    crate::execute::routed::execute_routed(
+        prepared.plan.cli.clone(),
+        backend,
+        &mut Cursor::new(&prepared.input),
+        prepared.ygdk_request.clone(),
+        prepared.bhpan_input.clone(),
+    )
+    .await
+}
+pub(super) fn outcome(
     prepared: &PreparedCommand,
     result: Result<RoutedResult<CommandOutput>, StopReason>,
 ) -> AttemptOutcome {
@@ -337,21 +341,15 @@ fn outcome(
         })
     });
     let requirements = prepared.plan.requirements();
-    let retry = if requirements.class == CommandClass::Readonly {
-        result
-            .as_ref()
-            .err()
-            .filter(|e| e.error.code == ErrorCode::AuthenticationRequired)
-            .and_then(|e| e.resolution)
-            .map(|r| r.mode)
-    } else {
-        None
-    };
-    let shared_changed = requirements.class == CommandClass::Readonly
-        && result
-            .as_ref()
-            .err()
-            .is_some_and(|e| e.error.is_session_conflict() || e.error.is_shared_account_conflict());
+    let recovery = (requirements.class == CommandClass::Readonly)
+        .then_some(requirements.recovery_target)
+        .flatten()
+        .zip(
+            result
+                .as_ref()
+                .err()
+                .and_then(ubaa_runtime::ReadFailure::classify),
+        );
     let handle = ResultHandle {
         json: prepared.plan.cli.json,
         feature: prepared.plan.cli.feature(),
@@ -360,19 +358,21 @@ fn outcome(
         extra: None,
         school_write: requirements.class == CommandClass::SchoolWrite,
     };
-    if shared_changed && let Some(target) = requirements.recovery_target {
-        AttemptOutcome::SharedStateChanged {
-            target,
-            result: handle,
+    match recovery {
+        Some((target, ubaa_runtime::ReadFailure::SharedStateChanged)) => {
+            AttemptOutcome::SharedStateChanged {
+                target,
+                result: handle,
+            }
         }
-    } else if let (Some(route), Some(target)) = (retry, requirements.recovery_target) {
-        AttemptOutcome::AuthExpired {
-            target,
-            route,
-            result: handle,
+        Some((target, ubaa_runtime::ReadFailure::AuthExpired(route))) => {
+            AttemptOutcome::AuthExpired {
+                target,
+                route,
+                result: handle,
+            }
         }
-    } else {
-        AttemptOutcome::Completed(handle)
+        None => AttemptOutcome::Completed(handle),
     }
 }
 /// 本机已核实账号的会话检查失败沿用相同命令元数据和恢复分类。

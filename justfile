@@ -152,12 +152,12 @@ structure-source-check: layout-check module-check
 structure-dart-check:
     python3 scripts/check/structure/dart_guard.py
     python3 scripts/tests/structure/dart_fixtures.py
-    python3 scripts/tests/structure/cli_guard_fixtures.py
-    python3 scripts/check/structure/cli_guard.py
     python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_Bridge字段类型变化必须升版并更新快照
     python3 scripts/check/structure/contract_shape.py bridge
 
 structure-rust-check:
+    python3 scripts/tests/structure/cli_guard_fixtures.py
+    python3 scripts/check/structure/cli_guard.py
     python3 scripts/check/structure/rust_guard.py
     python3 scripts/tests/structure/rust_fixtures.py
 
@@ -175,11 +175,9 @@ app-service-check:
 app-service-e2e:
     python3 scripts/tests/app_service/e2e.py
 
-# 构建回环仿真 Rust 动态库，并运行真栈跨层用户体验端到端测试与全页面视觉不变量巡检。
-# 仿真测试仅连接本机 127.0.0.1 回环服务，清空 CI/UBAA_TELEMETRY 以与真实用户设备开关语义一致。
+# 为真实 FFI 跨进程和视觉测试分别构建回环 Bridge、合成材料命令。
 ux-e2e:
-    cargo build --locked -p ubaa_flutter_bridge --features ux-sim
-    cd apps/ubaa_flutter && env -u CI -u UBAA_TELEMETRY just flutter test --no-pub test_ux/ test/ux/all_screens_ux_invariants_test.dart
+    python3 scripts/tests/ux_e2e.py
 
 # 校验发布内容，并用合成内容构建网站、用假 CLI 验证发布边界。
 app-service-content-check:
@@ -338,3 +336,9 @@ integration-list:
 [env("CARGO_INCREMENTAL", "0")]
 integration-test *args:
     @python3 scripts/lib/recipe.py integration-test "$@"
+
+# 启动独立的模拟校园应用。默认使用本机模型替身，--model 才启用真实模型。
+[script]
+[positional-arguments]
+campus-sim platform *args:
+    python3 -B scripts/build/campus_sim.py "$@"

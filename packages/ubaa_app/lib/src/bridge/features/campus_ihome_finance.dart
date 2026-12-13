@@ -2,8 +2,10 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
+import '../bridge_exceptions.dart' show BackendException;
 import '../live_bridge_mappers.dart';
-import '../support/mapping.dart' show bridgeMapError, bridgeToConnectionMode;
+import '../support/mapping.dart'
+    show bridgeMapError, bridgeToBridgeConnectionMode, bridgeToConnectionMode;
 
 Future<CampusAccountSnapshot> bridgeReadCachedCampusAccount(
   BridgeClient client,
@@ -96,7 +98,8 @@ Future<FinanceSnapshot> bridgeFetchFinanceIncomes(BridgeClient client) async {
       res.route.resolvedRoute,
       DateTime.now().millisecondsSinceEpoch ~/ 1000,
       fromCache: false,
-      savedForOffline: true,
+      savedForOffline: res.savedForOffline,
+      saveError: res.saveError?.name,
     );
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
@@ -109,6 +112,7 @@ FinanceSnapshot _mapFinance(
   int fetchedAtSeconds, {
   required bool fromCache,
   required bool savedForOffline,
+  String? saveError,
 }) => FinanceSnapshot(
   entries: [
     for (final e in v.entries)
@@ -136,6 +140,7 @@ FinanceSnapshot _mapFinance(
   ),
   fromCache: fromCache,
   savedForOffline: savedForOffline,
+  saveError: saveError,
 );
 
 Future<HealthCloudPage> bridgeFetchHealthCloudPage(
@@ -172,7 +177,37 @@ Future<HealthCloudPage> bridgeFetchHealthCloudPage(
   }
 }
 
-/// iHome Bridge 服务直连适配器（v105 `ihomeSetReaction` 无 `expectedRoute`）。
+/// 普通页面和助手都使用目标读取时的路线。写后回执冲突只能只读核对。
+Future<IhomeResult<IhomeAppeal>> bridgeSetIhomeReaction(
+  BridgeClient client,
+  int id,
+  IhomeReaction reaction,
+  bool enabled,
+  ConnectionMode expectedRoute,
+) async {
+  final r = await client.ihomeSetReaction(
+    id: id,
+    reaction: switch (reaction) {
+      IhomeReaction.follow => BridgeIhomeReaction.follow,
+      IhomeReaction.support => BridgeIhomeReaction.support,
+    },
+    enabled: enabled,
+    expectedRoute: bridgeToBridgeConnectionMode(expectedRoute),
+  );
+  final route = bridgeToConnectionMode(r.route.resolvedRoute);
+  final state = reaction == IhomeReaction.follow
+      ? r.data.isFollowed
+      : r.data.isSupported;
+  if (route != expectedRoute || r.data.id != id || state != enabled) {
+    throw BackendException(
+      UbaaErrorCode.outcomeUnknown,
+      resolvedRoute: route,
+      retryable: false,
+    );
+  }
+  return IhomeResult(_mapIhomeAppeal(r.data), route);
+}
+
 final class LiveIhomeService implements IhomeService {
   const LiveIhomeService(this._client);
 
@@ -181,6 +216,8 @@ final class LiveIhomeService implements IhomeService {
   Future<T> _call<T>(Future<T> Function() call) async {
     try {
       return await call();
+    } on BackendException catch (e, stack) {
+      Error.throwWithStackTrace(UbaaErrorMapper.fromException(e), stack);
     } on BridgeError catch (e, stack) {
       Error.throwWithStackTrace(
         UbaaErrorMapper.fromException(bridgeMapError(e)),
@@ -268,20 +305,9 @@ final class LiveIhomeService implements IhomeService {
     IhomeReaction reaction,
     bool enabled,
     ConnectionMode expectedRoute,
-  ) => _call(() async {
-    final r = await _client.ihomeSetReaction(
-      id: id,
-      reaction: switch (reaction) {
-        IhomeReaction.follow => BridgeIhomeReaction.follow,
-        IhomeReaction.support => BridgeIhomeReaction.support,
-      },
-      enabled: enabled,
-    );
-    return IhomeResult(
-      _mapIhomeAppeal(r.data),
-      bridgeToConnectionMode(r.route.resolvedRoute),
-    );
-  });
+  ) => _call(
+    () => bridgeSetIhomeReaction(_client, id, reaction, enabled, expectedRoute),
+  );
 }
 
 IhomePage _mapIhomePage(BridgeIhomePage v) => IhomePage(

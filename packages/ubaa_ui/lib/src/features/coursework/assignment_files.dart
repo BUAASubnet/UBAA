@@ -66,7 +66,15 @@ class _FileRowState extends State<_FileRow> {
     if (download == null || _busy) return;
     setState(() => _busy = true);
     try {
-      final receipt = await download(widget.file);
+      final route = ModalRoute.of(context);
+      final file = widget.file;
+      final receipt = await download(
+        file,
+        () =>
+            mounted &&
+            route?.isActive != false &&
+            widget.file.fileId == file.fileId,
+      );
       if (!mounted) return;
       if (receipt != null) {
         UbaaFeedback.show(

@@ -24,6 +24,15 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertNotIn('dart-fmt', names)
             self.assertNotIn('dart-guard', names)
 
+    def test_桌面Rust和共享原生输入不漏快检(self):
+        for path in ('crates/ubaa_vault/native/service.cc', 'crates/ubaa_vault/build.rs',
+                     'crates/ubaa_runtime/Cargo.toml', 'crates/ubaa_cli/src/main.rs',
+                     'packages/ubaa_platform/native/linux/command_materials.cc'):
+            with self.subTest(path=path):
+                names = {name for name, _, _ in FAST.build_plan(REPO_ROOT, 'push', [path], 'HEAD')}
+                self.assertTrue({'structure-source', 'rust-fmt', 'rust-clippy', 'rust-guard', 'cli-guard'} <= names)
+                self.assertFalse({'flutter-analyze', 'dart-guard'} & names)
+
     def test_rust_commit_and_push_plans(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -61,13 +70,13 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertIn('structure-source', commit_names)
             self.assertIn('dart-fmt', commit_names)
             self.assertIn('dart-guard', commit_names)
-            self.assertIn('cli-guard', commit_names)
+            self.assertNotIn('cli-guard', commit_names)
             self.assertNotIn('flutter-analyze', commit_names)
 
             push_steps = FAST.build_plan(root, 'push', ['packages/ubaa_ui/lib/src/sample.dart'], 'origin/dev')
             push_names = [name for name, _, _ in push_steps]
             self.assertIn('dart-guard', push_names)
-            self.assertIn('cli-guard', push_names)
+            self.assertNotIn('cli-guard', push_names)
             self.assertIn('flutter-analyze', push_names)
             self.assertNotIn('dart-fmt', push_names)  # flutter-workspace.sh analyze 已包含格式检查
             self.assertEqual(
@@ -101,7 +110,7 @@ class FastCheckPlanTest(unittest.TestCase):
                 )
             ]
             self.assertIn('dart-guard', ui_test_names)
-            self.assertIn('cli-guard', ui_test_names)
+            self.assertNotIn('cli-guard', ui_test_names)
 
     def test_bridge_changes_trigger_contract_version_and_shape_in_commit(self):
         with tempfile.TemporaryDirectory() as tmp:

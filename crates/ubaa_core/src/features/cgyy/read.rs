@@ -238,7 +238,7 @@ fn wrapped_order_detail(
             .campus_name
             .or_else(|| super::parser::string(venue, "campusName"));
     }
-    // 新包装的展示证据不扩展旧取消协议的 fresh authority。
+    // 包装详情缺少上游订单编号，取消入口继续使用列表订单提供的目标。
     order.cancel_eligibility = crate::domain::ActionEligibility::Unknown;
     order.cancel_target = None;
     order.cancelled_target = None;

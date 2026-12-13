@@ -21,6 +21,9 @@ export 'common/error_card.dart'
     show
         FriendlyErrorCard,
         UiDiagnosticsScope,
+        UiIssueAccess,
+        UiRecentIssue,
+        UiReportPreview,
         uiDiagnosticsGuidance,
         uiShowDiagnosticsDialog,
         uiErrorDetailsAction;

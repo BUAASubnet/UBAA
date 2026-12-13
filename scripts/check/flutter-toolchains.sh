@@ -6,9 +6,12 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/versions.sh"
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=../lib/repo.sh
+source "$script_dir/../lib/repo.sh"
 # shellcheck source=../lib/toolchain.sh
 source "$script_dir/../lib/toolchain.sh"
 
+ubaa_clear_git_context
 mode=${1:-all}
 official_root=${UBAA_FLUTTER_HOME:-}
 ohos_root=${UBAA_OHOS_FLUTTER_HOME:-}

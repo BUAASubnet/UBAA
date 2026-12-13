@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/app_service_host.dart';
+import 'package:ubaa_app/ubaa_app.dart' show DiagnosticCalls;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -12,6 +13,7 @@ const _acceptedPrivacyVersionKey =
 /// 宿主应用服务隐私协议状态与恢复入口协调器。
 final class HostAppServiceSync {
   HostAppServiceSync({
+    this.diagnostics,
     required PreferenceValues preferences,
     required GlobalKey<NavigatorState> navigatorKey,
     required bool Function() isDisposed,
@@ -30,6 +32,18 @@ final class HostAppServiceSync {
        _appService = appService;
 
   static const _interval = Duration(minutes: 30);
+
+  final LocalDiagnostics? diagnostics;
+  void _recordFailure(Object error, StackTrace stack) {
+    if (!_isDisposed()) {
+      diagnostics?.capture(
+        DiagnosticOperation.appService,
+        error,
+        stack,
+        background: true,
+      );
+    }
+  }
 
   final PreferenceValues _preferences;
   final GlobalKey<NavigatorState> _navigatorKey;
@@ -63,7 +77,15 @@ final class HostAppServiceSync {
     _busy = true;
     try {
       await _appService.uploadAppService(force: force);
-    } on Object {
+    } on Object catch (error, stack) {
+      if (!_isDisposed()) {
+        diagnostics?.capture(
+          DiagnosticOperation.telemetry,
+          error,
+          stack,
+          background: true,
+        );
+      }
       // 统计服务失败不影响启动、前台恢复或业务输出。
     } finally {
       _busy = false;
@@ -78,7 +100,8 @@ final class HostAppServiceSync {
     String? accepted;
     try {
       accepted = await _preferences.read(_acceptedPrivacyVersionKey);
-    } on Object {
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
       // 无法确认版本时仍要求用户同意。
     }
     if (_isDisposed()) return;
@@ -118,7 +141,9 @@ final class HostAppServiceSync {
     if (service is HostPrivacyAppServiceBackend) {
       try {
         (service as HostPrivacyAppServiceBackend).allowHostPrivacy();
-      } on Object {}
+      } on Object catch (error, stack) {
+        _recordFailure(error, stack);
+      }
     }
     _privacyAccepted = true;
     _onChanged();
@@ -142,7 +167,8 @@ final class HostAppServiceSync {
       } else {
         _onViewUpdated?.call(current);
       }
-    } on Object {
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
       // 应用服务存储暂不可用时不阻塞宿主启动。
     }
     return true;
@@ -175,7 +201,9 @@ final class HostAppServiceSync {
           _onViewUpdated?.call(latest);
         }
       }
-    } on Object {}
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
+    }
     if (_isDisposed()) return;
     _allowPrivacy();
     if (basicMode) return;

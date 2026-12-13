@@ -243,7 +243,8 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     );
   }
 
-  Widget _buildUtilityBody() => _utilityPage == '设置' || _utilityPage == '我的资料'
+  Widget _buildUtilityBody() =>
+      _utilityPage == '设置' || _utilityPage == '我的资料' || _utilityPage == '数据与隐私'
       ? _buildProfile()
       : UiShellUtilityBody(
           page: _utilityPage,
@@ -478,7 +479,8 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     return buildGrid(widget.home.homeState);
   }
 
-  Widget _buildProfile() => ProfileView(
+  ProfileView _buildProfile() => ProfileView(
+    dataOnly: _utilityPage == '数据与隐私',
     cacheAccountId: widget.cache.cacheAccountId,
     canClearBusinessCache: widget.cache.canClearBusinessCache,
     onReadCacheUsage: widget.cache.onReadCacheUsage,

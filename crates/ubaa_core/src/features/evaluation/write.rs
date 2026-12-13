@@ -21,6 +21,8 @@ use super::{
     upstream_error,
 };
 
+const UNKNOWN_MESSAGE: &str = "评教提交结果未知，请刷新课程后核对，勿重复提交";
+
 pub(crate) fn validate_submit_courses_request(
     request: &EvaluationSubmitCoursesRequest,
 ) -> Result<()> {
@@ -101,7 +103,8 @@ pub(crate) async fn submit_courses(
         };
         let course_name = course.kcmc.clone();
         let authority = authority.clone();
-        let outcome = match submit_one_course(runtime, &authority).await {
+        let mut sent = false;
+        let outcome = match submit_one_course(runtime, &authority, &mut sent).await {
             Err(error) if error.is_campus_network_required() => {
                 interruption = Some(error.clone());
                 let outcome = if error.code == ErrorCode::OutcomeUnknown {
@@ -119,6 +122,10 @@ pub(crate) async fn submit_courses(
                 };
                 items.push(item);
                 continue;
+            }
+            Err(error) if sent => {
+                interruption = Some(unknown_interruption(error));
+                EvaluationCourseOutcome::OutcomeUnknown
             }
             Err(error) if error.code == ErrorCode::UpdateRequired && runtime.has_sent_write() => {
                 // 已发出的课程结果仍需交付；剩余课程未尝试，不可自动重放。
@@ -138,13 +145,14 @@ pub(crate) async fn submit_courses(
             }
             outcome => outcome?,
         };
+        let mut item = course_result(target, Some(course_name), outcome);
         if outcome == EvaluationCourseOutcome::OutcomeUnknown {
-            interruption = Some(UbaaError::outcome_unknown(
-                "评教提交结果未知，请刷新课程后核对",
-            ));
+            let error =
+                interruption.get_or_insert_with(|| UbaaError::outcome_unknown(UNKNOWN_MESSAGE));
+            item.message.clone_from(&error.message);
             stop_message = Some("前序课程结果未知，本课程未尝试");
         }
-        items.push(course_result(target, Some(course_name), outcome));
+        items.push(item);
     }
 
     let success = items
@@ -161,21 +169,44 @@ pub(crate) async fn submit_courses(
     })
 }
 
+// 批次保留网络错误码和诊断，逐门回执与公开错误只使用固定文案。
+fn unknown_interruption(mut error: UbaaError) -> UbaaError {
+    let message = if error.code == ErrorCode::Timeout {
+        "评教提交超时，结果未知，请刷新课程后核对，勿重复提交"
+    } else if error.code == ErrorCode::NetworkError {
+        "评教提交时网络中断，结果未知，请刷新课程后核对，勿重复提交"
+    } else {
+        return error.with_write_outcome_unknown(UNKNOWN_MESSAGE);
+    };
+    error.retryable = false;
+    error.message = message.into();
+    error
+}
+
 async fn submit_one_course(
     runtime: &mut ClientRuntime,
     course: &EvaluationCourseAuthority,
+    sent: &mut bool,
 ) -> Result<EvaluationCourseOutcome> {
     revise_questionnaire_pattern(runtime, course).await?;
     let topic = match fetch_questionnaire_topic(runtime, course).await {
         Ok(topic) => topic,
-        Err(error) if must_propagate(&error) => return Err(error),
+        Err(error)
+            if must_propagate(&error)
+                || matches!(
+                    error.code,
+                    ErrorCode::NetworkError | ErrorCode::Timeout | ErrorCode::InternalError
+                ) =>
+        {
+            return Err(error);
+        }
         Err(_) => return Ok(EvaluationCourseOutcome::Failure),
     };
     let question_index = rand::rng().random_range(0..=usize::MAX);
     let Ok(payload) = build_evaluation_payload(course, &topic, question_index) else {
         return Ok(EvaluationCourseOutcome::Failure);
     };
-    submit_final(runtime, &payload).await
+    submit_final(runtime, &payload, sent).await
 }
 
 async fn revise_questionnaire_pattern(
@@ -202,7 +233,9 @@ async fn revise_questionnaire_pattern(
     }
     .await;
     match result {
-        Err(error) if must_propagate(&error) => Err(error),
+        Err(error) if must_propagate(&error) || error.code == ErrorCode::InternalError => {
+            Err(error)
+        }
         Err(_) | Ok(()) => Ok(()),
     }
 }
@@ -261,6 +294,7 @@ async fn fetch_questionnaire_topic(
 async fn submit_final(
     runtime: &mut ClientRuntime,
     pjjglist: &[Value],
+    sent: &mut bool,
 ) -> Result<EvaluationCourseOutcome> {
     let Ok(body) = build_submit_body(pjjglist) else {
         return Ok(EvaluationCourseOutcome::Failure);
@@ -270,21 +304,16 @@ async fn submit_final(
         Err(_) => return Ok(EvaluationCourseOutcome::Failure),
     };
     let expected = request.url.clone();
-    let response = runtime.request_non_idempotent(request).await;
-
+    let (response, sent_this_course) = runtime
+        .request_non_idempotent_with_send_state(request)
+        .await;
+    *sent = sent_this_course;
     match response {
         Ok(response) => Ok(classify_submit_response(&response, &expected)),
-        Err(error)
-            if error.code == ErrorCode::UpdateRequired
-                || error.is_campus_network_required()
-                || matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout) =>
-        {
-            Err(error)
+        Err(error) if error.code == ErrorCode::BusinessRejected => {
+            Ok(EvaluationCourseOutcome::Failure)
         }
-        Err(error) if error.code == ErrorCode::OutcomeUnknown => {
-            Ok(EvaluationCourseOutcome::OutcomeUnknown)
-        }
-        Err(_) => Ok(EvaluationCourseOutcome::Failure),
+        Err(error) => Err(error),
     }
 }
 
@@ -339,7 +368,7 @@ fn course_result(
     let message = match outcome {
         EvaluationCourseOutcome::Success => "评教已提交",
         EvaluationCourseOutcome::Failure => "评教未提交，请刷新课程后重试",
-        EvaluationCourseOutcome::OutcomeUnknown => "评教提交结果未知，请刷新课程后核对",
+        EvaluationCourseOutcome::OutcomeUnknown => UNKNOWN_MESSAGE,
         EvaluationCourseOutcome::Unattempted => "前序课程结果未知，本课程未尝试",
     };
     EvaluationCourseResult {

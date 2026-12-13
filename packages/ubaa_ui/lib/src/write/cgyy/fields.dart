@@ -1,6 +1,6 @@
 part of 'form.dart';
 
-extension CgyyFormFields on _CgyyReservationFormState {
+extension on _CgyyReservationFormState {
   // 对话框标题已是「填写预约信息」，分组改叫「活动信息」避免重复。
   Widget _information() => _section('活动信息', [
     _field(
@@ -8,10 +8,9 @@ extension CgyyFormFields on _CgyyReservationFormState {
       '联系电话',
       (s) => draft.phone = s,
       keyboard: TextInputType.phone,
-      hint: defaults?.phone,
     ),
     const SizedBox(height: 12),
-    _field(theme, '预约主题', (s) => draft.theme = s, hint: defaults?.theme),
+    _field(theme, '预约主题', (s) => draft.theme = s),
     const SizedBox(height: 12),
     if (loadError case final e? when !loading && options.isEmpty)
       FriendlyErrorCard(error: e, onRetry: () => _loadPurposes(true)),
@@ -27,25 +26,12 @@ extension CgyyFormFields on _CgyyReservationFormState {
       '参与人数',
       (s) => draft.people = s,
       keyboard: TextInputType.number,
-      hint: _peopleFallback,
       invalid: (value) => (int.tryParse(value) ?? 0) <= 0 ? '请填写正整数' : null,
     ),
     const SizedBox(height: 12),
-    _field(
-      content,
-      '活动内容',
-      (s) => draft.content = s,
-      lines: 3,
-      hint: defaults?.activityContent,
-    ),
+    _field(content, '活动内容', (s) => draft.content = s, lines: 3),
     const SizedBox(height: 12),
-    _field(
-      joiners,
-      '参与人说明',
-      (s) => draft.joiners = s,
-      lines: 2,
-      hint: defaults?.joiners,
-    ),
+    _field(joiners, '参与人说明', (s) => draft.joiners = s, lines: 2),
   ]);
 
   Widget _field(
@@ -54,11 +40,9 @@ extension CgyyFormFields on _CgyyReservationFormState {
     ValueChanged<String> changed, {
     TextInputType? keyboard,
     int lines = 1,
-    String? hint,
     String? Function(String value)? invalid,
   }) {
-    final fallback = hint?.trim() ?? '';
-    final value = _value(controller, fallback);
+    final value = controller.text.trim();
     final message = !_submitted
         ? null
         : value.isEmpty
@@ -81,11 +65,6 @@ extension CgyyFormFields on _CgyyReservationFormState {
         labelText: label,
         // 多行框的标签贴顶，不在大框中间悬着。
         alignLabelWithHint: lines > 1,
-        hintText: fallback.isEmpty ? null : fallback,
-        // 有灰字默认值时标签常驻上方，避免与灰字重叠。
-        floatingLabelBehavior: fallback.isEmpty
-            ? null
-            : FloatingLabelBehavior.always,
         errorText: message,
       ),
     );

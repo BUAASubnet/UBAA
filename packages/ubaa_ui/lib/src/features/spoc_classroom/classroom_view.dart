@@ -180,12 +180,16 @@ class _ClassroomSessionListState extends State<ClassroomSessionList> {
   }
 
   void _open(ClassroomSessionSummary session) {
+    // 路由重建时仍使用点选时的账号和教学班，不能拿新目录配旧课节。
+    final access = widget.access, catalog = widget.catalog;
+    final title = uiNonBlank(catalog.title) ?? widget.courseName;
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => ClassroomPlayerPage(
-          access: widget.access,
-          courseId: widget.catalog.courseId,
-          courseTitle: uiNonBlank(widget.catalog.title) ?? widget.courseName,
+          access: access,
+          courseId: catalog.courseId,
+          courseTitle: title,
+          term: uiNonBlank(catalog.termName),
           session: session,
         ),
       ),

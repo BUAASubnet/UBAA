@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'local_accounts.dart' show LocalAccountSnapshot;
+
 /// 一次登录操作使用的账号和密码。
 ///
 /// 该类型只在内存中承载凭据。它不会实现序列化，也不会在
@@ -67,7 +69,7 @@ class CredentialVaultException implements Exception {
 /// 平台安全凭据存储的最小接口。
 ///
 /// 接口不规定具体插件。Android 应使用 Keystore，iOS/macOS 应使用
-/// Keychain，桌面或测试环境可以注入回调或 [MemoryCredentialVault]。宿主不应
+/// Keychain。测试使用 [MemoryCredentialVault]。宿主不应
 /// 直接读取 session 文件、Cookie 或 Core 内部令牌。
 abstract class CredentialVault {
   const CredentialVault();
@@ -88,6 +90,10 @@ abstract class CredentialVault {
 
   /// 读取最近一次保存的凭据；没有值时返回 `null`。
   Future<Credential?> load();
+
+  /// 自动恢复只允许读取发起时账号的材料。未实现代次核对的存储不提供密码。
+  Future<Credential?> readForRestore(LocalAccountSnapshot? snapshot) async =>
+      null;
 
   /// 保存凭据。实现必须在落盘或发送给平台前校验 [credential]。
   Future<void> save(Credential credential);
@@ -183,6 +189,9 @@ class MemoryCredentialVault extends CredentialVault {
   Future<Credential?> load() async => _credential?.copyWith();
 
   @override
+  Future<Credential?> readForRestore(LocalAccountSnapshot? snapshot) => read();
+
+  @override
   Future<void> save(Credential credential) async {
     CredentialVault.validate(credential);
     _credential = credential.copyWith();
@@ -207,10 +216,6 @@ class SessionOnlyCredentialVault extends MemoryCredentialVault {
   bool get isAvailable => false;
 }
 
-typedef CredentialLoader = Future<Credential?> Function();
-typedef CredentialSaver = Future<void> Function(Credential credential);
-typedef CredentialClearer = Future<void> Function();
-
 /// 由原生插件实现的系统安全存储。
 ///
 /// 插件必须把值放入当前平台的 Keychain、Keystore、Credential Manager、
@@ -226,6 +231,7 @@ abstract interface class PlatformSecureCredentialStore {
 }
 
 abstract interface class CoordinatedCredentialStore {
+  Future<Credential?> readForRestore(LocalAccountSnapshot snapshot);
   Future<void> writeForAccountTransition(
     String namespace,
     Credential credential,
@@ -248,6 +254,18 @@ class PlatformCredentialVault extends CredentialVault {
 
   @override
   bool get isAvailable => _store.isAvailable;
+
+  @override
+  Future<Credential?> readForRestore(LocalAccountSnapshot? snapshot) async {
+    final store = _store;
+    if (snapshot == null ||
+        !isAvailable ||
+        namespace != 'com.buaa.ubaa.credentials.v1' ||
+        store is! CoordinatedCredentialStore) {
+      return null;
+    }
+    return (store as CoordinatedCredentialStore).readForRestore(snapshot);
+  }
 
   @override
   Future<void> saveForAccountTransition(Credential credential) {
@@ -313,77 +331,6 @@ class PlatformCredentialVault extends CredentialVault {
     if (!isAvailable) return;
     try {
       await _store.clear(namespace);
-    } on CredentialVaultException {
-      rethrow;
-    } catch (_) {
-      throw const CredentialVaultException(
-        CredentialVaultErrorCode.storageFailure,
-      );
-    }
-  }
-}
-
-/// 由 Flutter 平台插件注入的回调实现。
-///
-/// 回调内部负责调用 Keychain/Keystore；本类只做输入校验和能力声明，不会
-/// 记录或复制异常正文。
-class CallbackCredentialVault extends CredentialVault {
-  CallbackCredentialVault({
-    required CredentialLoader loader,
-    required CredentialSaver saver,
-    required CredentialClearer clearer,
-    bool available = true,
-  }) : _loader = loader,
-       _saver = saver,
-       _clearer = clearer,
-       _available = available;
-
-  final CredentialLoader _loader;
-  final CredentialSaver _saver;
-  final CredentialClearer _clearer;
-  final bool _available;
-
-  @override
-  bool get isAvailable => _available;
-
-  @override
-  Future<Credential?> load() async {
-    if (!_available) return null;
-    try {
-      return await _loader();
-    } on CredentialVaultException {
-      rethrow;
-    } catch (_) {
-      throw const CredentialVaultException(
-        CredentialVaultErrorCode.storageFailure,
-      );
-    }
-  }
-
-  @override
-  Future<void> save(Credential credential) async {
-    CredentialVault.validate(credential);
-    if (!_available) {
-      throw const CredentialVaultException(
-        CredentialVaultErrorCode.unavailable,
-      );
-    }
-    try {
-      await _saver(credential);
-    } on CredentialVaultException {
-      rethrow;
-    } catch (_) {
-      throw const CredentialVaultException(
-        CredentialVaultErrorCode.storageFailure,
-      );
-    }
-  }
-
-  @override
-  Future<void> clear() async {
-    if (!_available) return;
-    try {
-      await _clearer();
     } on CredentialVaultException {
       rethrow;
     } catch (_) {

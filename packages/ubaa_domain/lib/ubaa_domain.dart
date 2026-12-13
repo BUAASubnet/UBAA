@@ -8,11 +8,14 @@ export 'src/cloud_print/service.dart';
 export 'src/models.dart';
 
 export 'src/app_link.dart';
+export 'src/assistant.dart';
+export 'src/assistant_business.dart';
 export 'src/feature/schedule/widget_snapshot.dart';
 
 export 'src/feature/ihome.dart';
 export 'src/feature/classroom/models.dart';
 export 'src/feature/classroom/playback.dart';
+export 'src/feature/classroom/study.dart';
 export 'src/feature/course_hub/models.dart';
 export 'src/feature/spoc_files.dart';
 export 'src/feature/health_cloud.dart';
@@ -33,6 +36,7 @@ export 'src/agenda/sync.dart';
 export 'src/agenda/export.dart';
 
 export 'src/finance/service.dart';
+export 'src/feature/library/booking.dart';
 export 'src/feature/library/loans.dart';
 
 export 'src/privacy/bundled_policy.dart';

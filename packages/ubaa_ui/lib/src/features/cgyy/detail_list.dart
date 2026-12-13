@@ -6,6 +6,7 @@ import '../../shared/infinite_scroll.dart';
 import '../../shared/refresh.dart' show RefreshViewport;
 import '../../shared/when.dart' show uiShortDateTime;
 import '../../theme.dart';
+import '../assistant/suggestions.dart';
 import '../../write/cgyy/draft.dart' show CgyyFormContext;
 import '../../write/cgyy/form.dart'
     show uiCollectCgyyReservation, uiCgyyActionKey;

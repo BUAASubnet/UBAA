@@ -11,7 +11,7 @@ import '../support/host/recording_backend.dart' show FixtureRecordingBackend;
 import '../support/host_harness.dart';
 
 void _registerCallbackTests() {
-  testWidgets('生产宿主把壳层读写与位置权限回调一一接到 BridgeAdapter', (tester) async {
+  testWidgets('生产宿主连接壳层读写，博雅拒绝缺少签到点的操作且不申请位置权限', (tester) async {
     final backend = FixtureRecordingBackend();
     final vault = MemoryCredentialVault();
     final locations = MemoryLocationProvider(
@@ -80,7 +80,7 @@ void _registerCallbackTests() {
     );
     expect(deselectResult.operation, WriteOperation.bykcDeselectCourse);
 
-    final signNoGps = await shell.details.onBykcSign!(
+    final signed = await shell.details.onBykcSign!(
       const BykcSignAction(
         courseId: 41003,
         kind: BykcSignKind.signIn,
@@ -88,22 +88,30 @@ void _registerCallbackTests() {
         requiresCoordinates: false,
       ),
     );
-    expect(signNoGps.operation, WriteOperation.bykcSignCourse);
+    expect(signed.operation, WriteOperation.bykcSignCourse);
     expect(locations.requestCount, 0);
 
-    await shell.details.onBykcSign!(
-      const BykcSignAction(
-        courseId: 41003,
-        kind: BykcSignKind.signOut,
-        eligibility: ActionEligibility.allowed,
-        requiresCoordinates: true,
-      ),
-    );
-    expect(locations.requestCount, 1);
-    expect(
-      permissions.requests,
-      contains(PlatformPermission.foregroundLocation),
-    );
+    for (final kind in BykcSignKind.values) {
+      await expectLater(
+        shell.details.onBykcSign!(
+          BykcSignAction(
+            courseId: 41003,
+            kind: kind,
+            eligibility: ActionEligibility.allowed,
+            requiresCoordinates: true,
+          ),
+        ),
+        throwsA(
+          isA<UiError>().having(
+            (e) => e.code,
+            'code',
+            UbaaErrorCode.invalidInput,
+          ),
+        ),
+      );
+    }
+    expect(locations.requestCount, 0);
+    expect(permissions.requests, isEmpty);
 
     final libbookCancel = await shell.loans.libbookAccess.cancel!(
       const LibbookCancelAction(
@@ -118,8 +126,7 @@ void _registerCallbackTests() {
     final cgyyCancel = await shell.details.cgyyAccess.cancel!(
       const CgyyCancelAction(
         orderId: 41006,
-        orderStatus: 1,
-        checkStatus: 2,
+        state: CgyyOrderState.pending,
         targetOrderId: 41006,
         eligibility: ActionEligibility.allowed,
       ),
@@ -195,7 +202,6 @@ void _registerCallbackTests() {
       WriteOperation.bykcSelectCourse,
       WriteOperation.bykcDeselectCourse,
       WriteOperation.bykcSignCourse,
-      WriteOperation.bykcSignCourse,
       WriteOperation.libbookCancelBooking,
       WriteOperation.cgyyCancelOrder,
       WriteOperation.libbookReserve,
@@ -206,7 +212,6 @@ void _registerCallbackTests() {
 
     expect(await shell.details.ygdkAccess.pickPhoto!(), same(photo));
     expect(permissions.requests, <PlatformPermission>[
-      PlatformPermission.foregroundLocation,
       PlatformPermission.photos,
     ]);
 

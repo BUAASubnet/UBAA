@@ -105,6 +105,30 @@ void main() {
     ]);
   });
 
+  test('博雅上课和下课保留时间资格，仅允许有效课程和完整签到点办理', () {
+    for (final kind in BykcSignKind.values) {
+      BykcSignAction action({
+        int id = 42,
+        ActionEligibility eligibility = ActionEligibility.allowed,
+        bool needsCoordinates = false,
+      }) => BykcSignAction(
+        courseId: id,
+        kind: kind,
+        eligibility: eligibility,
+        requiresCoordinates: needsCoordinates,
+      );
+
+      final missing = action(needsCoordinates: true);
+      expect(missing.eligibility, ActionEligibility.allowed);
+      expect(missing.canSubmit, isFalse);
+      expect(action().canSubmit, isTrue);
+      expect(action(id: 0).canSubmit, isFalse);
+      expect(action(id: -1).canSubmit, isFalse);
+      expect(action(eligibility: ActionEligibility.denied).canSubmit, isFalse);
+      expect(action(eligibility: ActionEligibility.unknown).canSubmit, isFalse);
+    }
+  });
+
   test('基本写动作映射到正确操作', () {
     const cases = <FeatureAction, WriteOperation>{
       SigninPerformAction(
@@ -144,22 +168,19 @@ void main() {
   test('场馆取消 action 只保留 Core 核对的 typed 目标与三态资格', () {
     const action = CgyyCancelAction(
       orderId: 17,
-      orderStatus: 1,
-      checkStatus: 2,
+      state: CgyyOrderState.pending,
       targetOrderId: 17,
       eligibility: ActionEligibility.allowed,
     );
     const denied = CgyyCancelAction(
       orderId: 17,
-      orderStatus: 2,
-      checkStatus: 2,
+      state: CgyyOrderState.cancelled,
       targetOrderId: null,
       eligibility: ActionEligibility.denied,
     );
     const cancelled = CgyyCancelAction(
       orderId: 17,
-      orderStatus: 2,
-      checkStatus: 2,
+      state: CgyyOrderState.cancelled,
       targetOrderId: null,
       cancelledTargetOrderId: 17,
       eligibility: ActionEligibility.denied,
@@ -174,8 +195,7 @@ void main() {
     expect(
       const CgyyCancelAction(
         orderId: 17,
-        orderStatus: 1,
-        checkStatus: 2,
+        state: CgyyOrderState.pending,
         targetOrderId: 18,
         eligibility: ActionEligibility.allowed,
       ).hasCanonicalTarget,
@@ -184,8 +204,7 @@ void main() {
     expect(
       const CgyyCancelAction(
         orderId: 0,
-        orderStatus: 1,
-        checkStatus: 2,
+        state: CgyyOrderState.pending,
         targetOrderId: 0,
         eligibility: ActionEligibility.allowed,
       ).hasCanonicalTarget,

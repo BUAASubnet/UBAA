@@ -13,6 +13,7 @@ bool bridgeIsCgyyCacheQuery(FeatureId feature, FeatureQuery query) =>
 BridgeCgyyOrder bridgeCachedCgyyOrder(BridgeCachedCgyyOrder v) =>
     BridgeCgyyOrder(
       id: v.id,
+      state: v.state,
       venueSiteId: v.venueSiteId,
       reservationDate: v.reservationDate,
       reservationDateDetail: v.reservationDateDetail,

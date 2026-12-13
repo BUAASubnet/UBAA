@@ -221,37 +221,12 @@ extension BykcDetails on _BykcDetailListState {
   }
 
   Widget _chosenActions(FeatureDetail detail) {
-    final signIn = _bykcSignAction(detail, BykcSignKind.signIn);
-    final signOut = _bykcSignAction(detail, BykcSignKind.signOut);
     final deselect = detail.action<BykcDeselectAction>();
-    bool canSign(BykcSignAction? action) =>
-        action != null &&
-        action.eligibility == ActionEligibility.allowed &&
-        action.courseId > 0;
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (signIn != null && widget.access.sign != null)
-          OutlinedButton.icon(
-            onPressed: !widget.writesEnabled
-                ? null
-                : canSign(signIn)
-                ? () => widget.access.sign!(signIn)
-                : null,
-            icon: const Icon(Icons.login),
-            label: const Text('博雅上课'),
-          ),
-        if (signOut != null && widget.access.sign != null)
-          OutlinedButton.icon(
-            onPressed: !widget.writesEnabled
-                ? null
-                : canSign(signOut)
-                ? () => widget.access.sign!(signOut)
-                : null,
-            icon: const Icon(Icons.logout),
-            label: const Text('博雅下课'),
-          ),
+        for (final action in _bykcSignActions(detail)) _bykcSignButton(action),
         if (deselect != null && widget.onWrite != null)
           OutlinedButton.icon(
             onPressed: !widget.writesEnabled

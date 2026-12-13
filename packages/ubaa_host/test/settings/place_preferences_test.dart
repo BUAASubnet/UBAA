@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/lifecycle.dart';
 import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -170,9 +171,9 @@ void main() {
       final shownAfterFailure = _shell(tester).prefs.placePreferences;
 
       values.rejectPlaceRemovals = false;
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.hideApp();
       await tester.pump();
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.showApp();
       await pumpRecoveryUntil(tester, () => values.removedPlaces > 0);
       expect(await places.read('fixture-student'), isEmpty);
       expect(await places.read('fixture'), expected);

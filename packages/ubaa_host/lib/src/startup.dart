@@ -27,6 +27,7 @@ extension _BackendStartup on _UbaaAppHostState {
       _installBridge(
         adapter,
         createSession: () => AppSession(
+          diagnostics: _diagnostics,
           configDir: _usesSyntheticBackend
               ? 'synthetic'
               : defaultConfigDirectory(),

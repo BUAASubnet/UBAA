@@ -48,24 +48,26 @@ const FEATURE_TEST_TARGETS: [(&str, &str); 17] = [
     ("ygdk", "tests/ygdk.rs"),
 ];
 
+const PRODUCTION_HOSTS: [(&str, &str); 7] = [
+    ("ubaa-command", "crates/ubaa_command"),
+    ("ubaa-core-live", "tools/core_live"),
+    ("ubaa-flutter-bridge", "crates/ubaa_flutter_bridge"),
+    ("ubaa-ai", "crates/ubaa_ai"),
+    ("ubaa-cli", "crates/ubaa_cli"),
+    ("ubaa-runtime", "crates/ubaa_runtime"),
+    ("ubaa-vault", "crates/ubaa_vault"),
+];
+
 #[test]
 fn 命令与_bridge_生产源码只能通过_facade_引用_core() {
     let repository = repository_root();
-    let hosts = [
-        ("公共命令", repository.join("crates/ubaa_command/src")),
-        ("Core-live", repository.join("tools/core_live/src")),
-        (
-            "Flutter bridge",
-            repository.join("crates/ubaa_flutter_bridge/src"),
-        ),
-        (
-            "Test Support",
-            repository.join("crates/ubaa_test_support/src"),
-        ),
-    ];
+    let hosts = PRODUCTION_HOSTS
+        .into_iter()
+        .chain([("ubaa-test-support", "crates/ubaa_test_support")]);
     let mut violations = Vec::new();
 
-    for (host, source_root) in hosts {
+    for (host, member) in hosts {
+        let source_root = repository.join(member).join("src");
         for path in rust_files_below(&source_root) {
             if is_test_only_source(&path) {
                 continue;
@@ -148,9 +150,6 @@ fn test_contract_是关闭默认值且仅由测试支持显式启用() {
     let repository = repository_root();
     let core = parse_manifest(&manifest_dir().join("Cargo.toml"));
     let test_support = parse_manifest(&repository.join("crates/ubaa_test_support/Cargo.toml"));
-    let command = parse_manifest(&repository.join("crates/ubaa_command/Cargo.toml"));
-    let core_live = parse_manifest(&repository.join("tools/core_live/Cargo.toml"));
-    let bridge = parse_manifest(&repository.join("crates/ubaa_flutter_bridge/Cargo.toml"));
     let mut violations = Vec::new();
 
     if let Some(features) = core.get("features").and_then(toml::Value::as_table) {
@@ -186,13 +185,11 @@ fn test_contract_是关闭默认值且仅由测试支持显式启用() {
         }
     }
 
-    for (host, manifest) in [
-        ("ubaa-command", &command),
-        ("ubaa-core-live", &core_live),
-        ("ubaa-flutter-bridge", &bridge),
-    ] {
-        let dependencies = dependency_declarations(manifest, "ubaa-core");
-        if dependencies.is_empty() {
+    for (host, member) in PRODUCTION_HOSTS {
+        let manifest = parse_manifest(&repository.join(member).join("Cargo.toml"));
+        let dependencies = dependency_declarations(&manifest, "ubaa-core");
+        // Vault 独立于 Core；若声明 Core 依赖，同样不得启用测试注入。
+        if host != "ubaa-vault" && dependencies.is_empty() {
             violations.push(format!("{host} manifest 必须显式声明 ubaa-core 生产依赖"));
         }
         for dependency in dependencies {

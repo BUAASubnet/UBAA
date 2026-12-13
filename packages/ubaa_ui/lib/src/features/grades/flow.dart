@@ -310,9 +310,6 @@ String? _gradesAggregateNotice(GradesAggregate aggregate, bool loading) {
   final lines = <String>[];
   if (loading) return null;
   if (aggregate.error case final error?) lines.add(error.message);
-  if (!aggregate.isComplete)
-    lines.add(
-      '部分统计 · 已读取 ${aggregate.loadedTerms}/${aggregate.terms.length} 个学期',
-    );
+  if (!aggregate.isComplete) lines.add(aggregate.partialNotice);
   return lines.isEmpty ? null : lines.join('\n');
 }

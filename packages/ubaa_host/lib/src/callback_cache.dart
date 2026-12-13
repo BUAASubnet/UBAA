@@ -69,7 +69,7 @@ class HostCallbackCache {
   Future<CacheUsageSummary> Function(String)? _readCacheUsage;
   Future<void> Function(FeatureId, FeatureQuery)? _featureQuery;
   Future<ActionResult> Function(WriteOperation, int)? _bykcCourseAction;
-  BykcSignExecutor? _bykcSign;
+  ({LocalDataOwnerScope owner, BykcSignExecutor value})? _bykcSign;
 
   void reset() {
     ownerBundle = null;
@@ -107,8 +107,15 @@ class HostCallbackCache {
     Future<ActionResult> Function(WriteOperation, int) builder,
   ) => _bykcCourseAction ??= builder;
 
-  BykcSignExecutor resolveBykcSign(BykcSignExecutor builder) =>
-      _bykcSign ??= builder;
+  BykcSignExecutor resolveBykcSign(
+    LocalDataOwnerScope owner,
+    BykcSignExecutor builder,
+  ) {
+    final cached = _bykcSign;
+    if (cached != null && cached.owner == owner) return cached.value;
+    _bykcSign = (owner: owner, value: builder);
+    return builder;
+  }
 
   ({
     PlatformAppInformation? info,
@@ -167,15 +174,8 @@ class HostCallbackCache {
       onChanged: onChanged,
       prepareSync: prepareSync,
       ensureSchedule: ensureSchedule,
-      saveFile: (result, name, current) async {
-        final saved = await saver.save(result.ics, name, current);
-        return switch (saved) {
-          AgendaFileResult.saved => '日历文件已保存',
-          AgendaFileResult.cancelled => '已取消保存',
-          AgendaFileResult.superseded => null,
-          AgendaFileResult.savedBeforeScopeChange => null,
-        };
-      },
+      saveFile: (result, name, current) =>
+          saver.save(result.ics, name, current),
     );
     agenda = (
       liveState: liveState,

@@ -8,6 +8,7 @@ void uiShowFeedbackNotice(
   String message, {
   UbaaFeedbackKind kind = UbaaFeedbackKind.info,
   VoidCallback? onDetails,
+  bool persistent = false,
 }) {
   if (!messenger.mounted || message.trim().isEmpty) return;
   final context = messenger.context;
@@ -21,6 +22,26 @@ void uiShowFeedbackNotice(
     UbaaFeedbackKind.error => Icons.error_outline,
     UbaaFeedbackKind.info => Icons.info_outline,
   };
+  if (persistent) {
+    messenger
+      ..removeCurrentMaterialBanner()
+      ..showMaterialBanner(
+        MaterialBanner(
+          leading: Icon(icon, color: colors.error),
+          content: Text(message),
+          backgroundColor: colors.errorContainer,
+          actions: [
+            if (onDetails != null)
+              TextButton(onPressed: onDetails, child: const Text('错误详情')),
+            TextButton(
+              onPressed: messenger.hideCurrentMaterialBanner,
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    return;
+  }
   // 新反馈替换旧消息，避免多次点击后排成长队。
   messenger
     ..clearSnackBars()

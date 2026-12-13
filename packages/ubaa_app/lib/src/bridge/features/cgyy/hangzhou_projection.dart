@@ -55,6 +55,20 @@ FeatureResult bridgeProjectHangzhouCgyySites(
   );
 }
 
+String _hangzhouOrderStatusText(int? orderStatus, int? checkStatus) {
+  if ((checkStatus ?? 0) < 0) {
+    return _cgyyCheckStatusText(checkStatus) ?? '审批驳回';
+  }
+  return switch (orderStatus) {
+    2 => '已取消',
+    1 when checkStatus == 1 => '审批通过',
+    1 when (checkStatus ?? 0) > 0 => '待审批',
+    3 => '占用',
+    1 => '正常',
+    final value => value == null ? '未知' : '未知($value)',
+  };
+}
+
 /// 杭州订单的取消入口只排除明确已取消或已结束的订单；能否取消最终由
 /// 场馆系统的取消提醒与取消接口决定，界面不推断杭州的取消时限。
 List<FeatureAction> _hangzhouCancelActions(BridgeCgyyOrder item, DateTime now) {
@@ -82,6 +96,13 @@ FeatureResult bridgeMapHangzhouCgyyOrdersResult(
         (item) => FeatureDetail(
           title: item.theme ?? item.siteName ?? '杭州预约 ${item.id}',
           subtitle: item.venueSpaceName ?? item.venueName,
+          presentation: _cgyyOrderPresentation(
+            item,
+            statusText: _hangzhouOrderStatusText(
+              item.orderStatus,
+              item.checkStatus,
+            ),
+          ),
           actions: _hangzhouCancelActions(item, now),
           fields: bridgeCompactFields(<FeatureField?>[
             bridgeField('场馆', item.venueName),
@@ -94,7 +115,7 @@ FeatureResult bridgeMapHangzhouCgyyOrdersResult(
             bridgeField('用途', item.purposeTypeName),
             bridgeField(
               '订单状态',
-              _cgyyOrderStatusText(item.orderStatus, item.checkStatus),
+              _hangzhouOrderStatusText(item.orderStatus, item.checkStatus),
             ),
             bridgeField('审核状态', _cgyyCheckStatusText(item.checkStatus)),
           ]),

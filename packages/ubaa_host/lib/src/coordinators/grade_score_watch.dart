@@ -158,7 +158,15 @@ final class HostGradeScoreWatch {
             legacy: legacy,
             degree: degree,
           );
-        } on Object {
+        } on Object catch (error, stack) {
+          if (current()) {
+            _session.diagnostics.capture(
+              DiagnosticOperation.gradeWatch,
+              error,
+              stack,
+              background: true,
+            );
+          }
           _observed.clear();
           continue;
         }
@@ -170,8 +178,15 @@ final class HostGradeScoreWatch {
           _onChanged();
         }
       }
-    } on Object {
-      // 首页按需检查失败不阻断首页展示。
+    } on Object catch (error, stack) {
+      if (_isCurrent(generation)) {
+        _session.diagnostics.capture(
+          DiagnosticOperation.gradeWatch,
+          error,
+          stack,
+          background: true,
+        );
+      }
     } finally {
       if (_generation == generation) {
         _pending = null;

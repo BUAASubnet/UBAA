@@ -74,6 +74,7 @@ SyncActivity _homeEffectiveActivity(
 Widget shellSyncStatus(
   BuildContext context, {
   required UiShellSyncState state,
+  Future<void> Function(FeatureId)? retrySource,
   required Future<void> Function()? refresh,
 }) {
   final (
@@ -130,6 +131,7 @@ Widget shellSyncStatus(
       home: home,
       homeListenable: homeListenable,
       homeActivity: homeActivity,
+      retrySource: retrySource,
       pulling: pulling,
       status: status,
     );
@@ -195,6 +197,7 @@ Widget _buildFeatureSyncStatus({
 Widget _buildHomeSyncStatus({
   required BuildContext context,
   required HomeState? home,
+  required Future<void> Function(FeatureId)? retrySource,
   required ValueListenable<HomeState>? homeListenable,
   required ValueListenable<SyncActivity>? homeActivity,
   required bool pulling,
@@ -208,7 +211,11 @@ Widget _buildHomeSyncStatus({
         notice: homeSyncNotice(effectiveHome),
         onShowDetails: effectiveHome == null
             ? null
-            : () => showHomeSyncDetails(context, effectiveHome),
+            : () => showHomeSyncDetails(
+                context,
+                effectiveHome,
+                retrySource: retrySource,
+              ),
         allowUserRefreshing: !_homeShowsBodyLoader(effectiveHome),
       );
 

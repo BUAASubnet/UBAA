@@ -21,6 +21,28 @@ just flutter-ohos --version
 | `cargo fetch --locked` | 显式预取锁定 Cargo 依赖 |
 | `just flutter-dependencies` | 准备根 Pub workspace 的八个成员（七个正式包、`ubaa_test_support`）锁定依赖，不运行测试 |
 
+## 模拟校园调试应用
+
+在 Mac 上准备 Flutter、CocoaPods、Xcode 和对应的 Rust 目标。iOS 先在 Simulator 启动一台 iPhone。两个入口都使用独立的调试应用 `cn.edu.ubaa.campussim`，保留终端进程，按 Ctrl+C 结束本次运行。
+
+```bash
+just campus-sim macos
+just campus-sim ios
+just campus-sim ios --device <已启动的模拟器UDID> --no-build
+just campus-sim macos --no-build --reset
+```
+
+- 仅用合成账号 `fixture-user`、`fixture-peer`，口令均为 `fixture-password`。通过应用登录、切号。学校请求和应用服务只到本机；未提供的资源和外链不能打开。`--fault` 支持 `offline`、`timeout`、`expired`、`ineligible`、`business` 或 `unknown`，不传则正常运行。
+- 每个账号初次打开助手时有 A、B 两个独立收件方，默认都是本机模拟。需要真实模型时显式传 `--model`，例如 `just campus-sim macos --model`。只有 A 经主机中继请求真实模型，B 仍使用本机模拟。仅发送合成数据，不在应用里填入真实凭据。中继只读取主树权限为 `0600` 的 `.env` 中的 `UBAA_AI_API_URL`、`UBAA_AI_API_MODEL`、`UBAA_AI_API_KEY`，CI 禁止启用。
+- 模型列表和授权保存在独立 Keychain 服务中。重启会更换临时票据，原收件方的设置不变。A 切换模拟和真实模型、服务地址或模型变化时会更换服务标识并清除原授权。删除全部模型后重启仍保持空列表。需要恢复两个默认收件方时，用 `--init-models` 启动并打开助手，已有非空列表不变。
+- `--no-build` 复用该端上次的专用构建。修改应用、Rust 或构建参数后应去掉该选项。模拟学校状态与构建产物按端保存在 `.ubaa_local/campus-sim/`。macOS 应用数据位于 `macos/config/`，iOS 位于独立模拟器应用容器。`--reset` 重置当前端的模拟学校、应用配置和偏好。iOS 同时重置模拟应用的专用 Keychain。多台模拟器之间切换时，学校状态仍按 iOS 端共享，应用数据各自独立。
+- macOS 在 `macos/config/.campus-keychain` 记录目录归属和随机服务标识，密钥只保存在系统钥匙串。普通启动复用该服务。已有数据缺少有效标识或目录变更时，应用停止启动。要保留历史，请保留原目录和标识；确认放弃本目录旧模拟数据后，才使用 `--reset`。
+- macOS 重置会换用新服务，只请求删除能确认属于当前目录的旧服务条目。不会读取或删除旧版共享服务、其他目录的服务或无法确认归属的条目。若系统提示授权，请核对应用和服务后自行决定；可在终端按 Ctrl+C 退出。旧服务清理失败时应用停止重置，不会自动重试。启动器可能已重置模拟学校和中继状态。
+
+**演练博雅上下课。** 分别用两个账号选修“图论与城市交通”。`fixture-user` 的课程没有签到点，“已选”中的上课、下课按钮均置灰，助手在逐条确认和全部权限下都不能办理。`fixture-peer` 的课程配有合成签到点，可以依次上课、下课，刷新“已选”核对考勤状态。两个账号都不请求设备定位。模拟学校不判定迟到、早退或考核结果。
+
+默认模拟模型不识别上下课委托。[助手考勤测试](../../apps/ubaa_flutter/test_ux/sim_campus_boya_test.dart)直接提供办理决定和用户交互回调，验证无签到点时，助手在逐条确认和全部权限下都不询问、不提交；有签到点时，用户拒绝、办理成功或回执丢失后，助手都不会重复执行同一请求。
+
 ## 检查选择与完成条件
 
 本地开发运行所需的聚焦测试；提交前运行 `just check-fast`，推送前运行 `just check-fast push`（或通过 `.githooks` 自动拦截）以提前拦住敏感信息、格式、结构守卫与静态分析问题。全量单测、多端构建与完整验收由远端 CI 承担，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。
@@ -136,7 +158,7 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 | `just flutter-test ubaa_host test/features/grades` | 固定 SDK 的包内普通测试，不解析依赖或选择设备 |
 | `cargo test --locked -p ubaa-command --all-targets` | 公共命令、输入、JSON/退出码与共享日程回归 |
 | `cargo test --locked -p ubaa-core-live --all-targets` | Core-live 参数、真实子进程拒绝路径与 facade 分层 |
-| `just command-build host debug` | 构建桌面命令；Linux AOT 只需 Dart、Rust 与 libsecret 开发依赖 |
+| `just command-build host debug` | 单独构建当前平台的 Rust 命令，不需要 Flutter、Dart 或 FRB。打包和输出位置见[桌面命令构建](#桌面命令构建) |
 | `just core-test-contract` | 默认 Core 编译/Rustdoc、启用 test-contract 的全目标测试，以及注入关闭时的预期编译失败合同 |
 | `just test` / `just fmt` | 前者执行 Core test-contract 合同及其余 workspace 测试；后者仅执行 Cargo 格式检查，不写文件 |
 | `just module-check` | 全量自有 Dart library 聚合行数与 part 归属，生产包依赖方向，以及全部自有 Dart library 的依赖环。依赖环零容忍。使用锁定的 Python 质量工具 |
@@ -191,6 +213,18 @@ CI 分为三层：
 Rust 的静态检查、生产宿主编译和完整测试分别在 Linux、Windows 和 macOS 的独立运行器执行，通用格式与文档检查只执行一次。Flutter 统一格式与分析后按包分配独立运行器，UI 普通测试分为两组，visual/golden 组保持 macOS。分组脚本枚举所有测试文件，测试验证每个文件恰好进入一组。FRB 选择复用按改动检查的生成输入规则，工作流、工具版本或生成脚本变化同样触发生成检查，手动完整验收始终执行生成检查。
 
 Rust 编译缓存按操作系统、架构、工具链、锁文件和检查用途隔离。固定版本 cargo-expand 与 cargo-deny 使用预编译工具，FRB 安装结果按工具版本缓存。Flutter SDK 按精确提交缓存，Pub 下载按锁文件缓存。缓存命中后仍核对锁定工具版本，所有正式编译与测试照常执行。
+
+## 桌面命令构建
+
+在目标系统运行 `just command-build host release`。构建脚本使用根 `Cargo.lock` 和 `version.toml`，将应用版本、构建号及已配置的公开应用服务地址和渠道传给 Rust。`just flutter-build` 构建桌面 App 时也调用同一脚本。
+
+| 平台 | 独立构建输出 | App 内位置 |
+|---|---|---|
+| Linux | `dist/command/linux/ubaa-cli`，可用 `UBAA_COMMAND_BUILD_DIR` 指定 SSH 包目录 | `bundle/ubaa-cli` |
+| macOS | `dist/command/macos/ubaa-cli` | `UBAA.app/Contents/MacOS/ubaa-cli` |
+| Windows x64 | `apps/ubaa_flutter/build/windows/x64/runner/Release/ubaa-cli.exe`，调试模式为 `Debug` | 与 `UBAA.exe` 同目录 |
+
+Linux 需要 `pkg-config`、`g++`、`libsecret-1-dev` 和 `libglib2.0-dev`。Windows 使用 Visual Studio C++ 桌面工具和 Windows SDK 的 `rc.exe`。macOS 单独构建使用本机 Rust 目标，App 内的命令按 Xcode 的架构列表构建。
 
 ## 构建与发布命令
 

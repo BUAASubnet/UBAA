@@ -212,7 +212,8 @@ class ChangedChecksTest(unittest.TestCase):
 
     def test_root_documents_and_scripts_have_lightweight_tiers(self):
         for path in ['AGENTS.md', 'SECURITY.md', 'docs/project/roadmap.md', 'crates/ubaa_core/README.md',
-                     'crates/ubaa_command/README.md', 'packages/package_info_plus_ohos/README.md']:
+                     'crates/ubaa_ai/README.md', 'crates/ubaa_tools/README.md', 'crates/ubaa_command/README.md',
+                     'packages/package_info_plus_ohos/README.md']:
             with self.subTest(path=path):
                 plan = self.plan(path)
                 self.assertFalse(plan['rust'])
@@ -255,11 +256,19 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertEqual([command[2] for command in plan['native']],
                          ['suite=synthetic/app/smoke_test.dart', 'suite=synthetic/cache/bridge_test.dart'])
 
-    def test_command_runtime_selects_command_input_integration_test(self):
-        plan = self.plan('packages/ubaa_app/lib/src/services/command/runtime.dart')
-        platform = {'darwin': 'macos', 'win32': 'windows'}.get(gates.sys.platform, 'linux')
-        self.assertIn(['just', 'integration-test', 'suite=synthetic/command/input_test.dart',
-                       f'platform={platform}'], gates.commands(plan))
+    def test_共享校园工具变更选择所有Rust消费者(self):
+        plan = self.plan('crates/ubaa_tools/src/classrooms/sections.rs')
+        self.assertFalse(plan['full'] or plan['rust_workspace'])
+        self.assertTrue({'ubaa-tools', 'ubaa-ai', 'ubaa-cli', 'ubaa_flutter_bridge'}
+                        .issubset(plan['rust_crates']))
+        self.assertNotIn(gates.CODEGEN, plan['extra'])
+
+    def test_命令运行时只选Rust消费者和独立命令测试(self):
+        plan = self.plan('crates/ubaa_command/src/runtime/plan.rs')
+        self.assertIn('ubaa-cli', plan['rust_crates'])
+        self.assertNotIn('ubaa_flutter_bridge', plan['rust_crates'])
+        self.assertFalse(plan['native'])
+        self.assertNotIn(gates.CODEGEN, gates.commands(plan))
 
     def test_local_irreversible_test_changes_use_the_comparison_base(self):
         for requested, upstream, expected in (
@@ -300,6 +309,51 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertTrue(plan['risk'])
         self.assertTrue(any(command[:2] == ['just', 'check-risk'] for command in gates.commands(plan)))
         self.assertNotIn(gates.CODEGEN, plan['extra'])
+
+    def test_桌面Rust按实际依赖选消费者且不生成绑定(self):
+        def package(name, *dependencies):
+            return {'manifest_path': str(ROOT / 'crates' / name / 'Cargo.toml'),
+                    'dependencies': [{'path': str(ROOT / 'crates' / dep)} for dep in dependencies]}
+
+        packages = {
+            'ubaa-vault': package('ubaa_vault'),
+            'ubaa-runtime': package('ubaa_runtime', 'ubaa_vault', 'ubaa_core'),
+            'ubaa-cli': package('ubaa_cli', 'ubaa_command', 'ubaa_core'),
+            'ubaa-command': package('ubaa_command', 'ubaa_core'),
+            'ubaa-core': package('ubaa_core'),
+        }
+        cases = {
+            'crates/ubaa_vault/src/transaction.rs': ['ubaa-runtime', 'ubaa-vault'],
+            'crates/ubaa_vault/native/service.cc': ['ubaa-runtime', 'ubaa-vault'],
+            'crates/ubaa_runtime/src/index.rs': ['ubaa-runtime'],
+            'crates/ubaa_cli/src/main.rs': ['ubaa-cli'],
+            'crates/ubaa_command/src/io/input.rs': ['ubaa-cli', 'ubaa-command'],
+        }
+        with patch.object(gates.rust_workspace, 'members', return_value=packages):
+            for path, expected in cases.items():
+                with self.subTest(path=path):
+                    plan = self.plan(path)
+                    self.assertFalse(plan['full'])
+                    self.assertEqual(plan['rust_crates'], expected)
+                    self.assertIn(['just', 'check-risk', *expected], gates.commands(plan))
+                    self.assertFalse(plan['packages'] or plan['native'] or plan['extra'])
+            for name in ('ubaa_vault', 'ubaa_runtime', 'ubaa_cli'):
+                path = f'crates/{name}/Cargo.toml'
+                plan = self.plan(path)
+                self.assertIn(name.replace('_', '-'), plan['rust_crates'])
+                self.assertEqual(gates.CODEGEN in plan['extra'], name == 'ubaa_runtime', path)
+                self.assertFalse(self.plan(f'crates/{name}/README.md')['full'])
+            # 新增运行时接线后，依赖图应自动覆盖 CLI，无需修改路径选择表。
+            packages['ubaa-cli'] = package('ubaa_cli', 'ubaa_command', 'ubaa_core', 'ubaa_runtime')
+            self.assertEqual(self.plan('crates/ubaa_vault/build.rs')['rust_crates'],
+                             ['ubaa-cli', 'ubaa-runtime', 'ubaa-vault'])
+
+    def test_共享原生材料同时保留Linux和Rust检查(self):
+        plan = self.plan('packages/ubaa_platform/native/linux/command_materials.cc')
+        self.assertIn('ubaa-vault', plan['rust_crates'])
+        self.assertIn('ubaa_platform', plan['packages'])
+        self.assertIn(['just', 'integration-test', 'suite=ci', 'platform=linux'], plan['native'])
+        self.assertFalse(plan['full'])
 
     def test_regular_rust_does_not_regenerate_bindings_or_run_flutter(self):
         plan = self.plan('crates/ubaa_command/src/render/tables.rs')
@@ -562,6 +616,9 @@ class RustManifestTierTest(unittest.TestCase):
 
     def test_ux_e2e_tests_trigger_just_ux_e2e(self):
         for path in ('apps/ubaa_flutter/test_ux/full_campus_and_study_e2e_test.dart',
+                     'apps/ubaa_flutter/test_ux/assistant/scenarios.dart',
+                     'apps/ubaa_flutter/test_ux/assistant/model.py',
+                     'apps/ubaa_flutter/test_ux/assistant/run.py',
                      'apps/ubaa_flutter/test/ux/all_screens_ux_invariants_test.dart',
                      'apps/ubaa_flutter/test/ux/ux_invariants.dart'):
             with self.subTest(path=path):
@@ -572,6 +629,7 @@ class RustManifestTierTest(unittest.TestCase):
     def test_consumed_fixture_selects_local_ux_e2e(self):
         for path, selected in [('fixtures/auth/userinfo-success.json', True),
                                ('fixtures/readonly/campus/profile.json', True),
+                               ('fixtures/readonly/exam.json', True),
                                ('fixtures/readonly/spoc-detail-files.json', False)]:
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).is_file())
@@ -587,7 +645,7 @@ class RustManifestTierTest(unittest.TestCase):
                      'packages/ubaa_host/lib/src/local_data.dart',
                      'packages/ubaa_host/lib/src/coordinators/login_presenter.dart',
                      'packages/ubaa_host/lib/src/coordinators/schedule_widgets.dart',
-                     'packages/ubaa_app/lib/src/services/command/runtime.dart',
+                     'crates/ubaa_cli/src/runtime.rs',
                      'packages/ubaa_app/lib/src/bridge/agenda/live_agenda_backend.dart',
                      'packages/ubaa_platform/lib/src/infrastructure/network_monitor.dart',
                      'packages/ubaa_app/lib/src/session/app_session.dart',

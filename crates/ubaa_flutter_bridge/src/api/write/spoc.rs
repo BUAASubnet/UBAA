@@ -8,18 +8,6 @@ use crate::api::{
 use ubaa_core::facade as core;
 
 #[derive(Clone, Debug)]
-pub struct BridgeSpocSubmitSummary {
-    pub title: String,
-    pub course_name: String,
-    pub file_name: String,
-    pub byte_len: u64,
-    pub due_time: Option<String>,
-    pub past_due: Option<bool>,
-    pub late_submission_deadline: Option<String>,
-    pub submission_count: Option<u32>,
-}
-
-#[derive(Clone, Debug)]
 pub struct BridgeSpocSubmitReceipt {
     pub submitted_at: Option<String>,
     pub file_name: String,

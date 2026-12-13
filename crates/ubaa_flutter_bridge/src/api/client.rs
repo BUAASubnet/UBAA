@@ -22,7 +22,7 @@ pub(crate) use mappers::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 108;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 139;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,6 +46,7 @@ pub enum BridgeErrorCode {
     OperationConflict,
     Unsupported,
     UpdateRequired,
+    OutcomeUnknown,
 }
 
 /// bridge 对外的安全错误类别。
@@ -720,8 +721,10 @@ impl BridgeClient {
         let client = self.current_client()?;
         let expected = self.expected_identity();
         catch_panic(async move {
-            let result = client
-                .get_user_info()
+            let result =
+                ubaa_runtime::read(&client, Some(ubaa_runtime::RecoveryTarget::User), || {
+                    client.get_user_info()
+                })
                 .await
                 .map_err(BridgeError::from_routed)?;
             if let Some(expected) = expected.as_deref() {

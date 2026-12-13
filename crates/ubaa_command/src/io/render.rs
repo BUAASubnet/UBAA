@@ -4,7 +4,7 @@ use std::io::Write;
 
 use serde_json::Value;
 use ubaa_core::facade::ConnectionMode;
-use ubaa_core::facade::{ErrorCode, UbaaError};
+use ubaa_core::facade::UbaaError;
 use ubaa_core::facade::{RouteResolution, Routed, RoutedError, RoutedResult};
 
 use crate::io::error::CliJsonError;
@@ -27,7 +27,7 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
         Ok(Routed {
             data: CommandOutput::EvaluationBatch { data, route },
             resolution,
-        }) if data.interruption.is_some() || evaluation_outcome_unknown(&data) => {
+        }) if data.interruption.is_some() || evaluation_unknown_message(&data).is_some() => {
             render_incomplete_evaluation_batch(json_mode, data, route, resolution, stdout, stderr)
         }
         Ok(Routed { data, resolution }) => {
@@ -88,10 +88,11 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
     }
 }
 
-fn evaluation_outcome_unknown(data: &CliEvaluationBatchResult) -> bool {
+fn evaluation_unknown_message(data: &CliEvaluationBatchResult) -> Option<&str> {
     data.items
         .iter()
-        .any(|item| item.outcome == CliEvaluationCourseOutcome::OutcomeUnknown)
+        .find(|item| item.outcome == CliEvaluationCourseOutcome::OutcomeUnknown)
+        .map(|item| item.message.as_str())
 }
 
 fn render_incomplete_evaluation_batch<O: Write, E: Write>(
@@ -102,12 +103,12 @@ fn render_incomplete_evaluation_batch<O: Write, E: Write>(
     stdout: &mut O,
     stderr: &mut E,
 ) -> i32 {
-    let outcome_unknown = evaluation_outcome_unknown(&data);
-    let error = data
-        .interruption
-        .clone()
-        .filter(|error| !outcome_unknown || error.code == ErrorCode::OutcomeUnknown)
-        .unwrap_or_else(|| UbaaError::outcome_unknown("评教提交结果未知，请刷新课程后核对"));
+    let Some(error) = evaluation_unknown_message(&data)
+        .map(UbaaError::outcome_unknown)
+        .or_else(|| data.interruption.clone())
+    else {
+        return ExitCode::Internal as i32;
+    };
     let code = exit_code(error.code) as i32;
     if json_mode {
         let Ok(data) = serde_json::to_value(data) else {

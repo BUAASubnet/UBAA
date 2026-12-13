@@ -111,7 +111,11 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       try {
         if (mounted && generation == _accountGeneration) {
           final refreshed = await page?.finishBykcCourseWrite(
-            refresh: attempted && (result?.success ?? false),
+            refresh:
+                attempted &&
+                (result?.success == true ||
+                    failureDetails is UiError &&
+                        failureDetails.action == UiErrorAction.verify),
           );
           if (mounted && generation == _accountGeneration) {
             if (failure != null) {
@@ -125,6 +129,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
                 result.success
                     ? (refreshed == true ? '$label成功' : '$label成功，列表暂未更新')
                     : result.message,
+                error: result.issue,
                 kind: result.success && refreshed == true
                     ? UbaaFeedbackKind.success
                     : result.success
@@ -150,7 +155,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
 
   Future<void> _startBykcSignWrite(BykcSignAction action) async {
     final execute = widget.details.onBykcSign;
-    if (execute == null) return;
+    if (execute == null || !action.canSubmit) return;
     await _runDirectWrite(
       action: () => execute(action),
       failureMessage: action.kind == BykcSignKind.signOut
@@ -170,7 +175,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       confirmFirst: () => uiConfirmCancelReservation(
         context,
         title: '取消这条研讨室预约？',
-        message: '取消后时段可能被他人预约，无法恢复。',
+        message: WriteConsequences.venueCancel,
       ),
     );
   }
@@ -195,7 +200,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       confirmFirst: () => uiConfirmCancelReservation(
         context,
         title: '取消这个座位预约？',
-        message: '取消后座位可能被他人预约，无法恢复。',
+        message: WriteConsequences.seatCancel,
       ),
     );
   }
@@ -212,19 +217,19 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       confirmFirst: () => uiConfirmIrreversible(
         context,
         title: '续借这本书？',
-        message: '续借会更新应还日期，并消耗一次续借机会。',
+        message: WriteConsequences.loanRenew,
         action: '确认续借',
       ),
       showResult: false,
     );
   }
 
-  Future<void> _startEvaluation(List<EvaluationSubmitTarget> targets) async {
-    final execute = widget.details.evaluationAccess.submit;
-    if (execute == null || targets.isEmpty || _writeBusy) return;
-    await _runDirectWrite(
+  Future<ActionResult?> _startEvaluation(List<EvaluationSubmitTarget> targets) {
+    final execute = widget.details.evaluationAccess.submitWithFeedback;
+    if (execute == null || targets.isEmpty) return Future.value();
+    return _runDirectWrite(
       action: () => execute(targets),
-      failureMessage: '评教失败，请刷新后重试',
+      failureMessage: '未收到评教结果，请刷新课程后核对，勿重复提交',
       operation: WriteOperation.evaluationSubmitCourses,
       confirmFirst: () => uiConfirmIrreversible(
         context,
@@ -307,27 +312,46 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
         failureDetails.code == UbaaErrorCode.outcomeUnknown) {
       throw failureDetails;
     }
+    final issue = failureDetails is UiError ? failureDetails : result?.issue;
+    final unknown = issue?.action == UiErrorAction.verify;
     if (failure != null) {
       UbaaFeedback.showWarning(context, failure, failureDetails);
-    } else if (result != null) {
-      if (showResult) {
-        UbaaFeedback.showActionResult(context, result);
-      }
-      if (result.success) {
-        final complete = widget.write.onWriteCompleted;
-        if (complete != null) {
-          if (awaitCompletion) {
-            await complete(operation);
-          } else {
-            unawaited(
-              Future<void>.sync(
-                () => complete(operation),
-              ).catchError((Object _) {}),
-            );
-          }
-        }
+    } else if (result != null && showResult) {
+      UbaaFeedback.showActionResult(context, result);
+    }
+    if (operation != WriteOperation.libraryLoanRenew &&
+        (result?.success == true ||
+            (unknown && operation != WriteOperation.evaluationSubmitCourses))) {
+      final refresh = _readAfterWrite(
+        operation,
+        generation,
+        unknown ? issue : null,
+      );
+      if (awaitCompletion) {
+        await refresh;
+      } else {
+        unawaited(refresh);
       }
     }
     return result;
+  }
+
+  Future<void> _readAfterWrite(
+    WriteOperation operation,
+    int generation,
+    UiError? unknown,
+  ) async {
+    try {
+      await widget.write.onWriteCompleted?.call(operation);
+    } on Object catch (error) {
+      if (!mounted || generation != _accountGeneration) return;
+      UbaaFeedback.markReadback(context, operation, error, unknown);
+      if (unknown != null) return;
+      UbaaFeedback.showWarning(
+        context,
+        '${operation.title}已成功，当前状态未更新，请刷新查看',
+        error,
+      );
+    }
   }
 }

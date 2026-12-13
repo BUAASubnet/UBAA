@@ -46,6 +46,8 @@ final class HomeTodoCoordinator {
   _refreshCoreSlot;
 
   final _readiness = ValueNotifier(HomeTodosReadiness.waiting);
+  AgendaService? _agendaService;
+  bool _agendaOpenFailed = false;
   int _loadsInFlight = 0;
   int _projectionInput = 0;
   Future<void>? _queuedProjection;
@@ -56,6 +58,18 @@ final class HomeTodoCoordinator {
       _coreSlots[CoreSlotId.homeTodos]! as ResourceSlot<List<HomeTodo>>;
 
   ValueListenable<HomeTodosReadiness> get readiness => _readiness;
+  AgendaService? get agendaService => _agendaService;
+
+  // 只有当前账号的打开操作结束后宿主才回报结果。未回报与打开失败要分开。
+  set agendaService(AgendaService? service) {
+    invalidateInputs();
+    _agendaService = service;
+    _agendaOpenFailed = service == null;
+  }
+
+  bool get _needsAgendaStore =>
+      _agendaService == null && _session().client?.agendaBackend != null;
+
   bool get isHomeVisible => _homeVisible;
   void setHomeVisible(bool visible) => _homeVisible = visible;
   void setReminderSettings(YgdkReminderSettings settings) {
@@ -127,6 +141,11 @@ final class HomeTodoCoordinator {
   }
 
   void updateReadiness() {
+    // 缓存中非空的待办可以继续显示，但新的学校数据不能替代本机日程核对。
+    if (_needsAgendaStore && _homeTodos.value.data?.isNotEmpty == true) {
+      _readiness.value = HomeTodosReadiness.cached;
+      return;
+    }
     _readiness.value = homeReadinessFromSlots(
       _coreSlots,
       _accountScope(),
@@ -148,6 +167,13 @@ final class HomeTodoCoordinator {
   }) async {
     final input = ++_projectionInput;
     bool isCurrent() => _isCurrent(epoch) && input == _projectionInput;
+    if (_needsAgendaStore) {
+      if (_agendaOpenFailed && _homeTodos.value.issue == null) {
+        _homeTodos.recordFailure(homeOverlayIssue);
+      }
+      if (_loadsInFlight == 0) updateReadiness();
+      return;
+    }
     final request = buildHomeTodoRequestFromSlots(
       _coreSlots,
       now: _now(),
@@ -189,8 +215,12 @@ final class HomeTodoCoordinator {
     if (_loadsInFlight == 0) updateReadiness();
   }
 
-  void reset() {
+  void reset({bool keepAgenda = false}) {
     _clearPending();
+    if (!keepAgenda) {
+      _agendaService = null;
+      _agendaOpenFailed = false;
+    }
     _readiness.value = HomeTodosReadiness.waiting;
   }
 

@@ -43,6 +43,7 @@ case "$baseline" in
 esac
 
 (
+  ubaa_clear_git_context
   cd "$repo_root/packages/ubaa_bindings"
   PATH="$flutter_root/bin:$PATH" "$codegen" generate --config-file flutter_rust_bridge.yaml
 )

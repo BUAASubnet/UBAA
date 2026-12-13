@@ -308,7 +308,9 @@ impl UbaaError {
         }
     }
 
-    pub(crate) fn permits_primary_reauth(&self) -> bool {
+    /// 仅主会话失效可以触发恢复。异身份、已替换的会话和业务子系统认证失败均不可代替。
+    #[must_use]
+    pub fn permits_primary_reauth(&self) -> bool {
         self.code == ErrorCode::AuthenticationRequired
             && !self.is_identity_mismatch()
             && self.cause != Some(ErrorCause::SessionReplaced)

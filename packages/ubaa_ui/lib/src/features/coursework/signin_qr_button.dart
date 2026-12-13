@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart'
-    show SigninPhase, UbaaErrorCode, UiError;
+    show ActionResult, SigninPhase, UbaaErrorCode, UiError;
 
 import '../../common/tag.dart';
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/feedback.dart';
 
@@ -16,7 +17,8 @@ class SigninQrButton extends StatefulWidget {
 
   final SigninPhase phase;
   final VoidCallback? onOpen;
-  final Future<bool> Function(Future<bool> Function() confirmMismatch)? onScan;
+  final Future<ActionResult?> Function(Future<bool> Function() confirmMismatch)?
+  onScan;
 
   @override
   State<SigninQrButton> createState() => _SigninQrButtonState();
@@ -29,9 +31,23 @@ class _SigninQrButtonState extends State<SigninQrButton> {
     final scan = widget.onScan;
     if (_scanning || scan == null || widget.phase != SigninPhase.open) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final overlay = Navigator.maybeOf(context)?.overlay;
+    void report(String message, UiError? error, UbaaFeedbackKind kind) {
+      if (messenger == null || !messenger.mounted) return;
+      UbaaFeedback.showOn(
+        messenger,
+        message,
+        kind: kind,
+        error: error,
+        onDetails: overlay != null && overlay.mounted
+            ? uiErrorDetailsAction(overlay.context, error)
+            : null,
+      );
+    }
+
     setState(() => _scanning = true);
     try {
-      final done = await scan(() async {
+      final result = await scan(() async {
         if (!mounted) return false;
         return uiConfirmIrreversible(
           context,
@@ -40,19 +56,28 @@ class _SigninQrButtonState extends State<SigninQrButton> {
           action: '仍要签到',
         );
       });
-      if (done && messenger != null && messenger.mounted) {
-        UbaaFeedback.showOn(messenger, '签到成功', kind: UbaaFeedbackKind.success);
+      if (result == null) return;
+      final issue = result.issue;
+      if (!result.success) {
+        report(
+          issue?.message ?? '扫码签到未完成，请刷新核对签到状态',
+          issue,
+          UbaaFeedbackKind.error,
+        );
+      } else if (issue != null) {
+        report('签到已成功，课程状态暂未更新，请刷新查看。', issue, UbaaFeedbackKind.warning);
+      } else {
+        report('签到成功', null, UbaaFeedbackKind.success);
       }
     } catch (error) {
-      if (messenger != null && messenger.mounted) {
-        UbaaFeedback.showOn(
-          messenger,
-          error is UiError ? error.message : '扫码签到失败',
-          kind: error is UiError && error.code == UbaaErrorCode.outcomeUnknown
-              ? UbaaFeedbackKind.warning
-              : UbaaFeedbackKind.error,
-        );
-      }
+      final issue = error is UiError ? error : null;
+      report(
+        issue?.message ?? '扫码签到失败',
+        issue,
+        issue?.code == UbaaErrorCode.outcomeUnknown
+            ? UbaaFeedbackKind.warning
+            : UbaaFeedbackKind.error,
+      );
     } finally {
       if (mounted) setState(() => _scanning = false);
     }

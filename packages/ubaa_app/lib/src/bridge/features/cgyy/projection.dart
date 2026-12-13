@@ -40,10 +40,7 @@ FeatureResult bridgeMapCgyyOrdersResult(
                 : bridgeField('参与人数', '${item.joinerNum}'),
             bridgeField('订单状态', item.orderStatus?.toString()),
             bridgeField('审核状态', item.checkStatus?.toString()),
-            bridgeField(
-              '订单状态说明',
-              _cgyyOrderStatusText(item.orderStatus, item.checkStatus),
-            ),
+            bridgeField('订单状态说明', _orderStatusText(item)),
             bridgeField('审核状态说明', _cgyyCheckStatusText(item.checkStatus)),
           ]),
           actions: _cgyyCancelActions(item),
@@ -86,10 +83,7 @@ FeatureResult bridgeMapCgyyOrderDetailResult(
             : bridgeField('参与人数', '${item.joinerNum}'),
         bridgeField('订单状态', item.orderStatus?.toString()),
         bridgeField('审核状态', item.checkStatus?.toString()),
-        bridgeField(
-          '订单状态说明',
-          _cgyyOrderStatusText(item.orderStatus, item.checkStatus),
-        ),
+        bridgeField('订单状态说明', _orderStatusText(item)),
         bridgeField('审核状态说明', _cgyyCheckStatusText(item.checkStatus)),
       ]),
       actions: _cgyyCancelActions(item),
@@ -103,8 +97,7 @@ List<FeatureAction> _cgyyCancelActions(BridgeCgyyOrder item) {
   return <FeatureAction>[
     CgyyCancelAction(
       orderId: item.id,
-      orderStatus: item.orderStatus,
-      checkStatus: item.checkStatus,
+      state: CgyyOrderState.values.byName(item.state.name),
       targetOrderId: item.cancelTarget?.orderId,
       cancelledTargetOrderId: item.cancelledTarget?.orderId,
       eligibility: _toCgyyActionEligibility(item.cancelEligibility),
@@ -135,37 +128,34 @@ String? _cgyyCheckStatusText(int? status) => switch (status) {
   _ => null,
 };
 
-String _cgyyOrderStatusText(int? orderStatus, int? checkStatus) {
-  if ((checkStatus ?? 0) < 0) {
-    return _cgyyCheckStatusText(checkStatus) ?? '审批驳回';
-  }
-  return switch (orderStatus) {
-    2 => '已取消',
-    1 when checkStatus == 1 => '审批通过',
-    1 when (checkStatus ?? 0) > 0 => '待审批',
-    3 => '占用',
-    1 => '正常',
-    final value => value == null ? '未知' : '未知($value)',
-  };
-}
+String _orderStatusText(BridgeCgyyOrder item) => switch (item.state) {
+  BridgeCgyyOrderState.established => '审批通过',
+  BridgeCgyyOrderState.pending => '待审批',
+  BridgeCgyyOrderState.rejected =>
+    _cgyyCheckStatusText(item.checkStatus) ?? '审批驳回',
+  BridgeCgyyOrderState.cancelled => '已取消',
+  BridgeCgyyOrderState.unknown => '状态待核对',
+};
 
-CgyyOrderPresentation _cgyyOrderPresentation(BridgeCgyyOrder item) =>
-    CgyyOrderPresentation(
-      id: item.id,
-      venueSiteId: item.venueSiteId,
-      reservationDate: item.reservationDate,
-      reservationDateDetail: item.reservationDateDetail,
-      venueSpaceName: item.venueSpaceName,
-      campusName: item.campusName,
-      venueName: item.venueName,
-      siteName: item.siteName,
-      reservationStartDate: item.reservationStartDate,
-      reservationEndDate: item.reservationEndDate,
-      orderStatus: item.orderStatus,
-      checkStatus: item.checkStatus,
-      theme: item.theme,
-      purposeTypeName: item.purposeTypeName,
-      joinerNum: item.joinerNum,
-      statusText: _cgyyOrderStatusText(item.orderStatus, item.checkStatus),
-      checkStatusText: _cgyyCheckStatusText(item.checkStatus),
-    );
+CgyyOrderPresentation _cgyyOrderPresentation(
+  BridgeCgyyOrder item, {
+  String? statusText,
+}) => CgyyOrderPresentation(
+  id: item.id,
+  venueSiteId: item.venueSiteId,
+  reservationDate: item.reservationDate,
+  reservationDateDetail: item.reservationDateDetail,
+  venueSpaceName: item.venueSpaceName,
+  campusName: item.campusName,
+  venueName: item.venueName,
+  siteName: item.siteName,
+  reservationStartDate: item.reservationStartDate,
+  reservationEndDate: item.reservationEndDate,
+  orderStatus: item.orderStatus,
+  checkStatus: item.checkStatus,
+  theme: item.theme,
+  purposeTypeName: item.purposeTypeName,
+  joinerNum: item.joinerNum,
+  statusText: statusText ?? _orderStatusText(item),
+  checkStatusText: _cgyyCheckStatusText(item.checkStatus),
+);

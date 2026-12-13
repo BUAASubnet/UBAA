@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import 'scope_boundary.dart';
 
 /// 危险操作（删除、清除、退选、取消预约）的确认按钮统一使用错误色。
 ButtonStyle uiDangerButtonStyle(BuildContext context) {
@@ -20,23 +23,27 @@ Future<bool> uiConfirmIrreversible(
   required String action,
   bool danger = false,
   String dismiss = '取消',
+  ValueListenable<int>? generation,
 }) async =>
     await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(dismiss),
-          ),
-          FilledButton(
-            style: danger ? uiDangerButtonStyle(context) : null,
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
+      builder: (context) => UiScopeBoundary.wrap(
+        generation,
+        AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(dismiss),
+            ),
+            FilledButton(
+              style: danger ? uiDangerButtonStyle(context) : null,
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(action),
+            ),
+          ],
+        ),
       ),
     ) ==
     true;

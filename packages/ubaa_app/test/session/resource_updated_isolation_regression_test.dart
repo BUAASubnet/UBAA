@@ -245,10 +245,6 @@ final class _PausedLocalClient implements BridgeSessionClient {
   void declineL0bCredential(String requestId) =>
       inner.declineL0bCredential(requestId);
   @override
-  Future<bool> hasSavedSession() => inner.hasSavedSession();
-  @override
-  Future<BridgeLoginPreparation> prepareLogin() => inner.prepareLogin();
-  @override
   Future<BridgeLoginOutcome> login(String username, String password) =>
       inner.login(username, password);
   @override
@@ -280,23 +276,10 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
       inner.bindIbuaaTicketKey(accountId: accountId, key: key);
   @override
-  Future<void> releaseSharedAccountForLogin() =>
-      inner.releaseSharedAccountForLogin();
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope) =>
-      inner.releaseRevokedSharedAccountForLogin(scope);
-  @override
-  Future<void> clearIbuaaTicket() => inner.clearIbuaaTicket();
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) =>
       inner.reauthenticateIbuaa(username, password);
   @override
   Future<String> exportRawDiagnostics() => inner.exportRawDiagnostics();
-  @override
-  void endLocalSession() => inner.endLocalSession();
-  @override
-  void clearBusinessSessionCache() => inner.clearBusinessSessionCache();
   @override
   Future<AccountScope> accountScope() => inner.accountScope();
   @override
@@ -339,10 +322,6 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
       inner.readCachedCampusAccount();
-  @override
-  Future<PortalIdentity> fetchPortalIdentity() => inner.fetchPortalIdentity();
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() => inner.fetchNetworkUsage();
   @override
   Future<FinanceSnapshot?> readCachedFinance() => inner.readCachedFinance();
   @override
@@ -405,14 +384,18 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) =>
       inner.libbookCancelBooking(action);
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      inner.libraryLoanRenew(request);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) => inner.libraryLoanRenew(request, expectedRoute: expectedRoute);
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
       inner.ygdkSubmit(input);
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      inner.cgyySubmitReservation(input);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) => inner.cgyySubmitReservation(input, expectedRoute: expectedRoute);
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) =>
       inner.cgyyCancelOrder(orderId);
@@ -443,7 +426,13 @@ final class _PausedLocalClient implements BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
-  }) => inner.ihomeSetReaction(id: id, reaction: reaction, enabled: enabled);
+    required ConnectionMode expectedRoute,
+  }) => inner.ihomeSetReaction(
+    id: id,
+    reaction: reaction,
+    enabled: enabled,
+    expectedRoute: expectedRoute,
+  );
   @override
   Future<List<UiError?>> cloudPrintUpload({
     required List<PrintSource> files,

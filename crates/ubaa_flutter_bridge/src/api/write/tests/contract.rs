@@ -64,7 +64,7 @@ async fn 直接写入边界保留超时与不可用及结果未知错误分类()
         ),
         resolution: None,
     });
-    assert_eq!(unknown.code, BridgeErrorCode::UpstreamUnavailable);
+    assert_eq!(unknown.code, BridgeErrorCode::OutcomeUnknown);
     assert_eq!(unknown.kind, BridgeErrorKind::Upstream);
     assert!(!unknown.retryable);
     assert_eq!(unknown.message, "fixture write upstream unavailable");
@@ -137,6 +137,65 @@ async fn 直接领域写入透传路由并在本地非法输入时零请求拒�
         BridgeErrorCode::InvalidInput
     );
     assert_eq!(direct.requests().unwrap(), [] as [HttpRequest; 0]);
+    client.dispose().await.unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn 任务路线改变时两类提交都在发送前拒绝() {
+    use super::super::BridgeLibraryLoanRenewRequest;
+    use BridgeConnectionMode::{Direct, WebVpn};
+    let root = test_root("task-route");
+    let store = seed_sessions(&root, true, false);
+    let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+    let transport = MockTransport::new([]);
+    install_core(
+        &client,
+        store,
+        "[route]\ndefault=\"direct\"\n",
+        transport.clone(),
+        transport.clone(),
+    );
+    let loan = BridgeLibraryLoanRenewRequest {
+        loan_id: "loan-local".into(),
+        due_date: None,
+        renew_times: Some(0),
+        can_renew_times: Some(1),
+    };
+    let booking = BridgeCgyySubmitReservationRequest {
+        venue_site_id: 4,
+        reservation_date: "2026-12-24".into(),
+        selections: vec![BridgeCgyyReservationSelection {
+            space_id: 6,
+            time_id: 101,
+            venue_space_group_id: None,
+        }],
+        phone: "010-00000000".into(),
+        theme: "预约测试".into(),
+        purpose_type: 1,
+        joiner_num: 1,
+        activity_content: "讨论".into(),
+        joiners: "合成参与者".into(),
+        is_philosophy_social_sciences: false,
+        is_off_school_joiner: false,
+    };
+    for error in [
+        client
+            .library_loan_renew_if_route_matches(loan, WebVpn)
+            .await
+            .unwrap_err(),
+        client
+            .cgyy_submit_reservation_if_route_matches(booking, WebVpn)
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(error.code, BridgeErrorCode::InvalidInput);
+        assert_eq!(error.resolved_route, Some(Direct));
+        assert!(!error.retryable);
+    }
+    let error = client.library_loans_on_route(WebVpn).await.unwrap_err();
+    assert_eq!(error.code, BridgeErrorCode::PermissionDenied);
+    assert_eq!(transport.requests().unwrap(), [] as [HttpRequest; 0]);
     client.dispose().await.unwrap();
     let _ = std::fs::remove_dir_all(root);
 }

@@ -12,6 +12,7 @@ class HostLocalDataStores {
     required this.recentFeatureStore,
     required this.bykcFilterStore,
     required this.reminderStore,
+    this.study,
     required this.cgyyDefaultsStore,
     required this.gradeScoreStore,
   });
@@ -21,6 +22,7 @@ class HostLocalDataStores {
   final RecentFeatureStore recentFeatureStore;
   final BykcCourseFilterStore bykcFilterStore;
   final YgdkReminderStore reminderStore;
+  final StudyReminderStore? study;
   final CgyyReservationDefaultsStore cgyyDefaultsStore;
   final GradeScoreStore gradeScoreStore;
 }
@@ -279,17 +281,13 @@ class HostLocalData {
       if (owner.accountKey.isNotEmpty) owner.accountKey,
       ...aliases,
     };
-    try {
+    Future<void> clearPreferences() async {
       (Object, StackTrace)? failure;
-      try {
-        await _session().logout(clearAccount: true);
-      } on Object catch (error, stack) {
-        failure ??= (error, stack);
-      }
       for (final identity in identities) {
         for (final clear in [
           _stores.gradeScoreStore.clearAccount,
           _stores.reminderStore.clear,
+          ?_stores.study?.clear,
           _stores.bykcFilterStore.clearAccount,
           _stores.cgyyDefaultsStore.clearAccount,
           _stores.recentFeatureStore.clearAccount,
@@ -298,6 +296,8 @@ class HostLocalData {
         ]) {
           try {
             await clear(identity);
+          } on LocalAccountConflict {
+            rethrow;
           } on Object catch (error, stack) {
             failure ??= (error, stack);
           }
@@ -306,6 +306,19 @@ class HostLocalData {
       if (failure != null) {
         Error.throwWithStackTrace(failure.$1, failure.$2);
       }
+    }
+
+    try {
+      await _session().logout(
+        clearAccount: true,
+        clearPreferences: clearPreferences,
+      );
+    } on LocalAccountConflict {
+      throw const UiError(
+        code: UbaaErrorCode.operationConflict,
+        title: '本机数据清除未完成',
+        message: '登录状态已变化或无法确认，本机数据清除未完成。请重新核实账号后再清除。',
+      );
     } on Object {
       throw const UiError(
         code: UbaaErrorCode.internalError,

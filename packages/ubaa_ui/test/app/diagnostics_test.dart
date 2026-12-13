@@ -7,6 +7,40 @@ import 'package:ubaa_ui/src/common/error_card.dart'
     show uiDiagnosticsGuidance, uiErrorMessageRestatesTitle;
 
 void main() {
+  testWidgets('认证失败使用登录入口，不能把只读刷新当作登录或核对提交', (tester) async {
+    var reads = 0;
+    var logins = 0;
+    for (final code in [
+      UbaaErrorCode.authenticationRequired,
+      UbaaErrorCode.outcomeUnknown,
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UiDiagnosticsScope(
+            onLogin: (_) => logins++,
+            child: Scaffold(
+              body: FriendlyErrorCard(
+                error: UiError(
+                  code: code,
+                  title: '操作失败',
+                  message: '需要核对',
+                  actionLabel: '重试',
+                ),
+                allowManualRetry: true,
+                onRetry: () => reads++,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('重试'), findsNothing);
+      if (code == UbaaErrorCode.authenticationRequired) {
+        await tester.tap(find.text('重新登录'));
+      }
+    }
+    expect(logins, 1);
+    expect(reads, 0);
+  });
   testWidgets('诊断信息只分享完整诊断，不在界面展示内容且等待系统面板期间禁止重复打开', (tester) async {
     final pending = Completer<String?>();
     var calls = 0;
@@ -111,7 +145,7 @@ void main() {
     expect(exports, 0);
   });
 
-  testWidgets('写入失败短提示的错误详情显示编号并指引到设置分享', (tester) async {
+  testWidgets('写入结果未知持续显示，详情只展示安全编号', (tester) async {
     var exports = 0;
     const error = UiError(
       code: UbaaErrorCode.outcomeUnknown,
@@ -147,6 +181,8 @@ void main() {
       ),
     );
     await tester.tap(find.text('模拟写入'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
     await tester.tap(find.text('错误详情'));
     await tester.pumpAndSettle();

@@ -9,23 +9,17 @@ typedef SigninCourseQrFetcher =
 /// 按排课标识读取最新签到状态，已签到返回 true；读取失败抛错。
 typedef SigninStatusChecker = Future<bool> Function(String courseId);
 
-/// 发起扫码签到。确认课程不匹配由界面完成，取消返回 false。
+/// 发起扫码签到。确认课程不匹配由界面完成，取消返回 null，提交后保留业务结果与刷新问题。
 typedef SigninScanRunner =
-    Future<bool> Function(
+    Future<ActionResult?> Function(
       String actionTarget,
       Future<bool> Function() confirmMismatch,
     );
 
-/// 博雅签到/签退启动回调；不得把是否需要调用方坐标降级为展示字段推测。
+/// 博雅上课和下课仅使用课程动作，不接收备用坐标。
 typedef BykcSignStarter = Future<void> Function(BykcSignAction action);
 
-/// 博雅签到/签退直接写入回调。
-typedef BykcSignExecutor =
-    Future<ActionResult> Function(
-      BykcSignAction action, {
-      double? lat,
-      double? lng,
-    });
+typedef BykcSignExecutor = Future<ActionResult> Function(BykcSignAction action);
 
 /// 图书馆预约启动回调；不得从展示字段重建目标或资格。
 typedef LibbookReserveStarter =
@@ -52,7 +46,7 @@ typedef CgyyCancelExecutor =
 
 /// 教学评教启动回调；不得从展示字段重建任务、问卷、课程或教师代码。
 typedef EvaluationSubmitStarter =
-    Future<void> Function(List<EvaluationSubmitTarget> targets);
+    Future<ActionResult?> Function(List<EvaluationSubmitTarget> targets);
 
 /// 教学评教直接写入回调。
 typedef EvaluationSubmitExecutor =

@@ -19,6 +19,7 @@ const _channels = <String, Map<String, _Host>>{
       path: '$_android/platform/AgendaFileChannel.kt',
       methods: {
         'shareReport',
+        'pickFile',
         'pickFiles',
         'releaseFile',
         'renderScanPdf',
@@ -148,34 +149,6 @@ const _channels = <String, Map<String, _Host>>{
       path: '$_android/platform/DefaultNetworkChannel.kt',
       methods: {'listen', 'cancel'},
       callbacks: {},
-    ),
-  },
-  'cn.edu.ubaa/command': {
-    'macOS': (
-      path: '$_macos/CommandRunner.swift',
-      methods: {
-        'config',
-        'configure',
-        'complete',
-        'stdout',
-        'stderr',
-        'readLine',
-        'readBody',
-      },
-      callbacks: {'cancel', 'deadline'},
-    ),
-    'Windows': (
-      path: '$_windows/command_main.cpp',
-      methods: {
-        'config',
-        'configure',
-        'complete',
-        'stdout',
-        'stderr',
-        'readLine',
-        'readBody',
-      },
-      callbacks: {'cancel', 'deadline'},
     ),
   },
 };
@@ -319,7 +292,7 @@ Set<String> _ohosMethods(String source, String registration, String handler) =>
     );
 
 Set<String> _nativeCallbacks(String id, String source) {
-  if (!id.endsWith('/widget-launch') && !id.endsWith('/command')) return {};
+  if (!id.endsWith('/widget-launch')) return {};
   if (source.contains(
     'class LaunchChannelHandler implements MethodCallHandler',
   )) {

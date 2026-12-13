@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../common/error_card.dart' show uiErrorDetailsAction;
+import '../common/error_card.dart'
+    show uiErrorDetailsAction, UiDiagnosticsScope;
 
 import '../common/feedback_notice.dart';
 
@@ -10,15 +11,37 @@ export '../common/feedback_notice.dart' show UbaaFeedbackKind;
 class UbaaFeedback {
   const UbaaFeedback._();
 
+  static void markReadback(
+    BuildContext context,
+    WriteOperation write,
+    Object? read,
+    UiError? original,
+  ) {
+    if (read is UiError && read.issueId != null) {
+      context
+          .getInheritedWidgetOfExactType<UiDiagnosticsScope>()
+          ?.issues
+          ?.markReadback(write, read, original);
+    }
+  }
+
   static void showActionResult(
     BuildContext context,
     ActionResult result, {
     UiError? error,
   }) => show(
     context,
-    result.message,
-    error: error,
-    kind: result.success ? UbaaFeedbackKind.success : UbaaFeedbackKind.error,
+    (error ?? result.issue)?.action == UiErrorAction.verify
+        ? (error ?? result.issue)!.message
+        : result.success && result.issue != null
+        ? '${result.operation.title}已成功，当前状态未更新，请刷新查看'
+        : result.message,
+    error: error ?? result.issue,
+    kind: result.success && result.issue != null
+        ? UbaaFeedbackKind.warning
+        : result.success
+        ? UbaaFeedbackKind.success
+        : UbaaFeedbackKind.error,
   );
 
   static void show(
@@ -34,6 +57,7 @@ class UbaaFeedback {
         message,
         kind: kind,
         onDetails: uiErrorDetailsAction(context, error),
+        error: error,
       );
     }
   }
@@ -71,10 +95,14 @@ class UbaaFeedback {
     String message, {
     UbaaFeedbackKind kind = UbaaFeedbackKind.info,
     VoidCallback? onDetails,
+    UiError? error,
   }) => uiShowFeedbackNotice(
     messenger,
     message,
     kind: kind,
+    persistent:
+        error?.action == UiErrorAction.verify ||
+        error?.action == UiErrorAction.update,
     onDetails: onDetails,
   );
 }

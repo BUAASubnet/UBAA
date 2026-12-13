@@ -9,6 +9,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT
+from rust_workspace import VAULT_NATIVE_INPUTS
 from source_files import dart_ui_test
 
 PROD_DART_RE = re.compile(r'^(?:apps|packages)/[^/]+/(?:lib|bin)/.*\.dart$')
@@ -61,7 +62,8 @@ def _is_frb_generated(path: str) -> bool:
 
 
 def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
-    rust = any(path.endswith('.rs') or Path(path).name in RUST_MANIFESTS for path in paths)
+    rust = any(path.endswith('.rs') or Path(path).name in RUST_MANIFESTS or path in VAULT_NATIVE_INPUTS
+               for path in paths)
     existing_dart = [
         path for path in paths
         if path.endswith('.dart')
@@ -136,6 +138,7 @@ def build_plan(
     if flags['source'] or flags['rust'] or flags['dart']:
         steps.append(('structure-source', ['just', 'structure-source-check'], base_env))
     if flags['rust']:
+        steps.append(('cli-guard', [sys.executable, 'scripts/check/structure/cli_guard.py'], {}))
         steps.append(('rust-fmt', ['cargo', 'fmt', '--all', '--', '--check'], {}))
     existing_dart: list[str] = flags['existing_dart']  # type: ignore[assignment]
     if mode == 'commit' and existing_dart:
@@ -154,7 +157,6 @@ def build_plan(
         ))
     if flags['dart_guard']:
         steps.append(('dart-guard', [sys.executable, 'scripts/check/structure/dart_guard.py'], base_env))
-        steps.append(('cli-guard', [sys.executable, 'scripts/check/structure/cli_guard.py'], {}))
     if flags['shell']:
         steps.append(('shell-check', ['just', 'shell-check'], {}))
     if flags['docs']:

@@ -5,17 +5,18 @@ use std::pin::Pin;
 
 use ubaa_core::facade as domain;
 use ubaa_core::facade::{RoutedResult, UbaaClient};
+use ubaa_runtime::RecoveryTarget;
 
 use super::evaluation::map_evaluation;
 use super::mappers::{
     map_bykc_catalog, map_bykc_chosen_courses, map_bykc_course, map_bykc_course_page,
     map_bykc_full_detail, map_bykc_profile, map_bykc_statistics, map_cgyy_day_info,
     map_cgyy_lock_code, map_cgyy_order, map_cgyy_orders, map_cgyy_purpose_types, map_cgyy_sites,
-    map_classroom_query, map_exam_arrangement, map_grade_data, map_judge_detail, map_judge_details,
-    map_judge_summaries, map_libbook_area_detail, map_libbook_area_schedule, map_libbook_areas,
-    map_libbook_bookings, map_libbook_libraries, map_libbook_seats, map_signin_classes,
-    map_spoc_assignments, map_spoc_detail, map_terms, map_today_classes, map_weekly_schedule,
-    map_weeks, map_ygdk_overview, map_ygdk_records,
+    map_classroom_query, map_exam_arrangement, map_grade_data, map_hangzhou_orders,
+    map_judge_detail, map_judge_details, map_judge_summaries, map_libbook_area_detail,
+    map_libbook_area_schedule, map_libbook_areas, map_libbook_bookings, map_libbook_libraries,
+    map_libbook_seats, map_signin_classes, map_spoc_assignments, map_spoc_detail, map_terms,
+    map_today_classes, map_weekly_schedule, map_weeks, map_ygdk_overview, map_ygdk_records,
 };
 use super::{
     BridgeCallerPinnedCgyyOrder, BridgeCallerPinnedCgyyOrders, BridgeCallerPinnedEvaluation,
@@ -48,17 +49,24 @@ pub(super) fn map_signin_qr(value: domain::SigninQr) -> BridgeSigninQr {
 impl BridgeClient {
     pub(super) async fn execute_read<T, O, F>(
         &self,
+        target: Option<RecoveryTarget>,
         call: F,
         mapper: fn(T) -> O,
     ) -> Result<(O, BridgeRouteDecision), BridgeError>
     where
-        F: for<'a> FnOnce(
-            &'a UbaaClient,
-        ) -> Pin<Box<dyn Future<Output = RoutedResult<T>> + Send + 'a>>,
+        F: Clone
+            + Sync
+            + Send
+            + for<'a> FnOnce(
+                &'a UbaaClient,
+            )
+                -> Pin<Box<dyn Future<Output = RoutedResult<T>> + Send + 'a>>,
     {
         let client = self.current_client()?;
         catch_panic(async move {
-            let routed = call(&client).await.map_err(BridgeError::from_routed)?;
+            let routed = ubaa_runtime::read(&client, target, || call.clone()(&client))
+                .await
+                .map_err(BridgeError::from_routed)?;
             client.persist_business_session(routed.resolution.mode);
             Ok((mapper(routed.data), map_route(routed.resolution)))
         })
@@ -79,9 +87,12 @@ impl BridgeClient {
     {
         let client = self.current_client()?;
         catch_panic(async move {
+            let scope = client.shared_account_guard();
             let pinned = call(&client)
                 .await
                 .map_err(|error| BridgeError::from_core(error, None))?;
+            ubaa_runtime::check_delivery(scope.as_ref())
+                .map_err(|error| BridgeError::from_core(error, Some(pinned.pinned_route.into())))?;
             Ok((mapper(pinned.data), pinned.pinned_route.into()))
         })
         .await
@@ -90,6 +101,7 @@ impl BridgeClient {
     pub async fn exam_terms(&self) -> Result<BridgeRoutedTerms, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Exam),
                 |client| Box::pin(async move { client.exam_terms().await }),
                 map_terms,
             )
@@ -99,6 +111,7 @@ impl BridgeClient {
     pub async fn grades_overview(&self) -> Result<super::BridgeRoutedGradeOverview, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Grades),
                 |client| Box::pin(async move { client.grades_overview().await }),
                 super::graduate::map_overview,
             )
@@ -108,6 +121,7 @@ impl BridgeClient {
     pub async fn schedule_terms(&self) -> Result<BridgeRoutedTerms, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Schedule),
                 |client| Box::pin(async move { client.schedule_terms().await }),
                 map_terms,
             )
@@ -117,6 +131,7 @@ impl BridgeClient {
     pub async fn schedule_weeks(&self, term: String) -> Result<BridgeRoutedWeeks, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Schedule),
                 move |client| Box::pin(async move { client.schedule_weeks(&term).await }),
                 map_weeks,
             )
@@ -130,6 +145,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedWeeklySchedule, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Schedule),
                 move |client| Box::pin(async move { client.schedule_week(&term, week).await }),
                 map_weekly_schedule,
             )
@@ -139,6 +155,7 @@ impl BridgeClient {
     pub async fn schedule_today(&self) -> Result<BridgeRoutedTodayClasses, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Schedule),
                 |client| Box::pin(async move { client.schedule_today().await }),
                 map_today_classes,
             )
@@ -151,6 +168,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedExamArrangement, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Exam),
                 move |client| Box::pin(async move { client.exam_arrangement(&term).await }),
                 map_exam_arrangement,
             )
@@ -160,6 +178,7 @@ impl BridgeClient {
     pub async fn grades(&self, term: String) -> Result<BridgeRoutedGrades, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Grades),
                 move |client| Box::pin(async move { client.grades(&term).await }),
                 map_grade_data,
             )
@@ -173,6 +192,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedClassroomQuery, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Classroom),
                 move |client| Box::pin(async move { client.classroom_search(campus, &date).await }),
                 map_classroom_query,
             )
@@ -182,6 +202,7 @@ impl BridgeClient {
     pub async fn signin_today(&self) -> Result<BridgeRoutedSigninClasses, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Signin),
                 |client| Box::pin(async move { client.signin_today().await }),
                 map_signin_classes,
             )
@@ -195,6 +216,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedSigninQr, BridgeError> {
         let (data, route) = self
             .execute_read(
+                None,
                 move |client| {
                     Box::pin(async move { client.signin_qr(&course_id, offset_ms).await })
                 },
@@ -206,6 +228,7 @@ impl BridgeClient {
     pub async fn spoc_assignments(&self) -> Result<BridgeRoutedSpocAssignments, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Spoc),
                 |client| Box::pin(async move { client.spoc_assignments_diagnostics().await }),
                 |value| (map_spoc_assignments(value.result), value.complete),
             )
@@ -223,6 +246,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedSpocAssignmentDetail, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Spoc),
                 move |client| {
                     Box::pin(async move { client.spoc_assignment_observed(&assignment_id).await })
                 },
@@ -241,6 +265,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedJudgeSummaries, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Judge),
                 |client| Box::pin(async move { client.judge_assignments(include_expired).await }),
                 map_judge_summaries,
             )
@@ -259,6 +284,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedJudgeAssignmentDetail, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Judge),
                 move |client| {
                     Box::pin(
                         async move { client.judge_assignment(&course_id, &assignment_id).await },
@@ -282,6 +308,7 @@ impl BridgeClient {
             .collect::<Vec<_>>();
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Judge),
                 move |client| Box::pin(async move { client.judge_assignment_details(&keys).await }),
                 map_judge_details,
             )
@@ -291,6 +318,7 @@ impl BridgeClient {
     pub async fn bykc_profile(&self) -> Result<BridgeRoutedBykcProfile, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Bykc),
                 |client| Box::pin(async move { client.bykc_profile().await }),
                 map_bykc_profile,
             )
@@ -305,6 +333,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedBykcCourses, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Bykc),
                 |client| Box::pin(async move { client.bykc_courses(page, size, all).await }),
                 map_bykc_course_page,
             )
@@ -314,6 +343,7 @@ impl BridgeClient {
     pub async fn bykc_course_detail(&self, id: i64) -> Result<BridgeRoutedBykcCourse, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Bykc),
                 |client| Box::pin(async move { client.bykc_course_detail(id).await }),
                 map_bykc_course,
             )
@@ -323,6 +353,7 @@ impl BridgeClient {
     pub async fn bykc_chosen_courses(&self) -> Result<BridgeRoutedBykcChosenCourses, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Bykc),
                 |client| Box::pin(async move { client.bykc_chosen_courses().await }),
                 map_bykc_chosen_courses,
             )
@@ -337,6 +368,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedBykcCourseCatalog, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Bykc),
                 |client| Box::pin(async move { client.bykc_course_catalog(page, size, all).await }),
                 map_bykc_catalog,
             )
@@ -349,6 +381,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedBykcCourseFullDetail, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Bykc),
                 |client| Box::pin(async move { client.bykc_course_full_detail(id).await }),
                 map_bykc_full_detail,
             )
@@ -358,6 +391,7 @@ impl BridgeClient {
     pub async fn bykc_statistics(&self) -> Result<BridgeRoutedBykcStatistics, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Bykc),
                 |client| Box::pin(async move { client.bykc_statistics().await }),
                 map_bykc_statistics,
             )
@@ -370,6 +404,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedLibBookLibraries, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::LibBook),
                 move |client| Box::pin(async move { client.libbook_libraries(&day).await }),
                 map_libbook_libraries,
             )
@@ -384,6 +419,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedLibBookAreas, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::LibBook),
                 move |client| {
                     Box::pin(async move {
                         client
@@ -402,6 +438,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedLibBookAreaDetail, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::LibBook),
                 move |client| Box::pin(async move { client.libbook_area_detail(&area_id).await }),
                 map_libbook_area_detail,
             )
@@ -414,6 +451,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedLibBookAreaSchedule, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::LibBook),
                 move |client| Box::pin(async move { client.libbook_area_schedule(&area_id).await }),
                 map_libbook_area_schedule,
             )
@@ -429,6 +467,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedLibBookSeats, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::LibBook),
                 move |client| {
                     Box::pin(async move {
                         client
@@ -448,6 +487,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedLibBookBookings, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::LibBook),
                 |client| Box::pin(async move { client.libbook_bookings(page, limit).await }),
                 map_libbook_bookings,
             )
@@ -457,6 +497,7 @@ impl BridgeClient {
     pub async fn ygdk_overview(&self) -> Result<BridgeRoutedYgdkOverview, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Ygdk),
                 |client| Box::pin(async move { client.ygdk_overview().await }),
                 map_ygdk_overview,
             )
@@ -486,6 +527,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedYgdkRecords, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Ygdk),
                 |client| {
                     Box::pin(async move { client.ygdk_records(page, size, classify_id).await })
                 },
@@ -516,6 +558,7 @@ impl BridgeClient {
     pub async fn cgyy_sites(&self) -> Result<BridgeRoutedCgyySites, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Cgyy),
                 |client| Box::pin(async move { client.cgyy_sites_observed().await }),
                 |(data, complete)| (map_cgyy_sites(data), complete),
             )
@@ -529,6 +572,7 @@ impl BridgeClient {
     pub async fn cgyy_purpose_types(&self) -> Result<BridgeRoutedCgyyPurposeTypes, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Cgyy),
                 |client| Box::pin(async move { client.cgyy_purpose_types_diagnostics().await }),
                 map_cgyy_purpose_types,
             )
@@ -542,6 +586,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedCgyyDayInfo, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Cgyy),
                 move |client| Box::pin(async move { client.cgyy_day_info(site_id, &date).await }),
                 map_cgyy_day_info,
             )
@@ -555,6 +600,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedCgyyOrders, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Cgyy),
                 |client| Box::pin(async move { client.cgyy_orders(page, size).await }),
                 map_cgyy_orders,
             )
@@ -565,6 +611,7 @@ impl BridgeClient {
     pub async fn hangzhou_cgyy_sites(&self) -> Result<BridgeRoutedCgyySites, BridgeError> {
         let (data, route) = self
             .execute_read(
+                None,
                 |client| Box::pin(async move { client.hangzhou_cgyy_sites().await }),
                 map_cgyy_sites,
             )
@@ -583,6 +630,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedCgyyDayInfo, BridgeError> {
         let (data, route) = self
             .execute_read(
+                None,
                 move |client| {
                     Box::pin(async move { client.hangzhou_cgyy_day_info(site_id, &date).await })
                 },
@@ -598,6 +646,7 @@ impl BridgeClient {
         let revision = self.hangzhou_challenges.begin();
         let (challenge, route) = self
             .execute_read(
+                None,
                 |client| Box::pin(async move { client.hangzhou_cgyy_captcha().await }),
                 std::convert::identity,
             )
@@ -613,8 +662,9 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedCgyyOrders, BridgeError> {
         let (data, route) = self
             .execute_read(
+                None,
                 |client| Box::pin(async move { client.hangzhou_cgyy_orders(page, size).await }),
-                map_cgyy_orders,
+                map_hangzhou_orders,
             )
             .await?;
         Ok(BridgeRoutedCgyyOrders { data, route })
@@ -636,6 +686,7 @@ impl BridgeClient {
                 map_cgyy_orders,
             )
             .await?;
+        ensure_caller_pinned_route(route, pinned_route)?;
         Ok(BridgeCallerPinnedCgyyOrders { data, pinned_route })
     }
     /// 在调用方指定的已认证路线读取杭州校区空间预约我的预约，不执行 Auto 探测或回退。
@@ -654,14 +705,16 @@ impl BridgeClient {
                             .await
                     })
                 },
-                map_cgyy_orders,
+                map_hangzhou_orders,
             )
             .await?;
+        ensure_caller_pinned_route(route, pinned_route)?;
         Ok(BridgeCallerPinnedCgyyOrders { data, pinned_route })
     }
     pub async fn cgyy_order_detail(&self, id: i32) -> Result<BridgeRoutedCgyyOrder, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Cgyy),
                 |client| Box::pin(async move { client.cgyy_order_detail(id).await }),
                 map_cgyy_order,
             )
@@ -684,11 +737,13 @@ impl BridgeClient {
                 map_cgyy_order,
             )
             .await?;
+        ensure_caller_pinned_route(route, pinned_route)?;
         Ok(BridgeCallerPinnedCgyyOrder { data, pinned_route })
     }
     pub async fn cgyy_lock_code(&self) -> Result<BridgeRoutedCgyyLockCode, BridgeError> {
         let (data, route) = self
             .execute_read(
+                None,
                 |client| Box::pin(async move { client.cgyy_lock_code().await }),
                 map_cgyy_lock_code,
             )
@@ -698,6 +753,7 @@ impl BridgeClient {
     pub async fn evaluation_all(&self) -> Result<BridgeRoutedEvaluation, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Evaluation),
                 |client| Box::pin(async move { client.evaluation_all().await }),
                 map_evaluation,
             )

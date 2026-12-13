@@ -10,7 +10,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from environment import read_values
 from repo import ROOT
-from toolchain import bash_command, deveco_environment, load_environment
+from toolchain import bash_command, deveco_environment, load_environment, sdk_environment
 
 
 def run(command, cwd=ROOT, env=None):
@@ -37,7 +37,7 @@ def version_of(executable, pattern):
 def git_head(path):
     if not path or not Path(path).is_dir():
         return None
-    output = run(['git', '-C', path, 'rev-parse', 'HEAD'])
+    output = run(['git', '-C', path, 'rev-parse', 'HEAD'], env=sdk_environment(os.environ))
     return output.strip() if output else None
 
 

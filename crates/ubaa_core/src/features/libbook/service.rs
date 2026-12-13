@@ -238,6 +238,14 @@ pub(crate) async fn reserve(
         .headers
         .insert("Content-Type".into(), "application/json".into());
     apply_headers(runtime, &mut http_request, Some(&authorization))?;
+    #[cfg(feature = "ux-sim")]
+    let response = crate::ports::loopback_sim::with_envelope_body(
+        http_request,
+        super::crypto::reserve_plaintext(&request)?,
+        |wire| runtime.request_non_idempotent(wire),
+    )
+    .await?;
+    #[cfg(not(feature = "ux-sim"))]
     let response = runtime.request_non_idempotent(http_request).await?;
     if response.status != 200 || final_url_is_authentication(&response.final_url) {
         return Err(write_outcome_unknown().with_response(&response.body, Some(response.status)));

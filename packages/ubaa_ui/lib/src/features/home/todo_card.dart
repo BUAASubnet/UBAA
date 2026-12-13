@@ -24,6 +24,12 @@ String uiHomeFeatureLabel(
   (_, _) => feature.title,
 };
 
+/// 三天内截止与数据层标记的“临近”采用同一提示口径。
+bool uiHomeTodoUrgent(HomeTodo item, DateTime now) =>
+    item.soon ||
+    (item.deadline != null &&
+        item.deadline!.difference(now) < const Duration(days: 3));
+
 /// 首页待办卡片：来源标签与课程等补充信息同处一行，标题单独占行。
 class HomeTodoCard extends StatelessWidget {
   const HomeTodoCard({
@@ -44,7 +50,7 @@ class HomeTodoCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onTap;
   final VoidCallback? onOpenSigninQr, onRefreshSignin;
-  final Future<bool> Function(Future<bool> Function() confirmMismatch)?
+  final Future<ActionResult?> Function(Future<bool> Function() confirmMismatch)?
   onScanSignin;
   final bool refreshingSignin;
   @override
@@ -71,11 +77,7 @@ class HomeTodoCard extends StatelessWidget {
           };
     final subtitle = item.subtitle.trim();
     final remaining = uiHomeTodoRemaining(item, now);
-    // 三天内截止与数据层标记的“临近”同样用警示色。
-    final urgent =
-        item.soon ||
-        (item.deadline != null &&
-            item.deadline!.difference(now) < const Duration(days: 3));
+    final urgent = uiHomeTodoUrgent(item, now);
     final stretch = HomeTodoGridScope.stretchOf(context);
     return Card(
       clipBehavior: Clip.antiAlias,

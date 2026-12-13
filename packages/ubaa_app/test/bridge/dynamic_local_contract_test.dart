@@ -145,7 +145,10 @@ void main() {
       #readCgyyDetailCached,
       Future.value(
         const BridgeCachedCgyyDetailRecord(
-          data: BridgeCachedCgyyOrder(id: 9),
+          data: BridgeCachedCgyyOrder(
+            id: 9,
+            state: BridgeCgyyOrderState.unknown,
+          ),
           sourceRoute: _route,
           fetchedAt: _time,
           complete: true,

@@ -53,6 +53,15 @@ def bash_command(script, *arguments, environment):
     return [bash, path, *arguments]
 
 
+def sdk_environment(environment):
+    """只为外部 SDK 子进程解除 Git 钩子绑定的仓库，保留本仓命令的索引。"""
+    if not any(key.startswith('GIT_') for key in environment):
+        return environment
+    names = subprocess.check_output(['git', 'rev-parse', '--local-env-vars'], env=environment, text=True)
+    local = set(names.splitlines())
+    return {key: value for key, value in environment.items() if key not in local}
+
+
 def sdk_executable(root, tool):
     suffix = '.bat' if sys.platform == 'win32' else ''
     return Path(root) / 'bin' / (tool + suffix)
@@ -232,7 +241,7 @@ def main():
         raise ValueError(f'请在 .env 中设置 {variable} 为包含 bin/{tool} 的 SDK 绝对路径')
     if command == 'flutter-ohos':
         environment = deveco_environment(environment)
-    hand_off([str(executable), *arguments], environment)
+    hand_off([str(executable), *arguments], sdk_environment(environment))
 
 
 if __name__ == '__main__':

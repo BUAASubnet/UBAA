@@ -1,13 +1,5 @@
 #[async_trait]
 impl RoutedCliBackend for FakeRoutedBackend {
-    async fn bhpan_execute(
-        &mut self,
-        args: &ubaa_command::BhpanArgs,
-        input: &ubaa_command::bhpan::BhpanPreparedInput,
-    ) -> RoutedResult<ubaa_command::bhpan::BhpanOutput> {
-        let client = self.bhpan_client.as_mut().expect("云盘契约需要合成客户端");
-        ubaa_command::bhpan::execute_bhpan(client, args, input).await
-    }
     async fn portal_profile(&mut self) -> RoutedResult<PortalProfile> { Ok(Routed { data: campus_profile(), resolution: direct_resolution() }) }
     async fn campus_metrics(&mut self) -> RoutedResult<CampusMetrics> { Ok(Routed { data: campus_metrics(), resolution: direct_resolution() }) }
     async fn finance_incomes(&mut self) -> RoutedResult<FinanceIncomes> { Ok(Routed { data: finance_incomes(), resolution: direct_resolution() }) }
@@ -273,6 +265,10 @@ impl RoutedCliBackend for FakeRoutedBackend {
     async fn exam_terms(&mut self) -> RoutedResult<Vec<Term>> { self.schedule_terms().await }
     async fn grades_overview(&mut self) -> RoutedResult<ubaa_core::facade::GradeOverview> { Ok(Routed {data:grade_overview(),resolution:direct_resolution()}) }
     async fn schedule_terms(&mut self) -> RoutedResult<Vec<Term>> {
+        self.schedule_calls += 1;
+        if let Some(error) = self.schedule_errors.pop_front() {
+            return Err(error);
+        }
         let resolution = route_resolution(
             RoutePolicy::Direct,
             NetworkState::Unknown,

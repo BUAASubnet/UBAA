@@ -2,8 +2,16 @@ import 'package:meta/meta.dart';
 
 import '../bhpan/models.dart';
 import '../common/cache_management.dart';
+import '../common/error.dart';
 import '../common/route.dart';
 import '../feature/catalog.dart';
+
+/// 业务页和助手在用户提交前展示的操作后果。
+abstract final class WriteConsequences {
+  static const loanRenew = '续借会更新应还日期，并消耗一次续借机会。';
+  static const seatCancel = '取消后座位可能被他人预约，无法恢复。';
+  static const venueCancel = '取消后时段可能被他人预约，无法恢复。';
+}
 
 /// 应用直接写操作类型。
 enum WriteOperation {
@@ -260,6 +268,7 @@ final class ActionResult {
     this.spocReceipt,
     this.bhpanReceipt,
     this.cacheFailure,
+    this.issue,
   });
 
   final WriteOperation operation;
@@ -273,4 +282,20 @@ final class ActionResult {
   final SpocSubmitReceipt? spocReceipt;
   final BhpanReceipt? bhpanReceipt;
   final CacheMaintenanceFailure? cacheFailure;
+  final UiError? issue;
+
+  ActionResult withIssue(UiError issue) => ActionResult(
+    operation: operation,
+    success: success,
+    message: message,
+    resolvedRoute: resolvedRoute,
+    cgyyReceipt: cgyyReceipt,
+    hangzhouReceipt: hangzhouReceipt,
+    ygdkReceipt: ygdkReceipt,
+    evaluationResult: evaluationResult,
+    spocReceipt: spocReceipt,
+    bhpanReceipt: bhpanReceipt,
+    cacheFailure: cacheFailure,
+    issue: issue,
+  );
 }

@@ -119,6 +119,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await pause.reached;
     for (final state in <AppLifecycleState>[
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
       AppLifecycleState.paused,
       AppLifecycleState.hidden,
       AppLifecycleState.inactive,

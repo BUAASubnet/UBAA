@@ -3,10 +3,12 @@ import 'dart:typed_data';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../controller/error_mapper.dart';
 import 'bhpan/projection.dart';
 import 'bridge_adapter.dart';
 import 'bridge_exceptions.dart';
 import 'features/bhpan_cloud_print.dart';
+import 'features/campus_ihome_finance.dart' show bridgeSetIhomeReaction;
 import 'live_bridge_mappers.dart';
 import 'support/mapping.dart';
 
@@ -108,18 +110,26 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
       );
 
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      executeLiveWrite(
-        WriteOperation.libraryLoanRenew,
-        () => _writeClient.libraryLoanRenew(
-          request: BridgeLibraryLoanRenewRequest(
-            loanId: request.loanId,
-            dueDate: request.dueDate,
-            renewTimes: request.renewTimes,
-            canRenewTimes: request.canRenewTimes,
-          ),
-        ),
-      );
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) {
+    final dto = BridgeLibraryLoanRenewRequest(
+      loanId: request.loanId,
+      dueDate: request.dueDate,
+      renewTimes: request.renewTimes,
+      canRenewTimes: request.canRenewTimes,
+    );
+    return executeLiveWrite(
+      WriteOperation.libraryLoanRenew,
+      () => expectedRoute == null
+          ? _writeClient.libraryLoanRenew(request: dto)
+          : _writeClient.libraryLoanRenewIfRouteMatches(
+              request: dto,
+              expectedRoute: bridgeToBridgeConnectionMode(expectedRoute),
+            ),
+    );
+  }
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) => executeLiveWrite(
@@ -128,13 +138,21 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
   );
 
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      executeLiveWrite(
-        WriteOperation.cgyySubmitReservation,
-        () => _writeClient.cgyySubmitReservation(
-          request: mapCgyySubmitRequest(input),
-        ),
-      );
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) {
+    final request = mapCgyySubmitRequest(input);
+    return executeLiveWrite(
+      WriteOperation.cgyySubmitReservation,
+      () => expectedRoute == null
+          ? _writeClient.cgyySubmitReservation(request: request)
+          : _writeClient.cgyySubmitReservationIfRouteMatches(
+              request: request,
+              expectedRoute: bridgeToBridgeConnectionMode(expectedRoute),
+            ),
+    );
+  }
 
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) => executeLiveWrite(
@@ -245,12 +263,15 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
+    required ConnectionMode expectedRoute,
   }) async {
     try {
-      await _writeClient.ihomeSetReaction(
-        id: id,
-        reaction: BridgeIhomeReaction.values[reaction.index],
-        enabled: enabled,
+      await bridgeSetIhomeReaction(
+        _writeClient,
+        id,
+        reaction,
+        enabled,
+        expectedRoute,
       );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -383,11 +404,7 @@ final class LiveSigninScanHandle implements SigninScanHandle {
         preparation: _prep,
         qrContent: qrContent,
       );
-      return ActionResult(
-        operation: WriteOperation.signinCommitScan,
-        success: res.success,
-        message: res.message,
-      );
+      return mapSigninScanResult(res);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -396,6 +413,14 @@ final class LiveSigninScanHandle implements SigninScanHandle {
   @override
   void cancel() => _prep.cancel();
 }
+
+ActionResult mapSigninScanResult(BridgeSigninActionResult result) =>
+    ActionResult(
+      operation: WriteOperation.signinCommitScan,
+      success: result.success,
+      message: result.message,
+      resolvedRoute: bridgeToConnectionMode(result.resolvedRoute),
+    );
 
 Future<ActionResult> executeLiveWrite(
   WriteOperation op,
@@ -483,11 +508,5 @@ ActionResult mapBhpanReceiptResult(BridgeBhpanReceipt receipt) => ActionResult(
 
 List<UiError?> mapCloudPrintErrors(List<BridgeError?> raw) => [
   for (final err in raw)
-    err == null
-        ? null
-        : UiError(
-            code: bridgeTypedErrorCode(err.code),
-            title: '云打印操作失败',
-            message: err.message,
-          ),
+    err == null ? null : UbaaErrorMapper.fromException(bridgeMapError(err)),
 ];

@@ -103,7 +103,9 @@ void main() {
     });
   }
   for (final unknown in [false, true]) {
-    testWidgets('列表选课${unknown ? '结果未知' : '失败'}保留页面且不自动重试', (tester) async {
+    testWidgets('列表选课${unknown ? '结果未知只核对一次' : '明确失败不刷新'}且不重复提交', (
+      tester,
+    ) async {
       final state = await mount(
         tester,
         commit: () async => unknown
@@ -118,7 +120,7 @@ void main() {
       await tester.tap(actionButton('选课'));
       await tester.pumpAndSettle();
       expect(state.commits, 1);
-      expect(state.queries.length, before);
+      expect(state.queries.length, before + (unknown ? 1 : 0));
       expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       expect(state.commits, 1);

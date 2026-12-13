@@ -21,7 +21,7 @@ const _settings = YgdkReminderSettings(
 );
 
 void main() {
-  late FakeBridgeSessionClient client;
+  late _LogoutClient client;
   late FakeBridgeAdapter backend;
   late _Materials materials;
   late _Grades grades;
@@ -60,7 +60,7 @@ void main() {
     accounts = SecureLocalAccountStore(secure);
     await accounts.retain('fixture-user', retainSession: true);
     preferences = acceptedPrivacyPreferences();
-    client = FakeBridgeSessionClient(accountId: 'fixture-user')
+    client = _LogoutClient(accountId: 'fixture-user')
       ..savedSession = true
       ..activateSnapshot = fixtureBootstrap();
     backend = FakeBridgeAdapter(
@@ -108,6 +108,118 @@ void main() {
     );
     return tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
   }
+
+  for (final stage in ['撤销前切号', '撤销后同号重登', '客户端释放时同号重登', '退出失败后同号重登']) {
+    testWidgets('$stage：旧界面清除必须提示重新核实，不清理新登录偏好', (tester) async {
+      await tester.runAsync(() async {
+        final shell = await mount(tester);
+        final cli = SecureLocalAccountStore(accounts.materials);
+        late LocalAccountState newer;
+        Future<void> login() async {
+          newer = await cli.retain(
+            stage == '撤销前切号' ? 'other' : 'fixture-user',
+            retainSession: true,
+          );
+          await reminders.write('fixture-school', _settings);
+          await recents.write('fixture-user', [FeatureId.exam]);
+        }
+
+        if (stage == '撤销前切号') {
+          await login();
+        } else if (stage == '撤销后同号重登') {
+          client.duringLogout = login;
+        } else {
+          if (stage == '退出失败后同号重登') {
+            client.duringLogout = () async => throw StateError('合成核心退出失败');
+          }
+          client.duringDispose = login;
+        }
+        await expectLater(
+          shell.session.onLogoutAndClearAccount(),
+          throwsA(
+            isA<UiError>()
+                .having((e) => e.code, '错误码', UbaaErrorCode.operationConflict)
+                .having((e) => e.message, '提示', contains('清除未完成'))
+                .having((e) => e.message, '操作', contains('重新核实')),
+          ),
+        );
+        expect(grades.cleared, isEmpty);
+        expect(
+          (await reminders.read('fixture-school')).weekDoneKey,
+          'synthetic-week',
+        );
+        expect(await recents.read('fixture-user'), [FeatureId.exam]);
+        expect((await defaults.read('fixture-user'))?.theme, '合成主题');
+        expect((await accounts.read())?.generation, newer.generation);
+        expect((await accounts.read())?.canRestore, isTrue);
+        expect(client.logoutCalls, stage == '撤销前切号' ? 0 : 1);
+        expect(vault.clears, client.duringDispose == null ? 0 : 1);
+        await tester.pumpAndSettle();
+        expect(find.byType(UbaaLoginView), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      });
+    });
+  }
+
+  testWidgets('退出清除确认框打开后同号重登，登录页仍显示核实提示', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(599, 1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.runAsync(() async {
+      await mount(tester);
+      await tester.tap(find.byKey(const ValueKey('tab-我的')));
+      await tester.pumpAndSettle();
+      for (final target in [
+        find.byKey(const ValueKey('me-settings')),
+        find.text('退出并清除本机数据'),
+      ]) {
+        await tester.scrollUntilVisible(
+          target,
+          250,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+      await SecureLocalAccountStore(
+        accounts.materials,
+      ).retain('fixture-user', retainSession: true);
+      await tester.tap(find.text('退出并清除'));
+      await support.pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+      );
+      expect(find.textContaining('重新核实'), findsOneWidget);
+      expect(grades.cleared, isEmpty);
+      expect(client.logoutCalls, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  testWidgets('账号索引无法核实，旧界面不按别名清理本机偏好', (tester) async {
+    await tester.runAsync(() async {
+      final shell = await mount(tester);
+      await SecureLocalAccountStore(
+        accounts.materials,
+      ).retain('fixture-user', retainSession: true);
+      materials.failRead = true;
+      await expectLater(
+        shell.session.onLogoutAndClearAccount(),
+        throwsA(isA<UiError>()),
+      );
+      materials.failRead = false;
+      expect(grades.cleared, isEmpty);
+      expect(
+        (await reminders.read('fixture-school')).weekDoneKey,
+        'synthetic-week',
+      );
+      expect(vault.clears, 0);
+      expect(client.logoutCalls, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
 
   testWidgets('清除当前已核实账号各别名的提醒和基线，保留其他账号', (tester) async {
     await tester.runAsync(() async {
@@ -330,7 +442,13 @@ void main() {
 }
 
 class _Materials extends support.MemoryMaterials {
-  bool failWrite = false, failDelete = false;
+  bool failWrite = false, failDelete = false, failRead = false;
+  @override
+  Future<String?> read(String key) async {
+    if (failRead) throw const SecureMaterialException();
+    return super.read(key);
+  }
+
   @override
   Future<void> write(String key, String value) async {
     if (failWrite) throw const SecureMaterialException();
@@ -398,5 +516,21 @@ class _FailingLogoutClient extends FakeBridgeSessionClient {
   @override
   Future<void> logout({BridgeSharedAccount? sharedScope}) async {
     throw StateError('合成核心清理错误');
+  }
+}
+
+class _LogoutClient extends FakeBridgeSessionClient {
+  _LogoutClient({required super.accountId});
+  Future<void> Function()? duringLogout, duringDispose;
+  @override
+  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+    await super.logout(sharedScope: sharedScope);
+    await duringLogout?.call();
+  }
+
+  @override
+  Future<void> dispose() async {
+    await super.dispose();
+    await duringDispose?.call();
   }
 }

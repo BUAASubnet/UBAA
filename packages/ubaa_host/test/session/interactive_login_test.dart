@@ -148,6 +148,59 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('任务登录未打开、放弃或原交接已失效时释放等待，不转成普通登录', (tester) async {
+    final client = _CaptchaClient();
+    final session = AppSession(
+      configDir: '/fixture',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final nav = GlobalKey<NavigatorState>();
+    final presenter = HostLoginPresenter(
+      session: session,
+      navigatorKey: nav,
+      credentialPersistenceAvailable: false,
+      isDisposed: () => false,
+      privacyAccepted: () => true,
+      acceptPrivacy: () async {},
+      openAppLink: (_) async => false,
+      appServiceAvailable: () => false,
+      readDiagnostics: () => '',
+    );
+    addTearDown(presenter.dispose);
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: nav, home: const Scaffold()),
+    );
+    final cancelled = <int>[];
+    AiTaskAuthentication request(int index) => AiTaskAuthentication(
+      cancel: () => cancelled.add(index),
+      continuesWith: (_) => false,
+    );
+    final first = request(1);
+    presenter.showInPlaceLogin(nav.currentContext!, task: first);
+    presenter.showInPlaceLogin(nav.currentContext!, task: first);
+    presenter.showInPlaceLogin(nav.currentContext!, task: request(2));
+    await tester.pumpAndSettle();
+    expect(cancelled, [2]);
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(cancelled, [2, 1]);
+    presenter.showInPlaceLogin(nav.currentContext!, task: request(3));
+    await tester.pumpAndSettle();
+    final form = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
+    form.onPasswordChanged('合成密码');
+    form.onSubmit();
+    await tester.pumpAndSettle();
+    expect(cancelled, [2, 1, 3]);
+    expect(session.loginVerification.value, isNull);
+    expect(find.byType(UbaaCaptchaDialog), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('验证码完成阶段抛错后立即清除尝试与验证码', () async {
     final client = _CaptchaClient()
       ..completionError = const BackendException(UbaaErrorCode.networkError);

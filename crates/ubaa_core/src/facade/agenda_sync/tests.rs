@@ -513,3 +513,33 @@ async fn reset_network_routing_preserves_account_name_on_authenticated_route() {
     drop((child, store, client));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn 助手快照拒绝跨账号守卫且不发起云盘请求() {
+    let (root, _store, client) = fixture();
+    let guard = SharedAccountGuard::new(&root, 2).unwrap();
+    assert!(
+        AiSnapshotRemote::connect(&client, &guard, "sample", &root)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn 助手快照绑定已核实直连账号且拒绝换号后的作业() {
+    let (root, _store, client) = fixture();
+    let guard = client.shared_account_guard().unwrap();
+    client
+        .runtime_for(ConnectionMode::Direct)
+        .remember_account_name(Some("sample"));
+    let mut remote = AiSnapshotRemote::connect(&client, &guard, "sample", &root)
+        .await
+        .unwrap();
+    client
+        .runtime_for(ConnectionMode::Direct)
+        .remember_account_name(Some("other"));
+    assert!(matches!(
+        remote.list().await,
+        Err(AiRemoteError::Superseded)
+    ));
+}

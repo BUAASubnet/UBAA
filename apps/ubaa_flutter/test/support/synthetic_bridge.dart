@@ -239,12 +239,6 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _delegate.declineL0bCredential(requestId);
 
   @override
-  Future<bool> hasSavedSession() async => _backend.signedIn;
-
-  @override
-  Future<BridgeLoginPreparation> prepareLogin() => _delegate.prepareLogin();
-
-  @override
   Future<BridgeLoginOutcome> login(String username, String password) async {
     await _backend.login(LoginInput(username: username, password: password));
     return _delegate.login(username, password);
@@ -293,28 +287,11 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _delegate.bindIbuaaTicketKey(accountId: accountId, key: key);
 
   @override
-  Future<void> releaseSharedAccountForLogin() =>
-      _delegate.releaseSharedAccountForLogin();
-
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope) =>
-      _delegate.releaseRevokedSharedAccountForLogin(scope);
-
-  @override
-  Future<void> clearIbuaaTicket() => _delegate.clearIbuaaTicket();
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) =>
       _delegate.reauthenticateIbuaa(username, password);
 
   @override
   Future<String> exportRawDiagnostics() => _delegate.exportRawDiagnostics();
-
-  @override
-  void endLocalSession() => _delegate.endLocalSession();
-
-  @override
-  void clearBusinessSessionCache() => _delegate.clearBusinessSessionCache();
 
   @override
   Future<AccountScope> accountScope() => _delegate.accountScope();
@@ -325,7 +302,11 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
 
   @override
   Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) =>
-      fetchCoreSlot(id);
+      switch (id) {
+        CoreSlotId.portalIdentity || CoreSlotId.networkUsage =>
+          _delegate.readLocalCoreSlot(id, scopeKey: scopeKey),
+        _ => fetchCoreSlot(id),
+      };
 
   @override
   Future<Object?> fetchCoreSlot(
@@ -333,9 +314,7 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
     String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
-  }) => _fetchCore(id);
-
-  Future<Object?> _fetchCore(CoreSlotId id) async {
+  }) async {
     if (!_homeTodosBootstrapped && id == CoreSlotId.spocAssignments) {
       _homeTodosBootstrapped = true;
       scheduleMicrotask(() {
@@ -420,8 +399,13 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
         FeatureId.exam,
         const FeatureQuery(view: FeatureQueryView.examTerms),
       ),
-      CoreSlotId.portalIdentity => _delegate.fetchPortalIdentity(),
-      CoreSlotId.networkUsage => _delegate.fetchNetworkUsage(),
+      CoreSlotId.portalIdentity ||
+      CoreSlotId.networkUsage => _delegate.fetchCoreSlot(
+        id,
+        scopeKey: scopeKey,
+        forceRefresh: forceRefresh,
+        cancellation: cancellation,
+      ),
     };
   }
 
@@ -702,16 +686,20 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _backend.handleLibbookCancelBooking(action);
 
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      _backend.handleLibraryLoanRenew(request.loanId);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) => _backend.handleLibraryLoanRenew(request.loanId);
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
       _backend.handleYgdkSubmit(input);
 
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      _backend.handleCgyySubmitReservation(input);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) => _backend.handleCgyySubmitReservation(input);
 
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) =>
@@ -754,8 +742,13 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
-  }) =>
-      _delegate.ihomeSetReaction(id: id, reaction: reaction, enabled: enabled);
+    required ConnectionMode expectedRoute,
+  }) => _delegate.ihomeSetReaction(
+    id: id,
+    reaction: reaction,
+    enabled: enabled,
+    expectedRoute: expectedRoute,
+  );
 
   @override
   Future<List<UiError?>> cloudPrintUpload({
@@ -822,13 +815,6 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
       _delegate.readCachedCampusAccount();
-
-  @override
-  Future<PortalIdentity> fetchPortalIdentity() =>
-      _delegate.fetchPortalIdentity();
-
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() => _delegate.fetchNetworkUsage();
 
   @override
   Future<FinanceSnapshot?> readCachedFinance() => _delegate.readCachedFinance();

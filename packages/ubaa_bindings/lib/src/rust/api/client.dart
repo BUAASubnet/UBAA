@@ -13,7 +13,6 @@ import 'bhpan/models.dart';
 import 'cache.dart';
 import 'campus.dart';
 import 'cloud_print.dart';
-import 'command.dart';
 import 'finance.dart';
 import 'health_cloud.dart';
 import 'ihome.dart';
@@ -26,6 +25,7 @@ import 'read/cached_services.dart';
 import 'read/graduate.dart';
 import 'read/spoc_classroom.dart';
 import 'read/spoc_files.dart';
+import 'read/verification.dart';
 import 'sensitive.dart';
 import 'shared_account.dart';
 import 'write.dart';
@@ -233,6 +233,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeCgyySubmitReservationRequest request,
   });
 
+  Future<BridgeActionResult> cgyySubmitReservationIfRouteMatches({
+    required BridgeCgyySubmitReservationRequest request,
+    required BridgeConnectionMode expectedRoute,
+  });
+
   /// 读取当前账号业务缓存与日程双水位，供前台切回时同步跨进程 CLI 写入。
   ///
   /// # Errors
@@ -296,12 +301,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgePrintOptions options,
   });
 
-  /// # Errors
-  /// 身份凭证已消费或不属于当前认证代次时返回错误。
-  Future<String> commandLoginUsername({
-    required BridgeCommandLoginIdentity identity,
-  });
-
   /// 提交宿主已确认的签到二维码，消费准备时固定账号与路线的材料。
   ///
   /// # Errors
@@ -309,12 +308,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeSigninActionResult> commitSigninScan({
     required BridgeSigninScanPreparation preparation,
     required String qrContent,
-  });
-
-  /// # Errors
-  /// 身份凭证已消费或认证代次已变化时返回错误。
-  Future<void> consumeCommandLoginIdentity({
-    required BridgeCommandLoginIdentity identity,
   });
 
   /// 明确进入已就绪路线；Core 原子保存所需策略，保留真实认证槽位。
@@ -382,22 +375,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeRoutedExamArrangement> examArrangement({required String term});
 
   Future<BridgeRoutedTerms> examTerms();
-
-  /// 每次读取与写入直接借用当前 Core（内置 L0a/L0b/L1 自动认证）。
-  /// # Errors
-  /// 客户端已关闭、次数已用尽或命令已停止时返回错误。
-  Future<BridgeCommandAttempt> executeCommand({
-    required BridgeCommand command,
-    String? expectedIdentity,
-  });
-
-  /// 条件撤销票据只供本次显式退出，结束后恢复原固定归属。
-  /// # Errors
-  /// 计划不是退出、撤销票据不可用或客户端已关闭时返回错误。
-  Future<BridgeCommandAttempt> executeCommandLogout({
-    required BridgeCommand command,
-    required BridgeSharedAccount scope,
-  });
 
   static Future<BridgeClassroomSlidePdfReceipt> exportClassroomSlidesPdf({
     required List<String> imagePaths,
@@ -497,6 +474,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required PlatformInt64 id,
     required BridgeIhomeReaction reaction,
     required bool enabled,
+    required BridgeConnectionMode expectedRoute,
   });
 
   Future<BridgeRoutedJudgeAssignmentDetail> judgeAssignment({
@@ -550,6 +528,17 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<BridgeActionResult> libraryLoanRenew({
     required BridgeLibraryLoanRenewRequest request,
+  });
+
+  Future<BridgeActionResult> libraryLoanRenewIfRouteMatches({
+    required BridgeLibraryLoanRenewRequest request,
+    required BridgeConnectionMode expectedRoute,
+  });
+
+  /// # Errors
+  /// 非直连、原会话已撤销、响应无效或返回路线不符。
+  Future<BridgeCallerPinnedLibraryLoans> libraryLoansOnRoute({
+    required BridgeConnectionMode route,
   });
 
   /// 提交双路线账号密码。
@@ -664,6 +653,18 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   /// 在线读取门户身份与学院，不写业务缓存。
   Future<BridgePortalProfileResult> portalProfile();
+
+  /// # Errors
+  /// 表单不完整、时段或资格已变化，或当前路线不可用。
+  Future<BridgeCgyyReservationPreflight> preflightCgyyReservation({
+    required BridgeCgyySubmitReservationRequest request,
+  });
+
+  /// # Errors
+  /// 借阅身份、资格或当前路线无效。
+  Future<BridgeLibraryLoanPreflight> preflightLibraryLoanRenew({
+    required String loanId,
+  });
 
   static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExport({
     required List<String> urls,
@@ -998,10 +999,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeAgendaTime now,
   });
 
-  /// # Errors
-  /// 本次认证没有可交付的身份凭证时返回错误。
-  Future<BridgeCommandLoginIdentity> takeCommandLoginIdentity();
-
   /// 更新当前账号指定学期的成绩变化基线（持久保存在 `user_state`）。
   ///
   /// # Errors
@@ -1259,6 +1256,7 @@ enum BridgeErrorCode {
   operationConflict,
   unsupported,
   updateRequired,
+  outcomeUnknown,
 }
 
 /// bridge 对外的安全错误类别。

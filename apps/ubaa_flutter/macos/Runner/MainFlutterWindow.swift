@@ -1,3 +1,4 @@
+import Vision
 import Cocoa
 import FlutterMacOS
 
@@ -16,6 +17,8 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    StudyNotifications.shared.register(flutterViewController.engine.binaryMessenger)
+    registerClassroomOcr(flutterViewController.engine.binaryMessenger)
     reportChannel = FlutterMethodChannel(name: "cn.edu.buaa.ubaa/agenda-file", binaryMessenger: flutterViewController.engine.binaryMessenger)
     reportChannel?.setMethodCallHandler { [weak self] call, result in
       guard call.method == "shareReport" else { result(FlutterMethodNotImplemented); return }
@@ -56,5 +59,33 @@ class MainFlutterWindow: NSWindow {
     return dark
       ? NSColor(srgbRed: 0x11 / 255.0, green: 0x1C / 255.0, blue: 0x29 / 255.0, alpha: 1)
       : NSColor(srgbRed: 0xFC / 255.0, green: 0xFD / 255.0, blue: 0xFF / 255.0, alpha: 1)
+  }
+}
+
+// Vision 在设备上处理单页像素。图像、文字和识别错误都不写入日志。
+func recognizeClassroomSlide(_ data: Data) throws -> String {
+  let request = VNRecognizeTextRequest()
+  request.recognitionLevel = .accurate
+  request.recognitionLanguages = ["zh-Hans", "en-US"]
+  try VNImageRequestHandler(data: data).perform([request])
+  return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    .joined(separator: "\n")
+}
+
+private func registerClassroomOcr(_ messenger: FlutterBinaryMessenger) {
+  let channel = FlutterMethodChannel(name: "cn.edu.buaa.ubaa/classroom-ocr", binaryMessenger: messenger)
+  channel.setMethodCallHandler { call, result in
+    guard call.method == "recognize", let input = call.arguments as? FlutterStandardTypedData else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    let bytes = input.data
+    DispatchQueue.global(qos: .userInitiated).async {
+      let text = try? recognizeClassroomSlide(bytes)
+      DispatchQueue.main.async {
+        if let text { result(text) }
+        else { result(FlutterError(code: "ocr_failed", message: "系统未能识别本页", details: nil)) }
+      }
+    }
   }
 }

@@ -148,15 +148,14 @@ logout、`authStatus`、策略保存后重开 client 和 dispose 都会使旧 in
 
 #### 写入能力
 
-以下十项用户可见写入已经按 Phase 11A–J 落实来源对照、typed 资格、最终权威重读、未知结果保护和
-确定性读取核对。共享应用层统一拥有 prepare→确认→单次 commit 流程，UI 只消费 typed action 与状态。
+以下十项用户可见写入已按 Phase 11A–J 记录协议来源。下表列出各领域的资格查询、确认、单次提交和结果核对规则。
 阶段提交和最终候选验证分别见[当前迁移状态](../../project/status.md)；本表不把阶段实现等同于当前真实写入成功。
 CLI 默认拒绝并要求 `--confirm-write`；Flutter 必须由用户主动进入确认流程。
 
 | 领域 | 用户操作 | 确定性实现 | 真实边界 |
 |---|---|---|---|
 | 博雅 | 选课、退选、签到/签退 | Core typed eligibility/action、fresh authority、冻结加密/请求向量、一次性确认与读取刷新；未知资格默认拒绝 | 当前周期未真实执行；中文展示字段不再决定写资格 |
-| 研讨室 | 预约、取消 | typed 时段/取消目标、fresh authority、单次最终发送、安全收据及原路线取消证明；验证码重试只在最终写入前 | 2026-08-29 有一次独立授权的历史 Direct 预约/取消证据；不自动证明当前提交或后续授权 |
+| 研讨室 | 预约、取消 | 预约在提交前重新核对时段及验证码。取消使用已确认的订单 ID 直接发送一次。提交后沿用各自的只读核对流程 | 2026-08-29 有一次独立授权的历史 Direct 预约/取消证据 |
 | 教学评教 | 提交待评课程 | typed targets、Core 内部 fresh 问卷链、批量四态结果、unknown 后停止与 caller-pinned 回读 | 当前周期仅 Fixture/Mock/宿主 fake |
 | 图书馆 | 预约、取消 | typed 座位/时段/取消目标、fresh authority、单次发送、取消同页记录刷新 | 当前周期仅 Fixture/Mock/宿主 fake |
 | 课堂签到 | 执行签到 | 可空状态、typed 安排目标、当天唯一 authority、冻结表单、严格结果与状态刷新 | 当前周期仅 Fixture/Mock/宿主 fake |

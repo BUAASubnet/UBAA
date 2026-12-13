@@ -5,7 +5,9 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'detail.dart' show uiShowScheduleDetails, uiShowScheduleGroup;
 import 'flow.dart' show ScheduleWeekScope;
 import 'colors.dart' show ScheduleCourseColors;
-import '../../shared/schedule_values.dart' show uiScheduled;
+import '../assistant/suggestions.dart';
+import '../../shared/when.dart' show uiClock, uiParseCampusTime;
+import '../../shared/schedule_values.dart' show uiScheduled, uiWeekdays;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../theme.dart' show UbaaTheme;
 import '../../shared/layout/seven_day_grid.dart';
@@ -50,6 +52,7 @@ class _ScheduleContentState extends State<ScheduleContent> {
       // 给五字符时间留足宽度，避免两行时间再次自动折行。
       final axisWidth = 52 * scale;
       final groups = <_ScheduleBlock>[];
+      (int, int)? overlap;
       final unknown = <FeatureDetail>[];
       var periods = math.max(14, times.length);
       for (final detail in widget.details) {
@@ -79,6 +82,7 @@ class _ScheduleContentState extends State<ScheduleContent> {
           if (groups.isNotEmpty &&
               groups.last.day == day &&
               p.beginSection! <= groups.last.end) {
+            overlap ??= (day, p.beginSection!);
             groups.last.end = math.max(groups.last.end, p.endSection!);
             groups.last.details.add(detail);
           } else {
@@ -107,6 +111,8 @@ class _ScheduleContentState extends State<ScheduleContent> {
           height: constraints.maxHeight,
           child: Column(
             children: [
+              if (groups.isNotEmpty)
+                ?_scheduleSuggestion(context, overlap, groups.first, times),
               SizedBox(
                 height: 56 * scale,
                 child: Row(
@@ -127,15 +133,7 @@ class _ScheduleContentState extends State<ScheduleContent> {
                         ),
                       ),
                     ),
-                    for (final (index, label) in const [
-                      '周一',
-                      '周二',
-                      '周三',
-                      '周四',
-                      '周五',
-                      '周六',
-                      '周日',
-                    ].take(dayCount).indexed)
+                    for (var index = 0; index < dayCount; index++)
                       Expanded(
                         child: Center(
                           child: Container(
@@ -153,7 +151,7 @@ class _ScheduleContentState extends State<ScheduleContent> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  label,
+                                  _weekday(index + 1),
                                   maxLines: 1,
                                   softWrap: false,
                                   style: TextStyle(
@@ -355,6 +353,35 @@ class _ScheduleAxis extends StatelessWidget {
         ],
       ),
     ),
+  );
+}
+
+String _weekday(int day) => uiWeekdays[day - 1].replaceFirst('星期', '周');
+
+Widget? _scheduleSuggestion(
+  BuildContext context,
+  (int, int)? overlap,
+  _ScheduleBlock first,
+  List<ScheduleSectionTime> times,
+) {
+  if (AssistantSuggestions.of(context) == null) return null;
+  final (day, section) = overlap ?? (first.day, first.begin);
+  final weekday = _weekday(day);
+  if (overlap != null) {
+    return assistantSuggestion(
+      context,
+      '$weekday第 $section 节有重叠 · 怎么核对？',
+      '课表中$weekday第 $section 节有课程重叠。请列出要核对的事项，再帮我拟一段询问老师的简短消息。',
+    );
+  }
+  if (section > times.length) return null;
+  final start = uiParseCampusTime(times[section - 1].start);
+  if (start == null) return null;
+  final arrival = start.subtract(const Duration(minutes: 10));
+  return assistantSuggestion(
+    context,
+    '$weekday ${uiClock(start)} 上课 · 建议 ${uiClock(arrival)} 到教室',
+    '我$weekday ${uiClock(start)} 上课，想提前 10 分钟到。请分别按路程 10、20、30 分钟倒推出发时间。',
   );
 }
 

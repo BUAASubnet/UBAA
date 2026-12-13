@@ -3,6 +3,11 @@ import 'dart:async';
 import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'credentials.dart';
+import 'media.dart'
+    show
+        PlatformCapabilityException,
+        PlatformPermission,
+        PlatformPermissionStatus;
 import 'secure_material.dart';
 
 /// Core 错误载荷的安全解析投影。
@@ -113,15 +118,14 @@ class UiErrorMapper {
         ? false
         : payload.retryable ?? _defaultRetryable(code);
     final issueId = _safeIssueId(payload.issueId);
-    // 原始 message 无法证明安全，不予保留。
-    // 排障改用有界 LocalDiagnostics 的类型、阶段和源码位置。
-    // `feature` 只用于调用方上下文；绝不拼进可能含个人数据的错误文本。
-    // 保留参数是为了让页面层可以统一传入功能标识，而不改变稳定文案。
-    // ignore: avoid_unused_constructor_parameters
-    feature;
+    final subject = FeatureId.values
+        .where((v) => v.wireName == feature)
+        .firstOrNull;
     return UiError(
       code: code,
-      title: template.title,
+      title: subject == null
+          ? template.title
+          : '${subject.title}：${template.title}',
       message:
           code == UbaaErrorCode.outcomeUnknown ||
               payload.diagnostic?.upstreamMessage == null
@@ -144,6 +148,25 @@ class UiErrorMapper {
 
   /// 把平台异常转换为稳定 UI 错误；不保留异常正文。
   UiError fromException(Object error, {String? feature}) {
+    if (error is PlatformCapabilityException) {
+      final permission = switch (error.permission) {
+        PlatformPermission.camera => '相机',
+        PlatformPermission.photos || PlatformPermission.photoAdd => '相册',
+        PlatformPermission.files => '文件',
+        PlatformPermission.foregroundLocation => '定位',
+      };
+      final denied = error.status == PlatformPermissionStatus.denied;
+      return UiError(
+        code: denied
+            ? UbaaErrorCode.permissionDenied
+            : UbaaErrorCode.unsupported,
+        title: '无法使用$permission',
+        needsSystemSettings: denied,
+        message: denied
+            ? '请在系统设置中允许 UBAA 访问$permission'
+            : '当前设备暂时无法使用$permission',
+      );
+    }
     if (error is InitializationException) {
       final failure = error.failure;
       return UiError(
@@ -362,7 +385,7 @@ bool _defaultRetryable(UbaaErrorCode code) => switch (code) {
   ),
   UbaaErrorCode.upstreamChanged => (
     title: '暂时无法完成操作',
-    message: '应用无法处理学校返回的信息，请到「设置 › 诊断信息」分享完整诊断',
+    message: '学校返回的数据格式有变化，请通过错误详情反馈本次问题',
     actionLabel: null,
   ),
   UbaaErrorCode.parseError => (
@@ -539,7 +562,7 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   ),
   (UbaaErrorCode.permissionDenied, 'http_forbidden') => (
     title: '学校服务拒绝访问',
-    message: '若仍无法访问，请到「设置 › 诊断信息」分享完整诊断',
+    message: '若仍无法访问，请通过错误详情反馈本次问题',
     actionLabel: null,
   ),
   _ => null,
@@ -550,7 +573,7 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
 ) => switch (reason) {
   AuthFailureReason.identityMismatch => (
     title: '登录身份核对失败',
-    message: '学校返回的身份与本次登录账号不匹配，请重新登录；若仍失败，请通过「诊断信息」分享完整诊断',
+    message: '学校返回的身份与本次登录账号不匹配，请重新登录；若仍失败，请通过错误详情反馈本次问题',
     actionLabel: null,
   ),
   AuthFailureReason.captchaExpired => (
@@ -565,17 +588,17 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   ),
   AuthFailureReason.loginPageInvalid => (
     title: '无法识别登录页面',
-    message: '应用无法处理当前登录页面，请通过「诊断信息」分享完整诊断',
+    message: '应用无法处理当前登录页面，请通过错误详情反馈本次问题',
     actionLabel: null,
   ),
   AuthFailureReason.redirectInvalid => (
     title: '登录跳转异常',
-    message: '登录跳转未能完成，请通过「诊断信息」分享完整诊断',
+    message: '登录跳转未能完成，请通过错误详情反馈本次问题',
     actionLabel: null,
   ),
   AuthFailureReason.identityResponseInvalid => (
     title: '无法确认登录身份',
-    message: '学校返回的身份信息无法核验，请通过「诊断信息」分享完整诊断',
+    message: '学校返回的身份信息无法核验，请通过错误详情反馈本次问题',
     actionLabel: null,
   ),
   null => null,

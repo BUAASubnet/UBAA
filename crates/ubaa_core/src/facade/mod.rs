@@ -16,7 +16,9 @@ pub use crate::agenda::sync::{AgendaSyncError, AgendaSyncPhase};
 #[path = "client/app_service.rs"]
 pub mod app_service;
 pub use crate::app_service::APP_SERVICE_SCHEMA_VERSION;
-pub use agenda_sync::{AgendaSyncScope, AgendaSyncService};
+pub use agenda_sync::{
+    AgendaSyncScope, AgendaSyncService, AiRemoteError, AiSnapshotFiles, AiSnapshotRemote,
+};
 mod client;
 pub(crate) mod command_executor;
 #[path = "client/operation_control.rs"]
@@ -68,17 +70,17 @@ pub mod testing;
 mod types;
 mod write;
 
-pub use crate::domain::CgyyLockDisplay;
 pub use crate::domain::{AccountScope, CampusArea, CampusPreference, StudentKind, detect_campus};
 pub use crate::domain::{
     CampusAmount, CampusMetric, CampusMetrics, LibraryLoan, LibraryLoanRenewRequest,
-    LibraryLoanRenewResult, LibraryLoanStatus, LibraryLoans, NetworkProductUsage, NetworkUsage,
-    PortalProfile,
+    LibraryLoanRenewResult, LibraryLoanStatus, LibraryLoans, LibraryRenewStatus,
+    NetworkProductUsage, NetworkUsage, PortalProfile,
 };
 pub use crate::domain::{
     CaptchaAnswer, CaptchaChallenge, CaptchaFrame, InteractiveLoginCancellation,
     InteractiveLoginHandle, InteractiveLoginOutcome, InteractiveRouteResult, InteractiveRouteState,
 };
+pub use crate::domain::{CgyyLockDisplay, CgyyOrderState};
 pub use crate::events::{CoreEvent, CoreEventReceiver};
 pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use client::UbaaClient;
@@ -161,6 +163,7 @@ pub use ygdk_cache::YgdkRecordsRefresh;
 
 mod finance;
 pub use crate::domain::{FinanceIncome, FinanceIncomes};
+pub use finance::FinanceRead;
 mod profile_cache;
 
 #[path = "campus/cache.rs"]

@@ -32,10 +32,17 @@ fn write_evaluation_batch<W: Write>(
     stdout: &mut W,
     batch: &CliEvaluationBatchResult,
 ) -> io::Result<()> {
-    let summary = if batch.success {
+    let has = |outcome| batch.items.iter().any(|item| item.outcome == outcome);
+    let summary = if has(CliEvaluationCourseOutcome::OutcomeUnknown) {
+        "结果待核对，勿重复提交"
+    } else if batch.success {
         "全部成功"
-    } else {
+    } else if has(CliEvaluationCourseOutcome::Unattempted) {
+        "提交中断"
+    } else if has(CliEvaluationCourseOutcome::Success) {
         "部分失败"
+    } else {
+        "全部失败"
     };
     writeln!(stdout, "评教批量提交：{summary}")?;
     for item in &batch.items {

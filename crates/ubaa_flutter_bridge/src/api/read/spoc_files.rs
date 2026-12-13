@@ -1,5 +1,6 @@
 use crate::api::client::{BridgeClient, BridgeError, BridgeRouteDecision};
 use ubaa_core::facade::SpocDownloadTarget;
+use ubaa_runtime::RecoveryTarget;
 
 #[derive(Debug, Clone)]
 pub struct BridgeSpocSubmitAction {
@@ -77,6 +78,7 @@ impl BridgeClient {
     pub async fn spoc_courses(&self) -> Result<BridgeRoutedSpocCourses, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Spoc),
                 |client| Box::pin(client.spoc_courses()),
                 |courses| {
                     courses
@@ -100,6 +102,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedSpocCourseFiles, BridgeError> {
         let (data, route) = self
             .execute_read(
+                Some(RecoveryTarget::Spoc),
                 move |client| {
                     Box::pin(async move {
                         client
@@ -153,6 +156,7 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedSpocDownload, BridgeError> {
         let (data, route) = self
             .execute_read(
+                None,
                 move |client| {
                     Box::pin(async move {
                         client

@@ -26,6 +26,7 @@ import 'coordinators/schedule_widgets.dart';
 import 'crash_handlers.dart';
 import 'host_config.dart';
 import 'local_data.dart';
+import 'issue_access.dart';
 import 'phase_home.dart';
 import 'session_bindings.dart';
 import 'startup_feedback.dart';
@@ -57,7 +58,7 @@ Future<void> bootstrapUbaaHost({
   final information = appInformation ?? SystemAppInformation();
   final diagnostics = newStartupDiagnostics(preferences);
   unawaited(readDiagnosticVersion(diagnostics, information));
-  final (themeMode, accent, resolvedAppearance) = await _readStartupAppearance(
+  final (themeMode, accent, resolvedAppearance) = await readStartupAppearance(
     preferences,
     readThemeMode,
     readAccent,
@@ -73,14 +74,7 @@ Future<void> bootstrapUbaaHost({
         localAccountStore: capabilities.secureMaterials?.isAvailable == true
             ? SecureLocalAccountStore(capabilities.secureMaterials!)
             : null,
-        media: UbaaHostMedia(
-          photoPicker: capabilities.photoPicker,
-          permissionGateway: capabilities.permissionGateway,
-          locationProvider: capabilities.locationProvider,
-          galleryImageSaver: capabilities.galleryImageSaver,
-          qrScanner: capabilities.qrScanner,
-          videoPlayback: capabilities.videoPlayback,
-        ),
+        media: _platformMedia(capabilities),
         initialThemeMode: themeMode,
         initialAccent: accent,
         preferenceValues: preferences,
@@ -99,6 +93,7 @@ Future<void> bootstrapUbaaHost({
     final failure = recordStartupError(diagnostics, stage, error, stackTrace);
     runApplication(
       startupApplication(
+        diagnostics: diagnostics,
         themeMode: themeMode,
         accent: accent,
         reportExporter: reportExporter,
@@ -140,44 +135,15 @@ Future<void> bootstrapUbaaHost({
   }
 }
 
-Future<(ThemeMode, UbaaAccent, bool)> _readStartupAppearance(
-  PreferenceValues preferences,
-  Future<ThemeMode> Function()? readThemeMode,
-  Future<UbaaAccent> Function()? readAccent,
-) async {
-  final themeStore = ThemePreferenceStore(values: preferences);
-  final (theme, accent) = await (
-    _readStartupPreference(
-      readThemeMode ??
-          () async => ThemeMode.values.byName(await themeStore.read()),
-      ThemeMode.system,
-    ),
-    _readStartupPreference(
-      readAccent ?? () async => UbaaAccent.parse(await themeStore.readAccent()),
-      UbaaAccent.blue,
-    ),
-  ).wait;
-  return (theme.value, accent.value, theme.resolved && accent.resolved);
-}
-
-Future<({T value, bool resolved})> _readStartupPreference<T>(
-  Future<T> Function() read,
-  T fallback,
-) async {
-  try {
-    var timedOut = false;
-    final value = await Future<T>.sync(read).timeout(
-      const Duration(milliseconds: 300),
-      onTimeout: () {
-        timedOut = true;
-        return fallback;
-      },
+UbaaHostMedia _platformMedia(PlatformCapabilities capabilities) =>
+    UbaaHostMedia(
+      photoPicker: capabilities.photoPicker,
+      permissionGateway: capabilities.permissionGateway,
+      locationProvider: capabilities.locationProvider,
+      galleryImageSaver: capabilities.galleryImageSaver,
+      qrScanner: capabilities.qrScanner,
+      videoPlayback: capabilities.videoPlayback,
     );
-    return (value: value, resolved: !timedOut);
-  } on Object {
-    return (value: fallback, resolved: false);
-  }
-}
 
 /// Flutter 与 HarmonyOS 共用的应用组合根。
 class UbaaAppHost extends StatefulWidget {

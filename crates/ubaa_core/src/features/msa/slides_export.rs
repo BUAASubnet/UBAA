@@ -113,6 +113,7 @@ fn validate_non_symlink_existing_file(path: &Path, message: &str) -> Result<()> 
 }
 
 fn build_slide_http_client() -> Result<reqwest::Client> {
+    #[cfg(not(feature = "ux-sim"))]
     let redirect = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 3 {
             return attempt.error("重定向次数过多");
@@ -129,8 +130,14 @@ fn build_slide_http_client() -> Result<reqwest::Client> {
             attempt.error("拒绝跳转到非受信任地址")
         }
     });
-    reqwest::Client::builder()
-        .redirect(redirect)
+    let builder = reqwest::Client::builder();
+    #[cfg(feature = "ux-sim")]
+    let builder = builder
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none());
+    #[cfg(not(feature = "ux-sim"))]
+    let builder = builder.redirect(redirect);
+    builder
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
         .build()
@@ -314,6 +321,8 @@ async fn prepare_export_inner(
         .collect::<Result<Vec<_>>>()?;
 
     let client = build_slide_http_client()?;
+    #[cfg(feature = "ux-sim")]
+    let parsed_urls = crate::ports::loopback_sim::slide_urls(&client, &parsed_urls).await?;
     let items_input: Vec<(u32, Url)> = parsed_urls
         .into_iter()
         .enumerate()

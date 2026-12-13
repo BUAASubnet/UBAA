@@ -215,9 +215,25 @@ fn repository_cargo_gates_lock_dependency_resolution() {
     }
 }
 
+const COMMAND_HOSTS: [&str; 5] = [
+    "crates/ubaa_command",
+    "crates/ubaa_cli",
+    "crates/ubaa_runtime",
+    "crates/ubaa_vault",
+    "crates/ubaa_ai",
+];
+
+fn cli_sources() -> Vec<std::path::PathBuf> {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for member in COMMAND_HOSTS.into_iter().chain(["tools/core_live"]) {
+        collect_source_files(&repo.join(member).join("src"), &mut files);
+    }
+    files
+}
+
 #[test]
 fn cli_production_sources_use_only_facade_for_core_internals() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let forbidden = [
         "ubaa_core::connection",
         "ubaa_core::domain",
@@ -226,17 +242,19 @@ fn cli_production_sources_use_only_facade_for_core_internals() {
         "ubaa_core::features",
         "ubaa_core::runtime",
         "ubaa_core::upstream",
-        "FileSessionStore",
-        "SessionStore",
         "ReqwestTransport",
     ];
-    let mut files = Vec::new();
-    collect_source_files(&root, &mut files);
-    collect_source_files(&root.join("../../../crates/ubaa_command/src"), &mut files);
-    for path in files {
+    for path in cli_sources() {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|_| panic!("could not read CLI source {}", path.display()));
-        for item in forbidden {
+        // 仅测试模块可通过 ubaa_test_support 装配会话夹具，Core 内部路径仍逐文件检查。
+        let fixture = (path.ends_with("tests.rs")
+            || path.parent().is_some_and(|dir| dir.ends_with("tests")))
+            && source.contains("use ubaa_test_support::");
+        for item in forbidden
+            .into_iter()
+            .chain((!fixture).then_some("SessionStore"))
+        {
             assert!(
                 !source.contains(item),
                 "CLI production source {} reaches through Core boundary: {item}",
@@ -253,16 +271,6 @@ fn core_does_not_own_cli_output_or_exit_policy() {
     let core_source_root = core_root.join("src");
     let mut core_sources = Vec::new();
     collect_source_files(&core_source_root, &mut core_sources);
-    let mut cli_sources = Vec::new();
-    collect_source_files(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut cli_sources,
-    );
-
-    collect_source_files(
-        &repository_root.join("crates/ubaa_command/src"),
-        &mut cli_sources,
-    );
     let mut violations = Vec::new();
     for source in [
         "use ubaa_core::output::CliFeature;",
@@ -331,7 +339,7 @@ fn core_does_not_own_cli_output_or_exit_policy() {
             }
         }
     }
-    for path in cli_sources {
+    for path in cli_sources() {
         let source = std::fs::read_to_string(&path).expect("could not read CLI production source");
         if imports_core_output(&source) {
             violations.push(format!(
@@ -517,7 +525,10 @@ fn 本机原文采集接口只接入维护者工具() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let feature = "local-maintainer-diagnostics";
     let interface = "enable_local_maintainer_capture";
-    for member in ["crates/ubaa_flutter_bridge", "crates/ubaa_command"] {
+    for member in COMMAND_HOSTS
+        .into_iter()
+        .chain(["crates/ubaa_flutter_bridge"])
+    {
         let root = repo.join(member);
         let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
         assert!(

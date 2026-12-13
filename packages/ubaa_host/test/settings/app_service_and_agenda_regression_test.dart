@@ -97,7 +97,9 @@ void main() {
       ),
     );
     var changed = 0;
+    final log = LocalDiagnostics();
     final popups = HostAppServicePopups(
+      diagnostics: log,
       preferences: MemoryPreferenceValues(),
       navigatorKey: navKey,
       messengerKey: messengerKey,
@@ -119,6 +121,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(backend.refreshCalls, 1);
+    expect(log.records.single.operation, DiagnosticOperation.appService);
+    expect(log.exportText(), isNot(contains('PRIVATE')));
     expect(changed, greaterThan(0));
     expect(popups.controls, isNotNull);
     expect(popups.controls!.view.telemetryEnabled, isTrue);
@@ -128,7 +132,7 @@ void main() {
     expect(find.textContaining('2.9.0'), findsWidgets);
   });
 
-  test('HostCallbackCache.resolveAgendaAccess 随 liveState 更新重建，不再永久冻结空值', () {
+  test('日程入口随 liveState 更新重建并保留系统保存结果', () async {
     final cache = HostCallbackCache();
     final liveState = ValueNotifier<AgendaLiveState>(
       const AgendaLiveState(
@@ -180,6 +184,15 @@ void main() {
     expect(identical(second, first), isFalse);
     expect(identical(second.service, service), isTrue);
     expect(second.term, '2026-2027-1');
+    const file = AgendaExportResult(
+      ics: '合成日历',
+      exportedCount: 1,
+      skippedUnknownTimeCount: 0,
+    );
+    for (final result in AgendaFileResult.values) {
+      saver.result = result;
+      expect(await second.saveFile!(file, '合成.ics', () => true), result);
+    }
   });
 }
 
@@ -214,6 +227,7 @@ final class _FakeAppBootstrapBackend implements AppBootstrapBackend {
   @override
   Future<void> refreshAppBootstrap({required bool force}) async {
     refreshCalls++;
+    throw StateError('PRIVATE');
   }
 
   @override
@@ -226,12 +240,13 @@ final class _FakeAppBootstrapBackend implements AppBootstrapBackend {
 }
 
 final class _NoopAgendaFileSaver implements AgendaFileSaver {
+  late AgendaFileResult result;
   @override
   Future<AgendaFileResult> save(
     String ics,
     String fileName,
     bool Function() isCurrent,
-  ) async => AgendaFileResult.saved;
+  ) async => result;
 }
 
 final class _StubAgendaBackend implements AgendaBackend {

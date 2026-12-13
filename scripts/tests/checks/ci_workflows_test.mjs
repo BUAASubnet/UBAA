@@ -94,6 +94,38 @@ test("dev 的每次推送独立运行，同一个 PR 取消旧运行", () => {
   assert.equal(cancels(manual), false);
   assert.ok(!pushes.map(groupFor).includes(groupFor(manual)));
 });
+test("Linux Vault 依赖覆盖开发与完整验收的 Rust 作业，夜间复用同一工作流", () => {
+  const toolchain = parse(readFileSync(".github/actions/toolchain/action.yml", "utf8"));
+  assert.equal(toolchain.inputs.linux_vault.default, "false");
+  const install = toolchain.runs.steps.find(step => step.run?.includes("libsecret-1-dev"));
+  assert.equal(install.if, "runner.os == 'Linux' && inputs.linux_vault == 'true'");
+  assert.match(install.run, /sudo apt-get update --error-on=any && sudo apt-get install -y/);
+  for (const pkg of ["libsecret-1-dev", "libglib2.0-dev", "pkg-config", "g++"]) {
+    assert.ok(install.run.split(/\s+/).includes(pkg), pkg);
+  }
+  for (const [name, jobs] of [["dev", ["rust"]], ["ci", ["rust-checks", "rust-builds", "rust-tests"]]]) {
+    for (const job of jobs) {
+      const { steps } = workflow(name).jobs[job];
+      const setup = steps.findIndex(step => step.uses === "./.github/actions/toolchain");
+      assert.equal(steps[setup].with?.linux_vault, true, job);
+      assert.ok(setup < steps.findIndex(step => step.run?.includes("cargo ")), job);
+      assert.ok(!steps.some(step => step.uses === "./.github/actions/flutter"), job);
+    }
+  }
+  assert.match(workflow("dev-nightly").jobs.verify.uses, /workflows\/ci\.yml@dev$/);
+});
+
+test("桌面宿主单独检查默认 feature，生产构建保留已有宿主", () => {
+  const contract = readFileSync("scripts/tests/facade-test-contract.sh", "utf8").split("\n");
+  for (const args of ["ubaa-vault --lib", "ubaa-runtime --lib", "ubaa-cli --lib --bins",
+    "ubaa-ai --lib", "ubaa-command --lib", "ubaa-core-live --bins", "ubaa_flutter_bridge --lib"]) {
+    assert.ok(contract.includes(`cargo check --locked -p ${args}`), args);
+  }
+  const { steps } = workflow("ci").jobs["rust-builds"];
+  stepRunning(steps, "cargo build --locked -p ubaa-core-live -p ubaa_flutter_bridge");
+  stepRunning(steps, "cargo build --locked -p ubaa-runtime -p ubaa-cli");
+});
+
 test("dev Rust 执行 Clippy、Core 合同及其余工作区测试", () => {
   const { steps } = workflow("dev").jobs.rust;
   assert.equal(steps.find((step) => step.uses === "./.github/actions/rust_cache").with.kind, "tests");
@@ -527,7 +559,8 @@ test("dev 与完整验收均运行真实 FFI 全栈用户体验测试", () => {
   const devUx = workflow("dev").jobs["ux-e2e"];
   assert.equal(devUx["runs-on"], "ubuntu-24.04");
   assert.equal(devUx.needs, "changes");
-  assert.equal(devUx.if, "needs.changes.outputs.rust == 'true' || needs.changes.outputs.flutter == 'true'");
+  assert.equal(workflow("dev").jobs.changes.outputs.desktop_rust_only, "${{ steps.paths.outputs.desktop_rust_only }}");
+  assert.equal(devUx.if, "needs.changes.outputs.flutter == 'true' || (needs.changes.outputs.rust == 'true' && needs.changes.outputs.desktop_rust_only != 'true')");
   assert.equal(devUx.steps.find(step => step.uses === "./.github/actions/rust_cache").with.kind, "ux-e2e");
   assert.ok(devUx.steps.some(step => step.uses === "./.github/actions/flutter"));
   stepRunning(devUx.steps, "just flutter-dependencies");
@@ -540,5 +573,8 @@ test("dev 与完整验收均运行真实 FFI 全栈用户体验测试", () => {
   assert.ok(ciUx.steps.some(step => step.uses === "./.github/actions/flutter"));
   stepRunning(ciUx.steps, "just flutter-dependencies");
   stepRunning(ciUx.steps, "just ux-e2e");
+  for (const job of [devUx, ciUx]) {
+    assert.equal(job.steps.find(step => step.uses === "./.github/actions/toolchain").with.linux_vault, true);
+  }
   assert.ok(ci.jobs["main-required"].needs.includes("ux-e2e"));
 });

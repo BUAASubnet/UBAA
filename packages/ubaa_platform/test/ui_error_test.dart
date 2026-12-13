@@ -1,11 +1,30 @@
 import 'dart:async';
 
 import 'package:test/test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart' show ErrorDiagnostic;
+import 'package:ubaa_domain/ubaa_domain.dart'
+    show ErrorDiagnostic, UiErrorAction;
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
   group('UiErrorMapper', () {
+    test('权限问题提示前往系统设置，功能名只取目录中的值', () {
+      final issue = mapExceptionToUiError(
+        const PlatformCapabilityException(
+          PlatformPermission.camera,
+          PlatformPermissionStatus.denied,
+        ),
+      );
+      expect(issue.action, UiErrorAction.settings);
+      expect(issue.message, contains('相机'));
+      expect(
+        mapCoreError(code: 'timeout', feature: 'grades').title,
+        contains('成绩'),
+      );
+      expect(
+        mapCoreError(code: 'timeout', feature: 'PRIVATE').title,
+        isNot(contains('PRIVATE')),
+      );
+    });
     test('图书馆 WebVPN 路线拒绝给出切换提示', () {
       final error = const UiErrorMapper().fromCore(
         CoreErrorPayload(
@@ -58,7 +77,7 @@ void main() {
       );
 
       expect(error.title, '暂时无法完成操作');
-      expect(error.message, '应用无法处理学校返回的信息，请到「设置 › 诊断信息」分享完整诊断');
+      expect(error.message, '学校返回的数据格式有变化，请通过错误详情反馈本次问题');
       expect(error.actionLabel, isNull);
       expect(error.retryable, isFalse);
     });
@@ -200,7 +219,7 @@ void main() {
           ),
         ),
       );
-      expect(forbidden.message, '若仍无法访问，请到「设置 › 诊断信息」分享完整诊断');
+      expect(forbidden.message, '若仍无法访问，请通过错误详情反馈本次问题');
       expect(forbidden.message, isNot(contains('核对当前连接方式')));
     });
   });

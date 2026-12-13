@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.paths.outputs.rust }}
+      desktop_rust_only: ${{ steps.paths.outputs.desktop_rust_only }}
       flutter: ${{ steps.paths.outputs.flutter }}
       flutter_packages: ${{ steps.paths.outputs.flutter_packages }}
       worker: ${{ steps.paths.outputs.worker }}
@@ -92,6 +93,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/toolchain
+        with:
+          linux_vault: true
       - uses: ./.github/actions/rust_cache
         with:
           kind: tests
@@ -135,11 +138,13 @@ jobs:
 
   ux-e2e:
     needs: changes
-    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.flutter == 'true'
+    if: needs.changes.outputs.flutter == 'true' || (needs.changes.outputs.rust == 'true' && needs.changes.outputs.desktop_rust_only != 'true')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/toolchain
+        with:
+          linux_vault: true
       - uses: ./.github/actions/rust_cache
         with:
           kind: ux-e2e

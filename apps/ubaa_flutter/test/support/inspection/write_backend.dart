@@ -144,8 +144,7 @@ class AllWritesIntegrationBackend extends SyntheticBridgeBackend {
           actions: <FeatureAction>[
             CgyyCancelAction(
               orderId: 17,
-              orderStatus: 1,
-              checkStatus: 1,
+              state: CgyyOrderState.established,
               targetOrderId: 17,
               eligibility: ActionEligibility.allowed,
             ),

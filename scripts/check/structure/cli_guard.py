@@ -1,28 +1,40 @@
 #!/usr/bin/env python3
-"""使用纯 Dart 编译器检查 CLI 入口，覆盖传递导入和生成的绑定。"""
+"""检查独立命令入口及其与 Flutter Bridge 之间的工作区生产依赖。"""
 from pathlib import Path
-import subprocess
 import sys
-import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
 from repo import ROOT
-
-ENTRY = ROOT / 'apps/ubaa_flutter/bin/ubaa.dart'
-PACKAGE_CONFIG = ROOT / '.dart_tool/package_config.json'
+from rust_workspace import members
 
 
-def compile_kernel(entry=ENTRY, *, capture_output=False):
-    with tempfile.TemporaryDirectory(prefix='ubaa-cli-kernel-') as directory:
-        return subprocess.run(
-            ['just', 'dart', 'compile', 'kernel', f'--packages={PACKAGE_CONFIG}',
-             '-DUBAA_COMMAND_RELEASE=false', str(entry), '-o', str(Path(directory) / 'ubaa.dill')],
-            cwd=ROOT, check=False, capture_output=capture_output, text=True,
-        )
+def check(packages):
+    if not any(target['kind'] == ['bin'] and target['name'] == 'ubaa-cli'
+               for target in packages['ubaa-cli']['targets']):
+        raise ValueError('缺少独立二进制入口 ubaa-cli')
+    for host, forbidden in (
+        ('ubaa-cli', {'ubaa_flutter_bridge', 'flutter_rust_bridge', 'ubaa-ai'}),
+        ('ubaa_flutter_bridge', {'ubaa-command', 'ubaa-cli'}),
+    ):
+        seen, pending = set(), [host]
+        while pending:
+            name = pending.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            for dependency in packages[name]['dependencies']:
+                if dependency.get('kind') == 'dev':
+                    continue
+                child = dependency['name']
+                if child in forbidden or (host == 'ubaa-cli' and child.startswith('rig-')):
+                    raise ValueError(f'{host} 经 {name} 引入了 {child}')
+                if child in packages:
+                    pending.append(child)
 
 
 if __name__ == '__main__':
-    if not ENTRY.is_file():
-        raise SystemExit(f'缺少 CLI 入口：{ENTRY.relative_to(ROOT)}')
-    raise SystemExit(compile_kernel().returncode)
+    try:
+        check(members(ROOT))
+    except (KeyError, ValueError) as error:
+        raise SystemExit(str(error)) from error

@@ -31,9 +31,12 @@ impl BridgeSharedAccount {
         retain_session: bool,
     ) -> Result<Self, BridgeError> {
         Ok(Self {
-            guard: core::SharedAccountGuard::new(&std::path::PathBuf::from(directory), generation)
-                .map_err(|error| BridgeError::from_core(error, None))?
-                .with_session_retention(retain_session),
+            guard: ubaa_runtime::capture_account(
+                &std::path::PathBuf::from(directory),
+                generation,
+                retain_session,
+            )
+            .map_err(|error| BridgeError::from_core(error, None))?,
         })
     }
 }
@@ -241,10 +244,8 @@ impl BridgeClient {
         expected_diagnostics_username: Option<String>,
     ) -> Result<(), BridgeError> {
         let client = self.current_client()?;
-        client.bind_shared_account_with_diagnostics(
-            Some(scope.guard.clone()),
-            expected_diagnostics_username,
-        );
+        ubaa_runtime::bind_account(&client, &scope.guard, expected_diagnostics_username)
+            .map_err(|error| BridgeError::from_core(error, None))?;
         self.hangzhou_challenges.clear();
         Ok(())
     }

@@ -46,6 +46,16 @@ class LayoutGateTest(unittest.TestCase):
     def write_baseline(self, allowances):
         self.write_source('scripts/check/structure/baseline/A1.json', json.dumps(allowances))
 
+    def test_hook_git_dir_does_not_move_worktree_root_to_scripts(self):
+        self.write_baseline({})
+        self.git('add', '--', 'scripts/check/structure/baseline/A1.json')
+        self.commit_fixture()
+        # 关联工作树的提交钩子会传入绝对 GIT_DIR，但不设置 GIT_WORK_TREE。
+        with patch.dict(os.environ, {'GIT_DIR': str(self.root / '.git')}):
+            self.write_source('src/main.rs', '// 行\n' * 1001)
+            result = self.run_checker()
+            self.assertIn('src/main.rs：1001 行 > 1000', result.stderr)
+
     def test_new_oversize_file_fails(self):
         self.write_source('src/含 空格.rs', '// 行\n' * 1000)
         self.assertEqual(self.run_checker().returncode, 0)

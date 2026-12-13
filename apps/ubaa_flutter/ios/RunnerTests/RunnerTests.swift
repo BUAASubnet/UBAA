@@ -1,8 +1,34 @@
 import Flutter
+import UIKit
+import UserNotifications
 import XCTest
 @testable import Runner
 
-final class RunnerTests: XCTestCase {}
+final class RunnerTests: XCTestCase {
+    func test每日跟进只包含随机标识并按北京时间重复() throws {
+        let request = StudyNotifications.request(minute: 1155, token: "synthetic")
+        let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
+        XCTAssertTrue(trigger.repeats)
+        XCTAssertEqual(trigger.dateComponents.hour, 19)
+        XCTAssertEqual(trigger.dateComponents.minute, 15)
+        XCTAssertEqual(trigger.dateComponents.timeZone?.identifier, "Asia/Shanghai")
+        XCTAssertEqual(request.content.userInfo as? [String: String], ["token": "synthetic"])
+        XCTAssertEqual(request.content.body, "打开应用查看今天的计划。")
+        XCTAssertEqual(request.identifier, StudyNotifications.request(minute: 480, token: "other").identifier)
+    }
+
+    func testClassroomSlideTextOnlyInImage() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 720, height: 180)).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 720, height: 180))
+            ("光栅常数" as NSString).draw(at: CGPoint(x: 40, y: 40), withAttributes: [
+                .font: UIFont.systemFont(ofSize: 74), .foregroundColor: UIColor.black,
+            ])
+        }
+        let text = try recognizeClassroomSlide(XCTUnwrap(image.pngData()))
+        XCTAssertTrue(text.replacingOccurrences(of: " ", with: "").contains("光栅常数"))
+    }
+}
 
 /// 对齐 Android `WidgetScheduleTest.kt` 的选择逻辑合同。
 final class ScheduleWidgetSelectionTests: XCTestCase {

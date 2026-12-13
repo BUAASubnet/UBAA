@@ -34,11 +34,14 @@ class SelectionTest(unittest.TestCase):
 
     def test_dev按构建输入选择目标和矩阵(self):
         cases = {
+            'scripts/build/command.py': ({'cli', 'linux-bundle', 'windows', 'macos'},
+                                         ['linux', 'windows', 'macos']),
             'apps/ubaa_flutter/ios/Runner/AppDelegate.swift': ({'ios-simulator'}, ['ios-simulator']),
             'packages/ubaa_bindings/android/build.gradle': ({'android-apk'}, ['android-apk'] * 3),
             'packages/ubaa_platform/native/linux/command_materials.cc': ({'cli', 'linux-bundle'}, ['linux']),
             'apps/ubaa_flutter/linux/CMakeLists.txt': ({'linux', 'linux-bundle'}, ['linux']),
-            'apps/ubaa_flutter/bin/ubaa.dart': ({'cli', 'linux-bundle'}, ['linux']),
+            'crates/ubaa_command/src/lib.rs': ({'cli', 'linux-bundle', 'macos', 'windows'},
+                                              ['linux', 'windows', 'macos']),
             'apps/ubaa_flutter/integration_test/synthetic/cache/shared_lifecycle_test.dart': (
                 {'macos'}, ['macos']),
             'packages/connectivity_plus_ohos/ohos/src/main/ets/Plugin.ets': ({'ohos'}, []),
@@ -55,8 +58,65 @@ class SelectionTest(unittest.TestCase):
         selected = changes.select(['packages/ubaa_bindings/flutter_rust_bridge.yaml'])
         self.assertTrue(selected['codegen'])
         self.assertCountEqual(selected['build_targets'], [
-            'android-apk', 'ios-simulator', 'linux', 'macos', 'windows', 'ohos', 'cli', 'linux-bundle',
+            'android-apk', 'ios-simulator', 'linux', 'macos', 'windows', 'ohos', 'linux-bundle',
         ])
+
+    def test_共享运行时修改覆盖六端和命令宿主(self):
+        for path in ('crates/ubaa_runtime/src/lib.rs', 'crates/ubaa_runtime/src/shared.rs',
+                     'crates/ubaa_runtime/Cargo.toml'):
+            with self.subTest(path=path):
+                selected = changes.select([path])
+                self.assertTrue(selected['rust'])
+                self.assertFalse(selected['desktop_rust_only'])
+                self.assertEqual(selected['build_targets'], changes.build_targets(None))
+
+    def test_dev纯桌面Rust不触发Flutter或移动端构建(self):
+        members = {name: {'manifest_path': str(ROOT / 'crates' / name.replace('-', '_') / 'Cargo.toml'),
+                          'dependencies': []} for name in ('ubaa-vault', 'ubaa-runtime', 'ubaa-cli')}
+        with patch('rust_workspace.members', return_value=members):
+            for path in ('crates/ubaa_vault/src/lib.rs', 'crates/ubaa_vault/Cargo.toml',
+                         'crates/ubaa_vault/native/service.cc', 'crates/ubaa_runtime/src/desktop.rs',
+                         'crates/ubaa_cli/src/main.rs', 'crates/ubaa_cli/Cargo.toml'):
+                with self.subTest(path=path):
+                    selected = changes.select([path])
+                    self.assertTrue(selected['rust'])
+                    self.assertTrue(selected['desktop_rust_only'])
+                    self.assertFalse(selected['flutter'] or selected['cargokit'] or selected['build_targets'])
+                    self.assertFalse(selected['codegen'])
+        with patch('rust_workspace.members', side_effect=ValueError('无法确定本地依赖')):
+            fallback = changes.select(['crates/ubaa_vault/src/lib.rs'])
+            self.assertTrue(fallback['codegen'])
+            self.assertFalse(fallback['desktop_rust_only'])
+        shared = changes.select(['packages/ubaa_platform/native/linux/command_materials.cc'])
+        self.assertTrue(shared['rust'] and shared['flutter'])
+        self.assertFalse(shared['desktop_rust_only'])
+        self.assertCountEqual(shared['build_targets'], ['cli', 'linux-bundle'])
+        for other in ('crates/ubaa_core/src/lib.rs', 'crates/ubaa_command/src/lib.rs',
+                      'packages/ubaa_ui/lib/src/app/shell.dart', 'Cargo.lock', 'scripts/check/fast.py'):
+            self.assertFalse(changes.select(['crates/ubaa_cli/src/main.rs', other])['desktop_rust_only'])
+        self.assertFalse(changes.select(None)['desktop_rust_only'])
+
+    def test_回环命令测试入口选择体验测试而不构建图形安装包(self):
+        for path in ('crates/ubaa_cli/examples/account_command_worker.rs', 'crates/ubaa_vault/src/synthetic.rs'):
+            with self.subTest(path=path):
+                selected = changes.select([path])
+                self.assertTrue(selected['rust'])
+                self.assertFalse(selected['desktop_rust_only'] or selected['codegen'] or selected['build_targets'])
+                self.assertIn(['just', 'ux-e2e'], plan.select_checks(ROOT, [path])['extra'])
+
+    def test_共享校园工具同时影响命令和六端但不改变绑定(self):
+        selected = changes.select(['crates/ubaa_tools/src/campus.rs'])
+        self.assertTrue(selected['rust'])
+        self.assertFalse(selected['desktop_rust_only'] or selected['codegen'])
+        self.assertEqual(selected['build_targets'], changes.build_targets(None))
+
+    def test_dev单独修改AI源码选择Rust和所有原生构建(self):
+        selected = changes.select(['crates/ubaa_ai/src/lib.rs'])
+        self.assertTrue(selected['rust'])
+        self.assertFalse(selected['codegen'])
+        self.assertEqual(selected['build_targets'], sorted(set(changes.build_targets(None)) - {'cli'}))
+        self.assertIn('ohos', selected['build_targets'])
+        self.assertEqual(changes.build_targets(['crates/ubaa_test_support/src/lib.rs']), [])
 
     def test_平台手写文件必须有构建目标(self):
         with tempfile.TemporaryDirectory() as folder:

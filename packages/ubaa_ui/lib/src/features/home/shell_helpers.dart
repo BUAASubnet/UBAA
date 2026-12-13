@@ -1,13 +1,16 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:flutter/material.dart';
 import '../../shared/feedback.dart';
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../shared/sync_status.dart' show uiFormatSyncTime, uiOldestUpdate;
 
 String? homeSyncNotice(HomeState? home) {
   if (home == null) return null;
   if (home.offline) return '离线，显示已保存数据';
   final snapshots = [...home.sources.values, home.schedule.snapshot];
-  if (home.week?.error != null ||
+  final projection = home.projectionFailure;
+  if (projection is UiError && projection.issueId != null ||
+      home.week?.error != null ||
       snapshots.any(
         (s) => s.error != null || s.status == FeatureLoadStatus.failure,
       )) {
@@ -33,26 +36,35 @@ String? homeSyncNotice(HomeState? home) {
   return null;
 }
 
-void showHomeSyncDetails(BuildContext context, HomeState home) {
-  String status(FeatureSnapshot snapshot) {
-    if (snapshot.error case final error?) return '更新失败：${error.title}';
-    if (snapshot.status == FeatureLoadStatus.failure) return '更新失败';
-    if (snapshot.refining || snapshot.status == FeatureLoadStatus.loading)
-      return '正在更新';
-    if (snapshot.status == FeatureLoadStatus.idle) return '尚未更新';
-    if (snapshot.evidence?.complete == false) return '部分数据未更新完整';
-    if (snapshot.status == FeatureLoadStatus.stale)
-      return snapshot.evidence?.origin == DataOrigin.persisted
-          ? '显示已保存数据'
-          : '显示上次数据';
-    return switch (snapshot.evidence?.origin) {
-      DataOrigin.persisted => '显示已保存数据',
-      DataOrigin.mixed => '更新完成，包含有效缓存',
-      DataOrigin.online => '更新完成',
-      null => snapshot.status == FeatureLoadStatus.empty ? '暂无数据' : '尚未更新',
-    };
+String _sourceStatus(FeatureSnapshot snapshot) {
+  if (snapshot.error case final error?) {
+    final title = error.title.replaceFirst('${snapshot.feature.title}：', '');
+    return '更新失败：$title';
   }
+  if (snapshot.status == FeatureLoadStatus.failure) return '更新失败';
+  if (snapshot.refining || snapshot.status == FeatureLoadStatus.loading) {
+    return '正在更新';
+  }
+  if (snapshot.status == FeatureLoadStatus.idle) return '尚未更新';
+  if (snapshot.evidence?.complete == false) return '部分数据未更新完整';
+  if (snapshot.status == FeatureLoadStatus.stale) {
+    return snapshot.evidence?.origin == DataOrigin.persisted
+        ? '显示已保存数据'
+        : '显示上次数据';
+  }
+  return switch (snapshot.evidence?.origin) {
+    DataOrigin.persisted => '显示已保存数据',
+    DataOrigin.mixed => '更新完成，包含有效缓存',
+    DataOrigin.online => '更新完成',
+    null => snapshot.status == FeatureLoadStatus.empty ? '暂无数据' : '尚未更新',
+  };
+}
 
+void showHomeSyncDetails(
+  BuildContext context,
+  HomeState home, {
+  Future<void> Function(FeatureId)? retrySource,
+}) {
   showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
@@ -68,10 +80,58 @@ void showHomeSyncDetails(BuildContext context, HomeState home) {
             }.values)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text('${snapshot.feature.title}：${status(snapshot)}'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${snapshot.feature.title}：${_sourceStatus(snapshot)}',
+                    ),
+                    if (snapshot.error != null ||
+                        snapshot.status == FeatureLoadStatus.failure) ...[
+                      if (snapshot.error case final error?)
+                        Text(
+                          error.message,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      if (snapshot.evidence != null ||
+                          snapshot.updatedAt != null &&
+                              snapshot.details.isNotEmpty)
+                        const Text('正在显示上次数据'),
+                      Wrap(
+                        children: [
+                          if (!home.offline && retrySource != null)
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(context);
+                                retrySource(snapshot.feature);
+                              },
+                              child: const Text('重新获取'),
+                            ),
+                          if (uiErrorDetailsAction(context, snapshot.error)
+                              case final action?)
+                            TextButton(
+                              onPressed: action,
+                              child: const Text('错误详情'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
               ),
             if (home.week case final week?)
               Text('当前教学周：${week.error?.title ?? '已取得数据'}'),
+            if (home.projectionFailure case final UiError issue
+                when issue.issueId != null &&
+                    !home.sources.values.any(
+                      (s) => s.error?.issueId == issue.issueId,
+                    )) ...[
+              Text('待办更新失败：${issue.message}'),
+              TextButton(
+                onPressed: uiErrorDetailsAction(context, issue),
+                child: const Text('错误详情'),
+              ),
+            ],
           ],
         ),
       ),

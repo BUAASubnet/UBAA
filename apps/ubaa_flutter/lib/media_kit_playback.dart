@@ -61,11 +61,13 @@ Future<String> writeBundledTlsCaFile(Directory temporaryDirectory) async {
 final class MediaKitVideoPlaybackCapability implements VideoPlaybackCapability {
   const MediaKitVideoPlaybackCapability({
     this.createPlayer,
+    this.localFile,
     this.buildVideo,
     this.tlsCaFile = _defaultTlsCaFile,
   });
 
   final Player Function()? createPlayer;
+  final Future<File> Function(Uri)? localFile;
   final Widget Function(Player)? buildVideo;
 
   /// 返回 libmpv 校验 HTTPS 用的 CA 文件路径；返回 null 表示沿用系统证书路径。
@@ -109,7 +111,11 @@ final class MediaKitVideoPlaybackCapability implements VideoPlaybackCapability {
       }
       final view = buildVideo?.call(active) ?? await _createVideoView(active);
       playback = _MediaKitVideoPlayback(active, view, supportedRates);
-      await active.open(Media(url.toString(), start: startAt), play: false);
+      final file = await localFile?.call(url);
+      await active.open(
+        Media(file?.path ?? url.toString(), start: startAt),
+        play: false,
+      );
       playback.refresh();
       return playback;
     } on Object catch (error) {

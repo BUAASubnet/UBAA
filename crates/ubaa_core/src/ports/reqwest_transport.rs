@@ -53,6 +53,9 @@ enum ClientKind {
 
 impl ClientKind {
     fn build(self) -> Result<reqwest::Client> {
+        if cfg!(feature = "ux-sim") {
+            return Err(UbaaError::invalid_input("模拟校园禁止使用真实学校传输"));
+        }
         match self {
             Self::Ordinary {
                 connect_timeout,
@@ -576,3 +579,9 @@ mod tests;
 
 #[path = "reqwest_object.rs"]
 mod object;
+
+#[cfg(all(test, feature = "ux-sim"))]
+#[test]
+fn 模拟校园禁止创建真实学校传输() {
+    assert!(ClientKind::Object.build().is_err());
+}

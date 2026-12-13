@@ -116,9 +116,14 @@ class BykcSignAction extends FeatureAction {
 
   final BykcSignKind kind;
 
-  /// `true` 表示 Core 无法仅靠完整的正半径签到范围生成坐标，宿主必须在
-  /// prepare 前取得一次前台位置；该字段只来自读取 DTO，不由展示文案推测。
+  /// 签到点缺失、为空或配置不完整时，Core 需要外部坐标，应用不提供。
   final bool requiresCoordinates;
+
+  /// 时间和状态允许时仍保留动作展示，能否办理还取决于课程标识和签到点。
+  bool get canSubmit =>
+      courseId > 0 &&
+      eligibility == ActionEligibility.allowed &&
+      !requiresCoordinates;
 
   int get signType => kind.signType;
 
@@ -201,6 +206,17 @@ class CgyyReserveAction extends FeatureAction {
   final int? venueSpaceGroupId;
   final int timeOrdinal;
 
+  /// 与页面选择规则共用：北京只可再选相邻一段，杭州允许同一房间的不连续时段。
+  static const hangzhouLimit = 48;
+  bool canAppendTo(List<CgyyReserveAction> selected, {required bool hangzhou}) {
+    if (selected.isEmpty) return true;
+    if (!selected.every(sameReservationTarget)) return false;
+    return hangzhou
+        ? selected.length < hangzhouLimit
+        : selected.length == 1 &&
+              (selected.single.timeOrdinal - timeOrdinal).abs() == 1;
+  }
+
   /// 两个时段必须属于同一站点、日期、空间及空间组。
   bool sameReservationTarget(CgyyReserveAction other) =>
       venueSiteId == other.venueSiteId &&
@@ -215,9 +231,12 @@ class CgyyReserveAction extends FeatureAction {
   WriteOperation get operation => WriteOperation.cgyySubmitReservation;
 }
 
+/// Core 给出的北京研讨室订单状态。审批环节的原始代码仅用于展示。
+enum CgyyOrderState { established, pending, rejected, cancelled, unknown }
+
 /// 单条研讨室订单的 typed 取消能力。
 ///
-/// [orderId]、[orderStatus] 和 [checkStatus] 仅用于兼容展示；只有
+/// 只有
 /// [eligibility] 为 [ActionEligibility.allowed] 时 Core 才会给出
 /// canonical [targetOrderId]，只有 strict 已取消时才给出
 /// [cancelledTargetOrderId]。界面和 App 层不得从展示值重建证明。
@@ -225,16 +244,14 @@ class CgyyReserveAction extends FeatureAction {
 class CgyyCancelAction extends FeatureAction {
   const CgyyCancelAction({
     required this.orderId,
-    required this.orderStatus,
-    required this.checkStatus,
+    required this.state,
     required this.targetOrderId,
     this.cancelledTargetOrderId,
     required this.eligibility,
   });
 
   final int orderId;
-  final int? orderStatus;
-  final int? checkStatus;
+  final CgyyOrderState state;
   final int? targetOrderId;
 
   /// Core 仅在 strict 正整数身份且 strict 已取消状态同时成立时提供。
@@ -253,7 +270,9 @@ class CgyyCancelAction extends FeatureAction {
   bool confirmsCancellationOf(int expectedOrderId) =>
       expectedOrderId > 0 &&
       orderId == expectedOrderId &&
-      orderStatus == 2 &&
+      state == CgyyOrderState.cancelled &&
+      eligibility == ActionEligibility.denied &&
+      targetOrderId == null &&
       cancelledTargetOrderId == expectedOrderId;
 
   @override

@@ -71,14 +71,14 @@ void main() {
 
   testWidgets('首页扫码提交期间连点不会打开二维码或再次扫码', (tester) async {
     await withClock(_inWindow, () async {
-      final submit = Completer<bool>();
+      final submit = Completer<ActionResult?>();
       final state = await mount(tester, scan: (_) => submit.future);
       await tester.tap(_button.first);
       await tester.pump();
       await tester.tap(_button.first);
       expect(state.scanTargets, ['canonical-1']);
       expect(state.qrTargets, isEmpty);
-      submit.complete(false);
+      submit.complete(null);
       await tester.pumpAndSettle();
       expect(_sheet, findsNothing);
     });
@@ -301,7 +301,7 @@ Future<Scenario> mount(
   bool fetchFailure = false,
   bool signed = false,
   Future<bool> Function(String)? check,
-  Future<bool> Function(String)? scan,
+  Future<ActionResult?> Function(String)? scan,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1280, 1100);
@@ -355,7 +355,7 @@ Future<Scenario> mount(
           },
           onScanSignin: (target, _) async {
             state.scanTargets.add(target);
-            return scan?.call(target) ?? false;
+            return scan?.call(target);
           },
           onCheckSigninStatus: check == null
               ? null

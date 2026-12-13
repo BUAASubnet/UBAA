@@ -41,7 +41,7 @@ void _registerInitialWriteTests() {
                         courseId: 42,
                         kind: BykcSignKind.signOut,
                         eligibility: ActionEligibility.allowed,
-                        requiresCoordinates: true,
+                        requiresCoordinates: false,
                       ),
                     ],
                   ),
@@ -78,7 +78,7 @@ void _registerInitialWriteTests() {
                   : '已提交，请刷新已选课程确认',
             );
           },
-          onBykcSign: (action, {double? lat, double? lng}) async {
+          onBykcSign: (action) async {
             signCalls++;
             expect(action.courseId, 42);
             signTypes.add(action.signType);

@@ -5,7 +5,10 @@
     clippy::duration_suboptimal_units
 )]
 
-use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract", test))]
+use std::net::{IpAddr, SocketAddr};
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract"))]
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{
     Arc, Condvar, Mutex,
     atomic::{AtomicU64, Ordering},
@@ -23,9 +26,12 @@ use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 
 pub(crate) const WEBVPN_HOST: &str = "d.buaa.edu.cn";
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract", test))]
 const GATEWAY_HOST: &str = "gw.buaa.edu.cn";
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract", test))]
 const GATEWAY_PORT: u16 = 80;
 pub(crate) mod control;
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract", test))]
 const DEFAULT_GATEWAY_CACHE_TTL: Duration = Duration::from_secs(3);
 
 /// 探测北航校园网关得到的三态结果。
@@ -52,12 +58,17 @@ impl GatewayProbe for Box<dyn GatewayProbe> {
     }
 }
 
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract"))]
 /// 探测 `gw.buaa.edu.cn:80` 的 TCP 可达性；只尝试解析到 `10.0.0.0/8` 的 IPv4 地址。
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemGatewayProbe;
 
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract"))]
 impl GatewayProbe for SystemGatewayProbe {
     fn probe(&self, budget: Duration) -> NetworkState {
+        if cfg!(feature = "ux-sim") {
+            return NetworkState::Unknown;
+        }
         run_gateway_probe_worker(budget, |deadline| {
             probe_gateway_until(
                 deadline,
@@ -69,6 +80,7 @@ impl GatewayProbe for SystemGatewayProbe {
     }
 }
 
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract", test))]
 fn run_gateway_probe_worker<Worker>(budget: Duration, worker: Worker) -> NetworkState
 where
     Worker: FnOnce(Instant) -> NetworkState + Send + 'static,
@@ -101,6 +113,7 @@ where
     }
 }
 
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract", test))]
 fn probe_gateway_until<Resolve, Connect, Clock>(
     deadline: Instant,
     resolve: Resolve,
@@ -128,6 +141,7 @@ where
     NetworkState::OffCampus
 }
 
+#[cfg(any(not(feature = "ux-sim"), feature = "test-contract", test))]
 fn is_campus_gateway_address(address: &SocketAddr) -> bool {
     matches!(address.ip(), IpAddr::V4(ip) if ip.octets()[0] == 10)
 }
@@ -190,6 +204,7 @@ impl<P> CachingGatewayProbe<P> {
         self.revision.fetch_add(1, Ordering::SeqCst);
     }
 
+    #[cfg(any(not(feature = "ux-sim"), feature = "test-contract"))]
     /// 使用合同规定的 3 秒 TTL 构造缓存。
     #[must_use]
     pub fn with_default_ttl(inner: P) -> Self {

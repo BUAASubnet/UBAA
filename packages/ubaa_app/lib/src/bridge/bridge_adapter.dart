@@ -202,7 +202,7 @@ abstract interface class InteractiveLoginSessionClient {
   void cancelInteractiveLogin(InteractiveLoginAttempt? current);
 }
 
-/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v107 `BridgeClient`，测试使用 Fake）。
+/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB `BridgeClient`，测试使用 Fake）。
 abstract interface class BridgeSessionClient {
   int get contractVersion;
 
@@ -211,10 +211,6 @@ abstract interface class BridgeSessionClient {
   void supplyL0bCredential(String requestId, String password);
 
   void declineL0bCredential(String requestId);
-
-  Future<bool> hasSavedSession();
-
-  Future<BridgeLoginPreparation> prepareLogin();
 
   Future<BridgeLoginOutcome> login(String username, String password);
 
@@ -241,19 +237,9 @@ abstract interface class BridgeSessionClient {
 
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
 
-  Future<void> releaseSharedAccountForLogin();
-
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope);
-
-  Future<void> clearIbuaaTicket();
-
   Future<void> reauthenticateIbuaa(String username, String password);
 
   Future<String> exportRawDiagnostics();
-
-  void endLocalSession();
-
-  void clearBusinessSessionCache();
 
   Future<AccountScope> accountScope();
 
@@ -289,10 +275,6 @@ abstract interface class BridgeSessionClient {
   });
 
   Future<CampusAccountSnapshot> readCachedCampusAccount();
-
-  Future<PortalIdentity> fetchPortalIdentity();
-
-  Future<NetworkUsage> fetchNetworkUsage();
 
   Future<FinanceSnapshot?> readCachedFinance();
 
@@ -344,11 +326,17 @@ abstract interface class BridgeSessionClient {
 
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action);
 
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  });
 
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input);
 
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  });
 
   Future<ActionResult> cgyyCancelOrder(int orderId);
 
@@ -377,6 +365,7 @@ abstract interface class BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
+    required ConnectionMode expectedRoute,
   });
 
   Future<List<UiError?>> cloudPrintUpload({

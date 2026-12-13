@@ -82,11 +82,19 @@ void bhpanShowOutcome(
   }
 }
 
-String? _consequence(BhpanMutationKind kind) => switch (kind) {
+String? bhpanConsequence(BhpanMutationKind kind) => switch (kind) {
   BhpanMutationKind.deleteForever => '永久删除后无法找回。',
   BhpanMutationKind.cancelShare => '取消后，已发出的链接会立即失效。',
   BhpanMutationKind.uploadFast => '优先尝试云端秒传，若未命中则完整上传文件内容。',
-  _ => null,
+  BhpanMutationKind.createFolder ||
+  BhpanMutationKind.rename ||
+  BhpanMutationKind.move ||
+  BhpanMutationKind.copy ||
+  BhpanMutationKind.recycle ||
+  BhpanMutationKind.restore ||
+  BhpanMutationKind.createShare ||
+  BhpanMutationKind.updateShare ||
+  BhpanMutationKind.upload => null,
 };
 
 String _defaultSummary(BhpanMutation request) => switch (request.kind) {
@@ -146,7 +154,7 @@ class _ConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final (title, action, danger) = bhpanConfirmText(kind);
-    final consequence = _consequence(kind);
+    final consequence = bhpanConsequence(kind);
     return AlertDialog(
       icon: danger
           ? Icon(Icons.warning_amber_rounded, color: colors.error)

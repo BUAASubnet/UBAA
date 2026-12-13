@@ -591,3 +591,138 @@ async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
     bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重新绑定() {
+    use crate::api::shared_account::BridgeSharedAccount;
+    use ubaa_core::facade::{RouteDiagnostic, RoutePolicy, RouteResolution, Routed};
+    let root = ubaa_test_support::test_temp_dir("runtime_delivery").unwrap();
+    for (name, value) in [
+        ("materials.lock", ""),
+        ("transaction.v1", "UBAA1:C"),
+        ("account-generation.v1", "UBAA1:1"),
+    ] {
+        std::fs::write(root.join(name), value).unwrap();
+    }
+    let bridge = BridgeClient::from_core(
+        UbaaClient::with_routing(
+            Transport::default(),
+            Transport::default(),
+            FileSessionStore::new(root.join("core")).unwrap(),
+            RouteConfig::default(),
+            NoProbe,
+        )
+        .unwrap(),
+    );
+    let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
+    bridge
+        .bind_shared_account(&scope, Some("fixture-user".into()))
+        .unwrap();
+    let root = root.to_path_buf();
+    let result = bridge
+        .execute_read(
+            Some(ubaa_runtime::RecoveryTarget::Schedule),
+            move |client| {
+                Box::pin(async move {
+                    std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+                    client.bind_shared_account(Some(
+                        ubaa_core::facade::SharedAccountGuard::new(&root, 2).unwrap(),
+                    ));
+                    let mode = ConnectionMode::Direct;
+                    Ok(Routed {
+                        data: 7,
+                        resolution: RouteResolution {
+                            mode,
+                            policy: RoutePolicy::Direct,
+                            diagnostic: RouteDiagnostic::new(NetworkState::Campus, mode),
+                        },
+                    })
+                })
+            },
+            std::convert::identity,
+        )
+        .await;
+    assert_eq!(
+        result.unwrap_err().code,
+        crate::api::client::BridgeErrorCode::OperationConflict
+    );
+}
+
+#[tokio::test]
+async fn 共享运行时读取只恢复一次且无许可或无目标不补跑() {
+    use crate::api::shared_account::BridgeSharedAccount;
+    use ubaa_core::facade::{
+        RouteDiagnostic, RoutePolicy, RouteResolution, RoutedError, UbaaError,
+    };
+    use ubaa_runtime::RecoveryTarget;
+    for (permit, target, expected) in [
+        (true, Some(RecoveryTarget::Schedule), 2),
+        (true, Some(RecoveryTarget::Finance), 2),
+        (true, Some(RecoveryTarget::Ihome), 2),
+        (true, Some(RecoveryTarget::HealthCloud), 2),
+        (true, Some(RecoveryTarget::Bhpan), 2),
+        (false, Some(RecoveryTarget::Schedule), 1),
+        (true, None, 1),
+    ] {
+        let root = ubaa_test_support::test_temp_dir("runtime_schedule").unwrap();
+        for (name, value) in [
+            ("materials.lock", ""),
+            ("transaction.v1", "UBAA1:C"),
+            ("account-generation.v1", "UBAA1:1"),
+        ] {
+            std::fs::write(root.join(name), value).unwrap();
+        }
+        let store = FileSessionStore::new(root.join("core")).unwrap();
+        let mode = ConnectionMode::Direct;
+        store
+            .save(&SessionSnapshot {
+                mode,
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            })
+            .unwrap();
+        let bridge = BridgeClient::from_core(
+            UbaaClient::with_routing(
+                Transport::default(),
+                Transport::default(),
+                store,
+                RouteConfig::parse("[route]\ndefault = \"direct\"").unwrap(),
+                NoProbe,
+            )
+            .unwrap(),
+        );
+        let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, permit).unwrap();
+        bridge
+            .bind_shared_account(&scope, Some("fixture-user".into()))
+            .unwrap();
+        let calls = Arc::new(AtomicU8::new(0));
+        let count = calls.clone();
+        let error = bridge
+            .execute_read(
+                target,
+                move |_| {
+                    Box::pin(async move {
+                        count.fetch_add(1, Ordering::SeqCst);
+                        Err::<ubaa_core::facade::Routed<()>, _>(RoutedError {
+                            error: UbaaError::authentication_required("合成过期"),
+                            resolution: Some(RouteResolution {
+                                mode,
+                                policy: RoutePolicy::Direct,
+                                diagnostic: RouteDiagnostic::new(NetworkState::Campus, mode),
+                            }),
+                        })
+                    })
+                },
+                std::convert::identity,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(calls.load(Ordering::SeqCst), expected, "{target:?}");
+        assert_eq!(
+            error.code,
+            crate::api::client::BridgeErrorCode::AuthenticationRequired
+        );
+        bridge.dispose().await.unwrap();
+    }
+}

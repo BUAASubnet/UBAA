@@ -1,0 +1,45 @@
+[package]
+name = "ubaa-cli"
+description = "UBAA 桌面命令入口"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+ux-sim = ["ubaa-core/ux-sim"]
+
+[[example]]
+name = "account_command_worker"
+required-features = ["ux-sim"]
+
+[dependencies]
+chrono.workspace = true
+rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
+serde_json.workspace = true
+ubaa-tools = { path = "../ubaa_tools" }
+ubaa-runtime = { path = "../ubaa_runtime" }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+ubaa-command = { path = "../ubaa_command" }
+ubaa-core = { path = "../ubaa_core" }
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["termios"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.11"
+
+[dev-dependencies]
+rusqlite.workspace = true
+ubaa-vault = { path = "../ubaa_vault", features = ["test-support"] }
+async-trait.workspace = true
+ubaa-test-support = { path = "../ubaa_test_support" }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "mcp_stdio"
+harness = false

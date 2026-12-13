@@ -1,0 +1,38 @@
+[package]
+name = "ubaa-runtime"
+description = "UBAA 跨平台账号与会话运行时"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+default = ["desktop"]
+desktop = ["dep:base64", "dep:hex", "dep:rand", "dep:serde", "dep:serde_json", "dep:tokio", "dep:ubaa-vault", "dep:nix", "dep:winsafe"]
+
+[dependencies]
+base64 = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+rand = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt", "sync"], optional = true }
+ubaa-core = { path = "../ubaa_core" }
+ubaa-vault = { path = "../ubaa_vault", optional = true }
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", features = ["user"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+winsafe = { version = "=0.0.29", features = ["shell"], optional = true }
+
+[dev-dependencies]
+ubaa-vault = { path = "../ubaa_vault", features = ["test-support"] }
+async-trait.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+ubaa-test-support = { path = "../ubaa_test_support" }
+
+[lints]
+workspace = true

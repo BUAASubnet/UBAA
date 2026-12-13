@@ -2,12 +2,17 @@ import 'package:flutter/foundation.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import 'package:ubaa_platform/ubaa_platform.dart'
+    show LocalDiagnostics, DiagnosticOperation;
+import '../controller/diagnostic_calls.dart';
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
 import '../controller/error_mapper.dart';
 
 /// 交互式图片验证码登录状态机（仅存于内存，取消或完成时释放像素帧）。
 final class InteractiveLoginFlow {
+  InteractiveLoginFlow(this.diagnostics);
+  final LocalDiagnostics diagnostics;
   final ValueNotifier<LoginVerificationState?> verification =
       ValueNotifier<LoginVerificationState?>(null);
 
@@ -111,6 +116,7 @@ final class InteractiveLoginFlow {
       profile: current.profile,
       requiredRoute: current.requiredRoute,
     );
+    final watch = Stopwatch()..start();
     try {
       final next = await client.refreshInteractiveCaptcha(attempt, route);
       if (_disposed || !identical(_attempt, attempt)) {
@@ -118,7 +124,7 @@ final class InteractiveLoginFlow {
         return;
       }
       _replaceAttempt(next);
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
       if (_disposed || !identical(_attempt, attempt)) return;
       final latest = verification.value;
       if (latest == null) return;
@@ -126,7 +132,16 @@ final class InteractiveLoginFlow {
         routes: [
           for (final item in latest.routes)
             item.route == route
-                ? item.cleared(error: UbaaErrorMapper.fromObject(error))
+                ? item.cleared(
+                    error: diagnostics.capture(
+                      _inPlace
+                          ? DiagnosticOperation.reauthentication
+                          : DiagnosticOperation.login,
+                      error,
+                      stack,
+                      elapsed: watch.elapsed,
+                    ),
+                  )
                 : item,
         ],
         profile: latest.profile,

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""构建共同命令入口；Linux 只编译 Dart AOT、Rust 和 Secret Service 适配。"""
+"""独立命令和桌面 App 都从同一锁文件构建 Rust 控制台程序。"""
 from pathlib import Path
-import os
-import re
 import shutil
 import subprocess
 import sys
@@ -10,6 +8,7 @@ import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+from environment import read_values
 from toolchain import load_environment
 from repo import ROOT
 
@@ -18,72 +17,99 @@ def run(arguments, environment):
     subprocess.run(arguments, cwd=ROOT, env=environment, check=True)
 
 
-def compile_linux(output, environment, mode, *, standalone=False):
-    (output / 'lib').mkdir(parents=True, exist_ok=True)
-    flags = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'libsecret-1'], text=True).split()
-    run(['c++', '-std=c++17', '-fPIC', '-shared', '-fvisibility=hidden',
-         str(ROOT / 'packages/ubaa_platform/native/linux/command_materials.cc'),
-         '-o', str(output / 'lib/libubaa_command_materials.so'), *flags], environment)
-    defines = [f'-DUBAA_COMMAND_RELEASE={str(mode == "release").lower()}']
-    for name in ('UBAA_APP_SERVICE_URL', 'UBAA_DISTRIBUTION_CHANNEL'):
-        if value := environment.get(name):
-            defines.append(f'-D{name}={value}')
-    if standalone:
-        metadata = (ROOT / 'apps/ubaa_flutter/pubspec.yaml').read_text(encoding='utf-8')
-        if version := re.search(r'^version:\s*(\S+)', metadata, re.MULTILINE):
-            defines.append(f'-DUBAA_COMMAND_APP_VERSION={version[1]}')
-    # Linux 命令的原生库由宿主组装，纯 Dart Kernel 不包含 GUI 的 Apple build hooks。
-    intermediate = ROOT / 'target/command_build'
-    intermediate.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=intermediate) as folder:
-        kernel = Path(folder) / 'ubaa.dill'
-        run(['just', 'dart', 'compile', 'kernel', '--packages=.dart_tool/package_config.json',
-             *defines, 'apps/ubaa_flutter/bin/ubaa.dart', '-o', str(kernel)], environment)
-        run(['just', 'dart', 'compile', 'exe', str(kernel), '-o', str(output / 'ubaa-cli')], environment)
-    print(f'命令入口：{output / "ubaa-cli"}')
+def windows_resource(folder, version, build, environment):
+    """沿用 GUI 的图标、兼容性清单和版本字段；独立构建不要求先打开 VS 开发者终端。"""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Windows Kits\Installed Roots') as key:
+        sdk = Path(winreg.QueryValueEx(key, 'KitsRoot10')[0])
+    compilers = (sdk / 'bin').glob('10.*/x64/rc.exe')
+    compiler = max(compilers, key=lambda p: tuple(map(int, p.parents[1].name.split('.'))), default=None)
+    if not compiler:
+        raise ValueError('缺少 Windows SDK 资源编译器 rc.exe')
+    include = sdk / 'Include' / compiler.parents[1].name
+    runner = ROOT / 'apps/ubaa_flutter/windows/runner'
+    major, minor, patch = version.split('.')
+    source = folder / 'command.rc'
+    source.write_text(f'''#define UBAA_EXECUTABLE_NAME "ubaa-cli.exe"
+#define UBAA_INTERNAL_NAME "ubaa-cli"
+#define FLUTTER_VERSION "{version}+{build}"
+#define FLUTTER_VERSION_MAJOR {major}
+#define FLUTTER_VERSION_MINOR {minor}
+#define FLUTTER_VERSION_PATCH {patch}
+#define FLUTTER_VERSION_BUILD {build}
+#include "Runner.rc"
+1 24 "runner.exe.manifest"
+''', encoding='utf-8')
+    resource = folder / 'command.res'
+    subprocess.run([compiler, '/nologo', '/i', include / 'um', '/i', include / 'shared',
+                    '/i', runner, '/fo', resource, source], cwd=runner, env=environment, check=True)
+    return resource
+
+
+def compile_command(platform, mode, output, environment, *, architectures=()):
+    # Xcode 内置 Python 没有 tomllib。版本清单的两个标量沿用仓库的逐行解析器。
+    metadata = read_values(ROOT / 'version.toml', keys={'version', 'build_number'})
+    version, build = metadata['version'], metadata['build_number']
+    environment = {**environment, 'UBAA_COMMAND_APP_VERSION': f'{version}+{build}'}
+    windows = platform == 'windows'
+    binary = 'ubaa-cli.exe' if windows else 'ubaa-cli'
+    cargo = ['cargo', 'rustc' if windows else 'build', '--locked', '-p', 'ubaa-cli', '--bin', 'ubaa-cli']
+    if mode == 'release':
+        cargo.append('--release')
+    target = ROOT / environment.get('CARGO_TARGET_DIR', 'target')
+    output.mkdir(parents=True, exist_ok=True)
+    destination = output / binary
+    if architectures:
+        triples = {'arm64': 'aarch64-apple-darwin', 'x86_64': 'x86_64-apple-darwin'}
+        if set(architectures) - triples.keys():
+            raise ValueError('不支持的 macOS 命令架构')
+        sources = []
+        for arch in architectures:
+            triple = triples[arch]
+            run([*cargo, '--target', triple], environment)
+            sources.append(target / triple / mode / binary)
+        if len(sources) > 1:
+            run(['lipo', '-create', *sources, '-output', destination], environment)
+        else:
+            shutil.copy2(sources[0], destination)
+    else:
+        if windows:
+            with tempfile.TemporaryDirectory() as folder:
+                resource = windows_resource(Path(folder), version, build, environment)
+                run([*cargo, '--', '-C', f'link-arg={resource}'], environment)
+        else:
+            run(cargo, environment)
+        source = target / environment.get('CARGO_BUILD_TARGET', '') / mode / binary
+        if source != destination:
+            shutil.copy2(source, destination)
+    print(f'命令入口：{destination}')
 
 
 def main():
-    platform = sys.argv[1] if len(sys.argv) > 1 else 'host'
+    host = {'darwin': 'macos', 'win32': 'windows', 'linux': 'linux'}.get(sys.platform)
+    requested = sys.argv[1] if len(sys.argv) > 1 else 'host'
     mode = sys.argv[2] if len(sys.argv) > 2 else 'release'
-    if platform == 'host':
-        platform = {'darwin': 'macos', 'win32': 'windows', 'linux': 'linux'}[sys.platform]
     if mode not in {'debug', 'release'}:
         raise ValueError('命令构建仅接受 debug 或 release')
+    if not host or requested not in {'host', host, host + '-bundle'}:
+        raise ValueError('桌面命令必须在对应平台构建')
     environment = load_environment()
-    if platform == 'linux-bundle':
-        if sys.platform != 'linux' or len(sys.argv) != 4:
-            raise ValueError('Linux App 组装需要本机 bundle 目录')
+    architectures = []
+    if requested.endswith('-bundle'):
+        if len(sys.argv) != 4:
+            raise ValueError('App 组装需要指定命令输出目录')
         output = Path(sys.argv[3]).resolve()
-        if not (output / 'lib/libubaa_flutter_bridge.so').is_file():
-            raise ValueError('Linux App 缺少已构建的 Rust 库')
-        compile_linux(output, environment, mode)
-        return
-    if platform in {'macos', 'windows'}:
-        run(['just', 'flutter-build', f'platform={platform}', f'mode={mode}'], environment)
-        if platform == 'macos':
-            output = ROOT / 'dist/command/macos'
-            source = ROOT / 'apps/ubaa_flutter/build/macos/Build/Products' / mode.title() / 'UBAA.app'
-            output.mkdir(parents=True, exist_ok=True)
-            destination = output / 'UBAA.app'
-            if destination.exists():
-                shutil.rmtree(destination)
-            shutil.copytree(source, destination, symlinks=True)
-            launcher = output / 'ubaa-cli'
-            launcher.write_text('#!/bin/sh\nexec "$(dirname "$0")/UBAA.app/Contents/MacOS/UBAA" --command "$@"\n')
-            launcher.chmod(0o755)
-        return
-    if platform != 'linux' or sys.platform != 'linux':
-        raise ValueError('Linux 命令在 Linux 主机或容器中构建')
-    output = Path(environment.get('UBAA_COMMAND_BUILD_DIR', ROOT / 'dist/command/linux')).resolve()
-    (output / 'lib').mkdir(parents=True, exist_ok=True)
-    cargo = ['cargo', 'build', '--locked', '-p', 'ubaa_flutter_bridge']
-    if mode == 'release':
-        cargo.append('--release')
-    run(cargo, environment)
-    target = Path(environment.get('CARGO_TARGET_DIR', ROOT / 'target'))
-    shutil.copy2(target / mode / 'libubaa_flutter_bridge.so', output / 'lib')
-    compile_linux(output, environment, mode, standalone=True)
+        if host == 'macos':
+            architectures = environment.get('ARCHS', '').split()
+            if not architectures:
+                raise ValueError('缺少 macOS App 构建架构')
+    elif host == 'windows':
+        output = ROOT / 'apps/ubaa_flutter/build/windows/x64/runner' / mode.title()
+    else:
+        output = ROOT / 'dist/command' / host
+        if host == 'linux' and environment.get('UBAA_COMMAND_BUILD_DIR'):
+            output = Path(environment['UBAA_COMMAND_BUILD_DIR']).resolve()
+    compile_command(host, mode, output, environment, architectures=architectures)
 
 
 if __name__ == '__main__':

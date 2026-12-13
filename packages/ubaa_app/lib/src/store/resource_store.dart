@@ -5,7 +5,10 @@ import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/bridge_adapter.dart';
+import 'package:ubaa_platform/ubaa_platform.dart' show LocalDiagnostics;
+
 import 'dynamic_slot_registry.dart';
+import 'resource_diagnostics.dart';
 import 'home_todo_coordinator.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
@@ -19,10 +22,12 @@ export 'resource_store_helpers.dart' show HomeTodosReadiness;
 final class ResourceStore with CoreResourceSlots {
   ResourceStore({
     BridgeSessionClient? client,
+    LocalDiagnostics? diagnostics,
     Duration dynamicEvictionDuration = const Duration(seconds: 60),
     DateTime Function()? now,
     this.onDynamicEvicted,
-  }) : _client = client,
+  }) : diagnostics = diagnostics ?? LocalDiagnostics(),
+       _client = client,
        _now = now ?? clock.now {
     _dynamicRegistry = DynamicSlotRegistry(
       evictionDuration: dynamicEvictionDuration,
@@ -30,12 +35,14 @@ final class ResourceStore with CoreResourceSlots {
       onEvicted: onDynamicEvicted,
     );
     for (final id in CoreSlotId.values) {
-      _coreSlots[id] = createCoreResourceSlot(id);
+      _coreSlots[id] = createCoreResourceSlot(id)
+        ..onFailure = resourceFailure(this.diagnostics, id);
     }
   }
 
   static const Duration defaultEvictionDuration = Duration(seconds: 60);
 
+  final LocalDiagnostics diagnostics;
   BridgeSessionClient? _client;
   final DateTime Function() _now;
   final void Function(DynamicResourceKey key)? onDynamicEvicted;
@@ -44,7 +51,9 @@ final class ResourceStore with CoreResourceSlots {
   void Function(UiError error)? onUpdateRequired;
   VoidCallback? onBusinessCacheCleared;
   VoidCallback? onExternalAgendaChanged;
-  AgendaService? agendaService;
+  AgendaService? get agendaService => _homeTodos.agendaService;
+  set agendaService(AgendaService? service) =>
+      _homeTodos.agendaService = service;
 
   final Map<CoreSlotId, ResourceSlot<dynamic>> _coreSlots =
       <CoreSlotId, ResourceSlot<dynamic>>{};
@@ -137,11 +146,13 @@ final class ResourceStore with CoreResourceSlots {
   void setYgdkReminderSettings(YgdkReminderSettings settings) =>
       _homeTodos.setReminderSettings(settings);
 
+  @override
   ResourceSlot<dynamic> coreSlot(CoreSlotId id) => _coreSlots[id]!;
 
   /// 无订阅的槽位在宽限期结束后回收，仍新鲜的数据保留至自身时效结束。
   ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) =>
-      _dynamicRegistry.slot<T>(key);
+      _dynamicRegistry.slot<T>(key)
+        ..onFailure ??= resourceFailure(diagnostics, key);
 
   void attachClient(BridgeSessionClient? client, {String? accountId}) {
     _sessionGeneration++;
@@ -459,11 +470,19 @@ final class ResourceStore with CoreResourceSlots {
   }
 
   void _reportSlotError(ResourceSlot<dynamic> slot) {
-    if (updateRequiredIssue(slot) case final issue?)
+    if (updateRequiredIssue(slot) case final issue?) {
       onUpdateRequired?.call(issue);
+    }
   }
 
   /// 仅用当前客户端本地槽位与离线日程重算 `homeTodos`，零网络请求。
+  /// 日程页和助手共用同一条本地刷新路径，不额外请求学校数据。
+  void notifyAgendaChanged() {
+    if (_disposed) return;
+    unawaited(recomputeHomeTodosLocal());
+    onExternalAgendaChanged?.call();
+  }
+
   Future<void> recomputeHomeTodosLocal() => _homeTodos.recomputeLocal();
 
   /// 写操作完成后按资源域就地重刷活跃的动态槽位，并将保活中或由页面流控接管的槽位标脏。
@@ -526,7 +545,7 @@ final class ResourceStore with CoreResourceSlots {
   /// 清理可淘汰业务缓存槽位，保留持久化 `user_state`（如导入课表）。
   void clearBusinessSlots() {
     _sessionGeneration++;
-    _homeTodos.reset();
+    _homeTodos.reset(keepAgenda: true);
     _dynamicRegistry.clear();
     for (final entry in _coreSlots.entries) {
       if (entry.key == CoreSlotId.importedSchedule) continue;
@@ -569,4 +588,32 @@ extension ResourceStoreWrites on ResourceStore {
   /// 撤下受影响的旧操作，并只读核对学校结果。
   Future<void> reconcileAfterWrite(String resource, {int? mutationSeq}) =>
       _watermarkSync.reconcileAfterWrite(resource, mutationSeq: mutationSeq);
+}
+
+/// 日程页与助手使用同一份当前学期判断。
+extension AgendaTerm on ResourceStore {
+  String get currentAgendaTerm {
+    final weeks = scheduleWeeks.value.data?.details;
+    if (weeks != null) {
+      for (final detail in weeks) {
+        final p = detail.presentation;
+        if (p is WeekPresentation && p.responseTerm.trim().isNotEmpty) {
+          return p.responseTerm.trim();
+        }
+        if (p is WeekPresentation && p.requestTerm.trim().isNotEmpty) {
+          return p.requestTerm.trim();
+        }
+      }
+    }
+    final terms = scheduleTerms.value.data?.details;
+    if (terms != null) {
+      for (final detail in terms) {
+        final p = detail.presentation;
+        if (p is TermPresentation && p.selected && p.code.trim().isNotEmpty) {
+          return p.code.trim();
+        }
+      }
+    }
+    return '';
+  }
 }

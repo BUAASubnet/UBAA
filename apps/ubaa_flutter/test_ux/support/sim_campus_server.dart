@@ -2,108 +2,49 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'rust_sim_lib.dart';
+import 'sim_campus_http.dart';
+import 'sim_campus_routes.dart';
+import 'sim_campus_state.dart';
 
-part 'sim_campus_routes.dart';
+export 'sim_campus_http.dart';
+export 'sim_campus_routes.dart' show SimCampusRoutes;
+export 'sim_campus_state.dart' show CampusFixtures, SimFault;
 
-/// 记录一条真实穿过 Rust Core `HttpTransport` 发出到回环仿真服务的请求。
-final class SimRecordedRequest {
-  const SimRecordedRequest({
-    required this.route,
-    required this.kind,
-    required this.method,
-    required this.url,
-    this.unwrappedUrl,
-    required this.headers,
-    required this.bodyBytes,
-  });
-
-  final String route;
-  final String kind;
-  final String method;
-  final String url;
-  final String? unwrappedUrl;
-  final Map<String, String> headers;
-  final List<int> bodyBytes;
-
-  String get bodyText => utf8.decode(bodyBytes, allowMalformed: true);
-}
-
-/// 仿真返回信封。
-final class SimHttpReply {
-  const SimHttpReply({
-    this.status = 200,
-    this.finalUrl,
-    this.headers = const <String, List<String>>{},
-    this.bodyBytes = const <int>[],
-    this.errorKind,
-    this.errorMessage,
-  });
-
-  factory SimHttpReply.text(
-    String body, {
-    int status = 200,
-    String? finalUrl,
-    String contentType = 'application/json; charset=utf-8',
-    Map<String, List<String>> headers = const <String, List<String>>{},
-  }) => SimHttpReply(
-    status: status,
-    finalUrl: finalUrl,
-    headers: <String, List<String>>{
-      'Content-Type': <String>[contentType],
-      ...headers,
-    },
-    bodyBytes: utf8.encode(body),
-  );
-
-  factory SimHttpReply.redirect(
-    String location, {
-    String? finalUrl,
-    Map<String, List<String>> headers = const <String, List<String>>{},
-  }) => SimHttpReply(
-    status: 302,
-    finalUrl: finalUrl,
-    headers: <String, List<String>>{
-      'Location': <String>[location],
-      ...headers,
-    },
-  );
-
-  factory SimHttpReply.networkError([String message = '仿真断网']) =>
-      SimHttpReply(errorKind: 'network', errorMessage: message);
-
-  final int status;
-  final String? finalUrl;
-  final Map<String, List<String>> headers;
-  final List<int> bodyBytes;
-  final String? errorKind;
-  final String? errorMessage;
-
-  Map<String, Object?> toJson(String fallbackUrl) => <String, Object?>{
-    if (errorKind != null) ...<String, Object?>{
-      'error_kind': errorKind,
-      'error_message': errorMessage,
-    } else ...<String, Object?>{
-      'status': status,
-      'final_url': finalUrl ?? fallbackUrl,
-      'headers': headers,
-      'body_base64': base64Encode(bodyBytes),
-    },
-  };
-}
+part 'sim_campus_media.dart';
 
 /// 本地可控仿真校园服务器。
 ///
 /// 同时承接：
 /// 1. Rust `LoopbackSimTransport` 发出的 `/__ubaa_sim/http` 信封（涵盖直连/WebVPN/iBUAA 全部校园上游）
 /// 2. Rust `BridgeAppService` 直连发出的 `/v1/bootstrap`、`/v1/telemetry`、`/v1/erase`
-final class SimCampusServer {
-  SimCampusServer._(this._server) {
+final class SimCampusServer with CampusRouteSettings {
+  SimCampusServer._(this._server, this._assets, this._state, this._loadMedia) {
     _routes = SimCampusRoutes(this);
     _server.listen(_handleHttpRequest);
   }
 
   final HttpServer _server;
+  final Map<String, String> _assets;
+  CampusState? _state;
+
+  /// 在既有测试宿主登录前切换为与独立调试入口相同的严格路由。
+  CampusFixtures useSchool(Directory directory) {
+    final state = _state ??= CampusState(directory, false);
+    return state.schoolFor(SimStudent.first, readFixtureText);
+  }
+
+  final Future<List<int>> Function(String) _loadMedia;
+  late final _media = _mediaManifest(_assets);
+  @override
+  String readFixtureText(String name) => _assets[name]!;
+  int get hangzhouConfirmCount => _state?.confirmations ?? 0;
+  int get boyaSignAttempts => _state?.boyaSignAttempts ?? 0;
+  int get enrollAttempts => _state?.enrollAttempts ?? 0;
+  int get loanAttempts => _state?.loanAttempts ?? 0;
+  int get renewAttempts => _state?.renewAttempts ?? 0;
+  int get roomSubmitCount => _state?.reservations ?? 0;
+  int get assignmentSubmitCount => _state?.submissions ?? 0;
+  void reset() => _state?.reset();
   late final SimCampusRoutes _routes;
 
   final List<SimRecordedRequest> requests = <SimRecordedRequest>[];
@@ -113,16 +54,6 @@ final class SimCampusServer {
 
   Duration globalDelay = Duration.zero;
   bool failAllNetwork = false;
-  bool requireValidCasCookie = true;
-  int expireByxtCookieRemaining = 0;
-  int libraryRenewTimes = 1;
-  int expireBhpanRemaining = 0;
-  int expireIbuaaRemaining = 0;
-  String ssoUsername = 'fixture-user';
-  String ssoSchoolId = 'TEST-0001';
-  String examCourseTitle = 'Fixture Course';
-  String examRoom = 'Fixture Room';
-
   Map<String, Object?> appServiceBootstrapPayload = <String, Object?>{
     'schema': 1,
     'update': <String, Object?>{
@@ -137,9 +68,69 @@ final class SimCampusServer {
 
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
 
-  static Future<SimCampusServer> start() async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    return SimCampusServer._(server);
+  static Future<SimCampusServer> start({
+    int port = 0,
+    Directory? stateDirectory,
+    Future<String> Function(String)? loadFixture,
+    Future<List<int>> Function(String)? loadMedia,
+    bool reset = false,
+  }) async {
+    final load = loadFixture ?? _testFixture;
+    final assets = <String, String>{};
+    for (final name in const [
+      'auth/userinfo-success.json',
+      'readonly/campus/network.html',
+      'readonly/campus/network_packages.html',
+      'readonly/campus/profile.json',
+      'readonly/campus/items.json',
+      'readonly/cgyy-day.json',
+      'readonly/cgyy-orders.json',
+      'readonly/cgyy-sites.json',
+      'readonly/classroom.json',
+      'readonly/exam.json',
+      'readonly/grades-page.html',
+      'readonly/grades.json',
+      'readonly/judge-assignments.html',
+      'readonly/judge-courses.html',
+      'readonly/judge-detail.html',
+      'readonly/schedule-terms.json',
+      'readonly/schedule-today.json',
+      'readonly/schedule-week.json',
+      'readonly/schedule-weeks.json',
+      'readonly/spoc-detail.json',
+      'readonly/spoc-page.json',
+      'readonly/spoc_classroom/casapi-direct.json',
+      'readonly/spoc_classroom/course-detail.json',
+      'readonly/spoc_classroom/course-list.json',
+      'readonly/spoc_classroom/course-url-a.json',
+      'readonly/spoc_classroom/identity.json',
+      'readonly/spoc_classroom/ppt.json',
+      'readonly/spoc_classroom/signature-a.json',
+      'readonly/spoc_classroom/sub-recording.json',
+      'readonly/spoc_classroom/summary.json',
+      'readonly/spoc_classroom/transcript.json',
+    ]) {
+      assets[name] = await load(name);
+    }
+    final state = stateDirectory == null
+        ? null
+        : CampusState(stateDirectory, reset);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+    return SimCampusServer._(
+      server,
+      assets,
+      state,
+      loadMedia ?? (name) => _file(name).readAsBytes(),
+    );
+  }
+
+  // 旧测试可直接在仓库根目录或 Flutter 应用目录发起；运行入口显式提供资源加载器。
+  static Future<String> _testFixture(String name) => _file(name).readAsString();
+  static File _file(String name) {
+    final base = Directory('fixtures').existsSync()
+        ? 'fixtures'
+        : '../../fixtures';
+    return File('$base/$name');
   }
 
   /// 将仿真地址与初始网关状态写入配置目录，使 Rust `ux-sim` 客户端自动回环到本机服务。
@@ -175,6 +166,9 @@ final class SimCampusServer {
     return seen.future.timeout(timeout);
   }
 
+  bool hasPendingRequest(String path) =>
+      _heldPaths.containsKey(path) && _seenPaths[path]?.isCompleted == true;
+
   /// 放行被挂起的请求。
   void releasePath(String urlSubstring) {
     final completer = _heldPaths.remove(urlSubstring);
@@ -199,7 +193,12 @@ final class SimCampusServer {
   Future<void> _handleHttpRequest(HttpRequest request) async {
     try {
       final path = request.uri.path;
-      if (path == '/__ubaa_sim/http') {
+      if (path.startsWith('/__ubaa_sim/media') &&
+          (request.method == 'GET' || request.method == 'HEAD')) {
+        await _serveMedia(request);
+        return;
+      }
+      if (path == '/__ubaa_sim/http' && request.method == 'POST') {
         await _handleLoopbackEnvelope(request);
         return;
       }
@@ -209,12 +208,12 @@ final class SimCampusServer {
       }
       request.response
         ..statusCode = HttpStatus.notFound
-        ..write('unknown sim path: $path');
+        ..write('未登记的模拟路径');
       await request.response.close();
-    } on Object catch (error) {
+    } on Object {
       request.response
         ..statusCode = HttpStatus.internalServerError
-        ..write('sim error: $error');
+        ..write('模拟请求处理失败');
       await request.response.close();
     }
   }
@@ -235,11 +234,19 @@ final class SimCampusServer {
       headers: headers,
       bodyBytes: base64Decode((json['body_base64'] ?? '').toString()),
     );
-    requests.add(recorded);
+    if (_state == null) requests.add(recorded);
+    _state?.observe(recorded);
     await _awaitDelaysAndHolds(recorded.url);
-    final reply = failAllNetwork
-        ? SimHttpReply.networkError()
-        : _routes.dispatch(recorded);
+    final reply = switch (fault) {
+      SimFault.offline => SimHttpReply.networkError(),
+      SimFault.timeout => const SimHttpReply(
+        errorKind: 'timeout',
+        errorMessage: '模拟请求超时',
+      ),
+      _ when failAllNetwork => SimHttpReply.networkError(),
+      _ when _state != null => _routes.dynamicReply(recorded, _state!),
+      _ => _routes.dispatch(recorded),
+    };
     request.response
       ..statusCode = HttpStatus.ok
       ..headers.contentType = ContentType.json
@@ -265,7 +272,7 @@ final class SimCampusServer {
 
   Future<void> _handleAppServiceRequest(HttpRequest request) async {
     final path = request.uri.path;
-    appServicePaths.add(path);
+    if (_state == null) appServicePaths.add(path);
     await _awaitDelaysAndHolds(path);
     if (failAllNetwork) {
       request.response.statusCode = HttpStatus.serviceUnavailable;

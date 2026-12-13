@@ -2,13 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
-import 'package:ubaa_domain/ubaa_domain.dart' show UiError;
+import 'package:ubaa_domain/ubaa_domain.dart' show AgendaFileResult, UiError;
 import 'package:file_selector/file_selector.dart' as selector;
 
 import 'file_channel_failure.dart';
-
-/// 系统文件对话框取消与保存完成分别返回，不暴露选择的本机路径。
-enum AgendaFileResult { saved, cancelled, superseded, savedBeforeScopeChange }
 
 final class AgendaFileException implements Exception {
   const AgendaFileException();

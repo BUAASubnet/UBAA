@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart' show Widget;
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -14,10 +16,18 @@ final class SpocClassroomAccess {
     required this.courses,
     required this.openExternal,
     this.playback,
+    RecordingStudyService? study,
+    this.studyBinding,
+    this.localOcr,
     this.exportSlides,
-  });
+  }) : _study = study;
 
   final ClassroomService service;
+  final RecordingStudyService? _study;
+  final ValueListenable<RecordingStudyService?>? studyBinding;
+  RecordingStudyService? get study =>
+      studyBinding == null ? _study : studyBinding!.value;
+  final Future<String> Function(Uint8List)? localOcr;
   final Future<SpocRead<List<SpocCourse>>> Function() courses;
   final Future<void> Function(Uri url) openExternal;
   final ClassroomPlayerCapability? playback;

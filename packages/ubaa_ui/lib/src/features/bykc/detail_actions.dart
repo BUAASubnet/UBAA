@@ -63,30 +63,52 @@ extension BykcDetailActions on _BykcDetailListState {
 
   /// 已选卡片：处在签到或签退时间内时直接给出对应按钮，否则保留退选。
   Widget? _bykcChosenCardAction(FeatureDetail detail, int courseId) {
-    final start = widget.access.sign;
-    final signs = <BykcSignAction>[
-      if (start != null && courseId > 0)
-        for (final kind in BykcSignKind.values)
-          if (_bykcSignAction(detail, kind) case final action?
-              when action.courseId == courseId &&
-                  action.eligibility == ActionEligibility.allowed)
-            action,
-    ];
+    // 开放资格决定显示哪个按钮，签到点是否完整只影响能否点击。
+    final signs = _bykcSignActions(detail).where(
+      (action) =>
+          courseId > 0 &&
+          action.courseId == courseId &&
+          action.eligibility == ActionEligibility.allowed,
+    );
     if (signs.isEmpty) return _bykcListAction(detail, courseId, selected: true);
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
-        for (final action in signs)
-          FilledButton.tonalIcon(
-            onPressed: widget.writesEnabled ? () => start!(action) : null,
-            icon: Icon(
-              action.kind == BykcSignKind.signIn ? Icons.login : Icons.logout,
-            ),
-            label: Text(action.kind == BykcSignKind.signIn ? '上课' : '下课'),
-          ),
+        for (final action in signs) _bykcSignButton(action, compact: true),
       ],
     );
+  }
+
+  Widget _bykcSignButton(BykcSignAction action, {bool compact = false}) {
+    final sign = widget.access.sign;
+    final enabled = widget.writesEnabled && action.canSubmit && sign != null;
+    final onPressed = enabled ? () => sign(action) : null;
+    final entering = action.kind == BykcSignKind.signIn;
+    final icon = Icon(entering ? Icons.login : Icons.logout);
+    final label = entering ? '上课' : '下课';
+    if (!compact) {
+      return OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: icon,
+        label: Text('博雅$label'),
+      );
+    }
+    final button = FilledButton.tonalIcon(
+      onPressed: onPressed,
+      icon: icon,
+      label: Text(label),
+    );
+    // 禁用按钮不参与手势竞争，需在按钮范围内拦住外层卡片的详情导航。
+    if (!enabled) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: () {},
+        child: button,
+      );
+    }
+    return button;
   }
 
   List<Widget> _bykcCourseWriteFields(
@@ -162,42 +184,18 @@ extension BykcDetailActions on _BykcDetailListState {
 
   List<Widget> _bykcSignWriteFields(
     BuildContext context,
-    BykcSignAction? bykcSignInAction,
-    BykcSignAction? bykcSignOutAction,
-    bool canBykcSign,
-    bool canBykcSignOut,
-  ) => <Widget>[
-    if (widget.access.sign != null &&
-        (bykcSignInAction != null || bykcSignOutAction != null)) ...<Widget>[
+    FeatureDetail detail,
+  ) {
+    final actions = _bykcSignActions(detail);
+    if (actions.isEmpty) return const [];
+    return [
       const SizedBox(height: 8),
       Wrap(
         spacing: 8,
         runSpacing: 8,
-        children: <Widget>[
-          if (bykcSignInAction != null)
-            OutlinedButton.icon(
-              onPressed: !widget.writesEnabled
-                  ? null
-                  : canBykcSign
-                  ? () => widget.access.sign!(bykcSignInAction)
-                  : null,
-              icon: const Icon(Icons.login),
-              label: const Text('博雅上课'),
-            ),
-          if (bykcSignOutAction != null)
-            OutlinedButton.icon(
-              onPressed: !widget.writesEnabled
-                  ? null
-                  : canBykcSignOut
-                  ? () => widget.access.sign!(bykcSignOutAction)
-                  : null,
-              icon: const Icon(Icons.logout),
-              label: const Text('博雅下课'),
-            ),
-        ],
+        children: [for (final action in actions) _bykcSignButton(action)],
       ),
-      if ((bykcSignInAction != null && !canBykcSign) ||
-          (bykcSignOutAction != null && !canBykcSignOut))
+      if (actions.any((action) => !action.canSubmit))
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
@@ -205,7 +203,12 @@ extension BykcDetailActions on _BykcDetailListState {
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
-    ],
+    ];
+  }
+
+  List<BykcSignAction> _bykcSignActions(FeatureDetail detail) => [
+    for (final kind in BykcSignKind.values)
+      if (_bykcSignAction(detail, kind) case final action?) action,
   ];
 
   int? _courseId(FeatureDetail detail) {

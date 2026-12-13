@@ -284,7 +284,7 @@ fn 场馆取消预检只读一次详情并返回安全_typed_摘要() {
 }
 
 #[test]
-fn 场馆取消权威拒绝非对象非_canonical_非同_id_与状态不足且不发送() {
+fn 显式取消资格查询拒绝非对象非_canonical_非同_id_与状态不足() {
     let cases = [
         (
             "null",
@@ -358,8 +358,8 @@ fn 场馆取消权威拒绝非对象非_canonical_非同_id_与状态不足且�
         let scenario = Scenario::new([detail]);
         let (mut client, root) = client_for(case, scenario.clone());
         let error = runtime()
-            .block_on(client.cgyy_cancel_order(request()))
-            .expect_err("资格不足或身份不明必须在最终 POST 前拒绝");
+            .block_on(client.preflight_cgyy_cancel(&request()))
+            .expect_err("资格不足或身份不明的详情不能通过显式查询");
         assert_eq!((error.code, error.retryable), (code, retryable), "{case}");
         assert_eq!(scenario.detail_count(), 1, "{case}");
         assert_eq!(scenario.cancel_count(), 0, "{case}");
@@ -368,7 +368,7 @@ fn 场馆取消权威拒绝非对象非_canonical_非同_id_与状态不足且�
 }
 
 #[test]
-fn 显式预检通过后提交仍重新读取并拒绝资格漂移() {
+fn 重复查询取消资格时读取当前状态() {
     let scenario = Scenario::new([
         detail_response(&allowed_order_row()),
         detail_response(&order_row("77", "2", "1", None, None)),
@@ -379,8 +379,8 @@ fn 显式预检通过后提交仍重新读取并拒绝资格漂移() {
         .block_on(client.preflight_cgyy_cancel(&request()))
         .expect("首次预检应允许");
     let error = runtime()
-        .block_on(client.cgyy_cancel_order(request()))
-        .expect_err("commit 必须 fresh 复核并拒绝漂移");
+        .block_on(client.preflight_cgyy_cancel(&request()))
+        .expect_err("第二次查询应读取最新状态");
 
     assert_eq!(
         (error.code, error.retryable),
@@ -393,7 +393,10 @@ fn 显式预检通过后提交仍重新读取并拒绝资格漂移() {
 
 #[test]
 fn 场馆取消提交经非幂等边界只发送一次空表单并返回固定安全结果() {
-    let scenario = Scenario::new([detail_response(&allowed_order_row())]).with_cancel(
+    let scenario = Scenario::new([detail_response(
+        r#"{"orderInfo":{"tradeNo":"synthetic-trade","orderStatus":1,"checkStatus":1}}"#,
+    )])
+    .with_cancel(
         CancelReply::Response(
             200,
             r#"{"code":200,"message":"取消成功 token=secret\n学号=private","data":{"phone":"private"}}"#.into(),
@@ -414,7 +417,7 @@ fn 场馆取消提交经非幂等边界只发送一次空表单并返回固定�
             "结果暴露了 {fragment:?}"
         );
     }
-    assert_eq!(scenario.detail_count(), 1);
+    assert_eq!(scenario.detail_count(), 0);
     assert_eq!(scenario.cancel_count(), 1);
     assert_eq!(scenario.login_count(), 1);
     let requests = scenario.requests();
@@ -453,8 +456,8 @@ fn 场馆取消最终发送前会话修订检查失败保留原错误且不误�
             last_activity: 1_001,
         })
         .expect("写入初始脱敏会话");
-    let scenario = Scenario::new([detail_response(&allowed_order_row())]);
-    let guarded_store = AfterAuthorityRevisionCheckFails {
+    let scenario = Scenario::new([]);
+    let guarded_store = AfterLoginRevisionCheckFails {
         inner: store,
         scenario: scenario.clone(),
     };
@@ -471,7 +474,7 @@ fn 场馆取消最终发送前会话修订检查失败保留原错误且不误�
         (ErrorCode::InternalError, ErrorKind::Internal, true)
     );
     assert_ne!(error.code, ErrorCode::OutcomeUnknown);
-    assert_eq!(scenario.detail_count(), 1);
+    assert_eq!(scenario.login_count(), 1);
     assert_eq!(scenario.cancel_count(), 0);
     cleanup(root);
 }
@@ -552,7 +555,7 @@ fn 场馆取消发送后所有歧义统一为不可重试错误或_outcome_unkno
     ];
 
     for (case, reply, expected_code, expected_kind) in cases {
-        let scenario = Scenario::new([detail_response(&allowed_order_row())]).with_cancel(reply);
+        let scenario = Scenario::new([]).with_cancel(reply);
         let (mut client, root) = client_for(case, scenario.clone());
         let error = runtime()
             .block_on(client.cgyy_cancel_order(request()))
@@ -618,8 +621,8 @@ fn 场馆取消详情核对错误使用固定安全文案且不越过写边界()
     for (case, scenario, code, kind, message, detail_count, login_count) in cases {
         let (mut client, root) = client_for(case, scenario.clone());
         let error = runtime()
-            .block_on(client.cgyy_cancel_order(request()))
-            .expect_err("详情核对失败必须使用稳定错误且不发送");
+            .block_on(client.preflight_cgyy_cancel(&request()))
+            .expect_err("显式资格查询失败必须使用稳定错误且不发送");
         assert_eq!(
             (error.code, error.kind, error.retryable),
             (code, kind, false),
@@ -660,12 +663,12 @@ fn 场馆取消详情请求只把订单_id_放入路径并保留_get_nocache() {
 }
 
 #[derive(Clone)]
-struct AfterAuthorityRevisionCheckFails {
+struct AfterLoginRevisionCheckFails {
     inner: FileSessionStore,
     scenario: Scenario,
 }
 
-impl SessionStore for AfterAuthorityRevisionCheckFails {
+impl SessionStore for AfterLoginRevisionCheckFails {
     fn load_versioned(&self) -> Result<VersionedSession> {
         self.inner.load_versioned()
     }
@@ -679,7 +682,7 @@ impl SessionStore for AfterAuthorityRevisionCheckFails {
     }
 
     fn is_revision_current(&self, expected_revision: u64) -> Result<bool> {
-        if self.scenario.detail_count() > 0 {
+        if self.scenario.login_count() > 0 {
             Err(UbaaError::new(
                 ErrorCode::InternalError,
                 ErrorKind::Internal,

@@ -290,3 +290,6 @@ fn caller_pinned读取拒绝core返回不同路线() {
             .starts_with("crates/ubaa_flutter_bridge/src/api/read/methods.rs:")
     );
 }
+
+#[path = "tests/runtime_delivery.rs"]
+mod runtime_delivery;

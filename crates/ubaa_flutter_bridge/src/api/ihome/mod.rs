@@ -1,7 +1,10 @@
 //! iHome 的类型化绑定，白名单 DTO 与固定路线操作。
 #![allow(clippy::missing_errors_doc, clippy::needless_pass_by_value)]
-use super::client::{BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, map_route};
+use super::client::{
+    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
+};
 use ubaa_core::facade as domain;
+use ubaa_runtime::{RecoveryTarget, read};
 #[derive(Clone, Copy, Debug)]
 pub enum BridgeIhomeScope {
     Public,
@@ -249,10 +252,11 @@ impl BridgeClient {
     ) -> Result<BridgeIhomePageResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = client
-                .ihome_page(query.into())
-                .await
-                .map_err(BridgeError::from_routed)?;
+            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+                client.ihome_page(query.clone().into())
+            })
+            .await
+            .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomePageResult {
                 data: value.data.into(),
@@ -275,10 +279,11 @@ impl BridgeClient {
     ) -> Result<BridgeIhomeDetailResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = client
-                .ihome_detail(id, mine)
-                .await
-                .map_err(BridgeError::from_routed)?;
+            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+                client.ihome_detail(id, mine)
+            })
+            .await
+            .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeDetailResult {
                 data: value.data.into(),
@@ -297,10 +302,11 @@ impl BridgeClient {
     pub async fn ihome_config(&self) -> Result<BridgeIhomeConfigResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = client
-                .ihome_config()
-                .await
-                .map_err(BridgeError::from_routed)?;
+            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+                client.ihome_config()
+            })
+            .await
+            .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeConfigResult {
                 data: value.data.into(),
@@ -319,10 +325,11 @@ impl BridgeClient {
     pub async fn ihome_notices(&self) -> Result<BridgeIhomeNoticesResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = client
-                .ihome_notices()
-                .await
-                .map_err(BridgeError::from_routed)?;
+            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+                client.ihome_notices()
+            })
+            .await
+            .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeNoticesResult {
                 data: value.data.into_iter().map(Into::into).collect(),
@@ -341,10 +348,11 @@ impl BridgeClient {
     pub async fn ihome_notice(&self, id: i64) -> Result<BridgeIhomeNoticeResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = client
-                .ihome_notice(id)
-                .await
-                .map_err(BridgeError::from_routed)?;
+            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+                client.ihome_notice(id)
+            })
+            .await
+            .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeNoticeResult {
                 data: value.data.into(),
@@ -365,11 +373,12 @@ impl BridgeClient {
         id: i64,
         reaction: BridgeIhomeReaction,
         enabled: bool,
+        expected_route: BridgeConnectionMode,
     ) -> Result<BridgeIhomeReactionResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
             let value = client
-                .ihome_set_reaction_auto(id, reaction.into(), enabled)
+                .ihome_set_reaction(id, reaction.into(), enabled, expected_route.into())
                 .await
                 .map_err(BridgeError::from_routed)?;
             Ok(BridgeIhomeReactionResult {
@@ -380,3 +389,6 @@ impl BridgeClient {
         .await
     }
 }
+
+#[cfg(test)]
+mod tests;

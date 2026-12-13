@@ -2,10 +2,11 @@
 use super::super::types::Operation;
 use crate::cache::{CacheCompleteness, CachePayload, CacheQuery, CachedCampusMetrics};
 use crate::domain::{
-    CampusMetrics, LibraryLoan, LibraryLoans, NetworkUsage, PortalProfile, ReadonlyFeature,
+    CampusMetrics, ConnectionMode, LibraryLoan, LibraryLoans, NetworkUsage, PortalProfile,
+    ReadonlyFeature,
 };
 use crate::facade::routing::read_with_fallback;
-use crate::facade::{RoutedResult, UbaaClient};
+use crate::facade::{CallerPinned, RoutedResult, UbaaClient};
 
 impl UbaaClient {
     /// 查询门户身份与学院。
@@ -103,7 +104,7 @@ impl UbaaClient {
             } else {
                 CacheCompleteness::Partial
             };
-            self.persist_read_cache_with_failures(
+            let _ = self.persist_read_cache_with_failures(
                 fence.as_ref(),
                 routed.resolution.mode,
                 CacheQuery::CampusMetrics,
@@ -161,6 +162,20 @@ impl UbaaClient {
             Operation::Feature(ReadonlyFeature::Library) => crate::features::campus::current_loans(&mut self.runtime_for(route.mode)).await
         );
         self.finish_routed(route, result)
+    }
+
+    /// 在原账号已认证的直连路线重新读取完整借阅列表，不探测或切换路线。
+    ///
+    /// # Errors
+    /// 非直连路线、会话所有权失效、未认证或列表读取失败时返回错误。
+    pub async fn library_loans_on_route(
+        &self,
+        route: ConnectionMode,
+    ) -> crate::error::Result<CallerPinned<LibraryLoans>> {
+        if route != ConnectionMode::Direct {
+            return Err(crate::error::UbaaError::library_webvpn_unsupported());
+        }
+        Box::pin(self.read_on_pinned_route(route, crate::features::campus::current_loans)).await
     }
 
     /// 只读复核单本续借目标；不会发送写请求。

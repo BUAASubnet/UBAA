@@ -114,7 +114,7 @@ void main() {
         },
         scan: (target, _) async {
           scans.add(target);
-          return false;
+          return null;
         },
       );
       final qr = find.byTooltip('上课二维码');

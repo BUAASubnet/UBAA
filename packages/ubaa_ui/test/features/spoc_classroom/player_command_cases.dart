@@ -71,7 +71,7 @@ void _testPlayerCommands() {
     await tester.tap(find.byTooltip('播放').first);
     try {
       expect(playCount, 2);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.hideApp();
       await tester.pump();
       manualPlay.complete();
       await tester.pump();
@@ -79,7 +79,7 @@ void _testPlayerCommands() {
       expect(playback.state.value.isPlaying, isFalse);
     } finally {
       if (!manualPlay.isCompleted) manualPlay.complete();
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.showApp();
     }
   });
 

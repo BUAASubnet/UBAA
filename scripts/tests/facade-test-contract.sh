@@ -59,7 +59,12 @@ for type in BatchDisposition FrozenBatch; do
 done
 
 # 不能让 workspace 测试依赖的 feature 合并掩盖生产宿主误用测试构造器。
+cargo check --locked -p ubaa-tools --lib
+cargo check --locked -p ubaa-ai --lib
 cargo check --locked -p ubaa-command --lib
+cargo check --locked -p ubaa-vault --lib
+cargo check --locked -p ubaa-runtime --lib
+cargo check --locked -p ubaa-cli --lib --bins
 cargo check --locked -p ubaa-core-live --bins
 cargo check --locked -p ubaa_flutter_bridge --lib
 

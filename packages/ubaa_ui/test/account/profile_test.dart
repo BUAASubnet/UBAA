@@ -82,6 +82,27 @@ void main() {
     expect(find.text('fixture-user'), findsOneWidget);
   });
 
+  testWidgets('清除时账号已变更，提示清除未完成并重新核实，不能直接建议重试', (tester) async {
+    final profile = ValueNotifier<UserSummary?>(_profile);
+    addTearDown(profile.dispose);
+    const message = '登录状态已变化或无法确认，本机数据清除未完成。请重新核实账号后再清除。';
+    await _mount(
+      tester,
+      profile,
+      [],
+      onClear: () async => throw const UiError(
+        code: UbaaErrorCode.operationConflict,
+        title: '本机数据清除未完成',
+        message: message,
+      ),
+    );
+    await openUtility(tester, '设置');
+    await _tap(tester, '退出并清除本机数据');
+    await _tap(tester, '退出并清除');
+    expect(find.text(message), findsOneWidget);
+    expect(find.text('部分本机数据未清除，请重试'), findsNothing);
+  });
+
   testWidgets('清除确认期间换账号，旧确认不能清除新账号', (tester) async {
     final profile = ValueNotifier<UserSummary?>(_profile);
     addTearDown(profile.dispose);
@@ -90,6 +111,9 @@ void main() {
     await openUtility(tester, '设置');
     await _tap(tester, '退出并清除本机数据');
     expect(find.text('退出并清除数据？'), findsOneWidget);
+    expect(find.textContaining('模型服务配置、API 密钥、全部本机对话和个人记忆'), findsOneWidget);
+    expect(find.textContaining('助手同步密钥'), findsOneWidget);
+    expect(find.textContaining('云盘快照会保留'), findsOneWidget);
     profile.value = const UserSummary(username: 'new-account');
     await tester.pumpAndSettle();
     await _tap(tester, '退出并清除');

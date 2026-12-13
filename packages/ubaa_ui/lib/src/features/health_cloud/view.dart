@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import 'events.dart';
 import 'measurements.dart';
 import 'switches.dart';
@@ -28,6 +29,7 @@ class _HealthCloudViewState extends State<HealthCloudView> {
   bool _loading = true;
   bool _pulling = false;
   String? _error;
+  UiError? _issue;
 
   @override
   void initState() {
@@ -43,6 +45,7 @@ class _HealthCloudViewState extends State<HealthCloudView> {
     setState(() {
       _year = year ?? _year;
       _loading = true;
+      _issue = null;
       _error = null;
     });
     try {
@@ -59,6 +62,7 @@ class _HealthCloudViewState extends State<HealthCloudView> {
     } on Object catch (error) {
       if (!mounted || request != _request) return;
       setState(() {
+        _issue = error is UiError ? error : null;
         _error = error is UiError ? error.message : '暂时无法读取体测成绩';
       });
     } finally {
@@ -87,6 +91,8 @@ class _HealthCloudViewState extends State<HealthCloudView> {
         key: const ValueKey('health-error'),
         children: [
           Text(_error!, textAlign: TextAlign.center),
+          if (uiErrorDetailsAction(context, _issue) case final details?)
+            TextButton(onPressed: details, child: const Text('错误详情')),
           TextButton(onPressed: _load, child: const Text('重试')),
         ],
       );

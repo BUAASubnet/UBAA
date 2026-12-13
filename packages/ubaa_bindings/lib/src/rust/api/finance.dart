@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'cache.dart';
 import 'client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -121,11 +122,22 @@ class BridgeFinanceIncomes {
 class BridgeFinanceResult {
   final BridgeFinanceIncomes data;
   final BridgeRouteDecision route;
+  final bool savedForOffline;
+  final BridgeCacheFailure? saveError;
 
-  const BridgeFinanceResult({required this.data, required this.route});
+  const BridgeFinanceResult({
+    required this.data,
+    required this.route,
+    required this.savedForOffline,
+    this.saveError,
+  });
 
   @override
-  int get hashCode => data.hashCode ^ route.hashCode;
+  int get hashCode =>
+      data.hashCode ^
+      route.hashCode ^
+      savedForOffline.hashCode ^
+      saveError.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -133,5 +145,7 @@ class BridgeFinanceResult {
       other is BridgeFinanceResult &&
           runtimeType == other.runtimeType &&
           data == other.data &&
-          route == other.route;
+          route == other.route &&
+          savedForOffline == other.savedForOffline &&
+          saveError == other.saveError;
 }

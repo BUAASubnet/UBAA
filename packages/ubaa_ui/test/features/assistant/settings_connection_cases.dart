@@ -1,0 +1,182 @@
+part of 'settings_test.dart';
+
+void _connectionTests() {
+  testWidgets('自定义先粘贴密钥再输入地址，逐栏提示后可修正，不因逐字编辑丢失输入', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+    await _tap(tester, find.text('保存'));
+    expect(find.textContaining('请输入 HTTPS'), findsOneWidget);
+    expect(find.text('请输入 API 密钥'), findsOneWidget);
+    expect(find.text('请输入模型名称'), findsOneWidget);
+    await _fill(tester, 'API 密钥', '合成输入');
+    for (final url in ['https://', 'https://n', 'https://new.example.org/v1']) {
+      await _fill(tester, '服务地址', url);
+      expect(
+        tester.widget<TextField>(_field('API 密钥')).controller!.text,
+        '合成输入',
+      );
+    }
+    await _fill(tester, '模型名称', 'model-c');
+    await _tap(tester, find.text('测试连接'));
+    expect(service.tests.single.$2, '合成输入');
+    expect(find.textContaining('已收到多段文本'), findsOneWidget);
+    expect(find.textContaining('已执行本机测试工具'), findsOneWidget);
+    expect(find.textContaining('结构化输出：未测试'), findsOneWidget);
+    await _tap(tester, find.text('保存'));
+    await _tap(tester, find.text('同意并保存'));
+    expect(service.saves.single.$1.name, 'new.example.org');
+    expect(service.saves.single.$1.probe, service.result.record);
+  });
+
+  testWidgets('单段不推断降级；普通模式成功、工具失败均展示，不能开启自动续借', (tester) async {
+    final service = _Service()
+      ..result = (
+        streaming: false,
+        tools: true,
+        nonStreaming: false,
+        streamIssue: null,
+        toolIssue: null,
+        structuredOutput: null,
+      );
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+    await _preset(tester, AiProviderPreset.deepSeek);
+    await _fill(tester, 'API 密钥', '合成输入');
+    await _tap(tester, find.text('测试连接'));
+    expect(find.textContaining('仅收到一段'), findsOneWidget);
+    expect(find.textContaining('已切换为普通模式'), findsNothing);
+    service.result = (
+      streaming: false,
+      tools: false,
+      nonStreaming: true,
+      streamIssue: '流式输出不可用',
+      toolIssue: '请切换支持工具调用的模型',
+      structuredOutput: false,
+    );
+    await _tap(tester, find.text('重新测试'));
+    expect(find.textContaining('已切换为普通模式'), findsOneWidget);
+    expect(find.textContaining('请切换支持工具调用的模型'), findsOneWidget);
+    expect(find.textContaining('结构化输出：未通过'), findsOneWidget);
+    await _tap(tester, find.text('资料与办理权限'));
+    expect(find.text('自动续借单本图书'), findsNothing);
+    await _tap(tester, find.text('完成'));
+    await _tap(tester, find.text('保存'));
+    await _tap(tester, find.text('同意并保存'));
+    expect(service.saves.single.$1.probe, service.result.record);
+  });
+
+  _modelRequestTests();
+  _failureRecoveryTests();
+}
+
+void _modelRequestTests() {
+  testWidgets('模型列表失败可手填，空列表不覆盖建议，不显示底层错误', (tester) async {
+    final service = _Service()..listError = StateError('原始错误内容');
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+    await _preset(tester, AiProviderPreset.ollama);
+    await _tap(tester, find.text('获取模型列表'));
+    expect(find.textContaining('原始错误内容'), findsNothing);
+    expect(find.textContaining('手动填写'), findsWidgets);
+    service
+      ..listError = null
+      ..models = [];
+    await _tap(tester, find.text('获取模型列表'));
+    expect(find.textContaining('没有返回模型'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(_field('模型名称')).controller!.text,
+      AiProviderPreset.ollama.suggestedModels.first,
+    );
+    await _fill(tester, '模型名称', 'my-model');
+    await _tap(tester, find.text('测试连接'));
+    expect(service.tests.single.$1.model, 'my-model');
+    expect(service.tests.single.$2, isNull);
+  });
+
+  testWidgets('列表可取消，编辑连接停止探测，返回即取消，不应用迟到的结果', (tester) async {
+    final service = _Service()
+      ..items.add(_second)
+      ..pending = Completer<void>();
+    await _edit(tester, service);
+    await _tap(tester, find.text('获取模型列表'));
+    await _tap(tester, find.text('取消获取'));
+    expect(service.requests.single.isCancelled, isTrue);
+    await _tap(tester, find.text('测试连接'));
+    expect(service.requests.last.isCancelled, isFalse);
+    await _fill(tester, '模型名称', 'other-alias');
+    expect(service.requests.last.isCancelled, isTrue);
+    await _tap(tester, find.text('测试连接'));
+    await _tap(tester, find.text('取消测试'));
+    expect(service.requests.last.isCancelled, isTrue);
+    service.pending!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('small-local'), findsNothing);
+    expect(find.text('文本回答可用'), findsNothing);
+    service.pending = Completer<void>();
+    await _tap(tester, find.text('测试连接'));
+    await _tap(tester, find.byTooltip('关闭'));
+    expect(service.requests.last.isCancelled, isTrue);
+    service.pending!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AiSettingsPage), findsOneWidget);
+    expect(service.saves, isEmpty);
+  });
+}
+
+void _failureRecoveryTests() {
+  testWidgets('探测失败只显示固定提示，重选服务商后不沿用密钥或能力', (tester) async {
+    final service = _Service()..testError = StateError('不得回显的响应');
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+    await _preset(tester, AiProviderPreset.deepSeek);
+    await _fill(tester, 'API 密钥', '示例密钥甲');
+    await _tap(tester, find.text('测试连接'));
+    expect(find.textContaining('不得回显的响应'), findsNothing);
+    expect(find.textContaining('请检查地址、模型名称和网络'), findsOneWidget);
+    service.testError = null;
+    await _tap(tester, find.text('测试连接'));
+    expect(find.text('文本回答可用'), findsOneWidget);
+    await _preset(tester, AiProviderPreset.moonshot);
+    expect(find.text('文本回答可用'), findsNothing);
+    expect(
+      tester.widget<TextField>(_field('API 密钥')).controller!.text,
+      isEmpty,
+    );
+    await _tap(tester, find.text('获取模型列表'));
+    expect(service.lists, isEmpty);
+    await _fill(tester, 'API 密钥', '示例密钥乙');
+    service.listError = const AiException('此服务不支持查询模型列表。');
+    await _tap(tester, find.text('获取模型列表'));
+    expect(find.textContaining('此服务不支持查询模型列表'), findsOneWidget);
+    expect(service.lists.single.$2, '示例密钥乙');
+    await _tap(tester, find.text('保存'));
+    await _tap(tester, find.text('同意并保存'));
+    final draft = service.saves.single.$1;
+    expect(draft.baseUrl, AiProviderPreset.moonshot.baseUrl);
+    expect(draft.dialect, AiDialect.moonshot);
+    expect(draft.probe, isNull);
+  });
+
+  testWidgets('刚启用时关闭总开关，列表迟到后不显示模型、不进入聊天', (tester) async {
+    final service = _Service()..pending = Completer<void>();
+    await _mountSwitch(tester, service);
+    await _tap(tester, find.text('开启助手'));
+    await _preset(tester, AiProviderPreset.ollama);
+    await _tap(tester, find.text('获取模型列表'));
+    final controls = tester.widget<AssistantControls>(
+      find.byType(AssistantControls, skipOffstage: false),
+    );
+    await controls.setEnabled(false);
+    await tester.pumpAndSettle();
+    expect(service.requests.single.isCancelled, isTrue);
+    service.pending!.completeError(StateError('不应显示的响应'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AssistantEntry, skipOffstage: false), findsNothing);
+    expect(find.byType(AiSetupPage, skipOffstage: false), findsNothing);
+    expect(find.textContaining('不应显示的响应'), findsNothing);
+    expect(find.text('启用校园助手'), findsOneWidget);
+    expect(service.saves, isEmpty);
+    expect(service.questions, isEmpty);
+  });
+}

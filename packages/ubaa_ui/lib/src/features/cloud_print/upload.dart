@@ -1,14 +1,14 @@
 part of 'view.dart';
 
-class _UploadDialog extends StatefulWidget {
-  const _UploadDialog({required this.files});
+class PrintUploadDialog extends StatefulWidget {
+  const PrintUploadDialog({required this.files, super.key});
   final List<PrintSource> files;
 
   @override
-  State<_UploadDialog> createState() => _UploadDialogState();
+  State<PrintUploadDialog> createState() => _UploadDialogState();
 }
 
-class _UploadDialogState extends State<_UploadDialog> {
+class _UploadDialogState extends State<PrintUploadDialog> {
   final _form = GlobalKey<FormState>();
   final _copies = TextEditingController(text: '1');
   final _from = TextEditingController(text: '1');

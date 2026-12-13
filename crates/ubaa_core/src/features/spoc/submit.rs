@@ -3,11 +3,13 @@ mod file;
 mod upload;
 
 use super::{
-    SpocCredential, detail::fetch_submission, files::business_post, get_assignment_detail,
+    SpocCredential, calendar::normalize_datetime, detail::fetch_submission, files::business_post,
+    get_assignment_detail, parser::SubmissionRaw,
 };
 use crate::{
     domain::{
-        ConnectionMode, SpocSubmitAction, SpocSubmitReceipt, SpocSubmitSummary,
+        ConnectionMode, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
+        SpocSubmitSummary,
         bhpan::{BhpanTransferPhase as Phase, transfer::BhpanTransfer},
     },
     error::{ErrorCode, ErrorKind, Result, UbaaError},
@@ -32,12 +34,38 @@ pub(super) fn chunk_len(size: u64, number: u64) -> u64 {
 /// 仅能消费一次的本机文件意图，路径和摘要不投影到日志或持久缓存。
 pub struct SpocPreparedSubmission {
     action: SpocSubmitAction,
+    previous: Option<PreviousSubmission>,
     source: Source,
     summary: SpocSubmitSummary,
     route: ConnectionMode,
     generation: uuid::Uuid,
     transfer: BhpanTransfer,
 }
+
+struct PreviousSubmission {
+    file_id: Option<String>,
+    count: Option<u32>,
+    submitted_at: Option<String>,
+}
+
+impl PreviousSubmission {
+    // 秒传可能复用旧文件。预检缺少文件 ID 时，回查补齐 ID 也不能证明提交成功。
+    fn advanced(&self, record: &SubmissionRaw) -> bool {
+        let time =
+            |value: &str| chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S").ok();
+        let submitted_at = normalize_datetime(record.tjsj.as_deref());
+        self.count
+            .zip(record.submission_count())
+            .is_some_and(|(old, new)| new > old)
+            || self
+                .submitted_at
+                .as_deref()
+                .and_then(time)
+                .zip(submitted_at.as_deref().and_then(time))
+                .is_some_and(|(old, new)| new > old)
+    }
+}
+
 impl SpocPreparedSubmission {
     #[must_use]
     pub fn assignment_id(&self) -> &str {
@@ -97,13 +125,19 @@ pub(crate) async fn prepare(
             past_due,
             late_submission_deadline: detail.late_submission_deadline,
             submission_count: detail.submission_count.or_else(|| {
-                (detail.submission_status == crate::domain::SpocSubmissionStatus::Unsubmitted)
-                    .then_some(0)
+                (detail.submission_status == SpocSubmissionStatus::Unsubmitted).then_some(0)
             }),
         };
         transfer.set(Phase::AwaitingConfirmation, 0, source.size);
         Ok(SpocPreparedSubmission {
             action: current,
+            previous: (detail.submitted_file.is_some()
+                || detail.submission_status == SpocSubmissionStatus::Submitted)
+                .then(|| PreviousSubmission {
+                    file_id: detail.submitted_file.map(|file| file.file_id),
+                    count: detail.submission_count,
+                    submitted_at: detail.submitted_at,
+                }),
             source,
             summary,
             route: runtime.mode(),
@@ -143,6 +177,7 @@ pub(crate) async fn confirm(
             &id,
             &credential,
             progress,
+            prepared.previous.as_ref(),
         )
         .await
     }
@@ -163,6 +198,7 @@ async fn submit_and_verify(
     id: &str,
     credential: &SpocCredential,
     progress: &BhpanTransfer,
+    previous: Option<&PreviousSubmission>,
 ) -> Result<SpocSubmitReceipt> {
     let url = runtime.url(SUBMIT)?;
     let mut request = business_post(url.clone(), credential)
@@ -178,20 +214,17 @@ async fn submit_and_verify(
         ("sskcid", &action.course_id),
     ])
     .into_bytes();
-    match runtime
+    // 上传和最终提交分别判断是否发出。最终 POST 收到拦截页也只能原路核对；
+    // 即使最终请求未发送，先前发出的分片或合并请求仍禁止重放整条命令。
+    let uploaded = runtime.has_sent_write();
+    runtime.begin_non_idempotent_operation();
+    let response = runtime
         .request_non_idempotent_with_pre_send_check(request, |_| progress.ensure_active())
-        .await
-    {
-        Err(error)
-            if !runtime.has_sent_write()
-                || error.is_zero_byte_connect_failure()
-                || !matches!(
-                    error.code,
-                    ErrorCode::Timeout | ErrorCode::NetworkError | ErrorCode::OutcomeUnknown
-                ) =>
-        {
-            return Err(error);
-        }
+        .await;
+    let sent = runtime.has_sent_write() || runtime.ctx.campus_network_write_status.is_some();
+    runtime.ctx.non_idempotent_boundary_crossed = uploaded || sent;
+    match response {
+        Err(error) if !sent => return Err(error),
         Ok(response) if response.status == 200 && response.final_url == url => {
             if let Ok(envelope) =
                 serde_json::from_slice::<super::Envelope<serde_json::Value>>(&response.body)
@@ -216,10 +249,11 @@ async fn submit_and_verify(
         .flatten()
         .filter(|record| {
             record.scwjid.as_deref() == Some(id)
-                && record
-                    .tjzt
-                    .as_deref()
-                    .is_some_and(|status| !status.trim().is_empty())
+                && super::map_submission_status(record.tjzt.as_deref(), true)
+                    == SpocSubmissionStatus::Submitted
+                && previous.is_none_or(|old| {
+                    old.file_id.as_deref().is_some_and(|prior| prior != id) || old.advanced(record)
+                })
         })
         .ok_or_else(|| {
             UbaaError::outcome_unknown("作业提交结果未知，请刷新详情核对，不要重复提交")
@@ -227,7 +261,7 @@ async fn submit_and_verify(
     Ok(SpocSubmitReceipt {
         file_name: source.name.clone(),
         file_id: id.into(),
-        submitted_at: super::calendar::normalize_datetime(record.tjsj.as_deref()),
+        submitted_at: normalize_datetime(record.tjsj.as_deref()),
     })
 }
 
@@ -278,6 +312,9 @@ mod tests {
             let seq = self.calls.fetch_add(1, Ordering::SeqCst);
             if seq == 0 {
                 assert_eq!(request.url, SUBMIT);
+                if self.failure == ErrorCode::UpstreamChanged {
+                    return Err(UbaaError::upstream_changed("合成响应超限"));
+                }
                 return Err(UbaaError::new(
                     self.failure,
                     ErrorKind::Network,
@@ -300,7 +337,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn write_timeout_and_network_error_read_back_the_same_file() {
+    async fn sent_submit_reads_back_after_transport_or_body_failure() {
         let root = crate::test_tmp::test_temp_dir("ubaa_spoc_submit_readback").unwrap();
         let path = root.join("report.txt");
         std::fs::write(&path, "fixture").unwrap();
@@ -316,6 +353,7 @@ mod tests {
             ErrorCode::Timeout,
             ErrorCode::NetworkError,
             ErrorCode::OutcomeUnknown,
+            ErrorCode::UpstreamChanged,
         ] {
             let progress = BhpanTransfer::new();
             let source = Source::open(&path, "report.txt", &action.allowed_extensions, &progress)
@@ -341,6 +379,7 @@ mod tests {
                 "fixture-file",
                 &credential,
                 &progress,
+                None,
             )
             .await
             .unwrap();

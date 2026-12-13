@@ -175,18 +175,30 @@ FeatureResult bridgeProjectBykcChosen(
 }) {
   final details = data
       .map((item) {
-        final signEligibility = _toBykcActionEligibility(item.signEligibility);
-        final signOutEligibility = _toBykcActionEligibility(
-          item.signOutEligibility,
-        );
         final requiresCoordinates = _requiresBykcCoordinates(item.signConfig);
+        final signIn = BykcSignAction(
+          courseId: item.courseId,
+          kind: BykcSignKind.signIn,
+          eligibility: _toBykcActionEligibility(item.signEligibility),
+          requiresCoordinates: requiresCoordinates,
+        );
+        final signOut = BykcSignAction(
+          courseId: item.courseId,
+          kind: BykcSignKind.signOut,
+          eligibility: _toBykcActionEligibility(item.signOutEligibility),
+          requiresCoordinates: requiresCoordinates,
+        );
         return FeatureDetail(
           title: item.courseName,
           subtitle: item.courseTeacher,
           presentation: _bykcChosenPresentation(
             item,
             persisted: persisted,
-            hasSignPoints: cachedSignPoints[(item.id, item.courseId)],
+            hasSignPoints: persisted
+                ? cachedSignPoints[(item.id, item.courseId)]
+                : item.signConfig == null
+                ? null
+                : !requiresCoordinates,
             fullDetail: fullDetail?.id == item.courseId ? fullDetail : null,
           ),
           actions: <FeatureAction>[
@@ -194,18 +206,8 @@ FeatureResult bridgeProjectBykcChosen(
               courseId: item.courseId,
               eligibility: _toBykcActionEligibility(item.deselectEligibility),
             ),
-            BykcSignAction(
-              courseId: item.courseId,
-              kind: BykcSignKind.signIn,
-              eligibility: signEligibility,
-              requiresCoordinates: requiresCoordinates,
-            ),
-            BykcSignAction(
-              courseId: item.courseId,
-              kind: BykcSignKind.signOut,
-              eligibility: signOutEligibility,
-              requiresCoordinates: requiresCoordinates,
-            ),
+            signIn,
+            signOut,
           ],
           fields: bridgeCompactFields(<FeatureField?>[
             bridgeField('课程 ID', item.courseId.toString()),
@@ -222,10 +224,8 @@ FeatureResult bridgeProjectBykcChosen(
                   ? '是'
                   : '否',
             ),
-            if (!persisted)
-              bridgeField('可上课', _bykcEligibilityLabel(signEligibility)),
-            if (!persisted)
-              bridgeField('可下课', _bykcEligibilityLabel(signOutEligibility)),
+            if (!persisted) bridgeField('可上课', _bykcSignLabel(signIn)),
+            if (!persisted) bridgeField('可下课', _bykcSignLabel(signOut)),
             bridgeField(
               '上课开放时间',
               _timeWindow(
@@ -241,7 +241,13 @@ FeatureResult bridgeProjectBykcChosen(
               ),
             ),
             if (!persisted)
-              bridgeField('位置要求', _locationRequirement(item.signConfig)),
+              bridgeField(
+                '位置要求',
+                _locationRequirement(
+                  item.signConfig?.signPoints.length,
+                  requiresCoordinates,
+                ),
+              ),
             bridgeField('上课类型', item.courseSignType?.toString()),
           ]),
         );
@@ -309,12 +315,11 @@ ActionEligibility _toBykcActionEligibility(
   BridgeActionEligibility.unknown => ActionEligibility.unknown,
 };
 
-String _bykcEligibilityLabel(ActionEligibility eligibility) =>
-    switch (eligibility) {
-      ActionEligibility.allowed => '是',
-      ActionEligibility.denied => '否',
-      ActionEligibility.unknown => '未知',
-    };
+String _bykcSignLabel(BykcSignAction action) => switch (action.eligibility) {
+  ActionEligibility.allowed => action.canSubmit ? '是' : '否',
+  ActionEligibility.denied => '否',
+  ActionEligibility.unknown => '未知',
+};
 
 String? _timeWindow(String? start, String? end) {
   final normalizedStart = start?.trim();
@@ -324,11 +329,10 @@ String? _timeWindow(String? start, String? end) {
   return '$normalizedStart–$normalizedEnd';
 }
 
-String? _locationRequirement(BridgeBykcSignConfig? config) {
-  if (config == null) return '位置配置未知（需获取当前位置）';
-  if (config.signPoints.isEmpty) return '需获取当前位置（未返回可用上课范围）';
-  if (_requiresBykcCoordinates(config)) return '需获取当前位置（上课范围不完整）';
-  return '指定位置（${config.signPoints.length} 处）';
+String _locationRequirement(int? count, bool requiresCoordinates) {
+  if (count == null || count == 0) return '未提供签到点，无法办理上课或下课';
+  if (requiresCoordinates) return '签到点配置不完整，无法办理上课或下课';
+  return '指定位置（$count 处）';
 }
 
 bool _requiresBykcCoordinates(BridgeBykcSignConfig? config) {
@@ -427,7 +431,7 @@ BykcChosenPresentation _bykcChosenPresentation(
   BridgeBykcChosenCourse item, {
   BykcCoursePresentation? fullDetail,
   bool persisted = false,
-  bool? hasSignPoints,
+  required bool? hasSignPoints,
 }) => BykcChosenPresentation(
   recordId: item.id,
   courseId: item.courseId,
@@ -459,9 +463,7 @@ BykcChosenPresentation _bykcChosenPresentation(
   signEndDate: item.signConfig?.signEndDate,
   signOutStartDate: item.signConfig?.signOutStartDate,
   signOutEndDate: item.signConfig?.signOutEndDate,
-  hasSignPoints: persisted
-      ? hasSignPoints
-      : item.signConfig?.signPoints.isNotEmpty,
+  hasSignPoints: hasSignPoints,
   signPointCount: persisted ? null : item.signConfig?.signPoints.length,
   courseSignType: item.courseSignType,
   fullDetail: fullDetail,

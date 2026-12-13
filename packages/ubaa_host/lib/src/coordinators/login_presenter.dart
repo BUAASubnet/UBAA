@@ -58,6 +58,7 @@ final class HostLoginPresenter {
   bool _captchaPopping = false;
   bool _captchaSubmitting = false;
   bool _inPlaceSheetOpen = false;
+  AiTaskAuthentication? _inPlaceTask;
   ModalRoute<void>? _captchaRoute;
   ModalRoute<void>? _inPlaceRoute;
 
@@ -107,8 +108,16 @@ final class HostLoginPresenter {
         _autoLogin = saved.autoLogin;
         _bumpForm();
       }
-    } on Object {
-      // 忽略本地凭据读取失败，回退空白登录表单。
+    } on Object catch (error, stack) {
+      if (!_isDisposed()) {
+        _session.diagnostics.record(
+          operation: DiagnosticOperation.initialization,
+          error: UbaaErrorMapper.fromObject(error),
+          cause: error,
+          stackTrace: stack,
+          initializationStage: DiagnosticInitializationStage.credentialRestore,
+        );
+      }
     }
   }
 
@@ -130,7 +139,10 @@ final class HostLoginPresenter {
     if (vault != null && vault.isAvailable) {
       try {
         saved = await vault.read();
-      } on Object {
+      } on Object catch (error, stack) {
+        if (!_isDisposed() && _session.phase.value == AppPhase.login) {
+          _session.diagnostics.capture(DiagnosticOperation.login, error, stack);
+        }
         saved = null;
       }
     }
@@ -301,7 +313,9 @@ final class HostLoginPresenter {
           _inPlaceLoading = true;
           _bumpForm();
           try {
-            await _session.reauthenticateInPlace(input);
+            await _session.reauthenticateInPlace(input, task: _inPlaceTask);
+            // 此时已完成登录，或已把当前任务交给会话中的验证码尝试。
+            if (generation == _inPlaceGeneration) _inPlaceTask = null;
             if (!_isDisposed() &&
                 generation == _inPlaceGeneration &&
                 _session.loginVerification.value == null &&
@@ -309,7 +323,8 @@ final class HostLoginPresenter {
               onAuthenticated?.call();
             }
           } on Object {
-            // 原地重认证失败留在表单，绝不踢回登录页或清空缓存。
+            // 表单允许重新登录，但不能用失败的交接恢复任务。
+            if (generation == _inPlaceGeneration) _cancelTask();
           } finally {
             if (!_isDisposed() && generation == _inPlaceGeneration) {
               _inPlaceLoading = false;
@@ -332,15 +347,26 @@ final class HostLoginPresenter {
     ),
   );
 
-  void showInPlaceLogin(BuildContext context) {
+  void _cancelTask() {
+    _inPlaceTask?.cancel();
+    _inPlaceTask = null;
+  }
+
+  void showInPlaceLogin(BuildContext context, {AiTaskAuthentication? task}) {
     if (_isDisposed() ||
         !context.mounted ||
         _inPlaceSheetOpen ||
         _inPlaceLoading ||
-        _captchaSubmitting)
+        _captchaSubmitting) {
+      if (!identical(task, _inPlaceTask)) task?.cancel();
       return;
+    }
     final currentUser = _session.localAccountUsername;
-    if (currentUser == null || currentUser.isEmpty) return;
+    if (currentUser == null || currentUser.isEmpty) {
+      task?.cancel();
+      return;
+    }
+    _inPlaceTask = task;
     _inPlaceSheetOpen = true;
     _releaseFormSecrets();
     _username = currentUser;
@@ -360,6 +386,7 @@ final class HostLoginPresenter {
           );
         },
       ).whenComplete(() {
+        _cancelTask();
         _inPlaceRoute = null;
         _inPlaceSheetOpen = false;
         _inPlaceGeneration++;
@@ -371,6 +398,7 @@ final class HostLoginPresenter {
   }
 
   void dispose() {
+    _cancelTask();
     _password = '';
     _captcha = '';
     _session.phase.removeListener(_handlePhaseChange);

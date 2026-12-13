@@ -9,14 +9,24 @@ flowchart TD
   GUI[Flutter / OHOS 界面<br/>apps/*] --> Host[宿主接线<br/>HostPhaseHome · ubaa_host]
   Host --> UI[零路线领域界面<br/>ubaa_ui · ValueListenableBuilder]
   UI --> Session[AppSession & ResourceStore<br/>ComputedListenable · ubaa_app]
-  CMD[桌面命令模式<br/>CommandRuntime · 纯 Dart AOT] --> Bindings
+  CMD[桌面命令入口<br/>ubaa_cli] --> Runtime[账号与恢复<br/>ubaa_runtime]
+  Runtime -->|仅桌面命令| Vault[系统安全存储与协调锁<br/>ubaa_vault]
+  Runtime --> Facade
   Host --> Session
   Host --> Platform[平台能力<br/>LocalNetworkMonitor 0ms/800ms · ubaa_platform]
   Session --> Platform
   Session --> Adapter[LiveBridgeAdapter<br/>BootstrapSnapshot + StreamSink]
   Adapter --> Bindings[FRB 2.13.0 生成绑定<br/>ubaa_bindings]
   Bindings --> Bridge[单槽 BridgeClient<br/>ubaa_flutter_bridge]
-  Bridge --> Commands[公共命令与 CLI JSON<br/>ubaa_command]
+  CMD --> Commands[公共命令与 CLI JSON<br/>ubaa_command]
+  Bridge --> Runtime
+  Bridge --> AI[内置助手与查询工具<br/>ubaa_ai]
+  AI -->|Rig · HTTPS| Model[用户选择的模型服务]
+  AI --> Facade
+  CMD -->|mcp serve| MCP[只读 MCP · stdio]
+  MCP -->|只用查询工具| AI
+  MCP --> Runtime
+  Commands --> Runtime
   Bridge --> Facade[Core facade &UbaaClient]
   Commands --> Facade
   Live[Core-live 只读验证<br/>tools/core_live] --> Facade
@@ -30,8 +40,9 @@ flowchart TD
 
 图中的规则：
 
-- 所有生产调用都经过 `&self` 并发安全的 Core facade。Dart 和平台宿主不读取 Core 内部状态，不拼接学校 URL，不维护路线策略，也不处理原始响应。
-- GUI 和桌面命令模式复用同一套 [Bridge](../contracts/flutter-bridge.md) 与 Core 能力；两者通过双槽 `session.json` CAS 与 SQLite v9 `control.mutation_seq` 协调账号与写后缓存同步，设计见[桌面共享状态](../design/desktop-shared-state.md)。
+- 所有学校业务调用都经过 `&self` 并发安全的 Core facade。Dart 和平台宿主不读取 Core 内部状态，不拼接学校 URL，不维护路线策略，也不处理原始响应。
+- GUI 经 [Bridge](../contracts/flutter-bridge.md) 调用 Core，桌面命令直接使用 Core facade。两个进程通过双槽 `session.json` CAS 与 SQLite v9 `control.mutation_seq` 协调账号与写后缓存同步，设计见[桌面共享状态](../design/desktop-shared-state.md)。
+- [内置助手](assistant.md)通过 Rig 直连用户选定的模型服务。业务操作复用原有 App 和 Core 服务。桌面 MCP 不建立模型连接，使用[独立的只读许可](../design/app-command-mode.md#桌面-mcp-只读入口)。
 - 应用服务（遥测、更新、公告）由独立的 Node.js 服务提供，未在图中列出，它与学校服务无关，见[应用服务合同](../contracts/app-service.md)。
 
 ## 各层职责
@@ -39,9 +50,12 @@ flowchart TD
 | 层 | 位置 | 负责 | 不负责 |
 |---|---|---|---|
 | Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、SQLite v9 仓储（`user_state` + `ReadFence` + `scope_watermarks` + 子作用域合并 + `QuerySingleflight`）、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）与独立 `agenda` 存储 | 进程输出、界面状态 |
+| 助手 | `crates/ubaa_ai` | 对话上下文、工具范围、结构化提议、历史、加密记忆与同步数据 | 平台凭据、学校协议、系统授权 |
+| 共享运行时 | `crates/ubaa_runtime` | 固定本机账号代次、恢复许可、只读单次补跑和交付检查 | 学校协议、页面状态 |
+| 桌面命令宿主 | `crates/ubaa_cli`、`crates/ubaa_vault` | 终端与管道、取消和期限、共享账号、会话和本机材料 | Flutter 初始化、学校协议 |
 | 公共命令 | `crates/ubaa_command` | 命令参数、执行、human/JSON 输出（见[CLI 合同](../contracts/auth-and-user.md)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
 | Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（无 `ClientPool`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
-| 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、唯一 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `mutation_seq` 前台同步）、`ComputedListenable<T>` 与纯 Dart `CommandRuntime` | 路线选择、两阶段写协调、上游字段推断 |
+| 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、唯一 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `mutation_seq` 前台同步）、`ComputedListenable<T>` | 路线选择、两阶段写协调、上游字段推断 |
 | 宿主与平台 | `apps/*`、`packages/ubaa_host`、`packages/ubaa_platform` | `HostPhaseHome` 顶层阶段接线、`LocalNetworkMonitor`（全平台去重、0ms 断网收敛、800ms 防抖）、安全存储、路径、文件与照片选择 | 业务状态机、全树业务重建 |
 | 界面 | `packages/ubaa_ui` | 消费原生 `ValueListenable<T>` 的局部订阅组件、`UiSyncStatus`（600ms/500ms）、零闪动骨架、`AnimatedSize`、确认弹窗 + `_submitting` 防重入与诊断路由重置按钮 | 路线开关、从文案推断写资格 |
 
@@ -60,7 +74,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 
 写入资格与目标由 Core 在新鲜读取中签发，界面只依据 typed [操作资格](../development/glossary.md#操作资格与目标)开放入口：
 
-1. **确认与防重入**：对不可逆操作弹出前端确认框（`uiConfirmIrreversible`），按钮使用 `_submitting` / `_writeBusy` 防重入保护，直接调用 `AppSession` 写方法（无两阶段 `WriteIntent` / `WriteCoordinator` / `OutcomeUnknown` 阻断横幅）。
+1. **确认与防重入**：业务页面按操作后果请求确认，按钮防止重复提交。助手入口按[本人委托与实际执行](assistant.md#本人委托与实际执行)核实授权。两者都复用 `AppSession` 写方法，不能凭模型输出构造学校业务目标。
 2. **命令级入口与写前恢复**：请求进入 Core `CommandExecutor`。若写前预检遇 401/SSO 跳转，走 `AuthTree` 单飞重放 1 次；若非 `DIRECT_ONLY` 写操作在发送前遇零字节建连失败或 69 字节拦截页，则在**命令入口级**切换至 WebVPN 重建整条命令（含重新获取会话绑定 Token，严禁裸 HTTP 层改写 URL）。
 3. **发后 `retry::never()` 与水位失效**：非幂等 POST 经专属 `retry::never()` 发送池至多发送一次，发后超时直接返回普通超时错误。写入成功后立即调用 `repo.invalidate` 推进 `control.mutation_seq` 与 `scope_watermarks`、取消陈旧 `QuerySingleflight` 并触发关联槽位静默重验。
 
@@ -68,7 +82,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 
 ## 安全材料与平台插件
 
-- 系统安全存储与加密缓存出错时返回明确错误，不降级为明文；L0b 密码在 Rust 中以 `Zeroizing<String>` 消费后立即清零，绝不落盘或驻留堆内存。
+- 系统安全存储与加密缓存出错时返回明确错误，不降级为明文；Rust 以 `Zeroizing<String>` 接收 L0b 密码，使用后清零，不写入业务缓存、助手历史或日志。
 - 业务协议归 Core；本地平台插件分别治理，本地 fork 的来源和退出条件见[平台适配清单](platform-adapters.md)。
 - 平台目标与工具链见 [Flutter 平台矩阵](flutter-platforms.md)。
 
@@ -77,7 +91,8 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 | 想了解 | 先读 |
 |---|---|
 | App 如何启动与阶段隔离 | `apps/ubaa_flutter/lib/main.dart`、`packages/ubaa_host/lib/src/ubaa_app_host.dart`、`phase_home.dart` |
-| 桌面命令模式 | `apps/ubaa_flutter/lib/command_main.dart`、`packages/ubaa_app/lib/src/services/command/runtime.dart`、`crates/ubaa_command` |
+| 助手的对话、工具与回执 | `crates/ubaa_ai/src/lib.rs`、`crates/ubaa_flutter_bridge/src/api/ai.rs`、`packages/ubaa_app/lib/src/services/assistant.dart` |
+| 桌面命令模式 | `crates/ubaa_cli`、`crates/ubaa_command`、`crates/ubaa_runtime`、`crates/ubaa_vault` |
 | 会话协调与资源槽位 | `packages/ubaa_app/lib/src/session/app_session.dart`、`store/resource_store.dart`、`store/computed_listenable.dart` |
 | 断网 0ms 收敛与防抖 | `packages/ubaa_platform/lib/src/infrastructure/network_monitor.dart` |
 | Dart 如何调用 Bridge | `packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart`、`crates/ubaa_flutter_bridge/src/api/client.rs` |

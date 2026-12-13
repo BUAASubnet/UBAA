@@ -6,6 +6,9 @@ class SceneDelegate: FlutterSceneDelegate {
     _ scene: UIScene, willConnectTo session: UISceneSession,
     options connectionOptions: UIScene.ConnectionOptions
   ) {
+    if let response = connectionOptions.notificationResponse {
+      StudyNotifications.shared.receive(response)
+    }
     for context in connectionOptions.urlContexts {
       ScheduleWidgetPlugin.receiveLaunch(context.url)
     }

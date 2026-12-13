@@ -15,15 +15,20 @@ final class MaterialCredentialStore
   }
 
   /// 在同一材料事务内核对持久许可和密码所属账号。调用方提交前仍须再验代次。
+  @override
   Future<Credential?> readForRestore(LocalAccountSnapshot snapshot) =>
       materials.coordinate(() async {
-        if (!await SecureLocalAccountStore(materials).validate(snapshot))
+        if (!await SecureLocalAccountStore(
+          materials,
+        ).validate(snapshot, authoritative: true)) {
           return null;
+        }
         final credential = await read('com.buaa.ubaa.credentials.v1');
         if (credential == null ||
             !credential.autoLogin ||
-            credential.username.trim() != snapshot.state.account?.username)
+            credential.username.trim() != snapshot.state.account?.username) {
           return null;
+        }
         return credential;
       });
 

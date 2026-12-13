@@ -22,7 +22,9 @@ import 'live_bridge_reads.dart';
 import 'live_bridge_writes.dart';
 import 'support/mapping.dart';
 
-/// 生产环境 FRB v107 `BridgeClient` 适配器。
+part 'live_bridge_business.dart';
+
+/// 生产环境 FRB `BridgeClient` 适配器。
 final class LiveBridgeAdapter implements BridgeAdapter {
   const LiveBridgeAdapter({this.configDirOverride, this.appServiceOverride});
 
@@ -137,6 +139,35 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   CloudPrintService get cloudPrint => _cloudPrint;
 
+  BridgeClient assistantSyncClient(String alias) {
+    if (_disposed || _sharedAccount == null || accountId != alias) {
+      throw const AiException('当前账号未绑定，请重新登录');
+    }
+    return _client;
+  }
+
+  Future<void> bindAssistantCampus({
+    required BridgeAiTurn turn,
+    required String owner,
+    required BridgeAiCampusInput input,
+    required Future<List<BridgeWeek>> Function(BridgeAiRefresh) refresh,
+  }) async {
+    final agenda = _agendaBackend?.openStore;
+    if (_disposed ||
+        _sharedAccount == null ||
+        accountId != owner ||
+        _agendaBackend?.openAccountId != owner ||
+        agenda == null) {
+      throw const AiException('本账号日程尚未就绪，请稍后重试');
+    }
+    await turn.bindCampus(
+      client: _client,
+      agenda: agenda,
+      input: input,
+      refresh: refresh,
+    );
+  }
+
   @override
   AgendaBackend get agendaBackend => _agendaBackend ??= LiveAgendaBackend(
     configDir: configDir,
@@ -155,18 +186,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   void declineL0bCredential(String requestId) =>
       _client.declineL0BCredential(requestId: requestId);
-
-  @override
-  Future<bool> hasSavedSession() => _client.hasSavedSession();
-
-  @override
-  Future<BridgeLoginPreparation> prepareLogin() async {
-    try {
-      return await _client.prepareLogin();
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
 
   @override
   Future<BridgeLoginOutcome> login(String username, String password) async {
@@ -229,7 +248,9 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   void onNetworkChanged({required bool online}) {
     try {
       _client.onNetworkChanged(online: online);
-    } on Object {}
+    } on Object {
+      // 网络变化只是提示，连接结果仍由实际请求判断。
+    }
   }
 
   @override
@@ -282,17 +303,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       _client.bindIbuaaTicketKey(accountId: accountId, key: key);
 
   @override
-  Future<void> releaseSharedAccountForLogin() =>
-      _client.releaseSharedAccountForLogin();
-
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope) =>
-      _client.releaseRevokedSharedAccountForLogin(scope: scope);
-
-  @override
-  Future<void> clearIbuaaTicket() => _client.clearIbuaaTicket();
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) async {
     try {
       await _client.reauthenticateIbuaa(username: username, password: password);
@@ -303,12 +313,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
 
   @override
   Future<String> exportRawDiagnostics() => _client.exportRawDiagnostics();
-
-  @override
-  void endLocalSession() => _client.endLocalSession();
-
-  @override
-  void clearBusinessSessionCache() => _client.clearBusinessSessionCache();
 
   @override
   Future<AccountScope> accountScope() async =>
@@ -419,6 +423,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       return await fetchLiveDynamicSlot(
         _client,
         key,
+        accountId: accountId ?? '',
         forceRefresh: forceRefresh,
         cancellation: cancellation,
       );
@@ -500,24 +505,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
       bridgeReadCachedCampusAccount(_client);
-
-  @override
-  Future<PortalIdentity> fetchPortalIdentity() async {
-    try {
-      return mapBridgePortalIdentity((await _client.portalProfile()).data);
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() async {
-    try {
-      return mapBridgeNetworkUsage((await _client.networkUsage()).data);
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
 
   @override
   Future<FinanceSnapshot?> readCachedFinance() =>

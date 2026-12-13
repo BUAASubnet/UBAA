@@ -16,7 +16,8 @@ final class SystemBhpanFilePicker implements BhpanFilePicker {
   @override
   Future<BhpanLocalFile?> pick() async {
     try {
-      if ((operatingSystem ?? Platform.operatingSystem) == 'ohos') {
+      final os = operatingSystem ?? Platform.operatingSystem;
+      if (os == 'android' || os == 'ohos') {
         const channel = MethodChannel('cn.edu.buaa.ubaa/agenda-file');
         final selected = await withAgendaFileCapability(
           channel.invokeMapMethod<String, Object>('pickFile'),

@@ -66,6 +66,7 @@ final class HostHomeFeedback {
       UbaaFeedback.showOn(
         messenger,
         error.message,
+        error: error,
         kind: UbaaFeedbackKind.error,
         onDetails: switch (_navigatorKey.currentState?.overlay?.context) {
           final context? => uiErrorDetailsAction(context, error),

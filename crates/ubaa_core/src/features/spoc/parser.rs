@@ -281,7 +281,7 @@ pub(super) fn merge_detail(
             file_id,
             file_name: None,
         });
-    detail.submission_count = submission.and_then(|value| value.ytjcs.as_deref()?.parse().ok());
+    detail.submission_count = submission.and_then(SubmissionRaw::submission_count);
     detail.submit_modes = csv(raw.bhtjlx.as_deref()).map(str::to_owned).collect();
     detail.allowed_extensions = csv(raw.xzwjlx.as_deref())
         .map(|ext| ext.trim_start_matches('.'))
@@ -473,6 +473,12 @@ pub(super) struct SubmissionRaw {
     pub(super) tjzt: Option<String>,
     #[serde(default)]
     pub(super) tjsj: Option<String>,
+}
+
+impl SubmissionRaw {
+    pub(super) fn submission_count(&self) -> Option<u32> {
+        self.ytjcs.as_deref()?.parse().ok()
+    }
 }
 
 pub(super) fn resolve_role_code(content: &Value) -> Option<String> {

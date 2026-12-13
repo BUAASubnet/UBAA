@@ -173,6 +173,7 @@ final class AccountLifecycle {
     required LocalAccountSnapshot? snapshot,
     required bool clearAccount,
     required Future<void> Function(SharedAccountBinding?) logout,
+    Future<void> Function()? onMaterialClearFailure,
   }) async {
     final accounts = store;
     SharedAccountBinding? revoked;
@@ -182,6 +183,8 @@ final class AccountLifecycle {
         await action();
         return true;
       } on Object catch (error, stack) {
+        // 代次冲突优先于普通清理错误，宿主不能再按旧账号或别名删除偏好。
+        if (clearAccount && error is LocalAccountConflict) rethrow;
         failure ??= (error, stack);
         return false;
       }
@@ -189,8 +192,11 @@ final class AccountLifecycle {
 
     if (accounts is SecureLocalAccountStore) {
       try {
-        revoked = await accounts.revokeBinding(snapshot);
+        revoked = clearAccount && onMaterialClearFailure != null
+            ? await _revokeForClear(accounts, snapshot, onMaterialClearFailure)
+            : await accounts.revokeBinding(snapshot);
       } on LocalAccountConflict {
+        if (clearAccount) rethrow;
         return;
       }
     } else {
@@ -209,28 +215,55 @@ final class AccountLifecycle {
         final deleted = await attempt(
           () => deleteAccountSqliteFiles(directory, account.id),
         );
-        await attempt(() async => vault?.clearForAccountTransition());
+        final credentialsCleared = await attempt(
+          () async => vault?.clearForAccountTransition(),
+        );
+        var keyResetFailed = false;
         if (deleted) {
-          await attempt(() async => accounts?.resetAccountCacheKey(account.id));
+          keyResetFailed = !await attempt(
+            () async => accounts?.resetAccountCacheKey(account.id),
+          );
+        }
+        // 安全存储写入失败可能阻止下一次材料事务。仍在已核实的撤销代次内完成偏好清理。
+        if ((!credentialsCleared || keyResetFailed) &&
+            onMaterialClearFailure != null) {
+          await attempt(onMaterialClearFailure);
         }
       }
 
-      await attempt(() async {
-        try {
-          if (accounts is SecureLocalAccountStore) {
-            await accounts.materials.coordinate(clear);
-          } else {
-            await clear();
-          }
-        } on LocalAccountConflict {
-          // 撤销后若有新登录接管，停止清理旧快照对应的材料。
-        }
-      });
+      if (accounts is SecureLocalAccountStore) {
+        await accounts.materials.coordinate(clear);
+      } else {
+        await clear();
+      }
     }
     if (failure case (final error, final stack)) {
       Error.throwWithStackTrace(error, stack);
     }
   }
+
+  // 索引写入失败也要保留原有的偏好清理能力，但只在锁内仍可核实原账号时执行。
+  Future<SharedAccountBinding> _revokeForClear(
+    SecureLocalAccountStore accounts,
+    LocalAccountSnapshot? snapshot,
+    Future<void> Function() clearPreferences,
+  ) => accounts.materials.coordinate(() async {
+    try {
+      return await accounts.revokeBinding(snapshot);
+    } on LocalAccountConflict {
+      rethrow;
+    } on SecureMaterialException {
+      if (snapshot != null &&
+          await accounts.validate(
+            snapshot,
+            requireRestore: false,
+            authoritative: true,
+          )) {
+        await clearPreferences();
+      }
+      rethrow;
+    }
+  });
 
   Future<void> _setExistingAgendaActive(
     LocalAccount account,
@@ -292,7 +325,7 @@ Never _rejectIdentity(UserSummary? profile) => throw BackendException(
       : AuthFailureReason.identityMismatch,
 );
 
-/// 删除业务副本及 SQLite 附属文件，保留独立的自建日程库。
+/// 清除账号数据时删除业务缓存、AI 历史和 SQLite 附属文件，保留自建日程库。
 Future<void> deleteAccountSqliteFiles(
   String directory,
   String accountId,
@@ -302,15 +335,17 @@ Future<void> deleteAccountSqliteFiles(
     return;
   }
   (Object, StackTrace)? failure;
-  for (final suffix in const ['', '-journal', '-wal', '-shm']) {
-    final file = File('$directory/business-cache/$accountId.sqlite$suffix');
-    try {
-      if (await FileSystemEntity.type(file.path) !=
-          FileSystemEntityType.notFound) {
-        await file.delete();
+  for (final folder in const ['business-cache', 'ai']) {
+    for (final suffix in const ['', '-journal', '-wal', '-shm']) {
+      final file = File('$directory/$folder/$accountId.sqlite$suffix');
+      try {
+        if (await FileSystemEntity.type(file.path) !=
+            FileSystemEntityType.notFound) {
+          await file.delete();
+        }
+      } on Object catch (error, stack) {
+        failure ??= (error, stack);
       }
-    } on Object catch (error, stack) {
-      failure ??= (error, stack);
     }
   }
   if (failure case (final error, final stack)) {

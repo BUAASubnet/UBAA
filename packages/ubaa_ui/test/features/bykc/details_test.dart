@@ -735,7 +735,7 @@ Future<_Scenario> _mount(WidgetTester tester, {bool home = false}) async {
               state.preparedCourses.add((operation, id));
               throw StateError('仅观察操作入口');
             },
-            onBykcSign: (action, {double? lat, double? lng}) async {
+            onBykcSign: (action) async {
               state.prepared.add(action);
               throw StateError('仅观察操作入口');
             },

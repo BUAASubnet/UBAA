@@ -9,6 +9,30 @@ final _qr = find.byTooltip('上课二维码');
 final _scan = find.widgetWithText(FilledButton, '上课');
 
 void main() {
+  testWidgets('提交成功但刷新失败使用警告提示并提供读回错误详情', (tester) async {
+    await _mount(
+      tester,
+      SigninPhase.open,
+      onScan: (_) async => const ActionResult(
+        operation: WriteOperation.signinCommitScan,
+        success: true,
+        message: '上课成功',
+        issue: UiError(
+          code: UbaaErrorCode.timeout,
+          title: '超时',
+          message: '读取超时',
+          issueId: 'UBAA-readback',
+        ),
+      ),
+    );
+    await tester.tap(_scan);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('签到已成功'), findsOneWidget);
+    expect(find.byIcon(Icons.error_outline), findsNothing);
+    await tester.tap(find.text('错误详情'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('UBAA-readback'), findsOneWidget);
+  });
   testWidgets('签到窗口内紧凑并排，二维码和扫码各自触发', (tester) async {
     var opened = 0, scanned = 0;
     await _mount(
@@ -17,7 +41,7 @@ void main() {
       onOpen: () => opened++,
       onScan: (_) async {
         scanned++;
-        return false;
+        return null;
       },
     );
 
@@ -52,13 +76,13 @@ void main() {
 
   testWidgets('扫错课可以取消，继续签到后显示成功，处理中连点只启动一次', (tester) async {
     var scanned = 0, submitted = 0;
-    final submit = Completer<bool>();
+    final submit = Completer<ActionResult?>();
     await _mount(
       tester,
       SigninPhase.open,
       onScan: (confirmMismatch) async {
         scanned++;
-        if (!await confirmMismatch()) return false;
+        if (!await confirmMismatch()) return null;
         submitted++;
         return submit.future;
       },
@@ -83,7 +107,13 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     await tester.tap(_scan);
     expect(scanned, 2);
-    submit.complete(true);
+    submit.complete(
+      const ActionResult(
+        operation: WriteOperation.signinCommitScan,
+        success: true,
+        message: '签到成功',
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('签到成功'), findsOneWidget);
   });
@@ -93,7 +123,7 @@ Future<void> _mount(
   WidgetTester tester,
   SigninPhase phase, {
   VoidCallback? onOpen,
-  Future<bool> Function(Future<bool> Function())? onScan,
+  Future<ActionResult?> Function(Future<bool> Function())? onScan,
 }) => tester.pumpWidget(
   MaterialApp(
     home: Scaffold(

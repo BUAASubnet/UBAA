@@ -110,7 +110,7 @@ void main() {
               signinAccess: SigninDetailAccess(
                 scan: (target, _) async {
                   scans.add(target);
-                  return false;
+                  return null;
                 },
                 fetchQr: (target, _) async {
                   reads.add(target);

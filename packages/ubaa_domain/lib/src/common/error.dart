@@ -117,6 +117,17 @@ extension UbaaErrorCodeText on UbaaErrorCode {
   };
 }
 
+/// 描述下一步的意图；具体页面只连接自己支持的操作。
+enum UiErrorAction {
+  retryRead,
+  login,
+  settings,
+  verify,
+  feedback,
+  update,
+  none,
+}
+
 /// 面向用户的安全错误模型。
 ///
 /// `technicalDetail` 只允许在开发日志中使用，不能直接渲染到界面或遥测。
@@ -127,6 +138,7 @@ class UiError {
     required this.title,
     required this.message,
     this.actionLabel,
+    this.needsSystemSettings = false,
     this.retryable = false,
     this.issueId,
     this.technicalDetail,
@@ -142,9 +154,38 @@ class UiError {
   final String title;
   final String message;
   final String? actionLabel;
+  final bool needsSystemSettings;
   final bool retryable;
   final String? issueId;
   final UbaaErrorKind kind;
+
+  UiErrorAction get action => switch (code) {
+    UbaaErrorCode.outcomeUnknown => UiErrorAction.verify,
+    UbaaErrorCode.updateRequired => UiErrorAction.update,
+    UbaaErrorCode.authenticationRequired ||
+    UbaaErrorCode.invalidCredentials ||
+    UbaaErrorCode.passwordRiskConfirmationFailed => UiErrorAction.login,
+    UbaaErrorCode.upstreamChanged ||
+    UbaaErrorCode.parseError => UiErrorAction.feedback,
+    UbaaErrorCode.permissionDenied =>
+      needsSystemSettings ? UiErrorAction.settings : UiErrorAction.feedback,
+    UbaaErrorCode.networkError ||
+    UbaaErrorCode.timeout ||
+    UbaaErrorCode.upstreamUnavailable ||
+    UbaaErrorCode.businessUnavailable ||
+    UbaaErrorCode.businessRejected ||
+    UbaaErrorCode.internalError ||
+    UbaaErrorCode.unsupported ||
+    UbaaErrorCode.invalidInput ||
+    UbaaErrorCode.confirmationRequired ||
+    UbaaErrorCode.intentExpired ||
+    UbaaErrorCode.operationConflict =>
+      retryable
+          ? UiErrorAction.retryRead
+          : issueId == null
+          ? UiErrorAction.none
+          : UiErrorAction.feedback,
+  };
 
   /// 本次失败的实际路线，不能用配置策略或上一份成功快照代替。
   final ConnectionMode? resolvedRoute;
@@ -157,21 +198,25 @@ class UiError {
   final String? technicalDetail;
 
   /// 附加本地诊断编号时完整保留 Core 的错误语义。
-  UiError withIssueId(String value) => UiError(
-    code: code,
-    title: title,
-    message: message,
-    actionLabel: actionLabel,
-    retryable: retryable,
-    issueId: value,
-    kind: kind,
-    resolvedRoute: resolvedRoute,
-    technicalDetail: technicalDetail,
-    initializationFailure: initializationFailure,
-    authStage: authStage,
-    authReason: authReason,
-    diagnostic: diagnostic,
-  );
+  UiError withIssueId(String value) => withPresentation(issueId: value);
+
+  UiError withPresentation({String? title, String? message, String? issueId}) =>
+      UiError(
+        code: code,
+        title: title ?? this.title,
+        message: message ?? this.message,
+        actionLabel: actionLabel,
+        needsSystemSettings: needsSystemSettings,
+        retryable: retryable,
+        issueId: issueId ?? this.issueId,
+        kind: kind,
+        resolvedRoute: resolvedRoute,
+        technicalDetail: technicalDetail,
+        initializationFailure: initializationFailure,
+        authStage: authStage,
+        authReason: authReason,
+        diagnostic: diagnostic,
+      );
 
   @override
   bool operator ==(Object other) =>
@@ -181,6 +226,7 @@ class UiError {
           title == other.title &&
           message == other.message &&
           actionLabel == other.actionLabel &&
+          needsSystemSettings == other.needsSystemSettings &&
           retryable == other.retryable &&
           issueId == other.issueId &&
           kind == other.kind &&
@@ -197,6 +243,7 @@ class UiError {
     title,
     message,
     actionLabel,
+    needsSystemSettings,
     retryable,
     issueId,
     kind,

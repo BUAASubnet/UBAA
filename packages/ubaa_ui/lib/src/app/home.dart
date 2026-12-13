@@ -8,6 +8,10 @@ import '../common/section.dart';
 import '../features/coursework/assignment_filters.dart'
     show AssignmentListFilters;
 import '../features/coursework/signin_qr_sheet.dart' show showSigninQrSheet;
+import '../features/assistant/entry.dart';
+import '../features/assistant/home_suggestions.dart';
+import '../features/assistant/suggestions.dart';
+import '../shared/when.dart' show uiClock, uiDay;
 import '../features/home/schedule.dart';
 import '../features/home/shortcuts.dart';
 import '../features/home/todo_card.dart';
@@ -129,7 +133,7 @@ class HomeViewState extends State<HomeView> {
     }
   }
 
-  Future<bool> _scanSignin(
+  Future<ActionResult?> _scanSignin(
     HomeTodo item,
     Future<bool> Function() confirmMismatch,
   ) async {
@@ -141,7 +145,7 @@ class HomeViewState extends State<HomeView> {
         course == null ||
         homeDateKey(now) != homeDateKey(homeCampusTime(_now)) ||
         signinPhase(course, now) != SigninPhase.open) {
-      return false;
+      return null;
     }
     return scan(course.actionTarget!.trim(), confirmMismatch);
   }
@@ -186,6 +190,14 @@ class HomeViewState extends State<HomeView> {
         padding: UbaaTheme.pageInsets(context, top: 8),
         children: [
           ..._buildNotices(),
+          AssistantEntry.home(context),
+          if (AssistantSuggestions.of(context) case final ask?)
+            HomeSuggestions(
+              key: ValueKey(ask),
+              state: widget.state,
+              tasks: tasks,
+              now: campusNow,
+            ),
           LayoutBuilder(
             builder: (layoutContext, constraints) =>
                 constraints.maxWidth >=
@@ -356,6 +368,31 @@ class HomeViewState extends State<HomeView> {
     return preview;
   }
 
+  Widget? _deadlineSuggestion(
+    BuildContext context,
+    DateTime now,
+    Iterable<(HomeTodo, int)> preview,
+  ) {
+    if (AssistantSuggestions.of(context) == null) return null;
+    for (final (item, _) in preview) {
+      final due = item.deadline;
+      if (item.local ||
+          (item.feature != FeatureId.spoc && item.feature != FeatureId.judge) ||
+          due == null ||
+          due.difference(now) <= const Duration(minutes: 15) ||
+          !uiHomeTodoUrgent(item, now)) {
+        continue;
+      }
+      final finish = due.subtract(const Duration(minutes: 15));
+      return assistantSuggestion(
+        context,
+        '作业建议${uiDay(finish, now: now)} ${uiClock(finish)} 前收尾',
+        '我有作业在北京时间 ${homeDateKey(due)} ${uiClock(due)} 截止。请帮我找出截止前可用的时间，预留 15 分钟提交和检查。如果看不到日程，请先问我。',
+      );
+    }
+    return null;
+  }
+
   Widget _buildTodos(
     BuildContext context,
     DateTime campusNow,
@@ -428,6 +465,12 @@ class HomeViewState extends State<HomeView> {
               ),
           ],
         ),
+        if (widget.visible &&
+            widget.state.projected &&
+            !widget.state.offline &&
+            !loading &&
+            !hasFailed)
+          ?_deadlineSuggestion(context, campusNow, preview.take(limit)),
         AnimatedSize(
           duration: const Duration(milliseconds: 200),
           alignment: Alignment.topCenter,

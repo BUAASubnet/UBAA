@@ -321,13 +321,6 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<bool> hasSavedSession() async => savedSession;
-
-  @override
-  Future<BridgeLoginPreparation> prepareLogin() async =>
-      const BridgeLoginPreparation(routes: <BridgeRouteLoginResult>[]);
-
-  @override
   Future<BridgeLoginOutcome> login(String username, String password) async {
     await loginPause?.pause();
     if (loginError != null) throw loginError!;
@@ -399,27 +392,10 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {}
 
   @override
-  Future<void> releaseSharedAccountForLogin() async {}
-
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(
-    BridgeSharedAccount scope,
-  ) async {}
-
-  @override
-  Future<void> clearIbuaaTicket() async {}
-
-  @override
   Future<void> reauthenticateIbuaa(String username, String password) async {}
 
   @override
   Future<String> exportRawDiagnostics() async => '{}';
-
-  @override
-  void endLocalSession() {}
-
-  @override
-  void clearBusinessSessionCache() {}
 
   @override
   Future<AccountScope> accountScope() async => _scope;
@@ -487,9 +463,6 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     return FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
   }
 
-  final List<PortalIdentity> fetchedPortalIdentities = <PortalIdentity>[];
-  PortalIdentity? remotePortalIdentity;
-  NetworkUsage? remoteNetworkUsage;
   List<SpocCourse>? remoteSpocCourses;
   String? importedScheduleTermOverride;
 
@@ -566,16 +539,20 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       _runWrite(WriteOperation.libbookCancelBooking);
 
   @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      _runWrite(WriteOperation.libraryLoanRenew);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) => _runWrite(WriteOperation.libraryLoanRenew);
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
       _runWrite(WriteOperation.ygdkSubmit);
 
   @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      _runWrite(WriteOperation.cgyySubmitReservation);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) => _runWrite(WriteOperation.cgyySubmitReservation);
 
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) =>
@@ -617,6 +594,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
+    required ConnectionMode expectedRoute,
   }) async {}
 
   @override
@@ -699,26 +677,6 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() async =>
       cachedCampusAccount;
-
-  @override
-  Future<PortalIdentity> fetchPortalIdentity() async {
-    final identity =
-        remotePortalIdentity ??
-        cachedCampusAccount.identity ??
-        PortalIdentity(
-          identity: '本科生',
-          department: '计算机学院',
-          fetchedAt: DateTime.now(),
-        );
-    fetchedPortalIdentities.add(identity);
-    return identity;
-  }
-
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() async =>
-      remoteNetworkUsage ??
-      cachedCampusAccount.network ??
-      NetworkUsage(products: const [], fetchedAt: DateTime.now());
 
   @override
   Future<FinanceSnapshot?> readCachedFinance() async => cachedFinance;

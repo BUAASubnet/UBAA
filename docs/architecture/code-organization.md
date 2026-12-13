@@ -9,7 +9,11 @@
 | `crates/ubaa_core` | 协议、认证、自动软路由、会话、缓存、解析和业务资格；宿主只使用 facade |
 | `crates/ubaa_flutter_bridge` | 单槽 `BridgeClient`、typed FRB 映射、单向事件流和直接写入绑定 |
 | `crates/ubaa_test_support` | 脱敏协议夹具与 Mock transport |
-| `crates/ubaa_command` | 公共命令定义、参数、human/JSON 输出与退出码，供桌面命令模式经 Bridge 使用 |
+| `crates/ubaa_ai` | [Rig 对话与工具](assistant.md)、查询结果裁剪、事务提议和日程执行、账号历史与记忆、加密快照 |
+| `crates/ubaa_command` | 公共命令定义、参数、human/JSON 输出与退出码 |
+| `crates/ubaa_cli` | 桌面控制台程序、标准流、信号、命令调度与只读 MCP |
+| `crates/ubaa_runtime` | GUI 与 CLI 共享账号绑定、恢复许可、只读补跑与交付检查。`desktop` 功能另提供桌面材料和缓存访问 |
+| `crates/ubaa_vault` | 与 GUI 兼容的系统安全存储、材料事务和进程间锁 |
 | `tools/core_live` | 独立的只读真实验证程序 |
 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | 官方五平台与 OHOS 薄宿主、原生 runner；官方宿主同时提供桌面命令模式入口 |
 | `packages/ubaa_domain` | 不可变展示、查询、结果和隐私模型 |
@@ -46,7 +50,10 @@ ubaa_app/lib/src/
   write/                          # 前端提交前输入预校验（cgyy_validation / ygdk_validation）
   controller/
     error_mapper.dart             # Core / Bridge 错误到平台 UiError 的映射适配
-  presentation/ services/ contracts/
+  services/
+    assistant.dart                # 对话、账号与接收方，按轮装配工具
+    records/ business/            # 本机资料和学校业务的范围核实与接线
+  presentation/ contracts/
 
 ubaa_ui/lib/src/
   widgets.dart                    # 原公开组件的显式导出
@@ -61,7 +68,7 @@ ubaa_ui/lib/src/
 
 - **会话与生命周期**：`AppSession` 持有当前登录账号作用域与单槽 `BridgeAdapter` 绑定，账号切换或退出时推进账号代次并清理全部槽位。
 - **读取与状态订阅**：`ResourceStore` 为每个业务槽位维护独立的 `ResourceSlot`，UI 按槽位精准订阅并触发局部刷新，不再使用单一巨型 `ChangeNotifier`；动态查询使用 `DynamicSlotRegistry` 按键隔离。
-- **写入与确认**：不可逆操作在 UI 层通过 `uiConfirmIrreversible` 与局部 `_submitting` / `_writeBusy` 防重入后，直接经 `AppSession` → `BridgeAdapter` 调用 Core `CommandExecutor` 单阶段执行；`write/` 仅做提交前输入校验，不维护两阶段状态机。
+- **写入与确认**：原业务页按操作请求确认，助手按本轮委托与服务授权决定是否逐笔确认。各入口防重入后，经 `AppSession` → `BridgeAdapter` 调用 Core `CommandExecutor` 单阶段执行；`write/` 仅做提交前输入校验，不维护两阶段状态机。
 
 Bridge 适配层的所有权：
 

@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`, `fmt`
@@ -38,24 +39,31 @@ class BridgeScannedSigninQr {
 
 /// 扫码签到的确定业务结果。
 class BridgeSigninActionResult {
+  final BridgeConnectionMode resolvedRoute;
   final int code;
   final bool success;
   final String message;
 
   const BridgeSigninActionResult({
+    required this.resolvedRoute,
     required this.code,
     required this.success,
     required this.message,
   });
 
   @override
-  int get hashCode => code.hashCode ^ success.hashCode ^ message.hashCode;
+  int get hashCode =>
+      resolvedRoute.hashCode ^
+      code.hashCode ^
+      success.hashCode ^
+      message.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeSigninActionResult &&
           runtimeType == other.runtimeType &&
+          resolvedRoute == other.resolvedRoute &&
           code == other.code &&
           success == other.success &&
           message == other.message;

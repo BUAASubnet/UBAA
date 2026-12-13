@@ -3,6 +3,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../theme.dart' show UbaaTheme;
 import 'login_captcha.dart' show CaptchaPixels;
 import '../shared/loading.dart';
+import '../common/error_card.dart' show uiErrorDetailsAction;
 
 /// 仅在需要人工处理时显示的登录验证窗口。
 class UbaaCaptchaDialog extends StatefulWidget {
@@ -121,6 +122,8 @@ class _UbaaCaptchaDialogState extends State<UbaaCaptchaDialog> {
                   error.message,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
+                if (uiErrorDetailsAction(context, error) case final details?)
+                  TextButton(onPressed: details, child: const Text('错误详情')),
               ],
             ],
           ),

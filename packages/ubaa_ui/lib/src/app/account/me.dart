@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/theme.dart';
 import '../../common/section.dart';
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/layout/rail_identity.dart' show UiUserAvatar;
 
@@ -43,6 +44,12 @@ class MeView extends StatelessWidget {
           identity: overview.identity,
           onTap: onOpenProfile,
         ),
+        if (overview.identity.issue case final issue?)
+          ListTile(
+            title: Text(issue.message),
+            onTap: uiErrorDetailsAction(context, issue),
+            trailing: const Icon(Icons.info_outline),
+          ),
         const SizedBox(height: 24),
         const UiSectionTitle('校园账户'),
         _MetricsPanel(
@@ -50,9 +57,15 @@ class MeView extends StatelessWidget {
           onOpenBhpan: onOpenBhpan,
           onOpenLibraryLoans: onOpenLibraryLoans,
         ),
+        if (uiErrorDetailsAction(context, overview.metrics.issue)
+            case final details?)
+          TextButton(onPressed: details, child: const Text('错误详情')),
         const SizedBox(height: 24),
         const UiSectionTitle('校园网流量'),
         _NetworkPanel(section: overview.network),
+        if (uiErrorDetailsAction(context, overview.network.issue)
+            case final details?)
+          TextButton(onPressed: details, child: const Text('错误详情')),
         if (showShortcuts) ...[
           const SizedBox(height: 24),
           _Shortcuts(
@@ -190,7 +203,8 @@ class _TileText extends _TileValue {
 }
 
 class _TileFailed extends _TileValue {
-  const _TileFailed([this.message = '读取失败']);
+  const _TileFailed([this.message = '读取失败', this.issue]);
+  final UiError? issue;
   final String message;
 }
 
@@ -252,7 +266,10 @@ class _MetricsPanel extends StatelessWidget {
                 low: (double.tryParse(value.value) ?? double.infinity) < 10,
               )
             : _TileText(_decimal(value.value), unit: _unit(value.unit)),
-      CampusMetricFailure(:final message) => _TileFailed(message),
+      CampusMetricFailure(:final message, :final error) => _TileFailed(
+        message,
+        error,
+      ),
       null =>
         section.error != null
             ? const _TileFailed()
@@ -267,7 +284,10 @@ class _MetricsPanel extends StatelessWidget {
         unit: unit,
         emphasis: value > 0,
       ),
-      CampusMetricFailure(:final message) => _TileFailed(message),
+      CampusMetricFailure(:final message, :final error) => _TileFailed(
+        message,
+        error,
+      ),
       null =>
         section.error != null
             ? const _TileFailed()
@@ -471,6 +491,10 @@ class _MetricTile extends StatelessWidget {
           ),
           maxLines: 1,
         ),
+      _TileFailed(:final issue) when issue?.issueId != null => TextButton(
+        onPressed: uiErrorDetailsAction(context, issue),
+        child: const Text('错误详情'),
+      ),
       _TileFailed(:final message) => Text(
         message,
         style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error),

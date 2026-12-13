@@ -1,3 +1,4 @@
+import '../features/assistant/controls.dart';
 import '../shared/feedback.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ class ProfileView extends StatelessWidget {
     this.onReadDiagnostics,
     this.onResetNetworkRouting,
     this.settingsOnly = false,
+    this.dataOnly = false,
     this.onOpenProfile,
     this.onOpenAbout,
     this.cacheAccountId,
@@ -30,7 +32,7 @@ class ProfileView extends StatelessWidget {
     this.appearance = const UiAppearanceSettings(),
   });
 
-  final bool settingsOnly;
+  final bool settingsOnly, dataOnly;
   final VoidCallback? onOpenProfile, onOpenAbout;
   final String? cacheAccountId;
   final bool canClearBusinessCache;
@@ -45,6 +47,9 @@ class ProfileView extends StatelessWidget {
   final Future<void> Function() onLogoutAndClearAccount;
   final String Function()? onReadDiagnostics;
   final Future<void> Function()? onResetNetworkRouting;
+
+  bool get hasDataSettings =>
+      hasCache || appService != null || onReadDiagnostics != null;
 
   bool get hasCache =>
       cacheAccountId != null &&
@@ -93,8 +98,13 @@ class ProfileView extends StatelessWidget {
   Widget build(BuildContext context) => ListView(
     padding: UbaaTheme.pageInsets(context, top: 8),
     children: [
-      if (!settingsOnly) ProfileIdentityCard(user: user),
+      if (!settingsOnly && !dataOnly) ProfileIdentityCard(user: user),
       if (settingsOnly) ...[
+        if (AssistantControls.maybeOf(context) != null) ...[
+          const UiSectionTitle('校园助手'),
+          const AssistantSettingsCard(),
+          const SizedBox(height: 16),
+        ],
         const UiSectionTitle('个性化'),
         Card(
           child: Column(
@@ -114,7 +124,9 @@ class ProfileView extends StatelessWidget {
           CampusSettings(controls: controls),
           const SizedBox(height: 16),
         ],
-        const UiSectionTitle('数据与隐私'),
+      ],
+      if (settingsOnly || dataOnly) ...[
+        if (settingsOnly) const UiSectionTitle('数据与隐私'),
         // 缓存、统计与诊断合在一张卡片里。
         Card(
           child: Column(
@@ -146,6 +158,8 @@ class ProfileView extends StatelessWidget {
             ],
           ),
         ),
+      ],
+      if (settingsOnly) ...[
         const SizedBox(height: 16),
         const UiSectionTitle('账号'),
         Card(
@@ -186,7 +200,7 @@ class ProfileView extends StatelessWidget {
       context,
       title: '退出并清除数据？',
       message:
-          '这会退出登录，清除保存的密码、已保存的学校数据、成绩变化记录及提醒设置。本机日程和账号关联会保留，学校服务器上的数据不会被删除。',
+          '这会退出登录，清除保存的密码、已保存的学校数据、成绩变化记录及提醒设置，并删除当前账号的助手同步密钥、模型服务配置、API 密钥、全部本机对话和个人记忆。本机日程、账号关联和云盘快照会保留，学校服务器上的数据不会被删除。',
       action: '退出并清除',
       danger: true,
     );
@@ -196,11 +210,13 @@ class ProfileView extends StatelessWidget {
       final messenger = ScaffoldMessenger.maybeOf(context);
       try {
         await onLogoutAndClearAccount();
-      } on Object {
+      } on Object catch (error) {
         if (messenger?.mounted == true) {
           UbaaFeedback.showOn(
             messenger!,
-            '部分本机数据未清除，请重试',
+            error is UiError && error.code == UbaaErrorCode.operationConflict
+                ? error.message
+                : '部分本机数据未清除，请重试',
             kind: UbaaFeedbackKind.error,
           );
         }

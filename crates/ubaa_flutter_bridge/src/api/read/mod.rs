@@ -19,6 +19,8 @@ mod evaluation;
 mod mappers;
 pub(crate) use mappers::{map_today_classes, map_week, map_weekly_schedule};
 mod methods;
+pub mod verification;
+pub use verification::BridgeCallerPinnedLibraryLoans;
 pub mod spoc_classroom;
 #[cfg(test)]
 mod spoc_classroom_tests;
@@ -634,7 +636,7 @@ pub struct BridgeCgyyTimeSlot {
     pub end_time: String,
     pub label: String,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BridgeCgyyReservationTarget {
     pub venue_site_id: i32,
     pub reservation_date: String,
@@ -678,9 +680,20 @@ pub struct BridgeCgyyDayInfo {
 pub struct BridgeCgyyCancelOrderTarget {
     pub order_id: i32,
 }
+/// 北京研讨室的订单结论。原始状态码只用于展示审批环节。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeCgyyOrderState {
+    Established,
+    Pending,
+    Rejected,
+    Cancelled,
+    Unknown,
+}
+
 #[derive(Clone, Debug)]
 pub struct BridgeCgyyOrder {
     pub id: i32,
+    pub state: BridgeCgyyOrderState,
     pub venue_site_id: Option<i32>,
     pub reservation_date: Option<String>,
     pub reservation_date_detail: Option<String>,
@@ -828,24 +841,3 @@ routed!(BridgeRoutedEvaluation, BridgeEvaluationCoursesResponse);
 
 #[cfg(test)]
 mod tests;
-
-#[derive(Clone, Debug)]
-pub struct BridgePinnedBykcChosen {
-    pub data: Vec<BridgeBykcChosenCourse>,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}
-#[derive(Clone, Debug)]
-pub struct BridgePinnedLibbookBookings {
-    pub data: BridgeLibBookBookingsPage,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}
-#[derive(Clone, Debug)]
-pub struct BridgePinnedLibraryLoans {
-    pub data: crate::api::campus::BridgeLibraryLoans,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}
-#[derive(Clone, Debug)]
-pub struct BridgePinnedSigninClasses {
-    pub data: Vec<BridgeSigninClass>,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}

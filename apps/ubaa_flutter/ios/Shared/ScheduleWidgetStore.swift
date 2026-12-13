@@ -9,7 +9,11 @@ import Security
 /// Runner 与 ScheduleWidget 扩展通过 App Group 容器共享这一副本。
 /// 周次翻页偏移是低敏感展示状态，独立存于容器明文，不在此边界内。
 final class ScheduleWidgetStore {
+    #if UBAA_SIM
+    static let appGroupID = "group.cn.edu.ubaa.campussim"
+    #else
     static let appGroupID = "group.cn.edu.ubaa"
+    #endif
     static let shared = ScheduleWidgetStore(directory:
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID))
 
