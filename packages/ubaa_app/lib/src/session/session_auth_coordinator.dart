@@ -111,6 +111,7 @@ final class SessionAuthCoordinator {
 
   late final _interactiveLogin = InteractiveLoginFlow(diagnostics);
   int _interactiveAuthGeneration = 0;
+  AiTaskAuthentication? _captchaTask;
 
   ValueListenable<LoginVerificationState?> get verification =>
       _interactiveLogin.verification;
@@ -120,7 +121,11 @@ final class SessionAuthCoordinator {
     if (clearPending) clearPendingVerification();
   }
 
-  void clearPendingVerification() => _interactiveLogin.clear();
+  void clearPendingVerification() {
+    _captchaTask?.cancel();
+    _captchaTask = null;
+    _interactiveLogin.clear();
+  }
 
   void dispose() => _interactiveLogin.dispose();
 
@@ -134,7 +139,7 @@ final class SessionAuthCoordinator {
     final watch = Stopwatch()..start();
     _needsInteraction.value = null;
     _setAutoLoginEnabled(input.autoLogin);
-    _interactiveLogin.clear();
+    clearPendingVerification();
 
     try {
       await _teardownActiveScope();
@@ -277,8 +282,14 @@ final class SessionAuthCoordinator {
     if (_isDisposed() || !_interactiveLogin.hasPending) return;
     final generation = _interactiveAuthGeneration;
     final inPlace = _interactiveLogin.isInPlace;
+    final task = _captchaTask;
     final input = _interactiveLogin.pendingInput;
     final scope = _activeScope();
+    if (task != null &&
+        scope?.assistant?.waitingForAuthentication(task) != true) {
+      cancelLoginCaptcha();
+      return;
+    }
     final snapshot = scope?.sharedSnapshot;
     final triggerStartup = _interactiveLogin.triggerStartupRevalidation;
     if (input == null) return;
@@ -306,10 +317,12 @@ final class SessionAuthCoordinator {
       }
       if (inPlace) {
         await _finalizeInPlaceReauth(
+          task: task,
           input: input,
           outcome: outcome,
           generation: generation,
         );
+        if (generation == _interactiveAuthGeneration) _captchaTask = null;
       } else {
         final client = _loginClient();
         _setLoginClient(null);
@@ -326,6 +339,10 @@ final class SessionAuthCoordinator {
       }
     } on Object catch (error, stack) {
       if (generation != _interactiveAuthGeneration) return;
+      if (!_interactiveLogin.hasPending) {
+        _captchaTask = null;
+        task?.cancel();
+      }
       if (!_isDisposed() && (!inPlace || identical(scope, _activeScope()))) {
         _record(error, stack, watch, inPlace);
         if (inPlace && scope != null) {
@@ -340,11 +357,18 @@ final class SessionAuthCoordinator {
   }
 
   /// 主页在位重认证：失败不退出主页、不销毁缓存，校验账号一致并支持验证码交互。
-  Future<void> reauthenticateInPlace(LoginInput input) async {
+  Future<void> reauthenticateInPlace(
+    LoginInput input, {
+    AiTaskAuthentication? task,
+  }) async {
     final scope = _activeScope();
     final client = _requireActiveClient();
     if (scope == null || scope.isDisposed) {
       throw const BackendException(UbaaErrorCode.authenticationRequired);
+    }
+    if (task != null &&
+        scope.assistant?.waitingForAuthentication(task) != true) {
+      throw const AiException('本次登录请求已失效。');
     }
     final snapshot = scope.sharedSnapshot;
     final expected = scope.account.username.trim().toLowerCase();
@@ -360,7 +384,7 @@ final class SessionAuthCoordinator {
     }
     _error.value = null;
     final watch = Stopwatch()..start();
-    _interactiveLogin.clear();
+    clearPendingVerification();
     final generation = ++_interactiveAuthGeneration;
     bool isCurrent() =>
         !_isDisposed() &&
@@ -380,14 +404,20 @@ final class SessionAuthCoordinator {
         input: effectiveInput,
         isCurrent: isCurrent,
       );
-      if (!isCurrent() || outcome == null) return;
+      if (!isCurrent()) return;
+      if (outcome == null) {
+        _captchaTask = task;
+        return;
+      }
       await _finalizeInPlaceReauth(
+        task: task,
         input: effectiveInput,
         outcome: outcome,
         generation: generation,
       );
     } on Object catch (error, stack) {
       if (!isCurrent()) return;
+      task?.cancel();
       _record(error, stack, watch, true);
       await _clearRejectedCredential(scope, snapshot, effectiveInput, error);
       rethrow;
@@ -411,6 +441,7 @@ final class SessionAuthCoordinator {
   }
 
   Future<void> _finalizeInPlaceReauth({
+    required AiTaskAuthentication? task,
     required LoginInput input,
     required BridgeLoginOutcome outcome,
     required int generation,
@@ -450,9 +481,11 @@ final class SessionAuthCoordinator {
       );
       if (isCurrent() && binding != null) {
         await binding.commit(() {
-          if (isCurrent()) scope.rebindAfterReauth(binding);
+          if (isCurrent()) scope.rebindAfterReauth(binding, task: task);
         });
         if (isCurrent()) await scope.restoreAssistant();
+      } else {
+        task?.cancel();
       }
     } finally {
       cacheKey?.fillRange(0, cacheKey.length, 0);

@@ -1,5 +1,6 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/shared_accounts.dart' show SharedAccountBinding;
 
 import 'assistant_agenda.dart';
 import 'assistant_campus.dart';
@@ -9,8 +10,10 @@ import 'records/intent.dart';
 
 typedef ActiveAssistantTurn = ({
   BridgeAiTurn turn,
+  SharedAccountBinding binding,
   String service,
   bool campusAccess,
+  bool Function(String) usesKey,
 });
 
 /// 首次调用和校园许可接力共用原订阅的账号代次、接收方和资料窗口。

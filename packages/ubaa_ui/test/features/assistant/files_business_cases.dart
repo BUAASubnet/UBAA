@@ -50,8 +50,7 @@ Future<void> _propose(
   );
   await tester.pumpAndSettle();
   if (temporary) await _tap(tester, '临时对话');
-  await tester.tap(find.byTooltip('办理业务'));
-  await tester.pumpAndSettle();
+  await pressChatButton(tester, '单笔办理');
   await tester.enterText(
     find.byType(TextField),
     prompt ?? '请${service.kind.label}',

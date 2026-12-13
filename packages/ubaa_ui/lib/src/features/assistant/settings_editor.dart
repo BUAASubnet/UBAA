@@ -6,6 +6,8 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
 import '../../shared/dialogs/scope_boundary.dart';
+import 'settings_models.dart';
+import 'settings_permissions.dart';
 
 class AiSettingsEditor extends StatefulWidget {
   const AiSettingsEditor({
@@ -13,358 +15,575 @@ class AiSettingsEditor extends StatefulWidget {
     required this.generation,
     this.profile,
     this.current = false,
+    this.firstQuestion = false,
     super.key,
   });
   final ValueListenable<int> generation;
   final AiService service;
   final AiModelProfile? profile;
-  final bool current;
+  final bool current, firstQuestion;
 
   @override
   State<AiSettingsEditor> createState() => _AiSettingsEditorState();
 }
 
-const _campusNotice =
-    '仅允许读取和发送查询摘要，不授予写入权限。普通和临时对话中，按需向当前模型服务发送课程、考试或作业名称、时间、地点、空闲时段、空教室和数据完整性。北京校区核对空档和冲突时会计入研讨室预约。冲突只报告数量，不发送具体冲突时段、预约详情、自建事项标题和本机资料卡片。可随时关闭并保存，切换服务、更换地址或模型会重置。';
-const _accessNotice =
-    '在你明确委托的范围内，条件充分时助手会自主选择目标、工具和步骤，自动执行低影响操作。\n\n'
-    '选择文件后，提交作业仍需确认。评教提交、批量操作、退选、取消预约和永久删除也需要确认。永久删除云盘文件后无法恢复。信息不足、目标有歧义或超出委托时会先问你。需要扫码、定位或选择文件时由你操作，随后继续原任务。\n\n'
-    '从通知导入仍要核对草稿。发送校园查询摘要、向新服务发送历史和保存推断记忆仍需单独授权。全部权限对本服务持续有效，改回「逐条确认」并保存即可撤销。撤销不会撤回已提交的操作。';
-
-enum _Action { test, save, delete }
-
 class _AiSettingsEditorState extends State<AiSettingsEditor> {
-  late final _name = TextEditingController(text: widget.profile?.name);
+  // 只有自定义名称才固定不变。默认名称随实际接收方更新。
+  late final _name = TextEditingController(
+    text: widget.profile?.name == _suggestedName ? null : widget.profile?.name,
+  );
   late final _address = TextEditingController(text: widget.profile?.baseUrl);
   late final _model = TextEditingController(text: widget.profile?.model);
-  final _key = TextEditingController();
-  late bool _fullAccess = widget.profile?.fullAccess ?? false;
-  late bool _campusAccess =
-      widget.current && widget.profile?.campusAccess == true;
-  _Action? _action;
-  String? _error;
-  AiCapabilities? _result;
-  final _resultKey = GlobalKey();
-  bool get _verified => _result?.streaming == true && _result?.tools == true;
+  final _secret = TextEditingController();
+  final _addressFocus = FocusNode();
+  final _errors = <TextEditingController, String>{};
+  final _details = GlobalKey();
+  final _fields = GlobalKey();
+  AiDialect? _explicitDialect;
+  late AiProbeRecord? _savedProbe = widget.profile?.probe;
+  late final int _generation;
+  AiSettingsAccess? _access;
+  AiRequestCancellation? _request;
+  AiCapabilities? _report;
+  String? _keyRecipient, _error;
+  bool _showKey = false, _writing = false, _listing = false;
 
-  bool get _busy => _action != null;
-  bool get _changedAddress =>
-      widget.profile != null && _address.text.trim() != widget.profile!.baseUrl;
+  String get _url => _address.text.trim();
+  AiProviderPreset get _preset => aiProviderPresetFor(_url);
+  AiDialect get _dialect =>
+      _explicitDialect ??
+      (widget.profile != null && !_moved
+          ? widget.profile!.dialect
+          : _preset.dialect);
+  String? get _key => _secret.text.trim().isEmpty ? null : _secret.text.trim();
+  bool get _busy => _writing || _request != null;
+  bool get _current =>
+      _generation == widget.generation.value &&
+      ModalRoute.isCurrentOf(context) == true;
+  bool get _moved =>
+      widget.profile != null && !sameAiEndpoint(widget.profile!.baseUrl, _url);
+  bool get _sameModel => !_moved && widget.profile?.model == _model.text.trim();
+  bool get _sameConnection =>
+      _sameModel && _key == null && _dialect == widget.profile?.dialect;
+  AiProbeRecord? get _probe =>
+      _report?.record ?? (_sameConnection ? _savedProbe : null);
+
+  @override
+  void initState() {
+    super.initState();
+    _generation = widget.generation.value;
+    widget.generation.addListener(_cancel);
+    _addressFocus.addListener(_addressSettled);
+  }
 
   @override
   void dispose() {
+    widget.generation.removeListener(_cancel);
+    _cancel();
+    _addressFocus.dispose();
     _name.dispose();
     _address.dispose();
     _model.dispose();
-    _key.dispose();
+    _secret.dispose();
     super.dispose();
   }
 
-  void _changed(String _) => setState(() {
-    _result = null;
-    _error = null;
-  });
-
-  void _addressChanged(String value) {
-    // 已输入的密钥和授权只属于原地址。
-    _key.clear();
-    _fullAccess = false;
-    _campusAccess = false;
-    _changed(value);
+  void _cancel() {
+    _request?.cancel();
+    _request = null;
   }
 
-  AiModelProfile? _readProfile() {
-    final address = _address.text.trim();
-    String? message;
-    if (_name.text.trim().isEmpty) {
-      message = '请输入服务名称';
-    } else if (!validAiEndpoint(address)) {
-      message = '请输入 HTTPS 服务地址，不要包含账号、密钥或查询参数';
-    } else if (_model.text.trim().isEmpty) {
-      message = '请输入模型名称';
-    } else if ([_name.text, address, _model.text].any(
-      (text) =>
-          widget.service.sensitiveInput(text) ||
-          (_key.text.trim().isNotEmpty && text.contains(_key.text.trim())),
-    )) {
-      message = '服务名称、地址或模型名可能含凭据，请仅在 API 密钥栏填写密钥';
-    } else if (_key.text.trim().isEmpty &&
-        (widget.profile == null || _changedAddress)) {
-      message = _changedAddress ? '服务地址已更改，请重新输入 API 密钥' : '请输入 API 密钥';
+  void _changed([TextEditingController? field]) {
+    _cancel();
+    _report = null;
+    _error = null;
+    if (field == null) {
+      _errors.clear();
+    } else {
+      _errors.remove(field);
+      if (field == _address) _errors.remove(_secret);
     }
-    if (message != null) {
-      setState(() => _error = message);
-      return null;
+  }
+
+  // 输入中的地址可能暂时不合法。离开地址栏或发起请求时才比较实际接收方。
+  void _addressSettled() {
+    if (!_addressFocus.hasFocus && mounted) setState(_bindKey);
+  }
+
+  void _bindKey() {
+    if (_keyRecipient != null && !sameAiEndpoint(_url, _keyRecipient!)) {
+      _secret.clear();
+      _showKey = false;
     }
+    _keyRecipient = _key != null && validAiEndpoint(_url) ? _url : null;
+  }
+
+  void _selectPreset(AiProviderPreset? preset) {
+    if (preset == null || preset == _preset) return;
+    setState(() {
+      _changed();
+      _bindKey();
+      _address.text = preset.baseUrl;
+      _model.text = preset.suggestedModels.firstOrNull ?? '';
+      _explicitDialect = null;
+      _bindKey();
+      _showKey = false;
+    });
+  }
+
+  void _setModel(String id) => setState(() {
+    _changed(_model);
+    _model.text = id;
+  });
+
+  String get _suggestedName {
+    if (!validAiEndpoint(_url)) return '';
+    return _preset == AiProviderPreset.custom
+        ? Uri.parse(_url).host
+        : _preset.label;
+  }
+
+  AiModelProfile _connection({bool listOnly = false}) => AiModelProfile(
+    id: widget.profile?.id ?? '',
+    name: _name.text.trim().isEmpty ? _suggestedName : _name.text.trim(),
+    baseUrl: _url,
+    model: listOnly ? '' : _model.text.trim(),
+    dialect: _dialect,
+  );
+
+  AiModelProfile _draft({bool saving = false}) {
+    final previous = widget.profile;
+    final connection = _connection();
+    if (_moved) return connection;
+    final choice = _access;
+    final selected =
+        choice?.permissions ??
+        (previous == null
+            ? AiProfilePermissions(
+                categories: aiTaskCategories.where((c) => !c.sensitive),
+              )
+            : previous.permissions);
+    final probe = _probe;
+    final supports = connection.copyWith(probe: probe).supportsAutomaticRenewal;
+    final permitted =
+        choice?.permissions.automatic ?? previous?.automaticRenewal ?? false;
     return AiModelProfile(
-      id: widget.profile?.id ?? '',
-      name: _name.text.trim(),
-      baseUrl: address,
-      model: _model.text.trim(),
-      fullAccess: _fullAccess,
+      id: connection.id,
+      name: connection.name,
+      baseUrl: _url,
+      model: connection.model,
+      dialect: _dialect,
+      permissions: selected?.automatic == true && (!supports || !permitted)
+          ? AiProfilePermissions(categories: selected!.categories)
+          : selected,
+      fullAccess: choice?.fullAccess ?? previous?.fullAccess ?? false,
       campusAccess:
-          _campusAccess &&
-          !_changedAddress &&
-          widget.profile?.model == _model.text.trim(),
+          widget.current &&
+          _sameModel &&
+          (choice?.campusAccess ?? previous?.campusAccess ?? false),
+      // 已存档案由测试接口按原连接更新能力，编辑时不回写旧快照。
+      probe: saving && previous != null ? null : probe,
     );
   }
 
-  Future<bool> _confirmSave(AiModelProfile profile) async {
-    final recipient = Uri.parse(profile.baseUrl).authority;
-    final granting = profile.fullAccess && widget.profile?.fullAccess != true;
-    final message =
-        '使用助手时，你的输入和完成任务所需的上下文（普通对话最多取最近 10 轮，过长时在本机摘录其中较早的问答）将发送给 $recipient。请确认你信任该服务。\n\n'
-        '${_changedAddress ? '更换地址会重置操作权限，保留本机历史对话。向新服务发送历史消息前会另行征求同意。\n\n' : ''}'
-        '${profile.campusAccess ? '持续允许校园查询：$_campusNotice\n\n' : ''}'
-        '${profile.fullAccess ? '全部权限：$_accessNotice' : '逐条确认：每次写入前，助手都会先征求你的同意。'}';
-    return await showDialog<bool>(
-          context: context,
-          builder: (context) => UiScopeBoundary(
-            generation: widget.generation,
-            child: AlertDialog(
-              scrollable: true,
-              title: Text(granting ? '开启全部权限？' : '允许向此服务发送数据？'),
-              content: Text(message),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  style: granting ? uiDangerButtonStyle(context) : null,
-                  onPressed: () => Navigator.pop(context, true),
-                  child: Text(granting ? '开启全部权限并保存' : '同意并保存'),
-                ),
-              ],
-            ),
-          ),
-        ) ==
-        true;
+  void _reveal(GlobalKey key) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_current) return;
+      if (key.currentContext case final target?) {
+        Scrollable.ensureVisible(target, alignment: .4);
+      }
+    });
   }
 
-  Future<void> _submit(_Action action) async {
-    if (_busy) return;
-    final profile = action == _Action.delete ? widget.profile : _readProfile();
-    if (profile == null) return;
-    final key = _key.text.trim();
+  bool _validate({bool listOnly = false}) {
+    FocusScope.of(context).unfocus();
+    _bindKey();
+    final key = _key;
+    _errors.clear();
+    if (!validAiEndpoint(_url)) {
+      _errors[_address] = '请输入 HTTPS 服务地址，不要包含账号或查询参数。本机可用 HTTP。';
+    }
+    if (key == null &&
+        aiEndpointRequiresKey(_url) &&
+        (widget.profile == null || _moved)) {
+      _errors[_secret] = _moved ? '地址已更改，请输入新服务的 API 密钥' : '请输入 API 密钥';
+    }
+    if (!listOnly && _model.text.trim().isEmpty) _errors[_model] = '请输入模型名称';
+    for (final field in [_name, _address, if (!listOnly) _model]) {
+      final text = field.text.trim();
+      if (text.isNotEmpty &&
+          (widget.service.sensitiveInput(text) ||
+              (key != null && text.contains(key)))) {
+        _errors.putIfAbsent(field, () => '此处可能含凭据，请只在 API 密钥栏填写');
+      }
+    }
+    setState(() => _error = null);
+    if (_errors.isEmpty) return true;
+    _reveal(_fields);
+    return false;
+  }
+
+  Future<void> _inspectConnection({bool listOnly = false}) async {
+    if (_busy || !_validate(listOnly: listOnly)) return;
+    final draft = _connection(listOnly: listOnly);
+    final token = AiRequestCancellation();
     setState(() {
-      _action = action;
+      _request = token;
+      _listing = listOnly;
+    });
+    List<String>? models;
+    try {
+      if (listOnly) {
+        models = await widget.service.listModels(
+          draft,
+          _key,
+          cancellation: token,
+        );
+      } else {
+        final result = await widget.service.test(
+          draft,
+          _key,
+          cancellation: token,
+        );
+        if (!token.isCancelled && mounted && _current) {
+          if (_sameConnection) _savedProbe = result.record;
+          _report = result;
+          _reveal(_details);
+        }
+      }
+    } on Object catch (error) {
+      if (!token.isCancelled && mounted && _current) {
+        final message = error is AiException ? error.message : null;
+        _error = listOnly
+            ? '${message ?? '获取模型列表失败。'}可手动填写模型名称。'
+            : message ?? '测试连接失败，请检查地址、模型名称和网络后重试。';
+      }
+    } finally {
+      if (mounted && identical(_request, token)) {
+        setState(() => _request = null);
+      }
+    }
+    if (models == null || token.isCancelled || !mounted || !_current) return;
+    if (models.isEmpty) {
+      setState(() => _error = '服务没有返回模型，可手动填写模型名称。');
+      return;
+    }
+    final choices = models;
+    final id = await showUiPage<String>(
+      context,
+      fixedHeight: true,
+      builder: (_) => UiScopeBoundary(
+        generation: widget.generation,
+        child: AiModelPicker(models: choices),
+      ),
+    );
+    if (id != null && mounted && _current) _setModel(id);
+  }
+
+  Future<void> _permissions() async {
+    final choice = await showUiPage<AiSettingsAccess>(
+      context,
+      builder: (_) => UiScopeBoundary(
+        generation: widget.generation,
+        child: AiPermissionsPage(draft: _draft()),
+      ),
+    );
+    if (choice != null && mounted && _current) setState(() => _access = choice);
+  }
+
+  Future<void> _write({bool delete = false}) async {
+    if (_busy || (!delete && !_validate())) return;
+    final profile = delete ? widget.profile! : _draft(saving: true);
+    setState(() {
+      _writing = true;
       _error = null;
-      _result = null;
     });
     try {
-      switch (action) {
-        case _Action.test:
-          _result = await widget.service.test(
-            profile,
-            key.isEmpty ? null : key,
-          );
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            if (_resultKey.currentContext case final resultContext?) {
-              Scrollable.ensureVisible(resultContext, alignment: .5);
-            }
-          });
-          return;
-        case _Action.save:
-          if (widget.profile == null ||
-              _changedAddress ||
-              profile.campusAccess ||
-              (profile.fullAccess && !widget.profile!.fullAccess)) {
-            if (!await _confirmSave(profile) || !mounted) return;
-          }
-          await widget.service.save(profile, key.isEmpty ? null : key);
-        case _Action.delete:
-          final confirmed = await uiConfirmIrreversible(
+      if (delete) {
+        final agreed = await uiConfirmIrreversible(
+          context,
+          generation: widget.generation,
+          title: '删除模型服务？',
+          message: '将删除「${profile.name}」的配置和 API 密钥，保留本机历史对话。此操作无法撤销。',
+          action: '确认删除',
+          danger: true,
+        );
+        if (!agreed || !mounted || !_current) return;
+        await widget.service.delete(profile.id);
+      } else {
+        if (profile.requiresConfirmation(widget.profile)) {
+          final agreed = await confirmAiAccess(
             context,
             generation: widget.generation,
-            title: '删除模型服务？',
-            message: '将删除「${profile.name}」的配置和 API 密钥，保留本机历史对话。此操作无法撤销。',
-            action: '确认删除',
-            danger: true,
+            draft: profile,
+            moved: _moved,
+            grantingRenewal:
+                profile.automaticRenewal &&
+                widget.profile?.automaticRenewal != true,
+            firstQuestion: widget.firstQuestion,
           );
-          if (!confirmed || !mounted) return;
-          await widget.service.delete(profile.id);
+          if (!agreed || !mounted || !_current) return;
+        }
+        await widget.service.save(profile, _key);
       }
-      if (mounted) Navigator.pop(context, true);
-    } on AiException catch (error) {
-      _error = error.message;
-    } on Object {
-      _error = switch (action) {
-        _Action.test => '测试连接失败，请重试',
-        _Action.save => '保存失败，请重试',
-        _Action.delete => '删除失败，请重试',
-      };
+      if (mounted && _current) Navigator.pop(context, true);
+    } on Object catch (error) {
+      _error = error is AiException
+          ? error.message
+          : delete
+          ? '删除失败，请重试'
+          : '保存失败，请重试';
     } finally {
-      if (mounted) setState(() => _action = null);
+      if (mounted) setState(() => _writing = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_busy,
+  Widget build(BuildContext context) => PopScope<bool>(
+    canPop: !_writing,
+    onPopInvokedWithResult: (popped, _) {
+      if (popped) _cancel();
+    },
     child: UiFormScaffold(
-      title: widget.profile == null ? '添加服务' : '编辑服务',
-      canClose: !_busy,
+      title: widget.firstQuestion
+          ? '连接第一个模型'
+          : widget.profile == null
+          ? '添加服务'
+          : '编辑服务',
+      canClose: !_writing,
       error: _error,
       primary: FilledButton(
-        onPressed: _busy ? null : () => _submit(_Action.save),
-        child: Text(_action == _Action.save ? '保存中…' : '保存'),
+        onPressed: _busy ? null : _write,
+        child: const Text('保存'),
       ),
-      secondary: OutlinedButton(
-        onPressed: _busy || _verified ? null : () => _submit(_Action.test),
-        child: Text(
-          _action == _Action.test
-              ? '测试中…'
-              : _verified
-              ? '连接成功'
-              : _result == null
-              ? '测试连接'
-              : '重新测试',
-        ),
-      ),
+      secondary: _request != null
+          ? OutlinedButton(
+              onPressed: () => setState(_cancel),
+              child: Text(_listing ? '取消获取' : '取消测试'),
+            )
+          : OutlinedButton(
+              onPressed: _writing ? null : _inspectConnection,
+              child: Text(_report == null ? '测试连接' : '重新测试'),
+            ),
       children: [
-        _connection(),
-        if (_result case final result?)
-          Semantics(
-            key: _resultKey,
-            liveRegion: true,
-            child: UiFormSection(
-              title: '文本回答可用',
-              children: [
-                Text(
-                  result.streaming
-                      ? '流式输出：已收到多段文本'
-                      : result.streamIssue ?? '流式输出：仅收到一段文本，尚未验证增量输出。可重新测试。',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _connectionFields(),
+            if (_probe case final probe?)
+              AiProbeDetails(
+                key: _details,
+                record: probe,
+                report: _error == null && _request == null ? _report : null,
+                saveBeforeTest: widget.profile != null && !_sameConnection,
+              ),
+            _accessTile(),
+            _advanced(),
+            if (widget.profile != null)
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  result.tools
-                      ? '工具调用：已执行本机测试工具'
-                      : '工具调用：${result.toolIssue ?? '未收到有效调用，可换用支持工具调用的模型。'}',
-                ),
-              ],
-            ),
-          ),
-        _permissions(),
-        if (widget.current)
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('持续允许校园查询'),
-            subtitle: const Text(_campusNotice),
-            value:
-                _campusAccess &&
-                !_changedAddress &&
-                widget.profile?.model == _model.text.trim(),
-            onChanged:
-                _busy ||
-                    _changedAddress ||
-                    widget.profile?.model != _model.text.trim()
-                ? null
-                : (value) => setState(() => _campusAccess = value),
-          ),
-        if (widget.profile != null)
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: _busy ? null : () => _submit(_Action.delete),
-            icon: const Icon(Icons.delete_outline),
-            label: Text(_action == _Action.delete ? '删除中…' : '删除服务'),
-          ),
+                onPressed: _busy ? null : () => _write(delete: true),
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('删除服务'),
+              ),
+          ],
+        ),
       ],
     ),
   );
 
-  Widget _connection() => UiFormSection(
-    title: '连接信息',
-    description:
-        '测试会把 API 密钥、模型名、合成文本和算术工具说明发送到所填地址，不发送对话、记忆或校园资料。最多 3 次请求，可能计费。',
+  Widget _connectionFields() => Column(
+    key: _fields,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      TextField(
-        controller: _name,
-        enabled: !_busy,
-        onChanged: _changed,
-        textInputAction: TextInputAction.next,
-        decoration: const InputDecoration(
-          labelText: '服务名称',
-          hintText: '方便自己辨认的名称',
+      if (widget.firstQuestion)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 16),
+          child: Text('选择服务商或填写兼容地址。示例模型仅供参考，请以账号或本机可用的模型为准。'),
         ),
+      DropdownButtonFormField<AiProviderPreset>(
+        key: const ValueKey('ai-preset'),
+        isExpanded: true,
+        initialValue: _preset,
+        decoration: const InputDecoration(labelText: '服务商'),
+        items: [
+          for (final preset in AiProviderPreset.values)
+            DropdownMenuItem(
+              value: preset,
+              child: Text(preset.label, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: _writing ? null : _selectPreset,
       ),
       const SizedBox(height: 16),
       TextField(
         controller: _address,
-        enabled: !_busy,
-        onChanged: _addressChanged,
+        focusNode: _addressFocus,
+        enabled: !_writing,
         keyboardType: TextInputType.url,
         autocorrect: false,
         enableSuggestions: false,
         textInputAction: TextInputAction.next,
-        decoration: const InputDecoration(
+        onChanged: (_) => setState(() => _changed(_address)),
+        decoration: InputDecoration(
           labelText: '服务地址',
           hintText: 'https://example.org/v1',
+          errorText: _errors[_address],
+          errorMaxLines: 3,
         ),
       ),
       const SizedBox(height: 16),
-      TextField(
-        controller: _model,
-        enabled: !_busy,
-        onChanged: _changed,
-        autocorrect: false,
-        enableSuggestions: false,
-        textInputAction: TextInputAction.next,
-        decoration: const InputDecoration(
-          labelText: '模型名称',
-          hintText: '填写服务商提供的模型标识',
-        ),
-      ),
+      _keyField(),
       const SizedBox(height: 16),
-      TextField(
-        controller: _key,
-        enabled: !_busy,
-        onChanged: _changed,
-        obscureText: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        enableIMEPersonalizedLearning: false,
-        autofillHints: null,
-        decoration: InputDecoration(
-          labelText: 'API 密钥',
-          helperMaxLines: 3,
-          helperText: widget.profile == null
-              ? null
-              : _changedAddress
-              ? '地址已更改，请重新输入密钥。写入权限已重置为逐条确认。'
-              : '留空则保留原密钥',
-        ),
+      _modelField(),
+      _models(),
+      Text(
+        '测试可跳过，直接保存即可。测试只发送示例问题和算术工具说明，最多 3 次请求，可能计费。\n'
+        '获取列表和测试时，密钥只发给所填服务，不发送对话、记忆或校园资料。',
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     ],
   );
 
-  Widget _permissions() => UiFormSection(
-    title: '写入权限',
-    children: [
-      RadioGroup<bool>(
-        groupValue: _fullAccess,
-        onChanged: (value) => setState(() => _fullAccess = value == true),
-        child: Column(
-          children: [
-            RadioListTile<bool>(
-              contentPadding: EdgeInsets.zero,
-              value: false,
-              enabled: !_busy,
-              title: const Text('逐条确认'),
-              subtitle: const Text('每次写入前，助手都会先征求你的同意。'),
-            ),
-            RadioListTile<bool>(
-              contentPadding: EdgeInsets.zero,
-              value: true,
-              enabled: !_busy && !_changedAddress,
-              title: const Text('全部权限'),
-              subtitle: const Text('明确委托后可自主选目标并直接办理低影响操作。提交作业、永久删除和批量操作仍需确认。'),
-            ),
-          ],
+  Widget _keyField() {
+    final local = !aiEndpointRequiresKey(_url);
+    return TextField(
+      controller: _secret,
+      enabled: !_writing,
+      onChanged: (_) => setState(() {
+        _changed(_secret);
+        _keyRecipient = _key != null && validAiEndpoint(_url) ? _url : null;
+      }),
+      obscureText: !_showKey,
+      autocorrect: false,
+      enableSuggestions: false,
+      enableIMEPersonalizedLearning: false,
+      autofillHints: null,
+      textInputAction: TextInputAction.next,
+      decoration: InputDecoration(
+        labelText: 'API 密钥',
+        helperText: widget.profile != null && !_moved
+            ? '留空则保留原密钥'
+            : local
+            ? '本机服务可以留空'
+            : _moved
+            ? '新地址需要新的密钥'
+            : null,
+        errorText: _errors[_secret],
+        errorMaxLines: 2,
+        suffixIcon: IconButton(
+          tooltip: _showKey ? '隐藏密钥' : '显示密钥',
+          onPressed: _writing
+              ? null
+              : () => setState(() => _showKey = !_showKey),
+          icon: Icon(
+            _showKey
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _modelField() => TextField(
+    controller: _model,
+    enabled: !_writing,
+    onChanged: (_) => setState(() => _changed(_model)),
+    autocorrect: false,
+    enableSuggestions: false,
+    decoration: InputDecoration(
+      labelText: '模型名称',
+      hintText: '手动填写或从列表选择',
+      errorText: _errors[_model],
+      errorMaxLines: 2,
+    ),
+  );
+
+  Widget _models() {
+    final preset = _preset;
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TextButton.icon(
+          onPressed: _busy ? null : () => _inspectConnection(listOnly: true),
+          icon: const Icon(Icons.list_alt),
+          label: Text(_request != null && _listing ? '正在获取模型列表…' : '获取模型列表'),
+        ),
+        if (preset.suggestedModels.isNotEmpty)
+          PopupMenuButton<String>(
+            enabled: !_writing,
+            onSelected: _setModel,
+            tooltip: '填写建议',
+            itemBuilder: (_) => [
+              for (final id in preset.suggestedModels)
+                PopupMenuItem(value: id, child: Text(id)),
+            ],
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [Text('示例模型'), Icon(Icons.arrow_drop_down)],
+            ),
+          ),
+        if (!preset.modelListDocumented && validAiEndpoint(_url))
+          Text(
+            '服务可能不提供列表，可手动填写模型名称。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+      ],
+    );
+  }
+
+  Widget _accessTile() => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const Text('资料与办理权限'),
+    subtitle: Text(_moved ? '新地址不沿用原权限。保存后可重新设置。' : accessSummary(_draft())),
+    trailing: _moved ? null : const Icon(Icons.chevron_right),
+    onTap: _busy || _moved ? null : _permissions,
+  );
+
+  Widget _advanced() => ExpansionTile(
+    tilePadding: EdgeInsets.zero,
+    maintainState: true,
+    title: const Text('更多选项'),
+    subtitle: _errors[_name] == null ? null : Text(_errors[_name]!),
+    childrenPadding: const EdgeInsets.symmetric(vertical: 8),
+    children: [
+      TextField(
+        controller: _name,
+        enabled: !_writing,
+        onChanged: (_) => setState(() {
+          _errors.remove(_name);
+          _error = null;
+        }),
+        decoration: InputDecoration(
+          labelText: '服务名称',
+          hintText: _suggestedName.isEmpty ? '留空使用服务商名称或主机名' : _suggestedName,
+          errorText: _errors[_name],
+          errorMaxLines: 2,
+        ),
+      ),
+      const SizedBox(height: 16),
+      DropdownButtonFormField<AiDialect>(
+        isExpanded: true,
+        initialValue: _dialect,
+        decoration: const InputDecoration(labelText: '接口方言'),
+        items: [
+          for (final value in AiDialect.values)
+            DropdownMenuItem(value: value, child: Text(value.label)),
+        ],
+        onChanged: _writing
+            ? null
+            : (value) {
+                if (value != null && value != _dialect) {
+                  setState(() {
+                    _changed();
+                    _explicitDialect = value;
+                  });
+                }
+              },
       ),
     ],
   );

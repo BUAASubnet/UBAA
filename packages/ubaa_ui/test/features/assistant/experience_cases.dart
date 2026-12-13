@@ -58,7 +58,7 @@ void _experienceTests() {
     expect(tester.getBottomLeft(find.byTooltip('发送')).dy, lessThan(288));
   });
 
-  testWidgets('历史标题即时筛选，提交后才搜本机问答，打开结果可改写原问题', (tester) async {
+  testWidgets('历史标题即时筛选，提交后才搜本机问答，原问题只供复制', (tester) async {
     final service = _Service();
     service.history.addAll([_item('1', '课表'), _item('2', '复习')]);
     service.records['2'] = const [
@@ -81,10 +81,11 @@ void _experienceTests() {
     expect(service.messageReads, 0);
     expect(find.text('课表'), findsNothing);
     await _tapText(tester, '复习');
-    await _press(tester, '重新提问');
+    expect(find.byTooltip('重新提问'), findsNothing);
+    await _press(tester, '复制提问');
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '怎么入门',
+      isEmpty,
     );
     expect(service.prompts, isEmpty);
     await _ask(tester, '换个说法');
@@ -121,7 +122,8 @@ void _experienceTests() {
     await tester.enterText(find.byType(TextField), '');
     await _ask(tester, '记住新的要求');
     expect(service.lastTools!.campusQuery, isFalse);
-    expect(service.lastTools!.decide, isNull);
+    expect(service.lastTools!.recall, isNull);
+    expect(service.lastTools!.decide, isNotNull);
     await _reply(tester, service, '回答');
     expect(find.text('合成日程'), findsOneWidget);
   });

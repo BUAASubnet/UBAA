@@ -98,6 +98,7 @@ void main() {
             required baseUrl,
             required model,
             required apiKey,
+            required options,
             required SharedAccountBinding binding,
           }) async {
             captured = binding;

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:ubaa_domain/ubaa_domain.dart' show AiTaskAuthentication;
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
@@ -117,6 +118,7 @@ final class AccountSessionScope {
       business: previous.business,
       checkInput: previous.checkInput,
       open: previous.open,
+      models: previous.models,
       openHistory: previous.openHistory,
       openMemories: previous.openMemories,
       temporary: previous.temporary,
@@ -124,17 +126,31 @@ final class AccountSessionScope {
   }
 
   /// 同号重认证保留宿主能力，旧请求和授权不能沿用新快照。
-  void rebindAfterReauth(SharedAccountBinding binding) {
+  void rebindAfterReauth(
+    SharedAccountBinding binding, {
+    AiTaskAuthentication? task,
+  }) {
     if (_disposed || binding.isRevocation || binding.account.id != account.id) {
       throw const LocalAccountConflict();
     }
+    final previous = assistant;
+    if (task != null &&
+        previous != null &&
+        previous.waitingForAuthentication(task) &&
+        sharedSnapshot?.state.generation == binding.generation) {
+      previous.completeTaskAuthentication(task, previous);
+      return;
+    }
     sharedSnapshot = binding.snapshot;
     _bindProfiles(binding.accounts, binding.snapshot);
-    _replaceAssistant();
+    _replaceAssistant(task: task);
   }
 
-  void _replaceAssistant() {
+  void _replaceAssistant({AiTaskAuthentication? task}) {
     final next = _buildAssistant();
+    if (task != null && next != null) {
+      assistant?.completeTaskAuthentication(task, next);
+    }
     assistant?.dispose();
     _assistant.value = next;
     _onAssistantChanged?.call();

@@ -161,8 +161,17 @@ class ChatTestService implements AiService {
   Future<void> save(AiModelProfile profile, String? apiKey) =>
       throw UnimplementedError();
   @override
-  Future<AiCapabilities> test(AiModelProfile profile, String? apiKey) =>
-      throw UnimplementedError();
+  Future<List<String>> listModels(
+    AiModelProfile profile,
+    String? apiKey, {
+    AiRequestCancellation? cancellation,
+  }) => throw UnimplementedError();
+  @override
+  Future<AiCapabilities> test(
+    AiModelProfile profile,
+    String? apiKey, {
+    AiRequestCancellation? cancellation,
+  }) => throw UnimplementedError();
   @override
   Future<AgendaContent> draft(
     String notice, {
@@ -178,6 +187,23 @@ AiConversation chatItem(String id, String title) => AiConversation(
 );
 
 Future<void> pressChatButton(WidgetTester tester, String tooltip) async {
+  if (const {
+    '单笔办理',
+    '退出单笔办理',
+    '校园查询',
+    '校园资料与导航',
+    '文件办理',
+    '本轮参考记忆',
+    '从通知导入',
+    '模型服务',
+    '工具能力',
+  }.contains(tooltip)) {
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(tooltip).last);
+    await tapChatText(tester, tooltip);
+    return;
+  }
   await tester.tap(find.byTooltip(tooltip).first);
   await tester.pumpAndSettle();
 }

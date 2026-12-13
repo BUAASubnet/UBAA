@@ -730,8 +730,10 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   }
 
   /// 主页在位重认证：失败不退出主页、不销毁缓存，校验账号一致并支持验证码交互。
-  Future<void> reauthenticateInPlace(LoginInput input) =>
-      _auth.reauthenticateInPlace(input);
+  Future<void> reauthenticateInPlace(
+    LoginInput input, {
+    AiTaskAuthentication? task,
+  }) => _auth.reauthenticateInPlace(input, task: task);
 
   Future<SigninScanHandle> prepareSigninScan() {
     final scope = _requireActiveScope();

@@ -60,39 +60,50 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
     }
   }
 
-  Future<void> _toggle(
-    AssistantControls controls,
-    bool enabled,
-  ) => _run(() async {
-    if (enabled) {
-      final recipient = await controls.recipient();
-      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
-      final agreed = await showDialog<bool>(
-        context: context,
-        builder: (context) => UiScopeBoundary(
-          generation: _scope,
-          child: AlertDialog(
-            title: const Text('开启校园助手？'),
-            content: Text(
-              '提问时会把消息和必要的上下文发送给所选模型，校园查询和操作沿用该服务的权限。\n\n接收方：${recipient ?? '尚未配置模型服务'}',
+  Future<void> _toggle(AssistantControls controls, bool enabled) =>
+      _run(() async {
+        var setup = false;
+        if (enabled) {
+          final recipient = await controls.recipient();
+          if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+          setup = recipient == null;
+          final agreed = await showDialog<bool>(
+            context: context,
+            builder: (context) => UiScopeBoundary(
+              generation: _scope,
+              child: AlertDialog(
+                title: const Text('开启校园助手？'),
+                content: Text(
+                  recipient == null
+                      ? '接收方：尚未配置模型服务。开启后，你可以选择模型和允许使用的资料。'
+                      : '接收方：$recipient。提问时，助手会按这个服务已有的权限发送消息和必要的上下文。',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('取消'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('开启助手'),
+                  ),
+                ],
+              ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('开启助手'),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (!mounted || agreed != true) return;
-    }
-    await controls.setEnabled(enabled);
-  }, enabled ? '未能开启助手，请检查本机安全存储后重试。' : '未能保存关闭状态或撤销系统提醒，请重试。');
+          );
+          if (!mounted || agreed != true) return;
+        }
+        await controls.setEnabled(enabled);
+        if (!mounted || !setup) return;
+        // 宿主根据开关重建入口后，才有当前账号的助手服务。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              ModalRoute.isCurrentOf(context) == true &&
+              AssistantControls.maybeOf(context)?.enabled == true) {
+            AssistantEntry.openSetup(context);
+          }
+        });
+      }, enabled ? '未能开启助手，请检查本机安全存储后重试。' : '未能保存关闭状态或撤销系统提醒，请重试。');
 
   Future<void> _clear(AssistantControls controls) => _run(() async {
     final agreed = await uiConfirmIrreversible(
@@ -130,7 +141,7 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
             ListTile(
               leading: const Icon(Icons.tune_outlined),
               title: const Text('模型服务'),
-              subtitle: const Text('管理模型、密钥和操作权限'),
+              subtitle: const Text('管理模型、密钥和资料权限'),
               trailing: const Icon(Icons.chevron_right),
               onTap: _busy ? null : () => AssistantEntry.openSettings(context),
             ),

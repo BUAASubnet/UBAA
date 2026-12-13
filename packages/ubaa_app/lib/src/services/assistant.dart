@@ -21,32 +21,17 @@ import 'assistant_turn_tools.dart';
 import 'business/request.dart';
 import 'business/turn.dart';
 import 'records/intent.dart';
+import 'task/projection.dart';
+import 'task/session.dart';
+import 'assistant_probe.dart';
 
-part 'assistant_probe.dart';
+part 'assistant_chat.dart';
 part 'assistant_recording.dart';
 part 'assistant_sync.dart';
 
-Future<BridgeAiTurn> _openTurn({
-  required SharedAccountBinding binding,
-  required String baseUrl,
-  required String model,
-  required String apiKey,
-}) async {
-  final scope = await captureNativeAccount(binding);
-  try {
-    return await BridgeAiTurn.open(
-      scope: scope,
-      baseUrl: baseUrl,
-      model: model,
-      apiKey: apiKey,
-    );
-  } finally {
-    scope.dispose();
-  }
-}
-
 /// 对外只交付展示配置，密钥从当前账号安全存储直接交给本轮模型。
-final class AccountAssistant implements AiService, RecordingStudyService {
+final class AccountAssistant
+    implements AiService, AiHistoryActions, RecordingStudyService {
   AccountAssistant(
     this._store, {
     required this.configDir,
@@ -57,7 +42,8 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     this.records,
     this.business,
     this.checkInput = bridgeAiSensitiveInput,
-    this.open = _openTurn,
+    this.open = openAssistantTurn,
+    this.models = listAssistantModels,
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = openAccountMemories,
     this.temporary = BridgeAiConversation.temporary,
@@ -100,16 +86,35 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   BridgeAiConversation? _page;
   ({Object? session, String service})? _temporaryKey;
   final AiProfileStore _store;
-  final Future<BridgeAiTurn> Function({
-    required SharedAccountBinding binding,
-    required String baseUrl,
-    required String model,
-    required String apiKey,
-  })
-  open;
+  final AssistantOpen open;
+  final AssistantModels models;
+  late final _connections = AssistantConnections(
+    _store,
+    open,
+    models,
+    _access,
+    () => _revision,
+  );
+  late final _tasks = AssistantTasks(
+    this,
+    _connections,
+    campus,
+    business,
+    resources,
+  );
   final _turns = <BridgeAiTurn>{};
   final _businessDialogs = Map<BridgeAiTurn, AiBusinessInteraction>.identity();
   int _revision = 0;
+  int _chatNumber = 0;
+
+  bool waitingForAuthentication(AiTaskAuthentication request) =>
+      _tasks.task?.waitingFor(request) == true;
+
+  void completeTaskAuthentication(
+    AiTaskAuthentication request,
+    AccountAssistant next,
+  ) => _tasks.task?.authenticated(request, next._tasks);
+
   bool _closed = false;
 
   final _recordingChanges = StreamController<void>.broadcast();
@@ -136,6 +141,8 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   void _cancel() {
     if (!_recordingChanges.isClosed) _recordingChanges.add(null);
     _revision++;
+    _tasks.cancel();
+    _connections.cancel();
     _dropSavedPage();
     for (final dialog in _businessDialogs.values.toList()) {
       dialog.dismiss?.call();
@@ -295,10 +302,30 @@ final class AccountAssistant implements AiService, RecordingStudyService {
       revision: data.revision.toInt(),
       messages: [
         for (final msg in data.messages)
-          AiMessage(text: msg.text, fromUser: msg.fromUser),
+          AiMessage(
+            text: msg.text,
+            fromUser: msg.fromUser,
+            cards: msg.fromUser
+                ? const []
+                : List<AiHistoryCard>.unmodifiable(
+                    msg.cards.map(projectHistoryCard),
+                  ),
+          ),
       ],
     );
   });
+
+  @override
+  Future<AgendaItem> recheckHistoryItem(
+    AiHistoryCardKey key, {
+    required AiModelProfile expectedProfile,
+  }) => _saved((db) => _tasks.recheck(db, key, expectedProfile));
+
+  @override
+  Future<AiTaskCard> refreshHistoryCard(
+    AiHistoryCardKey key, {
+    required AiModelProfile expectedProfile,
+  }) => _saved((db) => _tasks.refresh(db, key, expectedProfile));
 
   @override
   Future<List<String>> searchMessages(String query) =>
@@ -345,56 +372,33 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     return _page ??= temporary();
   }
 
+  void _checkChatInput(String prompt, String? notice) {
+    if (sensitiveInput(prompt) || (notice != null && sensitiveInput(notice))) {
+      throw const AiException('请删除消息中的凭据。密钥和密码只能在本机设置页填写。');
+    }
+  }
+
+  Future<void> _checkTitle(String title) async {
+    final revision = _revision;
+    try {
+      checkProfileKeys(await _store.load(), [title]);
+      _check(revision);
+    } on SecureMaterialException {
+      // 配置损坏不能锁住本机历史，标题仍由 Rust 检查常见凭据格式。
+      await _validateOwner(revision);
+    }
+  }
+
   Future<ActiveAssistantTurn> _begin({
-    AiModelProfile? test,
-    void Function(AiProfile)? onSavedProbe,
-    AiModelProfile? expectedProfile,
-    String? apiKey,
+    required AiModelProfile expectedProfile,
     String? input,
   }) async {
-    final revision = _revision;
-    final (:profiles, :binding) = await _access(_store.loadBound);
-    final saved = test == null
-        ? profiles.firstOrNull
-        : profiles.where((p) => p.id == test.id).firstOrNull;
-    if (test == null && saved == null) throw const AiException('请先添加模型服务');
-    if (test != null && test.id.isNotEmpty && saved == null) {
-      throw const AiException('配置已失效，请重新选择模型服务');
-    }
-    if (expectedProfile != null &&
-        (saved == null ||
-            !displayProfile(saved).matchesTask(expectedProfile) ||
-            saved.name != expectedProfile.name ||
-            saved.fullAccess != expectedProfile.fullAccess)) {
-      throw const AiException('模型服务已变更，请重新确认接收方');
-    }
-    final address = (test?.baseUrl ?? saved!.baseUrl).trim();
-    final key = connectionKey(saved, address, apiKey);
-    if (test != null &&
-        saved != null &&
-        testingSavedProfile(saved, test, key)) {
-      onSavedProbe?.call(saved);
-    }
-    _checkProfileKeys(profiles, [address, test?.model ?? saved!.model, ?input]);
-    final turn = await open(
-      binding: binding,
-      baseUrl: address,
-      model: test?.model ?? saved!.model,
-      apiKey: key,
+    final active = await _connections.begin(
+      expectedProfile: expectedProfile,
+      input: input,
     );
-    try {
-      await _validateOwner(revision);
-    } on Object {
-      turn.dispose();
-      rethrow;
-    }
-    _turns.add(turn);
-    return (
-      turn: turn,
-      service: saved?.id ?? test!.id,
-      campusAccess:
-          saved?.campusAccess == true && expectedProfile?.campusAccess == true,
-    );
+    _turns.add(active.turn);
+    return active;
   }
 
   void _release(BridgeAiTurn? turn) {
@@ -402,8 +406,17 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   }
 
   @override
-  Future<AiCapabilities> test(AiModelProfile profile, String? apiKey) =>
-      _probe(profile, apiKey);
+  Future<AiCapabilities> test(
+    AiModelProfile profile,
+    String? apiKey, {
+    AiRequestCancellation? cancellation,
+  }) => _connections.test(profile, apiKey, cancellation: cancellation);
+  @override
+  Future<List<String>> listModels(
+    AiModelProfile profile,
+    String? apiKey, {
+    AiRequestCancellation? cancellation,
+  }) => _connections.listModels(profile, apiKey, cancellation: cancellation);
 
   @override
   bool sensitiveInput(String text) => checkInput(text: text);
@@ -626,95 +639,12 @@ final class AccountAssistant implements AiService, RecordingStudyService {
     String? conversationId,
     int? authorizedRevision,
     AiTurnTools? tools,
-  }) {
-    final revision = _revision;
-    BridgeAiTurn? turn;
-    BridgeAiConversation? saved;
-    late final StreamController<String> output;
-    var ended = false;
-    void lifecycle(AiPhase phase) {
-      if (!_closed && revision == _revision && !ended) {
-        tools?.onEvent?.call(AiActivity.assistant, phase);
-      }
-      ended = phase != AiPhase.started;
-    }
-
-    Future<void> start() async {
-      try {
-        _check(revision);
-        lifecycle(AiPhase.started);
-        _checkChatInput(prompt, tools?.notice);
-        final task = businessRequest(
-          tools,
-          prompt,
-          conversationId,
-          authorizedRevision,
-        );
-        final active = await _begin(
-          expectedProfile: expectedProfile,
-          input: prompt,
-        );
-        turn = active.turn;
-        if (!output.hasListener) return;
-        bool current() =>
-            !_closed && revision == _revision && output.hasListener;
-        if (task != null || tools == null || tools.recall != null) {
-          _recordWindow.clear();
-        }
-        if (task != null) {
-          final result = await _runBusiness(
-            task,
-            active.turn,
-            prompt,
-            expectedProfile,
-            current,
-            tools,
-          );
-          if (current()) output.add(result);
-          return;
-        }
-        final agenda = tools?.agenda;
-        final page = await _chatPage(
-          active.service,
-          conversationId,
-          authorizedRevision,
-          agenda?.session,
-          revision,
-          current,
-        );
-        if (page == null) return;
-        if (conversationId != null && agenda == null) saved = page;
-        if (!current()) return;
-        await _answer(
-          active,
-          page,
-          prompt,
-          expectedProfile,
-          tools,
-          conversationId,
-          output,
-        );
-      } on Object catch (e) {
-        lifecycle(assistantFailurePhase(e));
-        if (!_closed && output.hasListener)
-          output.addError(assistantFailure(e));
-      } finally {
-        lifecycle(AiPhase.completed);
-        saved?.dispose();
-        _release(turn);
-        turn = null;
-        await output.close();
-      }
-    }
-
-    output = StreamController(
-      onListen: start,
-      onCancel: () {
-        lifecycle(AiPhase.cancelled);
-        _businessDialogs.remove(turn)?.dismiss?.call();
-        turn?.cancel();
-      },
-    );
-    return output.stream;
-  }
+  }) => _AssistantChat(
+    this,
+    prompt,
+    expectedProfile,
+    conversationId,
+    authorizedRevision,
+    tools,
+  ).output.stream;
 }

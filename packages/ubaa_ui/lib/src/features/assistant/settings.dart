@@ -12,6 +12,42 @@ import 'memories.dart';
 import 'settings_editor.dart';
 import 'sync.dart';
 
+/// 由入口直接打开；完成后由原入口决定进入聊天还是返回当前对话。
+class AiSetupPage extends StatefulWidget {
+  const AiSetupPage({required this.service, super.key});
+  final AiService service;
+
+  @override
+  State<AiSetupPage> createState() => _AiSetupPageState();
+}
+
+class _AiSetupPageState extends State<AiSetupPage> {
+  final _scope = ValueNotifier(0);
+
+  @override
+  void didUpdateWidget(AiSetupPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.service, widget.service)) _scope.value++;
+  }
+
+  @override
+  void dispose() {
+    _scope.value++;
+    _scope.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => UiScopeBoundary(
+    generation: _scope,
+    child: AiSettingsEditor(
+      service: widget.service,
+      generation: _scope,
+      firstQuestion: true,
+    ),
+  );
+}
+
 class AiSettingsPage extends StatefulWidget {
   const AiSettingsPage({
     required this.service,
@@ -181,7 +217,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
 
   Future<void> _edit([AiModelProfile? profile, bool current = false]) async {
     final service = widget.service;
-    final changed = await showUiPage<bool>(
+    await showUiPage<bool>(
       context,
       builder: (_) => UiScopeBoundary(
         generation: _scope,
@@ -193,8 +229,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         ),
       ),
     );
-    if (changed == true &&
-        mounted &&
+    // 即使未保存编辑，已存连接的能力也可能因手动测试而变化。
+    if (mounted &&
         service == widget.service &&
         ModalRoute.isCurrentOf(context) == true) {
       _reload();
@@ -287,8 +323,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       UiSectionHeader(
         title: items.isEmpty ? '还没有模型服务' : '选择服务',
         subtitle: items.isEmpty
-            ? '添加服务地址、模型名称和 API 密钥后，即可使用校园助手。'
-            : '点选服务即可切换。使用助手时，消息和任务所需的上下文将发送给所选服务。',
+            ? '选择服务商或填写兼容地址，本机模型可以免密钥。'
+            : '点选即可切换。每个服务单独管理资料和办理权限。',
         trailing: FilledButton.tonalIcon(
           onPressed: _selecting == null ? () => _edit() : null,
           icon: const Icon(Icons.add),
@@ -312,15 +348,21 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
 
   Widget _tile(AiModelProfile item, bool current) {
     final host = Uri.tryParse(item.baseUrl)?.host ?? '';
+    final status = [
+      if (current) '当前使用',
+      if (item.probe?.nonStreaming == true) '普通模式',
+      if (item.probe?.tools == false) '工具调用未通过',
+      item.automaticRenewal ? '单本自动续借' : '逐笔确认',
+      if (item.fullAccess) '旧版单笔办理已授权',
+      if (item.campusAccess) '旧版查询已授权',
+    ];
     return ListTile(
       selected: current,
       leading: _selecting == item.id
           ? const LoadingGlyph()
           : Icon(current ? Icons.check_circle : Icons.circle_outlined),
       title: Text(item.name),
-      subtitle: Text(
-        '${item.model} · $host\n${current ? '当前使用 · ' : ''}${item.campusAccess ? '校园查询已允许 · ' : ''}${item.fullAccess ? '全部权限' : '逐条确认'}',
-      ),
+      subtitle: Text('${item.model} · $host\n${status.join(' · ')}'),
       isThreeLine: true,
       onTap: current || _selecting != null ? null : () => _select(item.id),
       trailing: IconButton(

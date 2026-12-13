@@ -68,7 +68,6 @@ extension on _AiChatPageState {
     },
     onReceipt: (status, unsaved) {
       if (!mounted || _active != turn) return;
-      turn.answer.clear();
       turn.receipt = status;
       turn.historyUnsaved = unsaved;
     },
@@ -87,7 +86,7 @@ extension on _AiChatPageState {
       shell: () => widget.device?.call(),
       full: turn.profile.fullAccess,
       onPhase: (phase) => event(AiActivity.guide, phase),
-      readOnly: _askingAgain,
+      readOnly: false,
       current: () => guideRecipient(service, turn.profile, active),
       navigate: (link) => turn.destination = () => Navigator.pop(context, link),
       localPage: (command) {

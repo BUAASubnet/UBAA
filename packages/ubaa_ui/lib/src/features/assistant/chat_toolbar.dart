@@ -33,20 +33,14 @@ class AiChatToolbar extends StatelessWidget {
   const AiChatToolbar({
     required this.title,
     required this.temporary,
-    required this.narrow,
     required this.busy,
-    required this.onGuide,
-    required this.onImport,
     required this.onToggleTemporary,
     super.key,
   });
 
   final String title;
   final bool temporary;
-  final bool narrow;
   final bool busy;
-  final VoidCallback onGuide;
-  final VoidCallback? onImport;
   final VoidCallback? onToggleTemporary;
 
   @override
@@ -62,21 +56,9 @@ class AiChatToolbar extends StatelessWidget {
             style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
-        if (!narrow)
-          IconButton(
-            tooltip: '校园资料与导航',
-            onPressed: busy ? null : onGuide,
-            icon: const Icon(Icons.explore_outlined),
-          ),
-        if (!narrow && onImport != null)
-          IconButton(
-            tooltip: '从通知导入',
-            onPressed: busy ? null : onImport,
-            icon: const Icon(Icons.event_note_outlined),
-          ),
         if (onToggleTemporary != null)
           TextButton.icon(
-            onPressed: onToggleTemporary,
+            onPressed: busy ? null : onToggleTemporary,
             icon: Icon(
               temporary
                   ? Icons.visibility_off_outlined

@@ -62,6 +62,7 @@ void main() {
             required baseUrl,
             required model,
             required apiKey,
+            required options,
             required binding,
           }) async => turn,
     );

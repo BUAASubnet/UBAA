@@ -44,6 +44,7 @@ void main() {
             required binding,
             required baseUrl,
             required apiKey,
+            required options,
             required model,
           }) async {
             keys.add(apiKey);
@@ -272,7 +273,8 @@ void main() {
       const BridgeAiCapabilities(
         streaming: false,
         tools: true,
-        streamFailure: BridgeAiFailure.invalidResponse,
+        nonStreaming: true,
+        streamFailure: BridgeAiProviderIssue.invalidResponse,
       ),
     );
     await probing;
@@ -288,7 +290,8 @@ void main() {
       const BridgeAiCapabilities(
         streaming: false,
         tools: false,
-        toolFailure: BridgeAiFailure.rateLimited,
+        nonStreaming: false,
+        toolFailure: BridgeAiProviderIssue.rateLimited,
       ),
     );
     final report = await probing;
@@ -322,7 +325,11 @@ void main() {
       ),
     );
     turn.capability.complete(
-      const BridgeAiCapabilities(streaming: true, tools: true),
+      const BridgeAiCapabilities(
+        streaming: true,
+        tools: true,
+        nonStreaming: false,
+      ),
     );
     await pending;
     final revoked = await current();
@@ -339,7 +346,11 @@ void main() {
     final pending = service.test(_draft, 'fixture-a');
     await turn.started.future;
     turn.capability.complete(
-      const BridgeAiCapabilities(streaming: true, tools: true),
+      const BridgeAiCapabilities(
+        streaming: true,
+        tools: true,
+        nonStreaming: false,
+      ),
     );
     final result = await pending;
     expect(await service.profiles(), isEmpty);

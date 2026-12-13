@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import 'follow_up.dart';
 import '../agenda/view.dart' show AgendaNoticeScope;
+import '../cgyy/access.dart';
 import '../ygdk/access.dart';
 import 'chat.dart';
 import 'files.dart';
@@ -25,6 +25,8 @@ class AssistantEntry extends StatefulWidget {
     this.files,
     this.device,
     this.scan,
+    this.onTaskLogin,
+    this.cgyy = const CgyyDetailAccess(),
     this.sport = const YgdkDetailAccess(),
     super.key,
   });
@@ -35,6 +37,8 @@ class AssistantEntry extends StatefulWidget {
   final Widget child;
   final List<AssistantLink> Function()? links;
   final AiBusinessScan? scan;
+  final void Function(BuildContext, AiTaskAuthentication)? onTaskLogin;
+  final CgyyDetailAccess cgyy;
   final YgdkDetailAccess sport;
   final AiFileAccess? files;
 
@@ -112,6 +116,9 @@ class AssistantEntry extends StatefulWidget {
   static void openSettings(BuildContext context) => context
       .findAncestorStateOfType<_AssistantEntryState>()
       ?.open(settings: true);
+
+  static void openSetup(BuildContext context) =>
+      context.findAncestorStateOfType<_AssistantEntryState>()?._setup();
 
   @override
   State<AssistantEntry> createState() => _AssistantEntryState();
@@ -227,6 +234,24 @@ class _AssistantEntryState extends State<AssistantEntry> {
     }
   }
 
+  Future<void> _setup() async {
+    final service = widget.service;
+    final route = ModalRoute.of(context);
+    bool current() =>
+        mounted &&
+        identical(service, widget.service) &&
+        route?.isCurrent == true;
+    if (!current()) return;
+    final ready = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _pages.page((current) => AiSetupPage(service: current)),
+      ),
+    );
+    if (ready != true || !current()) return;
+    await _refreshAvailability();
+    if (current() && _target != null) await open();
+  }
+
   Future<void> open({bool settings = false, String draft = ''}) async {
     final phone = !settings && MediaQuery.sizeOf(context).shortestSide < 600;
     final page = _pages.page(
@@ -240,6 +265,8 @@ class _AssistantEntryState extends State<AssistantEntry> {
               files: widget.files,
               device: widget.device,
               scan: widget.scan,
+              onTaskLogin: widget.onTaskLogin,
+              cgyy: widget.cgyy,
               sport: widget.sport,
               allowHalfScreen: phone,
               links: widget.links?.call() ?? const [],
@@ -250,7 +277,7 @@ class _AssistantEntryState extends State<AssistantEntry> {
           ? PageRouteBuilder<AssistantLink>(
               opaque: false,
               barrierColor: Colors.black38,
-              barrierDismissible: uiIsTouchPlatform(context),
+              barrierDismissible: false,
               barrierLabel: MaterialLocalizations.of(
                 context,
               ).modalBarrierDismissLabel,

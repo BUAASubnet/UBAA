@@ -7,6 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
 import 'package:ubaa_test_support/recovery.dart';
+
 import 'business_fixture.dart';
 
 class _Writes implements AppSessionWrites {
@@ -114,6 +115,7 @@ void main() {
             required baseUrl,
             required model,
             required apiKey,
+            required options,
             required binding,
           }) async {
             opened++;

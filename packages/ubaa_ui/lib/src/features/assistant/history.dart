@@ -12,7 +12,7 @@ import '../../theme.dart';
 /// 返回空结果表示取消，未选会话表示改用临时对话。
 typedef AiHistorySelection = ({
   AiConversation? conversation,
-  List<AiMessage> messages,
+  AiPreview? preview,
 });
 
 class AiHistoryPage extends StatefulWidget {
@@ -21,11 +21,13 @@ class AiHistoryPage extends StatefulWidget {
     required this.generation,
     required this.currentId,
     required this.onCurrentChanged,
+    this.services = const {},
     super.key,
   });
 
   final ValueListenable<int> generation;
   final AiService service;
+  final Map<String, String> services;
   final String? currentId;
   final ValueChanged<AiConversation?> onCurrentChanged;
 
@@ -155,7 +157,7 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
     if (mounted && ModalRoute.of(context)?.isCurrent == true) {
       Navigator.pop<AiHistorySelection>(context, (
         conversation: item,
-        messages: messages.messages,
+        preview: messages,
       ));
     }
   }, restoring: item);
@@ -343,7 +345,7 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
             FilledButton.tonal(
               onPressed: () => Navigator.pop<AiHistorySelection>(context, (
                 conversation: null,
-                messages: const <AiMessage>[],
+                preview: null,
               )),
               child: const Text('改用临时对话'),
             ),
@@ -357,7 +359,15 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
     selected: item.id == widget.currentId,
     leading: const Icon(Icons.chat_bubble_outline),
     title: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-    subtitle: Text(_date.format(item.updatedAt.toLocal())),
+    subtitle: Text(
+      [
+        _date.format(item.updatedAt.toLocal()),
+        if (item.serviceId.isEmpty)
+          '未绑定服务'
+        else
+          widget.services[item.serviceId] ?? '原服务不可用',
+      ].join(' · '),
+    ),
     onTap: _busy ? null : () => _open(item),
     trailing: PopupMenuButton<_Menu>(
       enabled: !_busy,

@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import '../ai_endpoint.dart' show AiProviderPreset, sameAiEndpoint;
+import 'common/error.dart';
+import 'common/route.dart';
 import 'assistant_guide.dart';
 export 'assistant_guide.dart';
 import 'assistant_business.dart';
@@ -8,6 +13,8 @@ export 'assistant_records.dart';
 
 import 'assistant_profile.dart';
 export 'assistant_profile.dart';
+
+part 'assistant_task.dart';
 
 /// 只包含应用提供的提示，不转发模型服务的原始错误。
 final class AiException implements Exception {
@@ -34,7 +41,12 @@ final class AiConversation {
 }
 
 final class AiMessage {
-  const AiMessage({required this.text, required this.fromUser});
+  const AiMessage({
+    required this.text,
+    required this.fromUser,
+    this.cards = const [],
+  });
+  final List<AiHistoryCard> cards;
   final String text;
   final bool fromUser;
 }
@@ -142,9 +154,21 @@ abstract interface class AiSyncService {
   Future<void> dismissPending(String id);
 }
 
+/// 每次主动探测或列出模型单独持有，取消不会影响其他对话。
+final class AiRequestCancellation {
+  final _stopped = Completer<void>();
+  bool get isCancelled => _stopped.isCompleted;
+  Future<void> get cancelled => _stopped.future;
+  void cancel() {
+    if (!isCancelled) _stopped.complete();
+  }
+}
+
 typedef AiCapabilities = ({
   bool streaming,
   bool tools,
+  bool nonStreaming,
+  bool? structuredOutput,
   String? streamIssue,
   String? toolIssue,
 });
@@ -153,8 +177,8 @@ extension AiProbeResult on AiCapabilities {
   AiProbeRecord get record => (
     streaming: streaming,
     tools: tools,
-    nonStreaming: streamIssue != null,
-    structuredOutput: null,
+    nonStreaming: nonStreaming,
+    structuredOutput: structuredOutput,
   );
 }
 
@@ -166,13 +190,11 @@ extension AiProfileCheck on AiService {
     bool automatic = false,
   }) async {
     final active = (await profiles()).firstOrNull;
-    if (active == null || !active.matchesTask(expected)) {
-      throw const AiException('模型服务或授权已变更，请重新开始任务');
-    }
-    if (!categories.every(active.allows) || (automatic && !active.automatic)) {
-      throw const AiException('当前服务未获准使用本次所需的资料或自动办理');
-    }
-    return active;
+    return expected.requireAccess(
+      active,
+      categories: categories,
+      automatic: automatic,
+    );
   }
 }
 
@@ -186,7 +208,16 @@ abstract interface class AiService {
   Future<void> select(String id);
   Future<void> delete(String id);
   bool sensitiveInput(String text);
-  Future<AiCapabilities> test(AiModelProfile profile, String? apiKey);
+  Future<AiCapabilities> test(
+    AiModelProfile profile,
+    String? apiKey, {
+    AiRequestCancellation? cancellation,
+  });
+  Future<List<String>> listModels(
+    AiModelProfile profile,
+    String? apiKey, {
+    AiRequestCancellation? cancellation,
+  });
   Future<AgendaContent> draft(
     String notice, {
     required AiModelProfile expectedProfile,
@@ -291,7 +322,7 @@ final class AiTurnTools {
     this.onEvent,
     this.business,
     this.onBusiness,
-    this.onBusinessHistory,
+    this.feedback,
     this.readOnly = false,
     this.notice,
     this.guide,
@@ -307,7 +338,10 @@ final class AiTurnTools {
   final AiEventSink? onEvent;
   final AiBusinessInteraction? business;
   final AiBusinessInteraction Function()? onBusiness;
-  final void Function(bool saved)? onBusinessHistory;
+  final AiTurnFeedback? feedback;
+  void Function(AiTaskEvent)? get onTask => feedback?.onTask;
+  void Function(bool saved)? get onBusinessHistory =>
+      feedback?.onBusinessHistory;
   final bool readOnly;
   final String? notice;
   final AiGuideRun? guide;

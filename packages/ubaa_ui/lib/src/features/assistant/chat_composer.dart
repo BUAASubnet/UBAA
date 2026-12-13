@@ -1,18 +1,23 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../../shared/dialogs/scope_boundary.dart';
 
 class AiChatComposer extends StatelessWidget {
   const AiChatComposer({
     required this.controller,
     required this.business,
-    required this.narrow,
+    required this.waiting,
     required this.compact,
     required this.modelLabel,
+    required this.automatic,
     required this.selections,
     required this.onToggleBusiness,
-    required this.onCampus,
-    required this.onMemory,
-    required this.onModelInfo,
+    required this.profiles,
+    required this.generation,
+    required this.onSelect,
     required this.onSend,
     required this.onStop,
     super.key,
@@ -20,14 +25,15 @@ class AiChatComposer extends StatelessWidget {
 
   final TextEditingController controller;
   final bool business;
-  final bool narrow;
+  final bool waiting;
   final bool compact;
   final String modelLabel;
+  final bool automatic;
   final List<({String label, VoidCallback remove})> selections;
   final VoidCallback onToggleBusiness;
-  final VoidCallback onCampus;
-  final VoidCallback? onMemory;
-  final VoidCallback onModelInfo;
+  final List<AiModelProfile> profiles;
+  final ValueListenable<int> generation;
+  final ValueChanged<String> onSelect;
   final VoidCallback onSend;
   final VoidCallback? onStop;
 
@@ -36,7 +42,7 @@ class AiChatComposer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 4 : 10),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -62,49 +68,39 @@ class AiChatComposer extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              ..._toolButtons(),
               Expanded(child: _input(context)),
               const SizedBox(width: 8),
-              _sendButton(),
+              if (_generating)
+                IconButton.filledTonal(
+                  tooltip: '停止生成',
+                  onPressed: onStop,
+                  icon: const Icon(Icons.stop_rounded),
+                ),
+              if (!_generating || waiting) _sendButton(),
             ],
           ),
-          _modelInfo(context),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (automatic) ...[
+                Tooltip(
+                  message: '仅免确认续借单本图书',
+                  child: Text(
+                    '自动办理 · 单本续借',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Flexible(child: _modelInfo(context)),
+            ],
+          ),
         ],
       ),
     );
   }
-
-  List<Widget> _toolButtons() => [
-    Tooltip(
-      message: '办理业务',
-      child: TextButton(
-        style: TextButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-        ),
-        onPressed: _generating ? null : onToggleBusiness,
-        child: Text(
-          business
-              ? '取消'
-              : narrow
-              ? '办理'
-              : '办理业务',
-        ),
-      ),
-    ),
-    if (!business)
-      IconButton(
-        tooltip: '校园查询',
-        icon: const Icon(Icons.school_outlined),
-        onPressed: _generating ? null : onCampus,
-      ),
-    if (!narrow && onMemory != null)
-      IconButton(
-        tooltip: '本轮参考记忆',
-        icon: const Icon(Icons.bookmark_outline),
-        onPressed: _generating ? null : onMemory,
-      ),
-  ];
 
   Widget _input(BuildContext context) {
     final hint = switch (Theme.of(context).platform) {
@@ -122,20 +118,19 @@ class AiChatComposer extends StatelessWidget {
         keyboardType: TextInputType.multiline,
         textInputAction: TextInputAction.newline,
         minLines: 1,
-        maxLines: compact ? 1 : 4,
-        decoration: InputDecoration(hintText: business ? '只写操作，不填个人信息' : hint),
+        maxLines: compact ? 2 : 4,
+        decoration: InputDecoration(
+          hintText: business
+              ? '只写操作，不填个人信息'
+              : waiting
+              ? '发送新消息将取消当前步骤'
+              : hint,
+        ),
       ),
     );
   }
 
   Widget _sendButton() {
-    if (_generating) {
-      return IconButton.filledTonal(
-        tooltip: '停止生成',
-        onPressed: onStop,
-        icon: const Icon(Icons.stop_rounded),
-      );
-    }
     return ValueListenableBuilder(
       valueListenable: controller,
       builder: (context, value, _) => IconButton.filled(
@@ -158,13 +153,31 @@ class AiChatComposer extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
     );
-    if (compact) return label;
-    return Tooltip(
-      message: '工具能力',
-      child: TextButton.icon(
-        onPressed: _generating ? null : onModelInfo,
-        icon: const Icon(Icons.info_outline, size: 15),
-        label: label,
+    if (profiles.length < 2) return label;
+    return PopupMenuButton<String>(
+      tooltip: '切换模型',
+      enabled: !_generating,
+      initialValue: profiles.first.id,
+      onSelected: onSelect,
+      itemBuilder: (_) => [
+        for (final profile in profiles)
+          PopupMenuItem(
+            value: profile.id,
+            child: UiScopeBoundary(
+              generation: generation,
+              child: Text('${profile.name} · ${profile.model}'),
+            ),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: label),
+            const Icon(Icons.arrow_drop_down, size: 18),
+          ],
+        ),
       ),
     );
   }

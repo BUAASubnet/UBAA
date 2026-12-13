@@ -58,18 +58,18 @@ void main() {
     final service = _Service();
     await _mount(tester, service);
     await tester.enterText(find.byType(TextField), '普通草稿：续借图书');
-    await _press(tester, '办理业务');
+    await _press(tester, '单笔办理');
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       isEmpty,
     );
     await tester.enterText(find.byType(TextField), '提交文件作业');
-    await _press(tester, '办理业务');
+    await _press(tester, '退出单笔办理');
     expect(find.text('普通草稿：续借图书'), findsOneWidget);
     expect(service.prompts, isEmpty);
   });
 
-  testWidgets('重提历史问题不继承单笔办理，业务回执不能重提', (tester) async {
+  testWidgets('历史和单笔办理不能重提，本次普通提问只回填草稿', (tester) async {
     final service = _Service()..history.add(_item('old', '借阅'));
     service.records['old'] = const [
       AiMessage(text: '续借图书', fromUser: true),
@@ -78,15 +78,19 @@ void main() {
     await _mount(tester, service);
     await _press(tester, '历史对话');
     await _tapText(tester, '借阅');
-    await _press(tester, '办理业务');
+    expect(find.byTooltip('重新提问'), findsNothing);
+    await _ask(tester, '查课表');
+    await _reply(tester, service, '普通回答');
+    await _press(tester, '单笔办理');
     await _press(tester, '重新提问');
+    expect(service.prompts, ['查课表']);
     await _press(tester, '发送');
     expect(service.lastTools!.business, isNull);
-    expect(service.lastTools!.readOnly, isTrue);
-    expect(service.lastTools!.onBusiness, isNull);
-    expect(service.ids.single, 'old');
+    expect(service.lastTools!.readOnly, isFalse);
+    expect(service.lastTools!.onBusiness, isNotNull);
+    expect(service.ids, ['old', 'old']);
     await _reply(tester, service, '普通回答');
-    await _press(tester, '办理业务');
+    await _press(tester, '单笔办理');
     await _ask(tester, '续借图书');
     expect(service.ids.last, isNull);
     expect(service.lastTools!.agenda, isNull);
@@ -99,8 +103,7 @@ void main() {
   testWidgets('全部权限只接受明确操作按钮，资料文字不能点击提交', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await tester.tap(find.byTooltip('办理业务'));
-    await tester.pumpAndSettle();
+    await _press(tester, '单笔办理');
     await _ask(tester, '关注一条诉求');
     final ui = service.lastTools!.business!;
     final pending = ui.choose(
@@ -125,8 +128,7 @@ void main() {
   testWidgets('停止办理不承诺撤回已发送的提交', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await tester.tap(find.byTooltip('办理业务'));
-    await tester.pumpAndSettle();
+    await _press(tester, '单笔办理');
     await _ask(tester, '给图书续借');
     await tester.tap(find.byTooltip('停止生成'));
     await tester.pumpAndSettle();
@@ -138,8 +140,7 @@ void main() {
   testWidgets('业务办理只交付本轮，候选由用户选择，下一轮不继承', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await tester.tap(find.byTooltip('办理业务'));
-    await tester.pumpAndSettle();
+    await _press(tester, '单笔办理');
     await _ask(tester, '帮我续借');
     final business = service.lastTools!.business!;
     final result = business.choose(
@@ -209,8 +210,7 @@ void _profileTests() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('模型服务'));
-    await tester.pumpAndSettle();
+    await _press(tester, '模型服务');
     expect(find.byType(AiSettingsPage), findsOneWidget);
     final reads = service.reads;
     service.readError = const AiException('账号或模型服务已变更');
@@ -229,17 +229,13 @@ void _profileTests() {
     expect(find.byType(TextField), findsNothing);
     await tester.tap(find.text('设置模型服务'));
     await tester.pumpAndSettle();
-    expect(find.byType(AiSettingsPage), findsOneWidget);
+    expect(find.byType(AiSetupPage), findsOneWidget);
     service.items = [_one, _two];
-    await tester.pageBack();
+    Navigator.pop(tester.element(find.byType(AiSetupPage)), true);
     await tester.pumpAndSettle();
     expect(find.textContaining('model-a'), findsOneWidget);
-    await tester.tap(find.byTooltip('模型服务'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('备用服务'));
-    await tester.pumpAndSettle();
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await _press(tester, '切换模型');
+    await _tapText(tester, '备用服务 · model-b');
     expect(find.textContaining('model-b'), findsOneWidget);
     expect(find.textContaining('model-a'), findsNothing);
     expect(service.prompts, isEmpty);
@@ -287,7 +283,7 @@ void _streamTests() {
       tester
           .widgetList<MarkdownBody>(find.byType(MarkdownBody))
           .map((w) => w.data),
-      ['前半段后半段', '第二个回答'],
+      unorderedEquals(['前半段后半段', '第二个回答']),
     );
     expect(find.byTooltip('发送'), findsOneWidget);
   });
@@ -307,7 +303,10 @@ void _streamTests() {
     await _ask(tester, '再次提问');
     await tester.pumpAndSettle();
     expect(find.textContaining('不应展示的原始内容'), findsNothing);
-    expect(find.text('回答中断，请重新提问'), findsOneWidget);
+    expect(find.text('回答中断。'), findsOneWidget);
+    await _tapText(tester, '编辑后重试');
+    expect(tester.widget<TextField>(chatInput).controller!.text, '再次提问');
+    expect(service.prompts, ['问题', '再次提问']);
     expect(find.byTooltip('发送'), findsOneWidget);
   });
 
@@ -394,14 +393,16 @@ void _layoutTests() {
     expect(find.byTooltip('停止生成').hitTestable(), findsOneWidget);
     expect(tester.getSize(viewport).height, lessThan(before));
     final scroll = tester.state<ScrollableState>(viewport).position;
-    expect(scroll.extentAfter, lessThan(2));
+    expect(scroll.extentBefore, lessThan(2));
     await tester.drag(viewport, const Offset(0, 180));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(scroll.extentAfter, greaterThan(80));
+    expect(scroll.extentBefore, greaterThan(80));
     service.output.add('后续内容');
     await tester.pump();
     await tester.pump();
-    expect(scroll.extentAfter, greaterThan(80));
+    expect(scroll.extentBefore, greaterThan(80));
+    await _press(tester, '回到底部');
+    expect(scroll.extentBefore, lessThan(2));
     await service.output.close();
   });
 

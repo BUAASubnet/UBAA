@@ -67,7 +67,8 @@ void probeCases(
       const BridgeAiCapabilities(
         streaming: true,
         tools: false,
-        toolFailure: BridgeAiFailure.rateLimited,
+        nonStreaming: false,
+        toolFailure: BridgeAiProviderIssue.rateLimited,
       ),
     );
     final report = await result;
@@ -134,7 +135,8 @@ void probeCases(
       const BridgeAiCapabilities(
         streaming: false,
         tools: true,
-        streamFailure: BridgeAiFailure.configuration,
+        nonStreaming: true,
+        streamFailure: BridgeAiProviderIssue.configuration,
       ),
     );
     final report = await pending;
@@ -147,7 +149,11 @@ void probeCases(
     await turn.started.future;
     await switchOwner();
     turn.capability.complete(
-      const BridgeAiCapabilities(streaming: true, tools: true),
+      const BridgeAiCapabilities(
+        streaming: true,
+        tools: true,
+        nonStreaming: false,
+      ),
     );
     await expectLater(pending, throwsA(isA<AiException>()));
     expect(turn.released, isTrue);

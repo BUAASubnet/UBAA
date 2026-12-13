@@ -5,15 +5,16 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 
 /// 直接读取已保存的消息，避免把页面上中断的回答列为将要发送的上下文。
-Future<int?> confirmHistoryRecipient(
+Future<({int? revision, String? switchTo})?> confirmHistoryRecipient(
   BuildContext context, {
   required ValueListenable<int> generation,
   required AiModelProfile profile,
+  required AiModelProfile? original,
   required Future<AiPreview> Function() messages,
 }) {
   var expanded = false;
   Future<AiPreview>? preview;
-  return showDialog<int>(
+  return showDialog<({int? revision, String? switchTo})>(
     context: context,
     builder: (context) => UiScopeBoundary(
       generation: generation,
@@ -41,6 +42,8 @@ Future<int?> confirmHistoryRecipient(
                   Text(
                     '接收方：${profile.name}（${Uri.parse(profile.baseUrl).authority}）',
                   ),
+                  if (original != null)
+                    Text('原服务：${original.name} · ${original.model}'),
                   const SizedBox(height: 12),
                   if (snapshot.hasError)
                     const Text('无法读取历史消息，请取消后重试。')
@@ -71,10 +74,20 @@ Future<int?> confirmHistoryRecipient(
                 onPressed: () => Navigator.pop(context),
                 child: const Text('取消'),
               ),
+              if (original != null)
+                TextButton(
+                  onPressed: () => Navigator.pop(context, (
+                    revision: null,
+                    switchTo: original.id,
+                  )),
+                  child: const Text('切回原服务继续'),
+                ),
               FilledButton(
                 onPressed: snapshot.hasData
-                    ? () =>
-                          Navigator.pop(context, snapshot.requireData.revision)
+                    ? () => Navigator.pop(context, (
+                        revision: snapshot.requireData.revision,
+                        switchTo: null,
+                      ))
                     : null,
                 child: const Text('同意并发送'),
               ),

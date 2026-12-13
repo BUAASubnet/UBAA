@@ -1,8 +1,11 @@
 import 'dart:async';
+
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
+
 import 'assistant_storage_fakes.dart';
 import 'assistant_agenda_fakes.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_business.dart';
 import 'package:ubaa_app/src/services/assistant_records.dart';
@@ -11,6 +14,7 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
+
 import 'business_fixture.dart';
 
 void main() {
@@ -382,6 +386,7 @@ void main() {
             required baseUrl,
             required model,
             required apiKey,
+            required options,
             required SharedAccountBinding binding,
           }) async => _Turn(outcomes),
     );

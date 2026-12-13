@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_test_support/recovery.dart';
@@ -13,6 +14,12 @@ import 'business_fixture.dart';
 import 'assistant_storage_fakes.dart';
 
 class _Model implements BridgeAiTurn {
+  @override
+  Future<BridgeTaskRoute> routeTask({
+    required String prompt,
+    required BridgeTaskEntry entry,
+  }) async => BridgeTaskRoute.legacy;
+
   _Model(this.file);
   final bool file;
   int proposals = 0;
@@ -140,6 +147,7 @@ void _businessAccess({required bool file, required bool ordinary}) {
                 required baseUrl,
                 required model,
                 required apiKey,
+                required options,
                 required binding,
               }) async => stub,
         );
@@ -181,8 +189,9 @@ void _businessAccess({required bool file, required bool ordinary}) {
             expect(await current(), isTrue);
             reached.complete();
             await release.future;
-            if (!await current())
+            if (!await current()) {
               return (summary: '已取消', outcome: AiFileOutcome.cancelled);
+            }
             submissions++;
             return (summary: '已提交作业', outcome: AiFileOutcome.completed);
           },
@@ -200,7 +209,7 @@ void _businessAccess({required bool file, required bool ordinary}) {
             onCard: (_) => fail('不经模型转述'),
             business: ordinary ? null : interaction,
             onBusiness: ordinary ? () => interaction : null,
-            onBusinessHistory: recorded.add,
+            feedback: AiTurnFeedback(onBusinessHistory: recorded.add),
             agenda: ordinary
                 ? AiAgendaTurn(
                     session: Object(),
@@ -347,6 +356,7 @@ void _seatScope() {
               required baseUrl,
               required model,
               required apiKey,
+              required options,
               required binding,
             }) async => _SeatModel(mode),
       );

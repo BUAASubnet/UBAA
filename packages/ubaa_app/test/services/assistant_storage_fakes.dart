@@ -12,6 +12,10 @@ class FakeAiPage implements BridgeAiConversation {
 }
 
 class FakeAiHistory implements BridgeAiHistory {
+  late BridgeAiPreview preview;
+  @override
+  Future<BridgeAiPreview> messages({required String id}) async => preview;
+
   final searches = <String>[];
   @override
   Future<List<String>> searchMessages({required String query}) async {

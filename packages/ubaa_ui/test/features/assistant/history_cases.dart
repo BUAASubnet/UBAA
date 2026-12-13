@@ -142,6 +142,16 @@ void _persistenceTests() {
     await _mount(tester, service);
     await _press(tester, '历史对话');
     await _tapText(tester, '旧会话');
+    await tester.scrollUntilVisible(
+      find.text('第0问'),
+      320,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(find.text('第0问'), findsOneWidget);
     await _ask(tester, '追问');
     await tester.pumpAndSettle();

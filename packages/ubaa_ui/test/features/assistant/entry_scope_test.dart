@@ -156,6 +156,8 @@ void main() {
           )
           .first,
     );
+    await tester.ensureVisible(find.text('删除服务'));
+    await tester.pumpAndSettle();
     await tapChatText(tester, '删除服务');
     expect(find.text('确认删除'), findsOneWidget);
     await _mount(tester, next);

@@ -12,11 +12,16 @@ class AiToolProgress {
   final _latest = <AiActivity, AiPhase>{};
   final _receipts = <String>[];
 
+  bool get needsCheck => _latest.values.any(
+    (phase) => phase == AiPhase.submitting || phase == AiPhase.unknown,
+  );
+
   void record(AiActivity activity, AiPhase phase) {
     if (activity == AiActivity.guide &&
         phase == AiPhase.completed &&
-        _latest[activity] == AiPhase.declined)
+        _latest[activity] == AiPhase.declined) {
       return;
+    }
     if (activity == AiActivity.memory) {
       memoryRequested = true;
       // 一次请求可能并行保存多条记忆。调用结束不能覆盖各条已收到的回执。
@@ -31,8 +36,9 @@ class AiToolProgress {
       if (phase == AiPhase.completed &&
           last != AiPhase.started &&
           last != AiPhase.interaction &&
-          last != AiPhase.suggestion)
+          last != AiPhase.suggestion) {
         return;
+      }
       if (phase == AiPhase.skipped && last == AiPhase.declined) return;
     }
     _latest[activity] = phase;
@@ -80,8 +86,9 @@ class AiToolProgress {
       AiPhase.confirmation,
       AiPhase.interaction,
       AiPhase.suggestion,
-    }.contains(phase))
+    }.contains(phase)) {
       return AiPhase.cancelled;
+    }
     return phase;
   }
 

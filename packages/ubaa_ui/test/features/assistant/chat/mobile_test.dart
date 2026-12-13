@@ -85,19 +85,24 @@ void main() {
     await tester.enterText(chatInput, '保留草稿');
     await tester.pump();
     expect(tester.testTextInput.isVisible, isTrue);
-    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, 120));
+    await tester.drag(find.byType(ListView), const Offset(0, 120));
     await tester.pumpAndSettle();
     expect(tester.testTextInput.isVisible, isFalse);
     expect(find.text('保留草稿'), findsOneWidget);
     expect(service.prompts, ['原问题']);
   });
 
-  testWidgets('手机助手点击半屏遮罩按返回处理，停止生成并清理临时会话', (tester) async {
+  testWidgets('半屏进行中点击遮罩保留任务，停止后允许关闭并清理临时会话', (tester) async {
     final service = await _openPhoneChat(tester);
     await tapChatText(tester, '临时对话');
     final resets = service.resets;
     await askChat(tester, '临时问题');
     expect(service.output.hasListener, isTrue);
+    await tester.tapAt(tester.getCenter(find.text('下层操作')));
+    await tester.pumpAndSettle();
+    expect(service.output.hasListener, isTrue);
+    expect(service.resets, resets);
+    await pressChatButton(tester, '停止生成');
     await tester.tapAt(tester.getCenter(find.text('下层操作')));
     await tester.pumpAndSettle();
     expect(find.byType(AiChatPage), findsNothing);
@@ -107,7 +112,7 @@ void main() {
     expect(service.prompts, ['临时问题']);
   });
 
-  testWidgets('手机助手只在半屏标题区下拖返回，不误确认待办', (tester) async {
+  testWidgets('半屏下拉不打断任务，取消原待办确认不提交', (tester) async {
     final service = await _openPhoneChat(tester);
     final title = find.text('UBAA 助手');
     await pressChatButton(tester, '展开全屏');
@@ -131,8 +136,39 @@ void main() {
     expect(find.byType(AiChatPage), findsOneWidget);
     await tester.drag(title, const Offset(0, 160));
     await tester.pumpAndSettle();
+    expect(service.output.hasListener, isTrue);
+    await pressChatButton(tester, '停止生成');
+    await tester.drag(title, const Offset(0, 160));
+    await tester.pumpAndSettle();
     expect(find.byType(AiChatPage), findsNothing);
     expect(service.output.hasListener, isFalse);
     expect(service.prompts, ['完成复习']);
+  });
+
+  testWidgets('半屏待确认时遮罩、标题下拉和系统返回均不丢失当前步骤', (tester) async {
+    final service = await _openPhoneChat(tester);
+    await askChat(tester, '创建待办');
+    final answers = <bool>[];
+    service.lastTools!.onTask!(
+      AiTaskConfirmation(
+        AiTaskAction.todo,
+        null,
+        AgendaContent(kind: AgendaKind.task, title: '期末复习', allDay: false),
+        answers.add,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.text('下层操作')));
+    await tester.drag(find.text('UBAA 助手'), const Offset(0, 160));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AiChatPage), findsOneWidget);
+    expect(find.text('确认创建待办'), findsOneWidget);
+    expect(answers, isEmpty);
+    expect(service.output.hasListener, isTrue);
+    await tapChatText(tester, '不办理');
+    expect(answers, [false]);
+    await service.output.close();
+    await tester.pumpAndSettle();
   });
 }

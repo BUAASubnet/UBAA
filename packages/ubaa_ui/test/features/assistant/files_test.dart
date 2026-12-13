@@ -15,6 +15,7 @@ import 'package:ubaa_ui/src/write_callbacks.dart';
 
 import '../../bhpan/support.dart' as pan;
 import '../spoc_classroom/fixture.dart' show ClassroomFixture;
+import 'chat/harness.dart' show pressChatButton;
 
 part 'files_platform_cases.dart';
 part 'files_batch_cases.dart';
@@ -59,8 +60,7 @@ Future<void> _open(
     ),
   );
   await tester.pumpAndSettle();
-  await tester.tap(find.byTooltip('文件办理'));
-  await tester.pumpAndSettle();
+  await pressChatButton(tester, '文件办理');
 }
 
 Future<void> _tap(WidgetTester tester, String text) async {
@@ -220,30 +220,24 @@ void main() {
           tester.getSize(find.byType(TextField)).width,
           greaterThanOrEqualTo(134),
         );
-        expect(find.byTooltip('办理业务').hitTestable(), findsOneWidget);
-        if (width < 600) {
-          await tester.tap(find.byTooltip('更多操作'));
-          await tester.pumpAndSettle();
-          expect(find.text('文件办理'), findsOneWidget);
-          expect(find.text('校园资料与导航'), findsOneWidget);
-          await tester.tap(find.text('文件办理'));
-          await tester.pumpAndSettle();
-          expect(find.byType(AiFilesPage), findsOneWidget);
-          await tester.pageBack();
-          await tester.pumpAndSettle();
-        } else {
-          expect(find.byTooltip('文件办理').hitTestable(), findsOneWidget);
-        }
-        await tester.tap(find.byTooltip('办理业务'));
+        await pressChatButton(tester, '更多操作');
+        expect(find.text('单笔办理').hitTestable(), findsOneWidget);
+        expect(find.text('文件办理').hitTestable(), findsOneWidget);
+        expect(find.text('校园资料与导航'), findsOneWidget);
+        await _tap(tester, '文件办理');
+        expect(find.byType(AiFilesPage), findsOneWidget);
+        await tester.pageBack();
         await tester.pumpAndSettle();
+        await pressChatButton(tester, '单笔办理');
         expect(find.text('单笔办理 · 只发送本条消息'), findsOneWidget);
         await tester.enterText(find.byType(TextField), '第一行\n第二行\n第三行\n第四行');
-        if (width < 600)
+        if (width < 600) {
           tester.view.viewInsets = const FakeViewPadding(bottom: 345);
+        }
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.byTooltip('发送').hitTestable(), findsOneWidget);
-        await tester.tap(find.byTooltip('办理业务'));
+        await pressChatButton(tester, '退出单笔办理');
         tester.view.resetViewInsets();
         await tester.pumpAndSettle();
       }

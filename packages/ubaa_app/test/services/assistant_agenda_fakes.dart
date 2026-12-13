@@ -6,6 +6,12 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'assistant_storage_fakes.dart';
 
 class FakeAssistantTurn implements BridgeAiTurn {
+  @override
+  Future<BridgeTaskRoute> routeTask({
+    required String prompt,
+    required BridgeTaskEntry entry,
+  }) async => BridgeTaskRoute.legacy;
+
   final capability = Completer<BridgeAiCapabilities>();
   int probes = 0;
   @override
