@@ -9,6 +9,8 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
+  _modelSettingsTests();
+  _temporaryChatTests();
   testWidgets('助手须点选页面才进入数据与隐私，清缓存仍需原生确认', (tester) async {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
@@ -87,6 +89,9 @@ void main() {
       expect(find.text('管理目标'), findsNothing);
     });
   });
+}
+
+void _modelSettingsTests() {
   testWidgets('从首页进入助手，未配置时可打开模型设置，退出账号后关闭整个助手', (tester) async {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
@@ -118,6 +123,16 @@ void main() {
       await tester.tap(find.text('设置模型服务'));
       await pumpRecoveryUntil(
         tester,
+        () => find.text('连接第一个模型').evaluate().isNotEmpty,
+      );
+      expect(find.text('API 密钥'), findsOneWidget);
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('模型服务'));
+      await pumpRecoveryUntil(
+        tester,
         () => find.text('添加服务').evaluate().isNotEmpty,
       );
       expect(find.text('还没有模型服务'), findsOneWidget);
@@ -132,6 +147,9 @@ void main() {
       expect(find.text('UBAA 助手'), findsNothing);
     });
   });
+}
+
+void _temporaryChatTests() {
   testWidgets('已配置账号从正式首页进入助手，临时模式可打开校园查询但没有记忆入口', (tester) async {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
@@ -166,8 +184,13 @@ void main() {
         tester,
         () => find.text('退出临时对话').evaluate().isNotEmpty,
       );
-      expect(find.byTooltip('本轮参考记忆'), findsNothing);
-      await tap(find.byTooltip('校园查询'));
+      await tap(find.byTooltip('更多操作'));
+      await pumpRecoveryUntil(
+        tester,
+        () => find.text('校园查询').evaluate().isNotEmpty,
+      );
+      expect(find.text('本轮参考记忆'), findsNothing);
+      await tap(find.text('校园查询'));
       await pumpRecoveryUntil(
         tester,
         () => find.text('允许本轮查询').evaluate().isNotEmpty,

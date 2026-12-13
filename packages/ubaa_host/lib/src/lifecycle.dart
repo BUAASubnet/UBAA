@@ -466,6 +466,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _syncAccountScopeControls();
     _callbackCache.reset();
     _features = HostFeatureAccess(
+      onTaskLogin: (context, task) =>
+          _login!.showInPlaceLogin(context, task: task),
       session: _session,
       bindings: _bindings,
       cache: _callbackCache,

@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart'
-    show GlobalKey, ObjectKey, ValueNotifier, Widget;
+    show BuildContext, GlobalKey, ObjectKey, ValueNotifier, Widget;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -46,6 +46,7 @@ final class HostFeatureAccess {
   HostFeatureAccess({
     required AppSession session,
     required HostSessionBindings bindings,
+    required this.onTaskLogin,
     required HostCallbackCache cache,
     required HostFeatureInputs Function() inputs,
     required HostLocalData Function() localData,
@@ -64,6 +65,7 @@ final class HostFeatureAccess {
 
   final AppSession _session;
   final HostSessionBindings _bindings;
+  final void Function(BuildContext, AiTaskAuthentication) onTaskLogin;
   final HostCallbackCache _cache;
   final HostFeatureInputs Function() _inputs;
   final HostLocalData Function() _localData;
@@ -465,6 +467,7 @@ final class HostFeatureAccess {
       child: assistant == null
           ? shell
           : AssistantEntry(
+              onTaskLogin: onTaskLogin,
               reminders: study == null || localOwner.accountKey.isEmpty
                   ? null
                   : study.bind(
@@ -480,6 +483,7 @@ final class HostFeatureAccess {
               device: () => shellKey.currentState?.assistantDevice(),
               files: assistantFiles(assistant),
               scan: scanBusiness,
+              cgyy: cgyyAccess(localOwner),
               sport: ygdkAccess(localOwner),
               child: shell,
             ),

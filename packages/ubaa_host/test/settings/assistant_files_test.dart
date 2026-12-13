@@ -129,7 +129,12 @@ Future<void> _mount(
   );
   await _tap(tester, find.byTooltip('打开 UBAA 助手'));
   await _tap(tester, find.text('临时对话'));
-  await _tap(tester, find.byTooltip('文件办理'));
+  await pumpRecoveryUntil(
+    tester,
+    () => find.text('退出临时对话').evaluate().isNotEmpty,
+  );
+  await _tap(tester, find.byTooltip('更多操作'));
+  await _tap(tester, find.text('文件办理'));
 }
 
 FeatureResult _task({required bool detail}) => FeatureResult.success(
@@ -280,7 +285,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(AssistantEntry, skipOffstage: false), findsNothing);
         expect(find.text('确认提交', skipOffstage: false), findsNothing);
-        expect(find.byTooltip('文件办理', skipOffstage: false), findsNothing);
+        expect(find.text('提交 SPOC 文件作业', skipOffstage: false), findsNothing);
+        expect(find.text('退出临时对话', skipOffstage: false), findsNothing);
         if (stage == '结果未知') {
           pending.completeError(
             const BackendException(UbaaErrorCode.outcomeUnknown),
@@ -348,7 +354,7 @@ void main() {
           await tester.binding.handlePopRoute();
           await pumpRecoveryUntil(
             tester,
-            () => find.byTooltip('文件办理').evaluate().isNotEmpty,
+            () => find.text('退出临时对话').evaluate().isNotEmpty,
           );
         }
         download.waiting.complete((
