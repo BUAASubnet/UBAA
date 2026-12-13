@@ -8,6 +8,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../test/ux/ux_invariants.dart';
 import 'support/real_stack_app.dart';
+import 'support/real_stack_settings.dart';
 
 Future<void> _loginToHome(WidgetTester tester, RealStackTestEnv stack) async {
   await pumpUntilReal(
@@ -141,25 +142,22 @@ void main() {
     await tester.tap(find.text('我的').last);
     await pumpUntilReal(
       tester,
-      () => find.text('设置').evaluate().isNotEmpty,
-      reason: '切到我的页应能看到设置入口',
+      () => find.byKey(const ValueKey('me-profile')).evaluate().isNotEmpty,
+      reason: '切到我的页应能看到账号信息',
     );
     expectCleanSettledExperience(tester, screen: '我的页');
-    await tester.ensureVisible(find.text('设置'));
-    await tester.tap(find.text('设置'));
-    await pumpUntilReal(
-      tester,
-      () => find.textContaining('改进').evaluate().isNotEmpty,
-      reason: '设置页必须接通真实 BridgeAppService 产品改进统计开关',
-    );
-    await tester.pump(const Duration(milliseconds: 400));
-    expectCleanSettledExperience(tester, screen: '设置页');
-
-    final beforeTelemetry = await tester.runAsync(
-      () => stack.appServiceBackend.appServiceState(),
-    );
+    await openRealCacheSettings(tester);
     final telemetryTile = find.byKey(
       const ValueKey('settings-product-telemetry'),
+    );
+    expect(
+      find.descendant(of: telemetryTile, matching: find.text('产品改进统计')),
+      findsOneWidget,
+      reason: '设置页必须接通真实 BridgeAppService 产品改进统计开关',
+    );
+    expectCleanSettledExperience(tester, screen: '设置页');
+    final beforeTelemetry = await tester.runAsync(
+      () => stack.appServiceBackend.appServiceState(),
     );
     final telemetrySwitch = find.descendant(
       of: telemetryTile,
@@ -171,6 +169,7 @@ void main() {
       return tester.widget<Switch>(telemetrySwitch).value ==
           beforeTelemetry!.telemetryEnabled;
     }, reason: '设置页产品改进开关初态必须与 Rust AppService SQLite 一致');
+    expect(telemetrySwitch.hitTestable(), findsOneWidget);
     await tester.tap(telemetrySwitch);
     await pumpUntilReal(tester, () {
       final widget = tester.widget<Switch>(telemetrySwitch);
@@ -185,10 +184,18 @@ void main() {
       reason: '切换产品改进开关必须真实持久化到 Rust AppService SQLite',
     );
 
-    // 3. 验证本机缓存条目（localAccountId 与底层 SQLite 对齐，绝不报错）。
-    final cacheEntry = find.textContaining('缓存');
-    await tester.ensureVisible(cacheEntry.first);
-    await tester.pump(const Duration(milliseconds: 200));
+    // 3. 复查当前登录账号的本机缓存占用，保留业务缓存供断网和重启恢复。
+    final owner = (await tester.runAsync(stack.localAccountStore.read))!
+        .account!
+        .id;
+    final cache = tester
+        .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+        .cache;
+    expect(cache.cacheAccountId == owner, isTrue);
+    final usage = find.textContaining('已占用');
+    await tester.ensureVisible(usage);
+    await tester.pump();
+    expect(usage.hitTestable(), findsOneWidget);
     expectCleanSettledExperience(tester, screen: '设置页本机缓存区');
 
     // 4. 模拟断网与复网，验证不崩溃、不裸露错误。

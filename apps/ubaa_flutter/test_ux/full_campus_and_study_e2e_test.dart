@@ -6,6 +6,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../test/ux/ux_invariants.dart';
 import 'support/real_stack_app.dart';
+import 'support/real_stack_settings.dart';
 
 Future<void> _loginReal(WidgetTester tester) async {
   await pumpUntilReal(
@@ -179,30 +180,12 @@ void main() {
 
     // 5. 切到“我的” -> “设置” -> 退出登录，确认彻底回到登录页且无主壳残留。
     await tester.tap(find.text('我的').last);
-    await pumpUntilReal(
-      tester,
-      () => find.text('设置').evaluate().isNotEmpty,
-      reason: '切到我的页应看到设置入口',
-    );
-    await tester.tap(find.text('设置'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 450));
-    // 验证真实 SQLite 本机缓存体积展示正常（例如 "已占用 xx KB"）。
-    await pumpUntilReal(
-      tester,
-      () => find.textContaining('已占用').evaluate().isNotEmpty,
-      reason: '设置页应正常读取并展示真实加密 SQLite 缓存占用大小',
-    );
+    await openRealCacheSettings(tester);
     expectCleanSettledExperience(tester, screen: '真栈设置页');
 
-    // 向下滚动到底部点击“退出登录”。
-    await tester.scrollUntilVisible(
-      find.text('退出登录'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tester.pump(const Duration(milliseconds: 150));
-    await tester.tap(find.text('退出登录').hitTestable().first);
+    final logout = find.byKey(const ValueKey('settings-logout'));
+    await scrollToSettingsItem(tester, from: find.text('本机缓存'), target: logout);
+    await tester.tap(logout);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     final confirm = find.widgetWithText(FilledButton, '退出登录');
