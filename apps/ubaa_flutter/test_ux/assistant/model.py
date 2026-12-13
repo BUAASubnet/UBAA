@@ -1,12 +1,13 @@
 """仅在回环接收 Rig 请求。默认按本轮可用工具、提问及上下文生成合成响应。"""
-from datetime import date, timedelta
-from http.client import HTTPSConnection
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from pathlib import Path
 import re
 import sys
 import time
+from datetime import date, timedelta
+from http.client import HTTPSConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Lock
 from urllib.parse import urlsplit
 
 
@@ -211,14 +212,111 @@ def mock(body, fault=''):
             msg['tool_calls'].append(dict(msg['tool_calls'][0], id='second', index=1))
         if fault == 'false_success':
             msg['content'] = '已成功续借图书。'
+    return completion(body, msg)
+
+
+def completion(body, msg):
     stream = body.get('stream')
-    frame = {'id': 'test', 'object': 'chat.completion' + ('.chunk' if stream else ''), 'created': 1,
-             'model': 'demo', 'choices': [{'index': 0, 'delta' if stream else 'message': msg,
-                                          'finish_reason': 'tool_calls' if call else 'stop'}]}
+    frame = {
+        'id': 'test',
+        'object': 'chat.completion' + ('.chunk' if stream else ''),
+        'created': 1,
+        'model': 'demo',
+        'choices': [
+            {
+                'index': 0,
+                'delta' if stream else 'message': msg,
+                'finish_reason': 'tool_calls' if msg.get('tool_calls') else 'stop',
+            }
+        ],
+    }
     payload = json.dumps(frame, ensure_ascii=False)
     if stream:
         return 'text/event-stream', f'data: {payload}\n\ndata: [DONE]\n\n'.encode()
     return 'application/json', payload.encode()
+
+
+TASK_TOOLS = {'query_calendar', 'query_loans', 'search_venues', 'propose_school_action', 'propose_agenda_change'}
+DEFAULT_TOTAL_REQUESTS = 48
+
+
+class ReplyScript:
+    """仅用于一次离线任务。收到上一批的全部工具回执才发送下一步。"""
+
+    def __init__(self, path):
+        self.path = path
+        self.steps = None
+        self.index = 0
+        self.pending = []
+
+    def reply(self, body):
+        if self.steps is None:
+            self.steps = json.loads(Path(self.path.read_text()).read_text())
+        if self.index:
+            replies = []
+            for message in reversed(body['messages']):
+                if message['role'] != 'tool':
+                    break
+                replies.append(message['tool_call_id'])
+            if not self.pending or sorted(replies) != sorted(self.pending):
+                raise ValueError('工具回复不匹配')
+
+        step = self.steps[self.index]
+        self.index += 1
+        msg = dict(role='assistant')
+        self.pending = []
+        if step.get('calls'):
+            available = {tool['function']['name'] for tool in body['tools']}
+            msg.update(content=None, tool_calls=[])
+            for i, call in enumerate(step['calls']):
+                if call['name'] not in available or not isinstance(call['arguments'], dict):
+                    raise ValueError('工具未声明或参数格式不正确')
+                call_id = f'call_{self.index}_{i}'
+                self.pending.append(call_id)
+                function = dict(name=call['name'], arguments=json.dumps(call['arguments'], ensure_ascii=False))
+                msg['tool_calls'].append(dict(index=i, id=call_id, type='function', function=function))
+        else:
+            msg['content'] = step['content']
+        if self.index == len(self.steps):
+            (self.path.parent / 'script_done').touch()
+        return completion(body, msg)
+
+
+class RequestBudget:
+    """在发送前扣减。失败、断连和重跑都不能退回已占用的真实请求。"""
+
+    def __init__(self, total, per_turn, ceiling=DEFAULT_TOTAL_REQUESTS, *, ledger):
+        self.remaining = total
+        self.per_turn = per_turn
+        self.ceiling = ceiling
+        self.used = {}
+        self.ledger = ledger
+        self.lock = Lock()
+
+    def claim(self, turn, *, live):
+        with self.lock:
+            count = self.used.get(turn, 0)
+            if self.remaining <= 0 or count >= self.per_turn:
+                return False
+            if live:
+                # 同一工作区并行或分批运行时，只共享一个累计数，不保存用例与模型信息。
+                import fcntl
+
+                with self.ledger.open('a+') as stream:
+                    fcntl.flock(stream, fcntl.LOCK_EX)
+                    stream.seek(0)
+                    spent = int(stream.read() or '0')
+                    if spent >= self.ceiling:
+                        return False
+                    stream.truncate(0)
+                    stream.write(str(spent + 1))
+            self.remaining -= 1
+            self.used[turn] = count + 1
+            return True
+
+
+def encoded(value):
+    return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
 
 
 _trace = None
@@ -226,23 +324,26 @@ _trace = None
 
 class Measurement:
     """逐帧记录计数，不留请求、回答、工具参数或上游标识。"""
+
     def __init__(self, body):
         self.turn = int((folder / 'turn').read_text()) if (folder / 'turn').exists() else None
         self.start = time.time_ns() // 1000000
         self.first = None
         self.call_start = None
         self.call_end = None
-        self.usage = None
+        self.usage = dict(prompt_tokens=None, completion_tokens=None, total_tokens=None)
+        self.tool_bytes = len(encoded(body['tools'])) if body.get('tools') else 0
         self.calls = set()
         self.fragments = {}
         self.allowed = set()
         if self.turn is not None:
-            from tool_trace import ToolTrace, TOOLS
+            from tool_trace import TOOLS, ToolTrace
+
             global _trace
             if _trace is None:
                 _trace = ToolTrace()
             tools = {t['function']['name']: t['function'] for t in body.get('tools', [])}
-            self.allowed = tools.keys() & TOOLS
+            self.allowed = tools.keys() & (TOOLS | TASK_TOOLS)
             self.boya = 'propose_task' in tools and 'boya' in branches(tools['propose_task'])
             self.fields = tools.get('submit', {}).get('parameters', {}).get('properties', {})
             self.prompt = next((text(m) for m in reversed(body['messages']) if m['role'] == 'user'), '')
@@ -255,11 +356,15 @@ class Measurement:
         except ValueError:
             return
         usage = data.get('usage')
-        if usage and isinstance(usage.get('total_tokens'), int):
-            self.usage = usage['total_tokens']
+        if isinstance(usage, dict):
+            # 各帧可能重复报告累计用量，逐项保留最后一个有效值。
+            for key in self.usage:
+                value = usage.get(key)
+                if type(value) is int and value >= 0:
+                    self.usage[key] = value
         for item in data.get('choices') or []:
             msg = item.get('delta') or item.get('message') or {}
-            if self.first is None and (msg.get('content') or '').strip():
+            if self.first is None and text(msg).strip():
                 self.first = time.time_ns() // 1000000
             for i, call in enumerate(msg.get('tool_calls') or []):
                 self.call_end = time.time_ns() // 1000000
@@ -279,26 +384,46 @@ class Measurement:
     def save(self, status, *, live=False):
         if self.turn is None:
             return
-        row = dict(turn=self.turn, live=live, start=self.start, end=time.time_ns() // 1000000,
-                   call_start=self.call_start, call_end=self.call_end, first=self.first, usage=self.usage,
-                   requested=len(self.calls), results=self.tool_results,
-                   tools=sorted(self.names.values()), status=status)
+        row = dict(
+            turn=self.turn,
+            live=live,
+            start=self.start,
+            end=time.time_ns() // 1000000,
+            call_start=self.call_start,
+            call_end=self.call_end,
+            first=self.first,
+            usage=self.usage['total_tokens'],
+            requested=len(self.calls),
+            results=self.tool_results,
+            tools=[self.names.get(i, 'other') for i in sorted(self.calls)],
+            tool_bytes=self.tool_bytes,
+            status=status,
+            **self.usage,
+        )
         row['memoryTool'] = 'personal_memory' in self.allowed
         row['boyaTool'] = self.boya
         row['suggestionTool'] = 'suggest_study_plan' in self.allowed
-        row['trace'] = [_trace.describe(self.turn, self.names.get(index),
-                                        ''.join(self.fragments.get(index, [])), self.fields, self.prompt)
-                        for index in self.calls]
+        row['trace'] = [
+            _trace.describe(
+                self.turn, self.names.get(index), ''.join(self.fragments.get(index, [])), self.fields, self.prompt
+            )
+            for index in self.calls
+        ]
         self.fragments.clear()
         self.prompt = ''
         with (folder / 'counts').open('a') as stream:
             print(json.dumps(row), file=stream)
 
 
-def relay(body, config, handler):
-    url = urlsplit(config['UBAA_AI_API_URL'])
-    if url.scheme != 'https' or url.username or url.query or url.fragment:
+def endpoint(address):
+    url = urlsplit(address)
+    if url.scheme != 'https' or not url.hostname or url.username is not None or url.query or url.fragment:
         raise ValueError('模型服务地址不合规')
+    return url
+
+
+def relay(body, config, handler):
+    url = endpoint(config['UBAA_AI_API_URL'])
     path = url.path.rstrip('/') or '/v1'
     path = path.removesuffix('/chat/completions') + '/chat/completions'
     body['model'] = config['UBAA_AI_API_MODEL']
@@ -306,8 +431,12 @@ def relay(body, config, handler):
     measurement = Measurement(body)
     status = 0
     try:
-        conn.request('POST', path, json.dumps(body).encode(), {
-            'Authorization': 'Bearer ' + config['UBAA_AI_API_KEY'], 'Content-Type': 'application/json'})
+        conn.request(
+            'POST',
+            path,
+            encoded(body),
+            {'Authorization': 'Bearer ' + config['UBAA_AI_API_KEY'], 'Content-Type': 'application/json'},
+        )
         response = conn.getresponse()
         status = response.status
         if status != 200:
@@ -351,19 +480,43 @@ class Probe(BaseHTTPRequestHandler):
                 self.send_error(403)
                 return
             raw = self.rfile.read(int(self.headers['Content-Length']))
-            if any(v in raw for v in (b'fixture-password', b'fixture-user', b'fixture-peer', b'CASTGC', b'TEST-0001', b'TEST-0002', token.encode())):
+            if any(
+                v in raw
+                for v in (
+                    b'fixture-password',
+                    b'fixture-user',
+                    b'fixture-peer',
+                    b'CASTGC',
+                    b'TEST-0001',
+                    b'TEST-0002',
+                    token.encode(),
+                )
+            ):
                 raise ValueError('模型请求含合成凭据或身份')
             body = json.loads(raw)
             if failed.exists() and (folder / 'turn').exists():
                 self.send_error(502)
                 return
-            if config and use_live(folder):
+            live = bool(config) and use_live(folder)
+            if budget and not budget.claim(int((folder / 'turn').read_text()), live=live):
+                (folder / 'limited').touch()
+                self.send_error(429)
+                return
+            if live:
                 relay(body, config, self)
                 return
-            fault = folder / 'mock_fault'
-            kind, payload = mock(body, fault.read_text() if fault.exists() else '')
-            if (folder / 'turn').exists():
-                measurement = Measurement(body)
+            measurement = Measurement(body) if (folder / 'turn').exists() else None
+            try:
+                if script:
+                    kind, payload = script.reply(body)
+                else:
+                    fault = folder / 'mock_fault'
+                    kind, payload = mock(body, fault.read_text() if fault.exists() else '')
+            except Exception:
+                if measurement:
+                    measurement.save(502)
+                raise
+            if measurement:
                 if body.get('stream'):
                     for line in payload.splitlines():
                         if line.startswith(b'data:'):
@@ -385,6 +538,11 @@ if __name__ == '__main__':
     folder = Path(sys.argv[1])
     failed = folder / 'failed'
     config, token = json.loads(sys.stdin.readline())
+    limits = folder / 'budget'
+    budget = (
+        RequestBudget(*json.loads(limits.read_text()), ledger=folder.parent / 'spike-used') if limits.exists() else None
+    )
+    script = ReplyScript(folder / 'script') if not config and (folder / 'script').exists() else None
     with ThreadingHTTPServer(('127.0.0.1', int(sys.argv[2])), Probe) as server:
         print(server.server_port, flush=True)
         server.serve_forever()

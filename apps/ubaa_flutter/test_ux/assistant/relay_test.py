@@ -1,26 +1,436 @@
 """离线检查本机中继的接收方和临时票据，不读取模型配置。"""
+
 import json
 import os
 import runpy
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
-from io import StringIO
+from decimal import Decimal
 from http.client import HTTPConnection
+from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from subprocess import CompletedProcess
+from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 relay = runpy.run_path(str(Path(__file__).with_name('run.py')))['model_relay']
 
 
-class RelayTest(unittest.TestCase):
+def exchange(profile, body, key=None):
+    url = urlsplit(profile['baseUrl'])
+    client = HTTPConnection(url.hostname, url.port, timeout=5)
+    try:
+        client.request(
+            'POST', '/v1/chat/completions', json.dumps(body), {'Authorization': 'Bearer ' + (key or profile['apiKey'])}
+        )
+        response = client.getresponse()
+        return response.status, response.read()
+    finally:
+        client.close()
+
+
+def request(profile, key=None):
+    return exchange(profile, dict(messages=[dict(role='user', content='合成问题')]), key)[0]
+
+
+class AssistantTest(unittest.TestCase):
     def setUp(self):
         path = patch.object(sys, 'path', [str(Path(__file__).parent), *sys.path])
         path.start()
         self.addCleanup(path.stop)
 
+
+class MetricsTest(AssistantTest):
+    def test_流式用量跨帧保留分项且同一工具只计一次(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / 'turn').write_text('1')
+            measure = runpy.run_path(str(Path(__file__).with_name('model.py')), init_globals={'folder': folder})[
+                'Measurement'
+            ]
+            m = measure({'messages': []})
+            delta = {'content': '  ', 'reasoning_content': 'private', 'tool_calls': [{'index': 0}]}
+            for _ in range(2):
+                m.frame(json.dumps({'choices': [{'delta': delta}]}))
+            m.frame(b'{"usage":{"prompt_tokens":14,"total_tokens":16}}')
+            m.frame(b'{"usage":{"completion_tokens":2,"prompt_tokens":14}}')
+            m.frame(b'[DONE]')
+            m.save(200)
+            row = json.loads((folder / 'counts').read_text())
+            self.assertEqual((row['prompt_tokens'], row['completion_tokens'], row['total_tokens']), (14, 2, 16))
+            self.assertEqual((row['requested'], row['tool_bytes'], row['first']), (1, 0, None))
+            self.assertNotIn('private', json.dumps(row))
+
+    def test_非流式以实际转发的工具字节计量且失败也占请求(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / 'turn').write_text('1')
+            forward = runpy.run_path(str(Path(__file__).with_name('model.py')), init_globals={'folder': folder})[
+                'relay'
+            ]
+            config = dict(
+                UBAA_AI_API_URL='https://example.invalid',
+                UBAA_AI_API_KEY='private-key',
+                UBAA_AI_API_MODEL='private-model',
+            )
+            tools = [dict(function=dict(name='query_calendar', description='考试'))]
+            body = dict(messages=[dict(role='user', content='private-prompt')], tools=tools)
+            connection = Mock()
+            response = connection.getresponse.return_value
+            response.status = 200
+            response.getheader.return_value = 'application/json'
+            response.read.return_value = json.dumps(
+                dict(
+                    choices=[dict(message=dict(content='private-answer'))],
+                    usage=dict(prompt_tokens=0, completion_tokens=True, total_tokens=-1),
+                )
+            ).encode()
+            with patch.dict(forward.__globals__, HTTPSConnection=Mock(return_value=connection)):
+                forward(body, config, Mock())
+                response.status = 429
+                with self.assertRaises(ValueError):
+                    forward(body, config, Mock())
+            wire = json.dumps(tools, ensure_ascii=False, separators=(',', ':')).encode()
+            self.assertIn(wire, connection.request.call_args.args[2])
+            counts = (folder / 'counts').read_text()
+            self.assertNotIn('private', counts)
+            row, failed = map(json.loads, counts.splitlines())
+            self.assertIsNotNone(row['first'])
+            self.assertEqual(row['tool_bytes'], len(wire))
+            self.assertEqual((row['prompt_tokens'], row['completion_tokens'], row['total_tokens']), (0, None, None))
+            self.assertEqual((failed['live'], failed['status'], failed['prompt_tokens']), (True, 429, None))
+
+    def test_多请求按首个片段与宿主终点计时且缺用量不补零(self):
+        import metrics
+
+        a = dict(
+            start=120,
+            first=None,
+            call_start=180,
+            end=200,
+            requested=2,
+            tool_bytes=21,
+            live=True,
+            prompt_tokens=10,
+            completion_tokens=2,
+            total_tokens=12,
+        )
+        b = dict(
+            start=300,
+            first=350,
+            call_start=None,
+            end=400,
+            requested=0,
+            tool_bytes=8,
+            live=True,
+            prompt_tokens=20,
+            completion_tokens=3,
+            total_tokens=23,
+        )
+        result = dict(
+            sent_ms=100,
+            first_card_ms=250,
+            finished_ms=600,
+            user_wait_ms=50,
+            confirmations=1,
+            submissions=1,
+            writes=0,
+            raw='private',
+        )
+        prices = (Decimal(2), Decimal(4))
+        summary = metrics.turn_metrics([b, a], result, prices)
+        self.assertEqual(
+            (
+                summary['ttft_ms'],
+                summary['first_card_ms'],
+                summary['tool_chain_ms'],
+                summary['turn_ms'],
+                summary['user_wait_ms'],
+            ),
+            (230, 150, 420, 500, 50),
+        )
+        self.assertEqual(
+            (summary['http_requests'], summary['live_requests'], summary['tool_requests'], summary['tool_bytes']),
+            (2, 2, 2, 29),
+        )
+        self.assertEqual((summary['prompt_tokens'], summary['completion_tokens'], summary['total_tokens']), (30, 5, 35))
+        self.assertEqual(Decimal(summary['estimated_cost']), Decimal('0.00008'))
+        self.assertEqual((summary['submissions'], summary['writes']), (1, 0))
+        self.assertNotIn('private', json.dumps(summary))
+        b['completion_tokens'] = None
+        partial = metrics.turn_metrics([a, b], {}, prices)
+        self.assertEqual(
+            (partial['prompt_tokens'], partial['total_tokens'], partial['unreported_requests']), (30, 35, 1)
+        )
+        for key in ('completion_tokens', 'estimated_cost', 'first_card_ms', 'tool_chain_ms', 'turn_ms'):
+            self.assertIsNone(partial[key])
+        self.assertIsNone(metrics.turn_metrics([a], result)['ttft_ms'])
+        self.assertIsNone(metrics.turn_metrics([b], result)['tool_chain_ms'])
+        self.assertIsNone(metrics.turn_metrics([a], result)['estimated_cost'])
+
+    def test_已有场景日志按轮计量且不回显未登记的信息(self):
+        import metrics
+
+        row = dict(
+            turn=1,
+            start=100,
+            first=130,
+            requested=1,
+            call_start=140,
+            tools=['private-name'],
+            live=True,
+            status=200,
+            prompt_tokens=10,
+            completion_tokens=4,
+            total_tokens=14,
+        )
+        log = f'验收：轮次 1 结束=160 保存=true 确认=1\n验收：轮次 1 发出=90\n计量：{json.dumps(row)}\nprivate\n'
+        out = StringIO()
+        with patch.object(sys, 'stdin', StringIO(log)), patch.object(sys, 'argv', ['metrics.py']), redirect_stdout(out):
+            metrics.main()
+        self.assertNotIn('private', out.getvalue())
+        summary = json.loads(out.getvalue().splitlines()[0].removeprefix('计量：'))
+        self.assertEqual((summary['turn_ms'], summary['ttft_ms'], summary['tool_chain_ms']), (70, 30, 20))
+        self.assertEqual(
+            (summary['confirmations'], summary['first_card_ms'], summary['http_statuses']), (1, None, [200])
+        )
+
+    def test_预算拒绝越限及无票据的请求不进入计量(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / 'turn').write_text('1')
+            (folder / 'budget').write_text('[3, 2, 48]')
+            with relay(folder=folder) as profile:
+                self.assertEqual(request(profile, 'wrong'), 403)
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    codes = list(pool.map(request, [profile] * 3))
+                self.assertEqual(sorted(codes), [200, 200, 429])
+                (folder / 'turn').write_text('2')
+                self.assertEqual(request(profile), 200)
+                self.assertEqual(request(profile), 429)
+            self.assertTrue((folder / 'limited').exists())
+            self.assertEqual(len((folder / 'counts').read_text().splitlines()), 3)
+
+
+class SpikeTest(AssistantTest):
+    def test_默认只用回环运行指定测试且不转发原始输出(self):
+        import spike
+
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / 'private-case.json'
+            case.write_text('{}')
+
+            def cargo(cmd, *, env, **kwargs):
+                self.assertEqual(
+                    cmd[cmd.index('cargo') :],
+                    [
+                        'cargo',
+                        'test',
+                        '--locked',
+                        '-p',
+                        'ubaa-ai',
+                        '--lib',
+                        'task::tests::scenario',
+                        '--',
+                        '--ignored',
+                        '--nocapture',
+                    ],
+                )
+                self.assertEqual(env['UBAA_SCENARIO_CASE'], str(case.resolve()))
+                self.assertEqual(env['CARGO_NET_OFFLINE'], 'true')
+                self.assertNotIn('UBAA_AI_API_KEY', env)
+                self.assertNotIn('PRIVATE_SECRET', env)
+                self.assertNotIn('HTTPS_PROXY', env)
+                token = env['UBAA_SCENARIO_TOKEN']
+                self.assertNotEqual(token, 'private-key')
+                profile = dict(apiKey=token, baseUrl='http://127.0.0.1:' + env['UBAA_SCENARIO_PORT'])
+                self.assertEqual(request(profile), 200)
+                line = dict(sent_ms=10, finished_ms=80, user_wait_ms='private', unknown=token, writes=0)
+                return CompletedProcess(cmd, 0, 'private debug\n验收：' + json.dumps(line) + '\n', 'private error')
+
+            out = StringIO()
+            with (
+                patch.dict(os.environ, UBAA_AI_API_KEY='private-key', PRIVATE_SECRET='private', HTTPS_PROXY='private'),
+                patch('run.live_config', return_value=None) as config,
+                patch('subprocess.run', side_effect=cargo) as test,
+                redirect_stdout(out),
+            ):
+                self.assertEqual(spike.main([str(case), str(case), '--max-requests', '2']), 0)
+            self.assertEqual(test.call_count, 2)
+            config.assert_called_once_with(False)
+            self.assertNotIn('private', out.getvalue())
+            self.assertNotIn(test.call_args.kwargs['env']['UBAA_SCENARIO_TOKEN'], out.getvalue())
+            one, two, total = [json.loads(line.split('：', 1)[1]) for line in out.getvalue().splitlines()]
+            self.assertEqual((one['turn_ms'], one['user_wait_ms'], two['writes']), (70, None, 0))
+            self.assertEqual((total['http_requests'], total['live_requests'], total['prompt_tokens']), (2, 0, None))
+
+    def test_真实模式禁止缩写和隐式预算及夹带脚本(self):
+        import spike
+
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / 'case.json'
+            case.write_text('{}')
+            with patch('run.live_config', side_effect=AssertionError('不得读配置')), redirect_stderr(StringIO()):
+                for options in (
+                    ['--liv', '--max-requests', '1'],
+                    ['--live'],
+                    ['--live', '--max-requests', '49'],
+                    ['--live', '--max-requests', '1', '--script', str(case)],
+                    ['--max-requests', '0'],
+                    ['--prompt-per-million', '1'],
+                ):
+                    with self.subTest(options=options), self.assertRaises(SystemExit):
+                        spike.main([str(case), *options])
+            with (
+                patch.object(sys, 'platform', 'darwin'),
+                patch.dict(os.environ, CI='true'),
+                self.assertRaisesRegex(SystemExit, 'CI 禁止真实模型'),
+            ):
+                spike.main([str(case), '--live', '--max-requests', '1'])
+
+    def test_服务和模型可单独指定且不匹配时不启动中继(self):
+        import spike
+
+        spike.recipient('https://example.invalid/v1', 'synthetic')
+        spike.recipient('https://example.invalid/v1', 'synthetic', 'EXAMPLE.INVALID', 'synthetic')
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / 'case.json'
+            case.write_text('{}')
+            config = dict(
+                UBAA_AI_API_URL='https://example.invalid',
+                UBAA_AI_API_KEY='private-key',
+                UBAA_AI_API_MODEL='private-model',
+            )
+            with (
+                patch.object(sys, 'platform', 'darwin'),
+                patch('run.live_config', return_value=config),
+                patch('subprocess.Popen') as launch,
+            ):
+                for flag in ('--expect-host', '--expect-model'):
+                    with self.subTest(flag=flag), self.assertRaisesRegex(SystemExit, '不匹配'):
+                        spike.main([str(case), '--live', '--max-requests', '1', flag, 'different'])
+                launch.assert_not_called()
+
+    def test_模拟脚本按并行回执继续提议并核对实际调用(self):
+        import spike
+
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / 'case.json'
+            case.write_text('{}')
+            script = Path(tmp) / 'replies.json'
+            steps = [
+                dict(
+                    calls=[
+                        dict(name='query_calendar', arguments=dict(kind='exams')),
+                        dict(name='query_loans', arguments={}),
+                    ]
+                ),
+                dict(calls=[dict(name='propose_school_action', arguments=dict(action='renew', target='b1'))]),
+            ]
+            script.write_text(json.dumps(steps))
+            result = dict(requests=2, tools=3, passed=True, outcome='completed', writes=1)
+
+            def cargo(cmd, *, env, **kwargs):
+                self.assertNotIn(str(script), env.values())
+                profile = dict(
+                    apiKey=env['UBAA_SCENARIO_TOKEN'], baseUrl='http://127.0.0.1:' + env['UBAA_SCENARIO_PORT']
+                )
+                tools = [dict(function=dict(name=call['name'])) for step in steps for call in step['calls']]
+                messages = [dict(role='user', content='private-question')]
+                for step in steps:
+                    code, payload = exchange(profile, dict(messages=messages, tools=tools))
+                    self.assertEqual(code, 200)
+                    msg = json.loads(payload)['choices'][0]['message']
+                    messages.append(msg)
+                    self.assertEqual(
+                        [json.loads(c['function']['arguments']) for c in msg['tool_calls']],
+                        [c['arguments'] for c in step['calls']],
+                    )
+                    for call in reversed(msg['tool_calls']):
+                        messages.append(dict(role='tool', tool_call_id=call['id'], content='private-result'))
+                return CompletedProcess(cmd, 0, '验收：' + json.dumps(result))
+
+            with patch('subprocess.run', side_effect=cargo):
+                for changed, expected in [({}, 0), ({'requests': 1}, 1), ({'tools': 1}, 1), ({'passed': False}, 1)]:
+                    out = StringIO()
+                    with (
+                        self.subTest(changed=changed),
+                        patch.dict(result, changed),
+                        redirect_stdout(out),
+                        redirect_stderr(StringIO()),
+                    ):
+                        self.assertEqual(spike.main([str(case), '--script', str(script)]), expected)
+                        row = json.loads(out.getvalue().splitlines()[0].removeprefix('计量：'))
+                        self.assertEqual(
+                            row['tool_batches'], [['query_calendar', 'query_loans'], ['propose_school_action']]
+                        )
+                        self.assertEqual(
+                            (row['http_requests'], row['tool_requests'], row['outcome']), (2, 3, 'completed')
+                        )
+                        self.assertNotIn('private', out.getvalue())
+
+    def test_脚本缺回执或未消费完均失败(self):
+        import spike
+
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / 'case.json'
+            case.write_text('{}')
+            script = Path(tmp) / 'replies.json'
+            script.write_text('[{"calls":[{"name":"query_loans","arguments":{}}]}, {"content":"private"}]')
+
+            def run(case, profile, home):
+                body = dict(
+                    messages=[dict(role='user', content='合成问题')], tools=[dict(function=dict(name='query_loans'))]
+                )
+                self.assertEqual(exchange(profile, body)[0], 200)
+                if invalid_reply:
+                    body['messages'].append(dict(role='tool', tool_call_id='wrong', content='private'))
+                    self.assertEqual(exchange(profile, body)[0], 502)
+                return dict(passed=True)
+
+            for invalid_reply in [False, True]:
+                out = StringIO()
+                with patch('spike.run_case', side_effect=run), redirect_stdout(out), redirect_stderr(StringIO()):
+                    self.assertNotEqual(spike.main([str(case), '--script', str(script)]), 0)
+                row = json.loads(out.getvalue().splitlines()[0].removeprefix('计量：'))
+                self.assertEqual(row['http_statuses'], [200, 502] if invalid_reply else [200])
+
+    def test_结果缺失或重复或异常则停止后续任务且不输出原文(self):
+        import spike
+
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / 'case.json'
+            case.write_text('{}')
+            line = '验收：{"finished_ms":10}\n'
+            for code, text in [(0, ''), (0, '验收：private'), (0, '验收：{}'), (0, line * 2), (101, line)]:
+                out = StringIO()
+                with (
+                    self.subTest(code=code, text=text),
+                    redirect_stdout(out),
+                    redirect_stderr(out),
+                    patch('subprocess.run', return_value=CompletedProcess([], code, text)) as test,
+                ):
+                    self.assertNotEqual(spike.main([str(case), str(case)]), 0)
+                    self.assertEqual(test.call_count, 1)
+                    self.assertNotIn('private', out.getvalue())
+
+    def test_真实请求总额跨中继保留且不为模拟实验扣减(self):
+        import model
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'spike-used'
+            path.write_text('47')
+            self.assertTrue(model.RequestBudget(2, 2, ledger=path).claim(1, live=False))
+            self.assertEqual(path.read_text(), '47')
+            self.assertTrue(model.RequestBudget(2, 2, ledger=path).claim(1, live=True))
+            self.assertFalse(model.RequestBudget(2, 2, ledger=path).claim(1, live=True))
+            self.assertEqual(path.read_text(), '48')
+
+
+class RelayTest(AssistantTest):
     def test_提议和复核严格使用本轮可见的信息(self):
         choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
         now = {'role': 'system', 'content': '当前北京时间为2026-12-13'}
