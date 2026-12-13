@@ -111,18 +111,21 @@ void main() {
     expect((await store.loadBound()).profiles.first.fullAccess, isFalse);
   });
 
-  test('模拟中继仅在显式开发入口接受 IPv4 回环原点', () async {
+  test('本机服务允许免密钥，模拟中继仍仅接受指定端口的 IPv4 回环原点', () async {
     const local = 'http://127.0.0.1:3210';
-    if (const bool.fromEnvironment('UBAA_UX_SIM')) {
-      await store.save(_profile(url: local));
-      expect((await store.loadBound()).profiles.single.baseUrl, local);
-    } else {
-      await expectLater(store.save(_profile(url: local)), unavailable);
+    await store.save(_profile(url: local, key: ''));
+    expect((await store.loadBound()).profiles.single.baseUrl, local);
+    for (final address in ['http://localhost:3210', '$local/v1']) {
+      final save = store.save(_profile(url: address, key: ''));
+      if (const bool.fromEnvironment('UBAA_UX_SIM')) {
+        await expectLater(save, unavailable);
+      } else {
+        await save;
+        expect((await store.load()).first.apiKey, isEmpty);
+      }
     }
     for (final invalid in [
-      'http://localhost:3210',
       'http://127.0.0.1:0',
-      '$local/v1',
       '$local?x',
       'http://user@127.0.0.1:3210',
       'http://example.invalid:3210',

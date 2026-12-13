@@ -15,6 +15,7 @@ import 'assistant_business.dart';
 import 'assistant_campus.dart';
 import 'assistant_failure.dart';
 import 'assistant_memories.dart';
+import 'assistant_profiles.dart';
 import 'assistant_records.dart';
 import 'assistant_turn_tools.dart';
 import 'business/request.dart';
@@ -175,33 +176,12 @@ final class AccountAssistant implements AiService, RecordingStudyService {
   }
 
   @override
-  Future<List<AiModelProfile>> profiles() async => [
-    for (final p in await _access(_store.load))
-      AiModelProfile(
-        id: p.id,
-        name: p.name,
-        baseUrl: p.baseUrl,
-        model: p.model,
-        fullAccess: p.fullAccess,
-        campusAccess: p.campusAccess,
-      ),
-  ];
+  Future<List<AiModelProfile>> profiles() async =>
+      (await _access(_store.load)).map(displayProfile).toList();
 
   @override
   Future<void> save(AiModelProfile profile, String? apiKey) async {
-    await _access(
-      () => _store.save(
-        AiProfile(
-          id: profile.id,
-          name: profile.name,
-          baseUrl: profile.baseUrl,
-          model: profile.model,
-          apiKey: apiKey ?? '',
-          fullAccess: profile.fullAccess,
-          campusAccess: profile.campusAccess,
-        ),
-      ),
-    );
+    await _access(() => _store.save(storedProfile(profile, apiKey)));
     _cancel();
   }
 
@@ -367,6 +347,7 @@ final class AccountAssistant implements AiService, RecordingStudyService {
 
   Future<ActiveAssistantTurn> _begin({
     AiModelProfile? test,
+    void Function(AiProfile)? onSavedProbe,
     AiModelProfile? expectedProfile,
     String? apiKey,
     String? input,
@@ -377,21 +358,22 @@ final class AccountAssistant implements AiService, RecordingStudyService {
         ? profiles.firstOrNull
         : profiles.where((p) => p.id == test.id).firstOrNull;
     if (test == null && saved == null) throw const AiException('请先添加模型服务');
+    if (test != null && test.id.isNotEmpty && saved == null) {
+      throw const AiException('配置已失效，请重新选择模型服务');
+    }
     if (expectedProfile != null &&
-        (saved?.id != expectedProfile.id ||
-            saved?.baseUrl != expectedProfile.baseUrl ||
-            saved?.name != expectedProfile.name ||
-            saved?.model != expectedProfile.model ||
-            saved?.fullAccess != expectedProfile.fullAccess)) {
+        (saved == null ||
+            !displayProfile(saved).matchesTask(expectedProfile) ||
+            saved.name != expectedProfile.name ||
+            saved.fullAccess != expectedProfile.fullAccess)) {
       throw const AiException('模型服务已变更，请重新确认接收方');
     }
-    final address = test?.baseUrl ?? saved!.baseUrl;
-    final key =
-        apiKey?.trim() ?? (saved?.baseUrl == address ? saved?.apiKey : null);
-    if (key == null ||
-        key.isEmpty ||
-        (saved != null && saved.baseUrl != address && key == saved.apiKey)) {
-      throw const AiException('请为当前服务地址输入新的 API 密钥');
+    final address = (test?.baseUrl ?? saved!.baseUrl).trim();
+    final key = connectionKey(saved, address, apiKey);
+    if (test != null &&
+        saved != null &&
+        testingSavedProfile(saved, test, key)) {
+      onSavedProbe?.call(saved);
     }
     _checkProfileKeys(profiles, [address, test?.model ?? saved!.model, ?input]);
     final turn = await open(

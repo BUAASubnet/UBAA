@@ -6,25 +6,8 @@ import 'agenda/school.dart';
 import 'assistant_records.dart';
 export 'assistant_records.dart';
 
-/// 模型服务的展示配置。密钥只在用户提交设置时传入。
-final class AiModelProfile {
-  const AiModelProfile({
-    required this.id,
-    required this.name,
-    required this.baseUrl,
-    required this.model,
-    this.fullAccess = false,
-    this.campusAccess = false,
-  });
-  final String id;
-  final String name;
-  final String baseUrl;
-  final String model;
-  final bool fullAccess;
-
-  /// 独立于写入权限，仅当前账号、当前接收方可持续接收校园查询摘要。
-  final bool campusAccess;
-}
+import 'assistant_profile.dart';
+export 'assistant_profile.dart';
 
 /// 只包含应用提供的提示，不转发模型服务的原始错误。
 final class AiException implements Exception {
@@ -165,6 +148,33 @@ typedef AiCapabilities = ({
   String? streamIssue,
   String? toolIssue,
 });
+
+extension AiProbeResult on AiCapabilities {
+  AiProbeRecord get record => (
+    streaming: streaming,
+    tools: tools,
+    nonStreaming: streamIssue != null,
+    structuredOutput: null,
+  );
+}
+
+extension AiProfileCheck on AiService {
+  /// 每次只读取当前账号本机配置。调用方仍需核实任务归属、原始委托和业务资格。
+  Future<AiModelProfile> requireProfile(
+    AiModelProfile expected, {
+    Iterable<AiDataCategory> categories = const [],
+    bool automatic = false,
+  }) async {
+    final active = (await profiles()).firstOrNull;
+    if (active == null || !active.matchesTask(expected)) {
+      throw const AiException('模型服务或授权已变更，请重新开始任务');
+    }
+    if (!categories.every(active.allows) || (automatic && !active.automatic)) {
+      throw const AiException('当前服务未获准使用本次所需的资料或自动办理');
+    }
+    return active;
+  }
+}
 
 abstract interface class AiService {
   AiSyncService get sync;

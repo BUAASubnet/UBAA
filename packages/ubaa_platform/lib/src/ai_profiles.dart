@@ -3,6 +3,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:ubaa_domain/ai_endpoint.dart';
+import 'package:ubaa_domain/ubaa_domain.dart'
+    show AiDataCategory, AiProfilePermissions, AiProbeRecord;
 
 import 'local_accounts.dart';
 import 'material/secure_material_core.dart';
@@ -17,7 +19,10 @@ final class AiProfile {
     required this.apiKey,
     this.fullAccess = false,
     this.campusAccess = false,
-  });
+    AiDialect? dialect,
+    this.permissions,
+    this.probe,
+  }) : dialectSetting = dialect;
 
   final String id;
   final String name;
@@ -28,6 +33,23 @@ final class AiProfile {
 
   /// 独立于写入权限，仅当前账号、当前接收方可持续接收校园查询摘要。
   final bool campusAccess;
+  final AiDialect? dialectSetting;
+  AiDialect get dialect => dialectSetting ?? AiDialect.auto;
+  final AiProfilePermissions? permissions;
+  final AiProbeRecord? probe;
+
+  /// 保存与试连采用同一规则。只有原接收方可沿用原密钥，本机可不提供密钥。
+  static String resolveKey(AiProfile? saved, String address, String? input) {
+    final supplied = input?.trim() ?? '';
+    final same = saved != null && sameAiEndpoint(saved.baseUrl, address);
+    final key = supplied.isEmpty && same ? saved.apiKey.trim() : supplied;
+    if (!validAiEndpoint(address) ||
+        (key.isEmpty && aiEndpointRequiresKey(address)) ||
+        (!same && key.isNotEmpty && saved?.apiKey.trim() == key)) {
+      throw const SecureMaterialException();
+    }
+    return key;
+  }
 
   @override
   String toString() => 'AiProfile([REDACTED])';
@@ -36,18 +58,33 @@ final class AiProfile {
     if (id.isEmpty ||
         name.trim().isEmpty ||
         model.trim().isEmpty ||
-        apiKey.trim().isEmpty ||
+        (apiKey.trim().isEmpty && aiEndpointRequiresKey(baseUrl)) ||
         !validAiEndpoint(baseUrl)) {
       throw const SecureMaterialException();
     }
   }
 
-  Map<String, Object> _encode({required bool current}) => {
+  Map<String, Object> _encode({
+    required bool current,
+    AiProbeRecord? tested,
+  }) => {
     'id': id,
     'name': name,
     'baseUrl': baseUrl,
     'model': model,
     'apiKey': apiKey,
+    'dialect': dialect.name,
+    if (permissions case final choice?) ...{
+      'dataAccess': [for (final category in choice.categories) category.name],
+      if (choice.automatic) 'continuousWrites': true,
+    },
+    if ((tested ?? probe) case final result?)
+      'probe': {
+        'streaming': result.streaming,
+        'tools': result.tools,
+        'nonStreaming': result.nonStreaming,
+        'structuredOutput': ?result.structuredOutput,
+      },
     if (fullAccess) 'autonomousWrites': true,
     if (current && campusAccess) 'campusAccess': true,
   };
@@ -60,7 +97,17 @@ final class AiProfile {
       'model': String model,
       'apiKey': String apiKey,
     }) {
+      final rawDialect = value['dialect'];
+      final dialect = rawDialect == null
+          ? AiDialect.auto
+          : AiDialect.values
+                .where((item) => item.name == rawDialect)
+                .firstOrNull;
+      if (dialect == null) throw const SecureMaterialException();
       return AiProfile(
+        dialect: dialect,
+        permissions: _permissions(value),
+        probe: _probe(value['probe']),
         id: id,
         name: name,
         baseUrl: baseUrl,
@@ -73,7 +120,38 @@ final class AiProfile {
     }
     throw const SecureMaterialException();
   }
+
+  static AiProfilePermissions? _permissions(Map<dynamic, dynamic> row) {
+    final names = row['dataAccess'];
+    if (names is! List || names.any((name) => name is! String)) return null;
+    return AiProfilePermissions(
+      categories: AiDataCategory.values.where(
+        (item) => names.contains(item.name),
+      ),
+      automatic: row['continuousWrites'] == true,
+    );
+  }
+
+  static AiProbeRecord? _probe(Object? data) {
+    if (data case {
+      'streaming': bool streaming,
+      'tools': bool tools,
+      'nonStreaming': bool fallback,
+    }) {
+      return (
+        streaming: streaming,
+        tools: tools,
+        nonStreaming: fallback,
+        structuredOutput: data['structuredOutput'] is bool
+            ? data['structuredOutput'] as bool
+            : null,
+      );
+    }
+    return null;
+  }
 }
+
+typedef _Rows = ({List<AiProfile> profiles, List<Object?> damaged});
 
 /// 模型配置按本机账号独立保存，列表首项即当前服务。
 final class AiProfileStore {
@@ -177,46 +255,94 @@ final class AiProfileStore {
     return (profiles: await _read(), binding: binding);
   });
 
-  Future<List<AiProfile>> _read() async {
+  Future<List<AiProfile>> _read() async => (await _rows()).profiles;
+
+  /// 错行不参与选择、授权或取钥；写入其他配置时保留原件，只有明确清除才删除。
+  Future<_Rows> _rows() async {
     final raw = await _materials.read(_key);
-    if (raw == null) return [];
+    final rows = (profiles: <AiProfile>[], damaged: <Object?>[]);
+    if (raw == null) return rows;
+    final Object? items;
     try {
-      final items = jsonDecode(raw);
-      if (items is! List) throw const SecureMaterialException();
-      final profiles = items.map(AiProfile._decode).toList();
-      if (profiles.map((p) => p.id).toSet().length != profiles.length) {
-        throw const SecureMaterialException();
-      }
-      return profiles;
+      items = jsonDecode(raw);
     } on FormatException {
       throw const SecureMaterialException();
     }
-  }
-
-  // 清空也写入空列表，避免配置删除中断后触发整个账号的重置。
-  Future<void> _write(List<AiProfile> profiles) => _materials.write(
-    _key,
-    jsonEncode([
-      for (final (i, p) in profiles.indexed) p._encode(current: i == 0),
-    ]),
-  );
-
-  /// 新建传空 ID 并设为当前服务。编辑保留原位置，更换地址时分配新 ID 并重置权限。
-  Future<void> save(AiProfile profile) => _access(() async {
-    final profiles = await _read();
-    final index = profile.id.isEmpty ? null : _indexOf(profiles, profile.id);
-    final old = index == null ? null : profiles[index];
-    final changed = old != null && old.baseUrl != profile.baseUrl;
-    final key = profile.apiKey.trim();
-    if (changed && (key.isEmpty || key == old.apiKey.trim())) {
+    if (items is! List) throw const SecureMaterialException();
+    final seen = <String>{};
+    final duplicates = <String>{};
+    for (final item in items) {
+      if (item case {'id': String id} when !seen.add(id)) duplicates.add(id);
+    }
+    for (final item in items) {
+      try {
+        final profile = AiProfile._decode(item);
+        if (duplicates.contains(profile.id)) {
+          throw const SecureMaterialException();
+        }
+        rows.profiles.add(profile);
+      } on SecureMaterialException {
+        rows.damaged.add(item);
+      }
+    }
+    if (items.isNotEmpty && rows.profiles.isEmpty) {
       throw const SecureMaterialException();
     }
+    return rows;
+  }
+
+  Future<void> _write(_Rows rows, {String? testedId, AiProbeRecord? probe}) =>
+      _materials.write(
+        _key,
+        jsonEncode([
+          for (final (i, p) in rows.profiles.indexed)
+            p._encode(current: i == 0, tested: testedId == p.id ? probe : null),
+          ...rows.damaged,
+        ]),
+      );
+
+  /// 只更新发起探测时的连接，不用旧快照回写权限、名称和当前选择。
+  Future<void> recordProbe(AiProfile tested, AiProbeRecord probe) => _access(
+    () async {
+      final rows = await _rows();
+      final current = rows.profiles.where((p) => p.id == tested.id).firstOrNull;
+      if (current == null ||
+          !sameAiEndpoint(current.baseUrl, tested.baseUrl) ||
+          current.apiKey != tested.apiKey ||
+          current.model != tested.model ||
+          current.dialect != tested.dialect ||
+          current.probe == probe) {
+        return;
+      }
+      await _write(rows, testedId: tested.id, probe: probe);
+    },
+  );
+
+  /// 旧表单不提供分类授权或方言时保留原选择。换接收方只保存新连接。
+  Future<void> save(AiProfile profile) => _access(() async {
+    final rows = await _rows();
+    final profiles = rows.profiles;
+    final index = profile.id.isEmpty ? null : _indexOf(profiles, profile.id);
+    final old = index == null ? null : profiles[index];
+    final address = profile.baseUrl.trim();
+    final changed = old != null && !sameAiEndpoint(old.baseUrl, address);
+    final key = AiProfile.resolveKey(old, address, profile.apiKey);
+    final dialect = profile.dialectSetting ?? (changed ? null : old?.dialect);
+    final resetProbe =
+        old != null &&
+        (changed ||
+            old.model != profile.model ||
+            old.apiKey != key ||
+            old.dialect != dialect);
     final saved = AiProfile(
       id: old == null || changed ? _newId() : old.id,
       name: profile.name,
-      baseUrl: profile.baseUrl,
+      baseUrl: address,
       model: profile.model,
-      apiKey: key.isEmpty && old != null ? old.apiKey : key,
+      apiKey: key,
+      dialect: dialect,
+      permissions: changed ? null : profile.permissions ?? old?.permissions,
+      probe: resetProbe ? null : profile.probe ?? old?.probe,
       fullAccess: !changed && profile.fullAccess,
       campusAccess:
           index == 0 &&
@@ -229,23 +355,25 @@ final class AiProfileStore {
     } else {
       profiles[index] = saved;
     }
-    await _write(profiles);
+    await _write(rows);
   });
 
   Future<void> select(String id) => _access(() async {
-    final profiles = await _read();
+    final rows = await _rows();
+    final profiles = rows.profiles;
     if (profiles.isNotEmpty && profiles.first.id == id) return;
-    final selected = profiles.removeAt(_indexOf(profiles, id));
-    await _write([selected, ...profiles]);
+    profiles.insert(0, profiles.removeAt(_indexOf(profiles, id)));
+    await _write(rows);
   });
 
   Future<void> delete(String id) => _access(() async {
-    final profiles = await _read();
-    profiles.removeAt(_indexOf(profiles, id));
-    await _write(profiles);
+    final rows = await _rows();
+    rows.profiles.removeAt(_indexOf(rows.profiles, id));
+    await _write(rows);
   });
 
-  Future<void> clear() => _access(() => _write(const []));
+  // 写入空列表，避免配置删除中断后触发整个账号的重置。
+  Future<void> clear() => _access(() => _materials.write(_key, '[]'));
 
   static int _indexOf(List<AiProfile> profiles, String id) {
     final index = profiles.indexWhere((p) => p.id == id);

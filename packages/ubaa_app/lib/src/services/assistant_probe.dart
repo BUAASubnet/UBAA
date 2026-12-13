@@ -35,10 +35,15 @@ extension on AccountAssistant {
     final revision = _revision;
     BridgeAiTurn? turn;
     try {
-      turn = (await _begin(test: profile, apiKey: apiKey)).turn;
+      AiProfile? tested;
+      turn = (await _begin(
+        test: profile,
+        apiKey: apiKey,
+        onSavedProbe: (p) => tested = p,
+      )).turn;
       final result = await turn.probe();
       await _validateOwner(revision);
-      return (
+      final AiCapabilities report = (
         streaming: result.streaming,
         tools: result.tools,
         streamIssue: result.streamFailure == null
@@ -48,6 +53,10 @@ extension on AccountAssistant {
             ? null
             : probeIssue(result.toolFailure, '未验证工具调用。请检查模型和服务是否支持工具调用。'),
       );
+      if (tested case final saved?) {
+        await _access(() => _store.recordProbe(saved, report.record));
+      }
+      return report;
     } on Object catch (error) {
       throw assistantFailure(error);
     } finally {
