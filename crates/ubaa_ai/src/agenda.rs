@@ -124,6 +124,11 @@ impl Assistant {
         let mut draft = result.output;
         let repeat = draft.repeat.take();
         let content = draft.into_content()?;
+        if let (Some(start), Some(end)) = (content.start, content.end)
+            && !crate::agenda_tools::duration::event_matches(notice, start, end, now)
+        {
+            return Err(AiError::IncompleteAgenda);
+        }
         match repeat {
             Some(r) if !r.evidence.trim().is_empty() && notice.contains(&r.evidence) => {
                 r.create(content).map_err(|_| AiError::IncompleteAgenda)

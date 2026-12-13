@@ -6,6 +6,7 @@ import '../../store/resource_keys.dart';
 import '../../store/resource_store.dart';
 import '../assistant_schedule.dart';
 import '../assistant_campus.dart';
+import '../business/period.dart' show businessMinute, venueSpans;
 import '../business/targets.dart';
 import 'reader.dart';
 import 'intent.dart';
@@ -99,6 +100,19 @@ extension RecordAvailability on RecordRead {
     final data = await feature(CgyySitesKey(hangzhou: hz));
     if (data == null) return;
     final day = selection.day;
+    final spans = venueSpans(selection.period ?? '');
+    bool inWindow(BusinessSlot slot, String date) {
+      if (spans == null) {
+        return selection.when(date: date, start: slot.start, end: slot.end);
+      }
+      // 只读清单逐段展示，不把一段的起止时间当作整个查询窗口。
+      final start = businessMinute(slot.start), end = businessMinute(slot.end);
+      return start != null &&
+          end != null &&
+          start < end &&
+          spans.any((span) => span.from <= start && end <= span.end);
+    }
+
     for (final site in presentations<CgyySitePresentation>(data)) {
       final name = businessLabel([
         site.campusName,
@@ -141,10 +155,10 @@ extension RecordAvailability on RecordRead {
         continue;
       }
       for (final slot in venueSlots(details, site, date)) {
-        if (matches([slot.label]) &&
-            selection.when(date: date, start: slot.start, end: slot.end)) {
-          if (data.resolvedRoute != null)
+        if (matches([slot.label]) && inWindow(slot, date)) {
+          if (data.resolvedRoute != null) {
             action(op, venuePath(site.id, data.resolvedRoute!, slot.action));
+          }
           add(site.siteName, slot.label);
         }
       }

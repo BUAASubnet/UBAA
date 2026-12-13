@@ -1,7 +1,7 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../business/job.dart' show businessDate, businessWindow;
+import '../business/job.dart' show businessDate, businessWindow, venueSpans;
 
 import '../business/targets.dart' show RecordTarget;
 
@@ -95,6 +95,11 @@ class RecordScope {
     explicitPage: true,
   );
 
+  static const _venues = {
+    BridgeRecordTopic.venues,
+    BridgeRecordTopic.hangzhouVenues,
+  };
+
   static RecordScope? resolve(BridgeRecordQuery q, String prompt) {
     final runes = prompt.runes.toList();
     final proof = q.evidence;
@@ -122,7 +127,7 @@ class RecordScope {
         term = extract(q.term, 64),
         allTerms = extract(q.allTerms, 64),
         day = extract(q.day, 24),
-        period = extract(q.period, 24);
+        period = extract(q.period, _venues.contains(q.topic) ? 100 : 24);
     if (filter == null ||
         extra == null ||
         term == null ||
@@ -153,14 +158,13 @@ class RecordScope {
   bool _supports(BridgeRecordQuery q) {
     final k = kind;
     final time = period;
-    const venues = {BridgeRecordTopic.venues, BridgeRecordTopic.hangzhouVenues};
     const prints = {
       BridgeRecordTopic.printHistory,
       BridgeRecordTopic.copyHistory,
       BridgeRecordTopic.scanHistory,
     };
     const timed = {
-      ...venues,
+      ..._venues,
       BridgeRecordTopic.boyaFit,
       BridgeRecordTopic.boya,
       BridgeRecordTopic.boyaChosen,
@@ -177,10 +181,13 @@ class RecordScope {
       BridgeRecordTopic.dueSoon,
       BridgeRecordTopic.overdue,
     };
-    if ((q.day != null && (day == null || !dated.contains(k))) ||
-        (time != null &&
-            (!timed.contains(k) || businessWindow(time) == null))) {
-      return false;
+    if (q.day != null && (day == null || !dated.contains(k))) return false;
+    if (time != null) {
+      if (!timed.contains(k)) return false;
+      if (businessWindow(time) == null &&
+          (!_venues.contains(k) || venueSpans(time) == null)) {
+        return false;
+      }
     }
     if ((q.row != null || q.card != null) &&
         k != BridgeRecordTopic.previous &&

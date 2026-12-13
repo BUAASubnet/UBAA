@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     CampusTool,
-    campus::{CampusTask, Coverage, Source, SourceStatus, When},
+    campus::{CampusTask, Coverage, Source, SourceStatus, UiItem, When},
     memory_tools::MemoryPlanner,
     tools::CampusSnapshot,
 };
@@ -42,6 +42,46 @@ pub(super) struct Topics {
     pub missing: bool,
 }
 
+// 先认完整课程名。简称只能指向一门课，排期和写前复核始终使用学校原名。
+fn resolve<'a>(names: &'a BTreeSet<String>, subject: &str) -> Option<&'a String> {
+    let subject = subject.trim();
+    if let Some(name) = names.get(subject) {
+        return Some(name);
+    }
+    if subject.chars().count() < 2 {
+        return None;
+    }
+    let mut candidates = names.iter().filter(|name| {
+        if name.contains(subject) {
+            return true;
+        }
+        // “高数”可以指“高等数学”。缩写从首字开始，按原顺序匹配。
+        let mut chars = name.chars();
+        let mut short = subject.chars();
+        chars.next() == short.next() && short.all(|c| chars.any(|v| v == c))
+    });
+    let first = candidates.next()?;
+    candidates.next().is_none().then_some(first)
+}
+
+// 有考试记录但没有可用的未来开考时间时保留 None，不能按无考试课程排期。
+fn exam_starts(
+    entries: Vec<UiItem>,
+    now: Time,
+) -> Result<BTreeMap<String, Option<Time>>, ToolExecutionError> {
+    let mut exams = BTreeMap::new();
+    for entry in entries {
+        let next = exams.entry(entry.title.trim().to_owned()).or_insert(None);
+        if let When::Period { start, .. } = entry.timing {
+            let time = parse(&start)?;
+            if time > now && next.is_none_or(|earliest| time < earliest) {
+                *next = Some(time);
+            }
+        }
+    }
+    Ok(exams)
+}
+
 pub(super) fn courses(
     snapshot: &CampusSnapshot<'_>,
     request: &StudyRequest,
@@ -49,50 +89,47 @@ pub(super) fn courses(
     let mut query = request.query()?;
     query.task = CampusTask::Schedule;
     let mut courses = BTreeSet::new();
-    let selected = |name: &str| {
-        !name.is_empty()
-            && (request.subjects.is_empty() || request.subjects.iter().any(|s| s.trim() == name))
-    };
     for entry in snapshot.project(&query)?.ui {
-        if selected(entry.title.trim()) {
-            courses.insert(entry.title.trim().to_owned());
+        let name = entry.title.trim();
+        if !name.is_empty() {
+            courses.insert(name.to_owned());
         }
     }
     query.task = CampusTask::Exams;
-    let mut exams = BTreeMap::new();
-    let mut finished = BTreeSet::new();
-    for entry in snapshot.project(&query)?.ui {
-        let name = entry.title.trim();
-        if !selected(name) {
-            continue;
+    let exams = exam_starts(snapshot.project(&query)?.ui, snapshot.scope.now.datetime)?;
+    for (name, start) in &exams {
+        if !name.is_empty() && start.is_some() {
+            courses.insert(name.clone());
         }
-        let When::Period { start, .. } = entry.timing else {
-            return Err(ToolExecutionError::other("考试时间不完整"));
-        };
-        let time = parse(&start)?;
-        if time <= snapshot.scope.now.datetime {
-            finished.insert(name.to_owned());
-            continue;
-        }
-        courses.insert(name.to_owned());
-        exams.entry(name.to_owned()).or_insert(time);
     }
-    let next_exam = exams.values().copied().min();
-    let missing = request
-        .subjects
-        .iter()
-        .any(|name| !courses.contains(name.trim()));
+    // 下一场考试是整个查询范围的截止，与用户选择复习哪门课无关。
+    let next_exam = exams.values().flatten().copied().min();
+    let mut selected = BTreeSet::new();
+    let mut missing = false;
+    for subject in &request.subjects {
+        if let Some(name) = resolve(&courses, subject) {
+            selected.insert(name);
+        } else {
+            missing = true;
+        }
+    }
     let mut tasks = Vec::new();
-    for name in courses {
-        let deadline = exams.get(&name).copied();
-        if request.before_next_exam && deadline != next_exam
-            || deadline.is_none() && finished.contains(&name)
-        {
+    for name in &courses {
+        let deadline = exams.get(name).copied().flatten();
+        if !request.subjects.is_empty() {
+            if !selected.contains(name) {
+                continue;
+            }
+        } else if request.before_next_exam && !request.all_courses && deadline != next_exam {
+            continue;
+        }
+        if exams.get(name) == Some(&None) {
+            missing |= selected.contains(name);
             continue;
         }
         tasks.push(Task {
             title: format!("复习 · {name}"),
-            course: Some(name),
+            course: Some(name.clone()),
             source: if deadline.is_some() {
                 Source::Exam
             } else {
@@ -179,4 +216,48 @@ pub(super) fn personalize(
         });
     }
     Ok(window)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsorted_and_date_only_exams_do_not_hide_the_earliest_future_start() {
+        let exam = |course: &str, timing| UiItem {
+            id: String::new(),
+            source: Source::Exam,
+            title: course.into(),
+            location: None,
+            timing,
+        };
+        let timed = |hour: &str| {
+            exam(
+                "高等数学",
+                When::Period {
+                    start: format!("2026-12-14T{hour}:00:00+08:00"),
+                    end: "2026-12-14T18:00:00+08:00".into(),
+                },
+            )
+        };
+        let date = When::DateOnly {
+            date: "2026-12-14".into(),
+        };
+        let starts = exam_starts(
+            vec![
+                timed("16"),
+                exam("数据结构", date.clone()),
+                timed("08"),
+                timed("11"),
+                exam("高等数学", date),
+            ],
+            parse("2026-12-14T09:00:00+08:00").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            starts["高等数学"],
+            Some(parse("2026-12-14T11:00:00+08:00").unwrap())
+        );
+        assert_eq!(starts["数据结构"], None);
+    }
 }

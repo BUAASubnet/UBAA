@@ -68,17 +68,15 @@ pub(super) async fn suggest(
         .iter()
         .filter(|task| task.course.is_some())
         .count();
-    result.options = choose(request, &slots, window, &mut topics.tasks)?;
+    let cutoff = topics.next_exam.filter(|_| request.before_next_exam);
+    result.options = choose(request, &slots, window, cutoff, &mut topics.tasks)?;
     let covered: BTreeSet<_> = result
         .options
         .iter()
         .filter_map(|s| s.course.as_deref())
         .collect();
-    let missed = request
-        .subjects
-        .iter()
-        .any(|name| !covered.contains(name.trim()))
-        || (request.all_courses && (covered.is_empty() || covered.len() < result.course_count));
+    let missed = (request.all_courses || !request.subjects.is_empty())
+        && (covered.is_empty() || covered.len() < result.course_count);
     result.state = match result.options.len() {
         0 => StudyState::NoFit,
         count if count < usize::from(request.sessions) || missed || topics.missing => {
@@ -119,6 +117,7 @@ fn choose(
     request: &StudyRequest,
     slots: &[Interval],
     window: Option<(u16, u16)>,
+    cutoff: Option<Time>,
     tasks: &mut [Task],
 ) -> Result<Vec<StudyOption>, ToolExecutionError> {
     let mut gaps = gaps(slots, window)?;
@@ -160,7 +159,7 @@ fn choose(
                     {
                         return None;
                     }
-                    let until = task.deadline.map_or(end, |at| end.min(at));
+                    let until = task.deadline.into_iter().chain(cutoff).fold(end, Time::min);
                     if until - start < duration {
                         return None;
                     }
@@ -250,6 +249,8 @@ pub(super) async fn recheck(
         let start = parse(&item.interval.start).map_err(|_| ToolError::Clarify)?;
         let end = parse(&item.interval.end).map_err(|_| ToolError::Clarify)?;
         if start <= chrono::Utc::now()
+            || end - start != Duration::minutes(i64::from(request.minutes))
+            || request.before_next_exam && current.next_exam.is_none_or(|exam| end > exam)
             || !current.tasks.iter().any(|t| t.matches(item))
             || !slots.iter().any(|slot| {
                 parse(&slot.start).is_ok_and(|a| a <= start)

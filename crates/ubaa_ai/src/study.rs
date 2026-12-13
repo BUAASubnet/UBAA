@@ -54,7 +54,7 @@ pub struct StudyRequest {
     pub preference: Preference,
     /// 仅在用户要求本次查询范围内的下一场考试前完成时启用。
     pub before_next_exam: bool,
-    /// 仅填写用户明确点名的课程原名，空列表表示综合规划。
+    /// 仅填写用户点名时使用的课程名或简称，空列表表示综合规划。
     #[serde(default)]
     pub subjects: Vec<String>,
     /// 仅当本人要求每一科都排到时为真。参考课表和考试不等于全科必排。

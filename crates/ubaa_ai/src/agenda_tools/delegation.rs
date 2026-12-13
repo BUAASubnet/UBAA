@@ -180,6 +180,17 @@ impl StudyRequest {
         Some(left.named_dates)
     }
 
+    fn time_question(&self, verified: &Self, prompt: &str) -> Option<&'static str> {
+        if self.daily_once != verified.daily_once || !self.valid_frequency() {
+            return Some(FREQUENCY_QUESTION);
+        }
+        let today = chrono::Utc::now()
+            .with_timezone(&chrono_tz::Asia::Shanghai)
+            .date_naive();
+        (!verified.matches_time(prompt, today))
+            .then_some("未写入。请核对复习日期、每天的时段和每次时长。")
+    }
+
     // 两次识别须指向同一批任务，隐含作息和排序不作为授权条件。
     fn same_scope(&self, verified: &Self) -> bool {
         self.from == verified.from
@@ -270,8 +281,8 @@ impl Actions {
             return Ok(());
         };
         let suggest = review.intent == Intent::Suggestion && review.directive.is_none();
-        if request.daily_once != verified.daily_once || !request.valid_frequency() {
-            let _ = self.study_question.set(FREQUENCY_QUESTION);
+        if let Some(question) = request.time_question(&verified, prompt) {
+            let _ = self.study_question.set(question);
             return Ok(());
         }
         if !request.same_scope(&verified) || verified.subjects.iter().any(|s| !prompt.contains(s)) {

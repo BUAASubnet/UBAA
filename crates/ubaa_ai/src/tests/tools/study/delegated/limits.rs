@@ -321,3 +321,44 @@ async fn daily_frequency_needs_agreement_and_one_slot_per_date() {
     assert!(gate.take_plan().is_none());
     assert!(gate.study_clarification().is_some());
 }
+
+#[tokio::test]
+async fn matching_extractions_cannot_move_this_week_to_next_week() {
+    let f = fixture();
+    for week in ["本周", "这周", "下周"] {
+        let prompt = format!("{week}帮我安排复习，每次35分钟");
+        let gate = run(&f, &prompt, sides(&f, &prompt)).await;
+        assert_eq!(gate.take_plan().is_some(), week == "下周", "{week}");
+    }
+}
+
+#[tokio::test]
+async fn matching_extractions_cannot_shorten_two_hours_or_shift_an_explicit_window() {
+    let mut f = fixture();
+    f.request.sessions = 1;
+    let prompt = "帮我安排复习，14:00-16:00 两小时";
+    for (from, minutes, allowed) in [
+        (840, 90, false),
+        (840, 95, false),
+        (830, 120, false),
+        (840, 120, true),
+    ] {
+        f.request.start_minute = from;
+        f.request.end_minute = from + 120;
+        f.request.minutes = minutes;
+        let gate = run(&f, prompt, sides(&f, prompt)).await;
+        assert_eq!(gate.take_plan().is_some(), allowed, "{from} {minutes}");
+    }
+}
+
+#[test]
+fn this_week_includes_sunday_and_stops_at_the_next_monday() {
+    let mut f = fixture();
+    let sunday = f.request.from.pred_opt().unwrap();
+    f.request.from = sunday;
+    f.request.to = sunday.succ_opt().unwrap();
+    f.request.sessions = 1;
+    assert!(f.request.matches_time("本周帮我安排复习", sunday));
+    f.request.to = f.request.to.succ_opt().unwrap();
+    assert!(!f.request.matches_time("本周帮我安排复习", sunday));
+}

@@ -54,9 +54,9 @@ fn matching(slots: &[Slot], min: u16) -> Option<&[Slot]> {
     if let Some(one) = slots.iter().find(|slot| slot.end - slot.start >= min) {
         return Some(std::slice::from_ref(one));
     }
-    // 跨节只给候选。按节号断开缺口，门槛只累计列为空闲的分钟，不计课间。
+    // 跨节只给候选。午休和晚休分开计算，短课间也不计入空闲分钟。
     slots
-        .chunk_by(|a, b| a.number + 1 == b.number)
+        .chunk_by(|a, b| a.number + 1 == b.number && !matches!(a.number, 5 | 10))
         .find(|run| run.iter().map(|s| s.end - s.start).sum::<u16>() >= min)
 }
 

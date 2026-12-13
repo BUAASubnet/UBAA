@@ -1,24 +1,17 @@
 //! 只核对已提取的日期和时间值，不从文字推导动作或生成排期。
 use super::{StudyRequest, StudyResult, StudyState, schedule};
+use crate::agenda_tools::duration::{self, minute, range_separator};
 use chrono::NaiveDate;
 use std::collections::BTreeSet;
 
-// 只识别范围连接符。不能截掉一段证据中的其他限制，只核对其中的数字。
-fn range_separator(c: char) -> bool {
-    matches!(c, '至' | '到' | '-' | '–' | '—' | '~' | '～')
-}
-
-fn minute(raw: &str) -> Option<u16> {
-    let (hour, minute) = raw.trim().split_once([':', '：'])?;
-    if !(1..=2).contains(&hour.len()) || minute.len() != 2 {
-        return None;
-    }
-    let hour = hour.parse::<u16>().ok()?;
-    let minute = minute.parse::<u16>().ok()?;
-    (minute < 60 && (hour < 24 || hour == 24 && minute == 0)).then_some(hour * 60 + minute)
-}
-
 impl StudyRequest {
+    pub(crate) fn matches_time(&self, prompt: &str, today: NaiveDate) -> bool {
+        duration::week_matches(prompt, today, self.from, self.to)
+            && duration::matches(prompt, usize::from(self.minutes), self.sessions)
+            && duration::windows(prompt)
+                .all(|range| self.explicit_window && range == (self.start_minute, self.end_minute))
+    }
+
     pub(crate) fn valid_frequency(&self) -> bool {
         self.daily_once != Some(true)
             || (self.to - self.from).num_days() == i64::from(self.sessions)

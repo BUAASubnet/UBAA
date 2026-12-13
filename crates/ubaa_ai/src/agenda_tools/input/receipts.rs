@@ -59,7 +59,7 @@ fn display_position(text: &str, evidence: &str, count: usize) -> Result<Option<u
     }
 }
 
-fn quantity(value: &str) -> Option<usize> {
+pub(super) fn quantity(value: &str) -> Option<usize> {
     const DIGITS: &str = "一二三四五六七八九";
     if value == "两" {
         return Some(2);

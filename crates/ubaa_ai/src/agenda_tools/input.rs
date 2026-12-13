@@ -1,4 +1,5 @@
 //! 提议和隔离核对使用同一份类型。模型不接收事项 ID、账号、权限或写入工具。
+pub(crate) mod duration;
 mod receipts;
 pub(super) mod schema;
 use super::recurrence::{Repeat, Scope};
@@ -465,7 +466,7 @@ impl Assistant {
                 .map(|r| r.0),
         };
         self.check_account().map_err(|_| ToolError::Cancelled)?;
-        match result.map_err(|e| *e) {
+        let intent = match result.map_err(|e| *e) {
             // 提供方漏填范围时只能追问。两侧动作、原话、参数仍须独立通过核对，不能选中任何事项。
             Err(StructuredOutputError::Prompt(PromptError::OutputSchemaMismatch {
                 output,
@@ -499,7 +500,11 @@ impl Assistant {
                 e.provider_response_status().map(|s| s.as_u16()),
             ))),
             Ok(intent) => Ok(intent),
+        }?;
+        if !intent.time_matches(material.unwrap_or(text), now) {
+            return Err(Clarify);
         }
+        Ok(intent)
     }
 
     async fn extract_agenda<T>(

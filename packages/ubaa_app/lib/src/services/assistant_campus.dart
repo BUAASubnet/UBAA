@@ -45,19 +45,34 @@ class AssistantCampus {
       turn: turn,
       owner: owner,
       input: input,
-      refresh: (request) async {
-        // 回调不能把宿主异常或学校响应传给模型。刷新后由原生端重新核对覆盖范围。
-        try {
-          if (!current() || request.term != input.term || !await valid()) {
-            return [];
-          }
-          final result = await refresh(store, request, current);
-          return current() && await valid() ? result : [];
-        } on Object {
+      refresh: refreshForTurn(store, input.term, valid, current),
+    );
+  }
+
+  static Future<List<BridgeWeek>> Function(BridgeAiRefresh) refreshForTurn(
+    ResourceStore store,
+    String initialTerm,
+    Future<bool> Function() valid,
+    bool Function() current,
+  ) {
+    // 原生端可能沿用初始空学期，也可能回传本轮首次补读到的学期。
+    var term = initialTerm;
+    return (request) async {
+      // 回调不能把宿主异常或学校响应传给模型。刷新后由原生端重新核对覆盖范围。
+      try {
+        if (!current() ||
+            request.term != initialTerm && request.term != term ||
+            !await valid()) {
           return [];
         }
-      },
-    );
+        final result = await refresh(store, request, current, boundTerm: term);
+        if (!current() || !await valid() || !current()) return [];
+        if (term.isEmpty && result.isNotEmpty) term = result.first.term;
+        return result;
+      } on Object {
+        return [];
+      }
+    };
   }
 
   static List<BridgeWeek> _weeks(String term, FeatureResult? data) => [
@@ -82,9 +97,10 @@ class AssistantCampus {
   static Future<List<BridgeWeek>> refresh(
     ResourceStore store,
     BridgeAiRefresh request,
-    bool Function() current,
-  ) async {
-    var term = request.term;
+    bool Function() current, {
+    String? boundTerm,
+  }) async {
+    var term = boundTerm ?? request.term;
     if (term.isEmpty &&
         current() &&
         request.sources.any(

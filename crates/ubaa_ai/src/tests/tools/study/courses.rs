@@ -543,3 +543,5 @@ async fn one_requested_session_is_complete_unless_every_course_was_requested() {
     let named = f.tool.plan(f.request).await.unwrap();
     assert_eq!(named.result().state, StudyState::Insufficient);
 }
+
+mod exams;

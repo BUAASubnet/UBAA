@@ -231,3 +231,68 @@ async fn result_is_bounded_and_the_model_cannot_override_campus() {
     let result = tool.search(afternoon()).await.unwrap();
     assert!(matches!(result, Answer::Rooms {more:true, partial:false,rooms,..} if rooms.len()==5));
 }
+
+#[tokio::test]
+async fn meal_breaks_split_candidates_even_when_section_numbers_are_adjacent() {
+    let (_root, _, tool) = fixture(Some(Campus::Shahe), 0, &["4,5,6", "9,10,11", "5,6,7,8"]);
+    let result = tool
+        .search(StudyRequest {
+            start_minute: 480,
+            end_minute: 1320,
+            ..afternoon()
+        })
+        .await
+        .unwrap();
+    let Answer::Rooms {
+        rooms, continuity, ..
+    } = result
+    else {
+        panic!()
+    };
+    assert_eq!(continuity, Continuity::BreaksUnknown);
+    assert_eq!(rooms.len(), 1);
+    assert_eq!(
+        rooms[0]
+            .sections
+            .iter()
+            .map(|s| s.number)
+            .collect::<Vec<_>>(),
+        [6, 7, 8]
+    );
+}
+
+#[tokio::test]
+async fn classroom_minutes_exclude_breaks_and_clip_the_last_section() {
+    let (_root, _, tool) = fixture(Some(Campus::Shahe), 0, &["6,7", "6,7,8"]);
+    for (end_minute, min_minutes, count) in [
+        (935, 90, 2),
+        (935, 95, 0),
+        (960, 100, 1),
+        (960, 120, 0),
+        (980, 120, 1),
+    ] {
+        let result = tool
+            .search(StudyRequest {
+                end_minute,
+                min_minutes,
+                ..afternoon()
+            })
+            .await
+            .unwrap();
+        let Answer::Rooms {
+            rooms, continuity, ..
+        } = result
+        else {
+            panic!()
+        };
+        assert_eq!(rooms.len(), count);
+        assert_eq!(
+            continuity,
+            if count == 0 {
+                Continuity::NoMatch
+            } else {
+                Continuity::BreaksUnknown
+            }
+        );
+    }
+}

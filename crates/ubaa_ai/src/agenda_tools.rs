@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 pub use chat::{AgendaBinding, AgendaChat, ChatInput};
 pub use input::Proposal;
+pub(crate) use input::duration;
 pub use record::AgendaDestination;
 pub use recurrence::SeriesChange;
 pub use routing::{Actions, Task};

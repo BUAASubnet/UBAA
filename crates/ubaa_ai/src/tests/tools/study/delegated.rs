@@ -15,17 +15,17 @@ fn propose(task: &Value) -> rig_http::test_utils::MockHttpResponse {
 const DELEGATIONS: [(Permission, &str, &str); 3] = [
     (
         Permission::Full,
-        "根据课表和考试时间，安排本周复习计划。",
-        "安排本周复习计划",
+        "根据课表和考试时间，安排下周复习计划。",
+        "安排下周复习计划",
     ),
     (
         Permission::ConfirmEach,
-        "把课表和考试都考虑进去，这周的复习时间你帮我排一下。",
+        "把课表和考试都考虑进去，下周的复习时间你帮我排一下。",
         "你帮我排一下",
     ),
     (
         Permission::Full,
-        "这周备考的时段就交给你定，避开上课和考试。",
+        "下周备考的时段就交给你定，避开上课和考试。",
         "交给你定",
     ),
 ];

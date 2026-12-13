@@ -200,4 +200,40 @@ void main() {
       const ScheduleWeekKey(term: term, week: 1),
     ]);
   });
+  test('空学期首次补读后，同轮只允许补出的学期或原来的空请求', () async {
+    final cold = ResourceStore(client: client);
+    addTearDown(cold.dispose);
+    client.remoteCoreData[CoreSlotId.scheduleWeeks] = weeks;
+    var active = true;
+    final refresh = AssistantCampus.refreshForTurn(
+      cold,
+      AssistantCampus.inputFor(cold, null).term,
+      () async => true,
+      () => active,
+    );
+    BridgeAiRefresh exams(String value) => BridgeAiRefresh(
+      term: value,
+      from: '2026-12-13',
+      to: '2026-12-14',
+      sources: [BridgeAiSource.exam],
+    );
+    expect(await refresh(exams(term)), isEmpty);
+    expect((await refresh(exams(''))).first.term, term);
+    expect(await refresh(exams('其他学期')), isEmpty);
+    expect(
+      (await refresh(
+        request([BridgeAiSource.schedule]),
+      )).map((w) => w.serialNumber),
+      [1, 2],
+    );
+    expect((await refresh(exams(''))).first.term, term);
+    active = false;
+    expect(await refresh(exams(term)), isEmpty);
+    expect(client.fetchedCoreSlots, [CoreSlotId.scheduleWeeks]);
+    expect(client.fetchedDynamicSlots, [
+      const ExamArrangementKey(term),
+      const ScheduleWeekKey(term: term, week: 1),
+      const ExamArrangementKey(term),
+    ]);
+  });
 }

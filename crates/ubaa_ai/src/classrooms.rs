@@ -47,7 +47,7 @@ pub struct StudyRequest {
     /// 同日结束时间，距零点的分钟数，不含该时刻。
     #[schemars(range(max = 1440))]
     pub end_minute: u16,
-    /// 要求连续自习的分钟数。
+    /// 要求连续自习的分钟数。两小时填 120，两节课只计 90 分钟，不计课间。
     #[schemars(range(min = 1, max = 1440))]
     pub min_minutes: u16,
 }
