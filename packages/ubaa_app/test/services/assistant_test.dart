@@ -306,12 +306,7 @@ void main() {
         tools: AiTurnTools(
           onTask: (_) {},
           onCard: (_) {},
-          agenda: AiAgendaTurn(
-            session: Object(),
-            number: 1,
-            confirm: (_, _) async => true,
-            onReceipt: (_, _) {},
-          ),
+          agenda: AiAgendaTurn(session: Object(), number: 1),
         ),
       ),
       emitsError(isA<AiException>()),

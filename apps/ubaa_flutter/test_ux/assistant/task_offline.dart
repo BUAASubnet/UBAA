@@ -120,12 +120,7 @@ final class _Turn {
             ),
       agenda: !scenario.booking
           ? null
-          : AiAgendaTurn(
-              session: Object(),
-              number: 1,
-              confirm: (_, _) async => fail('应由本轮待办确认卡收集决定'),
-              onReceipt: (_, _) => fail('任务回执不能通过原日程通道交付'),
-            ),
+          : AiAgendaTurn(session: Object(), number: 1),
     );
     await d.tester.runAsync(() async {
       subscription = d.assistant

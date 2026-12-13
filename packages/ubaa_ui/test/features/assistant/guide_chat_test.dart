@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -38,6 +40,18 @@ class _Service implements AiService {
     final card = await tools!.guide!(
       AiGuidePlan(
         command: command,
+        confirm: (impact) {
+          final decision = Completer<bool>();
+          tools.onTask(
+            AiTaskApproval(
+              command.label,
+              impact,
+              decision.complete,
+              accept: '确认执行',
+            ),
+          );
+          return decision.future;
+        },
         section: command == AiGuideCommand.bellTimes ? 3 : null,
       ),
       () async => true,
@@ -87,6 +101,14 @@ void main() {
       await tester.pump();
       await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
+      if (command.kind != AiGuideKind.query &&
+          command.kind != AiGuideKind.inspect) {
+        if (command == AiGuideCommand.dark) expect(changes, isEmpty);
+        final confirm = find.text('确认执行');
+        await tester.ensureVisible(confirm);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+      }
     }
 
     await ask('第三节下课几点？', AiGuideCommand.bellTimes);

@@ -412,7 +412,7 @@ void _businessCases() {
       expect(released, 1);
     });
   }
-  testWidgets('全权按名称恢复云盘文件，派发前重新读取目标', (tester) async {
+  testWidgets('旧版全部权限不能略过云盘恢复确认，派发前重新读取目标', (tester) async {
     final service = _FileProposal(AiFileKind.bhpanRestore)
       ..full = true
       ..criteria = const AiBusinessCriteria(terms: ['旧文档']);
@@ -434,8 +434,9 @@ void _businessCases() {
         },
       ),
     );
+    expect(sent, isEmpty);
+    await _tap(tester, '恢复');
     expect(sent.single.target, 'trash');
-    expect(find.text('立即恢复'), findsNothing);
   });
   for (final mode in ['正常', '撤销', '取消', '未知', '拒绝']) {
     testWidgets('单次提议直达本机作业，目标与文件不回传：$mode', (tester) async {
@@ -539,7 +540,7 @@ void _businessCases() {
     );
     await _tap(tester, '旧文档');
     expect(sent, isEmpty);
-    await _tap(tester, '立即恢复');
+    await _tap(tester, '恢复');
     expect(sent.single.kind, BhpanMutationKind.restore);
     expect(sent.single.target, 'trash');
     expect(find.byType(AiFilesPage), findsNothing);

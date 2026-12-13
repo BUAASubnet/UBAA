@@ -10,6 +10,7 @@ class AiToolProgress {
   final _latest = <AiActivity, AiPhase>{};
   final _receipts = <String>[];
 
+  bool get agendaUnknown => _latest[AiActivity.agenda] == AiPhase.unknown;
   bool get needsCheck => _latest.values.any(
     (phase) => phase == AiPhase.submitting || phase == AiPhase.unknown,
   );

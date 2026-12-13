@@ -9,30 +9,19 @@ final class AiChatTurn {
   final bool dedicated;
   final elapsed = Stopwatch()..start();
   final explanation = StringBuffer();
-  final _local = StringBuffer();
   final cards = <AiToolCard>[];
   bool effectStarted = false;
   bool stopped = false;
-  bool historyUnsaved = false;
-  AiAgendaStatus? receipt;
   String? error;
   VoidCallback? destination;
   ChatTaskView? task;
   Widget? fileStep;
 
   String get model => profile.model;
-  StringBuffer get answer => receipt != null ? _local : explanation;
-  bool get blocksReplay =>
-      effectStarted ||
-      receipt == AiAgendaStatus.applied ||
-      receipt == AiAgendaStatus.unknown ||
-      task?.blocksReplay == true;
-  bool get replayable => !dedicated && receipt == null && !blocksReplay;
+  bool get blocksReplay => effectStarted || task?.blocksReplay == true;
+  bool get replayable => !dedicated && !blocksReplay;
   bool get delivered =>
-      answer.toString().trim().isNotEmpty ||
-      cards.isNotEmpty ||
-      receipt != null ||
-      task?.delivered == true;
+      explanation.isNotEmpty || cards.isNotEmpty || task?.delivered == true;
 
   void close() {
     elapsed.stop();
@@ -55,40 +44,6 @@ final class AiChatTurn {
         );
       }
     }
-  }
-
-  List<Widget> messages(
-    BuildContext context, {
-    required bool active,
-    required Widget Function(String) question,
-    required AiToolCard? availablePlan,
-    required ValueChanged<AiStudySelection>? onSelect,
-  }) {
-    final local = receipt != null;
-    return [
-      question(prompt),
-      ?tools.status(context, active),
-      ...resultCards(availablePlan: availablePlan, onSelect: onSelect),
-      if (!local || explanation.isNotEmpty)
-        AiChatMessage(
-          model: model,
-          answer: explanation.toString(),
-          generating:
-              !local && active && (explanation.isNotEmpty || cards.isEmpty),
-          stopped: !local && stopped,
-          error: local ? null : error,
-        ),
-      if (local && historyUnsaved) const Text('本轮摘要未保存，请核对业务结果，不要重复提交。'),
-      if (local)
-        AiChatMessage(
-          model: agendaReceiptLabel(receipt!),
-          plain: true,
-          answer: _local.toString(),
-          generating: active,
-          stopped: stopped,
-          error: error,
-        ),
-    ];
   }
 }
 

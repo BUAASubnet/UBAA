@@ -17,7 +17,6 @@ Future<AiGuideRun> _open(
   WidgetTester tester,
   GuideShell shell, {
   bool readOnly = false,
-  bool full = true,
   ValueChanged<AiPhase>? onPhase,
 }) async {
   late BuildContext context;
@@ -38,7 +37,6 @@ Future<AiGuideRun> _open(
     generation,
     GuideSession(
       shell: () => shell,
-      full: full,
       onPhase: onPhase,
       readOnly: readOnly,
       current: () async => shell.current(),
@@ -155,17 +153,25 @@ void main() {
     const plan = AiGuidePlan(command: AiGuideCommand.clearCache);
     final read = await _open(tester, shell, readOnly: true);
     expect((await read(plan, _valid))!.unknown, isTrue);
-    final ask = await _open(tester, shell, full: false);
-    final pending = ask(plan, _valid);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('本机日程和助手历史'), findsOneWidget);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    await pending;
+    final ask = await _open(tester, shell);
+    await ask(
+      AiGuidePlan(
+        command: AiGuideCommand.clearCache,
+        confirm: (effect) async {
+          expect(effect, contains('本机日程和助手历史'));
+          return false;
+        },
+      ),
+      _valid,
+    );
     expect(owners, isEmpty);
     final run = await _open(tester, shell);
-    expect((await run(plan, _valid))!.note, contains('稍后释放'));
-    expect(await run(plan, _valid), isNull);
+    final confirmed = AiGuidePlan(
+      command: AiGuideCommand.clearCache,
+      confirm: (_) async => true,
+    );
+    expect((await run(confirmed, _valid))!.note, contains('稍后释放'));
+    expect(await run(confirmed, _valid), isNull);
     expect(owners, ['甲']);
   });
   testWidgets('完整权限也不能代替本人更改统计授权', (tester) async {
@@ -198,22 +204,25 @@ void main() {
         app: ShellAppInputs(appService: controls),
       ),
     );
-    final pending = run(
-      const AiGuidePlan(command: AiGuideCommand.disableTelemetry),
+    await run(
+      AiGuidePlan(
+        command: AiGuideCommand.disableTelemetry,
+        confirm: (text) async {
+          expect(changed, isEmpty);
+          expect(text, contains('停止上传'));
+          return true;
+        },
+      ),
       _valid,
     );
-    await tester.pumpAndSettle();
-    expect(changed, isEmpty);
-    await tester.tap(find.text('确认执行'));
-    await tester.pumpAndSettle();
-    expect(await pending, isNotNull);
     expect(changed, [false]);
   });
   testWidgets('系统取消日历保存时显示取消回执，不报告已导出', (tester) async {
     final service = AgendaService(MemoryAgenda());
     await service.openAccount('合成');
     final phases = <AiPhase>[];
-    const plan = AiGuidePlan(
+    final plan = AiGuidePlan(
+      confirm: (_) async => true,
       command: AiGuideCommand.exportAgenda,
       from: '2026-12-12',
       through: '2026-12-13',
@@ -243,10 +252,14 @@ void main() {
       expect(card!.note, isNot(contains('已导出')));
       if (outcome == AgendaFileResult.cancelled) {
         expect(card.note, contains('已取消'));
-        expect(phases, [AiPhase.interaction, AiPhase.declined]);
+        expect(phases, [
+          AiPhase.confirmation,
+          AiPhase.interaction,
+          AiPhase.declined,
+        ]);
       } else {
         expect(card.unknown, isTrue);
-        expect(phases, [AiPhase.interaction]);
+        expect(phases, [AiPhase.confirmation, AiPhase.interaction]);
       }
       expect(await run(plan, _valid), isNull);
     }
@@ -272,7 +285,8 @@ void main() {
         details: ShellDetailInputs(agenda: access),
       ),
     );
-    const plan = AiGuidePlan(
+    final plan = AiGuidePlan(
+      confirm: (_) async => true,
       command: AiGuideCommand.exportAgenda,
       from: '2026-12-12',
       through: '2026-12-13',
@@ -297,6 +311,7 @@ void main() {
     );
     final item = fixture.period(ClassroomStatus.replay);
     final plan = AiGuidePlan(
+      confirm: (_) async => true,
       command: AiGuideCommand.replay,
       course: fixture.course.name,
       session: item.title,

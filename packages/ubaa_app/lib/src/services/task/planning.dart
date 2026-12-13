@@ -56,7 +56,7 @@ final class TaskPlanning {
     }
     final host = AssistantAgendaHost(
       calendar,
-      _inline(agenda, ask),
+      ask,
       valid,
       () {
         if (bound()) store.notifyAgendaChanged();
@@ -117,40 +117,4 @@ final class TaskPlanning {
     }
     return const BridgeTaskReply(kind: BridgeTaskReplyKind.local, reads: []);
   }
-
-  AiAgendaTurn _inline(
-    AiAgendaTurn turn,
-    Future<bool> Function(AiTaskEvent Function(void Function(bool))) ask,
-  ) => AiAgendaTurn(
-    session: turn.session,
-    number: turn.number,
-    onReceipt: turn.onReceipt,
-    confirm: (before, after) =>
-        ask((reply) => AiTaskAgendaReview(before, after, reply)),
-    review: (before, after, conflicts, incomplete) => ask(
-      (reply) => AiTaskAgendaReview(
-        before,
-        after,
-        reply,
-        check: (conflicts: conflicts, incomplete: incomplete),
-      ),
-    ),
-    reviewTask: (task, completed, school) => ask(
-      (reply) => AiTaskAgendaReview(
-        task,
-        null,
-        reply,
-        mark: (completed: completed, school: school),
-      ),
-    ),
-    reviewSeries: (review) => ask(
-      (reply) => AiTaskAgendaReview(
-        review.before,
-        review.after,
-        reply,
-        series: review.summary,
-        check: (conflicts: review.conflicts, incomplete: review.incomplete),
-      ),
-    ),
-  );
 }

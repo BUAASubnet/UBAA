@@ -112,7 +112,7 @@ void main() {
     expect(service.prompts, ['临时问题']);
   });
 
-  testWidgets('半屏下拉不打断任务，取消原待办确认不提交', (tester) async {
+  testWidgets('半屏下拉不打断任务，点击遮罩不提交待办', (tester) async {
     final service = await _openPhoneChat(tester);
     final title = find.text('UBAA 助手');
     await pressChatButton(tester, '展开全屏');
@@ -120,16 +120,23 @@ void main() {
     await tester.pumpAndSettle();
     await pressChatButton(tester, '切换半屏');
     await askChat(tester, '完成复习');
-    final review = service.lastTools!.agenda!.reviewTask!(
-      AgendaContent(kind: AgendaKind.task, title: '复习', allDay: false),
-      true,
-      false,
+    bool? review;
+    service.lastTools!.onTask(
+      AiTaskAgendaReview(
+        AgendaContent(kind: AgendaKind.task, title: '复习', allDay: false),
+        null,
+        (value) => review = value,
+        mark: (completed: true, school: false),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('确认标为已完成'), findsOneWidget);
     await tester.tapAt(tester.getCenter(find.text('下层操作')));
     await tester.pumpAndSettle();
-    expect(await review, isFalse);
+    expect(review, isNull);
+    await tester.tap(find.text('拒绝'));
+    await tester.pump();
+    expect(review, isFalse);
     expect(service.output.hasListener, isTrue);
     await tester.drag(title, const Offset(0, -100));
     await tester.pump();

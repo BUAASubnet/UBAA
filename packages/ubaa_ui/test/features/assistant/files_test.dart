@@ -339,9 +339,7 @@ void main() {
     });
   }
   for (final campusOnly in [true, false]) {
-    testWidgets('手动入口删除仍确认，并提示全权委托的区别，权限变化不执行：仅校园许可变化=$campusOnly', (
-      tester,
-    ) async {
+    testWidgets('手动入口删除仍确认，权限变化不执行：仅校园许可变化=$campusOnly', (tester) async {
       final service = _Assistant()
         ..full = true
         ..campus = true;
@@ -362,8 +360,7 @@ void main() {
         ),
         service: service,
       );
-      expect(find.textContaining('明确委托'), findsOneWidget);
-      expect(find.textContaining('永久删除和批量操作仍需确认'), findsOneWidget);
+      expect(find.textContaining('可直接办理'), findsNothing);
       await _tap(tester, '永久删除云盘文件');
       await _tap(tester, '旧文档');
       expect(sent, 0);

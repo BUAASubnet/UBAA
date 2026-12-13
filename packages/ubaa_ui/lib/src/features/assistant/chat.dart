@@ -393,9 +393,6 @@ class _AiChatPageState extends State<AiChatPage> {
         task.pending = null;
         task.loginError = '请返回账号页重新登录，再核对已有结果。';
       }
-      if (event is AiTaskFinished) {
-        turn.historyUnsaved = event.historySaved == false;
-      }
     });
     if (event is AiTaskAuthentication && widget.onTaskLogin == null) {
       event.cancel();
@@ -461,7 +458,11 @@ class _AiChatPageState extends State<AiChatPage> {
           : null,
       filesAvailable: widget.files != null,
       onTask: (event) => _onTask(turn, event),
-      agenda: _agendaTurn(turn, selection, active),
+      agenda: AiAgendaTurn(
+        session: _agendaSession,
+        number: ++_number,
+        selection: selection,
+      ),
       guide: general ? _guideRun(turn, service, active, event) : null,
       onCard: (card) {
         if (mounted && _active == turn) {
@@ -598,7 +599,7 @@ class _AiChatPageState extends State<AiChatPage> {
           .listen(
             (chunk) {
               if (!mounted || _active != turn) return;
-              turn.answer.write(chunk);
+              turn.explanation.write(chunk);
               _chunks.value++;
             },
             onError: (Object error) => _finish(turn, error),
@@ -632,8 +633,7 @@ class _AiChatPageState extends State<AiChatPage> {
       } else if (!turn.delivered) {
         turn.error = turn.blocksReplay ? '请先核对业务结果，不要重复提交。' : '没有收到回答，请重新提问';
       } else if (!_temporary &&
-          (task == null || task.finish?.historySaved == true) &&
-          !turn.historyUnsaved) {
+          (task == null || task.finish?.historySaved == true)) {
         _title ??= aiConversationTitle(turn.prompt);
         _recipient = turn.profile.id;
       }

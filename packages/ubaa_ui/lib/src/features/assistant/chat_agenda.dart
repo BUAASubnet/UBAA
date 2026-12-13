@@ -5,13 +5,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../agenda/format.dart' show agendaTitle, agendaWhen;
 
-String agendaReceiptLabel(AiAgendaStatus status) => switch (status) {
-  AiAgendaStatus.applied => '日程回执 · 已执行',
-  AiAgendaStatus.declined => '日程回执 · 已拒绝',
-  AiAgendaStatus.failed => '日程回执 · 未成功',
-  AiAgendaStatus.unknown => '日程回执 · 结果未知',
-};
-
 Future<String?> importNotice(
   BuildContext context,
   ValueListenable<int> generation,
@@ -87,46 +80,6 @@ String _summary(AgendaContent item) {
     timing,
     if (item.location?.isNotEmpty == true) '地点：${item.location}',
   ].join('\n');
-}
-
-Future<bool> confirmAgenda(
-  BuildContext context,
-  ValueListenable<int> generation,
-  AgendaContent? before,
-  AgendaContent? after, {
-  ({List<AgendaEntry> conflicts, bool incomplete})? check,
-  String? series,
-  ({bool completed, bool school})? mark,
-}) async {
-  final view = agendaReview(
-    before,
-    after,
-    check: check,
-    series: series,
-    mark: mark,
-  );
-  return await showDialog<bool>(
-        context: context,
-        builder: (context) => UiScopeBoundary(
-          generation: generation,
-          child: AlertDialog(
-            title: Text(view.title),
-            scrollable: true,
-            content: view.content,
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('拒绝'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(view.action),
-              ),
-            ],
-          ),
-        ),
-      ) ??
-      false;
 }
 
 ({String title, String action, Widget content}) agendaReview(

@@ -141,7 +141,6 @@ class _FilesState extends State<AiFilesPage> {
   Widget? _approval;
   Completer<bool>? _answer;
   AiBusinessCriteria? get _criteria => widget._proposal?.criteria;
-  bool get _autonomous => _criteria != null && widget.profile.fullAccess;
   final _rechecks = <Future<void> Function()>[];
   ConnectionMode? _routeUsed;
   void _bindRoute(ConnectionMode route) {
@@ -251,7 +250,6 @@ class _FilesState extends State<AiFilesPage> {
     Iterable<T> choices,
     String Function(T) label, {
     String? Function(T)? detail,
-    String? submit,
     AiBusinessFacts Function(T)? facts,
     bool requireSelection = false,
   }) async {
@@ -281,7 +279,6 @@ class _FilesState extends State<AiFilesPage> {
         throw const AiException('无法区分同名项目，请在对应业务页面核对。');
       }
       _manualTarget = true;
-      submit = null;
     }
     if (choices.isEmpty) throw const AiException('当前没有可选的项目。');
     if (!mounted) throw _changed;
@@ -304,13 +301,7 @@ class _FilesState extends State<AiFilesPage> {
                     final value? when value.isNotEmpty => Text(value),
                     _ => null,
                   },
-                  onTap: submit == null ? () => select(c, choice) : null,
-                  trailing: submit == null
-                      ? null
-                      : FilledButton.tonal(
-                          onPressed: () => select(c, choice),
-                          child: Text(submit),
-                        ),
+                  onTap: () => select(c, choice),
                 ),
               TextButton(
                 onPressed: () => Navigator.pop(c),
@@ -470,8 +461,6 @@ class _FilesState extends State<AiFilesPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('${widget.profile.name} · 请选择要办理的操作。文件和选择只在本机使用。'),
-        if (widget.profile.fullAccess)
-          const Text('全部权限：对话中明确委托的低影响操作可直接办理。提交作业、永久删除和批量操作仍需确认。'),
         for (final group in groups.entries)
           ExpansionTile(
             key: PageStorageKey(group.key),

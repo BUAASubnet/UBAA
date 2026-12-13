@@ -19,60 +19,6 @@ extension on _AiChatPageState {
     return null;
   }
 
-  AiAgendaTurn _agendaTurn(
-    AiChatTurn turn,
-    AiStudySelection? selection,
-    bool Function() active,
-  ) => AiAgendaTurn(
-    session: _agendaSession,
-    selection: selection,
-    number: ++_number,
-    confirm: (before, after) async {
-      if (!active()) return false;
-      final ok = await confirmAgenda(context, _scope, before, after);
-      return ok && active();
-    },
-    reviewTask: (task, completed, school) async {
-      if (!active()) return false;
-      final ok = await confirmAgenda(
-        context,
-        _scope,
-        task,
-        null,
-        mark: (completed: completed, school: school),
-      );
-      return ok && active();
-    },
-    reviewSeries: (review) async {
-      if (!active()) return false;
-      final ok = await confirmAgenda(
-        context,
-        _scope,
-        review.before,
-        review.after,
-        series: review.summary,
-        check: (conflicts: review.conflicts, incomplete: review.incomplete),
-      );
-      return ok && active();
-    },
-    review: (before, after, conflicts, incomplete) async {
-      if (!active()) return false;
-      final ok = await confirmAgenda(
-        context,
-        _scope,
-        before,
-        after,
-        check: (conflicts: conflicts, incomplete: incomplete),
-      );
-      return ok && active();
-    },
-    onReceipt: (status, unsaved) {
-      if (!mounted || _active != turn) return;
-      turn.receipt = status;
-      turn.historyUnsaved = unsaved;
-    },
-  );
-
   AiGuideRun _guideRun(
     AiChatTurn turn,
     AiService service,
@@ -85,7 +31,6 @@ extension on _AiChatPageState {
         GuideSession(
           prompt: turn.prompt,
           shell: () => widget.device?.call(),
-          full: turn.profile.fullAccess,
           onPhase: (phase) => event(AiActivity.guide, phase),
           readOnly: false,
           current: () => guideRecipient(service, turn.profile, active),

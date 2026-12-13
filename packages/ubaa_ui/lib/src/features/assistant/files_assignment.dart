@@ -112,8 +112,7 @@ extension _AssignmentDownloads on _FilesState {
         continue;
       }
       try {
-        if (!batch && !_autonomous)
-          await _confirm('确认$_operation？', name, '下载');
+        if (!batch) await _confirm('确认$_operation？', name, '下载');
         // 批次在首次列举时固定。交付每项前只复查这份详情，避免重复下载整份清单。
         final fresh = batch || _criteria == null || _manualTarget
             ? [

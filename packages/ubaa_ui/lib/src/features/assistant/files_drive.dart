@@ -2,9 +2,6 @@ part of 'files.dart';
 
 extension _DriveTasks on _FilesState {
   BhpanService get _drive => _files.bhpanService!;
-  bool get _directProposal =>
-      widget._proposal != null && widget.profile.fullAccess;
-
   Map<AiFileKind, _Task> _driveTasks() => {
     if (_files.onPickBhpanDownload != null)
       AiFileKind.bhpanDownload: () async => _criteria?.isBatch == true
@@ -43,7 +40,6 @@ extension _DriveTasks on _FilesState {
     BhpanItem? exclude,
     String? disabled,
     bool personal = false,
-    String action = '选择此文件夹',
   }) async {
     final name = personal || exclude != null
         ? _criteria?.destination
@@ -68,7 +64,7 @@ extension _DriveTasks on _FilesState {
               _drive,
               scope: widget.scope,
               title: title,
-              action: _directProposal ? action : '选择此文件夹',
+              action: '选择此文件夹',
               exclude: {if (exclude != null) exclude.handle},
               disabledTarget: disabled,
             ),
@@ -83,7 +79,6 @@ extension _DriveTasks on _FilesState {
 
   Future<({BhpanItem item, String parent})> _driveItem({
     bool preview = false,
-    String? submit,
   }) async {
     final ref = _criteria?.reference;
     final parent = ref == null || _criteria?.folder != null
@@ -108,7 +103,6 @@ extension _DriveTasks on _FilesState {
           page.range == BhpanListRange.firstHundred &&
               page.items.length >= 100 ||
           _criteria?.terms.isEmpty == true,
-      submit: submit,
     );
     _track(query, item);
     return (item: item, parent: handle);
@@ -116,22 +110,22 @@ extension _DriveTasks on _FilesState {
 
   Future<_Receipt> _mutate(BhpanMutation request, String summary) async {
     final kind = request.kind;
-    final irreversible =
-        kind == BhpanMutationKind.deleteForever ||
-        kind == BhpanMutationKind.cancelShare;
+    final inline = widget._proposal != null;
+    if (inline) {
+      final (title, action, _) = bhpanConfirmText(kind);
+      await _confirm(
+        title,
+        [summary, ?bhpanConsequence(kind)].join('\n'),
+        action,
+      );
+      if (!mounted) throw _changed;
+    }
     final result = await runBhpanWriteFlow(
       context: context,
       request: request,
       generation: widget.scope,
       isCurrent: _current,
-      style: BhpanWriteStyle(
-        summary: summary,
-        confirmed:
-            !irreversible &&
-            widget.profile.fullAccess &&
-            (_autonomous ||
-                !(_directProposal && kind == BhpanMutationKind.upload)),
-      ),
+      style: BhpanWriteStyle(summary: summary, confirmed: inline),
       execute: (mutation) async {
         await _validateItems();
         return _dispatch(() => _access.write!(mutation));
@@ -173,7 +167,7 @@ extension _DriveTasks on _FilesState {
             title: title,
             label: '名称',
             initial: initial,
-            action: widget.profile.fullAccess ? title : '继续',
+            action: '继续',
           ),
         )).trim();
     if (name.trim().isEmpty ||
@@ -221,7 +215,6 @@ extension _DriveTasks on _FilesState {
       '${move ? '移动' : '复制'}「${item.name}」到…',
       exclude: item,
       disabled: move ? selected.parent : null,
-      action: move ? '移动到这里' : '复制到这里',
     );
     return _mutate(
       BhpanMutation(
@@ -234,9 +227,7 @@ extension _DriveTasks on _FilesState {
   }
 
   Future<_Receipt> _recycle() async {
-    final item = (await _driveItem(
-      submit: _directProposal ? '立即移入回收站' : null,
-    )).item;
+    final item = (await _driveItem()).item;
     return _mutate(
       BhpanMutation(BhpanMutationKind.recycle, target: item.handle),
       '${item.name} · ${_itemDetail(item)}',
@@ -255,7 +246,6 @@ extension _DriveTasks on _FilesState {
           page.range == BhpanListRange.firstHundred &&
               page.items.length >= 100 ||
           _criteria?.terms.isEmpty == true,
-      submit: restore && _directProposal ? '立即恢复' : null,
     );
     _track(query, item);
     return _mutate(
@@ -438,11 +428,7 @@ extension _DriveTasks on _FilesState {
     );
     _track(query, item);
     if (!save) return _download(item);
-    final folder = await _folder(
-      '转存「${item.name}」到…',
-      personal: true,
-      action: '转存到这里',
-    );
+    final folder = await _folder('转存「${item.name}」到…', personal: true);
     return _mutate(
       BhpanMutation(
         BhpanMutationKind.copy,

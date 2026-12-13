@@ -54,22 +54,15 @@ extension _PrintTasks on _FilesState {
       for (final source in sources) {
         _matchName(source.name);
       }
-      final options = _autonomous
-          ? const PrintOptions(
-              color: false,
-              paper: PrintPaper.original,
-              duplex: PrintDuplex.single,
-              copies: 1,
-            )
-          : await _required(
-              showDialog<PrintOptions>(
-                context: context,
-                builder: (_) => UiScopeBoundary(
-                  generation: widget.scope,
-                  child: PrintUploadDialog(files: sources),
-                ),
-              ),
-            );
+      final options = await _required(
+        showDialog<PrintOptions>(
+          context: context,
+          builder: (_) => UiScopeBoundary(
+            generation: widget.scope,
+            child: PrintUploadDialog(files: sources),
+          ),
+        ),
+      );
       final results = await _dispatch(() {
         if (!_printCurrent()) throw _changed;
         return _printer.upload(sources, options);

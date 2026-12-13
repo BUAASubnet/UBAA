@@ -79,6 +79,8 @@ void _batchTests() {
       ),
       prompt: '把上一项移到回收站',
     );
+    expect(recycled, isEmpty);
+    await _tap(tester, '移入回收站');
     expect(recycled, ['句柄乙']);
   });
   testWidgets('目录范围未知时即使有排除条件也不能下载全部', (tester) async {
@@ -283,6 +285,8 @@ void _batchTests() {
         ),
         prompt: '下载刚才那份作业的附件',
       );
+      expect(seen, isEmpty);
+      if (reason == '换文件' || reason == '正常引用') await _tap(tester, '下载');
       expect(seen, reason == '正常引用' ? ['附件乙'] : isEmpty);
     });
   }
@@ -355,6 +359,8 @@ void _batchTests() {
         ),
         prompt: '下载物理实验乙的${kind.label}',
       );
+      expect(seen, isEmpty);
+      await _tap(tester, '下载');
       expect(seen, [type == 'spocAttachmentDownload' ? '附件乙' : '本人乙']);
       expect(find.textContaining('答卷乙'), findsNothing);
     });

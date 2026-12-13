@@ -283,7 +283,9 @@ void _platformCases() {
     await _tap(tester, '合成共享库');
     await _tap(tester, '选择此文件夹');
     await tester.enterText(find.byType(TextField), '期末');
-    await _tap(tester, '新建文件夹');
+    await _tap(tester, '继续');
+    expect(writes, isEmpty);
+    await _tap(tester, '新建');
     expect(writes.single.target, 'shared');
     expect(writes.single.name, '期末');
     expect(find.textContaining('已新建文件夹'), findsOneWidget);
@@ -368,10 +370,8 @@ void _platformCases() {
       await _tap(tester, '上传到云盘');
       await _tap(tester, '课程资料');
       await _tap(tester, '选择此文件夹');
-      if (!full) {
-        expect(sent, isEmpty);
-        await _tap(tester, '上传');
-      }
+      expect(sent, isEmpty);
+      await _tap(tester, '上传');
       expect(sent.single.target, 'folder');
       expect(sent.single.source?.path, 'fixture');
       expect(released, 1);

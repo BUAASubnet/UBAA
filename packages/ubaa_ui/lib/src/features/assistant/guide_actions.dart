@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../shared/dialogs/confirmation.dart';
 import 'guide.dart';
 import 'guide_knowledge.dart';
 import 'guide_platform.dart';
@@ -10,7 +9,6 @@ import 'guide_shell.dart';
 class GuideSession {
   const GuideSession({
     required this.shell,
-    required this.full,
     required this.current,
     required this.navigate,
     this.prompt = '',
@@ -21,7 +19,7 @@ class GuideSession {
   final GuideShell? Function() shell;
   final String prompt;
   final ValueChanged<AiPhase>? onPhase;
-  final bool full, readOnly;
+  final bool readOnly;
   final Future<bool> Function() current;
   final void Function(AssistantLink) navigate;
   final VoidCallback? Function(AiGuideCommand)? localPage;
@@ -85,16 +83,10 @@ AiGuideRun guideInteraction(
       final effect = await _prepare(plan, session, shell, platform);
       if (!await current()) return null;
       if (effect == null) return result('当前账号或平台没有可核实的目标，未执行。', unknown: true);
-      if (plan.confirm != null ||
-          !session.full ||
-          command == AiGuideCommand.disableTelemetry) {
-        if (!context.mounted) return null;
-        session.onPhase?.call(AiPhase.confirmation);
-        final ok = await _confirm(context, plan, effect, generation);
-        if (!ok) {
-          session.onPhase?.call(AiPhase.declined);
-          return result('已取消，未执行。', status: AiTaskLocalStatus.declined);
-        }
+      session.onPhase?.call(AiPhase.confirmation);
+      if (await plan.confirm?.call(effect.impact) != true) {
+        session.onPhase?.call(AiPhase.declined);
+        return result('已取消，未执行。', status: AiTaskLocalStatus.declined);
       }
       if (!await current()) return null;
       final receipt = await effect.run();
@@ -123,22 +115,6 @@ AiGuideRun guideInteraction(
     }
   };
 }
-
-Future<bool> _confirm(
-  BuildContext context,
-  AiGuidePlan plan,
-  GuideEffect effect,
-  ValueNotifier<int> generation,
-) =>
-    plan.confirm?.call(effect.impact) ??
-    uiConfirmIrreversible(
-      context,
-      title: plan.command.label,
-      message: effect.impact,
-      action: '确认执行',
-      danger: effect.danger,
-      generation: generation,
-    );
 
 Future<GuideEffect?> _prepare(
   AiGuidePlan plan,

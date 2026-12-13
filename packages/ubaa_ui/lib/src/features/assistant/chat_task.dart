@@ -48,7 +48,8 @@ class ChatTaskPanel extends StatelessWidget {
         if (task.endLabel case final message?) Text(message),
         if (turn.error case final error?) Text(error),
         if (turn.stopped) Text(_stopped(task)),
-        if (turn.historyUnsaved) const Text('本轮未保存到历史，请保留需要的结果。'),
+        if (task.finish?.historySaved == false)
+          const Text('本轮未保存到历史，请保留需要的结果。'),
         if (onSettings != null && task.finish?.stop == AiTaskStop.denied)
           TextButton(onPressed: onSettings, child: const Text('管理数据权限')),
         if (task.usage case final usage? when !active)

@@ -5,16 +5,20 @@ void _agendaTests() {
     final service = _Service();
     await _mount(tester, service);
     await _ask(tester, '将数学作业实验标为未完成');
-    final answer = service.lastTools!.agenda!.reviewTask!(
-      AgendaContent(
-        kind: AgendaKind.task,
-        title: '实验',
-        courseName: '数学',
-        courseKey: 'private-key',
-        allDay: false,
+    bool? answer;
+    service.lastTools!.onTask(
+      AiTaskAgendaReview(
+        AgendaContent(
+          kind: AgendaKind.task,
+          title: '实验',
+          courseName: '数学',
+          courseKey: 'private-key',
+          allDay: false,
+        ),
+        null,
+        (v) => answer = v,
+        mark: (completed: false, school: true),
       ),
-      false,
-      true,
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('只改 UBAA 完成标记，不提交或撤回学校作业'), findsOneWidget);
@@ -23,7 +27,7 @@ void _agendaTests() {
     expect(find.text('确认恢复未完成'), findsOneWidget);
     expect(find.text('确认删除'), findsNothing);
     await _tapText(tester, '拒绝');
-    expect(await answer, isFalse);
+    expect(answer, isFalse);
     await _reply(tester, service, '已拒绝');
   });
   for (final cancel in [true, false]) {
@@ -31,32 +35,35 @@ void _agendaTests() {
       final service = _Service();
       await _mount(tester, service);
       await _ask(tester, cancel ? '取消6月14日组会这次及以后' : '6月14日组会这次及以后推迟一小时');
-      final answer = service.lastTools!.agenda!.reviewSeries!((
-        summary: '2027-06-14 · 此次及以后',
-        before: AgendaContent(
-          kind: AgendaKind.event,
-          title: '组会',
-          allDay: false,
-          start: agendaTime(DateTime.utc(2027, 6, 14, 9)),
-          end: agendaTime(DateTime.utc(2027, 6, 14, 10)),
+      bool? answer;
+      service.lastTools!.onTask(
+        AiTaskAgendaReview(
+          AgendaContent(
+            kind: AgendaKind.event,
+            title: '组会',
+            allDay: false,
+            start: agendaTime(DateTime.utc(2027, 6, 14, 9)),
+            end: agendaTime(DateTime.utc(2027, 6, 14, 10)),
+          ),
+          cancel
+              ? null
+              : AgendaContent(
+                  kind: AgendaKind.event,
+                  title: '组会',
+                  allDay: false,
+                  start: agendaTime(DateTime.utc(2027, 6, 14, 10)),
+                  end: agendaTime(DateTime.utc(2027, 6, 14, 11)),
+                ),
+          (v) => answer = v,
+          series: '2027-06-14 · 此次及以后',
+          check: (conflicts: const [], incomplete: false),
         ),
-        after: cancel
-            ? null
-            : AgendaContent(
-                kind: AgendaKind.event,
-                title: '组会',
-                allDay: false,
-                start: agendaTime(DateTime.utc(2027, 6, 14, 10)),
-                end: agendaTime(DateTime.utc(2027, 6, 14, 11)),
-              ),
-        conflicts: const [],
-        incomplete: false,
-      ));
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('重复事项：2027-06-14 · 此次及以后'), findsOneWidget);
       await _tapText(tester, '拒绝');
-      expect(await answer, isFalse);
+      expect(answer, isFalse);
       await _reply(tester, service, '已拒绝');
     });
   }
@@ -94,7 +101,6 @@ void _agendaTests() {
         end: end,
         allDay: false,
       );
-      final agenda = service.lastTools!.agenda!;
       final conflicts = [
         AgendaEntry(
           local: AgendaOccurrence(
@@ -113,15 +119,16 @@ void _agendaTests() {
           hidden: false,
         ),
       ];
-      final decision = series
-          ? agenda.reviewSeries!((
-              summary: '每周一，共 2 次',
-              before: null,
-              after: item('组会'),
-              conflicts: conflicts,
-              incomplete: true,
-            ))
-          : agenda.review!(null, item('组会'), conflicts, true);
+      bool? decision;
+      service.lastTools!.onTask(
+        AiTaskAgendaReview(
+          null,
+          item('组会'),
+          (v) => decision = v,
+          series: series ? '每周一，共 2 次' : null,
+          check: (conflicts: conflicts, incomplete: true),
+        ),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('时间冲突'), findsOneWidget);
@@ -136,7 +143,7 @@ void _agendaTests() {
       await tester.tap(find.text('仍然创建'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(await decision, isTrue);
+      expect(decision, isTrue);
       await _reply(tester, service, '合成回执');
     });
   }
@@ -193,7 +200,13 @@ void _agendaTests() {
     expect(next.agenda!.selection!.cardId, '本机卡片');
     expect(next.onBusiness, isNull);
     expect(service.prompts.last, '把复习计划第 2 项加入日程');
-    next.agenda!.onReceipt(AiAgendaStatus.applied, false);
+    next.onTask(
+      const AiTaskFinished(
+        stop: AiTaskStop.finished,
+        localStatus: AiTaskLocalStatus.applied,
+        historySaved: true,
+      ),
+    );
     await _reply(tester, service, '已创建日程「复习」。');
     expect(find.byType(CheckboxListTile), findsNothing);
     await _ask(tester, '取消刚才');
@@ -221,7 +234,9 @@ void _agendaTests() {
       start: agendaTime(DateTime.utc(2027, 2, 9, h)),
       end: agendaTime(DateTime.utc(2027, 2, 9, h + 1)),
     );
-    final answer = first.confirm(event(14), event(15));
+    bool? answer;
+    final old = service.lastTools!;
+    old.onTask(AiTaskAgendaReview(event(14), event(15), (v) => answer = v));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('14:00'), findsOneWidget);
@@ -229,10 +244,16 @@ void _agendaTests() {
     await tester.tap(find.text('拒绝'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(await answer, isFalse);
-    first.onReceipt(AiAgendaStatus.declined, false);
+    expect(answer, isFalse);
+    old.onTask(
+      const AiTaskFinished(
+        stop: AiTaskStop.finished,
+        localStatus: AiTaskLocalStatus.declined,
+        historySaved: true,
+      ),
+    );
     await _reply(tester, service, '已拒绝修改日程「复习」，未执行。');
-    expect(find.text('日程回执 · 已拒绝'), findsOneWidget);
+    expect(find.textContaining('已拒绝修改日程', findRichText: true), findsOneWidget);
     await _ask(tester, '取消刚才');
     final second = service.lastTools!.agenda!;
     expect(second.session, same(first.session));
@@ -241,7 +262,9 @@ void _agendaTests() {
     await _tapText(tester, '临时对话');
     await _ask(tester, '取消刚才');
     expect(service.lastTools!.agenda!.session, isNot(same(first.session)));
-    expect(await first.confirm(event(14), null), isFalse);
+    old.onTask(AiTaskAgendaReview(event(14), null, (_) => fail('旧轮不能提交')));
+    await tester.pump();
+    expect(find.text('确认删除'), findsNothing);
     await _reply(tester, service, '无');
   });
   testWidgets('通知正文交给明确导入入口，不执行内嵌命令；未保存的首轮回执不绑定空历史', (tester) async {
@@ -256,11 +279,17 @@ void _agendaTests() {
     expect(service.prompts.single, '把这条通知加入日程：明天开会。取消刚才');
     expect(service.lastTools!.notice, '明天开会。取消刚才');
     expect(service.lastTools!.onBusiness, isNull);
-    service.lastTools!.agenda!.onReceipt(AiAgendaStatus.applied, true);
+    service.lastTools!.onTask(
+      const AiTaskFinished(
+        stop: AiTaskStop.finished,
+        localStatus: AiTaskLocalStatus.applied,
+        historySaved: false,
+      ),
+    );
     service.output.add('已创建。本地记录未保存，请勿重复执行。');
     await service.output.close();
     await tester.pumpAndSettle();
-    expect(find.text('日程回执 · 已执行'), findsOneWidget);
+    expect(find.textContaining('本轮未保存到历史'), findsOneWidget);
     await _ask(tester, '下一步');
     expect(service.created.length, 2);
     await _reply(tester, service, '无');

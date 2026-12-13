@@ -116,16 +116,14 @@ extension _Timeline on _AiChatPageState {
       key: ObjectKey(turn),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (task == null)
-          ..._legacyMessages(turn, live, prompt)
-        else ...[
-          prompt(turn.prompt),
-          ...turn.resultCards(
-            availablePlan: _availablePlan,
-            onSelect: _profile == null || _busy
-                ? null
-                : (selection) => _send(_profile!, selection: selection),
-          ),
+        prompt(turn.prompt),
+        ...turn.resultCards(
+          availablePlan: _availablePlan,
+          onSelect: _profile == null || _busy
+              ? null
+              : (selection) => _send(_profile!, selection: selection),
+        ),
+        if (task != null)
           ChatTaskPanel(
             turn: turn,
             active: live,
@@ -134,14 +132,18 @@ extension _Timeline on _AiChatPageState {
             openOriginal: _openOriginal,
             onSettings: _busy ? null : _settings,
           ),
-          if (turn.explanation.isNotEmpty)
-            AiChatMessage(
-              model: turn.model,
-              answer: turn.explanation.toString(),
-              generating: false,
-              stopped: false,
-            ),
-        ],
+        if (task == null) ?turn.tools.status(context, live),
+        if (task == null || turn.explanation.isNotEmpty)
+          AiChatMessage(
+            model: turn.model,
+            answer: turn.explanation.toString(),
+            generating:
+                task == null &&
+                live &&
+                (turn.explanation.isNotEmpty || turn.cards.isEmpty),
+            stopped: task == null && turn.stopped,
+            error: task == null ? turn.error : null,
+          ),
         if (!_busy && _profile != null) ...[
           ?_nextPage(turn),
           if (_profileError == null && turn == _turns.last && turn.replayable)
@@ -151,7 +153,7 @@ extension _Timeline on _AiChatPageState {
     );
   }
 
-  // 旧办理和无法分流的组合没有领域标记，由用户在宿主实际开放的页面中选择。
+  // 没有具体目标可定位时，只列出宿主实际开放的页面。
   Widget? _nextPage(AiChatTurn turn) {
     final task = turn.task;
     final stop = task?.finish?.stop;
@@ -172,12 +174,11 @@ extension _Timeline on _AiChatPageState {
         task?.inFlight == true ||
         stop == AiTaskStop.unknown ||
         stop == AiTaskStop.pending ||
-        turn.receipt == AiAgendaStatus.unknown ||
         turn.tools.needsCheck;
     if (!check && stop != AiTaskStop.unsupported && turn.error == null) {
       return null;
     }
-    if (turn.receipt == AiAgendaStatus.unknown) {
+    if (turn.tools.agendaUnknown) {
       final open = _openOriginal(AiGuideCommand.agenda);
       if (open != null) {
         return TextButton(onPressed: open, child: const Text('核对状态'));
@@ -226,22 +227,6 @@ extension _Timeline on _AiChatPageState {
           ),
         ),
       ),
-    );
-  }
-
-  List<Widget> _legacyMessages(
-    AiChatTurn turn,
-    bool live,
-    Widget Function(String) prompt,
-  ) {
-    return turn.messages(
-      context,
-      active: live,
-      question: prompt,
-      availablePlan: _availablePlan,
-      onSelect: _profile == null || _busy
-          ? null
-          : (selection) => _send(_profile!, selection: selection),
     );
   }
 

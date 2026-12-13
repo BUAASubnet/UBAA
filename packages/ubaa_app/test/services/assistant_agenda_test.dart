@@ -90,14 +90,11 @@ void main() {
     var updates = 0;
     final host = AssistantAgendaHost(
       api,
-      AiAgendaTurn(
-        session: Object(),
-        number: 1,
-        confirm: (_, _) async => fail('不能显示删除'),
-        reviewTask: (task, done, school) async =>
-            task.title == '实验' && !done && !school,
-        onReceipt: (_, _) {},
-      ),
+      (build) async {
+        final event = build((_) {});
+        return event.mark == (completed: false, school: false) &&
+            event.before?.title == '实验';
+      },
       () async => true,
       () => updates++,
     );
@@ -168,12 +165,7 @@ void main() {
     );
     AssistantAgendaHost host(int n) => AssistantAgendaHost(
       api,
-      AiAgendaTurn(
-        session: Object(),
-        number: n,
-        confirm: (_, _) async => true,
-        onReceipt: (_, _) {},
-      ),
+      (_) async => true,
       () async => true,
       () => updates++,
     );
@@ -235,16 +227,12 @@ void main() {
     var seen = 0;
     final host = AssistantAgendaHost(
       api,
-      AiAgendaTurn(
-        session: Object(),
-        number: 1,
-        confirm: (_, _) async => fail('不能省略系列范围'),
-        reviewSeries: (review) async {
-          seen += review.conflicts.length;
-          return false;
-        },
-        onReceipt: (_, _) {},
-      ),
+      (build) async {
+        final event = build((_) {});
+        expect(event.series, isNotNull);
+        seen += event.check!.conflicts.length;
+        return false;
+      },
       () async => true,
       () => fail('核对不写入'),
     );
@@ -285,12 +273,7 @@ void main() {
     addTearDown(api.dispose);
     final host = AssistantAgendaHost(
       api,
-      AiAgendaTurn(
-        session: Object(),
-        number: 1,
-        confirm: (_, _) async => false,
-        onReceipt: (_, _) {},
-      ),
+      (_) async => false,
       () async => true,
       () => fail('只读'),
     );
@@ -360,13 +343,7 @@ void main() {
       var asks = 0;
       final host = AssistantAgendaHost(
         api,
-        AiAgendaTurn(
-          session: Object(),
-          number: 1,
-          confirm: (_, _) async => false,
-          review: (_, _, _, _) async => false,
-          onReceipt: (_, _) {},
-        ),
+        (_) async => false,
         () async => true,
         () => fail('未确认'),
         store: store,
@@ -419,15 +396,10 @@ void main() {
     var prompted = false;
     final host = AssistantAgendaHost(
       api,
-      AiAgendaTurn(
-        session: Object(),
-        number: 1,
-        confirm: (_, _) async {
-          prompted = true;
-          return false;
-        },
-        onReceipt: (_, _) {},
-      ),
+      (_) async {
+        prompted = true;
+        return false;
+      },
       () async => true,
       () => fail('未提交时不能刷新'),
       route: ConnectionMode.webvpn,
@@ -499,17 +471,12 @@ void main() {
     var partial = false;
     final host = AssistantAgendaHost(
       api,
-      AiAgendaTurn(
-        session: Object(),
-        number: 1,
-        confirm: (_, _) async => fail('不应重复确认'),
-        review: (_, _, conflicts, incomplete) async {
-          seen = conflicts.map((e) => e.local!.itemId).toList();
-          partial = incomplete;
-          return false;
-        },
-        onReceipt: (_, _) {},
-      ),
+      (build) async {
+        final (:conflicts, :incomplete) = build((_) {}).check!;
+        seen = conflicts.map((e) => e.local!.itemId).toList();
+        partial = incomplete;
+        return false;
+      },
       () async => true,
       () => fail('拒绝时不得写入'),
       term: '合成学期',
@@ -527,66 +494,58 @@ void main() {
     expect(partial, isTrue);
     expect(reply.confirmed, isFalse);
   });
-  for (final selected in [false, true]) {
-    test('手选或整批委托按核准步数交付，重复时段不重放：$selected', () async {
-      final card = projectAiCard(
-        const BridgeAiCard(
-          studyId: 'local',
-          title: '复习计划',
-          range: '本周',
-          rows: [
-            BridgeAiCardRow(title: '第 1 项', timing: '周一上午'),
-            BridgeAiCardRow(title: '第 2 项', timing: '周二上午'),
-          ],
-          sources: [
-            BridgeAiStatus(
-              source: BridgeAiSource.schedule,
-              state: BridgeAiCoverage.complete,
-            ),
-          ],
-          unknown: false,
-        ),
-      );
-      expect(card.coverage, ['课表：完整']);
-      expect(card.studyId, 'local');
-      final backend = _Agenda();
-      final api = AgendaService(backend);
-      await api.openAccount('demo');
-      addTearDown(api.dispose);
-      var changes = 0;
-      final host = AssistantAgendaHost(
-        api,
-        AiAgendaTurn(
-          session: Object(),
-          number: 2,
-          selection: selected ? (cardId: card.studyId!, numbers: [1, 2]) : null,
-          confirm: (_, _) async => true,
-          onReceipt: (_, _) {},
-        ),
-        () async => true,
-        () => changes++,
-      );
-      Future<BridgeAiAgendaReply> apply(int day) => host.call(
-        BridgeAiAgendaRequest(
-          action: BridgeAiAgendaAction.apply,
-          batchSize: 2,
-          after: toAgendaContent(
-            AgendaContent(
-              title: '复习',
-              kind: AgendaKind.event,
-              allDay: false,
-              start: agendaTime(DateTime.utc(2027, 6, day, 9)),
-              end: agendaTime(DateTime.utc(2027, 6, day, 10)),
-            ),
+  test('按本机计划的核准步数交付，重复时段不重放', () async {
+    final card = projectAiCard(
+      const BridgeAiCard(
+        studyId: 'local',
+        title: '复习计划',
+        range: '本周',
+        rows: [
+          BridgeAiCardRow(title: '第 1 项', timing: '周一上午'),
+          BridgeAiCardRow(title: '第 2 项', timing: '周二上午'),
+        ],
+        sources: [
+          BridgeAiStatus(
+            source: BridgeAiSource.schedule,
+            state: BridgeAiCoverage.complete,
+          ),
+        ],
+        unknown: false,
+      ),
+    );
+    expect(card.coverage, ['课表：完整']);
+    expect(card.studyId, 'local');
+    final backend = _Agenda();
+    final api = AgendaService(backend);
+    await api.openAccount('demo');
+    addTearDown(api.dispose);
+    var changes = 0;
+    final host = AssistantAgendaHost(
+      api,
+      (_) async => true,
+      () async => true,
+      () => changes++,
+    );
+    Future<BridgeAiAgendaReply> apply(int day) => host.call(
+      BridgeAiAgendaRequest(
+        action: BridgeAiAgendaAction.apply,
+        batchSize: 2,
+        after: toAgendaContent(
+          AgendaContent(
+            title: '复习',
+            kind: AgendaKind.event,
+            allDay: false,
+            start: agendaTime(DateTime.utc(2027, 6, day, 9)),
+            end: agendaTime(DateTime.utc(2027, 6, day, 10)),
           ),
         ),
-      );
-      expect((await apply(7)).appliedId, 'item-1');
-      expect((await apply(7)).appliedId, isNull);
-      expect((await apply(8)).appliedId, 'item-2');
-      expect((await apply(9)).appliedId, isNull);
-      expect(backend.drafts.length, 2);
-      expect(changes, 2);
-    });
-  }
+      ),
+    );
+    expect((await apply(7)).appliedId, 'item-1');
+    expect((await apply(7)).appliedId, isNull);
+    expect((await apply(8)).appliedId, 'item-2');
+    expect((await apply(9)).appliedId, isNull);
+    expect(backend.drafts.length, 2);
+    expect(changes, 2);
+  });
 }

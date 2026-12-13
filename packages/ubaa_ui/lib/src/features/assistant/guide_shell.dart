@@ -291,7 +291,6 @@ final class GuideShell {
               ? '缓存已清除。'
               : '已清除，部分空间稍后释放。';
         },
-        danger: true,
       );
     }
     final service = app.appService;
@@ -334,8 +333,7 @@ final class GuideShell {
 }
 
 class GuideEffect {
-  const GuideEffect(this.impact, this.run, {this.danger = false});
+  const GuideEffect(this.impact, this.run);
   final String impact;
   final Future<String?> Function() run;
-  final bool danger;
 }

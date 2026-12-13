@@ -103,16 +103,11 @@ void main() {
   Future<bool> check({bool edit = false, bool allow = true}) async {
     final host = AssistantAgendaHost(
       api,
-      AiAgendaTurn(
-        session: Object(),
-        number: 1,
-        confirm: (_, _) async => fail('不得跳过冲突核对'),
-        review: (_, _, conflicts, incomplete) async {
-          reviews.add((conflicts.length, incomplete));
-          return false;
-        },
-        onReceipt: (_, _) {},
-      ),
+      (build) async {
+        final (:conflicts, :incomplete) = build((_) {}).check!;
+        reviews.add((conflicts.length, incomplete));
+        return false;
+      },
       () async => true,
       () => fail('核对不写入'),
       store: store,

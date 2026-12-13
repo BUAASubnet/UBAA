@@ -11,7 +11,7 @@ import 'assistant_schedule.dart';
 final class AssistantAgendaHost {
   AssistantAgendaHost(
     this.service,
-    this.turn,
+    this.ask,
     this.valid,
     this.changed, {
     this.route,
@@ -26,7 +26,8 @@ final class AssistantAgendaHost {
   final CalendarRefresh? refresh;
   final AiEventSink? onEvent;
   final AgendaService? service;
-  final AiAgendaTurn turn;
+  final Future<bool> Function(AiTaskAgendaReview Function(void Function(bool)))
+  ask;
   final Future<bool> Function() valid;
   final void Function() changed;
   final _delivered = <String>{};
@@ -103,9 +104,8 @@ final class AssistantAgendaHost {
           final accepted = await _review(api, request);
           return _reply(confirmed: await valid() && accepted);
         case BridgeAiAgendaAction.apply:
-          final selection = turn.selection;
           final key = request.id ?? request.after?.start?.rfc3339 ?? 'single';
-          final count = selection?.numbers.length ?? request.batchSize ?? 1;
+          final count = request.batchSize ?? 1;
           if (count > 31 ||
               _delivered.length >= count ||
               !_delivered.add(key)) {
@@ -137,7 +137,14 @@ final class AssistantAgendaHost {
     }
     if (full) return true;
     onEvent?.call(AiActivity.agenda, AiPhase.confirmation);
-    return await turn.reviewTask?.call(item, mark.completed, school) ?? false;
+    return ask(
+      (reply) => AiTaskAgendaReview(
+        item,
+        null,
+        reply,
+        mark: (completed: mark.completed, school: school),
+      ),
+    );
   }
 
   // 冲突详情只在本机展示。查询使用日程页相同的已展开个人事项和学校缓存。
@@ -157,23 +164,17 @@ final class AssistantAgendaHost {
     var incomplete = false;
     Future<bool> confirm() async {
       onEvent?.call(AiActivity.agenda, AiPhase.confirmation);
-      if (series != null) {
-        final review = turn.reviewSeries;
-        if (review == null) return false;
-        return review((
-          summary: series.summary,
-          before: before,
-          after: after,
-          conflicts: conflicts,
-          incomplete: incomplete,
-        ));
-      }
-      final review = turn.review;
-      if (after != null && (incomplete || conflicts.isNotEmpty)) {
-        if (review != null) return review(before, after, conflicts, incomplete);
-        if (full) return false;
-      }
-      return turn.confirm(before, after);
+      return ask(
+        (reply) => AiTaskAgendaReview(
+          before,
+          after,
+          reply,
+          series: series?.summary,
+          check: series != null || conflicts.isNotEmpty || incomplete
+              ? (conflicts: conflicts, incomplete: incomplete)
+              : null,
+        ),
+      );
     }
 
     if (after == null || after.kind == AgendaKind.task) {

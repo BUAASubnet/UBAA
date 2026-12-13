@@ -45,7 +45,7 @@ void main() {
       expect(card.rows, isNotEmpty);
     }
   });
-  testWidgets('逐条只确认一次，全权不手选，权限变化时旧任务失效', (tester) async {
+  testWidgets('每项操作只确认一次，缺少确认或等待期间权限变化不执行', (tester) async {
     final changes = <ThemeMode>[];
     var current = true;
     final shell = GuideShell(
@@ -69,39 +69,39 @@ void main() {
     addTearDown(generation.dispose);
     final phases = <AiPhase>[];
     Future<AiToolCard?> run(
-      bool full, [
-      AiGuideCommand command = AiGuideCommand.dark,
-    ]) => guideInteraction(
+      AiGuideCommand command, {
+      Future<bool> Function(String)? confirm,
+    }) => guideInteraction(
       context,
       generation,
       GuideSession(
         shell: () => shell,
-        full: full,
         onPhase: phases.add,
         current: () async => current,
         navigate: (_) => fail('不可导航'),
       ),
-    )(_plan(command), () async => current);
-    final unavailable = await run(true, AiGuideCommand.exportAgenda);
-    expect(unavailable?.unknown, isTrue);
+    )(AiGuidePlan(command: command, confirm: confirm), () async => current);
+    expect((await run(AiGuideCommand.exportAgenda))?.unknown, isTrue);
     expect(phases, isEmpty);
-    final pending = run(false);
-    await tester.pumpAndSettle();
+    await run(AiGuideCommand.dark);
     expect(changes, isEmpty);
-    expect(find.textContaining('深色模式'), findsWidgets);
-    await tester.tap(find.text('确认执行'));
-    await tester.pumpAndSettle();
-    expect(await pending, isNotNull);
+    phases.clear();
+    await run(
+      AiGuideCommand.dark,
+      confirm: (impact) async {
+        expect(impact, contains('外观'));
+        return true;
+      },
+    );
     expect(phases, [AiPhase.confirmation]);
     expect(changes, [ThemeMode.dark]);
-    await run(true);
-    expect(changes, hasLength(2));
-    final old = run(false);
-    await tester.pumpAndSettle();
-    current = false;
-    await tester.tap(find.text('确认执行'));
-    await tester.pumpAndSettle();
-    await old;
-    expect(changes, hasLength(2));
+    await run(
+      AiGuideCommand.dark,
+      confirm: (_) async {
+        current = false;
+        return true;
+      },
+    );
+    expect(changes, [ThemeMode.dark]);
   });
 }

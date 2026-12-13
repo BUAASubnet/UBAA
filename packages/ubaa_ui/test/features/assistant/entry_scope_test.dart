@@ -119,16 +119,20 @@ void main() {
     await _mount(tester, old);
     await pressChatButton(tester, '打开 UBAA 助手');
     await askChat(tester, '完成复习');
-    final review = old.lastTools!.agenda!.reviewTask!(
-      AgendaContent(kind: AgendaKind.task, title: '复习', allDay: false),
-      true,
-      false,
+    bool? review;
+    old.lastTools!.onTask(
+      AiTaskAgendaReview(
+        AgendaContent(kind: AgendaKind.task, title: '复习', allDay: false),
+        null,
+        (value) => review = value,
+        mark: (completed: true, school: false),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('确认标为已完成'), findsOneWidget);
     await _mount(tester, next);
     expect(find.text('确认标为已完成'), findsNothing);
-    expect(await review, isFalse);
+    expect(review, isNull);
     expect(old.output.hasListener, isFalse);
     expect(next.prompts, isEmpty);
     expect(

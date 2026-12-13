@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import 'chat_agenda.dart';
 import 'chat_campus.dart';
 import 'chat_markdown.dart';
 import 'chat_tools.dart';
@@ -30,13 +29,11 @@ class AiChatMessage extends StatelessWidget {
     required this.generating,
     required this.stopped,
     this.error,
-    this.plain = false,
     super.key,
   });
   final String model, answer;
   final bool generating, stopped;
   final String? error;
-  final bool plain;
 
   @override
   Widget build(BuildContext context) {
@@ -51,12 +48,7 @@ class AiChatMessage extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                plain
-                    ? Icons.receipt_long_outlined
-                    : Icons.auto_awesome_outlined,
-                size: 18,
-              ),
+              Icon(Icons.auto_awesome_outlined, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -72,8 +64,8 @@ class AiChatMessage extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           if (answer.isNotEmpty)
-            SelectionArea(child: plain ? Text(answer) : ChatMarkdown(answer))
-          else if (generating && !plain)
+            SelectionArea(child: ChatMarkdown(answer))
+          else if (generating)
             const ChatThinking(),
           if (error case final message?)
             Text(

@@ -356,39 +356,9 @@ final class AiAgendaTurn {
   const AiAgendaTurn({
     required this.session,
     required this.number,
-    required this.confirm,
-    required this.onReceipt,
     this.selection,
-    this.review,
-    this.reviewSeries,
-    this.reviewTask,
   });
-  final Future<bool> Function(AgendaContent task, bool completed, bool school)?
-  reviewTask;
-  final Future<bool> Function(
-    ({
-      String summary,
-      AgendaContent? before,
-      AgendaContent? after,
-      List<AgendaEntry> conflicts,
-      bool incomplete,
-    })
-    review,
-  )?
-  reviewSeries;
-  final Future<bool> Function(
-    AgendaContent? before,
-    AgendaContent after,
-    List<AgendaEntry> conflicts,
-    bool incomplete,
-  )?
-  review;
-  final AiStudySelection? selection;
   final Object session;
   final int number;
-  final Future<bool> Function(AgendaContent? before, AgendaContent? after)
-  confirm;
-  final void Function(AiAgendaStatus status, bool historyUnsaved) onReceipt;
+  final AiStudySelection? selection;
 }
-
-enum AiAgendaStatus { applied, declined, failed, unknown }

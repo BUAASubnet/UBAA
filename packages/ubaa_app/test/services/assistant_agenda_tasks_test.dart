@@ -273,12 +273,7 @@ void main() {
     addTearDown(service.dispose);
     final host = AssistantAgendaHost(
       service,
-      AiAgendaTurn(
-        session: Object(),
-        number: 1,
-        confirm: (_, _) async => false,
-        onReceipt: (_, _) {},
-      ),
+      (_) async => false,
       () async => true,
       () {},
       store: store,
@@ -368,14 +363,12 @@ void main() {
     var changed = 0;
     final host = AssistantAgendaHost(
       service,
-      AiAgendaTurn(
-        session: Object(),
-        number: 1,
-        confirm: (_, _) async => fail('学校作业不能当作普通创建或删除'),
-        reviewTask: (item, done, school) async =>
-            school && done && item.courseName == '数学' && item.title == '实验',
-        onReceipt: (_, _) {},
-      ),
+      (build) async {
+        final event = build((_) {});
+        return event.mark == (completed: true, school: true) &&
+            event.before?.courseName == '数学' &&
+            event.before?.title == '实验';
+      },
       () async => current,
       () => changed++,
       store: store,
