@@ -12,6 +12,7 @@ pub mod probe;
 pub mod provider;
 mod records;
 pub mod study;
+pub mod task;
 mod tools;
 pub mod transcript;
 
