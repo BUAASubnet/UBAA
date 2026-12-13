@@ -1,4 +1,4 @@
-use ubaa_core::facade::ErrorCode;
+use ubaa_core::facade::{CgyyOrderState, ErrorCode};
 
 use super::cancel_support::{ORDER_ID, Scenario, cleanup, client_for, runtime};
 
@@ -40,6 +40,7 @@ fn 订单详情保留同一目标的上游内容() {
     assert_eq!(order.id, ORDER_ID);
     assert_eq!(order.theme.as_deref(), Some("合成研讨"));
     assert_eq!(order.order_status, Some(2));
+    assert_eq!(order.state(), CgyyOrderState::Cancelled);
     assert_eq!(scenario.cancel_count(), 0);
     cleanup(root);
 }
@@ -55,6 +56,7 @@ fn 实时包装详情展示实际订单字段但不从展示推导取消资格()
         .unwrap()
         .data;
     assert_eq!(order.id, ORDER_ID);
+    assert_eq!(order.state(), CgyyOrderState::Established);
     assert_eq!(order.trade_no.as_deref(), Some("synthetic-trade"));
     assert_eq!(order.theme.as_deref(), Some("合成活动"));
     assert_eq!(order.venue_name.as_deref(), Some("合成场馆"));
@@ -84,5 +86,34 @@ fn 实时包装缺失订单依据或明确错身份仍拒绝() {
         assert_eq!(error.code, ErrorCode::UpstreamChanged);
         assert_eq!(scenario.cancel_count(), 0);
         cleanup(root);
+    }
+}
+
+#[test]
+fn 只有正常订单且明确审批通过才算成立() {
+    use CgyyOrderState::{Cancelled, Established, Pending, Rejected, Unknown};
+
+    for (order, check, expected) in [
+        (Some(1), Some(1), Established),
+        (Some(2), Some(1), Cancelled),
+        (Some(2), Some(-2), Cancelled),
+        (Some(2), None, Cancelled),
+        (Some(1), Some(-1), Rejected),
+        (None, Some(-6), Rejected),
+        (Some(1), None, Unknown),
+        (Some(1), Some(0), Unknown),
+        (Some(1), Some(7), Unknown),
+        (Some(3), Some(1), Unknown),
+        (None, Some(1), Unknown),
+        (Some(0), Some(1), Unknown),
+    ] {
+        assert_eq!(
+            CgyyOrderState::from_statuses(order, check),
+            expected,
+            "{order:?} / {check:?}"
+        );
+    }
+    for check in 2..=6 {
+        assert_eq!(CgyyOrderState::from_statuses(Some(1), Some(check)), Pending);
     }
 }

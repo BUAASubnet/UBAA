@@ -70,17 +70,17 @@ pub mod testing;
 mod types;
 mod write;
 
-pub use crate::domain::CgyyLockDisplay;
 pub use crate::domain::{AccountScope, CampusArea, CampusPreference, StudentKind, detect_campus};
 pub use crate::domain::{
     CampusAmount, CampusMetric, CampusMetrics, LibraryLoan, LibraryLoanRenewRequest,
-    LibraryLoanRenewResult, LibraryLoanStatus, LibraryLoans, NetworkProductUsage, NetworkUsage,
-    PortalProfile,
+    LibraryLoanRenewResult, LibraryLoanStatus, LibraryLoans, LibraryRenewStatus,
+    NetworkProductUsage, NetworkUsage, PortalProfile,
 };
 pub use crate::domain::{
     CaptchaAnswer, CaptchaChallenge, CaptchaFrame, InteractiveLoginCancellation,
     InteractiveLoginHandle, InteractiveLoginOutcome, InteractiveRouteResult, InteractiveRouteState,
 };
+pub use crate::domain::{CgyyLockDisplay, CgyyOrderState};
 pub use crate::events::{CoreEvent, CoreEventReceiver};
 pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use client::UbaaClient;

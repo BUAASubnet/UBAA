@@ -129,6 +129,38 @@ pub struct CgyyOrder {
     pub cancelled_target: Option<CgyyCancelOrderTarget>,
 }
 
+/// 北京研讨室的订单与审批结果。成立只说明状态，还须单独核对订单身份和实际时段。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CgyyOrderState {
+    Established,
+    Pending,
+    Rejected,
+    Cancelled,
+    Unknown,
+}
+
+impl CgyyOrderState {
+    /// 已取消的订单保留原审批值时，以取消为准。只有正常订单且明确通过审批才算成立。
+    #[must_use]
+    pub const fn from_statuses(order_status: Option<i32>, check_status: Option<i32>) -> Self {
+        match (order_status, check_status) {
+            (Some(2), _) => Self::Cancelled,
+            (_, Some(status)) if status < 0 => Self::Rejected,
+            (_, Some(2..=6)) => Self::Pending,
+            (Some(1), Some(1)) => Self::Established,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+impl CgyyOrder {
+    /// 按北京研讨室规则判断订单状态，独立于取消资格和日程占用。
+    #[must_use]
+    pub const fn state(&self) -> CgyyOrderState {
+        CgyyOrderState::from_statuses(self.order_status, self.check_status)
+    }
+}
+
 /// 研讨室订单列表分页。
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
