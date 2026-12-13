@@ -151,9 +151,43 @@ async fn guard_distinguishes_local_refusal_from_provider_errors() {
 }
 
 #[tokio::test]
+async fn personal_identifiers_never_reach_the_provider() {
+    use crate::task::{Limits, ModelTask, TaskError};
+
+    let (_root, ai, client) = bound_assistant();
+    let now = "2026-12-13T09:00:00".parse().unwrap();
+    let limits = Limits {
+        requests: 2,
+        tools: 1,
+    };
+    for input in [
+        "我的学号是12345678，帮我查课表",
+        "学号：‘SY000001’",
+        "手机号为 138 0000 0000",
+        "手机号码：+86 138-0000-0000",
+        "身份证号：00000020000101000X",
+        "身份证号码为 000000000000000",
+        concat!("请联系 ", "138", "00000000"),
+        "00000020000101000x",
+    ] {
+        let result = ai.stream(input, |_| true).await;
+        assert_eq!(client.requests().len(), 0);
+        assert_eq!(result, Err(AiError::SensitiveInput));
+        assert_eq!(
+            ModelTask::new(&ai, input, now, false, limits).err(),
+            Some(TaskError::Model(AiError::SensitiveInput))
+        );
+    }
+}
+
+#[tokio::test]
 async fn normal_numbers_dates_and_programming_reach_the_provider() {
     let inputs = [
         "2026-12-20 08:00 的课程 12345678 有几节？",
+        "课程号 SY000001，考试时间 2026-12-20 13:30。",
+        "课程号 12345678，时间戳 1797120000000。",
+        "学号是几位？手机号和身份证号在哪里修改？",
+        "学号是 8 位，手机号是 11 位，身份证号是 18 位。",
         "介绍密码学的公钥和密钥交换，验证码为什么会过期？",
         "fn token_count(text: &str) -> usize { text.len() }",
         "如何读取 os.getenv('API_KEY')？",
@@ -245,8 +279,8 @@ fn concrete_assignments_distinguish_values_from_examples() {
 async fn masked_turns_keep_context_without_resending_credentials() {
     let root = test_temp_dir("ai_masked_turn").unwrap();
     let history = History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
-    let question = "先选课，密码设为“DemoOnly! 测试值”，再查课表。";
-    let answer = "请保管验证码（731092）、口令：试用示例。下周再查。";
+    let question = "先选课，学号 SY000001，密码设为“DemoOnly! 测试值”，再查课表。";
+    let answer = "请保管验证码（731092）、口令：试用示例。手机号：138-0000-0000，身份证号码为00000020000101000X。下周再查。";
     let id = history.create("A", question).unwrap();
     history.append(&id, "A", 0, question, answer, 1).unwrap();
     let title = &history.list().unwrap()[0].title;
@@ -270,8 +304,18 @@ async fn masked_turns_keep_context_without_resending_credentials() {
     assert_eq!(requests.len(), 1);
     let wire = String::from_utf8_lossy(&requests[0].body);
     assert!(wire.contains("再查课表") && wire.contains("下周再查"));
-    for hidden in ["DemoOnly", "测试值", "731092", "试用示例"] {
-        assert!(!title.contains(hidden) && !wire.contains(hidden));
+    for hidden in [
+        "DemoOnly",
+        "测试值",
+        "731092",
+        "试用示例",
+        "SY000001",
+        "138-",
+        "0000",
+        "1000X",
+    ] {
+        assert!(!title.contains(hidden) && !q.contains(hidden) && !a.contains(hidden));
+        assert!(!wire.contains(hidden));
         assert_eq!(
             history.search_messages(hidden).unwrap(),
             Vec::<String>::new()
@@ -309,7 +353,7 @@ fn visible_secret_values_are_different_from_examples_and_terms() {
     assert!(super::sensitive_input(&format!("sk-{}", "test".repeat(4))));
     for ordinary in [
         "2026-12-12 10:00",
-        "我的学号是12345678",
+        "课程号是12345678",
         "选课代码 123456",
         "解释 token = lexer.next()",
         "struct Login { password: String, token: Option<String> }",
@@ -389,6 +433,8 @@ async fn transport_blocks_credentials_embedded_in_tool_results_and_saved_history
         serde_json::json!({"excerpt":"讲义：验证码是\n（731092）！"}),
         serde_json::json!({"excerpt":"转写：密码设为DemoOnly_4321。"}),
         serde_json::json!({"otp": 731_092}),
+        serde_json::json!({"excerpt":"我的学号是12345678"}),
+        serde_json::json!({"student_id": 12_345_678}),
     ]
     .into_iter()
     .enumerate()
