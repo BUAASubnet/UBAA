@@ -1,19 +1,11 @@
-//! 普通对话只有可见问答是历史原件。Rig 每次读取一整条日志，因此按完整轮次分片，
-//! 每片只包含本轮可见的两条消息。窗口外的分片直接淘汰，不重写之前的问答。
-use super::AiError;
-use crate::CONTEXT_TURNS;
-use crate::TemporaryConversation;
-use futures_util::FutureExt;
-use rig_core::completion::ToolDefinition;
-use rig_core::{conversation::Conversation, message::Message};
-use rig_memory::{Files, load_async, save_async};
+//! 普通会话从授权范围内的可见问答直接装配上下文，临时会话从内存读取。
+use super::{AiError, HistoryContext};
+use crate::{CONTEXT_TURNS, TemporaryConversation};
+use rig_core::{completion::ToolDefinition, message::Message};
+use rig_memory::Files;
 use rusqlite::{Connection, params};
 use std::sync::Arc;
 
-mod sqlite;
-use sqlite::TurnStore;
-
-const LOG: &str = "visible";
 // 提问、系统提示和历史共用本机估算上限，组合任务的工具定义也计入其中。
 const INPUT_TOKENS: usize = 16_384;
 // 普通聊天同时启用校园、资料、指南、办理和记忆时，工具定义本身接近 16K。
@@ -22,50 +14,6 @@ const CHAT_TOOL_TOKENS: usize = 16_384;
 const HISTORY_TOKENS: usize = 8192;
 const RECENT_TOKENS: usize = 6144;
 
-pub(super) fn init(conn: &Connection) -> Result<(), AiError> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS rig_context(
-        turn INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,
-        file INTEGER NOT NULL, name TEXT NOT NULL, bytes BLOB NOT NULL,
-        PRIMARY KEY(turn,file,name)) WITHOUT ROWID;",
-    )?;
-    Ok(())
-}
-
-pub(super) fn record(
-    conn: &Connection,
-    id: &str,
-    seq: i64,
-    prompt: &str,
-    answer: &str,
-) -> Result<(), AiError> {
-    let store = TurnStore::new(conn, seq);
-    let mut turn = Conversation::new();
-    turn.extend([Message::user(prompt), Message::assistant(answer)]);
-    // 单轮已超上下文预算时，不在缓存中复制大段原文。按需读取原件。
-    if cost(prompt, answer) <= HISTORY_TOKENS {
-        save_async(&store, LOG, &mut turn)
-            .now_or_never()
-            .ok_or(AiError::History)?
-            .map_err(|_| AiError::History)?;
-    }
-    conn.execute(
-        "DELETE FROM rig_context WHERE turn=(
-         SELECT seq FROM turns WHERE conversation=?1 ORDER BY seq DESC LIMIT 1 OFFSET ?2)",
-        params![id, CONTEXT_TURNS],
-    )?;
-    Ok(())
-}
-
-pub(super) fn prune(conn: &Connection, id: &str) -> Result<(), AiError> {
-    conn.execute(
-        "DELETE FROM rig_context WHERE turn IN (
-         SELECT seq FROM turns WHERE conversation=?1 ORDER BY seq DESC LIMIT -1 OFFSET ?2)",
-        params![id, CONTEXT_TURNS],
-    )?;
-    Ok(())
-}
-
 #[derive(Default)]
 pub(crate) struct Window {
     pub revision: i64,
@@ -73,43 +21,25 @@ pub(crate) struct Window {
     pub tainted: bool,
 }
 
-// 授权先于查询。没有分片的既有记录、同步导入和超长轮次从可见原件恢复。
+// 调用方在同一个事务中先核对账号、接收方和修订号。
 pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Window, AiError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT seq,local_meta FROM turns WHERE conversation=?1 ORDER BY seq DESC LIMIT ?2",
+        "SELECT prompt,answer,local_meta FROM turns WHERE conversation=?1 ORDER BY seq DESC LIMIT ?2",
     )?;
-    let ids = stmt
-        .query_map((id, CONTEXT_TURNS), |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    if ids.is_empty() {
-        return Err(AiError::History);
-    }
+    let mut rows = stmt.query(params![id, CONTEXT_TURNS])?;
     let mut window = Window {
         revision,
         ..Window::default()
     };
-    for (seq, meta) in ids.into_iter().rev() {
+    while let Some(row) = rows.next()? {
+        let meta = row.get::<_, Option<String>>(2)?;
         window.tainted |= super::cards::LocalMeta::decode(meta.as_deref())?.external;
-        let store = TurnStore::new(conn, seq);
-        let saved = load_async(&store, LOG)
-            .now_or_never()
-            .ok_or(AiError::History)?;
-        let (prompt, answer) = if let Ok(turn) = saved
-            && let [question, reply] = turn.messages()
-            && let Some(prompt) = question.rag_text()
-            && let Message::Assistant(reply) = reply.as_ref()
-        {
-            (prompt, reply.text())
-        } else {
-            let mut read = conn.prepare_cached("SELECT prompt,answer FROM turns WHERE seq=?1")?;
-            read.query_row([seq], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-        };
-        window.pairs.push((prompt, answer));
+        window.pairs.push((row.get(0)?, row.get(1)?));
     }
+    if window.pairs.is_empty() {
+        return Err(AiError::History);
+    }
+    window.pairs.reverse();
     Ok(window)
 }
 
@@ -206,7 +136,7 @@ pub(crate) async fn chat_context(
     );
     let definitions = tool_cost(tools.iter().map(AsRef::as_ref))?;
     // 工具超出的部分占用正文预算，未用完的额度不能扩大问答窗口。
-    fit(pairs, text + definitions.saturating_sub(CHAT_TOOL_TOKENS))
+    Ok(fit(pairs, text + definitions.saturating_sub(CHAT_TOOL_TOKENS))?.messages)
 }
 
 pub(super) fn context<'a>(
@@ -214,7 +144,7 @@ pub(super) fn context<'a>(
     prompt: &str,
     preamble: &str,
     tools: impl IntoIterator<Item = &'a ToolDefinition>,
-) -> Result<Vec<Message>, AiError> {
+) -> Result<HistoryContext, AiError> {
     fit(pairs, cost(prompt, preamble) + tool_cost(tools)?)
 }
 
@@ -226,7 +156,7 @@ fn tool_cost<'a>(tools: impl IntoIterator<Item = &'a ToolDefinition>) -> Result<
     Ok(total)
 }
 
-fn fit(pairs: &[(String, String)], reserved: usize) -> Result<Vec<Message>, AiError> {
+fn fit(pairs: &[(String, String)], reserved: usize) -> Result<HistoryContext, AiError> {
     let budget = INPUT_TOKENS
         .checked_sub(reserved)
         .ok_or(AiError::History)?
@@ -243,7 +173,32 @@ fn fit(pairs: &[(String, String)], reserved: usize) -> Result<Vec<Message>, AiEr
         cut = safe.len();
         for &n in costs.iter().rev() {
             if used == 0 && n > budget {
-                return Err(AiError::History);
+                // 最新一轮单独超限时优先保留用户原话。摘录可能遗漏条件，不能据此免确认。
+                let (q, a) = safe.last().ok_or(AiError::History)?;
+                let note = "【上轮摘录，仅作背景，缺失条件请追问】";
+                let room = budget.saturating_sub(tokens(note) + 12);
+                let mut messages = Vec::new();
+                if room >= 16 {
+                    let prompt = if tokens(q) + 8 <= room {
+                        q.to_string()
+                    } else {
+                        excerpt(q, room / 4)
+                    };
+                    let remaining = room.saturating_sub(tokens(&prompt));
+                    let answer = if tokens(a) <= remaining {
+                        a.to_string()
+                    } else {
+                        excerpt(a, remaining / 2)
+                    };
+                    messages.extend([
+                        Message::user(format!("{note}{prompt}")),
+                        Message::assistant(answer),
+                    ]);
+                }
+                return Ok(HistoryContext {
+                    messages,
+                    tainted: true,
+                });
             }
             if used != 0 && used + n > budget.min(RECENT_TOKENS) {
                 break;
@@ -279,7 +234,10 @@ fn fit(pairs: &[(String, String)], reserved: usize) -> Result<Vec<Message>, AiEr
     for (q, a) in safe.into_iter().skip(cut) {
         messages.extend([Message::user(q), Message::assistant(a)]);
     }
-    Ok(messages)
+    Ok(HistoryContext {
+        messages,
+        tainted: false,
+    })
 }
 
 fn excerpt(text: &str, length: usize) -> String {
@@ -297,13 +255,12 @@ fn excerpt(text: &str, length: usize) -> String {
 }
 
 #[test]
-fn legacy_context_is_masked_before_compaction_with_or_without_cached_turns() {
+fn legacy_context_is_masked_before_compaction() {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE turns(seq INTEGER PRIMARY KEY,conversation TEXT,prompt TEXT,answer TEXT,local_meta TEXT);",
     )
     .unwrap();
-    init(&conn).unwrap();
     let prompt = "上次验证码是（731092），继续复习";
     let answer = "密码设为DemoOnly_345。稍后再查";
     conn.execute(
@@ -311,12 +268,9 @@ fn legacy_context_is_masked_before_compaction_with_or_without_cached_turns() {
         (prompt, answer),
     )
     .unwrap();
-    record(&conn, "chat", 1, prompt, answer).unwrap();
-    for _ in 0..2 {
-        let window = recent(&conn, "chat", 1).unwrap();
-        let wire = serde_json::to_string(&context(&window.pairs, "", "", []).unwrap()).unwrap();
-        assert!(!wire.contains("731092") && !wire.contains("DemoOnly"));
-        assert!(wire.contains("继续复习") && wire.contains("稍后再查"));
-        conn.execute("DELETE FROM rig_context", []).unwrap();
-    }
+    let window = recent(&conn, "chat", 1).unwrap();
+    let wire =
+        serde_json::to_string(&context(&window.pairs, "", "", []).unwrap().messages).unwrap();
+    assert!(!wire.contains("731092") && !wire.contains("DemoOnly"));
+    assert!(wire.contains("继续复习") && wire.contains("稍后再查"));
 }

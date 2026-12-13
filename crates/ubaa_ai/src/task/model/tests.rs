@@ -297,6 +297,12 @@ async fn recovery_does_not_reset_the_request_or_tool_limit() {
             panic!()
         };
         task.resume_reads(vec![empty(batch[0].id)]).unwrap();
+        if limits.tools > 1 {
+            let Decision::Read(last) = task.next().await.unwrap() else {
+                panic!()
+            };
+            task.resume_reads(vec![empty(last[0].id)]).unwrap();
+        }
         assert_eq!(task.next().await, Err(TaskError::Budget));
         assert_eq!(task.next().await, Err(TaskError::Finished));
         assert_eq!(http.requests().len(), 2);

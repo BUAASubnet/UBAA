@@ -54,7 +54,7 @@ fn v1_migration_preserves_existing_owner_grant_turns_and_memory_key() {
         )
         .unwrap();
     drop((memory, db));
-    // 保留真实的加密记忆和上下文分片，把轮次表还原为 v1 的五列。
+    // 保留加密记忆，把轮次表还原为 v1 的五列。
     let sql = Connection::open(&path).unwrap();
     sql.execute_batch("ALTER TABLE turns DROP COLUMN local_meta; PRAGMA user_version=1;")
         .unwrap();
@@ -351,7 +351,10 @@ fn context_reserves_both_tool_and_system_space_and_does_not_taint_plain_text() {
         Some(ascii.as_str())
     );
     assert!(next.context("请继续", "", &tools).is_ok());
-    assert!(next.context("请继续", &preamble, &tools).is_err());
+    let compact = next.context("请继续", &preamble, &tools).unwrap();
+    assert!(compact.tainted);
+    assert!(compact.messages[0].rag_text().unwrap().len() < ascii.len());
+    assert!(next.context("请继续", &"中".repeat(8_000), &tools).is_err());
 }
 
 #[test]
@@ -406,5 +409,33 @@ async fn plain_chat_and_structured_metadata_stay_clean_but_pasted_body_expires_w
             .finish("请翻译：\n> 明天提交材料。", "已翻译", 1, vec![])
             .unwrap();
         assert!(session.begin().unwrap().tainted());
+    }
+}
+
+#[test]
+fn truncated_latest_context_cannot_authorize_automatic_writes_on_either_page() {
+    let root = test_temp_dir("ai_overflow").unwrap();
+    let account = guard(&root);
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "课表").unwrap();
+    for session in [
+        HistorySession::saved(&db, ALIAS, &id, "A", &account).unwrap(),
+        HistorySession::temporary("A", &account).unwrap(),
+    ] {
+        session
+            .begin()
+            .unwrap()
+            .finish(
+                "别替我办理",
+                &format!("开头{}结论", "课表".repeat(6000)),
+                1,
+                vec![],
+            )
+            .unwrap();
+        let turn = session.begin().unwrap();
+        let context = turn.context("接着说", "", &[]).unwrap();
+        assert!(context.tainted);
+        let wire = serde_json::to_string(&context.messages).unwrap();
+        assert!(wire.contains("别替我办理") && wire.contains("开头") && wire.contains("结论"));
     }
 }

@@ -219,7 +219,7 @@ async fn auth_is_one_ticket_not_a_way_to_refill_the_budget_or_change_account() {
             profile.clone(),
             Limits {
                 requests: 3,
-                tools: 4,
+                tools: 5,
             },
             None,
         )
@@ -240,6 +240,12 @@ async fn auth_is_one_ticket_not_a_way_to_refill_the_budget_or_change_account() {
             assert_eq!(second.requests().len(), 0);
         } else {
             assert_eq!(handoff, Event::Continue);
+            let (ticket, req) = need(task.next(&current).await);
+            assert!(matches!(req, Request::Reads(_)));
+            assert!(matches!(
+                task.resume(ticket, Response::Reads(library()), &current),
+                Event::Delivery(_)
+            ));
             assert_eq!(task.next(&current).await, Event::Error(TaskError::Budget));
             assert_eq!(task.usage().requests, 3);
             assert_eq!(second.requests().len(), 1);

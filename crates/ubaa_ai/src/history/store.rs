@@ -87,13 +87,12 @@ pub(super) fn open(path: &Path, alias: &str) -> Result<Connection, AiError> {
             tx.execute_batch(
                 "ALTER TABLE turns ADD COLUMN local_meta TEXT; PRAGMA user_version=2;",
             )?;
-            super::session::init(&tx)?;
             tx.commit()?;
-            return Ok(conn);
         }
         conn.prepare("SELECT local_meta FROM turns")?;
+        // 旧版分片只重复可见问答。在确认数据库归属和结构后清理。
+        conn.execute_batch("DROP TABLE IF EXISTS rig_context;")?;
     }
-    super::session::init(&conn)?;
     Ok(conn)
 }
 

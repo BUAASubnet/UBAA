@@ -161,7 +161,7 @@ impl HistoryTurn {
     }
     /// 只在首次构造任务的模型输入时注入一次。
     /// # Errors
-    /// 授权失效、工具定义不可编码或最新一轮无法完整放入窗口。
+    /// 授权失效、工具定义不可编码或本轮输入已超出预算。
     pub fn context(
         &self,
         prompt: &str,
@@ -170,11 +170,9 @@ impl HistoryTurn {
     ) -> Result<HistoryContext, AiError> {
         self.check()?;
         crate::privacy::check(prompt)?;
-        let messages = session::context(&self.window.pairs, prompt, preamble, tools)?;
-        Ok(HistoryContext {
-            messages,
-            tainted: self.tainted() || input::pasted_body(prompt),
-        })
+        let mut context = session::context(&self.window.pairs, prompt, preamble, tools)?;
+        context.tainted |= self.tainted() || input::pasted_body(prompt);
+        Ok(context)
     }
     /// 接收仅本次资料前，立即替换首轮草稿标题。取消后复用草稿也不会带出原题。
     /// # Errors

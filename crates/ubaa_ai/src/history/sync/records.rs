@@ -140,7 +140,6 @@ fn merge_turns(conn: &Connection, id: &str, turns: &[(String, String)]) -> Resul
             "UPDATE turns SET prompt=?2,answer=?3 WHERE seq=?1",
             params![seq, q, a],
         )?;
-        conn.execute("DELETE FROM rig_context WHERE turn=?1", [seq])?;
     }
     conn.execute(
         "DELETE FROM turns WHERE conversation=?1 AND seq>?2",
@@ -151,7 +150,6 @@ fn merge_turns(conn: &Connection, id: &str, turns: &[(String, String)]) -> Resul
     for (q, a) in &turns[kept..] {
         insert.execute(params![id, q, a])?;
     }
-    super::super::session::prune(conn, id)?;
     Ok(())
 }
 

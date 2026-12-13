@@ -288,7 +288,7 @@ impl History {
         let window = self.snapshot(id, service)?;
         Ok((
             window.revision,
-            session::context(&window.pairs, "", "", [])?,
+            session::context(&window.pairs, "", "", [])?.messages,
         ))
     }
 
@@ -382,7 +382,6 @@ impl History {
             "INSERT INTO turns(conversation,prompt,answer,model_calls,local_meta) VALUES(?1,?2,?3,?4,?5)",
             params![id, prompt, answer, model_calls, local_meta],
         )?;
-        session::record(&tx, id, tx.last_insert_rowid(), &prompt, &answer)?;
         tx.commit()?;
         drafts.remove(id);
         Ok(())

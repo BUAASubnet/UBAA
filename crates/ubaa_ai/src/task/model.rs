@@ -226,7 +226,8 @@ impl ModelTask {
 
     fn dispatch(&mut self, calls: Vec<PendingToolCall>) -> Result<Option<Decision>, TaskError> {
         let count = calls.len();
-        if self.usage.requests >= self.limits.requests || self.usage.tools > self.limits.tools {
+        // Rig 在发起模型请求前限制轮数。最后一次响应仍可交付其工具调用。
+        if self.usage.tools > self.limits.tools {
             return Err(TaskError::Budget);
         }
         let declare = self.automatic && self.usage.requests == 1;

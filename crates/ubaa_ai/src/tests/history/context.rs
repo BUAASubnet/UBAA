@@ -62,33 +62,33 @@ fn context_never_includes_evicted_content_or_unrelated_dialogues_even_in_summari
 }
 
 #[test]
-fn derived_context_is_bounded_atomic_and_never_a_source_of_recipient_authority() {
+fn reopening_discards_derived_copies_and_reads_only_authorized_turns() {
     let root = test_temp_dir("ubaa_rig_window").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
     let id = db.create("A", "学习").unwrap();
     let sql = Connection::open(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
-    let count = || {
-        sql.query_row("SELECT count(*) FROM rig_context", [], |r| {
-            r.get::<_, i64>(0)
-        })
-        .unwrap()
-    };
     for n in 0..25 {
         db.append(&id, "A", n, &format!("问题{n}"), &format!("回答{n}"), 1)
             .unwrap();
     }
-    assert_eq!(count(), 10);
-    sql.execute_batch("CREATE TRIGGER fail_context BEFORE INSERT ON rig_context BEGIN SELECT RAISE(ABORT,'不能保存本轮'); END;").unwrap();
+    sql.execute_batch("CREATE TRIGGER fail_turn BEFORE INSERT ON turns BEGIN SELECT RAISE(ABORT,'不能保存本轮'); END;").unwrap();
     assert!(
         db.append(&id, "A", 25, "未提交问题", "未提交回答", 1)
             .is_err()
     );
     assert_eq!(db.preview(&id).unwrap().0, 25);
-    assert_eq!(count(), 10);
-    sql.execute_batch("DROP TRIGGER fail_context; DROP TABLE rig_context;")
-        .unwrap();
+    sql.execute_batch("DROP TRIGGER fail_turn; CREATE TABLE rig_context(bytes BLOB); INSERT INTO rig_context VALUES ('旧副本');").unwrap();
     drop(db);
     let db = History::open(&root, ALIAS).unwrap();
+    assert_eq!(
+        sql.query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name='rig_context'",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
     let (revision, messages) = db.begin(&id, "A").unwrap();
     assert_eq!(revision, 25);
     assert_eq!(messages.len(), 20);
@@ -96,10 +96,9 @@ fn derived_context_is_bounded_atomic_and_never_a_source_of_recipient_authority()
     assert!(db.begin(&id, "B").is_err());
     db.append(&id, "A", revision, "新问题", "新回答", 1)
         .unwrap();
-    assert_eq!(count(), 1);
     assert_eq!(db.messages(&id).unwrap().len(), 52);
     db.delete(&id).unwrap();
-    assert_eq!(count(), 0);
+    assert!(db.begin(&id, "A").is_err());
 }
 
 #[test]
@@ -192,18 +191,37 @@ async fn both_pages_keep_the_latest_chinese_pair_complete_and_excerpt_only_older
 }
 
 #[tokio::test]
-async fn latest_pair_over_budget_stops_before_call_instead_of_losing_its_limits() {
+async fn latest_oversized_pair_remains_usable_without_rewriting_visible_history() {
     let root = test_temp_dir("history_too_large").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
-    let id = db.create("A", "窗口").unwrap();
-    db.append(&id, "A", 0, &"不要提交".repeat(3000), "收到", 1)
-        .unwrap();
-    let (ai, http) = mock(1);
-    assert!(
+    for long_reply in [true, false] {
+        let id = db.create("A", "窗口").unwrap();
+        let long = format!(
+            "大纲{}中间省略{}请勿提交",
+            "甲".repeat(6000),
+            "乙".repeat(6000)
+        );
+        let (q, a) = if long_reply {
+            ("只看第二章", long.as_str())
+        } else {
+            (long.as_str(), "只看第二章")
+        };
+        db.append(&id, "A", 0, q, a, 1).unwrap();
+        let (ai, http) = mock(1);
         ai.stream_with_history(&db, "A", &id, "接着说", |_| true)
             .await
-            .is_err()
-    );
-    assert_eq!(http.requests().len(), 0);
-    assert_eq!(db.messages(&id).unwrap().len(), 2);
+            .unwrap();
+        let wire = String::from_utf8_lossy(&http.requests()[0].body).into_owned();
+        for text in ["大纲", "请勿提交", "只看第二章", "接着说", "摘录"] {
+            assert!(wire.contains(text));
+        }
+        assert!(!wire.contains("中间省略"));
+        assert_eq!(
+            db.messages(&id).unwrap()[..2],
+            [
+                VisibleMessage::User(q.into()),
+                VisibleMessage::Assistant(a.into())
+            ]
+        );
+    }
 }
