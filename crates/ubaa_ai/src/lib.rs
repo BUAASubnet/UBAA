@@ -9,6 +9,7 @@ mod history;
 mod memory_tools;
 pub mod privacy;
 pub mod probe;
+pub mod provider;
 mod records;
 pub mod study;
 mod tools;
@@ -30,7 +31,7 @@ pub use tools::{CampusCard, CampusContext, CampusRefresh, CampusTool};
 
 pub use rig_memory::MemoryStore as TemporaryConversation;
 
-use std::{fmt::Write as _, sync::Arc, time::Duration};
+use std::{fmt::Write as _, sync::Arc};
 
 use futures_util::StreamExt;
 use rig_agent::{
@@ -39,14 +40,9 @@ use rig_agent::{
     completion::PromptError,
     streaming::{Item, StreamEvent},
 };
-use rig_core::{
-    http_client::HttpClientExt,
-    message::Message,
-    providers::openai::{OpenAI, OpenAIConfig},
-};
+use rig_core::message::Message;
 use rig_memory::recent::{LastMessages, view};
 use ubaa_core::facade::SharedAccountGuard;
-use url::Url;
 
 const CONTEXT_TURNS: u16 = 10;
 // 包含最终回答在内的模型请求总数。无工具请求始终只允许一次。
@@ -110,7 +106,7 @@ impl Chat<'_> {
 #[derive(Clone)]
 pub struct Assistant {
     events: Option<events::Events>,
-    provider: OpenAI,
+    provider: provider::Client,
     model: String,
     account: Option<SharedAccountGuard>,
     campus: Option<CampusTool>,
@@ -121,88 +117,7 @@ pub struct Assistant {
     actions: Option<agenda_tools::Actions>,
 }
 
-fn simulated_relay(base_url: &str) -> bool {
-    cfg!(feature = "ux-sim")
-        && base_url
-            .strip_prefix("http://127.0.0.1:")
-            .is_some_and(|port| {
-                port.parse::<u16>()
-                    .is_ok_and(|n| n != 0 && n.to_string() == port)
-            })
-}
-
 impl Assistant {
-    /// 使用用户配置的服务。根地址默认使用 `/v1`，自定义路径按原样保留。
-    ///
-    /// # Errors
-    /// 地址、模型名或密钥不合法，或系统无法创建网络客户端。
-    pub fn new(
-        base_url: impl AsRef<str>,
-        model: impl AsRef<str>,
-        key: String,
-    ) -> Result<Self, AiError> {
-        #[cfg(feature = "ux-sim")]
-        if !simulated_relay(base_url.as_ref()) {
-            return Err(AiError::Configuration);
-        }
-        let client = reqwest::Client::builder();
-        #[cfg(feature = "ux-sim")]
-        let client = client.no_proxy();
-        let client = client
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(120))
-            .build()
-            .map_err(|_| AiError::Unavailable)?;
-        Self::with_http(
-            base_url.as_ref(),
-            model.as_ref(),
-            key,
-            rig_reqwest::ReqwestClient::from(client),
-        )
-    }
-
-    fn with_http(
-        base_url: &str,
-        model: &str,
-        key: String,
-        http: impl HttpClientExt + 'static,
-    ) -> Result<Self, AiError> {
-        privacy::configuration(base_url, model, &key)?;
-        let mut url = Url::parse(base_url.trim()).map_err(|_| AiError::Configuration)?;
-        let model = model.trim();
-        if (url.scheme() != "https" && !simulated_relay(base_url))
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || model.is_empty()
-            || key.trim().is_empty()
-        {
-            return Err(AiError::Configuration);
-        }
-        if url.path() == "/" {
-            url.set_path("/v1");
-        }
-        let base = url.as_str().trim_end_matches('/');
-        let provider = OpenAIConfig::new(key)
-            .with_base_url(base.strip_suffix("/chat/completions").unwrap_or(base))
-            .connect(privacy::guard(http));
-        Ok(Self {
-            events: None,
-            provider,
-            model: model.to_owned(),
-            account: None,
-            campus: None,
-            record: None,
-            classrooms: None,
-            study: None,
-            memory: None,
-            actions: None,
-        })
-    }
-
     /// 宿主在使用个人数据前绑定本轮的共享账号代次。未绑定仅用于独立 SDK 或无个人数据的测试。
     pub fn bind_account(&mut self, guard: SharedAccountGuard) {
         self.account = Some(guard);

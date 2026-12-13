@@ -1,5 +1,5 @@
 //! 模型输入先检查用户原话，再通过 Rig 的传输钩子检查最终消息，覆盖工具回传和独立提取请求。
-use crate::AiError;
+use crate::{AiError, provider::ProviderOptions};
 use rig_agent::completion::PromptError;
 use rig_core::{
     ProviderError,
@@ -31,7 +31,7 @@ pub(crate) fn configuration(address: &str, model: &str, key: &str) -> Result<(),
     Ok(())
 }
 
-struct Protect;
+struct Protect(ProviderOptions);
 
 #[derive(Debug)]
 struct Blocked;
@@ -44,11 +44,13 @@ impl std::fmt::Display for Blocked {
 
 impl std::error::Error for Blocked {}
 
+pub(crate) fn provider_blocked(error: &ProviderError) -> bool {
+    matches!(error, ProviderError::Http(http) if matches!(http.as_ref(), http_client::Error::Permanent(cause) if cause.is::<Blocked>()))
+}
+
 pub(crate) fn is_blocked(error: &PromptError) -> bool {
     match error {
-        PromptError::Provider(ProviderError::Http(http)) => {
-            matches!(http.as_ref(), http_client::Error::Permanent(cause) if cause.is::<Blocked>())
-        }
+        PromptError::Provider(error) => provider_blocked(error),
         // 流式调用经 Rig 转成报告后不再保留原始错误类型。只比对本地传输错误，不看响应正文。
         PromptError::Report(report) if report.kind == rig_core::ErrorKind::Http => {
             report.message == ProviderError::from(blocked_error()).to_string()
@@ -61,8 +63,8 @@ fn blocked_error() -> http_client::Error {
     http_client::Error::Permanent(Box::new(Blocked))
 }
 
-pub(crate) fn guard(http: impl HttpClientExt + 'static) -> DynHttpClient {
-    DynHttpClient::new(http).with_middleware(Protect)
+pub(crate) fn guard(http: impl HttpClientExt + 'static, options: ProviderOptions) -> DynHttpClient {
+    DynHttpClient::new(http).with_middleware(Protect(options))
 }
 
 fn blocked(value: &Value, key: Option<&str>) -> bool {
@@ -89,11 +91,17 @@ fn blocked(value: &Value, key: Option<&str>) -> bool {
 impl HttpMiddleware for Protect {
     fn before_request_body<'a>(
         &'a self,
-        _: Exchange<'a>,
+        exchange: Exchange<'a>,
         headers: &'a HeaderMap,
         body: Bytes,
     ) -> WasmBoxedFuture<'a, http_client::Result<Bytes>> {
         Box::pin(async move {
+            if exchange.method == "GET"
+                && exchange.uri.path().ends_with("/models")
+                && body.is_empty()
+            {
+                return Ok(body);
+            }
             let key = headers
                 .get("authorization")
                 .and_then(|value| value.to_str().ok())
@@ -102,10 +110,31 @@ impl HttpMiddleware for Protect {
             let rejected = || {
                 http_client::Error::Permanent(std::io::Error::other("本次消息无法安全发送").into())
             };
-            let request: Value = serde_json::from_slice(&body).map_err(|_| rejected())?;
-            let messages = request.get("messages").ok_or_else(rejected)?;
-            if blocked(messages, key) {
-                return Err(blocked_error());
+            let mut request: Value = serde_json::from_slice(&body).map_err(|_| rejected())?;
+            let fields = request.as_object_mut().ok_or_else(rejected)?;
+            let mut changed = !self.0.stream_options && fields.remove("stream_options").is_some();
+            let messages = fields
+                .get_mut("messages")
+                .and_then(Value::as_array_mut)
+                .ok_or_else(rejected)?;
+            for message in messages {
+                if self.0.system_as_text
+                    && message["role"] == "system"
+                    && let Some([part]) = message["content"].as_array_mut().map(Vec::as_mut_slice)
+                    && part["type"] == "text"
+                    && part["text"].is_string()
+                {
+                    message["content"] = part["text"].take();
+                    changed = true;
+                }
+                if blocked(message, key) {
+                    return Err(blocked_error());
+                }
+            }
+            if changed {
+                return serde_json::to_vec(&request)
+                    .map(Bytes::from)
+                    .map_err(|_| rejected());
             }
             Ok(body)
         })

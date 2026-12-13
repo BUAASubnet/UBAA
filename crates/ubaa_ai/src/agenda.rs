@@ -1,7 +1,6 @@
 //! 群通知仅作为待提取的文本，不向提取器注册任何读写校园数据的工具。
 use chrono::NaiveDateTime;
 use chrono_tz::Asia::Shanghai;
-use rig_agent::{completion::StructuredOutputError, extractor::ExtractorBuilder};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use ubaa_core::facade::{AgendaContent, AgendaKind, AgendaTime};
@@ -105,22 +104,10 @@ impl Assistant {
             明确重复时填写 repeat 和首次发生日期。若有多项、重复规则或时间不明确、缺少日程起止时间，填写 clarification，不要擅自挑选。",
             now.datetime.format("%Y-%m-%d %H:%M %a")
         );
-        let extractor = ExtractorBuilder::<Notice>::new(self.provider.chat(&self.model))
-            .append_preamble(&prompt)
-            .build();
         self.check_account()?;
-        let result = extractor.extract(notice).await;
+        let result = crate::provider::extract::<Notice>(self.chat_model(), &prompt, notice).await;
         self.check_account()?;
-        let result = result.map_err(|error| match error {
-            StructuredOutputError::Prompt(ref error) if crate::privacy::is_blocked(error) => {
-                AiError::SensitiveInput
-            }
-            StructuredOutputError::Prompt(_) => {
-                AiError::response(error.provider_response_status().map(|s| s.as_u16()))
-            }
-            StructuredOutputError::Deserialization { .. }
-            | StructuredOutputError::EmptyResponse => AiError::InvalidResponse,
-        })?;
+        let result = result.map_err(crate::provider::extraction_error)?;
         let mut draft = result.output;
         let repeat = draft.repeat.take();
         let content = draft.into_content()?;

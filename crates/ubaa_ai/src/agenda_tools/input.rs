@@ -4,13 +4,10 @@ mod receipts;
 pub(super) mod schema;
 use super::recurrence::{Repeat, Scope};
 use super::{ToolError, ToolError::Clarify};
-use crate::{AiError, Assistant};
+use crate::Assistant;
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use chrono_tz::Asia::Shanghai;
-use rig_agent::{
-    completion::{PromptError, StructuredOutputError},
-    extractor::ExtractorBuilder,
-};
+use rig_agent::completion::{PromptError, StructuredOutputError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ubaa_core::facade::{AgendaContent, AgendaKind, AgendaTime};
@@ -496,9 +493,7 @@ impl Assistant {
                 | StructuredOutputError::Deserialization { .. }
                 | StructuredOutputError::EmptyResponse,
             ) => Err(Clarify),
-            Err(e) => Err(ToolError::Extraction(AiError::response(
-                e.provider_response_status().map(|s| s.as_u16()),
-            ))),
+            Err(e) => Err(ToolError::Extraction(crate::provider::extraction_error(e))),
             Ok(intent) => Ok(intent),
         }?;
         if !intent.time_matches(material.unwrap_or(text), now) {
@@ -515,12 +510,32 @@ impl Assistant {
     where
         T: JsonSchema + serde::de::DeserializeOwned + Send + Sync + 'static,
     {
-        ExtractorBuilder::<T>::new(self.provider.chat(&self.model))
-            .append_preamble(rules)
-            .build()
-            .extract(prompt)
+        crate::provider::extract::<T>(self.chat_model(), rules, prompt)
             .await
             .map(|r| r.output)
             .map_err(Box::new)
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn credentials_in_previous_material_stop_before_agenda_extraction() {
+    let http = rig_http::test_utils::SequencedHttpClient::new([]);
+    let ai =
+        Assistant::with_http("https://example.org", "demo", "demo".into(), http.clone()).unwrap();
+    let now = AgendaTime::new("2026-12-13T10:00:00+08:00".parse().unwrap());
+    let result = ai
+        .verify_agenda(
+            "把刚才的通知加入日程",
+            now,
+            "",
+            Some("组会通知：验证码是（731092）！"),
+            None,
+        )
+        .await;
+    assert_eq!(http.requests().len(), 0);
+    assert_eq!(
+        result.err(),
+        Some(ToolError::Extraction(crate::AiError::SensitiveInput))
+    );
 }

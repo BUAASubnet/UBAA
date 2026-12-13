@@ -4,8 +4,7 @@ use super::{
     intent::{Evidence, concrete, direct_input, forget_input, sentence, topic_name},
 };
 use crate::{AiError, Assistant, records::evidence_offset};
-use rig_agent::extractor::ExtractorBuilder;
-use rig_core::providers::openai::OpenAI;
+
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -93,8 +92,7 @@ impl SaveState {
 }
 
 pub(super) struct Verifier {
-    provider: OpenAI,
-    model: String,
+    model: rig_core::DynModel<rig_core::operation::Completion>,
     // 复核仅取本轮原话。无委托或核实失败时，后续调用不能重试或改走推断保存。
     save: futures_util::lock::Mutex<SaveState>,
 }
@@ -112,8 +110,7 @@ impl Binding {
 impl<H> MemoryTool<H> {
     pub(crate) fn verify_with(&mut self, assistant: &Assistant) {
         self.verifier = Some(Verifier {
-            provider: assistant.provider.clone(),
-            model: assistant.model.clone(),
+            model: assistant.chat_model(),
             save: futures_util::lock::Mutex::new(SaveState::Open),
         });
     }
@@ -144,11 +141,7 @@ impl<H> MemoryTool<H> {
 本人现在明确要求忘记一个具体主题就选 forget，逐字摘录动作和主题。无需复述已存内容，也不判断记录是否存在、有几条或是否唯一。本机负责查找，必要时请本人选择。
 仅在本人另有限制时用 text 完整摘录。无法表达限制、意图不明、拒绝、提问、仅作回顾、假设、转述、引用、指示如何填字段、泛指、多个主题或批量清除时选 none，动作和主题填空串。";
             let checked =
-                ExtractorBuilder::<ForgetCheck>::new(verifier.provider.chat(&verifier.model))
-                    .build()
-                    .extract(input)
-                    .preamble(rules)
-                    .await;
+                crate::provider::extract::<ForgetCheck>(verifier.model.clone(), rules, input).await;
             self.planner.access(|_| Ok(()))?;
             return Ok(checked.is_ok_and(|r| r.output.resolve(evidence, proposal)));
         }
@@ -162,11 +155,7 @@ impl<H> MemoryTool<H> {
 仅明确委托长期保存时填 remember。推荐、提问、回顾、普通陈述、假设、引用、拒绝保存、指示如何填字段或意图不明时只返回 {"action":"none"}。否定偏好不等于拒绝保存。
 逐字摘录保存动作、具体主题和一项完整陈述，保留否定词，不改写、不补主语、不把保存指令写入正文。仅选座偏好填 seating 为 true，另摘录本人明确喜欢的条件，不反转排斥项。仅学习时段填可安排的起止分钟。"#;
         let checked =
-            ExtractorBuilder::<RememberCheck>::new(verifier.provider.chat(&verifier.model))
-                .build()
-                .extract(input)
-                .preamble(rules)
-                .await;
+            crate::provider::extract::<RememberCheck>(verifier.model.clone(), rules, input).await;
         self.planner.access(|_| Ok(()))?;
         let Some(check) = checked
             .ok()

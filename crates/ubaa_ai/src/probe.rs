@@ -1,22 +1,16 @@
 //! 主动检测只发送合成问题和无副作用的算术工具，不注册用户的对话或业务工具。
-use crate::{AiError, Assistant};
-use futures_util::StreamExt;
-use rig_agent::{
-    AgentBuilder,
-    agent::MultiTurnStreamItem,
-    streaming::{Item, StreamEvent},
+use crate::{
+    AiError, Assistant,
+    provider::{ProviderIssue, StreamMode},
 };
+use futures_util::StreamExt;
 use rig_core::{
-    completion::{CompletionRequest, ToolDefinition},
+    completion::{CompletionRequest, CompletionResponse, ToolDefinition},
+    streaming::{Item, StreamEvent},
     tool::{Tool, ToolContext, ToolExecutionError},
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
-
 #[cfg(test)]
 mod tests;
 
@@ -25,11 +19,11 @@ const TASK: &str = "请调用一次 sample_sum 工具计算 17 和 26 的和。"
 
 /// 只有实际得到可见文本才返回。单段回答不能证明模型能增量输出。
 #[derive(Debug)]
-pub struct Capabilities {
+pub struct Capabilities<E = AiError> {
     pub streaming: bool,
     pub tools: bool,
-    pub stream_failure: Option<AiError>,
-    pub tool_failure: Option<AiError>,
+    pub stream_failure: Option<E>,
+    pub tool_failure: Option<E>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -39,8 +33,7 @@ struct Operands {
     right: u8,
 }
 
-#[derive(Clone, Default)]
-struct Sum(Arc<AtomicBool>);
+struct Sum;
 
 impl Tool for Sum {
     const NAME: &'static str = "sample_sum";
@@ -61,7 +54,6 @@ impl Tool for Sum {
         if !matches!((args.left, args.right), (17, 26) | (26, 17)) {
             return std::future::ready(Err(ToolExecutionError::invalid_args("参数与本次检测不符")));
         }
-        self.0.store(true, Ordering::Relaxed);
         std::future::ready(Ok(u16::from(args.left) + u16::from(args.right)))
     }
 }
@@ -71,36 +63,40 @@ impl Assistant {
     /// # Errors
     /// 账号已失效，服务拒绝请求，或没有收到任何可见回答。
     pub async fn probe(&self) -> Result<Capabilities, AiError> {
+        let report = self.probe_detailed().await?;
+        Ok(Capabilities {
+            streaming: report.streaming,
+            tools: report.tools,
+            stream_failure: report.stream_failure.map(Into::into),
+            tool_failure: report.tool_failure.map(Into::into),
+        })
+    }
+
+    /// 主动验证连接，返回不含服务端原文的分项诊断。只对合成问题尝试协议降级。
+    /// # Errors
+    /// 账号已失效、连接失败或未收到可见文字。
+    pub async fn probe_detailed(&self) -> Result<Capabilities<ProviderIssue>, ProviderIssue> {
         self.check_account()?;
-        let streamed = self.probe_stream(None).await;
-        self.check_account()?;
-        let (streaming, stream_failure) = match streamed {
-            Ok(incremental) => (incremental, None),
-            Err(e @ (AiError::Authentication | AiError::RateLimited | AiError::Cancelled)) => {
-                return Err(e);
-            }
-            Err(error) => {
-                let answer = self
-                    .provider
-                    .chat(&self.model)
-                    .call(CompletionRequest::new(TEXT))
-                    .await
-                    .map_err(|e| {
-                        AiError::response(e.provider_response_status().map(|s| s.as_u16()))
-                    })?;
+        let mode = self.provider.options.stream;
+        let mut plain = mode == StreamMode::NonStreaming;
+        let mut stream_failure = None;
+        let streaming = match self.probe_text(!plain).await {
+            Ok(incremental) => incremental,
+            Err(error @ (ProviderIssue::Parameters | ProviderIssue::InvalidResponse))
+                if mode == StreamMode::Auto =>
+            {
                 self.check_account()?;
-                if answer.text().trim().is_empty() {
-                    return Err(AiError::InvalidResponse);
-                }
-                (false, Some(error))
+                self.probe_text(false).await?;
+                stream_failure = Some(error);
+                plain = true;
+                false
             }
-        };
-        let result = if stream_failure.is_some() {
-            self.probe_plain_tool().await
-        } else {
-            self.probe_stream(Some(Sum::default())).await
+            Err(error) => return Err(error),
         };
         self.check_account()?;
+        let result = self.probe_tool(!plain).await;
+        self.check_account()?;
+        self.provider.set_probed_streaming(!plain);
         Ok(Capabilities {
             streaming,
             stream_failure,
@@ -109,58 +105,51 @@ impl Assistant {
         })
     }
 
-    async fn probe_stream(&self, tool: Option<Sum>) -> Result<bool, AiError> {
-        let mut builder = AgentBuilder::new(self.provider.chat(&self.model));
-        if let Some(add) = &tool {
-            builder = builder.tool(add.clone());
-        }
-        let agent = builder.default_max_turns(1).build();
-        let mut stream = agent
-            .prompt(if tool.is_some() { TASK } else { TEXT })
-            .stream();
+    async fn probe_call(
+        &self,
+        request: CompletionRequest,
+        streaming: bool,
+    ) -> Result<(CompletionResponse, usize), ProviderIssue> {
+        let model = self.provider.model(&self.model, streaming);
+        let classify = |e| ProviderIssue::from_provider(&e);
         let mut deltas = 0;
-        while let Some(item) = stream.next().await {
-            self.check_account()?;
-            let item = item.map_err(|e| {
-                e.provider_response_status()
-                    .map_or(AiError::InvalidResponse, |s| {
-                        AiError::response(Some(s.as_u16()))
-                    })
-            })?;
-            match item {
-                MultiTurnStreamItem::StreamAssistantItem(Item::Event(StreamEvent::Text {
-                    text,
-                    ..
-                })) if !text.trim().is_empty() => deltas += 1,
-                MultiTurnStreamItem::ToolResult { .. } => {
-                    return Ok(tool.is_some_and(|add| add.0.load(Ordering::Relaxed)));
+        let response = if streaming {
+            let mut stream = model.stream(request).map_err(classify)?;
+            while let Some(item) = stream.next().await {
+                self.check_account()?;
+                if let Item::Event(StreamEvent::Text { text, .. }) = item.map_err(classify)?
+                    && !text.trim().is_empty()
+                {
+                    deltas += 1;
                 }
-                MultiTurnStreamItem::FinalResponse(answer) => {
-                    if tool.is_some() {
-                        return Ok(false);
-                    }
-                    if answer.output().trim().is_empty() {
-                        return Err(AiError::InvalidResponse);
-                    }
-                    return Ok(deltas > 1);
-                }
-                _ => {}
             }
-        }
-        Err(AiError::InvalidResponse)
+            stream.finish().await
+        } else {
+            model.call(request).await
+        };
+        self.check_account()?;
+        Ok((response.map_err(classify)?, deltas))
     }
 
-    async fn probe_plain_tool(&self) -> Result<bool, AiError> {
-        let tool = Sum::default();
-        let name = Sum::NAME.try_into().map_err(|_| AiError::Configuration)?;
+    async fn probe_text(&self, streaming: bool) -> Result<bool, ProviderIssue> {
+        let (answer, deltas) = self
+            .probe_call(CompletionRequest::new(TEXT), streaming)
+            .await?;
+        if answer.text().trim().is_empty() {
+            return Err(ProviderIssue::InvalidResponse);
+        }
+        Ok(deltas > 1)
+    }
+
+    async fn probe_tool(&self, streaming: bool) -> Result<bool, ProviderIssue> {
+        let tool = Sum;
+        let name = Sum::NAME
+            .try_into()
+            .map_err(|_| ProviderIssue::Configuration)?;
         let definition = ToolDefinition::new(name, tool.description(), tool.parameters());
-        let response = self
-            .provider
-            .chat(&self.model)
-            .call(CompletionRequest::new(TASK).tool(definition))
-            .await
-            .map_err(|e| AiError::response(e.provider_response_status().map(|s| s.as_u16())))?;
-        self.check_account()?;
+        let (response, _) = self
+            .probe_call(CompletionRequest::new(TASK).tool(definition), streaming)
+            .await?;
         let mut calls = response.tool_calls();
         let Some(call) = calls.next() else {
             return Ok(false);
@@ -170,7 +159,7 @@ impl Assistant {
         }
         let args =
             serde_json::from_value(serde_json::Value::Object(call.function.arguments.clone()))
-                .map_err(|_| AiError::InvalidResponse)?;
+                .map_err(|_| ProviderIssue::InvalidResponse)?;
         Ok(tool.call(&mut ToolContext::new(), args).await.is_ok())
     }
 }

@@ -6,7 +6,6 @@ use crate::{
     tools::TurnGuard,
 };
 use chrono::NaiveDate;
-use rig_agent::extractor::ExtractorBuilder;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -266,12 +265,9 @@ impl Actions {
             "schedule 和 suggestion 填写 request，仅 schedule 填写 instruction、directive 和 reading；无法满足的硬条件列入 unresolved。先提取本人明确的限制，再用约定的默认值补齐未指定字段。",
             "unresolved 只列仍会改变本人委托范围的歧义或无法表示的限制。委托助手自行择时、择科和本机待核实的课程、考试、冲突、记忆均不属于指令歧义。",
         ));
-        let review = ExtractorBuilder::<Review>::new(ai.provider.chat(&ai.model))
-            .append_preamble(&rules)
-            .build()
-            .extract(prompt)
+        let review = crate::provider::extract::<Review>(ai.chat_model(), &rules, prompt)
             .await
-            .map_err(|_| AiError::InvalidResponse)?
+            .map_err(crate::provider::extraction_error)?
             .output;
         if let Some(reason) = review.unresolved.first() {
             let _ = self.study_question.set(reason.question());
