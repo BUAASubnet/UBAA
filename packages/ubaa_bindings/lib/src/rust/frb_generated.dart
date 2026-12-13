@@ -16477,12 +16477,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAiAgendaReceipt dco_decode_bridge_ai_agenda_receipt(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
     return BridgeAiAgendaReceipt(
       message: dco_decode_String(arr[0]),
-      status: dco_decode_bridge_ai_agenda_status(arr[1]),
-      historyUnsaved: dco_decode_bool(arr[2]),
+      status: dco_decode_bridge_task_local_status(arr[1]),
     );
   }
 
@@ -16539,12 +16538,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       preview: dco_decode_list_bridge_agenda_content(arr[5]),
       incomplete: dco_decode_bool(arr[6]),
     );
-  }
-
-  @protected
-  BridgeAiAgendaStatus dco_decode_bridge_ai_agenda_status(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return BridgeAiAgendaStatus.values[raw as int];
   }
 
   @protected
@@ -27200,13 +27193,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_message = sse_decode_String(deserializer);
-    var var_status = sse_decode_bridge_ai_agenda_status(deserializer);
-    var var_historyUnsaved = sse_decode_bool(deserializer);
-    return BridgeAiAgendaReceipt(
-      message: var_message,
-      status: var_status,
-      historyUnsaved: var_historyUnsaved,
-    );
+    var var_status = sse_decode_bridge_task_local_status(deserializer);
+    return BridgeAiAgendaReceipt(message: var_message, status: var_status);
   }
 
   @protected
@@ -27292,15 +27280,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       preview: var_preview,
       incomplete: var_incomplete,
     );
-  }
-
-  @protected
-  BridgeAiAgendaStatus sse_decode_bridge_ai_agenda_status(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return BridgeAiAgendaStatus.values[inner];
   }
 
   @protected
@@ -40502,8 +40481,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.message, serializer);
-    sse_encode_bridge_ai_agenda_status(self.status, serializer);
-    sse_encode_bool(self.historyUnsaved, serializer);
+    sse_encode_bridge_task_local_status(self.status, serializer);
   }
 
   @protected
@@ -40553,15 +40531,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.summary, serializer);
     sse_encode_list_bridge_agenda_content(self.preview, serializer);
     sse_encode_bool(self.incomplete, serializer);
-  }
-
-  @protected
-  void sse_encode_bridge_ai_agenda_status(
-    BridgeAiAgendaStatus self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

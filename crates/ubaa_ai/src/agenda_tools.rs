@@ -1,13 +1,11 @@
 //! 自建日程和待办。每个已绑定账号的会话持有一个 `AgendaSession`。
-//! 聊天入口为 `AgendaChat::handle`，宿主已有完整操作清单时才使用 `AgendaSession::turn`。
+//! 提议只描述条件，本机核实原事项、执行每步并发布回执。
 mod chat;
-mod delegation;
 mod input;
 mod planning;
 pub use planning::TaskEdit;
 mod record;
 pub(crate) mod recurrence;
-mod routing;
 mod tasks;
 mod turn;
 pub use tasks::{Completion, Course, TaskOrigin};
@@ -19,12 +17,8 @@ use std::sync::{Arc, Mutex};
 use ubaa_core::facade::{AgendaContent, AgendaItem, SharedAccountGuard};
 use uuid::Uuid;
 
-pub use chat::{AgendaBinding, AgendaChat, ChatInput};
-pub use input::Proposal;
-pub(crate) use input::duration;
-pub use record::AgendaDestination;
+pub use chat::{AgendaBinding, AgendaChat};
 pub use recurrence::SeriesChange;
-pub use routing::{Actions, Task};
 pub use turn::AgendaTool;
 
 /// 宿主固定同一个 AgendaService、accountId、accountGeneration 和会话。
@@ -150,6 +144,7 @@ pub enum Operation {
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Applied,
+    Partial,
     Declined,
     Failed,
     Unknown,
@@ -166,9 +161,6 @@ pub struct Report {
     /// 供宿主直接展示，包含实际操作结果和可能的本地保存提示。
     #[serde(skip)]
     pub message: String,
-    /// 仅表示本轮问答未能保存，不能作为重试日程操作的依据。
-    #[serde(skip)]
-    pub history_unsaved: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -177,9 +169,6 @@ pub enum ToolError {
     Clarify,
     Cancelled,
     NotPending,
-    /// 发起前无法确认会话授权，尚未交付日程写入。
-    History,
-    Extraction(crate::AiError),
 }
 impl std::fmt::Display for ToolError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -187,8 +176,6 @@ impl std::fmt::Display for ToolError {
             Self::NotRequested => "本轮没有用户明确的写入请求",
             Self::Clarify => "请明确事项、时间、重复规则和操作范围",
             Self::Cancelled => "本轮已撤销，请只读核对已交付的操作",
-            Self::History => "无法确认本轮会话授权，未执行日程操作",
-            Self::Extraction(_) => "日程提取失败，未执行写入",
             Self::NotPending => "不是当前待办步骤，禁止重复执行",
         })
     }
@@ -198,12 +185,8 @@ impl std::error::Error for ToolError {}
 #[derive(Default)]
 struct TurnState {
     active: Option<Uuid>,
-    last_input: Option<(u64, Uuid)>,
+    last_input: Option<u64>,
     created: Vec<Arc<AgendaItem>>,
-    report: Option<Report>,
-    pending: Option<Proposal>,
-    pending_series: Option<Arc<AgendaItem>>,
-    material: Option<String>,
 }
 
 #[derive(Clone)]
@@ -261,18 +244,12 @@ impl AgendaSession {
         let mut state = self.state.lock().map_err(|_| ToolError::Cancelled)?;
         let turn = Uuid::new_v4();
         if let Some(number) = input {
-            if state.last_input.is_some_and(|(last, _)| number <= last) {
+            if state.last_input.is_some_and(|last| number <= last) {
                 return Err(ToolError::NotPending);
             }
-            state.last_input = Some((number, turn));
+            state.last_input = Some(number);
         }
         state.active = Some(turn);
-        if input.is_none() {
-            state.pending = None;
-            state.pending_series = None;
-            state.material = None;
-        }
-        state.report = None;
         Ok((turn, std::mem::take(&mut state.created)))
     }
 

@@ -492,7 +492,6 @@
         "incompleteAgenda",
         "agendaClarify",
         "agendaNotPending",
-        "agendaHistory",
         "cancelled",
         "history"
       ]
@@ -505,10 +504,9 @@
         "final String? teacher"
       ],
       "class BridgeAiAgendaReceipt": [
-        "const new ({required this.message, required this.status, required this.historyUnsaved})",
-        "final BridgeAiAgendaStatus status",
-        "final String message",
-        "final bool historyUnsaved"
+        "const new ({required this.message, required this.status})",
+        "final BridgeTaskLocalStatus status",
+        "final String message"
       ],
       "class BridgeAiAgendaReply": [
         "const new ({this.item, required this.ids, required this.confirmed, this.appliedId, this.courseKey, this.assignmentFound, this.overlayVerified, required this.unknown})",
@@ -563,12 +561,6 @@
         "confirm",
         "reviewConflicts",
         "apply"
-      ],
-      "enum BridgeAiAgendaStatus": [
-        "applied",
-        "declined",
-        "failed",
-        "unknown"
       ],
       "enum BridgeAiTaskOrigin": [
         "local",
@@ -4310,5 +4302,5 @@
       ]
     }
   },
-  "version": 138
+  "version": 139
 }

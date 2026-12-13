@@ -212,7 +212,6 @@ enum BridgeAiFailure {
   incompleteAgenda,
   agendaClarify,
   agendaNotPending,
-  agendaHistory,
   cancelled,
   history,
 }

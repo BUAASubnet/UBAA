@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v138）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 138`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 138`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v139）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 139`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 139`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -40,7 +40,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 校园助手
 
-### 校园组合任务（v138）
+### 校园组合任务（v139）
 
 `BridgeCgyyOrder.state` 与 `BridgeCachedCgyyOrder.state` 直接投影 Core 的北京研讨室订单结论。取消资格、已取消证明和实际时段仍分别核实。杭州场馆使用原有独立协议。
 
@@ -120,7 +120,7 @@ v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当�
 
 普通和临时对话复用各自的 `BridgeAiConversation`，用户输入按轮次递增编号。`runTaskPlan` 根据暂停票执行本轮查询、排期或日程变更。`BridgeTaskEntry.notice` 只允许从当前通知提取一项新日程或待办，不向模型提供历史。`selection` 只接受原会话的复习卡标识和选中序号，直接核实计划和空档，不请求模型。两种入口互斥。
 
-`BridgeAiAgendaRequest` 通过宿主读取事项、查找本机候选、检查冲突、请求确认或调用 `AgendaService`。冲突详情仅在本机展示。学校数据按当前路线和学期查询，缺失或过期时在许可范围内补读，仍不完整时交给用户复核。App 在交付前核对账号代次、服务和权限。`BridgeAiAgendaReceipt` 区分已执行、拒绝、失败和结果未知。已交付的写入不重试，`historyUnsaved` 不改变操作结果。日程变更通知首页和日程刷新，云盘同步沿用原服务。
+`BridgeAiAgendaRequest` 通过宿主读取事项、查找本机候选、检查冲突、请求确认或调用 `AgendaService`。冲突详情仅在本机展示。学校数据按当前路线和学期查询，缺失或过期时在许可范围内补读，仍不完整时交给用户复核。App 在交付前核对账号代次、服务和权限。`BridgeAiAgendaReceipt` 使用统一的本机回执状态，区分已执行、拒绝、失败、部分完成和结果未知。历史保存结果由任务终态单独交付。已交付的写入不重试。日程变更通知首页和日程刷新，云盘同步沿用原服务。
 
 v127 通过 `BridgeAiAgendaRequest.mark` 区分待办完成和恢复未完成。`BridgeAiTaskMark.origin` 为 `local` 时，宿主按原事项和发生时间 `at` 调用 `AgendaService.complete`。无日期待办不传发生时间。`assignment`、`spoc`、`judge` 只允许对本机唯一匹配的学校作业调用 `setOverlay`，保留备注和隐藏状态。只改 UBAA 完成标记，不提交或撤回学校作业。开启日程云盘同步后，完成标记也会同步。学校作业键留在本轮宿主内。`assignmentFound` 只表示找到目标，`overlayVerified` 表示覆盖已写入并核实。个人待办按原发生项回查，读回不符按结果未知处理。首页、课程主页和作业列表沿用日程页的刷新通知。
 

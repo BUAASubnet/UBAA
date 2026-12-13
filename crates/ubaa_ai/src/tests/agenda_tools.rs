@@ -541,3 +541,25 @@ async fn pre_resolved_implicit_reference_cannot_bypass_a_new_creation() {
     ));
     assert_eq!(host.writes.lock().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn 批次中途拒绝保留已办回执且不能重放() {
+    let (_root, host, session) = fixture();
+    host.choices.lock().unwrap().extend([true, false]);
+    let batch = plan(
+        &session,
+        Permission::ConfirmEach,
+        vec![
+            Change::Create(event("一")),
+            Change::Create(event("二")),
+            Change::Create(event("三")),
+        ],
+    );
+    let result = batch.execute_selected().await.unwrap();
+    assert_eq!(result.status, Status::Partial);
+    assert!(result.message.contains("已创建日程「一」"));
+    assert!(result.message.contains("已拒绝创建日程「二」"));
+    assert_eq!(host.writes.lock().unwrap().len(), 1);
+    assert!(batch.execute_selected().await.is_err());
+    assert_eq!(host.writes.lock().unwrap().len(), 1);
+}

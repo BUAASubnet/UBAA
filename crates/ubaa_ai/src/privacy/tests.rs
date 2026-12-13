@@ -44,13 +44,29 @@ async fn independent_requests_classify_credentials_before_and_after_serializatio
     let (_root, ai, client) = bound_assistant();
     let now = ubaa_core::facade::AgendaTime::new("2026-12-13T10:00:00+08:00".parse().unwrap());
     for prompt in ["密码设为DemoOnly_4739", "请解释 synthetic-provider-secret"] {
-        let results = [
+        assert_eq!(
             ai.draft(prompt, now).await.err(),
-            ai.business(prompt).await.err(),
-            ai.review_business(prompt, None).await.err(),
-        ];
+            Some(AiError::SensitiveInput)
+        );
+        let task = crate::task::ModelTask::new(
+            &ai,
+            prompt,
+            now.datetime.naive_local(),
+            false,
+            crate::task::Limits {
+                requests: 2,
+                tools: 2,
+            },
+        );
+        let error = match task {
+            Ok(mut task) => task.next().await.err(),
+            Err(error) => Some(error),
+        };
+        assert_eq!(
+            error,
+            Some(crate::task::TaskError::Model(AiError::SensitiveInput))
+        );
         assert_eq!(client.requests().len(), 0);
-        assert_eq!(results, [Some(AiError::SensitiveInput); 3]);
     }
 }
 

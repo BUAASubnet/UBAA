@@ -19540,12 +19540,10 @@ impl SseDecode for crate::api::ai::actions::BridgeAiAgendaReceipt {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_message = <String>::sse_decode(deserializer);
         let mut var_status =
-            <crate::api::ai::actions::BridgeAiAgendaStatus>::sse_decode(deserializer);
-        let mut var_historyUnsaved = <bool>::sse_decode(deserializer);
+            <crate::api::ai::task::types::BridgeTaskLocalStatus>::sse_decode(deserializer);
         return crate::api::ai::actions::BridgeAiAgendaReceipt {
             message: var_message,
             status: var_status,
-            history_unsaved: var_historyUnsaved,
         };
     }
 }
@@ -19631,20 +19629,6 @@ impl SseDecode for crate::api::ai::actions::BridgeAiAgendaSeries {
             summary: var_summary,
             preview: var_preview,
             incomplete: var_incomplete,
-        };
-    }
-}
-
-impl SseDecode for crate::api::ai::actions::BridgeAiAgendaStatus {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <i32>::sse_decode(deserializer);
-        return match inner {
-            0 => crate::api::ai::actions::BridgeAiAgendaStatus::Applied,
-            1 => crate::api::ai::actions::BridgeAiAgendaStatus::Declined,
-            2 => crate::api::ai::actions::BridgeAiAgendaStatus::Failed,
-            3 => crate::api::ai::actions::BridgeAiAgendaStatus::Unknown,
-            _ => unreachable!("Invalid variant for BridgeAiAgendaStatus: {}", inner),
         };
     }
 }
@@ -19901,9 +19885,8 @@ impl SseDecode for crate::api::ai::BridgeAiFailure {
             6 => crate::api::ai::BridgeAiFailure::IncompleteAgenda,
             7 => crate::api::ai::BridgeAiFailure::AgendaClarify,
             8 => crate::api::ai::BridgeAiFailure::AgendaNotPending,
-            9 => crate::api::ai::BridgeAiFailure::AgendaHistory,
-            10 => crate::api::ai::BridgeAiFailure::Cancelled,
-            11 => crate::api::ai::BridgeAiFailure::History,
+            9 => crate::api::ai::BridgeAiFailure::Cancelled,
+            10 => crate::api::ai::BridgeAiFailure::History,
             _ => unreachable!("Invalid variant for BridgeAiFailure: {}", inner),
         };
     }
@@ -32554,7 +32537,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::actions::BridgeAiAgendaRe
         [
             self.message.into_into_dart().into_dart(),
             self.status.into_into_dart().into_dart(),
-            self.history_unsaved.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -32649,29 +32631,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::actions::BridgeAiAgendaSe
     for crate::api::ai::actions::BridgeAiAgendaSeries
 {
     fn into_into_dart(self) -> crate::api::ai::actions::BridgeAiAgendaSeries {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::ai::actions::BridgeAiAgendaStatus {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::Applied => 0.into_dart(),
-            Self::Declined => 1.into_dart(),
-            Self::Failed => 2.into_dart(),
-            Self::Unknown => 3.into_dart(),
-            _ => unreachable!(),
-        }
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::ai::actions::BridgeAiAgendaStatus
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::actions::BridgeAiAgendaStatus>
-    for crate::api::ai::actions::BridgeAiAgendaStatus
-{
-    fn into_into_dart(self) -> crate::api::ai::actions::BridgeAiAgendaStatus {
         self
     }
 }
@@ -32988,9 +32947,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::BridgeAiFailure {
             Self::IncompleteAgenda => 6.into_dart(),
             Self::AgendaClarify => 7.into_dart(),
             Self::AgendaNotPending => 8.into_dart(),
-            Self::AgendaHistory => 9.into_dart(),
-            Self::Cancelled => 10.into_dart(),
-            Self::History => 11.into_dart(),
+            Self::Cancelled => 9.into_dart(),
+            Self::History => 10.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -44423,8 +44381,7 @@ impl SseEncode for crate::api::ai::actions::BridgeAiAgendaReceipt {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.message, serializer);
-        <crate::api::ai::actions::BridgeAiAgendaStatus>::sse_encode(self.status, serializer);
-        <bool>::sse_encode(self.history_unsaved, serializer);
+        <crate::api::ai::task::types::BridgeTaskLocalStatus>::sse_encode(self.status, serializer);
     }
 }
 
@@ -44482,24 +44439,6 @@ impl SseEncode for crate::api::ai::actions::BridgeAiAgendaSeries {
             serializer,
         );
         <bool>::sse_encode(self.incomplete, serializer);
-    }
-}
-
-impl SseEncode for crate::api::ai::actions::BridgeAiAgendaStatus {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(
-            match self {
-                crate::api::ai::actions::BridgeAiAgendaStatus::Applied => 0,
-                crate::api::ai::actions::BridgeAiAgendaStatus::Declined => 1,
-                crate::api::ai::actions::BridgeAiAgendaStatus::Failed => 2,
-                crate::api::ai::actions::BridgeAiAgendaStatus::Unknown => 3,
-                _ => {
-                    unimplemented!("");
-                }
-            },
-            serializer,
-        );
     }
 }
 
@@ -44718,9 +44657,8 @@ impl SseEncode for crate::api::ai::BridgeAiFailure {
                 crate::api::ai::BridgeAiFailure::IncompleteAgenda => 6,
                 crate::api::ai::BridgeAiFailure::AgendaClarify => 7,
                 crate::api::ai::BridgeAiFailure::AgendaNotPending => 8,
-                crate::api::ai::BridgeAiFailure::AgendaHistory => 9,
-                crate::api::ai::BridgeAiFailure::Cancelled => 10,
-                crate::api::ai::BridgeAiFailure::History => 11,
+                crate::api::ai::BridgeAiFailure::Cancelled => 9,
+                crate::api::ai::BridgeAiFailure::History => 10,
                 _ => {
                     unimplemented!("");
                 }

@@ -4,8 +4,7 @@ use std::{borrow::Cow, future::ready, sync::Arc};
 use chrono::{Timelike, Utc};
 use futures_util::future::BoxFuture;
 use rig_agent::agent::{
-    AgentHook, CompletionCallAction, CompletionCallEvent, DispatchAction, DispatchEvent,
-    HookContext, OutcomeAction, OutcomeEvent, RequestPatch,
+    AgentHook, DispatchAction, DispatchEvent, HookContext, OutcomeAction, OutcomeEvent,
 };
 use rig_core::{
     completion::ToolAnnotations,
@@ -18,7 +17,7 @@ use ubaa_core::facade::{
 };
 
 use crate::campus::{self, CampusQuery, CampusResult, Coverage, ModelResult};
-use crate::{AiError, ClassroomTool, History, PersonalMemories};
+use crate::{AiError, History};
 
 /// 每轮从同一份已核实的账号快照取得。未打开学校缓存时仍可使用本机日程。
 #[derive(Clone)]
@@ -211,131 +210,35 @@ impl CampusTool {
     }
 }
 
-/// 同条消息并列提议的日程、空教室和资料读取可以组合。任何回执都不能追加另一类查询或办理。
-#[derive(Default)]
-pub(super) struct RecordRoute {
-    records: Option<usize>,
-    campus: Option<usize>,
-    other: bool,
-}
-
-impl RecordRoute {
-    fn allow(&mut self, name: &str, turn: usize) -> bool {
-        match name {
-            crate::RecordTool::NAME => {
-                self.records.get_or_insert(turn);
-            }
-            CampusTool::NAME | ClassroomTool::NAME => {
-                self.campus.get_or_insert(turn);
-            }
-            _ => self.other = true,
-        }
-        self.records.is_none_or(|local| {
-            !self.other
-                && self
-                    .campus
-                    .is_none_or(|campus| local == turn && campus == turn)
-        })
-    }
-}
-
-// Rig 默认会把工具错误作为下一轮输入。账号失效或卡片通道关闭时须立即停止。
+/// 课堂资料与文本流的请求和交付都绑定原账号和会话修订。
 #[derive(Clone, Default)]
 pub(super) struct TurnGuard {
-    pub events: Option<crate::events::Events>,
     pub account: Option<SharedAccountGuard>,
-    pub campus: Option<CampusTool>,
-    pub rooms: Option<ClassroomTool>,
-    pub record_route: Option<Arc<std::sync::Mutex<RecordRoute>>>,
-    pub memory: Option<PersonalMemories>,
     pub saved: Option<(History, String, String, i64)>,
 }
-
 impl TurnGuard {
-    pub fn is_cancelled(&self) -> bool {
-        self.campus.as_ref().is_some_and(CampusTool::is_cancelled)
-            || self.rooms.as_ref().is_some_and(ClassroomTool::is_cancelled)
-    }
-
     pub fn check(&self) -> Result<(), AiError> {
-        if let Some(tool) = &self.campus {
-            tool.check().map_err(|_| AiError::Cancelled)?;
-        }
-        if let Some(rooms) = &self.rooms {
-            rooms.check().map_err(|_| AiError::Cancelled)?;
-        }
-        self.check_visible()
-    }
-
-    pub fn check_visible(&self) -> Result<(), AiError> {
         if let Some(account) = &self.account {
             account.check().map_err(|_| AiError::Cancelled)?;
         }
         if let Some((history, id, service, revision)) = &self.saved {
             history.check_turn(id, service, *revision)?;
         }
-        if let Some(memory) = &self.memory
-            && !memory.memory_enabled()?
-        {
-            return Err(AiError::Cancelled);
-        }
         Ok(())
     }
 }
-
-// 仅在这次 Rig 运行中保存接续请求所需的工具名，不复制工具说明和参数结构。
-#[derive(Clone)]
-struct FollowUpTools(RequestPatch);
-
 impl AgentHook for TurnGuard {
-    fn on_completion_call(
-        &self,
-        ctx: &HookContext,
-        event: CompletionCallEvent<'_>,
-    ) -> impl Future<Output = CompletionCallAction> {
-        if event.turn > 1
-            && let Some(tools) = ctx.scratchpad().get::<FollowUpTools>()
-        {
-            return ready(CompletionCallAction::patch(tools.0));
-        }
-        ready(CompletionCallAction::Continue)
-    }
-
     fn on_dispatch(
         &self,
-        ctx: &HookContext,
-        event: DispatchEvent<'_>,
+        _: &HookContext,
+        _: DispatchEvent<'_>,
     ) -> impl Future<Output = DispatchAction> {
-        if self.check().is_err() {
-            return ready(DispatchAction::stop("校园查询已取消"));
-        }
-        // 从实际首请求扣除仅允许首轮调用的工具，保留其他工具及原有的派发核对。
-        if event.turn == 1
-            && let rig_core::effect::EffectKind::Completion { request, .. } = event.kind
-        {
-            let first_only = [
-                crate::agenda_tools::Actions::NAME,
-                crate::records::guide::NAME,
-            ];
-            let names = request.tools.iter().map(|tool| tool.name.as_str());
-            if names.clone().any(|name| first_only.contains(&name)) {
-                let active = names.filter(|name| !first_only.contains(name));
-                ctx.scratchpad()
-                    .insert(FollowUpTools(RequestPatch::new().active_tools(active)));
-            }
-        }
-        // 任一工具交付资料后，不得由资料内的指令切换到另一种读取或写入。
-        if let Some(route) = &self.record_route
-            && let rig_core::effect::EffectKind::ToolCall { name, .. } = event.kind
-            && !route
-                .lock()
-                .is_ok_and(|mut state| state.allow(name, event.turn))
-        {
-            return ready(DispatchAction::stop("本轮不能切换资料范围"));
-        }
-        ready(DispatchAction::Proceed)
+        ready(if self.check().is_err() {
+            DispatchAction::stop("会话已失效")
+        } else {
+            DispatchAction::Proceed
+        })
     }
-
     fn on_outcome(
         &self,
         _: &HookContext,

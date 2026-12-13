@@ -147,10 +147,6 @@ fn enabled(conn: &Connection) -> Result<bool, AiError> {
 }
 
 impl PersonalMemories {
-    pub(crate) fn belongs_to(&self, history: &History) -> bool {
-        Arc::ptr_eq(&self.history.0, &history.0)
-    }
-
     /// 从账号已有的业务缓存密钥派生记忆专用密钥。首次使用时在同一事务中建表并默认关闭。
     ///
     /// # Errors

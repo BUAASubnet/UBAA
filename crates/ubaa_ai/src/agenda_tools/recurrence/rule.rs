@@ -41,8 +41,6 @@ struct Teaching {
 #[derive(Clone, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Repeat {
-    /// 原文中明确要求重复的连续片段。不能来自模型补写或其他历史。
-    pub(crate) evidence: String,
     frequency: Frequency,
     /// 间隔，省略为 1。
     interval: Option<u16>,
@@ -62,13 +60,7 @@ fn day(raw: &str) -> Result<NaiveDate, ToolError> {
 }
 
 impl Repeat {
-    pub(crate) fn has_evidence(&self) -> bool {
-        super::has_repeat_request(&self.evidence) || self.evidence.contains('隔')
-    }
     pub(crate) fn create(&self, content: AgendaContent) -> Result<Change, ToolError> {
-        if !self.has_evidence() {
-            return Err(Clarify);
-        }
         let anchor = content.anchor().ok_or(Clarify)?;
         let start = anchor.datetime.date_naive();
         let mut item = AgendaItem::new(content, anchor);

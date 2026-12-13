@@ -1,5 +1,5 @@
 //! 本机对真实座位候选排序时只使用有原文依据的正向条件，不提供推荐目标或写入授权。
-use super::intent::plain;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -55,4 +55,50 @@ impl SeatPreference {
             })
         })
     }
+}
+
+// 允许陈述中的时刻，不把通知或键值对的分隔符当作用户本人的口述。
+fn only_clock_colons(text: &str) -> bool {
+    let boundary = |c: char| !c.is_ascii_digit();
+    text.match_indices([':', '：']).all(|(at, colon)| {
+        let hour = text[..at].rsplit(boundary).next().unwrap_or_default();
+        let minute = text[at + colon.len()..]
+            .split(boundary)
+            .next()
+            .unwrap_or_default();
+        minute.len() == 2
+            && hour.len() <= 2
+            && hour.parse::<u8>().is_ok_and(|h| h < 24)
+            && minute.parse::<u8>().is_ok_and(|m| m < 60)
+    })
+}
+
+// 工具只处理短的自然语言内容。凭据、结构化键值和不透明标识都不作记忆正文。
+fn plain(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    !text.is_empty()
+        && text.chars().count() <= 160
+        && !text.contains(['=', '{', '}', '\n', '\r'])
+        && only_clock_colons(text)
+        && ![
+            "密码",
+            "密钥",
+            "口令",
+            "验证码",
+            "令牌",
+            "cookie",
+            "password",
+            "token",
+            "bearer",
+            "api_key",
+            "api-key",
+            "api key",
+            "apikey",
+            "sk-",
+        ]
+        .iter()
+        .any(|word| lower.contains(word))
+        && !text
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+            .any(|word| word.len() >= 24)
 }

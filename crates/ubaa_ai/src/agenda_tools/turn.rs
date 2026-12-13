@@ -72,7 +72,6 @@ pub struct AgendaTool {
     plan: Arc<[(Step, Change)]>,
     progress: Arc<Mutex<Progress>>,
     pub(crate) before_create: Option<Arc<CreateCheck>>,
-    pub(super) recording: Option<super::record::Recording>,
 }
 impl AgendaTool {
     pub(super) fn issue(
@@ -125,7 +124,6 @@ impl AgendaTool {
             plan: plan.into(),
             progress: Arc::default(),
             before_create: None,
-            recording: None,
         })
     }
 
@@ -259,7 +257,7 @@ impl AgendaTool {
     }
 
     // 批量选择共享一条用户消息。逐项执行，保留失败前已经收到的真实回执。
-    pub(super) async fn execute_selected(&self) -> Result<Report, ToolError> {
+    pub(crate) async fn execute_selected(&self) -> Result<Report, ToolError> {
         self.session.host.begin_batch(self.plan.len());
         let mut messages = Vec::new();
         let mut last: Option<Report> = None;
@@ -269,7 +267,7 @@ impl AgendaTool {
                 Err(ToolError::Clarify) if last.is_some() => {
                     messages.push("后续时段已变化，未继续添加，请重新查询。".into());
                     if let Some(report) = &mut last {
-                        report.status = Status::Failed;
+                        report.status = Status::Partial;
                     }
                     break;
                 }
@@ -288,20 +286,11 @@ impl AgendaTool {
         let mut report = last.ok_or(ToolError::Clarify)?;
         report.message = messages.join("\n");
         report.item_id = None;
-        self.current(|_, turn| {
-            self.record(&mut report);
-            turn.report = Some(report.clone());
-            Ok(report)
-        })
-    }
-
-    fn record(&self, report: &mut Report) {
-        if let Some(recording) = &self.recording
-            && recording.append(report).is_err()
-        {
-            report.history_unsaved = true;
-            report.message.push_str("本地记录未保存，请勿重复执行。");
+        // 首项以外的失败或拒绝意味着已有项目完成。结果未知优先保留核对提示。
+        if messages.len() > 1 && matches!(report.status, Status::Declined | Status::Failed) {
+            report.status = Status::Partial;
         }
+        self.current(|_, _| Ok(report))
     }
 
     async fn apply(&self, change: &Change) -> Result<(Status, Option<Uuid>), ToolError> {
@@ -344,9 +333,6 @@ impl AgendaTool {
             if &latest != target.item() {
                 return Err(ToolError::Clarify);
             }
-        }
-        if let Some(recording) = &self.recording {
-            recording.check()?;
         }
         if let Change::Completion(mark) = change
             && matches!(mark.as_ref(), Completion::Assignment { .. })
@@ -393,12 +379,10 @@ impl Tool for AgendaTool {
     fn map_error(&self, error: ToolError) -> ToolExecutionError {
         // 只反馈本地固定文案，不把宿主错误或条目内容带回模型。
         match error {
-            ToolError::Extraction(_) => ToolExecutionError::other(error.to_string()),
             ToolError::Cancelled => ToolExecutionError::cancelled(error.to_string()),
-            ToolError::History
-            | ToolError::NotRequested
-            | ToolError::Clarify
-            | ToolError::NotPending => ToolExecutionError::refused(error.to_string()),
+            ToolError::NotRequested | ToolError::Clarify | ToolError::NotPending => {
+                ToolExecutionError::refused(error.to_string())
+            }
         }
         .with_retryable(false)
     }
@@ -430,21 +414,13 @@ impl Tool for AgendaTool {
             if state.snapshots.len() == self.plan.len() {
                 turn.created = std::mem::take(&mut state.snapshots);
             }
-            let mut report = Report {
+            let report = Report {
                 step: step.step,
                 operation: change.operation(),
                 status,
                 item_id,
                 message: change.message(status),
-                history_unsaved: false,
             };
-            // 与收据发布共用当前账号许可和轮次，记账失败不改变已交付的操作结果。
-            if self.plan.len() == 1 {
-                self.record(&mut report);
-            }
-            if turn.last_input.is_some_and(|(_, id)| id == self.turn) {
-                turn.report = Some(report.clone());
-            }
             state.reports.push(report.clone());
             state.stopped = status != Status::Applied;
             Ok(report)

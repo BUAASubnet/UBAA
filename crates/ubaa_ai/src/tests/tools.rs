@@ -1,8 +1,4 @@
-mod assistant;
-mod combined;
 mod fixture;
-mod guide;
-mod records;
 mod streaming;
 mod study;
 
@@ -278,8 +274,6 @@ async fn exam_answer_returns_only_requested_display_fields() {
         }
     }
 }
-
-mod business;
 
 #[tokio::test]
 async fn missing_term_uses_only_the_authorized_refresh_then_reads_original_route() {

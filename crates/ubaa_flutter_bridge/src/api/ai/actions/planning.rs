@@ -1,9 +1,10 @@
 use super::{
-    AgendaBinding, Arc, BridgeAiAgendaReply, BridgeAiAgendaRequest, BridgeAiAgendaStatus,
+    AgendaBinding, Arc, BridgeAiAgendaReceipt, BridgeAiAgendaReply, BridgeAiAgendaRequest,
     BridgeAiConversation, BridgeAiError, BridgeAiTurn, Call, DartFnFuture, Permission, Session,
     Uuid, not_pending, outcome,
 };
 use crate::api::ai::{cards::BridgeAiCard, task::types::BridgeTaskPlan};
+use ubaa_ai::agenda_tools::Status as Actual;
 use ubaa_ai::task::local::Observation;
 use ubaa_ai::{
     AiError,
@@ -167,14 +168,18 @@ impl PlanTurn<'_> {
                     .await
             }
         };
-        let receipt = outcome(report)?.ok_or_else(not_pending)?;
-        let status = match receipt.status {
-            BridgeAiAgendaStatus::Applied => Status::Applied,
-            BridgeAiAgendaStatus::Declined => Status::Declined,
-            BridgeAiAgendaStatus::Failed => Status::Failed,
-            BridgeAiAgendaStatus::Unknown => Status::Unknown,
+        let report = outcome(report)?;
+        let status = match report.status {
+            Actual::Applied => Status::Applied,
+            Actual::Partial => Status::Partial,
+            Actual::Declined => Status::Declined,
+            Actual::Failed => Status::Failed,
+            Actual::Unknown => Status::Unknown,
         };
-        result.receipt = Some(receipt);
+        result.receipt = Some(BridgeAiAgendaReceipt {
+            message: report.message,
+            status: status.into(),
+        });
         Ok((observation(status, study.as_ref()), result))
     }
 }

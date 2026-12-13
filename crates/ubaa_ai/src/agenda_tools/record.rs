@@ -1,117 +1,7 @@
-//! 只记用户可见的一问一答，不把日程对象、工具参数或收据编号写入上下文。
-use super::{Change, Report, Status, ToolError};
-use crate::{AiError, History, TemporaryConversation};
-use std::{fmt::Write, path::Path};
+//! 从实际操作和回读状态生成本机回执。
+use super::{Change, Status};
+use std::fmt::Write;
 use ubaa_core::facade::AgendaKind;
-
-/// 与当前会话固定绑定。普通会话从已核实的账号别名打开同一历史库；临时会话复用本页内存。
-#[derive(Clone, Copy)]
-pub enum AgendaDestination<'a> {
-    Saved {
-        config_dir: &'a Path,
-        id: &'a str,
-    },
-    /// 宿主已经打开本账号的历史库时直接复用，保留首轮草稿。
-    Opened {
-        history: &'a History,
-        id: &'a str,
-    },
-    Temporary(&'a TemporaryConversation),
-}
-
-#[derive(Clone)]
-pub(super) enum Destination {
-    Saved {
-        history: History,
-        service: String,
-        id: String,
-    },
-    Temporary(TemporaryConversation),
-}
-
-#[derive(Clone)]
-pub(super) struct Recording {
-    destination: Destination,
-    revision: i64,
-    prompt: String,
-    external: bool,
-    pub(super) calls: usize,
-}
-
-impl Destination {
-    fn revision(&self) -> Result<i64, ToolError> {
-        match self {
-            Self::Saved {
-                history,
-                service,
-                id,
-            } => history
-                .revision(id, service)
-                .map_err(|_| ToolError::History),
-            Self::Temporary(_) => Ok(0),
-        }
-    }
-
-    pub(super) fn begin(&self, prompt: &str) -> Result<Recording, ToolError> {
-        self.begin_with_source(prompt, crate::history::pasted_body(prompt))
-    }
-
-    pub(super) fn begin_with_source(
-        &self,
-        prompt: &str,
-        external: bool,
-    ) -> Result<Recording, ToolError> {
-        Ok(Recording {
-            external,
-            destination: self.clone(),
-            revision: self.revision()?,
-            prompt: prompt.into(),
-            calls: 0,
-        })
-    }
-}
-
-impl Recording {
-    // 提取、选目标或等待确认期间可能删除会话，或切换服务再切回。
-    pub(super) fn check(&self) -> Result<(), ToolError> {
-        if let Destination::Saved {
-            history,
-            service,
-            id,
-        } = &self.destination
-        {
-            history
-                .check_turn(id, service, self.revision)
-                .map_err(|_| ToolError::History)?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn append(&self, report: &Report) -> Result<(), AiError> {
-        self.append_message(&report.message)
-    }
-
-    pub(super) fn append_message(&self, message: &str) -> Result<(), AiError> {
-        match &self.destination {
-            Destination::Saved {
-                history,
-                service,
-                id,
-            } => history.append_text(
-                id,
-                service,
-                self.revision,
-                (&self.prompt, message),
-                self.calls,
-                self.external,
-            ),
-            Destination::Temporary(page) => {
-                crate::history::append_page(page, None, &self.prompt, message, self.external)
-            }
-        }
-    }
-}
-
 impl Change {
     pub(super) fn message(&self, status: Status) -> String {
         let (verb, content) = match self {
@@ -126,6 +16,7 @@ impl Change {
                 return match status {
                     Status::Applied => format!("已{action}。"),
                     Status::Declined => "已拒绝更改完成标记，未执行。".into(),
+                    Status::Partial => "完成标记仅部分更新。".into(),
                     Status::Failed => "完成标记更改失败。".into(),
                     Status::Unknown => "完成标记结果未知，请先核对，勿重复操作。".into(),
                 };
@@ -159,6 +50,7 @@ impl Change {
                 format!("已{action}{time}。")
             }
             Status::Declined => format!("已拒绝{action}，未执行。"),
+            Status::Partial => format!("{action}仅部分完成。"),
             Status::Failed => format!("{action}失败。"),
             Status::Unknown => format!("{action}结果未知，请先核对，勿重复操作。"),
         }

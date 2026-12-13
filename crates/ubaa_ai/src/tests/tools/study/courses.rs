@@ -149,38 +149,28 @@ async fn different_deadlines_are_applied_to_real_agenda_entries() {
 
 #[tokio::test]
 async fn automatic_window_survives_a_new_conversation_but_an_explicit_time_takes_priority() {
-    use crate::{History, MemoryTool, MemoryTurn, PersonalMemories};
+    use crate::{History, MemoryKind, MemorySource, MemoryStudy, PersonalMemories};
     let mut f = Setup::new(Some(0));
     let history = History::open(&f.root.0, ACCOUNT).unwrap();
     let memories = PersonalMemories::open(&history, [7; 32]).unwrap();
     memories.set_memory_enabled(true).unwrap();
-    let bind = |user| {
-        MemoryTool::for_turn(
-            MemoryTurn::Regular {
-                memories: memories.clone(),
-                account: f.root.context().guard,
-                user,
-                reference: None,
-                recall_scope: None,
-            },
-            |_| async { panic!("明确记忆不需要手选") },
+    memories
+        .save_memory(
+            None,
+            MemoryKind::Preference,
+            "早八",
+            "不要早八",
+            MemorySource::ExplicitRequest,
+            Some(MemoryStudy {
+                study_window: Some((540, 1440)),
+                ..Default::default()
+            }),
         )
-        .unwrap()
-        .unwrap()
-    };
-    let input = "我不喜欢早八，以后安排自习时记住这一点。";
-    let user = "根据课表和考试时间，安排本周复习计划。";
-    let mut tool = bind(input);
-    tool.verify_with(&crate::tests::memory_tools::verifier(
-        &json!({"action":"remember","directive":"记住","topic":"早八","text":"我不喜欢早八"}),
-    ));
-    let args=serde_json::from_value(json!({"action":"remember","kind":"preference","topic":"早八","text":"我不喜欢早八","directive":"记住","study_window":{"start_minute":540,"end_minute":1440}})).unwrap();
-    tool.call(&mut ToolContext::new(), args).await.unwrap();
-    drop(tool);
+        .unwrap();
     f.request.before_next_exam = false;
     f.request.from += chrono::Duration::days(1);
     f.request.sessions = 1;
-    let planner = f.tool.clone().with_memory(Some(bind(user).planner()));
+    let planner = f.tool.clone().with_labels(memories, f.root.context().guard);
     let plan = planner.plan(f.request.clone()).await.unwrap();
     assert_eq!(plan.numbers(), [1]);
     assert_eq!(
@@ -189,17 +179,13 @@ async fn automatic_window_survives_a_new_conversation_but_an_explicit_time_takes
     );
     assert!(!json!(plan.result()).to_string().contains("早八"));
     f.request.explicit_window = true;
-    let available = f.tool.clone().with_memory(Some(
-        bind("上午八点到十二点都空着，帮我排一小时复习").planner(),
-    ));
+    let available = planner.clone();
     let broad = available.plan(f.request.clone()).await.unwrap();
     assert_eq!(
         broad.result().options[0].interval.start,
         at(f.request.from, "09:00").recurrence_id()
     );
-    let ignore = f.tool.clone().with_memory(Some(
-        bind("明天上午八点到十二点尽早排，这回不考虑我的平时习惯").planner(),
-    ));
+    let ignore = planner.clone();
     let mut raw = json!(f.request);
     raw["ignore_habit"] = json!(true);
     let ignored = ignore
@@ -210,9 +196,7 @@ async fn automatic_window_survives_a_new_conversation_but_an_explicit_time_takes
         ignored.result().options[0].interval.start,
         at(f.request.from, "08:00").recurrence_id()
     );
-    let exact = f
-        .tool
-        .with_memory(Some(bind("这次只排上午八点到九点").planner()));
+    let exact = planner;
     f.request.end_minute = 540;
     let override_plan = exact.plan(f.request.clone()).await.unwrap();
     assert_eq!(
@@ -273,9 +257,7 @@ async fn a_sunday_only_plan_does_not_use_elapsed_weekdays_or_monday() {
 
 #[tokio::test]
 async fn only_known_courses_use_private_difficulties_and_live_goal_progress() {
-    use crate::{
-        History, MemoryKind, MemorySource, MemoryStudy, MemoryTool, MemoryTurn, PersonalMemories,
-    };
+    use crate::{History, MemoryKind, MemorySource, MemoryStudy, PersonalMemories};
     let mut f = Setup::new(Some(0));
     let day = f.request.from;
     school(&f, day + Days::new(5), 0);
@@ -284,25 +266,10 @@ async fn only_known_courses_use_private_difficulties_and_live_goal_progress() {
     let history = History::open(&f.root.0, ACCOUNT).unwrap();
     let memories = PersonalMemories::open(&history, [7; 32]).unwrap();
     memories.set_memory_enabled(true).unwrap();
-    let bind = |user| {
-        MemoryTool::for_turn(
-            MemoryTurn::Regular {
-                memories: memories.clone(),
-                account: f.root.context().guard,
-                user,
-                reference: None,
-                recall_scope: None,
-            },
-            |_| async { crate::MemoryDecision::Confirmed },
-        )
-        .unwrap()
-        .unwrap()
-    };
-    let user = "根据课表和考试时间，安排本周复习计划。";
     let choose = || async {
         f.tool
             .clone()
-            .with_memory(Some(bind(user).planner()))
+            .with_labels(memories.clone(), f.root.context().guard)
             .plan(f.request.clone())
             .await
     };
@@ -311,9 +278,20 @@ async fn only_known_courses_use_private_difficulties_and_live_goal_progress() {
         before.result().options[0].course.as_deref(),
         Some("数据结构")
     );
-    let tool = bind("高等数学的极限我一直没弄懂");
-    let args = serde_json::from_value(json!({"action":"suggest","kind":"learning_experience","topic":"极限","text":"高等数学的极限我一直没弄懂","difficulty_course":"高等数学"})).unwrap();
-    tool.call(&mut ToolContext::new(), args).await.unwrap();
+    memories
+        .save_memory(
+            None,
+            MemoryKind::LearningExperience,
+            "极限",
+            "高等数学的极限我一直没弄懂",
+            MemorySource::ExplicitRequest,
+            Some(MemoryStudy {
+                course: Some("高等数学".into()),
+                difficulty: true,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
     let after = choose().await.unwrap();
     assert_eq!(
         after.result().options[0].course.as_deref(),
@@ -444,66 +422,6 @@ async fn four_sessions_across_two_days_rotate_courses_without_same_day_duplicate
         names.sort_unstable();
         assert_eq!(names, ["数据结构", "高等数学"]);
     }
-}
-
-#[tokio::test]
-async fn saved_study_uses_only_the_local_window_from_a_different_conversation() {
-    use crate::{History, MemoryTurn, PersonalMemories, tests::memory_tools::audit};
-    let mut f = Setup::new(Some(0));
-    let db = History::open(&f.root.0, ACCOUNT).unwrap();
-    let memories = PersonalMemories::open(&db, [7; 32]).unwrap();
-    memories.set_memory_enabled(true).unwrap();
-    let first = db.create("demo", "习惯").unwrap();
-    let other = db.create("demo", "本周安排").unwrap();
-    f.request.before_next_exam = false;
-    f.request.from += chrono::Duration::days(1);
-    f.request.sessions = 1;
-    let call = |name: &str, args: Value| {
-        turn(
-            &json!({"role":"assistant","tool_calls":[{"index":0,"id":name,"type":"function","function":{"name":name,"arguments":args.to_string()}}]}),
-            "tool_calls",
-        )
-    };
-    let (mut ai, client) = model([
-        call(
-            "personal_memory",
-            json!({"action":"remember","kind":"preference","topic":"早八","text":"我不喜欢早八","directive":"记住","study_window":{"start_minute":540,"end_minute":1440}}),
-        ),
-        audit("remember", "记住", "早八", Some("我不喜欢早八")),
-        super::super::assistant::answer(),
-        call(StudyTool::NAME, json!(f.request)),
-        super::super::assistant::answer(),
-    ]);
-    ai.bind_account(f.root.context().guard);
-    let ai = ai.with_campus(f.campus.clone()).with_study(f.tool.clone());
-    for (id, user) in [
-        (&first, "我不喜欢早八，以后安排自习时记住这一点。"),
-        (&other, "根据课表和考试时间，安排本周复习计划。"),
-    ] {
-        ai.with_memory(
-            MemoryTurn::Regular {
-                memories: memories.clone(),
-                account: f.root.context().guard,
-                user,
-                reference: None,
-                recall_scope: None,
-            },
-            |_| async { panic!("不需要手选记忆") },
-        )
-        .stream_with_history(&db, "demo", id, user, |_| true)
-        .await
-        .unwrap();
-        assert_eq!(db.messages(id).unwrap().len(), 2);
-    }
-    assert_eq!(client.requests().len(), 5);
-    for i in [3, 4] {
-        assert!(!body(&client, i)["messages"].to_string().contains("早八"));
-    }
-    assert_eq!(
-        f.plan().result().options[0].interval.start,
-        at(f.request.from, "09:00").recurrence_id()
-    );
-    assert_eq!(f.host.writes.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

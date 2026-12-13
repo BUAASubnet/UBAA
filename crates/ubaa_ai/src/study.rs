@@ -1,6 +1,5 @@
 //! 本机生成多科复习计划。只有原会话经授权后才能签发日程操作。
 mod courses;
-mod limits;
 mod schedule;
 
 use crate::{
@@ -71,7 +70,8 @@ pub struct StudyRequest {
 impl StudyRequest {
     fn query(&self) -> Result<CampusQuery, ToolExecutionError> {
         if !(1..=31).contains(&self.sessions)
-            || !self.valid_frequency()
+            || self.daily_once == Some(true)
+                && (self.to - self.from).num_days() != i64::from(self.sessions)
             || self.subjects.iter().any(|name| name.trim().is_empty())
             || self.start_minute >= self.end_minute
             || self.minutes == 0

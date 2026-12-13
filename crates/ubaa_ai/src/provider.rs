@@ -278,14 +278,7 @@ impl Assistant {
         Ok(Self {
             provider: Client::connect(base_url, key, options, http)?,
             model: model.to_owned(),
-            events: None,
             account: None,
-            campus: None,
-            record: None,
-            classrooms: None,
-            study: None,
-            memory: None,
-            actions: None,
         })
     }
 

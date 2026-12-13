@@ -341,7 +341,47 @@ pub fn sensitive_input(input: &str) -> bool {
     spans(input, &input.to_ascii_lowercase()).next().is_some()
 }
 
-// 旧聊天只收到文本。沿用行首引用和明确的正文标签，不从书名、工具状态或模型回答猜来源。
+fn unquoted(prompt: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+    // 先配对再跳过。孤立引号只占自己的位置，不能连同后面的否定或本人委托一起吞掉。
+    let mut pending = Vec::<(char, usize)>::new();
+    let mut quoted = Vec::<(usize, usize)>::new();
+    for (at, ch) in prompt.char_indices() {
+        if matches!(ch, '\'' | '’')
+            && prompt[..at].ends_with(|c: char| c.is_ascii_alphanumeric())
+            && prompt[at + ch.len_utf8()..].starts_with(|c: char| c.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let close = match ch {
+            '‘' => Some('’'),
+            '“' => Some('”'),
+            '「' => Some('」'),
+            '《' => Some('》'),
+            '『' => Some('』'),
+            '"' | '`' | '\'' => Some(ch),
+            '’' | '”' | '」' | '》' | '』' => None,
+            _ => continue,
+        };
+        let end = at + ch.len_utf8();
+        if let Some(i) = pending.iter().rposition(|&(expected, _)| expected == ch) {
+            let index = pending[i].1;
+            pending.truncate(i);
+            quoted.truncate(index + 1);
+            quoted[index].1 = end;
+        } else {
+            if let Some(close) = close {
+                pending.push((close, quoted.len()));
+            }
+            quoted.push((at, end));
+        }
+    }
+    let mut ranges = quoted.into_iter().peekable();
+    prompt.char_indices().filter(move |&(at, _)| {
+        while ranges.next_if(|&(_, end)| at >= end).is_some() {}
+        ranges.peek().is_none_or(|&(start, _)| at < start)
+    })
+}
+// 沿用行首引用和明确的正文标签，不从书名、工具状态或模型回答猜来源。
 pub(crate) fn pasted_body(text: &str) -> bool {
     if text.lines().any(|line| {
         line.trim_start()
@@ -350,7 +390,7 @@ pub(crate) fn pasted_body(text: &str) -> bool {
     }) {
         return true;
     }
-    crate::records::unquoted(text).any(|(at, ch)| {
+    unquoted(text).any(|(at, ch)| {
         matches!(ch, ':' | '：')
             && !text[at + ch.len_utf8()..].trim().is_empty()
             && ["通知", "群消息", "公告", "邮件正文", "文件正文"]

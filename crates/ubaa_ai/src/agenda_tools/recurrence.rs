@@ -1,10 +1,6 @@
 //! 以本机真实系列和原始 RECURRENCE-ID 约束写入。原始规则和实例标识不属于模型参数。
 mod rule;
-use super::{
-    Change, Operation, Target, ToolError,
-    ToolError::Clarify,
-    input::{Action, Proposal},
-};
+use super::{Change, Operation, Target, TaskEdit, ToolError, ToolError::Clarify, input::Action};
 use chrono::{Duration, NaiveDate};
 pub(crate) use rule::Repeat;
 use schemars::JsonSchema;
@@ -17,63 +13,6 @@ pub(super) enum Scope {
     This,
     ThisAndFuture,
     All,
-}
-
-// 仅用于阻止模型遗漏明确的重复要求，不据此生成规则或决定写入。
-pub(crate) fn has_repeat_request(text: &str) -> bool {
-    let text = text.replace("不重复", "").replace("不要重复", "");
-    text.contains('每')
-        || text.contains("重复")
-        || text.contains("工作日")
-        || text.contains("隔周")
-        || text.contains("教学周")
-}
-
-impl Scope {
-    // 只核对已经提取的授权片段。仅“取消”或“改期”不构成扩大到整个系列的授权。
-    pub(super) fn explicit(self, prompt: &str, evidence: &str) -> bool {
-        if !crate::business::review::personal_evidence(prompt, evidence) {
-            return false;
-        }
-        let contains = |terms: &[&str]| terms.iter().any(|word| evidence.contains(word));
-        let future = contains(&[
-            "以后",
-            "之后",
-            "往后",
-            "起的",
-            "从此",
-            "后续",
-            "接下来",
-            "开始的",
-            "及后",
-            "未来",
-        ]);
-        let all = contains(&[
-            "全部",
-            "所有",
-            "整组",
-            "整个",
-            "整条",
-            "整套",
-            "整系列",
-            "整批",
-            "整项",
-            "每一次",
-            "每次",
-            "全都",
-        ]);
-        match self {
-            Self::All => all && !future,
-            Self::ThisAndFuture => future,
-            Self::This => {
-                !future
-                    && !all
-                    && contains(&[
-                        "次", "当天", "当日", "那天", "今天", "这天", "单个", "仅", "只",
-                    ])
-            }
-        }
-    }
 }
 
 /// 由当前会话生成。只有本机宿主可读取规则、例外和预览，不作为模型工具返回。
@@ -184,7 +123,7 @@ pub(super) fn occurrence(
     Ok((at, row.content))
 }
 
-impl Proposal {
+impl TaskEdit {
     pub(super) fn series_change(&self, target: Target) -> Result<Change, ToolError> {
         let item = target.item();
         let (scope, label) = match self.scope.ok_or(Clarify)? {

@@ -20,7 +20,6 @@ AiException assistantFailure(Object error) {
     BridgeAiFailure.agendaClarify =>
       '未执行。请补充标题、日期和时间，或核对要修改的事项。新建时也可以点“从通知导入”，编辑原文后核对草稿。',
     BridgeAiFailure.agendaNotPending => '这条消息已处理或正在处理，请先核对日程。',
-    BridgeAiFailure.agendaHistory => '无法核对对话授权，未执行日程操作。',
     BridgeAiFailure.incompleteAgenda => '请一次输入一项，补全日期和起止时间',
     BridgeAiFailure.invalidResponse => '模型未返回可用内容，请检查模型是否支持所需功能',
     BridgeAiFailure.history => '本机历史不可用，请重试或使用临时对话',

@@ -11,8 +11,8 @@ use tokio::sync::watch;
 use ubaa_ai::{
     AiError,
     agenda_tools::{
-        AgendaBinding, AgendaChat, AgendaDestination, AgendaHost, Change, Completion, Course,
-        Permission, Status, TaskOrigin, ToolError, WriteFailure,
+        AgendaBinding, AgendaChat, AgendaHost, Change, Completion, Course, Permission, TaskOrigin,
+        ToolError, WriteFailure,
     },
 };
 use ubaa_core::facade::{AgendaEditScope, AgendaItem};
@@ -90,16 +90,9 @@ pub struct BridgeAiAgendaReply {
     pub overlay_verified: Option<bool>,
     pub unknown: bool,
 }
-pub enum BridgeAiAgendaStatus {
-    Applied,
-    Declined,
-    Failed,
-    Unknown,
-}
 pub struct BridgeAiAgendaReceipt {
     pub message: String,
-    pub status: BridgeAiAgendaStatus,
-    pub history_unsaved: bool,
+    pub status: super::task::types::BridgeTaskLocalStatus,
 }
 
 struct Call {
@@ -123,19 +116,10 @@ impl Session {
         binding: AgendaBinding<'_>,
         call: &Arc<Call>,
     ) -> Result<&'a Session, BridgeAiError> {
-        let destination = match &conversation.inner {
-            Conversation::Saved {
-                history,
-                id,
-                service,
-            } => {
-                if service != binding.service {
-                    return Err(AiError::Cancelled.into());
-                }
-                AgendaDestination::Opened { history, id }
-            }
-            Conversation::Temporary(page) => AgendaDestination::Temporary(page),
-        };
+        if matches!(&conversation.inner, Conversation::Saved {service,..} if service!=binding.service)
+        {
+            return Err(AiError::Cancelled.into());
+        }
         let session = match state {
             Some(existing) => {
                 *existing.host.0.lock().map_err(|_| AiError::Cancelled)? = Arc::downgrade(call);
@@ -143,8 +127,8 @@ impl Session {
             }
             empty @ None => {
                 let host = Arc::new(Host(Mutex::new(Arc::downgrade(call))));
-                let chat = AgendaChat::with_destination(binding, host.clone(), destination)
-                    .map_err(|_| AiError::Cancelled)?;
+                let chat =
+                    AgendaChat::new(binding, host.clone()).map_err(|_| AiError::Cancelled)?;
                 empty.insert(Session {
                     chat,
                     host,
@@ -431,32 +415,14 @@ impl AgendaHost for Host {
 
 fn outcome(
     result: Result<ubaa_ai::agenda_tools::Report, ToolError>,
-) -> Result<Option<BridgeAiAgendaReceipt>, BridgeAiError> {
-    let report = match result {
-        Ok(report) => report,
-        Err(error) => {
-            return Err(BridgeAiError {
-                failure: match error {
-                    ToolError::Cancelled => BridgeAiFailure::Cancelled,
-                    ToolError::Clarify => BridgeAiFailure::AgendaClarify,
-                    ToolError::History => BridgeAiFailure::AgendaHistory,
-                    ToolError::NotPending => BridgeAiFailure::AgendaNotPending,
-                    ToolError::Extraction(err) => BridgeAiError::from(err).failure,
-                    ToolError::NotRequested => return Ok(None),
-                },
-            });
-        }
-    };
-    Ok(Some(BridgeAiAgendaReceipt {
-        message: report.message,
-        history_unsaved: report.history_unsaved,
-        status: match report.status {
-            Status::Applied => BridgeAiAgendaStatus::Applied,
-            Status::Declined => BridgeAiAgendaStatus::Declined,
-            Status::Failed => BridgeAiAgendaStatus::Failed,
-            Status::Unknown => BridgeAiAgendaStatus::Unknown,
+) -> Result<ubaa_ai::agenda_tools::Report, BridgeAiError> {
+    result.map_err(|error| BridgeAiError {
+        failure: match error {
+            ToolError::Cancelled => BridgeAiFailure::Cancelled,
+            ToolError::Clarify | ToolError::NotRequested => BridgeAiFailure::AgendaClarify,
+            ToolError::NotPending => BridgeAiFailure::AgendaNotPending,
         },
-    }))
+    })
 }
 
 fn not_pending() -> BridgeAiError {

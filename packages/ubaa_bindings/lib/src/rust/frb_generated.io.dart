@@ -1244,9 +1244,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiAgendaSeries dco_decode_bridge_ai_agenda_series(dynamic raw);
 
   @protected
-  BridgeAiAgendaStatus dco_decode_bridge_ai_agenda_status(dynamic raw);
-
-  @protected
   BridgeAiBusiness dco_decode_bridge_ai_business(dynamic raw);
 
   @protected
@@ -5130,11 +5127,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiAgendaSeries sse_decode_bridge_ai_agenda_series(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiAgendaStatus sse_decode_bridge_ai_agenda_status(
     SseDeserializer deserializer,
   );
 
@@ -10045,12 +10037,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_agenda_series(
     BridgeAiAgendaSeries self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ai_agenda_status(
-    BridgeAiAgendaStatus self,
     SseSerializer serializer,
   );
 

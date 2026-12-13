@@ -6,6 +6,7 @@
 import '../../frb_generated.dart';
 import '../agenda/models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'task/types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `call`, `change`, `completion`, `find`, `local_item`, `new`, `not_pending`, `open`, `outcome`, `request`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Call`, `Host`, `Session`
@@ -43,18 +44,12 @@ class BridgeAiAgendaCourse {
 
 class BridgeAiAgendaReceipt {
   final String message;
-  final BridgeAiAgendaStatus status;
-  final bool historyUnsaved;
+  final BridgeTaskLocalStatus status;
 
-  const BridgeAiAgendaReceipt({
-    required this.message,
-    required this.status,
-    required this.historyUnsaved,
-  });
+  const BridgeAiAgendaReceipt({required this.message, required this.status});
 
   @override
-  int get hashCode =>
-      message.hashCode ^ status.hashCode ^ historyUnsaved.hashCode;
+  int get hashCode => message.hashCode ^ status.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -62,8 +57,7 @@ class BridgeAiAgendaReceipt {
       other is BridgeAiAgendaReceipt &&
           runtimeType == other.runtimeType &&
           message == other.message &&
-          status == other.status &&
-          historyUnsaved == other.historyUnsaved;
+          status == other.status;
 }
 
 class BridgeAiAgendaReply {
@@ -211,8 +205,6 @@ class BridgeAiAgendaSeries {
           preview == other.preview &&
           incomplete == other.incomplete;
 }
-
-enum BridgeAiAgendaStatus { applied, declined, failed, unknown }
 
 class BridgeAiStudySelection {
   final String cardId;

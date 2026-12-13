@@ -5,13 +5,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use ubaa_core::facade::{AgendaContent, AgendaKind, AgendaTime};
 
-use crate::{
-    AiError, Assistant,
-    agenda_tools::{
-        Change,
-        recurrence::{Repeat, has_repeat_request},
-    },
-};
+use crate::{AiError, Assistant, agenda_tools::recurrence::Repeat};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -81,18 +75,6 @@ impl Assistant {
     /// # Errors
     /// 模型请求失败、结构化输出无效或通知需要补充。
     pub async fn draft(&self, notice: &str, now: AgendaTime) -> Result<AgendaContent, AiError> {
-        match self.draft_change(notice, now).await? {
-            Change::Create(content) => Ok(content),
-            Change::Completion(_) | Change::Edit(..) | Change::Delete(_) | Change::Series(_) => {
-                Err(AiError::IncompleteAgenda)
-            }
-        }
-    }
-    pub(crate) async fn draft_change(
-        &self,
-        notice: &str,
-        now: AgendaTime,
-    ) -> Result<Change, AiError> {
         crate::privacy::check(notice)?;
         if notice.trim().is_empty() {
             return Err(AiError::IncompleteAgenda);
@@ -108,20 +90,10 @@ impl Assistant {
         let result = crate::provider::extract::<Notice>(self.chat_model(), &prompt, notice).await;
         self.check_account()?;
         let result = result.map_err(crate::provider::extraction_error)?;
-        let mut draft = result.output;
-        let repeat = draft.repeat.take();
-        let content = draft.into_content()?;
-        if let (Some(start), Some(end)) = (content.start, content.end)
-            && !crate::agenda_tools::duration::event_matches(notice, start, end, now)
-        {
+        let draft = result.output;
+        if draft.repeat.is_some() {
             return Err(AiError::IncompleteAgenda);
         }
-        match repeat {
-            Some(r) if !r.evidence.trim().is_empty() && notice.contains(&r.evidence) => {
-                r.create(content).map_err(|_| AiError::IncompleteAgenda)
-            }
-            None if !has_repeat_request(notice) => Ok(Change::Create(content)),
-            _ => Err(AiError::IncompleteAgenda),
-        }
+        draft.into_content()
     }
 }

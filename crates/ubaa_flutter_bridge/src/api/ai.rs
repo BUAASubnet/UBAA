@@ -28,7 +28,6 @@ pub enum BridgeAiFailure {
     IncompleteAgenda,
     AgendaClarify,
     AgendaNotPending,
-    AgendaHistory,
     Cancelled,
     History,
 }

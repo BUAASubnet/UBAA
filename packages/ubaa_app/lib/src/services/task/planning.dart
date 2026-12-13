@@ -97,7 +97,7 @@ final class TaskPlanning {
     if (await valid()) {
       if (result.card case final card?) tools.onCard(projectAiCard(card));
       if (result.receipt case final receipt?) {
-        final status = AiAgendaStatus.values.byName(receipt.status.name);
+        final status = AiTaskLocalStatus.values.byName(receipt.status.name);
         tools.onEvent?.call(
           AiActivity.agenda,
           AiPhase.values.byName(status.name),
@@ -108,7 +108,8 @@ final class TaskPlanning {
             range: '',
             rows: const [],
             coverage: const [],
-            unknown: status == AiAgendaStatus.unknown,
+            status: status,
+            unknown: status == AiTaskLocalStatus.unknown,
             note: receipt.message,
           ),
         );
