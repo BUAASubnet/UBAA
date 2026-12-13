@@ -65,7 +65,7 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
   late final int generation;
   late final phone = TextEditingController(text: draft.phone),
       theme = TextEditingController(text: draft.theme),
-      people = TextEditingController(text: draft.people),
+      people = TextEditingController(text: draft.people ?? '1'),
       content = TextEditingController(text: draft.content),
       joiners = TextEditingController(text: draft.joiners);
   late final actionsByKey = <String, CgyyReserveAction>{
@@ -81,7 +81,7 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
   UiError? loadError;
   ConnectionMode? purposeRoute;
   String? error;
-  CgyyReservationDefaults? defaults;
+  int? _defaultPurpose;
   bool _submitted = false;
   bool _submitting = false;
   bool _purposeChosen = false;
@@ -90,6 +90,7 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
   void initState() {
     super.initState();
     generation = draft.generation;
+    _purposeChosen = draft.purpose != null;
     draft.addListener(_invalidate);
     unawaited(_loadPurposes(false));
     unawaited(_loadDefaults());
@@ -107,33 +108,28 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
     if (!mounted || generation != draft.generation || value == null) return;
     final last = value;
     setState(() {
-      defaults = last;
-      _applyDefaultPurpose();
-      if (!draft.philosophy && !draft.offSchool) {
-        draft.philosophy = last.isPhilosophySocialSciences;
-        draft.offSchool = last.isOffSchoolJoiner;
+      if (draft.phone == null) phone.text = last.phone;
+      if (draft.theme == null) theme.text = last.theme;
+      if (draft.people == null && last.joinerNum.trim().isNotEmpty) {
+        people.text = last.joinerNum;
       }
+      if (draft.content == null) content.text = last.activityContent;
+      if (draft.joiners == null) joiners.text = last.joiners;
+      draft.philosophy ??= last.isPhilosophySocialSciences;
+      draft.offSchool ??= last.isOffSchoolJoiner;
+      _defaultPurpose = last.purposeType;
+      _applyDefaultPurpose();
     });
   }
 
   void _applyDefaultPurpose() {
-    final last = defaults?.purposeType;
-    if (!_purposeChosen && last != null && options.any((p) => p.key == last))
+    final last = _defaultPurpose;
+    if (!_purposeChosen && last != null && options.any((p) => p.key == last)) {
       draft.purpose = last;
+    }
   }
 
   void _refreshErrors() => setState(() {});
-
-  /// 未改动的输入框按灰字默认值提交。
-  String _value(TextEditingController controller, String fallback) {
-    final text = controller.text.trim();
-    return text.isEmpty ? fallback.trim() : text;
-  }
-
-  String get _peopleFallback {
-    final last = defaults?.joinerNum.trim() ?? '';
-    return last.isEmpty ? '1' : last;
-  }
 
   void _invalidate() {
     if (draft.generation == generation) return;
@@ -171,8 +167,11 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
     setState(() {
       loading = false;
       loadError = result.error;
-      if (result.error != null && result.details.isEmpty && options.isNotEmpty)
+      if (result.error != null &&
+          result.details.isEmpty &&
+          options.isNotEmpty) {
         return;
+      }
       purposeRoute = result.resolvedRoute;
       final candidates = result.details
           .map((d) => d.presentation)
@@ -185,8 +184,9 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
                 candidates.where((other) => other.key == p.key).length == 1,
           )
           .toList();
-      if (!options.any((p) => p.key == draft.purpose))
+      if (!options.any((p) => p.key == draft.purpose)) {
         draft.purpose = options.isEmpty ? null : options.first.key;
+      }
       _applyDefaultPurpose();
     });
   }
@@ -208,12 +208,11 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
   Future<void> _continue() async {
     if (_submitting || generation != draft.generation) return;
     final parsedPurpose = draft.purpose;
-    final last = defaults ?? const CgyyReservationDefaults();
-    final phoneValue = _value(phone, last.phone);
-    final themeValue = _value(theme, last.theme);
-    final peopleValue = _value(people, _peopleFallback);
-    final contentValue = _value(content, last.activityContent);
-    final joinersValue = _value(joiners, last.joiners);
+    final phoneValue = phone.text.trim();
+    final themeValue = theme.text.trim();
+    final peopleValue = people.text.trim();
+    final contentValue = content.text.trim();
+    final joinersValue = joiners.text.trim();
     final count = int.tryParse(peopleValue);
     if (selected.isEmpty ||
         phoneValue.isEmpty ||
@@ -240,8 +239,8 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
             joinerNum: peopleValue,
             activityContent: contentValue,
             joiners: joinersValue,
-            isPhilosophySocialSciences: draft.philosophy,
-            isOffSchoolJoiner: draft.offSchool,
+            isPhilosophySocialSciences: draft.philosophy ?? false,
+            isOffSchoolJoiner: draft.offSchool ?? false,
           ),
         ).catchError((Object _) {}),
       );
@@ -256,8 +255,8 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
       joinerNum: count,
       activityContent: contentValue,
       joiners: joinersValue,
-      isPhilosophySocialSciences: draft.philosophy,
-      isOffSchoolJoiner: draft.offSchool,
+      isPhilosophySocialSciences: draft.philosophy ?? false,
+      isOffSchoolJoiner: draft.offSchool ?? false,
     );
     final submit = widget.data.submit;
     if (submit == null) {
@@ -349,7 +348,7 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
           _section('附加选项', [
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
-              value: draft.philosophy,
+              value: draft.philosophy ?? false,
               title: const Text('哲学社会科学类活动'),
               onChanged: _submitting
                   ? null
@@ -357,7 +356,7 @@ class _CgyyReservationFormState extends State<_CgyyReservationForm> {
             ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
-              value: draft.offSchool,
+              value: draft.offSchool ?? false,
               title: const Text('含校外参与人'),
               onChanged: _submitting
                   ? null

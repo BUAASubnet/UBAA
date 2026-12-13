@@ -92,7 +92,7 @@ extension CgyyReservationSelection on CgyyReservationFlowState {
         context,
         actions: selected,
         selectionLabel: _selectionLabel(selected),
-        initialPhone: draft.phone,
+        initialPhone: draft.phone ?? '',
         loadCaptcha: hangzhou.loadCaptcha,
         onSubmit: (input) async {
           if (mounted &&

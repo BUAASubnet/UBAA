@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../cgyy/access.dart';
 import '../ygdk/access.dart';
 
 import '../../shared/dialogs/scope_boundary.dart';
@@ -16,6 +17,7 @@ AiBusinessInteraction businessInteraction(
   AiBusinessScan? scan,
   AiBusinessFiles? files,
   required YgdkDetailAccess sport,
+  CgyyDetailAccess cgyy = const CgyyDetailAccess(),
 }) {
   final route = ModalRoute.of(context);
   bool current() => context.mounted && active() && route?.isCurrent == true;
@@ -69,6 +71,8 @@ AiBusinessInteraction businessInteraction(
             draft: draft,
             generationSignal: generation,
             loadPurposes: request.purposes,
+            loadDefaults: cgyy.loadDefaults,
+            saveDefaults: cgyy.saveDefaults,
             route: request.route,
           ),
           selectionLabel: request.label,
