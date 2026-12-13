@@ -31,6 +31,10 @@ impl HttpTransport for Fixture {
         }
         let body = if request.url.contains("search1") {
             match self.mode.as_str() {
+                "disconnect" => {
+                    eprintln!("已进入模拟查询");
+                    std::future::pending::<()>().await;
+                }
                 "pending" => {
                     self.session.revoke_mcp().await.unwrap();
                     std::future::pending::<()>().await;

@@ -4561,6 +4561,7 @@ dependencies = [
  "tokio",
  "ubaa-core",
  "ubaa-test-support",
+ "ubaa-tools",
  "url",
  "uuid",
  "zeroize",
@@ -4587,11 +4588,11 @@ dependencies = [
  "rustix",
  "serde_json",
  "tokio",
- "ubaa-ai",
  "ubaa-command",
  "ubaa-core",
  "ubaa-runtime",
  "ubaa-test-support",
+ "ubaa-tools",
  "ubaa-vault",
  "winapi-util",
  "zeroize",
@@ -4709,6 +4710,18 @@ dependencies = [
  "tokio",
  "ubaa-core",
  "url",
+]
+
+[[package]]
+name = "ubaa-tools"
+version = "2.3.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "schemars",
+ "serde",
+ "serde_json",
+ "ubaa-core",
 ]
 
 [[package]]

@@ -1,21 +1,20 @@
 //! 账号、学期和校区由宿主提供；调用者只能传共享工具声明的查询参数。
-use chrono::Utc;
+use chrono::{Timelike, Utc};
 use rmcp::{
     ErrorData,
     model::{CallToolRequestParams, JsonObject, Tool, ToolAnnotations},
 };
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
-use ubaa_ai::{
-    CampusContext,
-    campus::{CampusQuery, CampusTask, CampusTtl},
-    classrooms::{Campus, ClassroomTool, StudyRequest},
-};
 use ubaa_core::facade::{
-    AccountScope, AgendaTime, CachePayload, CacheQuery, ConnectionMode, OfflineCache, UbaaClient,
-    Week, with_command_route_owner,
+    AccountScope, AgendaQuery, AgendaTime, CachePayload, CacheQuery, ConnectionMode, OfflineCache,
+    UbaaClient, Week, with_command_route_owner,
 };
 use ubaa_runtime::{Binding, Error, McpScope, Session};
+use ubaa_tools::{
+    campus::{self, CampusQuery, CampusTask, CampusTtl},
+    classrooms::{self, Campus, StudyRequest},
+};
 
 pub(super) const AGENDA: &str = "campus_agenda";
 pub(super) const ROOMS: &str = "find_study_classrooms";
@@ -98,13 +97,13 @@ async fn rooms(
     // 仅使用已有登录，不为 MCP 提交保存的密码。
     let _lease = session.listen(client.clone(), false);
     let _cache = session.bind_online(&client, Binding::Read).await?;
-    let tool = ClassroomTool::new(
-        client,
-        Some(campus),
+    let read = classrooms::search(
+        &client,
+        campus,
         AgendaTime::new(Utc::now().fixed_offset()),
-    )
-    .map_err(|_| Error::Conflict)?;
-    let answer = with_command_route_owner(username, Box::pin(tool.search(request)))
+        request,
+    );
+    let answer = with_command_route_owner(username, Box::pin(read))
         .await
         .map_err(|_| Error::Conflict)?;
     serde_json::to_value(answer).map_err(|_| Error::Material)
@@ -134,36 +133,48 @@ fn calendar(client: &UbaaClient, cache: &OfflineCache) -> Result<(String, Vec<We
 }
 
 async fn agenda(session: &Session, open: &Open, request: CampusQuery) -> Result<Value, Error> {
-    let mut ctx = CampusContext {
-        account_scope: AccountScope::default(),
-        guard: session.guard().ok_or(Error::Conflict)?,
-        agenda: session.agenda()?,
-        cache: None,
-        term: String::new(),
-        weeks: Vec::new(),
-        route: ConnectionMode::Direct,
-        // 与 AssistantCampus.inputFor 的资源槽时效一致，个人日程不使用时效。
-        ttl_seconds: CampusTtl {
-            schedule: 4 * 60,
-            exam: 30 * 60,
-            spoc: 4 * 60,
-            judge: 4 * 60,
-        },
-    };
+    let guard = session.guard().ok_or(Error::Conflict)?;
+    let agenda = session.agenda()?;
+    let mut account = AccountScope::default();
+    let mut cache = None;
+    let (mut term, mut weeks) = (String::new(), Vec::new());
     if request.task != CampusTask::Personal {
         let client = open(session.root())?;
         match session.school_cache(&client).await {
-            Ok(cache) => {
-                ctx.account_scope = client.account_scope();
+            Ok(school) => {
+                account = client.account_scope();
                 if request.task != CampusTask::Assignments {
-                    (ctx.term, ctx.weeks) = calendar(&client, &cache)?;
+                    (term, weeks) = calendar(&client, &school)?;
                 }
-                ctx.cache = Some(cache);
+                cache = Some(school);
             }
             Err(Error::MissingCache) => {}
             Err(error) => return Err(error),
         }
     }
-    let answer = ctx.query(request).await.map_err(|_| Error::Conflict)?;
-    serde_json::to_value(answer).map_err(|_| Error::Material)
+    guard.check().map_err(|_| Error::Conflict)?;
+    let now = Utc::now().with_nanosecond(0).ok_or(Error::Conflict)?;
+    let scope = AgendaQuery::new(
+        ConnectionMode::Direct,
+        term,
+        request.from,
+        request.to,
+        AgendaTime::new(now.fixed_offset()),
+    );
+    let data = request
+        .read(&scope, &agenda, cache.as_ref(), account)
+        .map_err(|_| Error::Conflict)?;
+    // 与 AssistantCampus.inputFor 的资源槽时效一致，个人日程不使用时效。
+    let ttl = CampusTtl {
+        schedule: 4 * 60,
+        exam: 30 * 60,
+        spoc: 4 * 60,
+        judge: 4 * 60,
+    };
+    let answer = campus::query(&request, &scope, &data, &weeks, ttl, account)
+        .map_err(|_| Error::Conflict)?;
+    guard
+        .with_current(|| serde_json::to_value(answer.model))
+        .map_err(|_| Error::Conflict)?
+        .map_err(|_| Error::Material)
 }

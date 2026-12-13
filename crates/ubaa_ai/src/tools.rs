@@ -39,9 +39,13 @@ impl CampusContext {
     /// # Errors
     /// 参数无效、账号撤销或数据不可用时不交付结果。
     pub async fn query(self, request: CampusQuery) -> Result<ModelResult, AiError> {
-        CampusTool::new(self, || false, |_| true)
-            .call(&mut ToolContext::new(), request)
+        let tool = CampusTool::new(self, || false, |_| true);
+        tool.query(&request)
             .await
+            .and_then(|(_, result)| {
+                tool.deliver(|| true)?;
+                Ok(result.model)
+            })
             .map_err(|error| {
                 if matches!(
                     error.kind(),
@@ -168,7 +172,6 @@ impl CampusTool {
     fn read<'a>(
         &self,
         request: &CampusQuery,
-        features: &[ReadonlyFeature],
         weeks: Cow<'a, [Week]>,
     ) -> Result<(CampusSnapshot<'a>, CampusResult), ToolExecutionError> {
         self.check()?;
@@ -185,21 +188,17 @@ impl CampusTool {
             request.to,
             AgendaTime::new(now.fixed_offset()),
         );
-        let agenda = match &ctx.cache {
-            Some(cache) if !features.is_empty() => {
-                cache.query_agenda_sources(&ctx.agenda, &scope, features)
-            }
-            _ => ctx.agenda.query_local_agenda(&scope),
-        }
-        .map_err(|e| match e {
-            CacheError::Inactive | CacheError::Superseded => denied(),
-            CacheError::Unavailable
-            | CacheError::Busy
-            | CacheError::InvalidInput
-            | CacheError::Corrupt
-            | CacheError::UnsupportedVersion
-            | CacheError::Capacity => unavailable(),
-        })?;
+        let agenda = request
+            .read(&scope, &ctx.agenda, ctx.cache.as_ref(), ctx.account_scope)
+            .map_err(|e| match e {
+                CacheError::Inactive | CacheError::Superseded => denied(),
+                CacheError::Unavailable
+                | CacheError::Busy
+                | CacheError::InvalidInput
+                | CacheError::Corrupt
+                | CacheError::UnsupportedVersion
+                | CacheError::Capacity => unavailable(),
+            })?;
         let snapshot = CampusSnapshot {
             scope,
             agenda,
@@ -396,20 +395,7 @@ impl CampusTool {
         if !ctx.ttl_seconds.valid() {
             return Err(unavailable());
         }
-        if ctx
-            .cache
-            .as_ref()
-            .is_some_and(|cache| !cache.matches_agenda_account(&ctx.agenda))
-        {
-            return Err(denied());
-        }
-        let features: Vec<_> = request
-            .task
-            .sources(ctx.account_scope)
-            .iter()
-            .filter_map(|s| s.feature())
-            .collect();
-        let (snapshot, result) = self.read(request, &features, Cow::Borrowed(&ctx.weeks))?;
+        let (snapshot, result) = self.read(request, Cow::Borrowed(&ctx.weeks))?;
         if let Some(refresh) = &self.refresh
             && ctx.cache.is_some()
         {
@@ -428,7 +414,7 @@ impl CampusTool {
                 })
                 .await;
                 let weeks = weeks.map_or(Cow::Borrowed(ctx.weeks.as_slice()), Cow::Owned);
-                return self.read(request, &features, weeks);
+                return self.read(request, weeks);
             }
         }
         Ok((snapshot, result))

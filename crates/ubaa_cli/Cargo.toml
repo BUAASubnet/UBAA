@@ -18,7 +18,7 @@ required-features = ["ux-sim"]
 chrono.workspace = true
 rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
 serde_json.workspace = true
-ubaa-ai = { path = "../ubaa_ai" }
+ubaa-tools = { path = "../ubaa_tools" }
 ubaa-runtime = { path = "../ubaa_runtime" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 ubaa-command = { path = "../ubaa_command" }

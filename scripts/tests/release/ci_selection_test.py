@@ -104,6 +104,12 @@ class SelectionTest(unittest.TestCase):
                 self.assertFalse(selected['desktop_rust_only'] or selected['codegen'] or selected['build_targets'])
                 self.assertIn(['just', 'ux-e2e'], plan.select_checks(ROOT, [path])['extra'])
 
+    def test_共享校园工具同时影响命令和六端但不改变绑定(self):
+        selected = changes.select(['crates/ubaa_tools/src/campus.rs'])
+        self.assertTrue(selected['rust'])
+        self.assertFalse(selected['desktop_rust_only'] or selected['codegen'])
+        self.assertEqual(selected['build_targets'], changes.build_targets(None))
+
     def test_dev单独修改AI源码选择Rust和所有原生构建(self):
         selected = changes.select(['crates/ubaa_ai/src/lib.rs'])
         self.assertTrue(selected['rust'])

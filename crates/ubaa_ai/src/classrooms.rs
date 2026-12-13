@@ -1,7 +1,8 @@
 //! 空教室搜索。校区由宿主根据用户明确选择绑定，不使用模型猜测的校区编号。
-mod sections;
+pub use ubaa_tools::classrooms::{
+    Answer, Campus, Continuity, Day, QueryError, Room, Section, StudyRequest,
+};
 
-use chrono::{Datelike, Days, Timelike};
 use futures_util::{
     FutureExt,
     future::{AbortHandle, Abortable, Either, Shared, select},
@@ -10,138 +11,11 @@ use rig_core::{
     completion::ToolAnnotations,
     tool::{Tool, ToolContext, ToolExecutionError},
 };
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use std::future::{Pending, pending};
 use std::sync::Arc;
 use ubaa_core::facade::{
     AgendaTime, SharedAccountGuard, UbaaClient, UbaaError, with_operation_control,
 };
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub enum Campus {
-    #[serde(rename = "学院路")]
-    Xueyuanlu = 1,
-    #[serde(rename = "沙河")]
-    Shahe = 2,
-    #[serde(rename = "杭州")]
-    Hangzhou = 3,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Day {
-    /// 北京日期 YYYY-MM-DD。
-    Date(#[schemars(with = "String")] chrono::NaiveDate),
-    /// 下个自然周的星期几，周一为 1，周日为 7。
-    NextWeek(#[schemars(range(min = 1, max = 7))] u8),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct StudyRequest {
-    pub day: Day,
-    /// 北京时间，距零点的分钟数。
-    #[schemars(range(max = 1439))]
-    pub start_minute: u16,
-    /// 同日结束时间，距零点的分钟数，不含该时刻。
-    #[schemars(range(max = 1440))]
-    pub end_minute: u16,
-    /// 要求连续自习的分钟数。两小时填 120，两节课只计 90 分钟，不计课间。
-    #[schemars(range(min = 1, max = 1440))]
-    pub min_minutes: u16,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Answer {
-    NeedCampus,
-    Rooms {
-        date: String,
-        campus: Campus,
-        min_minutes: u16,
-        continuity: Continuity,
-        rooms: Vec<Room>,
-        /// 存在缺失或无法按校历解释的记录，未推算其可用时间。
-        partial: bool,
-        /// 仅列出前五间匹配教室。
-        more: bool,
-    },
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub enum Continuity {
-    #[serde(rename = "单节内满足时长")]
-    WithinSection,
-    #[serde(rename = "仅供候选：相邻节次列为空闲，课间是否开放未知，无法保证连续时长")]
-    BreaksUnknown,
-    #[serde(rename = "已知节次中未找到匹配，不能断言没有空教室")]
-    NoMatch,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct Room {
-    pub building: String,
-    pub name: String,
-    pub sections: Vec<Section>,
-}
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct Section {
-    pub number: u8,
-    /// 校历作息与请求窗口交集的北京时间 HH:MM。
-    pub start: String,
-    pub end: String,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum QueryError {
-    InvalidRequest,
-    Unavailable,
-    Cancelled,
-}
-impl std::fmt::Display for QueryError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::InvalidRequest => "请核对自习日期、时段和所需时长",
-            Self::Unavailable => "无法取得可用的空教室数据",
-            Self::Cancelled => "查询已撤销",
-        })
-    }
-}
-impl std::error::Error for QueryError {}
-
-impl StudyRequest {
-    fn resolve(&mut self, now: AgendaTime) -> Result<String, QueryError> {
-        let local = now.datetime.with_timezone(&chrono_tz::Asia::Shanghai);
-        let today = local.date_naive();
-        let date = match self.day {
-            Day::Date(date) => date,
-            Day::NextWeek(day @ 1..=7) => {
-                let offset = 7 + u32::from(day) - today.weekday().number_from_monday();
-                today
-                    .checked_add_days(Days::new(offset.into()))
-                    .ok_or(QueryError::InvalidRequest)?
-            }
-            Day::NextWeek(_) => return Err(QueryError::InvalidRequest),
-        };
-        if date == today {
-            let minute = local.num_seconds_from_midnight().div_ceil(60);
-            self.start_minute = self
-                .start_minute
-                .max(u16::try_from(minute).map_err(|_| QueryError::InvalidRequest)?);
-        }
-        if date < today
-            || date.year() > 9999
-            || self.end_minute > 1440
-            || self.min_minutes == 0
-            || self.end_minute.saturating_sub(self.start_minute) < self.min_minutes
-        {
-            return Err(QueryError::InvalidRequest);
-        }
-        Ok(date.to_string())
-    }
-}
 
 /// 仅供本轮注册。克隆共享同一撤销信号，不关闭宿主的学校客户端。
 #[derive(Clone)]
@@ -203,12 +77,11 @@ impl ClassroomTool {
     ///
     /// # Errors
     /// 日期或时段无效、账号失效、操作已取消或 Core 未提供成功结果。
-    pub async fn search(&self, mut request: StudyRequest) -> Result<Answer, QueryError> {
+    pub async fn search(&self, request: StudyRequest) -> Result<Answer, QueryError> {
         self.check()?;
         let Some(campus) = self.campus else {
             return Ok(Answer::NeedCampus);
         };
-        let date = request.resolve(self.now)?;
         let stop = self.stop.clone();
         let read = with_operation_control(
             move || {
@@ -218,32 +91,14 @@ impl ClassroomTool {
                     Ok(())
                 }
             },
-            self.client.classroom_search(campus as i32, &date),
+            ubaa_tools::classrooms::search(&self.client, campus, self.now, request),
         );
         let Either::Right((result, _)) = select(self.cancelled.clone(), std::pin::pin!(read)).await
         else {
             return Err(QueryError::Cancelled);
         };
-        let answer = result
-            .map_err(|failure| {
-                let error = failure.error;
-                if error.is_client_closed()
-                    || error.is_shared_account_conflict()
-                    || error.is_session_conflict()
-                {
-                    QueryError::Cancelled
-                } else {
-                    QueryError::Unavailable
-                }
-            })
-            .and_then(|response| {
-                if response.data.code != 0 {
-                    return Err(QueryError::Unavailable);
-                }
-                Ok(sections::filter(response.data, request, campus, date))
-            });
         self.check()?;
-        answer
+        result
     }
 }
 impl Tool for ClassroomTool {

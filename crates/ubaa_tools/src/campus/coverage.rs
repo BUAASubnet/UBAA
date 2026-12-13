@@ -26,7 +26,8 @@ impl CampusTask {
 }
 
 impl Source {
-    pub(crate) fn feature(self) -> Option<ReadonlyFeature> {
+    #[must_use]
+    pub fn feature(self) -> Option<ReadonlyFeature> {
         Some(match self {
             Self::Schedule => ReadonlyFeature::Schedule,
             Self::Exam => ReadonlyFeature::Exam,

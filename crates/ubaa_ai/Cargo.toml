@@ -23,11 +23,12 @@ rig-core = { version = "=0.47.2", default-features = false }
 rig-memory = "=0.47.2"
 rig-reqwest = { version = "=0.47.2", default-features = false, features = ["rustls"] }
 rusqlite = { workspace = true, features = ["functions"] }
-schemars = "1.2.3"
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = { workspace = true, features = ["zeroize"] }
 ubaa-core = { path = "../ubaa_core" }
+ubaa-tools = { path = "../ubaa_tools" }
 url.workspace = true
 uuid.workspace = true
 zeroize.workspace = true

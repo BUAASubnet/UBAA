@@ -7,8 +7,8 @@ use std::{
     ffi::OsString,
     io::{self, IsTerminal, Write},
 };
-use ubaa_ai::classrooms::Campus;
 use ubaa_runtime::{McpScope, Session};
+use ubaa_tools::classrooms::Campus;
 
 pub const HELP: &str =
     "桌面只读 MCP：ubaa-cli mcp serve（标准流）\n授权与撤销：ubaa-cli mcp --help";

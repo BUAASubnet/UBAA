@@ -26,6 +26,14 @@ class CliGuardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'flutter_rust_bridge'):
             cli_guard.check(self.packages)
 
+    def test_共享查询不能把助手或Rig带回命令入口(self):
+        self.packages['ubaa-cli']['dependencies'].append({'name': 'ubaa-tools'})
+        for name in ('ubaa-ai', 'rig-core', 'rig-agent'):
+            with self.subTest(name=name):
+                self.packages['ubaa-tools'] = {'dependencies': [{'name': name}]}
+                with self.assertRaisesRegex(ValueError, name):
+                    cli_guard.check(self.packages)
+
     def test_Bridge重新引入命令时失败(self):
         self.packages['ubaa_flutter_bridge']['dependencies'].append({'name': 'ubaa-command'})
         with self.assertRaisesRegex(ValueError, 'ubaa-command'):

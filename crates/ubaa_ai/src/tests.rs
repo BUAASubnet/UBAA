@@ -1,5 +1,4 @@
 mod agenda_tools;
-mod campus;
 mod classrooms;
 mod memory_tools;
 mod tools;

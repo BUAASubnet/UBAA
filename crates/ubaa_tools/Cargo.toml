@@ -1,0 +1,21 @@
+[package]
+name = "ubaa-tools"
+description = "UBAA 共享校园只读查询和时间计算"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+chrono.workspace = true
+chrono-tz.workspace = true
+schemars.workspace = true
+serde.workspace = true
+ubaa-core = { path = "../ubaa_core" }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

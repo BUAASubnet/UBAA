@@ -62,7 +62,7 @@ OFFICIAL_GUI_INPUTS = (
     'scripts/release/verify-flutter-artifact.sh',
 )
 CLI_INPUTS = (
-    *RUST_BUILD_INPUTS, 'crates/ubaa_command/',
+    *RUST_BUILD_INPUTS, 'crates/ubaa_command/', 'crates/ubaa_tools/',
     'packages/ubaa_platform/native/linux/', 'scripts/build/command.py',
     'scripts/tests/platform/desktop_command.py',
 )

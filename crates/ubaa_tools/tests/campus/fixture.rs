@@ -1,5 +1,5 @@
-use crate::campus::{CampusQuery, CampusResult, CampusTask, query};
 use ubaa_core::facade::*;
+use ubaa_tools::campus::{CampusQuery, CampusResult, CampusTask, query};
 
 pub(super) fn at(time: &str) -> AgendaTime {
     AgendaTime::new(format!("2026-12-{time}+08:00").parse().unwrap())

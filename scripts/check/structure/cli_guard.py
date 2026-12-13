@@ -14,7 +14,7 @@ def check(packages):
                for target in packages['ubaa-cli']['targets']):
         raise ValueError('缺少独立二进制入口 ubaa-cli')
     for host, forbidden in (
-        ('ubaa-cli', {'ubaa_flutter_bridge', 'flutter_rust_bridge'}),
+        ('ubaa-cli', {'ubaa_flutter_bridge', 'flutter_rust_bridge', 'ubaa-ai'}),
         ('ubaa_flutter_bridge', {'ubaa-command', 'ubaa-cli'}),
     ):
         seen, pending = set(), [host]
@@ -27,7 +27,7 @@ def check(packages):
                 if dependency.get('kind') == 'dev':
                     continue
                 child = dependency['name']
-                if child in forbidden:
+                if child in forbidden or (host == 'ubaa-cli' and child.startswith('rig-')):
                     raise ValueError(f'{host} 经 {name} 引入了 {child}')
                 if child in packages:
                     pending.append(child)

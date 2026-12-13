@@ -1,10 +1,12 @@
 mod fixture;
 
-use crate::campus::{Answer, CampusQuery, CampusResult, CampusTask, Coverage, Source, When, query};
 use fixture::{Fixture, at, course, local, period, school};
 use ubaa_core::facade::{
     AccountScope, AgendaEntryItem, AgendaKind, AgendaSourceState, AgendaTiming, CacheCompleteness,
     JudgeSubmissionStatus, ReadonlyFeature, SchoolAgendaStatus, SpocSubmissionStatus,
+};
+use ubaa_tools::campus::{
+    Answer, CampusQuery, CampusResult, CampusTask, Coverage, Source, When, query,
 };
 
 fn study() -> CampusTask {
