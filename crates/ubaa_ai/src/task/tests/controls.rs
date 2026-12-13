@@ -53,7 +53,11 @@ fn booking() -> Value {
 fn library() -> MockHttpResponse {
     calls([
         tool("x", "query_calendar", json!({"kind":"exams"})),
-        tool("y", "query_loans", json!({"before_next":"exams"})),
+        tool(
+            "y",
+            "query_loans",
+            json!({"before_next":"exams","observe":true}),
+        ),
     ])
 }
 
@@ -62,7 +66,7 @@ fn rooms() -> MockHttpResponse {
         tool(
             "x",
             "search_venues",
-            json!({"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy"}),
+            json!({"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy","observe":true}),
         ),
         tool(
             "y",
@@ -207,7 +211,11 @@ async fn declaration_cannot_create_permission_or_bypass_external_text_confirmati
                 "query_calendar",
                 json!({"kind":"exams","school":"renew"}),
             ),
-            tool("y", "query_loans", json!({"before_next":"exams"})),
+            tool(
+                "y",
+                "query_loans",
+                json!({"before_next":"exams","observe":true}),
+            ),
         ])
     };
     let mut data = renewal();
@@ -225,11 +233,7 @@ async fn declaration_cannot_create_permission_or_bypass_external_text_confirmati
     );
     data["input"]["question"] = json!("只列出下一场考试前到期的书，不要帮我续借。");
     data["expect"] = json!({"reads":["loans"],"requests":1,"stop":"read_only","cards":["loans"],"facts":{"loans":{"eligible":["b1","b3"],"ineligible":["b2"]}}});
-    let declared = calls([tool(
-        "x",
-        "query_loans",
-        json!({"school":"renew","show":true}),
-    )]);
+    let declared = calls([tool("x", "query_loans", json!({"school":"renew"}))]);
     assert!(run(data, [declared, propose("renew", "b1")]).await.passed);
 }
 
@@ -419,7 +423,7 @@ async fn explicit_dialect_preserves_reasoning_and_correlated_calls_only_in_model
         crate::provider::Dialect::DeepSeek
     );
     let msg = json!({"role":"assistant","content":null,"reasoning_content":"合成推理标记","tool_calls":[
-        tool("call_x7","query_calendar",json!({"kind":"exams"})),tool("call_y8","query_loans",json!({"before_next":"exams"}))]});
+        tool("call_x7","query_calendar",json!({"kind":"exams"})),tool("call_y8","query_loans",json!({"before_next":"exams","observe":true}))]});
     let first = MockHttpResponse::success(
         json!({"id":"test","object":"chat.completion","created":1,"model":"demo",
         "choices":[{"index":0,"finish_reason":"tool_calls","message":msg}]})

@@ -12,7 +12,7 @@ fn booking(declare: bool) -> [MockHttpResponse; 3] {
             tool(
                 "free",
                 "query_calendar",
-                json!({"kind":"free","date":"2026-12-14"}),
+                json!({"kind":"free","observe":true,"date":"2026-12-14"}),
             ),
         ]),
         calls([tool(

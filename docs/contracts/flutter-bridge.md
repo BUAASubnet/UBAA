@@ -58,13 +58,13 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 `suggest_study_plan` 根据本机课表、考试、作业和占用排期。全科覆盖与下一场考试期限是两个独立条件。`propose_study_selection` 消费当前对话保存的原计划，`propose_schedule` 修改本机日程或完成标记。`runTaskPlan` 只执行暂停票据中的提议。App 展示本机目标、时间和冲突，批量排期一次确认，逐项重新核对空档。部分可行的排期不能按完整计划直接写入。普通会话按开关通过 `bindStudyLabels` 借用本机学习标签。选座偏好仅参与本机排序，不提供提交资格。
 
-模型按需要决定是否继续。纯查询可用 `show` 直接交付。提议或本机工具声明 `observe` 时，先展示真实结果，再把同一次调用的结构化回复交回 Rig。`sharingSummary` 表示本次要将资料卡的读取状态和本页条数交给模型，必须另获一次性许可。`recordResults` 按请求顺序返回，不含正文和对象标识。排期返回可行性和时段数量。拒绝、取消或结果未知时停止，部分失败后只允许继续查询或解释。
+模型按需要决定是否继续。无需继续的查询直接交付。查询或提议声明 `observe=true` 时，先展示真实结果，再把同一次调用的结构化回复交回 Rig。`sharingSummary` 表示本次要将资料卡的读取状态和本页条数交给模型，必须另获一次性许可。`recordResults` 按请求顺序返回，不含正文和对象标识。排期返回可行性和时段数量。拒绝、取消或结果未知时停止，部分失败后只允许继续查询或解释。
 
 续借和预约先核实，再按需要交还本轮短引用、实际应还日或订单时段。模型可用 `propose_agenda_change` 的 `source` 引用同轮回执。程序从该回执确定基准时间和偏移，单独请本人确认。写入后不再使用旧候选和查询缓存。
 
 `query_app` 只查询应用帮助和本机状态，`propose_app` 才能提议导航、设置、导出或播放。宿主核实平台能力、实际目标和用户确认，仅交还执行状态。普通会话的 `remember`、`forget_memory` 和 `recall_memory` 分别确认保存内容、待删记录或本次接收方。引用前重新核实开关和原记录，只发送本人同意的单条正文。引用结果按外部资料处理，取消免确认资格，历史不保留这轮明细。临时会话不装载记忆工具。
 
-`query_records` 按资料主题申请许可，卡片、表单和业务编号只在本机使用。引用上一轮卡片查详情时需按实际主题取得本轮许可。`propose_course`、`propose_booking`、`propose_ihome`、`propose_course_file`、`propose_drive` 和 `propose_print` 交付筛选条件。宿主在每次处理前以 `taskCurrent` 检查暂停票据和当前身份。选择与确认由本人在对话中完成。`localStatus` 区分已展示、已完成、已转交、部分完成及待核对等状态，`message` 仅用于模型回答。
+`query_records` 与其他按名称筛选的查询共用 `only`，按资料主题申请许可，卡片、表单和业务编号只在本机使用。引用上一轮卡片查详情时需按实际主题取得本轮许可。`propose_course`、`propose_booking`、`propose_ihome`、`propose_course_file`、`propose_drive` 和 `propose_print` 交付筛选条件。宿主在每次处理前以 `taskCurrent` 检查暂停票据和当前身份。选择与确认由本人在对话中完成。`localStatus` 区分已展示、已完成、已转交、部分完成及待核对等状态，`message` 仅用于模型回答。
 
 北京研讨室的 `levels` 按校区、场馆、场地、空间顺序保留各级名称。排除条件按实际名称核对，显示时才合并。明确要求唯一候选或自动续借时重新核对唯一性，逐笔确认后仅复查本人选择的对象及其依赖。
 

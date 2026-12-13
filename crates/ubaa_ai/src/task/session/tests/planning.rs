@@ -6,7 +6,7 @@ fn lookup(exclude: &[&str]) -> MockHttpResponse {
         "search_venues",
         json!({
             "date":"2026-12-14", "from":"13:30", "until":"16:30", "exclude":exclude,
-            "min_minutes":60
+            "min_minutes":60,"observe":true
         }),
     )])
 }

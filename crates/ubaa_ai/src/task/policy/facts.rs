@@ -31,7 +31,7 @@ pub struct ReadSummary {
 }
 
 impl Policy {
-    /// 只在模型明确要求直接展示这批来源卡时提前结束。
+    /// 不需要进一步分析的查询在来源卡齐全后直接交付。
     #[must_use]
     pub fn read_complete(&self) -> bool {
         self.scope.plan.deliver

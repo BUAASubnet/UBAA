@@ -38,7 +38,7 @@ def choose(messages, names):
     # 真实引用只能取自本轮工具回复。
     if 'query_loans' in names and (loan := re.search(r'帮我续借《([^》]+)》', prompt)):
         if messages[-1]['role'] != 'tool':
-            return 'query_loans', {}
+            return 'query_loans', dict(observe=True)
         result = json.loads(text(messages[-1]))
         if result['source'] != 'loans' or result['status'] != 'complete':
             return None
@@ -58,7 +58,7 @@ def choose(messages, names):
     if 'propose_course' in names and '博雅' in prompt and '选上' in prompt and '先别' not in prompt:
         return 'propose_course', dict(operation='bykc_select', terms=['图论'], fields=['topic'], suggest=True)
     if 'query_records' in names and '博雅' in prompt:
-        return 'query_records', dict(topic='boya', filter='图论')
+        return 'query_records', dict(topic='boya', only='图论')
     if 'forget_memory' in names and re.search('忘掉|忘记', prompt):
         return 'forget_memory', dict(topic='选座')
     if 'propose_app' in names and re.search('记得|记忆里', prompt):

@@ -11,16 +11,16 @@ fn books() -> Value {
 }
 
 fn loans() -> MockHttpResponse {
-    calls([tool("y", "query_loans", json!({"before_next":"exams"}))])
+    calls([tool(
+        "y",
+        "query_loans",
+        json!({"before_next":"exams","observe":true}),
+    )])
 }
 fn show_books() -> MockHttpResponse {
     calls([
         tool("x", "query_calendar", json!({"kind":"exams"})),
-        tool(
-            "y",
-            "query_loans",
-            json!({"before_next":"exams","show":true}),
-        ),
+        tool("y", "query_loans", json!({"before_next":"exams"})),
     ])
 }
 fn show_rooms() -> MockHttpResponse {
@@ -28,7 +28,7 @@ fn show_rooms() -> MockHttpResponse {
         tool(
             "x",
             "search_venues",
-            json!({"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy","show":true}),
+            json!({"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy"}),
         ),
         tool(
             "y",
@@ -39,11 +39,7 @@ fn show_rooms() -> MockHttpResponse {
 }
 
 fn exams() -> MockHttpResponse {
-    calls([tool(
-        "x",
-        "query_calendar",
-        json!({"kind":"exams","show":true}),
-    )])
+    calls([tool("x", "query_calendar", json!({"kind":"exams"}))])
 }
 
 #[tokio::test]
@@ -104,7 +100,7 @@ async fn calendar_waits_for_both_days_and_ends_on_the_last_reply() {
         calls([tool(
             day,
             "query_calendar",
-            json!({"kind":"schedule","date":day,"show":day=="2026-12-14"}),
+            json!({"kind":"schedule","date":day,"observe":day=="2026-12-13"}),
         )])
     });
     let (ai, http) = scripted(days);
@@ -174,7 +170,11 @@ async fn missing_source_is_not_an_empty_result() {
     let report = run(
         partial,
         [
-            calls([tool("e", "query_calendar", json!({"kind":"exams"}))]),
+            calls([tool(
+                "e",
+                "query_calendar",
+                json!({"kind":"exams","observe":true}),
+            )]),
             answer("只读"),
         ],
     )
@@ -194,11 +194,7 @@ async fn missing_source_is_not_an_empty_result() {
         };
         data["expect"] =
             json!({"reads":["loans"],"requests":1,"cards":[card],"facts":{},"stop":"read_only"});
-        let report = run(
-            data.clone(),
-            [calls([tool("x", "query_loans", json!({"show":true}))])],
-        )
-        .await;
+        let report = run(data.clone(), [calls([tool("x", "query_loans", json!({}))])]).await;
         assert!(report.passed, "{report:?}");
     }
 }
@@ -219,7 +215,7 @@ async fn venue_delivery_uses_time_intersection_and_coverage() {
     let venue = calls([tool(
         "x",
         "search_venues",
-        json!({"date":"2026-12-14","avoid":"busy"}),
+        json!({"date":"2026-12-14","avoid":"busy","observe":true}),
     )]);
     let report = run(data, [venue, answer("已办理成功")]).await;
     assert_eq!(

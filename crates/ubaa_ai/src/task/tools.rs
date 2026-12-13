@@ -40,9 +40,6 @@ pub(super) fn decode(
     let mut extra = Map::new();
     let read = matches!(name, "query_calendar" | "query_loans" | "search_venues");
     if read {
-        if let Some(show) = fields.remove("show") {
-            plan.deliver |= show.as_bool().ok_or(TaskError::InvalidCall)?;
-        }
         for key in [
             "only",
             "exclude",

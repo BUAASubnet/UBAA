@@ -75,6 +75,7 @@ impl Status {
 pub struct Record {
     pub topic: RecordTopic,
     pub page: Option<u16>,
+    #[serde(rename = "only")]
     pub filter: Option<String>,
     pub extra: Option<String>,
     pub term: Option<String>,
@@ -164,7 +165,7 @@ const GROUPS: &[(&str, &str, &[S])] = &[
     ),
     (
         "propose_course",
-        "博雅选退课和上下课、扫码签到、阳光打卡、评教。扫码、照片和最终确认留给本人。",
+        "博雅选退课和上下课、扫码签到、阳光打卡、评教。已指定课程时直接提议，课程全名用 name，本机自动查找并核实资格。扫码、照片和最终确认留给本人。",
         &[
             S::BykcSelect,
             S::BykcDeselect,
@@ -290,7 +291,7 @@ impl Catalog {
             if let Some(values) = topic["enum"].as_array_mut() {
                 values.retain(|value| value != "previous_detail");
             }
-            tools.push(ToolDefinition::new("query_records".try_into().map_err(|_|AiError::Configuration)?,"按主题在本机展示资料，可并列多个查询。boya_fit 对照空闲推荐博雅，rooms 是北京已有预约，hangzhou 是杭州已有预约。previous 重看上一轮的卡和行；查详情用实际主题加 row，可带 card，从 1 开始。",json!({"type":"object","properties":{"topic":topic,"page":index,"filter":text,"extra":{"type":"string","description":"在 filter 确定的目录、图书馆、场馆或课程内再按文件、楼层、场地或课节名称筛选"},"term":text,"all_terms":flag,"day":day,"period":text,"card":index,"row":index},"required":["topic"],"additionalProperties":false})));
+            tools.push(ToolDefinition::new("query_records".try_into().map_err(|_|AiError::Configuration)?,"按主题在本机展示资料，不负责办理。boya 列出当前可选且未满的博雅课，boya_fit 另外核对个人空闲，rooms 是北京已有预约，hangzhou 是杭州已有预约。previous 重看上一轮的卡和行；查详情用实际主题加 row，可带 card，从 1 开始。",json!({"type":"object","properties":{"topic":topic,"page":index,"only":{"type":"string","description":"按名称或关键词筛选，不含书名号"},"extra":{"type":"string","description":"在 only 确定的目录、图书馆、场馆或课程内再按文件、楼层、场地或课节名称筛选"},"term":{"type":"string","description":"仅成绩、体测用的学期名称或代码"},"all_terms":{"type":"boolean","description":"仅成绩查询使用"},"day":day,"period":text,"card":index,"row":index},"required":["topic"],"additionalProperties":false})));
         }
         for (name, description, ops) in self.groups() {
             let mut fields = json!({"operation":{"type":"string","enum":ops}, "terms":texts, "fields":{"type":"array","description":"与 terms 逐一对应；多个点名对象用多个 batchName，明确要求全部才用 batchAll（对应 terms 固定为 *），排除项填 exclude。","items":{"type":"string","enum":FIELDS}}, "exclude":texts});

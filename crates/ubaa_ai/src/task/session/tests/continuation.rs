@@ -46,7 +46,7 @@ async fn 查卡与常规查询并列后回到同一轮再按实际回执继续()
                 tool(
                     "local",
                     "query_records",
-                    json!({"topic":"boya","filter":"逻辑","observe":true}),
+                    json!({"topic":"boya","only":"逻辑","observe":true}),
                 ),
                 tool("library", "query_loans", json!({})),
             ]),
@@ -54,7 +54,7 @@ async fn 查卡与常规查询并列后回到同一轮再按实际回执继续()
             calls([tool(
                 "calendar",
                 "query_calendar",
-                json!({"kind":"free","date":"2026-12-15","show":true}),
+                json!({"kind":"free","date":"2026-12-15"}),
             )]),
         ],
     );
@@ -231,7 +231,11 @@ async fn 授权后引用一条多行课堂收藏且本轮不可自动续借() {
         &profile,
         [
             calls([tool("note", "recall_memory", json!({"topic":"极限"}))]),
-            calls([tool("books", "query_loans", json!({"only":"乙"}))]),
+            calls([tool(
+                "books",
+                "query_loans",
+                json!({"only":"乙","observe":true}),
+            )]),
             calls([tool(
                 "renew",
                 "propose_school_action",
@@ -300,7 +304,7 @@ async fn 本机只读能力不可借查询执行设置写入() {
 async fn 通知不能借模型扩大成校园查询或修改旧日程() {
     let profile = local_profile();
     for action in [
-        tool("l", "query_loans", json!({"show":true})),
+        tool("l", "query_loans", json!({})),
         tool(
             "s",
             "propose_schedule",
@@ -314,4 +318,45 @@ async fn 通知不能借模型扩大成校园查询或修改旧日程() {
         assert_eq!(body(&http, 0)["tools"].as_array().unwrap().len(), 1);
         assert_eq!(task.writes(), &[]);
     }
+}
+
+#[tokio::test]
+async fn 跨来源用相同参数筛选并根据观察决定继续或直接交付() {
+    let mut profile = local_profile();
+    profile.categories.push(Category::Boya);
+    let (mut task, http) = start(
+        "借阅里有乙这本书的话，只列出名叫逻辑的可选课。",
+        &profile,
+        [
+            calls([tool(
+                "book",
+                "query_loans",
+                json!({"only":"乙", "observe":true}),
+            )]),
+            calls([tool(
+                "course",
+                "query_records",
+                json!({"topic":"boya","only":"逻辑"}),
+            )]),
+        ],
+    );
+    let (ticket, _) = need(task.next(&profile).await);
+    assert!(matches!(
+        task.resume(ticket, Response::Reads(vec![library().remove(1)]), &profile),
+        Event::Delivery(_)
+    ));
+    let (ticket, request) = need(task.next(&profile).await);
+    let Request::Local(Command::Records(items)) = request else {
+        panic!("应直接显示资料卡")
+    };
+    assert_eq!(items[0].filter.as_deref(), Some("逻辑"));
+    let card = Observation::Records(vec![RecordResult {
+        state: RecordState::Shown,
+        visible: 1,
+    }]);
+    assert!(matches!(
+        task.resume(ticket, Response::Local(card), &profile),
+        Event::Finished(Stop::Finished)
+    ));
+    assert_eq!(http.requests().len(), 2);
 }

@@ -35,26 +35,7 @@ impl ModelTask {
     }
 
     pub(in crate::task) fn observing(&self) -> bool {
-        if self.notice {
-            return false;
-        }
-        match &self.state {
-            State::Proposal { call, .. } => call
-                .tool_call()
-                .function
-                .arguments
-                .get("observe")
-                .is_some_and(|v| v == true),
-            State::Local(calls) => calls.iter().any(|c| {
-                c.name().as_str() == "recall_memory"
-                    || c.tool_call()
-                        .function
-                        .arguments
-                        .get("observe")
-                        .is_some_and(|v| v == true)
-            }),
-            State::Ready | State::Reads(_) | State::Finished => false,
-        }
+        !self.notice && self.observe
     }
 
     pub(in crate::task) fn local_result(

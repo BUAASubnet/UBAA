@@ -278,7 +278,7 @@ final class TaskCase {
             'calls': [
               call('query_records', {
                 'topic': 'boya',
-                'filter': '音乐与建筑',
+                'only': '音乐与建筑',
                 'observe': true,
               }),
             ],
@@ -293,7 +293,6 @@ final class TaskCase {
                     call('query_calendar', {
                       'kind': 'schedule',
                       'date': tomorrow,
-                      'show': true,
                     }),
                   ],
                 },
@@ -314,9 +313,7 @@ final class TaskCase {
                 {
                   'receipt': {'status': 'applied'},
                   'local_only': local,
-                  'calls': [
-                    call('query_loans', {'show': true}),
-                  ],
+                  'calls': [call('query_loans', {})],
                 },
               ],
             },
@@ -330,7 +327,7 @@ final class TaskCase {
         jsonEncode([
           {
             'calls': [
-              call('query_records', {'topic': 'boya', 'filter': '图论'}),
+              call('query_records', {'topic': 'boya', 'only': '图论'}),
             ],
           },
           {
@@ -357,7 +354,7 @@ final class TaskCase {
       final read = {
         'calls': [
           call('query_calendar', {'kind': 'schedule', 'date': tomorrow}),
-          call('query_calendar', {'kind': 'exams', 'show': true}),
+          call('query_calendar', {'kind': 'exams'}),
         ],
       };
       File('$folder/steps.json').writeAsStringSync(
@@ -386,7 +383,7 @@ final class TaskCase {
               'from': compareRooms ? '14:00' : '12:00',
               'until': compareRooms ? '17:00' : '18:00',
               'avoid': 'busy',
-              if (oneRequest) 'show': true,
+              if (!oneRequest) 'observe': true,
             })
           else
             call('query_loans', {
@@ -394,7 +391,7 @@ final class TaskCase {
                 'exclude': ['城南散记']
               else if (!readOnly)
                 'before_next': 'exams',
-              if (oneRequest) 'show': true,
+              if (!oneRequest) 'observe': true,
             }),
         ],
       },

@@ -38,6 +38,7 @@ pub struct ModelTask {
     catalog: super::local::Catalog,
     pub(super) records: Vec<super::local::Record>,
     record_calls: Vec<ExecCall>,
+    observe: bool,
     local_steps: Vec<super::local::Command>,
     pub(super) message: Option<String>,
     declaration: Option<Declaration>,
@@ -128,6 +129,7 @@ impl ModelTask {
                 catalog,
                 records: vec![],
                 record_calls: vec![],
+                observe: false,
                 local_steps: vec![],
                 message: None,
                 declaration: None,
@@ -289,6 +291,7 @@ impl ModelTask {
         let mut reads: Vec<PendingRead> = Vec::new();
         let mut cached = Vec::new();
         let start = self.usage.tools - count;
+        self.observe = false;
         for (index, pending) in calls.into_iter().enumerate() {
             let PendingToolCall::Execute(call) = pending else {
                 return Err(TaskError::InvalidCall);
@@ -296,9 +299,11 @@ impl ModelTask {
             let id = u32::try_from(start + index + 1).map_err(|_| TaskError::Budget)?;
             let name = call.name().as_str();
             let mut fields = call.tool_call().function.arguments.clone();
-            if fields.remove("observe").is_some_and(|v| !v.is_boolean()) {
-                return Err(TaskError::InvalidCall);
+            // 一批独立查询只决定一次是否继续。每个来源仍单独核对发送许可。
+            if let Some(value) = fields.remove("observe") {
+                self.observe |= value.as_bool().ok_or(TaskError::InvalidCall)?;
             }
+            self.observe |= name == "recall_memory";
             if let Some(command) = self
                 .catalog
                 .decode(name, &serde_json::Value::Object(fields))?
@@ -365,6 +370,7 @@ impl ModelTask {
             }
             return Ok(None);
         }
+        self.plan.deliver = !self.observe;
         let requests = reads.iter().map(|read| read.request.clone()).collect();
         self.state = State::Reads(reads);
         Ok(Some(Decision::Read(requests)))

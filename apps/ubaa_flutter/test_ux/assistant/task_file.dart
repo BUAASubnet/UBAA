@@ -51,10 +51,7 @@ void main() {
           'receipt': {'status': 'applied'},
           'local_only': ['local-only.txt', 'LOCAL_FILE_CONTENT', folder.path],
           'calls': [
-            {
-              'name': 'query_loans',
-              'arguments': {'show': true},
-            },
+            {'name': 'query_loans', 'arguments': {}},
           ],
         },
       ]),
