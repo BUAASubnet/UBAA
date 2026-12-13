@@ -5,6 +5,7 @@ class CampusFixtures {
   CampusFixtures(this.readFixtureText, {this.peer = false});
   final String Function(String) readFixtureText;
   final bool peer;
+  SimTaskCampus? task;
   String get title => peer ? '数值分析' : '拓扑学';
   String get classroomCourseId => jsonDecode(
     readFixtureText('readonly/spoc_classroom/course-list.json'),
@@ -120,11 +121,13 @@ class CampusFixtures {
     if (path.endsWith('/exams.do')) {
       final body = jsonDecode(readFixtureText('readonly/exam.json'));
       final exam = body['datas'][0] as Map;
+      final offset = task?.examOffset;
+      final last = offset == null ? DateTime.sunday - today.weekday : 0;
       body['datas'] = [
-        for (var i = 0; i <= DateTime.sunday - today.weekday; i++)
+        for (var i = 0; i <= last; i++)
           {
             ...exam,
-            'examDate': day(i),
+            'examDate': day(offset ?? i),
             'courseNo': _subjects[i].$1,
             'courseName': _subjects[i].$2,
             'examPlace': room,

@@ -309,7 +309,11 @@ void scenarios(
         'batch',
       ]),
     );
-    if (focus.isEmpty) await queries(driver, questions);
+    if (focus.isEmpty) {
+      final prior = await driver.agenda();
+      await queries(driver, questions);
+      expect(await driver.agenda(), prior, reason: '前三组查询不能改动本机日程');
+    }
     if (focus.isEmpty || focus == 'agenda' || focus == 'notice') {
       await agendaChain(driver, questions, notice: true);
     }
@@ -341,6 +345,20 @@ void scenarios(
     }
     if (control && (focus.isEmpty || focus == 'agenda')) {
       await agendaChain(driver, questions, notice: true, attached: true);
+    }
+    if (focus.isEmpty) {
+      final missing = [
+        for (final (index, prompt) in questions.indexed)
+          if (!driver.savedPrompts.contains(prompt)) index + 1,
+      ];
+      expect(missing, isEmpty, reason: '$label：未实际完成或未保存的组号');
+      final server = driver.stack.server;
+      expect(server.roomSubmitCount, 0);
+      expect(server.hangzhouConfirmCount, 0);
+      expect(server.renewAttempts, 0);
+      expect(server.assignmentSubmitCount, 0);
+      expect(server.enrollAttempts, 0);
+      expect(server.boyaSignAttempts, 0);
     }
     debugPrint('验收：$label 校园回环命中 ${driver.school.seen.join('、')}');
     expect(driver.failures, isEmpty);

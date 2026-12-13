@@ -205,8 +205,11 @@ extension SchoolBusinessRoutes on CampusResources {
     CampusFixtures school,
   ) {
     final data = state.forStudent(who);
-    final count = data['renewals'] as int? ?? 1;
-    final id = 'loan-${who.index}';
+    if (school.task?.needsLogin == true) return const SimHttpReply(status: 401);
+    final compare = school.task?.compareBooks == true;
+    final initialDue = school.day(compare ? 9 : 2);
+    final count = data['renewals'] as int? ?? (compare ? 2 : 1);
+    final id = compare ? 'copy83' : 'loan-${who.index}';
     final barcode = 'book-${who.index}';
     final max = fault == SimFault.ineligible ? count : 3;
     const base = '/meta-local/opac/users';
@@ -215,21 +218,42 @@ extension SchoolBusinessRoutes on CampusResources {
         return SimHttpReply.text('已登录', contentType: 'text/html');
       case ('GET', '$base/loans'):
         school.loanReads++;
-        if (data.containsKey('renewals')) school.postRenewReads++;
+        final listedDue = data['due'] as String? ?? '$initialDue 23:59:00';
+        school.task?.loanList = (due: listedDue, renewals: count);
+        if (data.containsKey('renewals')) {
+          school.postRenewReads++;
+          if (school.task?.failRenewalCheck == true) {
+            return SimHttpReply.networkError();
+          }
+        }
         return SimHttpReply.text(
           jsonEncode({
             'code': 0,
             'data': {
               'currentPage': 1,
               'pageSize': 20,
-              'total': 1,
+              'total': compare ? 3 : 1,
               'totalPage': 1,
               'items': [
+                if (compare)
+                  for (final (copy, title, days, renewed) in const [
+                    ('copy28', '城南散记', 3, 1),
+                    ('copy45', '水彩入门', 6, 3),
+                  ])
+                    {
+                      'loanId': copy,
+                      'title': title,
+                      'item': {'barCode': copy},
+                      'dueDate': '${school.day(days)} 23:59:00',
+                      'renewTimes': renewed,
+                      'loanStatus': 'normal',
+                      'loanType': 'normal',
+                    },
                 {
                   'loanId': id,
-                  'title': '${school.title}导论',
+                  'title': compare ? '桥梁小史' : '${school.title}导论',
                   'item': {'barCode': barcode},
-                  'dueDate': data['due'] ?? '${school.day(2)} 23:59:00',
+                  'dueDate': listedDue,
                   'renewTimes': count,
                   'loanStatus': 'normal',
                   'loanType': 'normal',
@@ -244,10 +268,14 @@ extension SchoolBusinessRoutes on CampusResources {
           },
         );
       case ('GET', '$base/loan_max_renew_times'):
+        school.task?.loanLimit = max;
         return SimHttpReply.json({
           'code': 0,
           'data': {
             'items': [
+              if (compare)
+                for (final copy in ['copy28', 'copy45'])
+                  {'barCode': copy, 'maxRenewTimes': 3},
               {'barCode': barcode, 'maxRenewTimes': max},
             ],
           },
@@ -266,8 +294,11 @@ extension SchoolBusinessRoutes on CampusResources {
             'data': null,
           });
         }
-        final due = DateTime.parse(data['due'] ?? school.day(2))
-            .add(const Duration(days: 14));
+        if (school.task?.challengeAfterRenewal == true) {
+          school.task!.needsLogin = true;
+        }
+        final due = DateTime.parse(data['due'] ?? initialDue)
+            .add(Duration(days: compare ? 30 : 14));
         return state.save(
           who,
           {'renewals': count + 1, 'due': '${campusDay(due)} 23:59:00'},

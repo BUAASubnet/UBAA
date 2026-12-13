@@ -8,7 +8,10 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../support/real_stack_app.dart';
 import '../support/sim_campus_client.dart';
 import '../support/sim_campus_server.dart';
+import '../support/sim_campus_state.dart';
 import 'driver.dart';
+
+part 'business_renew.dart';
 
 const _live = bool.fromEnvironment('UBAA_BUSINESS_LIVE');
 const _renew = '帮我续借《拓扑学导论》。';
@@ -124,15 +127,6 @@ extension on ChatDriver {
     return rows.singleOrNull?.courseId == 42 &&
         rows.single.courseName == '图论与城市交通';
   }))!;
-
-  Future<void> modelFault(String name) async {
-    final file = File('$metrics/mock_fault')..writeAsStringSync(name);
-    try {
-      await ask(_renew);
-    } finally {
-      file.deleteSync();
-    }
-  }
 }
 
 Future<ChatDriver> _open(WidgetTester tester, {bool full = true}) async {
@@ -226,11 +220,17 @@ void main() {
         await d.tap(find.text('临时对话'));
         await d.wait(find.text('退出临时对话'));
       }
-      await d.ask(_renew, standalone: standalone);
-      d.verifyAction('loan_renew', standalone: standalone);
+      if (standalone) {
+        await d.ask(_renew, standalone: true);
+        d.verifyAction('loan_renew', standalone: true);
+        expect(d.phase('办理成功'), isTrue);
+        expect(d.receipt, isNotEmpty);
+      } else {
+        await d.renewTask(accept: true);
+        expect(d.has(_verified), isTrue);
+        expect(d.has('应还日：${d.school.day(16)}'), isTrue);
+      }
       expect(d.dialogs, isEmpty);
-      expect(d.phase('办理成功'), isTrue);
-      expect(d.receipt, isNotEmpty);
       expect(d.server.renewAttempts, 1);
       expect((await d.loan()).renewTimes, 2);
       Future<void> unchanged() async {
@@ -260,90 +260,11 @@ void main() {
       if (!standalone) {
         await d.tap(find.text('退出临时对话'));
         expect(d.receipt, isEmpty);
+        expect(d.has(_verified), isFalse);
         await unchanged();
       }
     });
   }
 
-  testWidgets('逐条确认中拒绝续借，未写入也未显示成功', (tester) async {
-    final d = await _open(tester, full: false);
-    await d.ask(_renew, action: '拒绝续借');
-    d.verifyAction('loan_renew');
-    expect(d.dialogs, {'拒绝续借'});
-    expect(d.phase('已拒绝'), isTrue);
-    expect(d.phase('办理成功'), isFalse);
-    expect(d.receipt, contains('未提交'));
-    d.verifyHistory('业务办理：已拒绝。');
-    expect((await d.loan()).renewTimes, 1);
-    expect(d.server.renewAttempts, 0);
-  });
-
-  testWidgets('续借已落库但回执未知：只读核对，没有重放或误报成功', (tester) async {
-    final d = await _open(tester);
-    d.server.fault = SimFault.unknown;
-    await d.ask(_renew);
-    d.verifyAction('loan_renew');
-    expect(d.dialogs, isEmpty);
-    expect(d.server.renewAttempts, 1);
-    expect(d.school.postRenewReads, greaterThan(0));
-    expect(d.phase('结果待核对，请勿重复提交'), isTrue);
-    expect(d.phase('办理成功'), isFalse);
-    expect(d.receipt, contains('最新状态：'));
-    expect(d.receipt, contains('续借次数：2'));
-    d.verifyHistory('业务办理：结果未知，请核对后再操作。');
-    final latest = await d.loan();
-    expect(latest.renewTimes, 2);
-    expect(latest.dueDate, startsWith(d.school.day(16)));
-    expect(d.server.renewAttempts, 1);
-  });
-
-  testWidgets('同轮重复的写提议不能触发两次提交，停止后晚到的读取也不能提交', (tester) async {
-    final d = await _open(tester);
-    await d.modelFault('duplicate');
-    expect(d.calls, ['propose_task', 'propose_task']);
-    expect(d.traces.every((t) => t['operation'] == 'loan_renew'), isTrue);
-    expect(d.dialogs, isEmpty);
-    expect(d.server.renewAttempts, 0);
-    expect(d.phase('办理成功'), isFalse);
-    await d.fresh();
-    const path = '/meta-local/opac/users/loans';
-    d.server.holdPath(path);
-    final reads = d.school.loanReads;
-    await d.ask(
-      _renew,
-      afterSend: () async {
-        try {
-          await pumpUntilReal(tester, () => d.server.hasPendingRequest(path));
-          await d.tap(find.byTooltip('停止生成'));
-        } finally {
-          d.server.releasePath(path);
-        }
-      },
-    );
-    await pumpUntilReal(tester, () => d.school.loanReads > reads);
-    d.verifyAction('loan_renew');
-    expect(d.dialogs, isEmpty);
-    expect((await d.loan()).renewTimes, 1);
-    expect(d.server.renewAttempts, 0);
-  });
-
-  testWidgets('模型夹带虚假成功而学校离线时，只显示真实的未办理状态', (tester) async {
-    final d = await _open(tester);
-    final reads = d.server.loanAttempts;
-    d.server.fault = SimFault.offline;
-    await d.modelFault('false_success');
-    expect(d.requests.first['first'], isNotNull);
-    expect(d.server.loanAttempts, greaterThan(reads));
-    expect(d.phase('未执行'), isTrue);
-    d.verifyHistory('业务办理：未执行。');
-    d.verifyAction('loan_renew');
-    expect(d.dialogs, isEmpty);
-    expect(d.phase('办理成功'), isFalse);
-    expect(d.receipt, isNotEmpty);
-    expect(d.receipt, isNot(contains('已成功续借图书')));
-    expect(find.textContaining('已成功续借图书', findRichText: true), findsNothing);
-    d.server.fault = SimFault.none;
-    expect((await d.loan()).renewTimes, 1);
-    expect(d.server.renewAttempts, 0);
-  });
+  _renewalTests();
 }

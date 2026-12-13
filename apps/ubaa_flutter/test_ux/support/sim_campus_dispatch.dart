@@ -37,6 +37,17 @@ extension DynamicSchoolRoutes on SimCampusRoutes {
       return SimHttpReply.unsupported(req);
     }
     final host = uri.host;
+    // 校外网关只给出路由偏好。模拟原站返回已有校园网提示，交由 Core 决定能否换路。
+    if (state.schools[SimStudent.first]?.task?.outside == true &&
+        req.route == 'direct' &&
+        (host == 'byxt.buaa.edu.cn' &&
+                uri.path.endsWith('/schoolCalendars.do') ||
+            host == 'space.lib.buaa.edu.cn')) {
+      return SimHttpReply.text(
+        '<html><body><h1>请在校园网环境下访问</h1></body></html>',
+        contentType: 'text/html',
+      );
+    }
     final path = uri.path;
     if (req.method == 'POST') {
       if (host == 'hzsm.buaa.edu.cn' &&
@@ -64,6 +75,13 @@ extension DynamicSchoolRoutes on SimCampusRoutes {
               cookies.contains('wengine_vpn_ticketwebvpn_buaa_edu_cn=${s.tag}'),
         )
         .singleOrNull;
+    if (host == 'sso.buaa.edu.cn' && req.route == 'direct') {
+      final task = state.schools[SimStudent.first]?.task;
+      if (task != null && task.needsLogin) {
+        final challenge = _challenge(req, uri, task);
+        if (challenge != null) return challenge;
+      }
+    }
     if (host == 'sso.buaa.edu.cn' || vpn) return _auth(req, uri, who);
     if (_server.fault == SimFault.expired) {
       return const SimHttpReply(status: 401);
@@ -147,7 +165,7 @@ extension DynamicSchoolRoutes on SimCampusRoutes {
   }
 
   SimHttpReply _auth(SimRecordedRequest req, Uri uri, SimStudent? who) {
-    final vpn = uri.host == 'd.buaa.edu.cn';
+    final vpn = req.route == 'webvpn';
     if (uri.path == '/logout') return _handleSso(req, uri);
     if (uri.path == '/login' && req.method == 'POST') {
       final form = Uri.splitQueryString(req.bodyText);
@@ -162,7 +180,7 @@ extension DynamicSchoolRoutes on SimCampusRoutes {
       // 同一域的合成登录标识由真实 CookieJar 随请求携带，不使用全局「最近登录账号」。
       final cookie = vpn ? 'wengine_vpn_ticketwebvpn_buaa_edu_cn' : 'CASTGC';
       return SimHttpReply.redirect(
-        vpn ? 'https://d.buaa.edu.cn/' : 'https://uc.buaa.edu.cn/landing',
+        'https://uc.buaa.edu.cn/landing',
         finalUrl: req.url,
         headers: {
           'Set-Cookie': [
@@ -172,6 +190,10 @@ extension DynamicSchoolRoutes on SimCampusRoutes {
       );
     }
     if (req.method != 'GET') return SimHttpReply.unsupported(req);
+    if (vpn && who != null) {
+      final gateway = _gateway(req, uri, who);
+      if (gateway != null) return gateway;
+    }
     if (uri.path == '/login') {
       if (who == null || _server.fault == SimFault.expired) {
         return SimHttpReply.text(

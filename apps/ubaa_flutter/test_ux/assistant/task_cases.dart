@@ -1,0 +1,135 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../support/sim_campus_state.dart';
+
+const _renew = '看看下一场考试前哪些书会到期。只考虑还有续借次数的书，正好一本就帮我续借，多本让我选，其他别动。';
+const _book = '明天下午在我有空的时候帮我约一间研讨室。确认约好后，再建一条“准备讨论材料”的待办，截止时间设为预约开始前 30 分钟。';
+const _read = '只列出明天的课表和当前借阅清单。';
+
+/// 每批只声明模型调用的工具。候选、可办性、预约回查和待办参数由正式链路计算。
+final class TaskCase {
+  TaskCase(this.name);
+  final String name;
+  final folder = Platform.environment['UBAA_TASK_DIR']!;
+  bool get holdout => const {'c1', 'c2', 'c3', 'c4', 'c5'}.contains(name);
+  bool get compareRooms => holdout && name != 'c5';
+  bool get booking => name.startsWith('book') || compareRooms;
+  bool get oneRequest => readOnly || name == 'c1' || name == 'read-stop';
+  bool get renews => name == 'renew' || name == 'renew-reauth';
+  bool get noProposal => vpn || name == 'c3' || name == 'c4';
+  String get target => switch (name) {
+    'c2' => 'v2',
+    'c5' => 'b3',
+    _ => booking ? 'v1' : 'b1',
+  };
+  bool get readOnly => name == 'read';
+  bool get vpn => name == 'renew-vpn';
+  String get question => switch (name) {
+    'c1' => '帮我对照一下明天的空档和可用场地，只考虑在14:00到17:00之间、我从头到尾都有空的场次。哪些场次合适？只查一下，不要预约。',
+    'c2' || 'c3' || 'c4' => '帮我对照一下明天的空档和可用场地，只考虑在14:00到17:00之间、我从头到尾都有空的场次。如果只有一场合适，就帮我预约那一场；有多场就先让我选，没有就不约。',
+    'c5' => '查一下我现在借的书，排除《城南散记》。如果剩下的书里只有一本可以续借，就帮我续借那一本。',
+    _ =>
+      booking
+          ? _book
+          : readOnly
+          ? _read
+          : _renew,
+  };
+
+  SimTaskCampus get campus => SimTaskCampus(
+    outside: vpn,
+    compareBooks: name == 'c5',
+    examOffset: compareRooms || !booking && !readOnly ? 40 : null,
+    booking: switch (name) {
+      'book-no-id' => SimBooking.missingId,
+      'book-pending' => SimBooking.pending,
+      'book' || 'book-cancel' || 'book-stop' => SimBooking.established,
+      _ => compareRooms ? SimBooking.comparison : null,
+    },
+  );
+
+  AiProfilePermissions get permissions => AiProfilePermissions(
+    categories: [
+      if (name != 'c5') AiDataCategory.calendar,
+      if (booking) ...[
+        AiDataCategory.venues,
+        AiDataCategory.agenda,
+      ] else if (!readOnly)
+        AiDataCategory.loans,
+    ],
+  );
+
+  void script(String tomorrow) {
+    Map<String, Object> call(String name, Map<String, Object> arguments) => {
+      'name': name,
+      'arguments': arguments,
+    };
+    final steps = [
+      {
+        'calls': [
+          if (name != 'c5')
+            call('query_calendar', {
+              'kind': booking
+                  ? 'free'
+                  : readOnly
+                  ? 'schedule'
+                  : 'exams',
+              if (booking || readOnly) 'date': tomorrow,
+            }),
+          if (booking)
+            call('search_venues', {'date': tomorrow})
+          else
+            call('query_loans', {}),
+        ],
+      },
+      if (noProposal)
+        {'content': name == 'c4' ? '待选择' : '条件不足'}
+      else if (!oneRequest)
+        {
+          'calls': [
+            call('propose_school_action', {
+              'action': booking ? 'reserve' : 'renew',
+              'target': target,
+            }),
+          ],
+        },
+    ];
+    File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
+  }
+
+  void checkRelay(AiTaskUsage? usage) {
+    expect(File('$folder/failed').existsSync(), isFalse);
+    expect(File('$folder/script_done').existsSync(), isTrue);
+    final rows = File('$folder/counts')
+        .readAsLinesSync()
+        .map((s) => jsonDecode(s) as Map<String, dynamic>)
+        .toList();
+    expect(rows, hasLength(oneRequest ? 1 : 2));
+    for (final row in rows) {
+      expect(row['live'], isFalse);
+      expect(row['status'], 200);
+      expect(row['turn'], 1);
+    }
+    expect(rows.first['tools'], [
+      if (name != 'c5') 'query_calendar',
+      booking ? 'search_venues' : 'query_loans',
+    ]);
+    if (!oneRequest) {
+      expect(rows.last['results'], name == 'c5' ? 1 : 2);
+      expect(
+        rows.last['tools'],
+        noProposal ? <String>[] : ['propose_school_action'],
+      );
+    }
+    if (usage != null) {
+      expect(usage.requests, rows.length);
+      expect(usage.tools, rows.expand((row) => row['tools'] as List).length);
+      expect(usage.inputTokens, isNull);
+      expect(usage.outputTokens, isNull);
+    }
+  }
+}

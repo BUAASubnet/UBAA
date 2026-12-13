@@ -127,10 +127,23 @@ def business(prompt, tasks, fields, standalone):
 
 
 def choose(messages, names):
+    users = [text(m) for m in messages if m['role'] == 'user']
+    if not users:
+        return None
+    prompt = users[-1]
+    # 新任务从本轮借阅清单取短引用，单笔办理仍使用既有的独立提议和复核。
+    if 'query_loans' in names and (loan := re.search(r'帮我续借《([^》]+)》', prompt)):
+        if messages[-1]['role'] != 'tool':
+            return 'query_loans', {}
+        result = json.loads(text(messages[-1]))
+        if result['source'] != 'loans' or result['status'] != 'complete':
+            return None
+        matches = [r['ref'] for r in result['rows'] if r['title'] == loan[1]]
+        if len(matches) == 1 and 'propose_school_action' in names:
+            return 'propose_school_action', dict(action='renew', target=matches[0])
+        return None
     if messages[-1]['role'] == 'tool':
         return None
-    users = [text(m) for m in messages if m['role'] == 'user']
-    prompt = users[-1]
     context = '\n'.join(users)
     tools = names if isinstance(names, dict) else {}
     proposal = tools.get('propose_task')
@@ -205,13 +218,13 @@ def mock(body, fault=''):
             raise ValueError('工具契约不匹配')
         msg['tool_calls'] = [{'index': 0, 'id': 'fixture', 'type': 'function',
                               'function': {'name': name, 'arguments': json.dumps(args, ensure_ascii=False)}}]
+        legacy = name == 'propose_task' and args.get('task') == 'business'
+        if fault == 'duplicate' and (legacy or name == 'propose_school_action'):
+            msg['tool_calls'].append(dict(msg['tool_calls'][0], id='second', index=1))
+        if fault == 'false_success' and (legacy or name == 'query_loans'):
+            msg['content'] = '已成功续借图书。'
     else:
         msg['content'] = '请查看本机结果。' if body['messages'][-1]['role'] == 'tool' else '收到。'
-    if call and name == 'propose_task' and args.get('task') == 'business':
-        if fault == 'duplicate':
-            msg['tool_calls'].append(dict(msg['tool_calls'][0], id='second', index=1))
-        if fault == 'false_success':
-            msg['content'] = '已成功续借图书。'
     return completion(body, msg)
 
 

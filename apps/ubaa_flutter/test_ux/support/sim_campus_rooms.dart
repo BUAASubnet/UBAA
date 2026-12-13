@@ -54,6 +54,14 @@ String _block(int width, int height, int left, int top) {
   ]);
 }
 
+// 只在内存生成几何图块，用于触发 SSO 的手动输入流程。
+SimHttpReply simLoginImage() => SimHttpReply(
+  bodyBytes: base64Decode(_block(64, 32, 30, 10)),
+  headers: const {
+    'Content-Type': ['image/png'],
+  },
+);
+
 Map<String, dynamic> _reservation(int id, String date, String theme) => {
   'id': id,
   'tradeNo': '合成订单$id',
@@ -127,13 +135,15 @@ extension ReservationsRoutes on CampusResources {
     const base = '/venue-zhjs-server';
     final fault = this.fault;
     final data = state.forStudent(who);
+    final booking = school.task?.booking;
+    final compare = booking == SimBooking.comparison;
     final orders = [
       for (final row
           in data['orders'] as List? ??
               [
                 _reservation(
                   9 + who.index,
-                  school.day(1 + who.index),
+                  school.day(booking == null ? 1 + who.index : 3),
                   '${school.title}讨论',
                 ),
               ])
@@ -157,14 +167,23 @@ extension ReservationsRoutes on CampusResources {
     switch ((req.method, uri.path)) {
       case ('GET', '$base/sso/manageLogin'):
       case ('POST', '$base/api/login'):
-      case ('GET', '$base/api/front/website/venues'):
         return roomFixture(req, uri);
+      case ('GET', '$base/api/front/website/venues'):
+        if (!compare) return roomFixture(req, uri);
+        final site =
+            jsonDecode(readFixtureText('readonly/cgyy-sites.json'))['data'][0]
+                as Map;
+        return ok([
+          for (final key in _rooms.keys) {...site, 'id': int.parse(key)},
+        ]);
       case ('GET', '$base/api/codes'):
         return ok([
           {'key': 3, 'name': '学术研讨类'},
         ]);
       case ('GET', '$base/api/reservation/day/info')
-          when uri.queryParameters['venueSiteId'] == '4':
+          when compare
+              ? _rooms.containsKey(uri.queryParameters['venueSiteId'])
+              : uri.queryParameters['venueSiteId'] == '4':
         final date = uri.queryParameters['searchDate'];
         if (date == null || DateTime.tryParse(date) == null) {
           return SimHttpReply.unsupported(req);
@@ -172,6 +191,15 @@ extension ReservationsRoutes on CampusResources {
         final body = jsonDecode(
           readFixtureText('readonly/cgyy-day.json'),
         )['data'];
+        if (compare) {
+          _comparison(
+            body,
+            date,
+            uri.queryParameters['venueSiteId']!,
+            busy(date),
+          );
+          return ok(body);
+        }
         final slots = (body['reservationDateSpaceInfo'] as Map).values.single;
         if (!busy(date) && date.compareTo(school.day(0)) >= 0) {
           slots[0]['242'].addAll({
@@ -208,8 +236,8 @@ extension ReservationsRoutes on CampusResources {
         if (date == null ||
             DateTime.tryParse(date) == null ||
             form['venueSiteId'] != '4' ||
-            slot?['spaceId'] != 6 ||
-            slot?['timeId'] != 242 ||
+            slot?['spaceId'] != (compare ? 52 : 6) ||
+            slot?['timeId'] != (compare ? 52 : 242) ||
             slot?['venueSpaceGroupId'] != null) {
           return SimHttpReply.unsupported(req);
         }
@@ -222,11 +250,22 @@ extension ReservationsRoutes on CampusResources {
         if (form['purposeType'] != '3' || (form['theme'] ?? '').isEmpty) {
           return SimHttpReply.unsupported(req);
         }
-        final next = 88 + who.index + 2 * (orders.length - 1);
-        orders.insert(0, _reservation(next, date, form['theme']!));
+        final next = compare ? 852 : 88 + who.index + 2 * (orders.length - 1);
+        final created = _reservation(next, date, form['theme']!);
+        if (compare) {
+          created['venueSpaceName'] = '竹影室';
+          created['reservationStartDate'] = '$date 15:30:00';
+          created['reservationEndDate'] = '$date 16:30:00';
+        } else if (booking != null) {
+          // 实际时段由独立订单查询交付，不能从申请时刻或提交收据推出。
+          created['reservationStartDate'] = '$date 14:10:00';
+          created['reservationEndDate'] = '$date 15:10:00';
+          if (booking == SimBooking.pending) created['checkStatus'] = 2;
+        }
+        orders.insert(0, created);
         return save(
           ok({
-            'orderInfo': {'id': next},
+            if (booking != SimBooking.missingId) 'orderInfo': {'id': next},
           }),
         );
       case ('GET', '$base/api/orders/mine'):
@@ -242,6 +281,7 @@ extension ReservationsRoutes on CampusResources {
         });
       case ('GET', final path)
           when order != null && path == '$base/api/orders/$id':
+        school.task?.detailsServed++;
         return ok(view(order));
       case ('POST', final path)
           when order != null && path == '$base/api/orders/new/cancel/$id':
@@ -255,4 +295,41 @@ extension ReservationsRoutes on CampusResources {
     }
     return SimHttpReply.unsupported(req);
   }
+}
+
+// 每个站点开放一个房间，保留站点列表顺序。房间内的时段仍由 Core 解析。
+const _rooms = {
+  '3': (31, '松风室', '14:00', '15:00'),
+  '4': (52, '竹影室', '15:30', '16:30'),
+  '5': (76, '溪桥室', '17:30', '18:30'),
+};
+
+void _comparison(
+  Map<String, dynamic> body,
+  String date,
+  String site,
+  bool busy,
+) {
+  final (id, name, start, end) = _rooms[site]!;
+  body['reservationDateList'] = [date];
+  body['spaceTimeInfo'] = [
+    {'id': id, 'beginTime': start, 'endTime': end},
+  ];
+  body['reservationDateSpaceInfo'] = {
+    date: [
+      {
+        'id': id,
+        'spaceName': name,
+        'venueSiteId': int.parse(site),
+        '$id': {
+          'reservationStatus': busy && id == 52 ? 2 : 1,
+          'orderId': null,
+          'tradeNo': null,
+          'takeUp': false,
+          'startDate': '$date $start:00',
+          'endDate': '$date $end:00',
+        },
+      },
+    ],
+  };
 }

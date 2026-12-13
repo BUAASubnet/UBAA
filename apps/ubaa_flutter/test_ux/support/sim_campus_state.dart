@@ -4,6 +4,7 @@ import 'dart:io';
 import 'sim_campus_http.dart';
 
 part 'sim_campus_data.dart';
+part 'sim_campus_tasks.dart';
 
 enum SimFault { none, offline, timeout, expired, ineligible, business, unknown }
 
@@ -51,6 +52,7 @@ class CampusState {
   // 在断网、延迟和业务校验前计数，失败的请求也属于一次尝试。
   void observe(SimRecordedRequest req) {
     final uri = Uri.parse(req.unwrappedUrl ?? req.url);
+    schools[SimStudent.first]?.task?.observe(req, uri);
     if (uri.host == 'bykc.buaa.edu.cn' && req.method == 'POST') {
       if (uri.path == '/sscv/choseCourse') enrollAttempts++;
       if (uri.path == '/sscv/signCourseByUser') boyaSignAttempts++;

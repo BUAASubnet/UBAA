@@ -110,7 +110,15 @@ Future<bool> studyPlan(
     '验收：$label 有规划卡=${plan.isNotEmpty} 数据完整=${_complete(d, plan)} 部分=${plan.contains('只能安排部分次数')} 无空档=${plan.contains('没有符合条件的空档')}',
   );
   if (!extra && lastDay && slots.isEmpty) {
-    final screen = d.screen();
+    // 正式回答由 Markdown 渲染，不能只检查普通 Text 或用保存的正文代替页面。
+    final asksNextWeek = d.tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((w) => w.text.toPlainText())
+        .any(
+          (text) =>
+              text.contains('下周') &&
+              RegExp('是否|要不要|可以选择|改为|[？?]').hasMatch(text),
+        );
     final noHourLeft =
         !List.generate(
           13 * 60 + 1,
@@ -126,8 +134,7 @@ Future<bool> studyPlan(
       noHourLeft &&
           _complete(d, plan) &&
           plan.contains('没有符合条件的空档') &&
-          screen.contains('下周') &&
-          RegExp('是否|要不要|可以选择|改为|[？?]').hasMatch(screen) &&
+          asksNextWeek &&
           !d.confirmed &&
           added.isEmpty &&
           retained(before, all),

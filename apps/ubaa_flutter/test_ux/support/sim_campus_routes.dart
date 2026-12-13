@@ -13,6 +13,7 @@ import 'sim_campus_services.dart';
 import 'sim_campus_state.dart';
 
 part 'sim_campus_dispatch.dart';
+part 'sim_campus_auth.dart';
 
 /// 供测试宿主调整登录、过期及固定夹具的返回值。
 mixin CampusRouteSettings implements CampusResources {

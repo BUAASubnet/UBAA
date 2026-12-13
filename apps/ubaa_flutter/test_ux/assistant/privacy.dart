@@ -97,7 +97,8 @@ void main() {
       );
       await d.assistant.select(old.serviceId);
     });
-    await d.tap(find.byTooltip('模型服务'));
+    await d.tap(find.byTooltip('更多操作'));
+    await d.tap(find.text('模型服务'));
     await d.tap(find.text('第二合成服务'));
     final tile = find.widgetWithText(ListTile, '第二合成服务');
     await pumpUntilReal(

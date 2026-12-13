@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_platform/ubaa_platform.dart';
 
 import '../support/real_stack_app.dart';
 import '../support/sim_campus_server.dart';
@@ -22,6 +23,7 @@ class ChatDriver {
   late final String account;
   final failures = <String>[];
   final turns = <String>[];
+  final savedPrompts = <String>{};
   bool showMatched = false;
   bool confirmed = false;
   bool choseCampus = false;
@@ -62,12 +64,17 @@ class ChatDriver {
     await tester.pump(const Duration(milliseconds: 350));
   }
 
-  Future<void> open({bool fullAccess = false}) async {
-    final port = int.parse(Platform.environment['UBAA_SCENARIO_PORT']!);
+  Future<void> startHost({
+    void Function(CampusFixtures)? prepareSchool,
+    String gateway = 'campus',
+    BhpanFilePicker picker = const SystemBhpanFilePicker(),
+  }) async {
     tester.view.physicalSize = const Size(980, 1100);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    stack = (await tester.runAsync(RealStackTestEnv.create))!;
+    stack = (await tester.runAsync(
+      () => RealStackTestEnv.create(gatewayState: gateway),
+    ))!;
     school = stack.server.useSchool(
       Directory('${stack.configDir.path}/school'),
     );
@@ -76,7 +83,8 @@ class ChatDriver {
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(stack.dispose);
     });
-    await tester.pumpWidget(stack.buildHost());
+    prepareSchool?.call(school);
+    await tester.pumpWidget(stack.buildHost(bhpanFilePicker: picker));
     await pumpUntilReal(
       tester,
       () => find.byType(TextField).evaluate().length >= 2,
@@ -96,9 +104,19 @@ class ChatDriver {
     assistant = tester
         .widget<AssistantEntry>(find.byType(AssistantEntry))
         .service;
-    // 预置测试账号的模型服务、持续读取授权和记忆开关；业务只能由输入框触发。
     await tester.runAsync(() async {
       account = (await stack.localAccountStore.read())!.account!.id;
+    });
+  }
+
+  Future<void> open({
+    bool fullAccess = false,
+    BhpanFilePicker picker = const SystemBhpanFilePicker(),
+  }) async {
+    final port = int.parse(Platform.environment['UBAA_SCENARIO_PORT']!);
+    await startHost(picker: picker);
+    // 预置测试账号的模型服务、持续读取授权和记忆开关；业务只能由输入框触发。
+    await tester.runAsync(() async {
       AiModelProfile profile(String id) => AiModelProfile(
         id: id,
         name: '合成服务',
@@ -238,7 +256,8 @@ class ChatDriver {
     approvals = 0;
     showMatched = false;
     if (standalone) {
-      await tap(find.byTooltip('办理业务'));
+      await tap(find.byTooltip('更多操作'));
+      await tap(find.text('单笔办理'));
       await wait(find.text('单笔办理 · 只发送本条消息'));
     }
     final hint = standalone ? '只写操作，不填个人信息' : '输入消息';
@@ -344,6 +363,7 @@ class ChatDriver {
     await stack.settleMaterials(tester);
     final finished = DateTime.now().millisecondsSinceEpoch;
     saved = await persisted();
+    if (saved && turns.isNotEmpty) savedPrompts.add(turns.last);
     if (live) {
       final visible = screen();
       debugPrint(
