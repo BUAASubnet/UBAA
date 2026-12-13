@@ -51,7 +51,9 @@ final class ResourceStore with CoreResourceSlots {
   void Function(UiError error)? onUpdateRequired;
   VoidCallback? onBusinessCacheCleared;
   VoidCallback? onExternalAgendaChanged;
-  AgendaService? agendaService;
+  AgendaService? get agendaService => _homeTodos.agendaService;
+  set agendaService(AgendaService? service) =>
+      _homeTodos.agendaService = service;
 
   final Map<CoreSlotId, ResourceSlot<dynamic>> _coreSlots =
       <CoreSlotId, ResourceSlot<dynamic>>{};
@@ -144,6 +146,7 @@ final class ResourceStore with CoreResourceSlots {
   void setYgdkReminderSettings(YgdkReminderSettings settings) =>
       _homeTodos.setReminderSettings(settings);
 
+  @override
   ResourceSlot<dynamic> coreSlot(CoreSlotId id) => _coreSlots[id]!;
 
   /// 无订阅的槽位在宽限期结束后回收，仍新鲜的数据保留至自身时效结束。
@@ -467,8 +470,9 @@ final class ResourceStore with CoreResourceSlots {
   }
 
   void _reportSlotError(ResourceSlot<dynamic> slot) {
-    if (updateRequiredIssue(slot) case final issue?)
+    if (updateRequiredIssue(slot) case final issue?) {
       onUpdateRequired?.call(issue);
+    }
   }
 
   /// 仅用当前客户端本地槽位与离线日程重算 `homeTodos`，零网络请求。
@@ -541,7 +545,7 @@ final class ResourceStore with CoreResourceSlots {
   /// 清理可淘汰业务缓存槽位，保留持久化 `user_state`（如导入课表）。
   void clearBusinessSlots() {
     _sessionGeneration++;
-    _homeTodos.reset();
+    _homeTodos.reset(keepAgenda: true);
     _dynamicRegistry.clear();
     for (final entry in _coreSlots.entries) {
       if (entry.key == CoreSlotId.importedSchedule) continue;

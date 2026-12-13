@@ -18,8 +18,19 @@ extension SchoolBusinessRoutes on CampusResources {
       );
     }
     if (req.method != 'POST') return SimHttpReply.unsupported(req);
-    final form = jsonDecode(req.bodyText) as Map;
-    final selected = state.forStudent(who)['enrolled'] == true;
+    final Object? form;
+    try {
+      form = jsonDecode(req.bodyText);
+    } on FormatException {
+      return SimHttpReply.unsupported(req);
+    }
+    if (form is! Map<String, dynamic>) return SimHttpReply.unsupported(req);
+    if (uri.path == '/sscv/signCourseByUser' && !uri.hasQuery) {
+      if (req.kind != 'write') return SimHttpReply.unsupported(req);
+      return _boyaSign(req, form, state, who);
+    }
+    final student = state.forStudent(who);
+    final selected = student['enrolled'] == true;
     final full = fault == SimFault.ineligible;
     final info = {
       'id': 42,
@@ -34,6 +45,10 @@ extension SchoolBusinessRoutes on CampusResources {
       'courseCurrentCount': full ? 10 : (selected ? 2 : 1),
       'courseMaxCount': 10,
       'selected': selected,
+    };
+    final detail = {
+      ...info,
+      if (selected) 'courseSignConfig': _signConfig(school),
     };
     SimHttpReply ok(Object data) =>
         SimHttpReply.json({'status': '0', 'data': data});
@@ -55,35 +70,18 @@ extension SchoolBusinessRoutes on CampusResources {
         return ok({
           'courseList': [
             if (selected)
-              {'id': 9, 'checkin': 0, 'pass': 0, 'courseInfo': info},
+              {
+                'id': 9,
+                'checkin': student['checkin'] ?? 0,
+                'pass': 0,
+                'courseInfo': detail,
+              },
           ],
         });
       case '/sscv/queryStudentSemesterCourseByPage':
-        school.catalogReads++;
-        final page = form['pageNumber'];
-        // 排在目标之前的一门不符合主题，另一门同主题但已满。均沿用同一目录协议。
-        final options = [
-          if (school.compareElectives) ...[
-            {...info, 'id': 40, 'courseName': '音乐与建筑', 'selected': false},
-            {
-              ...info,
-              'id': 41,
-              'courseName': '图论与通信',
-              'courseCurrentCount': 10,
-              'selected': false,
-            },
-          ],
-          info,
-        ];
-        return ok({
-          'totalElements': options.length,
-          'totalPages': 1,
-          'number': page,
-          'size': form['pageSize'],
-          'content': page == 1 ? options : [],
-        });
+        return _boyaCatalog(school, form, info);
       case '/sscv/queryCourseById' when form['id'] == 42:
-        return ok(info);
+        return ok(detail);
       case '/sscv/choseCourse' when form['courseId'] == 42:
       case '/sscv/delChosenCourse' when form['id'] == 42:
         final select = uri.path.endsWith('/choseCourse');
@@ -98,10 +96,103 @@ extension SchoolBusinessRoutes on CampusResources {
         }
         return state.save(
           who,
-          {'enrolled': select},
+          {'enrolled': select, 'checkin': 0},
           ok({'message': 'ok'}),
           fault,
         );
+    }
+    return SimHttpReply.unsupported(req);
+  }
+
+  SimHttpReply _boyaCatalog(
+    CampusFixtures school,
+    Map<String, dynamic> form,
+    Map<String, Object> info,
+  ) {
+    school.catalogReads++;
+    final page = form['pageNumber'];
+    // 排在目标之前的一门不符合主题，另一门同主题但已满。均沿用同一目录协议。
+    final options = [
+      if (school.compareElectives) ...[
+        {...info, 'id': 40, 'courseName': '音乐与建筑', 'selected': false},
+        {
+          ...info,
+          'id': 41,
+          'courseName': '图论与通信',
+          'courseCurrentCount': 10,
+          'selected': false,
+        },
+      ],
+      info,
+    ];
+    return SimHttpReply.json({
+      'status': '0',
+      'data': {
+        'totalElements': options.length,
+        'totalPages': 1,
+        'number': page,
+        'size': form['pageSize'],
+        'content': page == 1 ? options : [],
+      },
+    });
+  }
+
+  // 合成宽窗口方便选课后立即演练。甲需要人工接力，乙由 Core 使用合成点位。
+  String _signConfig(CampusFixtures school) => jsonEncode({
+    'signStartDate': '${school.day(-1)} 00:00:00',
+    'signEndDate': '${school.day(3)} 23:59:59',
+    'signOutStartDate': '${school.day(-1)} 00:00:00',
+    'signOutEndDate': '${school.day(3)} 23:59:59',
+    'signPointList': [
+      if (school.peer) {'lat': 1.0, 'lng': 2.0, 'radius': 100.0},
+    ],
+  });
+
+  SimHttpReply _boyaSign(
+    SimRecordedRequest req,
+    Map<String, dynamic> form,
+    CampusState state,
+    SimStudent who,
+  ) {
+    final student = state.forStudent(who);
+    if (form
+        case {
+          'courseId': int courseId,
+          'signType': int type,
+          'signLat': num lat,
+          'signLng': num lng,
+        }
+        when form.length == 4 &&
+            courseId == 42 &&
+            (type == 1 || type == 2) &&
+            lat.abs() <= 90 &&
+            lng.abs() <= 180) {
+      // 仅演练正常考勤，不推断迟到、早退及考核结果，也不保存位置。
+      final next = switch ((student['checkin'] ?? 0, type)) {
+        (0, 1) => 5,
+        (0, 2) => 7,
+        (5, 2) => 1,
+        _ => null,
+      };
+      if (student['enrolled'] != true ||
+          next == null ||
+          fault == SimFault.business ||
+          fault == SimFault.ineligible) {
+        return SimHttpReply.json({
+          'status': '1',
+          'errmsg': '当前不可考勤',
+          'data': null,
+        });
+      }
+      return state.save(
+        who,
+        {'checkin': next},
+        SimHttpReply.json({
+          'status': '0',
+          'data': {'message': 'ok'},
+        }),
+        fault,
+      );
     }
     return SimHttpReply.unsupported(req);
   }

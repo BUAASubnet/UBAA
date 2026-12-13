@@ -87,6 +87,7 @@ final class HostAgendaAccess {
     _agendaCache = null;
     if (old == null) return;
     unawaited(old.service.dispose());
+    // 切号时会话已重置资源，这里只清理旧页面状态，不向新账号回报打开失败。
     Future.microtask(() {
       if (!_disposed && _agendaCache == null) {
         _agendaState.value = (
@@ -94,7 +95,6 @@ final class HostAgendaAccess {
           failure: null,
           revision: _agendaState.value.revision + 1,
         );
-        _bindings.onAgendaStoreOpened(null);
       }
     });
   }

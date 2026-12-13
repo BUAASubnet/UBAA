@@ -38,6 +38,7 @@ final class SimCampusServer with CampusRouteSettings {
   @override
   String readFixtureText(String name) => _assets[name]!;
   int get hangzhouConfirmCount => _state?.confirmations ?? 0;
+  int get boyaSignAttempts => _state?.boyaSignAttempts ?? 0;
   int get enrollAttempts => _state?.enrollAttempts ?? 0;
   int get loanAttempts => _state?.loanAttempts ?? 0;
   int get renewAttempts => _state?.renewAttempts ?? 0;

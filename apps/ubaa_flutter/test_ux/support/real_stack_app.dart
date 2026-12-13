@@ -87,6 +87,7 @@ final class RealStackTestEnv {
   Widget buildHost({
     Key? key,
     PreferenceValues? preferenceValues,
+    CredentialVault? credentialVault,
     Stream<bool>? networkChanges,
     ScheduleWidgetGateway? scheduleWidgetGateway,
     BhpanFilePicker bhpanFilePicker = const SystemBhpanFilePicker(),
@@ -99,7 +100,7 @@ final class RealStackTestEnv {
     ),
     preferenceValues: preferenceValues ?? acceptedPrivacyPreferences(),
     localAccountStore: localAccountStore,
-    credentialVault: credentialVault,
+    credentialVault: credentialVault ?? this.credentialVault,
     networkChanges: networkChanges,
     scheduleWidgetGateway: scheduleWidgetGateway,
     bhpanFilePicker: bhpanFilePicker,

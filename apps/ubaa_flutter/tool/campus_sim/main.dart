@@ -18,6 +18,7 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 
 import 'config.dart';
 import 'materials.dart';
+import 'media.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -160,7 +161,7 @@ Future<Widget> _open(ValueChanged<String> stage) async {
     ),
     appInformation: _SimInformation(version),
     urlOpener: (_) async => false,
-    media: UbaaHostMedia(
+    media: campusSimMedia(
       videoPlayback: MediaKitVideoPlaybackCapability(
         localFile: (url) => bootstrap.media.video(url, dir),
       ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -5,7 +7,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../test/ux/ux_invariants.dart';
 import 'support/real_stack_app.dart';
 
-Future<void> _loginReal(WidgetTester tester, RealStackTestEnv stack) async {
+Future<void> _loginReal(WidgetTester tester) async {
   await pumpUntilReal(
     tester,
     () => find.byType(TextField).evaluate().length >= 2,
@@ -13,6 +15,11 @@ Future<void> _loginReal(WidgetTester tester, RealStackTestEnv stack) async {
   );
   await tester.enterText(find.byType(TextField).at(0), 'fixture-user');
   await tester.enterText(find.byType(TextField).at(1), 'fixture-password');
+  await tester.pump();
+  // 首次切到 WebVPN 需要独立认证。合成口令仅由测试宿主的内存凭据库保管。
+  await tester.tap(find.text('记住密码'));
+  await tester.pump();
+  await tester.tap(find.text('自动登录'));
   await tester.pump();
   final button = find.widgetWithText(FilledButton, '登录');
   await tester.ensureVisible(button);
@@ -46,27 +53,50 @@ Future<void> _openAndVerifyFeature(WidgetTester tester, String label) async {
 }
 
 void main() {
-  testWidgets('真栈闭环：学习/教务/校园多页面遍历 + 校外 WebVPN 网关切换 + 退出登录彻底清空状态', (
-    tester,
-  ) async {
+  testWidgets('真栈遍历学习、教务和校园，切到校外刷新触发 WebVPN 认证并更新直连考试，退出回到登录页', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     final env = await tester.runAsync(RealStackTestEnv.create);
     final stack = env!;
+    final network = StreamController<bool>.broadcast();
     addTearDown(() async {
       stack.server.releaseAll();
       await tester.pumpWidget(const SizedBox());
+      await network.close();
       await tester.runAsync(stack.dispose);
     });
 
-    await tester.pumpWidget(stack.buildHost(key: const ValueKey('campus-1')));
-    await _loginReal(tester, stack);
+    await tester.pumpWidget(
+      stack.buildHost(
+        key: const ValueKey('campus-1'),
+        networkChanges: network.stream,
+      ),
+    );
+    await _loginReal(tester);
     await pumpUntilReal(
       tester,
       () => find.textContaining('Fixture Course').evaluate().isNotEmpty,
       reason: '首页应成功渲染真实课表/考试数据',
+    );
+    final server = stack.server;
+    final original = server.examCourseTitle;
+    Finder exam(String title) => find.descendant(
+      of: find.byKey(const ValueKey('home-todos')),
+      matching: find.text(title),
+    );
+    await pumpUntilReal(
+      tester,
+      () => exam(original).evaluate().isNotEmpty,
+      reason: '切网前应先看到考试待办',
+    );
+    const examPath = '/exams.do';
+    expect(
+      server.requests.any(
+        (r) => r.route == 'direct' && Uri.parse(r.url).path.endsWith(examPath),
+      ),
+      isTrue,
     );
     expectCleanSettledExperience(tester, screen: '真栈首页');
 
@@ -88,12 +118,63 @@ void main() {
       await _openAndVerifyFeature(tester, util);
     }
 
-    // 4. 模拟切到校外网络，触发刷新验证不崩溃、不裸露错误。
+    // 4. 校内登录只准备直连。校外下拉时，内网来源需独立认证，考试仍优先直连。
     await tester.runAsync(
-      () => stack.server.setGatewayState(stack.configDir, 'off_campus'),
+      () => server.setGatewayState(stack.configDir, 'off_campus'),
     );
+    network.add(true);
+    await tester.pump();
     await tester.tap(find.text('首页').last);
     await tester.pump(const Duration(milliseconds: 400));
+    expect(exam(original), findsOneWidget);
+    const updated = '校外刷新后的考试';
+    final beforeRefresh = server.requests.length;
+    server.examCourseTitle = updated;
+    server.holdPath(examPath);
+    await tester.drag(
+      find.byKey(const ValueKey('home-scroll')),
+      const Offset(0, 450),
+    );
+    await tester.pump();
+    await pumpUntilReal(
+      tester,
+      () => server.hasPendingRequest(examPath),
+      reason: '校外下拉刷新应向模拟学校重读考试',
+    );
+    expect(exam(original), findsOneWidget);
+    expect(exam(updated), findsNothing);
+    server.releasePath(examPath);
+    await pumpUntilReal(
+      tester,
+      () => exam(updated).evaluate().isNotEmpty,
+      reason: '首页应使用本次校外刷新取得的新考试',
+    );
+    // 回到首页本身不算主动刷新，单独核对下拉后新增的请求。
+    final fresh = server.requests.skip(beforeRefresh);
+    await pumpUntilReal(
+      tester,
+      () => fresh.any(
+        (r) =>
+            r.route == 'webvpn' &&
+            r.method == 'POST' &&
+            Uri.parse(r.url).host == 'd.buaa.edu.cn' &&
+            Uri.parse(r.unwrappedUrl ?? r.url).path == '/login',
+      ),
+      reason: '校外刷新应有实际经过 WebVPN 网关的独立认证请求',
+    );
+    await tester.ensureVisible(exam(updated));
+    await tester.pump();
+    expect(exam(updated).hitTestable(), findsOneWidget);
+    final reads = fresh.where(
+      (r) => Uri.parse(r.unwrappedUrl ?? r.url).path.endsWith(examPath),
+    );
+    expect(reads, isNotEmpty);
+    for (final request in reads) {
+      expect(request.route, 'direct');
+      expect(request.method, 'GET');
+      expect(Uri.parse(request.url).host, 'byxt.buaa.edu.cn');
+    }
+    expect(exam(original), findsNothing);
     expectCleanSettledExperience(tester, screen: '真栈校外态首页');
 
     // 5. 切到“我的” -> “设置” -> 退出登录，确认彻底回到登录页且无主壳残留。

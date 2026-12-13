@@ -45,15 +45,15 @@ class CampusState {
   // 只累计已知写入次数，不保存请求路径、参数或原始返回。
   int reservations = 0, submissions = 0, confirmations = 0;
 
+  int boyaSignAttempts = 0;
   int enrollAttempts = 0, renewAttempts = 0, loanAttempts = 0;
 
   // 在断网、延迟和业务校验前计数，失败的请求也属于一次尝试。
   void observe(SimRecordedRequest req) {
     final uri = Uri.parse(req.unwrappedUrl ?? req.url);
-    if (uri.host == 'bykc.buaa.edu.cn' &&
-        req.method == 'POST' &&
-        uri.path == '/sscv/choseCourse') {
-      enrollAttempts++;
+    if (uri.host == 'bykc.buaa.edu.cn' && req.method == 'POST') {
+      if (uri.path == '/sscv/choseCourse') enrollAttempts++;
+      if (uri.path == '/sscv/signCourseByUser') boyaSignAttempts++;
     }
     if (uri.host != 'space.lib.buaa.edu.cn') return;
     const base = '/meta-local/opac/users';
@@ -85,6 +85,7 @@ class CampusState {
     data.clear();
     loanAttempts = 0;
     enrollAttempts = 0;
+    boyaSignAttempts = 0;
     renewAttempts = 0;
     confirmations = 0;
     reservations = 0;

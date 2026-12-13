@@ -70,6 +70,100 @@ final class _Widgets implements ScheduleWidgetGateway {
 }
 
 void main() {
+  for (final version in [1, 2]) {
+    testWidgets('旧版 v$version：CLI 沿用原会话，宿主读回缓存与日程，退出撤销旧许可', (tester) async {
+      final stack = (await tester.runAsync(
+        () => RealStackTestEnv.create(sharedMaterials: true),
+      ))!;
+      addTearDown(() async {
+        stack.server.releaseAll();
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(stack.dispose);
+      });
+      final accounts = stack.localAccountStore;
+      final vault = PlatformCredentialVault(
+        store: MaterialCredentialStore(accounts.materials),
+      );
+      final input = LoginInput(
+        username: _username,
+        password: 'fixture-password',
+        rememberPassword: true,
+        autoLogin: version == 1,
+      );
+      final exam = stack.server.examCourseTitle;
+      final legacy = (await tester.runAsync(
+        () => _legacyAccount(stack, vault, input, version),
+      ))!;
+      final alias = legacy.state.account!.id;
+      final keyName = 'cache-key.$alias';
+      final originalKey = (await tester.runAsync(
+        () => accounts.materials.read(keyName),
+      ))!;
+      bool passwordLogin() => stack.server.requests.any(
+        (r) => r.method == 'POST' && Uri.parse(r.url).path == '/login',
+      );
+      expect(passwordLogin(), isTrue);
+      stack.server.requests.clear();
+      await tester.runAsync(() async {
+        expect(await _unsynced(stack), 1);
+        final profile = await _command(stack, ['user', 'show']);
+        expect(profile['data']['name'], 'Fixture User');
+      });
+      stack.server.examCourseTitle = '刷新后的考试';
+      stack.server.holdPath('/exams.do');
+      await tester.pumpWidget(stack.buildHost(credentialVault: vault));
+      await pumpUntilReal(
+        tester,
+        () =>
+            find.text(exam).evaluate().isNotEmpty &&
+            find.text(_title).evaluate().isNotEmpty,
+        reason: '未返回新考试前，旧缓存与本地日程应同时出现在首页',
+      );
+      stack.server.releaseAll();
+      await pumpUntilReal(
+        tester,
+        () => find.text(stack.server.examCourseTitle).evaluate().isNotEmpty,
+      );
+      expect(passwordLogin(), isFalse);
+      await tester.runAsync(() async {
+        expect(await accounts.validate(legacy, authoritative: true), isTrue);
+        expect(await accounts.materials.read(keyName) == originalKey, isTrue);
+        final saved = (await vault.load())!;
+        expect(saved.username, _username);
+        expect(saved.password == input.password, isTrue);
+        expect(saved.autoLogin, input.autoLogin);
+        expect(await vault.readForRestore(legacy) != null, input.autoLogin);
+        await _command(stack, ['auth', 'logout']);
+        expect(await accounts.validate(legacy), isFalse);
+        expect(await vault.readForRestore(legacy), isNull);
+        final index = jsonDecode(
+          (await accounts.materials.read('account-index.v1'))!,
+        ) as Map<String, dynamic>;
+        expect(index['version'], 3);
+        expect(index['activeId'], isNull);
+        expect(index['canRestore'], isFalse);
+        expect(index['generation'], legacy.state.generation + 1);
+        expect(index['accounts'].single['id'], alias);
+        await _command(stack, ['user', 'show'], expectedExit: 3);
+
+        // 同号显式重登不得保存本次命令输入，也不能复活退出前的恢复许可。
+        await _command(stack, [
+          'auth',
+          'login',
+          '--username',
+          _username,
+          '--password-stdin',
+        ], input: 'fixture-cli-input\n');
+        final current = (await accounts.capture())!;
+        expect(current.state.account?.id, alias);
+        expect(await accounts.materials.read(keyName) == originalKey, isTrue);
+        expect((await vault.load())?.password == input.password, isTrue);
+        expect(await vault.readForRestore(current) != null, input.autoLogin);
+        expect(await vault.readForRestore(legacy), isNull);
+      });
+    });
+  }
+
   testWidgets('真 FFI 跨进程：图形退出后 CLI 重新激活双库，CLI 退出后图形前台撤销小组件', (tester) async {
     final stack = (await tester.runAsync(
       () => RealStackTestEnv.create(sharedMaterials: true),
@@ -91,24 +185,7 @@ void main() {
         final accountId = session.localAccountId!;
         final agenda = session.agendaBackend!;
         await agenda.openAccount(accountId);
-        final now = DateTime.now().toUtc();
-        AgendaTime time(DateTime value) => AgendaTime(
-          rfc3339:
-              '${value.add(const Duration(hours: 8)).toIso8601String().split('.').first}+08:00',
-          timezone: 'Asia/Shanghai',
-        );
-        await agenda.create(
-          AgendaDraft(
-            content: AgendaContent(
-              kind: AgendaKind.task,
-              title: _title,
-              due: time(now.add(const Duration(hours: 2))),
-              allDay: false,
-            ),
-            exdates: const [],
-          ),
-          time(now),
-        );
+        await _createTask(agenda);
         final before = (await stack.localAccountStore.read())!.generation;
         await session.reauthenticateInPlace(input);
         expect((await stack.localAccountStore.read())!.generation, before + 1);
@@ -143,6 +220,7 @@ void main() {
         final bindings = HostSessionBindings(session: restarted);
         try {
           await agendaService.openAccount(restarted.localAccountId!);
+          bindings.onAgendaStoreOpened(agendaService);
           await _checkCliAgendaWatermark(stack, restarted, bindings);
         } finally {
           bindings.dispose();
@@ -248,4 +326,69 @@ Future<void> _checkCliAgendaWatermark(
     store.homeTodos.value.data?.map((todo) => todo.title),
     contains(title),
   );
+}
+
+Future<void> _createTask(AgendaBackend agenda) async {
+  final now = DateTime.now().toUtc();
+  AgendaTime time(DateTime value) => AgendaTime(
+    rfc3339:
+        '${value.add(const Duration(hours: 8)).toIso8601String().split('.').first}+08:00',
+    timezone: 'Asia/Shanghai',
+  );
+  await agenda.create(
+    AgendaDraft(
+      content: AgendaContent(
+        kind: AgendaKind.task,
+        title: _title,
+        due: time(now.add(const Duration(hours: 2))),
+        allDay: false,
+      ),
+      exdates: const [],
+    ),
+    time(now),
+  );
+}
+
+// 会话、密钥、缓存和日程由正式入口生成，只把共享索引写成旧版格式。
+Future<LocalAccountSnapshot> _legacyAccount(
+  RealStackTestEnv stack,
+  CredentialVault vault,
+  LoginInput input,
+  int version,
+) async {
+  final accounts = stack.localAccountStore;
+  final session = AppSession(
+    configDir: stack.configDir.path,
+    localAccountStore: accounts,
+    credentialVault: vault,
+  );
+  try {
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await session.login(input, triggerStartupRevalidation: false);
+    await session.store.refreshCoreSlot(CoreSlotId.exams);
+    final agenda = session.agendaBackend!;
+    await agenda.openAccount(session.localAccountId!);
+    await _createTask(agenda);
+  } finally {
+    await session.dispose();
+  }
+  final state = (await accounts.read())!;
+  final account = state.account!;
+  await accounts.materials.write(
+    'account-index.v1',
+    jsonEncode({
+      'version': version,
+      'generation': state.generation,
+      'activeId': account.id,
+      'canRestore': state.canRestore,
+      'accounts': [
+        {
+          'id': account.id,
+          'username': account.username,
+          if (version == 2) 'cacheKeyPending': false,
+        },
+      ],
+    }),
+  );
+  return (await accounts.capture())!;
 }
