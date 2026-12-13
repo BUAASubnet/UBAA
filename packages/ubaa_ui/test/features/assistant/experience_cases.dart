@@ -50,8 +50,6 @@ void _experienceTests() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await _mount(tester, _Service());
-    await _press(tester, '校园查询');
-    await _tapText(tester, '允许本轮查询');
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     await tester.enterText(find.byType(TextField), '第一行\n第二行\n第三行\n第四行');
     await tester.pumpAndSettle();
@@ -96,10 +94,7 @@ void _experienceTests() {
   testWidgets('重新提问仅复制原话，不重放校园查询、记忆指令或卡片', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await _press(tester, '校园查询');
-    await _tapText(tester, '允许本轮查询');
     await _ask(tester, '记住这个要求');
-    expect(find.textContaining('等待校园工具结果'), findsOneWidget);
     service.lastTools!.onCard(
       const AiToolCard(
         title: '合成日程',
@@ -110,20 +105,16 @@ void _experienceTests() {
       ),
     );
     await _reply(tester, service, '已返回');
-    expect(find.textContaining('已收到校园工具卡片'), findsOneWidget);
+    expect(find.textContaining('数据范围见本轮卡片'), findsOneWidget);
     await _press(tester, '工具能力');
     expect(find.textContaining('已收到原生工具卡片'), findsOneWidget);
     await _tapText(tester, '知道了');
-    await _press(tester, '校园查询');
-    await _tapText(tester, '允许本轮查询');
     await _press(tester, '重新提问');
     expect(service.prompts, hasLength(1));
     expect(find.text('本轮校园查询'), findsNothing);
     await tester.enterText(find.byType(TextField), '');
     await _ask(tester, '记住新的要求');
-    expect(service.lastTools!.campusQuery, isFalse);
-    expect(service.lastTools!.recall, isNull);
-    expect(service.lastTools!.decide, isNotNull);
+    expect(service.lastTools!.onTask, isNotNull);
     await _reply(tester, service, '回答');
     expect(find.text('合成日程'), findsOneWidget);
   });
@@ -135,11 +126,9 @@ void _experienceTests() {
     expect(find.textContaining('尚未验证'), findsWidgets);
     expect(service.prompts, isEmpty);
     await _tapText(tester, '知道了');
-    await _press(tester, '校园查询');
-    await _tapText(tester, '允许本轮查询');
     await _ask(tester, '问课表');
     await _reply(tester, service, '我成功调用了工具');
-    expect(find.textContaining('未收到校园工具卡片'), findsOneWidget);
+    expect(find.textContaining('数据范围见本轮卡片'), findsNothing);
     await _press(tester, '工具能力');
     expect(find.textContaining('尚未验证'), findsWidgets);
     expect(service.prompts, hasLength(1));

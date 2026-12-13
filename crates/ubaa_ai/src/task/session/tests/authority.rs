@@ -182,6 +182,23 @@ async fn safe_history_is_injected_once_and_never_grants_authority() {
     first
         .finish("帮我续借", "之前的外部正文摘要", 1, vec![])
         .unwrap();
+    let (mut ai, http) = scripted([calls([tool("bad", "query_loans", json!({}))])]);
+    ai.bind_account(guard.clone());
+    let mut notice = TaskSession::new(
+        &ai,
+        "通知：明天下午开会",
+        "2026-12-13T09:00:00".parse().unwrap(),
+        profile.clone(),
+        LIMITS,
+        Some(page.begin().unwrap()),
+    )
+    .unwrap();
+    notice.import_notice();
+    assert!(matches!(notice.next(&profile).await, Event::Error(_)));
+    let input = String::from_utf8(http.requests()[0].body.to_vec()).unwrap();
+    assert!(!input.contains("之前的外部正文摘要"));
+    assert!(input.contains("明天下午开会"));
+    drop(notice);
     for question in ["查借阅和考试", RENEW] {
         let (mut ai, http) = if question == RENEW {
             scripted(renew(true))

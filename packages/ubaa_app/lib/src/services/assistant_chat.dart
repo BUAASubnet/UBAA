@@ -88,12 +88,7 @@ final class _AssistantChat {
       if (page == null) return;
       if (id != null && agenda == null) saved = page;
       if (!current) return;
-      if (tools?.onTask != null &&
-          tools?.notice == null &&
-          tools?.record == null &&
-          tools?.recall == null &&
-          tools?.campusQuery != true &&
-          agenda?.selection == null) {
+      if (tools?.onTask != null) {
         final run = AssistantTask(
           owner._tasks,
           active,

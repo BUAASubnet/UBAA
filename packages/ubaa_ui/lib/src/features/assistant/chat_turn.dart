@@ -2,13 +2,7 @@ part of 'chat_message.dart';
 
 /// 模型说明和本机回执分开存放。业务表单仅收集参数，不切换任务回复的类型。
 final class AiChatTurn {
-  AiChatTurn(
-    this.prompt,
-    this.profile,
-    this.tools, {
-    required this.dedicated,
-    this.business = false,
-  });
+  AiChatTurn(this.prompt, this.profile, this.tools, {required this.dedicated});
   final String prompt;
   final AiModelProfile profile;
   final AiToolProgress tools;
@@ -17,9 +11,7 @@ final class AiChatTurn {
   final explanation = StringBuffer();
   final _local = StringBuffer();
   final cards = <AiToolCard>[];
-  bool business;
-  bool legacyWrite = false;
-  bool businessRecorded = false;
+  bool effectStarted = false;
   bool stopped = false;
   bool historyUnsaved = false;
   AiAgendaStatus? receipt;
@@ -29,14 +21,13 @@ final class AiChatTurn {
   Widget? fileStep;
 
   String get model => profile.model;
-  StringBuffer get answer => business || receipt != null ? _local : explanation;
+  StringBuffer get answer => receipt != null ? _local : explanation;
   bool get blocksReplay =>
-      legacyWrite ||
+      effectStarted ||
       receipt == AiAgendaStatus.applied ||
       receipt == AiAgendaStatus.unknown ||
       task?.blocksReplay == true;
-  bool get replayable =>
-      !dedicated && !business && receipt == null && !blocksReplay;
+  bool get replayable => !dedicated && receipt == null && !blocksReplay;
   bool get delivered =>
       answer.toString().trim().isNotEmpty ||
       cards.isNotEmpty ||
@@ -73,7 +64,7 @@ final class AiChatTurn {
     required AiToolCard? availablePlan,
     required ValueChanged<AiStudySelection>? onSelect,
   }) {
-    final local = business || receipt != null;
+    final local = receipt != null;
     return [
       question(prompt),
       ?tools.status(context, active),
@@ -88,11 +79,9 @@ final class AiChatTurn {
           error: local ? null : error,
         ),
       if (local && historyUnsaved) const Text('本轮摘要未保存，请核对业务结果，不要重复提交。'),
-      if (business && _local.isNotEmpty)
-        SelectableText('本机办理结果：\n$_local')
-      else if (local)
+      if (local)
         AiChatMessage(
-          model: business ? '本机办理' : agendaReceiptLabel(receipt!),
+          model: agendaReceiptLabel(receipt!),
           plain: true,
           answer: _local.toString(),
           generating: active,

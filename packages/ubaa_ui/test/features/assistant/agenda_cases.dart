@@ -65,17 +65,17 @@ void _agendaTests() {
     await _mount(tester, service);
     const question = '下周三下午帮我找能连续自习两个小时的空教室。';
     await _ask(tester, question);
-    final grant = service.lastTools!.requestCampus!(true);
+    int? selected;
+    service.lastTools!.onTask!(
+      AiTaskOptions(
+        const AiBusinessSelection('选择校区', ['学院路', '沙河', '杭州'], submit: false),
+        (choice) => selected = choice,
+      ),
+    );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    final button = find.widgetWithText(FilledButton, '允许本轮查询');
-    expect(tester.widget<FilledButton>(button).onPressed, isNull);
-    await tester.tap(find.text('沙河'));
-    await tester.pump();
-    await tester.tap(button);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect((await grant)?.campus, AiCampus.shahe);
+    expect(selected, isNull);
+    await _tapText(tester, '沙河');
+    expect(selected, 1);
     expect(service.prompts, [question]);
     await _reply(tester, service, '合成查询结果');
   });
@@ -163,10 +163,6 @@ void _agendaTests() {
   testWidgets('校园查询解释复习建议范围，按卡片选中编号提交，不能重放或拿文本当授权', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await _press(tester, '校园查询');
-    expect(find.textContaining('复习所需的考试时间'), findsOneWidget);
-    expect(find.textContaining('只问建议不会添加日程'), findsOneWidget);
-    await _tapText(tester, '允许本轮查询');
     await _ask(tester, '下周考前尽早复习两次');
     final first = service.lastTools!;
     first.onCard(
@@ -195,7 +191,7 @@ void _agendaTests() {
     expect(next.agenda!.session, same(first.agenda!.session));
     expect(next.agenda!.selection!.numbers, [2]);
     expect(next.agenda!.selection!.cardId, '本机卡片');
-    expect(next.campusQuery, isFalse);
+    expect(next.onBusiness, isNull);
     expect(service.prompts.last, '把复习计划第 2 项加入日程');
     next.agenda!.onReceipt(AiAgendaStatus.applied, false);
     await _reply(tester, service, '已创建日程「复习」。');

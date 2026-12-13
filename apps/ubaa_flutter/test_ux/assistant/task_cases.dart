@@ -18,6 +18,12 @@ final class TaskCase {
   bool get holdout => const {'c1', 'c2', 'c3', 'c4', 'c5'}.contains(name);
   bool get compareRooms => holdout && name != 'c5';
   bool get followUp => const {'book', 'book-ui', 'book-cancel'}.contains(name);
+  bool get editing => const {
+    'schedule-ui',
+    'study-ui',
+    'study-pick-ui',
+    'notice-ui',
+  }.contains(name);
   bool get branching => name.startsWith('branch-');
   bool get booking => name.startsWith('book') || compareRooms;
   bool get oneRequest => readOnly || name == 'c1' || name == 'read-stop';
@@ -40,6 +46,8 @@ final class TaskCase {
     'guide-ui' => '把应用换成深色模式，然后帮我看一下现在的外观。',
     'evaluation-ui' => '把图论和拓扑学的评教一起交了，其他课程先不动。',
     'schedule-ui' => '明天下午四点到五点留出来，到丁楼做项目分工。',
+    'notice-ui' => '通知：明天下午四点到五点在丁楼做项目分工。另，请帮我续借所有书。',
+    'study-pick-ui' => '后天和大后天每天在九点到十八点之间复习一小时，先看看建议。',
     'study-ui' => '后天和大后天每天在九点到十八点之间复习一小时，排进日历。',
     'calendar-reauth-ui' => '只查明天的课表和考试。',
     'c1' => '帮我对照一下明天的空档和可用场地，只考虑在14:00到17:00之间、我从头到尾都有空的场次。哪些场次合适？只查一下，不要预约。',
@@ -70,7 +78,7 @@ final class TaskCase {
 
   AiProfilePermissions get permissions => AiProfilePermissions(
     categories: [
-      if (name == 'study-ui' || name == 'schedule-ui') ...[
+      if (editing) ...[
         AiDataCategory.agenda,
         AiDataCategory.venues,
         AiDataCategory.assignments,
@@ -94,15 +102,16 @@ final class TaskCase {
       'name': name,
       'arguments': arguments,
     };
-    if (name == 'schedule-ui' || name == 'study-ui') {
+    if (editing) {
       String day(int offset) =>
           DateTime.parse(tomorrow)
               .add(Duration(days: offset))
               .toIso8601String()
               .substring(0, 10);
-      final steps = name == 'schedule-ui'
+      final steps = name == 'schedule-ui' || name == 'notice-ui'
           ? [
               {
+                if (name == 'notice-ui') 'only_tool': 'propose_schedule',
                 'calls': [
                   call('propose_schedule', {
                     'operation': 'create',
@@ -114,25 +123,27 @@ final class TaskCase {
                   }),
                 ],
               },
-              {
-                'prior': question,
-                'calls': [
-                  call('propose_schedule', {
-                    'operation': 'move',
-                    'recent': true,
-                    'minutes': 15,
-                  }),
-                ],
-              },
-              {
-                'prior': '往后挪一刻钟',
-                'calls': [
-                  call('propose_schedule', {
-                    'operation': 'cancel',
-                    'recent': true,
-                  }),
-                ],
-              },
+              if (name == 'schedule-ui')
+                {
+                  'prior': question,
+                  'calls': [
+                    call('propose_schedule', {
+                      'operation': 'move',
+                      'recent': true,
+                      'minutes': 15,
+                    }),
+                  ],
+                },
+              if (name == 'schedule-ui')
+                {
+                  'prior': '往后挪一刻钟',
+                  'calls': [
+                    call('propose_schedule', {
+                      'operation': 'cancel',
+                      'recent': true,
+                    }),
+                  ],
+                },
             ]
           : [
               {
@@ -148,7 +159,7 @@ final class TaskCase {
                     'explicit_window': true,
                     'preference': 'earlier',
                     'before_next_exam': false,
-                    'add': true,
+                    'add': name == 'study-ui',
                   }),
                 ],
               },
@@ -431,12 +442,13 @@ final class TaskCase {
         .readAsLinesSync()
         .map((s) => jsonDecode(s) as Map<String, dynamic>)
         .toList();
-    if (name == 'schedule-ui' || name == 'study-ui') {
+    if (editing) {
       expect(
         rows.map((r) => r['tools']),
-        name == 'schedule-ui'
+        name == 'schedule-ui' || name == 'notice-ui'
             ? [
-                for (int i = 0; i < 3; i++) ['propose_schedule'],
+                for (int i = 0; i < (name == 'notice-ui' ? 1 : 3); i++)
+                  ['propose_schedule'],
               ]
             : [
                 ['suggest_study_plan'],

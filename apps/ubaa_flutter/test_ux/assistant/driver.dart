@@ -136,7 +136,7 @@ class ChatDriver {
       await assistant.memories.setEnabled(true);
     });
     await tap(find.byTooltip('打开 UBAA 助手'));
-    await wait(find.textContaining('已持续允许'));
+    await wait(find.byTooltip('发送'));
   }
 
   Future<void> fresh() async {

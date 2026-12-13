@@ -221,15 +221,15 @@ void main() {
           greaterThanOrEqualTo(134),
         );
         await pressChatButton(tester, '更多操作');
-        expect(find.text('单笔办理').hitTestable(), findsOneWidget);
+        expect(find.text('单笔办理'), findsNothing);
+        expect(find.text('校园查询'), findsNothing);
+        expect(find.text('本轮参考记忆'), findsNothing);
         expect(find.text('文件办理').hitTestable(), findsOneWidget);
         expect(find.text('校园资料与导航'), findsOneWidget);
         await _tap(tester, '文件办理');
         expect(find.byType(AiFilesPage), findsOneWidget);
         await tester.pageBack();
         await tester.pumpAndSettle();
-        await pressChatButton(tester, '单笔办理');
-        expect(find.text('单笔办理 · 只发送本条消息'), findsOneWidget);
         await tester.enterText(find.byType(TextField), '第一行\n第二行\n第三行\n第四行');
         if (width < 600) {
           tester.view.viewInsets = const FakeViewPadding(bottom: 345);
@@ -237,7 +237,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.byTooltip('发送').hitTestable(), findsOneWidget);
-        await pressChatButton(tester, '退出单笔办理');
         tester.view.resetViewInsets();
         await tester.pumpAndSettle();
       }

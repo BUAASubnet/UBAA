@@ -89,17 +89,11 @@ extension on _AiChatPageState {
     final service = widget.service;
     final profile = _profileError == null ? _profile : null;
     final actions = <(String, IconData, VoidCallback)>[
-      if (profile != null)
-        (_business ? '退出单笔办理' : '单笔办理', Icons.task_alt, _toggleBusiness),
-      if (profile != null && !_business)
-        ('校园查询', Icons.school_outlined, () => _chooseCampus(profile)),
       if (widget.files != null && profile != null)
         ('文件办理', Icons.folder_outlined, _openFiles),
       ('校园资料与导航', Icons.explore_outlined, _guide),
       if (profile != null)
         ('从通知导入', Icons.event_note_outlined, () => _import(profile)),
-      if (profile != null && _canRecall)
-        ('本轮参考记忆', Icons.bookmark_outline, () => _chooseMemory(profile)),
       if (profile != null)
         ('工具能力', Icons.info_outline, () => _showTools(profile)),
       if (_narrow) ('新会话', Icons.add_comment_outlined, _newChat),
@@ -226,33 +220,16 @@ extension on _AiChatPageState {
                 icon: _temporary
                     ? Icons.visibility_off_outlined
                     : Icons.auto_awesome_outlined,
-                title:
-                    widget.initialDraft.isNotEmpty &&
-                        _input.text.isNotEmpty &&
-                        _campus == null
+                title: widget.initialDraft.isNotEmpty && _input.text.isNotEmpty
                     ? '可先修改问题再发送'
                     : '有什么想问的？',
                 description: _temporary
                     ? '退出后清空对话，已办理的事项会保留。'
                     : '对话保存在本机。请勿输入密码、密钥或验证码。',
-                action:
-                    profile == null ||
-                        _business ||
-                        _campus != null ||
-                        _recall != null
-                    ? null
-                    : _examples(),
+                action: profile == null ? null : _examples(),
               )
             : _timeline(),
       ),
-      if (!_business &&
-          profile?.campusAccess == true &&
-          _campus?.record == null &&
-          _recall == null)
-        Text(
-          '已持续允许向 ${profile!.name} 发送校园查询摘要，可在模型服务中关闭',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
       if (_active?.fileStep case final step?) Flexible(flex: 2, child: step),
       if (profile != null)
         _composer(profile)

@@ -22,7 +22,10 @@ pub enum Planner {
         request: StudyRequest,
         add: bool,
     },
-    Selection(Vec<usize>),
+    Selection {
+        numbers: Vec<usize>,
+        card: Option<String>,
+    },
     Edit(Box<TaskEdit>),
 }
 impl std::fmt::Debug for Planner {
@@ -31,7 +34,7 @@ impl std::fmt::Debug for Planner {
             Self::Study { .. } => "Study",
             Self::Overview(_) => "Overview",
             Self::Rooms { .. } => "Rooms",
-            Self::Selection(_) => "Selection",
+            Self::Selection { .. } => "Selection",
             Self::Edit(_) => "Edit",
         })
     }
@@ -51,7 +54,7 @@ impl Planner {
                     }
                 };
             }
-            Self::Study { .. } | Self::Selection(_) => {
+            Self::Study { .. } | Self::Selection { .. } => {
                 categories.extend([Category::Calendar, Category::Assignments, Category::Venues]);
             }
             Self::Edit(edit) => {
@@ -125,7 +128,10 @@ impl Catalog {
                 if numbers.iter().any(|n| !(1..=31).contains(n)) {
                     return Err(TaskError::InvalidCall);
                 }
-                Planner::Selection(numbers)
+                Planner::Selection {
+                    numbers,
+                    card: None,
+                }
             }
             "propose_schedule" if self.agenda => Planner::Edit(
                 serde_json::from_value(args.clone()).map_err(|_| TaskError::InvalidCall)?,

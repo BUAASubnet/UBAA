@@ -141,7 +141,7 @@ extension _LocalTask on AssistantTask {
           resources: owner.resources,
           seatPreference:
               need.business!.plan.operation == BridgeAiBusiness.seatReserve &&
-                  tools.decide != null &&
+                  _allowMemory &&
                   owner.service.memories is AccountMemories
               ? (owner.service.memories as AccountMemories).seatPreference
               : null,

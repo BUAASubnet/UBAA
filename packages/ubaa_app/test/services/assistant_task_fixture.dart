@@ -124,6 +124,7 @@ final class FakeTaskTurn extends FakeAssistantTurn {
 
   @override
   Stream<BridgeTaskEvent> startTask({
+    BridgeTaskEntry? entry,
     required BridgeAiConversation conversation,
     required BridgeTaskAccess access,
     required String prompt,

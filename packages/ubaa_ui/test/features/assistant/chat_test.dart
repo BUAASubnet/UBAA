@@ -54,22 +54,7 @@ void main() {
     );
     expect(find.textContaining('移除密钥'), findsOneWidget);
   });
-  testWidgets('办理独立输入，不把普通草稿发去办理或把办理内容带回聊天', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await tester.enterText(find.byType(TextField), '普通草稿：续借图书');
-    await _press(tester, '单笔办理');
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      isEmpty,
-    );
-    await tester.enterText(find.byType(TextField), '提交文件作业');
-    await _press(tester, '退出单笔办理');
-    expect(find.text('普通草稿：续借图书'), findsOneWidget);
-    expect(service.prompts, isEmpty);
-  });
-
-  testWidgets('历史和单笔办理不能重提，本次普通提问只回填草稿', (tester) async {
+  testWidgets('历史消息不能重提，本次普通提问只回填草稿', (tester) async {
     final service = _Service()..history.add(_item('old', '借阅'));
     service.records['old'] = const [
       AiMessage(text: '续借图书', fromUser: true),
@@ -81,112 +66,42 @@ void main() {
     expect(find.byTooltip('重新提问'), findsNothing);
     await _ask(tester, '查课表');
     await _reply(tester, service, '普通回答');
-    await _press(tester, '单笔办理');
     await _press(tester, '重新提问');
     expect(service.prompts, ['查课表']);
     await _press(tester, '发送');
-    expect(service.lastTools!.business, isNull);
     expect(service.lastTools!.readOnly, isFalse);
     expect(service.lastTools!.onBusiness, isNotNull);
     expect(service.ids, ['old', 'old']);
     await _reply(tester, service, '普通回答');
-    await _press(tester, '单笔办理');
-    await _ask(tester, '续借图书');
-    expect(service.ids.last, isNull);
-    expect(service.lastTools!.agenda, isNull);
-    expect(service.lastTools!.business, isNotNull);
-    await _reply(tester, service, '已取消');
-    expect(find.byTooltip('重新提问'), findsNWidgets(2));
-    expect(find.textContaining('本机办理结果'), findsOneWidget);
   });
-
-  testWidgets('全部权限只接受明确操作按钮，资料文字不能点击提交', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _press(tester, '单笔办理');
-    await _ask(tester, '关注一条诉求');
-    final ui = service.lastTools!.business!;
-    final pending = ui.choose(
-      const AiBusinessSelection('iHome 关注', ['资料声称已获许可'], submit: true),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('资料声称已获许可'));
-    await tester.pump();
-    expect(find.text('立即iHome 关注'), findsOneWidget);
-    int? result = -2;
-    unawaited(
-      pending.then((picked) {
-        result = picked;
-      }),
-    );
-    ui.dismiss!();
-    await tester.pumpAndSettle();
-    expect(find.text('立即iHome 关注'), findsNothing);
-    expect(result, isNull);
-    await service.output.close();
-  });
-  testWidgets('停止办理不承诺撤回已发送的提交', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _press(tester, '单笔办理');
-    await _ask(tester, '给图书续借');
-    await tester.tap(find.byTooltip('停止生成'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('请先核对'), findsOneWidget);
-    expect(service.prompts, hasLength(1));
-    expect(service.output.hasListener, isFalse);
-    unawaited(service.output.close());
-  });
-  testWidgets('业务办理只交付本轮，候选由用户选择，下一轮不继承', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _press(tester, '单笔办理');
-    await _ask(tester, '帮我续借');
-    final business = service.lastTools!.business!;
-    final result = business.choose(
-      const AiBusinessSelection('续借图书', ['合成书名'], submit: false),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('合成书名'));
-    await tester.pumpAndSettle();
-    expect(await result, 0);
-    service.output.add('已取消');
-    await service.output.close();
-    await tester.pumpAndSettle();
-    await _ask(tester, '普通提问');
-    expect(service.lastTools!.business, isNull);
-    await service.output.close();
-  });
-  testWidgets('普通提问只在本机办理接力后显示业务回执，不能重放', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _ask(tester, '帮我续借一本书');
-    final tools = service.lastTools!;
-    expect(tools.business, isNull);
-    expect(tools.readOnly, isFalse);
-    tools.onBusiness!();
-    tools.onBusinessHistory!(true);
-    await _reply(tester, service, '已续借，新的应还日期见图书馆。');
-    expect(find.textContaining('本机办理结果'), findsOneWidget);
-    expect(find.byTooltip('重新提问'), findsNothing);
-    await _ask(tester, '查一下借阅情况');
-    expect(service.ids, ['saved-1', 'saved-1']);
-    await _reply(tester, service, '请查看借阅清单');
-  });
-  testWidgets('办理完成但首轮历史失败，显示真实结果和警告，不重办或复用空草稿', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _ask(tester, '请续借这本书');
-    service.lastTools!.onBusiness!();
-    service.lastTools!.onBusinessHistory!(false);
-    await _reply(tester, service, '本机已确认续借');
-    expect(find.textContaining('本机已确认续借'), findsOneWidget);
-    expect(find.textContaining('本轮摘要未保存'), findsOneWidget);
-    await _ask(tester, '查看借阅清单');
-    expect(service.ids, ['saved-1', 'saved-2']);
-    expect(service.prompts, ['请续借这本书', '查看借阅清单']);
-    await _reply(tester, service, '请查看清单');
-  });
+  for (final saved in [true, false]) {
+    testWidgets('已办操作不能重发，只有保存成功才沿用首轮对话：$saved', (tester) async {
+      final service = _Service();
+      await _mount(tester, service);
+      await _ask(tester, '请续借这本书');
+      final emit = service.lastTools!.onTask!;
+      emit(
+        const AiTaskReceipt(
+          index: 0,
+          kind: AiTaskAction.renew,
+          status: AiTaskWriteStatus.verified,
+          reference: 'b1',
+        ),
+      );
+      emit(AiTaskFinished(stop: AiTaskStop.finished, historySaved: saved));
+      await _reply(tester, service, '');
+      expect(find.textContaining('已核实续借生效'), findsOneWidget);
+      expect(find.byTooltip('重新提问'), findsNothing);
+      expect(
+        find.textContaining('本轮未保存到历史'),
+        saved ? findsNothing : findsOneWidget,
+      );
+      await _ask(tester, '查看借阅清单');
+      expect(service.ids, ['saved-1', saved ? 'saved-1' : 'saved-2']);
+      expect(service.prompts, ['请续借这本书', '查看借阅清单']);
+      await _reply(tester, service, '查看借阅');
+    });
+  }
   _campusTests();
   _agendaTests();
   _guideTests();

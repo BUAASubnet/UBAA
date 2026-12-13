@@ -483,7 +483,7 @@
         "Stream<BridgeAiChunk> chat ({required String prompt, required BridgeAiConversation conversation})",
         "Stream<BridgeTaskEvent> handoffTask ({required BridgeAiTurn previous, required BridgeTaskTicket ticket, required BridgeTaskAccess access})",
         "Stream<BridgeTaskEvent> resumeTask ({required BridgeTaskTicket ticket, required BridgeTaskReply reply, required BridgeTaskAccess access})",
-        "Stream<BridgeTaskEvent> startTask ({required BridgeAiConversation conversation, required String prompt, required bool readOnly, required BridgeTaskAccess access})",
+        "Stream<BridgeTaskEvent> startTask ({required BridgeAiConversation conversation, required String prompt, required bool readOnly, required BridgeTaskAccess access, BridgeTaskEntry? entry})",
         "static Future<BridgeAiTurn> open ({required BridgeSharedAccount scope, required String baseUrl, required String model, required String apiKey, BridgeAiProviderOptions? options})",
         "static Future<List<String>> listModels ({required BridgeSharedAccount scope, required String baseUrl, required String apiKey, required BridgeAiDialect dialect})",
         "void cancel ()"
@@ -1282,6 +1282,11 @@
         "const new ({required this.cards, required this.summary})",
         "final BridgeTaskSummary summary",
         "final List<BridgeTaskCard> cards"
+      ],
+      "class BridgeTaskEntry": [
+        "const new ({required this.notice, this.selection})",
+        "final BridgeAiStudySelection? selection",
+        "final bool notice"
       ],
       "class BridgeTaskEvent": [
         "const new ({required this.kind, required this.phase, this.delivery, this.need, this.receipt, this.usage, this.finished})",
@@ -4416,5 +4421,5 @@
       ]
     }
   },
-  "version": 136
+  "version": 137
 }

@@ -4,6 +4,12 @@ AiDataCategory _category(BridgeTaskCategory value) =>
     AiDataCategory.values.byName(value.name);
 
 extension _TaskAccess on AssistantTask {
+  bool get _allowMemory =>
+      conversationId != null &&
+      !tools.readOnly &&
+      tools.notice == null &&
+      tools.agenda?.selection == null;
+
   void _check(BridgeTaskNeed? need) {
     if (!current ||
         !owner.hasSession(sessionGeneration) ||
@@ -21,6 +27,7 @@ extension _TaskAccess on AssistantTask {
       categories: need?.requiredCategories.map(_category) ?? const [],
       requireAutomatic: need?.automatic == true,
       tools: tools,
+      memory: _allowMemory,
     );
     _check(need);
     return result;
@@ -86,6 +93,7 @@ extension _TaskProfileAccess on AssistantTasks {
     AiTurnTools? tools,
     AiModelProfile? initialProfile,
     bool requireAutomatic = false,
+    bool memory = false,
   }) async {
     final initial = revision;
     final binding = active.binding;
@@ -129,7 +137,7 @@ extension _TaskProfileAccess on AssistantTasks {
     }
     return BridgeTaskAccess(
       guide: tools?.guide != null,
-      memory: tools?.decide != null && !tools!.readOnly,
+      memory: memory,
       account: binding.account.id,
       generation: BigInt.from(binding.generation),
       service: latest.id,

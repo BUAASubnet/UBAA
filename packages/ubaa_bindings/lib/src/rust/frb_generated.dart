@@ -570,6 +570,7 @@ abstract class RustLibApi extends BaseApi {
     required String prompt,
     required bool readOnly,
     required BridgeTaskAccess access,
+    BridgeTaskEntry? entry,
   });
 
   Future<bool> crateApiAiBridgeAiTurnTaskCurrent({
@@ -5166,6 +5167,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String prompt,
     required bool readOnly,
     required BridgeTaskAccess access,
+    BridgeTaskEntry? entry,
   }) {
     final sink = RustStreamSink<BridgeTaskEvent>();
     unawaited(
@@ -5184,6 +5186,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             sse_encode_String(prompt, serializer);
             sse_encode_bool(readOnly, serializer);
             sse_encode_box_autoadd_bridge_task_access(access, serializer);
+            sse_encode_opt_box_autoadd_bridge_task_entry(entry, serializer);
             sse_encode_StreamSink_bridge_task_event_Sse(sink, serializer);
             pdeCallFfi(
               generalizedFrbRustBinding,
@@ -5197,7 +5200,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             decodeErrorData: null,
           ),
           constMeta: kCrateApiAiBridgeAiTurnStartTaskConstMeta,
-          argValues: [that, conversation, prompt, readOnly, access, sink],
+          argValues: [
+            that,
+            conversation,
+            prompt,
+            readOnly,
+            access,
+            entry,
+            sink,
+          ],
           apiImpl: this,
         ),
       ),
@@ -5214,6 +5225,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "prompt",
           "readOnly",
           "access",
+          "entry",
           "sink",
         ],
       );
@@ -16523,6 +16535,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeTaskEntry dco_decode_box_autoadd_bridge_task_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_task_entry(raw);
+  }
+
+  @protected
   BridgeTaskError dco_decode_box_autoadd_bridge_task_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_task_error(raw);
@@ -22628,6 +22646,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeTaskEntry dco_decode_bridge_task_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return BridgeTaskEntry(
+      notice: dco_decode_bool(arr[0]),
+      selection: dco_decode_opt_box_autoadd_bridge_ai_study_selection(arr[1]),
+    );
+  }
+
+  @protected
   BridgeTaskError dco_decode_bridge_task_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return BridgeTaskError.values[raw as int];
@@ -25196,6 +25226,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeTaskEntry? dco_decode_opt_box_autoadd_bridge_task_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bridge_task_entry(raw);
+  }
+
+  @protected
   BridgeTaskError? dco_decode_opt_box_autoadd_bridge_task_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_bridge_task_error(raw);
@@ -27245,6 +27281,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_bridge_task_delivery(deserializer));
+  }
+
+  @protected
+  BridgeTaskEntry sse_decode_box_autoadd_bridge_task_entry(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_task_entry(deserializer));
   }
 
   @protected
@@ -34502,6 +34546,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeTaskEntry sse_decode_bridge_task_entry(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_notice = sse_decode_bool(deserializer);
+    var var_selection = sse_decode_opt_box_autoadd_bridge_ai_study_selection(
+      deserializer,
+    );
+    return BridgeTaskEntry(notice: var_notice, selection: var_selection);
+  }
+
+  @protected
   BridgeTaskError sse_decode_bridge_task_error(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -38549,6 +38603,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeTaskEntry? sse_decode_opt_box_autoadd_bridge_task_entry(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_task_entry(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   BridgeTaskError? sse_decode_opt_box_autoadd_bridge_task_error(
     SseDeserializer deserializer,
   ) {
@@ -41035,6 +41102,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_task_delivery(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_task_entry(
+    BridgeTaskEntry self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_task_entry(self, serializer);
   }
 
   @protected
@@ -46665,6 +46741,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_bridge_task_entry(
+    BridgeTaskEntry self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.notice, serializer);
+    sse_encode_opt_box_autoadd_bridge_ai_study_selection(
+      self.selection,
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_bridge_task_error(
     BridgeTaskError self,
     SseSerializer serializer,
@@ -50191,6 +50280,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_task_entry(
+    BridgeTaskEntry? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_task_entry(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_task_error(
     BridgeTaskError? self,
     SseSerializer serializer,
@@ -51464,12 +51566,14 @@ class BridgeAiTurnImpl extends RustOpaque implements BridgeAiTurn {
     required String prompt,
     required bool readOnly,
     required BridgeTaskAccess access,
+    BridgeTaskEntry? entry,
   }) => RustLib.instance.api.crateApiAiBridgeAiTurnStartTask(
     that: this,
     conversation: conversation,
     prompt: prompt,
     readOnly: readOnly,
     access: access,
+    entry: entry,
   );
 
   /// 宿主的候选选择和表单可以跨越多次界面交互，每次交付前都要核对当前票与历史修订。

@@ -3,6 +3,11 @@ part of 'files_test.dart';
 class _FileProposal extends _Assistant {
   _FileProposal(this.kind);
   final AiFileKind kind;
+  @override
+  Future<String> createConversation(
+    String title, {
+    required String serviceId,
+  }) async => 'files';
   final prompts = <String>[];
   bool authorized = true;
   AiFileOutcome? outcome;
@@ -17,14 +22,10 @@ class _FileProposal extends _Assistant {
     int? authorizedRevision,
     AiTurnTools? tools,
   }) async* {
-    expect(conversationId, isNull);
-    expect(authorizedRevision, isNull);
-    expect(tools?.agenda, isNull);
-    expect(tools?.record, isNull);
-    expect(tools!.decide, isNull);
-    expect(tools.recall, isNull);
+    expect(tools!.onTask, isNotNull);
+    expect(tools.onBusiness, isNotNull);
     prompts.add(prompt);
-    interaction = tools.business!;
+    interaction = tools.onBusiness!();
     final result = await interaction.files!(
       kind,
       () async => authorized,
@@ -50,7 +51,6 @@ Future<void> _propose(
   );
   await tester.pumpAndSettle();
   if (temporary) await _tap(tester, '临时对话');
-  await pressChatButton(tester, '单笔办理');
   await tester.enterText(
     find.byType(TextField),
     prompt ?? '请${service.kind.label}',
@@ -122,7 +122,7 @@ class _SeatProposal extends _FileProposal {
     int? authorizedRevision,
     AiTurnTools? tools,
   }) async* {
-    expect(tools!.business, isNotNull);
+    expect(tools!.onBusiness, isNotNull);
     yield '已结束';
   }
 }
@@ -506,21 +506,15 @@ void _businessCases() {
       expect(find.textContaining('报告.pdf'), findsNothing);
       expect(find.textContaining('回执.pdf'), findsNothing);
       expect(find.textContaining('实验一'), findsNothing);
-      final result = tester
-          .widgetList<SelectableText>(find.byType(SelectableText))
-          .map((t) => t.data ?? '')
-          .join();
-      expect(
-        result,
-        contains(switch (mode) {
-          '正常' => '已提交',
-          '撤销' => '已变化',
-          '未知' => '结果未知',
-          '拒绝' => '办理未完成',
-          _ => '已取消',
-        }),
-      );
-      if (mode != '正常') expect(result, isNot(contains('已提交')));
+      final receipt = switch (mode) {
+        '正常' => '已提交',
+        '撤销' => '已变化',
+        '未知' => '结果未知',
+        '拒绝' => '办理未完成',
+        _ => '已取消',
+      };
+      expect(find.textContaining(receipt), findsOneWidget);
+      if (mode != '正常') expect(find.textContaining('已提交'), findsNothing);
     });
   }
   testWidgets('全权恢复也须明确点操作按钮，不能点文件名就提交', (tester) async {

@@ -72,6 +72,11 @@ pub struct BridgeTaskTicket {
     pub serial: u32,
 }
 
+pub struct BridgeTaskEntry {
+    pub notice: bool,
+    pub selection: Option<super::super::actions::BridgeAiStudySelection>,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "逐项对应任务授权，读权限与两种写能力相互独立"

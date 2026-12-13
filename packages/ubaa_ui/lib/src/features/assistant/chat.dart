@@ -13,10 +13,8 @@ import '../cgyy/access.dart';
 import '../ygdk/access.dart';
 import 'chat_agenda.dart';
 import 'chat_business.dart';
-import 'chat_campus.dart';
 import 'chat_composer.dart';
 import 'chat_consent.dart';
-import 'chat_memory.dart';
 import 'chat_message.dart';
 import 'chat_task.dart';
 import 'chat_toolbar.dart';
@@ -69,7 +67,6 @@ class AiChatPage extends StatefulWidget {
 class _AiChatPageState extends State<AiChatPage> {
   final _input = TextEditingController();
   String? _exampleDraft;
-  final _task = TextEditingController();
   final _scroll = ScrollController();
   final _turns = <AiChatTurn>[];
   final _scope = ValueNotifier(0);
@@ -80,8 +77,6 @@ class _AiChatPageState extends State<AiChatPage> {
   Object _agendaSession = Object();
   AiToolCard? _availablePlan;
   int _number = 0;
-  CampusGrant? _campus;
-  AiRecall? _recall;
   AiModelProfile? _profile;
   List<AiModelProfile> _profiles = const [];
   String? _profileError;
@@ -90,7 +85,6 @@ class _AiChatPageState extends State<AiChatPage> {
   final _away = ValueNotifier(false);
   bool _temporary = false;
   bool _expanded = false;
-  bool _business = false;
   String? _conversationId;
   String? _recipient;
   AiModelProfile? get _original => _profiles
@@ -128,8 +122,6 @@ class _AiChatPageState extends State<AiChatPage> {
       }
       _agendaSession = Object();
       _availablePlan = null;
-      _campus = null;
-      _recall = null;
     } else {
       _reset(owner: oldWidget.service);
       _profile = null;
@@ -145,7 +137,6 @@ class _AiChatPageState extends State<AiChatPage> {
     _scope.value++;
     _scope.dispose();
     _input.dispose();
-    _task.dispose();
     _scroll.dispose();
     _chunks.dispose();
     _away.dispose();
@@ -165,9 +156,6 @@ class _AiChatPageState extends State<AiChatPage> {
     _availablePlan = null;
     _turns.clear();
     _exampleDraft = null;
-    _exitBusiness();
-    _campus = null;
-    _recall = null;
     _input.text = draft;
     _away.value = false;
   }
@@ -210,9 +198,6 @@ class _AiChatPageState extends State<AiChatPage> {
           (old.id != next?.id ||
               old.baseUrl != next?.baseUrl ||
               old.model != next?.model)) {
-        _campus = null;
-        _recall = null;
-        _exitBusiness();
         if (_temporary) _reset(temporary: true, draft: _input.text);
       }
       _profile = next;
@@ -229,11 +214,7 @@ class _AiChatPageState extends State<AiChatPage> {
   void _prepareOpen() {
     FocusScope.of(context).unfocus();
     _stop();
-    setState(() {
-      _exitBusiness();
-      _campus = null;
-      _recall = null;
-    });
+    setState(() {});
   }
 
   Future<void> _settings([AiGuideCommand? section]) async {
@@ -362,9 +343,6 @@ class _AiChatPageState extends State<AiChatPage> {
       return;
     }
     setState(() {
-      _campus = null;
-      _recall = null;
-      _exitBusiness();
       _input.value = TextEditingValue(
         text: prompt,
         selection: TextSelection.collapsed(offset: prompt.length),
@@ -388,7 +366,6 @@ class _AiChatPageState extends State<AiChatPage> {
         _profile != profile) {
       return;
     }
-    _exitBusiness();
     _input.text = '把这条通知加入日程：$text';
     await _send(profile, notice: text);
   }
@@ -448,7 +425,7 @@ class _AiChatPageState extends State<AiChatPage> {
     widget.onTaskLogin!(context, event);
   }
 
-  void _legacyEvent(AiChatTurn turn, AiActivity activity, AiPhase phase) {
+  void _activity(AiChatTurn turn, AiActivity activity, AiPhase phase) {
     if (activity == AiActivity.assistant || !mounted || _active != turn) return;
     setState(() {
       turn.tools.record(activity, phase);
@@ -457,7 +434,7 @@ class _AiChatPageState extends State<AiChatPage> {
           phase == AiPhase.unknown ||
           phase == AiPhase.saved ||
           phase == AiPhase.forgotten) {
-        turn.legacyWrite = true;
+        turn.effectStarted = true;
       }
     });
   }
@@ -471,61 +448,23 @@ class _AiChatPageState extends State<AiChatPage> {
   ) {
     bool active() => mounted && _active == turn && route?.isCurrent == true;
     void event(AiActivity activity, AiPhase phase) =>
-        _legacyEvent(turn, activity, phase);
+        _activity(turn, activity, phase);
 
-    if (turn.business) {
-      return AiTurnTools(
-        onEvent: event,
-        business: _interaction(turn, service, turn.profile),
-        onCard: (_) {},
-      );
-    }
-    final example =
-        turn.prompt == _exampleDraft && _campus == null && _recall == null;
+    final example = turn.prompt == _exampleDraft;
+    final general = !example && notice == null && selection == null;
     return AiTurnTools(
       onEvent: event,
       readOnly: example,
       notice: notice,
-      onBusiness:
-          example ||
-              notice != null ||
-              selection != null ||
-              _campus != null ||
-              _recall != null
-          ? null
-          : () {
-              if (turn.task == null) turn.business = true;
-              return _interaction(turn, widget.service, turn.profile);
-            },
+      onBusiness: general
+          ? () => _interaction(turn, service, turn.profile)
+          : null,
       feedback: AiTurnFeedback(
         filesAvailable: widget.files != null,
         onTask: (event) => _onTask(turn, event),
-        onBusinessHistory: (saved) {
-          if (!mounted || _active != turn) return;
-          turn.businessRecorded = saved;
-          turn.historyUnsaved = !saved;
-        },
       ),
       agenda: _agendaTurn(turn, selection, active),
-      requestCampus: (chooseCampus) async {
-        if (!active()) return null;
-        final grant = await allowCampus(
-          context,
-          _scope,
-          turn.profile,
-          campusOnly: true,
-          chooseCampus: chooseCampus,
-        );
-        if (!active() || grant == null) return null;
-        return (campus: grant.campus);
-      },
-      guide: !example && notice == null && selection == null
-          ? _guideRun(turn, service, active, event)
-          : null,
-      campusQuery: _campus != null && _campus?.record == null,
-      record: _campus?.record,
-      campus: _campus?.campus,
-      recall: _recall,
+      guide: general ? _guideRun(turn, service, active, event) : null,
       onCard: (card) {
         if (mounted && _active == turn) {
           setState(() {
@@ -534,26 +473,6 @@ class _AiChatPageState extends State<AiChatPage> {
           });
         }
       },
-      decide: _temporary
-          ? null
-          : (request) async {
-              if (!active()) {
-                return -1;
-              }
-              setState(() => turn.tools.memoryRequested = true);
-              final result = await decideMemory(
-                context,
-                _scope,
-                service,
-                request,
-                courseHub: widget.courseHub,
-              );
-              if (!active()) {
-                return -1;
-              }
-
-              return result;
-            },
     );
   }
 
@@ -562,9 +481,8 @@ class _AiChatPageState extends State<AiChatPage> {
     AiStudySelection? selection,
     String? notice,
   }) async {
-    final business = _business && selection == null;
     final prompt = selection == null
-        ? (business ? _task : _input).text.trim()
+        ? _input.text.trim()
         : '把复习计划第 ${selection.numbers.join('、')} 项加入日程';
     final route = ModalRoute.of(context);
     if (_replacing ||
@@ -584,7 +502,7 @@ class _AiChatPageState extends State<AiChatPage> {
       return;
     }
     if (_active != null) {
-      if (selection != null || notice != null || business) return;
+      if (selection != null || notice != null) return;
       _replacing = true;
       try {
         await _stop();
@@ -607,7 +525,7 @@ class _AiChatPageState extends State<AiChatPage> {
         return;
       }
     }
-    final id = business ? null : _conversationId;
+    final id = _conversationId;
     int? authorizedRevision;
     if (id != null && _recipient != profile.id) {
       final choice = await confirmHistoryRecipient(
@@ -634,14 +552,7 @@ class _AiChatPageState extends State<AiChatPage> {
       _recipient = null;
     }
     if (uiIsTouchPlatform(context)) FocusScope.of(context).unfocus();
-    await _startTurn(
-      profile,
-      prompt,
-      selection,
-      notice,
-      business,
-      authorizedRevision,
-    );
+    await _startTurn(profile, prompt, selection, notice, authorizedRevision);
   }
 
   Future<void> _startTurn(
@@ -649,7 +560,6 @@ class _AiChatPageState extends State<AiChatPage> {
     String prompt,
     AiStudySelection? selection,
     String? notice,
-    bool business,
     int? authorizedRevision,
   ) async {
     final service = widget.service;
@@ -657,24 +567,20 @@ class _AiChatPageState extends State<AiChatPage> {
     final turn = AiChatTurn(
       prompt,
       profile,
-      AiToolProgress(campus: _campus != null, recall: _recall != null),
+      AiToolProgress(),
       dedicated: notice != null || selection != null,
-      business: business,
     );
     final tools = _turnTools(turn, route, service, selection, notice);
     _exampleDraft = null;
     _availablePlan = null;
-    _exitBusiness();
-    _campus = null;
-    _recall = null;
-    if (selection == null && !business) _input.clear();
+    if (selection == null) _input.clear();
     setState(() {
       _active = turn;
       _turns.add(turn);
       if (_scroll.hasClients) _scroll.jumpTo(0);
     });
     try {
-      if (!business && !_temporary && _conversationId == null) {
+      if (!_temporary && _conversationId == null) {
         final title = aiConversationTitle(prompt);
         final id = await service.createConversation(
           title,
@@ -687,7 +593,7 @@ class _AiChatPageState extends State<AiChatPage> {
           .chat(
             prompt,
             expectedProfile: profile,
-            conversationId: business ? null : _conversationId,
+            conversationId: _conversationId,
             authorizedRevision: authorizedRevision,
             tools: tools,
           )
@@ -729,7 +635,6 @@ class _AiChatPageState extends State<AiChatPage> {
         turn.error = turn.blocksReplay ? '请先核对业务结果，不要重复提交。' : '没有收到回答，请重新提问';
       } else if (!_temporary &&
           (task == null || task.finish?.historySaved == true) &&
-          (!turn.business || turn.businessRecorded) &&
           !turn.historyUnsaved) {
         _title ??= aiConversationTitle(turn.prompt);
         _recipient = turn.profile.id;
@@ -771,9 +676,6 @@ class _AiChatPageState extends State<AiChatPage> {
     final cancelled = _cancel();
     setState(() {
       turn.stopped = true;
-      if (turn.business && turn.answer.isEmpty) {
-        turn.answer.write('已停止等待。如果已经提交，请先核对业务结果，不要重复提交。');
-      }
     });
     await cancelled;
   }
@@ -823,8 +725,6 @@ class _AiChatPageState extends State<AiChatPage> {
   bool get _narrow => MediaQuery.sizeOf(context).width < 520;
 
   void _newChat() => setState(() => _reset(temporary: _temporary));
-
-  bool get _canRecall => !_temporary && !_business && _campus?.record == null;
 
   Widget _page({bool canShrink = false}) {
     final touch = uiIsTouchPlatform(context);
@@ -890,39 +790,6 @@ class _AiChatPageState extends State<AiChatPage> {
     ),
   );
 
-  Future<void> _chooseMemory(AiModelProfile profile) async {
-    final item = await chooseRecall(
-      context,
-      _scope,
-      widget.service.memories,
-      profile,
-    );
-    if (mounted && item != null && _profile == profile) {
-      setState(() => _recall = item);
-    }
-  }
-
-  void _exitBusiness() {
-    _business = false;
-    _task.clear();
-  }
-
-  void _toggleBusiness() => setState(() {
-    _business = !_business;
-    _task.clear();
-    _campus = null;
-    _recall = null;
-  });
-
-  Future<void> _chooseCampus(AiModelProfile profile) async {
-    final grant = await allowCampus(context, _scope, profile);
-    if (!mounted || grant == null || _profile != profile) return;
-    setState(() {
-      _campus = grant;
-      if (grant.record != null) _recall = null;
-    });
-  }
-
   void _showTools(AiModelProfile profile) {
     final turns = _turns.where(
       (t) =>
@@ -933,14 +800,16 @@ class _AiChatPageState extends State<AiChatPage> {
     showToolEvidence(
       context,
       _scope,
+      automatic: profile.automaticRenewal,
+      files: widget.files != null,
+      temporary: _temporary,
       campus: turns.any((t) => t.tools.receivedCard),
       memory: turns.any((t) => t.tools.memoryRequested),
     );
   }
 
   Widget _composer(AiModelProfile profile) => AiChatComposer(
-    controller: _business ? _task : _input,
-    business: _business,
+    controller: _input,
     waiting: _active?.task?.pending != null,
     // 在 Scaffold 外读取键盘高度，正文内的 MediaQuery 已扣除键盘区域。
     compact:
@@ -950,16 +819,6 @@ class _AiChatPageState extends State<AiChatPage> {
             420,
     modelLabel: '${profile.name} · ${profile.model}',
     automatic: profile.automaticRenewal,
-    selections: [
-      if (_campus case final grant?)
-        (
-          label: grant.record?.topic.label ?? grant.campus?.label ?? '本轮校园查询',
-          remove: () => setState(() => _campus = null),
-        ),
-      if (_recall case final item?)
-        (label: item.topic, remove: () => setState(() => _recall = null)),
-    ],
-    onToggleBusiness: _toggleBusiness,
     profiles: _profiles,
     generation: _scope,
     onSelect: _switchProfile,

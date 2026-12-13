@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -145,7 +146,24 @@ final class AssistantTask {
       source: active.turn,
       calendarAccess: profile.allows(AiDataCategory.calendar),
     );
+    final selection = tools.agenda?.selection;
+    if (selection != null &&
+        (selection.numbers.isEmpty ||
+            selection.numbers.any((n) => n < 1 || n > 31))) {
+      throw const AiException('请重新选择有效的复习计划。');
+    }
     var stream = active.turn.startTask(
+      entry: tools.notice == null && selection == null
+          ? null
+          : BridgeTaskEntry(
+              notice: tools.notice != null,
+              selection: selection == null
+                  ? null
+                  : BridgeAiStudySelection(
+                      cardId: selection.cardId,
+                      numbers: Uint8List.fromList(selection.numbers),
+                    ),
+            ),
       conversation: page,
       prompt: prompt,
       readOnly: tools.readOnly,

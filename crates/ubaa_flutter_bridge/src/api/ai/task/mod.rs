@@ -173,10 +173,31 @@ impl BridgeAiTurn {
         prompt: String,
         read_only: bool,
         access: BridgeTaskAccess,
+        entry: Option<types::BridgeTaskEntry>,
         sink: StreamSink<BridgeTaskEvent>,
     ) {
         match self.start(conversation, &prompt, read_only, access) {
-            Ok((run, current)) => self.drive(run, Event::Continue, current, &sink).await,
+            Ok((mut run, current)) => {
+                let first = match entry {
+                    Some(types::BridgeTaskEntry {
+                        notice: true,
+                        selection: None,
+                    }) if current.access.catalog.agenda => {
+                        run.session.import_notice();
+                        Event::Continue
+                    }
+                    Some(types::BridgeTaskEntry {
+                        notice: false,
+                        selection: Some(choice),
+                    }) => run.session.select_study(
+                        choice.card_id,
+                        choice.numbers.into_iter().map(usize::from).collect(),
+                    ),
+                    Some(_) => Event::Error(TaskError::InvalidCall),
+                    None => Event::Continue,
+                };
+                self.drive(run, first, current, &sink).await;
+            }
             Err(error) => {
                 let _ = sink.add(BridgeTaskEvent::end(error.into()));
             }

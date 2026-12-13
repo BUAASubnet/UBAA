@@ -237,6 +237,24 @@ class BridgeTaskDelivery {
           summary == other.summary;
 }
 
+class BridgeTaskEntry {
+  final bool notice;
+  final BridgeAiStudySelection? selection;
+
+  const BridgeTaskEntry({required this.notice, this.selection});
+
+  @override
+  int get hashCode => notice.hashCode ^ selection.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTaskEntry &&
+          runtimeType == other.runtimeType &&
+          notice == other.notice &&
+          selection == other.selection;
+}
+
 enum BridgeTaskError {
   model,
   budget,

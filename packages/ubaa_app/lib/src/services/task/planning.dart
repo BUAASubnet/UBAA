@@ -65,9 +65,8 @@ final class TaskPlanning {
       onEvent: tools.onEvent,
       refresh: (current: bound, authorize: valid),
     );
-    if (need.kind == BridgeTaskNeedKind.study &&
-        tools.decide != null &&
-        !tools.readOnly) {
+    final rights = await access();
+    if (need.kind == BridgeTaskNeedKind.study && rights.memory) {
       final db = service.memories;
       if (db is AccountMemories)
         await db.forStudy(

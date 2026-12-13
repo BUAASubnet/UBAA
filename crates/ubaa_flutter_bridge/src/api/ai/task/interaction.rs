@@ -62,7 +62,7 @@ impl BridgeTaskNeed {
                 }
                 Planner::Overview(_) => Kind::Overview,
                 Planner::Study { .. } => Kind::Study,
-                Planner::Selection(_) | Planner::Edit(_) => Kind::Schedule,
+                Planner::Selection { .. } | Planner::Edit(_) => Kind::Schedule,
             },
             Command::Business(plan) => {
                 self.business = Some(plan.as_ref().into());

@@ -8,13 +8,10 @@ import '../../shared/dialogs/scope_boundary.dart';
 class AiChatComposer extends StatelessWidget {
   const AiChatComposer({
     required this.controller,
-    required this.business,
     required this.waiting,
     required this.compact,
     required this.modelLabel,
     required this.automatic,
-    required this.selections,
-    required this.onToggleBusiness,
     required this.profiles,
     required this.generation,
     required this.onSelect,
@@ -24,13 +21,10 @@ class AiChatComposer extends StatelessWidget {
   });
 
   final TextEditingController controller;
-  final bool business;
   final bool waiting;
   final bool compact;
   final String modelLabel;
   final bool automatic;
-  final List<({String label, VoidCallback remove})> selections;
-  final VoidCallback onToggleBusiness;
   final List<AiModelProfile> profiles;
   final ValueListenable<int> generation;
   final ValueChanged<String> onSelect;
@@ -46,25 +40,6 @@ class AiChatComposer extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (business)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: InputChip(
-                label: const Text('单笔办理 · 只发送本条消息'),
-                onDeleted: onToggleBusiness,
-              ),
-            ),
-          if (selections.isNotEmpty)
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final item in selections)
-                  InputChip(
-                    label: Text(item.label, overflow: TextOverflow.ellipsis),
-                    onDeleted: item.remove,
-                  ),
-              ],
-            ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -119,13 +94,7 @@ class AiChatComposer extends StatelessWidget {
         textInputAction: TextInputAction.newline,
         minLines: 1,
         maxLines: compact ? 2 : 4,
-        decoration: InputDecoration(
-          hintText: business
-              ? '只写操作，不填个人信息'
-              : waiting
-              ? '发送新消息将取消当前步骤'
-              : hint,
-        ),
+        decoration: InputDecoration(hintText: waiting ? '发送新消息将取消当前步骤' : hint),
       ),
     );
   }

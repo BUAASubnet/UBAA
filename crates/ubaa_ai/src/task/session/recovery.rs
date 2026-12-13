@@ -73,6 +73,7 @@ impl TaskSession {
             Ok(host) => host,
             Err(error) => return self.error(error),
         };
+        fresh.model.notice = self.host.model.notice;
         if self.host.tainted {
             fresh.taint();
         }

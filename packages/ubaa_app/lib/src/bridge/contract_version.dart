@@ -1,4 +1,4 @@
-const supportedBridgeContractVersion = 136;
+const supportedBridgeContractVersion = 137;
 
 bool isCurrentBridgeContractVersion(int version) =>
     version == supportedBridgeContractVersion;

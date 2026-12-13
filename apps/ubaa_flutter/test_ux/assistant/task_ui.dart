@@ -26,7 +26,8 @@ final class TaskChat {
     'memory-ui' => memory(),
     'evaluation-ui' => evaluations(),
     'schedule-ui' => schedule(),
-    'study-ui' => study(),
+    'study-ui' || 'study-pick-ui' => study(),
+    'notice-ui' => notice(),
     'renew-ui' => renewInChat(),
     'book-no-id-ui' || 'book-ui' => bookInChat(),
     'read-once-ui' || 'read-always-ui' => authorizeInChat(),
@@ -214,19 +215,50 @@ final class TaskChat {
     scenario.checkRelay(null);
   }
 
-  Future<void> study() async {
+  Future<void> notice() async {
     await d.tap(find.byTooltip('打开 UBAA 助手'));
-    await d.ask(
+    await d.wait(find.byTooltip('发送'));
+    await d.tap(find.byTooltip('更多操作'));
+    await d.tap(find.text('从通知导入'));
+    await d.tester.enterText(
+      find.byType(TextFormField).last,
       scenario.question,
-      afterSend: () async {
-        await d.wait(find.text('请确认添加 2 项复习日程'));
-        expect(await d.agenda(), isEmpty);
-        await d.tap(find.text('确认办理'));
-      },
     );
+    await d.tester.pump();
+    await d.tap(find.text('提取并核对'));
+    await d.wait(find.text('确认创建日程？'));
+    expect(await d.agenda(), isEmpty);
+    await d.tap(find.widgetWithText(FilledButton, '确认创建'));
+    await d.wait(find.textContaining('日程回执'));
+    expect((await d.agenda()).single.content.title, '项目分工');
+    scenario.checkRelay(null);
+  }
+
+  Future<void> study() async {
+    final pick = scenario.name == 'study-pick-ui';
+    final count = pick ? 1 : 2;
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    Future<void> review() async {
+      await d.wait(find.text('请确认添加 $count 项复习日程'));
+      expect(await d.agenda(), isEmpty);
+      await d.tap(find.text('确认办理'));
+    }
+
+    if (pick) {
+      await d.ask(scenario.question);
+      expect(find.byType(CheckboxListTile), findsNWidgets(2));
+      await d.tap(find.byType(CheckboxListTile).last);
+      await d.tap(find.text('加入日程（1）'));
+      await d.wait(find.text('确认创建日程？'));
+      expect(await d.agenda(), isEmpty);
+      await d.tap(find.widgetWithText(FilledButton, '确认创建'));
+      await d.wait(find.textContaining('日程回执'));
+    } else {
+      await d.ask(scenario.question, afterSend: review);
+    }
     final created = await d.agenda();
-    expect(created, hasLength(2));
-    expect(created.map((e) => e.itemId).toSet(), hasLength(2));
+    expect(created, hasLength(count));
+    expect(created.map((e) => e.itemId).toSet(), hasLength(count));
     for (final (i, e) in created.indexed) {
       final start = DateTime.parse(e.content.start!.rfc3339)
           .toUtc()
@@ -234,7 +266,10 @@ final class TaskChat {
       final end = DateTime.parse(e.content.end!.rfc3339)
           .toUtc()
           .add(const Duration(hours: 8));
-      expect(start.toIso8601String().substring(0, 10), d.school.day(i + 2));
+      expect(
+        start.toIso8601String().substring(0, 10),
+        d.school.day(pick ? 3 : i + 2),
+      );
       expect(end.difference(start), const Duration(hours: 1));
       expect(start.hour, greaterThanOrEqualTo(9));
       expect(end.hour * 60 + end.minute, lessThanOrEqualTo(1080));

@@ -96,6 +96,32 @@ impl TaskSession {
         })
     }
 
+    /// 从原计划卡勾选，不向模型发出请求，也不从文本重建时间。
+    #[must_use]
+    pub fn select_study(&mut self, card: String, numbers: Vec<usize>) -> Event {
+        if !matches!(self.state, State::Running)
+            || self.usage().requests != 0
+            || !self.frozen.access.catalog.agenda
+            || card.is_empty()
+            || numbers.is_empty()
+            || numbers.iter().any(|n| !(1..=31).contains(n))
+        {
+            return self.stop(Stop::Denied);
+        }
+        self.issue(Request::Local(super::local::Command::Plan(
+            super::local::Planner::Selection {
+                numbers,
+                card: Some(card),
+            },
+        )))
+    }
+
+    /// 用户选择导入通知，只开放新建提议。通知内容不构成其他委托。
+    pub fn import_notice(&mut self) {
+        self.host.model.notice = true;
+        self.taint();
+    }
+
     #[must_use]
     pub fn local_status(&self) -> Option<super::local::Status> {
         use super::local::Status;

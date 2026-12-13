@@ -1065,6 +1065,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskDelivery dco_decode_box_autoadd_bridge_task_delivery(dynamic raw);
 
   @protected
+  BridgeTaskEntry dco_decode_box_autoadd_bridge_task_entry(dynamic raw);
+
+  @protected
   BridgeTaskError dco_decode_box_autoadd_bridge_task_error(dynamic raw);
 
   @protected
@@ -2691,6 +2694,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskDelivery dco_decode_bridge_task_delivery(dynamic raw);
 
   @protected
+  BridgeTaskEntry dco_decode_bridge_task_entry(dynamic raw);
+
+  @protected
   BridgeTaskError dco_decode_bridge_task_error(dynamic raw);
 
   @protected
@@ -3758,6 +3764,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskDelivery? dco_decode_opt_box_autoadd_bridge_task_delivery(
     dynamic raw,
   );
+
+  @protected
+  BridgeTaskEntry? dco_decode_opt_box_autoadd_bridge_task_entry(dynamic raw);
 
   @protected
   BridgeTaskError? dco_decode_opt_box_autoadd_bridge_task_error(dynamic raw);
@@ -4927,6 +4936,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskDelivery sse_decode_box_autoadd_bridge_task_delivery(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeTaskEntry sse_decode_box_autoadd_bridge_task_entry(
     SseDeserializer deserializer,
   );
 
@@ -7113,6 +7127,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeTaskEntry sse_decode_bridge_task_entry(SseDeserializer deserializer);
+
+  @protected
   BridgeTaskError sse_decode_bridge_task_error(SseDeserializer deserializer);
 
   @protected
@@ -8494,6 +8511,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskDelivery? sse_decode_opt_box_autoadd_bridge_task_delivery(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeTaskEntry? sse_decode_opt_box_autoadd_bridge_task_entry(
     SseDeserializer deserializer,
   );
 
@@ -9894,6 +9916,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_task_delivery(
     BridgeTaskDelivery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_task_entry(
+    BridgeTaskEntry self,
     SseSerializer serializer,
   );
 
@@ -12646,6 +12674,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_task_entry(
+    BridgeTaskEntry self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_task_error(
     BridgeTaskError self,
     SseSerializer serializer,
@@ -14314,6 +14348,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_task_delivery(
     BridgeTaskDelivery? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_task_entry(
+    BridgeTaskEntry? self,
     SseSerializer serializer,
   );
 

@@ -35,6 +35,9 @@ impl ModelTask {
     }
 
     pub(in crate::task) fn observing(&self) -> bool {
+        if self.notice {
+            return false;
+        }
         match &self.state {
             State::Proposal { call, .. } => call
                 .tool_call()
@@ -126,7 +129,7 @@ impl ModelTask {
 impl Command {
     pub(in crate::task) fn mutating(&self) -> bool {
         match self {
-            Self::Business(_) | Self::Plan(Planner::Selection(_) | Planner::Edit(_)) => true,
+            Self::Business(_) | Self::Plan(Planner::Selection { .. } | Planner::Edit(_)) => true,
             Self::Plan(Planner::Overview(_) | Planner::Rooms { .. }) | Self::Records(_) => false,
             Self::Guide(plan) => !plan.command.read_only(),
             Self::Memory(op, _) => *op != crate::task::local::MemoryOp::Recall,

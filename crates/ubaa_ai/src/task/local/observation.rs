@@ -75,7 +75,7 @@ impl Observation {
                 },
             ),
             (
-                Command::Plan(Planner::Selection(_) | Planner::Edit(_)),
+                Command::Plan(Planner::Selection { .. } | Planner::Edit(_)),
                 Self::Plan { status, .. },
             ) if *status != Status::Shown => Ok(*status),
             (Command::Records(requests), Self::Records(rows))

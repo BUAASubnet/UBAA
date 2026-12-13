@@ -236,6 +236,7 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required String prompt,
     required bool readOnly,
     required BridgeTaskAccess access,
+    BridgeTaskEntry? entry,
   });
 
   /// 宿主的候选选择和表单可以跨越多次界面交互，每次交付前都要核对当前票与历史修订。

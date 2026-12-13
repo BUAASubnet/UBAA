@@ -22,6 +22,25 @@ pub(in crate::api::ai) struct PlanTurn<'a> {
 }
 
 impl PlanTurn<'_> {
+    fn study_tool(&self, session: &Session) -> Result<StudyTool, BridgeAiError> {
+        let mut pending = self
+            .turn
+            .campus
+            .lock()
+            .map_err(|_| AiError::Cancelled)?
+            .take()
+            .ok_or(AiError::Unavailable)?;
+        let labels = pending
+            .labels
+            .take()
+            .filter(|_| self.current.access.catalog.memory);
+        let campus = pending.into_tool(self.turn, |_| true);
+        let mut tool = StudyTool::new(campus, Some(session.chat.session().clone()), |_| false);
+        if let Some((store, account)) = labels {
+            tool = tool.with_labels(store, account);
+        }
+        Ok(tool)
+    }
     async fn read(&self, plan: Planner) -> Result<(Observation, BridgeTaskPlan), BridgeAiError> {
         let pending = self
             .turn
@@ -47,7 +66,7 @@ impl PlanTurn<'_> {
                     .map_err(|_| AiError::Unavailable)?;
                 (Observation::Rooms(result.clone()), result.into())
             }
-            Planner::Study { .. } | Planner::Selection(_) | Planner::Edit(_) => {
+            Planner::Study { .. } | Planner::Selection { .. } | Planner::Edit(_) => {
                 return Err(AiError::InvalidResponse.into());
             }
         };
@@ -95,26 +114,10 @@ impl PlanTurn<'_> {
                 return Err(AiError::InvalidResponse.into());
             }
             Planner::Edit(edit) => session.chat.apply_edit(self.number, *edit).await,
-            plan @ (Planner::Study { .. } | Planner::Selection(_)) => {
+            plan @ (Planner::Study { .. } | Planner::Selection { .. }) => {
                 let (plan, numbers) = match plan {
                     Planner::Study { request, add } => {
-                        let mut pending = self
-                            .turn
-                            .campus
-                            .lock()
-                            .map_err(|_| AiError::Cancelled)?
-                            .take()
-                            .ok_or(AiError::Unavailable)?;
-                        let labels = pending
-                            .labels
-                            .take()
-                            .filter(|_| self.current.access.catalog.memory);
-                        let campus = pending.into_tool(self.turn, |_| true);
-                        let mut tool =
-                            StudyTool::new(campus, Some(session.chat.session().clone()), |_| false);
-                        if let Some((store, account)) = labels {
-                            tool = tool.with_labels(store, account);
-                        }
+                        let tool = self.study_tool(session)?;
                         let plan = tool.plan(request).await?;
                         let ready = plan.result().state == StudyState::Ready;
                         if !add || !ready {
@@ -133,7 +136,13 @@ impl PlanTurn<'_> {
                         }
                         (plan, vec![])
                     }
-                    Planner::Selection(numbers) => (prior.ok_or_else(not_pending)?.1, numbers),
+                    Planner::Selection { numbers, card } => {
+                        let (id, plan) = prior.ok_or_else(not_pending)?;
+                        if card.is_some_and(|key| key != id) {
+                            return Err(not_pending());
+                        }
+                        (plan, numbers)
+                    }
                     Planner::Edit(_) | Planner::Overview(_) | Planner::Rooms { .. } => {
                         return Err(AiError::InvalidResponse.into());
                     }

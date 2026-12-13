@@ -298,6 +298,8 @@ class ReplyScript:
         self.pending = []
         if step.get('calls'):
             available = {tool['function']['name'] for tool in body['tools']}
+            if 'only_tool' in step and available != {step['only_tool']}:
+                raise ValueError('专用入口意外装载了其他工具')
             msg.update(content=None, tool_calls=[])
             for i, call in enumerate(step['calls']):
                 if call['name'] not in available or not isinstance(call['arguments'], dict):
