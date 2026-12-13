@@ -373,6 +373,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FutureOr<bool> Function(BridgeAiCard)
+  dco_decode_DartFn_Inputs_bridge_ai_card_Output_bool_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
   FutureOr<int> Function(BridgeAiMemoryRequest)
   dco_decode_DartFn_Inputs_bridge_ai_memory_request_Output_i_32_AnyhowException(
     dynamic raw,
@@ -2713,6 +2719,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskPhase dco_decode_bridge_task_phase(dynamic raw);
+
+  @protected
+  BridgeTaskPlan dco_decode_bridge_task_plan(dynamic raw);
 
   @protected
   BridgeTaskRead dco_decode_bridge_task_read(dynamic raw);
@@ -7096,6 +7105,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskPhase sse_decode_bridge_task_phase(SseDeserializer deserializer);
 
   @protected
+  BridgeTaskPlan sse_decode_bridge_task_plan(SseDeserializer deserializer);
+
+  @protected
   BridgeTaskRead sse_decode_bridge_task_read(SseDeserializer deserializer);
 
   @protected
@@ -8793,6 +8805,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_DartFn_Inputs_bridge_ai_agenda_request_Output_bridge_ai_agenda_reply_AnyhowException(
     FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_DartFn_Inputs_bridge_ai_card_Output_bool_AnyhowException(
+    FutureOr<bool> Function(BridgeAiCard) self,
     SseSerializer serializer,
   );
 
@@ -12572,6 +12590,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_task_phase(
     BridgeTaskPhase self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_task_plan(
+    BridgeTaskPlan self,
     SseSerializer serializer,
   );
 

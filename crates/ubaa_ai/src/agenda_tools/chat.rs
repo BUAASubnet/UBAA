@@ -369,6 +369,57 @@ impl AgendaChat {
         tool.recording = recording;
         tool.execute_selected().await
     }
+    /// 按本轮结构化提议查本机事实。每个更改都需本人确认，不再请求模型复述。
+    /// # Errors
+    /// 旧轮次、目标不唯一、系列范围缺失或核实失败。
+    pub async fn apply_edit(
+        &self,
+        number: u64,
+        edit: super::TaskEdit,
+    ) -> Result<Report, ToolError> {
+        let (turn, mut previous) = self.session.begin(Some(number))?;
+        if let Some(n) = edit.position {
+            let index = n.checked_sub(1).ok_or(ToolError::Clarify)?;
+            previous = vec![previous.get(index).cloned().ok_or(ToolError::Clarify)?];
+        }
+        let intent = edit.intent()?;
+        let Resolution::Ready(changes) = self.changes(turn, &previous, &intent, None).await? else {
+            return Err(ToolError::Clarify);
+        };
+        AgendaTool::issue(
+            self.session.clone(),
+            turn,
+            Permission::ConfirmEach,
+            changes,
+            &previous,
+        )?
+        .execute_selected()
+        .await
+    }
+
+    /// 使用已经生成的原排期，按选择复核每一项。
+    /// # Errors
+    /// 计划已失效、编号无效或时间冲突。
+    pub async fn apply_study(
+        &self,
+        number: u64,
+        plan: crate::study::StudyPlan,
+        numbers: &[usize],
+        permission: Permission,
+    ) -> Result<Report, ToolError> {
+        let (turn, _) = self.session.begin(Some(number))?;
+        let tool = plan
+            .prepare(numbers, |session, changes| {
+                if session.id != self.session.id {
+                    return Err(ToolError::Cancelled);
+                }
+                self.session.check_turn(turn)?;
+                AgendaTool::issue(session, turn, permission, changes, &[])
+            })
+            .await?;
+        tool.execute_selected().await
+    }
+
     async fn create_change(&self, turn: Uuid, intent: &Proposal) -> Result<Resolution, ToolError> {
         let mut content = intent.create()?;
         if let Some(scope) = &intent.course {

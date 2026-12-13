@@ -284,7 +284,7 @@ impl ModelTask {
                         self.records.append(&mut records);
                         continue;
                     }
-                    super::local::Command::Business(_) => {
+                    super::local::Command::Plan(_) | super::local::Command::Business(_) => {
                         if count != 1 || self.plan.deliver {
                             return Err(TaskError::InvalidCall);
                         }

@@ -251,6 +251,7 @@ impl TaskSession {
                         status,
                         Status::Shown | Status::Partial | Status::Failed | Status::Cancelled
                     ),
+                    Command::Plan(_) => status != Status::Handoff,
                     Command::Business(_) => status != Status::Shown,
                 };
                 if !accepts {

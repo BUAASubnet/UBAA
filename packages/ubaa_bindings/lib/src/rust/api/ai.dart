@@ -215,6 +215,17 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeTaskAccess access,
   });
 
+  /// 消费本次排期或日程提议。执行期间票据不在等待槽，不能并发或重复执行。
+  /// # Errors
+  /// 用户已取消、授权变化、计划已使用或原事项无法确认。
+  Future<BridgeTaskPlan> runTaskPlan({
+    required BridgeTaskTicket ticket,
+    required BridgeTaskAccess access,
+    required BigInt number,
+    required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host,
+    required FutureOr<bool> Function(BridgeAiCard) review,
+  });
+
   Stream<BridgeTaskEvent> startTask({
     required BridgeAiConversation conversation,
     required String prompt,

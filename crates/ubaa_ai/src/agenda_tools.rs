@@ -3,6 +3,8 @@
 mod chat;
 mod delegation;
 mod input;
+mod planning;
+pub use planning::TaskEdit;
 mod record;
 pub(crate) mod recurrence;
 mod routing;

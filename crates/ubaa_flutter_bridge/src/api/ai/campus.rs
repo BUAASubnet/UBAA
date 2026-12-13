@@ -132,14 +132,9 @@ impl BridgeAiTurn {
         sink: Arc<StreamSink<BridgeAiChunk>>,
         study: Option<super::actions::StudyReceiver>,
     ) -> Option<Assistant> {
-        let PendingCampus {
-            context,
-            rooms,
-            refresh,
-        } = self.campus.lock().ok()?.take()?;
-        let stop = self.cancelled.clone();
-        let mut active = self.rooms.lock().ok()?;
-        *active = Some(rooms.clone());
+        let pending = self.campus.lock().ok()?.take()?;
+        let rooms = pending.rooms.clone();
+        *self.rooms.lock().ok()? = Some(rooms.clone());
         let room_sink = sink.clone();
         let room_tool = rooms.with_card(move |answer| {
             room_sink
@@ -151,20 +146,37 @@ impl BridgeAiTurn {
                 })
                 .is_ok()
         });
-        let campus = CampusTool::new(
-            context,
-            move || *stop.borrow(),
-            move |card| {
-                sink.add(BridgeAiChunk {
-                    event: None,
-                    text: String::new(),
-                    failure: None,
-                    card: Some(card.into()),
-                })
-                .is_ok()
-            },
-        )
-        .with_refresh(move |request| {
+        let campus = pending.into_tool(self, move |card| {
+            sink.add(BridgeAiChunk {
+                event: None,
+                text: String::new(),
+                failure: None,
+                card: Some(card.into()),
+            })
+            .is_ok()
+        });
+        let assistant = self
+            .assistant
+            .with_classrooms(room_tool)
+            .with_campus(campus.clone());
+        Some(match study {
+            Some(study) => assistant.with_study(study.tool(campus)),
+            None => assistant,
+        })
+    }
+}
+
+impl PendingCampus {
+    pub(super) fn into_tool(
+        self,
+        turn: &BridgeAiTurn,
+        receive: impl Fn(ubaa_ai::CampusCard) -> bool + Send + Sync + 'static,
+    ) -> CampusTool {
+        let Self {
+            context, refresh, ..
+        } = self;
+        let stop = turn.cancelled.clone();
+        CampusTool::new(context, move || *stop.borrow(), receive).with_refresh(move |request| {
             let refresh = refresh.clone();
             async move {
                 let scope = request.scope;
@@ -208,14 +220,6 @@ impl BridgeAiTurn {
                 let updated = weeks(result, &term);
                 (!updated.is_empty()).then_some(updated)
             }
-        });
-        let assistant = self
-            .assistant
-            .with_classrooms(room_tool)
-            .with_campus(campus.clone());
-        Some(match study {
-            Some(study) => assistant.with_study(study.tool(campus)),
-            None => assistant,
         })
     }
 }

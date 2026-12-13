@@ -20,12 +20,77 @@ final class TaskChat {
 
   Future<void> run() => switch (scenario.name) {
     'boya-ui' || 'boya-decline-ui' => boyaInChat(),
+    'schedule-ui' => schedule(),
+    'study-ui' => study(),
     'renew-ui' => renewInChat(),
     'book-no-id-ui' || 'book-ui' => bookInChat(),
     'read-once-ui' || 'read-always-ui' => authorizeInChat(),
     'renew-reauth-ui' || 'calendar-reauth-ui' => loginInChat(),
     _ => throw StateError('没有对应的聊天场景'),
   };
+
+  Future<void> schedule() async {
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    Future<void> send(String prompt, String action) async {
+      await d.ask(
+        prompt,
+        afterSend: () async {
+          await d.wait(find.text('确认$action日程？'));
+          final button = find.widgetWithText(FilledButton, '确认$action');
+          await d.tap(
+            button.evaluate().isEmpty
+                ? find.widgetWithText(FilledButton, '仍然$action')
+                : button,
+          );
+        },
+      );
+    }
+
+    await send(scenario.question, '创建');
+    final first = (await d.agenda()).single;
+    expect(first.content.title, '项目分工');
+    expect(first.content.location, '丁楼');
+    await send('往后挪一刻钟', '修改');
+    final moved = (await d.agenda()).single;
+    expect(moved.itemId, first.itemId);
+    expect(
+      DateTime.parse(moved.content.start!.rfc3339)
+          .difference(DateTime.parse(first.content.start!.rfc3339)),
+      const Duration(minutes: 15),
+    );
+    await send('还是取消了吧', '删除');
+    expect(await d.agenda(), isEmpty);
+    scenario.checkRelay(null);
+  }
+
+  Future<void> study() async {
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.wait(find.text('请确认添加 2 项复习日程'));
+        expect(await d.agenda(), isEmpty);
+        await d.tap(find.text('确认办理'));
+      },
+    );
+    final created = await d.agenda();
+    expect(created, hasLength(2));
+    expect(created.map((e) => e.itemId).toSet(), hasLength(2));
+    for (final (i, e) in created.indexed) {
+      final start = DateTime.parse(e.content.start!.rfc3339)
+          .toUtc()
+          .add(const Duration(hours: 8));
+      final end = DateTime.parse(e.content.end!.rfc3339)
+          .toUtc()
+          .add(const Duration(hours: 8));
+      expect(start.toIso8601String().substring(0, 10), d.school.day(i + 2));
+      expect(end.difference(start), const Duration(hours: 1));
+      expect(start.hour, greaterThanOrEqualTo(9));
+      expect(end.hour * 60 + end.minute, lessThanOrEqualTo(1080));
+    }
+    expect(d.school.seen, containsAll(['课表', '考试']));
+    scenario.checkRelay(null);
+  }
 
   Future<void> boyaInChat() async {
     final accept = scenario.name == 'boya-ui';

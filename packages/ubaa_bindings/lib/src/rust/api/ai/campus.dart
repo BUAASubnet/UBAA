@@ -8,7 +8,7 @@ import '../read.dart';
 import 'cards.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `campus_tool`, `weeks`
+// These functions are ignored because they are not marked as `pub`: `campus_tool`, `into_tool`, `weeks`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingCampus`
 
 enum BridgeAiCampus { xueyuanlu, shahe, hangzhou }

@@ -8,7 +8,7 @@ import '../agenda/models.dart';
 import 'business.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `call`, `change`, `command`, `completion`, `delegated_card`, `find`, `local_item`, `matches`, `new`, `not_pending`, `outcome`, `receiver`, `request`, `start`, `study_question`, `summary`, `tool`
+// These functions are ignored because they are not marked as `pub`: `call`, `change`, `command`, `completion`, `delegated_card`, `find`, `local_item`, `matches`, `new`, `not_pending`, `open`, `outcome`, `receiver`, `request`, `start`, `study_question`, `summary`, `tool`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Call`, `Host`, `Pending`, `Session`, `StudyReceiver`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply_overlay`, `apply`, `begin_batch`, `clone`, `confirm`, `course`, `find_assignment`, `find_course_task`, `find_local`, `from`, `get`, `is_current`, `review_conflicts`
 

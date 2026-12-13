@@ -258,3 +258,51 @@ async fn 多来源读卡分别授权且无关分组不能藏入写入() {
         );
     }
 }
+
+#[tokio::test]
+async fn 排期独立传入全科和期限且只读不能发起改期() {
+    use crate::task::local::{Command, Planner};
+    let mut profile = access();
+    profile.access.catalog.planning = true;
+    profile
+        .categories
+        .extend([Category::Agenda, Category::Assignments, Category::Venues]);
+    for (all, deadline) in [(true, false), (false, true)] {
+        let (mut task, http) = start(
+            "用刚才说的时段安排两次复习",
+            &profile,
+            [calls([tool(
+                "schedule",
+                "suggest_study_plan",
+                json!({"from":"2026-12-14","to":"2026-12-18","start_minute":540,"end_minute":1020,"minutes":50,"sessions":2,"preference":"earlier","before_next_exam":deadline,"all_courses":all}),
+            )])],
+        );
+        let (_, request) = need(task.next(&profile).await);
+        assert!(
+            matches!(request,Request::Local(Command::Plan(Planner::Study{request,add:false})) if (request.all_courses,request.before_next_exam)==(all,deadline))
+        );
+        assert_eq!(http.requests().len(), 1);
+    }
+    for enabled in [true, false] {
+        profile.access.catalog.agenda = enabled;
+        let (mut task, http) = start(
+            "第二个往后挪一刻钟",
+            &profile,
+            [calls([tool(
+                "edit",
+                "propose_schedule",
+                json!({"operation":"move","recent":true,"position":2,"minutes":15}),
+            )])],
+        );
+        let event = task.next(&profile).await;
+        if enabled {
+            assert!(matches!(
+                need(event).1,
+                Request::Local(Command::Plan(Planner::Edit(_)))
+            ));
+        } else {
+            assert_eq!(event, Event::Error(TaskError::InvalidCall));
+        }
+        assert_eq!(http.requests().len(), 1);
+    }
+}

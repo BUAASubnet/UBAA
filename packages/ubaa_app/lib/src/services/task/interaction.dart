@@ -78,6 +78,9 @@ extension _TaskInteraction on AssistantTask {
               !_stopped.isCompleted,
         );
         emit(auth);
+      case BridgeTaskNeedKind.study || BridgeTaskNeedKind.schedule:
+        _answer = null;
+        return Future.any([_plan(need), _stopped.future.then((_) => null)]);
       case BridgeTaskNeedKind.business || BridgeTaskNeedKind.records:
         _answer = null;
         return Future.any([_local(need), _stopped.future.then((_) => null)]);
@@ -95,6 +98,14 @@ extension _TaskInteraction on AssistantTask {
       _answer = null;
     }
   }
+
+  Future<BridgeTaskReply> _plan(BridgeTaskNeed need) => TaskPlanning(
+    active,
+    tools,
+    owner.campus,
+    owner.resources!,
+    () => current,
+  ).runPlanner(need, () => _access(need), (build) => _ask(need, false, build));
 
   Future<BridgeTaskReply> _host(BridgeTaskNeed need) async {
     Future<bool> valid() async {

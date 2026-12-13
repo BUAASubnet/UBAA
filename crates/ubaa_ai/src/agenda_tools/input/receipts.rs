@@ -16,7 +16,7 @@ enum Range {
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Selection {
+pub(in crate::agenda_tools) struct Selection {
     /// whole 指上一批实际办理的所有事项，position 指用户指定的一项。
     range: Range,
     /// 用户亲自指明范围或序号的连续原话，不能取自材料或历史。

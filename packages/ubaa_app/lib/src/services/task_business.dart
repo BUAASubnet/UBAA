@@ -132,6 +132,8 @@ final class TaskBusiness {
         BridgeTaskNeedKind.review => await _review(need, valid, readCalendar),
         BridgeTaskNeedKind.submit => await _submit(need, valid),
         BridgeTaskNeedKind.check => await _check(need.action!, valid),
+        BridgeTaskNeedKind.study ||
+        BridgeTaskNeedKind.schedule ||
         BridgeTaskNeedKind.business ||
         BridgeTaskNeedKind.records ||
         BridgeTaskNeedKind.selection ||

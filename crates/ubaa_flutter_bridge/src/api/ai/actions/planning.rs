@@ -1,0 +1,120 @@
+use super::{
+    AgendaBinding, Arc, BridgeAiAgendaReply, BridgeAiAgendaRequest, BridgeAiAgendaStatus,
+    BridgeAiConversation, BridgeAiError, BridgeAiTurn, Call, DartFnFuture, Permission, Session,
+    Uuid, not_pending, outcome,
+};
+use crate::api::ai::{cards::BridgeAiCard, task::types::BridgeTaskPlan};
+use ubaa_ai::{
+    AiError,
+    study::{StudyState, StudyTool},
+    task::{
+        local::{Planner, Status},
+        session::TaskAccess,
+    },
+};
+
+pub(in crate::api::ai) struct PlanTurn<'a> {
+    pub turn: &'a BridgeAiTurn,
+    pub page: &'a BridgeAiConversation,
+    pub current: &'a TaskAccess,
+    pub number: u64,
+}
+
+impl PlanTurn<'_> {
+    pub(in crate::api::ai) async fn execute(
+        &self,
+        plan: Planner,
+        host: impl Fn(BridgeAiAgendaRequest) -> DartFnFuture<BridgeAiAgendaReply>
+        + Send
+        + Sync
+        + 'static,
+        review: impl Fn(BridgeAiCard) -> DartFnFuture<bool> + Send + Sync + 'static,
+    ) -> Result<(Status, BridgeTaskPlan), BridgeAiError> {
+        let binding = AgendaBinding {
+            alias: &self.current.account,
+            service: &self.current.service,
+            assistant: &self.turn.assistant,
+        };
+        let call = Arc::new(Call {
+            batch_size: 1.into(),
+            cancelled: self.turn.cancelled.clone(),
+            invoke: Box::new(host),
+        });
+        let mut state = self.page.agenda.try_lock().map_err(|_| not_pending())?;
+        let session = Session::open(self.page, &mut state, binding, &call)?;
+        let prior = session.plan.lock().map_err(|_| AiError::Cancelled)?.take();
+        let mut result = BridgeTaskPlan {
+            card: None,
+            receipt: None,
+        };
+        let report = match plan {
+            Planner::Edit(edit) => session.chat.apply_edit(self.number, *edit).await,
+            plan @ (Planner::Study { .. } | Planner::Selection(_)) => {
+                let (plan, numbers) = match plan {
+                    Planner::Study { request, add } => {
+                        let pending = self
+                            .turn
+                            .campus
+                            .lock()
+                            .map_err(|_| AiError::Cancelled)?
+                            .take()
+                            .ok_or(AiError::Unavailable)?;
+                        let campus = pending.into_tool(self.turn, |_| true);
+                        let tool =
+                            StudyTool::new(campus, Some(session.chat.session().clone()), |_| false);
+                        let plan = tool.plan(request).await?;
+                        let ready = plan.result().state == StudyState::Ready;
+                        if !add || !ready {
+                            let id = (ready && self.current.access.catalog.agenda)
+                                .then(|| Uuid::new_v4().to_string());
+                            result.card = Some(BridgeAiCard::study(plan.result(), id.clone()));
+                            if let Some(id) = id {
+                                *session.plan.lock().map_err(|_| AiError::Cancelled)? =
+                                    Some((id, plan));
+                            }
+                            return Ok((if add { Status::Skipped } else { Status::Shown }, result));
+                        }
+                        (plan, vec![])
+                    }
+                    Planner::Selection(numbers) => (prior.ok_or_else(not_pending)?.1, numbers),
+                    Planner::Edit(_) => return Err(AiError::InvalidResponse.into()),
+                };
+                let numbers = if numbers.is_empty() {
+                    plan.numbers()
+                } else {
+                    numbers
+                };
+                let mut selected = plan.result().clone();
+                selected.options.retain(|o| numbers.contains(&o.number));
+                if selected.options.is_empty() || selected.options.len() != numbers.len() {
+                    return Err(not_pending());
+                }
+                result.card = Some(BridgeAiCard::study(&selected, None));
+                let permission = if numbers.len() == 1 {
+                    Permission::ConfirmEach
+                } else {
+                    let accepted = tokio::spawn(review(BridgeAiCard::study(&selected, None)))
+                        .await
+                        .map_err(|_| AiError::Cancelled)?;
+                    if !accepted {
+                        return Ok((Status::Declined, result));
+                    }
+                    Permission::Full
+                };
+                session
+                    .chat
+                    .apply_study(self.number, plan, &numbers, permission)
+                    .await
+            }
+        };
+        let receipt = outcome(report)?.ok_or_else(not_pending)?;
+        let status = match receipt.status {
+            BridgeAiAgendaStatus::Applied => Status::Applied,
+            BridgeAiAgendaStatus::Declined => Status::Declined,
+            BridgeAiAgendaStatus::Failed => Status::Failed,
+            BridgeAiAgendaStatus::Unknown => Status::Unknown,
+        };
+        result.receipt = Some(receipt);
+        Ok((status, result))
+    }
+}

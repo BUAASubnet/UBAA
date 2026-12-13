@@ -54,13 +54,13 @@ pub struct Proposal {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) course: Option<super::Course>,
     /// 只有改撤时用户明确限定事项类别才填类别原话。活动名称和收据中的类别都不是用户的限定。
-    kind_evidence: Option<String>,
+    pub(super) kind_evidence: Option<String>,
     /// 创建时必填。改期或取消时只填用户明确提到的原事项标题。
     pub(super) title: Option<String>,
     pub(super) location: Option<String>,
     /// 仅修改时使用，本轮明确给出的新标题和新地点。未要求修改的字段保持 null。
-    new_title: Option<String>,
-    new_location: Option<String>,
+    pub(super) new_title: Option<String>,
+    pub(super) new_location: Option<String>,
     /// 北京时间 YYYY-MM-DD HH:mm。改期可只填新开始时间并保留时长。
     pub(super) start: Option<String>,
     pub(super) end: Option<String>,
@@ -80,7 +80,7 @@ pub struct Proposal {
     #[serde(default)]
     pub(super) batch: bool,
     /// 上批有多项时按用户指代选择整体或第几项。仅一项、范围不明、系列编辑时填 null。
-    selection: Option<receipts::Selection>,
+    pub(super) selection: Option<receipts::Selection>,
     /// 具名原事项或选中系列发生的日期 YYYY-MM-DD。无截止课程待办填 null，以课程和标题定位。
     pub(super) date: Option<String>,
     /// 相对改期的有符号分钟数，不填绝对时间。

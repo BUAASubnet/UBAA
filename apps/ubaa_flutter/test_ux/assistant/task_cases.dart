@@ -31,6 +31,8 @@ final class TaskCase {
   bool get vpn => name == 'renew-vpn';
   String get question => switch (name) {
     'boya-ui' || 'boya-decline-ui' => '图论方向有没有博雅课？先列出来。',
+    'schedule-ui' => '明天下午四点到五点留出来，到丁楼做项目分工。',
+    'study-ui' => '后天和大后天每天在九点到十八点之间复习一小时，排进日历。',
     'calendar-reauth-ui' => '只查明天的课表和考试。',
     'c1' => '帮我对照一下明天的空档和可用场地，只考虑在14:00到17:00之间、我从头到尾都有空的场次。哪些场次合适？只查一下，不要预约。',
     'c2' || 'c3' || 'c4' => '帮我对照一下明天的空档和可用场地，只考虑在14:00到17:00之间、我从头到尾都有空的场次。如果只有一场合适，就帮我预约那一场；有多场就先让我选，没有就不约。',
@@ -60,6 +62,11 @@ final class TaskCase {
 
   AiProfilePermissions get permissions => AiProfilePermissions(
     categories: [
+      if (name == 'study-ui' || name == 'schedule-ui') ...[
+        AiDataCategory.agenda,
+        AiDataCategory.venues,
+        AiDataCategory.assignments,
+      ],
       if (name != 'c5') AiDataCategory.calendar,
       if (booking) ...[
         AiDataCategory.venues,
@@ -74,6 +81,68 @@ final class TaskCase {
       'name': name,
       'arguments': arguments,
     };
+    if (name == 'schedule-ui' || name == 'study-ui') {
+      String day(int offset) =>
+          DateTime.parse(tomorrow)
+              .add(Duration(days: offset))
+              .toIso8601String()
+              .substring(0, 10);
+      final steps = name == 'schedule-ui'
+          ? [
+              {
+                'calls': [
+                  call('propose_schedule', {
+                    'operation': 'create',
+                    'kind': 'event',
+                    'start': '$tomorrow 16:00',
+                    'end': '$tomorrow 17:00',
+                    'title': '项目分工',
+                    'location': '丁楼',
+                  }),
+                ],
+              },
+              {
+                'prior': question,
+                'calls': [
+                  call('propose_schedule', {
+                    'operation': 'move',
+                    'recent': true,
+                    'minutes': 15,
+                  }),
+                ],
+              },
+              {
+                'prior': '往后挪一刻钟',
+                'calls': [
+                  call('propose_schedule', {
+                    'operation': 'cancel',
+                    'recent': true,
+                  }),
+                ],
+              },
+            ]
+          : [
+              {
+                'calls': [
+                  call('suggest_study_plan', {
+                    'from': day(1),
+                    'to': day(3),
+                    'start_minute': 540,
+                    'end_minute': 1080,
+                    'minutes': 60,
+                    'sessions': 2,
+                    'daily_once': true,
+                    'explicit_window': true,
+                    'preference': 'earlier',
+                    'before_next_exam': false,
+                    'add': true,
+                  }),
+                ],
+              },
+            ];
+      File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
+      return;
+    }
     if (name.startsWith('boya-')) {
       File('$folder/steps.json').writeAsStringSync(
         jsonEncode([
@@ -176,6 +245,19 @@ final class TaskCase {
         .readAsLinesSync()
         .map((s) => jsonDecode(s) as Map<String, dynamic>)
         .toList();
+    if (name == 'schedule-ui' || name == 'study-ui') {
+      expect(
+        rows.map((r) => r['tools']),
+        name == 'schedule-ui'
+            ? [
+                for (int i = 0; i < 3; i++) ['propose_schedule'],
+              ]
+            : [
+                ['suggest_study_plan'],
+              ],
+      );
+      return;
+    }
     expect(rows, hasLength(oneRequest ? 1 : 2));
     for (final row in rows) {
       expect(row['live'], isFalse);

@@ -138,6 +138,7 @@ fn categories(query: &ReadQuery) -> &'static [Category] {
 impl Request {
     pub(super) fn categories(&self) -> Vec<Category> {
         let (reads, action): (&[_], _) = match self {
+            Self::Local(crate::task::local::Command::Plan(plan)) => return plan.categories(),
             Self::Local(crate::task::local::Command::Records(items)) => {
                 return items
                     .iter()

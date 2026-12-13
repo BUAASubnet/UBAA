@@ -49,6 +49,11 @@ impl Run {
             choices: vec![],
         };
         result.kind = match request {
+            Request::Local(ubaa_ai::task::local::Command::Plan(plan)) => match plan {
+                ubaa_ai::task::local::Planner::Study { .. } => Kind::Study,
+                ubaa_ai::task::local::Planner::Selection(_)
+                | ubaa_ai::task::local::Planner::Edit(_) => Kind::Schedule,
+            },
             Request::Local(ubaa_ai::task::local::Command::Business(plan)) => {
                 result.business = Some(plan.as_ref().into());
                 Kind::Business
@@ -152,6 +157,9 @@ impl Run {
         use BridgeTaskReplyKind as Kind;
         let accepted = || reply.accepted.ok_or(TaskError::InvalidReply);
         Ok(Some(match (request, reply.kind) {
+            (Request::Local(ubaa_ai::task::local::Command::Plan(_)), Kind::Local) => {
+                Response::Local(self.plan_status.take().ok_or(TaskError::InvalidReply)?)
+            }
             (Request::Local(_), Kind::Local) => {
                 Response::Local(reply.local_status.ok_or(TaskError::InvalidReply)?.into())
             }

@@ -127,7 +127,12 @@ extension _Timeline on _AiChatPageState {
               generating: false,
               stopped: false,
             ),
-          ...turn.resultCards(),
+          ...turn.resultCards(
+            availablePlan: _availablePlan,
+            onSelect: _profile == null || _busy
+                ? null
+                : (selection) => _send(_profile!, selection: selection),
+          ),
           ChatTaskPanel(
             turn: turn,
             active: live,

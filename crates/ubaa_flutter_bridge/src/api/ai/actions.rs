@@ -138,6 +138,46 @@ pub(super) struct StudyReceiver {
     session: ubaa_ai::agenda_tools::AgendaSession,
     sink: Arc<crate::frb_generated::StreamSink<super::BridgeAiChunk>>,
 }
+pub(super) mod planning;
+impl Session {
+    fn open<'a>(
+        conversation: &BridgeAiConversation,
+        state: &'a mut Option<Session>,
+        binding: AgendaBinding<'_>,
+        call: &Arc<Call>,
+    ) -> Result<&'a Session, BridgeAiError> {
+        let destination = match &conversation.inner {
+            Conversation::Saved {
+                history,
+                id,
+                service,
+            } => {
+                if service != binding.service {
+                    return Err(AiError::Cancelled.into());
+                }
+                AgendaDestination::Opened { history, id }
+            }
+            Conversation::Temporary(page) => AgendaDestination::Temporary(page),
+        };
+        let session = match state {
+            Some(existing) => {
+                *existing.host.0.lock().map_err(|_| AiError::Cancelled)? = Arc::downgrade(call);
+                existing
+            }
+            empty @ None => {
+                let host = Arc::new(Host(Mutex::new(Arc::downgrade(call))));
+                let chat = AgendaChat::with_destination(binding, host.clone(), destination)
+                    .map_err(|_| AiError::Cancelled)?;
+                empty.insert(Session {
+                    chat,
+                    host,
+                    plan: Plans::default(),
+                })
+            }
+        };
+        Ok(session)
+    }
+}
 impl Session {
     pub(super) fn receiver(
         &self,
@@ -494,19 +534,6 @@ impl BridgeAiTurn {
             service: &input.service,
             assistant: &self.assistant,
         };
-        let destination = match &conversation.inner {
-            Conversation::Saved {
-                history,
-                id,
-                service,
-            } => {
-                if service != &input.service {
-                    return Err(AiError::Cancelled.into());
-                }
-                AgendaDestination::Opened { history, id }
-            }
-            Conversation::Temporary(page) => AgendaDestination::Temporary(page),
-        };
         let call = Arc::new(Call {
             batch_size: 1.into(),
             cancelled: self.cancelled.clone(),
@@ -516,19 +543,7 @@ impl BridgeAiTurn {
         let mut state = conversation.agenda.try_lock().map_err(|_| BridgeAiError {
             failure: BridgeAiFailure::AgendaNotPending,
         })?;
-        let session = if let Some(existing) = state.as_ref() {
-            *existing.host.0.lock().map_err(|_| AiError::Cancelled)? = Arc::downgrade(&call);
-            existing
-        } else {
-            let host = Arc::new(Host(Mutex::new(Arc::downgrade(&call))));
-            let chat = AgendaChat::with_destination(binding, host.clone(), destination)
-                .map_err(|_| AiError::Cancelled)?;
-            state.insert(Session {
-                chat,
-                host,
-                plan: Plans::default(),
-            })
-        };
+        let session = Session::open(conversation, &mut state, binding, &call)?;
         let pending = session.plan.lock().map_err(|_| AiError::Cancelled)?.take();
         let numbers;
         let command = if let Some(notice) = &input.notice {

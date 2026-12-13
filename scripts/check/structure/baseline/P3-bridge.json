@@ -467,6 +467,7 @@
         "Future<BridgeAiNext> finishActions ({required BridgeAiConversation conversation})",
         "Future<BridgeRecordingReply> askRecording ({required BridgeRecordingRequest request})",
         "Future<BridgeTaskCard> refreshHistoryCalendar ({required BridgeAiConversation conversation, required BridgeTaskAccess access, required BridgeAiHistoryCardKey key})",
+        "Future<BridgeTaskPlan> runTaskPlan ({required BridgeTaskTicket ticket, required BridgeTaskAccess access, required BigInt number, required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host, required FutureOr<bool> Function(BridgeAiCard) review})",
         "Future<BridgeTaskRead> historyCardQuery ({required BridgeAiConversation conversation, required BridgeTaskAccess access, required BridgeAiHistoryCardKey key})",
         "Future<String> recognizeRecordingSlide ({required List<int> png})",
         "Future<bool> bindMemories ({required BridgeAiMemories memories, BridgeAiRecall? recall, required FutureOr<int> Function(BridgeAiMemoryRequest) decide})",
@@ -1321,6 +1322,11 @@
         "final List<String> choices",
         "final bool automatic"
       ],
+      "class BridgeTaskPlan": [
+        "const new ({this.card, this.receipt})",
+        "final BridgeAiAgendaReceipt? receipt",
+        "final BridgeAiCard? card"
+      ],
       "class BridgeTaskRead": [
         "const new ({required this.id, required this.kind, this.date, this.campus})",
         "final BridgeTaskReadKind kind",
@@ -1503,6 +1509,8 @@
         "unknown"
       ],
       "enum BridgeTaskNeedKind": [
+        "study",
+        "schedule",
         "business",
         "records",
         "permission",
@@ -4372,5 +4380,5 @@
       ]
     }
   },
-  "version": 131
+  "version": 132
 }

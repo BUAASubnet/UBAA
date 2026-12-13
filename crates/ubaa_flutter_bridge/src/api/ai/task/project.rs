@@ -61,6 +61,7 @@ impl BridgeTaskAccess {
             service: self.service,
             access: Access {
                 catalog: Catalog {
+                    planning: self.agenda,
                     school: !read_only && self.school,
                     agenda: !read_only && self.agenda,
                     records: self.records,

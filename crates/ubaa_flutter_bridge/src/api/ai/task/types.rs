@@ -154,6 +154,8 @@ pub struct BridgeTaskAction {
     pub order_id: Option<i32>,
 }
 pub enum BridgeTaskNeedKind {
+    Study,
+    Schedule,
     Business,
     Records,
     Permission,
@@ -362,4 +364,10 @@ pub struct BridgeTaskEvent {
     pub receipt: Option<BridgeTaskReceipt>,
     pub usage: Option<BridgeTaskUsage>,
     pub finished: Option<BridgeTaskFinished>,
+}
+
+/// 排期卡与本机执行结果分开交付，模型不能提供回执。
+pub struct BridgeTaskPlan {
+    pub card: Option<super::super::cards::BridgeAiCard>,
+    pub receipt: Option<super::super::actions::BridgeAiAgendaReceipt>,
 }

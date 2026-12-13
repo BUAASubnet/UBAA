@@ -4,6 +4,7 @@ mod delivery;
 mod facts;
 pub mod history;
 mod interaction;
+mod planning;
 mod project;
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,8 @@ struct Waiting {
 }
 
 struct Run {
+    page: BridgeAiConversation,
+    plan_status: Option<ubaa_ai::task::local::Status>,
     session: TaskSession,
     read_only: bool,
     calendar: Option<Calendar>,
@@ -149,6 +152,8 @@ impl BridgeAiTurn {
         )?;
         Ok((
             Run {
+                page: page.clone(),
+                plan_status: None,
                 session,
                 read_only,
                 calendar,

@@ -11,6 +11,7 @@ import '../../client.dart';
 import '../../read.dart';
 import '../../read/verification.dart';
 import '../../write.dart';
+import '../actions.dart';
 import '../business.dart';
 import '../cards.dart';
 import '../records.dart';
@@ -456,6 +457,8 @@ class BridgeTaskNeed {
 }
 
 enum BridgeTaskNeedKind {
+  study,
+  schedule,
   business,
   records,
   permission,
@@ -480,6 +483,25 @@ enum BridgeTaskPhase {
   executing,
   checking,
   finished,
+}
+
+/// 排期卡与本机执行结果分开交付，模型不能提供回执。
+class BridgeTaskPlan {
+  final BridgeAiCard? card;
+  final BridgeAiAgendaReceipt? receipt;
+
+  const BridgeTaskPlan({this.card, this.receipt});
+
+  @override
+  int get hashCode => card.hashCode ^ receipt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTaskPlan &&
+          runtimeType == other.runtimeType &&
+          card == other.card &&
+          receipt == other.receipt;
 }
 
 class BridgeTaskRead {

@@ -26,6 +26,7 @@ pub struct BridgeAiMessage {
     pub cards: Vec<BridgeAiHistoryCard>,
 }
 
+#[derive(Clone)]
 pub(super) enum Conversation {
     Saved {
         history: History,
@@ -36,9 +37,10 @@ pub(super) enum Conversation {
 }
 
 #[flutter_rust_bridge::frb(opaque)]
+#[derive(Clone)]
 pub struct BridgeAiConversation {
     pub(super) inner: Conversation,
-    pub(super) agenda: tokio::sync::Mutex<Option<super::actions::Session>>,
+    pub(super) agenda: std::sync::Arc<tokio::sync::Mutex<Option<super::actions::Session>>>,
 }
 
 impl BridgeAiConversation {
@@ -46,7 +48,7 @@ impl BridgeAiConversation {
     #[must_use]
     pub fn temporary() -> Self {
         Self {
-            agenda: tokio::sync::Mutex::new(None),
+            agenda: std::sync::Arc::default(),
             inner: Conversation::Temporary(TemporaryConversation::default()),
         }
     }
@@ -171,7 +173,7 @@ impl BridgeAiHistory {
     #[must_use]
     pub fn conversation(&self, service: String, id: String) -> BridgeAiConversation {
         BridgeAiConversation {
-            agenda: tokio::sync::Mutex::new(None),
+            agenda: std::sync::Arc::default(),
             inner: Conversation::Saved {
                 history: self.inner.clone(),
                 service,

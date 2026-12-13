@@ -111,6 +111,22 @@ final class AiTaskOptions extends AiTaskEvent {
   final void Function(int? index) respond;
 }
 
+final class AiTaskAgendaReview extends AiTaskEvent {
+  const AiTaskAgendaReview(
+    this.before,
+    this.after,
+    this.respond, {
+    this.check,
+    this.series,
+    this.mark,
+  });
+  final AgendaContent? before, after;
+  final void Function(bool) respond;
+  final ({List<AgendaEntry> conflicts, bool incomplete})? check;
+  final String? series;
+  final ({bool completed, bool school})? mark;
+}
+
 final class AiTaskApproval extends AiTaskEvent {
   const AiTaskApproval(this.operation, this.target, this.respond);
   final String operation, target;

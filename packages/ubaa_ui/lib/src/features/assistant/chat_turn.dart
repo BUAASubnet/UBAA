@@ -149,7 +149,8 @@ final class ChatTaskView {
         }
       case AiTaskDelivery():
         delivery = event;
-      case AiTaskOptions() ||
+      case AiTaskAgendaReview() ||
+          AiTaskOptions() ||
           AiTaskApproval() ||
           AiTaskPermission() ||
           AiTaskSelection() ||

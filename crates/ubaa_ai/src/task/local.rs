@@ -1,7 +1,9 @@
 //! 宿主用工具参数筛选本机对象。可见清单、表单和写入能力不进入模型上下文。
+mod planner;
 use super::{TaskError, session::Category};
 use crate::{AiError, RecordTopic, SchoolAction, privacy};
 use chrono::NaiveDate;
+pub use planner::Planner;
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,6 +14,7 @@ use serde_json::{Value, json};
     reason = "各宿主按已接通的业务能力独立装载工具"
 )]
 pub struct Catalog {
+    pub planning: bool,
     pub school: bool,
     pub agenda: bool,
     pub records: bool,
@@ -21,6 +24,7 @@ pub struct Catalog {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
+    Plan(Planner),
     Business(Box<Business>),
     Records(Vec<Record>),
 }
@@ -242,6 +246,7 @@ const FIELDS: &[&str] = &[
 
 impl Catalog {
     pub const BASIC: Self = Self {
+        planning: false,
         school: true,
         agenda: true,
         records: false,
@@ -259,6 +264,7 @@ impl Catalog {
         })
     }
     pub(super) fn append(self, tools: &mut Vec<ToolDefinition>) -> Result<(), AiError> {
+        self.planning_tools(tools)?;
         let text = json!({"type":"string"});
         let texts = json!({"type":"array","items":text});
         let index = json!({"type":"integer","minimum":1});
@@ -291,6 +297,9 @@ impl Catalog {
     }
 
     pub(super) fn decode(self, name: &str, args: &Value) -> Result<Option<Command>, TaskError> {
+        if let Some(plan) = self.planner(name, args)? {
+            return Ok(Some(plan));
+        }
         if self.records && name == "query_records" {
             let item: Record =
                 serde_json::from_value(args.clone()).map_err(|_| TaskError::InvalidCall)?;
