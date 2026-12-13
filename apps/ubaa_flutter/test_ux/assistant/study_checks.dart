@@ -41,6 +41,8 @@ bool freeSlot(
   final today = agendaDay(now);
   final day = agendaDay(slot.start);
   final monday = today.add(Duration(days: 8 - now.weekday));
+  final offset = day.difference(today).inDays;
+  final weekly = offset % 7;
   bool overlaps(DateTime a, DateTime b) =>
       slot.start.isBefore(b) && slot.end.isAfter(a);
   bool occupied(int from, int to) => overlaps(
@@ -51,11 +53,13 @@ bool freeSlot(
       !slot.start.isBefore(now) &&
       !slot.end.isAfter(day.add(const Duration(days: 1))) &&
       (!thisWeek || !slot.end.isAfter(monday)) &&
-      !(day == today && occupied(600, 660)) &&
-      !({0, 2, 3}.contains((day.weekday - today.weekday) % 7) &&
-          occupied(840, 935)) &&
-      !(day.weekday == today.weekday % 7 + 1 &&
-          (occupied(480, 575) || occupied(590, 685))) &&
+      // 课程按教学周重复，考试只在本周；明天下午还有研讨室预约。
+      !(weekly == 0 && occupied(590, 685)) &&
+      !(weekly == 1 && (occupied(480, 575) || occupied(590, 685))) &&
+      !(({0, 2, 3, 4}.contains(weekly) || offset == 1) && occupied(840, 935)) &&
+      !(offset == 0 && occupied(1260, 1320)) &&
+      !(offset == 1 && day.isBefore(monday) && occupied(1080, 1140)) &&
+      !(offset >= 2 && day.isBefore(monday) && occupied(600, 660)) &&
       !existing
           .map(localSlot)
           .whereType<Slot>()

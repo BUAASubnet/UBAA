@@ -252,12 +252,9 @@ extension DynamicSchoolRoutes on SimCampusRoutes {
           final body = jsonDecode(
             readFixtureText('readonly/schedule-today.json'),
           );
-          body['datas'][0].addAll({
-            'bizName': '组合数学',
-            'shortName': '组合数学',
-            'time': '14:00-15:35',
-            'place': '甲楼301',
-          });
+          body['datas'] = school.todayClasses(
+            body['datas'][0] as Map<String, dynamic>,
+          );
           return SimHttpReply.json(body);
         }
         if ((req.method == 'POST' &&

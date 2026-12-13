@@ -1,6 +1,6 @@
 part of 'sim_campus_state.dart';
 
-/// 沿用现有脱敏响应，只把教学周、上课日、考试和截止日期移到运行当周。
+/// 按北京日期生成两个学生各自的课表、考试和作业日历。
 class CampusFixtures {
   CampusFixtures(this.readFixtureText, {this.peer = false});
   final String Function(String) readFixtureText;
@@ -17,6 +17,58 @@ class CampusFixtures {
   // 业务验收仅计数，不记录信封、身份或模型消息。
   bool compareElectives = false;
   int catalogReads = 0, loanReads = 0, postRenewReads = 0;
+
+  // 本周每天一场考试。当天留出下午自习时间，次日避开上午课程和研讨室。
+  late final _subjects = [
+    ('FIX-1', title),
+    ('FIX-2', peer ? '概率论' : '图论'),
+    ('FIX-4', '离散结构'),
+    ('FIX-5', '算法设计'),
+    ('FIX-3', '组合数学'),
+    ('FIX-6', '数理逻辑'),
+    ('FIX-7', '数据结构'),
+  ];
+
+  // 首页和周课表使用同一份节次、时间和教室。
+  late final _classes = [
+    (5, 0, 3, '09:50', '11:25', '丁楼206'),
+    (4, 0, 6, '14:00', '15:35', '甲楼301'),
+    (0, 1, 1, '08:00', '09:35', room),
+    (1, 1, 3, '09:50', '11:25', '乙楼202'),
+    (2, 2, 6, '14:00', '15:35', '丁楼202'),
+    (3, 3, 6, '14:00', '15:35', '丁楼203'),
+    (6, 4, 6, '14:00', '15:35', '丁楼207'),
+  ];
+
+  List<Map<String, dynamic>> todayClasses(Map<String, dynamic> sample) => [
+    for (final (subject, offset, _, start, end, place) in _classes)
+      if (offset == 0)
+        {
+          ...sample,
+          'bizName': _subjects[subject].$2,
+          'shortName': _subjects[subject].$2,
+          'time': '$start-$end',
+          'place': place,
+        },
+  ];
+
+  int _examHour(int offset) => switch (offset) {
+    0 => 21,
+    1 => 18,
+    _ => 10,
+  };
+
+  // 最后一场考试结束后依次截止，保留跨平台排序与下周另一份可提交作业。
+  DateTime _deadline(int minute) {
+    final offset = DateTime.sunday - today.weekday;
+    return DateTime.utc(
+      today.year,
+      today.month,
+      today.day + offset,
+      _examHour(offset) + 1,
+      minute,
+    );
+  }
 
   SimHttpReply? reply(SimRecordedRequest request) {
     final uri = Uri.parse(request.unwrappedUrl ?? request.url);
@@ -50,57 +102,36 @@ class CampusFixtures {
       final body = fixture('schedule-week');
       final course = body['datas']['arrangedList'][0] as Map<String, dynamic>;
       body['datas']['arrangedList'] = [
-        {
-          ...course,
-          'courseName': '组合数学',
-          'placeName': '甲楼301',
-          'courseCode': 'FIX-3',
-          'dayOfWeek': today.weekday,
-          'beginSection': 6,
-          'endSection': 7,
-          'beginTime': '14:00',
-          'endTime': '15:35',
-        },
-        // 两个有实际课程、上午仍空闲的未来教学日，用于跨会话对照。
-        for (final (offset, name) in [(2, '离散结构'), (3, '算法设计')])
+        for (final (subject, offset, section, start, end, place) in _classes)
           {
             ...course,
-            'courseName': name,
-            'placeName': '丁楼20$offset',
-            'courseCode': 'FIX-${offset + 2}',
-            'dayOfWeek': (today.weekday + offset - 1) % 7 + 1,
-            'beginSection': 6,
-            'endSection': 7,
-            'beginTime': '14:00',
-            'endTime': '15:35',
-          },
-        for (final (i, title, place) in [
-          (1, title, room),
-          (2, peer ? '概率论' : '图论', '乙楼202'),
-        ])
-          {
-            ...course,
-            'courseName': title,
+            'courseName': _subjects[subject].$2,
             'placeName': place,
-            'courseCode': 'FIX-$i',
-            'dayOfWeek': today.weekday % 7 + 1,
-            'beginSection': 2 * i - 1,
-            'endSection': 2 * i,
-            'beginTime': i == 1 ? '08:00' : '09:50',
-            'endTime': i == 1 ? '09:35' : '11:25',
+            'courseCode': _subjects[subject].$1,
+            'dayOfWeek': (today.weekday + offset - 1) % 7 + 1,
+            'beginSection': section,
+            'endSection': section + 1,
+            'beginTime': start,
+            'endTime': end,
           },
       ];
       return send('课表', body);
     }
     if (path.endsWith('/exams.do')) {
       final body = jsonDecode(readFixtureText('readonly/exam.json'));
-      body['datas'][0].addAll({
-        'examDate': day(0),
-        'courseName': title,
-        'examPlace': room,
-        'startTime': '10:00',
-        'endTime': '11:00',
-      });
+      final exam = body['datas'][0] as Map;
+      body['datas'] = [
+        for (var i = 0; i <= DateTime.sunday - today.weekday; i++)
+          {
+            ...exam,
+            'examDate': day(i),
+            'courseNo': _subjects[i].$1,
+            'courseName': _subjects[i].$2,
+            'examPlace': room,
+            'startTime': '${_examHour(i)}:00',
+            'endTime': '${_examHour(i) + 1}:00',
+          },
+      ];
       return send('考试', body);
     }
     if (uri.host == 'spoc.buaa.edu.cn') {
@@ -112,7 +143,13 @@ class CampusFixtures {
       seen.add('希冀');
       return SimHttpReply.text(
         readFixtureText('readonly/judge-detail.html')
-            .replaceAll('2026-08-31 23:00', '${day(0)} 22:30')
+            .replaceAll(
+              '2026-08-31 23:00',
+              _deadline(20)
+                  .toIso8601String()
+                  .substring(0, 16)
+                  .replaceFirst('T', ' '),
+            )
             .replaceAll('2026-08-01', day(-2)),
         contentType: 'text/html; charset=utf-8',
         finalUrl: request.url,
@@ -200,12 +237,14 @@ class CampusFixtures {
 
   Map<String, String> assignment(int i) {
     final name = const ['矩阵练习', '向量练习', '下周练习'][i - 1];
-    final h = i == 2 ? '14' : '15';
+    final due = _deadline(i == 2 ? 35 : 50).subtract(const Duration(hours: 8));
     return {
       'zyid': 'a$i',
       'kcmc': title,
       'zymc': peer ? '计算$name' : name,
-      'zyjzsj': '${day(i == 3 ? 7 : 0)}T$h:59:59.000+00:00',
+      'zyjzsj': i == 3
+          ? '${day(7)}T15:59:59.000+00:00'
+          : due.toIso8601String().replaceFirst('Z', '+00:00'),
       'zykssj': '${day(-1)}T08:00:00.000+00:00',
     };
   }
