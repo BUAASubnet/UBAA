@@ -263,7 +263,6 @@ void main() {
       'int number',
     ]);
     const orderFields = [
-      'int id',
       'int? venueSiteId',
       'String? reservationDate',
       'String? reservationDateDetail',
@@ -279,8 +278,14 @@ void main() {
       'String? purposeTypeName',
       'int? joinerNum',
     ];
-    expect(_fields(cachedServices, 'BridgeCachedCgyyOrder'), orderFields);
+    expect(_fields(cachedServices, 'BridgeCachedCgyyOrder'), [
+      'BridgeCgyyOrderState state',
+      'int id',
+      ...orderFields,
+    ]);
     expect(_fields(read, 'BridgeCgyyOrder'), [
+      'int id',
+      'BridgeCgyyOrderState state',
       ...orderFields,
       'BridgeActionEligibility cancelEligibility',
       'BridgeCgyyCancelOrderTarget? cancelTarget',
@@ -400,6 +405,13 @@ void main() {
         'labor',
         'safetyHealth',
         'other',
+        'unknown',
+      ],
+      'BridgeCgyyOrderState': <String>[
+        'established',
+        'pending',
+        'rejected',
+        'cancelled',
         'unknown',
       ],
       'BridgeCgyyPurposeSource': <String>['upstream', 'staticFallback'],
