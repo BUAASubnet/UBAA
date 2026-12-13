@@ -533,8 +533,12 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
         "每个公开异步业务入口都必须经过统一收尾"
     );
     assert_eq!(
-        observed.caller_pinned, 6,
-        "固定路线仅用于逐项审计的六个公开查询入口"
+        observed.caller_pinned, 7,
+        "固定路线仅用于逐项审计的七个公开查询入口"
+    );
+    assert_eq!(
+        observed.pinned_entry_guards, 6,
+        "除直连借阅核对外，六个固定路线入口还须在入口处校验会话"
     );
     assert_eq!(observed.caller_pinned, observed.finish_caller_pinned);
     assert_caller_pinned_route_boundaries(&facade_dir);
@@ -593,6 +597,7 @@ fn assert_ihome_read_delegation(facade_dir: &std::path::Path) -> usize {
 
 fn assert_caller_pinned_route_boundaries(facade_dir: &std::path::Path) {
     for (relative, helper) in [
+        ("read/campus.rs", "library_loans_on_route"),
         ("read/services.rs", "cgyy_orders_on_route"),
         ("read/services.rs", "hangzhou_cgyy_orders_on_route"),
         ("read/services.rs", "cgyy_order_detail_on_route"),
@@ -608,11 +613,20 @@ fn assert_caller_pinned_route_boundaries(facade_dir: &std::path::Path) {
             0,
             "{helper} 不得重新解析策略或 Auto 路线"
         );
-        assert_eq!(
-            count_sequence(body, &["guard_caller_pinned_route", "("]),
-            1,
-            "{helper} 必须校验固定路线会话"
-        );
+        if helper == "library_loans_on_route" {
+            assert!(
+                body.starts_with(&rust_tokens(
+                    "if route != ConnectionMode::Direct { return Err("
+                )),
+                "借阅核对必须先拒绝非直连路线"
+            );
+        } else {
+            assert_eq!(
+                count_sequence(body, &["guard_caller_pinned_route", "("]),
+                1,
+                "{helper} 必须校验固定路线会话"
+            );
+        }
         assert_eq!(
             count_sequence(body, &["runtime_for", "("]),
             0,
@@ -625,6 +639,11 @@ fn assert_caller_pinned_route_boundaries(facade_dir: &std::path::Path) {
         );
     }
     let tokens = rust_tokens(&source(&facade_dir.join("routing.rs")));
+    let pinned = function_body(&tokens, "read_on_pinned_route").expect("定位固定路线读取管道");
+    assert!(
+        pinned.starts_with(&rust_tokens("self.guard_caller_pinned_route(route)?;")),
+        "固定路线读取管道必须先校验调用方指定的路线会话"
+    );
     for (helper, finish) in [
         ("read_on_pinned_route", "finish_caller_pinned"),
         ("execute_prepared_write", "finish_routed_write"),
@@ -749,6 +768,7 @@ struct RouteUsage {
     entry_points: usize,
     resolve_operation: usize,
     caller_pinned: usize,
+    pinned_entry_guards: usize,
     runtime_for: usize,
     route_parts_for: usize,
     finish_routed: usize,
@@ -760,6 +780,7 @@ impl RouteUsage {
         self.entry_points += other.entry_points;
         self.resolve_operation += other.resolve_operation;
         self.caller_pinned += other.caller_pinned;
+        self.pinned_entry_guards += other.pinned_entry_guards;
         self.runtime_for += other.runtime_for;
         self.route_parts_for += other.route_parts_for;
         self.finish_routed += other.finish_routed;
@@ -777,7 +798,9 @@ fn route_usage(tokens: &[String]) -> RouteUsage {
         resolve_operation: count_sequence(tokens, &["resolve_operation", "("])
             + count_sequence(tokens, &["resolve_write_route", "("])
             + command_writes,
-        caller_pinned: count_sequence(tokens, &["guard_caller_pinned_route", "("]),
+        // 返回类型标明固定路线语义；入口处的额外校验和共享管道执行次数分别核对。
+        caller_pinned: count_sequence(tokens, &["Result", "<", "CallerPinned", "<"]),
+        pinned_entry_guards: count_sequence(tokens, &["guard_caller_pinned_route", "("]),
         runtime_for: count_sequence(tokens, &["runtime_for", "("])
             + count_sequence(tokens, &["read_on_pinned_route", "("])
             + count_sequence(tokens, &["execute_prepared_write", "("])
