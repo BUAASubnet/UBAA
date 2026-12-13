@@ -402,6 +402,7 @@ class BridgeTaskMatch {
 }
 
 class BridgeTaskNeed {
+  final bool sharingSummary;
   final BridgeAiBusinessDecision? business;
   final List<BridgeTaskRecord>? records;
   final BridgeTaskTicket ticket;
@@ -414,6 +415,7 @@ class BridgeTaskNeed {
   final List<String> choices;
 
   const BridgeTaskNeed({
+    required this.sharingSummary,
     this.business,
     this.records,
     required this.ticket,
@@ -428,6 +430,7 @@ class BridgeTaskNeed {
 
   @override
   int get hashCode =>
+      sharingSummary.hashCode ^
       business.hashCode ^
       records.hashCode ^
       ticket.hashCode ^
@@ -444,6 +447,7 @@ class BridgeTaskNeed {
       identical(this, other) ||
       other is BridgeTaskNeed &&
           runtimeType == other.runtimeType &&
+          sharingSummary == other.sharingSummary &&
           business == other.business &&
           records == other.records &&
           ticket == other.ticket &&
@@ -684,7 +688,27 @@ class BridgeTaskRecord {
           card == other.card;
 }
 
+/// 只回传当前页状态和展示条数。姓名、编号和卡片内容不进入工具消息。
+class BridgeTaskRecordResult {
+  final BridgeRecordState state;
+  final int visible;
+
+  const BridgeTaskRecordResult({required this.state, required this.visible});
+
+  @override
+  int get hashCode => state.hashCode ^ visible.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTaskRecordResult &&
+          runtimeType == other.runtimeType &&
+          state == other.state &&
+          visible == other.visible;
+}
+
 class BridgeTaskReply {
+  final List<BridgeTaskRecordResult>? recordResults;
   final BridgeTaskLocalStatus? localStatus;
   final BridgeTaskReplyKind kind;
   final bool? accepted;
@@ -695,6 +719,7 @@ class BridgeTaskReply {
   final BridgeTaskCheck? check;
 
   const BridgeTaskReply({
+    this.recordResults,
     this.localStatus,
     required this.kind,
     this.accepted,
@@ -707,6 +732,7 @@ class BridgeTaskReply {
 
   @override
   int get hashCode =>
+      recordResults.hashCode ^
       localStatus.hashCode ^
       kind.hashCode ^
       accepted.hashCode ^
@@ -721,6 +747,7 @@ class BridgeTaskReply {
       identical(this, other) ||
       other is BridgeTaskReply &&
           runtimeType == other.runtimeType &&
+          recordResults == other.recordResults &&
           localStatus == other.localStatus &&
           kind == other.kind &&
           accepted == other.accepted &&

@@ -27,7 +27,7 @@ extension _TaskAccess on AssistantTask {
   }
 
   Future<void> _allowAlways(BridgeTaskNeed need) async {
-    if (need.kind != BridgeTaskNeedKind.permission) {
+    if (need.kind != BridgeTaskNeedKind.permission || need.sharingSummary) {
       throw const AiException('授权步骤已失效。');
     }
     final category = _category(need.category!);

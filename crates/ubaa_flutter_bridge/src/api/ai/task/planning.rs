@@ -34,7 +34,7 @@ impl BridgeAiTurn {
             .take(ticket.into())
             .ok_or(AiError::Cancelled)?;
         let current = access.current(wait.run.read_only);
-        if !wait.run.session.accepts(wait.ticket, &current) || wait.run.plan_status.is_some() {
+        if !wait.run.session.accepts(wait.ticket, &current) || wait.run.plan_result.is_some() {
             return Err(AiError::Cancelled.into());
         }
         let Request::Local(Command::Plan(plan)) = &wait.request else {
@@ -47,13 +47,13 @@ impl BridgeAiTurn {
             current: &current,
             number,
         };
-        let (status, result) = tokio::select! {
+        let (observation, result) = tokio::select! {
             biased;
             _=cancel.wait_for(|v|*v)=>return Err(AiError::Cancelled.into()),
             value=action.execute(plan.clone(),host,review)=>value?,
         };
         self.active_task()?;
-        wait.run.plan_status = Some(status);
+        wait.run.plan_result = Some(observation);
         self.park(wait)?;
         Ok(result)
     }

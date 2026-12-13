@@ -168,6 +168,7 @@ pub enum BridgeTaskNeedKind {
     Check,
 }
 pub struct BridgeTaskNeed {
+    pub sharing_summary: bool,
     pub business: Option<super::super::business::BridgeAiBusinessDecision>,
     pub records: Option<Vec<BridgeTaskRecord>>,
     pub ticket: BridgeTaskTicket,
@@ -219,7 +220,13 @@ pub enum BridgeTaskReplyKind {
     Cancel,
     Interrupted,
 }
+/// 只回传当前页状态和展示条数。姓名、编号和卡片内容不进入工具消息。
+pub struct BridgeTaskRecordResult {
+    pub state: super::super::records::BridgeRecordState,
+    pub visible: u32,
+}
 pub struct BridgeTaskReply {
+    pub record_results: Option<Vec<BridgeTaskRecordResult>>,
     pub local_status: Option<BridgeTaskLocalStatus>,
     pub kind: BridgeTaskReplyKind,
     pub accepted: Option<bool>,

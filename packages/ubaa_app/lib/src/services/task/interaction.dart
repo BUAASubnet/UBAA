@@ -15,7 +15,7 @@ extension _TaskInteraction on AssistantTask {
     switch (need.kind) {
       case BridgeTaskNeedKind.permission:
         final category = _category(need.category!);
-        if (profile.allows(category)) {
+        if (!need.sharingSummary && profile.allows(category)) {
           reply(
             const BridgeTaskReply(
               kind: BridgeTaskReplyKind.permissionSaved,
@@ -32,9 +32,9 @@ extension _TaskInteraction on AssistantTask {
               case AiTaskPermissionChoice.deny:
                 accept(BridgeTaskReplyKind.permission, false);
               case AiTaskPermissionChoice.always:
-                reply(null);
+                if (!need.sharingSummary) reply(null);
             }
-          }),
+          }, summaryOnly: need.sharingSummary),
         );
       case BridgeTaskNeedKind.selection:
         final choices = List<String>.unmodifiable(need.choices);

@@ -2,6 +2,7 @@
 mod facts;
 #[cfg(test)]
 pub(crate) mod mock;
+mod observation;
 #[cfg(test)]
 mod tests;
 
@@ -35,6 +36,8 @@ pub struct ModelTask {
     automatic: bool,
     catalog: super::local::Catalog,
     pub(super) records: Vec<super::local::Record>,
+    record_calls: Vec<ExecCall>,
+    local_steps: Vec<super::local::Command>,
     pub(super) message: Option<String>,
     declaration: Option<Declaration>,
     pub(super) plan: super::policy::scope::Plan,
@@ -47,6 +50,7 @@ pub struct ModelTask {
 enum State {
     Ready,
     Reads(Vec<PendingRead>),
+    Local(Vec<ExecCall>),
     Proposal {
         id: u32,
         proposal: Proposal,
@@ -118,6 +122,8 @@ impl ModelTask {
                 automatic,
                 catalog,
                 records: vec![],
+                record_calls: vec![],
+                local_steps: vec![],
                 message: None,
                 declaration: None,
                 plan: super::policy::scope::Plan::default(),
@@ -138,6 +144,10 @@ impl ModelTask {
     #[must_use]
     pub fn usage(&self) -> TaskUsage {
         self.usage
+    }
+
+    pub(super) fn can_propose(&self) -> bool {
+        self.catalog.school || self.catalog.agenda
     }
 
     pub fn cancel(&mut self) {
@@ -162,13 +172,13 @@ impl ModelTask {
         match self.state {
             State::Ready => self.state = State::Finished,
             State::Finished => return Err(TaskError::Finished),
-            State::Reads(_) | State::Proposal { .. } => return Err(TaskError::Waiting),
+            State::Local(_) | State::Reads(_) | State::Proposal { .. } => {
+                return Err(TaskError::Waiting);
+            }
         }
         if !self.records.is_empty() {
             self.check_account()?;
-            return Ok(Decision::Local(super::local::Command::Records(
-                std::mem::take(&mut self.records),
-            )));
+            return self.deliver_records();
         }
         // 只有实际交付给宿主时才重新打开恢复入口。模型请求失败或被取消后不自动重发。
         loop {
@@ -272,25 +282,26 @@ impl ModelTask {
             };
             let id = u32::try_from(start + index + 1).map_err(|_| TaskError::Budget)?;
             let name = call.name().as_str();
-            if let Some(command) = self.catalog.decode(
-                name,
-                &serde_json::Value::Object(call.tool_call().function.arguments.clone()),
-            )? {
-                match command {
-                    super::local::Command::Records(mut records) => {
-                        if self.records.contains(&records[0]) {
-                            return Err(TaskError::RepeatedCall);
-                        }
-                        self.records.append(&mut records);
-                        continue;
+            let mut fields = call.tool_call().function.arguments.clone();
+            if fields.remove("observe").is_some_and(|v| !v.is_boolean()) {
+                return Err(TaskError::InvalidCall);
+            }
+            if let Some(command) = self
+                .catalog
+                .decode(name, &serde_json::Value::Object(fields))?
+            {
+                if let super::local::Command::Records(mut items) = command {
+                    if self.records.contains(&items[0]) {
+                        return Err(TaskError::RepeatedCall);
                     }
-                    super::local::Command::Plan(_) | super::local::Command::Business(_) => {
-                        if count != 1 || self.plan.deliver {
-                            return Err(TaskError::InvalidCall);
-                        }
-                        return Ok(Some(Decision::Local(command)));
-                    }
+                    self.records.append(&mut items);
+                    self.record_calls.push(call);
+                    continue;
                 }
+                if count != 1 || self.plan.deliver {
+                    return Err(TaskError::InvalidCall);
+                }
+                return self.deliver_local(command, vec![call]).map(Some);
             }
             match tools::decode(&call, declare, &mut declaration, &mut self.plan)? {
                 Action::Read(query) => {
@@ -332,9 +343,7 @@ impl ModelTask {
             .map_err(|_| TaskError::InvalidCall)?;
         if reads.is_empty() {
             if !self.records.is_empty() {
-                return Ok(Some(Decision::Local(super::local::Command::Records(
-                    std::mem::take(&mut self.records),
-                ))));
+                return self.deliver_records().map(Some);
             }
             return Ok(None);
         }
@@ -355,6 +364,9 @@ impl ModelTask {
         if replies.len() != reads.len() {
             return Err(TaskError::InvalidReply);
         }
+        let partial = replies
+            .iter()
+            .any(|r| r.status != super::Coverage::Complete);
         replies.sort_unstable_by_key(|reply| reply.id);
         let mut batch = Facts::default();
         let mut answers = Vec::with_capacity(replies.len());
@@ -369,6 +381,9 @@ impl ModelTask {
                     .cloned()
                     .map(|call| call.answer(result.clone())),
             );
+        }
+        if partial {
+            self.restrict_to_reads();
         }
         self.facts.extend(batch)?;
         self.run

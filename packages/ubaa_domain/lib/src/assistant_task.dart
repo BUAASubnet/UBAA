@@ -86,7 +86,12 @@ final class AiTaskProgress extends AiTaskEvent {
 enum AiTaskPermissionChoice { once, always, deny }
 
 final class AiTaskPermission extends AiTaskEvent {
-  const AiTaskPermission(this.category, this.respond);
+  const AiTaskPermission(
+    this.category,
+    this.respond, {
+    this.summaryOnly = false,
+  });
+  final bool summaryOnly;
   final AiDataCategory category;
   final void Function(AiTaskPermissionChoice) respond;
 }

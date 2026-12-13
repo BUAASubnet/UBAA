@@ -37,12 +37,14 @@ pub struct TaskSession {
     state: State,
     suspended: Option<Request>,
     once: Vec<Category>,
+    shared: Vec<Category>,
     required: Vec<Category>,
     ceiling: Declaration,
     writes: Vec<WriteRecord>,
     check_only: bool,
     message: Option<String>,
-    local_status: Option<super::local::Status>,
+    invalidated: bool,
+    local_results: Vec<super::local::Status>,
 }
 
 impl TaskSession {
@@ -79,6 +81,7 @@ impl TaskSession {
             state: State::Running,
             suspended: None,
             once: vec![],
+            shared: vec![],
             required: vec![],
             ceiling: Declaration {
                 school: Some(SchoolKind::Renew),
@@ -88,15 +91,40 @@ impl TaskSession {
             writes: vec![],
             check_only: false,
             message: None,
-            local_status: None,
+            invalidated: false,
+            local_results: vec![],
         })
     }
 
     #[must_use]
     pub fn local_status(&self) -> Option<super::local::Status> {
-        self.local_status
+        self.local_results.last().copied()
     }
 
+    #[must_use]
+    pub fn local_results(&self) -> &[super::local::Status] {
+        &self.local_results
+    }
+
+    // 本机展示授权不能自动扩大成模型分析授权。
+    #[must_use]
+    pub fn sharing_summary(&self) -> bool {
+        self.host.model.observing()
+            && matches!(
+                &self.suspended,
+                Some(Request::Local(super::local::Command::Records(_)))
+            )
+    }
+
+    /// 修改成功后旧卡片只供查看。宿主同步丢弃这些卡片对应的执行对象。
+    pub fn invalidate_targets(&mut self) -> bool {
+        std::mem::take(&mut self.invalidated)
+    }
+    fn invalidate(&mut self) {
+        self.invalidated = true;
+        self.ceiling.school = None;
+        self.host.invalidate();
+    }
     pub fn take_message(&mut self) -> Option<String> {
         self.message.take()
     }
@@ -164,7 +192,7 @@ impl TaskSession {
         self.ticket == ticket && matches!(self.state, State::Waiting(_)) && self.authorized(current)
     }
 
-    /// 只有启动、只读进度与换代后重查需要继续驱动 Rig。
+    /// 首次启动、收到进度或完成交接后，继续驱动当前 Rig 任务。
     pub async fn next(&mut self, current: &TaskAccess) -> Event {
         if matches!(self.state, State::Waiting(_) | State::Finished) {
             return Event::Ignored;
@@ -212,16 +240,25 @@ impl TaskSession {
     }
 
     fn issue(&mut self, mut request: Request) -> Event {
+        let share = self.host.model.observing()
+            && matches!(&request, Request::Local(super::local::Command::Records(_)));
         for category in request.categories() {
-            if self.once.contains(&category) || self.required.contains(&category) {
-                continue;
+            if share {
+                if self.shared.contains(&category) {
+                    continue;
+                }
+            } else {
+                if self.once.contains(&category) || self.required.contains(&category) {
+                    continue;
+                }
+                if self.frozen.categories.contains(&category) {
+                    self.required.push(category);
+                    continue;
+                }
             }
-            if !self.frozen.categories.contains(&category) {
-                self.suspended = Some(request);
-                request = Request::Permission(category);
-                break;
-            }
-            self.required.push(category);
+            self.suspended = Some(request);
+            request = Request::Permission(category);
+            break;
         }
         self.ticket.serial += 1;
         self.state = State::Waiting(request.clone());
@@ -244,32 +281,24 @@ impl TaskSession {
             return Event::Ignored;
         };
         match (request, response) {
-            (Request::Local(command), Response::Local(status)) => {
-                use super::local::{Command, Status};
-                let accepts = match command {
-                    Command::Records(_) => matches!(
-                        status,
-                        Status::Shown | Status::Partial | Status::Failed | Status::Cancelled
-                    ),
-                    Command::Plan(_) => status != Status::Handoff,
-                    Command::Business(_) => status != Status::Shown,
-                };
-                if !accepts {
-                    return self.error(TaskError::InvalidReply);
-                }
-                self.local_status = Some(status);
-                self.stop(Stop::Finished)
-            }
+            (Request::Local(command), Response::Local(result)) => self.observe(&command, &result),
             (Request::Permission(category), Response::Permission(true)) => {
                 if let Some(turn) = self.host.model.history.as_mut()
                     && let Err(error) = turn.mark_once()
                 {
                     return self.error(error.into());
                 }
-                self.once.push(category);
+                if self.sharing_summary() {
+                    self.shared.push(category);
+                } else {
+                    self.once.push(category);
+                }
                 self.restore()
             }
             (Request::Permission(category), Response::PermissionSaved) => {
+                if self.sharing_summary() {
+                    return self.stop(Stop::Denied);
+                }
                 self.required.push(category);
                 self.restore()
             }
@@ -296,6 +325,34 @@ impl TaskSession {
         }
     }
 
+    fn observe(
+        &mut self,
+        command: &super::local::Command,
+        result: &super::local::Observation,
+    ) -> Event {
+        use super::local::Status;
+        let status = match result.status(command) {
+            Ok(s) => s,
+            Err(e) => return self.error(e),
+        };
+        self.local_results.push(status);
+        if !self.host.model.observing()
+            || self.check_only
+            || matches!(
+                status,
+                Status::Declined | Status::Cancelled | Status::Unknown | Status::Handoff
+            )
+        {
+            return self.stop(Stop::Finished);
+        }
+        if command.mutating() {
+            self.invalidate();
+        }
+        match self.host.model.local_result(command, result, status) {
+            Ok(()) => Event::Continue,
+            Err(e) => self.error(e),
+        }
+    }
     fn restore(&mut self) -> Event {
         match self.suspended.take() {
             Some(request) => self.issue(request),

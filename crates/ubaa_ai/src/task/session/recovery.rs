@@ -51,10 +51,11 @@ impl TaskSession {
         let checking = matches!(self.suspended, Some(Request::Action(Step::Check { .. })));
         if !checking {
             // 已核实的操作不能通过重新规划再做一遍。
-            if self
-                .writes
-                .iter()
-                .any(|w| w.status != WriteStatus::NotExecuted)
+            if self.host.model.has_effect()
+                || self
+                    .writes
+                    .iter()
+                    .any(|w| w.status != WriteStatus::NotExecuted)
             {
                 return self.stop(Stop::Changed);
             }
@@ -77,6 +78,7 @@ impl TaskSession {
         }
         self.prior = usage;
         self.once.clear();
+        self.shared.clear();
         self.required.clear();
         self.frozen = access;
         if checking {

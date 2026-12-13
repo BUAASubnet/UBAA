@@ -1,4 +1,6 @@
 //! 宿主用工具参数筛选本机对象。可见清单、表单和写入能力不进入模型上下文。
+mod observation;
+pub use observation::{Observation, RecordResult};
 mod planner;
 use super::{TaskError, session::Category};
 use crate::{AiError, RecordTopic, SchoolAction, privacy};
@@ -30,7 +32,8 @@ pub enum Command {
 }
 
 /// 宿主只交还本机判定的完成状态。显示文案和回执中的个人字段留在本机。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Status {
     Shown,
     Applied,

@@ -15,7 +15,8 @@ CASES = ('renew', 'renew-cancel', 'renew-revoke', 'renew-vpn',
          'c1', 'c2', 'c3', 'c4', 'c5',
          'renew-reauth', 'renew-switch', 'read-stop', 'book-stop', 'file', 'renew-ui',
          'read-once-ui', 'read-always-ui', 'calendar-reauth-ui', 'renew-reauth-ui',
-         'book-no-id-ui', 'book-ui', 'boya-ui', 'boya-decline-ui', 'schedule-ui', 'study-ui')
+         'book-no-id-ui', 'book-ui', 'boya-ui', 'boya-decline-ui', 'schedule-ui', 'study-ui',
+         'branch-present-ui', 'branch-empty-ui')
 NETWORK = ('(version 1)(allow default)(deny network-outbound (remote ip "*:*"))'
            '(allow network-outbound (remote ip "localhost:*"))')
 

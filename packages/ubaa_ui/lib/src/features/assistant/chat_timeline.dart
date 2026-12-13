@@ -120,13 +120,6 @@ extension _Timeline on _AiChatPageState {
           ..._legacyMessages(turn, live, prompt)
         else ...[
           prompt(turn.prompt),
-          if (turn.explanation.isNotEmpty)
-            AiChatMessage(
-              model: turn.model,
-              answer: turn.explanation.toString(),
-              generating: false,
-              stopped: false,
-            ),
           ...turn.resultCards(
             availablePlan: _availablePlan,
             onSelect: _profile == null || _busy
@@ -141,6 +134,13 @@ extension _Timeline on _AiChatPageState {
             openOriginal: _openOriginal,
             onSettings: _busy ? null : _settings,
           ),
+          if (turn.explanation.isNotEmpty)
+            AiChatMessage(
+              model: turn.model,
+              answer: turn.explanation.toString(),
+              generating: false,
+              stopped: false,
+            ),
         ],
         if (!_busy && _profile != null) ...[
           ?_nextPage(turn),

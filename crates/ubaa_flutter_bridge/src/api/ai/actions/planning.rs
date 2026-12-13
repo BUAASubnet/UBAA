@@ -4,9 +4,10 @@ use super::{
     Uuid, not_pending, outcome,
 };
 use crate::api::ai::{cards::BridgeAiCard, task::types::BridgeTaskPlan};
+use ubaa_ai::task::local::Observation;
 use ubaa_ai::{
     AiError,
-    study::{StudyState, StudyTool},
+    study::{StudyResult, StudyState, StudyTool},
     task::{
         local::{Planner, Status},
         session::TaskAccess,
@@ -29,7 +30,7 @@ impl PlanTurn<'_> {
         + Sync
         + 'static,
         review: impl Fn(BridgeAiCard) -> DartFnFuture<bool> + Send + Sync + 'static,
-    ) -> Result<(Status, BridgeTaskPlan), BridgeAiError> {
+    ) -> Result<(Observation, BridgeTaskPlan), BridgeAiError> {
         let binding = AgendaBinding {
             alias: &self.current.account,
             service: &self.current.service,
@@ -47,6 +48,7 @@ impl PlanTurn<'_> {
             card: None,
             receipt: None,
         };
+        let mut study = None;
         let report = match plan {
             Planner::Edit(edit) => session.chat.apply_edit(self.number, *edit).await,
             plan @ (Planner::Study { .. } | Planner::Selection(_)) => {
@@ -65,6 +67,10 @@ impl PlanTurn<'_> {
                         let plan = tool.plan(request).await?;
                         let ready = plan.result().state == StudyState::Ready;
                         if !add || !ready {
+                            let observed = observation(
+                                if add { Status::Skipped } else { Status::Shown },
+                                Some(plan.result()),
+                            );
                             let id = (ready && self.current.access.catalog.agenda)
                                 .then(|| Uuid::new_v4().to_string());
                             result.card = Some(BridgeAiCard::study(plan.result(), id.clone()));
@@ -72,23 +78,14 @@ impl PlanTurn<'_> {
                                 *session.plan.lock().map_err(|_| AiError::Cancelled)? =
                                     Some((id, plan));
                             }
-                            return Ok((if add { Status::Skipped } else { Status::Shown }, result));
+                            return Ok((observed, result));
                         }
                         (plan, vec![])
                     }
                     Planner::Selection(numbers) => (prior.ok_or_else(not_pending)?.1, numbers),
                     Planner::Edit(_) => return Err(AiError::InvalidResponse.into()),
                 };
-                let numbers = if numbers.is_empty() {
-                    plan.numbers()
-                } else {
-                    numbers
-                };
-                let mut selected = plan.result().clone();
-                selected.options.retain(|o| numbers.contains(&o.number));
-                if selected.options.is_empty() || selected.options.len() != numbers.len() {
-                    return Err(not_pending());
-                }
+                let (numbers, selected) = select(&plan, numbers)?;
                 result.card = Some(BridgeAiCard::study(&selected, None));
                 let permission = if numbers.len() == 1 {
                     Permission::ConfirmEach
@@ -97,10 +94,11 @@ impl PlanTurn<'_> {
                         .await
                         .map_err(|_| AiError::Cancelled)?;
                     if !accepted {
-                        return Ok((Status::Declined, result));
+                        return Ok((observation(Status::Declined, Some(&selected)), result));
                     }
                     Permission::Full
                 };
+                study = Some(selected);
                 session
                     .chat
                     .apply_study(self.number, plan, &numbers, permission)
@@ -115,6 +113,31 @@ impl PlanTurn<'_> {
             BridgeAiAgendaStatus::Unknown => Status::Unknown,
         };
         result.receipt = Some(receipt);
-        Ok((status, result))
+        Ok((observation(status, study.as_ref()), result))
     }
+}
+
+fn observation(status: Status, result: Option<&StudyResult>) -> Observation {
+    Observation::Plan {
+        status,
+        study: result.map(|r| r.state),
+        slots: result.map_or(0, |r| r.options.len()),
+    }
+}
+
+fn select(
+    plan: &ubaa_ai::study::StudyPlan,
+    numbers: Vec<usize>,
+) -> Result<(Vec<usize>, StudyResult), BridgeAiError> {
+    let numbers = if numbers.is_empty() {
+        plan.numbers()
+    } else {
+        numbers
+    };
+    let mut selected = plan.result().clone();
+    selected.options.retain(|o| numbers.contains(&o.number));
+    if selected.options.is_empty() || selected.options.len() != numbers.len() {
+        return Err(not_pending());
+    }
+    Ok((numbers, selected))
 }

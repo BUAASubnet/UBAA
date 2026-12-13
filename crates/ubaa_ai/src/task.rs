@@ -108,7 +108,6 @@ pub enum Proposal {
         at: Option<NaiveDateTime>,
         end: Option<NaiveDateTime>,
         source: Option<String>,
-        offset_minutes: Option<i32>,
     },
 }
 

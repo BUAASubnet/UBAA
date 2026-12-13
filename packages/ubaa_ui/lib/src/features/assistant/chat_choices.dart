@@ -29,11 +29,13 @@ extension _InlineChoices on ChatTaskPanel {
         onAnswer(step, () => step.respond(value));
     return _inlineCard('允许使用${step.category.label}？', [
       Text(
-        aiTaskSummaries.contains(step.category)
+        step.summaryOnly
+            ? '将本页显示条数和读取状态发送给 ${profile.name}（${Uri.parse(profile.baseUrl).host}），仅供本轮继续判断。不发送清单内容。'
+            : aiTaskSummaries.contains(step.category)
             ? '将本次所需资料发送给 ${profile.name}（${Uri.parse(profile.baseUrl).host}）。'
             : '资料仅在本机展示，不会把清单内容交给模型。',
       ),
-      const Text('始终允许会记住这项选择，可在模型服务中撤销。'),
+      if (!step.summaryOnly) const Text('始终允许会记住这项选择，可在模型服务中撤销。'),
       Wrap(
         spacing: 8,
         children: [
@@ -41,10 +43,11 @@ extension _InlineChoices on ChatTaskPanel {
             onPressed: () => choose(AiTaskPermissionChoice.once),
             child: const Text('仅本次'),
           ),
-          OutlinedButton(
-            onPressed: () => choose(AiTaskPermissionChoice.always),
-            child: const Text('始终允许'),
-          ),
+          if (!step.summaryOnly)
+            OutlinedButton(
+              onPressed: () => choose(AiTaskPermissionChoice.always),
+              child: const Text('始终允许'),
+            ),
           TextButton(
             onPressed: () => choose(AiTaskPermissionChoice.deny),
             child: const Text('不允许'),

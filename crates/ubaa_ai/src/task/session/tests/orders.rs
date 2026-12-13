@@ -1,7 +1,7 @@
 use super::*;
 use crate::task::AgendaKind;
 
-fn booking(declare: bool) -> [MockHttpResponse; 2] {
+fn booking(declare: bool) -> [MockHttpResponse; 3] {
     let mut args = json!({"date":"2026-12-14"});
     if declare {
         args = json!({"date":"2026-12-14","school":"reserve","agenda":"todo","after_school":true,"allow_choice":true});
@@ -18,7 +18,12 @@ fn booking(declare: bool) -> [MockHttpResponse; 2] {
         calls([tool(
             "order",
             "propose_school_action",
-            json!({"action":"reserve","target":"v2","then_title":"准备讨论材料","then_kind":"todo","anchor":"start","offset_minutes":-30}),
+            json!({"action":"reserve","target":"v2","observe":true}),
+        )]),
+        calls([tool(
+            "todo",
+            "propose_agenda_change",
+            json!({"kind":"todo","title":"准备讨论材料","source":"v2","anchor":"start","offset_minutes":-30}),
         )]),
     ]
 }
@@ -117,7 +122,8 @@ async fn actual_order_precedes_separate_agenda_confirmation_and_survives_failure
         ));
         assert_eq!(task.resume(submit, submitted(), &profile), Event::Ignored);
         assert_eq!(task.writes().len(), 1);
-        let (confirm, next) = need(task.resume(check, order(97), &profile));
+        assert_eq!(task.resume(check, order(97), &profile), Event::Continue);
+        let (confirm, next) = need(task.next(&profile).await);
         let Request::Action(Step::Confirm {
             action:
                 Proposal::Agenda {
@@ -155,7 +161,7 @@ async fn actual_order_precedes_separate_agenda_confirmation_and_survives_failure
         ));
         assert_eq!(task.writes()[1].status, expected);
         assert!(matches!(task.writes()[0].status, WriteStatus::Verified(_)));
-        assert_eq!(task.usage().requests, 2);
+        assert_eq!(task.usage().requests, 3);
     }
 }
 

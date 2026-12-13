@@ -153,7 +153,6 @@ fn 日程只投影已计算的实际时间() {
         at: Some("2026-12-24T13:40:00".parse().unwrap()),
         end: None,
         source: None,
-        offset_minutes: None,
     };
     let content = Facts::empty()
         .action(&action, None)
@@ -308,6 +307,7 @@ async fn 续借结果未知只按原路线和原身份读回() {
         action: action.clone(),
     });
     let reply = |kind| BridgeTaskReply {
+        record_results: None,
         local_status: None,
         kind,
         accepted: None,

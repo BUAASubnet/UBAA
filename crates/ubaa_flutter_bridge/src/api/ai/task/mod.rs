@@ -49,7 +49,7 @@ struct Waiting {
 
 struct Run {
     page: BridgeAiConversation,
-    plan_status: Option<ubaa_ai::task::local::Status>,
+    plan_result: Option<ubaa_ai::task::local::Observation>,
     session: TaskSession,
     read_only: bool,
     calendar: Option<Calendar>,
@@ -153,7 +153,7 @@ impl BridgeAiTurn {
         Ok((
             Run {
                 page: page.clone(),
-                plan_status: None,
+                plan_result: None,
                 session,
                 read_only,
                 calendar,
@@ -369,6 +369,9 @@ impl BridgeAiTurn {
             }
             if matches!(event, Event::Finished(Stop::Denied)) {
                 return run.end(Ok(Stop::Denied), sink);
+            }
+            if matches!(event, Event::Continue) && run.session.invalidate_targets() {
+                run.facts.invalidate();
             }
             let phase = run.session.phase();
             for receipt in run.receipts() {

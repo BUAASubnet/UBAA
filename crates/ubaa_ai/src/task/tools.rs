@@ -21,6 +21,7 @@ pub(super) fn decode(
 ) -> Result<Action, TaskError> {
     let name = call.name().as_str();
     let mut fields = call.tool_call().function.arguments.clone();
+    fields.remove("observe");
     if declare {
         let mut scope = Map::new();
         for key in ["school", "agenda", "allow_choice", "after_school"] {
@@ -62,20 +63,14 @@ pub(super) fn decode(
     } else {
         for key in [
             "pick",
-            "then_kind",
-            "then_title",
             "anchor",
+            "offset_minutes",
             "offset_days",
             "due_time",
         ] {
             if let Some(value) = fields.remove(key) {
                 extra.insert(key.into(), value);
             }
-        }
-        if (name == "propose_school_action" || extra.contains_key("anchor"))
-            && let Some(value) = fields.remove("offset_minutes")
-        {
-            extra.insert("offset_minutes".into(), value);
         }
     }
     let args = json!({(name):fields});
@@ -165,44 +160,35 @@ fn check_proposal(proposal: &Proposal, terms: &ActionTerms) -> Result<(), TaskEr
         return Err(TaskError::InvalidCall);
     }
     let valid = match proposal {
-        Proposal::School { action, .. } => {
-            if let Some(title) = &terms.then_title {
-                privacy::check(title)?;
-            }
-            match (terms.then_kind, terms.then_title.as_deref(), terms.anchor) {
-                (None, None, None) => true,
-                (Some(kind), Some(title), Some(anchor)) if !title.trim().is_empty() => match action
-                {
-                    super::SchoolKind::Renew => {
-                        kind == super::AgendaKind::Todo
-                            && anchor == Anchor::Due
-                            && terms.offset_minutes.is_none()
-                            && terms.due_time.as_deref().is_some_and(|s| clock(s).is_ok())
-                    }
-                    super::SchoolKind::Reserve => {
-                        anchor == Anchor::Start
-                            || anchor == Anchor::End && kind == super::AgendaKind::Todo
-                    }
-                },
-                _ => false,
-            }
-        }
+        Proposal::School { .. } => terms.anchor.is_none(),
         Proposal::Agenda {
+            kind,
             title,
             at,
             end,
             source,
-            offset_minutes,
-            ..
         } => {
             privacy::check(title)?;
             !title.trim().is_empty()
-                && terms.then_kind.is_none()
-                && terms.then_title.is_none()
-                && terms.anchor != Some(Anchor::Due)
-                && !(at.is_some() && (source.is_some() || terms.anchor.is_some()))
-                && !(offset_minutes.is_some() && source.is_none())
-                && !matches!((at,end),(Some(a),Some(b)) if b<=a)
+                && match terms.anchor {
+                    Some(Anchor::Due) => {
+                        source.is_some()
+                            && at.is_none()
+                            && end.is_none()
+                            && *kind == super::AgendaKind::Todo
+                            && terms.offset_minutes.is_none()
+                            && terms.due_time.as_deref().is_some_and(|s| clock(s).is_ok())
+                    }
+                    Some(Anchor::Start | Anchor::End) => at.is_none() && end.is_none(),
+                    Some(Anchor::NextClass | Anchor::NextExam) => {
+                        at.is_none() && end.is_none() && source.is_none()
+                    }
+                    None => {
+                        source.is_none()
+                            && at.is_some()
+                            && !matches!((at,end),(Some(a),Some(b)) if b<=a)
+                    }
+                }
         }
     };
     if valid {

@@ -32,6 +32,7 @@ impl Run {
     ) -> Result<BridgeTaskNeed, TaskError> {
         use BridgeTaskNeedKind as Kind;
         let mut result = BridgeTaskNeed {
+            sharing_summary: self.session.sharing_summary(),
             business: None,
             records: None,
             ticket: ticket.into(),
@@ -155,14 +156,28 @@ impl Run {
         guard: &SharedAccountGuard,
     ) -> Result<Option<Response>, TaskError> {
         use BridgeTaskReplyKind as Kind;
+        use ubaa_ai::task::local::{Command, Observation, RecordResult};
         let accepted = || reply.accepted.ok_or(TaskError::InvalidReply);
         Ok(Some(match (request, reply.kind) {
-            (Request::Local(ubaa_ai::task::local::Command::Plan(_)), Kind::Local) => {
-                Response::Local(self.plan_status.take().ok_or(TaskError::InvalidReply)?)
+            (Request::Local(Command::Plan(_)), Kind::Local) => {
+                Response::Local(self.plan_result.take().ok_or(TaskError::InvalidReply)?)
             }
-            (Request::Local(_), Kind::Local) => {
-                Response::Local(reply.local_status.ok_or(TaskError::InvalidReply)?.into())
+            (Request::Local(Command::Records(_)), Kind::Local) => {
+                Response::Local(Observation::Records(
+                    reply
+                        .record_results
+                        .ok_or(TaskError::InvalidReply)?
+                        .into_iter()
+                        .map(|v| RecordResult {
+                            state: v.state.into(),
+                            visible: v.visible,
+                        })
+                        .collect(),
+                ))
             }
+            (Request::Local(Command::Business(_)), Kind::Local) => Response::Local(
+                Observation::Business(reply.local_status.ok_or(TaskError::InvalidReply)?.into()),
+            ),
             (_, Kind::Interrupted) => Response::Interrupted,
             (_, Kind::Cancel) => Response::Action(Reply::Cancel),
             (Request::Permission(_), Kind::Permission) => Response::Permission(accepted()?),

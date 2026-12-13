@@ -1310,7 +1310,7 @@
         "final String reference"
       ],
       "class BridgeTaskNeed": [
-        "const new ({this.business, this.records, required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.automatic, required this.reads, this.action, required this.choices})",
+        "const new ({required this.sharingSummary, this.business, this.records, required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.automatic, required this.reads, this.action, required this.choices})",
         "final BridgeAiBusinessDecision? business",
         "final BridgeTaskAction? action",
         "final BridgeTaskCategory? category",
@@ -1320,7 +1320,8 @@
         "final List<BridgeTaskRead> reads",
         "final List<BridgeTaskRecord>? records",
         "final List<String> choices",
-        "final bool automatic"
+        "final bool automatic",
+        "final bool sharingSummary"
       ],
       "class BridgeTaskPlan": [
         "const new ({this.card, this.receipt})",
@@ -1369,14 +1370,20 @@
         "final int? page",
         "final int? row"
       ],
+      "class BridgeTaskRecordResult": [
+        "const new ({required this.state, required this.visible})",
+        "final BridgeRecordState state",
+        "final int visible"
+      ],
       "class BridgeTaskReply": [
-        "const new ({this.localStatus, required this.kind, this.accepted, this.reference, required this.reads, this.review, this.result, this.check})",
+        "const new ({this.recordResults, this.localStatus, required this.kind, this.accepted, this.reference, required this.reads, this.review, this.result, this.check})",
         "final BridgeTaskCheck? check",
         "final BridgeTaskLocalStatus? localStatus",
         "final BridgeTaskReplyKind kind",
         "final BridgeTaskResult? result",
         "final BridgeTaskReview? review",
         "final List<BridgeTaskReadResult> reads",
+        "final List<BridgeTaskRecordResult>? recordResults",
         "final String? reference",
         "final bool? accepted"
       ],
@@ -4380,5 +4387,5 @@
       ]
     }
   },
-  "version": 132
+  "version": 133
 }

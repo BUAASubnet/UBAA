@@ -170,14 +170,6 @@ fn renewed_due_date_drives_an_independent_offset() {
         let mut p = Policy::new(now(), ACCESS);
         let mut spec = plan(&batch(vec![ReadQuery::Loans]));
         spec.queries[0].1.only = Some("书b1".into());
-        spec.action = ActionTerms {
-            then_kind: Some(AgendaKind::Todo),
-            then_title: Some("还书".into()),
-            anchor: Some(Anchor::Due),
-            offset_days: Some(-2),
-            due_time: Some("18:00".into()),
-            ..ActionTerms::default()
-        };
         p.bind(&spec, "", None);
         let data = vec![complete(
             1,
@@ -196,6 +188,24 @@ fn renewed_due_date_drives_an_independent_offset() {
             Reply::Renewed {
                 reference: "b1".into(),
                 due_date: due,
+            },
+            ACCESS,
+        );
+        assert!(matches!(step, Step::Verified(_)));
+        spec.action = ActionTerms {
+            anchor: Some(Anchor::Due),
+            offset_days: Some(-2),
+            due_time: Some("18:00".into()),
+            ..ActionTerms::default()
+        };
+        p.bind(&spec, "", None);
+        let step = p.propose(
+            Proposal::Agenda {
+                kind: AgendaKind::Todo,
+                title: "还书".into(),
+                source: Some("b1".into()),
+                at: None,
+                end: None,
             },
             ACCESS,
         );

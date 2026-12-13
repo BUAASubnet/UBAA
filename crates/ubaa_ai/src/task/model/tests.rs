@@ -121,7 +121,7 @@ async fn only_the_verified_target_can_be_used_for_a_follow_up() {
         calls([tool(
             "t",
             "propose_agenda_change",
-            json!({"kind":"todo", "title":"整理资料", "source":"v2", "offset_minutes":-15}),
+            json!({"kind":"todo", "title":"整理资料", "source":"v2", "anchor":"start", "offset_minutes":-15}),
         )]),
     ]);
     let mut task = ModelTask::new(
@@ -189,7 +189,7 @@ async fn only_the_verified_target_can_be_used_for_a_follow_up() {
     task.resume_verified(id, receipt("v2")).unwrap();
     assert!(task.resume_verified(id, receipt("v2")).is_err());
     assert!(
-        matches!(task.next().await, Ok(Decision::Propose { proposal:Proposal::Agenda{source:Some(r), offset_minutes:Some(-15), ..}, .. }) if r=="v2")
+        matches!(task.next().await, Ok(Decision::Propose { proposal:Proposal::Agenda{source:Some(r), ..}, .. }) if r=="v2")
     );
     assert_eq!(http.requests().len(), 3);
     let final_body = body(&http, 2);

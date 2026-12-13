@@ -188,8 +188,10 @@ final class ChatTaskView {
         AiTaskError.finished => '这项任务已结束。',
       };
     }
-    if (end.hasMessage) return '模型回答 · 本轮未办理业务';
-    if (end.localStatus != null) {
+    if (end.hasMessage && receipts.isEmpty && end.localStatus == null) {
+      return '模型回答 · 本轮未办理业务';
+    }
+    if (end.localStatus != null && end.stop == AiTaskStop.finished) {
       return switch (end.localStatus!) {
         AiTaskLocalStatus.shown ||
         AiTaskLocalStatus.applied ||

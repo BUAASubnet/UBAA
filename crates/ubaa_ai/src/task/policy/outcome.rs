@@ -18,13 +18,13 @@ impl Policy {
                     due_date,
                 },
             ) if target == &reference => {
-                return self.verified(VerifiedReceipt::Renewed {
+                return Ok(self.verified(VerifiedReceipt::Renewed {
                     reference,
                     due_date,
-                });
+                }));
             }
             (Proposal::Agenda { kind, .. }, Reply::Created { kind: actual }) if *kind == actual => {
-                return self.verified(VerifiedReceipt::Created { kind: actual });
+                return Ok(self.verified(VerifiedReceipt::Created { kind: actual }));
             }
             (
                 Proposal::School {
@@ -100,21 +100,16 @@ impl Policy {
         if actual.interval(&self.scope, query, start, end)? != super::Finding::Eligible {
             return Err(Stop::Conflict);
         }
-        self.verified(VerifiedReceipt::Reserved {
+        Ok(self.verified(VerifiedReceipt::Reserved {
             reference: target,
             start,
             end,
-        })
+        }))
     }
 
-    fn verified(&mut self, receipt: VerifiedReceipt) -> Result<Step, Stop> {
+    fn verified(&mut self, receipt: VerifiedReceipt) -> Step {
         self.done.push(receipt.clone());
-        if !matches!(receipt, VerifiedReceipt::Created { .. })
-            && self.scope.plan.action.then_kind.is_some()
-        {
-            return self.agenda();
-        }
-        Ok(Step::Verified(receipt))
+        Step::Verified(receipt)
     }
 
     pub(super) fn agenda(&mut self) -> Result<Step, Stop> {
@@ -134,26 +129,24 @@ impl Policy {
 
     pub(super) fn agenda_action(&self, facts: &Facts) -> Result<Proposal, Stop> {
         let terms = &self.scope.plan.action;
-        let (kind, title, at, end) = match (&self.scope.agenda, self.done.last()) {
-            (
-                Some(Proposal::Agenda {
-                    kind,
-                    title,
-                    at,
-                    end,
-                    source: None,
-                    ..
-                }),
-                None,
-            ) => (*kind, title.clone(), *at, *end),
-            (None, Some(VerifiedReceipt::Renewed { .. } | VerifiedReceipt::Reserved { .. })) => (
-                terms.then_kind.ok_or(Stop::Incomplete)?,
-                terms.then_title.clone().ok_or(Stop::Incomplete)?,
-                None,
-                None,
-            ),
-            _ => return Err(Stop::Unrelated),
+        let Some(Proposal::Agenda {
+            kind,
+            title,
+            at,
+            end,
+            source,
+        }) = &self.scope.agenda
+        else {
+            return Err(Stop::Unrelated);
         };
+        let (kind, title, at, end) = (*kind, title.clone(), *at, *end);
+        let receipt = source.as_ref().and_then(|key| {
+            self.done.iter().find(|r| match r {
+                VerifiedReceipt::Reserved { reference, .. }
+                | VerifiedReceipt::Renewed { reference, .. } => reference == key,
+                VerifiedReceipt::Created { .. } => false,
+            })
+        });
         let shift = |at: chrono::NaiveDateTime| {
             at.checked_add_signed(Duration::minutes(i64::from(
                 terms.offset_minutes.unwrap_or_default(),
@@ -165,8 +158,7 @@ impl Policy {
                 let (start, end) = if self.scope.uses_slot() {
                     let slot = facts.unique_slot(&self.scope)?;
                     (slot.start, slot.end)
-                } else if let Some(VerifiedReceipt::Reserved { start, end, .. }) = self.done.last()
-                {
+                } else if let Some(VerifiedReceipt::Reserved { start, end, .. }) = receipt {
                     (*start, *end)
                 } else {
                     return Err(Stop::Incomplete);
@@ -198,7 +190,7 @@ impl Policy {
                 let Some(VerifiedReceipt::Renewed {
                     due_date: Some(day),
                     ..
-                }) = self.done.last()
+                }) = receipt
                 else {
                     return Err(Stop::Incomplete);
                 };
@@ -228,7 +220,6 @@ impl Policy {
             at: Some(start),
             end,
             source: None,
-            offset_minutes: None,
         })
     }
 }

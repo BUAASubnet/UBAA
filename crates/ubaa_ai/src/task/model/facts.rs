@@ -32,6 +32,10 @@ fn reference(r: &str) -> bool {
 }
 
 impl Facts {
+    pub(super) fn invalidate(&mut self) {
+        self.reads.clear();
+        self.targets.clear();
+    }
     pub(super) fn cached(&mut self, query: &ReadQuery) -> Result<Option<ToolResult>, TaskError> {
         let Some(read) = self.reads.iter_mut().find(|r| r.query == *query) else {
             return Ok(None);
@@ -141,8 +145,7 @@ impl Facts {
             _ => return Err(TaskError::InvalidReply),
         }
         // 办理后的实际占用、资格等可能已变；新查询应重新读取，旧候选不能再次交付。
-        self.reads.clear();
-        self.targets.clear();
+        self.invalidate();
         Ok(ToolResult::success(ToolOutput::text(output)))
     }
 }

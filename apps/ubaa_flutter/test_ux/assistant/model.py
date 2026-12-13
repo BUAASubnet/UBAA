@@ -268,11 +268,15 @@ class ReplyScript:
         if self.steps is None:
             self.steps = json.loads(Path(self.path.read_text()).read_text())
         step = self.steps[self.index]
+        if 'branches' in step:
+            result = json.loads(text(body['messages'][-1]))
+            self.steps[self.index:] = step['branches'][result['state']]
+            step = self.steps[self.index]
+        if 'receipt' in step and json.loads(text(body['messages'][-1])) != step['receipt']:
+            raise ValueError('工具回执与实际模拟状态不一致')
         if prior := step.get('prior'):
             history = [text(m) for m in body['messages'] if m['role'] == 'user']
-            if len(history) < 2 or prior not in history[-2] or any(
-                word in text(m) for word in step.get('local_only', []) for m in body['messages']
-            ):
+            if len(history) < 2 or prior not in history[-2]:
                 raise ValueError('续问缺少上轮问题或带出了本机清单')
         elif step.get('after_login'):
             if not self.pending or [m['role'] for m in body['messages'] if m['role'] != 'system'] != ['user']:
@@ -286,6 +290,8 @@ class ReplyScript:
             if not self.pending or sorted(replies) != sorted(self.pending):
                 raise ValueError('工具回复不匹配')
 
+        if any(word in text(m) for word in step.get('local_only', []) for m in body['messages']):
+            raise ValueError('模型收到了本机明细')
         self.index += 1
         msg = dict(role='assistant')
         self.pending = []

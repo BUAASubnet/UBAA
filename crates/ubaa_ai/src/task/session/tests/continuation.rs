@@ -1,0 +1,222 @@
+use super::*;
+use crate::{
+    RecordState,
+    task::{
+        local::{Command, Observation, RecordResult, Status},
+        mock::answer,
+    },
+};
+
+fn body(http: &SequencedHttpClient, index: usize) -> serde_json::Value {
+    serde_json::from_slice(&http.requests()[index].body).unwrap()
+}
+fn results(http: &SequencedHttpClient, index: usize) -> Vec<serde_json::Value> {
+    body(http, index)["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+        .collect()
+}
+fn course(id: &str) -> MockHttpResponse {
+    calls([tool(
+        id,
+        "propose_course",
+        json!({"operation":"bykc_select","terms":["逻辑"],"observe":true}),
+    )])
+}
+fn local_profile() -> TaskAccess {
+    let mut p = access();
+    p.access.automatic = false;
+    p.access.catalog.records = true;
+    p.access.catalog.business = true;
+    p.access.catalog.planning = true;
+    p
+}
+#[tokio::test]
+async fn 查卡与常规查询并列后回到同一轮再按实际回执继续() {
+    let mut profile = local_profile();
+    profile.categories.push(Category::Boya);
+    let (mut task, http) = start(
+        "有名额就帮我报名，选上再看看哪天有空",
+        &profile,
+        [
+            calls([
+                tool(
+                    "local",
+                    "query_records",
+                    json!({"topic":"boya","filter":"逻辑","observe":true}),
+                ),
+                tool("library", "query_loans", json!({})),
+            ]),
+            course("elect"),
+            calls([tool(
+                "calendar",
+                "query_calendar",
+                json!({"kind":"free","date":"2026-12-15","show":true}),
+            )]),
+        ],
+    );
+    let (ticket, _) = need(task.next(&profile).await);
+    let mut loan = library().remove(1);
+    loan.id = 2;
+    assert!(matches!(
+        task.resume(ticket, Response::Reads(vec![loan]), &profile),
+        Event::Delivery(_)
+    ));
+    let (ticket, request) = need(task.next(&profile).await);
+    assert_eq!(request, Request::Permission(Category::Boya));
+    assert!(task.sharing_summary());
+    let (ticket, request) = need(task.resume(ticket, Response::Permission(true), &profile));
+    assert!(matches!(request, Request::Local(Command::Records(_))));
+    let facts = Observation::Records(vec![RecordResult {
+        state: RecordState::Shown,
+        visible: 1,
+    }]);
+    assert_eq!(
+        task.resume(ticket, Response::Local(facts), &profile),
+        Event::Continue
+    );
+    let (ticket, request) = need(task.next(&profile).await);
+    assert!(matches!(request, Request::Local(Command::Business(_))));
+    let observed = results(&http, 1);
+    assert_eq!(observed.len(), 2);
+    assert!(observed.contains(&json!({"state":"shown","visible":1})));
+    assert_eq!(
+        task.resume(
+            ticket,
+            Response::Local(Observation::Business(Status::Applied)),
+            &profile
+        ),
+        Event::Continue
+    );
+    assert_eq!(
+        task.resume(
+            ticket,
+            Response::Local(Observation::Business(Status::Applied)),
+            &profile
+        ),
+        Event::Ignored
+    );
+    assert!(matches!(
+        need(task.next(&profile).await).1,
+        Request::Reads(_)
+    ));
+    assert_eq!(results(&http, 2).last(), Some(&json!({"status":"applied"})));
+    assert_eq!(http.requests().len(), 3);
+}
+
+#[tokio::test]
+async fn 不确定不继续拒绝不转授权已办理不重复交接() {
+    let profile = local_profile();
+    for status in [
+        Status::Unknown,
+        Status::Declined,
+        Status::Applied,
+        Status::Failed,
+        Status::Partial,
+    ] {
+        let (mut task, http) = start(
+            "办好再做下一项",
+            &profile,
+            [course("elect"), course("again")],
+        );
+        let (ticket, _) = need(task.next(&profile).await);
+        let next = task.resume(
+            ticket,
+            Response::Local(Observation::Business(status)),
+            &profile,
+        );
+        if matches!(status, Status::Unknown | Status::Declined) {
+            assert!(matches!(next, Event::Finished(_)));
+            assert_eq!(http.requests().len(), 1);
+        } else {
+            assert_eq!(next, Event::Continue);
+            assert!(matches!(
+                task.next(&profile).await,
+                Event::Error(TaskError::RepeatedCall | TaskError::InvalidCall)
+            ));
+            assert_eq!(http.requests().len(), 2);
+            if status != Status::Applied {
+                assert!(
+                    !body(&http, 1)["tools"].as_array().unwrap().iter().any(|t| {
+                        t["function"]["name"]
+                            .as_str()
+                            .unwrap()
+                            .starts_with("propose_")
+                    })
+                );
+            }
+        }
+    }
+}
+#[tokio::test]
+async fn 核实后的真实应还日传入下一次规划且结果只读交付() {
+    let profile = local_profile();
+    let (mut task, http) = start(
+        "续借后判断新日期是否赶得上那场考试",
+        &profile,
+        [
+            renew(false).into_iter().next().unwrap(),
+            calls([tool(
+                "renew",
+                "propose_school_action",
+                json!({"action":"renew","target":"b1","observe":true}),
+            )]),
+            answer("新应还日在考试之后。"),
+        ],
+    );
+    let (ticket, _) = need(read(&mut task, &profile, library()).await);
+    let (ticket, _) = need(task.resume(ticket, Response::Action(Reply::Confirm(true)), &profile));
+    let (ticket, _) = need(task.resume(ticket, reviewed(library()), &profile));
+    let (ticket, _) = need(task.resume(
+        ticket,
+        Response::Action(Reply::Submitted { order_id: None }),
+        &profile,
+    ));
+    assert_eq!(http.requests().len(), 2);
+    let verified = Reply::Renewed {
+        reference: "b1".into(),
+        due_date: Some("2027-02-13".parse().unwrap()),
+    };
+    assert_eq!(
+        task.resume(ticket, Response::Action(verified), &profile),
+        Event::Continue
+    );
+    assert!(matches!(task.writes()[0].status, WriteStatus::Verified(_)));
+    assert_eq!(http.requests().len(), 2);
+    assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
+    assert_eq!(
+        results(&http, 2).last(),
+        Some(&json!({"verified":"renewed","ref":"b1","due_date":"2027-02-13"}))
+    );
+    assert_eq!(task.take_message().as_deref(), Some("新应还日在考试之后。"));
+}
+
+#[tokio::test]
+async fn 部分来源失败仍可说明已查结果并自然追问但不再提议写入() {
+    let profile = local_profile();
+    let mut rows = library();
+    rows[0].status = Coverage::Failed;
+    rows[0].rows.clear();
+    let question = "考试暂时查不到，你希望改按哪天筛选借阅？";
+    let (mut task, http) = start(
+        "帮我按考试日期筛书",
+        &profile,
+        [renew(false).into_iter().next().unwrap(), answer(question)],
+    );
+    assert_eq!(
+        read(&mut task, &profile, rows).await,
+        Event::Finished(Stop::Finished)
+    );
+    assert_eq!(task.take_message().as_deref(), Some(question));
+    let request = body(&http, 1);
+    assert!(request["tools"].as_array().unwrap().iter().all(|tool| {
+        !tool["function"]["name"]
+            .as_str()
+            .unwrap()
+            .starts_with("propose_")
+    }));
+    assert_eq!(task.writes(), []);
+}

@@ -17,6 +17,8 @@ final class TaskCase {
   final folder = Platform.environment['UBAA_TASK_DIR']!;
   bool get holdout => const {'c1', 'c2', 'c3', 'c4', 'c5'}.contains(name);
   bool get compareRooms => holdout && name != 'c5';
+  bool get followUp => const {'book', 'book-ui', 'book-cancel'}.contains(name);
+  bool get branching => name.startsWith('branch-');
   bool get booking => name.startsWith('book') || compareRooms;
   bool get oneRequest => readOnly || name == 'c1' || name == 'read-stop';
   bool get renews => name == 'renew' || name == 'renew-reauth';
@@ -31,6 +33,8 @@ final class TaskCase {
   bool get vpn => name == 'renew-vpn';
   String get question => switch (name) {
     'boya-ui' || 'boya-decline-ui' => '图论方向有没有博雅课？先列出来。',
+    'branch-present-ui' || 'branch-empty-ui' =>
+      '查查博雅可选课里有没有音乐与建筑。有的话只给我看看明天课表，没找到就帮忙报图论与城市交通，报成了再查查手头借的书。',
     'schedule-ui' => '明天下午四点到五点留出来，到丁楼做项目分工。',
     'study-ui' => '后天和大后天每天在九点到十八点之间复习一小时，排进日历。',
     'calendar-reauth-ui' => '只查明天的课表和考试。',
@@ -67,6 +71,7 @@ final class TaskCase {
         AiDataCategory.venues,
         AiDataCategory.assignments,
       ],
+      if (branching) AiDataCategory.boya,
       if (name != 'c5') AiDataCategory.calendar,
       if (booking) ...[
         AiDataCategory.venues,
@@ -141,6 +146,61 @@ final class TaskCase {
               },
             ];
       File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
+      return;
+    }
+    if (branching) {
+      const local = ['李老师', '乙楼202', '图论与通信'];
+      File('$folder/steps.json').writeAsStringSync(
+        jsonEncode([
+          {
+            'calls': [
+              call('query_records', {
+                'topic': 'boya',
+                'filter': '音乐与建筑',
+                'observe': true,
+              }),
+            ],
+          },
+          {
+            'branches': {
+              'shown': [
+                {
+                  'receipt': {'state': 'shown', 'visible': 1},
+                  'local_only': local,
+                  'calls': [
+                    call('query_calendar', {
+                      'kind': 'schedule',
+                      'date': tomorrow,
+                      'show': true,
+                    }),
+                  ],
+                },
+              ],
+              'empty': [
+                {
+                  'receipt': {'state': 'empty', 'visible': 0},
+                  'local_only': local,
+                  'calls': [
+                    call('propose_course', {
+                      'operation': 'bykc_select',
+                      'fields': ['name'],
+                      'terms': ['图论与城市交通'],
+                      'observe': true,
+                    }),
+                  ],
+                },
+                {
+                  'receipt': {'status': 'applied'},
+                  'local_only': local,
+                  'calls': [
+                    call('query_loans', {'show': true}),
+                  ],
+                },
+              ],
+            },
+          },
+        ]),
+      );
       return;
     }
     if (name.startsWith('boya-')) {
@@ -226,11 +286,26 @@ final class TaskCase {
               'target': target,
               if (booking && !compareRooms) ...{
                 'pick': 'suggest',
-                'then_kind': 'todo',
-                'then_title': '准备讨论材料',
-                'anchor': 'start',
-                'offset_minutes': -30,
+                'observe': true,
               },
+            }),
+          ],
+        },
+      if (followUp)
+        {
+          'receipt': {
+            'verified': 'reserved',
+            'ref': target,
+            'start': '${tomorrow}T14:10:00',
+            'end': '${tomorrow}T15:10:00',
+          },
+          'calls': [
+            call('propose_agenda_change', {
+              'kind': 'todo',
+              'title': '准备讨论材料',
+              'source': target,
+              'anchor': 'start',
+              'offset_minutes': -30,
             }),
           ],
         },
@@ -258,7 +333,27 @@ final class TaskCase {
       );
       return;
     }
-    expect(rows, hasLength(oneRequest ? 1 : 2));
+    if (branching) {
+      expect(rows.map((r) => r['tools']), [
+        ['query_records'],
+        if (name == 'branch-empty-ui') ...[
+          ['propose_course'],
+          ['query_loans'],
+        ] else
+          ['query_calendar'],
+      ]);
+      return;
+    }
+    expect(
+      rows,
+      hasLength(
+        oneRequest
+            ? 1
+            : followUp
+            ? 3
+            : 2,
+      ),
+    );
     for (final row in rows) {
       expect(row['live'], isFalse);
       expect(row['status'], 200);
@@ -283,12 +378,13 @@ final class TaskCase {
       booking ? 'search_venues' : 'query_loans',
     ]);
     if (!oneRequest) {
-      expect(rows.last['results'], name == 'c5' ? 1 : 2);
+      expect(rows[1]['results'], name == 'c5' ? 1 : 2);
       expect(
-        rows.last['tools'],
+        rows[1]['tools'],
         noProposal ? <String>[] : ['propose_school_action'],
       );
     }
+    if (followUp) expect(rows.last['tools'], ['propose_agenda_change']);
     if (usage != null) {
       expect(usage.requests, rows.length);
       expect(usage.tools, rows.expand((row) => row['tools'] as List).length);

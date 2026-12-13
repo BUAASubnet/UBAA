@@ -18,6 +18,7 @@ BridgeTaskEvent taskNeed(BridgeTaskNeedKind kind, int serial) =>
           ? BridgeTaskPhase.authentication
           : BridgeTaskPhase.user,
       need: BridgeTaskNeed(
+        sharingSummary: false,
         kind: kind,
         ticket: BridgeTaskTicket(task: BigInt.from(81), serial: serial),
         requiredCategories: const [],

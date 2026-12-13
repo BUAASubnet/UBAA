@@ -192,7 +192,7 @@ impl Run {
             if let Some(message) = result.message.as_deref() {
                 lines.push(message);
             }
-            if let Some(status) = self.session.local_status() {
+            for status in self.session.local_results() {
                 lines.push(status.summary());
             }
             for record in self.session.writes() {

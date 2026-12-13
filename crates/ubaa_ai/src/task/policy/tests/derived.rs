@@ -67,7 +67,6 @@ fn event() -> Proposal {
         at: Some(tomorrow(11)),
         end: Some(tomorrow(12)),
         source: None,
-        offset_minutes: None,
     }
 }
 
@@ -222,7 +221,6 @@ fn todo_uses_slot_end_and_does_not_require_school_authority() {
         title: "整理".into(),
         end: None,
         source: None,
-        offset_minutes: None,
     };
     let Step::Confirm { id, .. } = p.propose(proposal.clone(), access) else {
         panic!()
@@ -288,7 +286,6 @@ fn 相对下一场考试的待办必须由真实开考时间算出且复查一�
                 at: None,
                 end: None,
                 source: None,
-                offset_minutes: None,
             },
             ACCESS,
         );

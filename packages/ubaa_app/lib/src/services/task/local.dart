@@ -16,22 +16,26 @@ extension _LocalTask on AssistantTask {
       }
     }
 
-    final status = need.kind == BridgeTaskNeedKind.records
-        ? await _showRecords(need.records!, valid)
-        : await _business(need, valid);
+    if (need.kind == BridgeTaskNeedKind.records) {
+      final rows = await _showRecords(need.records!, valid);
+      return BridgeTaskReply(
+        kind: BridgeTaskReplyKind.local,
+        reads: const [],
+        recordResults: rows,
+      );
+    }
     return BridgeTaskReply(
       kind: BridgeTaskReplyKind.local,
       reads: const [],
-      localStatus: status,
+      localStatus: await _business(need, valid),
     );
   }
 
-  Future<BridgeTaskLocalStatus> _showRecords(
+  Future<List<BridgeTaskRecordResult>> _showRecords(
     List<BridgeTaskRecord> items,
     Future<bool> Function() valid,
   ) async {
-    var shown = 0;
-    var incomplete = false;
+    final rows = <BridgeTaskRecordResult>[];
     for (final item in items) {
       final query = BridgeRecordQuery(
         topic: item.topic,
@@ -39,28 +43,21 @@ extension _LocalTask on AssistantTask {
         card: item.card,
         page: item.page,
       );
+      var visible = 0;
       final result = await owner.records!.readScope(
         RecordScope.fromTask(item, query),
         query,
         owner: active.binding.account.id,
         valid: valid,
-        deliver: tools.onCard,
+        deliver: (card) {
+          visible = card.rows.length;
+          tools.onCard(card);
+        },
         turn: _records,
       );
-      switch (result) {
-        case BridgeRecordState.cancelled:
-          return BridgeTaskLocalStatus.cancelled;
-        case BridgeRecordState.shown || BridgeRecordState.empty:
-          shown++;
-        case BridgeRecordState.partial || BridgeRecordState.stale:
-          incomplete = true;
-        case BridgeRecordState.needsSelection || BridgeRecordState.unavailable:
-          break;
-      }
+      rows.add(BridgeTaskRecordResult(state: result, visible: visible));
     }
-    if (shown == items.length) return BridgeTaskLocalStatus.shown;
-    if (shown > 0 || incomplete) return BridgeTaskLocalStatus.partial;
-    return BridgeTaskLocalStatus.failed;
+    return rows;
   }
 
   Future<T> _ask<T>(

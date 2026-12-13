@@ -1,6 +1,6 @@
 //! 模型给出查询条件。本机只对照已查询的事实，不从用户句子推断日期、业务或动作。
 use super::Stop;
-use crate::task::{AgendaKind, CalendarKind, Declaration, Proposal, ReadQuery, SchoolKind};
+use crate::task::{CalendarKind, Declaration, Proposal, ReadQuery, SchoolKind};
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::Deserialize;
 
@@ -126,8 +126,6 @@ impl Window {
 #[serde(default, deny_unknown_fields)]
 pub(in crate::task) struct ActionTerms {
     pub pick: Pick,
-    pub then_kind: Option<AgendaKind>,
-    pub then_title: Option<String>,
     pub anchor: Option<Anchor>,
     pub offset_minutes: Option<i32>,
     pub offset_days: Option<i32>,
@@ -218,8 +216,13 @@ pub(super) struct Scope {
 }
 impl Scope {
     pub fn uses_slot(&self) -> bool {
-        self.selected.is_none()
-            && matches!(self.plan.action.anchor, Some(Anchor::Start | Anchor::End))
+        !matches!(
+            self.agenda,
+            Some(Proposal::Agenda {
+                source: Some(_),
+                ..
+            })
+        ) && matches!(self.plan.action.anchor, Some(Anchor::Start | Anchor::End))
     }
     pub fn due_before(&self) -> Option<Boundary> {
         self.plan.loans().and_then(Filter::boundary)
@@ -239,7 +242,6 @@ pub(super) fn automatic_renewal(text: &str, plan: &Plan, ceiling: Option<Declara
     };
     if ceiling.and_then(|v| v.school) != Some(SchoolKind::Renew)
         || plan.venues()
-        || plan.action.then_kind.is_some()
         || plan.action.pick == Pick::Suggest
         || !terms.exclude.is_empty()
         || terms.minimum_renewals.unwrap_or(1) != 1

@@ -14,8 +14,7 @@ fn choose(reference: &str, pick: &str) -> MockHttpResponse {
     calls([tool(
         "proposal",
         "propose_school_action",
-        json!({"action":"reserve", "target":reference, "pick":pick,
-        "then_kind":"todo", "then_title":"带上小组讲义", "anchor":"start", "offset_minutes":-20}),
+        json!({"action":"reserve", "target":reference, "pick":pick,"observe":true}),
     )])
 }
 fn room(reference: &str, name: &str, hour: u32) -> Row {
@@ -54,7 +53,15 @@ async fn 排除楼内子项且允许不带引号的后续任务() {
         let (mut task, http) = start(
             "那就留一个吧，竹影室排除，成了的话提前二十分钟提醒我带上小组讲义",
             &profile,
-            [lookup(&["竹影室"]), choose(reference, "ask")],
+            [
+                lookup(&["竹影室"]),
+                choose(reference, "ask"),
+                calls([tool(
+                    "todo",
+                    "propose_agenda_change",
+                    json!({"kind":"todo","title":"带上小组讲义","anchor":"start","offset_minutes":-20,"source":"v2"}),
+                )]),
+            ],
         );
         let event = decide(&mut task, &profile, rooms()).await;
         if excluded {
@@ -86,11 +93,12 @@ async fn 排除楼内子项且允许不带引号的后续任务() {
             end: Some("2026-12-14T16:10:00".parse().unwrap()),
             reads: vec![],
         });
-        let (_, next) = need(task.resume(check, actual, &profile));
+        assert_eq!(task.resume(check, actual, &profile), Event::Continue);
+        let (_, next) = need(task.next(&profile).await);
         assert!(
             matches!(next,Request::Action(Step::Confirm{action:Proposal::Agenda{title,at:Some(deadline),..},..}) if title=="带上小组讲义" && deadline.to_string()=="2026-12-14 14:50:00")
         );
-        assert_eq!(http.requests().len(), 2);
+        assert_eq!(http.requests().len(), 3);
     }
 }
 
@@ -195,14 +203,22 @@ async fn 业务分组由模型选择且只能交接一次() {
         );
         assert!(!task.automatic_submit());
         assert_eq!(
-            task.resume(ticket, Response::Local(Status::Unknown), &profile),
+            task.resume(
+                ticket,
+                Response::Local(crate::task::local::Observation::Business(Status::Unknown)),
+                &profile
+            ),
             Event::Finished(Stop::Finished)
         );
         assert_eq!(
-            task.resume(ticket, Response::Local(Status::Applied), &profile),
+            task.resume(
+                ticket,
+                Response::Local(crate::task::local::Observation::Business(Status::Applied)),
+                &profile
+            ),
             Event::Ignored
         );
-        assert_eq!(task.local_status, Some(Status::Unknown));
+        assert_eq!(task.local_status(), Some(Status::Unknown));
         assert_eq!(http.requests().len(), 1);
     }
 }
@@ -230,7 +246,9 @@ async fn 多来源读卡分别授权且无关分组不能藏入写入() {
     assert_eq!(
         task.resume(
             grant,
-            Response::Local(crate::task::local::Status::Applied),
+            Response::Local(crate::task::local::Observation::Business(
+                crate::task::local::Status::Applied
+            )),
             &profile
         ),
         Event::Error(TaskError::InvalidReply)

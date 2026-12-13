@@ -1,0 +1,83 @@
+//! 模型只收枚举、数量和实际核验过的业务回执。没有能回传卡片正文的字段。
+use super::{Command, Planner, Status};
+use crate::{RecordState, study::StudyState, task::TaskError};
+use serde_json::{Value, json};
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct RecordResult {
+    pub state: RecordState,
+    /// 当前页可见行数，不推断学校总数。
+    pub visible: u32,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum Observation {
+    Business(Status),
+    Records(Vec<RecordResult>),
+    Plan {
+        status: Status,
+        study: Option<StudyState>,
+        slots: usize,
+    },
+}
+impl Observation {
+    pub(in crate::task) fn status(&self, command: &Command) -> Result<Status, TaskError> {
+        use RecordState as R;
+        match (command, self) {
+            (Command::Business(_), Self::Business(status)) if *status != Status::Shown => {
+                Ok(*status)
+            }
+            (
+                Command::Plan(Planner::Study { add, .. }),
+                Self::Plan {
+                    status,
+                    study: Some(study),
+                    ..
+                },
+            ) if *add || *status == Status::Shown => Ok(
+                if *study == StudyState::Incomplete && *status == Status::Shown {
+                    Status::Partial
+                } else {
+                    *status
+                },
+            ),
+            (
+                Command::Plan(Planner::Selection(_) | Planner::Edit(_)),
+                Self::Plan { status, .. },
+            ) if *status != Status::Shown => Ok(*status),
+            (Command::Records(requests), Self::Records(rows))
+                if requests.len() == rows.len() && !rows.is_empty() =>
+            {
+                let mut complete = 0;
+                let mut incomplete = false;
+                for item in rows {
+                    match item.state {
+                        R::Cancelled => return Ok(Status::Cancelled),
+                        R::Empty if item.visible != 0 => return Err(TaskError::InvalidReply),
+                        R::Shown | R::Empty => complete += 1,
+                        R::Partial | R::Stale => incomplete = true,
+                        R::NeedsSelection | R::Unavailable => {}
+                    }
+                }
+                Ok(if complete == rows.len() {
+                    Status::Shown
+                } else if incomplete || complete > 0 {
+                    Status::Partial
+                } else {
+                    Status::Failed
+                })
+            }
+            _ => Err(TaskError::InvalidReply),
+        }
+    }
+    pub(in crate::task) fn results(&self) -> Vec<Value> {
+        match self {
+            Self::Business(status) => vec![json!({"status":status})],
+            Self::Records(rows) => rows.iter().map(|row| json!(row)).collect(),
+            Self::Plan {
+                status,
+                study,
+                slots,
+            } => vec![json!({"status":status,"availability":study,"slots":slots})],
+        }
+    }
+}

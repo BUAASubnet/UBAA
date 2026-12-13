@@ -97,6 +97,11 @@ impl TaskHost {
         }
     }
 
+    pub(super) fn invalidate(&mut self) {
+        if let Some(policy) = &mut self.policy {
+            policy.invalidate();
+        }
+    }
     pub fn cancel(&mut self) {
         self.model.cancel();
         self.pending.clear();
@@ -175,11 +180,6 @@ impl TaskHost {
             Decision::Answer(answer) => {
                 if answer == Answer::Unverified
                     && let Some(message) = self.model.message.take()
-                    && self
-                        .delivery
-                        .cards
-                        .iter()
-                        .all(|card| card.data.status == super::Coverage::Complete)
                 {
                     return Ok(Dispatch::Message(message));
                 }
@@ -193,7 +193,9 @@ impl TaskHost {
                 }
                 let step = policy.selection(access);
                 match answer {
-                    Answer::NeedsChoice if matches!(step, Step::Select { .. }) => {
+                    Answer::NeedsChoice
+                        if self.model.can_propose() && matches!(step, Step::Select { .. }) =>
+                    {
                         Dispatch::Action(step)
                     }
                     Answer::Insufficient if matches!(step, Step::Stop(_)) => Dispatch::Action(step),

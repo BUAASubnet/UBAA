@@ -26,7 +26,7 @@ fn slots() -> Vec<ReadReply> {
         complete(2, vec![venue("v1", 14), venue("v2", 16)]),
     ]
 }
-fn booking(anchor: Anchor) -> Policy {
+fn booking() -> Policy {
     let mut p = Policy::new(now(), ACCESS);
     let mut spec = plan(&requests(CalendarKind::Free));
     spec.queries[1].1 = Filter {
@@ -35,15 +35,29 @@ fn booking(anchor: Anchor) -> Policy {
         avoid: Some(CalendarKind::Busy),
         ..Filter::default()
     };
-    spec.action = ActionTerms {
-        then_kind: Some(AgendaKind::Todo),
-        then_title: Some("准备讨论材料".into()),
-        anchor: Some(anchor),
-        offset_minutes: Some(-30),
-        ..ActionTerms::default()
-    };
     p.bind(&spec, "", None);
     p
+}
+fn reminder(p: &mut Policy, anchor: Anchor) -> Step {
+    let spec = Plan {
+        action: ActionTerms {
+            anchor: Some(anchor),
+            offset_minutes: Some(-30),
+            ..ActionTerms::default()
+        },
+        ..Plan::default()
+    };
+    p.bind(&spec, "", None);
+    p.propose(
+        Proposal::Agenda {
+            kind: AgendaKind::Todo,
+            title: "准备讨论材料".into(),
+            source: Some("v1".into()),
+            at: None,
+            end: None,
+        },
+        ACCESS,
+    )
 }
 fn reserve(p: &mut Policy) -> u32 {
     let action = school(SchoolKind::Reserve, "v1");
@@ -98,7 +112,7 @@ fn detail(id: i32, order: Option<i32>, check: Option<i32>, hour: u32) -> Reply {
 
 #[test]
 fn independent_order_read_moves_deadline_and_only_one_local_write() {
-    let mut p = booking(Anchor::Start);
+    let mut p = booking();
     let id = check(&mut p);
     let result = detail(9, Some(1), Some(1), 15);
     let expected = Proposal::Agenda {
@@ -107,9 +121,12 @@ fn independent_order_read_moves_deadline_and_only_one_local_write() {
         at: Some(tomorrow(15) - Duration::minutes(30)),
         end: None,
         source: None,
-        offset_minutes: None,
     };
-    let step = p.reply(id, result.clone(), ACCESS);
+    assert!(matches!(
+        p.reply(id, result.clone(), ACCESS),
+        Step::Verified(_)
+    ));
+    let step = reminder(&mut p, Anchor::Start);
     let Step::Review {
         id: review,
         action,
@@ -164,7 +181,7 @@ fn cannot_continue_from_guess_pending_missing_identity_or_conflict() {
         (detail(9, Some(1), Some(1), 10), Stop::Conflict),
         (Reply::Failed, Stop::Failed),
     ] {
-        let mut p = booking(Anchor::Start);
+        let mut p = booking();
         let id = check(&mut p);
         assert_eq!(p.reply(id, reply, ACCESS), Step::Stop(reason));
         assert_eq!(
@@ -181,7 +198,7 @@ fn cannot_continue_from_guess_pending_missing_identity_or_conflict() {
         Reply::Submitted { order_id: None },
         Reply::Submitted { order_id: Some(0) },
     ] {
-        let mut p = booking(Anchor::Start);
+        let mut p = booking();
         let send = reserve(&mut p);
         let Step::Check {
             id, order_id: None, ..
@@ -199,7 +216,7 @@ fn cannot_continue_from_guess_pending_missing_identity_or_conflict() {
 #[test]
 fn deadline_is_relative_to_actual_end_and_conflicts_are_rechecked() {
     for conflict in [true, false] {
-        let mut p = booking(Anchor::End);
+        let mut p = booking();
         let id = check(&mut p);
         let mut result = detail(9, Some(1), Some(1), 15);
         if conflict && let Reply::Order { reads, .. } = &mut result {
@@ -209,6 +226,8 @@ fn deadline_is_relative_to_actual_end_and_conflicts_are_rechecked() {
         if conflict {
             assert_eq!(step, Step::Stop(Stop::Conflict));
         } else {
+            assert!(matches!(step, Step::Verified(_)));
+            let step = reminder(&mut p, Anchor::End);
             assert!(
                 matches!(step,Step::Confirm{action:Proposal::Agenda{at:Some(at),..},..} if at==tomorrow(16)-Duration::minutes(30))
             );

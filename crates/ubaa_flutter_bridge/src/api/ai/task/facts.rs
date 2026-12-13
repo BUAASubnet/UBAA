@@ -53,6 +53,7 @@ enum Target {
 }
 
 pub(super) struct Facts {
+    issued: usize,
     targets: BTreeMap<String, Target>,
     pub(super) routes: BTreeMap<u32, BridgeConnectionMode>,
     pub(super) times: BTreeMap<u32, i64>,
@@ -62,6 +63,7 @@ pub(super) struct Facts {
 impl Facts {
     pub(super) fn empty() -> Self {
         Self {
+            issued: 0,
             targets: BTreeMap::new(),
             routes: BTreeMap::new(),
             times: BTreeMap::new(),
@@ -69,6 +71,9 @@ impl Facts {
         }
     }
 
+    pub(super) fn invalidate(&mut self) {
+        self.targets.clear();
+    }
     fn reference(
         &mut self,
         target: Target,
@@ -95,7 +100,8 @@ impl Facts {
             Target::Loan(_) => 'b',
             Target::Venue(..) => 'v',
         };
-        let key = format!("{prefix}{}", self.targets.len() + 1);
+        self.issued += 1;
+        let key = format!("{prefix}{}", self.issued);
         self.targets.insert(key.clone(), target);
         Ok(key)
     }

@@ -8,7 +8,23 @@ use ubaa_core::facade::CgyyOrderState;
 impl TaskSession {
     pub(super) fn action(&mut self, step: Step) -> Event {
         match &step {
-            Step::Verified(_) => return self.stop(Stop::Finished),
+            Step::Verified(receipt) => {
+                if self.check_only || !self.host.model.observing() {
+                    return self.stop(Stop::Finished);
+                }
+                let Some(last) = self.writes.last() else {
+                    return self.error(super::TaskError::InvalidReply);
+                };
+                if let Err(e) = self
+                    .host
+                    .model
+                    .verified_result(&last.action, receipt.clone())
+                {
+                    return self.error(e);
+                }
+                self.invalidate();
+                return Event::Continue;
+            }
             Step::Stop(reason) => return self.stop(*reason),
             Step::Ignored => return self.stop(Stop::Incomplete),
             Step::Confirm { action, .. } | Step::Review { action, .. } => {

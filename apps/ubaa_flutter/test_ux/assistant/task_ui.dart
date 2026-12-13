@@ -20,6 +20,7 @@ final class TaskChat {
 
   Future<void> run() => switch (scenario.name) {
     'boya-ui' || 'boya-decline-ui' => boyaInChat(),
+    'branch-present-ui' || 'branch-empty-ui' => branch(),
     'schedule-ui' => schedule(),
     'study-ui' => study(),
     'renew-ui' => renewInChat(),
@@ -28,6 +29,35 @@ final class TaskChat {
     'renew-reauth-ui' || 'calendar-reauth-ui' => loginInChat(),
     _ => throw StateError('没有对应的聊天场景'),
   };
+
+  Future<void> branch() async {
+    final present = scenario.name == 'branch-present-ui';
+    d.school.compareElectives = present;
+    final server = d.stack.server;
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.wait(find.textContaining('本页显示条数和读取状态'));
+        expect(find.text('始终允许'), findsNothing);
+        expect(server.enrollAttempts, 0);
+        await d.tap(find.text('仅本次'));
+        if (!present) {
+          await d.wait(find.text('请确认博雅选课'));
+          expect(server.enrollAttempts, 0);
+          expect(endpoints.contains(TaskEndpoint.loans), isFalse);
+          await d.tap(find.text('确认办理'));
+        }
+      },
+    );
+    scenario.checkRelay(null);
+    expect(server.enrollAttempts, present ? 0 : 1);
+    expect(endpoints.contains(TaskEndpoint.loans), !present);
+    expect(find.text(present ? '课表 · 完整' : '当前借阅 · 完整'), findsOneWidget);
+    if (!present) expect(find.text('本机办理结果'), findsOneWidget);
+    final conversations = await d.tester.runAsync(d.assistant.conversations);
+    expect(conversations!.single.title, '本次分析');
+  }
 
   Future<void> schedule() async {
     await d.tap(find.byTooltip('打开 UBAA 助手'));

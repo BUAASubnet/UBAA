@@ -63,6 +63,12 @@ impl Policy {
         self.scope.requires_confirmation = true;
     }
 
+    pub(super) fn invalidate(&mut self) {
+        self.facts = Facts::default();
+        self.scope.selected = None;
+        self.scope.agenda = None;
+        self.approved = false;
+    }
     pub fn cancel(&mut self) {
         self.pending = Some(Step::Stop(Stop::Cancelled));
         self.reading.clear();
@@ -145,9 +151,7 @@ impl Policy {
         }
         if self.scope.plan.deliver
             || proposal.as_ref().is_some_and(|action| {
-                matches!(action, Proposal::School { .. })
-                    && self.scope.plan.action.then_kind.is_none()
-                    && self.scope.plan.action.anchor.is_some()
+                matches!(action, Proposal::School { .. }) && self.scope.plan.action.anchor.is_some()
             })
         {
             return self.publish(Err(Stop::Unrelated));
@@ -176,7 +180,7 @@ impl Policy {
         match &step {
             Step::Verified(_) => {
                 self.pending = None;
-                self.facts = Facts::default();
+                self.invalidate();
             }
             Step::Ignored => {}
             Step::Stop(_) => self.cancel(),
@@ -204,11 +208,13 @@ impl Policy {
         if !self.access.catalog.school {
             return Err(Stop::Denied);
         }
-        if self
-            .done
-            .iter()
-            .any(|r| !matches!(r, VerifiedReceipt::Created { .. }))
-        {
+        if self.done.iter().any(|r| {
+            matches!(
+                (action, r),
+                (SchoolKind::Renew, VerifiedReceipt::Renewed { .. })
+                    | (SchoolKind::Reserve, VerifiedReceipt::Reserved { .. })
+            )
+        }) {
             return Err(Stop::Duplicate);
         }
         if action == SchoolKind::Renew && self.access.route != ConnectionMode::Direct {

@@ -172,7 +172,6 @@ impl Campus {
                 at: Some(at),
                 end,
                 source: None,
-                offset_minutes: None,
             } => {
                 self.agenda = Some(Item {
                     kind: *kind,
@@ -246,7 +245,8 @@ impl Campus {
         host: &mut TaskHost,
         mut step: Step,
     ) -> Checked<&'static str> {
-        let mut displayed = 0;
+        let mut displayed = host.receipts().len();
+        let mut accepted = None;
         loop {
             for receipt in &host.receipts()[displayed..] {
                 self.card();
@@ -279,6 +279,7 @@ impl Campus {
                     if !self.issued.insert(id) {
                         return Err("duplicate_step");
                     }
+                    accepted = Some(action.clone());
                     (id, self.submit(input, &action)?)
                 }
                 Step::Check {
@@ -287,6 +288,12 @@ impl Campus {
                     order_id,
                     reads,
                 } => (id, self.check(input, &action, order_id, &reads).await?),
+                Step::Verified(receipt) if host.model.observing() => {
+                    host.model
+                        .verified_result(&accepted.ok_or("invalid_reply")?, receipt)
+                        .map_err(task_error)?;
+                    return Ok("continue");
+                }
                 Step::Verified(_) => return Ok("verified"),
                 Step::Stop(reason) => return Ok(stop_name(reason)),
                 Step::Ignored => return Err("invalid_reply"),
@@ -321,7 +328,13 @@ impl Campus {
                     self.show_reads(host.delivery())?;
                     next = host.next(access).await;
                 }
-                Dispatch::Action(step) => return self.actions(input, host, step).await,
+                Dispatch::Action(step) => {
+                    let result = self.actions(input, host, step).await?;
+                    if result != "continue" {
+                        return Ok(result);
+                    }
+                    next = host.next(access).await;
+                }
                 Dispatch::ReadOnly(delivery) => {
                     self.show_reads(&delivery)?;
                     return Ok("read_only");

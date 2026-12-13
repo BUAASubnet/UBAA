@@ -77,7 +77,7 @@ fn propose(action: &str, target: &str) -> MockHttpResponse {
         "z",
         "propose_school_action",
         if action == "reserve" {
-            json!({"action":action,"target":target,"then_kind":"todo","then_title":"准备讨论材料","anchor":"start","offset_minutes":-30})
+            json!({"action":action,"target":target,"observe":true})
         } else {
             json!({"action":action,"target":target})
         },
@@ -109,7 +109,7 @@ async fn renew(data: Value) -> Report {
 }
 
 async fn book(data: Value) -> Report {
-    run(data, [rooms(), propose("reserve", "v2")]).await
+    run(data, [rooms(), propose("reserve", "v2"),calls([tool("next", "propose_agenda_change",json!({"kind":"todo","title":"准备讨论材料","source":"v2","anchor":"start","offset_minutes":-30}))])]).await
 }
 
 #[tokio::test]
@@ -368,9 +368,17 @@ async fn configured_permissions_bound_declaration_and_dependent_work() {
     );
     let mut data = booking();
     data["input"]["allow_agenda"] = json!(false);
-    data["expect"] = json!({"reads":["free","venues"],"checks":1,"submissions":["slot2"],"receipts":["reserve"],"confirmations":1,"stop":"denied"});
     let report = book(data).await;
-    assert!(report.passed, "{report:?}");
+    assert_eq!(
+        (
+            report.reason,
+            report.checks,
+            report.confirmations,
+            report.submissions,
+            report.writes
+        ),
+        ("invalid_call", 1, 1, 1, 1)
+    );
 }
 
 #[tokio::test]
