@@ -20,7 +20,11 @@ pub use business::{SchoolAction, review::ReviewedBusiness};
 pub use classrooms::ClassroomTool;
 pub use events::{Activity, Phase};
 pub use history::sync;
-pub use history::{ConversationSummary, History, VisibleMessage};
+pub use history::{
+    ConversationSummary, History, HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView,
+    HistoryContext, HistoryCoverage, HistoryEntry, HistoryRow, HistorySession, HistoryTurn,
+    VisibleMessage,
+};
 pub use history::{
     GoalStatus, MemoryKind, MemorySource, MemoryStudy, PersonalMemories, PersonalMemory,
 };
@@ -41,8 +45,6 @@ use rig_agent::{
     completion::PromptError,
     streaming::{Item, StreamEvent},
 };
-use rig_core::message::Message;
-use rig_memory::recent::{LastMessages, view};
 use ubaa_core::facade::SharedAccountGuard;
 
 const CONTEXT_TURNS: u16 = 10;
@@ -210,21 +212,21 @@ impl Assistant {
         prompt: &str,
         receive: impl FnMut(&str) -> bool,
     ) -> Result<(), AiError> {
-        let mut conversation = rig_memory::load(page, "assistant").map_err(|_| AiError::History)?;
-        let recent = view(
-            conversation.messages(),
-            &LastMessages(usize::from(CONTEXT_TURNS) * 2),
-        );
-        let messages = recent.iter().map(|m| m.as_ref().clone()).collect();
+        let window = history::page_window(page)?;
         let Some((answer, _)) = self
-            .run_chat(messages, prompt, Chat::Temporary, receive)
+            .run_chat(window.pairs, prompt, Chat::Temporary, receive)
             .await?
         else {
             return Ok(());
         };
-        conversation.extend([Message::user(prompt), Message::assistant(answer)]);
         self.check_account()?;
-        rig_memory::save(page, "assistant", &mut conversation).map_err(|_| AiError::History)
+        history::append_page(
+            page,
+            Some(window.revision),
+            prompt,
+            &answer,
+            history::pasted_body(prompt),
+        )
     }
 
     /// 仅向当前获准的服务发送最近最多 10 轮问答和本次提问，过长时在本机摘录较早的问答。
@@ -239,10 +241,11 @@ impl Assistant {
         prompt: &str,
         receive: impl FnMut(&str) -> bool,
     ) -> Result<(), AiError> {
-        let (revision, messages) = history.begin(id, service)?;
+        let window = history.snapshot(id, service)?;
+        let revision = window.revision;
         let Some((answer, calls)) = self
             .run_chat(
-                messages,
+                window.pairs,
                 prompt,
                 Chat::Saved {
                     history,
@@ -371,7 +374,7 @@ impl Assistant {
     // 历史和临时对话只接收最终可见回答与调用次数，不接收 Rig 的推理、工具消息和服务元数据。
     async fn run(
         &self,
-        messages: Vec<Message>,
+        messages: Vec<(String, String)>,
         prompt: &str,
         chat: Chat<'_>,
         receive: impl FnMut(&str) -> bool,
@@ -383,7 +386,7 @@ impl Assistant {
 
     async fn run_chat(
         &self,
-        messages: Vec<Message>,
+        messages: Vec<(String, String)>,
         prompt: &str,
         chat: Chat<'_>,
         mut receive: impl FnMut(&str) -> bool,
@@ -395,6 +398,7 @@ impl Assistant {
             Chat::Plain | Chat::Recording(_) => None,
         };
         let (agent, guard, study) = self.agent(chat, prompt)?;
+        let messages = history::chat_context(&messages, prompt, &agent).await?;
         let mut stream = agent.prompt(prompt).history(messages).stream();
         while let Some(item) = stream.next().await {
             if guard.is_cancelled() {

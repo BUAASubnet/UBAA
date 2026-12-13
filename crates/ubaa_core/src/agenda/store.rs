@@ -191,6 +191,31 @@ impl AgendaStore {
     pub fn get(&self, id: Uuid) -> CacheResult<Option<AgendaItem>> {
         self.access(true, false, |data| Ok(data.items.get(&id).cloned()))
     }
+
+    /// 同一次读取返回本账号的事项和版本，供本机复查同秒编辑。
+    /// 与 `get` 一样保留删除标记，由调用方判断事项是否仍可操作。
+    /// # Errors
+    /// 账号不符、已退出、缺少版本或存储不可用。
+    pub fn get_versioned(
+        &self,
+        alias: &str,
+        id: Uuid,
+    ) -> CacheResult<Option<super::AgendaSyncItem>> {
+        if self.account_alias() != alias {
+            return Err(CacheError::InvalidInput);
+        }
+        self.access(true, false, |data| {
+            let Some(item) = data.items.get(&id) else {
+                return Ok(None);
+            };
+            let stamp = data.sync.items.get(&id).ok_or(CacheError::Corrupt)?;
+            Ok(Some(super::AgendaSyncItem {
+                device_id: stamp.device_id,
+                sequence: stamp.sequence,
+                item: item.clone(),
+            }))
+        })
+    }
     /// 先查询待同步记录数，删除标记也计入。
     ///
     /// # Errors

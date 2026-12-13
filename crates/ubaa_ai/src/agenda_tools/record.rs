@@ -1,7 +1,6 @@
 //! 只记用户可见的一问一答，不把日程对象、工具参数或收据编号写入上下文。
 use super::{Change, Report, Status, ToolError};
 use crate::{AiError, History, TemporaryConversation};
-use rig_core::message::Message;
 use std::{fmt::Write, path::Path};
 use ubaa_core::facade::AgendaKind;
 
@@ -35,6 +34,7 @@ pub(super) struct Recording {
     destination: Destination,
     revision: i64,
     prompt: String,
+    external: bool,
     pub(super) calls: usize,
 }
 
@@ -46,15 +46,23 @@ impl Destination {
                 service,
                 id,
             } => history
-                .begin(id, service)
-                .map(|(revision, _)| revision)
+                .revision(id, service)
                 .map_err(|_| ToolError::History),
             Self::Temporary(_) => Ok(0),
         }
     }
 
     pub(super) fn begin(&self, prompt: &str) -> Result<Recording, ToolError> {
+        self.begin_with_source(prompt, crate::history::pasted_body(prompt))
+    }
+
+    pub(super) fn begin_with_source(
+        &self,
+        prompt: &str,
+        external: bool,
+    ) -> Result<Recording, ToolError> {
         Ok(Recording {
+            external,
             destination: self.clone(),
             revision: self.revision()?,
             prompt: prompt.into(),
@@ -89,22 +97,16 @@ impl Recording {
                 history,
                 service,
                 id,
-            } => history.append(
+            } => history.append_text(
                 id,
                 service,
                 self.revision,
-                &self.prompt,
-                message,
+                (&self.prompt, message),
                 self.calls,
+                self.external,
             ),
             Destination::Temporary(page) => {
-                let mut conversation =
-                    rig_memory::load(page, "assistant").map_err(|_| AiError::History)?;
-                conversation.extend([
-                    Message::user(self.prompt.as_str()),
-                    Message::assistant(message),
-                ]);
-                rig_memory::save(page, "assistant", &mut conversation).map_err(|_| AiError::History)
+                crate::history::append_page(page, None, &self.prompt, message, self.external)
             }
         }
     }

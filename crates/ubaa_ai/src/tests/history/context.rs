@@ -159,3 +159,51 @@ fn a_compacted_prefix_expires_on_the_same_turn_as_its_source() {
     assert!(text.contains("第1组提问") && text.contains("第9组回复") && text.contains("已更新"));
     assert_eq!(db.messages(&id).unwrap().len(), 22);
 }
+
+#[tokio::test]
+async fn both_pages_keep_the_latest_chinese_pair_complete_and_excerpt_only_older_pairs() {
+    let root = test_temp_dir("history_budget").unwrap();
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "窗口").unwrap();
+    let page = crate::TemporaryConversation::default();
+    let older = format!(
+        "早期{}不应保留的中段{}末尾",
+        "甲".repeat(1400),
+        "乙".repeat(1400)
+    );
+    let latest = format!(
+        "新问题{}最新的完整限制{}结束",
+        "丙".repeat(1600),
+        "丁".repeat(1600)
+    );
+    let (ai, http) = mock(6);
+    for prompt in [older.as_str(), &latest, "继续"] {
+        ai.stream_with_history(&db, "A", &id, prompt, |_| true)
+            .await
+            .unwrap();
+        ai.stream_temporary(&page, prompt, |_| true).await.unwrap();
+    }
+    for request in &http.requests()[4..] {
+        let wire = String::from_utf8_lossy(&request.body);
+        assert!(wire.contains("早期") && wire.contains("末尾"));
+        assert!(!wire.contains("不应保留的中段"));
+        assert!(wire.contains(&latest));
+    }
+}
+
+#[tokio::test]
+async fn latest_pair_over_budget_stops_before_call_instead_of_losing_its_limits() {
+    let root = test_temp_dir("history_too_large").unwrap();
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "窗口").unwrap();
+    db.append(&id, "A", 0, &"不要提交".repeat(3000), "收到", 1)
+        .unwrap();
+    let (ai, http) = mock(1);
+    assert!(
+        ai.stream_with_history(&db, "A", &id, "接着说", |_| true)
+            .await
+            .is_err()
+    );
+    assert_eq!(http.requests().len(), 0);
+    assert_eq!(db.messages(&id).unwrap().len(), 2);
+}

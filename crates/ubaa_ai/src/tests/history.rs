@@ -1,5 +1,6 @@
 mod context;
 mod memory;
+mod task_history;
 
 use super::answer_sse;
 use crate::{AiError, Assistant, History, VisibleMessage};

@@ -341,6 +341,24 @@ pub fn sensitive_input(input: &str) -> bool {
     spans(input, &input.to_ascii_lowercase()).next().is_some()
 }
 
+// 旧聊天只收到文本。沿用行首引用和明确的正文标签，不从书名、工具状态或模型回答猜来源。
+pub(crate) fn pasted_body(text: &str) -> bool {
+    if text.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix('>')
+            .is_some_and(|body| !body.trim().is_empty())
+    }) {
+        return true;
+    }
+    crate::records::unquoted(text).any(|(at, ch)| {
+        matches!(ch, ':' | '：')
+            && !text[at + ch.len_utf8()..].trim().is_empty()
+            && ["通知", "群消息", "公告", "邮件正文", "文件正文"]
+                .iter()
+                .any(|label| text[..at].trim_end().ends_with(label))
+    })
+}
+
 pub(super) fn history_text(input: &str) -> Cow<'_, str> {
     let mut ranges: Vec<_> = spans(input, &input.to_ascii_lowercase()).collect();
     if ranges.is_empty() {

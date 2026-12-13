@@ -352,7 +352,7 @@ impl AgendaChat {
         let recording = self
             .destination
             .as_ref()
-            .map(|dest| dest.begin(notice))
+            .map(|dest| dest.begin_with_source(notice, true))
             .transpose()?;
         let change = assistant
             .draft_change(notice, now)

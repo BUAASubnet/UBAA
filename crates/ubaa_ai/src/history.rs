@@ -1,10 +1,21 @@
 //! 账号内管理历史，只有最近一次获准的服务可以接收指定对话。
+mod cards;
 mod crypto;
 pub(crate) mod input;
 mod memory;
 mod session;
 mod store;
 pub mod sync;
+mod turn;
+
+use cards::LocalMeta;
+pub use cards::{
+    HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView, HistoryCoverage, HistoryEntry,
+    HistoryRow,
+};
+pub(crate) use input::pasted_body;
+pub(crate) use session::{append_page, chat_context, page_window};
+pub use turn::{HistoryContext, HistorySession, HistoryTurn};
 
 pub use memory::{
     GoalStatus, MemoryKind, MemorySource, MemoryStudy, PersonalMemories, PersonalMemory,
@@ -17,6 +28,7 @@ use std::{
 };
 
 use chrono::Utc;
+#[cfg(test)]
 use rig_core::message::Message;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
@@ -44,6 +56,7 @@ struct Draft {
 }
 
 struct Database {
+    alias: String,
     conn: Connection,
     drafts: HashMap<String, Draft>,
     syncing: bool,
@@ -78,6 +91,7 @@ impl History {
         open.retain(|_, db| db.strong_count() > 0);
         let db = Arc::new(Mutex::new(Database {
             conn: store::open(&path, &alias)?,
+            alias,
             drafts: HashMap::new(),
             syncing: false,
         }));
@@ -242,46 +256,47 @@ impl History {
         Ok(())
     }
 
-    // 授权与消息必须来自同一快照；读取后释放锁，不跨模型请求持有事务。
-    pub(super) fn begin(&self, id: &str, service: &str) -> Result<(i64, Vec<Message>), AiError> {
-        if service.trim().is_empty() {
-            return Err(AiError::History);
-        }
+    /// 读取开库时核实的本机账号别名。
+    /// # Errors
+    /// 历史库不可用。
+    pub fn account_alias(&self) -> Result<String, AiError> {
+        Ok(self.db()?.alias.clone())
+    }
+
+    pub(crate) fn revision(&self, id: &str, service: &str) -> Result<i64, AiError> {
+        let db = self.db()?;
+        authorized_revision(&db.conn, &db.drafts, id, service)
+    }
+
+    // 版本和上下文必须来自同一快照；网络请求前已释放锁。
+    pub(crate) fn snapshot(&self, id: &str, service: &str) -> Result<session::Window, AiError> {
         let mut db = self.db()?;
-        if let Some(draft) = db.drafts.get(id) {
-            if draft.service != service {
-                return Err(AiError::History);
-            }
-            return Ok((0, Vec::new()));
-        }
-        let tx = db.conn.transaction()?;
-        let revision = tx.query_row(
-            "SELECT revision FROM conversations WHERE id=?1 AND service=?2",
-            [id, service],
-            |row| row.get(0),
-        )?;
-        let messages = session::recent(&tx, id)?;
+        let Database { conn, drafts, .. } = &mut *db;
+        let tx = conn.transaction()?;
+        let revision = authorized_revision(&tx, drafts, id, service)?;
+        let window = if revision == 0 {
+            session::Window::default()
+        } else {
+            session::recent(&tx, id, revision)?
+        };
         tx.commit()?;
-        Ok((revision, messages))
+        Ok(window)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn begin(&self, id: &str, service: &str) -> Result<(i64, Vec<Message>), AiError> {
+        let window = self.snapshot(id, service)?;
+        Ok((
+            window.revision,
+            session::context(&window.pairs, "", "", [])?,
+        ))
     }
 
     // 工具交互可能等待用户选择。每次继续前只核对授权版本，不重读会话正文。
     pub(super) fn check_turn(&self, id: &str, service: &str, revision: i64) -> Result<(), AiError> {
-        if service.trim().is_empty() {
-            return Err(AiError::History);
-        }
-        let db = self.db()?;
-        let current = if revision == 0 {
-            db.drafts
-                .get(id)
-                .is_some_and(|draft| draft.service == service)
-        } else {
-            db.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM conversations WHERE id=?1 AND service=?2 AND revision=?3)",
-                params![id, service, revision], |row| row.get(0),
-            )?
-        };
-        current.then_some(()).ok_or(AiError::History)
+        (self.revision(id, service)? == revision)
+            .then_some(())
+            .ok_or(AiError::History)
     }
 
     pub(super) fn append(
@@ -293,6 +308,48 @@ impl History {
         answer: &str,
         model_calls: usize,
     ) -> Result<(), AiError> {
+        self.append_text(
+            id,
+            service,
+            revision,
+            (prompt, answer),
+            model_calls,
+            input::pasted_body(prompt),
+        )
+    }
+
+    pub(crate) fn append_text(
+        &self,
+        id: &str,
+        service: &str,
+        revision: i64,
+        pair: (&str, &str),
+        model_calls: usize,
+        external: bool,
+    ) -> Result<(), AiError> {
+        self.save(
+            id,
+            service,
+            revision,
+            pair,
+            model_calls,
+            &LocalMeta {
+                external,
+                cards: Vec::new(),
+            },
+        )
+    }
+
+    fn save(
+        &self,
+        id: &str,
+        service: &str,
+        revision: i64,
+        (prompt, answer): (&str, &str),
+        model_calls: usize,
+        meta: &LocalMeta,
+    ) -> Result<(), AiError> {
+        let local_meta = serde_json::to_string(meta).map_err(|_| AiError::History)?;
         if service.trim().is_empty() {
             return Err(AiError::History);
         }
@@ -322,12 +379,33 @@ impl History {
             return Err(AiError::History);
         }
         tx.execute(
-            "INSERT INTO turns(conversation,prompt,answer,model_calls) VALUES(?1,?2,?3,?4)",
-            params![id, prompt, answer, model_calls],
+            "INSERT INTO turns(conversation,prompt,answer,model_calls,local_meta) VALUES(?1,?2,?3,?4,?5)",
+            params![id, prompt, answer, model_calls, local_meta],
         )?;
         session::record(&tx, id, tx.last_insert_rowid(), &prompt, &answer)?;
         tx.commit()?;
         drafts.remove(id);
         Ok(())
     }
+}
+
+fn authorized_revision(
+    conn: &Connection,
+    drafts: &HashMap<String, Draft>,
+    id: &str,
+    service: &str,
+) -> Result<i64, AiError> {
+    if service.trim().is_empty() {
+        return Err(AiError::History);
+    }
+    if let Some(draft) = drafts.get(id) {
+        return (draft.service == service)
+            .then_some(0)
+            .ok_or(AiError::History);
+    }
+    Ok(conn.query_row(
+        "SELECT revision FROM conversations WHERE id=?1 AND service=?2",
+        [id, service],
+        |row| row.get(0),
+    )?)
 }

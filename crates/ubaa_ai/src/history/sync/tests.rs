@@ -581,5 +581,6 @@ async fn clear_does_not_claim_success_or_recycle_a_concurrent_device_upload() {
     assert_eq!(cloud.files.get(&file.0), Some(&file.1));
 }
 
+mod cards;
 mod lifecycle;
 mod study;
