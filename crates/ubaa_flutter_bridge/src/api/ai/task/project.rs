@@ -61,6 +61,9 @@ impl BridgeTaskAccess {
             service: self.service,
             access: Access {
                 catalog: Catalog {
+                    guide: self.guide,
+                    controls: self.guide && !read_only,
+                    memory: self.memory && !read_only,
                     planning: self.agenda,
                     school: !read_only && self.school,
                     agenda: !read_only && self.agenda,

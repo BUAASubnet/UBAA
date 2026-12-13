@@ -216,6 +216,19 @@ pub struct BridgeGuidePlan {
     pub through: Option<String>,
     pub include_completed: Option<bool>,
 }
+impl From<&ubaa_ai::GuidePlan> for BridgeGuidePlan {
+    fn from(plan: &ubaa_ai::GuidePlan) -> Self {
+        Self {
+            command: plan.command.into(),
+            section: plan.section,
+            course: plan.course.clone(),
+            session: plan.session.clone(),
+            from: plan.from.clone(),
+            through: plan.through.clone(),
+            include_completed: plan.include_completed,
+        }
+    }
+}
 impl BridgeAiTurn {
     /// 在账号已经绑定的普通对话上注册本机能力。回调只能返回枚举状态。
     /// # Errors
@@ -236,16 +249,7 @@ impl BridgeAiTurn {
                 if *stop.borrow() {
                     return RecordState::Cancelled;
                 }
-                let result = run(BridgeGuidePlan {
-                    command: p.command.into(),
-                    section: p.section,
-                    course: p.course,
-                    session: p.session,
-                    from: p.from,
-                    through: p.through,
-                    include_completed: p.include_completed,
-                })
-                .await;
+                let result = run((&p).into()).await;
                 if *stop.borrow() {
                     RecordState::Cancelled
                 } else {

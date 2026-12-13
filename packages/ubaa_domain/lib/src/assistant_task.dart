@@ -133,7 +133,14 @@ final class AiTaskAgendaReview extends AiTaskEvent {
 }
 
 final class AiTaskApproval extends AiTaskEvent {
-  const AiTaskApproval(this.operation, this.target, this.respond);
+  const AiTaskApproval(
+    this.operation,
+    this.target,
+    this.respond, {
+    this.accept = '确认办理',
+    this.reject = '不办理',
+  });
+  final String accept, reject;
   final String operation, target;
   final void Function(bool accepted) respond;
 }

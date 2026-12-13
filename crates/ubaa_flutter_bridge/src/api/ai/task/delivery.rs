@@ -173,7 +173,7 @@ impl Run {
     ) -> BridgeTaskFinished {
         let mut result = match status {
             Ok(stop) => BridgeTaskFinished {
-                local_status: self.session.local_status().map(Into::into),
+                local_status: None,
                 message: self.session.take_message(),
                 stop: Some(stop.into()),
                 error: None,
@@ -182,6 +182,7 @@ impl Run {
             },
             Err(error) => error.into(),
         };
+        result.local_status = self.session.local_status().map(Into::into);
         // 换代后旧页不再有保存权。即使办理成功，界面也需提示当场保留结果。
         if self.session.history().is_none() && !matches!(status, Ok(Stop::Denied | Stop::Cancelled))
         {

@@ -21,6 +21,8 @@ final class TaskChat {
   Future<void> run() => switch (scenario.name) {
     'boya-ui' || 'boya-decline-ui' => boyaInChat(),
     'branch-present-ui' || 'branch-empty-ui' => branch(),
+    'guide-ui' => appGuide(),
+    'memory-ui' => memory(),
     'evaluation-ui' => evaluations(),
     'schedule-ui' => schedule(),
     'study-ui' => study(),
@@ -30,6 +32,71 @@ final class TaskChat {
     'renew-reauth-ui' || 'calendar-reauth-ui' => loginInChat(),
     _ => throw StateError('没有对应的聊天场景'),
   };
+
+  Future<void> memory() async {
+    await d.tester.runAsync(() async {
+      final db = d.assistant.memories;
+      await db.setEnabled(true);
+      await db.save(
+        kind: AiMemoryKind.learningExperience,
+        topic: '高阶导数',
+        text: '只看这行笔记\n从二阶导数开始复习。',
+        study: const AiMemoryStudy(course: '本机课程名', favorite: true),
+      );
+      await db.save(kind: AiMemoryKind.preference, topic: '其他', text: '未选中的偏好');
+    });
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.wait(find.text('请确认保存到个人记忆'));
+        expect((await d.memories()).length, 2);
+        await d.tap(find.text('确认保存'));
+      },
+    );
+    final saved = (await d.memories()).singleWhere((m) => m.topic == '复习时间');
+    expect(saved.study?.studyWindow, (540, 660));
+    await d.ask(
+      '按我的高阶导数课堂收藏，建议我从哪儿开始？',
+      afterSend: () async {
+        await d.wait(find.textContaining('只将这条正文发给'));
+        expect(find.textContaining('只看这行笔记'), findsOneWidget);
+        await d.tap(find.text('同意发送'));
+      },
+    );
+    expect(find.text('从二阶导数开始复习。', findRichText: true), findsWidgets);
+    await d.ask(
+      '还是把刚记的复习时间删了吧。',
+      afterSend: () async {
+        await d.wait(find.text('请确认删除记忆'));
+        expect((await d.memories()).length, 3);
+        await d.tap(find.text('确认删除'));
+      },
+    );
+    expect(
+      (await d.memories()).map((item) => item.topic),
+      unorderedEquals(['高阶导数', '其他']),
+    );
+    scenario.checkRelay(null);
+  }
+
+  Future<void> appGuide() async {
+    await d.tap(find.byTooltip('打开 UBAA 助手'));
+    await d.ask(
+      scenario.question,
+      afterSend: () async {
+        await d.wait(find.text('请确认深色模式'));
+        await d.tap(find.text('确认执行'));
+      },
+    );
+    scenario.checkRelay(null);
+    expect(find.text('当前外观'), findsOneWidget);
+    expect(find.textContaining('深色 ·'), findsOneWidget);
+    expect(
+      Theme.of(d.tester.element(find.text('当前外观'))).brightness,
+      Brightness.dark,
+    );
+  }
 
   Future<void> evaluations() async {
     d.school.twoEvaluations = true;

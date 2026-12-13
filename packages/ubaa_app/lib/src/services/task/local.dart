@@ -16,6 +16,17 @@ extension _LocalTask on AssistantTask {
       }
     }
 
+    if (need.kind == BridgeTaskNeedKind.memory ||
+        need.kind == BridgeTaskNeedKind.guide) {
+      final local = PersonalTask(
+        owner.service,
+        tools,
+        profile,
+        _ask,
+        () => current,
+      );
+      return local.run(need, valid);
+    }
     if (need.kind == BridgeTaskNeedKind.records) {
       final rows = await _showRecords(need.records!, valid);
       return BridgeTaskReply(

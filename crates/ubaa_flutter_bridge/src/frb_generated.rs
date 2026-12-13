@@ -27202,6 +27202,8 @@ impl SseDecode for crate::api::campus::BridgeStudentKind {
 impl SseDecode for crate::api::ai::task::types::BridgeTaskAccess {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_guide = <bool>::sse_decode(deserializer);
+        let mut var_memory = <bool>::sse_decode(deserializer);
         let mut var_account = <String>::sse_decode(deserializer);
         let mut var_generation = <u64>::sse_decode(deserializer);
         let mut var_service = <String>::sse_decode(deserializer);
@@ -27215,6 +27217,8 @@ impl SseDecode for crate::api::ai::task::types::BridgeTaskAccess {
         let mut var_categories =
             <Vec<crate::api::ai::task::types::BridgeTaskCategory>>::sse_decode(deserializer);
         return crate::api::ai::task::types::BridgeTaskAccess {
+            guide: var_guide,
+            memory: var_memory,
             account: var_account,
             generation: var_generation,
             service: var_service,
@@ -27530,9 +27534,47 @@ impl SseDecode for crate::api::ai::task::types::BridgeTaskMatch {
     }
 }
 
+impl SseDecode for crate::api::ai::task::types::BridgeTaskMemory {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_operation =
+            <crate::api::ai::task::types::BridgeTaskMemoryOp>::sse_decode(deserializer);
+        let mut var_topic = <Option<String>>::sse_decode(deserializer);
+        let mut var_kind =
+            <Option<crate::api::ai::memory::BridgeAiMemoryKind>>::sse_decode(deserializer);
+        let mut var_text = <Option<String>>::sse_decode(deserializer);
+        let mut var_study =
+            <Option<crate::api::ai::memory::BridgeAiMemoryStudy>>::sse_decode(deserializer);
+        return crate::api::ai::task::types::BridgeTaskMemory {
+            operation: var_operation,
+            topic: var_topic,
+            kind: var_kind,
+            text: var_text,
+            study: var_study,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::task::types::BridgeTaskMemoryOp {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::task::types::BridgeTaskMemoryOp::Save,
+            1 => crate::api::ai::task::types::BridgeTaskMemoryOp::Forget,
+            2 => crate::api::ai::task::types::BridgeTaskMemoryOp::Recall,
+            _ => unreachable!("Invalid variant for BridgeTaskMemoryOp: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::ai::task::types::BridgeTaskNeed {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_memory =
+            <Option<crate::api::ai::task::types::BridgeTaskMemory>>::sse_decode(deserializer);
+        let mut var_guide =
+            <Option<crate::api::ai::guide::BridgeGuidePlan>>::sse_decode(deserializer);
         let mut var_sharingSummary = <bool>::sse_decode(deserializer);
         let mut var_business =
             <Option<crate::api::ai::business::BridgeAiBusinessDecision>>::sse_decode(deserializer);
@@ -27553,6 +27595,8 @@ impl SseDecode for crate::api::ai::task::types::BridgeTaskNeed {
             <Option<crate::api::ai::task::types::BridgeTaskAction>>::sse_decode(deserializer);
         let mut var_choices = <Vec<String>>::sse_decode(deserializer);
         return crate::api::ai::task::types::BridgeTaskNeed {
+            memory: var_memory,
+            guide: var_guide,
             sharing_summary: var_sharingSummary,
             business: var_business,
             records: var_records,
@@ -27573,18 +27617,20 @@ impl SseDecode for crate::api::ai::task::types::BridgeTaskNeedKind {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
-            0 => crate::api::ai::task::types::BridgeTaskNeedKind::Study,
-            1 => crate::api::ai::task::types::BridgeTaskNeedKind::Schedule,
-            2 => crate::api::ai::task::types::BridgeTaskNeedKind::Business,
-            3 => crate::api::ai::task::types::BridgeTaskNeedKind::Records,
-            4 => crate::api::ai::task::types::BridgeTaskNeedKind::Permission,
-            5 => crate::api::ai::task::types::BridgeTaskNeedKind::Authentication,
-            6 => crate::api::ai::task::types::BridgeTaskNeedKind::Reads,
-            7 => crate::api::ai::task::types::BridgeTaskNeedKind::Selection,
-            8 => crate::api::ai::task::types::BridgeTaskNeedKind::Confirmation,
-            9 => crate::api::ai::task::types::BridgeTaskNeedKind::Review,
-            10 => crate::api::ai::task::types::BridgeTaskNeedKind::Submit,
-            11 => crate::api::ai::task::types::BridgeTaskNeedKind::Check,
+            0 => crate::api::ai::task::types::BridgeTaskNeedKind::Memory,
+            1 => crate::api::ai::task::types::BridgeTaskNeedKind::Guide,
+            2 => crate::api::ai::task::types::BridgeTaskNeedKind::Study,
+            3 => crate::api::ai::task::types::BridgeTaskNeedKind::Schedule,
+            4 => crate::api::ai::task::types::BridgeTaskNeedKind::Business,
+            5 => crate::api::ai::task::types::BridgeTaskNeedKind::Records,
+            6 => crate::api::ai::task::types::BridgeTaskNeedKind::Permission,
+            7 => crate::api::ai::task::types::BridgeTaskNeedKind::Authentication,
+            8 => crate::api::ai::task::types::BridgeTaskNeedKind::Reads,
+            9 => crate::api::ai::task::types::BridgeTaskNeedKind::Selection,
+            10 => crate::api::ai::task::types::BridgeTaskNeedKind::Confirmation,
+            11 => crate::api::ai::task::types::BridgeTaskNeedKind::Review,
+            12 => crate::api::ai::task::types::BridgeTaskNeedKind::Submit,
+            13 => crate::api::ai::task::types::BridgeTaskNeedKind::Check,
             _ => unreachable!("Invalid variant for BridgeTaskNeedKind: {}", inner),
         };
     }
@@ -27784,6 +27830,7 @@ impl SseDecode for crate::api::ai::task::types::BridgeTaskRecordResult {
 impl SseDecode for crate::api::ai::task::types::BridgeTaskReply {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_recalled = <Option<String>>::sse_decode(deserializer);
         let mut var_recordResults = <Option<
             Vec<crate::api::ai::task::types::BridgeTaskRecordResult>,
         >>::sse_decode(deserializer);
@@ -27802,6 +27849,7 @@ impl SseDecode for crate::api::ai::task::types::BridgeTaskReply {
         let mut var_check =
             <Option<crate::api::ai::task::types::BridgeTaskCheck>>::sse_decode(deserializer);
         return crate::api::ai::task::types::BridgeTaskReply {
+            recalled: var_recalled,
             record_results: var_recordResults,
             local_status: var_localStatus,
             kind: var_kind,
@@ -31159,6 +31207,19 @@ impl SseDecode for Option<crate::api::read::graduate::BridgeGradeStatistics> {
     }
 }
 
+impl SseDecode for Option<crate::api::ai::guide::BridgeGuidePlan> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::ai::guide::BridgeGuidePlan>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::write::BridgeHangzhouCgyyReservationReceipt> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -31491,6 +31552,19 @@ impl SseDecode for Option<crate::api::ai::task::types::BridgeTaskLocalStatus> {
             return Some(
                 <crate::api::ai::task::types::BridgeTaskLocalStatus>::sse_decode(deserializer),
             );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::task::types::BridgeTaskMemory> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::ai::task::types::BridgeTaskMemory>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -42902,6 +42976,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::campus::BridgeStudentKind>
 impl flutter_rust_bridge::IntoDart for crate::api::ai::task::types::BridgeTaskAccess {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.guide.into_into_dart().into_dart(),
+            self.memory.into_into_dart().into_dart(),
             self.account.into_into_dart().into_dart(),
             self.generation.into_into_dart().into_dart(),
             self.service.into_into_dart().into_dart(),
@@ -43311,9 +43387,57 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::task::types::BridgeTaskMa
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::task::types::BridgeTaskMemory {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.operation.into_into_dart().into_dart(),
+            self.topic.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.study.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::task::types::BridgeTaskMemory
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::task::types::BridgeTaskMemory>
+    for crate::api::ai::task::types::BridgeTaskMemory
+{
+    fn into_into_dart(self) -> crate::api::ai::task::types::BridgeTaskMemory {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::task::types::BridgeTaskMemoryOp {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Save => 0.into_dart(),
+            Self::Forget => 1.into_dart(),
+            Self::Recall => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::task::types::BridgeTaskMemoryOp
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::task::types::BridgeTaskMemoryOp>
+    for crate::api::ai::task::types::BridgeTaskMemoryOp
+{
+    fn into_into_dart(self) -> crate::api::ai::task::types::BridgeTaskMemoryOp {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::ai::task::types::BridgeTaskNeed {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.memory.into_into_dart().into_dart(),
+            self.guide.into_into_dart().into_dart(),
             self.sharing_summary.into_into_dart().into_dart(),
             self.business.into_into_dart().into_dart(),
             self.records.into_into_dart().into_dart(),
@@ -43344,18 +43468,20 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::task::types::BridgeTaskNe
 impl flutter_rust_bridge::IntoDart for crate::api::ai::task::types::BridgeTaskNeedKind {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            Self::Study => 0.into_dart(),
-            Self::Schedule => 1.into_dart(),
-            Self::Business => 2.into_dart(),
-            Self::Records => 3.into_dart(),
-            Self::Permission => 4.into_dart(),
-            Self::Authentication => 5.into_dart(),
-            Self::Reads => 6.into_dart(),
-            Self::Selection => 7.into_dart(),
-            Self::Confirmation => 8.into_dart(),
-            Self::Review => 9.into_dart(),
-            Self::Submit => 10.into_dart(),
-            Self::Check => 11.into_dart(),
+            Self::Memory => 0.into_dart(),
+            Self::Guide => 1.into_dart(),
+            Self::Study => 2.into_dart(),
+            Self::Schedule => 3.into_dart(),
+            Self::Business => 4.into_dart(),
+            Self::Records => 5.into_dart(),
+            Self::Permission => 6.into_dart(),
+            Self::Authentication => 7.into_dart(),
+            Self::Reads => 8.into_dart(),
+            Self::Selection => 9.into_dart(),
+            Self::Confirmation => 10.into_dart(),
+            Self::Review => 11.into_dart(),
+            Self::Submit => 12.into_dart(),
+            Self::Check => 13.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -43621,6 +43747,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::task::types::BridgeTaskRe
 impl flutter_rust_bridge::IntoDart for crate::api::ai::task::types::BridgeTaskReply {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.recalled.into_into_dart().into_dart(),
             self.record_results.into_into_dart().into_dart(),
             self.local_status.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
@@ -50731,6 +50858,8 @@ impl SseEncode for crate::api::campus::BridgeStudentKind {
 impl SseEncode for crate::api::ai::task::types::BridgeTaskAccess {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.guide, serializer);
+        <bool>::sse_encode(self.memory, serializer);
         <String>::sse_encode(self.account, serializer);
         <u64>::sse_encode(self.generation, serializer);
         <String>::sse_encode(self.service, serializer);
@@ -51019,9 +51148,42 @@ impl SseEncode for crate::api::ai::task::types::BridgeTaskMatch {
     }
 }
 
+impl SseEncode for crate::api::ai::task::types::BridgeTaskMemory {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::ai::task::types::BridgeTaskMemoryOp>::sse_encode(self.operation, serializer);
+        <Option<String>>::sse_encode(self.topic, serializer);
+        <Option<crate::api::ai::memory::BridgeAiMemoryKind>>::sse_encode(self.kind, serializer);
+        <Option<String>>::sse_encode(self.text, serializer);
+        <Option<crate::api::ai::memory::BridgeAiMemoryStudy>>::sse_encode(self.study, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::task::types::BridgeTaskMemoryOp {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::task::types::BridgeTaskMemoryOp::Save => 0,
+                crate::api::ai::task::types::BridgeTaskMemoryOp::Forget => 1,
+                crate::api::ai::task::types::BridgeTaskMemoryOp::Recall => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::ai::task::types::BridgeTaskNeed {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::ai::task::types::BridgeTaskMemory>>::sse_encode(
+            self.memory,
+            serializer,
+        );
+        <Option<crate::api::ai::guide::BridgeGuidePlan>>::sse_encode(self.guide, serializer);
         <bool>::sse_encode(self.sharing_summary, serializer);
         <Option<crate::api::ai::business::BridgeAiBusinessDecision>>::sse_encode(
             self.business,
@@ -51056,18 +51218,20 @@ impl SseEncode for crate::api::ai::task::types::BridgeTaskNeedKind {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(
             match self {
-                crate::api::ai::task::types::BridgeTaskNeedKind::Study => 0,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Schedule => 1,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Business => 2,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Records => 3,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Permission => 4,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Authentication => 5,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Reads => 6,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Selection => 7,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Confirmation => 8,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Review => 9,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Submit => 10,
-                crate::api::ai::task::types::BridgeTaskNeedKind::Check => 11,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Memory => 0,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Guide => 1,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Study => 2,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Schedule => 3,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Business => 4,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Records => 5,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Permission => 6,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Authentication => 7,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Reads => 8,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Selection => 9,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Confirmation => 10,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Review => 11,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Submit => 12,
+                crate::api::ai::task::types::BridgeTaskNeedKind::Check => 13,
                 _ => {
                     unimplemented!("");
                 }
@@ -51240,6 +51404,7 @@ impl SseEncode for crate::api::ai::task::types::BridgeTaskRecordResult {
 impl SseEncode for crate::api::ai::task::types::BridgeTaskReply {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.recalled, serializer);
         <Option<Vec<crate::api::ai::task::types::BridgeTaskRecordResult>>>::sse_encode(
             self.record_results,
             serializer,
@@ -53837,6 +54002,16 @@ impl SseEncode for Option<crate::api::read::graduate::BridgeGradeStatistics> {
     }
 }
 
+impl SseEncode for Option<crate::api::ai::guide::BridgeGuidePlan> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::guide::BridgeGuidePlan>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::write::BridgeHangzhouCgyyReservationReceipt> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -54095,6 +54270,16 @@ impl SseEncode for Option<crate::api::ai::task::types::BridgeTaskLocalStatus> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::ai::task::types::BridgeTaskLocalStatus>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::task::types::BridgeTaskMemory> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::task::types::BridgeTaskMemory>::sse_encode(value, serializer);
         }
     }
 }

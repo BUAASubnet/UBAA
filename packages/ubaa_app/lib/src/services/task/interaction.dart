@@ -81,7 +81,10 @@ extension _TaskInteraction on AssistantTask {
       case BridgeTaskNeedKind.study || BridgeTaskNeedKind.schedule:
         _answer = null;
         return Future.any([_plan(need), _stopped.future.then((_) => null)]);
-      case BridgeTaskNeedKind.business || BridgeTaskNeedKind.records:
+      case BridgeTaskNeedKind.memory ||
+          BridgeTaskNeedKind.guide ||
+          BridgeTaskNeedKind.business ||
+          BridgeTaskNeedKind.records:
         _answer = null;
         return Future.any([_local(need), _stopped.future.then((_) => null)]);
       case BridgeTaskNeedKind.reads ||

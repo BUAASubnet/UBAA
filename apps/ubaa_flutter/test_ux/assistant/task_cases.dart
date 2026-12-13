@@ -35,6 +35,8 @@ final class TaskCase {
     'boya-ui' || 'boya-decline-ui' => '图论方向有没有博雅课？先列出来。',
     'branch-present-ui' || 'branch-empty-ui' =>
       '查查博雅可选课里有没有音乐与建筑。有的话只给我看看明天课表，没找到就帮忙报图论与城市交通，报成了再查查手头借的书。',
+    'memory-ui' => '记一下，我习惯每天早上九点到十一点复习。',
+    'guide-ui' => '把应用换成深色模式，然后帮我看一下现在的外观。',
     'evaluation-ui' => '把图论和拓扑学的评教一起交了，其他课程先不动。',
     'schedule-ui' => '明天下午四点到五点留出来，到丁楼做项目分工。',
     'study-ui' => '后天和大后天每天在九点到十八点之间复习一小时，排进日历。',
@@ -143,6 +145,60 @@ final class TaskCase {
                     'before_next_exam': false,
                     'add': true,
                   }),
+                ],
+              },
+            ];
+      File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
+      return;
+    }
+    if (name == 'guide-ui' || name == 'memory-ui') {
+      final steps = name == 'guide-ui'
+          ? [
+              {
+                'calls': [
+                  call('propose_app', {'command': 'dark', 'observe': true}),
+                ],
+              },
+              {
+                'receipt': {'status': 'applied'},
+                'calls': [
+                  call('query_app', {'command': 'appearance'}),
+                ],
+              },
+            ]
+          : [
+              {
+                'calls': [
+                  call('remember', {
+                    'kind': 'Preference',
+                    'topic': '复习时间',
+                    'text': '我习惯每天早上九点到十一点复习。',
+                    'study': {
+                      'study_window': [540, 660],
+                    },
+                  }),
+                ],
+              },
+              {
+                'prior': '本次分析',
+                'local_only': ['只看这行笔记', '未选中的偏好'],
+                'calls': [
+                  call('recall_memory', {
+                    'topic': '高阶导数',
+                    'kind': 'LearningExperience',
+                  }),
+                ],
+              },
+              {
+                'local_only': ['未选中的偏好', '本机课程名'],
+                'receipt': {'untrusted_note': '只看这行笔记\n从二阶导数开始复习。'},
+                'content': '从二阶导数开始复习。',
+              },
+              {
+                'prior': '本次分析',
+                'local_only': ['只看这行笔记', '未选中的偏好', '从二阶导数开始复习'],
+                'calls': [
+                  call('forget_memory', {'topic': '复习时间'}),
                 ],
               },
             ];
@@ -346,6 +402,23 @@ final class TaskCase {
               ]
             : [
                 ['suggest_study_plan'],
+              ],
+      );
+      return;
+    }
+    if (name == 'guide-ui' || name == 'memory-ui') {
+      expect(
+        rows.map((r) => r['tools']),
+        name == 'guide-ui'
+            ? [
+                ['propose_app'],
+                ['query_app'],
+              ]
+            : [
+                ['remember'],
+                ['recall_memory'],
+                <String>[],
+                ['forget_memory'],
               ],
       );
       return;

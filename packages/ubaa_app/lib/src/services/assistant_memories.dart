@@ -154,7 +154,7 @@ extension on BridgeAiSeatPreference {
       (library: library_, floor: floor, area: area, name: name, seat: seat);
 }
 
-extension on BridgeAiMemoryStudy {
+extension MemoryStudyData on BridgeAiMemoryStudy {
   AiMemoryStudy toDomain() => AiMemoryStudy(
     studyWindow: studyWindow,
     seating: seating?.toDomain(),

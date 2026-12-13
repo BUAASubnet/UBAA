@@ -1,6 +1,8 @@
 //! 宿主用工具参数筛选本机对象。可见清单、表单和写入能力不进入模型上下文。
 mod observation;
 pub use observation::{Observation, RecordResult};
+mod personal;
+pub use personal::{MemoryOp, Note};
 mod planner;
 use super::{TaskError, session::Category};
 use crate::{AiError, RecordTopic, SchoolAction, privacy};
@@ -16,6 +18,9 @@ use serde_json::{Value, json};
     reason = "各宿主按已接通的业务能力独立装载工具"
 )]
 pub struct Catalog {
+    pub guide: bool,
+    pub controls: bool,
+    pub memory: bool,
     pub planning: bool,
     pub school: bool,
     pub agenda: bool,
@@ -26,6 +31,8 @@ pub struct Catalog {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
+    Guide(crate::GuidePlan),
+    Memory(MemoryOp, Box<Note>),
     Plan(Planner),
     Business(Box<Business>),
     Records(Vec<Record>),
@@ -249,6 +256,9 @@ const FIELDS: &[&str] = &[
 
 impl Catalog {
     pub const BASIC: Self = Self {
+        guide: false,
+        controls: false,
+        memory: false,
         planning: false,
         school: true,
         agenda: true,
@@ -268,6 +278,7 @@ impl Catalog {
     }
     pub(super) fn append(self, tools: &mut Vec<ToolDefinition>) -> Result<(), AiError> {
         self.planning_tools(tools)?;
+        self.personal_tools(tools)?;
         let text = json!({"type":"string"});
         let texts = json!({"type":"array","items":text});
         let index = json!({"type":"integer","minimum":1});
@@ -281,7 +292,7 @@ impl Catalog {
             tools.push(ToolDefinition::new("query_records".try_into().map_err(|_|AiError::Configuration)?,"按主题在本机展示资料，可并列多个查询。boya_fit 对照空闲推荐博雅，rooms 是北京已有预约，hangzhou 是杭州已有预约。previous 重看上一轮的卡和行；查详情用实际主题加 row，可带 card，从 1 开始。",json!({"type":"object","properties":{"topic":topic,"page":index,"filter":text,"term":text,"all_terms":flag,"day":day,"period":text,"card":index,"row":index},"required":["topic"],"additionalProperties":false})));
         }
         for (name, description, ops) in self.groups() {
-            let mut fields = json!({"operation":{"type":"string","enum":ops}, "terms":texts, "fields":{"type":"array","items":{"type":"string","enum":FIELDS}}, "exclude":texts});
+            let mut fields = json!({"operation":{"type":"string","enum":ops}, "terms":texts, "fields":{"type":"array","description":"与 terms 逐一对应；多个点名对象用多个 batchName，明确要求全部才用 batchAll，排除项填 exclude。","items":{"type":"string","enum":FIELDS}}, "exclude":texts});
             if *name == "propose_drive" {
                 fields["folder"] = text.clone();
                 fields["destination"] = text.clone();
@@ -300,6 +311,9 @@ impl Catalog {
     }
 
     pub(super) fn decode(self, name: &str, args: &Value) -> Result<Option<Command>, TaskError> {
+        if let Some(command) = self.personal(name, args)? {
+            return Ok(Some(command));
+        }
         if let Some(plan) = self.planner(name, args)? {
             return Ok(Some(plan));
         }

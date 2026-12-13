@@ -152,7 +152,11 @@ impl Request {
             Self::Action(Step::Confirm { action, .. } | Step::Submit { action, .. }) => {
                 (&[], Some(action))
             }
-            Self::Local(crate::task::local::Command::Business(_))
+            Self::Local(
+                crate::task::local::Command::Guide(_)
+                | crate::task::local::Command::Memory(..)
+                | crate::task::local::Command::Business(_),
+            )
             | Self::Permission(_)
             | Self::Authenticate
             | Self::Action(

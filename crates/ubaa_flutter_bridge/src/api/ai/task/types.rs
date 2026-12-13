@@ -76,6 +76,8 @@ pub struct BridgeTaskTicket {
     reason = "逐项对应任务授权，读权限与两种写能力相互独立"
 )]
 pub struct BridgeTaskAccess {
+    pub guide: bool,
+    pub memory: bool,
     pub account: String,
     pub generation: u64,
     pub service: String,
@@ -153,7 +155,21 @@ pub struct BridgeTaskAction {
     pub content: Option<BridgeAgendaContent>,
     pub order_id: Option<i32>,
 }
+pub enum BridgeTaskMemoryOp {
+    Save,
+    Forget,
+    Recall,
+}
+pub struct BridgeTaskMemory {
+    pub operation: BridgeTaskMemoryOp,
+    pub topic: Option<String>,
+    pub kind: Option<super::super::memory::BridgeAiMemoryKind>,
+    pub text: Option<String>,
+    pub study: Option<super::super::memory::BridgeAiMemoryStudy>,
+}
 pub enum BridgeTaskNeedKind {
+    Memory,
+    Guide,
     Study,
     Schedule,
     Business,
@@ -168,6 +184,8 @@ pub enum BridgeTaskNeedKind {
     Check,
 }
 pub struct BridgeTaskNeed {
+    pub memory: Option<BridgeTaskMemory>,
+    pub guide: Option<super::super::guide::BridgeGuidePlan>,
     pub sharing_summary: bool,
     pub business: Option<super::super::business::BridgeAiBusinessDecision>,
     pub records: Option<Vec<BridgeTaskRecord>>,
@@ -226,6 +244,7 @@ pub struct BridgeTaskRecordResult {
     pub visible: u32,
 }
 pub struct BridgeTaskReply {
+    pub recalled: Option<String>,
     pub record_results: Option<Vec<BridgeTaskRecordResult>>,
     pub local_status: Option<BridgeTaskLocalStatus>,
     pub kind: BridgeTaskReplyKind,

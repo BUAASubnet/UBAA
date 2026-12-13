@@ -129,6 +129,8 @@ extension _TaskProfileAccess on AssistantTasks {
       throw const AiException('自动办理权限已变更，请重新确认。');
     }
     return BridgeTaskAccess(
+      guide: tools?.guide != null,
+      memory: tools?.decide != null && !tools!.readOnly,
       account: binding.account.id,
       generation: BigInt.from(binding.generation),
       service: latest.id,

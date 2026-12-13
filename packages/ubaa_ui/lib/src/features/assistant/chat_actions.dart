@@ -78,21 +78,23 @@ extension on _AiChatPageState {
     AiService service,
     bool Function() active,
     AiEventSink event,
-  ) => guideInteraction(
-    context,
-    _scope,
-    GuideSession(
-      prompt: turn.prompt,
-      shell: () => widget.device?.call(),
-      full: turn.profile.fullAccess,
-      onPhase: (phase) => event(AiActivity.guide, phase),
-      readOnly: false,
-      current: () => guideRecipient(service, turn.profile, active),
-      navigate: (link) => turn.destination = () => Navigator.pop(context, link),
-      localPage: (command) {
-        final page = _guidePage(command);
-        return page == null ? null : () => turn.destination = page;
-      },
-    ),
-  );
+  ) =>
+      (plan, valid) => guideInteraction(
+        context,
+        _scope,
+        GuideSession(
+          prompt: turn.prompt,
+          shell: () => widget.device?.call(),
+          full: turn.profile.fullAccess,
+          onPhase: (phase) => event(AiActivity.guide, phase),
+          readOnly: false,
+          current: () => guideRecipient(service, turn.profile, active),
+          navigate: (link) =>
+              turn.destination = () => Navigator.pop(context, link),
+          localPage: (command) {
+            final page = _guidePage(command);
+            return page == null ? null : () => turn.destination = page;
+          },
+        ),
+      )(plan, valid);
 }

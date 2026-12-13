@@ -25,6 +25,8 @@ use std::{
 };
 use ubaa_core::facade::SharedAccountGuard;
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GuidePlan {
     pub command: GuideCommand,
     pub section: Option<u8>,

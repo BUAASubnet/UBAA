@@ -920,6 +920,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeGuidePlan dco_decode_box_autoadd_bridge_guide_plan(dynamic raw);
+
+  @protected
   BridgeHangzhouCgyyCancelRequest
   dco_decode_box_autoadd_bridge_hangzhou_cgyy_cancel_request(dynamic raw);
 
@@ -1071,6 +1074,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskLocalStatus dco_decode_box_autoadd_bridge_task_local_status(
     dynamic raw,
   );
+
+  @protected
+  BridgeTaskMemory dco_decode_box_autoadd_bridge_task_memory(dynamic raw);
 
   @protected
   BridgeTaskNeed dco_decode_box_autoadd_bridge_task_need(dynamic raw);
@@ -2709,6 +2715,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskMatch dco_decode_bridge_task_match(dynamic raw);
 
   @protected
+  BridgeTaskMemory dco_decode_bridge_task_memory(dynamic raw);
+
+  @protected
+  BridgeTaskMemoryOp dco_decode_bridge_task_memory_op(dynamic raw);
+
+  @protected
   BridgeTaskNeed dco_decode_bridge_task_need(dynamic raw);
 
   @protected
@@ -3642,6 +3654,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeGuidePlan? dco_decode_opt_box_autoadd_bridge_guide_plan(dynamic raw);
+
+  @protected
   BridgeHangzhouCgyyReservationReceipt?
   dco_decode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_receipt(
     dynamic raw,
@@ -3756,6 +3771,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskLocalStatus? dco_decode_opt_box_autoadd_bridge_task_local_status(
     dynamic raw,
   );
+
+  @protected
+  BridgeTaskMemory? dco_decode_opt_box_autoadd_bridge_task_memory(dynamic raw);
 
   @protected
   BridgeTaskNeed? dco_decode_opt_box_autoadd_bridge_task_need(dynamic raw);
@@ -4720,6 +4738,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeGuidePlan sse_decode_box_autoadd_bridge_guide_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeHangzhouCgyyCancelRequest
   sse_decode_box_autoadd_bridge_hangzhou_cgyy_cancel_request(
     SseDeserializer deserializer,
@@ -4919,6 +4942,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskLocalStatus sse_decode_box_autoadd_bridge_task_local_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeTaskMemory sse_decode_box_autoadd_bridge_task_memory(
     SseDeserializer deserializer,
   );
 
@@ -7119,6 +7147,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskMatch sse_decode_bridge_task_match(SseDeserializer deserializer);
 
   @protected
+  BridgeTaskMemory sse_decode_bridge_task_memory(SseDeserializer deserializer);
+
+  @protected
+  BridgeTaskMemoryOp sse_decode_bridge_task_memory_op(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeTaskNeed sse_decode_bridge_task_need(SseDeserializer deserializer);
 
   @protected
@@ -8336,6 +8372,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeGuidePlan? sse_decode_opt_box_autoadd_bridge_guide_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeHangzhouCgyyReservationReceipt?
   sse_decode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_receipt(
     SseDeserializer deserializer,
@@ -8468,6 +8509,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTaskLocalStatus? sse_decode_opt_box_autoadd_bridge_task_local_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeTaskMemory? sse_decode_opt_box_autoadd_bridge_task_memory(
     SseDeserializer deserializer,
   );
 
@@ -9630,6 +9676,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_guide_plan(
+    BridgeGuidePlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_hangzhou_cgyy_cancel_request(
     BridgeHangzhouCgyyCancelRequest self,
     SseSerializer serializer,
@@ -9860,6 +9912,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_task_local_status(
     BridgeTaskLocalStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_task_memory(
+    BridgeTaskMemory self,
     SseSerializer serializer,
   );
 
@@ -12636,6 +12694,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_task_memory(
+    BridgeTaskMemory self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_task_memory_op(
+    BridgeTaskMemoryOp self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_task_need(
     BridgeTaskNeed self,
     SseSerializer serializer,
@@ -14104,6 +14174,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_guide_plan(
+    BridgeGuidePlan? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_receipt(
     BridgeHangzhouCgyyReservationReceipt? self,
     SseSerializer serializer,
@@ -14256,6 +14332,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_task_local_status(
     BridgeTaskLocalStatus? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_task_memory(
+    BridgeTaskMemory? self,
     SseSerializer serializer,
   );
 

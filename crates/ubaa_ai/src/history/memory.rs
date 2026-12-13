@@ -37,7 +37,7 @@ pub enum MemorySource {
     Synced,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum GoalStatus {
     Active,
     Paused,
@@ -45,7 +45,7 @@ pub enum GoalStatus {
 }
 
 /// 与主题一起加密，模型按主题召回时仍只返回正文。日期为校园日历日期。
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct MemoryStudy {
     /// 学习时段偏好，北京时间距零点的分钟数，左闭右开。只用于本机规划。
@@ -67,7 +67,7 @@ pub struct MemoryStudy {
 }
 
 impl MemoryStudy {
-    pub(super) fn valid_for(&self, kind: MemoryKind) -> bool {
+    pub(crate) fn valid_for(&self, kind: MemoryKind) -> bool {
         if let Some(seating) = &self.seating {
             return kind == MemoryKind::Preference
                 && seating.valid()

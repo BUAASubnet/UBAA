@@ -98,7 +98,19 @@ impl TaskSession {
 
     #[must_use]
     pub fn local_status(&self) -> Option<super::local::Status> {
-        self.local_results.last().copied()
+        use super::local::Status;
+        // 后续只读展示或失败不能抹去已经发生的操作，也不能重新开放重试入口。
+        self.local_results
+            .iter()
+            .copied()
+            .rev()
+            .find(|s| {
+                matches!(
+                    s,
+                    Status::Applied | Status::Partial | Status::Unknown | Status::Handoff
+                )
+            })
+            .or_else(|| self.local_results.last().copied())
     }
 
     #[must_use]
@@ -240,6 +252,12 @@ impl TaskSession {
     }
 
     fn issue(&mut self, mut request: Request) -> Event {
+        if matches!(request, Request::Local(super::local::Command::Memory(..)))
+            && let Some(turn) = self.host.model.history.as_mut()
+            && let Err(error) = turn.mark_once()
+        {
+            return self.error(error.into());
+        }
         let share = self.host.model.observing()
             && matches!(&request, Request::Local(super::local::Command::Records(_)));
         for category in request.categories() {
@@ -335,6 +353,9 @@ impl TaskSession {
             Ok(s) => s,
             Err(e) => return self.error(e),
         };
+        if matches!(result, super::local::Observation::Recalled(_)) {
+            self.taint();
+        }
         self.local_results.push(status);
         if !self.host.model.observing()
             || self.check_only

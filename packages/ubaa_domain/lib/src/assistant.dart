@@ -273,6 +273,7 @@ final class AiToolCard {
     required this.unknown,
     this.note,
     this.studyId,
+    this.status,
   });
   final String title, range;
   final List<AiCardRow> rows;
@@ -280,6 +281,7 @@ final class AiToolCard {
   final bool unknown;
   final String? note;
   final String? studyId;
+  final AiTaskLocalStatus? status;
 }
 
 /// 只有当前订阅接收执行事件。工具调用结束不等于本机操作成功。

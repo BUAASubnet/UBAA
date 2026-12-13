@@ -33,6 +33,8 @@ impl Run {
         use BridgeTaskNeedKind as Kind;
         let mut result = BridgeTaskNeed {
             sharing_summary: self.session.sharing_summary(),
+            memory: None,
+            guide: None,
             business: None,
             records: None,
             ticket: ticket.into(),
@@ -50,6 +52,26 @@ impl Run {
             choices: vec![],
         };
         result.kind = match request {
+            Request::Local(ubaa_ai::task::local::Command::Memory(op, note)) => {
+                use super::types::{BridgeTaskMemory, BridgeTaskMemoryOp};
+                use ubaa_ai::task::local::MemoryOp;
+                result.memory = Some(BridgeTaskMemory {
+                    operation: match op {
+                        MemoryOp::Recall => BridgeTaskMemoryOp::Recall,
+                        MemoryOp::Forget => BridgeTaskMemoryOp::Forget,
+                        MemoryOp::Save => BridgeTaskMemoryOp::Save,
+                    },
+                    kind: note.kind.map(Into::into),
+                    topic: note.topic.clone(),
+                    text: note.text.clone(),
+                    study: note.study.clone().map(Into::into),
+                });
+                Kind::Memory
+            }
+            Request::Local(ubaa_ai::task::local::Command::Guide(plan)) => {
+                result.guide = Some(plan.into());
+                Kind::Guide
+            }
             Request::Local(ubaa_ai::task::local::Command::Plan(plan)) => match plan {
                 ubaa_ai::task::local::Planner::Study { .. } => Kind::Study,
                 ubaa_ai::task::local::Planner::Selection(_)
@@ -149,6 +171,39 @@ impl Run {
         Ok(replies)
     }
 
+    fn local_reply(
+        &mut self,
+        cmd: &ubaa_ai::task::local::Command,
+        reply: BridgeTaskReply,
+    ) -> Result<Response, TaskError> {
+        use ubaa_ai::task::local::{Command, MemoryOp, Observation, RecordResult};
+        Ok(match cmd {
+            Command::Memory(MemoryOp::Recall, _) if reply.recalled.is_some() => Response::Local(
+                Observation::Recalled(reply.recalled.ok_or(TaskError::InvalidReply)?),
+            ),
+            Command::Guide(_) | Command::Memory(..) => Response::Local(Observation::Local(
+                reply.local_status.ok_or(TaskError::InvalidReply)?.into(),
+            )),
+            Command::Plan(_) => {
+                Response::Local(self.plan_result.take().ok_or(TaskError::InvalidReply)?)
+            }
+            Command::Records(_) => Response::Local(Observation::Records(
+                reply
+                    .record_results
+                    .ok_or(TaskError::InvalidReply)?
+                    .into_iter()
+                    .map(|v| RecordResult {
+                        state: v.state.into(),
+                        visible: v.visible,
+                    })
+                    .collect(),
+            )),
+            Command::Business(_) => Response::Local(Observation::Business(
+                reply.local_status.ok_or(TaskError::InvalidReply)?.into(),
+            )),
+        })
+    }
+
     pub(super) async fn response(
         &mut self,
         request: &Request,
@@ -156,28 +211,10 @@ impl Run {
         guard: &SharedAccountGuard,
     ) -> Result<Option<Response>, TaskError> {
         use BridgeTaskReplyKind as Kind;
-        use ubaa_ai::task::local::{Command, Observation, RecordResult};
+
         let accepted = || reply.accepted.ok_or(TaskError::InvalidReply);
-        Ok(Some(match (request, reply.kind) {
-            (Request::Local(Command::Plan(_)), Kind::Local) => {
-                Response::Local(self.plan_result.take().ok_or(TaskError::InvalidReply)?)
-            }
-            (Request::Local(Command::Records(_)), Kind::Local) => {
-                Response::Local(Observation::Records(
-                    reply
-                        .record_results
-                        .ok_or(TaskError::InvalidReply)?
-                        .into_iter()
-                        .map(|v| RecordResult {
-                            state: v.state.into(),
-                            visible: v.visible,
-                        })
-                        .collect(),
-                ))
-            }
-            (Request::Local(Command::Business(_)), Kind::Local) => Response::Local(
-                Observation::Business(reply.local_status.ok_or(TaskError::InvalidReply)?.into()),
-            ),
+        Ok(Some(match (request, &reply.kind) {
+            (Request::Local(command), Kind::Local) => self.local_reply(command, reply)?,
             (_, Kind::Interrupted) => Response::Interrupted,
             (_, Kind::Cancel) => Response::Action(Reply::Cancel),
             (Request::Permission(_), Kind::Permission) => Response::Permission(accepted()?),

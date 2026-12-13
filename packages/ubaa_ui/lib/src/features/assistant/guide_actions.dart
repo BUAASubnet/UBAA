@@ -48,13 +48,18 @@ AiGuideRun guideInteraction(
         (shell?.current() ?? true);
     Future<bool> current() async =>
         active() && await valid() && await session.current() && active();
-    AiToolCard result(String message, {bool unknown = false}) => AiToolCard(
+    AiToolCard result(
+      String message, {
+      bool unknown = false,
+      AiTaskLocalStatus? status,
+    }) => AiToolCard(
       title: command.label,
       range: '本机',
       rows: const [],
       coverage: const [],
       unknown: unknown,
       note: message,
+      status: status,
     );
     try {
       if (!await current()) return null;
@@ -80,20 +85,15 @@ AiGuideRun guideInteraction(
       final effect = await _prepare(plan, session, shell, platform);
       if (!await current()) return null;
       if (effect == null) return result('当前账号或平台没有可核实的目标，未执行。', unknown: true);
-      if (!session.full || command == AiGuideCommand.disableTelemetry) {
+      if (plan.confirm != null ||
+          !session.full ||
+          command == AiGuideCommand.disableTelemetry) {
         if (!context.mounted) return null;
         session.onPhase?.call(AiPhase.confirmation);
-        final ok = await uiConfirmIrreversible(
-          context,
-          title: command.label,
-          message: effect.impact,
-          action: '确认执行',
-          danger: effect.danger,
-          generation: generation,
-        );
+        final ok = await _confirm(context, plan, effect, generation);
         if (!ok) {
           session.onPhase?.call(AiPhase.declined);
-          return result('已取消，未执行。');
+          return result('已取消，未执行。', status: AiTaskLocalStatus.declined);
         }
       }
       if (!await current()) return null;
@@ -101,15 +101,44 @@ AiGuideRun guideInteraction(
       if (!context.mounted || revision != generation.value || !await valid()) {
         return null;
       }
-      return result(receipt ?? '未取得完成回执，请先在对应页面核对。', unknown: receipt == null);
+      return result(
+        receipt ?? '未取得完成回执，请先在对应页面核对。',
+        unknown: receipt == null,
+        status: receipt == null
+            ? AiTaskLocalStatus.unknown
+            : command.kind == AiGuideKind.open ||
+                  command.kind == AiGuideKind.play
+            ? AiTaskLocalStatus.handoff
+            : AiTaskLocalStatus.applied,
+      );
     } on GuideCancelled {
       session.onPhase?.call(AiPhase.declined);
-      return result('已取消，未执行。');
+      return result('已取消，未执行。', status: AiTaskLocalStatus.declined);
     } on Object {
-      return result('未能核实操作结果，请先查看原页面。', unknown: true);
+      return result(
+        '未能核实操作结果，请先查看原页面。',
+        unknown: true,
+        status: AiTaskLocalStatus.unknown,
+      );
     }
   };
 }
+
+Future<bool> _confirm(
+  BuildContext context,
+  AiGuidePlan plan,
+  GuideEffect effect,
+  ValueNotifier<int> generation,
+) =>
+    plan.confirm?.call(effect.impact) ??
+    uiConfirmIrreversible(
+      context,
+      title: plan.command.label,
+      message: effect.impact,
+      action: '确认执行',
+      danger: effect.danger,
+      generation: generation,
+    );
 
 Future<GuideEffect?> _prepare(
   AiGuidePlan plan,

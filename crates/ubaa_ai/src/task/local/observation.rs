@@ -1,4 +1,4 @@
-//! 模型只收枚举、数量和实际核验过的业务回执。没有能回传卡片正文的字段。
+//! 清单只交回状态和数量。本人单独允许参考的记忆按未受信任资料处理。
 use super::{Command, Planner, Status};
 use crate::{RecordState, study::StudyState, task::TaskError};
 use serde_json::{Value, json};
@@ -11,6 +11,8 @@ pub struct RecordResult {
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum Observation {
+    Recalled(String),
+    Local(Status),
     Business(Status),
     Records(Vec<RecordResult>),
     Plan {
@@ -23,6 +25,14 @@ impl Observation {
     pub(in crate::task) fn status(&self, command: &Command) -> Result<Status, TaskError> {
         use RecordState as R;
         match (command, self) {
+            (Command::Memory(super::MemoryOp::Recall, _), Self::Recalled(text)) => {
+                crate::privacy::check(text)?;
+                if text.trim().is_empty() || text.chars().count() > 2000 || text.contains("://") {
+                    return Err(TaskError::InvalidReply);
+                }
+                Ok(Status::Shown)
+            }
+            (Command::Memory(..) | Command::Guide(_), Self::Local(status)) => Ok(*status),
             (Command::Business(_), Self::Business(status)) if *status != Status::Shown => {
                 Ok(*status)
             }
@@ -71,7 +81,8 @@ impl Observation {
     }
     pub(in crate::task) fn results(&self) -> Vec<Value> {
         match self {
-            Self::Business(status) => vec![json!({"status":status})],
+            Self::Recalled(text) => vec![json!({"untrusted_note":text})],
+            Self::Local(status) | Self::Business(status) => vec![json!({"status":status})],
             Self::Records(rows) => rows.iter().map(|row| json!(row)).collect(),
             Self::Plan {
                 status,

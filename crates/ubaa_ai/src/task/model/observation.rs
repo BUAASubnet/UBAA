@@ -43,11 +43,12 @@ impl ModelTask {
                 .get("observe")
                 .is_some_and(|v| v == true),
             State::Local(calls) => calls.iter().any(|c| {
-                c.tool_call()
-                    .function
-                    .arguments
-                    .get("observe")
-                    .is_some_and(|v| v == true)
+                c.name().as_str() == "recall_memory"
+                    || c.tool_call()
+                        .function
+                        .arguments
+                        .get("observe")
+                        .is_some_and(|v| v == true)
             }),
             State::Ready | State::Reads(_) | State::Finished => false,
         }
@@ -85,6 +86,8 @@ impl ModelTask {
     pub(super) fn restrict_to_reads(&mut self) {
         self.catalog.school = false;
         self.catalog.agenda = false;
+        self.catalog.controls = false;
+        self.catalog.memory = false;
     }
 
     pub(in crate::task) fn verified_result(
@@ -125,6 +128,8 @@ impl Command {
         match self {
             Self::Business(_) | Self::Plan(Planner::Selection(_) | Planner::Edit(_)) => true,
             Self::Records(_) => false,
+            Self::Guide(plan) => !plan.command.read_only(),
+            Self::Memory(op, _) => *op != crate::task::local::MemoryOp::Recall,
             Self::Plan(Planner::Study { add, .. }) => *add,
         }
     }

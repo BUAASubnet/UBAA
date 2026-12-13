@@ -136,6 +136,8 @@ final class TaskBusiness {
         BridgeTaskNeedKind.schedule ||
         BridgeTaskNeedKind.business ||
         BridgeTaskNeedKind.records ||
+        BridgeTaskNeedKind.guide ||
+        BridgeTaskNeedKind.memory ||
         BridgeTaskNeedKind.selection ||
         BridgeTaskNeedKind.confirmation ||
         BridgeTaskNeedKind.authentication ||

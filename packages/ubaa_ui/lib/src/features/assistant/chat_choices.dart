@@ -129,11 +129,11 @@ extension _InlineChoices on ChatTaskPanel {
             children: [
               FilledButton(
                 onPressed: () => answer(() => step.respond(true)),
-                child: const Text('确认办理'),
+                child: Text(step.accept),
               ),
               TextButton(
                 onPressed: () => answer(() => step.respond(false)),
-                child: const Text('不办理'),
+                child: Text(step.reject),
               ),
             ],
           ),

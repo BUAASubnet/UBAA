@@ -220,3 +220,78 @@ async fn 部分来源失败仍可说明已查结果并自然追问但不再提�
     }));
     assert_eq!(task.writes(), []);
 }
+
+#[tokio::test]
+async fn 授权后引用一条多行课堂收藏且本轮不可自动续借() {
+    let mut profile = access();
+    profile.access.catalog.memory = true;
+    let prompt = "帮我续借《乙》";
+    let (mut task, http) = start(
+        prompt,
+        &profile,
+        [
+            calls([tool("note", "recall_memory", json!({"topic":"极限"}))]),
+            calls([tool("books", "query_loans", json!({"only":"乙"}))]),
+            calls([tool(
+                "renew",
+                "propose_school_action",
+                json!({"action":"renew","target":"b1"}),
+            )]),
+        ],
+    );
+    let (ticket, request) = need(task.next(&profile).await);
+    assert!(matches!(request, Request::Local(Command::Memory(..))));
+    let excerpt = "第 3 节\n由左右极限判断。";
+    assert_eq!(
+        task.resume(
+            ticket,
+            Response::Local(Observation::Recalled(excerpt.into())),
+            &profile
+        ),
+        Event::Continue
+    );
+    let (ticket, _) = need(task.next(&profile).await);
+    assert_eq!(results(&http, 1), vec![json!({"untrusted_note":excerpt})]);
+    let mut loan = library().remove(1);
+    loan.id = 2;
+    assert!(matches!(
+        task.resume(ticket, Response::Reads(vec![loan]), &profile),
+        Event::Delivery(_)
+    ));
+    assert!(matches!(
+        need(task.next(&profile).await).1,
+        Request::Action(Step::Confirm { .. })
+    ));
+}
+
+#[tokio::test]
+async fn 本机只读能力不可借查询执行设置写入() {
+    let mut profile = local_profile();
+    profile.access.catalog.guide = true;
+    for command in ["bellTimes", "dark"] {
+        let (mut task, http) = start(
+            "看看节次",
+            &profile,
+            [calls([tool(
+                "query",
+                "query_app",
+                json!({"command":command}),
+            )])],
+        );
+        let event = task.next(&profile).await;
+        if command == "bellTimes" {
+            assert!(matches!(
+                event,
+                Event::Need {
+                    request: Request::Local(Command::Guide(_)),
+                    ..
+                }
+            ));
+        } else {
+            assert_eq!(event, Event::Error(TaskError::InvalidCall));
+        }
+        let request = body(&http, 0);
+        let tools = request["tools"].to_string();
+        assert!(!tools.contains("propose_app") && !tools.contains("remember"));
+    }
+}

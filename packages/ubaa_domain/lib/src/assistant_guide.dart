@@ -115,9 +115,11 @@ final class AiGuidePlan {
     this.from,
     this.through,
     this.includeCompleted,
+    this.confirm,
   });
   final AiGuideCommand command;
   final int? section;
   final String? course, session, from, through;
   final bool? includeCompleted;
+  final Future<bool> Function(String effect)? confirm;
 }

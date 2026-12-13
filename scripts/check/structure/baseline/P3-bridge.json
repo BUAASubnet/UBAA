@@ -1237,7 +1237,7 @@
     },
     "ai/task/types.dart": {
       "class BridgeTaskAccess": [
-        "const new ({required this.account, required this.generation, required this.service, required this.binding, required this.enabled, required this.automatic, required this.school, required this.records, required this.files, required this.agenda, required this.categories})",
+        "const new ({required this.guide, required this.memory, required this.account, required this.generation, required this.service, required this.binding, required this.enabled, required this.automatic, required this.school, required this.records, required this.files, required this.agenda, required this.categories})",
         "final BigInt binding",
         "final BigInt generation",
         "final List<BridgeTaskCategory> categories",
@@ -1247,6 +1247,8 @@
         "final bool automatic",
         "final bool enabled",
         "final bool files",
+        "final bool guide",
+        "final bool memory",
         "final bool records",
         "final bool school"
       ],
@@ -1313,11 +1315,21 @@
         "final BridgeTaskFinding finding",
         "final String reference"
       ],
+      "class BridgeTaskMemory": [
+        "const new ({required this.operation, this.topic, this.kind, this.text, this.study})",
+        "final BridgeAiMemoryKind? kind",
+        "final BridgeAiMemoryStudy? study",
+        "final BridgeTaskMemoryOp operation",
+        "final String? text",
+        "final String? topic"
+      ],
       "class BridgeTaskNeed": [
-        "const new ({required this.sharingSummary, this.business, this.records, required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.automatic, required this.reads, this.action, required this.choices})",
+        "const new ({this.memory, this.guide, required this.sharingSummary, this.business, this.records, required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.automatic, required this.reads, this.action, required this.choices})",
         "final BridgeAiBusinessDecision? business",
+        "final BridgeGuidePlan? guide",
         "final BridgeTaskAction? action",
         "final BridgeTaskCategory? category",
+        "final BridgeTaskMemory? memory",
         "final BridgeTaskNeedKind kind",
         "final BridgeTaskTicket ticket",
         "final List<BridgeTaskCategory> requiredCategories",
@@ -1380,7 +1392,7 @@
         "final int visible"
       ],
       "class BridgeTaskReply": [
-        "const new ({this.recordResults, this.localStatus, required this.kind, this.accepted, this.reference, required this.reads, this.review, this.result, this.check})",
+        "const new ({this.recalled, this.recordResults, this.localStatus, required this.kind, this.accepted, this.reference, required this.reads, this.review, this.result, this.check})",
         "final BridgeTaskCheck? check",
         "final BridgeTaskLocalStatus? localStatus",
         "final BridgeTaskReplyKind kind",
@@ -1388,6 +1400,7 @@
         "final BridgeTaskReview? review",
         "final List<BridgeTaskReadResult> reads",
         "final List<BridgeTaskRecordResult>? recordResults",
+        "final String? recalled",
         "final String? reference",
         "final bool? accepted"
       ],
@@ -1519,7 +1532,14 @@
         "failed",
         "unknown"
       ],
+      "enum BridgeTaskMemoryOp": [
+        "save",
+        "forget",
+        "recall"
+      ],
       "enum BridgeTaskNeedKind": [
+        "memory",
+        "guide",
         "study",
         "schedule",
         "business",
@@ -4391,5 +4411,5 @@
       ]
     }
   },
-  "version": 134
+  "version": 135
 }

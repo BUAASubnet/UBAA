@@ -89,6 +89,8 @@ fn 借阅受限或缺页不能变成完整空集() {
 
 fn access() -> BridgeTaskAccess {
     BridgeTaskAccess {
+        guide: false,
+        memory: false,
         records: true,
         files: true,
         account: "b".repeat(32),
@@ -307,6 +309,7 @@ async fn 续借结果未知只按原路线和原身份读回() {
         action: action.clone(),
     });
     let reply = |kind| BridgeTaskReply {
+        recalled: None,
         record_results: None,
         local_status: None,
         kind,

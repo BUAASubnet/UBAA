@@ -214,6 +214,10 @@ pub enum GuideCommand {
     Live,
 }
 impl GuideCommand {
+    #[must_use]
+    pub fn read_only(self) -> bool {
+        matches!(self.kind(), Intent::Query | Intent::Inspect)
+    }
     pub(super) fn kind(self) -> Intent {
         match self {
             Self::BellTimes

@@ -14,12 +14,16 @@ import '../../write.dart';
 import '../actions.dart';
 import '../business.dart';
 import '../cards.dart';
+import '../guide.dart';
+import '../memory.dart';
 import '../records.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`
 
 class BridgeTaskAccess {
+  final bool guide;
+  final bool memory;
   final String account;
   final BigInt generation;
   final String service;
@@ -33,6 +37,8 @@ class BridgeTaskAccess {
   final List<BridgeTaskCategory> categories;
 
   const BridgeTaskAccess({
+    required this.guide,
+    required this.memory,
     required this.account,
     required this.generation,
     required this.service,
@@ -48,6 +54,8 @@ class BridgeTaskAccess {
 
   @override
   int get hashCode =>
+      guide.hashCode ^
+      memory.hashCode ^
       account.hashCode ^
       generation.hashCode ^
       service.hashCode ^
@@ -65,6 +73,8 @@ class BridgeTaskAccess {
       identical(this, other) ||
       other is BridgeTaskAccess &&
           runtimeType == other.runtimeType &&
+          guide == other.guide &&
+          memory == other.memory &&
           account == other.account &&
           generation == other.generation &&
           service == other.service &&
@@ -401,7 +411,46 @@ class BridgeTaskMatch {
           finding == other.finding;
 }
 
+class BridgeTaskMemory {
+  final BridgeTaskMemoryOp operation;
+  final String? topic;
+  final BridgeAiMemoryKind? kind;
+  final String? text;
+  final BridgeAiMemoryStudy? study;
+
+  const BridgeTaskMemory({
+    required this.operation,
+    this.topic,
+    this.kind,
+    this.text,
+    this.study,
+  });
+
+  @override
+  int get hashCode =>
+      operation.hashCode ^
+      topic.hashCode ^
+      kind.hashCode ^
+      text.hashCode ^
+      study.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTaskMemory &&
+          runtimeType == other.runtimeType &&
+          operation == other.operation &&
+          topic == other.topic &&
+          kind == other.kind &&
+          text == other.text &&
+          study == other.study;
+}
+
+enum BridgeTaskMemoryOp { save, forget, recall }
+
 class BridgeTaskNeed {
+  final BridgeTaskMemory? memory;
+  final BridgeGuidePlan? guide;
   final bool sharingSummary;
   final BridgeAiBusinessDecision? business;
   final List<BridgeTaskRecord>? records;
@@ -415,6 +464,8 @@ class BridgeTaskNeed {
   final List<String> choices;
 
   const BridgeTaskNeed({
+    this.memory,
+    this.guide,
     required this.sharingSummary,
     this.business,
     this.records,
@@ -430,6 +481,8 @@ class BridgeTaskNeed {
 
   @override
   int get hashCode =>
+      memory.hashCode ^
+      guide.hashCode ^
       sharingSummary.hashCode ^
       business.hashCode ^
       records.hashCode ^
@@ -447,6 +500,8 @@ class BridgeTaskNeed {
       identical(this, other) ||
       other is BridgeTaskNeed &&
           runtimeType == other.runtimeType &&
+          memory == other.memory &&
+          guide == other.guide &&
           sharingSummary == other.sharingSummary &&
           business == other.business &&
           records == other.records &&
@@ -461,6 +516,8 @@ class BridgeTaskNeed {
 }
 
 enum BridgeTaskNeedKind {
+  memory,
+  guide,
   study,
   schedule,
   business,
@@ -708,6 +765,7 @@ class BridgeTaskRecordResult {
 }
 
 class BridgeTaskReply {
+  final String? recalled;
   final List<BridgeTaskRecordResult>? recordResults;
   final BridgeTaskLocalStatus? localStatus;
   final BridgeTaskReplyKind kind;
@@ -719,6 +777,7 @@ class BridgeTaskReply {
   final BridgeTaskCheck? check;
 
   const BridgeTaskReply({
+    this.recalled,
     this.recordResults,
     this.localStatus,
     required this.kind,
@@ -732,6 +791,7 @@ class BridgeTaskReply {
 
   @override
   int get hashCode =>
+      recalled.hashCode ^
       recordResults.hashCode ^
       localStatus.hashCode ^
       kind.hashCode ^
@@ -747,6 +807,7 @@ class BridgeTaskReply {
       identical(this, other) ||
       other is BridgeTaskReply &&
           runtimeType == other.runtimeType &&
+          recalled == other.recalled &&
           recordResults == other.recordResults &&
           localStatus == other.localStatus &&
           kind == other.kind &&

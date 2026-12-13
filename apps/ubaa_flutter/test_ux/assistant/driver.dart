@@ -297,10 +297,10 @@ class ChatDriver {
     final confirmedItems = <String>{};
     final deadline = DateTime.now().add(const Duration(seconds: 140));
     while (find.byTooltip('停止生成').evaluate().isNotEmpty ||
-        has('个人记忆') ||
+        find.widgetWithText(AppBar, '个人记忆').evaluate().isNotEmpty ||
         find.byType(AlertDialog).evaluate().isNotEmpty) {
       if (DateTime.now().isAfter(deadline)) fail('本轮生成未结束');
-      if (has('个人记忆')) {
+      if (find.widgetWithText(AppBar, '个人记忆').evaluate().isNotEmpty) {
         await pumpUntilReal(tester, () => has('使用个人记忆'));
         dialogs.add('记忆页');
         showMatched =
