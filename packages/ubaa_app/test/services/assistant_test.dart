@@ -52,7 +52,14 @@ void main() {
       records: AssistantRecords(recordStore, client),
       configDir: '/fixture',
       checkInput: ({required text}) => false,
-      temporary: FakeAiPage.new,
+      capture: (binding) async {
+        captured = binding;
+        return FakeAccount();
+      },
+      openAgent: (scope, config, service, history) async {
+        requests++;
+        return turn;
+      },
       openMemories:
           ({required history, required binding, required accountKey}) async {
             expect(binding.account.id, account.id);
@@ -276,11 +283,9 @@ void main() {
           )
           .toList();
       await turn.started.future;
-      expect(turn.access.memory, !temporary);
+      expect(history.opened, !temporary);
       expect(memoryKey, isNull);
-      expect(turn.access.records, isTrue);
-      expect(turn.access.school, isFalse);
-      turn.replies.add(textReply('请补充日期。'));
+      turn.finish('请补充日期。');
       await turn.replies.close();
       expect(await result, ['请补充日期。']);
     });
@@ -359,7 +364,7 @@ void main() {
         .chat('临时', expectedProfile: selected, tools: testChatTools())
         .toList();
     await turn.started.future;
-    turn.replies.add(textReply());
+    turn.finish();
     await turn.replies.close();
     await pending;
     expect(memoryKey, isNull);
@@ -372,7 +377,7 @@ void main() {
         .chat('示例', expectedProfile: selected, tools: testChatTools())
         .toList();
     await turn.started.future;
-    turn.replies.add(textReply());
+    turn.finish();
     await turn.replies.close();
     await pending;
     expect(captured?.generation, snapshot.state.generation);
@@ -536,7 +541,7 @@ void main() {
     await turn.started.future;
     expect(history.authorized, [('对话', selected.id)]);
     expect(history.receivers, history.authorized);
-    turn.replies.add(textReply());
+    turn.finish();
     await turn.replies.close();
     await answer;
   });
@@ -545,12 +550,12 @@ void main() {
         .chat('测试', expectedProfile: selected, tools: testChatTools())
         .toList();
     await turn.started.future;
-    turn.replies.add(textReply('回答'));
+    turn.finish('回答');
     await turn.replies.close();
     expect(await answer, ['回答']);
-    expect(turn.page.released, isFalse);
+    expect(turn.released, isFalse);
     service.resetTemporary();
-    expect(turn.page.released, isTrue);
+    expect(turn.released, isTrue);
     expect(history.opened, isFalse);
   });
   test('编辑连接地址后，测试连接不能把旧密钥发送给新服务', () async {
@@ -593,17 +598,24 @@ void main() {
         .chat('提问', expectedProfile: selected, tools: testChatTools(events.add))
         .toList();
     await turn.started.future;
-    turn.replies.add(
-      const BridgeTaskEvent(
-        kind: BridgeTaskEventKind.finished,
-        phase: BridgeTaskPhase.finished,
-        finished: BridgeTaskFinished(failure: BridgeAiFailure.rateLimited),
+    final check = expectLater(
+      done,
+      throwsA(
+        isA<AiException>().having(
+          (error) => error.message,
+          '提示',
+          contains('限流'),
+        ),
       ),
     );
-    await turn.replies.close();
-    expect(await done, isEmpty);
-    expect((events.single as AiTaskFinished).message, contains('限流'));
-    expect(turn.released, isTrue);
+    turn.replies.add(
+      BridgeAgentEvent(
+        turnId: BigInt.one,
+        kind: BridgeAgentEventKind.finished,
+        failure: BridgeAiFailure.rateLimited,
+      ),
+    );
+    await check;
   });
   test('只向界面交付安全错误，不带服务异常原文', () async {
     final stream = service.chat(
@@ -628,6 +640,6 @@ void main() {
     turn.replies.addError(StateError('fixture-secret'));
     await turn.replies.close();
     await done;
-    expect(turn.released, isTrue);
+    expect(turn.cancelled, isTrue);
   });
 }

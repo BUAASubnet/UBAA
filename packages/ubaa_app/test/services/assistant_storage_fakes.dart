@@ -3,7 +3,24 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
-class FakeAiPage implements BridgeAiConversation {
+class FakeAccount implements BridgeSharedAccount {
+  @override
+  void dispose() {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外调用');
+}
+
+class FakeAiPage implements BridgeAgentHistoryTurn {
+  @override
+  Future<void> markOnce() async {}
+  @override
+  Future<void> finish({
+    required List<BridgeAgentWriteState> outcomes,
+    required String prompt,
+    required String answer,
+    required BigInt calls,
+    required bool once,
+  }) async {}
   bool released = false;
   @override
   void dispose() => released = true;
@@ -56,12 +73,14 @@ class FakeAiHistory implements BridgeAiHistory {
   }
 
   @override
-  BridgeAiConversation conversation({
+  Future<BridgeAgentHistoryTurn> beginAgent({
+    required BridgeSharedAccount scope,
+    required String account,
     required String id,
     required String service,
   }) {
     receivers.add((id, service));
-    return FakeAiPage();
+    return Future.value(FakeAiPage());
   }
 
   @override

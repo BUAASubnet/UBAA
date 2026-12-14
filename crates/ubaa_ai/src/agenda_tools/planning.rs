@@ -40,12 +40,6 @@ pub struct TaskEdit {
     pub(super) batch: bool,
 }
 impl TaskEdit {
-    pub(crate) fn creating(&self) -> bool {
-        self.operation == Action::Create
-    }
-    pub(crate) fn uses_calendar(&self) -> bool {
-        self.course.is_some() || matches!(self.operation, Action::Create | Action::Move)
-    }
     pub(crate) fn uses_assignments(&self) -> bool {
         self.origin
             .is_some_and(|origin| origin != TaskOrigin::Local)

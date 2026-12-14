@@ -1,9 +1,9 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'app_adapter.dart';
 import 'dart:io';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../../bridge/bridge_adapter.dart';
-import '../../../session/app_session.dart';
 import '../../../session/app_session_writes.dart';
 import '../../../store/resource_keys.dart';
 import '../../../store/resource_store.dart';
@@ -48,8 +48,8 @@ final class AgentCatalogAdapter {
   final ResourceStore store;
   final BridgeSessionClient client;
   final AppSessionWrites writes;
-  final AiBusinessInteraction ui;
-  final AiGuideRun? guide;
+  AiBusinessInteraction ui;
+  AiGuideRun? guide;
   final String? owner;
   final int generation;
   final _targets = <String, _Target>{};
@@ -60,16 +60,7 @@ final class AgentCatalogAdapter {
       <(String, String, BridgeCatalogAction), (String, String, String)>{};
   int _sequence = 0;
 
-  BusinessJob _job(_Valid valid) => BusinessJob(
-    client,
-    writes,
-    () => null,
-    (_) {},
-    ui,
-    valid,
-    criteria: const AiBusinessCriteria(),
-    resources: store,
-  );
+  BusinessJob _job(_Valid valid) => BusinessJob(client, writes, ui, valid);
 
   Future<BridgeAgentReply> call(
     BridgeAgentHostCall call,

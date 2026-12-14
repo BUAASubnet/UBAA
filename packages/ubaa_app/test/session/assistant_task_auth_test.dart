@@ -66,17 +66,7 @@ void main() {
       final store = ResourceStore()
         ..attachClient(client, accountId: account.id);
       addTearDown(store.dispose);
-      final turn = FakeTaskTurn()
-        ..segments.addAll([
-          [taskNeed(BridgeTaskNeedKind.permission, 1)],
-          [taskNeed(BridgeTaskNeedKind.authentication, 2)],
-          [taskFinished],
-        ]);
-      final next = FakeTaskTurn()
-        ..segments.addAll([
-          [taskNeed(BridgeTaskNeedKind.permission, 3)],
-          [taskCards, taskFinished],
-        ]);
+      final turn = AuthSession()..need(BridgeAgentNeedKind.permission, 1);
       final opened = <int>[];
       final writes = LoanWrites();
       final scope = AccountSessionScope(
@@ -96,21 +86,16 @@ void main() {
             ihome: () => null,
             report: (_) => fail('不应提交'),
           ),
-          temporary: FakeAiPage.new,
           checkInput: ({required text}) => false,
-          open:
-              ({
-                required binding,
-                required baseUrl,
-                required model,
-                required apiKey,
-                required options,
-              }) async {
-                opened.add(binding.generation);
-                expect(options.dialect, BridgeAiDialect.deepSeek);
-                expect(options.nonStreaming, isTrue);
-                return opened.length == 1 ? turn : next;
-              },
+          capture: (binding) async {
+            opened.add(binding.generation);
+            return FakeAccount();
+          },
+          openAgent: (scope, config, service, history) async {
+            expect(config.options!.dialect, BridgeAiDialect.deepSeek);
+            expect(config.options!.nonStreaming, isTrue);
+            return turn;
+          },
         ),
       );
       addTearDown(scope.dispose);
@@ -184,7 +169,7 @@ void main() {
       expect(await response, isEmpty);
       expect(permissions, 1);
       expect(writes.sent, isEmpty);
-      expect(next.entries, isEmpty);
+
       if (outcome == '成功') {
         final current = (await accounts.capture())!;
         expect(
@@ -198,13 +183,8 @@ void main() {
           scope.assistant!.business!.client,
           same(store.activeBridgeClient),
         );
-        expect(next.previous, same(turn));
-        expect(next.tickets, [2, 3]);
-        expect(
-          next.repliesSent.single.kind,
-          BridgeTaskReplyKind.permissionSaved,
-        );
-        expect(next.accessLog.every((a) => a.categories.isEmpty), isTrue);
+        expect(turn.generation, BigInt.from(current.state.generation));
+        expect(turn.tickets, [1, 2]);
         expect(
           (await scope.assistant!.profiles()).single.allows(
             AiDataCategory.loans,
@@ -212,12 +192,7 @@ void main() {
           isTrue,
         );
       } else {
-        expect(next.previous, isNull);
-        expect(next.tickets, isEmpty);
-        if (outcome != '业务会话变更') {
-          expect(turn.repliesSent.last.accepted, isFalse);
-          expect(scope.assistant, same(assistant));
-        }
+        expect(turn.generation, isNull);
       }
     });
   }

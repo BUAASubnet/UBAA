@@ -1,8 +1,8 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_records.dart';
 import 'package:ubaa_app/src/services/records/intent.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
@@ -45,13 +45,12 @@ void main() {
       ],
     ),
   );
-  Future<BridgeRecordState> automatic(BridgeTaskRecord query) =>
-      records.request(
-        query,
-        owner: 'fixture',
-        valid: () async => current,
-        deliver: cards.add,
-      );
+  Future<BridgeRecordState> automatic(RecordScope query) => records.readScope(
+    query,
+    owner: 'fixture',
+    valid: () async => current,
+    deliver: cards.add,
+  );
   test('本机预选均映射到同名类型，不依赖页面标题判断用户意图', () {
     for (final topic in AiReadTopic.values) {
       expect(RecordScope.selected(AiRecordSelection(topic)).topic, topic);
@@ -67,12 +66,7 @@ void main() {
       savedForOffline: true,
     );
     expect(
-      await automatic(
-        const BridgeTaskRecord(
-          allTerms: false,
-          topic: BridgeRecordTopic.finance,
-        ),
-      ),
+      await automatic(RecordScope(BridgeRecordTopic.finance)),
       BridgeRecordState.stale,
     );
     expect(client.financeReads, 1);
@@ -81,47 +75,18 @@ void main() {
   test('查一下这个学期的学分：默认只读当前学期，用结构化条件筛选', () async {
     store.grades.seed(grades, updatedAt: now);
     expect(
-      await automatic(
-        const BridgeTaskRecord(
-          allTerms: false,
-          topic: BridgeRecordTopic.grades,
-        ),
-      ),
+      await automatic(RecordScope(BridgeRecordTopic.grades)),
       BridgeRecordState.shown,
     );
     expect(visible(), contains('合计 5'));
     cards.clear();
     expect(
-      await automatic(
-        const BridgeTaskRecord(
-          allTerms: false,
-          topic: BridgeRecordTopic.grades,
-          filter: '代数',
-        ),
-      ),
+      await automatic(RecordScope(BridgeRecordTopic.grades, filter: '代数')),
       BridgeRecordState.shown,
     );
     expect(visible(), contains('代数'));
     expect(visible(), isNot(contains('物理')));
     expect(client.fetchedDynamicSlots, isEmpty);
-  });
-  test('无关日期和资料字段不会默默扩大查询', () async {
-    for (final query in [
-      const BridgeTaskRecord(
-        topic: BridgeRecordTopic.finance,
-        allTerms: false,
-        day: '2026-12-12',
-      ),
-      const BridgeTaskRecord(
-        topic: BridgeRecordTopic.loans,
-        allTerms: false,
-        term: '2026',
-      ),
-    ]) {
-      expect(await automatic(query), BridgeRecordState.needsSelection);
-    }
-    expect(client.financeReads, 0);
-    expect(cards, isEmpty);
   });
   test('本机筛选成绩不把课程学分误称为已获学分或毕业达标', () async {
     store.grades.seed(grades, updatedAt: now);
@@ -231,9 +196,7 @@ void main() {
             ],
           );
     expect(
-      await automatic(
-        const BridgeTaskRecord(allTerms: false, topic: BridgeRecordTopic.boya),
-      ),
+      await automatic(RecordScope(BridgeRecordTopic.boya)),
       BridgeRecordState.shown,
     );
     expect(visible(), contains('音乐'));
@@ -642,12 +605,8 @@ void main() {
     expect(visible(), isNot(contains('不展示')));
   });
   test('体测年度只从学校返回的可用列表解析，单项查询不展示其余结果', () async {
-    BridgeTaskRecord metric(String year) => BridgeTaskRecord(
-      allTerms: false,
-      topic: BridgeRecordTopic.health,
-      term: year,
-      filter: '跳远',
-    );
+    RecordScope metric(String year) =>
+        RecordScope(BridgeRecordTopic.health, term: year, filter: '跳远');
     expect(await automatic(metric('2025')), BridgeRecordState.shown);
     expect(client.yearRequest, '学校年份');
     expect(cards.single.rows.single.title, '跳远');
@@ -656,25 +615,6 @@ void main() {
     expect(await automatic(metric('2024')), BridgeRecordState.needsSelection);
     expect(client.yearRequest, isNull);
     expect(cards.single.rows, isEmpty);
-  });
-  test('上轮公告沿用本机入口，只在本人明确继续查看时读取正文', () async {
-    final memory = RecordWindow();
-    Future<BridgeRecordState> ask({int? row}) => records.request(
-      BridgeTaskRecord(
-        allTerms: false,
-        topic: BridgeRecordTopic.notices,
-        row: row,
-      ),
-      owner: 'fixture',
-      valid: () async => true,
-      deliver: cards.add,
-      turn: memory.begin('同一会话'),
-    );
-    await ask();
-    expect(client.ihome.noticeId, isNull);
-    expect(await ask(row: 1), BridgeRecordState.shown);
-    expect(client.ihome.noticeId, 2);
-    expect(cards.last.rows.single.timing, contains('正文仅本机'));
   });
 }
 

@@ -1,3 +1,4 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'package:ubaa_app/ubaa_app.dart' show CoreSlotId;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart'

@@ -1,6 +1,5 @@
 //! 历史卡片只投影核实过的展示字段，查询条件与事项版本仅供本机复查。
 use super::{AiError, History, input};
-use crate::task::{self, CalendarKind, Coverage, ReadQuery, Row, VerifiedReceipt, host::ReadCard};
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use ubaa_core::facade::{AgendaEditScope, AgendaKind, AgendaSyncItem, AgendaTime};
@@ -32,6 +31,7 @@ pub enum HistoryCardKind {
     Reserved,
     Todo,
     Event,
+    Operation,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,7 +60,6 @@ pub struct HistoryCardView {
     pub fetched_at_ms: i64,
     pub rows: Vec<HistoryRow>,
     pub coverage: Option<HistoryCoverage>,
-    pub refreshable: bool,
     pub linked: bool,
 }
 
@@ -140,122 +139,9 @@ fn label(text: &str) -> String {
         .collect()
 }
 impl HistoryCard {
-    /// 保留独立名称和结构化字段，不保存工具序号、条目引用或限制原文。
     #[must_use]
-    pub fn read(card: &ReadCard, fetched_at_ms: i64) -> Self {
-        let (kind, date, campus) = match &card.source {
-            ReadQuery::Calendar { kind, date } => {
-                let kind = match kind {
-                    CalendarKind::Exams => HistoryCardKind::Exams,
-                    CalendarKind::Schedule => HistoryCardKind::Schedule,
-                    CalendarKind::Busy => HistoryCardKind::Busy,
-                    CalendarKind::Free => HistoryCardKind::Free,
-                };
-                (kind, *date, None)
-            }
-            ReadQuery::Loans => (HistoryCardKind::Loans, None, None),
-            ReadQuery::Venues { date, campus } => (
-                HistoryCardKind::Venues,
-                Some(*date),
-                campus.as_deref().map(label),
-            ),
-        };
-        let coverage = match card.data.status {
-            Coverage::Complete => HistoryCoverage::Complete,
-            Coverage::Partial => HistoryCoverage::Partial,
-            Coverage::Stale => HistoryCoverage::Stale,
-            Coverage::Failed => HistoryCoverage::Failed,
-            Coverage::Unsupported => HistoryCoverage::Unsupported,
-        };
-        let rows = card
-            .data
-            .rows
-            .iter()
-            .map(|row| match row {
-                Row::Calendar {
-                    name,
-                    date,
-                    start,
-                    end,
-                    not_arranged,
-                } => HistoryRow {
-                    title: label(name),
-                    date: *date,
-                    start: *start,
-                    end: *end,
-                    not_arranged: *not_arranged,
-                    ..HistoryRow::default()
-                },
-                Row::Loan {
-                    title,
-                    due_date,
-                    can_renew_times,
-                    ..
-                } => HistoryRow {
-                    title: label(title),
-                    date: *due_date,
-                    remaining: *can_renew_times,
-                    ..HistoryRow::default()
-                },
-                Row::Venue {
-                    levels,
-                    start,
-                    end,
-                    available,
-                    restriction,
-                    ..
-                } => HistoryRow {
-                    title: label(&levels.join(" · ")),
-                    start: Some(*start),
-                    end: Some(*end),
-                    available: restriction.is_none().then_some(*available),
-                    ..HistoryRow::default()
-                },
-            })
-            .collect();
-        Self(StoredCard {
-            kind,
-            fetched_at_ms,
-            rows,
-            coverage: Some(coverage),
-            date,
-            campus,
-            link: None,
-        })
-    }
-
-    /// 收据不携带任务内短引用，也不推断原学校对象。
-    #[must_use]
-    pub fn receipt(value: &VerifiedReceipt, fetched_at_ms: i64) -> Self {
-        let (kind, row) = match value {
-            VerifiedReceipt::Renewed { due_date, .. } => (
-                HistoryCardKind::Renewed,
-                HistoryRow {
-                    title: "已续借".into(),
-                    date: *due_date,
-                    ..HistoryRow::default()
-                },
-            ),
-            VerifiedReceipt::Reserved { start, end, .. } => (
-                HistoryCardKind::Reserved,
-                HistoryRow {
-                    title: "预约已成立".into(),
-                    start: Some(*start),
-                    end: Some(*end),
-                    ..HistoryRow::default()
-                },
-            ),
-            VerifiedReceipt::Created { kind } => (
-                match kind {
-                    task::AgendaKind::Todo => HistoryCardKind::Todo,
-                    task::AgendaKind::Event => HistoryCardKind::Event,
-                },
-                HistoryRow {
-                    title: "已创建".into(),
-                    ..HistoryRow::default()
-                },
-            ),
-        };
+    pub fn summary(kind: HistoryCardKind, mut row: HistoryRow, fetched_at_ms: i64) -> Self {
+        row.title = label(&row.title);
         Self(StoredCard {
             kind,
             fetched_at_ms,
@@ -266,7 +152,6 @@ impl HistoryCard {
             link: None,
         })
     }
-
     pub(super) fn agenda(
         actual: &AgendaSyncItem,
         scope: AgendaEditScope,
@@ -339,34 +224,10 @@ impl HistoryCard {
     }
 }
 impl StoredCard {
-    pub fn query(&self) -> Option<ReadQuery> {
-        let kind = match self.kind {
-            HistoryCardKind::Exams => CalendarKind::Exams,
-            HistoryCardKind::Schedule => CalendarKind::Schedule,
-            HistoryCardKind::Busy => CalendarKind::Busy,
-            HistoryCardKind::Free => CalendarKind::Free,
-            HistoryCardKind::Loans => return Some(ReadQuery::Loans),
-            HistoryCardKind::Venues => {
-                return Some(ReadQuery::Venues {
-                    date: self.date?,
-                    campus: self.campus.clone(),
-                });
-            }
-            HistoryCardKind::Renewed
-            | HistoryCardKind::Reserved
-            | HistoryCardKind::Todo
-            | HistoryCardKind::Event => return None,
-        };
-        Some(ReadQuery::Calendar {
-            kind,
-            date: self.date,
-        })
-    }
     fn view(self) -> HistoryCardView {
         HistoryCardView {
             kind: self.kind,
             fetched_at_ms: self.fetched_at_ms,
-            refreshable: self.query().is_some(),
             linked: self.link.is_some(),
             rows: self.rows,
             coverage: self.coverage,

@@ -111,6 +111,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
 
   ValueListenable<AppPhase> get phase => _phase;
   ValueListenable<UserSummary?> get user => _user;
+  @override
   ValueListenable<bool> get offline => _offline;
   ValueListenable<String?> get needsInteraction => _needsInteraction;
   ValueListenable<UiError?> get error => _error;

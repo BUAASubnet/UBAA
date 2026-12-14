@@ -63,30 +63,12 @@ def model_relay(live=False, *, folder=None, port=0, on_recipient=None):
                 probe.terminate()
 
 
-def run(env, live, folder, focus=None, group=None):
-    business = focus in ('business', 'delegate')
-    entries = [group] if group else ['originals', 'variants']
-    if business:
-        entries = ['business']
-        if not live and focus == 'business':
-            entries.append('privacy')
-    elif not group and not focus and not live:
-        entries += ['business', 'privacy']
-    if 'business' in entries:
-        env['UBAA_BUSINESS_METRICS'] = str(folder)
-    if live or focus or group:
-        env['UBAA_SCENARIO_METRICS'] = str(folder)
-    targeted = focus in ('forget', 'schedule', 'delegate', 'batch')
-    if targeted:
-        # 驱动从正式界面核实前置后才指定目标轮次，不根据用户原文或模型回答切换。
-        (folder / 'target').write_text('0')
+def run(env, live, folder):
+    entries = ['holdout'] if live else ['scenarios']
+    env['UBAA_SCENARIO_METRICS'] = str(folder)
     sdk = os.environ.get('UBAA_FLUTTER_HOME')
     flutter = str(Path(sdk) / 'bin/flutter') if sdk else 'flutter'
     cmd = [flutter, 'test', '--no-pub', '--dart-define=UBAA_UX_SIM=true', '-r', 'expanded', '--concurrency=1']
-    if business and (live or focus == 'delegate'):
-        cmd.append('--dart-define=UBAA_BUSINESS_LIVE=true')
-    if focus:
-        cmd.append(f'--dart-define=UBAA_SCENARIO_FOCUS={focus}')
     if sys.platform == 'darwin':
         cmd = ['sandbox-exec', '-p', '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))'
                '(allow network-outbound (remote ip "localhost:*"))', *cmd]
@@ -110,7 +92,7 @@ def run(env, live, folder, focus=None, group=None):
             if (folder / 'failed').exists():
                 break
     observed = False
-    if (live or focus or group) and (folder / 'counts').is_file():
+    if live and (folder / 'counts').is_file():
         for line in (folder / 'counts').read_text().splitlines():
             print('计量：' + line)
             observed |= json.loads(line)['live']
@@ -118,7 +100,7 @@ def run(env, live, folder, focus=None, group=None):
         raise SystemExit('探针未能按契约响应，不能判定为业务失败')
     if result:
         raise SystemExit(result)
-    if targeted and live and not observed:
+    if live and not observed:
         raise SystemExit('未观测到真实目标请求，不能作为真实验收')
 
 
@@ -127,17 +109,9 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--live', action='store_true')
     mode.add_argument('--offline-ux', action='store_true')
-    parser.add_argument('--group', choices=['originals', 'variants'], help='仅本机：单独运行原话或改述')
-    parser.add_argument('--focus', choices=['agenda', 'study', 'memory', 'business', 'notice', 'batch',
-                                            'forget', 'schedule', 'delegate'],
-                        help='notice 为通知链，batch 为两日链，forget/schedule/delegate 只对删除/排期/委托使用真实模型，前置离线')
     args = parser.parse_args()
-    if (args.focus or args.group or args.live) and (os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS')):
-        parser.error('CI 必须执行完整离线场景')
-    if args.group and args.focus in ('business', 'delegate'):
-        parser.error('业务对照不区分原话和改述')
-    if args.focus in ('forget', 'schedule', 'notice', 'batch') and not args.group:
-        parser.error('定向子集须指定 --group originals 或 --group variants')
+    if args.live and (os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS')):
+        parser.error('CI 禁止真实模型')
     os.umask(0o077)
     LOCAL.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith('UBAA_')}
@@ -146,7 +120,7 @@ def main():
         subprocess.run(['cargo', 'build', '--locked', '--offline', '-p', 'ubaa_flutter_bridge', '--features', 'ux-sim'],
                        cwd=ROOT, env=env, check=True)
     with tempfile.TemporaryDirectory(dir=LOCAL) as tmp:
-        run(env, args.live, Path(tmp), args.focus, args.group)
+        run(env, args.live, Path(tmp))
 
 
 if __name__ == '__main__':

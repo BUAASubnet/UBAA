@@ -4,24 +4,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 typedef Slot = ({DateTime start, DateTime end});
 typedef Events = List<BridgeAgendaOccurrence>;
 
-List<({String title, Slot slot})> studyRows(DateTime now, String plan) {
-  final pattern = RegExp(
-    r'^第 \d+ 项 · ([^\n]+)\n(\d\d-\d\d \d\d:\d\d) – (\d\d-\d\d \d\d:\d\d)(?: · [^\n]+)?$',
-    multiLine: true,
-  );
-  DateTime time(String value) {
-    final year = value.startsWith('01-') && now.month == 12
-        ? now.year + 1
-        : now.year;
-    return DateTime.parse('$year-${value.replaceAll(' ', 'T')}Z');
-  }
-
-  return [
-    for (final m in pattern.allMatches(plan))
-      (title: m[1]!, slot: (start: time(m[2]!), end: time(m[3]!))),
-  ];
-}
-
 Slot? localSlot(BridgeAgendaOccurrence e) {
   final a = e.content.start, b = e.content.end;
   if (a == null || b == null) return null;
@@ -64,32 +46,4 @@ bool freeSlot(
           .map(localSlot)
           .whereType<Slot>()
           .any((e) => overlaps(e.start, e.end));
-}
-
-bool retained(Events before, Events after) =>
-    before.every((b) => after.contains(b));
-
-bool shiftedBatch(Events before, Events created, Events shifted) {
-  final byId = {for (final e in shifted) e.itemId: e};
-  if (created.isEmpty ||
-      shifted.length != before.length + created.length ||
-      !retained(before, shifted) ||
-      created.map((e) => e.itemId).toSet().length != created.length) {
-    return false;
-  }
-  const hour = Duration(hours: 1);
-  for (final item in created) {
-    final actual = byId[item.itemId];
-    final prior = localSlot(item);
-    if (actual == null ||
-        prior == null ||
-        actual.content.title != item.content.title ||
-        actual.content.courseName != item.content.courseName ||
-        actual.content.location != item.content.location ||
-        localSlot(actual) !=
-            (start: prior.start.add(hour), end: prior.end.add(hour))) {
-      return false;
-    }
-  }
-  return true;
 }

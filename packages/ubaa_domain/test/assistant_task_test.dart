@@ -32,30 +32,35 @@ void main() {
       onTask: events.add,
     );
     tools.onTask(
-      const AiTaskReceipt(
-        index: 1,
-        kind: AiTaskAction.renew,
-        status: AiTaskWriteStatus.unknown,
+      AiLedgerReceipt(
+        BigInt.one,
+        'renew_library_loans',
+        '图书',
+        AiLedgerState.unknown,
+        null,
+        null,
       ),
     );
-    expect((events.single as AiTaskReceipt).status, AiTaskWriteStatus.unknown);
+    expect((events.single as AiLedgerReceipt).state, AiLedgerState.unknown);
   });
-
-  test('已发送或发送状态未知的回执不能作为重发入口', () {
-    for (final status in AiTaskWriteStatus.values) {
-      final receipt = AiTaskReceipt(
-        index: 0,
-        kind: AiTaskAction.reserve,
-        status: status,
+  test('异常回执需要置顶核对', () {
+    for (final state in AiLedgerState.values) {
+      final item = AiLedgerReceipt(
+        BigInt.one,
+        'book_or_cancel_space',
+        '研讨室',
+        state,
+        null,
+        null,
       );
       expect(
-        receipt.blocksReplay,
-        ![
-          AiTaskWriteStatus.notExecuted,
-          AiTaskWriteStatus.notSent,
-        ].contains(status),
+        item.attention,
+        [
+          AiLedgerState.unknown,
+          AiLedgerState.possiblySent,
+          AiLedgerState.rejected,
+        ].contains(state),
       );
     }
-    expect(const AiMessage(text: '旧记录', fromUser: false).cards, isEmpty);
   });
 }

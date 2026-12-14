@@ -4,28 +4,12 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
-import 'agenda.dart';
 import 'agenda/models.dart';
-import 'ai/actions.dart';
-import 'ai/business.dart';
-import 'ai/campus.dart';
-import 'ai/cards.dart';
-import 'ai/guide.dart';
-import 'ai/history.dart';
-import 'ai/memory.dart';
 import 'ai/probe.dart';
 import 'ai/recording.dart';
-import 'ai/records.dart';
-import 'ai/task/history.dart';
-import 'ai/task/types.dart';
-import 'campus.dart';
-import 'client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'read.dart';
 import 'read/spoc_classroom.dart';
-import 'read/verification.dart';
 import 'shared_account.dart';
-import 'write.dart';
 
 // These functions are ignored because they are not marked as `pub`: `while_active`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `fmt`, `fmt`, `from`
@@ -39,29 +23,6 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeRecordingRequest request,
   });
 
-  /// # Errors
-  /// 账号失效、日程与缓存不属于同一个账号或本轮已取消。
-  Future<void> bindCampus({
-    required BridgeClient client,
-    required BridgeAgendaStore agenda,
-    required BridgeAiCampusInput input,
-    required FutureOr<List<BridgeWeek>> Function(BridgeAiRefresh) refresh,
-  });
-
-  /// 普通对话排期按本机开关使用学习标签，不读正文。
-  /// # Errors
-  /// 原账号或本轮校园绑定已失效。
-  Future<void> bindStudyLabels({required BridgeAiMemories memories});
-
-  /// 仅绑定本轮资源，不探测路线，不提前查询用户资料。
-  /// # Errors
-  /// 客户端无效、账号已撤销或缓存和日程不属于同一账号。
-  Future<void> bindTaskCalendar({
-    required BridgeClient client,
-    required BridgeAgendaStore agenda,
-    required BridgeAiCampusInput input,
-  });
-
   void cancel();
 
   /// # Errors
@@ -69,22 +30,6 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   Future<BridgeAgendaContent> draft({
     required String notice,
     required BridgeAgendaTime now,
-  });
-
-  /// 只接收账号服务已核实的同号原地重认证。新账号从不接收旧会话的模型消息。
-  Stream<BridgeTaskEvent> handoffTask({
-    required BridgeAiTurn previous,
-    required BridgeTaskTicket ticket,
-    required BridgeTaskAccess access,
-  });
-
-  /// 仅还原查询条件；原授权不随卡片恢复。
-  /// # Errors
-  /// 账号、历史修订或卡片不匹配。
-  Future<BridgeTaskRead> historyCardQuery({
-    required BridgeAiConversation conversation,
-    required BridgeTaskAccess access,
-    required BridgeAiHistoryCardKey key,
   });
 
   /// 仅在用户请求时列出模型，无须先填写模型名。
@@ -123,70 +68,10 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   /// 账号已失效、请求取消或服务未能返回文本回答。
   Future<BridgeAiCapabilities> probe();
 
-  /// 只执行当前批次里的日历查询。宿主可同时读取借阅及场地，再按同一票整批恢复。
-  /// # Errors
-  /// 绑定失效、票据不匹配或日历无法读取。
-  Future<void> readTaskCalendar({
-    required BridgeTaskTicket ticket,
-    required BridgeTaskAccess access,
-  });
-
-  /// # Errors
-  /// 账号、权限、卡片或所关联的事项版本已经变化。
-  Future<BridgeAgendaItem> recheckHistoryItem({
-    required BridgeAiConversation conversation,
-    required BridgeTaskAccess access,
-    required BridgeAiHistoryCardKey key,
-    required BridgeAgendaStore agenda,
-  });
-
   /// 单次选页授权，仅接收当前预览过的 PNG 像素。
   /// # Errors
   /// 图片不合法、账号或接收方失效、服务不支持识别。
   Future<String> recognizeRecordingSlide({required List<int> png});
-
-  /// 用当前账号的独立句柄刷新一张历史日历卡，不启动模型或办理流程。
-  /// # Errors
-  /// 账号、接收方、修订或来源授权不符，未绑定日历，或句柄已使用。
-  Future<BridgeTaskCard> refreshHistoryCalendar({
-    required BridgeAiConversation conversation,
-    required BridgeTaskAccess access,
-    required BridgeAiHistoryCardKey key,
-  });
-
-  Stream<BridgeTaskEvent> resumeTask({
-    required BridgeTaskTicket ticket,
-    required BridgeTaskReply reply,
-    required BridgeTaskAccess access,
-  });
-
-  /// 消费本次排期或日程提议。执行期间票据不在等待槽，不能并发或重复执行。
-  /// # Errors
-  /// 用户已取消、授权变化、计划已使用或原事项无法确认。
-  Future<BridgeTaskPlan> runTaskPlan({
-    required BridgeTaskTicket ticket,
-    required BridgeTaskAccess access,
-    required BigInt number,
-    required FutureOr<BridgeAiAgendaReply> Function(BridgeAiAgendaRequest) host,
-    required FutureOr<bool> Function(BridgeAiCard) review,
-  });
-
-  Stream<BridgeTaskEvent> startTask({
-    required BridgeAiConversation conversation,
-    required String prompt,
-    required bool readOnly,
-    required BridgeTaskAccess access,
-    BridgeTaskEntry? entry,
-  });
-
-  /// 等待态被新消息替代时：立即作废当前票据和确认卡，并保存脱敏轮次摘要以便续聊承接上下文。
-  bool supersedeTask();
-
-  /// 宿主的候选选择和表单可以跨越多次界面交互，每次交付前都要核对当前票与历史修订。
-  Future<bool> taskCurrent({
-    required BridgeTaskTicket ticket,
-    required BridgeTaskAccess access,
-  });
 }
 
 class BridgeAiError implements FrbException {

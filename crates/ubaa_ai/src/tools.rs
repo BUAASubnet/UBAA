@@ -145,18 +145,6 @@ impl CampusTool {
         self
     }
 
-    // 选时段时只核对原账号本机数据，不延续上一轮的刷新授权和卡片通道。
-    pub(super) fn local_recheck(&self, weeks: Vec<Week>) -> Self {
-        let mut context = (*self.context).clone();
-        if context.term.is_empty()
-            && let Some(first) = weeks.first()
-        {
-            context.term.clone_from(&first.term);
-        }
-        context.weeks = weeks;
-        Self::new(context, || false, |_| true)
-    }
-
     pub(super) fn is_cancelled(&self) -> bool {
         (self.cancelled)()
     }

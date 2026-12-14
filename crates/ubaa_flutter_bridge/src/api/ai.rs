@@ -1,20 +1,17 @@
 //! 每轮模型请求固定账号代次和接收方，取消信号独立于请求。
-pub mod actions;
+
 pub mod agent;
-pub mod business;
-pub mod campus;
-pub mod cards;
-pub mod guide;
+
 pub mod history;
 pub mod memory;
 pub mod probe;
 pub mod recording;
-pub mod records;
+
 pub mod sync;
-pub mod task;
+
 use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
 use super::shared_account::BridgeSharedAccount;
-use history::{BridgeAiConversation, Conversation};
+
 use tokio::sync::watch;
 use ubaa_ai::{AiError, Assistant};
 
@@ -64,10 +61,6 @@ impl From<AiError> for BridgeAiError {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiTurn {
     assistant: Assistant,
-    recipient: (String, String, probe::BridgeAiDialect),
-    task: std::sync::Mutex<task::Slot>,
-    guard: ubaa_core::facade::SharedAccountGuard,
-    campus: std::sync::Mutex<Option<campus::PendingCampus>>,
     cancelled: watch::Sender<bool>,
 }
 
@@ -77,20 +70,16 @@ impl BridgeAiTurn {
     /// 配置不合法或无法创建模型客户端。
     pub fn open(
         scope: &BridgeSharedAccount,
-        base_url: String,
-        model: String,
+        base_url: &str,
+        model: &str,
         api_key: String,
         options: Option<probe::BridgeAiProviderOptions>,
     ) -> Result<Self, BridgeAiError> {
         let options = options.unwrap_or_default();
-        let mut assistant = Assistant::with_options(&base_url, &model, api_key, options.into())?;
+        let mut assistant = Assistant::with_options(base_url, model, api_key, options.into())?;
         assistant.bind_account(scope.guard.clone());
         Ok(Self {
             assistant,
-            recipient: (base_url, model, options.dialect),
-            task: std::sync::Mutex::new(task::Slot::empty()),
-            guard: scope.guard.clone(),
-            campus: std::sync::Mutex::new(None),
             cancelled: watch::channel(false).0,
         })
     }
@@ -98,25 +87,7 @@ impl BridgeAiTurn {
     #[flutter_rust_bridge::frb(sync)]
     pub fn cancel(&self) {
         self.cancelled.send_replace(true);
-        if let Ok(mut task) = self.task.lock() {
-            task.cancel();
-        }
     }
-
-    /// 等待态被新消息替代时：立即作废当前票据和确认卡，并保存脱敏轮次摘要以便续聊承接上下文。
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn supersede_task(&self) -> bool {
-        let valid = self.guard.check().is_ok() && !*self.cancelled.borrow();
-        self.cancelled.send_replace(true);
-        if !valid {
-            if let Ok(mut task) = self.task.lock() {
-                task.cancel();
-            }
-            return false;
-        }
-        self.task.lock().is_ok_and(|mut task| task.supersede())
-    }
-
     async fn while_active<T>(
         &self,
         task: impl Future<Output = Result<T, AiError>>,
@@ -157,8 +128,8 @@ mod tests {
         .unwrap();
         let turn = BridgeAiTurn::open(
             &scope,
-            "https://example.invalid".into(),
-            "示例".into(),
+            "https://example.invalid",
+            "示例",
             "demo".into(),
             None,
         )

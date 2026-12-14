@@ -17,39 +17,13 @@ Future<ChatTestService> _ask(WidgetTester tester, String prompt) async {
   return service;
 }
 
-AiTaskRow _loan(String ref, String title) => (
+AiToolCard _books(String title) => AiToolCard(
   title: title,
-  reference: ref,
-  date: '2026-12-19',
-  remaining: 1,
-  start: null,
-  end: null,
-  notArranged: false,
-  available: null,
-  restriction: null,
+  range: '',
+  rows: const [],
+  coverage: const [],
+  unknown: false,
 );
-
-AiTaskDelivery _books(String first) => AiTaskDelivery(
-  [
-    (
-      queryId: 2,
-      kind: AiTaskRead.loans,
-      resolvedRoute: ConnectionMode.direct,
-      coverage: AiTaskCoverage.complete,
-      fetchedAtMs: DateTime.utc(2026, 12, 13, 1).millisecondsSinceEpoch,
-      rows: [_loan('a', first), _loan('b', '编译原理')],
-      sources: const <AiTaskEvidence>[],
-    ),
-  ],
-  (
-    nextExam: '2026-12-20',
-    nextExamStart: null,
-    boundary: '2026-12-20',
-    loans: const {'a': AiTaskFinding.eligible, 'b': AiTaskFinding.eligible},
-    venues: const <String, AiTaskFinding>{},
-  ),
-);
-
 Future<void> _end(WidgetTester tester, ChatTestService service) async {
   await service.output.close();
   await tester.pumpAndSettle();
@@ -113,62 +87,47 @@ void main() {
       await _end(tester, service);
     });
   }
-  testWidgets('同轮更新来源、选择具体借阅、独立确认和核实，保留说明与实际计量', (tester) async {
-    final service = await _ask(tester, '续借考试前到期的图书');
+  testWidgets('确认只消费一次，回执状态更新保留流式说明与实际用量', (tester) async {
+    final service = await _ask(tester, '续借一本书');
     final emit = service.lastTools!.onTask;
     service.output.add('这里是本轮说明');
-    await tester.pump();
-    emit(_books('旧标题'));
-    emit(_books('操作系统'));
-    final choices = <String?>[];
-    emit(AiTaskSelection(['b', 'a'], choices.add));
-    await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(find.text('旧标题'), findsNothing);
-    expect(find.textContaining('直连 · 获取于 2026-12-13 09:00'), findsOneWidget);
-    expect(find.textContaining('已核实续借生效'), findsNothing);
-    await tester.tap(
-      find.widgetWithText(ActionChip, '编译原理\n应还 2026-12-19 · 剩余续借 1 次'),
-    );
-    await tester.pump();
-    expect(choices, ['b']);
     final answers = <bool>[];
-    emit(AiTaskConfirmation(AiTaskAction.renew, 'b', null, answers.add));
+    emit(AiTaskApproval('续借', '编译原理，消耗一次续借机会', answers.add));
     await tester.pumpAndSettle();
-    expect(answers, isEmpty);
+    expect(find.textContaining('消耗一次续借机会'), findsOneWidget);
     final confirm = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '确认续借'),
+      find.widgetWithText(FilledButton, '确认办理'),
     );
     confirm.onPressed!();
     confirm.onPressed!();
     expect(answers, [true]);
     emit(
-      const AiTaskReceipt(
-        index: 0,
-        kind: AiTaskAction.renew,
-        reference: 'b',
-        status: AiTaskWriteStatus.possiblySent,
+      AiLedgerReceipt(
+        BigInt.one,
+        'renew_library_loans',
+        '编译原理',
+        AiLedgerState.possiblySent,
+        null,
+        null,
       ),
     );
-    emit(const AiTaskProgress(AiTaskPhase.checking));
     await tester.pumpAndSettle();
-    expect(find.textContaining('待核对'), findsOneWidget);
-    expect(find.textContaining('已核实续借生效'), findsNothing);
+    expect(find.textContaining('结果未知'), findsWidgets);
     emit(
-      const AiTaskReceipt(
-        index: 0,
-        kind: AiTaskAction.renew,
-        reference: 'b',
-        resolvedRoute: ConnectionMode.direct,
-        status: AiTaskWriteStatus.verified,
-        dueDate: '2027-01-15',
+      AiLedgerReceipt(
+        BigInt.one,
+        'renew_library_loans',
+        '编译原理 2027-01-15',
+        AiLedgerState.verified,
+        null,
+        null,
       ),
     );
     emit(const AiTaskUsage(requests: 2, tools: 3, inputTokens: 42));
     emit(const AiTaskFinished(stop: AiTaskStop.finished, historySaved: false));
     await _end(tester, service);
     expect(find.textContaining('待核对'), findsNothing);
-    expect(find.textContaining('已核实续借生效'), findsOneWidget);
+    expect(find.textContaining('已核实生效'), findsOneWidget);
     expect(find.textContaining('2027-01-15'), findsOneWidget);
     expect(find.textContaining('本轮未保存到历史'), findsOneWidget);
     expect(find.textContaining('这里是本轮说明', findRichText: true), findsOneWidget);
@@ -200,7 +159,7 @@ void main() {
       if (choice == AiTaskPermissionChoice.always) {
         expect(find.textContaining('已始终允许'), findsNothing);
         emit(const AiTaskPermissionSaved(AiDataCategory.loans));
-        emit(_books('组成原理'));
+        service.lastTools!.onCard(_books('组成原理'));
         emit(AiTaskPermission(AiDataCategory.calendar, answers.add));
         await tester.pumpAndSettle();
         expect(find.textContaining('已始终允许图书借阅'), findsOneWidget);
@@ -210,7 +169,7 @@ void main() {
         await tapChatText(tester, '仅本次');
         expect(answers, [choice, AiTaskPermissionChoice.once]);
         final confirmed = <bool>[];
-        emit(AiTaskConfirmation(AiTaskAction.renew, 'a', null, confirmed.add));
+        emit(AiTaskApproval('续借', '图书', confirmed.add));
         await tester.pumpAndSettle();
         await tapChatText(tester, '不办理');
         expect(confirmed, [false]);
@@ -218,7 +177,7 @@ void main() {
           const AiTaskFinished(stop: AiTaskStop.cancelled, historySaved: true),
         );
       } else if (choice == AiTaskPermissionChoice.once) {
-        emit(_books('组成原理'));
+        service.lastTools!.onCard(_books('组成原理'));
       } else {
         emit(const AiTaskFinished(stop: AiTaskStop.denied));
       }
@@ -247,16 +206,16 @@ void main() {
     first.onCancel = () => gate.future;
     final emit = service.lastTools!.onTask;
     final answers = <bool>[];
-    emit(_books('程序设计'));
-    emit(AiTaskConfirmation(AiTaskAction.renew, 'a', null, answers.add));
+    service.lastTools!.onCard(_books('程序设计'));
+    emit(AiTaskApproval('续借', '图书', answers.add));
     await tester.pumpAndSettle();
     final stale = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '确认续借'),
+      find.widgetWithText(FilledButton, '确认办理'),
     );
     await askChat(tester, '只看课表');
     expect(first.hasListener, isFalse);
     expect(service.prompts, hasLength(1));
-    expect(find.text('确认续借'), findsNothing);
+    expect(find.text('确认办理'), findsNothing);
     expect(find.text('已停止，未提交。'), findsOneWidget);
     gate.complete();
     await tester.pumpAndSettle();
@@ -273,27 +232,29 @@ void main() {
     final service = await _ask(tester, '预约后建待办');
     final emit = service.lastTools!.onTask;
     emit(
-      const AiTaskReceipt(
-        index: 0,
-        kind: AiTaskAction.reserve,
-        status: AiTaskWriteStatus.verified,
-        resolvedRoute: ConnectionMode.webvpn,
-        orderId: 42,
+      AiLedgerReceipt(
+        BigInt.one,
+        'book_or_cancel_space',
+        '研讨室',
+        AiLedgerState.verified,
+        null,
+        null,
       ),
     );
     emit(
-      const AiTaskReceipt(
-        index: 1,
-        kind: AiTaskAction.todo,
-        status: AiTaskWriteStatus.notExecuted,
+      AiLedgerReceipt(
+        BigInt.two,
+        'manage_agenda',
+        '创建待办',
+        AiLedgerState.notSent,
+        null,
+        null,
       ),
     );
     emit(const AiTaskFinished(stop: AiTaskStop.conflict));
     await _end(tester, service);
-    expect(find.textContaining('已核实预约成立'), findsOneWidget);
-    expect(find.text('办理路线：WebVPN'), findsOneWidget);
-    expect(find.text('订单号：42'), findsOneWidget);
-    expect(find.text('创建待办回执 · 未执行'), findsOneWidget);
+    expect(find.textContaining('已核实生效'), findsOneWidget);
+    expect(find.text('执行回执 · 未发送'), findsOneWidget);
     expect(find.byTooltip('重新提问'), findsNothing);
     expect(find.text('编辑后重试'), findsNothing);
     expect(service.prompts, hasLength(1));
@@ -303,17 +264,19 @@ void main() {
     final service = await _ask(tester, '预约');
     final emit = service.lastTools!.onTask;
     emit(
-      const AiTaskReceipt(
-        index: 0,
-        kind: AiTaskAction.reserve,
-        status: AiTaskWriteStatus.possiblySent,
-        outcome: AiTaskOutcome.submitted,
+      AiLedgerReceipt(
+        BigInt.one,
+        'book_or_cancel_space',
+        '研讨室',
+        AiLedgerState.possiblySent,
+        null,
+        null,
       ),
     );
     emit(const AiTaskProgress(AiTaskPhase.checking));
     service.output.addError(const AiException('请重试'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('已提交，待核对'), findsOneWidget);
+    expect(find.textContaining('结果未知，请勿重复提交'), findsOneWidget);
     expect(find.textContaining('订单号'), findsNothing);
     expect(find.text('请重试'), findsNothing);
     expect(find.text('改用临时对话'), findsNothing);
@@ -350,7 +313,7 @@ void main() {
     await tester.pumpAndSettle();
     await tapChatText(tester, '重新登录');
     expect(request, same(auth));
-    tools.onTask(_books('换绑后的候选'));
+    tools.onCard(_books('换绑后的候选'));
     await mount(next);
     expect(first.output.hasListener, isTrue);
     tools.onBusiness!();

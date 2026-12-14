@@ -23,6 +23,10 @@ enum AiDataCategory {
   finance('财务收入', sensitive: true),
   cardTransactions('校园卡消费流水', sensitive: true),
   health('体测与健康', sensitive: true),
+  assignmentBody('作业详情正文', sensitive: true),
+  bookingDetail('预约详情', sensitive: true),
+  memoryBody('个人记忆正文', sensitive: true),
+  fileBody('文件详情正文', sensitive: true),
   files('云盘与选定文件正文', sensitive: true);
 
   const AiDataCategory(this.label, {this.sensitive = false});

@@ -2,7 +2,6 @@
 mod agenda;
 pub mod agenda_tools;
 pub mod agent;
-mod business;
 pub mod campus;
 pub mod classrooms;
 mod history;
@@ -10,13 +9,9 @@ mod memory_tools;
 pub mod privacy;
 pub mod probe;
 pub mod provider;
-mod records;
-pub mod study;
-pub mod task;
 mod tools;
 pub mod transcript;
 
-pub use business::SchoolAction;
 pub use classrooms::ClassroomTool;
 pub use history::sync;
 pub use history::{
@@ -28,7 +23,6 @@ pub use history::{
     GoalStatus, MemoryKind, MemorySource, MemoryStudy, PersonalMemories, PersonalMemory,
 };
 pub use memory_tools::SeatPreference;
-pub use records::{GuideCommand, GuidePlan, RecordState, RecordTopic};
 pub use tools::{CampusCard, CampusContext, CampusRefresh, CampusTool};
 
 pub use rig_memory::MemoryStore as TemporaryConversation;

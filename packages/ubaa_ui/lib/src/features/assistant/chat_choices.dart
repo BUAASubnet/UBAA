@@ -1,27 +1,5 @@
 part of 'chat_task.dart';
 
-String _actionName(AiTaskAction kind) => switch (kind) {
-  AiTaskAction.renew => '续借',
-  AiTaskAction.reserve => '预约',
-  AiTaskAction.todo => '创建待办',
-  AiTaskAction.event => '创建日程',
-};
-
-String? _target(ChatTaskView task, AiTaskConfirmation action) {
-  switch (action.kind) {
-    case AiTaskAction.event || AiTaskAction.todo:
-      final content = action.content;
-      return content == null ? null : _agendaDetails(content);
-    case AiTaskAction.renew || AiTaskAction.reserve:
-      final row = task.row(action.reference);
-      if (row == null) return null;
-      return [
-        row.title,
-        _rowDetails(row, loan: action.kind == AiTaskAction.renew),
-      ].where((part) => part.isNotEmpty).join('\n');
-  }
-}
-
 extension _InlineChoices on ChatTaskPanel {
   String _permissionText(AiTaskPermission step, AiModelProfile profile) {
     final service = '${profile.name}（${Uri.parse(profile.baseUrl).host}）';
@@ -121,10 +99,6 @@ extension _InlineChoices on ChatTaskPanel {
             ],
           ),
         ]);
-      case AiTaskSelection():
-        return _chooseTarget(turn.task!, step);
-      case AiTaskConfirmation():
-        return _confirmAction(turn, step);
       case AiTaskAuthentication():
         return _inlineCard('需要重新登录', [
           Text(turn.task!.blocksReplay ? '登录后只核对已经提交的操作。' : '登录后将重新核实本轮条件。'),
@@ -142,67 +116,13 @@ extension _InlineChoices on ChatTaskPanel {
             ],
           ),
         ]);
-      case AiTaskProgress() ||
-          AiTaskDelivery() ||
-          AiTaskReceipt() ||
+      case AiTextReset() ||
+          AiLedgerReceipt() ||
+          AiTaskProgress() ||
           AiTaskPermissionSaved() ||
           AiTaskUsage() ||
           AiTaskFinished():
         return const SizedBox.shrink();
     }
-  }
-
-  Widget _chooseTarget(ChatTaskView task, AiTaskSelection step) {
-    void choose(String? ref) => onAnswer(step, () => step.respond(ref));
-    final options = [
-      for (final ref in step.choices)
-        if (task.row(ref) case final item?)
-          ActionChip(
-            label: Text(
-              [
-                item.title,
-                _rowDetails(
-                  item,
-                  loan: task.delivery!.summary.loans.containsKey(ref),
-                ),
-              ].where((part) => part.isNotEmpty).join('\n'),
-            ),
-            onPressed: () => choose(ref),
-          ),
-    ];
-    return _inlineCard('请选择一项', [
-      if (options.isEmpty)
-        const Text('候选项已失效，请取消后重新查询。')
-      else
-        Wrap(spacing: 8, runSpacing: 4, children: options),
-      TextButton(onPressed: () => choose(null), child: const Text('取消选择')),
-    ]);
-  }
-
-  Widget _confirmAction(AiChatTurn turn, AiTaskConfirmation step) {
-    final name = _actionName(step.kind);
-    final target = _target(turn.task!, step);
-    void reply(bool accepted) => onAnswer(step, () => step.respond(accepted));
-    final effect = switch (step.kind) {
-      AiTaskAction.renew => '1 本 · 核实资格后提交续借。生效后会更新应还日并消耗一次续借机会，无法撤销。',
-      AiTaskAction.reserve => '1 笔 · 核对预约表和实际时段后提交。预约成立后将占用所选时段。',
-      AiTaskAction.todo => '1 项 · 新增到本机待办。',
-      AiTaskAction.event => '1 项 · 新增到本机日程。',
-    };
-    return _inlineCard('请确认$name', [
-      if (target != null) ...[
-        Text(target),
-        Text(effect),
-      ] else
-        const Text('无法核对本轮目标，请取消后重新查询。'),
-      Wrap(
-        spacing: 8,
-        children: [
-          if (target != null)
-            FilledButton(onPressed: () => reply(true), child: Text('确认$name')),
-          TextButton(onPressed: () => reply(false), child: const Text('不办理')),
-        ],
-      ),
-    ]);
   }
 }

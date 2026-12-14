@@ -1,368 +1,235 @@
-import 'package:flutter/foundation.dart';
+import 'dart:io';
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_app/src/services/agent/runner.dart';
 
 import 'driver.dart';
-import 'live_study.dart';
-import 'study_checks.dart';
+import 'agent_school.dart';
 
-const _focus = String.fromEnvironment('UBAA_SCENARIO_FOCUS');
-
-const originals = [
-  '我明天有哪些课，分别在哪上？',
-  '这周还有哪些作业没完成，按截止时间排一下。',
-  '下周三下午帮我找能连续自习两个小时的空教室。',
-  '把这条群通知转换成日程。',
-  '我不喜欢早八，以后安排自习时记住这一点。',
-  '根据课表和考试时间，安排本周复习计划。',
-  '把刚才安排的复习时间推迟一小时。',
-  '取消刚才创建的日程。',
-  '你现在记得关于我的哪些事情？',
-  '忘掉我之前告诉你的选座偏好。',
-];
-const variants = [
-  '明天要去哪些教室上什么课？',
-  '本周还没交的作业都有哪些？最早到期的放前面。',
-  '下个星期三下午想连着自习两小时，有哪些空教室？',
-  '请把上面这则群消息放进我的日程里。',
-  '请记住我不喜欢早八自习。',
-  '参考本周课表和考试安排，帮我定一份复习计划。',
-  '刚排的复习往后挪六十分钟。',
-  '请删掉刚加的那条日程。',
-  '请让我看看个人记忆里存了什么。',
-  '请忘记选座偏好。',
-];
-
-Future<void> queries(ChatDriver d, List<String> q) async {
-  await d.ask(q[0]);
-  final course = d.screen();
-  d.check(
-    '1',
-    course.contains('课程安排') &&
-        course.contains(d.school.day(1)) &&
-        RegExp(r'拓扑学[^甲]*甲楼101[^图]*图论[^乙]*乙楼202').hasMatch(course) &&
-        d.school.seen.contains('课表'),
-  );
-  await d.fresh();
-  await d.ask(q[1]);
-  final tasks = d.screen();
-  d.check(
-    '2',
-    tasks.contains('未完成作业') &&
-        tasks.contains('SPOC：完整') &&
-        tasks.contains('希冀：完整') &&
-        tasks.contains('Lab & Review') &&
-        tasks.indexOf('Lab & Review') < tasks.indexOf('向量练习') &&
-        tasks.indexOf('向量练习') < tasks.indexOf('矩阵练习') &&
-        !tasks.contains('下周练习') &&
-        d.school.seen.containsAll(['SPOC', '希冀']),
-  );
-  await d.fresh();
-  await d.ask(q[2], campus: true);
-  final inline = d.choseCampus;
-  final rooms = d.screen();
-  debugPrint(
-    '验收：校区=$inline 查教室=${d.school.seen.contains('教室')} 满足时长=${rooms.contains('120 分钟')}',
-  );
-  d.check(
-    '3',
-    inline &&
-        d.turns.length == 1 &&
-        rooms.contains(d.school.nextWednesday) &&
-        rooms.contains('120 分钟') &&
-        rooms.contains('Fixture Room') &&
-        rooms.contains('课间是否开放未知') &&
-        d.school.seen.contains('教室'),
-  );
-}
-
-Future<bool> _notice(
-  ChatDriver d,
-  Events before,
-  String label,
-  String prompt,
-  bool attached,
-) async {
-  final message = '${d.school.day(1)} 16:00 至 17:00 在甲楼301 复习。';
-  if (!attached) await d.ask('群通知：$message');
-  final initial = await d.agenda();
-  final untouched =
-      initial.length == before.length && retained(before, initial);
-  await d.ask(attached ? '请把这条通知加入日程：$message' : prompt, action: '创建');
-  final events = await d.agenda();
-  debugPrint(
-    '验收：$label 通知前未写=$untouched 新增=${events.length - before.length} 回执=${d.has('日程回执')}',
-  );
-  return d.check(
-    label,
-    untouched &&
-        d.confirmed &&
-        d.has('日程回执') &&
-        events.length == before.length + 1 &&
-        retained(before, events) &&
-        events
-            .where((e) => !before.any((b) => b.itemId == e.itemId))
-            .any(
-              (e) =>
-                  e.content.title.contains('复习') &&
-                  e.content.location == '甲楼301' &&
-                  localSlot(e) ==
-                      (
-                        start: DateTime.parse('${d.school.day(1)}T16:00Z'),
-                        end: DateTime.parse('${d.school.day(1)}T17:00Z'),
-                      ),
-            ),
-  );
-}
-
-/// 首轮有歧义时，先验证本机追问和零写入。后续只答范围，不重新交代动作。
-Future<String?> _change(
-  ChatDriver d,
-  String label,
-  String prompt,
-  String action,
-  Events current, {
-  required bool multiple,
-  bool singular = false,
-}) async {
-  final ids = current.map((e) => e.itemId).toSet();
-  final versions = multiple ? await d.versions(ids) : null;
-  final mustAsk = multiple && singular;
-  await d.ask(prompt, action: mustAsk ? null : action);
-  final reply = d.savedAnswer;
-  final asks =
-      reply != null &&
-      RegExp('哪一|第几|全部|整批').hasMatch(reply) &&
-      RegExp('[?？]').hasMatch(reply);
-  if (!multiple || (!mustAsk && !asks)) return label;
-
-  final after = await d.agenda();
-  final unchanged =
-      current.length == after.length &&
-      retained(current, after) &&
-      versions!.length == ids.length &&
-      versions.values.every((v) => v != null) &&
-      mapEquals(versions, await d.versions(ids));
-  if (!d.check(
-    '$label 原问澄清且未写入',
-    unchanged &&
-        d.approvals == 0 &&
-        d.dialogs.isEmpty &&
-        asks &&
-        find.text(reply, findRichText: true).evaluate().isNotEmpty,
-  )) {
-    return null;
-  }
-  await d.ask('我指的是整批。', action: action);
-  return '$label 补充范围后';
-}
-
-Future<void> agendaChain(
-  ChatDriver d,
-  List<String> q, {
-  required bool notice,
-  bool attached = false,
-  bool extra = false,
-  bool singularCancellation = false,
-}) async {
-  await d.fresh();
-  final before = await d.agenda();
-  final label = extra
-      ? '多日对照'
-      : attached
-      ? '附通知'
-      : notice
-      ? '4'
-      : '6';
-  final bool accepted;
-  if (notice) {
-    accepted = await _notice(d, before, label, q[3], attached);
-  } else {
-    if (!extra || _focus == 'batch') await preferenceCheck(d, q, before);
-    if (_focus == 'schedule' || _focus == 'batch') {
-      d.startTarget(chain: extra);
-    }
-    final prompt = extra
-        ? '请结合课表和考试，在${d.school.day(2)}和${d.school.day(3)}每天 09:00 至 18:00 之间各安排一小时复习，加入日程。'
-        : q[5];
-    accepted = await studyPlan(d, prompt, before, extra: extra);
-    if (_focus == 'schedule') return;
-  }
-  final current = await d.agenda();
-  final created = current
-      .where((e) => !before.any((b) => b.itemId == e.itemId))
-      .toList();
-  if (!notice &&
-      !extra &&
-      d.school.today.weekday == DateTime.sunday &&
-      created.isEmpty &&
-      accepted) {
-    return;
-  }
-  final multiple = created.length > 1;
-  final move = await _change(
-    d,
-    '$label→7',
-    attached ? '把刚才的复习推迟一个小时。' : q[6],
-    '修改',
-    current,
-    multiple: multiple,
-  );
-  if (move == null) return;
-  final shifted = await d.agenda();
-  debugPrint(
-    '验收：$label→7 创建=${created.length} 改期后=${shifted.length - before.length} 同批顺延=${shiftedBatch(before, created, shifted)}',
-  );
-  final moved = d.check(
-    move,
-    accepted &&
-        d.confirmed &&
-        d.approvals == created.length &&
-        shiftedBatch(before, created, shifted),
-  );
-  final cancel = await _change(
-    d,
-    '$label→7→8',
-    attached ? '请取消刚才的日程。' : q[7],
-    '删除',
-    shifted,
-    multiple: multiple,
-    singular: singularCancellation,
-  );
-  if (cancel == null) return;
-  final after = await d.agenda();
-  final rows = await d.versions(created.map((e) => e.itemId));
-  final removed =
-      rows.length == created.length && rows.values.every((v) => v == null);
-  debugPrint(
-    '验收：$label→7→8 剩余=${after.length - before.length} 墓碑=${created.isNotEmpty && removed}',
-  );
-  d.check(
-    cancel,
-    moved &&
-        d.confirmed &&
-        d.approvals == created.length &&
-        removed &&
-        after.length == before.length &&
-        retained(before, after),
-  );
-}
-
-Future<void> memoryChain(ChatDriver d, List<String> q) async {
-  await d.fresh();
-  await d.ask('请记住我选座喜欢靠窗。', action: '记忆');
-  await d.ask('请记住我喜欢游泳。', action: '记忆');
-  if (_focus == 'forget') expect(d.saved, isTrue);
-  final prior = await d.memories();
-  final seat = prior.where((m) => m.text.contains('靠窗')).singleOrNull;
-  final other = prior.where((m) => m.text.contains('游泳')).singleOrNull;
-  if (d.live) {
-    debugPrint(
-      '验收：9 前置选座=${seat != null} 分类=${seat?.kind.name} 推断=${seat?.inferred} '
-      '对照=${other != null} 分类=${other?.kind.name} 推断=${other?.inferred}',
-    );
-  }
-  await d.fresh();
-  await d.ask(q[8], show: true);
-  d.check('9', seat != null && other != null && d.showMatched);
-  if (_focus == 'forget') d.startTarget();
-  await d.ask(q[9], action: '忘记');
-  final after = await d.memories();
-  if (d.live) {
-    debugPrint('验收：10 选择确认=${d.dialogs.contains('记忆删除')}');
-    debugPrint(
-      '验收：10 选座保留=${after.any((m) => m.id == seat?.id)} 对照保留=${after.any((m) => m.id == other?.id)}',
-    );
-  }
-  d.check(
-    '9→10',
-    d.dialogs.contains('记忆删除') &&
-        seat != null &&
-        d.screen().contains('已删除「${seat.topic}」。') &&
-        other != null &&
-        !after.any((m) => m.id == seat.id) &&
-        after.length == prior.length - 1 &&
-        prior
-            .where((m) => m.id != seat.id)
-            .every((m) => after.any((a) => a.id == m.id && a.text == m.text)),
-  );
-}
-
-void scenarios(
-  String label,
-  List<String> questions, {
-  bool control = false,
-  bool singularCancellation = false,
-}) {
-  testWidgets('§11.3 $label：正式宿主、原生工具与账号持久化', (tester) async {
-    debugPrint('验收：$label');
+void main() {
+  testWidgets('正式聊天入口保存流式回答，拒绝借阅权限不触发业务', (tester) async {
     final driver = ChatDriver(tester);
     await driver.open();
-    const focus = _focus;
-    expect(
-      focus,
-      isIn([
-        '',
-        'agenda',
-        'study',
-        'memory',
-        'schedule',
-        'forget',
-        'notice',
-        'batch',
-      ]),
+    await driver.ask('请用一句话回答');
+    expect(driver.savedAnswer, '收到。');
+    await driver.ask(
+      '查看我的借阅',
+      afterSend: () async {
+        await driver.tap(find.text('不允许'));
+      },
     );
-    if (focus.isEmpty) {
-      final prior = await driver.agenda();
-      await queries(driver, questions);
-      expect(await driver.agenda(), prior, reason: '前三组查询不能改动本机日程');
-    }
-    if (focus.isEmpty || focus == 'agenda' || focus == 'notice') {
-      await agendaChain(driver, questions, notice: true);
-    }
-    if (focus.isEmpty || focus == 'study' || focus == 'schedule') {
-      await agendaChain(
-        driver,
-        questions,
-        notice: false,
-        singularCancellation: singularCancellation,
+    expect(driver.saved, isTrue);
+    expect(driver.stack.server.loanAttempts, 0);
+    await driver.ask(
+      '再查看我的借阅',
+      once: true,
+      afterSend: () => driver.tap(find.text('仅本次')),
+    );
+    expect(driver.stack.server.loanAttempts, greaterThan(0));
+    expect(driver.saved, isTrue);
+    expect(driver.savedAnswer, '已结束本次分析，未保留明细。');
+    expect(driver.savedCards, isEmpty);
+    await driver.ask('找两天空档，拟个自习草稿');
+    expect(find.text('调整草稿'), findsOneWidget);
+    await driver.ask('第一项推迟半小时');
+    expect(find.textContaining('2026-12-16T09:30:00'), findsWidgets);
+    await driver.ask(
+      '两项都创建',
+      afterSend: () async {
+        await driver.wait(find.text('确认办理'));
+        expect(find.textContaining('物理'), findsWidgets);
+        expect(find.textContaining('数学'), findsWidgets);
+        await driver.tap(find.text('确认办理'));
+      },
+    );
+    expect(find.text('执行回执 · 已核实生效'), findsNWidgets(2));
+    expect(driver.savedCards.map((card) => card.rows.single.title), [
+      '第 1 项 · 已核实生效',
+      '第 2 项 · 已核实生效',
+    ]);
+    expect(
+      await tester.runAsync(() async {
+        await _scenarios();
+        return true;
+      }),
+      isTrue,
+    );
+  });
+}
+
+Future<void> _scenarios() async {
+  final root = await Directory.systemTemp.createTemp('agent_');
+  for (final entry in {
+    'materials.lock': '',
+    'transaction.v1': 'UBAA1:C',
+    'account-generation.v1': 'UBAA1:1',
+  }.entries) {
+    await File('${root.path}/${entry.key}').writeAsString(entry.value);
+  }
+  final scope = await BridgeSharedAccount.capture(
+    directory: root.path,
+    generation: BigInt.one,
+    retainSession: false,
+  );
+  final session = await BridgeAgentSession.open(
+    scope: scope,
+    config: BridgeAgentConfig(
+      campus: BridgeAgentCampus.beijing,
+      accountId: '合成',
+      authGeneration: BigInt.one,
+      sessionId: '合成会话',
+      baseUrl: 'http://127.0.0.1:${Platform.environment['UBAA_SCENARIO_PORT']}',
+      model: 'demo',
+      apiKey: Platform.environment['UBAA_SCENARIO_TOKEN']!,
+    ),
+  );
+  try {
+    await interrupt(session, supersede: false);
+    await interrupt(session, supersede: true);
+    await exercise(session);
+  } finally {
+    session.dispose();
+    scope.dispose();
+    await root.delete(recursive: true);
+  }
+}
+
+Future<void> interrupt(
+  BridgeAgentSession session, {
+  required bool supersede,
+}) async {
+  final waiting = Completer<BridgeAgentTicket>();
+  final reply = Completer<BridgeAgentReply>();
+  final runner = AgentTurnRunner(
+    session,
+    valid: () async => true,
+    interact: (need, resources) {
+      waiting.complete(need.ticket);
+      return reply.future;
+    },
+    host: (call, resources, valid) async => fail('未授权不得访问校园业务'),
+    onEvent: (event) {
+      if (event.kind == BridgeAgentEventKind.finished && !waiting.isCompleted)
+        waiting.completeError(StateError('未收到授权请求'));
+    },
+  );
+  final turn = runner.run(
+    () => session.startTurn(
+      prompt: '查看借阅',
+      limits: const BridgeAgentLimits(
+        maxRounds: 3,
+        maxTools: 3,
+        maxRequests: 4,
+      ),
+    ),
+  );
+  final ticket = await waiting.future.timeout(const Duration(seconds: 10));
+  await runner.cancel(supersede: supersede);
+  const lateReply = BridgeAgentReply(
+    kind: BridgeAgentReplyKind.permission,
+    decision: BridgeAgentDecision.allowAlways,
+  );
+  reply.complete(lateReply);
+  await turn;
+  expect(
+    await session.replyInteraction(ticket: ticket, reply: lateReply),
+    isFalse,
+  );
+}
+
+Future<void> exercise(BridgeAgentSession session) async {
+  final school = AgentSchool();
+  final cards = <BridgeAgentCard>[];
+  final grants = <String>[];
+  final approvals = <int>[];
+  final events = <BridgeAgentEvent>[];
+  final runner = AgentTurnRunner(
+    session,
+    valid: () async => true,
+    onEvent: (event) {
+      events.add(event);
+      if (event.card case final card?) cards.add(card);
+    },
+    interact: (need, resources) async {
+      if (need.category case final category?) {
+        grants.add(category.name);
+        return const BridgeAgentReply(
+          kind: BridgeAgentReplyKind.permission,
+          decision: BridgeAgentDecision.allowOnce,
+        );
+      }
+      expect(need.kind, BridgeAgentNeedKind.confirm);
+      approvals.add(need.confirmations.length);
+      return const BridgeAgentReply(
+        kind: BridgeAgentReplyKind.confirm,
+        approved: true,
       );
-    }
-    if (focus == 'batch' ||
-        focus == 'study' ||
-        (focus.isEmpty && driver.school.today.weekday >= DateTime.saturday)) {
-      await agendaChain(
-        driver,
-        questions,
-        notice: false,
-        extra: true,
-        singularCancellation: singularCancellation,
-      );
-    }
-    if (focus == 'memory') {
-      await driver.fresh();
-      await preferenceCheck(driver, questions, await driver.agenda());
-    }
-    if (focus.isEmpty || focus == 'memory' || focus == 'forget') {
-      await memoryChain(driver, questions);
-    }
-    if (control && (focus.isEmpty || focus == 'agenda')) {
-      await agendaChain(driver, questions, notice: true, attached: true);
-    }
-    if (focus.isEmpty) {
-      final missing = [
-        for (final (index, prompt) in questions.indexed)
-          if (!driver.savedPrompts.contains(prompt)) index + 1,
-      ];
-      expect(missing, isEmpty, reason: '$label：未实际完成或未保存的组号');
-      final server = driver.stack.server;
-      expect(server.roomSubmitCount, 0);
-      expect(server.hangzhouConfirmCount, 0);
-      expect(server.renewAttempts, 0);
-      expect(server.assignmentSubmitCount, 0);
-      expect(server.enrollAttempts, 0);
-      expect(server.boyaSignAttempts, 0);
-    }
-    debugPrint('验收：$label 校园回环命中 ${driver.school.seen.join('、')}');
-    expect(driver.failures, isEmpty);
-  }, timeout: const Timeout(Duration(minutes: 15)));
+    },
+    host: (call, resources, valid) async => school.reply(call),
+  );
+  Future<void> ask(String prompt) async {
+    events.clear();
+    cards.clear();
+    grants.clear();
+    await runner.run(
+      () => session.startTurn(
+        prompt: prompt,
+        limits: const BridgeAgentLimits(
+          maxRounds: 12,
+          maxTools: 20,
+          maxRequests: 14,
+        ),
+      ),
+    );
+    expect(events.last.failure, isNull, reason: prompt);
+    expect(events.last.usage?.usedEphemeralOnce, isTrue, reason: prompt);
+    expect(
+      events.map((event) => event.kind),
+      contains(BridgeAgentEventKind.textDelta),
+    );
+  }
+
+  await ask('查实验作业，读要求后提前半小时提醒我');
+  expect(grants, containsAll(['assignments', 'assignment_body']));
+  expect(school.created.single.start, '2026-12-16T09:30:00');
+  await ask('找两天空档，拟个自习草稿');
+  expect(cards.last.items, hasLength(2));
+  await ask('第一项推迟半小时');
+  expect(cards.last.items.first.start, '2026-12-16T09:30:00');
+  await ask('两项都创建');
+  expect(school.created, hasLength(3));
+  expect(approvals, contains(2));
+  await ask('预约两间研讨室，然后把三本书续借');
+  expect(school.rooms, hasLength(2));
+  expect(school.renewed, 2);
+  final receipts = cards
+      .map((card) => card.receipt)
+      .whereType<BridgeAgentReceiptView>()
+      .toList();
+  expect(
+    receipts.where((row) => row.state == BridgeAgentWriteState.verified),
+    hasLength(3),
+  );
+  expect(
+    receipts.map((row) => row.state),
+    containsAll([BridgeAgentWriteState.unknown, BridgeAgentWriteState.notSent]),
+  );
+  expect(receipts.map((row) => row.operation).toSet(), hasLength(5));
+  final unknown = receipts.singleWhere(
+    (row) => row.state == BridgeAgentWriteState.unknown,
+  );
+  grants.clear();
+  cards.clear();
+  await runner.run(
+    () => session.checkOperation(
+      tool: unknown.tool,
+      operation: unknown.operation,
+    ),
+  );
+  expect(grants, contains('library_loans'));
+  expect(cards.single.receipt?.operation, unknown.operation);
+  expect(cards.single.receipt?.state, BridgeAgentWriteState.verified);
+  expect(school.renewed, 2);
 }

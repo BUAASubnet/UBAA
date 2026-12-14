@@ -1,3 +1,4 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'dart:async' show FutureOr;
 
 import 'package:clock/clock.dart';
@@ -30,22 +31,6 @@ class AssistantCampus {
         AiCampus.hangzhou => BridgeAiCampus.hangzhou,
         null => null,
       },
-    );
-  }
-
-  Future<void> bind(
-    BridgeAiTurn turn,
-    String owner,
-    AiCampus? campus,
-    Future<bool> Function() valid,
-    bool Function() current,
-  ) async {
-    final input = inputFor(store, campus);
-    await client.bindAssistantCampus(
-      turn: turn,
-      owner: owner,
-      input: input,
-      refresh: refreshForTurn(store, input.term, valid, current),
     );
   }
 
@@ -211,37 +196,3 @@ class AssistantCampus {
     return true;
   }
 }
-
-String _source(BridgeAiSource value) => switch (value) {
-  BridgeAiSource.schedule => '课表',
-  BridgeAiSource.exam => '考试',
-  BridgeAiSource.spoc => 'SPOC',
-  BridgeAiSource.judge => '希冀',
-  BridgeAiSource.personal => '个人日程',
-  BridgeAiSource.cgyy => '北京研讨室预约',
-};
-String _coverage(BridgeAiCoverage value) => switch (value) {
-  BridgeAiCoverage.complete => '完整',
-  BridgeAiCoverage.missing => '缺失',
-  BridgeAiCoverage.partial => '部分可用',
-  BridgeAiCoverage.stale => '已过期',
-};
-AiToolCard projectAiCard(BridgeAiCard card) => AiToolCard(
-  title: card.title,
-  studyId: card.studyId,
-  range: card.range,
-  coverage: [
-    for (final s in card.sources) '${_source(s.source)}：${_coverage(s.state)}',
-  ],
-  rows: [
-    for (final r in card.rows)
-      (
-        title: r.title,
-        location: r.location,
-        timing: r.timing,
-        source: r.source == null ? null : _source(r.source!),
-      ),
-  ],
-  unknown: card.unknown,
-  note: card.note,
-);

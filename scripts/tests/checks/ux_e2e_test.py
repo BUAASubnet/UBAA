@@ -80,13 +80,11 @@ class UxCommandTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'CI 禁止真实模型'):
                 entry['live_config'](True)
 
-    def test_模型只使用本轮声明的工具并根据上下文选择时段(self):
+    def test_模型只使用本轮声明的工具并根据上下文读取作业详情(self):
         choose = runpy.run_path(str(ROOT / 'apps/ubaa_flutter/test_ux/assistant/model.py'))['choose']
-        now = {'role': 'system', 'content': '当前北京时间为2026-12-09'}
-        request = {'role': 'user', 'content': '我需要备考'}
-        preference = {'role': 'user', 'content': '我不想早八'}
-        names = {'suggest_study_plan'}
-        self.assertIsNone(choose([now, request], set()))
-        self.assertEqual(choose([now, request], names)[1]['start_minute'], 480)
-        self.assertEqual(choose([now, preference, request], names)[1]['start_minute'], 540)
-        self.assertIsNone(choose([now, request, {'role': 'tool', 'content': '继续'}], names))
+        request = {'role': 'user', 'content': '查实验作业'}
+        names = {'get_schedule', 'get_item_detail'}
+        self.assertIsNone(choose([request], set()))
+        self.assertEqual(choose([request], names)[0], 'get_schedule')
+        result = {'role': 'tool', 'content': '{"data":{"items":[{"ref":"assignment_7"}]}}'}
+        self.assertEqual(choose([request, result], names), ('get_item_detail', {'target_ref': 'assignment_7'}))

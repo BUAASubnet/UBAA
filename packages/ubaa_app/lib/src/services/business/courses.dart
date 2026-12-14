@@ -1,63 +1,6 @@
 part of '../assistant_business.dart';
 
 extension BusinessCourses on BusinessJob {
-  Future<List<BusinessChoice>> loans() async {
-    final rows = await client.fetchDynamicSlot(
-      const LibraryLoansKey(),
-      forceRefresh: true,
-    );
-    if (rows is! List<LibraryLoan>) throw const AiException('无法读取最新借阅，未提交。');
-    return [
-      for (final loan in rows)
-        if (loan.id.trim().isNotEmpty &&
-            (loan.canRenewTimes ?? 0) > 0 &&
-            inTime(day: loan.dueDate))
-          BusinessChoice(
-            (
-              loan.id,
-              loan.dueDate,
-              loan.renewTimes,
-              loan.canRenewTimes,
-              loan.loanDate,
-              loan.status,
-            ),
-            businessLabel([
-              loan.title,
-              loan.author,
-              loan.location,
-              loan.dueDate,
-              '还可续借${loan.canRenewTimes}次',
-            ]),
-            (_) => submit(
-              () => writes.libraryLoanRenew(
-                LibraryLoanRenewRequest.fromLoan(loan),
-              ),
-            ),
-            facts: {
-              TargetField.name: loan.title,
-              TargetField.number: loan.id,
-              TargetField.author: loan.author,
-              TargetField.location: loan.location,
-            },
-            verify: () async {
-              final rows = await client.fetchDynamicSlot(
-                const LibraryLoansKey(),
-                forceRefresh: true,
-              );
-              if (rows is! List<LibraryLoan>) return null;
-              final latest = rows.where((item) => item.id == loan.id);
-              if (latest.length != 1) return null;
-              final book = latest.single;
-              return businessLabel([
-                book.title,
-                if (book.dueDate != null) '应还日期：${book.dueDate}',
-                if (book.renewTimes != null) '续借次数：${book.renewTimes}',
-              ]);
-            },
-          ),
-    ];
-  }
-
   Future<String?> _courseStatus(int id) async {
     final latest = await read(CoreSlotId.bykcChosen);
     final found = presentations<BykcChosenPresentation>(
@@ -74,10 +17,6 @@ extension BusinessCourses on BusinessJob {
     Object key,
     String title,
   ) {
-    final time = BykcCourseInterval.parse(
-      course.courseStartDate,
-      course.courseEndDate,
-    );
     return BusinessChoice(
       key,
       title,
@@ -89,9 +28,6 @@ extension BusinessCourses on BusinessJob {
         TargetField.category: course.categoryDisplayName,
         TargetField.location: course.coursePosition,
       },
-      course: allowChoice && time != null
-          ? (start: time.start, page: page, id: course.id)
-          : null,
       verify: () => _courseStatus(course.id),
     );
   }
@@ -101,9 +37,6 @@ extension BusinessCourses on BusinessJob {
     final data = await read(
       catalog ? BykcCoursesKey(all: true, page: page) : CoreSlotId.bykcChosen,
     );
-    final blocked = catalog && allowChoice
-        ? await conflicts(data)
-        : const <int>{};
     final result = <BusinessChoice>[];
     for (final row in data.details) {
       final p = row.presentation;
@@ -111,7 +44,6 @@ extension BusinessCourses on BusinessJob {
       final String title;
       if (p is BykcCoursePresentation && catalog) {
         if (p.status != BykcCourseStatus.available ||
-            !inTime(start: p.courseStartDate, end: p.courseEndDate) ||
             p.selected == true ||
             bykcDisplayedFull(p))
           continue;
@@ -125,7 +57,6 @@ extension BusinessCourses on BusinessJob {
           p.categoryDisplayName,
         ]);
       } else if (p is BykcChosenPresentation && !catalog) {
-        if (!inTime(start: p.courseStartDate, end: p.courseEndDate)) continue;
         id = p.courseId;
         title = businessLabel([
           p.courseName,
@@ -137,7 +68,7 @@ extension BusinessCourses on BusinessJob {
       } else {
         continue;
       }
-      if (id <= 0 || blocked.contains(id)) continue;
+      if (id <= 0) continue;
       final key = (
         id,
         data.resolvedRoute,

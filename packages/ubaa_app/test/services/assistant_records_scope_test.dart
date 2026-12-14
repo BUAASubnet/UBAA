@@ -1,8 +1,8 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_records.dart';
 import 'package:ubaa_app/src/services/records/intent.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
@@ -12,8 +12,6 @@ void main() {
   late ResourceStore store;
   late AssistantRecords reader;
   late List<AiToolCard> cards;
-  late RecordWindow memory;
-  late RecordTurn turn;
   var active = true;
   setUp(() {
     active = true;
@@ -21,34 +19,26 @@ void main() {
     store = ResourceStore(client: client, now: () => now);
     reader = AssistantRecords(store, client);
     cards = [];
-    memory = RecordWindow();
-    turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
     addTearDown(store.dispose);
   });
   Future<BridgeRecordState> ask(
     String prompt,
     BridgeRecordTopic topic, {
-    int? row,
-    int? card,
     String? filter,
     String? extra,
     String? day,
     String? period,
-  }) => reader.request(
-    BridgeTaskRecord(
-      allTerms: false,
-      topic: topic,
-      row: row,
-      card: card,
-      filter: filter,
-      extra: extra,
+  }) => reader.readScope(
+    RecordScope(
+      topic,
+      filter: filter ?? '',
+      extra: extra ?? '',
       day: day,
       period: period,
     ),
     owner: '甲',
     valid: () async => active,
     deliver: cards.add,
-    turn: turn,
   );
   void loans() {
     store.dynamicSlot<List<LibraryLoan>>(const LibraryLoansKey()).seed(const [
@@ -68,49 +58,6 @@ void main() {
     ], updatedAt: now);
   }
 
-  test('上一轮真实借阅的第二本，只在本机细看，不从回答猜测或重查', () async {
-    loans();
-    expect(
-      await ask('背包里书太多了，哪些还欠着图书馆？', BridgeRecordTopic.loans),
-      BridgeRecordState.shown,
-    );
-    turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
-    expect(
-      await ask('第二本还可以续几回呀', BridgeRecordTopic.previous, row: 2),
-      BridgeRecordState.shown,
-    );
-    final row = cards.last.rows.single;
-    expect(row.title, '统计');
-    expect(row.timing, contains('还可续借 0 次'));
-    expect(row.timing, isNot(contains('隐私')));
-    expect(client.fetchedDynamicSlots, isEmpty);
-  });
-  test('引用歧义、跨对话、换服务、跨账号或撤权均不交付', () async {
-    loans();
-    await ask('还有没还的书吗', BridgeRecordTopic.loans);
-    turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
-    expect(
-      await ask('那本呢', BridgeRecordTopic.previous),
-      BridgeRecordState.needsSelection,
-    );
-    for (final key in [
-      ('甲', '服务', '另一个', 1),
-      ('甲', '新服务', '会话', 1),
-      ('乙', '服务', '会话', 1),
-    ]) {
-      turn = memory.begin(key);
-      expect(
-        await ask('第一本', BridgeRecordTopic.previous, row: 1),
-        BridgeRecordState.needsSelection,
-      );
-    }
-    active = false;
-    expect(
-      await ask('第一本', BridgeRecordTopic.previous, row: 1),
-      BridgeRecordState.cancelled,
-    );
-    expect(cards, hasLength(1));
-  });
   test('只取学校标记即将到期的在借记录', () async {
     loans();
     expect(
@@ -147,42 +94,6 @@ void main() {
     }
     expect(client.fetchedCoreSlots, isEmpty);
     expect(client.fetchedDynamicSlots, isEmpty);
-  });
-  test('上一轮同名作业第二条下钻沿用当前真实导航，不接收模型标识', () async {
-    FeatureDetail item(String id, {bool detail = false}) => FeatureDetail(
-      title: '报告',
-      subtitle: '合成课',
-      readNavigation: FeatureReadNavigation(
-        feature: FeatureId.spoc,
-        query: FeatureQuery(
-          view: FeatureQueryView.spocDetail,
-          assignmentId: id,
-        ),
-      ),
-      presentation: SpocAssignmentPresentation(
-        courseId: '课',
-        courseName: '合成课',
-        assignmentId: id,
-        status: AssignmentSubmissionStatus.unsubmitted,
-        statusText: '未提交',
-        isDetail: detail,
-        contentPlainText: '正文仅本机',
-      ),
-    );
-    store.spocAssignments.seed(
-      FeatureResult.success(details: [item('一'), item('二')]),
-      updatedAt: now,
-    );
-    client.onFetchDynamicSlot = (key, _, _) async =>
-        FeatureResult.success(details: [item('二', detail: true)]);
-    await ask('SPOC 作业列出来', BridgeRecordTopic.spoc);
-    turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
-    expect(
-      await ask('第二项的具体要求呢', BridgeRecordTopic.spoc, row: 2),
-      BridgeRecordState.shown,
-    );
-    expect(client.fetchedDynamicSlots, [const SpocDetailKey('二')]);
-    expect(cards.last.rows.last.timing, '正文仅本机');
   });
   test('自动博雅范围跨页，按余量排序，学校已满与时间不符都排除', () async {
     FeatureDetail item(int id, int seats, String time) => FeatureDetail(
@@ -285,40 +196,6 @@ void main() {
     expect(cards.last.rows.first.timing, contains('可回放'));
     expect(cards.last.rows.first.timing, isNot(contains('https')));
   });
-  test('上轮可选博雅可继续查简介与限制，不展示联系人手机号', () async {
-    client.onFetchDynamicSlot = (key, _, _) async => FeatureResult.success(
-      details: [
-        FeatureDetail(
-          title: '光影',
-          presentation: BykcCoursePresentation(
-            id: 8,
-            courseName: '光影',
-            status: BykcCourseStatus.available,
-            isDetail: key is BykcCourseDetailKey,
-            supplement: key is BykcCourseDetailKey
-                ? const BykcCourseSupplement(
-                    descriptionPlainText: '电影史',
-                    courseContactMobile: '不展示',
-                    audienceColleges: ['合成学院'],
-                  )
-                : null,
-          ),
-        ),
-      ],
-    );
-    await ask('有哪些博雅能报', BridgeRecordTopic.boya);
-    turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
-    expect(
-      await ask('那门的简介呢', BridgeRecordTopic.boya, row: 1),
-      BridgeRecordState.shown,
-    );
-    expect(cards.last.rows.single.timing, contains('电影史'));
-    expect(cards.last.rows.single.timing, isNot(contains('不展示')));
-    expect(
-      client.fetchedDynamicSlots.last,
-      const BykcCourseDetailKey(courseId: 8, full: true),
-    );
-  });
   test('预约到第二页才命中，按指定日期筛选，不能把首页当成全部', () async {
     client.onFetchDynamicSlot = (key, _, _) async {
       final p = (key as CgyyOrdersKey).page;
@@ -343,30 +220,6 @@ void main() {
     );
     expect(cards.single.rows.single.title, '场地1');
   });
-  test('云盘筛选和本轮复查都绑定根目录下的文件和父句柄', () async {
-    expect(
-      await ask('查计划书', BridgeRecordTopic.drive, filter: '计划书'),
-      BridgeRecordState.shown,
-    );
-    expect(cards.single.rows.single.title, '计划书');
-    expect(turn.lastRefs, {0: 'r1'});
-    final sameTurnRef = turn.takeRef(BridgeAiBusiness.bhpanDownload, 'r1');
-    expect(sameTurnRef?.key, (parent: '个人根', id: '根下文件', title: '计划书'));
-    expect(turn.takeRef(BridgeAiBusiness.bhpanDownload, 'r9'), isNull);
-    final next = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
-    expect(turn.takeRef(BridgeAiBusiness.bhpanDownload, 'r1'), isNull);
-    final target = next.takeTarget(BridgeAiBusiness.bhpanDownload, {
-      'previousRow': '1',
-    });
-    expect(target?.key, (parent: '个人根', id: '根下文件', title: '计划书'));
-    expect(await target!.recheck(() async => true), isTrue);
-    expect(client.bhpan.queries.map((q) => q.target), [
-      null,
-      '个人根',
-      null,
-      '个人根',
-    ]);
-  });
   test('指定根下目录和文件时先解析真实目录再搜其内容', () async {
     expect(
       await ask('课程报告', BridgeRecordTopic.drive, filter: '课程', extra: '报告'),
@@ -374,30 +227,6 @@ void main() {
     );
     expect(cards.single.rows.single.title, '报告.pdf');
     expect(client.bhpan.queries.map((q) => q.target), [null, '个人根', '本机句柄']);
-  });
-  test('云盘只能沿真实目录句柄下钻，打印清单不接触正文、文件或设备', () async {
-    expect(
-      await ask('我的网盘里有哪些', BridgeRecordTopic.drive),
-      BridgeRecordState.shown,
-    );
-    turn = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
-    expect(
-      await ask('打开第二项看看', BridgeRecordTopic.drive, row: 2),
-      BridgeRecordState.shown,
-    );
-    expect(cards.last.rows.single.title, '报告.pdf');
-    expect(client.bhpan.queries.map((q) => q.target), [null, '个人根', '本机句柄']);
-    expect(
-      await ask('打印队列呢', BridgeRecordTopic.printDocuments),
-      BridgeRecordState.shown,
-    );
-    expect(cards.last.rows.single.title, '作业.pdf');
-    expect(cards.last.rows.single.timing, isNot(contains('不展示')));
-    expect(
-      await ask('打印点设备状况呢', BridgeRecordTopic.printStations),
-      BridgeRecordState.shown,
-    );
-    expect(cards.last.rows.single.timing, contains('在线'));
   });
   test('明确要求博雅结合日程时排除已知冲突，并注明日程覆盖不全', () async {
     final agenda = AgendaService(_Agenda());
@@ -443,49 +272,6 @@ void main() {
     );
     expect(cards.single.rows.single.title, '课16');
     expect(cards.single.note, contains('不完整'));
-  });
-  test('同轮多卡短引用顺序编号不冲突，单条消费与清理后立即失效', () async {
-    client.onFetchDynamicSlot = (key, _, _) async => FeatureResult.success(
-      details: [
-        for (final id in [101, 102])
-          FeatureDetail(
-            title: '博雅课$id',
-            presentation: BykcCoursePresentation(
-              id: id,
-              courseName: '博雅课$id',
-              status: BykcCourseStatus.available,
-              courseStartDate: '2026-12-22 14:00',
-            ),
-            actions: [
-              BykcSelectAction(
-                courseId: id,
-                eligibility: ActionEligibility.allowed,
-              ),
-            ],
-          ),
-      ],
-    );
-    expect(
-      await ask('查第一批博雅', BridgeRecordTopic.boya),
-      BridgeRecordState.shown,
-    );
-    final firstRefs = Map<int, String>.from(turn.lastRefs);
-    expect(firstRefs.values, ['r1', 'r2']);
-    expect(
-      await ask('查第二批博雅', BridgeRecordTopic.boya),
-      BridgeRecordState.shown,
-    );
-    final secondRefs = Map<int, String>.from(turn.lastRefs);
-    expect(secondRefs.values, ['r3', 'r4']);
-    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r1'), isNotNull);
-    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r3'), isNotNull);
-    turn.consumeRef('r1');
-    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r1'), isNull);
-    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r2'), isNotNull);
-    turn.clearRefs();
-    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r2'), isNull);
-    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r3'), isNull);
-    expect(turn.lastRefs, isEmpty);
   });
 }
 

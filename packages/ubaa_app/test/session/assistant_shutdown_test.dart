@@ -53,7 +53,11 @@ void main() {
         configDir: '/fixture',
         records: AssistantRecords(store, client),
         checkInput: ({required text}) => false,
-        temporary: FakeAiPage.new,
+        capture: (_) async => FakeAccount(),
+        openAgent: (scope, config, service, history) async {
+          await hit('/model');
+          return turn;
+        },
         open:
             ({
               required baseUrl,

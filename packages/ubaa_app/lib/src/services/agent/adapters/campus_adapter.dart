@@ -3,7 +3,6 @@ part of 'catalog_adapter.dart';
 extension AgentCampusAdapter on AgentCatalogAdapter {
   Future<BridgeCatalogPage> _guide(_Scope scope, _Valid valid) async {
     if (scope == _Scope.appStatus) {
-      final session = writes;
       return _page([
         BridgeCatalogRow(
           key: 'campus',
@@ -11,13 +10,12 @@ extension AgentCampusAdapter on AgentCatalogAdapter {
           summary: store.accountScopeSnapshot.effectiveCampus.label,
           folder: false,
         ),
-        if (session is AppSession)
-          BridgeCatalogRow(
-            key: 'network',
-            title: '设备网络',
-            summary: session.offline.value ? '离线' : '在线',
-            folder: false,
-          ),
+        BridgeCatalogRow(
+          key: 'network',
+          title: '设备网络',
+          summary: writes.offline.value ? '离线' : '在线',
+          folder: false,
+        ),
         BridgeCatalogRow(
           key: 'session',
           title: '应用会话',

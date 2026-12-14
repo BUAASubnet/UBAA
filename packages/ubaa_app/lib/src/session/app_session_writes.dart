@@ -15,6 +15,8 @@ import '../write/ygdk_validation.dart';
 
 /// 领域直接写入能力（无两阶段 WriteIntent / OutcomeUnknown）。
 mixin AppSessionWrites {
+  ValueListenable<bool> get offline;
+
   @protected
   BridgeSessionClient requireActiveWriteClient();
 

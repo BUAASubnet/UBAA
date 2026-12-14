@@ -26,9 +26,16 @@ const Set<AiDataCategory> aiSensitiveDataCategories = {
   AiDataCategory.files,
 };
 
+const aiDetailCategories = {
+  AiDataCategory.assignmentBody,
+  AiDataCategory.bookingDetail,
+  AiDataCategory.memoryBody,
+  AiDataCategory.fileBody,
+};
 const Set<AiDataCategory> aiTaskCategories = {
   ...aiRoutineDataCategories,
   ...aiSensitiveDataCategories,
+  ...aiDetailCategories,
 };
 
 extension AiTaskProfile on AiModelProfile {
@@ -50,6 +57,44 @@ extension AiTaskProfile on AiModelProfile {
 /// 卡片通过本轮回调交付，文字流仍只接收回答正文。
 sealed class AiTaskEvent {
   const AiTaskEvent();
+}
+
+final class AiTextReset extends AiTaskEvent {
+  const AiTextReset();
+}
+
+enum AiLedgerState {
+  prepared,
+  declined,
+  notSent,
+  possiblySent,
+  rejected,
+  pendingApproval,
+  verified,
+  unknown,
+}
+
+final class AiLedgerReceipt extends AiTaskEvent {
+  const AiLedgerReceipt(
+    this.operation,
+    this.tool,
+    this.target,
+    this.state,
+    this.reason,
+    this.check,
+  );
+  final BigInt operation;
+  final String tool, target;
+  final AiLedgerState state;
+  final String? reason;
+  final Future<AiLedgerReceipt?> Function(
+    Future<bool> Function(AiDataCategory) authorize,
+  )?
+  check;
+  bool get attention =>
+      state == AiLedgerState.unknown ||
+      state == AiLedgerState.possiblySent ||
+      state == AiLedgerState.rejected;
 }
 
 enum AiTaskPhase {
@@ -82,12 +127,6 @@ final class AiTaskPermissionSaved extends AiTaskEvent {
 }
 
 /// 候选项只在本轮有效。取消选择传 null。
-final class AiTaskSelection extends AiTaskEvent {
-  const AiTaskSelection(this.choices, this.respond);
-  final List<String> choices;
-  final void Function(String? reference) respond;
-}
-
 /// 业务候选和确认只在本机渲染。回调只接受当前清单的一次回答。
 final class AiTaskOptions extends AiTaskEvent {
   const AiTaskOptions(this.selection, this.respond);
@@ -124,22 +163,6 @@ final class AiTaskApproval extends AiTaskEvent {
   final void Function(bool accepted) respond;
 }
 
-enum AiTaskAction { renew, reserve, todo, event }
-
-final class AiTaskConfirmation extends AiTaskEvent {
-  const AiTaskConfirmation(
-    this.kind,
-    this.reference,
-    this.content,
-    this.respond,
-  );
-  final AiTaskAction kind;
-  final String? reference;
-  final AgendaContent? content;
-  final void Function(bool accepted) respond;
-}
-
-/// 宿主登录时传回原事件。仅账号服务能确认认证结果。
 final class AiTaskAuthentication extends AiTaskEvent {
   const AiTaskAuthentication({
     required this.cancel,
@@ -149,35 +172,7 @@ final class AiTaskAuthentication extends AiTaskEvent {
   final bool Function(AiService service) continuesWith;
 }
 
-enum AiTaskRead { exams, schedule, busy, free, loans, venues }
-
 enum AiTaskCoverage { complete, partial, stale, failed, unsupported }
-
-enum AiTaskSource { schedule, exam, spoc, judge, personal, cgyy }
-
-enum AiTaskOrigin { online, cache, local, missing }
-
-enum AiTaskFinding {
-  eligible,
-  sameDay,
-  later,
-  ineligible,
-  unknown,
-  excluded,
-  unavailable,
-  restricted,
-  outsideWindow,
-  conflict,
-}
-
-typedef AiTaskEvidence = ({
-  AiTaskSource source,
-  AiTaskOrigin origin,
-  AiTaskCoverage coverage,
-  ConnectionMode? route,
-  int? verifiedAtMs,
-  int? ttlSeconds,
-});
 
 typedef AiTaskRow = ({
   String title,
@@ -190,73 +185,6 @@ typedef AiTaskRow = ({
   bool? available,
   String? restriction,
 });
-
-typedef AiTaskCard = ({
-  int queryId,
-  AiTaskRead kind,
-  ConnectionMode? resolvedRoute,
-  AiTaskCoverage coverage,
-  int? fetchedAtMs,
-  List<AiTaskEvidence> sources,
-  List<AiTaskRow> rows,
-});
-
-typedef AiTaskSummary = ({
-  String? nextExam,
-  AgendaTime? nextExamStart,
-  String? boundary,
-  Map<String, AiTaskFinding> loans,
-  Map<String, AiTaskFinding> venues,
-});
-
-/// 每次交付都是完整快照，后续快照替换同一轮的查询卡，不覆盖写入回执。
-final class AiTaskDelivery extends AiTaskEvent {
-  const AiTaskDelivery(this.cards, this.summary);
-  final List<AiTaskCard> cards;
-  final AiTaskSummary summary;
-}
-
-enum AiTaskWriteStatus {
-  notExecuted,
-  notSent,
-  possiblySent,
-  rejected,
-  unknown,
-  verified,
-}
-
-enum AiTaskOutcome { notSent, rejected, unknown, submitted, created }
-
-final class AiTaskReceipt extends AiTaskEvent {
-  const AiTaskReceipt({
-    required this.index,
-    required this.kind,
-    required this.status,
-    this.outcome,
-    this.reference,
-    this.resolvedRoute,
-    this.orderId,
-    this.dueDate,
-    this.start,
-    this.end,
-    this.errorCode,
-  });
-  final int index;
-  final AiTaskAction kind;
-  final AiTaskWriteStatus status;
-  final AiTaskOutcome? outcome;
-  final String? reference;
-  final ConnectionMode? resolvedRoute;
-  final int? orderId;
-  final String? dueDate;
-  final AgendaTime? start, end;
-  final UbaaErrorCode? errorCode;
-
-  /// 仅供界面决定是否隐藏“重新生成”。执行新操作仍须由 Rust 判定。
-  bool get blocksReplay =>
-      status != AiTaskWriteStatus.notExecuted &&
-      status != AiTaskWriteStatus.notSent;
-}
 
 final class AiTaskUsage extends AiTaskEvent {
   const AiTaskUsage({
@@ -337,6 +265,7 @@ enum AiHistoryCardKind {
   reserved,
   todo,
   event,
+  operation,
 }
 
 typedef AiHistoryCard = ({
@@ -344,7 +273,6 @@ typedef AiHistoryCard = ({
   int fetchedAtMs,
   List<AiTaskRow> rows,
   AiTaskCoverage? coverage,
-  bool refreshable,
   bool linked,
 });
 
@@ -356,10 +284,6 @@ typedef AiHistoryCardKey = ({
 });
 
 abstract interface class AiHistoryActions {
-  Future<AiTaskCard> refreshHistoryCard(
-    AiHistoryCardKey key, {
-    required AiModelProfile expectedProfile,
-  });
   Future<AgendaItem> recheckHistoryItem(
     AiHistoryCardKey key, {
     required AiModelProfile expectedProfile,

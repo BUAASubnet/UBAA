@@ -1,85 +1,97 @@
 part of 'chat_task.dart';
 
-String _status(AiTaskReceipt item) => switch (item.status) {
-  AiTaskWriteStatus.notExecuted => '未执行',
-  AiTaskWriteStatus.notSent => '未发送',
-  AiTaskWriteStatus.possiblySent ||
-  AiTaskWriteStatus.unknown => switch (item.outcome) {
-    AiTaskOutcome.submitted => '已提交，待核对',
-    AiTaskOutcome.created => '创建结果待核对',
-    AiTaskOutcome.notSent => '服务报告未发送，待核对',
-    AiTaskOutcome.rejected => '服务报告未通过，待核对',
-    AiTaskOutcome.unknown || null => '可能已提交，待核对',
-  },
-  AiTaskWriteStatus.rejected => '未生效',
-  AiTaskWriteStatus.verified => switch (item.kind) {
-    AiTaskAction.renew => '已核实续借生效',
-    AiTaskAction.reserve => '已核实预约成立',
-    AiTaskAction.todo => '已核实待办已创建',
-    AiTaskAction.event => '已核实日程已创建',
-  },
-};
+class LedgerCard extends StatefulWidget {
+  const LedgerCard(this.receipt, {required this.enabled, super.key});
+  final AiLedgerReceipt receipt;
+  final bool enabled;
+  @override
+  State<LedgerCard> createState() => _LedgerCardState();
+}
 
-AiGuideCommand chatActionPage(AiTaskAction action) => switch (action) {
-  AiTaskAction.renew => AiGuideCommand.loans,
-  AiTaskAction.reserve => AiGuideCommand.venues,
-  AiTaskAction.todo || AiTaskAction.event => AiGuideCommand.agenda,
-};
+class _LedgerCardState extends State<LedgerCard> {
+  AiLedgerReceipt? checked;
+  bool checking = false, unresolved = false;
+  Future<void> check() async {
+    setState(() => checking = true);
+    AiLedgerReceipt? result;
+    try {
+      result = await widget.receipt.check?.call((category) async {
+        if (!mounted) return false;
+        return await showDialog<bool>(
+              context: context,
+              builder: (dialog) => AlertDialog(
+                title: Text('允许只读核对${category.label}？'),
+                content: const Text('仅本次读取业务状态，不重新提交，也不请求模型。'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog, false),
+                    child: const Text('不允许'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: const Text('仅本次'),
+                  ),
+                ],
+              ),
+            ) ??
+            false;
+      });
+    } on Exception {
+      result = null;
+    }
+    if (mounted)
+      setState(() {
+        checking = false;
+        unresolved = result == null;
+        checked = result ?? checked;
+      });
+  }
 
-String _reason(UbaaErrorCode error) => switch (error) {
-  UbaaErrorCode.permissionDenied => '没有办理权限',
-  UbaaErrorCode.authenticationRequired => '需要重新登录',
-  UbaaErrorCode.networkError || UbaaErrorCode.timeout => '网络连接中断或超时',
-  UbaaErrorCode.intentExpired => '本次办理请求已失效',
-  UbaaErrorCode.operationConflict => '操作冲突',
-  UbaaErrorCode.businessRejected => '业务系统拒绝了本次操作',
-  UbaaErrorCode.unsupported => '当前条件下无法办理',
-  UbaaErrorCode.invalidInput => '请检查办理内容',
-  UbaaErrorCode.invalidCredentials ||
-  UbaaErrorCode.passwordRiskConfirmationFailed => '登录验证未通过',
-  UbaaErrorCode.upstreamUnavailable ||
-  UbaaErrorCode.businessUnavailable => '业务服务暂不可用',
-  UbaaErrorCode.upstreamChanged ||
-  UbaaErrorCode.parseError => '业务返回内容已变化，请到原页核对',
-  UbaaErrorCode.internalError => '处理结果时发生错误',
-  UbaaErrorCode.confirmationRequired => '需要确认办理内容',
-  UbaaErrorCode.outcomeUnknown => '未能确认是否生效',
-  UbaaErrorCode.updateRequired => appUpdateRequiredMessage,
-};
-
-extension _ReceiptCards on ChatTaskPanel {
-  Widget _receipt(ChatTaskView task, AiTaskReceipt item) {
-    final open = openOriginal(chatActionPage(item.kind));
-    final check =
-        item.status == AiTaskWriteStatus.unknown ||
-        item.status == AiTaskWriteStatus.possiblySent;
-    final details = [
-      ?task.titles[item.index],
-      if (item.dueDate case final date?) '应还日：$date',
-      if (item.start != null || item.end != null)
-        _timeRange(item.start, item.end),
-      if (item.resolvedRoute case final route?) '办理路线：${route.label}',
-    ];
-    return _inlineCard(
-      '${_actionName(item.kind)}回执 · ${_status(item)}',
-      [
-        for (final line in details) Text(line),
-        if (item.orderId case final id? when id > 0) Text('订单号：$id'),
-        if (item.errorCode case final error?) Text(_reason(error)),
-        if (check && item.kind == AiTaskAction.reserve)
-          const Text('请在原路线的预约记录中核对，勿重复提交。'),
-        if (open != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: open,
-              icon: const Icon(Icons.open_in_new, size: 18),
-              label: Text(check ? '核对状态' : '查看原页'),
+  @override
+  Widget build(BuildContext context) {
+    final item = checked ?? widget.receipt;
+    final label = switch (item.state) {
+      AiLedgerState.verified => '已核实生效',
+      AiLedgerState.pendingApproval => '已提交，等待审核',
+      AiLedgerState.rejected => '未通过',
+      AiLedgerState.notSent => '未发送',
+      AiLedgerState.declined => '已拒绝办理',
+      AiLedgerState.prepared => '等待确认',
+      AiLedgerState.unknown || AiLedgerState.possiblySent => '结果未知，请勿重复提交',
+    };
+    return Card.outlined(
+      color: item.attention
+          ? Theme.of(context).colorScheme.errorContainer
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '执行回执 · $label',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                ChatCopy('卡片摘要', () => '执行回执 · $label'),
+              ],
             ),
-          ),
-      ],
-      key: ValueKey(('receipt', item.index)),
-      summary: () => details.join('\n'),
+            Text(item.target),
+            if (item.reason case final reason?) Text(reason),
+            if (unresolved) const Text('尚未核实，请到原业务页查看。'),
+            if (item.attention || item.state == AiLedgerState.pendingApproval)
+              TextButton(
+                onPressed: widget.enabled && !checking && item.check != null
+                    ? check
+                    : null,
+                child: Text(checking ? '核对中…' : '只读核对'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -113,13 +125,7 @@ String _progress(ChatTaskView task) => switch (task.phase) {
 };
 
 String _stopped(ChatTaskView task) {
-  if (task.receipts.values.any(
-        (item) =>
-            item.status == AiTaskWriteStatus.unknown ||
-            item.status == AiTaskWriteStatus.possiblySent,
-      ) ||
-      task.inFlight) {
+  if (task.inFlight || task.ledger.values.any((item) => item.attention))
     return '已停止等待，办理结果待核对。';
-  }
   return task.blocksReplay ? '已停止后续步骤，已返回的结果见上方。' : '已停止，未提交。';
 }

@@ -140,7 +140,7 @@ void main() {
         BridgeAgentEvent(turnId: id, kind: BridgeAgentEventKind.finished),
       ]),
     );
-    expect(checks, 1);
+    expect(checks, 2);
     expect(events, 202);
     expect(session.replies.single.decision, BridgeAgentDecision.allowOnce);
   });

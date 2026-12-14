@@ -1,5 +1,5 @@
 use super::{Confirmation, DataCategory, HostResourceToken, Receipt, unique};
-use crate::agent::protocol::{ErrorCode, RefId, Status, ToolError, safe};
+use crate::agent::protocol::{ErrorCode, RefId, Status, ToolError};
 use serde_json::{Value, json};
 use std::sync::{
     Arc, Weak,
@@ -76,27 +76,17 @@ pub struct ReceiptView {
 
 impl ReceiptView {
     pub(super) fn fact(&self) -> Value {
-        self.model_fact(true)
-    }
-
-    fn model_fact(&self, include_detail: bool) -> Value {
-        let (state, detail) = match &self.state {
-            WriteState::Prepared => ("prepared", None),
-            WriteState::Declined => ("declined", None),
-            WriteState::NotSent { reason } => ("not_sent", Some(("reason", reason))),
-            WriteState::PossiblySent => ("possibly_sent", None),
-            WriteState::Rejected { reason } => ("rejected", Some(("reason", reason))),
-            WriteState::PendingApproval { .. } => ("pending_approval", None),
-            WriteState::Verified { .. } => ("verified", None),
-            WriteState::Unknown { check_hint } => ("unknown", Some(("check_hint", check_hint))),
+        let state = match &self.state {
+            WriteState::Prepared => "prepared",
+            WriteState::Declined => "declined",
+            WriteState::NotSent { .. } => "not_sent",
+            WriteState::PossiblySent => "possibly_sent",
+            WriteState::Rejected { .. } => "rejected",
+            WriteState::PendingApproval { .. } => "pending_approval",
+            WriteState::Verified { .. } => "verified",
+            WriteState::Unknown { .. } => "unknown",
         };
         let mut fact = json!({"operation":self.operation,"state":state,"tool":self.tool});
-        if include_detail
-            && let Some((key, text)) = detail
-            && safe(&json!(text))
-        {
-            fact[key] = json!(text);
-        }
         if let WriteState::Verified { receipt_ref } = &self.state {
             fact["receipt_ref"] = json!(receipt_ref);
         }
@@ -297,14 +287,15 @@ impl ExecutionLedger {
                     | WriteState::Verified { .. }
                     | WriteState::Unknown { .. }
             ),
-            WriteState::Unknown { .. } | WriteState::PendingApproval { .. } => matches!(
+            WriteState::Rejected { .. }
+            | WriteState::Unknown { .. }
+            | WriteState::PendingApproval { .. } => matches!(
                 state,
                 WriteState::Verified { .. } | WriteState::Rejected { .. }
             ),
-            WriteState::Declined
-            | WriteState::NotSent { .. }
-            | WriteState::Rejected { .. }
-            | WriteState::Verified { .. } => false,
+            WriteState::Declined | WriteState::NotSent { .. } | WriteState::Verified { .. } => {
+                false
+            }
         };
         if !allowed {
             return Err(ToolError::unavailable());
@@ -334,7 +325,9 @@ impl ExecutionLedger {
                     && entry.view.tool == tool
                     && matches!(
                         entry.view.state,
-                        WriteState::Unknown { .. } | WriteState::PendingApproval { .. }
+                        WriteState::Rejected { .. }
+                            | WriteState::Unknown { .. }
+                            | WriteState::PendingApproval { .. }
                     )
             })
             .ok_or_else(ToolError::stale)?;
@@ -369,7 +362,7 @@ impl ExecutionLedger {
                         WriteState::Unknown { .. } | WriteState::PendingApproval { .. }
                     )
             })
-            .map(|entry| entry.view.model_fact(!entry.once || entry.updated == turn))
+            .map(|entry| entry.view.fact())
             .collect()
     }
 }

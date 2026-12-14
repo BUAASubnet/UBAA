@@ -33,7 +33,7 @@ void probeCases(
               conversationId: id,
             )
             .toList();
-        turn.replies.add(textReply('解释'));
+        turn.finish('解释');
         turn.replies.close();
         expect(await result, ['解释']);
         expect(turn.prompts, [prompt]);

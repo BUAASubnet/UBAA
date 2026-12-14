@@ -1,6 +1,65 @@
 part of 'chat_test.dart';
 
 void _agendaTests() {
+  testWidgets('清空过渡文字，模型回答不能覆盖多项回执，只读核对只更新原项', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '续借两本书');
+    service.output.add('正在查看图书');
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('正在查看图书', findRichText: true), findsWidgets);
+    final send = service.lastTools!.onTask;
+    send(const AiTextReset());
+    var checks = 0;
+    send(
+      AiLedgerReceipt(
+        BigInt.one,
+        'renew_library_loans',
+        '数学',
+        AiLedgerState.unknown,
+        null,
+        (authorize) async {
+          checks++;
+          return AiLedgerReceipt(
+            BigInt.one,
+            'renew_library_loans',
+            '数学',
+            AiLedgerState.verified,
+            null,
+            null,
+          );
+        },
+      ),
+    );
+    send(
+      AiLedgerReceipt(
+        BigInt.two,
+        'renew_library_loans',
+        '英语',
+        AiLedgerState.notSent,
+        null,
+        null,
+      ),
+    );
+    send(
+      const AiTaskFinished(
+        stop: AiTaskStop.finished,
+        historySaved: true,
+        hasMessage: true,
+      ),
+    );
+    await _reply(tester, service, '已经全部办好');
+    expect(find.textContaining('正在查看图书', findRichText: true), findsNothing);
+    expect(find.textContaining('结果未知，请勿重复提交'), findsOneWidget);
+    expect(find.text('执行回执 · 未发送'), findsOneWidget);
+    expect(find.textContaining('本轮未办理业务'), findsNothing);
+    await _tapText(tester, '只读核对');
+    expect(checks, 1);
+    expect(find.text('执行回执 · 已核实生效'), findsOneWidget);
+    expect(find.text('执行回执 · 未发送'), findsOneWidget);
+    expect(service.prompts, hasLength(1));
+  });
   testWidgets('学校作业只改 UBAA 标记，恢复与删除分开，课程只显示名称', (tester) async {
     final service = _Service();
     await _mount(tester, service);
@@ -174,7 +233,8 @@ void _agendaTests() {
     final first = service.lastTools!;
     first.onCard(
       const AiToolCard(
-        studyId: '本机卡片',
+        draftId: '本机卡片',
+        itemRefs: ['item_1', 'item_2'],
         title: '复习计划',
         range: '下次考试：周三',
         rows: [
@@ -197,9 +257,10 @@ void _agendaTests() {
     final next = service.lastTools!;
     expect(next.agenda!.session, same(first.agenda!.session));
     expect(next.agenda!.selection!.numbers, [2]);
+    expect(next.agenda!.selection!.itemRefs, ['item_2']);
     expect(next.agenda!.selection!.cardId, '本机卡片');
     expect(next.onBusiness, isNull);
-    expect(service.prompts.last, '把复习计划第 2 项加入日程');
+    expect(service.prompts.last, '把日程草稿第 2 项加入日程');
     next.onTask(
       const AiTaskFinished(
         stop: AiTaskStop.finished,

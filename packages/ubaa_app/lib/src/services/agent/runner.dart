@@ -96,7 +96,7 @@ final class AgentTurnRunner {
       case BridgeAgentNeedKind.confirm:
       case BridgeAgentNeedKind.hostInput:
         reply = await interact(need, resources);
-        if (need.kind == BridgeAgentNeedKind.hostInput && !await check()) {
+        if (!await check()) {
           return false;
         }
       case BridgeAgentNeedKind.hostCall:

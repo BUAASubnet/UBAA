@@ -1,7 +1,8 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
+import 'package:ubaa_app/src/services/records/intent.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_records.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
@@ -76,8 +77,8 @@ void main() {
     BridgeRecordTopic topic = BridgeRecordTopic.grades,
     String? term,
     String? filter,
-  }) => AssistantRecords(store, client).request(
-    BridgeTaskRecord(topic: topic, allTerms: true, term: term, filter: filter),
+  }) => AssistantRecords(store, client).readScope(
+    RecordScope(topic, allTerms: true, term: term ?? '', filter: filter ?? ''),
     owner: 'fixture',
     valid: () async => authorized,
     deliver: cards.add,

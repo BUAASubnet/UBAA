@@ -162,47 +162,23 @@ void main() {
     await askChat(tester, '预约');
     final emit = service.lastTools!.onTask;
     service.output.add('模型说明');
-    emit(
-      const AiTaskDelivery(
-        [
-          (
-            queryId: 3,
-            kind: AiTaskRead.venues,
-            coverage: AiTaskCoverage.partial,
-            resolvedRoute: ConnectionMode.direct,
-            fetchedAtMs: null,
-            sources: <AiTaskEvidence>[],
-            rows: <AiTaskRow>[
-              (
-                title: '研讨室甲',
-                date: '2026-12-14',
-                reference: 'shortref',
-                start: null,
-                end: null,
-                available: true,
-                notArranged: false,
-                remaining: null,
-                restriction: null,
-              ),
-            ],
-          ),
-        ],
-        (
-          nextExam: null,
-          nextExamStart: null,
-          boundary: null,
-          loans: <String, AiTaskFinding>{},
-          venues: <String, AiTaskFinding>{},
-        ),
+    service.lastTools!.onCard(
+      const AiToolCard(
+        title: '预约',
+        range: '',
+        rows: [(title: '研讨室甲', timing: '12:00', source: null, location: null)],
+        coverage: ['仅部分数据'],
+        unknown: true,
       ),
     );
     emit(
-      const AiTaskReceipt(
-        index: 0,
-        kind: AiTaskAction.reserve,
-        reference: 'shortref',
-        status: AiTaskWriteStatus.unknown,
-        orderId: 35031,
+      AiLedgerReceipt(
+        BigInt.one,
+        'book_or_cancel_space',
+        '研讨室甲 35031',
+        AiLedgerState.unknown,
+        'shortref',
+        null,
       ),
     );
     emit(const AiTaskFinished(stop: AiTaskStop.unknown));
@@ -216,9 +192,9 @@ void main() {
       await tester.tap(target);
       await tester.pump();
     }
-    expect(copied.first, contains('仅部分数据'));
-    expect(copied.first, contains('研讨室甲'));
-    expect(copied[1], contains('待核对'));
+    expect(copied, contains(contains('仅部分数据')));
+    expect(copied, contains(contains('研讨室甲')));
+    expect(copied, contains(contains('结果未知')));
     expect(copied.last, '模型说明');
     expect(copied.join(), isNot(contains('shortref')));
     expect(copied.join(), isNot(contains('35031')));

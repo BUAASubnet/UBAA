@@ -2,9 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/src/services/assistant.dart' show AccountAssistant;
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
@@ -29,17 +27,6 @@ BykcSignAction _action(FeatureDetail row, BykcSignKind kind) =>
 
 Future<int?> _checkin(BridgeSessionClient client) async =>
     ((await _chosen(client)).presentation as BykcChosenPresentation).checkin;
-
-BridgeAiBusinessDecision _decision(BridgeAiBusiness op) =>
-    BridgeAiBusinessDecision(
-      allowChoice: false,
-      preferred: const [],
-      plan: BridgeAiBusinessPlan(
-        operation: op,
-        terms: const [],
-        exclude: const [],
-      ),
-    );
 
 void main() {
   test('模拟校园不提供定位权限或坐标', () {
@@ -73,82 +60,28 @@ Future<void> _attendance({required bool withPoints}) async {
     expect(action.requiresCoordinates, !withPoints);
     expect(action.canSubmit, withPoints);
   }
-  final phases = <AiPhase>[];
-  var prompts = 0;
-  await session.setAssistantEnabled(true);
-  final business = (session.assistant! as AccountAssistant).business!;
-  // 从正式会话的已核实办理入口开始，替代界面选择，不创建模型或调用定位插件。
-  Future<String> run(BridgeAiBusinessDecision task, {bool confirm = true}) {
-    phases.clear();
-    return business.runConfirmed(
-      task,
-      AiBusinessInteraction(
-        choose: (_) async {
-          prompts++;
-          return null;
-        },
-        confirm: (_, _) async {
-          prompts++;
-          return confirm;
-        },
-      ),
-      current: () async => session.store.activeBridgeClient == client,
-      onPhase: phases.add,
-    );
-  }
-
-  if (!withPoints) {
-    for (final op in [
-      BridgeAiBusiness.bykcSignIn,
-      BridgeAiBusiness.bykcSignOut,
-    ]) {
-      final task = _decision(op);
-      final receipt = await run(task);
-      expect(
-        receipt,
-        contains(op == BridgeAiBusiness.bykcSignIn ? '博雅上课' : '博雅下课'),
-      );
-      expect(receipt, contains('未提交'));
-      expect(phases, [AiPhase.skipped]);
-      await run(task);
-      expect(phases, [AiPhase.skipped]);
-      expect(prompts, 0);
-      expect(server.boyaSignAttempts, 0);
-      expect(await _checkin(client), 0);
-    }
-    return;
-  }
-
-  final rejected = _decision(BridgeAiBusiness.bykcSignIn);
-  await run(rejected, confirm: false);
-  expect(phases, [AiPhase.confirmation, AiPhase.declined]);
-  await run(rejected);
-  expect(phases, [AiPhase.skipped]);
   expect(server.boyaSignAttempts, 0);
-  expect(await _checkin(client), 0);
-
-  final enter = _decision(BridgeAiBusiness.bykcSignIn);
-  expect(await run(enter), contains('ok'));
-  expect(phases, [AiPhase.confirmation, AiPhase.submitting, AiPhase.applied]);
+  if (!withPoints) return;
+  expect(
+    (await client.bykcSignCourse(
+      courseId: 42,
+      kind: BykcSignKind.signIn,
+    )).success,
+    isTrue,
+  );
   expect(await _checkin(client), 5);
-  await run(enter);
-  expect(phases, [AiPhase.skipped]);
-  expect(server.boyaSignAttempts, 1);
-  final signed = _action(await _chosen(client), BykcSignKind.signIn);
-  expect(signed.eligibility, ActionEligibility.denied);
-  expect(signed.canSubmit, isFalse);
-
-  final exit = _decision(BridgeAiBusiness.bykcSignOut);
+  expect(
+    _action(await _chosen(client), BykcSignKind.signIn).canSubmit,
+    isFalse,
+  );
   server.fault = SimFault.unknown;
-  final receipt = await run(exit);
-  expect(phases, [AiPhase.confirmation, AiPhase.submitting, AiPhase.unknown]);
-  expect(receipt, contains('最新状态'));
-  await run(exit);
-  expect(phases, [AiPhase.skipped]);
+  await expectLater(
+    client.bykcSignCourse(courseId: 42, kind: BykcSignKind.signOut),
+    throwsA(isA<BackendException>()),
+  );
   server.fault = SimFault.none;
   expect(await _checkin(client), 1);
   expect(server.boyaSignAttempts, 2);
-  expect(prompts, 3);
   expect(server.requests, isEmpty);
 }
 

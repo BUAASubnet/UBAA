@@ -16,18 +16,17 @@ import 'assistant_failure.dart';
 import 'assistant_memories.dart';
 import 'assistant_profiles.dart';
 import 'assistant_records.dart';
-import 'records/intent.dart';
-import 'task/projection.dart';
-import 'task/session.dart';
+import '../bridge/agenda/live_agenda_backend.dart';
+import 'assistant_history.dart';
+import 'assistant_chat.dart';
 import 'assistant_probe.dart';
 
-part 'assistant_chat.dart';
 part 'assistant_recording.dart';
 part 'assistant_sync.dart';
 
 /// 对外只交付展示配置，密钥从当前账号安全存储直接交给本轮模型。
 final class AccountAssistant
-    implements AiService, AiHistoryActions, RecordingStudyService {
+    implements AssistantChatOwner, AiHistoryActions, RecordingStudyService {
   AccountAssistant(
     this._store, {
     required this.configDir,
@@ -39,17 +38,17 @@ final class AccountAssistant
     this.business,
     this.checkInput = bridgeAiSensitiveInput,
     this.open = openAssistantTurn,
+    this.capture = captureNativeAccount,
+    this.openAgent = openAgentSession,
     this.models = listAssistantModels,
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = openAccountMemories,
-    this.temporary = BridgeAiConversation.temporary,
   });
   final bool Function({required String text}) checkInput;
   final String configDir;
   final AssistantCampus? campus;
+  @override
   final ResourceStore? resources;
-  BridgeAiConversation? _savedPage;
-  ({Object session, String id, String service})? _savedKey;
   final BridgeClient Function(String alias)? syncClient;
   final Future<BridgeAiSync> Function({
     required BridgeAiMemories memories,
@@ -61,7 +60,8 @@ final class AccountAssistant
   @override
   late final AiSyncService sync = _AccountSync(this);
   final AssistantRecords? records;
-  final _recordWindow = RecordWindow();
+
+  @override
   final AssistantBusiness? business;
   final Future<BridgeAiMemories> Function({
     required SharedAccountBinding binding,
@@ -77,12 +77,14 @@ final class AccountAssistant
     required String accountId,
   })
   openHistory;
-  final BridgeAiConversation Function() temporary;
+
   BridgeAiHistory? _history;
-  BridgeAiConversation? _page;
-  ({Object? session, String service})? _temporaryKey;
   final AiProfileStore _store;
   final AssistantOpen open;
+  @override
+  final Future<BridgeSharedAccount> Function(SharedAccountBinding) capture;
+  @override
+  final OpenAgent openAgent;
   final AssistantModels models;
   late final _connections = AssistantConnections(
     _store,
@@ -91,26 +93,17 @@ final class AccountAssistant
     _access,
     () => _revision,
   );
-  late final _tasks = AssistantTasks(
-    this,
-    _connections,
-    campus,
-    business,
-    resources,
-    records,
-    _recordWindow,
-  );
+  late final _chat = AssistantChat(this, _store, _database, () => _closed);
   final _turns = <BridgeAiTurn>{};
   int _revision = 0;
-  int _chatNumber = 0;
 
   bool waitingForAuthentication(AiTaskAuthentication request) =>
-      _tasks.task?.waitingFor(request) == true;
+      _chat.waitingFor(request);
 
   void completeTaskAuthentication(
     AiTaskAuthentication request,
     AccountAssistant next,
-  ) => _tasks.task?.authenticated(request, next._tasks);
+  ) => _chat.authenticated(request, next._chat);
 
   bool _closed = false;
 
@@ -138,9 +131,8 @@ final class AccountAssistant
   void _cancel() {
     if (!_recordingChanges.isClosed) _recordingChanges.add(null);
     _revision++;
-    _tasks.cancel();
     _connections.cancel();
-    _dropSavedPage();
+
     resetTemporary();
     for (final turn in _turns) {
       turn.cancel();
@@ -312,14 +304,41 @@ final class AccountAssistant
   Future<AgendaItem> recheckHistoryItem(
     AiHistoryCardKey key, {
     required AiModelProfile expectedProfile,
-  }) => _saved((db) => _tasks.recheck(db, key, expectedProfile));
-
-  @override
-  Future<AiTaskCard> refreshHistoryCard(
-    AiHistoryCardKey key, {
-    required AiModelProfile expectedProfile,
-  }) => _saved((db) => _tasks.refresh(db, key, expectedProfile));
-
+  }) => _saved((db) async {
+    final bound = await _store.loadBound();
+    expectedProfile.requireAccess(
+      displayProfile(bound.profiles.first),
+      categories: const [AiDataCategory.agenda],
+    );
+    final backend = campus?.client.agendaBackend;
+    if (backend is! LiveAgendaBackend ||
+        backend.openAccountId != _store.accountId ||
+        backend.openStore == null)
+      throw const AiException('请先打开本账号日历');
+    final scope = await captureNativeAccount(bound.binding);
+    BridgeAgentHistoryTurn? history;
+    try {
+      history = await db.beginAgent(
+        scope: scope,
+        account: _store.accountId,
+        service: expectedProfile.id,
+        id: key.conversationId,
+      );
+      return fromAgendaItem(
+        await history.recheck(
+          key: BridgeAiHistoryCardKey(
+            revision: key.revision,
+            turn: key.turn,
+            card: key.card,
+          ),
+          agenda: backend.openStore!,
+        ),
+      );
+    } finally {
+      history?.dispose();
+      scope.dispose();
+    }
+  });
   @override
   Future<List<String>> searchMessages(String query) =>
       _saved((db) => db.searchMessages(query: query));
@@ -351,25 +370,7 @@ final class AccountAssistant
   }
 
   @override
-  void resetTemporary() {
-    _recordWindow.clear();
-    _page?.dispose();
-    _page = null;
-    _temporaryKey = null;
-  }
-
-  BridgeAiConversation _temporary(String service, Object? session) {
-    final key = (session: session, service: service);
-    if (_temporaryKey != key) resetTemporary();
-    _temporaryKey = key;
-    return _page ??= temporary();
-  }
-
-  void _checkChatInput(String prompt, String? notice) {
-    if (sensitiveInput(prompt) || (notice != null && sensitiveInput(notice))) {
-      throw const AiException('请删除消息中的凭据。密钥和密码只能在本机设置页填写。');
-    }
-  }
+  void resetTemporary() => _chat.reset();
 
   Future<void> _checkTitle(String title) async {
     final revision = _revision;
@@ -439,59 +440,6 @@ final class AccountAssistant
     }
   }
 
-  void _dropSavedPage() {
-    _savedPage?.dispose();
-    _savedPage = null;
-    _savedKey = null;
-  }
-
-  BridgeAiConversation _conversation(
-    BridgeAiHistory db,
-    Object? session,
-    String id,
-    String service,
-  ) {
-    if (session == null) {
-      _dropSavedPage();
-      return db.conversation(service: service, id: id);
-    }
-    final key = (session: session, id: id, service: service);
-    if (_savedKey != key) _dropSavedPage();
-    _savedKey = key;
-    return _savedPage ??= db.conversation(service: service, id: id);
-  }
-
-  Future<BridgeAiConversation?> _chatPage(
-    String service,
-    String? id,
-    int? authorizedRevision,
-    Object? session,
-    int revision,
-    bool Function() current,
-  ) async {
-    if (id == null) {
-      _dropSavedPage();
-      return _temporary(service, session);
-    }
-    final db = await _database();
-    _check(revision);
-    if (!current()) return null;
-    if (authorizedRevision != null) {
-      try {
-        await db.authorize(
-          id: id,
-          service: service,
-          revision: authorizedRevision,
-        );
-      } on BridgeAiError {
-        throw const AiException('对话已变化或无法保存授权，请重新预览并确认');
-      }
-      await _validateOwner(revision);
-      if (!current()) return null;
-    }
-    return _conversation(db, session, id, service);
-  }
-
   @override
   Stream<String> chat(
     String prompt, {
@@ -499,12 +447,11 @@ final class AccountAssistant
     String? conversationId,
     int? authorizedRevision,
     required AiTurnTools tools,
-  }) => _AssistantChat(
-    this,
+  }) => _chat.send(
     prompt,
     expectedProfile,
     conversationId,
     authorizedRevision,
     tools,
-  ).output.stream;
+  );
 }

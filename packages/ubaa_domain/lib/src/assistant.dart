@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'common/error.dart';
-import 'common/route.dart';
 import 'assistant_guide.dart';
 export 'assistant_guide.dart';
 import 'assistant_business.dart';
@@ -265,7 +263,8 @@ final class AiToolCard {
     required this.coverage,
     required this.unknown,
     this.note,
-    this.studyId,
+    this.draftId,
+    this.itemRefs = const [],
     this.status,
   });
   final String title, range;
@@ -273,7 +272,8 @@ final class AiToolCard {
   final List<String> coverage;
   final bool unknown;
   final String? note;
-  final String? studyId;
+  final String? draftId;
+  final List<String> itemRefs;
   final AiTaskLocalStatus? status;
 }
 
@@ -353,7 +353,11 @@ final class AiTurnTools {
   final AiTaskControl? control;
 }
 
-typedef AiStudySelection = ({String cardId, List<int> numbers});
+typedef AiDraftSelection = ({
+  String cardId,
+  List<int> numbers,
+  List<String> itemRefs,
+});
 
 /// 同一个打开的对话复用 session。每条新输入分配一次编号，重投不另取号。
 final class AiAgendaTurn {
@@ -364,5 +368,5 @@ final class AiAgendaTurn {
   });
   final Object session;
   final int number;
-  final AiStudySelection? selection;
+  final AiDraftSelection? selection;
 }

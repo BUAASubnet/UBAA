@@ -1,9 +1,4 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show
-        BridgeAiBusiness,
-        BridgeRecordState,
-        BridgeTaskRecord,
-        BridgeRecordTopic;
+import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/bridge_adapter.dart';
@@ -16,11 +11,8 @@ import 'records/reader.dart';
 import 'records/catalog.dart';
 import 'records/availability.dart';
 import 'records/assignments.dart';
-import 'business/targets.dart' show RecordTarget;
-
 part 'records/academic.dart';
 part 'records/life.dart';
-part 'records/selection.dart';
 
 /// 读取同一个登录作用域的业务槽。只有枚举状态返回 Rig，卡片在本机直接交付。
 final class AssistantRecords {
@@ -33,14 +25,23 @@ final class AssistantRecords {
     required String owner,
     required Future<bool> Function() valid,
     required void Function(AiToolCard) deliver,
-  }) => _read(RecordScope.selected(selection), owner, valid, deliver);
+  }) => readScope(
+    RecordScope.selected(selection),
+    owner: owner,
+    valid: valid,
+    deliver: deliver,
+  );
 
-  Future<BridgeRecordState> _read(
-    RecordScope selection,
-    String owner,
-    Future<bool> Function() valid,
-    void Function(AiToolCard) deliver,
-  ) async {
+  Future<BridgeRecordState> readScope(
+    RecordScope selection, {
+    required String owner,
+    required Future<bool> Function() valid,
+    required void Function(AiToolCard) deliver,
+  }) async {
+    if (selection.allTerms &&
+        (selection.kind != BridgeRecordTopic.grades ||
+            selection.term.isNotEmpty))
+      return BridgeRecordState.needsSelection;
     final epoch = store.sessionGeneration;
     final scope = store.accountScopeSnapshot;
     final agenda = selection.kind == BridgeRecordTopic.boyaFit
@@ -79,47 +80,6 @@ final class AssistantRecords {
     try {
       if (!await check()) return BridgeRecordState.cancelled;
       final card = query.card();
-      if (!card.unknown && selection.keys.isNotEmpty) {
-        final expires =
-            query.expires ??
-            store.currentTimestamp().add(const Duration(minutes: 4));
-        bool usable() =>
-            current() && store.currentTimestamp().isBefore(expires);
-        for (final entry in selection.keys.entries) {
-          final index = entry.key;
-          final original = card.rows[index];
-          for (final element in entry.value.entries) {
-            final op = element.key, key = element.value;
-            Future<bool> recheck(Future<bool> Function() authorized) async {
-              Future<bool> active() async =>
-                  usable() && await authorized() && usable();
-              if (!await active()) return false;
-              final fresh = selection.fresh();
-              final read = RecordRead(
-                store,
-                client,
-                fresh,
-                owner,
-                active,
-                force: true,
-              );
-              await read.execute();
-              return await active() &&
-                  !read.card().unknown &&
-                  index < read.rows.length &&
-                  read.rows[index] == original &&
-                  fresh.keys[index]?[op] == key;
-            }
-
-            (selection.actions[index] ??= {})[op] = RecordTarget(
-              op,
-              key,
-              usable,
-              recheck,
-            );
-          }
-        }
-      }
       deliver(card);
       return query.state;
     } on Object {
@@ -149,9 +109,6 @@ extension RecordExecution on RecordRead {
     BridgeRecordTopic.overdue || BridgeRecordTopic.dueSoon => loans(),
     BridgeRecordTopic.exerciseProgress => exerciseProgress(),
     BridgeRecordTopic.loanCount || BridgeRecordTopic.cloudSpace => metrics(),
-    BridgeRecordTopic.previousDetail ||
-    BridgeRecordTopic.previous => throw StateError('只可在上一轮本机结果内查找'),
-
     BridgeRecordTopic.grades => grades(),
 
     BridgeRecordTopic.boyaChosen => boya(null),

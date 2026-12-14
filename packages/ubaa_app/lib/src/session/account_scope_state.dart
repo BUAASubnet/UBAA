@@ -118,10 +118,11 @@ final class AccountSessionScope {
       business: previous.business,
       checkInput: previous.checkInput,
       open: previous.open,
+      capture: previous.capture,
+      openAgent: previous.openAgent,
       models: previous.models,
       openHistory: previous.openHistory,
       openMemories: previous.openMemories,
-      temporary: previous.temporary,
     );
   }
 

@@ -4,7 +4,7 @@ use super::{
     cards::{LocalMeta, StoredCard},
     input, session,
 };
-use crate::{TemporaryConversation, task::ReadQuery};
+use crate::TemporaryConversation;
 use rig_core::{completion::ToolDefinition, message::Message};
 use rig_memory::Files;
 use rusqlite::params;
@@ -134,11 +134,14 @@ impl HistoryTurn {
     pub fn taint(&mut self) {
         self.external = true;
     }
-    pub(crate) fn matches(&self, account: &str, service: &str) -> bool {
+    #[must_use]
+    pub fn matches(&self, account: &str, service: &str, conversation: &str) -> bool {
         self.session.service == service
             && match &self.session.destination {
-                Destination::Saved { alias, .. } => alias.eq_ignore_ascii_case(account),
-                Destination::Temporary(_) => true,
+                Destination::Saved { alias, id, .. } => {
+                    alias.eq_ignore_ascii_case(account) && id == conversation
+                }
+                Destination::Temporary(_) => false,
             }
     }
     /// 每次恢复及发起下一步前检查，旧任务不能接管新授权。
@@ -248,11 +251,9 @@ impl HistoryTurn {
             .nth(key.card)
             .ok_or(AiError::History)
     }
-    /// 还原只读条件。调用方按本轮权限重新查询，不恢复此前的许可。
-    /// # Errors
-    /// 卡片过期、缺少条件或不是查询卡片。
-    pub fn refresh(&self, key: HistoryCardKey) -> Result<ReadQuery, AiError> {
-        self.card(key)?.query().ok_or(AiError::History)
+    #[must_use]
+    pub fn exchanges(&self) -> Vec<(String, String)> {
+        self.window.pairs.clone()
     }
     /// 仅为宿主已核实完成的单项操作建立关联，整批按实际显示顺序逐项调用。
     /// # Errors

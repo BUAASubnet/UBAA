@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
-import 'assistant_storage_fakes.dart';
-
-class FakeAssistantTurn implements BridgeAiTurn {
+class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
   final capability = Completer<BridgeAiCapabilities>();
   int probes = 0;
   @override
@@ -28,24 +26,48 @@ class FakeAssistantTurn implements BridgeAiTurn {
 
   final prompts = <String>[];
   final started = Completer<void>();
-  final replies = StreamController<BridgeTaskEvent>();
-  late FakeAiPage page;
-  bool cancelled = false;
-  bool released = false;
-  late BridgeTaskAccess access;
+  final replies = StreamController<BridgeAgentEvent>();
+  bool cancelled = false, released = false;
   @override
-  Stream<BridgeTaskEvent> startTask({
-    BridgeTaskEntry? entry,
+  Stream<BridgeAgentEvent> startTurn({
     required String prompt,
-    required bool readOnly,
-    required BridgeTaskAccess access,
-    required BridgeAiConversation conversation,
+    required BridgeAgentLimits limits,
   }) {
-    this.access = access;
     prompts.add(prompt);
-    page = conversation as FakeAiPage;
     started.complete();
     return replies.stream;
+  }
+
+  @override
+  Future<void> supersedeTurn() async => cancel();
+  @override
+  Future<void> cancelTurn({required BigInt turnId}) async => cancel();
+  @override
+  Future<void> grantPermission({
+    required BridgeAgentCategory category,
+    required BridgeAgentDecision decision,
+  }) async {}
+  void finish([String? text]) {
+    if (text != null)
+      replies.add(
+        BridgeAgentEvent(
+          turnId: BigInt.one,
+          kind: BridgeAgentEventKind.textDelta,
+          text: text,
+        ),
+      );
+    replies.add(
+      BridgeAgentEvent(
+        turnId: BigInt.one,
+        kind: BridgeAgentEventKind.finished,
+        usage: BridgeAgentUsage(
+          rounds: BigInt.one,
+          tools: BigInt.zero,
+          requests: BigInt.one,
+          usedEphemeralOnce: false,
+        ),
+      ),
+    );
   }
 
   @override
@@ -65,8 +87,3 @@ class FakeAssistantTurn implements BridgeAiTurn {
 
 AiTurnTools testChatTools([void Function(AiTaskEvent)? receive]) =>
     AiTurnTools(onCard: (_) {}, onTask: receive ?? (_) {});
-BridgeTaskEvent textReply([String? text]) => BridgeTaskEvent(
-  kind: BridgeTaskEventKind.finished,
-  phase: BridgeTaskPhase.finished,
-  finished: BridgeTaskFinished(stop: BridgeTaskStop.finished, message: text),
-);

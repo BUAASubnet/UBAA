@@ -156,21 +156,14 @@ void main() {
     final service = await _openPhoneChat(tester);
     await askChat(tester, '创建待办');
     final answers = <bool>[];
-    service.lastTools!.onTask(
-      AiTaskConfirmation(
-        AiTaskAction.todo,
-        null,
-        AgendaContent(kind: AgendaKind.task, title: '期末复习', allDay: false),
-        answers.add,
-      ),
-    );
+    service.lastTools!.onTask(AiTaskApproval('创建待办', '期末复习', answers.add));
     await tester.pumpAndSettle();
     await tester.tapAt(tester.getCenter(find.text('下层操作')));
     await tester.drag(find.text('UBAA 助手'), const Offset(0, 160));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(AiChatPage), findsOneWidget);
-    expect(find.text('确认创建待办'), findsOneWidget);
+    expect(find.text('确认办理'), findsOneWidget);
     expect(answers, isEmpty);
     expect(service.output.hasListener, isTrue);
     await tapChatText(tester, '不办理');

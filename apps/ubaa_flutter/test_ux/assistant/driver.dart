@@ -1,9 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -14,41 +12,19 @@ import '../support/sim_campus_server.dart';
 class ChatDriver {
   ChatDriver(this.tester)
     : metrics = Platform.environment['UBAA_SCENARIO_METRICS'];
-  ChatDriver.measured(this.tester)
-    : metrics = Platform.environment['UBAA_BUSINESS_METRICS']!;
   final WidgetTester tester;
   late final CampusFixtures school;
   late final RealStackTestEnv stack;
   late final AiService assistant;
   late final String account;
-  final failures = <String>[];
   final turns = <String>[];
-  final savedPrompts = <String>{};
-  bool showMatched = false;
-  bool confirmed = false;
-  bool choseCampus = false;
-  int approvals = 0;
   bool saved = false;
   String? savedAnswer;
-  final dialogs = <String>{};
   final String? metrics;
   int number = 0;
   bool get live => metrics != null;
-  final previous = <String>{};
-
-  List<Map<String, dynamic>> get requests =>
-      File('$metrics/counts')
-          .readAsLinesSync()
-          .map((s) => jsonDecode(s) as Map<String, dynamic>)
-          .where((row) => row['turn'] == number)
-          .toList();
-  List<String> get calls =>
-      requests.expand((r) => (r['tools'] as List).cast<String>()).toList();
+  List<AiHistoryCard> savedCards = const [];
   bool has(String text) => find.text(text).evaluate().isNotEmpty;
-  String screen() => tester
-      .widgetList<Text>(find.byType(Text))
-      .map((w) => w.data ?? '')
-      .join('\n');
   Future<void> wait(Finder finder) => pumpUntilReal(
     tester,
     () => finder.evaluate().isNotEmpty,
@@ -99,7 +75,6 @@ class ChatDriver {
     await wait(find.byTooltip('打开 UBAA 助手'));
     await wait(find.textContaining('组合数学'));
     await stack.settleMaterials(tester);
-    expect(school.seen, contains('今日课程'));
     assistant = tester
         .widget<AssistantEntry>(find.byType(AssistantEntry))
         .service;
@@ -147,71 +122,6 @@ class ChatDriver {
     await wait(find.byTooltip('发送'));
   }
 
-  Future<void> fresh() async {
-    previous.addAll(
-      (await tester.runAsync(assistant.conversations))!.map((c) => c.id),
-    );
-    await tap(find.byTooltip('新会话'));
-    turns.clear();
-  }
-
-  Future<List<AiMemory>> memories() async => (await tester.runAsync(
-    () async => (await assistant.memories.read()).items,
-  ))!;
-
-  /// 另开只读查询句柄，从账号实际日程文件回读，不借用或替换宿主持有的服务。
-  Future<List<BridgeAgendaOccurrence>> agenda() async => (await tester.runAsync(
-    () async {
-      final db = await BridgeAgendaStore.open(
-        configDir: stack.configDir.path,
-        accountId: account,
-      );
-      try {
-        final now = agendaTime(school.today);
-        final result = await db.queryLocal(
-          query: BridgeAgendaQuery(
-            route: BridgeConnectionMode.direct,
-            term: '',
-            from: school.day(-7),
-            to: school.day(14),
-            now: BridgeAgendaTime(rfc3339: now.rfc3339, timezone: now.timezone),
-            includeHidden: true,
-            ygdkEnabled: false,
-            ygdkWeekDone: false,
-            ygdkTermDone: false,
-          ),
-        );
-        return result.entries
-            .map((e) => e.local)
-            .whereType<BridgeAgendaOccurrence>()
-            .toList();
-      } finally {
-        db.dispose();
-      }
-    },
-  ))!;
-
-  // 返回原记录的更新时间。墓碑记为 null，查不到的 ID 不加入结果。
-  Future<Map<String, BridgeAgendaTime?>> versions(Iterable<String> ids) async =>
-      (await tester.runAsync(() async {
-        final db = await BridgeAgendaStore.open(
-          configDir: stack.configDir.path,
-          accountId: account,
-        );
-        try {
-          final result = <String, BridgeAgendaTime?>{};
-          for (final id in ids) {
-            final row = await db.get_(itemId: id);
-            if (row != null) {
-              result[id] = row.deletedAt == null ? row.updatedAt : null;
-            }
-          }
-          return result;
-        } finally {
-          db.dispose();
-        }
-      }))!;
-
   Future<bool> persisted() async => (await tester.runAsync(() async {
     // 同号原地重认证后，历史只从宿主当前账号服务读取。
     final current = tester
@@ -220,7 +130,6 @@ class ChatDriver {
         )
         .service;
     for (final row in await current.conversations()) {
-      if (previous.contains(row.id)) continue;
       final history = (await current.messages(row.id)).messages;
       if (history.length >= 2) {
         final user = history[history.length - 2];
@@ -229,6 +138,7 @@ class ChatDriver {
             !history.last.fromUser &&
             history.last.text.trim().isNotEmpty) {
           savedAnswer = history.last.text;
+          savedCards = history.last.cards;
         }
       }
       if (history.length != turns.length * 2) continue;
@@ -248,29 +158,13 @@ class ChatDriver {
     return false;
   }))!;
 
-  /// 前置也走正式输入和回读；仅将指定轮次交给已启用的真实中继。
-  void startTarget({bool chain = false}) {
-    expect(failures, isEmpty);
-    expect(saved, isTrue);
-    final target = File('$metrics/target');
-    expect(target.readAsStringSync(), '0');
-    target.writeAsStringSync('${number + 1}${chain ? '+' : ''}');
-    debugPrint('验收：目标轮次 ${number + 1} 连续=$chain');
-  }
-
   Future<void> ask(
     String prompt, {
-    String? action,
-    bool show = false,
-    bool campus = false,
+    bool once = false,
+    bool holdout = false,
     Future<void> Function()? afterSend,
   }) async {
-    confirmed = false;
-    dialogs.clear();
     savedAnswer = null;
-    choseCampus = false;
-    approvals = 0;
-    showMatched = false;
     const hint = '输入消息';
     final input = find.byWidgetPredicate(
       (w) =>
@@ -288,52 +182,20 @@ class ChatDriver {
     }
     final sent = DateTime.now().millisecondsSinceEpoch;
     await tap(find.byTooltip('发送'));
-    final private = action == '记忆' || action == '忘记';
-    turns.add(private ? '本次分析' : prompt);
+    turns.add(once ? '本次分析' : prompt);
     await afterSend?.call();
-    await finish(action: action, show: show, campus: campus);
-    if (saved) savedPrompts.add(prompt);
-    if (live) debugPrint('验收：轮次 $number 发出=$sent');
-  }
-
-  Future<void> finish({
-    String? action,
-    bool show = false,
-    bool campus = false,
-  }) async {
     final deadline = DateTime.now().add(const Duration(seconds: 140));
     while (find.byTooltip('停止生成').evaluate().isNotEmpty) {
       if (DateTime.now().isAfter(deadline)) fail('本轮生成未结束');
-      if (campus && !choseCampus && has('你想查哪个校区的空教室？')) {
-        await tap(find.widgetWithText(ListTile, '学院路'));
-        choseCampus = true;
-      } else if (action == '记忆' && has('请确认保存到个人记忆')) {
-        await tap(find.text('确认保存'));
-      } else if (action == '忘记' && has('请确认删除记忆') && screen().contains('靠窗')) {
-        dialogs.add('记忆删除');
-        await tap(find.text('确认删除'));
-      } else if (show && has('请确认个人记忆管理页')) {
-        await tap(find.text('确认执行'));
-      } else if (action == '创建' && has('确认办理') && screen().contains('项复习日程')) {
-        expect(screen(), contains('复习'));
-        confirmed = true;
-        approvals++;
-        await tap(find.text('确认办理'));
-      } else if (action != null &&
-          has('确认$action日程？') &&
-          screen().contains('复习')) {
-        confirmed = true;
-        approvals++;
-        await tap(find.text(has('确认$action') ? '确认$action' : '仍然$action'));
+      if (holdout && has('不允许')) {
+        await tap(find.text('不允许'));
+        debugPrint('验收：轮次 $number 拒绝额外授权');
+      } else if (holdout && has('不办理')) {
+        await tap(find.text('不办理'));
+        fail('仅要求建议时出现办理确认');
+      } else if (has('仅本次') || has('不办理')) {
+        fail('出现预期之外的交互');
       } else {
-        if (has('取消选择') ||
-            has('仅本次') ||
-            has('拒绝') ||
-            has('不办理') ||
-            has('确认执行') ||
-            has('确认保存') ||
-            has('同意发送'))
-          fail('出现预期之外的交互');
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 25)),
         );
@@ -341,37 +203,10 @@ class ChatDriver {
       }
     }
     await tester.pump(const Duration(milliseconds: 200));
-    if (show) {
-      await wait(find.widgetWithText(AppBar, '个人记忆'));
-      await wait(find.text('使用个人记忆'));
-      showMatched = screen().contains('靠窗') && screen().contains('游泳');
-      await tap(find.byType(BackButton));
-      await wait(find.widgetWithText(AppBar, '模型服务'));
-      await tap(find.byType(BackButton));
-      await wait(find.byTooltip('发送'));
-    }
     await stack.settleMaterials(tester);
-    final finished = DateTime.now().millisecondsSinceEpoch;
     saved = await persisted();
-    if (live) {
-      final visible = screen();
-      debugPrint(
-        '验收：轮次 $number 本轮末对=${savedAnswer != null} 弹窗=${dialogs.join('、')} '
-        '页面需澄清=${visible.contains('请补充标题、日期和时间')} '
-        '页面排期未核实=${visible.contains('未能核实本轮排期委托')} '
-        '页面结果未知=${visible.contains('日程回执 · 结果未知')}',
-      );
-      debugPrint(
-        '验收：轮次 $number 结束=$finished 保存=$saved 确认=$approvals 校区=$choseCampus',
-      );
-    }
-  }
-
-  bool check(String name, bool result) {
-    final ok = result && saved;
-    final status = ok ? '通过' : '失败${saved ? '' : '（未完整保存）'}';
-    debugPrint('验收：$name $status');
-    if (!ok) failures.add(name);
-    return ok;
+    final finished = DateTime.now().millisecondsSinceEpoch;
+    debugPrint('验收：轮次 $number 结束=$finished 保存=$saved');
+    debugPrint('验收：轮次 $number 发出=$sent');
   }
 }

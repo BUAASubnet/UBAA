@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -9,21 +7,7 @@ import 'harness.dart';
 
 class _HistoryService extends ChatTestService implements AiHistoryActions {
   final checks = <AiHistoryCardKey>[];
-  final queries = <AiHistoryCardKey>[];
-  Completer<AiTaskCard>? pending;
   bool changed = false;
-
-  @override
-  Future<AiTaskCard> refreshHistoryCard(
-    AiHistoryCardKey key, {
-    required AiModelProfile expectedProfile,
-  }) async {
-    queries.add(key);
-    expect(expectedProfile, same(primaryProfile));
-    if (changed) throw const AiException('对话已变化，请重新打开。');
-    if (pending case final request?) return request.future;
-    return _fresh();
-  }
 
   @override
   Future<AgendaItem> recheckHistoryItem(
@@ -52,28 +36,6 @@ class _HistoryService extends ChatTestService implements AiHistoryActions {
   }
 }
 
-AiTaskCard _fresh() => (
-  queryId: 99,
-  kind: AiTaskRead.exams,
-  resolvedRoute: ConnectionMode.direct,
-  coverage: AiTaskCoverage.complete,
-  fetchedAtMs: DateTime.utc(2026, 12, 13, 4, 30).millisecondsSinceEpoch,
-  sources: const <AiTaskEvidence>[],
-  rows: [
-    (
-      title: '最新考试安排',
-      date: '2026-12-22',
-      start: null,
-      end: null,
-      notArranged: false,
-      remaining: null,
-      available: null,
-      restriction: null,
-      reference: null,
-    ),
-  ],
-);
-
 AiHistoryCard _card(AiHistoryCardKind kind) => (
   kind: kind,
   fetchedAtMs: DateTime.utc(2026, 12, 12, 6, 30).millisecondsSinceEpoch,
@@ -91,7 +53,6 @@ AiHistoryCard _card(AiHistoryCardKind kind) => (
     ),
   ],
   coverage: kind == AiHistoryCardKind.exams ? AiTaskCoverage.partial : null,
-  refreshable: kind == AiHistoryCardKind.exams,
   linked: kind == AiHistoryCardKind.todo,
 );
 
@@ -141,73 +102,6 @@ void main() {
     expect(service.grants, isEmpty);
     await replyToChat(tester, service, '回答');
   });
-  testWidgets('点刷新只替换展示快照，再次刷新仍用原卡定位，失败保留最新资料', (tester) async {
-    final service = _HistoryService()
-      ..history.add(chatItem('original', '考试安排'));
-    service.records['original'] = [
-      const AiMessage(text: '考试', fromUser: true),
-      AiMessage(
-        text: '',
-        fromUser: false,
-        cards: [_card(AiHistoryCardKind.exams)],
-      ),
-    ];
-    await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
-    await tester.pumpAndSettle();
-    await pressChatButton(tester, '历史对话');
-    await tapChatText(tester, '考试安排');
-    expect(service.queries, isEmpty);
-    expect(find.text('期末考试'), findsOneWidget);
-    await tapChatText(tester, '刷新');
-    expect(find.text('最新考试安排'), findsOneWidget);
-    expect(find.text('期末考试'), findsNothing);
-    expect(
-      find.textContaining('获取于 2026-12-13 12:30 · 完整 · 直连'),
-      findsOneWidget,
-    );
-    service.changed = true;
-    await tapChatText(tester, '刷新');
-    const key = (conversationId: 'original', revision: 17, turn: 0, card: 0);
-    expect(service.queries, [key, key]);
-    expect(find.text('对话已变化，请重新打开。'), findsOneWidget);
-    expect(find.text('最新考试安排'), findsOneWidget);
-    expect(service.prompts, isEmpty);
-    expect(service.grants, isEmpty);
-    expect(service.messageReads, 1);
-  });
-
-  testWidgets('刷新中换账号，旧卡即使同名同号也不交付', (tester) async {
-    final request = Completer<AiTaskCard>();
-    final first = _HistoryService()..pending = request;
-    final second = _HistoryService();
-    Future<void> open(_HistoryService service) async {
-      service.history.add(chatItem('same', '考试安排'));
-      service.records['same'] = [
-        const AiMessage(text: '考试', fromUser: true),
-        AiMessage(
-          text: '',
-          fromUser: false,
-          cards: [_card(AiHistoryCardKind.exams)],
-        ),
-      ];
-      await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
-      await tester.pumpAndSettle();
-      await pressChatButton(tester, '历史对话');
-      await tapChatText(tester, '考试安排');
-    }
-
-    await open(first);
-    await tapChatText(tester, '刷新');
-    expect(first.queries, hasLength(1));
-    await open(second);
-    request.complete(_fresh());
-    await tester.pumpAndSettle();
-    expect(find.text('期末考试'), findsOneWidget);
-    expect(find.text('最新考试安排'), findsNothing);
-    expect(second.queries, isEmpty);
-    expect(second.prompts, isEmpty);
-  });
-
   testWidgets('重开历史保留来源和快照，按原修订、问答和卡片序号复查事项', (tester) async {
     final service = _HistoryService()..history.add(chatItem('original', '备考'));
     service.records['original'] = [

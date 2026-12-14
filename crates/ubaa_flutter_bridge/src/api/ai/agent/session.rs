@@ -36,6 +36,25 @@ impl BridgeAgentSession {
         config: BridgeAgentConfig,
         history: Option<BridgeAgentHistory>,
     ) -> Result<Self, BridgeAiError> {
+        Self::build(scope, config, history, None)
+    }
+    /// # Errors
+    /// 当前账号或历史授权已变化。
+    pub fn open_saved(
+        scope: &BridgeSharedAccount,
+        config: BridgeAgentConfig,
+        service: String,
+        saved: &super::super::history::BridgeAgentHistoryTurn,
+    ) -> Result<Self, BridgeAiError> {
+        Self::build(scope, config, None, Some((saved, service)))
+    }
+    #[flutter_rust_bridge::frb(ignore)]
+    fn build(
+        scope: &BridgeSharedAccount,
+        config: BridgeAgentConfig,
+        history: Option<BridgeAgentHistory>,
+        saved: Option<(&super::super::history::BridgeAgentHistoryTurn, String)>,
+    ) -> Result<Self, BridgeAiError> {
         let options = config.options.unwrap_or_default();
         let assistant = Assistant::with_options(
             &config.base_url,
@@ -80,6 +99,24 @@ impl BridgeAgentSession {
                     .collect(),
             },
         );
+        let mut history = history;
+        if let Some((saved, service)) = saved {
+            let guard = saved.0.lock().map_err(|_| AiError::History)?;
+            let turn = guard.as_ref().ok_or(AiError::History)?;
+            turn.check()?;
+            if !turn.matches(&binding.account_id, &service, &session_id) {
+                return Err(AiError::History.into());
+            }
+            history.exchanges = turn
+                .exchanges()
+                .into_iter()
+                .map(|(prompt, answer)| HistoryExchange {
+                    prompt,
+                    answer,
+                    used_ephemeral_once: false,
+                })
+                .collect();
+        }
         Ok(Self {
             app_actions: config.app_actions.unwrap_or(false),
             beijing: matches!(config.campus, super::types::BridgeAgentCampus::Beijing),

@@ -4,22 +4,39 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../agenda.dart';
 import '../agenda/models.dart';
 import '../ai.dart';
 import '../shared_account.dart';
+import 'agent/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'sync.dart';
-import 'task/history.dart';
-import 'task/types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `task`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Conversation`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`
+// These functions are ignored because they are not marked as `pub`: `task`, `time`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
 
-// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiConversation>>
-abstract class BridgeAiConversation implements RustOpaqueInterface {
-  static BridgeAiConversation temporary() =>
-      RustLib.instance.api.crateApiAiHistoryBridgeAiConversationTemporary();
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentHistoryTurn>>
+abstract class BridgeAgentHistoryTurn implements RustOpaqueInterface {
+  /// # Errors
+  /// 对话被删除、换号或已保存本轮。
+  Future<void> finish({
+    required String prompt,
+    required String answer,
+    required BigInt calls,
+    required bool once,
+    required List<BridgeAgentWriteState> outcomes,
+  });
+
+  /// # Errors
+  /// 对话被删除、换号或已保存本轮。
+  Future<void> markOnce();
+
+  /// # Errors
+  /// 历史已变化或事项已失效。
+  Future<BridgeAgendaItem> recheck({
+    required BridgeAiHistoryCardKey key,
+    required BridgeAgendaStore agenda,
+  });
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiHistory>>
@@ -35,14 +52,17 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   });
 
   /// # Errors
-  /// 清空当前账号的历史失败。
-  Future<void> clear();
-
-  /// 续聊时由 Rig 在发起请求前读取对话，已删除或服务不匹配时会拒绝请求。
-  BridgeAiConversation conversation({
+  /// 历史归属、接收方或当前账号不匹配。
+  Future<BridgeAgentHistoryTurn> beginAgent({
+    required BridgeSharedAccount scope,
+    required String account,
     required String service,
     required String id,
   });
+
+  /// # Errors
+  /// 清空当前账号的历史失败。
+  Future<void> clear();
 
   /// # Errors
   /// 准备新对话失败。
@@ -87,6 +107,79 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// # Errors
   /// 本机历史不可用。
   Future<bool> syncEnabled();
+}
+
+class BridgeAiHistoryCard {
+  final BridgeAiHistoryCardKind kind;
+  final PlatformInt64 fetchedAtMs;
+  final List<BridgeHistoryRow> rows;
+  final BridgeHistoryCoverage? coverage;
+  final bool linked;
+
+  const BridgeAiHistoryCard({
+    required this.kind,
+    required this.fetchedAtMs,
+    required this.rows,
+    this.coverage,
+    required this.linked,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      fetchedAtMs.hashCode ^
+      rows.hashCode ^
+      coverage.hashCode ^
+      linked.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiHistoryCard &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          fetchedAtMs == other.fetchedAtMs &&
+          rows == other.rows &&
+          coverage == other.coverage &&
+          linked == other.linked;
+}
+
+class BridgeAiHistoryCardKey {
+  final PlatformInt64 revision;
+  final int turn;
+  final int card;
+
+  const BridgeAiHistoryCardKey({
+    required this.revision,
+    required this.turn,
+    required this.card,
+  });
+
+  @override
+  int get hashCode => revision.hashCode ^ turn.hashCode ^ card.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiHistoryCardKey &&
+          runtimeType == other.runtimeType &&
+          revision == other.revision &&
+          turn == other.turn &&
+          card == other.card;
+}
+
+enum BridgeAiHistoryCardKind {
+  exams,
+  schedule,
+  busy,
+  free,
+  loans,
+  venues,
+  renewed,
+  reserved,
+  todo,
+  event,
+  operation,
 }
 
 class BridgeAiMessage {
@@ -157,4 +250,52 @@ class BridgeAiSummary {
           title == other.title &&
           updatedAtMs == other.updatedAtMs &&
           service == other.service;
+}
+
+enum BridgeHistoryCoverage { complete, partial, stale, failed, unsupported }
+
+class BridgeHistoryRow {
+  final String title;
+  final String? date;
+  final BridgeAgendaTime? start;
+  final BridgeAgendaTime? end;
+  final bool notArranged;
+  final int? remaining;
+  final bool? available;
+
+  const BridgeHistoryRow({
+    required this.title,
+    this.date,
+    this.start,
+    this.end,
+    required this.notArranged,
+    this.remaining,
+    this.available,
+  });
+
+  static Future<BridgeHistoryRow> default_() =>
+      RustLib.instance.api.crateApiAiHistoryBridgeHistoryRowDefault();
+
+  @override
+  int get hashCode =>
+      title.hashCode ^
+      date.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      notArranged.hashCode ^
+      remaining.hashCode ^
+      available.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeHistoryRow &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          date == other.date &&
+          start == other.start &&
+          end == other.end &&
+          notArranged == other.notArranged &&
+          remaining == other.remaining &&
+          available == other.available;
 }

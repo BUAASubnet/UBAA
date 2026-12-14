@@ -1,7 +1,7 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_campus.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
@@ -112,22 +112,6 @@ void main() {
       const CgyyOrdersKey(page: 1),
     ]);
     expect(client.fetchedCoreSlots, isEmpty);
-    final card = projectAiCard(
-      const BridgeAiCard(
-        title: '可用时段',
-        range: '',
-        rows: [],
-        unknown: true,
-        sources: [
-          BridgeAiStatus(
-            source: BridgeAiSource.cgyy,
-            state: BridgeAiCoverage.partial,
-          ),
-        ],
-      ),
-    );
-    expect(card.coverage, ['北京研讨室预约：部分可用']);
-    expect(card.unknown, isTrue);
   });
   test('研讨室第一页返回时已切号，不再补读下一页', () async {
     var current = true;

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'chat_markdown.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 class AiResultCard extends StatelessWidget {
-  const AiResultCard(this.card, {this.onSelect, super.key});
-  final ValueChanged<AiStudySelection>? onSelect;
+  const AiResultCard(this.card, {this.onSelect, this.onAdjust, super.key});
+  final ValueChanged<AiDraftSelection>? onSelect;
   final AiToolCard card;
+  final VoidCallback? onAdjust;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -15,11 +17,25 @@ class AiResultCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(card.title, style: theme.textTheme.titleMedium),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(card.title, style: theme.textTheme.titleMedium),
+                ),
+                ChatCopy(
+                  '卡片摘要',
+                  () => [
+                    card.title,
+                    ...card.coverage,
+                    for (final row in card.rows) '${row.title} · ${row.timing}',
+                  ].join('\n'),
+                ),
+              ],
+            ),
             if (card.range.isNotEmpty)
               Text(card.range, style: theme.textTheme.bodySmall),
-            if (onSelect != null && card.studyId != null)
-              _StudyChoices(card, onSelect!, key: ValueKey(card.studyId))
+            if (onSelect != null && card.draftId != null)
+              _DraftChoices(card, onSelect!, key: ValueKey(card.draftId))
             else
               for (final row in card.rows) ...[
                 const Divider(height: 20),
@@ -34,6 +50,8 @@ class AiResultCard extends StatelessWidget {
                   ].join(' · '),
                 ),
               ],
+            if (onAdjust != null && card.draftId != null)
+              TextButton(onPressed: onAdjust, child: const Text('调整草稿')),
             if (card.rows.isEmpty && card.note == null)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -59,15 +77,15 @@ class AiResultCard extends StatelessWidget {
   }
 }
 
-class _StudyChoices extends StatefulWidget {
-  const _StudyChoices(this.card, this.submit, {super.key});
+class _DraftChoices extends StatefulWidget {
+  const _DraftChoices(this.card, this.submit, {super.key});
   final AiToolCard card;
-  final ValueChanged<AiStudySelection> submit;
+  final ValueChanged<AiDraftSelection> submit;
   @override
-  State<_StudyChoices> createState() => _StudyChoicesState();
+  State<_DraftChoices> createState() => _DraftChoicesState();
 }
 
-class _StudyChoicesState extends State<_StudyChoices> {
+class _DraftChoicesState extends State<_DraftChoices> {
   final selected = <int>{};
   @override
   Widget build(BuildContext context) => Column(
@@ -87,13 +105,17 @@ class _StudyChoicesState extends State<_StudyChoices> {
             }
           }),
         ),
-      const Text('只添加勾选项。确认后会逐项重新核对空档。'),
+      const Text('只添加勾选项。也可以直接发消息调整时间或内容。'),
       const SizedBox(height: 8),
       FilledButton.tonal(
         onPressed: selected.isEmpty
             ? null
             : () => widget.submit((
-                cardId: widget.card.studyId!,
+                cardId: widget.card.draftId!,
+                itemRefs: [
+                  for (final index in selected.toList()..sort())
+                    widget.card.itemRefs[index - 1],
+                ],
                 numbers: selected.toList()..sort(),
               )),
         child: Text('加入日程（${selected.length}）'),

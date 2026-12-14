@@ -1,10 +1,10 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/store/resource_keys.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
 import 'package:ubaa_app/src/bridge/agenda/models.dart';
 import 'package:ubaa_app/src/services/assistant_agenda_host.dart';
-import 'package:ubaa_app/src/services/assistant_campus.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
@@ -495,26 +495,6 @@ void main() {
     expect(reply.confirmed, isFalse);
   });
   test('按本机计划的核准步数交付，重复时段不重放', () async {
-    final card = projectAiCard(
-      const BridgeAiCard(
-        studyId: 'local',
-        title: '复习计划',
-        range: '本周',
-        rows: [
-          BridgeAiCardRow(title: '第 1 项', timing: '周一上午'),
-          BridgeAiCardRow(title: '第 2 项', timing: '周二上午'),
-        ],
-        sources: [
-          BridgeAiStatus(
-            source: BridgeAiSource.schedule,
-            state: BridgeAiCoverage.complete,
-          ),
-        ],
-        unknown: false,
-      ),
-    );
-    expect(card.coverage, ['课表：完整']);
-    expect(card.studyId, 'local');
     final backend = _Agenda();
     final api = AgendaService(backend);
     await api.openAccount('demo');

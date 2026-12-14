@@ -48,23 +48,6 @@ async fn independent_requests_classify_credentials_before_and_after_serializatio
             ai.draft(prompt, now).await.err(),
             Some(AiError::SensitiveInput)
         );
-        let task = crate::task::ModelTask::new(
-            &ai,
-            prompt,
-            now.datetime.naive_local(),
-            crate::task::Limits {
-                requests: 2,
-                tools: 2,
-            },
-        );
-        let error = match task {
-            Ok(mut task) => task.next().await.err(),
-            Err(error) => Some(error),
-        };
-        assert_eq!(
-            error,
-            Some(crate::task::TaskError::Model(AiError::SensitiveInput))
-        );
         assert_eq!(client.requests().len(), 0);
     }
 }
@@ -167,14 +150,7 @@ async fn guard_distinguishes_local_refusal_from_provider_errors() {
 
 #[tokio::test]
 async fn personal_identifiers_never_reach_the_provider() {
-    use crate::task::{Limits, ModelTask, TaskError};
-
     let (_root, ai, client) = bound_assistant();
-    let now = "2026-12-13T09:00:00".parse().unwrap();
-    let limits = Limits {
-        requests: 2,
-        tools: 1,
-    };
     for input in [
         "我的学号是12345678，帮我查课表",
         "学号：‘SY000001’",
@@ -188,10 +164,6 @@ async fn personal_identifiers_never_reach_the_provider() {
         let result = ai.stream(input, |_| true).await;
         assert_eq!(client.requests().len(), 0);
         assert_eq!(result, Err(AiError::SensitiveInput));
-        assert_eq!(
-            ModelTask::new(&ai, input, now, limits).err(),
-            Some(TaskError::Model(AiError::SensitiveInput))
-        );
     }
 }
 

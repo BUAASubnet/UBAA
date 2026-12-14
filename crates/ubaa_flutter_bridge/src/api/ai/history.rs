@@ -1,7 +1,10 @@
 //! 本机历史归账号，续聊句柄绑定接收方，临时对话仅保留在内存中。
-use super::{BridgeAiError, task::history::BridgeAiHistoryCard};
+use super::{BridgeAiError, BridgeSharedAccount, agent::types::BridgeAgentWriteState};
 use std::path::Path;
-use ubaa_ai::{AiError, History, TemporaryConversation};
+use ubaa_ai::{
+    AiError, History, HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView,
+    HistoryCoverage, HistoryRow, HistorySession, HistoryTurn,
+};
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiHistory {
@@ -24,34 +27,6 @@ pub struct BridgeAiMessage {
     pub text: String,
     pub from_user: bool,
     pub cards: Vec<BridgeAiHistoryCard>,
-}
-
-#[derive(Clone)]
-pub(super) enum Conversation {
-    Saved {
-        history: History,
-        service: String,
-        id: String,
-    },
-    Temporary(TemporaryConversation),
-}
-
-#[flutter_rust_bridge::frb(opaque)]
-#[derive(Clone)]
-pub struct BridgeAiConversation {
-    pub(super) inner: Conversation,
-    pub(super) agenda: std::sync::Arc<tokio::sync::Mutex<Option<super::actions::Session>>>,
-}
-
-impl BridgeAiConversation {
-    #[flutter_rust_bridge::frb(sync)]
-    #[must_use]
-    pub fn temporary() -> Self {
-        Self {
-            agenda: std::sync::Arc::default(),
-            inner: Conversation::Temporary(TemporaryConversation::default()),
-        }
-    }
 }
 
 pub(super) async fn task<T: Send + 'static>(
@@ -168,17 +143,196 @@ impl BridgeAiHistory {
         task(move || db.authorize(&id, &service, revision)).await
     }
 
-    /// 续聊时由 Rig 在发起请求前读取对话，已删除或服务不匹配时会拒绝请求。
-    #[flutter_rust_bridge::frb(sync)]
-    #[must_use]
-    pub fn conversation(&self, service: String, id: String) -> BridgeAiConversation {
-        BridgeAiConversation {
-            agenda: std::sync::Arc::default(),
-            inner: Conversation::Saved {
-                history: self.inner.clone(),
-                service,
-                id,
+    /// # Errors
+    /// 历史归属、接收方或当前账号不匹配。
+    pub fn begin_agent(
+        &self,
+        scope: &BridgeSharedAccount,
+        account: &str,
+        service: &str,
+        id: &str,
+    ) -> Result<BridgeAgentHistoryTurn, BridgeAiError> {
+        let turn =
+            HistorySession::saved(&self.inner, account, id, service, &scope.guard)?.begin()?;
+        Ok(BridgeAgentHistoryTurn(std::sync::Mutex::new(Some(turn))))
+    }
+}
+
+use crate::api::agenda::{
+    BridgeAgendaStore,
+    models::{BridgeAgendaItem, BridgeAgendaTime},
+};
+use chrono::NaiveDateTime;
+#[flutter_rust_bridge::frb(opaque)]
+pub struct BridgeAgentHistoryTurn(pub(super) std::sync::Mutex<Option<HistoryTurn>>);
+impl BridgeAgentHistoryTurn {
+    /// # Errors
+    /// 历史已变化或事项已失效。
+    pub fn recheck(
+        &self,
+        key: BridgeAiHistoryCardKey,
+        agenda: &BridgeAgendaStore,
+    ) -> Result<BridgeAgendaItem, BridgeAiError> {
+        let guard = self.0.lock().map_err(|_| AiError::History)?;
+        Ok(guard
+            .as_ref()
+            .ok_or(AiError::History)?
+            .recheck(key.into(), &agenda.store)?
+            .into())
+    }
+    /// # Errors
+    /// 对话被删除、换号或已保存本轮。
+    pub fn mark_once(&self) -> Result<(), BridgeAiError> {
+        self.0
+            .lock()
+            .map_err(|_| AiError::History)?
+            .as_mut()
+            .ok_or(AiError::History)?
+            .mark_once()?;
+        Ok(())
+    }
+    /// # Errors
+    /// 对话被删除、换号或已保存本轮。
+    pub fn finish(
+        &self,
+        prompt: &str,
+        answer: &str,
+        calls: usize,
+        once: bool,
+        outcomes: Vec<BridgeAgentWriteState>,
+    ) -> Result<(), BridgeAiError> {
+        let mut turn = self
+            .0
+            .lock()
+            .map_err(|_| AiError::History)?
+            .take()
+            .ok_or(AiError::History)?;
+        if once {
+            turn.mark_once()?;
+        }
+        let now = chrono::Utc::now().timestamp_millis();
+        let cards = outcomes
+            .into_iter()
+            .enumerate()
+            .map(|(index, state)| {
+                use BridgeAgentWriteState as State;
+                let label = match state {
+                    State::Prepared | State::NotSent => "未发送",
+                    State::Declined => "已拒绝办理",
+                    State::PossiblySent | State::Unknown => "结果未知，请勿重复提交",
+                    State::Rejected => "未通过",
+                    State::PendingApproval => "已提交，等待审核",
+                    State::Verified => "已核实生效",
+                };
+                HistoryCard::summary(
+                    HistoryCardKind::Operation,
+                    HistoryRow {
+                        title: format!("第 {} 项 · {label}", index + 1),
+                        ..HistoryRow::default()
+                    },
+                    now,
+                )
+            })
+            .collect();
+        Ok(turn.finish(prompt, answer, calls, cards)?)
+    }
+}
+pub(super) fn time(value: NaiveDateTime) -> BridgeAgendaTime {
+    BridgeAgendaTime {
+        rfc3339: value.format("%Y-%m-%dT%H:%M:%S+08:00").to_string(),
+        timezone: "Asia/Shanghai".into(),
+    }
+}
+pub enum BridgeHistoryCoverage {
+    Complete,
+    Partial,
+    Stale,
+    Failed,
+    Unsupported,
+}
+#[derive(Default)]
+pub struct BridgeHistoryRow {
+    pub title: String,
+    pub date: Option<String>,
+    pub start: Option<BridgeAgendaTime>,
+    pub end: Option<BridgeAgendaTime>,
+    pub not_arranged: bool,
+    pub remaining: Option<u32>,
+    pub available: Option<bool>,
+}
+pub struct BridgeAiHistoryCardKey {
+    pub revision: i64,
+    pub turn: u32,
+    pub card: u32,
+}
+impl From<BridgeAiHistoryCardKey> for HistoryCardKey {
+    fn from(key: BridgeAiHistoryCardKey) -> Self {
+        Self {
+            revision: key.revision,
+            turn: key.turn as usize,
+            card: key.card as usize,
+        }
+    }
+}
+pub enum BridgeAiHistoryCardKind {
+    Exams,
+    Schedule,
+    Busy,
+    Free,
+    Loans,
+    Venues,
+    Renewed,
+    Reserved,
+    Todo,
+    Event,
+    Operation,
+}
+pub struct BridgeAiHistoryCard {
+    pub kind: BridgeAiHistoryCardKind,
+    pub fetched_at_ms: i64,
+    pub rows: Vec<BridgeHistoryRow>,
+    pub coverage: Option<BridgeHistoryCoverage>,
+    pub linked: bool,
+}
+impl From<HistoryCardView> for BridgeAiHistoryCard {
+    fn from(view: HistoryCardView) -> Self {
+        use BridgeAiHistoryCardKind as Kind;
+        Self {
+            kind: match view.kind {
+                HistoryCardKind::Exams => Kind::Exams,
+                HistoryCardKind::Schedule => Kind::Schedule,
+                HistoryCardKind::Busy => Kind::Busy,
+                HistoryCardKind::Free => Kind::Free,
+                HistoryCardKind::Loans => Kind::Loans,
+                HistoryCardKind::Venues => Kind::Venues,
+                HistoryCardKind::Renewed => Kind::Renewed,
+                HistoryCardKind::Reserved => Kind::Reserved,
+                HistoryCardKind::Todo => Kind::Todo,
+                HistoryCardKind::Event => Kind::Event,
+                HistoryCardKind::Operation => Kind::Operation,
             },
+            fetched_at_ms: view.fetched_at_ms,
+            rows: view
+                .rows
+                .into_iter()
+                .map(|row| BridgeHistoryRow {
+                    title: row.title,
+                    date: row.date.map(|d| d.to_string()),
+                    start: row.start.map(time),
+                    end: row.end.map(time),
+                    available: row.available,
+                    remaining: row.remaining,
+                    not_arranged: row.not_arranged,
+                })
+                .collect(),
+            coverage: view.coverage.map(|v| match v {
+                HistoryCoverage::Complete => BridgeHistoryCoverage::Complete,
+                HistoryCoverage::Partial => BridgeHistoryCoverage::Partial,
+                HistoryCoverage::Stale => BridgeHistoryCoverage::Stale,
+                HistoryCoverage::Failed => BridgeHistoryCoverage::Failed,
+                HistoryCoverage::Unsupported => BridgeHistoryCoverage::Unsupported,
+            }),
+            linked: view.linked,
         }
     }
 }

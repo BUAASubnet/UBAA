@@ -1,12 +1,58 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
+import 'package:ubaa_app/src/services/records/intent.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_records.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
 
-import 'assistant_batch_test.dart' show date, day, site, slot;
 import 'business_fixture.dart' show businessPage;
+
+const date = '2026-12-18';
+const site = CgyySitePresentation(
+  id: 1,
+  siteName: '学术厅',
+  venueName: '研讨楼',
+  campusName: '校区',
+  queryDate: date,
+);
+FeatureDetail slot(int i, {int room = 2, int? ordinal}) => FeatureDetail(
+  title: '时段',
+  presentation: CgyySlotPresentation(
+    venueSiteId: 1,
+    reservationDate: date,
+    spaceId: room,
+    spaceName: '一室',
+    timeId: i,
+    venueSpaceGroupId: 1,
+    beginTime: '$i:00',
+    endTime: '${i + 1}:00',
+  ),
+  actions: [
+    CgyyReserveAction(
+      venueSiteId: 1,
+      reservationDate: date,
+      spaceId: room,
+      timeId: i,
+      venueSpaceGroupId: 1,
+      timeOrdinal: ordinal ?? i,
+      eligibility: ActionEligibility.allowed,
+    ),
+  ],
+);
+FeatureResult day(List<FeatureDetail> slots) => businessPage([
+  const FeatureDetail(
+    title: '日期',
+    presentation: CgyyDayPresentation(
+      venueSiteId: 1,
+      reservationDate: date,
+      availableDates: [date],
+      timeSlots: [],
+      spaces: [],
+    ),
+  ),
+  ...slots,
+]);
 
 void main() {
   for (final hz in [false, true]) {
@@ -32,12 +78,9 @@ void main() {
       ]);
       Future<void> query(String period, List<int> expected) async {
         final cards = <AiToolCard>[];
-        final state = await reader.request(
-          BridgeTaskRecord(
-            allTerms: false,
-            topic: hz
-                ? BridgeRecordTopic.hangzhouVenues
-                : BridgeRecordTopic.venues,
+        final state = await reader.readScope(
+          RecordScope(
+            hz ? BridgeRecordTopic.hangzhouVenues : BridgeRecordTopic.venues,
             day: date,
             period: period,
           ),

@@ -72,6 +72,7 @@ class _AiPermissionsPageState extends State<AiPermissionsPage> {
           description: _sensitiveNotice,
           children: [
             for (final category in aiSensitiveDataCategories) _item(category),
+            for (final category in aiDetailCategories) _item(category),
           ],
         ),
       ],

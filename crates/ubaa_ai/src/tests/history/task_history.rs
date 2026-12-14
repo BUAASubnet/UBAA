@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
-    HistoryCard, HistoryCardKey, HistorySession, TemporaryConversation,
-    task::{Coverage, ReadQuery, ReadReply, Row, host::ReadCard},
+    HistoryCard, HistoryCardKey, HistoryCardKind, HistoryRow, HistorySession, TemporaryConversation,
 };
 use std::{fs, path::Path};
 use ubaa_core::facade::{
@@ -19,19 +18,12 @@ fn guard(root: &Path) -> SharedAccountGuard {
     SharedAccountGuard::new(root, 1).unwrap()
 }
 fn loan() -> HistoryCard {
-    HistoryCard::read(
-        &ReadCard {
-            source: ReadQuery::Loans,
-            data: ReadReply {
-                id: 7,
-                status: Coverage::Partial,
-                rows: vec![Row::Loan {
-                    reference: "opaque-local-only".into(),
-                    title: "数据结构 密码设为SecretOnly123".into(),
-                    due_date: None,
-                    can_renew_times: Some(1),
-                }],
-            },
+    HistoryCard::summary(
+        HistoryCardKind::Loans,
+        HistoryRow {
+            title: "数据结构 密码设为SecretOnly123".into(),
+            remaining: Some(1),
+            ..HistoryRow::default()
         },
         123,
     )
@@ -103,17 +95,11 @@ fn saved_cards_are_local_and_refresh_requires_current_account_service_and_revisi
     first.finish("查书", "已查部分", 1, vec![loan()]).unwrap();
     let (revision, entries) = db.preview_cards(&id).unwrap();
     let card = &entries[0].cards[0];
-    assert!(card.refreshable && !card.linked);
+    assert!(!card.linked);
     assert_eq!(card.fetched_at_ms, 123);
     assert_eq!(card.rows[0].remaining, Some(1));
     assert!(card.rows[0].title.contains("数据结构"));
     let next = session.begin().unwrap();
-    let key = HistoryCardKey {
-        revision,
-        turn: 0,
-        card: 0,
-    };
-    assert_eq!(next.refresh(key).unwrap(), ReadQuery::Loans);
     let context = next.context("继续", "", &[]).unwrap();
     assert!(context.tainted);
     assert!(
@@ -132,10 +118,10 @@ fn saved_cards_are_local_and_refresh_requires_current_account_service_and_revisi
     db.authorize(&id, "B", revision).unwrap();
     assert!(session.begin().is_err());
     db.authorize(&id, "A", revision + 1).unwrap();
-    assert!(next.refresh(key).is_err());
+
     assert!(next.finish("迟到", "回执", 1, vec![]).is_err());
     let current = session.begin().unwrap();
-    assert!(current.refresh(key).is_err());
+
     fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
     assert!(current.context("继续", "", &[]).is_err());
     assert!(current.finish("迟到", "回执", 1, vec![]).is_err());

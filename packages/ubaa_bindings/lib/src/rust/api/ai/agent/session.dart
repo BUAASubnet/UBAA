@@ -6,12 +6,13 @@
 import '../../../frb_generated.dart';
 import '../../ai.dart';
 import '../../shared_account.dart';
+import '../history.dart';
 import '../probe.dart';
 import 'catalog.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `drive`
+// These functions are ignored because they are not marked as `pub`: `build`, `drive`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `TurnRequest`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentSession>>
@@ -45,6 +46,20 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
     scope: scope,
     config: config,
     history: history,
+  );
+
+  /// # Errors
+  /// 当前账号或历史授权已变化。
+  static Future<BridgeAgentSession> openSaved({
+    required BridgeSharedAccount scope,
+    required BridgeAgentConfig config,
+    required String service,
+    required BridgeAgentHistoryTurn saved,
+  }) => RustLib.instance.api.crateApiAiAgentSessionBridgeAgentSessionOpenSaved(
+    scope: scope,
+    config: config,
+    service: service,
+    saved: saved,
   );
 
   Future<String> recipientId();

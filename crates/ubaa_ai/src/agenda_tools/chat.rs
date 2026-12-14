@@ -99,30 +99,6 @@ impl AgendaChat {
         .await
     }
 
-    /// 使用已经生成的原排期，按选择复核每一项。
-    /// # Errors
-    /// 计划已失效、编号无效或时间冲突。
-    pub async fn apply_study(
-        &self,
-        number: u64,
-        plan: crate::study::StudyPlan,
-        numbers: &[usize],
-        permission: Permission,
-    ) -> Result<Report, ToolError> {
-        self.session.current(|| ())?;
-        let (turn, _) = self.session.begin(Some(number))?;
-        let tool = plan
-            .prepare(numbers, |session, changes| {
-                if session.id != self.session.id {
-                    return Err(ToolError::Cancelled);
-                }
-                self.session.check_turn(turn)?;
-                AgendaTool::issue(session, turn, permission, changes, &[])
-            })
-            .await?;
-        tool.execute_selected().await
-    }
-
     async fn create_change(&self, turn: Uuid, intent: &TaskEdit) -> Result<Vec<Change>, ToolError> {
         let mut content = intent.create()?;
         if let Some(scope) = &intent.course {

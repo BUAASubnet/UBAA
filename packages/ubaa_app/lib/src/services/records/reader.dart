@@ -1,5 +1,5 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show BridgeAiBusiness, BridgeRecordState, BridgeRecordTopic;
+import 'package:ubaa_app/src/services/assistant_types.dart';
+
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../bridge/bridge_adapter.dart';
 import '../../store/resource_keys.dart';

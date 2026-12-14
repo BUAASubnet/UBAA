@@ -1,17 +1,8 @@
 use super::*;
-use crate::{
-    HistoryCard, HistorySession,
-    task::{AgendaKind, VerifiedReceipt},
-};
-
+use crate::{HistoryCard, HistoryCardKind, HistoryRow, HistorySession};
 fn add_card(d: &Device, id: &str, service: &str) {
     let session = HistorySession::saved(&d.history, &d.alias, id, service, &d.guard).unwrap();
-    let card = HistoryCard::receipt(
-        &VerifiedReceipt::Created {
-            kind: AgendaKind::Todo,
-        },
-        123,
-    );
+    let card = HistoryCard::summary(HistoryCardKind::Todo, HistoryRow::default(), 123);
     session
         .begin()
         .unwrap()

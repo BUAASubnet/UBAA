@@ -36,10 +36,9 @@ class ChatTaskPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (task.delivery case final data?) ..._sources(data),
-        for (final item in task.receipts.values)
-          if (!active || item.status != AiTaskWriteStatus.notExecuted)
-            _receipt(task, item),
+        for (final item in task.ledger.values)
+          if (!item.attention)
+            LedgerCard(item, key: ValueKey(item.operation), enabled: !active),
         if (task.loginError case final message?) Text(message),
         if (task.saved.isNotEmpty)
           Text(

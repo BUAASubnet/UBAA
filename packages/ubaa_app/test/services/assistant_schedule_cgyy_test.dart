@@ -1,3 +1,4 @@
+import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/bridge/agenda/models.dart';
 import 'package:ubaa_app/src/services/assistant_agenda_host.dart';

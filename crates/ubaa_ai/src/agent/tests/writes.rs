@@ -61,7 +61,7 @@ async fn verified_receipt_is_an_immutable_anchor_for_another_tool() {
 }
 
 #[tokio::test]
-async fn ledger_explains_safe_failures_without_forwarding_private_reasons() {
+async fn ledger_forwards_states_without_local_receipt_text() {
     let (session, http) = session([response(&[call("batch")]), response(&[])]);
     let count = AtomicUsize::new(0);
     automatic(&session, move |need| {
@@ -83,7 +83,8 @@ async fn ledger_explains_safe_failures_without_forwarding_private_reasons() {
     let wire = request(&http, 1);
     let system = wire["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains(r#""tool":"example""#));
-    assert!(system.contains(r#""reason":"条件不符""#));
+    assert!(system.contains(r#""state":"rejected""#));
+    assert!(!wire.to_string().contains("条件不符"));
     assert!(!wire.to_string().contains("/tmp/fixture/private"));
     assert!(
         matches!(&session.receipts()[1].state,WriteState::Rejected{reason} if reason=="/tmp/fixture/private")
@@ -179,8 +180,9 @@ async fn unknown_stops_batch_and_blocks_next_turn_until_readback() {
     assert!(matches!(views[2].state, WriteState::NotSent { .. }));
     let wire = request(&http, 1);
     let facts = wire["messages"][0]["content"].as_str().unwrap();
-    assert!(facts.contains(r#""check_hint":"待查""#));
-    assert!(facts.contains(r#""reason":"前项结果未知""#));
+    assert!(facts.contains("unknown") && facts.contains("not_sent"));
+    assert!(!wire.to_string().contains("待查"));
+    assert!(!wire.to_string().contains("前项结果未知"));
     automatic(&session, |_| panic!())
         .run("继续", &registry)
         .await
@@ -269,7 +271,7 @@ async fn supersede_invalidates_pending_submit_and_keeps_receipts() {
 }
 
 #[tokio::test]
-async fn pending_approval_can_be_rejected_but_never_rechecked_as_pending() {
+async fn rechecking_rejected_receipt_does_not_reopen_approval() {
     let (session, _) = session([response(&[call("create")]), response(&[])]);
     let registry = Example::default().registry();
     automatic(&session, |need| {
@@ -297,6 +299,11 @@ async fn pending_approval_can_be_rejected_but_never_rechecked_as_pending() {
     assert!(matches!(
         session.receipts()[0].state,
         WriteState::Rejected { .. }
+    ));
+    assert_eq!(check().await.unwrap().status, Status::Ok);
+    assert!(matches!(
+        session.receipts()[0].state,
+        WriteState::Verified { .. }
     ));
     assert_eq!(check().await.unwrap_err().code, ErrorCode::StaleRef);
 }

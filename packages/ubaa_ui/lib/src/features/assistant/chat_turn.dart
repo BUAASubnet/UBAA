@@ -33,7 +33,8 @@ final class AiChatTurn {
 
   Iterable<Widget> resultCards({
     AiToolCard? availablePlan,
-    ValueChanged<AiStudySelection>? onSelect,
+    VoidCallback? onAdjust,
+    ValueChanged<AiDraftSelection>? onSelect,
   }) sync* {
     for (final card in cards) {
       if (card.title == publicCampusTitle) {
@@ -41,6 +42,7 @@ final class AiChatTurn {
       } else {
         yield AiResultCard(
           card,
+          onAdjust: card == availablePlan ? onAdjust : null,
           onSelect: card == availablePlan ? onSelect : null,
         );
       }
@@ -50,24 +52,20 @@ final class AiChatTurn {
 
 /// 每条消息独占一份展示状态。只保留当前需要回答的事件，不复制业务执行状态。
 final class ChatTaskView {
+  final ledger = <BigInt, AiLedgerReceipt>{};
   AiTaskPhase phase = AiTaskPhase.running;
-  AiTaskDelivery? delivery;
   AiTaskEvent? pending;
-  ({AiTaskAuthentication request, AiTaskDelivery? previous})? login;
+  AiTaskAuthentication? login;
   AiTaskFinished? finish;
   final saved = <AiDataCategory>{};
   AiTaskUsage? usage;
-  final receipts = <int, AiTaskReceipt>{};
-  final titles = <int, String>{};
   bool inFlight = false;
   String? loginError;
 
   bool get delivered =>
-      delivery != null ||
-      receipts.isNotEmpty ||
-      finish != null ||
-      loginError != null;
+      ledger.isNotEmpty || finish != null || loginError != null;
   bool get blocksReplay =>
+      ledger.isNotEmpty ||
       inFlight ||
       const {
         AiTaskLocalStatus.applied,
@@ -75,43 +73,29 @@ final class ChatTaskView {
         AiTaskLocalStatus.unknown,
         AiTaskLocalStatus.partial,
       }.contains(finish?.localStatus) ||
-      receipts.values.any((r) => r.blocksReplay) ||
       finish?.stop == AiTaskStop.unknown ||
       finish?.stop == AiTaskStop.pending;
 
-  AiTaskRow? row(String? reference) {
-    if (reference == null) return null;
-    return delivery?.cards
-        .expand((card) => card.rows)
-        .where((item) => item.reference == reference)
-        .singleOrNull;
-  }
-
   void receive(AiTaskEvent event) {
     switch (event) {
+      case AiTextReset():
+        break;
+      case AiLedgerReceipt():
+        ledger[event.operation] = event;
+        inFlight = event.state == AiLedgerState.possiblySent;
       case AiTaskProgress():
         phase = event.phase;
         if (phase == AiTaskPhase.executing || phase == AiTaskPhase.checking) {
           inFlight = true;
         }
-      case AiTaskDelivery():
-        delivery = event;
       case AiTaskAgendaReview() ||
           AiTaskOptions() ||
           AiTaskApproval() ||
           AiTaskPermission() ||
-          AiTaskSelection() ||
-          AiTaskConfirmation() ||
           AiTaskAuthentication():
         pending = event;
       case AiTaskPermissionSaved():
         saved.add(event.category);
-      case AiTaskReceipt():
-        receipts[event.index] = event;
-        if (row(event.reference) case final item?) {
-          titles[event.index] = item.title;
-        }
-        if (event.status != AiTaskWriteStatus.notExecuted) inFlight = false;
       case AiTaskUsage():
         usage = event;
       case AiTaskFinished():
@@ -135,7 +119,8 @@ final class ChatTaskView {
         AiTaskError.finished => '这项任务已结束。',
       };
     }
-    if (end.hasMessage && receipts.isEmpty && end.localStatus == null) {
+    if (ledger.isNotEmpty) return null;
+    if (end.hasMessage && end.localStatus == null) {
       return '模型回答 · 本轮未办理业务';
     }
     if (end.localStatus != null && end.stop == AiTaskStop.finished) {
@@ -170,5 +155,5 @@ final class ChatTaskView {
     };
   }
 
-  bool get deliveredWithoutEnd => receipts.isNotEmpty || delivery != null;
+  bool get deliveredWithoutEnd => ledger.isNotEmpty;
 }

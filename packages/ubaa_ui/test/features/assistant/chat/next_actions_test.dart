@@ -87,11 +87,13 @@ void main() {
     await askChat(tester, '预约研讨室');
     final emit = service.lastTools!.onTask;
     emit(
-      const AiTaskReceipt(
-        index: 0,
-        kind: AiTaskAction.reserve,
-        status: AiTaskWriteStatus.unknown,
-        resolvedRoute: ConnectionMode.direct,
+      AiLedgerReceipt(
+        BigInt.one,
+        'book_or_cancel_space',
+        '研讨室',
+        AiLedgerState.unknown,
+        null,
+        null,
       ),
     );
     emit(const AiTaskFinished(stop: AiTaskStop.unknown));

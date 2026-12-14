@@ -113,14 +113,12 @@ class _AiChatPageState extends State<AiChatPage> {
       final login = task?.login;
       if (task != null &&
           login != null &&
-          login.request.continuesWith(widget.service)) {
-        // 新服务可能先于页面换绑交付查询卡，只作废登录前的快照。
-        if (identical(task.delivery, login.previous)) task.delivery = null;
+          login.continuesWith(widget.service)) {
         task.login = null;
       } else {
         _stop();
+        _agendaSession = Object();
       }
-      _agendaSession = Object();
       _availablePlan = null;
     } else {
       _reset(owner: oldWidget.service);
@@ -375,6 +373,10 @@ class _AiChatPageState extends State<AiChatPage> {
     final task = turn.task ??= ChatTaskView();
     if (task.finish != null) return;
     setState(() {
+      if (event is AiTextReset) {
+        turn.explanation.clear();
+        _chunks.value++;
+      }
       task.receive(event);
       if (event is AiTaskPermissionSaved) {
         final current = _profile;
@@ -416,7 +418,7 @@ class _AiChatPageState extends State<AiChatPage> {
 
   void _login(AiChatTurn turn, AiTaskAuthentication event) {
     final task = turn.task!;
-    task.login = (request: event, previous: task.delivery);
+    task.login = event;
     task.phase = AiTaskPhase.authentication;
     widget.onTaskLogin!(context, event);
   }
@@ -439,7 +441,7 @@ class _AiChatPageState extends State<AiChatPage> {
     AiChatTurn turn,
     ModalRoute<dynamic>? route,
     AiService service,
-    AiStudySelection? selection,
+    AiDraftSelection? selection,
     String? notice,
   ) {
     bool active() => mounted && _active == turn && route?.isCurrent == true;
@@ -477,12 +479,12 @@ class _AiChatPageState extends State<AiChatPage> {
 
   Future<void> _send(
     AiModelProfile profile, {
-    AiStudySelection? selection,
+    AiDraftSelection? selection,
     String? notice,
   }) async {
     final prompt = selection == null
         ? _input.text.trim()
-        : '把复习计划第 ${selection.numbers.join('、')} 项加入日程';
+        : '把日程草稿第 ${selection.numbers.join('、')} 项加入日程';
     final route = ModalRoute.of(context);
     if (_replacing ||
         _loading ||
@@ -562,7 +564,7 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void> _startTurn(
     AiModelProfile profile,
     String prompt,
-    AiStudySelection? selection,
+    AiDraftSelection? selection,
     String? notice,
     int? authorizedRevision,
   ) async {
@@ -644,7 +646,7 @@ class _AiChatPageState extends State<AiChatPage> {
       }
       if (turn.error == null) {
         _availablePlan = turn.cards
-            .where((card) => card.studyId != null)
+            .where((card) => card.draftId != null)
             .lastOrNull;
       }
       if (_title == null) _conversationId = null;

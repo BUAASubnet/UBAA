@@ -33,7 +33,7 @@ final class AgentSpacesAdapter {
   AgentSpacesAdapter(this.client, this.writes, this.ui);
   final BridgeSessionClient client;
   final AppSessionWrites writes;
-  final AiBusinessInteraction ui;
+  AiBusinessInteraction ui;
 
   Future<BridgeAgentReply> call(
     BridgeAgentHostCall call,

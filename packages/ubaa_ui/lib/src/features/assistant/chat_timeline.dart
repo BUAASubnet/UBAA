@@ -117,8 +117,13 @@ extension _Timeline on _AiChatPageState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         prompt(turn.prompt),
+        if (task != null)
+          for (final item in task.ledger.values)
+            if (item.attention)
+              LedgerCard(item, key: ValueKey(item.operation), enabled: !_busy),
         ...turn.resultCards(
           availablePlan: _availablePlan,
+          onAdjust: _busy ? null : () => _askAgain('把刚才的日程草稿调整为：'),
           onSelect: _profile == null || _busy
               ? null
               : (selection) => _send(_profile!, selection: selection),
@@ -138,9 +143,7 @@ extension _Timeline on _AiChatPageState {
             model: turn.model,
             answer: turn.explanation.toString(),
             generating:
-                task == null &&
-                live &&
-                (turn.explanation.isNotEmpty || turn.cards.isEmpty),
+                live && (turn.explanation.isNotEmpty || turn.cards.isEmpty),
             stopped: task == null && turn.stopped,
             error: task == null ? turn.error : null,
           ),
@@ -157,20 +160,22 @@ extension _Timeline on _AiChatPageState {
   Widget? _nextPage(AiChatTurn turn) {
     final task = turn.task;
     final stop = task?.finish?.stop;
-    final unresolved = task?.receipts.values.where(
-      (item) =>
-          item.status == AiTaskWriteStatus.unknown ||
-          item.status == AiTaskWriteStatus.possiblySent,
-    );
-    if (unresolved != null &&
-        unresolved.isNotEmpty &&
-        unresolved.every(
-          (item) => _openOriginal(chatActionPage(item.kind)) != null,
-        )) {
-      return null;
+    final unresolved =
+        task?.ledger.values.where((item) => item.attention).toList() ?? [];
+    if (unresolved.length == 1 && unresolved.single.check == null) {
+      final command = switch (unresolved.single.tool) {
+        'book_or_cancel_space' => AiGuideCommand.venues,
+        'renew_library_loans' => AiGuideCommand.loans,
+        'manage_agenda' => AiGuideCommand.agenda,
+        _ => null,
+      };
+      final open = command == null ? null : _openOriginal(command);
+      if (open != null) {
+        return TextButton(onPressed: open, child: const Text('核对状态'));
+      }
     }
     final check =
-        unresolved?.isNotEmpty == true ||
+        unresolved.any((item) => item.check == null) ||
         task?.inFlight == true ||
         stop == AiTaskStop.unknown ||
         stop == AiTaskStop.pending ||

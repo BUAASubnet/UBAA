@@ -81,16 +81,18 @@ void main() {
       await _ask(tester, '请续借这本书');
       final emit = service.lastTools!.onTask;
       emit(
-        const AiTaskReceipt(
-          index: 0,
-          kind: AiTaskAction.renew,
-          status: AiTaskWriteStatus.verified,
-          reference: 'b1',
+        AiLedgerReceipt(
+          BigInt.one,
+          'renew_library_loans',
+          '图书',
+          AiLedgerState.verified,
+          null,
+          null,
         ),
       );
       emit(AiTaskFinished(stop: AiTaskStop.finished, historySaved: saved));
       await _reply(tester, service, '');
-      expect(find.textContaining('已核实续借生效'), findsOneWidget);
+      expect(find.textContaining('已核实生效'), findsOneWidget);
       expect(find.byTooltip('重新提问'), findsNothing);
       expect(
         find.textContaining('本轮未保存到历史'),
