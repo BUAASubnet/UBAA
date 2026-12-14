@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 19,
+  version: 20,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -13,7 +13,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 12 月 13 日。',
+      text: '生效日期：2026 年 12 月 14 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -168,7 +168,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '在聊天中查询公开资料、查看设置、打开页面、修改偏好、清理学校查询缓存、播放课堂或导出日历时，问题和上下文按对话方式发送。应用在本机查找资料或调用对应功能，只向模型返回处理状态，不把设置值、资料卡片、播放地址、日历文件或保存路径作为工具结果发送。',
+          '在聊天中查询公开资料、查看设置、打开页面、修改偏好、清理学校查询缓存、播放课堂或导出日历时，问题和上下文按对话方式发送。应用在本机查找资料或调用对应功能，仅向模型返回处理状态与简短安全摘要，不把凭据、播放地址、日历文件或本机保存路径作为工具结果发送。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -199,7 +199,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '查询成绩、余额等本机资料时，卡片明细留在设备上。需要根据结果继续分析时，另行征得您本次同意后，设备会发送查询状态和本页显示的条数。您在提问里写出的条件会随原文发送。',
+          '查询成绩、博雅、余额、网费、公告等已授权资料时，设备在本机展示资料卡，并将经过隐私校验、去除敏感标识与链接且限定条数的脱敏业务事实（含标题、时间/数值摘要、范围和仅本轮有效的短引用）提供给模型服务用于回答和后续分析。日常校园资料在首次启用模型时默认勾选并可随时逐类关闭；财务收入、体测与健康、云盘与选定文件正文等敏感个人资料默认关闭，需您在对话中按类别选择“仅本次”“始终允许”或“不允许”。您在提问里写出的条件会随原文发送。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
@@ -265,8 +265,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '组合办理默认逐笔确认。 只有经过验证的模型配置才提供“自动续借单本图书”。您另行开启此选项、授权借阅资料并明确委托后，助手可在核实只有一本书符合条件时直接续借。续借会消耗一次续借机会。预约和后续创建日程或待办分别确认。您可以在“模型服务 → 资料与办理权限”关闭自动续借。',
-      bold: <(int, int)>[(0, 11)],
+          '所有业务写入均采用逐笔确认。 续借图书、预约场馆或座位、创建或修改日程与待办、选退博雅课等写操作，均由设备在本机核实对象与当前资格后，在对话中展示具体内容及风险（例如续借会消耗一次续借机会），经您明确确认后才会执行。您可以在“模型服务 → 资料与办理权限”随时逐项调整资料访问权限。',
+      bold: <(int, int)>[(0, 14)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -522,8 +522,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '说明在聊天中按需继续查询、分析与办理时，模型服务能收到哪些结果。',
-    '说明仅本次许可、个人记忆和课堂追问的使用与保存范围。',
-    '更新批量确认方式和单本自动续借的权限范围。',
+    '说明日常校园资料与敏感个人资料两级权限及脱敏业务事实的外发范围。',
+    '统一所有业务写入为逐笔确认，移除单本自动续借特例。',
+    '说明本机操作与资料查询返回给模型服务的安全摘要范围。',
   ],
 );
