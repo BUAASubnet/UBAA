@@ -137,7 +137,10 @@ impl Run {
         }
     }
 
-    pub(super) fn receipts(&mut self) -> Vec<BridgeTaskReceipt> {
+    pub(super) fn receipts(
+        &mut self,
+        binding: ubaa_ai::agenda_tools::AgendaBinding<'_>,
+    ) -> Vec<BridgeTaskReceipt> {
         let mut changes = vec![];
         let history = self.session.history();
         for (i, record) in self.session.writes().iter().enumerate() {
@@ -160,6 +163,19 @@ impl Run {
                         });
                 self.history_cards
                     .push(linked.unwrap_or_else(|| HistoryCard::receipt(verified, at)));
+            }
+            if matches!(record.action, Proposal::Agenda { .. })
+                && matches!(
+                    record.status,
+                    WriteStatus::NotExecuted
+                        | WriteStatus::Verified(VerifiedReceipt::Created { .. })
+                )
+            {
+                super::super::actions::Session::record_creation(
+                    &self.page,
+                    binding,
+                    data.item.take(),
+                );
             }
             data.reported = Some(record.status.clone());
             changes.push(data.receipt(i, record));

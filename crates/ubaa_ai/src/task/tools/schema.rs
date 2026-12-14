@@ -78,9 +78,9 @@ fn definitions(declare: bool) -> Result<Vec<ToolDefinition>, AiError> {
         ),
         (
             "propose_agenda_change",
-            "新建待办或日程。at 为截止或开始时间，日程还要 end。依赖查询的相对时间改填 anchor=next_exam/next_class 或唯一场次的 start/end，加 offset_minutes（提前为负）。基于已核实的回执还须填 source：预约用 start/end，续借用 due 加 offset_days 和 due_time。",
-            json!({"kind":agenda,"title":text,"at":text,"end":text,"source":text,"offset_days":number,"due_time":text,"anchor":{"type":"string","enum":["start","end","due","next_exam","next_class"]},"offset_minutes":number}),
-            &["kind", "title"],
+            "仅依据本轮查询或已核实回执的相对时间创建事项，不能指定绝对时刻。anchor 取下一场考试 next_exam、下一堂课 next_class 或唯一场次的 start/end，加 offset_minutes（提前为负）。基于回执还须填 source：预约用 start/end，续借用 due 加 offset_days 和 due_time。",
+            json!({"kind":agenda,"title":text,"source":text,"offset_days":number,"due_time":text,"anchor":{"type":"string","enum":["start","end","due","next_exam","next_class"]},"offset_minutes":number}),
+            &["kind", "title", "anchor"],
         ),
     ];
     specs.into_iter().map(|(name,description,mut fields,required)|{

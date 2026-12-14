@@ -82,7 +82,7 @@ impl Catalog {
         if self.agenda {
             study["properties"]["add"] = json!({"type":"boolean","description":"本人明确要求加入日历才设为真。需确认本机核实后的排期。"});
             tools.push(ToolDefinition::new("propose_study_selection".try_into().map_err(|_|AiError::Configuration)?,"将上张复习建议卡中的项目加入日历。按卡片序号从 1 开始，全部选中用空数组。不重建时段。",json!({"type":"object","properties":{"numbers":{"type":"array","items":{"type":"integer","minimum":1,"maximum":31}}},"required":["numbers"],"additionalProperties":false})));
-            tools.push(ToolDefinition::new("propose_schedule".try_into().map_err(|_|AiError::Configuration)?,"本人明确要求时新建、改期、取消日程或待办，或切换完成标记。日期 YYYY-MM-DD，时间 YYYY-MM-DD HH:MM 北京时间。只改本机，不提交学校作业。信息不足先自然追问。",schemars::schema_for!(TaskEdit).to_value()));
+            tools.push(ToolDefinition::new("propose_schedule".try_into().map_err(|_|AiError::Configuration)?,"本人明确要求时新建、改期、取消日程或待办，或切换完成标记。新建日程用 event 和 start、end，待办用 task 和 due。时间用北京时间 YYYY-MM-DD HH:MM。改撤刚创建或修改的事项用 recent=true。只改本机，不提交学校作业。信息不足先自然追问。",schemars::schema_for!(TaskEdit).to_value()));
         }
         tools.push(ToolDefinition::new("suggest_study_plan".try_into().map_err(|_|AiError::Configuration)?,"本机根据课程、考试、作业、个人日程及预约排复习计划。每科都要排用 all_courses；只在明确要求赶在最近一次考试前才用 before_next_exam。课程可用简称。",study));
         Ok(())

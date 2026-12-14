@@ -105,7 +105,10 @@ pub enum Proposal {
     Agenda {
         kind: AgendaKind,
         title: String,
+        // 只由策略从查询或回执算出，不能从工具参数反序列化。
+        #[serde(skip)]
         at: Option<NaiveDateTime>,
+        #[serde(skip)]
         end: Option<NaiveDateTime>,
         source: Option<String>,
     },

@@ -484,6 +484,17 @@ final class TaskCase {
             }),
           ],
         },
+      if (name == 'book-ui')
+        {
+          'prior': question,
+          'calls': [
+            call('propose_schedule', {
+              'operation': 'move',
+              'recent': true,
+              'minutes': 10,
+            }),
+          ],
+        },
     ];
     File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
   }
@@ -562,6 +573,12 @@ final class TaskCase {
           ['query_calendar'],
       ]);
       return;
+    }
+    if (name == 'book-ui') {
+      final edit = rows.removeLast();
+      expect(edit['tools'], ['propose_schedule']);
+      expect(edit['status'], 200);
+      expect(edit['live'], isFalse);
     }
     expect(
       rows,

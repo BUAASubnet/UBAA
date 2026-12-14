@@ -433,3 +433,37 @@ async fn 并列查询改成单步时前批不留引用也不能扩大自动办�
     assert!(matches!(request, Request::Action(Step::Confirm { .. })));
     assert!(!task.automatic_submit());
 }
+
+#[tokio::test]
+async fn 基于查询或回执的事项不能接受模型直接指定时刻() {
+    let profile = local_profile();
+    let (mut task, http) = start(
+        "明天十点到十一点开会，帮我记一下",
+        &profile,
+        [calls([tool(
+            "manual",
+            "propose_agenda_change",
+            json!({"kind":"event","title":"开会","at":"2026-12-14T10:00:00","end":"2026-12-14T11:00:00"}),
+        )])],
+    );
+    assert_eq!(
+        task.next(&profile).await,
+        Event::Error(TaskError::InvalidCall)
+    );
+    assert_eq!(task.writes(), []);
+    let request = body(&http, 0);
+    let tools = request["tools"].as_array().unwrap();
+    let derived = tools
+        .iter()
+        .find(|t| t["function"]["name"] == "propose_agenda_change")
+        .unwrap();
+    let params = &derived["function"]["parameters"];
+    assert!(
+        params["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("anchor"))
+    );
+    assert!(params["properties"].get("at").is_none());
+    assert!(params["properties"].get("end").is_none());
+}

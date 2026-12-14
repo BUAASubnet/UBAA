@@ -114,7 +114,7 @@ impl Session {
         conversation: &BridgeAiConversation,
         state: &'a mut Option<Session>,
         binding: AgendaBinding<'_>,
-        call: &Arc<Call>,
+        call: Weak<Call>,
     ) -> Result<&'a Session, BridgeAiError> {
         if matches!(&conversation.inner, Conversation::Saved {service,..} if service!=binding.service)
         {
@@ -122,11 +122,11 @@ impl Session {
         }
         let session = match state {
             Some(existing) => {
-                *existing.host.0.lock().map_err(|_| AiError::Cancelled)? = Arc::downgrade(call);
+                *existing.host.0.lock().map_err(|_| AiError::Cancelled)? = call;
                 existing
             }
             empty @ None => {
-                let host = Arc::new(Host(Mutex::new(Arc::downgrade(call))));
+                let host = Arc::new(Host(Mutex::new(call)));
                 let chat =
                     AgendaChat::new(binding, host.clone()).map_err(|_| AiError::Cancelled)?;
                 empty.insert(Session {

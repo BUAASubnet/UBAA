@@ -166,30 +166,21 @@ fn check_proposal(proposal: &Proposal, terms: &ActionTerms) -> Result<(), TaskEr
         Proposal::Agenda {
             kind,
             title,
-            at,
-            end,
             source,
+            ..
         } => {
             privacy::check(title)?;
             !title.trim().is_empty()
                 && match terms.anchor {
                     Some(Anchor::Due) => {
                         source.is_some()
-                            && at.is_none()
-                            && end.is_none()
                             && *kind == super::AgendaKind::Todo
                             && terms.offset_minutes.is_none()
                             && terms.due_time.as_deref().is_some_and(|s| clock(s).is_ok())
                     }
-                    Some(Anchor::Start | Anchor::End) => at.is_none() && end.is_none(),
-                    Some(Anchor::NextClass | Anchor::NextExam) => {
-                        at.is_none() && end.is_none() && source.is_none()
-                    }
-                    None => {
-                        source.is_none()
-                            && at.is_some()
-                            && !matches!((at,end),(Some(a),Some(b)) if b<=a)
-                    }
+                    Some(Anchor::Start | Anchor::End) => true,
+                    Some(Anchor::NextClass | Anchor::NextExam) => source.is_none(),
+                    None => false,
                 }
         }
     };

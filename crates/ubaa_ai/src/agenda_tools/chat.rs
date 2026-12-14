@@ -21,7 +21,7 @@ pub struct AgendaChat {
 impl AgendaChat {
     /// 每个会话单独构造；只保留账号守卫和身份，不持有模型客户端。切换账号或服务后重新构造。
     /// # Errors
-    /// 身份不完整、账号未绑定、共享代次失效或服务已关闭。
+    /// 身份不完整、账号未绑定或共享代次失效。
     pub fn new(binding: AgendaBinding<'_>, host: Arc<dyn AgendaHost>) -> Result<Self, ToolError> {
         if binding.alias.trim().is_empty() || binding.service.trim().is_empty() {
             return Err(ToolError::Cancelled);
@@ -31,13 +31,33 @@ impl AgendaChat {
             .account
             .clone()
             .ok_or(ToolError::Cancelled)?;
-        let session = AgendaSession::new(guard, host);
-        session.current(|| ())?;
-        Ok(Self { session })
+        guard.check().map_err(|_| ToolError::Cancelled)?;
+        Ok(Self {
+            session: AgendaSession::new(guard, host),
+        })
     }
     #[must_use]
     pub fn session(&self) -> &AgendaSession {
         &self.session
+    }
+    /// 与排期共用最近操作。宿主提出另一笔创建时先清空，核实成功后才交还原件。
+    /// 这里没有日程读写回调。下次指代仍须读回同一版本，并由本人确认。
+    /// # Errors
+    /// 账号已失效或会话不可用。
+    pub fn record_creation(&self, item: Option<AgendaItem>) -> Result<(), ToolError> {
+        self.session
+            .account
+            .with_current(|| {
+                let mut state = self
+                    .session
+                    .state
+                    .lock()
+                    .map_err(|_| ToolError::Cancelled)?;
+                state.active = None;
+                state.created = item.into_iter().map(Arc::new).collect();
+                Ok(())
+            })
+            .map_err(|_| ToolError::Cancelled)?
     }
     /// 按本轮结构化提议查本机事实。每个更改都需本人确认，不再请求模型复述。
     /// # Errors
@@ -47,6 +67,7 @@ impl AgendaChat {
         number: u64,
         edit: super::TaskEdit,
     ) -> Result<Report, ToolError> {
+        self.session.current(|| ())?;
         let (turn, mut previous) = self.session.begin(Some(number))?;
         if let Some(n) = edit.position {
             let index = n.checked_sub(1).ok_or(ToolError::Clarify)?;
@@ -75,6 +96,7 @@ impl AgendaChat {
         numbers: &[usize],
         permission: Permission,
     ) -> Result<Report, ToolError> {
+        self.session.current(|| ())?;
         let (turn, _) = self.session.begin(Some(number))?;
         let tool = plan
             .prepare(numbers, |session, changes| {

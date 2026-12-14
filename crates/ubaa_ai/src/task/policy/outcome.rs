@@ -132,14 +132,13 @@ impl Policy {
         let Some(Proposal::Agenda {
             kind,
             title,
-            at,
-            end,
             source,
+            ..
         }) = &self.scope.agenda
         else {
             return Err(Stop::Unrelated);
         };
-        let (kind, title, at, end) = (*kind, title.clone(), *at, *end);
+        let kind = *kind;
         let receipt = source.as_ref().and_then(|key| {
             self.done.iter().find(|r| match r {
                 VerifiedReceipt::Reserved { reference, .. }
@@ -205,7 +204,7 @@ impl Policy {
                     None,
                 )
             }
-            None => (at.ok_or(Stop::Incomplete)?, end),
+            None => return Err(Stop::Incomplete),
         };
         if title.trim().is_empty()
             || start <= self.scope.now
@@ -216,7 +215,7 @@ impl Policy {
         }
         Ok(Proposal::Agenda {
             kind,
-            title,
+            title: title.clone(),
             at: Some(start),
             end,
             source: None,

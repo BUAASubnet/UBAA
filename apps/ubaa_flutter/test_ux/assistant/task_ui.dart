@@ -430,6 +430,21 @@ final class TaskChat {
         DateTime.parse(todo.due!.rfc3339).toUtc(),
         DateTime.parse('${d.school.day(1)}T13:40:00+08:00'),
       );
+      await d.ask(
+        '刚才加的待办再往后推十分钟，预约别动。',
+        afterSend: () async {
+          await d.wait(find.text('确认修改待办？'));
+          expect(find.textContaining('13:50'), findsWidgets);
+          await d.tap(find.widgetWithText(FilledButton, '确认修改'));
+        },
+      );
+      final moved = (await d.agenda()).single;
+      expect(moved.itemId, actual.single.itemId);
+      expect(
+        DateTime.parse(moved.content.due!.rfc3339).toUtc(),
+        DateTime.parse('${d.school.day(1)}T13:50:00+08:00'),
+      );
+      expect(server.roomSubmitCount, 1);
     }
     scenario.checkRelay(null);
   }

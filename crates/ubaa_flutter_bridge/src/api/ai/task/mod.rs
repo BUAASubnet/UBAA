@@ -376,7 +376,11 @@ impl BridgeAiTurn {
                 run.facts.invalidate();
             }
             let phase = run.session.phase();
-            for receipt in run.receipts() {
+            for receipt in run.receipts(ubaa_ai::agenda_tools::AgendaBinding {
+                alias: &current.account,
+                service: &current.service,
+                assistant: &self.assistant,
+            }) {
                 let mut message = BridgeTaskEvent::new(BridgeTaskEventKind::Receipt, phase);
                 message.receipt = Some(receipt);
                 if sink.add(message).is_err() {

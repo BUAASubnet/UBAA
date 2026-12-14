@@ -15,6 +15,30 @@ use ubaa_ai::{
     },
 };
 
+impl Session {
+    // 本机任务已完成的创建和排期使用同一份最近收据。丢失关联不能抹去业务回执。
+    pub(in crate::api::ai) fn record_creation(
+        page: &BridgeAiConversation,
+        binding: AgendaBinding<'_>,
+        item: Option<ubaa_core::facade::AgendaItem>,
+    ) {
+        let Ok(mut state) = page.agenda.try_lock() else {
+            return;
+        };
+        if item.is_none() && state.is_none() {
+            return;
+        }
+        let result = Self::open(page, &mut state, binding, std::sync::Weak::new()).and_then(|s| {
+            s.chat
+                .record_creation(item)
+                .map_err(|_| AiError::Cancelled.into())
+        });
+        if result.is_err() {
+            *state = None;
+        }
+    }
+}
+
 pub(in crate::api::ai) struct PlanTurn<'a> {
     pub turn: &'a BridgeAiTurn,
     pub page: &'a BridgeAiConversation,
@@ -103,7 +127,7 @@ impl PlanTurn<'_> {
             invoke: Box::new(host),
         });
         let mut state = self.page.agenda.try_lock().map_err(|_| not_pending())?;
-        let session = Session::open(self.page, &mut state, binding, &call)?;
+        let session = Session::open(self.page, &mut state, binding, Arc::downgrade(&call))?;
         let prior = session.plan.lock().map_err(|_| AiError::Cancelled)?.take();
         let mut result = BridgeTaskPlan {
             card: None,
