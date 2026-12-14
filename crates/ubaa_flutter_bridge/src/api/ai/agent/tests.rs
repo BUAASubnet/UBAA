@@ -10,7 +10,9 @@ use std::{
     sync::Arc,
 };
 
-fn model(rounds: usize) -> String {
+mod campus;
+
+fn model(rounds: usize, campus: bool) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -36,19 +38,30 @@ fn model(rounds: usize) -> String {
                 let last = request["messages"].as_array().unwrap().last().unwrap();
                 let result: Value =
                     serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
-                reference = result["data"]["items"][0]["ref"].clone();
+                reference = result["data"]["items"].clone();
             }
-            let tool = match index {
-                0 => Some((
-                    "get_schedule",
-                    json!({"start_date":"2026-12-14","end_date":"2026-12-17","sources":["assignments"],"status":"pending"}),
-                )),
-                1 => Some(("get_item_detail", json!({"target_ref":reference}))),
-                2 => Some((
-                    "manage_agenda",
-                    json!({"action":"create","title":"提交实验","anchor_ref":reference,"offset_minutes":-30}),
-                )),
-                _ => None,
+            if campus && index == 4 {
+                let last = request["messages"].as_array().unwrap().last().unwrap();
+                let result: Value =
+                    serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
+                reference = result["data"]["items"].clone();
+            }
+            let tool = if campus {
+                campus::step(index, &reference)
+            } else {
+                let reference = &reference[0]["ref"];
+                match index {
+                    0 => Some((
+                        "get_schedule",
+                        json!({"start_date":"2026-12-14","end_date":"2026-12-17","sources":["assignments"],"status":"pending"}),
+                    )),
+                    1 => Some(("get_item_detail", json!({"target_ref":reference}))),
+                    2 => Some((
+                        "manage_agenda",
+                        json!({"action":"create","title":"提交实验","anchor_ref":reference,"offset_minutes":-30}),
+                    )),
+                    _ => None,
+                }
             };
             let (delta, reason) = if let Some((name, args)) = tool {
                 (
@@ -67,6 +80,9 @@ fn model(rounds: usize) -> String {
 }
 
 fn open(root: &std::path::Path, rounds: usize) -> Arc<BridgeAgentSession> {
+    open_model(root, model(rounds, false))
+}
+fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSession> {
     for (name, value) in [
         ("materials.lock", ""),
         ("transaction.v1", "UBAA1:C"),
@@ -84,7 +100,7 @@ fn open(root: &std::path::Path, rounds: usize) -> Arc<BridgeAgentSession> {
                 account_id: "甲".into(),
                 session_id: "对话".into(),
                 auth_generation: 1,
-                base_url: model(rounds),
+                base_url,
                 model: "demo".into(),
                 api_key: String::new(),
                 options: None,
@@ -95,9 +111,13 @@ fn open(root: &std::path::Path, rounds: usize) -> Arc<BridgeAgentSession> {
     )
 }
 
-fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
+fn empty_reply() -> BridgeAgentReply {
     use BridgeAgentReplyKind as Kind;
-    let mut reply = BridgeAgentReply {
+    BridgeAgentReply {
+        renewal_baseline: None,
+        loans: None,
+        spaces: None,
+        campus_prepared: None,
         prepared_batch: None,
         timeline: None,
         memories: None,
@@ -112,7 +132,11 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
         prepared: None,
         outcome: None,
         error: None,
-    };
+    }
+}
+fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
+    use BridgeAgentReplyKind as Kind;
+    let mut reply = empty_reply();
     match need.kind {
         BridgeAgentNeedKind::Permission => {
             reply.kind = Kind::Permission;
@@ -172,6 +196,7 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
                     assert_eq!(call.host_resource_token.as_deref(), Some("资源"));
                     reply.kind = Kind::Submitted;
                     reply.outcome = Some(BridgeWriteOutcome {
+                        campus_receipt: None,
                         memory_id: None,
                         kind: BridgeWriteOutcomeKind::Verified,
                         receipt: Some(BridgeAgentReceipt {

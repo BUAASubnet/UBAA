@@ -1,0 +1,318 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/bridge/bridge_adapter.dart'
+    show RequestCancellation;
+import 'package:ubaa_app/src/services/agent/adapters/loans_adapter.dart';
+import 'package:ubaa_app/src/services/agent/adapters/spaces_adapter.dart';
+import 'package:ubaa_app/src/services/agent/host_resources.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/fake_bridge.dart';
+import '../business_fixture.dart';
+
+const _date = '2026-12-18';
+Future<bool> _valid() async => true;
+BridgeAgentHostCall _submit(BridgeCampusPrepared form) => BridgeAgentHostCall(
+  kind: BridgeAgentHostKind.submit,
+  submitToken: BigInt.one,
+  hostResourceToken: form.hostResourceToken,
+  campusRequest: form.request,
+);
+
+class _Client extends FakeBridgeSessionClient {
+  final cancelled = <int>{};
+  FeatureDetail _order(int id) {
+    final done = cancelled.contains(id);
+    return FeatureDetail(
+      title: '预约',
+      presentation: CgyyOrderPresentation(
+        id: id,
+        venueSiteId: 1,
+        siteName: '研讨室',
+        venueName: '主楼',
+        campusName: '沙河',
+        venueSpaceName: '房间$id',
+        reservationDate: _date,
+        reservationStartDate: '09:00',
+        reservationEndDate: '10:00',
+        statusText: done ? '已取消' : '审批通过',
+      ),
+      actions: [
+        CgyyCancelAction(
+          orderId: id,
+          state: done ? CgyyOrderState.cancelled : CgyyOrderState.established,
+          targetOrderId: done ? null : id,
+          cancelledTargetOrderId: done ? id : null,
+          eligibility: done
+              ? ActionEligibility.denied
+              : ActionEligibility.allowed,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<Object?> fetchDynamicSlot(
+    DynamicResourceKey key, {
+    bool forceRefresh = false,
+    RequestCancellation? cancellation,
+  }) async {
+    expect(forceRefresh, isTrue);
+    return FeatureResult.success(
+      resolvedRoute: ConnectionMode.direct,
+      details: switch (key) {
+        CgyySitesKey() => const [
+          FeatureDetail(
+            title: '主楼',
+            presentation: CgyySitePresentation(
+              id: 1,
+              siteName: '研讨室',
+              venueName: '主楼',
+              campusName: '沙河',
+            ),
+          ),
+        ],
+        CgyyDayKey() => [
+          const FeatureDetail(
+            title: '日表',
+            presentation: CgyyDayPresentation(
+              venueSiteId: 1,
+              reservationDate: _date,
+              availableDates: [_date],
+              timeSlots: [],
+              spaces: [],
+            ),
+          ),
+          for (final id in [1, 2])
+            FeatureDetail(
+              title: '房间$id',
+              presentation: CgyySlotPresentation(
+                venueSiteId: 1,
+                reservationDate: _date,
+                spaceId: id,
+                spaceName: '房间$id',
+                timeId: 1,
+                beginTime: '09:00',
+                endTime: '10:00',
+              ),
+              actions: [
+                CgyyReserveAction(
+                  venueSiteId: 1,
+                  reservationDate: _date,
+                  spaceId: id,
+                  timeId: 1,
+                  venueSpaceGroupId: null,
+                  timeOrdinal: 0,
+                  eligibility: ActionEligibility.allowed,
+                ),
+              ],
+            ),
+        ],
+        CgyyOrderDetailKey() => [_order(key.orderId)],
+        CgyyOrdersKey() => [_order(1)],
+        LibbookBookingsKey() => [],
+        _ => throw StateError('意外读取'),
+      },
+    );
+  }
+}
+
+class _Writes extends LoanWrites {
+  _Writes(this.client);
+  final _Client client;
+  @override
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) async {
+    expect(expectedRoute, ConnectionMode.direct);
+    final id = input.actions.single.spaceId;
+    sent.add((id, input.theme));
+    return ActionResult(
+      operation: WriteOperation.cgyySubmitReservation,
+      success: true,
+      message: '成功',
+      resolvedRoute: expectedRoute,
+      cgyyReceipt: CgyyReservationReceipt(orderId: id),
+    );
+  }
+
+  @override
+  Future<ActionResult> cgyyCancelOrder(CgyyCancelAction action) async {
+    sent.add(action.orderId);
+    client.cancelled.add(action.orderId);
+    return const ActionResult(
+      operation: WriteOperation.cgyyCancelOrder,
+      success: true,
+      message: '成功',
+      resolvedRoute: ConnectionMode.direct,
+    );
+  }
+}
+
+final _ui = AiBusinessInteraction(
+  choose: (_) async => null,
+  confirm: (_, _) async => false,
+  venue: (form) async => CgyySubmitInput(
+    actions: form.actions,
+    phone: '合成号码',
+    theme: '主题${form.actions.single.spaceId}',
+    purposeType: 1,
+    joinerNum: 2,
+    activityContent: '讨论',
+    joiners: '合成参与者',
+    isPhilosophySocialSciences: false,
+    isOffSchoolJoiner: false,
+  ),
+);
+
+void main() {
+  late AgentHostResourceStore resources;
+  late AgentSpacesAdapter adapter;
+  late _Writes writes;
+  setUp(() {
+    resources = AgentHostResourceStore();
+    final client = _Client();
+    writes = _Writes(client);
+    adapter = AgentSpacesAdapter(client, writes, _ui);
+  });
+  tearDown(() => resources.close());
+  Future<BridgeAgentReply> call(BridgeAgentHostCall request) =>
+      adapter.call(request, resources, _valid);
+  Future<BridgeCampusPrepared> prepare(
+    BridgeAgentSpace row,
+    BridgeCampusOperation kind,
+  ) async => (await call(
+    BridgeAgentHostCall(
+      kind: BridgeAgentHostKind.prepare,
+      campusRequest: BridgeCampusRequest(kind: kind, space: row),
+    ),
+  )).campusPrepared!;
+  test('两笔预约逆序消费各自表单，已消费的许可不能再次提交', () async {
+    final rows = (await call(
+      const BridgeAgentHostCall(
+        kind: BridgeAgentHostKind.read,
+        campusRequest: BridgeCampusRequest(
+          kind: BridgeCampusOperation.spaces,
+          filter: BridgeSpaceQuery(
+            scope: BridgeSpaceScope.venues,
+            date: _date,
+            campus: '沙河',
+          ),
+        ),
+      ),
+    )).spaces!.items;
+    final first = await prepare(rows.first, BridgeCampusOperation.reserve);
+    final second = await prepare(rows.last, BridgeCampusOperation.reserve);
+    expect(first.hostResourceToken, isNot(second.hostResourceToken));
+    for (final form in [second, first]) {
+      final reply = await call(_submit(form));
+      expect(reply.outcome!.campusReceipt!.id, form.request.space!.id);
+    }
+    expect(
+      (await call(_submit(first))).outcome!.kind,
+      BridgeWriteOutcomeKind.rejected,
+    );
+    expect(writes.sent, [(2, '主题2'), (1, '主题1')]);
+  });
+  test('取消后只读核对原订单，不再次调用取消', () async {
+    final rows = (await call(
+      const BridgeAgentHostCall(
+        kind: BridgeAgentHostKind.read,
+        campusRequest: BridgeCampusRequest(
+          kind: BridgeCampusOperation.spaces,
+          filter: BridgeSpaceQuery(scope: BridgeSpaceScope.myBookings),
+        ),
+      ),
+    )).spaces!.items;
+    final item = rows.first;
+    final form = await prepare(item, BridgeCampusOperation.cancel);
+    expect(
+      (await call(_submit(form))).outcome!.kind,
+      BridgeWriteOutcomeKind.verified,
+    );
+    final check = await call(
+      BridgeAgentHostCall(
+        kind: BridgeAgentHostKind.read,
+        campusRequest: BridgeCampusRequest(
+          kind: BridgeCampusOperation.checkSpace,
+          space: item,
+          cancel: true,
+        ),
+      ),
+    );
+    expect(check.outcome!.campusReceipt!.id, item.id);
+    expect(writes.sent, [1]);
+  });
+  test('续借核对保留原借阅身份，未见新应还日时不签发回执', () async {
+    const loan = BridgeAgentLoan(
+      id: '借阅甲',
+      title: '物理',
+      dueDate: _date,
+      remaining: 1,
+      renewTimes: 0,
+      overdue: false,
+      route: 'direct',
+    );
+    var row = loan;
+    var count = 0;
+    final loans = AgentLoansAdapter(
+      read: (pinned) async {
+        expect(pinned, isTrue);
+        return [row];
+      },
+      prepare: (_) async => row,
+      send: (request) async {
+        count++;
+        expect(request.dueDate, _date);
+        return const ActionResult(
+          operation: WriteOperation.libraryLoanRenew,
+          success: true,
+          message: '成功',
+          resolvedRoute: ConnectionMode.direct,
+        );
+      },
+    );
+    final form = await loans.call(
+      const BridgeAgentHostCall(
+        kind: BridgeAgentHostKind.prepare,
+        campusRequest: BridgeCampusRequest(
+          kind: BridgeCampusOperation.renew,
+          loan: loan,
+        ),
+      ),
+      resources,
+      _valid,
+    );
+    final sent = await loans.call(
+      _submit(form.campusPrepared!),
+      resources,
+      _valid,
+    );
+    expect(sent.renewalBaseline, loan);
+    expect(sent.loans!.single, loan);
+    expect(sent.outcome, isNull);
+    row = const BridgeAgentLoan(
+      id: '借阅甲',
+      title: '物理',
+      dueDate: '2027-01-18',
+      remaining: 0,
+      renewTimes: 1,
+      overdue: false,
+      route: 'direct',
+    );
+    final check = await loans.call(
+      const BridgeAgentHostCall(
+        kind: BridgeAgentHostKind.read,
+        campusRequest: BridgeCampusRequest(
+          kind: BridgeCampusOperation.checkLoan,
+          loan: loan,
+        ),
+      ),
+      resources,
+      _valid,
+    );
+    expect(check.loans!.single.dueDate, '2027-01-18');
+    expect(count, 1);
+  });
+}

@@ -28,7 +28,7 @@ impl ToolHandler for DetailRegistry {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "get_item_detail".try_into().unwrap(),
-            "读取 SPOC 作业要求和附件名，按 next_offset 续读。",
+            "读取预约详情或 SPOC 作业要求和附件名，长正文按 next_offset 续读。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"target_ref":{"type":"string"},"offset":{"type":"integer","minimum":0}}}),
         )
     }
@@ -47,6 +47,9 @@ impl ToolHandler for DetailRegistry {
         ctx: &'call TurnContext,
         record: &'call RefRecord,
     ) -> ToolFuture<'call, OpaqueLocal> {
+        if record.kind == RefKind::Object("booking".into()) {
+            return super::spaces::refresh(ctx, record);
+        }
         schedule::revalidate(ctx, record)
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {

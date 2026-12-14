@@ -66,7 +66,15 @@ fn arguments(value: &Value) -> Result<Args, ToolError> {
 }
 
 fn anchor_time(record: &RefRecord, args: &Args) -> Result<String, ToolError> {
+    let day;
     let base = match &record.local_payload {
+        OpaqueLocal::Receipt(receipt) if receipt.start.is_none() && receipt.end.is_none() => {
+            day = format!(
+                "{}T09:00:00",
+                receipt.date.as_ref().ok_or_else(ToolError::stale)?.as_str()
+            );
+            Some(day.as_str())
+        }
         OpaqueLocal::Receipt(receipt) => receipt
             .start
             .as_ref()

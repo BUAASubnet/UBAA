@@ -2,8 +2,12 @@ mod agenda;
 mod detail;
 mod draft;
 mod free_slots;
+mod loans;
 mod memory;
 mod schedule;
+mod spaces;
+
+pub use loans::LoanEntry;
 
 use super::{
     protocol::{Coverage, CoverageState, ErrorCode, RefId, ToolError, ToolProjection},
@@ -43,6 +47,11 @@ impl DetailRegistry {
 pub fn register_tools(registry: &mut ToolRegistry, beijing: bool) {
     let mut details = DetailRegistry::default();
     details.register("assignment", detail::Spoc);
+    details.register("booking", spaces::Booking);
+    registry.register(loans::Loans);
+    registry.register(loans::Renew);
+    registry.register(spaces::Spaces);
+    registry.register(spaces::Book(beijing));
     registry.register(schedule::Schedule(beijing));
     registry.register(free_slots::Slots(beijing));
     registry.register(memory::Recall);
@@ -53,6 +62,63 @@ pub fn register_tools(registry: &mut ToolRegistry, beijing: bool) {
 
 fn invalid() -> ToolError {
     ToolError::new(ErrorCode::InvalidArgs, "请按工具定义检查参数和时间范围")
+}
+
+type Listed = (Value, super::protocol::UiCard, super::runtime::RefRecord);
+fn page(
+    rows: Vec<Listed>,
+    number: Option<std::num::NonZeroU32>,
+    limit: Option<std::num::NonZeroU32>,
+    missing: Vec<String>,
+) -> Result<ToolProjection, ToolError> {
+    let number = number.map_or(1, std::num::NonZeroU32::get);
+    let limit = limit.map_or(20, std::num::NonZeroU32::get);
+    let offset = ((number - 1) as usize).saturating_mul(limit as usize);
+    let more = rows.len() > offset.saturating_add(limit as usize);
+    let mut items = vec![];
+    let mut cards = vec![];
+    let mut refs = vec![];
+    for (item, card, record) in rows.into_iter().skip(offset).take(limit as usize) {
+        items.push(item);
+        cards.push(card);
+        refs.push(record);
+    }
+    let mut output = super::protocol::ToolOutput::ok(
+        serde_json::json!({"items":items,"page":number,"limit":limit}),
+    );
+    let mut info = coverage(items.is_empty(), missing, false, more);
+    if more {
+        info.next_page = number.checked_add(1).and_then(std::num::NonZeroU32::new);
+    }
+    output.coverage = Some(info);
+    let mut projection = ToolProjection::new(output)?;
+    projection.ui_cards = cards;
+    projection.local_refs = refs;
+    Ok(projection)
+}
+
+async fn prepare_target(
+    ctx: &TurnContext,
+    request: Value,
+    field: &str,
+    key: &str,
+    effect: String,
+) -> Result<super::runtime::PreparedAction, ToolError> {
+    let actions = ctx.host_prepare(request.clone(), None).await?;
+    let [mut action]: [_; 1] = actions.try_into().map_err(|_| ToolError::unavailable())?;
+    if action.local[field] != request[field]
+        || action.local["kind"] != request["kind"]
+        || request[field]["route"] != action.route
+        || action
+            .resource
+            .as_ref()
+            .is_none_or(|token| token.0.is_empty())
+    {
+        return Err(ToolError::stale());
+    }
+    action.canonical_object_key = key.into();
+    action.effect_key = effect;
+    Ok(action)
 }
 fn parse<Input: DeserializeOwned>(value: &Value) -> Result<Input, ToolError> {
     serde_json::from_value(value.clone()).map_err(|_| invalid())

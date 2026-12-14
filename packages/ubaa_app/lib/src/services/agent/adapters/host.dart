@@ -1,15 +1,42 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../../bridge/bridge_exceptions.dart';
+import '../../../bridge/live_bridge_adapter.dart';
+import '../../../session/app_session_writes.dart';
 import '../host_resources.dart';
 import 'agenda_adapter.dart';
 import 'memory_adapter.dart';
 import 'schedule_adapter.dart';
 import 'assignments_adapter.dart';
+import 'loans_adapter.dart';
+import 'spaces_adapter.dart';
 
 final class AgentHost {
-  AgentHost(this.assignments, this.agenda, {this.memory})
-    : schedule = AgentScheduleAdapter(assignments, agenda);
+  AgentHost(
+    this.assignments,
+    this.agenda, {
+    this.memory,
+    this.loans,
+    this.spaces,
+  }) : schedule = AgentScheduleAdapter(assignments, agenda);
+  factory AgentHost.live(
+    AgentAssignmentsAdapter assignments,
+    AgentAgendaAdapter agenda,
+    LiveBridgeSessionClient client,
+    AppSessionWrites writes,
+    AiBusinessInteraction interaction, {
+    AgentMemoryAdapter? memory,
+  }) => AgentHost(
+    assignments,
+    agenda,
+    memory: memory,
+    loans: AgentLoansAdapter.live(client, writes),
+    spaces: AgentSpacesAdapter(client, writes, interaction),
+  );
   final AgentScheduleAdapter schedule;
   final AgentMemoryAdapter? memory;
+  final AgentLoansAdapter? loans;
+  final AgentSpacesAdapter? spaces;
   final AgentAssignmentsAdapter assignments;
   final AgentAgendaAdapter agenda;
 
@@ -21,6 +48,25 @@ final class AgentHost {
     Future<bool> Function() valid,
   ) async {
     try {
+      if (request.campusRequest case final campus?) {
+        switch (campus.kind) {
+          case BridgeCampusOperation.loans ||
+              BridgeCampusOperation.checkLoan ||
+              BridgeCampusOperation.renew:
+            final adapter =
+                loans ?? (throw const FormatException('当前账号未提供借阅服务'));
+            return await adapter.call(request, resources, valid);
+          case BridgeCampusOperation.spaces ||
+              BridgeCampusOperation.refreshSpace ||
+              BridgeCampusOperation.bookingDetail ||
+              BridgeCampusOperation.checkSpace ||
+              BridgeCampusOperation.reserve ||
+              BridgeCampusOperation.cancel:
+            final adapter =
+                spaces ?? (throw const FormatException('当前账号未提供预约服务'));
+            return await adapter.call(request, resources, valid);
+        }
+      }
       switch (request.kind) {
         case BridgeAgentHostKind.read:
           final read = request.read!;
@@ -42,7 +88,7 @@ final class AgentHost {
           }
           return await agenda.submit(request, resources, valid);
       }
-    } on Exception {
+    } on Exception catch (error) {
       if (request.kind == BridgeAgentHostKind.submit) {
         return const BridgeAgentReply(
           kind: BridgeAgentReplyKind.submitted,
@@ -56,7 +102,13 @@ final class AgentHost {
         kind: request.kind == BridgeAgentHostKind.read
             ? BridgeAgentReplyKind.read
             : BridgeAgentReplyKind.prepared,
-        error: BridgeAgentHostError.unavailable,
+        error:
+            error is BackendException &&
+                !error.accountMismatch &&
+                (error.code == UbaaErrorCode.authenticationRequired ||
+                    error.captchaRequired)
+            ? BridgeAgentHostError.authRequired
+            : BridgeAgentHostError.unavailable,
       );
     }
   }
