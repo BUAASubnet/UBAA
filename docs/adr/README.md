@@ -4,7 +4,8 @@
 
 | 记录 | 主题 |
 |---|---|
-| [0014](0014-assistant-task-and-permissions.md) | 由 Rust 管理助手任务，按模型配置授权校园数据与操作。取代 0013 |
+| [0015](0015-agent-v2-runtime-and-tool-protocol.md) | 领域无关的校园 Agent v2 运行时与统一工具协议。取代 0014 |
+| [0014](0014-assistant-task-and-permissions.md) | 由 Rust 管理助手任务，按模型配置授权校园数据与操作。取代 0013，已由 0015 取代 |
 | [0013](0013-assistant-authority-and-data.md) | 由应用确定助手的执行权限，按账号保存对话。已由 0014 取代 |
 | [0012](0012-shared-runtime-and-desktop-entry.md) | 共享账号运行时，分开桌面命令和 MCP 授权 |
 | [0011](0011-network-architecture-v2.md) | 网络架构与状态所有权。取代 0007、0008 |

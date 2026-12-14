@@ -1,9 +1,9 @@
 # ADR 0014：由 Rust 管理助手任务，按模型配置授权校园数据与操作
 
 日期：2026-12-13
-状态：已接受
+状态：已由 ADR 0015 取代
 取代：[ADR 0013](0013-assistant-authority-and-data.md)
-被取代：无
+被取代：[ADR 0015](0015-agent-v2-runtime-and-tool-protocol.md)
 
 ## 问题与证据
 
