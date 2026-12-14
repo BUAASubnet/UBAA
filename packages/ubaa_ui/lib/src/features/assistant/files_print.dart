@@ -94,7 +94,9 @@ extension _PrintTasks on _FilesState {
     if (!_printCurrent()) throw _changed;
     final docs = await _printer.documents(scans: scans);
     if (!_printCurrent()) throw _changed;
-    final entries = printDocumentEntries(docs, scans: scans);
+    final entries = save && _criteria?.reference != null
+        ? docs.map(PrintDocumentEntry.single)
+        : printDocumentEntries(docs, scans: scans);
     final entry = await _choose(
       _operation!,
       entries.where(
@@ -170,12 +172,16 @@ extension _PrintTasks on _FilesState {
         '已删除',
       );
     }
+    return _saveScan(entry.name, ids);
+  }
+
+  Future<_Receipt> _saveScan(String name, List<String> ids) async {
     final folder = await _files.cloudPrintService!.pickFolder!(_printCurrent);
     if (folder == null) return _cancelled;
     try {
       await _check();
       if (!_printCurrent()) throw _changed;
-      final saved = await folder.saveFrom(entry.name, (path) {
+      final saved = await folder.saveFrom(name, (path) {
         if (!_printCurrent()) throw _changed;
         return ids.length == 1
             ? _printer.scanToFile(ids.single, path)

@@ -39,7 +39,14 @@ Future<AgentActionForm> prepareInteractiveAction(
             ready.complete(effect);
             return decision.future;
           })
-          .onError((Object error, StackTrace trace) => _State.unknown)
+          .onError((Object error, StackTrace trace) {
+            if (!ready.isCompleted) {
+              ready.completeError(error, trace);
+            } else if (error is! UiError && error is! Exception) {
+              Error.throwWithStackTrace(error, trace);
+            }
+            return _State.unknown;
+          })
           .whenComplete(() {
             if (!ready.isCompleted) ready.complete(null);
           });

@@ -94,6 +94,73 @@ fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, 
     (tools, turn)
 }
 #[tokio::test]
+async fn campus_aliases_keep_subcampus_filters() {
+    let (session, _) = session([]);
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, true);
+    let turn = automatic(&session, |need| {
+        if let AgentNeed::HostCall(HostCall::Read(query)) = need {
+            assert!(matches!(
+                query["filter"]["campus"].as_str(),
+                Some("北京" | "杭州" | "沙河")
+            ));
+            let mut data = rooms();
+            data["items"][2]["campus"] = json!("杭州国际校园");
+            data["items"][2]["end"] = json!("2026-12-18T16:00:00");
+            return AgentReply::Read(Ok(ToolProjection::host_facts(data)));
+        }
+        assert!(matches!(need, AgentNeed::Permission(_)));
+        AgentReply::Permission(PermissionDecision::AllowOnce)
+    });
+    for (campus, count) in [
+        ("北京", 2),
+        ("beijing", 2),
+        ("杭州", 1),
+        ("hangzhou", 1),
+        ("沙河校区", 1),
+    ] {
+        let result = json!(tools.batch(&turn.ctx, vec![spaces(campus)]).await);
+        assert_eq!(
+            result[0]["data"]["items"].as_array().unwrap().len(),
+            count,
+            "{campus}"
+        );
+    }
+}
+#[tokio::test]
+async fn library_seats_filter_by_host_campus_not_library_name() {
+    let (session, _) = session([]);
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, true);
+    let turn = automatic(&session, |need| {
+        if let AgentNeed::HostCall(HostCall::Read(query)) = need {
+            assert_eq!(query["filter"]["scope"], "library_seats");
+            assert!(matches!(
+                query["filter"]["campus"].as_str(),
+                Some("北京" | "杭州")
+            ));
+            let items = [("主馆", "北京"), ("杭州馆", "杭州")].map(|(building, campus)| json!({
+                "provider":"seat", "id":"01", "site":building, "title":"座位", "building":building,
+                "campus":campus, "start":"2026-12-18T09:00:00", "end":"2026-12-18T10:00:00",
+                "route":"direct", "eligible":true, "status":"可预约"
+            }));
+            return AgentReply::Read(Ok(ToolProjection::host_facts(json!({"items":items}))));
+        }
+        assert!(matches!(need, AgentNeed::Permission(_)));
+        AgentReply::Permission(PermissionDecision::AllowOnce)
+    });
+    for (campus, building) in [("beijing", "主馆"), ("hangzhou", "杭州馆")] {
+        let call = tool(
+            "get_spaces",
+            json!({"scope":"library_seats","date":"2026-12-18","campus":campus}),
+        );
+        let result = json!(tools.batch(&turn.ctx, vec![call]).await);
+        let rows = result[0]["data"]["items"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["building"], building);
+    }
+}
+#[tokio::test]
 async fn independent_rooms_and_reminders() {
     let (session, _) = session([]);
     let log = Arc::default();
@@ -193,14 +260,15 @@ async fn unknown_stops_batch_and_reconciles_without_replay() {
         [0, 1, 2].map(|index| items[index]["state"].clone()),
         ["verified", "unknown", "not_sent"]
     );
-    let _ = tools.batch(&turn.ctx, vec![reminder(&items)]).await;
-    drop(turn);
-    let (_, next) = setup(&session, Arc::clone(&log));
-    let blocked = tools.batch(&next.ctx, vec![reminder(&items)]).await;
+    let blocked = tools.batch(&turn.ctx, vec![reminder(&items)]).await;
     assert_eq!(
         blocked[0].error.as_ref().unwrap().code,
         ErrorCode::Ineligible
     );
+    drop(turn);
+    let (_, next) = setup(&session, Arc::clone(&log));
+    let independent = tools.batch(&next.ctx, vec![reminder(&items)]).await;
+    assert_eq!(independent[0].status, Status::Ok);
     let result = next
         .check_operation(
             &tools,
@@ -212,7 +280,8 @@ async fn unknown_stops_batch_and_reconciles_without_replay() {
     assert_eq!(result.status, Status::Ok);
     let log = log.lock().unwrap();
     assert_eq!(log[0], 3);
-    assert_eq!(log.len(), 3);
+    assert_eq!(log.len(), 5);
+    assert_eq!(log[4]["title"], "还书");
 }
 
 #[tokio::test]

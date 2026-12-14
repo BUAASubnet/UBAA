@@ -59,23 +59,12 @@ extension _Interaction on _AssistantChat {
         var decision = BridgeAgentDecision.deny;
         if (category != null &&
             (category != AiDataCategory.memoryBody || id != null)) {
-          final choice = Completer<AiTaskPermissionChoice>();
-          tools.onTask(
-            AiTaskPermission(category, (value) {
-              if (current && !choice.isCompleted) choice.complete(value);
-            }),
-          );
-          switch (await choice.future) {
-            case AiTaskPermissionChoice.once:
-              if (!once) await history?.markOnce();
-              once = true;
-              decision = BridgeAgentDecision.allowOnce;
-            case AiTaskPermissionChoice.always:
-              await allow(category);
-              decision = BridgeAgentDecision.allowAlways;
-            case AiTaskPermissionChoice.deny:
-              break;
-          }
+          decision = profile.allows(category)
+              ? BridgeAgentDecision.allowAlways
+              : await permissionDecisions.putIfAbsent(
+                  category,
+                  () => _askPermission(category),
+                );
         }
         return BridgeAgentReply(
           kind: BridgeAgentReplyKind.permission,
@@ -110,6 +99,26 @@ extension _Interaction on _AssistantChat {
         return const BridgeAgentReply(kind: BridgeAgentReplyKind.hostInput);
       case BridgeAgentNeedKind.hostCall || BridgeAgentNeedKind.reauth:
         throw StateError('交互类型错误');
+    }
+  }
+
+  Future<BridgeAgentDecision> _askPermission(AiDataCategory category) async {
+    final choice = Completer<AiTaskPermissionChoice>();
+    tools.onTask(
+      AiTaskPermission(category, (value) {
+        if (current && !choice.isCompleted) choice.complete(value);
+      }),
+    );
+    switch (await choice.future) {
+      case AiTaskPermissionChoice.once:
+        if (!once) await history?.markOnce();
+        once = true;
+        return BridgeAgentDecision.allowOnce;
+      case AiTaskPermissionChoice.always:
+        await allow(category);
+        return BridgeAgentDecision.allowAlways;
+      case AiTaskPermissionChoice.deny:
+        return BridgeAgentDecision.deny;
     }
   }
 

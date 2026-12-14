@@ -12,6 +12,7 @@ import '../../../write/cgyy_validation.dart';
 import '../../business/period.dart';
 import '../../business/targets.dart';
 import '../host_resources.dart';
+import 'read_error.dart';
 
 part 'space_catalog.dart';
 part 'space_orders.dart';
@@ -238,9 +239,9 @@ final class _Reader {
   Future<FeatureResult> load(DynamicResourceKey key, [String? route]) async {
     if (!await valid()) throw const FormatException('操作已取消');
     final result = await client.fetchDynamicSlot(key, forceRefresh: true);
-    if (!await valid() ||
-        result is! FeatureResult ||
-        result.error != null ||
+    if (!await valid()) throw const FormatException('操作已取消');
+    if (result is FeatureResult && result.error != null) throw result.error!;
+    if (result is! FeatureResult ||
         result.resolvedRoute == null ||
         route != null && route != result.resolvedRoute!.name ||
         result.evidence?.complete == false ||

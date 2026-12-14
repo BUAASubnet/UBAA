@@ -99,6 +99,7 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
 
 #[derive(Default, Clone)]
 pub struct Example {
+    pub alias: Option<&'static str>,
     pub seen: Arc<Mutex<Vec<String>>>,
     pub reads: Arc<AtomicUsize>,
 }
@@ -114,7 +115,7 @@ impl Example {
 impl ToolHandler for Example {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "example".try_into().unwrap(),
+            self.alias.unwrap_or("example").try_into().unwrap(),
             "示例",
             json!({"type":"object"}),
         )
@@ -128,6 +129,14 @@ impl ToolHandler for Example {
             check_operation: None,
         };
         match args["action"].as_str() {
+            Some("shared") => plan
+                .required_categories
+                .push(DataCategory::Daily("甲".into())),
+            Some("dependent") => {
+                plan.mode = ExecutionMode::Mutating;
+                plan.refs
+                    .push(from_value(args["target_ref"].clone()).unwrap());
+            }
             Some("create" | "batch" | "prepare" | "expired") => plan.mode = ExecutionMode::Mutating,
             Some("draft" | "fail" | "parallel" | "reauth") => (),
             Some("private" | "host") => {

@@ -144,6 +144,7 @@ impl AgentSession {
         state.active = Some((id, abort));
         Ok(AgentTurn {
             ctx: TurnContext {
+                permission: futures_util::lock::Mutex::new(()),
                 session: self.clone(),
                 id,
                 emit: Arc::new(emit),
@@ -264,6 +265,7 @@ impl Drop for AgentTurn {
 }
 
 pub struct TurnContext {
+    pub(super) permission: futures_util::lock::Mutex<()>,
     session: AgentSession,
     pub(super) id: u64,
     emit: Arc<dyn Fn(AgentEvent) + Send + Sync>,

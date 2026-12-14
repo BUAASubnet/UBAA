@@ -27,6 +27,29 @@ void main() {
     false,
   );
 
+  for (final (portal, cached, expected) in [
+    ('计算机学院', '旧院系', '计算机学院'),
+    ('', '软件学院', '软件学院'),
+    (' ', null, ''),
+  ]) {
+    test('个人档案优先门户院系，保留已知校区：$expected', () async {
+      store.portalIdentity.seed(
+        PortalIdentity(identity: '学生', department: portal, fetchedAt: now),
+        updatedAt: now,
+      );
+      store.campusProfile.seed(
+        UserSummary(username: client.accountId, department: cached),
+        updatedAt: now,
+      );
+      final page = await read(_Scope.profile);
+      expect(page.profile!.department, expected);
+      expect(
+        page.profile!.campus,
+        store.accountScopeSnapshot.effectiveCampus.label,
+      );
+      expect(page.partial, expected.isEmpty);
+    });
+  }
   test('未读邮件保留零值，校园卡失败不返回其他指标', () async {
     store.campusMetrics.seed(
       CampusMetrics(

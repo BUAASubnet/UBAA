@@ -150,7 +150,9 @@ impl ToolHandler for Agenda {
         let mut props = fields.clone();
         props["items"] = json!({"type":"array","minItems":1,"items":{"type":"object","required":["title"],"properties":fields,"additionalProperties":false}});
         props["draft_ref"] = json!({"type":"string"});
-        props["add_items"] = props["items"].clone();
+        props["items"]["description"] =
+            json!("draft 每项须同时传 start 和 end；待办直接用 create，省略 end。");
+        props["add_items"] = json!({"type":"array","minItems":1,"items":{"type":"object","required":["title","start","end"],"properties":{"title":fields["title"],"start":fields["start"],"end":fields["end"]},"additionalProperties":false}});
         for field in ["remove_refs", "selected_item_refs"] {
             props[field] = json!({"type":"array","minItems":1,"items":{"type":"string"}});
         }
@@ -163,7 +165,7 @@ impl ToolHandler for Agenda {
         props["completed"] = json!({"type":"boolean"});
         ToolDefinition::new(
             "manage_agenda".try_into().unwrap(),
-            "draft 用 items（标题、起止时间）预览冲突；用 draft_ref 加 overrides（item_ref 加偏移或绝对时间）、remove_refs、add_items 调整。create 已有草稿时优先传 draft_ref（配合 selected_item_refs、overrides 保留原标题与其余项，勿重写 items），或直接用 items（start 或 anchor_ref 加偏移，无 end 为待办）。修改删除用 target_ref，修改字段放顶层，完成状态用 completed。",
+            "draft 仅预览时段冲突，items 和 add_items 每项必填 title、start、end。待办直接用 create，省略 end。用 draft_ref 加 overrides（item_ref 加偏移或绝对时间）、remove_refs、add_items 调整。create 已有草稿时优先传 draft_ref（配合 selected_item_refs、overrides 保留原标题与其余项，勿重写 items），或直接用 items（start 或 anchor_ref 加偏移）。修改删除用 target_ref，修改字段放顶层，完成状态用 completed。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":props}),
         )
     }

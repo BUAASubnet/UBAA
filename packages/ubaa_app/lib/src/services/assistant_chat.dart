@@ -115,6 +115,7 @@ final class _AssistantChat {
   Completer<bool>? login;
   int? generation;
   bool stopped = false, once = false, finished = false;
+  final permissionDecisions = <AiDataCategory, Future<BridgeAgentDecision>>{};
   final answer = StringBuffer();
   final outcomes = <BigInt, BridgeAgentWriteState>{};
   BridgeAgentUsage? usage;

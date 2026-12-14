@@ -108,6 +108,7 @@ pub struct CheckClue {
 }
 
 struct Entry {
+    dependencies: Vec<String>,
     turn: u64,
     updated: u64,
     action: PreparedAction,
@@ -158,23 +159,49 @@ impl ExecutionLedger {
 
     pub(super) fn blocked(&self) -> bool {
         self.locked
-            || self.entries.iter().any(|entry| {
-                matches!(
-                    entry.view.state,
-                    WriteState::Unknown { .. } | WriteState::PossiblySent
-                )
+            || self
+                .entries
+                .iter()
+                .any(|entry| entry.view.state == WriteState::PossiblySent)
+    }
+
+    pub(super) fn allow_write<'key>(
+        &self,
+        tool: &str,
+        mut keys: impl Iterator<Item = &'key String>,
+    ) -> Result<(), ToolError> {
+        let unknown = self
+            .entries
+            .iter()
+            .filter(|entry| matches!(entry.view.state, WriteState::Unknown { .. }));
+        if self.blocked()
+            || unknown.clone().any(|entry| entry.view.tool == tool)
+            || keys.any(|key| {
+                unknown.clone().any(|entry| {
+                    key == &entry.action.canonical_object_key || entry.dependencies.contains(key)
+                })
             })
+        {
+            return Err(ToolError::new(
+                ErrorCode::Ineligible,
+                "写入已锁定，请先只读核对",
+            ));
+        }
+        Ok(())
     }
 
     pub(super) fn prepare(
         &mut self,
-        turn: u64,
+        call: &super::Invocation<'_>,
         tool: &str,
         actions: &[PreparedAction],
-        categories: &[DataCategory],
-        once: bool,
     ) -> Result<Vec<usize>, ToolError> {
-        if self.blocked() || actions.is_empty() {
+        let turn = call.context.id;
+        self.allow_write(
+            tool,
+            actions.iter().map(|action| &action.canonical_object_key),
+        )?;
+        if actions.is_empty() {
             return Err(ToolError::unavailable());
         }
         let mut effects = std::collections::HashSet::new();
@@ -210,6 +237,16 @@ impl ExecutionLedger {
                 ));
             }
         }
+        let dependencies: Vec<_> = call
+            .records
+            .iter()
+            .filter(|record| {
+                !actions
+                    .iter()
+                    .any(|action| action.canonical_object_key == record.canonical_object_key)
+            })
+            .map(|record| record.canonical_object_key.clone())
+            .collect();
         let first = self.entries.len();
         for action in actions {
             let view = ReceiptView {
@@ -219,13 +256,14 @@ impl ExecutionLedger {
                 state: WriteState::Prepared,
             };
             self.entries.push(Entry {
+                dependencies: dependencies.clone(),
                 turn,
                 updated: turn,
                 action: action.clone(),
                 view,
                 pending_receipt: None,
-                categories: categories.to_vec(),
-                once,
+                categories: call.categories.clone(),
+                once: call.once,
             });
         }
         Ok((first..self.entries.len()).collect())

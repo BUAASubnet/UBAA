@@ -20,6 +20,7 @@ BridgeAgentHostCall _submit(BridgeCampusPrepared form) => BridgeAgentHostCall(
 );
 
 class _Client extends FakeBridgeSessionClient {
+  UiError? hangzhouError;
   final cancelled = <int>{};
   FeatureDetail _order(int id) {
     final done = cancelled.contains(id);
@@ -58,9 +59,93 @@ class _Client extends FakeBridgeSessionClient {
     RequestCancellation? cancellation,
   }) async {
     expect(forceRefresh, isTrue);
+    if (key is CgyySitesKey && key.hangzhou && hangzhouError != null)
+      throw hangzhouError!;
     return FeatureResult.success(
       resolvedRoute: ConnectionMode.direct,
       details: switch (key) {
+        LibbookLibrariesKey() => [
+          for (final name in ['主馆', '杭州图书馆', '沙河馆'])
+            FeatureDetail(
+              title: name,
+              presentation: LibbookLibraryPresentation(
+                id: name,
+                name: name,
+                freeNum: 1,
+                totalNum: 1,
+                queryDate: _date,
+                storeys: const [],
+              ),
+            ),
+        ],
+        LibbookAreasKey() => [
+          FeatureDetail(
+            title: '一层',
+            presentation: LibbookAreaPresentation(
+              id: 'area',
+              name: '一层',
+              areaName: '一层',
+              premisesId: key.premisesId,
+              storeyId: '',
+              freeNum: 1,
+              totalNum: 1,
+              queryDate: _date,
+            ),
+          ),
+        ],
+        LibbookAreaDetailKey() => const [
+          FeatureDetail(
+            title: '开放',
+            presentation: LibbookAreaSchedulePresentation(
+              id: 'area',
+              name: '一层',
+              days: [
+                LibbookDaySchedulePresentation(
+                  day: _date,
+                  bookStart: '00:00',
+                  bookEnd: '23:59',
+                  bookClose: '23:59',
+                  timeSlots: [
+                    LibbookTimeSlotPresentation(
+                      id: 'slot',
+                      start: '09:00',
+                      end: '10:00',
+                      label: '上午',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+        LibbookSeatsKey() => const [
+          FeatureDetail(
+            title: '座位',
+            presentation: LibbookSeatPresentation(
+              id: 'seat',
+              name: '座位',
+              number: '01',
+              status: 1,
+              statusName: '空闲',
+              areaId: 'area',
+              queryDate: _date,
+              segment: 'slot',
+              startTime: '09:00',
+              endTime: '10:00',
+            ),
+            actions: [
+              LibbookReserveAction(
+                areaId: 'area',
+                seatId: 'seat',
+                day: _date,
+                segment: 'slot',
+                startTime: '09:00',
+                endTime: '10:00',
+                eligibility: ActionEligibility.allowed,
+              ),
+            ],
+          ),
+        ],
         CgyySitesKey() => const [
           FeatureDetail(
             title: '主楼',
@@ -188,6 +273,63 @@ void main() {
       campusRequest: BridgeCampusRequest(kind: kind, space: row),
     ),
   )).campusPrepared!;
+  Future<BridgeAgentSpaces> search(
+    BridgeSpaceScope scope, [
+    String? campus,
+  ]) async => (await call(
+    BridgeAgentHostCall(
+      kind: BridgeAgentHostKind.read,
+      campusRequest: BridgeCampusRequest(
+        kind: BridgeCampusOperation.spaces,
+        filter: BridgeSpaceQuery(scope: scope, date: _date, campus: campus),
+      ),
+    ),
+  )).spaces!;
+  test('主馆按北京筛选，杭州和沙河独立匹配', () async {
+    for (final (campus, expected) in [
+      ('北京', {'主馆': '北京', '沙河馆': '沙河'}),
+      ('杭州', {'杭州图书馆': '杭州'}),
+      ('沙河', {'沙河馆': '沙河'}),
+    ]) {
+      final page = await search(BridgeSpaceScope.librarySeats, campus);
+      expect({for (final row in page.items) row.site: row.campus}, expected);
+    }
+  });
+  test('单个场馆源不可用仍返回其余场馆，认证失效则上报', () async {
+    writes.client.hangzhouError = const UiError(
+      code: UbaaErrorCode.networkError,
+      title: '测试',
+      message: '不可用',
+    );
+    final page = await search(BridgeSpaceScope.venues);
+    expect(page.items, isNotEmpty);
+    expect(page.missingSources, ['hangzhou']);
+    writes.client.hangzhouError = const UiError(
+      code: UbaaErrorCode.authenticationRequired,
+      title: '测试',
+      message: '需要认证',
+    );
+    await expectLater(
+      search(BridgeSpaceScope.venues),
+      throwsA(same(writes.client.hangzhouError)),
+    );
+  });
+  test('北京场馆查询包含沙河校区', () async {
+    final rows = (await call(
+      const BridgeAgentHostCall(
+        kind: BridgeAgentHostKind.read,
+        campusRequest: BridgeCampusRequest(
+          kind: BridgeCampusOperation.spaces,
+          filter: BridgeSpaceQuery(
+            scope: BridgeSpaceScope.venues,
+            date: _date,
+            campus: '北京',
+          ),
+        ),
+      ),
+    )).spaces!.items;
+    expect(rows.map((row) => row.campus), contains('沙河'));
+  });
   test('两笔预约逆序消费各自表单，已消费的许可不能再次提交', () async {
     final rows = (await call(
       const BridgeAgentHostCall(

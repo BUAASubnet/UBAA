@@ -83,7 +83,13 @@ impl Filter {
                 format!("{}:00", time.as_str()).as_str() >= &row.end.as_str()[11..]
             })
             && self.campus.as_ref().is_none_or(|campus| {
-                campus.trim_end_matches("校区") == row.campus.trim_end_matches("校区")
+                let actual = row.campus.trim_end_matches("校区");
+                let hangzhou = actual.contains("杭州") || actual.eq_ignore_ascii_case("hangzhou");
+                match campus.as_str() {
+                    "北京" => !actual.is_empty() && !hangzhou,
+                    "杭州" => hangzhou,
+                    subcampus => actual.eq_ignore_ascii_case(subcampus),
+                }
             })
             && self
                 .building
@@ -149,12 +155,20 @@ impl ToolHandler for Spaces {
         let positive = json!({"type":"integer","minimum":1});
         ToolDefinition::new(
             "get_spaces".try_into().unwrap(),
-            "查询空教室、可约场馆、图书馆座位或我的预约。除我的预约外须给日期 YYYY-MM-DD。时间 HH:MM，精确时长和最短时长二选一。",
+            "查询空教室、可约场馆、图书馆座位或我的预约。campus 可用北京/beijing（含学院路、沙河等）、杭州/hangzhou，或精确校区名如学院路、沙河。除我的预约外须给日期 YYYY-MM-DD。时间 HH:MM，精确时长和最短时长二选一。",
             json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"enum":["free_classrooms","venues","library_seats","my_bookings"]},"date":text,"campus":text,"building":text,"query":text,"start_time":text,"end_time":text,"duration_minutes":positive,"min_duration_minutes":positive,"page":positive,"limit":positive}}),
         )
     }
-    fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
+    fn plan(&self, mut args: Value) -> Result<CallPlan, ToolError> {
         let query: Filter = parse(&args)?;
+        if let Some(campus) = &query.campus {
+            let name = campus.trim().trim_end_matches("校区");
+            args["campus"] = json!(match name.to_ascii_lowercase().as_str() {
+                "beijing" => "北京",
+                "hangzhou" => "杭州",
+                _ => name,
+            });
+        }
         if query
             .start_time
             .as_ref()

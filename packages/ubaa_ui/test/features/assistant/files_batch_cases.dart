@@ -69,12 +69,7 @@ void _batchTests() {
         files: ShellFileInputs(bhpanService: drive),
         write: (m) async {
           recycled.add(m.target);
-          return const ActionResult(
-            operation: WriteOperation.bhpan,
-            success: true,
-            message: '',
-            bhpanReceipt: BhpanReceipt(),
-          );
+          return _driveSuccess;
         },
       ),
       prompt: '把上一项移到回收站',
@@ -144,12 +139,7 @@ void _batchTests() {
             scope: BhpanScope.personal,
             modifiedAt: DateTime(2026, 12, 18),
           );
-          return const ActionResult(
-            operation: WriteOperation.bhpan,
-            success: true,
-            message: '',
-            bhpanReceipt: BhpanReceipt(),
-          );
+          return _driveSuccess;
         },
       ),
     );
@@ -312,12 +302,7 @@ void _batchTests() {
         files: ShellFileInputs(bhpanService: drive),
         write: (request) async {
           sent.add(request.target);
-          return const ActionResult(
-            operation: WriteOperation.bhpan,
-            success: true,
-            message: '',
-            bhpanReceipt: BhpanReceipt(),
-          );
+          return _driveSuccess;
         },
       ),
     );
@@ -407,12 +392,7 @@ void _batchTests() {
                   message: '待核实',
                 ),
               );
-            return const ActionResult(
-              operation: WriteOperation.bhpan,
-              success: true,
-              message: '',
-              bhpanReceipt: BhpanReceipt(),
-            );
+            return _driveSuccess;
           },
         ),
         prompt: '${kind.label}根目录下乙、甲、丙',

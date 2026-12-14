@@ -112,6 +112,8 @@ final class AgentDomainHost {
         _State state;
         try {
           state = await form.submit();
+        } on UiError {
+          state = _State.unknown;
         } on Exception {
           state = _State.unknown;
         }

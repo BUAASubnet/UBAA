@@ -7,6 +7,7 @@ import '../../../store/resource_slot.dart';
 import '../../grade_terms.dart';
 import '../../assistant_schedule.dart';
 import '../../assistant_campus.dart';
+import 'read_error.dart';
 part 'grades.dart';
 part 'boya.dart';
 part 'campus_adapter.dart';
@@ -37,7 +38,7 @@ final class DomainReader {
     partial |= !info.complete;
   }
 
-  Future<T> _slot<T>(
+  Future<void> _refresh<T>(
     ResourceSlot<T> slot,
     Future<void> Function() refresh,
   ) async {
@@ -45,12 +46,20 @@ final class DomainReader {
     if (force || !slot.value.hasData || slot.isStale(store.currentTimestamp()))
       await refresh();
     await check();
-    final data = slot.value.data ?? _changed();
+  }
+
+  Future<T> _slot<T>(
+    ResourceSlot<T> slot,
+    Future<void> Function() refresh,
+  ) async {
+    await _refresh(slot, refresh);
+    final data = slot.value.data;
+    if (data == null) throw slot.value.issue ?? _changed();
     stale |= slot.value.issue != null || slot.isStale(store.currentTimestamp());
     if (data is FeatureResult) {
       evidence(data.evidence, slot.staleTime);
       if (data.error != null) {
-        if (data.details.isEmpty && data.overview == null) _changed();
+        if (data.details.isEmpty && data.overview == null) throw data.error!;
         partial = true;
       }
     }

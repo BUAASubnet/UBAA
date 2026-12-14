@@ -3,6 +3,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../../store/resource_keys.dart';
 import '../../../store/resource_slot.dart';
 import '../../../store/resource_store.dart';
+import 'read_error.dart';
 
 SpocAssignmentPresentation? verifiedSpocDetail(
   FeatureResult result,
@@ -53,7 +54,12 @@ final class AgentAssignmentsAdapter {
           : store.dynamicSlot<FeatureResult>(judge);
       try {
         await _load(slot, spoc ? null : judge);
-      } on Exception {
+      } on UiError catch (error) {
+        if (requiresAgentAuth(error)) rethrow;
+        missing.add(source);
+        continue;
+      } on Exception catch (error) {
+        if (!canDegradeRead(error)) rethrow;
         missing.add(source);
         continue;
       }

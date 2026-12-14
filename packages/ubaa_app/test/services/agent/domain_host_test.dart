@@ -33,7 +33,32 @@ const _evaluation = FeatureResult.success(
   ],
 );
 
+class _Scans implements CloudPrintService {
+  @override
+  bool get isCurrent => true;
+
+  @override
+  Future<List<PrintDocument>> documents({required bool scans}) async {
+    expect(scans, isTrue);
+    return const [
+      PrintDocument(
+        id: '2',
+        name: '扫描.pdf',
+        date: '20261214',
+        time: '120000',
+        expired: false,
+      ),
+    ];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      fail('意外调用 ${invocation.memberName}');
+}
+
 class _Client extends FakeBridgeSessionClient {
+  @override
+  final cloudPrint = _Scans();
   @override
   Future<Object?> fetchCoreSlot(
     CoreSlotId id, {
@@ -97,7 +122,17 @@ class _Fixture {
           ),
         ),
         files: (kind, current, {criteria}) async {
-          final accepted = await criteria!.confirmPrepared!('打印讲义，共两份');
+          if (kind == AiFileKind.scanSave) {
+            expect(criteria!.reference, (id: '2', parent: '', title: '扫描.pdf'));
+            expect(criteria.confirmPrepared, isNull);
+            sent.add(kind.name);
+            return (outcome: AiFileOutcome.completed, summary: '/tmp/private');
+          }
+          final accepted = await criteria!.confirmPrepared!(
+            kind == AiFileKind.bhpanCreateFolder
+                ? '在${criteria.folder}新建${criteria.newName}'
+                : '打印讲义，共两份',
+          );
           if (accepted) sent.add(kind.name);
           return (
             outcome: accepted
@@ -210,6 +245,43 @@ void main() {
     final result = await fixture.call(request, submit: form);
     expect(result.outcome!.kind, BridgeWriteOutcomeKind.rejected);
     expect(fixture.writes.sent, isEmpty);
+  });
+  test('扫描件先核对原条目，确认后才交给系统保存', () async {
+    final fixture = _Fixture();
+    const request = BridgeFilesRequest(
+      action: BridgeFilesAction.download,
+      scope: BridgeFilesScope.cloudPrint,
+      target: BridgeFileEntry(
+        id: '2',
+        parent: '',
+        name: '扫描.pdf',
+        folder: false,
+        updatedAt: '20261214',
+        kind: 'scan',
+        view: BridgeFilesView.scans,
+        available: true,
+      ),
+    );
+    final form = (await fixture.call(request)).actionPrepared!;
+    expect(form.confirmation.target, '扫描.pdf');
+    expect(fixture.sent, isEmpty);
+    final reply = await fixture.call(request, submit: form);
+    expect(reply.outcome!.kind, BridgeWriteOutcomeKind.verified);
+    expect(reply.outcome!.reason, isNull);
+    expect(fixture.sent, ['scanSave']);
+  });
+  test('新建文件夹默认个人根目录，确认后才提交指定名称', () async {
+    final fixture = _Fixture();
+    const request = BridgeFilesRequest(
+      action: BridgeFilesAction.createFolder,
+      name: '期末复习',
+    );
+    final form = (await fixture.call(request)).actionPrepared!;
+    expect(form.confirmation.consequence, contains('在根目录新建期末复习'));
+    expect(fixture.sent, isEmpty);
+    final reply = await fixture.call(request, submit: form);
+    expect(reply.outcome!.kind, BridgeWriteOutcomeKind.verified);
+    expect(fixture.sent, ['bhpanCreateFolder']);
   });
   test('云打印先选文件再确认，宿主摘要不外发', () async {
     final fixture = _Fixture();

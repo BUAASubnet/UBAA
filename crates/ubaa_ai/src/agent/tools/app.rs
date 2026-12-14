@@ -27,8 +27,8 @@ struct AppCommand {
     page: Option<String>,
     setting: Option<String>,
     value: Option<String>,
-    from: Option<IsoDate>,
-    through: Option<IsoDate>,
+    start_date: Option<IsoDate>,
+    end_date: Option<IsoDate>,
     include_completed: Option<bool>,
     session: Option<String>,
 }
@@ -38,13 +38,64 @@ const ACTIONS: &[&str] = &[
     "export_ics",
     "open_live_or_replay",
 ];
+const PAGES: &[&str] = &[
+    "home",
+    "study",
+    "agenda",
+    "campus",
+    "me",
+    "settings",
+    "privacy",
+    "about",
+    "profile",
+    "models",
+    "policy",
+    "diagnostics",
+    "history",
+    "memories",
+    "syncSettings",
+    "course",
+    "assignments",
+    "sources",
+    "schedule",
+    "exam",
+    "grades",
+    "boya",
+    "classroom",
+    "spoc",
+    "judge",
+    "libbook",
+    "signin",
+    "venues",
+    "beijingRooms",
+    "hangzhouSpaces",
+    "ygdk",
+    "evaluation",
+    "drive",
+    "printing",
+    "health",
+    "finance",
+    "loans",
+    "project",
+    "feedback",
+    "userGroup",
+    "files",
+];
+const SETTINGS: &[&str] = &[
+    "theme",
+    "color",
+    "campus",
+    "reminder",
+    "telemetry",
+    "maintenance",
+];
 struct Write;
 impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "run_app_action".try_into().unwrap(),
-            "打开业务页（page）、修改允许的设置（setting 为 theme、color、campus、reminder、telemetry 或 maintenance，value 为对应选项）、导出日程或按课程名称 name 打开直播回放（value 为 live 或 replay）。均由用户确认。",
-            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"name":{"type":"string"},"page":{"type":"string"},"setting":{"type":"string"},"value":{"type":"string"},"from":{"type":"string"},"through":{"type":"string"},"session":{"type":"string"},"include_completed":{"type":"boolean"}}}),
+            "打开业务页（page）、修改设置（setting 和 value）、导出日程（可同时传 start_date 和 end_date，格式 YYYY-MM-DD）或按课程名称 name 打开直播回放（value 为 live 或 replay）。均由用户确认。",
+            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"name":{"type":"string"},"page":{"type":"string","enum":PAGES},"setting":{"type":"string","enum":SETTINGS},"value":{"type":"string"},"start_date":{"type":"string"},"end_date":{"type":"string"},"session":{"type":"string"},"include_completed":{"type":"boolean"}}}),
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
@@ -56,15 +107,23 @@ impl ToolHandler for Write {
             || input.setting.is_some() != (action == "update_setting")
             || input.value.is_some() != matches!(action, "update_setting" | "open_live_or_replay")
             || input.session.is_some() && action != "open_live_or_replay"
-            || (input.from.is_some()
-                || input.through.is_some()
+            || input
+                .page
+                .as_deref()
+                .is_some_and(|page| !PAGES.contains(&page))
+            || input
+                .setting
+                .as_deref()
+                .is_some_and(|setting| !SETTINGS.contains(&setting))
+            || (input.start_date.is_some()
+                || input.end_date.is_some()
                 || input.include_completed.is_some())
                 && action != "export_ics"
-            || input.from.is_some() != input.through.is_some()
+            || input.start_date.is_some() != input.end_date.is_some()
             || input
-                .from
+                .start_date
                 .as_ref()
-                .zip(input.through.as_ref())
+                .zip(input.end_date.as_ref())
                 .is_some_and(|(start, end)| start.as_str() > end.as_str())
             || [
                 &input.name,
@@ -99,6 +158,12 @@ impl ToolHandler for Write {
             let mut request = call.arguments.clone();
             request["domain"] = json!("app");
             let warning = if request["action"] == "export_ics" {
+                let fields = request.as_object_mut().ok_or_else(invalid)?;
+                for (source, target) in [("start_date", "from"), ("end_date", "through")] {
+                    if let Some(date) = fields.remove(source) {
+                        fields.insert(target.into(), date);
+                    }
+                }
                 "将日程内容导出到本机文件。"
             } else {
                 ""

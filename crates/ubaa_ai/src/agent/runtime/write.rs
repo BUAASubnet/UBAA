@@ -19,10 +19,7 @@ impl Invocation<'_> {
             result = handler.prepare(self).await;
         }
         let actions = result?;
-        let ids =
-            ctx.state()?
-                .ledger
-                .prepare(ctx.id, name, &actions, &self.categories, self.once)?;
+        let ids = ctx.state()?.ledger.prepare(self, name, &actions)?;
         let confirm = actions
             .iter()
             .map(|action| action.confirmation.clone())

@@ -119,7 +119,8 @@ extension AgentFilesAdapter on AgentDomainHost {
         criteria: AiBusinessCriteria(
           reference: file ?? (folder == null ? null : _reference(folder)),
           courseFolderId: target?.directory,
-          folder: folder?.name,
+          folder:
+              folder?.name ?? (action == _Action.createFolder ? '根目录' : null),
           newName: request.name,
           confirmPrepared: confirm,
         ),

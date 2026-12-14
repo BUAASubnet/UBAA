@@ -11,8 +11,13 @@ class FakeAccount implements BridgeSharedAccount {
 }
 
 class FakeAiPage implements BridgeAgentHistoryTurn {
+  int marks = 0;
+  bool? savedOnce;
   @override
-  Future<void> markOnce() async {}
+  Future<void> markOnce() async {
+    marks++;
+  }
+
   @override
   Future<void> finish({
     required List<BridgeAgentWriteState> outcomes,
@@ -20,7 +25,10 @@ class FakeAiPage implements BridgeAgentHistoryTurn {
     required String answer,
     required BigInt calls,
     required bool once,
-  }) async {}
+  }) async {
+    savedOnce = once;
+  }
+
   bool released = false;
   @override
   void dispose() => released = true;
@@ -29,6 +37,7 @@ class FakeAiPage implements BridgeAgentHistoryTurn {
 }
 
 class FakeAiHistory implements BridgeAiHistory {
+  late FakeAiPage lastPage;
   late BridgeAiPreview preview;
   @override
   Future<BridgeAiPreview> messages({required String id}) async => preview;
@@ -80,7 +89,7 @@ class FakeAiHistory implements BridgeAiHistory {
     required String service,
   }) {
     receivers.add((id, service));
-    return Future.value(FakeAiPage());
+    return Future.value(lastPage = FakeAiPage());
   }
 
   @override

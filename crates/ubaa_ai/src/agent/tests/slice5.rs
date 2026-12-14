@@ -296,6 +296,120 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
 }
 
 #[tokio::test]
+async fn app_schema_exposes_supported_options_to_model() {
+    let (session, http) = session([response(&[])]);
+    let mut tools = ToolRegistry::default();
+    crate::agent::tools::register_with_host(
+        &mut tools,
+        true,
+        crate::agent::tools::AppCapabilities { enabled: true },
+    );
+    automatic(&session, |_| panic!())
+        .run("查看工具", &tools)
+        .await
+        .unwrap();
+    let wire = request(&http, 0);
+    let definition = wire["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["function"]["name"] == "run_app_action")
+        .unwrap();
+    let fields = &definition["function"]["parameters"]["properties"];
+    let pages = fields["page"]["enum"].as_array().unwrap();
+    assert!(pages.contains(&json!("schedule")) && pages.contains(&json!("beijingRooms")));
+    assert!(!pages.contains(&json!("ihome")) && !pages.contains(&json!("dark")));
+    assert_eq!(
+        fields["setting"]["enum"],
+        json!([
+            "theme",
+            "color",
+            "campus",
+            "reminder",
+            "telemetry",
+            "maintenance"
+        ])
+    );
+    assert!(fields.get("start_date").is_some() && fields.get("end_date").is_some());
+    assert!(fields.get("from").is_none() && fields.get("through").is_none());
+}
+
+#[tokio::test]
+async fn app_dates_and_pages() {
+    let (session, _) = session([]);
+    let mut tools = ToolRegistry::default();
+    crate::agent::tools::register_with_host(
+        &mut tools,
+        true,
+        crate::agent::tools::AppCapabilities { enabled: true },
+    );
+    let turn = automatic(&session, |need| {
+        if let AgentNeed::HostCall(HostCall::Prepare(request, _)) = &need
+            && request["action"] == "export_ics"
+        {
+            assert_eq!(request["from"], "2026-12-15");
+            assert_eq!(request["through"], "2026-12-16");
+            assert!(request.get("start_date").is_none());
+        }
+        host(need, &Mutex::default())
+    });
+    for args in [
+        json!({"action":"open_page","page":"ihome"}),
+        json!({"action":"open_page","page":"dark"}),
+        json!({"action":"update_setting","setting":"other","value":"dark"}),
+        json!({"action":"export_ics","start_date":"2026-12-16","end_date":"2026-12-15"}),
+    ] {
+        assert_eq!(
+            invoke(&tools, &turn, "run_app_action", args).await["error"]["code"],
+            "invalid_args"
+        );
+    }
+    for args in [
+        json!({"action":"open_page","page":"hangzhouSpaces"}),
+        json!({"action":"export_ics","start_date":"2026-12-15","end_date":"2026-12-16"}),
+    ] {
+        assert_eq!(
+            invoke(&tools, &turn, "run_app_action", args).await["status"],
+            "ok"
+        );
+    }
+}
+
+#[tokio::test]
+async fn draft_requires_a_range_and_direct_create_accepts_todos() {
+    let (session, _) = session([]);
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, true);
+    let turn = automatic(&session, |need| {
+        if let AgentNeed::HostCall(HostCall::Prepare(request, _)) = &need {
+            assert_eq!(request["action"], "create");
+            assert!(request["end"].is_null());
+        }
+        host(need, &Mutex::default())
+    });
+    let result = invoke(
+        &tools,
+        &turn,
+        "manage_agenda",
+        json!({"action":"draft","items":[{"title":"复习","start":"2026-12-15T12:00:00"}]}),
+    )
+    .await;
+    for word in ["start", "end", "create"] {
+        assert!(
+            result["error"]["message"].as_str().unwrap().contains(word),
+            "{result}"
+        );
+    }
+    let created = invoke(
+        &tools,
+        &turn,
+        "manage_agenda",
+        json!({"action":"create","items":[{"title":"复习","start":"2026-12-15T12:00:00"}]}),
+    )
+    .await;
+    assert_eq!(created["status"], "ok");
+}
+#[tokio::test]
 async fn host_actions_are_confirmed_and_app_is_optional() {
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();

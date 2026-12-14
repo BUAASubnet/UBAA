@@ -1,12 +1,12 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../../bridge/bridge_exceptions.dart';
 import '../../../bridge/live_bridge_adapter.dart';
 import '../../../session/app_session_writes.dart';
 import '../host_resources.dart';
 import 'agenda_adapter.dart';
 import 'domain_host.dart';
 import 'memory_adapter.dart';
+import 'read_error.dart';
 import 'schedule_adapter.dart';
 import 'assignments_adapter.dart';
 import 'loans_adapter.dart';
@@ -109,28 +109,30 @@ final class AgentHost {
           }
           return await agenda.submit(request, resources, valid);
       }
+    } on UiError catch (error) {
+      return _failure(request.kind, error);
     } on Exception catch (error) {
-      if (request.kind == BridgeAgentHostKind.submit) {
-        return const BridgeAgentReply(
-          kind: BridgeAgentReplyKind.submitted,
-          outcome: BridgeWriteOutcome(
-            kind: BridgeWriteOutcomeKind.unknown,
-            reason: '请只读核对操作结果',
-          ),
-        );
-      }
-      return BridgeAgentReply(
-        kind: request.kind == BridgeAgentHostKind.read
-            ? BridgeAgentReplyKind.read
-            : BridgeAgentReplyKind.prepared,
-        error:
-            error is BackendException &&
-                !error.accountMismatch &&
-                (error.code == UbaaErrorCode.authenticationRequired ||
-                    error.captchaRequired)
-            ? BridgeAgentHostError.authRequired
-            : BridgeAgentHostError.unavailable,
+      return _failure(request.kind, error);
+    }
+  }
+
+  BridgeAgentReply _failure(BridgeAgentHostKind kind, Object error) {
+    if (kind == BridgeAgentHostKind.submit) {
+      return const BridgeAgentReply(
+        kind: BridgeAgentReplyKind.submitted,
+        outcome: BridgeWriteOutcome(
+          kind: BridgeWriteOutcomeKind.unknown,
+          reason: '请只读核对操作结果',
+        ),
       );
     }
+    return BridgeAgentReply(
+      kind: kind == BridgeAgentHostKind.read
+          ? BridgeAgentReplyKind.read
+          : BridgeAgentReplyKind.prepared,
+      error: requiresAgentAuth(error)
+          ? BridgeAgentHostError.authRequired
+          : BridgeAgentHostError.unavailable,
+    );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
 import 'package:ubaa_app/src/services/agent/adapters/agenda_adapter.dart';
 import 'package:ubaa_app/src/services/agent/adapters/assignments_adapter.dart';
 import 'package:ubaa_app/src/services/agent/adapters/host.dart';
@@ -9,6 +10,8 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 class _Backend implements AgendaBackend {
+  Object? failure;
+  Object? writeFailure;
   AgendaItem? row;
   int writes = 0;
   final entries = <AgendaEntry>[];
@@ -17,13 +20,17 @@ class _Backend implements AgendaBackend {
   @override
   Future<void> openAccount(String accountId) async {}
   @override
-  Future<AgendaQueryResult> query(AgendaQuery query) async =>
-      AgendaQueryResult(entries: entries, sources: []);
+  Future<AgendaQueryResult> query(AgendaQuery query) async {
+    if (failure case final error?) throw error;
+    return AgendaQueryResult(entries: entries, sources: []);
+  }
+
   @override
   Future<AgendaItem?> get(String itemId) async => row;
   @override
   Future<AgendaItem> create(AgendaDraft draft, AgendaTime now) async {
     writes++;
+    if (writeFailure case final error?) throw error;
     return row = AgendaItem(
       id: '本机事项',
       content: draft.content,
@@ -193,6 +200,70 @@ void main() {
     return (await host(call, resources, () async => true)).outcome!.kind;
   }
 
+  const read = BridgeAgentHostCall(
+    kind: BridgeAgentHostKind.read,
+    read: BridgeAgentRead(
+      kind: BridgeAgentReadKind.timeline,
+      timeline: BridgeTimelineQuery(
+        startDate: '2026-12-15',
+        endDate: '2026-12-15',
+        sources: [BridgeTimelineSource.agenda],
+      ),
+    ),
+  );
+  for (final (code, expected) in [
+    (UbaaErrorCode.authenticationRequired, BridgeAgentHostError.authRequired),
+    (UbaaErrorCode.businessUnavailable, BridgeAgentHostError.unavailable),
+  ]) {
+    test('读取与准备将 $code 转成局部错误，提交返回未知', () async {
+      final state = await prepare(create);
+      backend.failure = UiError(code: code, title: '测试', message: '不可用');
+      for (final call in [
+        read,
+        const BridgeAgentHostCall(
+          kind: BridgeAgentHostKind.prepare,
+          agenda: create,
+        ),
+      ]) {
+        final result = await host(call, resources, () async => true);
+        expect(result.error, expected);
+        expect(
+          result.kind,
+          call == read
+              ? BridgeAgentReplyKind.read
+              : BridgeAgentReplyKind.prepared,
+        );
+      }
+      backend.writeFailure = backend.failure;
+      backend.failure = null;
+      expect(await submit(state), BridgeWriteOutcomeKind.unknown);
+      expect(await submit(state), BridgeWriteOutcomeKind.rejected);
+      expect(backend.writes, 1);
+    });
+  }
+  test('验证码请求触发重认证，账号不匹配不触发重认证', () async {
+    for (final mismatch in [false, true]) {
+      backend.failure = BackendException(
+        UbaaErrorCode.authenticationRequired,
+        captchaRequired: true,
+        accountMismatch: mismatch,
+      );
+      final reply = await host(read, resources, () async => true);
+      expect(
+        reply.error,
+        mismatch
+            ? BridgeAgentHostError.unavailable
+            : BridgeAgentHostError.authRequired,
+      );
+    }
+  });
+  test('宿主保留编程错误', () async {
+    backend.failure = StateError('测试');
+    await expectLater(
+      host(read, resources, () async => true),
+      throwsStateError,
+    );
+  });
   test('先准备后提交，逐次读回核实，已消费资源不能重放', () async {
     final state = await prepare(create);
     expect(backend.writes, 0);

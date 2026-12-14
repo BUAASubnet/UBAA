@@ -186,12 +186,7 @@ void _businessCases() {
           files: ShellFileInputs(bhpanService: _Trash(rows)),
           write: (m) async {
             targets.add(m.target);
-            return const ActionResult(
-              operation: WriteOperation.bhpan,
-              success: true,
-              message: '',
-              bhpanReceipt: BhpanReceipt(),
-            );
+            return _driveSuccess;
           },
         ),
         prompt: '永久删除「实验报告」',
@@ -290,12 +285,7 @@ void _businessCases() {
           ),
           write: (m) async {
             targets.add(m.target);
-            return const ActionResult(
-              operation: WriteOperation.bhpan,
-              success: true,
-              message: '',
-              bhpanReceipt: BhpanReceipt(),
-            );
+            return _driveSuccess;
           },
         ),
         prompt: '永久删除第二项',
@@ -425,12 +415,7 @@ void _businessCases() {
         files: ShellFileInputs(bhpanService: _Drive()),
         write: (mutation) async {
           sent.add(mutation);
-          return const ActionResult(
-            operation: WriteOperation.bhpan,
-            success: true,
-            message: '',
-            bhpanReceipt: BhpanReceipt(),
-          );
+          return _driveSuccess;
         },
       ),
     );
@@ -529,12 +514,7 @@ void _businessCases() {
         files: ShellFileInputs(bhpanService: _Drive()),
         write: (request) async {
           sent.add(request);
-          return const ActionResult(
-            operation: WriteOperation.bhpan,
-            success: true,
-            message: '',
-            bhpanReceipt: BhpanReceipt(),
-          );
+          return _driveSuccess;
         },
       ),
     );

@@ -1,6 +1,46 @@
 use super::*;
 
 #[tokio::test]
+async fn concurrent_reads_share_one_pending_permission() {
+    for decision in [
+        PermissionDecision::AllowAlways,
+        PermissionDecision::AllowOnce,
+        PermissionDecision::Deny,
+    ] {
+        let (session, _) = session([]);
+        let tickets = Arc::new(Mutex::new(Vec::new()));
+        let sink = tickets.clone();
+        let turn = session
+            .start_turn(LIMITS, move |event| {
+                if let AgentEvent::Need(ticket, AgentNeed::Permission(_)) = event {
+                    sink.lock().unwrap().push(ticket);
+                }
+            })
+            .unwrap();
+        let registry = Example::default().registry();
+        let calls = (0..3)
+            .map(|_| ToolCall {
+                name: "example".into(),
+                arguments: call("shared"),
+            })
+            .collect();
+        let mut batch = std::pin::pin!(registry.batch(&turn.ctx, calls));
+        assert!(futures_util::poll!(&mut batch).is_pending());
+        let [ticket] = tickets.lock().unwrap().as_slice().try_into().unwrap();
+        assert!(session.reply(ticket, AgentReply::Permission(decision)));
+        let expected = if decision == PermissionDecision::Deny {
+            Status::Denied
+        } else {
+            Status::Ok
+        };
+        let results = batch.await;
+        assert_eq!(results.len(), 3);
+        assert!(results.iter().all(|result| result.status == expected));
+        assert_eq!(tickets.lock().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
 async fn renewed_ref_inherits_once_only_detail_permission() {
     let record = RefRecord::new(
         RefKind::Object("样本".into()),

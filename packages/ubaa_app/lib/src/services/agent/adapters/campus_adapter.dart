@@ -37,16 +37,36 @@ extension CampusRead on DomainReader {
           partial: false,
         );
       case _Campus.profile:
-        final profile = await core(
-          CoreSlotId.campusProfile,
-          store.campusProfile,
+        final portal = store.portalIdentity;
+        await _refresh(
+          portal,
+          () => store.refreshCoreSlot(
+            CoreSlotId.portalIdentity,
+            userInitiated: false,
+            forceRefresh: force,
+          ),
         );
-        evidence(profile.profileEvidence, store.campusProfile.staleTime);
-        final department = profile.department;
-        if (department == null || department.isEmpty) _changed();
+        var department = portal.value.data?.department.trim() ?? '';
+        if (department.isEmpty) {
+          final profile = store.campusProfile;
+          department = profile.value.data?.department?.trim() ?? '';
+          if (department.isNotEmpty) {
+            evidence(profile.value.data?.profileEvidence, profile.staleTime);
+            stale |=
+                profile.value.issue != null ||
+                profile.isStale(store.currentTimestamp());
+          }
+        } else {
+          stale |=
+              portal.value.issue != null ||
+              portal.isStale(store.currentTimestamp());
+        }
         return BridgeCampusInfoPage(
-          profile: BridgeDepartment(department: department, campus: campus),
-          partial: partial,
+          profile: BridgeDepartment(
+            department: department,
+            campus: store.accountScopeSnapshot.effectiveCampus.label,
+          ),
+          partial: partial || department.isEmpty,
           stale: stale,
         );
       case _Campus.campusCard:
@@ -131,10 +151,16 @@ extension CampusRead on DomainReader {
     FinanceSnapshot? data;
     try {
       data = await client.fetchFinanceIncomes();
-    } on Exception {
+    } on UiError catch (error) {
+      if (requiresAgentAuth(error)) rethrow;
+      stale = true;
+    } on Exception catch (error) {
+      if (!canDegradeRead(error)) rethrow;
+      stale = true;
+    }
+    if (data == null) {
       await check();
       data = await client.readCachedFinance();
-      stale = true;
     }
     if (data == null) _changed();
     return BridgeCampusInfoPage(

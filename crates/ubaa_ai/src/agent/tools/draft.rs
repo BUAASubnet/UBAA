@@ -78,6 +78,20 @@ impl Change {
     }
 }
 pub(super) fn validate(value: &Value) -> Result<(Vec<RefId>, ExecutionMode), ToolError> {
+    if value["action"] == "draft"
+        && ["items", "add_items"].iter().any(|field| {
+            value[field].as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item["start"].is_null() || item["end"].is_null())
+            })
+        })
+    {
+        return Err(ToolError::new(
+            crate::agent::protocol::ErrorCode::InvalidArgs,
+            "draft 每项须同时传 start 和 end。待办请直接用 action: create，传 title 和 start，省略 end。",
+        ));
+    }
     let args: Plan = parse(value)?;
     let mode = match args.action.as_str() {
         "create"

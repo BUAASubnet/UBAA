@@ -152,6 +152,7 @@ impl ToolRegistry {
 
 impl TurnContext {
     async fn authorize(&self, category: &DataCategory) -> Result<PermissionDecision, ToolError> {
+        let _permission = self.permission.lock().await;
         if let Some(grant) = self.state()?.grants.get(category) {
             return Ok(*grant);
         }
@@ -183,13 +184,16 @@ impl TurnContext {
                 once |= record.ephemeral_once;
                 records.push((record.clone(), old));
             }
-            if plan.mode == ExecutionMode::Mutating
-                && (state.ledger.blocked() || plan.check_operation.is_some())
-            {
-                return Err(ToolError::new(
-                    ErrorCode::Ineligible,
-                    "写入已锁定，请先只读核对",
-                ));
+            if plan.mode == ExecutionMode::Mutating {
+                if plan.check_operation.is_some() {
+                    return Err(ToolError::new(ErrorCode::Ineligible, "核对只允许读取"));
+                }
+                state.ledger.allow_write(
+                    name,
+                    records
+                        .iter()
+                        .map(|(record, _)| &record.canonical_object_key),
+                )?;
             }
             if let Some(operation) = plan.check_operation {
                 let (index, clue, origins, ephemeral) = state.ledger.check(operation, name)?;

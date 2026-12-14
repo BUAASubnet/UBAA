@@ -1,5 +1,12 @@
 part of 'files_test.dart';
 
+const _driveSuccess = ActionResult(
+  operation: WriteOperation.bhpan,
+  success: true,
+  message: '',
+  bhpanReceipt: BhpanReceipt(),
+);
+
 class _Slides implements ClassroomSlideExportSession {
   @override
   int get failedCount => 0;
@@ -129,6 +136,11 @@ class _LongScan extends _Scanner {
 }
 
 class _Scanner extends _Printer {
+  @override
+  Future<void> scanToFile(String id, String outputPath) async {
+    ids.addAll([id, outputPath]);
+  }
+
   final ids = <String>[];
   bool deleted = false;
   @override
@@ -266,12 +278,7 @@ void _platformCases() {
         files: ShellFileInputs(bhpanService: drive),
         write: (request) async {
           writes.add(request);
-          return const ActionResult(
-            operation: WriteOperation.bhpan,
-            success: true,
-            message: '',
-            bhpanReceipt: BhpanReceipt(),
-          );
+          return _driveSuccess;
         },
       ),
       service: _Assistant()..full = true,
@@ -403,6 +410,62 @@ void _platformCases() {
     await _tap(tester, '取消');
     expect(sent, isEmpty);
     expect(find.text('已取消'), findsOneWidget);
+  });
+  testWidgets('指定个人根目录和名称后只确认一次，不再选目录或输入名称', (tester) async {
+    final confirmations = <String>[];
+    final sent = <BhpanMutation>[];
+    final service = _FileProposal(AiFileKind.bhpanCreateFolder)
+      ..full = true
+      ..criteria = AiBusinessCriteria(
+        folder: '根目录',
+        newName: '期末复习',
+        confirmPrepared: (text) async {
+          expect(sent, isEmpty);
+          confirmations.add(text);
+          return true;
+        },
+      );
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(bhpanService: pan.Files()),
+        write: (request) async {
+          sent.add(request);
+          return _driveSuccess;
+        },
+      ),
+    );
+    expect(confirmations.single, contains('在「个人文档库」中新建「期末复习」'));
+    expect(sent.single.target, pan.root.handle);
+    expect(sent.single.name, '期末复习');
+    expect(service.outcome, AiFileOutcome.completed);
+  });
+  testWidgets('已确认的单份扫描件按原编号保存，不扩大为合并组', (tester) async {
+    final printer = _Scanner();
+    final folder = _Folder();
+    final service = _FileProposal(AiFileKind.scanSave)
+      ..full = true
+      ..criteria = const AiBusinessCriteria(
+        reference: (id: '2', parent: '', title: 'Scan202601010000_2_9.pdf'),
+      );
+    await _propose(
+      tester,
+      service,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(
+          cloudPrintService: CloudPrintAccess(
+            service: printer,
+            pickFolder: (current) async => folder,
+          ),
+        ),
+      ),
+    );
+    expect(printer.ids, ['2', 'fixture']);
+    expect(folder.closed, isTrue);
+    expect(service.outcome, AiFileOutcome.completed);
   });
   testWidgets('扫描件按原先规则合并，跳过过期文件并等待系统交付', (tester) async {
     final printer = _Scanner();

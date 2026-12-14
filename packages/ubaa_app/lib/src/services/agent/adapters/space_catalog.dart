@@ -1,12 +1,17 @@
 part of 'spaces_adapter.dart';
 
 const _campuses = {'学院路': 1, '沙河': 2, '杭州': 3};
-String _campus(String name) =>
-    _campuses.keys.where(name.contains).singleOrNull ?? '';
-bool _matches(String? campus, String actual) =>
-    campus == null ||
+String _libraryCampus(String name) => name.contains('杭州')
+    ? '杭州'
+    : _campuses.keys.where(name.contains).singleOrNull ?? '北京';
+bool _matches(String? campus, String actual) => switch (campus) {
+  null => true,
+  '北京' => actual.isNotEmpty && !actual.contains('杭州'),
+  '杭州' => actual.contains('杭州'),
+  _ =>
     campus.replaceFirst(RegExp(r'校区$'), '') ==
-        actual.replaceFirst(RegExp(r'校区$'), '');
+        actual.replaceFirst(RegExp(r'校区$'), ''),
+};
 
 extension _Catalog on _Reader {
   Future<List<_Candidate>> search(BridgeSpaceQuery filter) async {
@@ -17,15 +22,11 @@ extension _Catalog on _Reader {
     ) async {
       try {
         rows.addAll(await read());
+      } on UiError catch (error) {
+        if (requiresAgentAuth(error) || !await valid()) rethrow;
+        missing.add(name);
       } on Exception catch (error) {
-        if (error is BackendException &&
-            (error.accountMismatch ||
-                error.clientDisposed ||
-                error.code == UbaaErrorCode.authenticationRequired ||
-                error.captchaRequired)) {
-          rethrow;
-        }
-        if (!await valid()) rethrow;
+        if (!canDegradeRead(error) || !await valid()) rethrow;
         missing.add(name);
       }
     }
@@ -174,7 +175,7 @@ extension _Catalog on _Reader {
       if (library.id.isEmpty ||
           library.queryDate != date ||
           target != null && library.id != target.site ||
-          !_matches(filter.campus, _campus(library.name))) {
+          !_matches(filter.campus, _libraryCampus(library.name))) {
         continue;
       }
       final floors = library.storeys.isEmpty
@@ -292,7 +293,7 @@ extension _Catalog on _Reader {
         segment: key.segment,
         title: seat.number,
         building: building,
-        campus: _campus(library.name),
+        campus: _libraryCampus(library.name),
         start: _stamp(key.day, key.startTime)!,
         end: _stamp(key.day, key.endTime)!,
         route: route,

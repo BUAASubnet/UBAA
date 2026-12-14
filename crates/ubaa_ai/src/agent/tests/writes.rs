@@ -106,6 +106,77 @@ fn approve(need: AgentNeed) -> AgentReply {
 }
 
 #[tokio::test]
+async fn unknown_only_blocks_related_writes_across_turns() {
+    let (session, _) = session([]);
+    let mut registry = Example::default().registry();
+    registry.register(Example {
+        alias: Some("other"),
+        ..Example::default()
+    });
+    let write = |name: &str, key: &str| ToolCall {
+        name: name.into(),
+        arguments: json!({"action":"create","key":key}),
+    };
+    let turn = automatic(&session, |need| {
+        if let AgentNeed::HostCall(HostCall::Submit(token, _)) = need {
+            assert!(token.consume().is_some());
+            return AgentReply::Submitted(WriteOutcome::Unknown("待查".into()));
+        }
+        approve(need)
+    });
+    let read = ToolCall {
+        name: "example".into(),
+        arguments: call("draft"),
+    };
+    let rows = json!(registry.batch(&turn.ctx, vec![read]).await);
+    let dependency = &rows[0]["data"]["ref"];
+    let dependent = |name: &str| ToolCall {
+        name: name.into(),
+        arguments: json!({"action":"dependent","key":"甲","target_ref":dependency}),
+    };
+    registry.batch(&turn.ctx, vec![dependent("example")]).await;
+    assert_eq!(
+        registry.batch(&turn.ctx, vec![write("other", "乙")]).await[0].status,
+        Status::Error
+    );
+    drop(turn);
+    let turn = automatic(&session, approve);
+    for invocation in [
+        write("example", "乙"),
+        write("other", "甲"),
+        write("other", "真实对象"),
+        dependent("other"),
+    ] {
+        assert_eq!(
+            registry.batch(&turn.ctx, vec![invocation]).await[0]
+                .error
+                .as_ref()
+                .unwrap()
+                .code,
+            ErrorCode::Ineligible
+        );
+    }
+    assert_eq!(
+        registry.batch(&turn.ctx, vec![write("other", "乙")]).await[0].status,
+        Status::Ok
+    );
+    drop(turn);
+    let operation = session.receipts()[0].operation;
+    automatic(&session, approve)
+        .check_operation(&registry, "example", operation)
+        .await
+        .unwrap();
+    let turn = automatic(&session, approve);
+    assert_eq!(
+        registry
+            .batch(&turn.ctx, vec![write("example", "甲")])
+            .await[0]
+            .status,
+        Status::Ok
+    );
+}
+
+#[tokio::test]
 async fn exact_effect_dedup_and_one_shot_tickets() {
     let (session, http) = session([
         response(&[call("batch")]),

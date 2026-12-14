@@ -193,7 +193,7 @@ _Candidate? _booking(
         provider: provider,
         id: item.id,
         title: item.seatNumber,
-        campus: _campus(item.name),
+        campus: _libraryCampus(item.name),
         building: businessLabel([item.name, item.areaName]),
         start: start,
         end: end,
