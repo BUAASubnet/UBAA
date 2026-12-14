@@ -42,11 +42,32 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ### Agent v2（v145）
 
+`BridgeAgentSession.open` 接收共享账号、`BridgeAgentConfig` 和可选历史，`openSaved` 使用已绑定的历史轮次。`startTurn(prompt, limits)` 按 `BridgeAgentLimits` 限制轮数、工具数和模型请求数。`checkOperation(tool, operation)` 只读核对已有操作。两个入口都返回 `BridgeAgentEvent` 流，按 `turnId` 区分轮次。
+
+| `BridgeAgentEvent.kind` | 宿主处理 |
+|---|---|
+| `progress`、`textDelta`、`textReset` | 更新进度、追加 `text`、撤回本次响应在调用工具前显示的文字。重置正文不删除回执 |
+| `card` | 按 `BridgeAgentCard.kind` 展示 `info`、`draft` 或 `receipt` |
+| `need` | 按 `BridgeAgentNeed` 暂停对应步骤，使用原 `BridgeAgentTicket` 回复 |
+| `finished` | 读取可选的 `usage` 和 `failure`。用量包含轮数、工具数、请求数、可用的 Token 计数和 `usedEphemeralOnce` |
+
+票据包含 `turnId`、`ticketId` 和 `authGeneration`。`replyInteraction(ticket, reply)` 返回是否接受本次回复。`BridgeAgentReply` 按请求类型填写对应字段，迟到的回复不能恢复失效操作。
+
+| `BridgeAgentNeed.kind` | 回复与交接 |
+|---|---|
+| `permission` | `permission` 携带 `decision`。会话通过 `grantPermission` 和 `revokePermission` 更新类别授权 |
+| `confirm` | 展示 `confirmations` 中每项的目标、冲突和后果，`confirm` 返回 `approved` |
+| `hostInput` | `hostInput` 可返回不透明的 `hostResourceToken`，原生资源留在宿主 |
+| `hostCall` | `BridgeAgentHostCall` 的 `read`、`prepare`、`submit` 分别对应 `read`、`prepared`、`submitted`，返回业务数据、准备结果或 `BridgeWriteOutcome`。失败用 `BridgeAgentHostError` 表示 |
+| `reauth` | 用 `handoffReauth` 交接原票据、同账号的新共享绑定和认证代次 |
+
+`cancelTurn(turnId)` 取消指定轮次，`supersedeTurn()` 用新问题打断等待。两者都使旧票据失效。`AgentHostResourceStore` 随轮次释放，提交只消费一次准备资源。
+
 `BridgeCatalogRequest` 按 `scope` 查询教学、校园和文件资料，按 `action` 准备、提交或只读核对。`BridgeCatalogPage` 的对象键只用于本机定位。`BridgeCatalogPrepared` 绑定实际目标、路线、后果和一次性 `hostResourceToken`。照片、扫码和文件选择留在宿主。`appActions` 默认关闭，提供导航和设置服务的宿主可启用。收入、体测和文件正文分别授权，仅本次授权的结果不进入后续对话。
 
 `BridgeCampusRequest` 支持查询借阅、空教室、京杭场馆、图书馆座位和已有预约。每笔准备结果通过 `hostResourceToken` 绑定独立表单。批量续借只确认一次，逐本提交并用 `renewalBaseline` 和原路线的借阅列表核对。遇到未知结果时，后续图书标记为未发送，跨轮用 `checkOperation` 只读复查。每笔已核实操作都有独立的 `rcpt_*` 引用。预约提醒按场次起止时间计算，续借提醒按新应还日北京时间 09:00 加上指定偏移量计算。
 
-`BridgeAgentSession.open` 绑定共享账号、模型接收方和会话。`startTurn` 返回 `BridgeAgentEvent` 流。宿主按票据回复权限、确认、原生输入和宿主调用，重认证通过 `handoffReauth` 交接。`cancelTurn` 和 `supersedeTurn` 作废等待中的票据。日程提交只消费一次准备资源，结果未知时用 `checkOperation` 只读核对。`BridgeAgentConfig.campus` 取账号生效校区。时间轴通过 `BridgeTimelineQuery` 查询课表、考试、个人日程和适用的预约，作业沿用独立读取接口。日期包含首尾两天。空档和草稿共用时间轴，`BridgeAgentDraftItem.conflicts` 列出逐项冲突。批量创建逐项准备，合并为一次清单确认，再逐项消费提交票据。遇到未知结果时停止提交剩余项。
+`BridgeAgentConfig.campus` 取账号生效校区。时间轴通过 `BridgeTimelineQuery` 查询课表、考试、个人日程和适用的预约，作业沿用独立读取接口。日期包含首尾两天。空档和草稿共用时间轴，`BridgeAgentDraftItem.conflicts` 列出逐项冲突。批量创建逐项准备，合并为一次清单确认，再逐项消费提交票据。遇到未知结果时停止提交剩余项。
 
 `memories` 只在授权记忆正文后读取。`BridgeMemoryChange` 通过 `preparedMemory` 绑定待确认内容，宿主提交后从当前账号的加密记忆中核对结果。
 
@@ -56,7 +77,9 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 模型档案保留 15 类日常资料和 3 类敏感资料的选择。作业正文、预约详情、记忆正文和文件正文单独授权。`allowOnce` 只在当前轮有效，`allowAlways` 写入当前账号的模型档案，`deny` 拒绝该类读取。引用上轮对象时，运行时重新检查来源类别与详情权限，再核实对象。卡片序号和模型提供的编号都不能代替授权。
 
-`textDelta` 追加正文，`textReset` 清空工具调用前的过渡文字。宿主按 `turnId` 过滤流事件，在授权、确认和业务调用边界核对账号和配置。业务办理以 `BridgeAgentReceiptView` 的逐项状态为准。模型只接收操作序号、工具、状态和可用的短引用。拒绝原因、核对提示和订单号留在本机。核对 `unknown`、`rejected` 或 `pendingApproval` 时按 `operation` 和 `tool` 查账本，重新申请所需权限，不再调用模型或提交写入。
+`AgentTurnRunner` 按 `turnId` 过滤事件，在启动、资料读取与交付、确认与提交三个边界核对账号和接收方配置。高频进度与正文事件不重读安全存储。
+
+`BridgeAgentReceiptView` 按 `operation`、`tool`、`target` 和 `state` 表示每一项操作。准备后可拒绝或不发送；提交前先记 `possiblySent`，随后区分 `verified`、`pendingApproval`、`rejected` 和 `unknown`。账本向模型提供操作序号、工具、状态和已核实的短引用。拒绝原因、核对提示和订单号留在本机。核对 `unknown`、`rejected` 或 `pendingApproval` 时按 `operation` 和 `tool` 查账本，重新申请所需权限，不再调用模型或提交写入。
 
 日程草稿用 `draftRef` 和 `itemRef` 标识。调整时重新展示条目和冲突，勾选后将条目引用交给 `manage_agenda`。写入前展示实际目标、冲突和后果。文件、扫码和预约表单由宿主收集，确认时核对原目标和路线。
 
@@ -94,7 +117,7 @@ v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当�
 
 ### 校园资料与本机操作
 
-`publicCampus` 用本轮问题在本机检索校方公开资料，卡片列明来源、发布日期和适用范围。询问用法不授予操作权限。助手不能通过导航替用户调整授权。默认在操作前核对实际影响；关闭产品改进统计始终需要确认。选取日历范围、保存位置或课堂场次由本机界面接手。
+`get_campus_info` 的 `campus_guide` 和 `app_status` 分别查询校园指南和应用状态。宿主启用 `appActions` 后，`run_app_action` 可请求打开页面、修改允许的设置、导出 ICS 或打开直播与回放。操作前须展示目标和后果并确认。
 
 ### 个人记忆
 

@@ -63,8 +63,8 @@ cargo test --locked -p ubaa-ai --lib
 cargo test --locked -p ubaa_flutter_bridge --lib -- api::ai:: api::write::tests::contract::
 cargo test --locked -p ubaa-runtime --lib
 cargo test --locked -p ubaa-cli --test mcp_stdio
-(cd packages/ubaa_app && flutter test --no-pub test/services/assistant_records_test.dart test/services/assistant_business_test.dart test/services/assistant_agenda_test.dart)
-(cd packages/ubaa_app && flutter test --no-pub test/services/assistant_profiles_test.dart test/services/assistant_task_test.dart test/services/task_business_test.dart)
+(cd packages/ubaa_app && flutter test --no-pub test/services/assistant_records_test.dart test/services/assistant_agenda_test.dart)
+(cd packages/ubaa_app && flutter test --no-pub test/services/assistant_profiles_test.dart test/services/agent)
 (cd packages/ubaa_ui && flutter test --no-pub test/features/assistant test/features/spoc_classroom/recording_learning_test.dart)
 (cd packages/ubaa_host && flutter test --no-pub test/session/privacy_agreement_test.dart)
 ```
@@ -74,9 +74,9 @@ cargo test --locked -p ubaa-cli --test mcp_stdio
 | 开关与配置 | 首次无配置、已有旧配置、显式关闭分别启动。停用后不再发起助手请求和提醒，配置和历史保留。切换账号、服务或地址，核对密钥和权限不串用 |
 | 列表与连接测试 | 获取列表无需模型名，失败可手填。分别返回整段文本、增量文本、算术工具调用和错误参数。核对未发送校园资料、对话或记忆。限流、认证失败或取消时不继续探测，测试成功不授予业务权限 |
 | 服务和历史 | 用标记文字区分历史、原话、工具详情和密钥。截取合成端点实际收到的请求，逐次核对接收方和内容。用正式工具集合连续提问并核对第二轮可正常发送。跨越历史窗口，使用超长问答、旧库和同步导入，确认本机原问答保留。拒绝换服务时无请求；同意后只使用告知范围 |
-| 本机资料卡 | 让同一问题在两份校园清单上分别命中、未命中。核对 `query_records` 本机明细不外发，只有另行同意才返回本页数量和状态。后续动作取决于真实结果 |
+| 资料与详情 | 对照命中、未命中和部分缺失的查询，检查模型收到的脱敏业务事实及覆盖范围。允许列表、拒绝正文后，不能读取或发送正文。强身份标识、原始报文、路径和提取码不进入模型请求 |
 | 组合查询 | 同时查考试和借阅，核对各来源授权、实际发送字段、整学期范围和应还日。查空闲时分别去掉课表与考试、场地、本机日程许可，确认未越权读取。缺页、过期、路线变化时不报告确定空闲 |
-| 授权与单本续借 | 分别选仅本次、始终允许和拒绝，检查是否保存且仅恢复当前步骤。对照旧版授权、未验证配置、纯查询、多个目标和含外部正文的上下文。只有已验证配置、单独授权及明确单本委托等条件同时成立才可免确认 |
+| 授权与续借 | 分别选仅本次、始终允许和拒绝，核对授权范围。查询不写入，单本续借也要确认。多本只确认一次清单，逐本查验；中途结果未知时停止剩余提交 |
 | 预约和后续事项 | 确认预约、填写表单后复核原时段。分别返回待审核、缺单号、其他订单和成立结果。只有原订单成立且时间符合要求时才按实际时段计算后续事项，并单独确认。创建失败仍保留预约结果 |
 | 公开资料与导航 | 不配置模型服务，从“校园资料与导航”分别检索校历、校方资料、应用说明和自备原文。核对出处、适用校区、历史学期和缺失主题。再接入合成端点，从对话同问两个公开主题，检查只在本机显示资料，不因引文触发操作 |
 | 应用操作 | 对照“怎么改”和“请更改”，检查外观、当前账号的提醒与缓存、打开课程、播放和保存 ICS。关闭统计要确认。取消选文件、换账号、撤销授权或缺少平台能力时不能报成功 |
@@ -96,18 +96,15 @@ cargo test --locked -p ubaa-cli --test mcp_stdio
 
 政策变更按[应用服务合同](../contracts/app-service.md#31-状态)核对版本、变更要点与正文摘要，运行 `just privacy-policy-check`。`ubaa_ui/test/app/app_service_test.dart` 检查离线阅读和变更提示，`ubaa_host/test/session/privacy_agreement_test.dart` 检查旧版本重新同意前不恢复登录、同意后保存版本。
 
-**macOS 离线回环。** 按[开发环境](setup.md)将 `UBAA_FLUTTER_HOME` 设为锁定的官方 Flutter SDK 根目录（绝对路径），备齐 Cargo 和 Flutter 依赖。在仓库根目录用 Bash 依次运行，任一步失败就停止：
+**macOS 离线回环。** 按[开发环境](setup.md)准备 Flutter 和 Cargo 依赖。在仓库根目录运行：
 
 ```bash
-source scripts/lib/toolchain.sh
-cargo build --locked --offline -p ubaa_flutter_bridge --features ux-sim
-assistant=apps/ubaa_flutter/test_ux/assistant
-python3 -B "$assistant/task_offline.py"
-python3 -B "$assistant/run.py" --offline-ux --group originals
-python3 -B "$assistant/run.py" --offline-ux --group variants
+python3 apps/ubaa_flutter/test_ux/assistant/run.py
 ```
 
-`task_offline.py` 按 `scripts/tools/versions.env` 核对 SDK 版本和提交号，再逐案运行任务专项。后两条命令分别跑下表十组原话和改述。`--group` 仅限本机，`--offline-ux` 跳过构建，修改 Rust 后须重建动态库。
+默认构建模拟校园 Bridge，运行 `scenarios.dart`，覆盖正式聊天、拒权与仅本次授权、草稿微调、批量创建、打断、多笔预约和续借结果未知。`--offline-ux` 复用已构建的模拟库，修改 Rust 后需重新构建。
+
+经授权在本机加 `--live` 时，模型中继使用真实模型，校园仍为模拟环境。`holdout.dart` 分两组：跨业务改口和拒权时不得误写；复习排期先展示七三分配的草稿，调整第一项后比对整张清单，确认并逐项检查核实回执。
 
 本机须允许 `/usr/bin/sandbox-exec` 启动 Flutter 测试进程，并允许监听本机端口。沙箱只允许该进程访问回环地址。测试使用正式 Flutter 宿主和 Rust Bridge，模型回复由本机脚本模拟，账号、校园数据和业务写入均在隔离的模拟环境中。
 

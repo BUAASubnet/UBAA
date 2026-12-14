@@ -24,6 +24,8 @@ class ChatDriver {
   int number = 0;
   bool get live => metrics != null;
   List<AiHistoryCard> savedCards = const [];
+  Iterable<CheckboxListTile> get draftSlots =>
+      tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile));
   bool has(String text) => find.text(text).evaluate().isNotEmpty;
   Future<void> wait(Finder finder) => pumpUntilReal(
     tester,
