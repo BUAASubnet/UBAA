@@ -195,7 +195,7 @@ void _temporaryChatTests() {
       await tap(find.text('工具能力'));
       final isolation = find.textContaining('临时对话不使用个人记忆');
       await pumpRecoveryUntil(tester, () => isolation.evaluate().isNotEmpty);
-      expect(find.textContaining('改日程、选课和预约需要核对并确认'), findsOneWidget);
+      expect(find.textContaining('均经本机核实并由你逐笔确认'), findsOneWidget);
       client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
       await pumpRecoveryUntil(
         tester,

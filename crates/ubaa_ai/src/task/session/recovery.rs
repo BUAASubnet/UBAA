@@ -63,24 +63,29 @@ impl TaskSession {
                 return self.error(TaskError::Budget);
             }
         }
-        let mut fresh = match TaskHost::new(
+        let prior_messages = if checking {
+            vec![]
+        } else {
+            self.host.model.prior_messages.clone()
+        };
+        let mut fresh = match TaskHost::with_prior_messages(
             assistant,
             &self.host.question,
             self.host.now,
             access.access,
             remaining,
+            prior_messages,
         ) {
             Ok(host) => host,
             Err(error) => return self.error(error),
         };
         fresh.model.entry = self.host.model.entry;
-        fresh.model.replanned_batch = self.host.model.replanned_batch;
+        fresh.model.write_locked = self.write_locked;
         if self.host.tainted {
             fresh.taint();
         }
         self.prior = usage;
         self.once.clear();
-        self.shared.clear();
         self.required.clear();
         self.frozen = access;
         if checking {

@@ -19,7 +19,7 @@ fn model(
         tools: 8,
     };
     (
-        ModelTask::new(&ai, "查查个人安排", now(), false, limits).unwrap(),
+        ModelTask::new(&ai, "查查个人安排", now(), limits).unwrap(),
         http,
     )
 }
@@ -37,17 +37,13 @@ fn empty(id: u32) -> ReadReply {
 }
 
 fn loans() -> Value {
-    tool("loans", "query_loans", json!({"independent":true}))
+    tool("loans", "query_loans", json!({}))
 }
 
 #[tokio::test]
 async fn batch_pauses_once_and_correlates_out_of_order_replies_on_the_wire() {
-    let exam = tool(
-        "exam",
-        "query_calendar",
-        json!({"independent":true,"kind":"exams"}),
-    );
-    let (mut task, http) = model([calls([exam, loans()]), answer("条件不足")]);
+    let exam = tool("exam", "query_calendar", json!({"kind":"exams"}));
+    let (mut task, http) = model([calls([exam, loans()]), answer("借阅查询暂不支持。")]);
     let Decision::Read(batch) = task.next().await.unwrap() else {
         panic!()
     };
@@ -83,7 +79,7 @@ async fn batch_pauses_once_and_correlates_out_of_order_replies_on_the_wire() {
     assert!(task.resume_reads(vec![empty(a), empty(b)]).is_err());
     assert_eq!(
         task.next().await.unwrap(),
-        Decision::Answer(Answer::Insufficient)
+        Decision::Answer("借阅查询暂不支持。".into())
     );
     assert_eq!(task.next().await, Err(TaskError::Finished));
     assert_eq!(
@@ -112,11 +108,7 @@ async fn batch_pauses_once_and_correlates_out_of_order_replies_on_the_wire() {
 #[tokio::test]
 async fn only_the_verified_target_can_be_used_for_a_follow_up() {
     let (ai, http) = scripted([
-        calls([tool(
-            "s",
-            "search_venues",
-            json!({"date":"2026-12-13", "school":"reserve", "agenda":"todo", "allow_choice":true, "after_school":true}),
-        )]),
+        calls([tool("s", "search_venues", json!({"date":"2026-12-13"}))]),
         calls([tool(
             "p",
             "propose_school_action",
@@ -124,7 +116,7 @@ async fn only_the_verified_target_can_be_used_for_a_follow_up() {
         )]),
         calls([tool(
             "t",
-            "propose_agenda_change",
+            "propose_agenda",
             json!({"kind":"todo", "title":"整理资料", "source":"v2", "anchor":"start", "offset_minutes":-15}),
         )]),
     ]);
@@ -132,7 +124,6 @@ async fn only_the_verified_target_can_be_used_for_a_follow_up() {
         &ai,
         "查场地并办理，成功后建待办",
         now(),
-        true,
         Limits {
             requests: 6,
             tools: 8,
@@ -142,15 +133,6 @@ async fn only_the_verified_target_can_be_used_for_a_follow_up() {
     let Decision::Read(batch) = task.next().await.unwrap() else {
         panic!()
     };
-    assert_eq!(
-        task.declaration(),
-        Some(Declaration {
-            school: Some(SchoolKind::Reserve),
-            agenda: Some(AgendaKind::Todo),
-            allow_choice: true,
-            after_school: true
-        })
-    );
     let start = now() + chrono::Duration::hours(6);
     let end = start + chrono::Duration::hours(2);
     task.resume_reads(vec![ReadReply {
@@ -203,35 +185,45 @@ async fn only_the_verified_target_can_be_used_for_a_follow_up() {
 }
 
 #[tokio::test]
-async fn a_bad_call_invalidates_the_entire_batch() {
+async fn bad_args_and_mixed_batches_return_recoverable_tool_errors_and_never_propose() {
     for bad in [
-        tool(
-            "x",
-            "query_calendar",
-            json!({"independent":true,"kind":"busy"}),
-        ),
-        tool(
-            "x",
-            "query_loans",
-            json!({"independent":true,"school":"renew"}),
-        ),
-        tool(
-            "x",
-            "query_loans",
-            json!({"independent":true,"user_id":"fake"}),
-        ),
-        tool(
-            "x",
-            "propose_agenda_change",
-            json!({"kind":"todo","title":"准备"}),
-        ),
-        tool("x", "query_mail", json!({})),
+        tool("x", "query_calendar", json!({"kind":"busy"})),
+        tool("x", "query_loans", json!({"user_id":"fake"})),
+        tool("x", "propose_agenda", json!({"kind":"todo","title":"准备"})),
     ] {
-        let (mut task, http) = model([calls([loans(), bad])]);
-        assert_eq!(task.next().await, Err(TaskError::InvalidCall));
-        assert_eq!(task.next().await, Err(TaskError::Finished));
-        assert_eq!(http.requests().len(), 1);
+        let (mut task, http) = model([calls([bad]), answer("参数已核对。")]);
+        assert_eq!(
+            task.next().await,
+            Ok(Decision::Answer("参数已核对。".into()))
+        );
+        assert_eq!(http.requests().len(), 2);
+        let msg = body(&http, 1)["messages"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(msg.contains("invalid_args"));
     }
+    let (mut task, http) = model([
+        calls([
+            loans(),
+            tool(
+                "x",
+                "propose_agenda",
+                json!({"kind":"todo","title":"准备","anchor":"next_exam"}),
+            ),
+        ]),
+        answer("请分开执行。"),
+    ]);
+    assert_eq!(
+        task.next().await,
+        Ok(Decision::Answer("请分开执行。".into()))
+    );
+    assert_eq!(http.requests().len(), 2);
+    assert!(body(&http, 1).to_string().contains("invalid_batch"));
 }
 
 #[tokio::test]
@@ -258,15 +250,26 @@ async fn one_read_answers_two_identical_calls_even_when_the_provider_reuses_ids(
 }
 
 #[tokio::test]
-async fn repeated_reads_use_the_existing_result_once_and_then_stop() {
-    let (mut task, http) = model([calls([loans()]), calls([loans()]), calls([loans()])]);
+async fn repeated_reads_reuse_cached_result_until_budget_is_reached() {
+    let (mut task, http) = model([calls([loans()]), calls([loans()]), answer("目前没有借阅。")]);
     let Decision::Read(batch) = task.next().await.unwrap() else {
         panic!()
     };
     task.resume_reads(vec![empty(batch[0].id)]).unwrap();
-    assert_eq!(task.next().await, Err(TaskError::RepeatedCall));
+    assert_eq!(
+        task.next().await,
+        Ok(Decision::Answer("目前没有借阅。".into()))
+    );
     assert_eq!(http.requests().len(), 3);
-    assert_eq!(task.usage().tools, 3);
+    let cached_msg = body(&http, 2)["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(cached_msg.contains("\"cached\":true"));
 }
 
 #[tokio::test]
@@ -308,7 +311,7 @@ async fn recovery_does_not_reset_the_request_or_tool_limit() {
             calls([loans()]),
             calls([tool("e", "query_calendar", json!({"kind":"exams"}))]),
         ]);
-        let mut task = ModelTask::new(&ai, "查一下", now(), false, limits).unwrap();
+        let mut task = ModelTask::new(&ai, "查一下", now(), limits).unwrap();
         let Decision::Read(batch) = task.next().await.unwrap() else {
             panic!()
         };
@@ -341,8 +344,8 @@ async fn no_forged_target_or_unverified_dependency_reaches_policy() {
         ),
         tool(
             "x",
-            "propose_agenda_change",
-            json!({"kind":"todo", "title":"复习", "source":"b1"}),
+            "propose_agenda",
+            json!({"kind":"todo", "title":"复习", "source":"b1", "anchor":"due", "due_time":"20:00"}),
         ),
         tool(
             "x",
@@ -350,7 +353,7 @@ async fn no_forged_target_or_unverified_dependency_reaches_policy() {
             json!({"action":"renew", "target":"b1", "agenda":"todo"}),
         ),
     ] {
-        let (mut task, _) = model([calls([loans()]), calls([call])]);
+        let (mut task, _) = model([calls([loans()]), calls([call]), answer("已核对。")]);
         let Decision::Read(batch) = task.next().await.unwrap() else {
             panic!()
         };
@@ -362,6 +365,6 @@ async fn no_forged_target_or_unverified_dependency_reaches_policy() {
             can_renew_times: Some(1),
         });
         task.resume_reads(vec![reply]).unwrap();
-        assert_eq!(task.next().await, Err(TaskError::InvalidCall));
+        assert_eq!(task.next().await, Ok(Decision::Answer("已核对。".into())));
     }
 }

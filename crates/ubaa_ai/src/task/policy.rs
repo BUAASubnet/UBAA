@@ -10,9 +10,7 @@ pub use events::{Access, Reply, Step, Stop};
 pub use facts::{Finding, ReadSummary};
 use scope::{Anchor, Pick, Plan, Scope};
 
-use super::{
-    Declaration, Proposal, ReadQuery, ReadReply, ReadRequest, SchoolKind, VerifiedReceipt,
-};
+use super::{Proposal, ReadQuery, ReadReply, ReadRequest, SchoolKind, VerifiedReceipt};
 use chrono::NaiveDateTime;
 use facts::Facts;
 use scope::Boundary;
@@ -36,10 +34,8 @@ impl Policy {
             scope: Scope {
                 now,
                 plan: Plan::default(),
-                automatic: false,
                 selected: None,
                 agenda: None,
-                requires_confirmation: false,
             },
             access,
             facts: Facts::default(),
@@ -51,16 +47,19 @@ impl Policy {
         }
     }
 
-    pub(super) fn bind(&mut self, plan: &Plan, question: &str, ceiling: Option<Declaration>) {
+    pub(super) fn bind(&mut self, plan: &Plan) {
         self.scope.plan = plan.clone();
-        self.scope.automatic = self.access.automatic
-            && !self.scope.requires_confirmation
-            && scope::automatic_renewal(question, plan, ceiling);
     }
 
-    /// 外部正文或相应历史参与决策后，后续所有操作都要确认。
-    pub fn taint(&mut self) {
-        self.scope.requires_confirmation = true;
+    pub(super) fn abort_reads(&mut self) {
+        self.reading.clear();
+    }
+
+    pub(super) fn abort_pending(&mut self) {
+        self.pending = None;
+        self.scope.selected = None;
+        self.scope.agenda = None;
+        self.approved = false;
     }
 
     pub(super) fn invalidate(&mut self) {
@@ -106,8 +105,8 @@ impl Policy {
             }
             if batch[..index]
                 .iter()
-                .chain(self.facts.requests())
                 .any(|r| r.id == req.id || r.query == req.query)
+                || self.facts.requests().any(|r| r.id == req.id)
             {
                 return Err(Stop::Duplicate);
             }
@@ -149,11 +148,9 @@ impl Policy {
         if self.pending.is_some() || !self.reading.is_empty() {
             return Step::Ignored;
         }
-        if self.scope.plan.deliver
-            || proposal.as_ref().is_some_and(|action| {
-                matches!(action, Proposal::School { .. }) && self.scope.plan.action.anchor.is_some()
-            })
-        {
+        if proposal.as_ref().is_some_and(|action| {
+            matches!(action, Proposal::School { .. }) && self.scope.plan.action.anchor.is_some()
+        }) {
             return self.publish(Err(Stop::Unrelated));
         }
         self.serial += 1;
@@ -182,6 +179,12 @@ impl Policy {
                 self.pending = None;
                 self.invalidate();
             }
+            Step::Declined => {
+                self.pending = None;
+                self.scope.selected = None;
+                self.scope.agenda = None;
+                self.approved = false;
+            }
             Step::Ignored => {}
             Step::Stop(_) => self.cancel(),
             Step::Select { .. }
@@ -194,13 +197,12 @@ impl Policy {
     }
 
     fn choose(&mut self, action: SchoolKind, target: Option<String>) -> Result<Step, Stop> {
-        if self.scope.plan.deliver
-            || !self
-                .scope
-                .plan
-                .queries
-                .iter()
-                .any(|(q, _)| Scope::relevant(q, action))
+        if !self
+            .scope
+            .plan
+            .queries
+            .iter()
+            .any(|(q, _)| Scope::relevant(q, action))
         {
             return Err(Stop::Unrelated);
         }
@@ -220,43 +222,44 @@ impl Policy {
         if action == SchoolKind::Renew && self.access.route != ConnectionMode::Direct {
             return Err(Stop::Unsupported);
         }
+        if let Some(target) = target {
+            if action == SchoolKind::Reserve && self.scope.plan.action.pick != Pick::Unique {
+                if !self.facts.matches_domain(&target, action) {
+                    return Err(Stop::Ineligible);
+                }
+                if !self.facts.eligible(&self.scope, &target)? {
+                    return Err(Stop::Ineligible);
+                }
+                return Ok(self.authorize(Proposal::School { action, target }));
+            }
+            let choices = self.facts.candidates(&self.scope, action)?;
+            if choices.is_empty() {
+                return Err(Stop::NoMatch);
+            }
+            if !choices.contains_key(target.as_str()) {
+                return Err(Stop::Ineligible);
+            }
+            return Ok(self.authorize(Proposal::School { action, target }));
+        }
         let choices = self.facts.candidates(&self.scope, action)?;
         if choices.is_empty() {
             return Err(Stop::NoMatch);
         }
-        if target
-            .as_ref()
-            .is_some_and(|s| !choices.contains_key(s.as_str()))
-        {
-            return Err(Stop::Ineligible);
-        }
-        if choices.len() > 1 && (target.is_none() || self.scope.plan.action.pick != Pick::Suggest) {
-            if self.scope.plan.action.pick == Pick::Unique {
-                return Err(Stop::Incomplete);
-            }
+        if choices.len() > 1 {
             return Ok(Step::Select {
                 id: self.serial,
                 targets: choices.keys().map(|s| (*s).to_owned()).collect(),
             });
         }
-        let Some(target) = target else {
-            return Ok(Step::Ignored);
-        };
-        Ok(self.authorize(
-            Proposal::School { action, target },
-            action == SchoolKind::Renew && self.scope.automatic,
-        ))
+        Ok(Step::Ignored)
     }
 
-    fn authorize(&mut self, action: Proposal, automatic: bool) -> Step {
+    /// 方案 A：首版所有写入统一经本机核实后由用户逐笔确认。
+    fn authorize(&mut self, action: Proposal) -> Step {
         self.approved = false;
-        if automatic && self.access.automatic && !self.scope.requires_confirmation {
-            self.review(action)
-        } else {
-            Step::Confirm {
-                id: self.serial,
-                action,
-            }
+        Step::Confirm {
+            id: self.serial,
+            action,
         }
     }
 
@@ -339,7 +342,7 @@ impl Policy {
                 {
                     return Err(Stop::Changed);
                 }
-                // 固定目标只要求原行和依赖不变。唯一性是显式条件，免确认也必须保持唯一。
+                // 逐笔确认后核对原对象未变化且仍具备业务资格。
                 if !self.approved || self.scope.plan.action.pick == Pick::Unique {
                     let choices = current.candidates(&self.scope, *kind)?;
                     if choices.len() != 1 || !choices.contains_key(target.as_str()) {
@@ -360,7 +363,7 @@ impl Policy {
                 }
             }
         }
-        if self.scope.requires_confirmation && !self.approved {
+        if !self.approved {
             return Ok(Step::Confirm {
                 id: self.serial,
                 action,
@@ -389,6 +392,7 @@ impl Policy {
         };
         self.serial += 1;
         let next = match (step, reply) {
+            (Step::Confirm { .. }, Reply::Confirm(false)) => Ok(Step::Declined),
             (_, Reply::Cancel | Reply::Confirm(false)) => Err(Stop::Cancelled),
             (_, Reply::Failed) => Err(Stop::Failed),
             (_, Reply::Rejected) => Err(Stop::Rejected),
@@ -396,7 +400,7 @@ impl Policy {
                 self.scope
                     .selected
                     .ok_or(Stop::Unrelated)
-                    .map(|action| self.authorize(Proposal::School { action, target }, false))
+                    .map(|action| self.authorize(Proposal::School { action, target }))
             }
             (Step::Confirm { action, .. }, Reply::Confirm(true)) => {
                 self.approved = true;

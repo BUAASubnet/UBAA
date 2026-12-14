@@ -59,27 +59,8 @@ pub enum Decision {
         id: u32,
         proposal: Proposal,
     },
-    /// 模型停止提议。宿主展示已查到的事实、本机选项和真实回执。
-    Answer(Answer),
-}
-
-/// 仅表达模型停止的原因，不向宿主交付未经核实的自由文本或办理状态。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Answer {
-    ReadOnly,
-    NeedsChoice,
-    Insufficient,
-    Unverified,
-}
-
-/// 自动办理首轮声明。每种动作至多一项，只能收窄本机允许的范围。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Declaration {
-    pub school: Option<SchoolKind>,
-    pub agenda: Option<AgendaKind>,
-    pub allow_choice: bool,
-    pub after_school: bool,
+    /// 模型输出最终自然语言回答（已通过隐私检查）。
+    Answer(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -101,7 +82,7 @@ pub enum AgendaKind {
 pub enum Proposal {
     #[serde(rename = "propose_school_action")]
     School { action: SchoolKind, target: String },
-    #[serde(rename = "propose_agenda_change")]
+    #[serde(rename = "propose_agenda")]
     Agenda {
         kind: AgendaKind,
         title: String,

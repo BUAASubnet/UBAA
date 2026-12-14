@@ -11,7 +11,6 @@ class AiChatComposer extends StatelessWidget {
     required this.waiting,
     required this.compact,
     required this.modelLabel,
-    required this.automatic,
     required this.profiles,
     required this.generation,
     required this.onSelect,
@@ -24,7 +23,6 @@ class AiChatComposer extends StatelessWidget {
   final bool waiting;
   final bool compact;
   final String modelLabel;
-  final bool automatic;
   final List<AiModelProfile> profiles;
   final ValueListenable<int> generation;
   final ValueChanged<String> onSelect;
@@ -56,21 +54,7 @@ class AiChatComposer extends StatelessWidget {
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (automatic) ...[
-                Tooltip(
-                  message: '仅免确认续借单本图书',
-                  child: Text(
-                    '自动办理 · 单本续借',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              Flexible(child: _modelInfo(context)),
-            ],
+            children: [Flexible(child: _modelInfo(context))],
           ),
         ],
       ),

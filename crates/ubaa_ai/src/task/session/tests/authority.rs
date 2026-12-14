@@ -5,31 +5,23 @@ use ubaa_core::facade::SharedAccountGuard;
 use ubaa_test_support::test_temp_dir;
 
 #[tokio::test]
-async fn no_declaration_no_new_grant_or_taint_keeps_inline_confirmation() {
-    for (automatic, declare, tainted) in [
-        (true, false, false),
-        (false, false, false),
-        (true, true, true),
-    ] {
-        let mut profile = access();
-        profile.access.automatic = automatic;
-        let (mut task, http) = start(RENEW, &profile, renew(declare));
-        if tainted {
-            task.taint();
-        }
-        let (ticket, req) = need(read(&mut task, &profile, library()).await);
-        assert!(matches!(req, Request::Action(Step::Confirm { .. })));
-        assert_eq!(
-            task.resume(ticket, Response::Action(Reply::Confirm(false)), &profile),
-            Event::Finished(Stop::Cancelled)
-        );
-        assert_eq!(task.writes()[0].status, WriteStatus::NotExecuted);
-        assert_eq!(http.requests().len(), 2);
-    }
+async fn every_write_requires_inline_confirmation_and_decline_allows_graceful_reply() {
+    let profile = access();
+    let (mut task, http) = start(RENEW, &profile, renew());
+    let (ticket, req) = need(read(&mut task, &profile, library()).await);
+    assert!(matches!(req, Request::Action(Step::Confirm { .. })));
+    assert_eq!(
+        task.resume(ticket, Response::Action(Reply::Confirm(false)), &profile),
+        Event::Continue
+    );
+    assert_eq!(task.writes()[0].status, WriteStatus::NotExecuted);
+    assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
+    assert_eq!(http.requests().len(), 3);
+
     let mut profile = access();
     profile.access.catalog.school = false;
     profile.access.catalog.agenda = false;
-    let (mut task, http) = start(RENEW, &profile, renew(true));
+    let (mut task, http) = start(RENEW, &profile, renew());
     assert_eq!(
         read(&mut task, &profile, library()).await,
         Event::Error(TaskError::InvalidCall)
@@ -49,19 +41,25 @@ async fn no_declaration_no_new_grant_or_taint_keeps_inline_confirmation() {
 #[tokio::test]
 async fn stale_ticket_or_revoked_profile_never_reaches_submit() {
     let profile = access();
-    let (mut previous, _) = start(RENEW, &profile, renew(true));
-    let (old, _) = need(read(&mut previous, &profile, library()).await);
+    let (mut previous, _) = start(RENEW, &profile, renew());
+    let (old_confirm, _) = need(read(&mut previous, &profile, library()).await);
+    let (old, _) = need(previous.resume(
+        old_confirm,
+        Response::Action(Reply::Confirm(true)),
+        &profile,
+    ));
     for mutate in [
         (|a: &mut TaskAccess| a.generation += 1) as fn(&mut TaskAccess),
         |a| a.account.push('2'),
         |a| a.service.push('2'),
         |a| a.access.enabled = false,
         |a| a.access.binding += 1,
-        |a| a.access.automatic = false,
         |a| a.categories.clear(),
     ] {
-        let (mut task, _) = start(RENEW, &profile, renew(true));
-        let (review, _) = need(read(&mut task, &profile, library()).await);
+        let (mut task, _) = start(RENEW, &profile, renew());
+        let (confirm, _) = need(read(&mut task, &profile, library()).await);
+        let (review, _) =
+            need(task.resume(confirm, Response::Action(Reply::Confirm(true)), &profile));
         assert!(!task.accepts(old, &profile));
         assert_eq!(
             task.resume(old, reviewed(library()), &profile),
@@ -91,8 +89,10 @@ async fn stop_before_and_after_handoff_preserves_the_send_boundary() {
         (Some(Reply::Failed), WriteStatus::NotSent),
         (Some(Reply::Rejected), WriteStatus::Rejected),
     ] {
-        let (mut task, _) = start(RENEW, &profile, renew(true));
-        let (review, _) = need(read(&mut task, &profile, library()).await);
+        let (mut task, _) = start(RENEW, &profile, renew());
+        let (confirm, _) = need(read(&mut task, &profile, library()).await);
+        let (review, _) =
+            need(task.resume(confirm, Response::Action(Reply::Confirm(true)), &profile));
         let (submit, _) = need(task.resume(review, reviewed(library()), &profile));
         let event = if let Some(reply) = result {
             task.resume(submit, Response::Action(reply), &profile)
@@ -106,8 +106,9 @@ async fn stop_before_and_after_handoff_preserves_the_send_boundary() {
             Event::Ignored
         );
     }
-    let (mut task, _) = start(RENEW, &profile, renew(true));
-    let (review, _) = need(read(&mut task, &profile, library()).await);
+    let (mut task, _) = start(RENEW, &profile, renew());
+    let (confirm, _) = need(read(&mut task, &profile, library()).await);
+    let (review, _) = need(task.resume(confirm, Response::Action(Reply::Confirm(true)), &profile));
     assert_eq!(task.cancel(), Event::Finished(Stop::Cancelled));
     assert_eq!(
         task.resume(review, reviewed(library()), &profile),
@@ -120,7 +121,7 @@ async fn stop_before_and_after_handoff_preserves_the_send_boundary() {
 async fn same_account_handoff_discards_once_and_old_approval_but_not_usage_or_taint() {
     let mut profile = access();
     profile.categories.retain(|c| *c != Category::Loans);
-    let (mut task, _) = start(RENEW, &profile, renew(true));
+    let (mut task, _) = start(RENEW, &profile, renew());
     task.taint();
     let (permission, _) = need(task.next(&profile).await);
     let (batch, _) = need(task.resume(permission, Response::Permission(true), &profile));
@@ -131,7 +132,7 @@ async fn same_account_handoff_discards_once_and_old_approval_but_not_usage_or_ta
     let (confirm, _) = need(task.next(&profile).await);
     let (review, _) = need(task.resume(confirm, Response::Action(Reply::Confirm(true)), &profile));
     let (auth, _) = need(task.resume(review, Response::Authenticate, &profile));
-    let (ai, http) = scripted(renew(true));
+    let (ai, http) = scripted(renew());
     profile.generation += 1;
     assert_eq!(task.handoff(review, &ai, profile.clone()), Event::Ignored);
     assert_eq!(task.handoff(auth, &ai, profile.clone()), Event::Continue);
@@ -201,9 +202,11 @@ async fn safe_history_is_injected_once_and_never_grants_authority() {
     drop(notice);
     for question in ["查借阅和考试", RENEW] {
         let (mut ai, http) = if question == RENEW {
-            scripted(renew(true))
+            let (ai, http) = scripted(renew());
+            (ai, http)
         } else {
-            scripted(read_only())
+            let (ai, http) = scripted(read_only());
+            (ai, http)
         };
         ai.bind_account(guard.clone());
         let mut task = TaskSession::new(
@@ -241,7 +244,7 @@ async fn safe_history_is_injected_once_and_never_grants_authority() {
 async fn auth_is_one_ticket_not_a_way_to_refill_the_budget_or_change_account() {
     let profile = access();
     for changed_account in [false, true] {
-        let (ai, first) = scripted(renew(true));
+        let (ai, first) = scripted(renew());
         let mut task = TaskSession::new(
             &ai,
             RENEW,
@@ -254,10 +257,12 @@ async fn auth_is_one_ticket_not_a_way_to_refill_the_budget_or_change_account() {
             None,
         )
         .unwrap();
-        let (review, _) = need(read(&mut task, &profile, library()).await);
+        let (confirm, _) = need(read(&mut task, &profile, library()).await);
+        let (review, _) =
+            need(task.resume(confirm, Response::Action(Reply::Confirm(true)), &profile));
         let (auth, req) = need(task.resume(review, Response::Authenticate, &profile));
         assert_eq!(req, Request::Authenticate);
-        let (next, second) = scripted(renew(true));
+        let (next, second) = scripted(renew());
         let mut current = profile.clone();
         current.generation += 1;
         if changed_account {
@@ -288,8 +293,10 @@ async fn auth_is_one_ticket_not_a_way_to_refill_the_budget_or_change_account() {
 #[tokio::test]
 async fn same_binding_authentication_reissues_the_review_not_the_submit() {
     let profile = access();
-    let (mut task, http) = start(RENEW, &profile, renew(true));
-    let (old, review) = need(read(&mut task, &profile, library()).await);
+    let (mut task, http) = start(RENEW, &profile, renew());
+    let (confirm, _) = need(read(&mut task, &profile, library()).await);
+    let (old, review) =
+        need(task.resume(confirm, Response::Action(Reply::Confirm(true)), &profile));
     let (auth, _) = need(task.resume(old, Response::Authenticate, &profile));
     let (current, reissued) = need(task.resume(auth, Response::Authenticated(true), &profile));
     assert_eq!(review, reissued);
@@ -316,20 +323,47 @@ async fn same_binding_authentication_reissues_the_review_not_the_submit() {
 }
 
 #[tokio::test]
-async fn a_new_declaration_after_authentication_cannot_expand_the_original_grant() {
+async fn handoff_preserves_prior_conversation_context_without_history_write_authority() {
+    let root = test_temp_dir("task_handoff_context").unwrap();
+    for (file, data) in [
+        ("materials.lock", ""),
+        ("transaction.v1", "UBAA1:C"),
+        ("account-generation.v1", "UBAA1:1"),
+    ] {
+        fs::write(root.join(file), data).unwrap();
+    }
+    let guard = SharedAccountGuard::new(&root, 1).unwrap();
     let mut profile = access();
-    let (mut task, _) = start(RENEW, &profile, renew(false));
+    let page = HistorySession::temporary(&profile.service, &guard).unwrap();
+    page.begin()
+        .unwrap()
+        .finish("我想约研讨室", "你想约哪一天？", 1, vec![])
+        .unwrap();
+    let (mut ai, _) = scripted(renew());
+    ai.bind_account(guard.clone());
+    let mut task = TaskSession::new(
+        &ai,
+        "改查借阅",
+        "2026-12-13T09:00:00".parse().unwrap(),
+        profile.clone(),
+        LIMITS,
+        Some(page.begin().unwrap()),
+    )
+    .unwrap();
     let (batch, _) = need(task.next(&profile).await);
     let (auth, _) = need(task.resume(batch, Response::Authenticate, &profile));
     profile.generation += 1;
-    let (ai, _) = scripted(renew(true));
-    assert_eq!(task.handoff(auth, &ai, profile.clone()), Event::Continue);
-    let (confirm, request) = need(read(&mut task, &profile, library()).await);
-    assert!(matches!(request, Request::Action(Step::Confirm { .. })));
-    let (review, _) = need(task.resume(confirm, Response::Action(Reply::Confirm(true)), &profile));
-    let (_, submit) = need(task.resume(review, reviewed(library()), &profile));
-    assert!(matches!(submit, Request::Action(Step::Submit { .. })));
-    assert!(!task.automatic_submit());
+    let (next_ai, http) = scripted(read_only());
+    assert_eq!(
+        task.handoff(auth, &next_ai, profile.clone()),
+        Event::Continue
+    );
+    assert!(task.history().is_none());
+    let _ = need(task.next(&profile).await);
+    let requests = http.requests();
+    let body = std::str::from_utf8(&requests[0].body).unwrap();
+    assert!(body.contains("我想约研讨室"));
+    assert!(body.contains("你想约哪一天？"));
 }
 
 #[tokio::test]

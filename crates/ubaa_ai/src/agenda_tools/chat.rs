@@ -68,19 +68,32 @@ impl AgendaChat {
         edit: super::TaskEdit,
     ) -> Result<Report, ToolError> {
         self.session.current(|| ())?;
-        let (turn, mut previous) = self.session.begin(Some(number))?;
-        if let Some(n) = edit.position {
-            let index = n.checked_sub(1).ok_or(ToolError::Clarify)?;
-            previous = vec![previous.get(index).cloned().ok_or(ToolError::Clarify)?];
-        }
         edit.validate()?;
-        let changes = self.changes(turn, &previous, &edit).await?;
+        let (turn, previous, prior_input) = self.session.begin_recoverable(Some(number))?;
+        let selected = match edit.position {
+            Some(n) => {
+                let Some(item) = n.checked_sub(1).and_then(|i| previous.get(i)).cloned() else {
+                    self.session.rollback(turn, prior_input, previous);
+                    return Err(ToolError::Clarify);
+                };
+                vec![item]
+            }
+            None => previous.clone(),
+        };
+        let changes = match self.changes(turn, &selected, &edit).await {
+            Ok(changes) => changes,
+            Err(error @ (ToolError::Clarify | ToolError::NotRequested)) => {
+                self.session.rollback(turn, prior_input, previous);
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
         AgendaTool::issue(
             self.session.clone(),
             turn,
             Permission::ConfirmEach,
             changes,
-            &previous,
+            &selected,
         )?
         .execute_selected()
         .await

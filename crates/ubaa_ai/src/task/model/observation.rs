@@ -6,48 +6,50 @@ use crate::task::{
     policy::scope::Plan,
 };
 use rig_core::tool::{ToolExecutionError, ToolOutput, ToolResult};
+use serde_json::json;
+
+pub(super) fn failed_tool_result(code: &str, message: &str, category: Option<&str>) -> ToolResult {
+    let mut payload = serde_json::Map::new();
+    payload.insert("error".into(), json!(code));
+    payload.insert("message".into(), json!(message));
+    if let Some(cat) = category {
+        payload.insert("category".into(), json!(cat));
+    }
+    let error = ToolExecutionError::invalid_args(message).with_model_output(ToolOutput::text(
+        serde_json::Value::Object(payload).to_string(),
+    ));
+    ToolResult::failed(error)
+}
 
 impl ModelTask {
-    /// 同一条模型回复只表示同时提出了调用，不表示它们可以同时执行。
-    /// 必须在产生读取计划、消费缓存或向宿主询权之前作出整批决定。
+    /// 同一批只允许可并行的纯只读查询；写操作和专用本机工具必须单独调用。
+    /// 违反并发边界时通过可恢复 `ToolResult` 提示模型拆分，不直接杀掉整轮任务。
     pub(super) fn prepare_calls(
         &mut self,
         pending: Vec<PendingToolCall>,
     ) -> Result<Option<Vec<ExecCall>>, TaskError> {
         let batch = pending.len() > 1;
-        let mut independent = true;
         let mut calls = Vec::with_capacity(pending.len());
+        let mut invalid_batch = false;
         for item in pending {
             let PendingToolCall::Execute(call) = item else {
                 return Err(TaskError::InvalidCall);
             };
-            if crate::task::tools::batch_read(call.name().as_str()) {
-                independent &= match call.tool_call().function.arguments.get("independent") {
-                    None => false,
-                    Some(value) => value.as_bool().ok_or(TaskError::InvalidCall)?,
-                };
-            } else if batch {
-                return Err(TaskError::InvalidCall);
+            if batch && !crate::task::tools::batch_read(call.name().as_str()) {
+                invalid_batch = true;
             }
             calls.push(call);
         }
-        if !batch || independent {
+        if !invalid_batch {
             return Ok(Some(calls));
         }
-        if self.replanned_batch {
-            return Err(TaskError::RepeatedCall);
-        }
-        self.replanned_batch = true;
-        let feedback = serde_json::json!({
-            "status": "not_run",
-            "reason": "未说明查询互不依赖，整批均未执行。请只做当前第一步并观察结果，成功后的操作留到收到回执再决定。"
-        });
+        let feedback = failed_tool_result(
+            "invalid_batch",
+            "写操作或专用本地工具须单独调用，不能与其它工具混在同一批。请先完成查询，再逐项提议或调用。",
+            None,
+        );
         self.run
-            .answer_all(calls.into_iter().map(|call| {
-                let error = ToolExecutionError::invalid_args("查询依赖不明确")
-                    .with_model_output(ToolOutput::text(feedback.to_string()));
-                call.answer(ToolResult::failed(error))
-            }))
+            .answer_all(calls.into_iter().map(|call| call.answer(feedback.clone())))
             .map_err(|_| TaskError::InvalidReply)?;
         Ok(None)
     }
@@ -55,31 +57,32 @@ impl ModelTask {
     pub(in crate::task) fn has_effect(&self) -> bool {
         self.local_steps.iter().any(Command::mutating)
     }
-    pub(super) fn deliver_records(&mut self) -> Result<super::Decision, TaskError> {
+
+    pub(in crate::task) fn waiting_local(&self) -> bool {
+        matches!(self.state, State::Local(_))
+    }
+
+    pub(in crate::task) fn waiting_call(&self) -> bool {
+        matches!(
+            self.state,
+            State::Local(_) | State::Reads(_) | State::Proposal { .. }
+        )
+    }
+
+    pub(super) fn deliver_records(&mut self) -> super::Decision {
         let records = std::mem::take(&mut self.records);
         let calls = std::mem::take(&mut self.record_calls);
         self.deliver_local(Command::Records(records), calls)
     }
+
     pub(super) fn deliver_local(
         &mut self,
         command: Command,
         calls: Vec<super::ExecCall>,
-    ) -> Result<super::Decision, TaskError> {
-        if self.local_steps.iter().any(|prior| prior==&command || matches!((prior,&command),(Command::Business(a),Command::Business(b)) if a.operation==b.operation)){
-            return Err(TaskError::RepeatedCall);
-        }
+    ) -> super::Decision {
         self.state = State::Local(calls);
-        if self.observing()
-            && matches!(&command,Command::Records(items) if items.iter().any(|item|item.categories().is_empty()))
-        {
-            return Err(TaskError::InvalidCall);
-        }
         self.local_steps.push(command.clone());
-        Ok(super::Decision::Local(command))
-    }
-
-    pub(in crate::task) fn observing(&self) -> bool {
-        self.entry != super::Entry::Notice && self.observe
+        super::Decision::Local(command)
     }
 
     pub(in crate::task) fn local_result(
@@ -101,21 +104,69 @@ impl ModelTask {
                 call.answer(ToolResult::success(ToolOutput::text(result.to_string())))
             }))
             .map_err(|_| TaskError::InvalidReply)?;
-        if !matches!(status, Status::Shown | Status::Applied) {
-            self.restrict_to_reads();
-        }
-        if command.mutating() {
+        if command.mutating()
+            && matches!(
+                status,
+                Status::Applied | Status::Partial | Status::Unknown | Status::Handoff
+            )
+        {
             self.invalidate();
         }
         self.state = State::Ready;
         Ok(())
     }
 
-    pub(super) fn restrict_to_reads(&mut self) {
-        self.catalog.school = false;
-        self.catalog.agenda = false;
-        self.catalog.controls = false;
-        self.catalog.memory = false;
+    /// 权限被拒等可恢复场景：把错误结果回填当前挂起工具调用并让 Rig 继续规划。
+    pub(in crate::task) fn fail_pending(
+        &mut self,
+        code: &str,
+        message: &str,
+        category: Option<&str>,
+    ) -> Result<(), TaskError> {
+        self.check_account()?;
+        let result = failed_tool_result(code, message, category);
+        match std::mem::replace(&mut self.state, State::Finished) {
+            State::Local(calls) => {
+                self.run
+                    .answer_all(calls.into_iter().map(|call| call.answer(result.clone())))
+                    .map_err(|_| TaskError::InvalidReply)?;
+            }
+            State::Reads(reads) => {
+                self.run
+                    .answer_all(reads.into_iter().flat_map(|read| {
+                        read.calls
+                            .into_iter()
+                            .map(|call| call.answer(result.clone()))
+                    }))
+                    .map_err(|_| TaskError::InvalidReply)?;
+            }
+            State::Proposal { call, .. } => {
+                self.run
+                    .answer(call.answer(result))
+                    .map_err(|_| TaskError::InvalidReply)?;
+            }
+            State::Ready | State::Finished => return Err(TaskError::InvalidReply),
+        }
+        self.state = State::Ready;
+        Ok(())
+    }
+
+    /// 本人拒绝确认卡上的此项提议：不中断整轮任务，明确告知模型切勿重试。
+    pub(in crate::task) fn decline_proposal(&mut self) -> Result<(), TaskError> {
+        self.check_account()?;
+        let State::Proposal { call, .. } = std::mem::replace(&mut self.state, State::Finished)
+        else {
+            return Err(TaskError::InvalidReply);
+        };
+        let payload = json!({
+            "status": "declined",
+            "message": "用户拒绝了该操作，请勿重复提议或改用替代方式，可如实说明或继续处理其他独立需求。"
+        });
+        self.run
+            .answer(call.answer(ToolResult::success(ToolOutput::text(payload.to_string()))))
+            .map_err(|_| TaskError::InvalidReply)?;
+        self.state = State::Ready;
+        Ok(())
     }
 
     pub(in crate::task) fn verified_result(
@@ -145,6 +196,7 @@ impl ModelTask {
         self.plan = Plan::default();
         Ok(())
     }
+
     fn invalidate(&mut self) {
         self.plan = Plan::default();
         self.facts.invalidate();

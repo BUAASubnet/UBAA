@@ -283,11 +283,41 @@ class RecordTurn {
   final bool Function() _valid;
   bool get current => _valid();
   final List<_Result> _previous, _cards;
-  void remember(AiToolCard card, RecordScope selection) => _cards.add((
-    card: card,
-    links: selection.links,
-    actions: selection.actions,
-  ));
+  int _refSeq = 0;
+  final Map<String, Map<BridgeAiBusiness, RecordTarget>> _refs = {};
+  Map<int, String> _lastRefs = const {};
+  Map<int, String> get lastRefs => _lastRefs;
+  void clearRefs() {
+    _refs.clear();
+    _lastRefs = const {};
+  }
+
+  void consumeRef(String ref) {
+    _refs.remove(ref);
+  }
+
+  void remember(AiToolCard card, RecordScope selection) {
+    _cards.add((
+      card: card,
+      links: selection.links,
+      actions: selection.actions,
+    ));
+    if (card.unknown || selection.actions.isEmpty) {
+      _lastRefs = const {};
+      return;
+    }
+    final assigned = <int, String>{};
+    final indices = selection.actions.keys.toList()..sort();
+    for (final index in indices) {
+      final actions = selection.actions[index];
+      if (actions == null || actions.isEmpty) continue;
+      final ref = 'r${++_refSeq}';
+      _refs[ref] = actions;
+      assigned[index] = ref;
+    }
+    _lastRefs = assigned;
+  }
+
   ({AiToolCard card, RecordScope? detail, RecordActions actions})? resolve(
     RecordScope scope,
     BridgeTaskRecord q,

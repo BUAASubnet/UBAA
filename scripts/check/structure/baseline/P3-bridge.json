@@ -474,6 +474,7 @@
         "Stream<BridgeTaskEvent> handoffTask ({required BridgeAiTurn previous, required BridgeTaskTicket ticket, required BridgeTaskAccess access})",
         "Stream<BridgeTaskEvent> resumeTask ({required BridgeTaskTicket ticket, required BridgeTaskReply reply, required BridgeTaskAccess access})",
         "Stream<BridgeTaskEvent> startTask ({required BridgeAiConversation conversation, required String prompt, required bool readOnly, required BridgeTaskAccess access, BridgeTaskEntry? entry})",
+        "bool supersedeTask ()",
         "static Future<BridgeAiTurn> open ({required BridgeSharedAccount scope, required String baseUrl, required String model, required String apiKey, BridgeAiProviderOptions? options})",
         "static Future<List<String>> listModels ({required BridgeSharedAccount scope, required String baseUrl, required String apiKey, required BridgeAiDialect dialect})",
         "void cancel ()"
@@ -579,7 +580,7 @@
         "final bool? latest"
       ],
       "class BridgeAiBusinessPlan": [
-        "const new ({required this.operation, required this.terms, required this.exclude, this.day, this.period, this.folder, this.destination, this.newName})",
+        "const new ({required this.operation, this.targetRef, required this.terms, required this.exclude, this.day, this.period, this.folder, this.destination, this.newName})",
         "final BridgeAiBusiness operation",
         "final List<String> exclude",
         "final List<String> terms",
@@ -587,7 +588,8 @@
         "final String? destination",
         "final String? folder",
         "final String? newName",
-        "final String? period"
+        "final String? period",
+        "final String? targetRef"
       ],
       "enum BridgeAiBusiness": [
         "bykcSelect",
@@ -1118,14 +1120,13 @@
     },
     "ai/task/types.dart": {
       "class BridgeTaskAccess": [
-        "const new ({required this.guide, required this.memory, required this.account, required this.generation, required this.service, required this.binding, required this.enabled, required this.automatic, required this.school, required this.records, required this.files, required this.agenda, required this.categories})",
+        "const new ({required this.guide, required this.memory, required this.account, required this.generation, required this.service, required this.binding, required this.enabled, required this.school, required this.records, required this.files, required this.agenda, required this.categories})",
         "final BigInt binding",
         "final BigInt generation",
         "final List<BridgeTaskCategory> categories",
         "final String account",
         "final String service",
         "final bool agenda",
-        "final bool automatic",
         "final bool enabled",
         "final bool files",
         "final bool guide",
@@ -1187,6 +1188,14 @@
         "final PlatformInt64? ttlSeconds",
         "final PlatformInt64? verifiedAtMs"
       ],
+      "class BridgeTaskFactEntry": [
+        "const new ({this.reference, required this.title, required this.detail, this.location, this.source})",
+        "final String detail",
+        "final String title",
+        "final String? location",
+        "final String? reference",
+        "final String? source"
+      ],
       "class BridgeTaskFinished": [
         "const new ({this.message, this.localStatus, this.stop, this.error, this.failure, this.historySaved})",
         "final BridgeAiFailure? failure",
@@ -1210,7 +1219,7 @@
         "final String? topic"
       ],
       "class BridgeTaskNeed": [
-        "const new ({this.campus, this.memory, this.guide, required this.sharingSummary, this.business, this.records, required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.automatic, required this.reads, this.action, required this.choices})",
+        "const new ({this.campus, this.memory, this.guide, this.business, this.records, required this.ticket, required this.kind, this.category, required this.requiredCategories, required this.reads, this.action, required this.choices})",
         "final BridgeAiBusinessDecision? business",
         "final BridgeAiCampus? campus",
         "final BridgeGuidePlan? guide",
@@ -1222,9 +1231,7 @@
         "final List<BridgeTaskCategory> requiredCategories",
         "final List<BridgeTaskRead> reads",
         "final List<BridgeTaskRecord>? records",
-        "final List<String> choices",
-        "final bool automatic",
-        "final bool sharingSummary"
+        "final List<String> choices"
       ],
       "class BridgeTaskPlan": [
         "const new ({this.card, this.receipt})",
@@ -1275,12 +1282,16 @@
         "final int? row"
       ],
       "class BridgeTaskRecordResult": [
-        "const new ({required this.state, required this.visible})",
+        "const new ({required this.state, required this.visible, this.range, this.note, required this.items, required this.truncated})",
         "final BridgeRecordState state",
+        "final List<BridgeTaskFactEntry> items",
+        "final String? note",
+        "final String? range",
+        "final bool truncated",
         "final int visible"
       ],
       "class BridgeTaskReply": [
-        "const new ({this.recalled, this.recordResults, this.localStatus, required this.kind, this.accepted, this.reference, required this.reads, this.review, this.result, this.check})",
+        "const new ({this.recalled, this.recordResults, this.localStatus, this.localSummary, required this.kind, this.accepted, this.reference, required this.reads, this.review, this.result, this.check})",
         "final BridgeTaskCheck? check",
         "final BridgeTaskLocalStatus? localStatus",
         "final BridgeTaskReplyKind kind",
@@ -1288,6 +1299,7 @@
         "final BridgeTaskReview? review",
         "final List<BridgeTaskReadResult> reads",
         "final List<BridgeTaskRecordResult>? recordResults",
+        "final String? localSummary",
         "final String? recalled",
         "final String? reference",
         "final bool? accepted"
@@ -4302,5 +4314,5 @@
       ]
     }
   },
-  "version": 139
+  "version": 140
 }

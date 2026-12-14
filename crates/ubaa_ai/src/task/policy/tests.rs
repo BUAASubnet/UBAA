@@ -12,9 +12,7 @@ const ACCESS: Access = Access {
     binding: 1,
     route: ConnectionMode::Direct,
     enabled: true,
-    automatic: true,
 };
-const RENEW: &str = "看看下一场考试前哪些书会到期。只考虑还有续借次数的书，正好一本就帮我续借，多本让我选，其他别动。";
 fn now() -> NaiveDateTime {
     NaiveDate::from_ymd_opt(2026, 12, 13)
         .unwrap()
@@ -38,18 +36,11 @@ fn plan(queries: &[ReadRequest]) -> Plan {
         ..Plan::default()
     }
 }
-fn renewal(declare: bool) -> Policy {
+fn renewal() -> Policy {
     let mut p = Policy::new(now(), ACCESS);
     let mut spec = plan(&library());
     spec.queries[1].1.before_next = Some(CalendarKind::Exams);
-    p.bind(
-        &spec,
-        RENEW,
-        declare.then_some(Declaration {
-            school: Some(SchoolKind::Renew),
-            ..Declaration::default()
-        }),
-    );
+    p.bind(&spec);
     p
 }
 fn approve(p: &mut Policy, step: &Step) -> Step {
@@ -125,7 +116,7 @@ fn reviewed(reads: Vec<ReadReply>) -> Reply {
 
 #[test]
 fn only_complete_future_comparison_can_issue_one_renewal() {
-    let mut p = renewal(true);
+    let mut p = renewal();
     let mut data = books(vec![
         loan("b2", 45, Some(1)),
         loan("b3", 20, Some(0)),
@@ -133,7 +124,8 @@ fn only_complete_future_comparison_can_issue_one_renewal() {
     ]);
     read(&mut p, &library(), &data);
     let expected = school(SchoolKind::Renew, "b1");
-    let Step::Review { id, action, reads } = p.propose(expected.clone(), ACCESS) else {
+    let confirm = p.propose(expected.clone(), ACCESS);
+    let Step::Review { id, action, reads } = approve(&mut p, &confirm) else {
         panic!()
     };
     assert_eq!(action, expected);

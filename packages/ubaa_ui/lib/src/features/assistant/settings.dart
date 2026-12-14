@@ -351,7 +351,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       if (current) '当前使用',
       if (item.probe?.nonStreaming == true) '普通模式',
       if (item.probe?.tools == false) '工具调用未通过',
-      item.automaticRenewal ? '单本自动续借' : '逐笔确认',
+      '逐笔确认',
     ];
     return ListTile(
       selected: current,

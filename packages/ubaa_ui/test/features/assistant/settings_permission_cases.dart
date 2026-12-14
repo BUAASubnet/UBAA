@@ -6,7 +6,7 @@ Future<void> _edit(WidgetTester tester, _Service service) async {
 }
 
 void _permissionTests() {
-  testWidgets('编辑旧档不再提供旧权限，也不转成资料或自动续借授权', (tester) async {
+  testWidgets('编辑旧档不再提供旧权限，展示两层资料分组且不沿用旧开关', (tester) async {
     final service = _Service()
       ..items.add(
         const AiModelProfile(
@@ -20,39 +20,56 @@ void _permissionTests() {
       );
     await _edit(tester, service);
     await _tap(tester, find.text('资料与办理权限'));
-    expect(find.text('财务收入'), findsNothing);
-    expect(find.text('成绩与 GPA'), findsNothing);
-    expect(find.text('校园邮件正文'), findsNothing);
+    expect(find.text('日常校园资料'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('敏感个人资料'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('敏感个人资料'), findsOneWidget);
+    expect(find.text('自动续借单本图书'), findsNothing);
     expect(find.text('旧版单笔办理'), findsNothing);
     expect(find.text('旧版校园查询摘要'), findsNothing);
     await _tap(tester, find.text('完成'));
     await _tap(tester, find.text('保存'));
     final revoked = service.saves.single.$1;
-    expect(
-      revoked.campusAccess || revoked.fullAccess || revoked.automatic,
-      isFalse,
-    );
+    expect(revoked.campusAccess || revoked.fullAccess, isFalse);
     expect(revoked.permissions!.categories, isEmpty);
   });
 
-  testWidgets('仅主档可明确开启单本自动续借，独立选择借阅，首次保存一起确认', (tester) async {
+  testWidgets('新建默认勾选全部日常校园资料且关闭敏感资料，可逐项调整并一起确认', (tester) async {
     final service = _Service();
     await _mount(tester, service);
     await _tap(tester, find.text('添加服务'));
     await _preset(tester, AiProviderPreset.deepSeek);
     await _fill(tester, 'API 密钥', '合成输入');
     await _tap(tester, find.text('资料与办理权限'));
+    expect(find.text('自动续借单本图书'), findsNothing);
     await _tap(tester, find.text('课表与考试'));
-    await _tap(tester, find.text('自动续借单本图书'));
+    await tester.scrollUntilVisible(
+      find.text('财务收入'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await _tap(tester, find.text('财务收入'));
     await _tap(tester, find.text('完成'));
     await _tap(tester, find.text('保存'));
-    expect(find.textContaining('消耗一次续借机会'), findsOneWidget);
-    expect(find.textContaining('预约'), findsWidgets);
+    final dialog = find.byType(AlertDialog);
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining('逐笔确认')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining('财务收入')),
+      findsOneWidget,
+    );
     expect(service.saves, isEmpty);
     await _tap(tester, find.text('同意并保存'));
     final saved = service.saves.single.$1;
-    expect(saved.automaticRenewal, isTrue);
     expect(saved.allows(AiDataCategory.calendar), isFalse);
+    expect(saved.allows(AiDataCategory.loans), isTrue);
+    expect(saved.allows(AiDataCategory.finance), isTrue);
+    expect(saved.allows(AiDataCategory.health), isFalse);
     expect(saved.fullAccess, isFalse);
     await _tap(tester, find.byTooltip('编辑服务'));
     await _fill(tester, '模型名称', 'another-model');
@@ -60,7 +77,6 @@ void _permissionTests() {
     expect(find.text('自动续借单本图书'), findsNothing);
     await _tap(tester, find.text('完成'));
     await _tap(tester, find.text('保存'));
-    expect(service.saves.last.$1.automatic, isFalse);
     expect(
       service.saves.last.$1.permissions!.categories,
       saved.permissions!.categories,

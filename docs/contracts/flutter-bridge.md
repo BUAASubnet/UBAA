@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v139）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 139`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 139`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v140）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 140`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 140`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -40,31 +40,29 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 校园助手
 
-### 校园组合任务（v139）
+### 校园组合任务（v140）
 
 `BridgeCgyyOrder.state` 与 `BridgeCachedCgyyOrder.state` 直接投影 Core 的北京研讨室订单结论。取消资格、已取消证明和实际时段仍分别核实。杭州场馆使用原有独立协议。
 
-学校日历刷新明确要求认证时，用当前票转入登录。提交前按新代次重新查询，提交后只核对原单。换代后不沿用旧历史写入权，`historySaved=false` 提醒用户保留当场结果。选择“仅本次”后，普通历史与临时续聊只记非敏感摘要。“始终允许”在宿主保存当前接收方许可后用 `permissionSaved` 恢复，后续步骤仍复核许可。
+学校日历刷新明确要求认证时，用当前票转入登录。提交前按新代次重新查询，提交后只核对原单。换代后不沿用旧历史写入权，`historySaved=false` 提醒用户保留当场结果，并在内存中保留本轮脱敏对话上下文供模型继续收敛。选择“仅本次”后，普通历史与临时续聊只记非敏感摘要。“始终允许”在宿主保存当前接收方许可后用 `permissionSaved` 恢复，后续步骤仍复核许可。
 
-每轮只有一个 `BridgeAiTurn`。普通聊天和只读提问直接启动同一个 Agent。模型在已装载的工具中选择查询与提议，程序核实账号、授权、对象与结果。失败或取消不改用其他入口。
+每轮只有一个 `BridgeAiTurn`。普通聊天和只读提问直接启动同一个 Agent。模型在已装载的工具中选择查询与提议，程序核实账号、授权、对象与结果。失败或取消不改用其他入口。用户在本轮等待交互期间发送新消息时，宿主调用同步入口 `supersedeTask()` 原子作废旧等待票据并写入脱敏中断摘要，再于同对话开启新轮。
 
 `startTask(conversation, prompt, readOnly, access, entry?)` 复用当前普通或临时会话。`resumeTask(ticket, reply, access)` 只接受当前任务和暂停序号的类型化回复。`BridgeTaskEvent` 分别交付进度、来源卡、交互请求、逐项回执、用量和终态。`need` 结束当前流段并释放锁，`finished` 才表示整轮结束。选择参数、允许资料访问、确认操作和完成身份验证分别回复。宿主按当前账号、登录代次、服务配置和授权复查每次交接。
 
-`BridgeTaskAccess.categories` 按查询所需的实际来源授权。课表与考试用 `calendar`，借阅和场地分别用 `loans` 和 `venues`，忙闲同时需要 `calendar`、`agenda`、`venues`。`requiredCategories` 只列需要重新核实的持久授权。仅本次许可随任务结束而失效。“始终允许”只保存选中的类别，当前步骤仍按原票据恢复。
-
-只有当前入口允许办理学校业务，且用户为通过验证的主模型配置单独开启了单本自动续借，App 才将 `BridgeTaskAccess.automatic` 设为 `true`。Rust 复核本人委托、首次声明、目标唯一性、上下文来源和业务条件。`BridgeTaskNeed.automatic` 仅在本次确实免确认提交时为真。预约和后续事项分别确认，原有单笔办理和校园摘要授权不替代新权限。
+`BridgeTaskAccess.categories` 按查询所需的实际来源授权。日常校园资料（15 类）在首次配置模型时默认勾选并可逐类关闭，敏感个人资料（财务收入、体测与健康、云盘与选定文件正文）默认关闭并在对话内按需询问。`requiredCategories` 只列需要重新核实的持久授权。仅本次许可随任务结束而失效。“始终允许”只保存选中的类别，当前步骤仍按原票据恢复。所有写操作均经本机核实后由用户逐笔确认，v140 已移除单本自动续借与 `automatic` 标记。
 
 `query_agenda` 按日期范围查询未完成作业、个人日程、课表、考试、时间冲突和自习空档，模型只接收对应的精简投影。`query_classrooms` 按空闲课时累计，不把课间算作连续可用时间。未指定校区时在本轮选择。
 
-`suggest_study_plan` 根据本机课表、考试、作业和占用排期。全科覆盖与下一场考试期限是两个独立条件。`propose_study_selection` 消费当前对话保存的原计划，`propose_schedule` 创建、改撤本机事项或修改完成标记。`runTaskPlan` 只执行暂停票据中的提议。App 展示本机目标、时间和冲突，批量排期一次确认，逐项重新核对空档。部分可行的排期不能按完整计划直接写入。普通会话按开关通过 `bindStudyLabels` 借用本机学习标签。选座偏好仅参与本机排序，不提供提交资格。
+`suggest_study_plan` 根据本机课表、考试、作业和占用排期。全科覆盖与下一场考试期限是两个独立条件。`propose_study_selection` 消费当前对话保存的原计划，`propose_agenda` 统一处理绝对/相对时间创建、改撤本机事项或修改完成标记。`runTaskPlan` 只执行暂停票据中的提议，并返回简短结果摘要。App 展示本机目标、时间和冲突，批量排期一次确认，逐项重新核对空档。部分可行的排期不能按完整计划直接写入。普通会话按开关通过 `bindStudyLabels` 借用本机学习标签。选座偏好仅参与本机排序，不提供提交资格。
 
-模型按需要决定是否继续。无需继续的查询直接交付。查询或提议声明 `observe=true` 时，先展示真实结果，再把同一次调用的结构化回复交回 Rig。`sharingSummary` 表示本次要将资料卡的读取状态和本页条数交给模型，必须另获一次性许可。`recordResults` 按请求顺序返回，不含正文和对象标识。排期返回可行性和时段数量。拒绝、取消或结果未知时停止，部分失败后只允许继续查询或解释。
+模型采用标准 ReAct 循环，所有工具调用统一将结构化结果交回 Rig，由模型决定继续查询、提议写入或直接给出自然语言回答（不再使用 `observe`、`independent` 或 `sharingSummary` 标记）。`BridgeTaskRecordResult` 携带读取状态、可见条数、可选范围/说明、截断标记与最多 50 条白名单 `BridgeTaskFactEntry`（含可选短引用 `r1`/`r2`、标题、摘要、地点、来源），经 Rust 侧统一隐私校验与限长后交付模型，不含真实学校或数据库原始 ID。`BridgeTaskReply.localSummary` 回传本机办理或导航的简短安全摘要。单类权限拒绝、用户拒绝确认、参数错误或不同条件复查向模型返回可恢复错误；若发生 `Unknown`/`PossiblySent` 写入，Rust 置 `write_locked` 阻断后续写入，仅允许只读核对。
 
-续借和预约先核实，再按需要交还本轮短引用、实际应还日或订单时段。`propose_agenda_change` 必须指定 `anchor`，按办理结果计时时还要用 `source` 引用同轮回执。程序根据实际查询或回执计算时间，单独请本人确认。创建成功后，Bridge 将读回的原件交给同一对话的 `AgendaChat`，用于后续改撤。写入后不再使用旧候选和查询缓存。
+续借和预约先核实，再按需要交还本轮短引用、实际应还日或订单时段。`propose_agenda` 按相对锚点创建时指定 `anchor`，按办理结果计时时用 `source` 引用同轮回执。程序根据实际查询或回执计算时间，单独请本人确认。创建成功后，Bridge 将读回的原件交给同一对话的 `AgendaChat`，用于后续改撤。写入后不再使用旧候选和查询缓存。
 
-`query_app` 只查询应用帮助和本机状态，`propose_app` 才能提议导航、设置、导出或播放。宿主核实平台能力、实际目标和用户确认，仅交还执行状态。普通会话的 `remember`、`forget_memory` 和 `recall_memory` 分别确认保存内容、待删记录或本次接收方。引用前重新核实开关和原记录，只发送本人同意的单条正文。引用结果按外部资料处理，取消免确认资格，历史不保留这轮明细。临时会话不装载记忆工具。
+`query_app` 只查询应用帮助和本机状态，`propose_app` 才能提议导航、设置、导出或播放。宿主核实平台能力、实际目标和用户确认，回传执行状态与简短安全摘要。普通会话的 `remember`、`forget_memory` 和 `recall_memory` 分别确认保存内容、待删记录或本次接收方。引用前重新核实开关和原记录，只发送本人同意的单条正文，历史不保留这轮明细。临时会话不装载记忆工具。
 
-`query_records` 与其他按名称筛选的查询共用 `only`，按资料主题申请许可，卡片、表单和业务编号只在本机使用。引用上一轮卡片查详情时需按实际主题取得本轮许可。`propose_course`、`propose_booking`、`propose_ihome`、`propose_course_file`、`propose_drive` 和 `propose_print` 交付筛选条件。宿主在每次处理前以 `taskCurrent` 检查暂停票据和当前身份。选择与确认由本人在对话中完成。`localStatus` 区分已展示、已完成、已转交、部分完成及待核对等状态，`message` 仅用于模型回答。
+`query_records` 与其他按名称筛选的查询共用 `only`，schema 过滤与专用查询重叠的主题，按资料主题申请许可，并向模型返回脱敏 `BridgeTaskFactEntry` 与短引用 `r1`/`r2`。业务办理工具收口为 `propose_course`、`propose_booking`、`propose_ihome` 和合并后的 `propose_files`，`BridgeAiBusinessPlan.targetRef` 支持引用本轮 `query_records` 签发的短引用。宿主在每次处理前以 `taskCurrent` 检查暂停票据和当前身份。选择与确认由本人在对话中完成。`localStatus` 区分已展示、已完成、已转交、部分完成及待核对等状态，`message` 仅用于模型回答。
 
 北京研讨室的 `levels` 按校区、场馆、场地、空间顺序保留各级名称。排除条件按实际名称核对，显示时才合并。明确要求唯一候选或自动续借时重新核对唯一性，逐笔确认后仅复查本人选择的对象及其依赖。
 
@@ -150,7 +148,7 @@ v127 的 `BridgeAiSource.cgyy` 表示北京研讨室预约。宿主根据当前�
 
 ### 本机资料查询
 
-`BridgeTaskRecord` 指定资料主题和查询条件。`filter` 筛选名称，`extra` 在相应目录、课程、图书馆或场馆内继续筛选。`previous` 只复看上一轮已交付的卡片。查询详情要指定实际主题和展示行号 `row`，多张卡片可加 `card`。模型只能看到状态和可见条数。
+`BridgeTaskRecord` 指定资料主题和查询条件。`filter` 筛选名称，`extra` 在相应目录、课程、图书馆或场馆内继续筛选。`previous` 只复看上一轮已交付的卡片。查询详情要指定实际主题和展示行号 `row`，多张卡片可加 `card`。宿主向模型返回状态、可见条数、范围、截断标记及经 Rust 隐私校验与限长后的脱敏条目（`BridgeTaskFactEntry`）和短引用 `r1`/`r2`，不包含学校原始 ID、凭据或链接。
 
 `BridgeTaskRecord.allTerms` 仅用于成绩查询，为真时汇总全部学期，不能与单学期 `term` 同时提供。本科成绩复用成绩页的学期索引及各学期读取结果；未取得索引时不把当前学期当作全部学期。部分学期未能读取时，卡片标明实际覆盖范围和部分统计。研究生成绩使用已有总览。
 

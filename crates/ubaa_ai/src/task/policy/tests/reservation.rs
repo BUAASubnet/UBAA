@@ -35,7 +35,7 @@ fn booking() -> Policy {
         avoid: Some(CalendarKind::Busy),
         ..Filter::default()
     };
-    p.bind(&spec, "", None);
+    p.bind(&spec);
     p
 }
 fn reminder(p: &mut Policy, anchor: Anchor) -> Step {
@@ -47,7 +47,7 @@ fn reminder(p: &mut Policy, anchor: Anchor) -> Step {
         },
         ..Plan::default()
     };
-    p.bind(&spec, "", None);
+    p.bind(&spec);
     p.propose(
         Proposal::Agenda {
             kind: AgendaKind::Todo,

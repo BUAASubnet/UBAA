@@ -119,7 +119,7 @@ void main() {
     expect(service.prompts, ['报名']);
   });
 
-  testWidgets('有效的单本自动续借提示常驻，改写示例按新意图发起，切模型不带走权限', (tester) async {
+  testWidgets('统一逐笔确认无自动办理提示，改写示例按新意图发起，切模型不带走权限', (tester) async {
     final service = ChatTestService()
       ..items = [
         AiModelProfile(
@@ -128,18 +128,17 @@ void main() {
           baseUrl: AiProviderPreset.deepSeek.baseUrl,
           model: 'deepseek-flash',
           permissions: AiProfilePermissions(
-            categories: aiTaskCategories,
-            automatic: true,
+            categories: aiRoutineDataCategories,
           ),
         ),
         secondaryProfile,
       ];
     await _open(tester, service);
-    expect(find.text('自动办理 · 单本续借'), findsOneWidget);
+    expect(find.text('自动办理 · 单本续借'), findsNothing);
     await tapChatText(tester, '查明天的课表和考试');
     await askChat(tester, '查借阅后再选择是否续借');
     expect(service.lastTools!.readOnly, isFalse);
-    expect(find.text('自动办理 · 单本续借'), findsOneWidget);
+    expect(find.text('自动办理 · 单本续借'), findsNothing);
     await replyToChat(tester, service, '说明');
     await pressChatButton(tester, '切换模型');
     await tapChatText(tester, '备用服务 · model-b');

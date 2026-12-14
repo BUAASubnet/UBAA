@@ -97,6 +97,7 @@ class BridgeAiBusinessDecision {
 /// 无账号、权限、候选编号和执行能力，只用于当前用户消息。
 class BridgeAiBusinessPlan {
   final BridgeAiBusiness operation;
+  final String? targetRef;
   final List<String> terms;
   final List<String> exclude;
   final String? day;
@@ -107,6 +108,7 @@ class BridgeAiBusinessPlan {
 
   const BridgeAiBusinessPlan({
     required this.operation,
+    this.targetRef,
     required this.terms,
     required this.exclude,
     this.day,
@@ -119,6 +121,7 @@ class BridgeAiBusinessPlan {
   @override
   int get hashCode =>
       operation.hashCode ^
+      targetRef.hashCode ^
       terms.hashCode ^
       exclude.hashCode ^
       day.hashCode ^
@@ -133,6 +136,7 @@ class BridgeAiBusinessPlan {
       other is BridgeAiBusinessPlan &&
           runtimeType == other.runtimeType &&
           operation == other.operation &&
+          targetRef == other.targetRef &&
           terms == other.terms &&
           exclude == other.exclude &&
           day == other.day &&

@@ -129,91 +129,168 @@ impl PlanTurn<'_> {
         let mut state = self.page.agenda.try_lock().map_err(|_| not_pending())?;
         let session = Session::open(self.page, &mut state, binding, Arc::downgrade(&call))?;
         let prior = session.plan.lock().map_err(|_| AiError::Cancelled)?.take();
-        let mut result = BridgeTaskPlan {
+        let result = BridgeTaskPlan {
             card: None,
             receipt: None,
         };
-        let mut study = None;
         let report = match plan {
             Planner::Overview(_) | Planner::Rooms { .. } => {
                 return Err(AiError::InvalidResponse.into());
             }
-            Planner::Edit(edit) => session.chat.apply_edit(self.number, *edit).await,
+            Planner::Edit(edit) => match session.chat.apply_edit(self.number, *edit).await {
+                Err(
+                    ubaa_ai::agenda_tools::ToolError::Clarify
+                    | ubaa_ai::agenda_tools::ToolError::NotRequested,
+                ) => {
+                    return Ok((
+                        observation(
+                            Status::Failed,
+                            None,
+                            Some(
+                                "未能唯一定位日程或参数不完整：改撤本会话刚创建的事项请设 recent=true（单条勿再传 date/start/end/location，整批加 batch=true）；按名称查找请提供准确 date 与 title；若目标或范围不明确请直接向用户确认。".into(),
+                            ),
+                        ),
+                        result,
+                    ));
+                }
+                other => other,
+            },
             plan @ (Planner::Study { .. } | Planner::Selection { .. }) => {
-                let (plan, numbers) = match plan {
-                    Planner::Study { request, add } => {
-                        let tool = self.study_tool(session)?;
-                        let plan = tool.plan(request).await?;
-                        let ready = plan.result().state == StudyState::Ready;
-                        if !add || !ready {
-                            let observed = observation(
-                                if add { Status::Skipped } else { Status::Shown },
-                                Some(plan.result()),
-                            );
-                            let id = (ready && self.current.access.catalog.agenda)
-                                .then(|| Uuid::new_v4().to_string());
-                            result.card = Some(BridgeAiCard::study(plan.result(), id.clone()));
-                            if let Some(id) = id {
-                                *session.plan.lock().map_err(|_| AiError::Cancelled)? =
-                                    Some((id, plan));
-                            }
-                            return Ok((observed, result));
-                        }
-                        (plan, vec![])
-                    }
-                    Planner::Selection { numbers, card } => {
-                        let (id, plan) = prior.ok_or_else(not_pending)?;
-                        if card.is_some_and(|key| key != id) {
-                            return Err(not_pending());
-                        }
-                        (plan, numbers)
-                    }
-                    Planner::Edit(_) | Planner::Overview(_) | Planner::Rooms { .. } => {
-                        return Err(AiError::InvalidResponse.into());
-                    }
-                };
-                let (numbers, selected) = select(&plan, numbers)?;
-                result.card = Some(BridgeAiCard::study(&selected, None));
-                let permission = if numbers.len() == 1 {
-                    Permission::ConfirmEach
-                } else {
-                    let accepted = tokio::spawn(review(BridgeAiCard::study(&selected, None)))
-                        .await
-                        .map_err(|_| AiError::Cancelled)?;
-                    if !accepted {
-                        return Ok((observation(Status::Declined, Some(&selected)), result));
-                    }
-                    Permission::Full
-                };
-                study = Some(selected);
-                session
-                    .chat
-                    .apply_study(self.number, plan, &numbers, permission)
-                    .await
+                return self
+                    .execute_study(session, prior, plan, result, review)
+                    .await;
             }
         };
-        let report = outcome(report)?;
-        let status = match report.status {
-            Actual::Applied => Status::Applied,
-            Actual::Partial => Status::Partial,
-            Actual::Declined => Status::Declined,
-            Actual::Failed => Status::Failed,
-            Actual::Unknown => Status::Unknown,
+        finish_report(report, None, result)
+    }
+
+    async fn execute_study(
+        &self,
+        session: &Session,
+        prior: Option<(String, ubaa_ai::study::StudyPlan)>,
+        plan: Planner,
+        mut result: BridgeTaskPlan,
+        review: impl Fn(BridgeAiCard) -> DartFnFuture<bool> + Send + Sync + 'static,
+    ) -> Result<(Observation, BridgeTaskPlan), BridgeAiError> {
+        let (plan, numbers) = match plan {
+            Planner::Study { request, add } => {
+                let tool = self.study_tool(session)?;
+                let plan = match tool.plan(request).await {
+                    Ok(plan) => plan,
+                    Err(AiError::Configuration) => {
+                        return Ok((
+                            observation(
+                                Status::Failed,
+                                None,
+                                Some(
+                                    "复习计划参数不合法：请检查 from/to（to 不含当天，单日请传次日）、start_minute/end_minute、minutes 与 sessions 后重试。".into(),
+                                ),
+                            ),
+                            result,
+                        ));
+                    }
+                    Err(error) => return Err(error.into()),
+                };
+                let ready = plan.result().state == StudyState::Ready;
+                if !add || !ready {
+                    let observed = observation(
+                        if add { Status::Skipped } else { Status::Shown },
+                        Some(plan.result()),
+                        None,
+                    );
+                    let id = (ready && self.current.access.catalog.agenda)
+                        .then(|| Uuid::new_v4().to_string());
+                    result.card = Some(BridgeAiCard::study(plan.result(), id.clone()));
+                    if let Some(id) = id {
+                        *session.plan.lock().map_err(|_| AiError::Cancelled)? = Some((id, plan));
+                    }
+                    return Ok((observed, result));
+                }
+                (plan, vec![])
+            }
+            Planner::Selection { numbers, card } => {
+                let (id, plan) = prior.ok_or_else(not_pending)?;
+                if card.is_some_and(|key| key != id) {
+                    return Err(not_pending());
+                }
+                (plan, numbers)
+            }
+            Planner::Edit(_) | Planner::Overview(_) | Planner::Rooms { .. } => {
+                return Err(AiError::InvalidResponse.into());
+            }
         };
-        result.receipt = Some(BridgeAiAgendaReceipt {
-            message: report.message,
-            status: status.into(),
-        });
-        Ok((observation(status, study.as_ref()), result))
+        let (numbers, selected) = select(&plan, numbers)?;
+        result.card = Some(BridgeAiCard::study(&selected, None));
+        let permission = if numbers.len() == 1 {
+            Permission::ConfirmEach
+        } else {
+            let accepted = tokio::spawn(review(BridgeAiCard::study(&selected, None)))
+                .await
+                .map_err(|_| AiError::Cancelled)?;
+            if !accepted {
+                return Ok((observation(Status::Declined, Some(&selected), None), result));
+            }
+            Permission::Full
+        };
+        let report = session
+            .chat
+            .apply_study(self.number, plan, &numbers, permission)
+            .await;
+        finish_report(report, Some(&selected), result)
     }
 }
 
-fn observation(status: Status, result: Option<&StudyResult>) -> Observation {
+fn finish_report(
+    report: Result<ubaa_ai::agenda_tools::Report, ubaa_ai::agenda_tools::ToolError>,
+    study: Option<&StudyResult>,
+    mut result: BridgeTaskPlan,
+) -> Result<(Observation, BridgeTaskPlan), BridgeAiError> {
+    let report = outcome(report)?;
+    let status = match report.status {
+        Actual::Applied => Status::Applied,
+        Actual::Partial => Status::Partial,
+        Actual::Declined => Status::Declined,
+        Actual::Failed => Status::Failed,
+        Actual::Unknown => Status::Unknown,
+    };
+    let summary = Some(report.message.clone());
+    result.receipt = Some(BridgeAiAgendaReceipt {
+        message: report.message,
+        status: status.into(),
+    });
+    Ok((observation(status, study, summary), result))
+}
+
+fn observation(
+    status: Status,
+    result: Option<&StudyResult>,
+    summary: Option<String>,
+) -> Observation {
+    let summary = summary.or_else(|| result.and_then(study_summary));
     Observation::Plan {
         status,
         study: result.map(|r| r.state),
         slots: result.map_or(0, |r| r.options.len()),
+        summary,
     }
+}
+
+fn study_summary(result: &StudyResult) -> Option<String> {
+    if result.options.is_empty() {
+        return None;
+    }
+    let items: Vec<String> = result
+        .options
+        .iter()
+        .take(6)
+        .map(|o| {
+            let start = o.interval.start.replace('T', " ");
+            let start = start.get(..16).unwrap_or(&start);
+            let end = o.interval.end.get(11..16).unwrap_or(&o.interval.end);
+            format!("{}. {} {start}-{end}", o.number, o.title)
+        })
+        .collect();
+    Some(items.join("；"))
 }
 
 fn select(

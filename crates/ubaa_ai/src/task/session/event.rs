@@ -28,6 +28,38 @@ pub enum Category {
     Files,
 }
 
+impl Category {
+    /// 按 ADR 0014 区分日常校园资料与敏感个人资料。
+    #[must_use]
+    pub const fn is_sensitive(self) -> bool {
+        matches!(self, Self::Finance | Self::Health | Self::Files)
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Classrooms => "classrooms",
+            Self::Calendar => "calendar",
+            Self::Agenda => "agenda",
+            Self::Loans => "loans",
+            Self::Venues => "venues",
+            Self::Assignments => "assignments",
+            Self::Boya => "boya",
+            Self::Grades => "grades",
+            Self::Profile => "profile",
+            Self::CardBalance => "card_balance",
+            Self::UnreadMail => "unread_mail",
+            Self::Network => "network",
+            Self::Ihome => "ihome",
+            Self::Exercise => "exercise",
+            Self::Notices => "notices",
+            Self::Finance => "finance",
+            Self::Health => "health",
+            Self::Files => "files",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskAccess {
     pub account: String,
@@ -137,24 +169,6 @@ fn categories(query: &ReadQuery) -> &'static [Category] {
 }
 
 impl Request {
-    pub(super) fn local_summary(&self) -> bool {
-        use crate::{
-            campus::{CampusQuery, CampusTask},
-            task::local::{Command, Planner},
-        };
-        matches!(
-            self,
-            Self::Local(
-                Command::Records(_)
-                    | Command::Plan(
-                        Planner::Overview(CampusQuery {
-                            task: CampusTask::Assignments,
-                            ..
-                        }) | Planner::Rooms { .. }
-                    )
-            )
-        )
-    }
     pub(super) fn categories(&self) -> Vec<Category> {
         let (reads, action): (&[_], _) = match self {
             Self::Local(crate::task::local::Command::Plan(plan)) => return plan.categories(),
@@ -179,7 +193,11 @@ impl Request {
             | Self::Permission(_)
             | Self::Authenticate
             | Self::Action(
-                Step::Select { .. } | Step::Ignored | Step::Verified(_) | Step::Stop(_),
+                Step::Select { .. }
+                | Step::Ignored
+                | Step::Verified(_)
+                | Step::Declined
+                | Step::Stop(_),
             ) => return vec![],
         };
         let target = action.map(|a| match a {

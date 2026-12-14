@@ -113,7 +113,6 @@ class AiToolProgress {
 Future<void> showToolEvidence(
   BuildContext context,
   ValueNotifier<int> scope, {
-  required bool automatic,
   required bool files,
   required bool temporary,
   required bool campus,
@@ -126,8 +125,8 @@ Future<void> showToolEvidence(
       title: const Text('工具能力'),
       scrollable: true,
       content: Text(
-        '直接说你想做什么。可以查课表、作业、借阅和场地，也可以让助手结合空档安排复习。分析个人资料前会检查你给当前模型的权限。\n\n'
-        '改日程、选课和预约需要核对并确认。${automatic ? '你已允许自动续借符合条件的单本图书。' : '续借前也会请你确认。'}'
+        '直接说你想做什么。可以查课表、作业、成绩、借阅和场地，也可以让助手结合空档安排复习。读取校园资料前会检查你给当前模型的权限。\n\n'
+        '所有写操作（改日程、续借、选课、预约等）均经本机核实并由你逐笔确认。'
         '${files ? '文件在本机选择和交付。' : ''}${temporary ? '临时对话不使用个人记忆。' : ''}\n\n'
         '校园查询：${campus ? '已收到原生工具卡片' : '尚未验证'}\n'
         '个人记忆：${memory ? '已收到原生工具请求' : '尚未验证'}\n\n'

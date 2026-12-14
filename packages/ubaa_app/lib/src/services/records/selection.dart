@@ -29,10 +29,10 @@ extension RecordRequest on AssistantRecords {
       if (hit == null) return BridgeRecordState.needsSelection;
       if (!await current()) return BridgeRecordState.cancelled;
       if (query.topic == BridgeRecordTopic.previous) {
-        deliver(hit.card);
         if (hit.detail != null) selection.links[0] = hit.detail!;
         selection.actions.addAll(hit.actions);
         turn?.remember(hit.card, selection);
+        deliver(hit.card);
         return hit.card.unknown
             ? BridgeRecordState.partial
             : BridgeRecordState.shown;
@@ -46,8 +46,8 @@ extension RecordRequest on AssistantRecords {
       scope.canRefreshCalendar = turn?.canRefreshCalendar;
     }
     return _read(scope, owner, valid, (card) {
-      deliver(card);
       turn?.remember(card, scope);
+      deliver(card);
     });
   }
 }

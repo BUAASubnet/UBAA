@@ -75,7 +75,6 @@ impl BridgeTaskAccess {
                 // 借阅只允许 Direct。真正的来源证据在本次读取结果中。
                 route: ConnectionMode::Direct,
                 enabled: self.enabled,
-                automatic: !read_only && self.school && self.automatic,
             },
             categories: self.categories.into_iter().map(Into::into).collect(),
         }

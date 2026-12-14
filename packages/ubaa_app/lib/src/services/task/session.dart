@@ -15,6 +15,7 @@ import '../assistant_memories.dart';
 import '../assistant_probe.dart';
 import '../assistant_profiles.dart';
 import '../assistant_records.dart';
+import '../business/files.dart' show isFileBusinessOperation;
 import '../records/intent.dart';
 import '../task_business.dart';
 import 'projection.dart';
@@ -90,6 +91,7 @@ final class AssistantTask {
   final String? conversationId;
   RecordTurn? _records;
   AiBusinessInteraction? _form;
+  AiCampus? _classroomCampus;
   final StreamController<String> output;
   TaskBusiness? business;
   final _stopped = Completer<void>();
@@ -110,6 +112,7 @@ final class AssistantTask {
   void cancel() {
     if (_stopped.isCompleted) return;
     _stopped.complete();
+    _records?.clearRefs();
     if (_answer case final answer? when !answer.isCompleted) {
       answer.complete(null);
     }
@@ -118,7 +121,21 @@ final class AssistantTask {
     active.turn.cancel();
   }
 
+  /// 等待态收到用户新消息：作废当前票据与确认卡并保存脱敏上下文摘要。
+  bool supersede() {
+    if (_stopped.isCompleted) return false;
+    _stopped.complete();
+    _records?.clearRefs();
+    if (_answer case final answer? when !answer.isCompleted) {
+      answer.complete(null);
+    }
+    business?.dismiss();
+    _form?.dismiss?.call();
+    return active.turn.supersedeTask();
+  }
+
   void dispose() {
+    tools.control?.clear();
     if (identical(owner.task, this)) owner.task = null;
     business?.dismiss();
     _previous?.dispose();
@@ -130,6 +147,7 @@ final class AssistantTask {
   }
 
   Future<void> start(BridgeAiConversation page) async {
+    tools.control?.bind(supersede);
     await owner._bindCalendar(active, selected: tools.campus);
     final access = await _access();
     _records = owner.window.begin((

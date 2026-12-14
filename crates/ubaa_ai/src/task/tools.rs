@@ -2,7 +2,7 @@
 mod schema;
 
 use super::policy::scope::{ActionTerms, Anchor, Filter, Plan, clock};
-use super::{CalendarKind, Declaration, Proposal, ReadQuery, TaskError};
+use super::{CalendarKind, Proposal, ReadQuery, TaskError};
 use crate::privacy;
 pub(super) use schema::{catalog, preamble};
 use serde_json::{Map, Value, json};
@@ -19,29 +19,8 @@ pub(super) fn batch_read(name: &str) -> bool {
     )
 }
 
-pub(super) fn decode(
-    name: &str,
-    mut args: Value,
-    declare: bool,
-    declaration: &mut Option<Declaration>,
-    plan: &mut Plan,
-) -> Result<Action, TaskError> {
+pub(super) fn decode(name: &str, mut args: Value, plan: &mut Plan) -> Result<Action, TaskError> {
     let fields = args.as_object_mut().ok_or(TaskError::InvalidCall)?;
-    if declare {
-        let mut scope = Map::new();
-        for key in ["school", "agenda", "allow_choice", "after_school"] {
-            if let Some(value) = fields.remove(key) {
-                scope.insert(key.to_owned(), value);
-            }
-        }
-        if !scope.is_empty() {
-            let next =
-                serde_json::from_value(Value::Object(scope)).map_err(|_| TaskError::InvalidCall)?;
-            if declaration.replace(next).is_some_and(|old| old != next) {
-                return Err(TaskError::InvalidCall);
-            }
-        }
-    }
     let mut extra = Map::new();
     let read = matches!(name, "query_calendar" | "query_loans" | "search_venues");
     if read {
@@ -58,10 +37,13 @@ pub(super) fn decode(
             "exact_start",
             "avoid",
         ] {
-            if let Some(value) = fields.remove(key) {
+            if let Some(value) = fields.remove(key)
+                && !value.is_null()
+            {
                 extra.insert(key.into(), value);
             }
         }
+        fields.retain(|_, value| !value.is_null());
     } else {
         for key in [
             "pick",
@@ -70,12 +52,28 @@ pub(super) fn decode(
             "offset_days",
             "due_time",
         ] {
-            if let Some(value) = fields.remove(key) {
+            if let Some(value) = fields.remove(key)
+                && !value.is_null()
+            {
                 extra.insert(key.into(), value);
             }
         }
+        fields.retain(|_, value| !value.is_null());
+        if name == "propose_agenda" {
+            // 统一工具允许模型传入 operation="create" 或 kind="task"，并忽略绝对时间字段上的显式 null。
+            if let Some(op) = fields.remove("operation")
+                && !op.is_null()
+                && op.as_str() != Some("create")
+            {
+                return Err(TaskError::InvalidCall);
+            }
+            if fields.get("kind").and_then(Value::as_str) == Some("task") {
+                fields.insert("kind".into(), json!("todo"));
+            }
+            fields.retain(|_, value| !value.is_null());
+        }
     }
-    let args = json!({(name):fields});
+    let args = json!({(name): fields});
     match name {
         "query_calendar" | "query_loans" | "search_venues" => {
             let query = if name == "query_loans" && fields.is_empty() {
@@ -86,16 +84,11 @@ pub(super) fn decode(
             let filter: Filter =
                 serde_json::from_value(Value::Object(extra)).map_err(|_| TaskError::InvalidCall)?;
             check_filter(&query, &filter)?;
-            if let Ok(previous) = plan.filter(&query) {
-                if *previous != filter {
-                    return Err(TaskError::RepeatedCall);
-                }
-            } else {
-                plan.queries.push((query.clone(), filter));
-            }
+            // 允许模型修改筛选条件后重新查询同一数据源。
+            plan.upsert_query(query.clone(), filter);
             Ok(Action::Read(query))
         }
-        "propose_school_action" | "propose_agenda_change" => {
+        "propose_school_action" | "propose_agenda" => {
             let proposal = serde_json::from_value(args).map_err(|_| TaskError::InvalidCall)?;
             let terms: ActionTerms =
                 serde_json::from_value(Value::Object(extra)).map_err(|_| TaskError::InvalidCall)?;

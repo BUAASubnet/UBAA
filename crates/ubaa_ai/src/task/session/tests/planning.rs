@@ -6,7 +6,7 @@ fn lookup(exclude: &[&str]) -> MockHttpResponse {
         "search_venues",
         json!({
             "date":"2026-12-14", "from":"13:30", "until":"16:30", "exclude":exclude,
-            "min_minutes":60,"observe":true
+            "min_minutes":60
         }),
     )])
 }
@@ -14,7 +14,7 @@ fn choose(reference: &str, pick: &str) -> MockHttpResponse {
     calls([tool(
         "proposal",
         "propose_school_action",
-        json!({"action":"reserve", "target":reference, "pick":pick,"observe":true}),
+        json!({"action":"reserve", "target":reference, "pick":pick}),
     )])
 }
 fn room(reference: &str, name: &str, hour: u32) -> Row {
@@ -47,8 +47,7 @@ async fn decide(task: &mut TaskSession, profile: &TaskAccess, rows: Vec<Row>) ->
 }
 #[tokio::test]
 async fn 排除楼内子项且允许不带引号的后续任务() {
-    let mut profile = access();
-    profile.access.automatic = false;
+    let profile = access();
     for (reference, excluded) in [("v1", true), ("v2", false)] {
         let (mut task, http) = start(
             "那就留一个吧，竹影室排除，成了的话提前二十分钟提醒我带上小组讲义",
@@ -58,7 +57,7 @@ async fn 排除楼内子项且允许不带引号的后续任务() {
                 choose(reference, "ask"),
                 calls([tool(
                     "todo",
-                    "propose_agenda_change",
+                    "propose_agenda",
                     json!({"kind":"todo","title":"带上小组讲义","anchor":"start","offset_minutes":-20,"source":"v2"}),
                 )]),
             ],
@@ -109,8 +108,7 @@ async fn 复查只锁选中目标和明确的唯一性条件() {
         ("suggest", true, false),
         ("unique", false, false),
     ] {
-        let mut profile = access();
-        profile.access.automatic = false;
+        let profile = access();
         let (mut task, _) = start("就那间吧", &profile, [lookup(&[]), choose("v1", pick)]);
         let (ticket, _) = need(decide(&mut task, &profile, vec![rooms().remove(0)]).await);
         let (review, _) =
@@ -176,7 +174,7 @@ async fn 业务分组由模型选择且只能交接一次() {
             crate::SchoolAction::BykcSelect,
         ),
         (
-            "propose_drive",
+            "propose_files",
             "bhpan_download",
             crate::SchoolAction::BhpanDownload,
         ),
@@ -201,11 +199,13 @@ async fn 业务分组由模型选择且只能交接一次() {
         assert!(
             matches!(request,Request::Local(Command::Business(ref b)) if b.operation==expected)
         );
-        assert!(!task.automatic_submit());
         assert_eq!(
             task.resume(
                 ticket,
-                Response::Local(crate::task::local::Observation::Business(Status::Unknown)),
+                Response::Local(crate::task::local::Observation::Business {
+                    status: Status::Unknown,
+                    summary: None,
+                }),
                 &profile
             ),
             Event::Finished(Stop::Finished)
@@ -213,7 +213,10 @@ async fn 业务分组由模型选择且只能交接一次() {
         assert_eq!(
             task.resume(
                 ticket,
-                Response::Local(crate::task::local::Observation::Business(Status::Applied)),
+                Response::Local(crate::task::local::Observation::Business {
+                    status: Status::Applied,
+                    summary: None,
+                }),
                 &profile
             ),
             Event::Ignored
@@ -233,16 +236,8 @@ async fn 多来源读卡分别授权且无关分组不能藏入写入() {
         "总评和体测都看看",
         &profile,
         [calls([
-            tool(
-                "a",
-                "query_records",
-                json!({"independent":true,"topic":"grades"}),
-            ),
-            tool(
-                "b",
-                "query_records",
-                json!({"independent":true,"topic":"health"}),
-            ),
+            tool("a", "query_records", json!({"topic":"grades"})),
+            tool("b", "query_records", json!({"topic":"health"})),
         ])],
     );
     let (first, request) = need(task.next(&profile).await);
@@ -254,34 +249,51 @@ async fn 多来源读卡分别授权且无关分组不能藏入写入() {
     assert_eq!(
         task.resume(
             grant,
-            Response::Local(crate::task::local::Observation::Business(
-                crate::task::local::Status::Applied
-            )),
+            Response::Local(crate::task::local::Observation::Business {
+                status: crate::task::local::Status::Applied,
+                summary: None,
+            }),
             &profile
         ),
         Event::Error(TaskError::InvalidReply)
     );
-    for batch in [
-        vec![tool(
-            "a",
-            "propose_booking",
-            json!({"operation":"bykc_select"}),
-        )],
-        vec![tool(
-            "a",
-            "propose_drive",
-            json!({"operation":"bhpan_upload"}),
-        )],
-        vec![
-            tool("a", "query_records", json!({"topic":"health"})),
-            tool("b", "propose_booking", json!({"operation":"seat_cancel"})),
-        ],
+    for (batch, registered) in [
+        (
+            vec![tool(
+                "a",
+                "propose_booking",
+                json!({"operation":"bykc_select"}),
+            )],
+            true,
+        ),
+        (
+            vec![tool(
+                "a",
+                "propose_files",
+                json!({"operation":"bhpan_upload"}),
+            )],
+            false,
+        ),
+        (
+            vec![
+                tool("a", "query_records", json!({"topic":"health"})),
+                tool("b", "propose_booking", json!({"operation":"seat_cancel"})),
+            ],
+            true,
+        ),
     ] {
-        let (mut task, _) = start("查资料", &profile, [calls(batch)]);
-        assert_eq!(
-            task.next(&profile).await,
-            Event::Error(TaskError::InvalidCall)
+        let (mut task, _) = start(
+            "查资料",
+            &profile,
+            [calls(batch), crate::task::mock::answer("已按要求修正。")],
         );
+        let event = task.next(&profile).await;
+        if registered {
+            assert_eq!(event, Event::Finished(Stop::Finished));
+        } else {
+            assert_eq!(event, Event::Error(TaskError::InvalidCall));
+        }
+        assert_eq!(task.writes().len(), 0);
     }
 }
 
@@ -316,7 +328,7 @@ async fn 排期独立传入全科和期限且只读不能发起改期() {
             &profile,
             [calls([tool(
                 "edit",
-                "propose_schedule",
+                "propose_agenda",
                 json!({"operation":"move","recent":true,"position":2,"minutes":15}),
             )])],
         );
@@ -331,4 +343,167 @@ async fn 排期独立传入全科和期限且只读不能发起改期() {
         }
         assert_eq!(http.requests().len(), 1);
     }
+}
+
+#[tokio::test]
+async fn 日程工具兼容空值字段() {
+    use crate::task::{
+        CalendarKind, Coverage, ReadQuery, ReadReply, Row,
+        local::{Command, Planner},
+        policy::{ReadSummary, Step},
+    };
+    use chrono::NaiveDate;
+    let mut profile = access();
+    profile.access.catalog.planning = true;
+    profile.access.catalog.agenda = true;
+    profile
+        .categories
+        .extend([Category::Agenda, Category::Calendar]);
+
+    let (mut task, _) = start(
+        "明天下午四点建会",
+        &profile,
+        [calls([tool(
+            "abs",
+            "propose_agenda",
+            json!({
+                "operation": "create",
+                "kind": "event",
+                "title": "项目会",
+                "start": "2026-12-15 16:00",
+                "end": "2026-12-15 17:00",
+                "anchor": null,
+                "source": null,
+                "offset_minutes": null
+            }),
+        )])],
+    );
+    assert!(matches!(
+        need(task.next(&profile).await).1,
+        Request::Local(Command::Plan(Planner::Edit(_)))
+    ));
+
+    let (mut task, _) = start(
+        "下次课前半小时提醒我",
+        &profile,
+        [
+            calls([tool(
+                "cal",
+                "query_calendar",
+                json!({"kind": "schedule", "date": "2026-12-15"}),
+            )]),
+            calls([tool(
+                "rel",
+                "propose_agenda",
+                json!({
+                    "operation": "create",
+                    "kind": "task",
+                    "title": "预习",
+                    "anchor": "next_class",
+                    "offset_minutes": -30,
+                    "start": null,
+                    "end": null,
+                    "due": null
+                }),
+            )]),
+        ],
+    );
+    let day = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+    let reply = ReadReply {
+        id: 1,
+        status: Coverage::Complete,
+        rows: vec![Row::Calendar {
+            name: "图论".into(),
+            date: Some(day),
+            start: Some("2026-12-15T10:00:00".parse().unwrap()),
+            end: Some("2026-12-15T11:40:00".parse().unwrap()),
+            not_arranged: false,
+        }],
+    };
+    let (t, _) = need(task.next(&profile).await);
+    assert_eq!(
+        task.resume(t, Response::Reads(vec![reply.clone()]), &profile),
+        Event::Delivery(crate::task::host::Delivery {
+            cards: vec![crate::task::host::ReadCard {
+                source: ReadQuery::Calendar {
+                    kind: CalendarKind::Schedule,
+                    date: Some(day),
+                },
+                data: reply,
+            }],
+            summary: ReadSummary::default(),
+        })
+    );
+    let (_, req) = need(task.next(&profile).await);
+    assert!(matches!(req, Request::Action(Step::Confirm { .. })));
+}
+
+#[tokio::test]
+async fn 日程工具拒绝混用相对绝对时间与通知相对锚点() {
+    let mut profile = access();
+    profile.access.catalog.planning = true;
+    profile.access.catalog.agenda = true;
+    profile
+        .categories
+        .extend([Category::Agenda, Category::Calendar]);
+
+    let (mut task, http) = start(
+        "混用时间参数",
+        &profile,
+        [
+            calls([tool(
+                "mix",
+                "propose_agenda",
+                json!({
+                    "kind": "event",
+                    "title": "项目会",
+                    "anchor": "next_class",
+                    "start": "2026-12-15 16:00"
+                }),
+            )]),
+            crate::task::mock::answer("已收到错误提示。"),
+        ],
+    );
+    assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
+    assert_eq!(http.requests().len(), 2);
+
+    let (mut task, http) = start(
+        "通知：明天开会",
+        &profile,
+        [
+            calls([tool(
+                "notice_rel",
+                "propose_agenda",
+                json!({"kind": "todo", "title": "开会", "anchor": "next_class"}),
+            )]),
+            crate::task::mock::answer("请补充具体时间。"),
+        ],
+    );
+    task.import_notice();
+    assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
+    assert_eq!(http.requests().len(), 2);
+}
+
+#[test]
+fn 资料类别敏感分级与两级权限一致() {
+    let sensitive = [Category::Finance, Category::Health, Category::Files];
+    let routine = [
+        Category::Classrooms,
+        Category::Calendar,
+        Category::Agenda,
+        Category::Loans,
+        Category::Venues,
+        Category::Assignments,
+        Category::Boya,
+        Category::Grades,
+        Category::Profile,
+        Category::CardBalance,
+        Category::UnreadMail,
+        Category::Network,
+        Category::Ihome,
+        Category::Exercise,
+        Category::Notices,
+    ];
+    assert!(sensitive.iter().all(|c| c.is_sensitive()));
+    assert!(routine.iter().all(|c| !c.is_sensitive()));
 }

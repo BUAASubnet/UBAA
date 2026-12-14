@@ -97,7 +97,7 @@ impl Policy {
         let mut actual = Facts::default();
         actual.add(requests, &reads)?;
         let (query, _) = self.facts.find(&target).ok_or(Stop::Changed)?;
-        if actual.interval(&self.scope, query, start, end)? != super::Finding::Eligible {
+        if actual.interval(&self.scope, query, start, end, false)? != super::Finding::Eligible {
             return Err(Stop::Conflict);
         }
         Ok(self.verified(VerifiedReceipt::Reserved {
@@ -124,7 +124,7 @@ impl Policy {
             return Err(Stop::Denied);
         }
         let action = self.agenda_action(&self.facts)?;
-        Ok(self.authorize(action, false))
+        Ok(self.authorize(action))
     }
 
     pub(super) fn agenda_action(&self, facts: &Facts) -> Result<Proposal, Stop> {

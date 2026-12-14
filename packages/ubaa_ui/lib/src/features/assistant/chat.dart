@@ -382,7 +382,6 @@ class _AiChatPageState extends State<AiChatPage> {
           final next = current.copyWith(
             permissions: AiProfilePermissions(
               categories: {...?current.permissions?.categories, event.category},
-              automatic: current.automatic,
             ),
           );
           _profile = next;
@@ -458,6 +457,7 @@ class _AiChatPageState extends State<AiChatPage> {
           : null,
       filesAvailable: widget.files != null,
       onTask: (event) => _onTask(turn, event),
+      control: turn.control,
       agenda: AiAgendaTurn(
         session: _agendaSession,
         number: ++_number,
@@ -500,10 +500,15 @@ class _AiChatPageState extends State<AiChatPage> {
       ).showSnackBar(const SnackBar(content: Text('内容可能含凭据，请移除密钥、密码或令牌后再试')));
       return;
     }
-    if (_active != null) {
+    if (_active case final activeTurn?) {
       if (selection != null || notice != null) return;
       _replacing = true;
       try {
+        final preserved = activeTurn.control.supersede();
+        if (preserved && !_temporary) {
+          _title ??= aiConversationTitle(activeTurn.prompt);
+          _recipient = activeTurn.profile.id;
+        }
         await _stop();
       } on Object {
         if (mounted && identical(service, widget.service)) {
@@ -798,7 +803,6 @@ class _AiChatPageState extends State<AiChatPage> {
     showToolEvidence(
       context,
       _scope,
-      automatic: profile.automaticRenewal,
       files: widget.files != null,
       temporary: _temporary,
       campus: turns.any((t) => t.tools.receivedCard),
@@ -816,7 +820,6 @@ class _AiChatPageState extends State<AiChatPage> {
                 MediaQuery.viewInsetsOf(context).bottom <
             420,
     modelLabel: '${profile.name} · ${profile.model}',
-    automatic: profile.automaticRenewal,
     profiles: _profiles,
     generation: _scope,
     onSelect: _switchProfile,

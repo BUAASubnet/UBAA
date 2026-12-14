@@ -45,15 +45,15 @@ impl Catalog {
             tools.push(tool("query_app","查询应用帮助、节次作息和本机设置。本人指定了节次时填 section。",json!({"command":{"type":"string","enum":read},"section":{"type":"integer","minimum":1,"maximum":14}}), &["command"])?);
             if self.controls {
                 let text = json!({"type":"string"});
-                tools.push(tool("propose_app","本人明确要求打开页面、更改设置、导出日历或播放课堂时提议。仅播放或课程页可指定课程名 course，播放可指定课节 session。导出用起止日期（均含），不得提供链接或业务编号。",json!({"command":{"type":"string","enum":act},"course":text,"session":text,"from":text,"through":text,"include_completed":{"type":"boolean"}}), &["command"])?);
+                tools.push(tool("propose_app","本人明确要求打开页面（如查看全部已保存记忆用 command=memories）、更改设置、导出日历或播放课堂时提议。仅播放或课程页可指定课程名 course，播放可指定课节 session。导出用起止日期（均含），不得提供链接或业务编号。",json!({"command":{"type":"string","enum":act},"course":text,"session":text,"from":text,"through":text,"include_completed":{"type":"boolean"}}), &["command"])?);
             }
         }
         if self.memory {
             let selector = json!({"kind":{"type":"string","enum":["Preference","Goal","LearningExperience"]},"topic":{"type":"string"}});
-            tools.push(tool("recall_memory","本人需要参考已保存偏好、目标或课堂收藏时使用，未确定主题可只指定类别。本人核对所选单条记录并授权本次发送后，才能根据正文回答。",selector.clone(), &[])?);
+            tools.push(tool("recall_memory","仅在需要把单条已保存的笔记、目标或课堂收藏正文发给模型用于当前回答时使用（排复习计划由 suggest_study_plan 自动读取偏好；用户询问“你记得哪些事情”以浏览全部记忆请用 propose_app(command=memories)）。未确定主题可只指定类别，须本人核对并授权本次发送。",selector.clone(), &[])?);
             tools.push(tool(
                 "forget_memory",
-                "仅本人要求删除一条记忆时使用。按主题核实候选，由本人确认。",
+                "仅本人要求删除一条记忆时使用。直接调用本工具即可（无需先调用 recall_memory），按主题核实候选，由本人确认。",
                 selector.clone(),
                 &["topic"],
             )?);
@@ -109,8 +109,32 @@ impl Catalog {
             "remember" => MemoryOp::Save,
             _ => return Ok(None),
         };
-        let note: Note =
-            serde_json::from_value(args.clone()).map_err(|_| TaskError::InvalidCall)?;
+        let mut normalized = args.clone();
+        if op == MemoryOp::Save
+            && let Some(obj) = normalized.as_object_mut()
+            && let Some(study) = obj.get_mut("study")
+        {
+            if let Some(map) = study.as_object_mut() {
+                map.retain(|_, v| !v.is_null());
+                if let Some(seating) = map.get_mut("seating") {
+                    if let Some(text) = seating.as_str() {
+                        *seating = json!({"name": text.trim()});
+                    } else if let Some(seat_map) = seating.as_object_mut() {
+                        seat_map.retain(|_, v| !v.is_null());
+                        if seat_map.is_empty() {
+                            map.remove("seating");
+                        }
+                    }
+                }
+                if map.is_empty() {
+                    obj.remove("study");
+                }
+            } else if study.is_null() {
+                obj.remove("study");
+            }
+        }
+        let mut note: Note =
+            serde_json::from_value(normalized).map_err(|_| TaskError::InvalidCall)?;
         for value in note.topic.iter().chain(&note.text) {
             privacy::check(value)?;
             if value.trim().is_empty() || value.contains("://") {
@@ -119,13 +143,24 @@ impl Catalog {
         }
         if op == MemoryOp::Save {
             let kind = note.kind.ok_or(TaskError::InvalidCall)?;
-            if note.text.is_none()
-                || note.topic.is_none()
-                || note
-                    .study
-                    .as_ref()
-                    .is_some_and(|item| !item.valid_for(kind))
+            let text = note.text.as_deref().ok_or(TaskError::InvalidCall)?;
+            if note
+                .study
+                .as_ref()
+                .and_then(|item| item.seating.as_ref())
+                .is_some()
+                && note.topic.as_deref().is_some_and(|t| t.contains("选座"))
             {
+                note.topic = Some("选座".to_owned());
+            }
+            let topic = note.topic.as_deref().ok_or(TaskError::InvalidCall)?;
+            if note.study.as_ref().is_some_and(|item| {
+                !item.valid_for(kind)
+                    || item
+                        .seating
+                        .as_ref()
+                        .is_some_and(|seat| topic != "选座" || !seat.grounded(text))
+            }) {
                 return Err(TaskError::InvalidCall);
             }
         } else if note.text.is_some()

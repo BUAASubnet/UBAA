@@ -21,8 +21,6 @@ pub(super) struct Input {
     pub now: NaiveDateTime,
     pub max_requests: usize,
     route: Option<ConnectionMode>,
-    #[serde(default)]
-    automatic: bool,
     allow_school: Option<bool>,
     allow_agenda: Option<bool>,
     #[serde(default)]
@@ -257,7 +255,6 @@ impl Input {
             binding: 1,
             route: self.route.unwrap_or(ConnectionMode::Direct),
             enabled: true,
-            automatic: self.automatic,
         }
     }
 

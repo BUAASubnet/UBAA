@@ -1,6 +1,6 @@
-//! 宿主用工具参数筛选本机对象。可见清单、表单和写入能力不进入模型上下文。
+//! 宿主按参数查询或办理本机对象，返回脱敏结构化业务事实、短引用与核实回执。
 mod observation;
-pub use observation::{Observation, RecordResult};
+pub use observation::{FactEntry, Observation, RecordResult};
 mod personal;
 pub use personal::{MemoryOp, Note};
 mod planner;
@@ -132,6 +132,7 @@ impl Record {
 #[serde(deny_unknown_fields)]
 pub struct Business {
     pub operation: SchoolAction,
+    pub target_ref: Option<String>,
     #[serde(default)]
     pub terms: Vec<String>,
     pub fields: Option<Vec<String>>,
@@ -153,7 +154,7 @@ use SchoolAction as S;
 const GROUPS: &[(&str, &str, &[S])] = &[
     (
         "propose_booking",
-        "图书馆座位、杭州场馆预约或取消已有预约。北京研讨室新预约请用 search_venues。",
+        "图书馆座位、杭州场馆预约或取消已有预约。北京研讨室新预约请先用 search_venues 再用 propose_school_action。",
         &[
             S::SeatReserve,
             S::HangzhouReserve,
@@ -187,20 +188,14 @@ const GROUPS: &[(&str, &str, &[S])] = &[
         ],
     ),
     (
-        "propose_course_file",
-        "课件、课堂 PPT、SPOC 作业附件、本人提交文件下载或交作业。",
+        "propose_files",
+        "课件、课堂 PPT、SPOC 作业附件/提交、云盘文件与分享、云打印和扫描件。优先传查询返回的 target_ref；云盘操作用源目录 folder、目标目录 destination、改名 new_name，不传路径、口令或链接。",
         &[
             S::CourseDownload,
             S::ClassroomPptExport,
             S::SpocSubmit,
             S::SpocAttachmentDownload,
             S::SpocSubmissionDownload,
-        ],
-    ),
-    (
-        "propose_drive",
-        "云盘与收到的分享。源目录 folder，目标目录 destination，改名 new_name，仅名称，不传路径、口令或链接。",
-        &[
             S::BhpanDownload,
             S::BhpanPreview,
             S::BhpanUpload,
@@ -217,12 +212,6 @@ const GROUPS: &[(&str, &str, &[S])] = &[
             S::BhpanSaveReceived,
             S::BhpanCopyLink,
             S::BhpanDownloadReceived,
-        ],
-    ),
-    (
-        "propose_print",
-        "云打印和扫描件的上传、保存、预览和删除。",
-        &[
             S::PrintUpload,
             S::ScanSave,
             S::PrintPreview,
@@ -273,7 +262,7 @@ impl Catalog {
         GROUPS.iter().filter(move |(name, _, _)| {
             self.school
                 && match *name {
-                    "propose_course_file" | "propose_drive" | "propose_print" => self.files,
+                    "propose_files" => self.files,
                     _ => self.business,
                 }
         })
@@ -289,13 +278,26 @@ impl Catalog {
         if self.records {
             let mut topic = schemars::schema_for!(RecordTopic).to_value();
             if let Some(values) = topic["enum"].as_array_mut() {
-                values.retain(|value| value != "previous_detail");
+                values.retain(|value| {
+                    !matches!(
+                        value.as_str(),
+                        Some(
+                            "previous_detail"
+                                | "loans"
+                                | "due_soon"
+                                | "overdue"
+                                | "loan_count"
+                                | "venues"
+                                | "course"
+                        )
+                    )
+                });
             }
-            tools.push(ToolDefinition::new("query_records".try_into().map_err(|_|AiError::Configuration)?,"按主题在本机展示资料，不负责办理。boya 列出当前可选且未满的博雅课，boya_fit 另外核对个人空闲，rooms 是北京已有预约，hangzhou 是杭州已有预约。previous 重看上一轮的卡和行；查详情用实际主题加 row，可带 card，从 1 开始。",json!({"type":"object","properties":{"topic":topic,"page":index,"only":{"type":"string","description":"按名称或关键词筛选，不含书名号"},"extra":{"type":"string","description":"在 only 确定的目录、图书馆、场馆或课程内再按文件、楼层、场地或课节名称筛选"},"term":{"type":"string","description":"仅成绩、体测用的学期名称或代码"},"all_terms":{"type":"boolean","description":"仅成绩查询使用"},"day":day,"period":text,"card":index,"row":index},"required":["topic"],"additionalProperties":false})));
+            tools.push(ToolDefinition::new("query_records".try_into().map_err(|_|AiError::Configuration)?,"按主题查询校园资料并返回脱敏条目（可办理项附短引用 ref）。覆盖成绩、博雅（boya 可选、boya_fit 适配空闲）、校园卡余额、校园网、运动进度、公告、iHome、个人摘要、未读邮件、已有预约（rooms/hangzhou/seats）、图书馆余座、杭州场馆、财务、体测及云盘打印列表。查借阅用 query_loans，查北京研讨室用 search_venues，查课表/考试/忙闲用 query_calendar 或 query_agenda。",json!({"type":"object","properties":{"topic":topic,"page":index,"only":{"type":"string","description":"按名称或关键词筛选，不含书名号"},"extra":{"type":"string","description":"在 only 确定的目录、图书馆、场馆或课程内再按文件、楼层、场地或课节名称筛选"},"term":{"type":"string","description":"仅成绩、体测用的学期名称或代码"},"all_terms":{"type":"boolean","description":"仅成绩查询使用"},"day":day,"period":text,"card":index,"row":index},"required":["topic"],"additionalProperties":false})));
         }
         for (name, description, ops) in self.groups() {
-            let mut fields = json!({"operation":{"type":"string","enum":ops}, "terms":texts, "fields":{"type":"array","description":"与 terms 逐一对应；多个点名对象用多个 batchName，明确要求全部才用 batchAll（对应 terms 固定为 *），排除项填 exclude。","items":{"type":"string","enum":FIELDS}}, "exclude":texts});
-            if *name == "propose_drive" {
+            let mut fields = json!({"operation":{"type":"string","enum":ops}, "target_ref":{"type":"string","description":"优先填本轮 query_records 返回的短引用 ref"}, "terms":texts, "fields":{"type":"array","description":"与 terms 逐一对应；多个点名对象用多个 batchName，明确要求全部才用 batchAll（对应 terms 固定为 *），排除项填 exclude。","items":{"type":"string","enum":FIELDS}}, "exclude":texts});
+            if *name == "propose_files" {
                 fields["folder"] = text.clone();
                 fields["destination"] = text.clone();
                 fields["new_name"] = text.clone();
@@ -344,6 +346,14 @@ impl Catalog {
                         !FIELDS.contains(&field.as_str()) || field == "batchAll" && term != "*"
                     })
             })
+        {
+            return Err(TaskError::InvalidCall);
+        }
+        if let Some(reference) = cmd.target_ref.as_deref()
+            && (reference.is_empty()
+                || reference.len() > 16
+                || !reference.as_bytes()[0].is_ascii_alphabetic()
+                || !reference.bytes().all(|b| b.is_ascii_alphanumeric()))
         {
             return Err(TaskError::InvalidCall);
         }

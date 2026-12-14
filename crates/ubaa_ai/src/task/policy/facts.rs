@@ -31,20 +31,6 @@ pub struct ReadSummary {
 }
 
 impl Policy {
-    /// 不需要进一步分析的查询在来源卡齐全后直接交付。
-    #[must_use]
-    pub fn read_complete(&self) -> bool {
-        self.scope.plan.deliver
-            && self.reading.is_empty()
-            && self.scope.plan.covered()
-            && self
-                .scope
-                .plan
-                .queries
-                .iter()
-                .all(|(q, _)| self.facts.requests().any(|r| r.query == *q))
-    }
-
     /// 按初读顺序交付，覆盖状态和原始行由宿主保留。不能从回答文字推断候选。
     #[must_use]
     pub fn summary(&self) -> ReadSummary {
@@ -63,7 +49,7 @@ impl Policy {
                     Row::Venue { reference, .. } => (reference, &mut summary.venues),
                     Row::Calendar { .. } => continue,
                 };
-                let result = facts.classify(scope, &request.query, row, before);
+                let result = facts.classify(scope, &request.query, row, before, true);
                 items.push((reference.clone(), result.unwrap_or(Finding::Unknown)));
             }
         }
@@ -84,7 +70,15 @@ impl Facts {
     pub fn eligible(&self, scope: &Scope, target: &str) -> Result<bool, Stop> {
         let (query, row) = self.find(target).ok_or(Stop::Changed)?;
         self.rows(|q| q == query)?;
-        Ok(self.classify(scope, query, row, self.boundary(scope))? == Finding::Eligible)
+        Ok(self.classify(scope, query, row, self.boundary(scope), false)? == Finding::Eligible)
+    }
+
+    pub fn matches_domain(&self, target: &str, kind: SchoolKind) -> bool {
+        matches!(
+            (self.find(target), kind),
+            (Some((_, Row::Loan { .. })), SchoolKind::Renew)
+                | (Some((_, Row::Venue { .. })), SchoolKind::Reserve)
+        )
     }
 
     pub fn requests(&self) -> impl Iterator<Item = &ReadRequest> {
@@ -100,13 +94,18 @@ impl Facts {
                 .iter()
                 .find(|r| r.id == request.id)
                 .ok_or(Stop::Incomplete)?;
-            if self
-                .requests()
-                .any(|old| old.id == request.id || old.query == request.query)
-            {
+            if self.requests().any(|old| old.id == request.id) {
                 return Err(Stop::Duplicate);
             }
-            self.0.push((request.clone(), reply.clone()));
+            if let Some(pos) = self
+                .0
+                .iter()
+                .position(|(old, _)| old.query == request.query)
+            {
+                self.0[pos] = (request.clone(), reply.clone());
+            } else {
+                self.0.push((request.clone(), reply.clone()));
+            }
         }
         let mut seen = BTreeSet::new();
         for (req, res) in &self.0 {
@@ -237,16 +236,18 @@ impl Facts {
         query: &ReadQuery,
         start: NaiveDateTime,
         end: NaiveDateTime,
+        strict_window: bool,
     ) -> Result<Finding, Stop> {
         if start >= end {
             return Err(Stop::Incomplete);
         }
         if start <= scope.now
-            || !scope
-                .plan
-                .filter(query)?
-                .window(start.date())?
-                .includes(start, end)
+            || (strict_window
+                && !scope
+                    .plan
+                    .filter(query)?
+                    .window(start.date())?
+                    .includes(start, end))
         {
             return Ok(Finding::OutsideWindow);
         }
@@ -272,6 +273,7 @@ impl Facts {
         query: &ReadQuery,
         row: &Row,
         before: Result<Option<NaiveDate>, Stop>,
+        strict_window: bool,
     ) -> Result<Finding, Stop> {
         let filters = scope.plan.filter(query)?;
         match row {
@@ -316,7 +318,7 @@ impl Facts {
                 if restriction.is_some() {
                     return Ok(Finding::Restricted);
                 }
-                self.interval(scope, query, *start, *end)
+                self.interval(scope, query, *start, *end, strict_window)
             }
             Row::Calendar { .. } => Err(Stop::Unrelated),
         }
@@ -341,7 +343,7 @@ impl Facts {
                 let (Row::Loan { reference, .. } | Row::Venue { reference, .. }) = row else {
                     return Err(Stop::Changed);
                 };
-                if self.classify(scope, source, row, Ok(before))? == Finding::Eligible {
+                if self.classify(scope, source, row, Ok(before), true)? == Finding::Eligible {
                     out.insert(reference, row);
                 }
             }

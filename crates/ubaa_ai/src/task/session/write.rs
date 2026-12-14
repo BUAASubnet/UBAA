@@ -9,7 +9,7 @@ impl TaskSession {
     pub(super) fn action(&mut self, step: Step) -> Event {
         match &step {
             Step::Verified(receipt) => {
-                if self.check_only || !self.host.model.observing() {
+                if self.check_only {
                     return self.stop(Stop::Finished);
                 }
                 let Some(last) = self.writes.last() else {
@@ -23,6 +23,13 @@ impl TaskSession {
                     return self.error(e);
                 }
                 self.invalidate();
+                return Event::Continue;
+            }
+            Step::Declined => {
+                self.record(WriteStatus::NotExecuted);
+                if let Err(e) = self.host.model.decline_proposal() {
+                    return self.error(e);
+                }
                 return Event::Continue;
             }
             Step::Stop(reason) => return self.stop(*reason),
@@ -45,6 +52,10 @@ impl TaskSession {
     }
 
     fn record(&mut self, status: WriteStatus) {
+        if matches!(status, WriteStatus::Unknown) {
+            self.write_locked = true;
+            self.host.model.write_locked = true;
+        }
         if let Some(last) = self.writes.last_mut() {
             last.status = status;
         }
@@ -59,6 +70,7 @@ impl TaskSession {
                 | Step::Review { .. }
                 | Step::Select { .. }
                 | Step::Verified(_)
+                | Step::Declined
                 | Step::Ignored
                 | Step::Stop(_) => return self.stop(Stop::Cancelled),
             },
@@ -81,10 +93,7 @@ impl TaskSession {
             {
                 *id
             }
-            (Step::Confirm { id, .. }, Reply::Confirm(_)) => {
-                self.ceiling.school = None;
-                *id
-            }
+            (Step::Confirm { id, .. }, Reply::Confirm(_)) => *id,
             (Step::Review { id, .. }, Reply::Reviewed { .. } | Reply::Failed | Reply::Rejected) => {
                 *id
             }

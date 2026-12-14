@@ -9,15 +9,19 @@ String _label(AiDataCategory category) =>
     category == AiDataCategory.venues ? '场地预约' : category.label;
 
 String _summary(AiModelProfile draft) {
-  final remote = aiTaskSummaries.where(draft.allows).map(_label).join('、');
-  final local = aiTaskCategories
-      .difference(aiTaskSummaries)
+  final routineCount = aiRoutineDataCategories.where(draft.allows).length;
+  final sensitive = aiSensitiveDataCategories
       .where(draft.allows)
       .map(_label)
       .join('、');
+  final routineText = routineCount == 0
+      ? null
+      : routineCount == aiRoutineDataCategories.length
+      ? '全部日常校园资料（$routineCount 项）'
+      : '日常校园资料：${aiRoutineDataCategories.where(draft.allows).map(_label).join('、')}';
   return [
-    if (remote.isNotEmpty) '按需发送：$remote',
-    if (local.isNotEmpty) '仅在本机：$local',
+    ?routineText,
+    if (sensitive.isNotEmpty) '敏感个人资料：$sensitive',
   ].join('；');
 }
 
@@ -25,15 +29,15 @@ String accessSummary(AiModelProfile draft) {
   final categories = _summary(draft);
   return [
     if (categories.isNotEmpty) categories else '未持续授权校园资料',
-    draft.automaticRenewal ? '单本自动续借' : '逐笔确认',
+    '所有写入逐笔确认',
   ].join(' · ');
 }
 
-const _scopeNotice =
-    '助手按需读取你允许的资料。课表、考试、借阅、场地和忙闲可向模型提供必要摘要。'
-    '其他资料在本机展示。如需根据结果继续分析，会另行询问是否发送状态和数量。';
+const _routineNotice =
+    '首次启用默认勾选，可随时逐项关闭。仅在当前任务需要时读取，并以脱敏后的必要业务事实提供给模型，不含密码、令牌、Cookie、学号或手机号。所有写操作均经本机核实后由你逐笔确认。';
 
-const _renewalNotice = '明确委托后，助手可直接续借一本书，会消耗一次续借机会。预约、日程和批量操作仍需确认。';
+const _sensitiveNotice =
+    '默认关闭。开启后仅在相关任务需要时按需提供脱敏摘要；未开启时将在对话中单独询问“仅本次”“始终允许”或“不允许”。';
 
 /// 只编辑本页的选择。回到连接页后，用户可核对最终接收方再保存。
 class AiPermissionsPage extends StatefulWidget {
@@ -46,40 +50,28 @@ class AiPermissionsPage extends StatefulWidget {
 
 class _AiPermissionsPageState extends State<AiPermissionsPage> {
   late final _categories = {...?widget.draft.permissions?.categories};
-  late bool _automatic = widget.draft.automaticRenewal;
-  void _finish() => Navigator.pop(
-    context,
-    AiProfilePermissions(categories: _categories, automatic: _automatic),
-  );
+
+  void _finish() =>
+      Navigator.pop(context, AiProfilePermissions(categories: _categories));
 
   @override
   Widget build(BuildContext context) {
-    final draft = widget.draft;
     return UiFormScaffold(
       title: '资料与办理权限',
       primary: FilledButton(onPressed: _finish, child: const Text('完成')),
       children: [
         UiFormSection(
-          title: '按需发送资料',
-          description: _scopeNotice,
-          children: [for (final category in aiTaskSummaries) _item(category)],
-        ),
-        if (draft.supportsAutomaticRenewal)
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('自动续借单本图书'),
-            subtitle: const Text('$_renewalNotice 借阅资料需另行授权。'),
-            value: _automatic,
-            onChanged: (value) => setState(() => _automatic = value),
-          )
-        else
-          const Text('当前模型办理业务前需要逐笔确认。'),
-        ExpansionTile(
-          title: const Text('仅在本机展示的资料'),
-          tilePadding: EdgeInsets.zero,
+          title: '日常校园资料',
+          description: _routineNotice,
           children: [
-            for (final category in aiTaskCategories.difference(aiTaskSummaries))
-              _item(category),
+            for (final category in aiRoutineDataCategories) _item(category),
+          ],
+        ),
+        UiFormSection(
+          title: '敏感个人资料',
+          description: _sensitiveNotice,
+          children: [
+            for (final category in aiSensitiveDataCategories) _item(category),
           ],
         ),
       ],
@@ -105,7 +97,6 @@ Future<bool> confirmAiAccess(
   required ValueListenable<int> generation,
   required AiModelProfile draft,
   required bool moved,
-  required bool grantingRenewal,
   required bool firstQuestion,
 }) async {
   final categories = _summary(draft);
@@ -114,10 +105,9 @@ Future<bool> confirmAiAccess(
     if (moved)
       '更换地址后保留本机历史对话，原有权限会重置。保存后可为新地址设置权限。'
     else if (categories.isNotEmpty)
-      '$categories。你可以随时逐项关闭。'
+      '$categories。你可以随时逐项关闭，所有业务写入均需本机核实并由你逐笔确认。'
     else
-      '不持续授权校园资料。',
-    if (grantingRenewal) _renewalNotice,
+      '不持续授权校园资料。所有业务写入均需本机核实并由你逐笔确认。',
   ];
   return await showDialog<bool>(
         context: context,
@@ -125,7 +115,7 @@ Future<bool> confirmAiAccess(
           generation: generation,
           child: AlertDialog(
             scrollable: true,
-            title: Text(grantingRenewal ? '允许单本自动续借？' : '确认模型服务'),
+            title: const Text('确认模型服务'),
             content: Text(details.join('\n\n')),
             actions: [
               TextButton(

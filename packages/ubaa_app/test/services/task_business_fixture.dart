@@ -156,11 +156,9 @@ class TaskFixture with AppSessionWrites {
     Future<void> Function()? calendar,
   }) => task.respond(
     BridgeTaskNeed(
-      sharingSummary: false,
       ticket: BridgeTaskTicket(task: BigInt.one, serial: ++serial),
       kind: kind,
       requiredCategories: const [],
-      automatic: false,
       action: action,
       reads: reads,
       choices: const [],

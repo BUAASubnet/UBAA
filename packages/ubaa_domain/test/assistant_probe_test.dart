@@ -18,15 +18,12 @@ void main() {
       structuredOutput: true,
     ));
   });
-  test('仅四类读取可授权摘要，敏感资料限本机展示且不开放邮件正文和消费明细', () {
-    expect(
-      aiTaskCategories,
-      containsAll([
-        AiDataCategory.files,
-        AiDataCategory.finance,
-        AiDataCategory.health,
-      ]),
-    );
+  test('按 ADR 0014 划分日常与敏感资料，不开放邮件正文和消费明细', () {
+    expect(aiSensitiveDataCategories, {
+      AiDataCategory.files,
+      AiDataCategory.finance,
+      AiDataCategory.health,
+    });
     expect(
       aiTaskCategories.intersection({
         AiDataCategory.mailBody,
@@ -34,12 +31,12 @@ void main() {
       }),
       isEmpty,
     );
-    expect(aiTaskSummaries, {
-      AiDataCategory.calendar,
-      AiDataCategory.loans,
-      AiDataCategory.venues,
-      AiDataCategory.agenda,
-    });
+    expect(aiRoutineDataCategories.every((c) => !c.sensitive), isTrue);
+    expect(aiRoutineDataCategories.length, 15);
+    expect(
+      aiRoutineDataCategories.union(aiSensitiveDataCategories),
+      aiTaskCategories,
+    );
   });
   test('只取消本次模型检查，重复点击不影响下一次', () async {
     final first = AiRequestCancellation();

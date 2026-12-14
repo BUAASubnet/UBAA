@@ -2624,6 +2624,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTaskEvidence dco_decode_bridge_task_evidence(dynamic raw);
 
   @protected
+  BridgeTaskFactEntry dco_decode_bridge_task_fact_entry(dynamic raw);
+
+  @protected
   BridgeTaskFinding dco_decode_bridge_task_finding(dynamic raw);
 
   @protected
@@ -3173,6 +3176,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BridgeTaskEvidence> dco_decode_list_bridge_task_evidence(dynamic raw);
+
+  @protected
+  List<BridgeTaskFactEntry> dco_decode_list_bridge_task_fact_entry(dynamic raw);
 
   @protected
   List<BridgeTaskMatch> dco_decode_list_bridge_task_match(dynamic raw);
@@ -6953,6 +6959,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeTaskFactEntry sse_decode_bridge_task_fact_entry(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeTaskFinding sse_decode_bridge_task_finding(
     SseDeserializer deserializer,
   );
@@ -7674,6 +7685,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BridgeTaskEvidence> sse_decode_list_bridge_task_evidence(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BridgeTaskFactEntry> sse_decode_list_bridge_task_fact_entry(
     SseDeserializer deserializer,
   );
 
@@ -12351,6 +12367,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_task_fact_entry(
+    BridgeTaskFactEntry self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_task_finding(
     BridgeTaskFinding self,
     SseSerializer serializer,
@@ -13265,6 +13287,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_bridge_task_evidence(
     List<BridgeTaskEvidence> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_bridge_task_fact_entry(
+    List<BridgeTaskFactEntry> self,
     SseSerializer serializer,
   );
 

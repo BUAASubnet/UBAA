@@ -76,7 +76,6 @@ final class AiProfile {
     'dialect': dialect.name,
     if (permissions case final choice?) ...{
       'dataAccess': [for (final category in choice.categories) category.name],
-      if (choice.automatic) 'continuousWrites': true,
     },
     if ((tested ?? probe) case final result?)
       'probe': {
@@ -128,7 +127,6 @@ final class AiProfile {
       categories: AiDataCategory.values.where(
         (item) => names.contains(item.name),
       ),
-      automatic: row['continuousWrites'] == true,
     );
   }
 

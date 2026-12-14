@@ -18,11 +18,9 @@ BridgeTaskEvent taskNeed(BridgeTaskNeedKind kind, int serial) =>
           ? BridgeTaskPhase.authentication
           : BridgeTaskPhase.user,
       need: BridgeTaskNeed(
-        sharingSummary: false,
         kind: kind,
         ticket: BridgeTaskTicket(task: BigInt.from(81), serial: serial),
         requiredCategories: const [],
-        automatic: false,
         reads: kind == BridgeTaskNeedKind.reads
             ? const [BridgeTaskRead(id: 9, kind: BridgeTaskReadKind.exams)]
             : const [],
@@ -144,6 +142,15 @@ final class FakeTaskTurn extends FakeAssistantTurn {
     repliesSent.add(reply);
     return _next(access);
   }
+
+  @override
+  Future<bool> taskCurrent({
+    required BridgeTaskTicket ticket,
+    required BridgeTaskAccess access,
+  }) async => !cancelled;
+
+  @override
+  bool supersedeTask() => !cancelled;
 
   @override
   Stream<BridgeTaskEvent> handoffTask({

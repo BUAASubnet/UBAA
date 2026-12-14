@@ -15,7 +15,10 @@ extension BusinessSelection on BusinessJob {
               (reference == null ||
                   libraryPath != null ||
                   c.key == reference!.key) &&
-              criteria.matches(c.facts, delegated: allowChoice),
+              criteria.matches(
+                c.facts,
+                delegated: allowChoice || reference != null,
+              ),
         ),
       );
       if (more) page++;

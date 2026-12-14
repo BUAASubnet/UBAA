@@ -28,7 +28,6 @@ fn access() -> TaskAccess {
             binding: 1,
             route: ConnectionMode::Direct,
             enabled: true,
-            automatic: true,
         },
         categories: vec![
             Category::Loans,
@@ -55,39 +54,27 @@ fn start(
     .unwrap();
     (task, http)
 }
-fn read_only() -> [MockHttpResponse; 1] {
-    [calls([
-        tool("l", "query_loans", json!({"independent":true})),
-        tool(
-            "e",
-            "query_calendar",
-            json!({"independent":true,"kind":"exams"}),
-        ),
-    ])]
-}
-fn renew(declare: bool) -> [MockHttpResponse; 2] {
+fn read_only() -> [MockHttpResponse; 2] {
     [
         calls([
-            tool(
-                "l",
-                "query_loans",
-                if declare {
-                    json!({"independent":true,"school":"renew","before_next":"exams","observe":true})
-                } else {
-                    json!({"independent":true,"before_next":"exams","observe":true})
-                },
-            ),
-            tool(
-                "e",
-                "query_calendar",
-                json!({"independent":true,"kind":"exams"}),
-            ),
+            tool("l", "query_loans", json!({})),
+            tool("e", "query_calendar", json!({"kind":"exams"})),
+        ]),
+        crate::task::mock::answer("已查到借阅与考试记录。"),
+    ]
+}
+fn renew() -> [MockHttpResponse; 3] {
+    [
+        calls([
+            tool("l", "query_loans", json!({"before_next":"exams"})),
+            tool("e", "query_calendar", json!({"kind":"exams"})),
         ]),
         calls([tool(
             "r",
             "propose_school_action",
             json!({"action":"renew","target":"b1"}),
         )]),
+        crate::task::mock::answer("续借已完成。"),
     ]
 }
 fn row(id: u32, row: Row) -> ReadReply {
@@ -144,7 +131,7 @@ async fn read(task: &mut TaskSession, profile: &TaskAccess, rows: Vec<ReadReply>
 }
 
 #[tokio::test]
-async fn grant_by_source_then_stop_at_local_delivery_without_second_request() {
+async fn grant_by_source_then_return_facts_to_model_for_natural_answer() {
     let mut profile = access();
     profile.categories.clear();
     let (mut task, http) = start("只查借阅和考试", &profile, read_only());
@@ -170,22 +157,28 @@ async fn grant_by_source_then_stop_at_local_delivery_without_second_request() {
         Event::Delivery(_)
     ));
     assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
-    assert_eq!(http.requests().len(), 1);
+    assert_eq!(
+        task.take_message().as_deref(),
+        Some("已查到借阅与考试记录。")
+    );
+    assert_eq!(http.requests().len(), 2);
     assert_eq!(task.writes().len(), 0);
 }
 
 #[tokio::test]
-async fn only_verified_single_renewal_gets_one_submit_then_one_readback() {
+async fn only_confirmed_single_renewal_gets_one_submit_then_one_readback() {
     let profile = access();
-    let (mut task, http) = start(RENEW, &profile, renew(true));
-    let (review, req) = need(read(&mut task, &profile, library()).await);
+    let (mut task, http) = start(RENEW, &profile, renew());
+    let (confirm, req) = need(read(&mut task, &profile, library()).await);
+    assert!(matches!(req, Request::Action(Step::Confirm { .. })));
+    let (review, req) =
+        need(task.resume(confirm, Response::Action(Reply::Confirm(true)), &profile));
     assert!(matches!(req, Request::Action(Step::Review { .. })));
     let (submit, req) = need(task.resume(review, reviewed(library()), &profile));
     assert!(
         matches!(req,Request::Action(Step::Submit{action:Proposal::School{ref target,..},..}) if target=="b1")
     );
     assert_eq!(task.phase(), Phase::Executing);
-    assert!(task.automatic_submit());
     assert_eq!(
         task.required_categories(),
         [Category::Loans, Category::Calendar]

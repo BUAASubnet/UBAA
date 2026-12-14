@@ -7,6 +7,7 @@ final class AiChatTurn {
   final AiModelProfile profile;
   final AiToolProgress tools;
   final bool dedicated;
+  final control = AiTaskControl();
   final elapsed = Stopwatch()..start();
   final explanation = StringBuffer();
   final cards = <AiToolCard>[];

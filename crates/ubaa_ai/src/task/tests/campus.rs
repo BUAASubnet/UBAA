@@ -2,7 +2,7 @@
 use super::delivery::Screen;
 use super::fixture::{Checked, Input, Item, Objects, Outcome, Phase, Service};
 use crate::task::{
-    AgendaKind, Answer, Proposal, ReadRequest, SchoolKind, TaskError, VerifiedReceipt,
+    AgendaKind, Proposal, ReadRequest, SchoolKind, TaskError, VerifiedReceipt,
     host::{Delivery, Dispatch, TaskHost},
     policy::{Reply, Step, Stop},
 };
@@ -288,13 +288,16 @@ impl Campus {
                     order_id,
                     reads,
                 } => (id, self.check(input, &action, order_id, &reads).await?),
-                Step::Verified(receipt) if host.model.observing() => {
+                Step::Verified(receipt) => {
                     host.model
                         .verified_result(&accepted.ok_or("invalid_reply")?, receipt)
                         .map_err(task_error)?;
                     return Ok("continue");
                 }
-                Step::Verified(_) => return Ok("verified"),
+                Step::Declined => {
+                    host.model.decline_proposal().map_err(task_error)?;
+                    return Ok("continue");
+                }
                 Step::Stop(reason) => return Ok(stop_name(reason)),
                 Step::Ignored => return Err("invalid_reply"),
             };
@@ -335,16 +338,15 @@ impl Campus {
                     }
                     next = host.next(access).await;
                 }
-                Dispatch::ReadOnly(delivery) => {
-                    self.show_reads(&delivery)?;
-                    return Ok("read_only");
-                }
-                Dispatch::Message(_) | Dispatch::RejectedAnswer(Answer::Unverified) => {
+                Dispatch::Message(_) => {
+                    if !host.receipts().is_empty() {
+                        return Ok("verified");
+                    }
+                    if !host.delivery().cards.is_empty() {
+                        return Ok("read_only");
+                    }
                     return Err("unverified_answer");
                 }
-                Dispatch::RejectedAnswer(
-                    Answer::Insufficient | Answer::NeedsChoice | Answer::ReadOnly,
-                ) => return Err("answer_mismatch"),
             }
         }
     }

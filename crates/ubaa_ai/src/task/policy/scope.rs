@@ -1,6 +1,6 @@
 //! 模型给出查询条件。本机只对照已查询的事实，不从用户句子推断日期、业务或动作。
 use super::Stop;
-use crate::task::{CalendarKind, Declaration, Proposal, ReadQuery, SchoolKind};
+use crate::task::{CalendarKind, Proposal, ReadQuery, SchoolKind};
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::Deserialize;
 
@@ -98,9 +98,23 @@ impl Filter {
 }
 
 pub(in crate::task) fn clock(value: &str) -> Result<NaiveTime, Stop> {
-    NaiveTime::parse_from_str(value, "%H:%M")
-        .or_else(|_| NaiveTime::parse_from_str(value, "%H:%M:%S"))
-        .map_err(|_| Stop::Incomplete)
+    const DT_FORMATS: &[&str] = &[
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+    ];
+    let trimmed = value.trim();
+    if let Ok(t) = NaiveTime::parse_from_str(trimmed, "%H:%M")
+        .or_else(|_| NaiveTime::parse_from_str(trimmed, "%H:%M:%S"))
+    {
+        return Ok(t);
+    }
+    DT_FORMATS
+        .iter()
+        .find_map(|fmt| NaiveDateTime::parse_from_str(trimmed, fmt).ok())
+        .map(|dt| dt.time())
+        .ok_or(Stop::Incomplete)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,7 +149,6 @@ pub(in crate::task) struct ActionTerms {
 #[derive(Clone, Debug, Default)]
 pub(in crate::task) struct Plan {
     pub queries: Vec<(ReadQuery, Filter)>,
-    pub deliver: bool,
     pub action: ActionTerms,
 }
 
@@ -148,6 +161,13 @@ pub(super) fn calendar_source(kind: CalendarKind) -> CalendarKind {
 }
 
 impl Plan {
+    pub fn upsert_query(&mut self, query: ReadQuery, filter: Filter) {
+        if let Some((_, existing)) = self.queries.iter_mut().find(|(q, _)| *q == query) {
+            *existing = filter;
+        } else {
+            self.queries.push((query, filter));
+        }
+    }
     pub fn filter(&self, query: &ReadQuery) -> Result<&Filter, Stop> {
         self.queries
             .iter()
@@ -209,10 +229,8 @@ impl Plan {
 pub(super) struct Scope {
     pub now: NaiveDateTime,
     pub plan: Plan,
-    pub automatic: bool,
     pub selected: Option<SchoolKind>,
     pub agenda: Option<Proposal>,
-    pub requires_confirmation: bool,
 }
 impl Scope {
     pub fn uses_slot(&self) -> bool {
@@ -233,77 +251,4 @@ impl Scope {
             (ReadQuery::Loans, SchoolKind::Renew) | (ReadQuery::Venues { .. }, SchoolKind::Reserve)
         )
     }
-}
-
-/// 免确认只覆盖能逐项核实的单本续借。其他说法仍走同一工具和确认卡。
-pub(super) fn automatic_renewal(text: &str, plan: &Plan, ceiling: Option<Declaration>) -> bool {
-    let Some(terms) = plan.loans() else {
-        return false;
-    };
-    if ceiling.and_then(|v| v.school) != Some(SchoolKind::Renew)
-        || plan.venues()
-        || plan.action.pick == Pick::Suggest
-        || !terms.exclude.is_empty()
-        || terms.minimum_renewals.unwrap_or(1) != 1
-        || terms.before_date.is_some()
-    {
-        return false;
-    }
-    // 免确认许可只认一条完整、独立的指令。普通确认路径不解读原句。
-    let direct = |clause: &str| {
-        let clause = clause.strip_prefix('请').unwrap_or(clause);
-        let command = clause
-            .strip_prefix("帮我")
-            .or_else(|| clause.strip_prefix("给我"))
-            .unwrap_or(clause);
-        command
-            .strip_prefix("续借")
-            .is_some_and(|object| match terms.only.as_deref() {
-                Some(title) => {
-                    object == title
-                        || object.strip_prefix('《').and_then(|s| s.strip_suffix('》'))
-                            == Some(title)
-                }
-                None => object.is_empty() || object == "这一本",
-            })
-    };
-    let mut clauses = text
-        .split(['。', '！', '，', ',', ';', '；', '\n'])
-        .map(str::trim)
-        .filter(|v| !v.is_empty());
-    let Some(first) = clauses.next() else {
-        return false;
-    };
-    if terms.before_next.is_none() {
-        return terms.only.is_some() && direct(first) && clauses.next().is_none();
-    }
-    if terms.before_next != Some(CalendarKind::Exams) || terms.only.is_some() {
-        return false;
-    }
-    // 期限和唯一性都是硬条件。表示例外、改口或增加限制的句子不属于这份许可。
-    let first = first.strip_prefix('请').unwrap_or(first);
-    let range = first
-        .strip_prefix("看看")
-        .or_else(|| first.strip_prefix("查一下"))
-        .or_else(|| first.strip_prefix('查'))
-        .unwrap_or(first);
-    let Some(due) = range.strip_prefix("下一场考试前") else {
-        return false;
-    };
-    if !matches!(due, "哪些书会到期" | "到期的书" | "到期的借阅") {
-        return false;
-    }
-    let mut clauses = clauses.peekable();
-    if matches!(
-        clauses.peek(),
-        Some(&"只考虑还有续借次数的书" | &"只考虑可续借的书")
-    ) {
-        clauses.next();
-    }
-    let Some((quantity, command)) = clauses.next().and_then(|s| s.split_once('就')) else {
-        return false;
-    };
-    matches!(quantity, "正好一本" | "只有一本" | "只剩一本" | "恰好一本")
-        && direct(command)
-        && clauses.all(|s| matches!(s, "多本让我选" | "多本先问我" | "其他别动"))
 }

@@ -35,10 +35,12 @@ extension _LocalTask on AssistantTask {
         recordResults: rows,
       );
     }
+    final (status, summary) = await _business(need, valid);
     return BridgeTaskReply(
       kind: BridgeTaskReplyKind.local,
       reads: const [],
-      localStatus: await _business(need, valid),
+      localStatus: status,
+      localSummary: summary,
     );
   }
 
@@ -46,20 +48,44 @@ extension _LocalTask on AssistantTask {
     List<BridgeTaskRecord> items,
     Future<bool> Function() valid,
   ) async {
+    const maxItems = 50;
     final rows = <BridgeTaskRecordResult>[];
     for (final item in items) {
-      var visible = 0;
+      AiToolCard? delivered;
+      Map<int, String> refs = const {};
       final result = await owner.records!.request(
         item,
         owner: active.binding.account.id,
         valid: valid,
         deliver: (card) {
-          visible = card.rows.length;
+          delivered = card;
+          refs = _records?.lastRefs ?? const {};
           tools.onCard(card);
         },
         turn: _records,
       );
-      rows.add(BridgeTaskRecordResult(state: result, visible: visible));
+      final card = delivered;
+      final total = card?.rows.length ?? 0;
+      rows.add(
+        BridgeTaskRecordResult(
+          state: result,
+          visible: total,
+          range: card == null || card.range.isEmpty ? null : card.range,
+          note: card?.note,
+          items: [
+            if (card != null)
+              for (var i = 0; i < total && i < maxItems; i++)
+                BridgeTaskFactEntry(
+                  reference: refs[i],
+                  title: card.rows[i].title,
+                  detail: card.rows[i].timing,
+                  location: card.rows[i].location,
+                  source: card.rows[i].source,
+                ),
+          ],
+          truncated: total > maxItems,
+        ),
+      );
     }
     return rows;
   }
@@ -81,11 +107,11 @@ extension _LocalTask on AssistantTask {
     return Future.any([result.future, _stopped.future.then((_) => cancelled)]);
   }
 
-  Future<BridgeTaskLocalStatus> _business(
+  Future<(BridgeTaskLocalStatus, String?)> _business(
     BridgeTaskNeed need,
     Future<bool> Function() valid,
   ) async {
-    if (!await valid()) return BridgeTaskLocalStatus.cancelled;
+    if (!await valid()) return (BridgeTaskLocalStatus.cancelled, null);
     final form = _form = tools.onBusiness!();
     final ui = AiBusinessInteraction(
       choose: (selection) =>
@@ -141,6 +167,13 @@ extension _LocalTask on AssistantTask {
         ),
         onPhase: report,
       );
+      if (status == BridgeTaskLocalStatus.unknown) {
+        _records?.clearRefs();
+      } else if ((status == BridgeTaskLocalStatus.applied ||
+              status == BridgeTaskLocalStatus.partial) &&
+          need.business!.plan.targetRef != null) {
+        _records?.consumeRef(need.business!.plan.targetRef!);
+      }
       if (await valid()) {
         tools.onCard(
           AiToolCard(
@@ -153,7 +186,11 @@ extension _LocalTask on AssistantTask {
           ),
         );
       }
-      return status;
+      final modelSummary =
+          isFileBusinessOperation(need.business!.plan.operation)
+          ? null
+          : summary;
+      return (status, modelSummary);
     } finally {
       _form = null;
     }

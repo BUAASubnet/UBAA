@@ -98,7 +98,6 @@ fn access() -> BridgeTaskAccess {
         service: "A".into(),
         binding: 1,
         enabled: true,
-        automatic: true,
         school: true,
         agenda: true,
         categories: vec![BridgeTaskCategory::Loans, BridgeTaskCategory::Calendar],
@@ -137,9 +136,7 @@ async fn 同轮只能启动一次且只读不能提权() {
     let prompt = "下一场考试前会到期的书还有几本？";
     let (mut run, active) = turn.start(&page, prompt, true, access()).unwrap();
     assert!(!active.access.catalog.business && !active.access.catalog.files);
-    assert!(
-        !active.access.catalog.school && !active.access.catalog.agenda && !active.access.automatic
-    );
+    assert!(!active.access.catalog.school && !active.access.catalog.agenda);
     assert!(turn.start(&page, prompt, false, access()).is_err());
     let _ = run.session.cancel();
     assert_eq!(db.messages(id).await.unwrap().messages.len(), 0);
@@ -311,6 +308,7 @@ async fn 续借结果未知只按原路线和原身份读回() {
         recalled: None,
         record_results: None,
         local_status: None,
+        local_summary: None,
         kind,
         accepted: None,
         reference: None,
@@ -356,4 +354,119 @@ async fn 续借结果未知只按原路线和原身份读回() {
             Some(expected)
         );
     }
+}
+
+#[tokio::test]
+async fn 接管中断会写入脱敏摘要并让旧等待单失效() {
+    use super::Waiting;
+    use ubaa_ai::task::session::{Request, Ticket};
+    let root = ubaa_test_support::test_temp_dir("bridge-task-supersede").unwrap();
+    let (turn, db, id) = conversation(&root).await;
+    let page = db.conversation("A".into(), id.clone());
+    let prompt = "查一下成绩并帮我安排复习";
+    let (run, _) = turn.start(&page, prompt, false, access()).unwrap();
+    let ticket = Ticket { task: 1, serial: 1 };
+    turn.park(Waiting {
+        ticket,
+        request: Request::Authenticate,
+        run,
+        planning: false,
+    })
+    .unwrap();
+    assert!(turn.supersede_task());
+    assert!(!turn.task_current(ticket.into(), access()));
+    let preview = db.messages(id).await.unwrap();
+    assert_eq!(preview.messages.len(), 2);
+    assert!(preview.messages[0].from_user);
+    assert!(preview.messages[1].text.contains("中止"));
+}
+
+#[tokio::test]
+async fn 排期或日程确认等待期间被新消息替代仍保存脱敏上下文() {
+    use super::Waiting;
+    use ubaa_ai::task::session::{Request, Ticket};
+    let root = ubaa_test_support::test_temp_dir("bridge-task-supersede-plan").unwrap();
+    let (turn, db, id) = conversation(&root).await;
+    let page = db.conversation("A".into(), id.clone());
+    let prompt = "明天下午四点到五点建项目分工日程";
+    let (run, _) = turn.start(&page, prompt, false, access()).unwrap();
+    let ticket = Ticket { task: 1, serial: 1 };
+    turn.park(Waiting {
+        ticket,
+        request: Request::Authenticate,
+        run,
+        planning: true,
+    })
+    .unwrap();
+    assert!(!turn.task_current(ticket.into(), access()));
+    assert!(turn.supersede_task());
+    let preview = db.messages(id).await.unwrap();
+    assert_eq!(preview.messages.len(), 2);
+    assert_eq!(preview.messages[0].text, prompt);
+    assert!(preview.messages[1].text.contains("中止"));
+}
+
+#[tokio::test]
+async fn 本地记录与业务摘要会投影结构化事实() {
+    use crate::api::ai::records::BridgeRecordState;
+    use ubaa_ai::{
+        RecordTopic,
+        task::{
+            local::{Command, Observation, Record},
+            session::{Request, Response},
+        },
+    };
+    let root = ubaa_test_support::test_temp_dir("bridge-task-local-facts").unwrap();
+    let (turn, db, id) = conversation(&root).await;
+    let page = db.conversation("A".into(), id);
+    let (mut run, _) = turn.start(&page, "查我的成绩", false, access()).unwrap();
+    let request = Request::Local(Command::Records(vec![Record {
+        topic: RecordTopic::Grades,
+        page: None,
+        filter: None,
+        extra: None,
+        term: None,
+        all_terms: false,
+        day: None,
+        period: None,
+        row: None,
+        card: None,
+    }]));
+    let reply = BridgeTaskReply {
+        recalled: None,
+        record_results: Some(vec![BridgeTaskRecordResult {
+            state: BridgeRecordState::Shown,
+            visible: 1,
+            range: Some("2025-2026秋".into()),
+            note: Some("共 1 门".into()),
+            items: vec![BridgeTaskFactEntry {
+                reference: Some("r1".into()),
+                title: "高等数学".into(),
+                detail: "95".into(),
+                location: None,
+                source: Some("教务".into()),
+            }],
+            truncated: false,
+        }]),
+        local_status: None,
+        local_summary: None,
+        kind: BridgeTaskReplyKind::Local,
+        accepted: None,
+        reference: None,
+        reads: vec![],
+        review: None,
+        result: None,
+        check: None,
+    };
+    let Some(Response::Local(Observation::Records(results))) =
+        run.response(&request, reply, &turn.guard).await.unwrap()
+    else {
+        panic!("expected Observation::Records");
+    };
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].range.as_deref(), Some("2025-2026秋"));
+    assert_eq!(results[0].items.len(), 1);
+    assert_eq!(results[0].items[0].r#ref.as_deref(), Some("r1"));
+    assert_eq!(results[0].items[0].title, "高等数学");
+    assert_eq!(results[0].items[0].detail, "95");
 }

@@ -189,7 +189,7 @@ final class PersonalTask {
           note: message,
         ),
       );
-    return _localReply(state);
+    return _localReply(state, summary: message);
   }
 
   Future<BridgeTaskReply> _guide(
@@ -228,14 +228,32 @@ final class PersonalTask {
     final status =
         card.status ??
         (card.unknown ? AiTaskLocalStatus.skipped : AiTaskLocalStatus.shown);
-    return _localReply(BridgeTaskLocalStatus.values.byName(status.name));
+    return _localReply(
+      BridgeTaskLocalStatus.values.byName(status.name),
+      summary: _guideSummary(card),
+    );
   }
+}
+
+String? _guideSummary(AiToolCard card) {
+  final parts = <String>[
+    if (card.note case final note? when note.trim().isNotEmpty) note.trim(),
+    for (final row in card.rows.take(15))
+      [
+        row.title,
+        if (row.timing.trim().isNotEmpty) row.timing.trim(),
+        if (row.location case final loc? when loc.trim().isNotEmpty) loc.trim(),
+      ].join('：'),
+  ];
+  return parts.isEmpty ? null : parts.join('；');
 }
 
 String _clock(int minute) =>
     '${minute ~/ 60}:${(minute % 60).toString().padLeft(2, '0')}';
-BridgeTaskReply _localReply(BridgeTaskLocalStatus status) => BridgeTaskReply(
-  kind: BridgeTaskReplyKind.local,
-  reads: const [],
-  localStatus: status,
-);
+BridgeTaskReply _localReply(BridgeTaskLocalStatus status, {String? summary}) =>
+    BridgeTaskReply(
+      kind: BridgeTaskReplyKind.local,
+      reads: const [],
+      localStatus: status,
+      localSummary: summary,
+    );

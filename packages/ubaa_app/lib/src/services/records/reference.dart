@@ -11,6 +11,30 @@ int? _index(String? term, int length) {
 }
 
 extension BusinessReference on RecordTurn {
+  RecordTarget? takeRef(BridgeAiBusiness operation, String reference) {
+    if (!current) return null;
+    final actions = _refs[reference];
+    if (actions == null) return null;
+    final target = operation == BridgeAiBusiness.bookingCancel
+        ? actions.values
+              .where(
+                (t) => const {
+                  BridgeAiBusiness.seatCancel,
+                  BridgeAiBusiness.venueCancel,
+                  BridgeAiBusiness.hangzhouCancel,
+                }.contains(t.operation),
+              )
+              .singleOrNull
+        : actions[operation];
+    if (target == null || !target.current()) return null;
+    return RecordTarget(
+      target.operation,
+      target.key,
+      () => current && target.current(),
+      target.recheck,
+    );
+  }
+
   RecordTarget? takeTarget(
     BridgeAiBusiness operation,
     Map<String, String> references,

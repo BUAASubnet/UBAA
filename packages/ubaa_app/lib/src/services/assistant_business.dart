@@ -113,6 +113,7 @@ final class AssistantBusiness {
         resources: sources.resources,
         seatPreference: sources.seatPreference,
         allowChoice:
+            reference == null &&
             decision.allowChoice &&
             const {
               BridgeAiBusiness.bykcSelect,
@@ -136,7 +137,15 @@ final class AssistantBusiness {
     final fields = decision.fields?.toList();
     final terms = plan.terms.toList();
     RecordTarget? reference;
-    if (fields != null && fields.length == terms.length) {
+    if (plan.targetRef case final ref?) {
+      if (fields?.any((f) => f == 'batchName' || f == 'batchAll') ?? false) {
+        throw const AiException('请明确一项办理目标，未提交。');
+      }
+      reference = previous?.takeRef(plan.operation, ref);
+      if (reference == null) {
+        throw const AiException('无法核对该短引用对应的目标，请重新查询后再试，未提交。');
+      }
+    } else if (fields != null && fields.length == terms.length) {
       final refs = <String, String>{};
       for (var i = fields.length - 1; i >= 0; i--) {
         if (!const {

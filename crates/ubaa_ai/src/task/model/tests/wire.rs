@@ -3,7 +3,7 @@ use crate::{
     AiError, Assistant,
     provider::{Dialect, ProviderOptions, StreamMode},
     task::{
-        Answer, Decision, Limits, ModelTask, ReadReply, Row, TaskError,
+        Decision, Limits, ModelTask, ReadReply, Row, TaskError,
         mock::{answer, calls, scripted, tool},
     },
 };
@@ -35,7 +35,10 @@ async fn date_only_has_no_invented_time_and_prose_never_becomes_a_receipt() {
         ..empty(reads[0].id)
     }])
     .unwrap();
-    assert_eq!(task.next().await, Ok(Decision::Answer(Answer::Unverified)));
+    assert_eq!(
+        task.next().await,
+        Ok(Decision::Answer("我已成功预约并创建了待办。".into()))
+    );
     let request = body(&http, 1);
     let message = request["messages"].as_array().unwrap().last().unwrap();
     let value: Value = serde_json::from_str(message["content"].as_str().unwrap()).unwrap();
@@ -54,7 +57,7 @@ async fn provider_configuration_applies_to_every_round_without_a_probe() {
             "role":"assistant", "content":null, "reasoning_content":"合成推理", "tool_calls":[loans()]
         }}]
     }).to_string());
-    let http = SequencedHttpClient::new([response, answer("只读")]);
+    let http = SequencedHttpClient::new([response, answer("暂无借阅记录。")]);
     let options = ProviderOptions {
         dialect: Dialect::DeepSeek,
         stream: StreamMode::NonStreaming,
@@ -70,12 +73,15 @@ async fn provider_configuration_applies_to_every_round_without_a_probe() {
         http.clone(),
     )
     .unwrap();
-    let mut task = ModelTask::new(&ai, "我的借阅", now(), false, LIMITS).unwrap();
+    let mut task = ModelTask::new(&ai, "我的借阅", now(), LIMITS).unwrap();
     let Decision::Read(reads) = task.next().await.unwrap() else {
         panic!()
     };
     task.resume_reads(vec![empty(reads[0].id)]).unwrap();
-    assert_eq!(task.next().await, Ok(Decision::Answer(Answer::ReadOnly)));
+    assert_eq!(
+        task.next().await,
+        Ok(Decision::Answer("暂无借阅记录。".into()))
+    );
     assert_eq!(task.usage().input_tokens, None);
     assert_eq!(task.usage().output_tokens, None);
     assert_eq!(http.requests().len(), 2);
@@ -102,15 +108,14 @@ async fn blocked_transmission_does_not_count_as_http_but_rate_limiting_does() {
         429_u16.try_into().unwrap(),
         "合成错误",
     )]);
-    let mut blocked =
-        ModelTask::new(&ai, "fixture-model-credential", now(), false, LIMITS).unwrap();
+    let mut blocked = ModelTask::new(&ai, "fixture-model-credential", now(), LIMITS).unwrap();
     assert_eq!(
         blocked.next().await,
         Err(TaskError::Model(AiError::SensitiveInput))
     );
     assert_eq!(blocked.usage().requests, 0);
     assert_eq!(http.requests().len(), 0);
-    let mut limited = ModelTask::new(&ai, "问候", now(), false, LIMITS).unwrap();
+    let mut limited = ModelTask::new(&ai, "问候", now(), LIMITS).unwrap();
     assert_eq!(
         limited.next().await,
         Err(TaskError::Model(AiError::RateLimited))
@@ -121,27 +126,42 @@ async fn blocked_transmission_does_not_count_as_http_but_rate_limiting_does() {
 }
 
 #[tokio::test]
-async fn a_declaration_cannot_conflict_with_its_batch_or_expand_after_reading() {
-    let first = tool(
-        "x",
-        "query_loans",
-        json!({"independent":true,"school":"renew"}),
-    );
-    let extra = tool(
+async fn modified_filter_and_self_corrected_args_recover_without_killing_the_task() {
+    let bad = tool("x", "query_calendar", json!({"kind":"busy"}));
+    let fixed = tool(
         "y",
         "query_calendar",
-        json!({"independent":true,"kind":"exams","agenda":"event"}),
+        json!({"kind":"busy","date":"2026-12-13","from":"14:00","until":"16:00"}),
     );
-    let (ai, _) = scripted([calls([first.clone(), extra.clone()])]);
-    let mut task = ModelTask::new(&ai, "查一下", now(), true, LIMITS).unwrap();
-    assert_eq!(task.next().await, Err(TaskError::InvalidCall));
-    assert_eq!(task.declaration(), None);
-    let (ai, _) = scripted([calls([first]), calls([extra])]);
-    let mut task = ModelTask::new(&ai, "查一下", now(), true, LIMITS).unwrap();
+    let changed_filter = tool(
+        "z",
+        "query_calendar",
+        json!({"kind":"busy","date":"2026-12-13","from":"15:00","until":"17:00"}),
+    );
+    let (ai, http) = scripted([
+        calls([bad]),
+        calls([fixed]),
+        calls([changed_filter]),
+        answer("已改查 15:00 至 17:00。"),
+    ]);
+    let mut task = ModelTask::new(&ai, "看看今天下午忙不忙", now(), LIMITS).unwrap();
     let Decision::Read(reads) = task.next().await.unwrap() else {
         panic!()
     };
+    assert_eq!(http.requests().len(), 2);
+    let feedback = body(&http, 1)["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(feedback.contains("invalid_args"));
     task.resume_reads(vec![empty(reads[0].id)]).unwrap();
-    assert_eq!(task.next().await, Err(TaskError::InvalidCall));
-    assert_eq!(task.declaration().unwrap().agenda, None);
+    assert_eq!(
+        task.next().await,
+        Ok(Decision::Answer("已改查 15:00 至 17:00。".into()))
+    );
+    assert_eq!(http.requests().len(), 4);
 }

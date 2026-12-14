@@ -16,8 +16,7 @@ pub(super) struct Facts {
 
 struct CachedRead {
     query: ReadQuery,
-    result: ToolResult,
-    reused: bool,
+    output: serde_json::Value,
 }
 
 fn short(text: &str) -> Result<String, TaskError> {
@@ -36,15 +35,13 @@ impl Facts {
         self.reads.clear();
         self.targets.clear();
     }
-    pub(super) fn cached(&mut self, query: &ReadQuery) -> Result<Option<ToolResult>, TaskError> {
-        let Some(read) = self.reads.iter_mut().find(|r| r.query == *query) else {
-            return Ok(None);
-        };
-        if read.reused {
-            return Err(TaskError::RepeatedCall);
+    pub(super) fn cached(&self, query: &ReadQuery) -> Option<ToolResult> {
+        let read = self.reads.iter().find(|r| r.query == *query)?;
+        let mut output = read.output.clone();
+        if let Some(map) = output.as_object_mut() {
+            map.insert("cached".into(), json!(true));
         }
-        read.reused = true;
-        Ok(Some(read.result.clone()))
+        Some(ToolResult::success(ToolOutput::text(output.to_string())))
     }
 
     pub(super) fn permits_reference(&self, proposal: &Proposal) -> bool {
@@ -61,7 +58,6 @@ impl Facts {
         &mut self,
         query: &ReadQuery,
         reply: &ReadReply,
-        reused: bool,
     ) -> Result<ToolResult, TaskError> {
         let mut rows = Vec::with_capacity(reply.rows.len());
         for row in &reply.rows {
@@ -89,8 +85,7 @@ impl Facts {
         let result = ToolResult::success(ToolOutput::text(output.to_string()));
         self.reads.push(CachedRead {
             query: query.clone(),
-            result: result.clone(),
-            reused,
+            output,
         });
         Ok(result)
     }

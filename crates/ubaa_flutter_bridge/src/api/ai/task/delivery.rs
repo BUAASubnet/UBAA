@@ -183,6 +183,34 @@ impl Run {
         changes
     }
 
+    pub(super) fn finish_superseded(&mut self) -> bool {
+        if self.session.history().is_none() {
+            return false;
+        }
+        let mut lines = Vec::new();
+        for status in self.session.local_results() {
+            if *status != ubaa_ai::task::local::Status::Shown {
+                push_unique(&mut lines, status.summary());
+            }
+        }
+        for record in self.session.writes() {
+            if let WriteStatus::Verified(receipt) = &record.status {
+                push_unique(
+                    &mut lines,
+                    match receipt {
+                        VerifiedReceipt::Renewed { .. } => "已核实续借生效。",
+                        VerifiedReceipt::Reserved { .. } => "已核实预约成立。",
+                        VerifiedReceipt::Created { .. } => "已创建本机事项。",
+                    },
+                );
+            }
+        }
+        lines.push("操作未确认，已由用户新消息中止。");
+        self.session
+            .finish_history(&lines.join("\n"), std::mem::take(&mut self.history_cards))
+            .is_ok()
+    }
+
     pub(super) fn finish(
         &mut self,
         status: Result<Stop, ubaa_ai::task::TaskError>,
@@ -206,35 +234,65 @@ impl Run {
         }
         if self.session.history().is_some() {
             let mut lines = Vec::new();
-            if let Some(message) = result.message.as_deref() {
+            let has_message = result
+                .message
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty());
+            if let Some(message) = result.message.as_deref()
+                && !message.trim().is_empty()
+            {
                 lines.push(message);
             }
-            for status in self.session.local_results() {
-                lines.push(status.summary());
+            let has_success = self
+                .session
+                .local_results()
+                .contains(&ubaa_ai::task::local::Status::Applied)
+                || self
+                    .session
+                    .writes()
+                    .iter()
+                    .any(|r| matches!(r.status, WriteStatus::Verified(_)));
+            for local in self.session.local_results() {
+                if has_message
+                    && (*local == ubaa_ai::task::local::Status::Shown
+                        || (has_success && *local == ubaa_ai::task::local::Status::Failed))
+                {
+                    continue;
+                }
+                push_unique(&mut lines, local.summary());
             }
             for record in self.session.writes() {
                 if let WriteStatus::Verified(receipt) = &record.status {
-                    lines.push(match receipt {
-                        VerifiedReceipt::Renewed { .. } => "已核实续借生效。",
-                        VerifiedReceipt::Reserved { .. } => "已核实预约成立。",
-                        VerifiedReceipt::Created { .. } => "已创建本机事项。",
-                    });
+                    push_unique(
+                        &mut lines,
+                        match receipt {
+                            VerifiedReceipt::Renewed { .. } => "已核实续借生效。",
+                            VerifiedReceipt::Reserved { .. } => "已核实预约成立。",
+                            VerifiedReceipt::Created { .. } => "已创建本机事项。",
+                        },
+                    );
                 }
             }
             match status {
                 Ok(Stop::Finished) if lines.is_empty() => lines.push("查询结果见来源卡片。"),
                 Ok(Stop::Finished) => {}
-                Ok(Stop::Unknown) => lines.push("办理结果待核对。"),
-                Ok(Stop::Pending) => lines.push("预约待审核。"),
-                Ok(Stop::Rejected) => lines.push("本次操作未生效。"),
-                Ok(_) | Err(_) => lines.push("任务未全部完成。"),
+                Ok(Stop::Unknown) => push_unique(&mut lines, "办理结果待核对。"),
+                Ok(Stop::Pending) => push_unique(&mut lines, "预约待审核。"),
+                Ok(Stop::Rejected) => push_unique(&mut lines, "本次操作未生效。"),
+                Ok(_) | Err(_) => push_unique(&mut lines, "任务未全部完成。"),
             }
             result.history_saved = Some(
                 self.session
-                    .finish_history(&lines.concat(), std::mem::take(&mut self.history_cards))
+                    .finish_history(&lines.join("\n"), std::mem::take(&mut self.history_cards))
                     .is_ok(),
             );
         }
         result
+    }
+}
+
+fn push_unique<'a>(lines: &mut Vec<&'a str>, text: &'a str) {
+    if !lines.contains(&text) {
+        lines.push(text);
     }
 }

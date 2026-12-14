@@ -1,30 +1,27 @@
 use super::*;
 use crate::task::AgendaKind;
 
-fn booking(declare: bool) -> [MockHttpResponse; 3] {
-    let mut args = json!({"independent":true,"date":"2026-12-14"});
-    if declare {
-        args = json!({"independent":true,"date":"2026-12-14","school":"reserve","agenda":"todo","after_school":true,"allow_choice":true});
-    }
+fn booking() -> [MockHttpResponse; 4] {
     [
         calls([
-            tool("venue", "search_venues", args),
+            tool("venue", "search_venues", json!({"date":"2026-12-14"})),
             tool(
                 "free",
                 "query_calendar",
-                json!({"independent":true,"kind":"free","observe":true,"date":"2026-12-14"}),
+                json!({"kind":"free","date":"2026-12-14"}),
             ),
         ]),
         calls([tool(
             "order",
             "propose_school_action",
-            json!({"action":"reserve","target":"v2","observe":true}),
+            json!({"action":"reserve","target":"v2"}),
         )]),
         calls([tool(
             "todo",
-            "propose_agenda_change",
+            "propose_agenda",
             json!({"kind":"todo","title":"准备讨论材料","source":"v2","anchor":"start","offset_minutes":-30}),
         )]),
+        crate::task::mock::answer("已预约并创建待办。"),
     ]
 }
 fn at(time: &str) -> NaiveDateTime {
@@ -82,9 +79,9 @@ fn approve(
     assert!(matches!(s, Request::Action(Step::Submit { .. })));
     submit
 }
-async fn submit_order(declare: bool) -> (TaskSession, Ticket) {
+async fn submit_order() -> (TaskSession, Ticket) {
     let profile = access();
-    let (mut task, http) = start(BOOK, &profile, booking(declare));
+    let (mut task, http) = start(BOOK, &profile, booking());
     let (confirm, request) = need(read(&mut task, &profile, rooms()).await);
     assert!(matches!(
         request,
@@ -97,7 +94,6 @@ async fn submit_order(declare: bool) -> (TaskSession, Ticket) {
         })
     ));
     let ticket = approve(&mut task, &profile, confirm, rooms());
-    assert!(!task.automatic_submit());
     assert_eq!(
         task.required_categories(),
         [Category::Venues, Category::Calendar, Category::Agenda]
@@ -109,8 +105,8 @@ async fn submit_order(declare: bool) -> (TaskSession, Ticket) {
 #[tokio::test]
 async fn actual_order_precedes_separate_agenda_confirmation_and_survives_failure() {
     let profile = access();
-    for declare in [false, true] {
-        let (mut task, submit) = submit_order(declare).await;
+    for fail_agenda in [false, true] {
+        let (mut task, submit) = submit_order().await;
         let submitted = || Response::Action(Reply::Submitted { order_id: Some(97) });
         let (check, c) = need(task.resume(submit, submitted(), &profile));
         assert!(matches!(
@@ -143,7 +139,7 @@ async fn actual_order_precedes_separate_agenda_confirmation_and_survives_failure
         );
         assert_eq!(task.resume(check, order(97), &profile), Event::Ignored);
         let agenda = approve(&mut task, &profile, confirm, vec![]);
-        let (result, expected) = if declare {
+        let (result, expected) = if fail_agenda {
             (Reply::Failed, WriteStatus::NotSent)
         } else {
             (
@@ -155,13 +151,15 @@ async fn actual_order_precedes_separate_agenda_confirmation_and_survives_failure
                 }),
             )
         };
-        assert!(matches!(
-            task.resume(agenda, Response::Action(result), &profile),
-            Event::Finished(_)
-        ));
+        let resumed = task.resume(agenda, Response::Action(result), &profile);
+        if fail_agenda {
+            assert!(matches!(resumed, Event::Finished(_)));
+        } else {
+            assert_eq!(resumed, Event::Continue);
+            assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
+        }
         assert_eq!(task.writes()[1].status, expected);
         assert!(matches!(task.writes()[0].status, WriteStatus::Verified(_)));
-        assert_eq!(task.usage().requests, 3);
     }
 }
 
@@ -172,7 +170,7 @@ async fn missing_mismatched_or_interrupted_order_cannot_authorize_the_todo() {
         Reply::Submitted { order_id: Some(97) },
         Reply::Unknown,
     ] {
-        let (mut task, submit) = submit_order(true).await;
+        let (mut task, submit) = submit_order().await;
         let (check, _) = need(task.resume(submit, Response::Action(submitted), &access()));
         assert_eq!(
             task.resume(check, order(99), &access()),
@@ -187,7 +185,7 @@ async fn missing_mismatched_or_interrupted_order_cannot_authorize_the_todo() {
 #[tokio::test]
 async fn reauthentication_after_submission_can_only_verify_the_same_order() {
     let profile = access();
-    let (mut task, submit) = submit_order(false).await;
+    let (mut task, submit) = submit_order().await;
     let (check, req) = need(task.resume(
         submit,
         Response::Action(Reply::Submitted { order_id: Some(97) }),
@@ -213,25 +211,51 @@ async fn reauthentication_after_submission_can_only_verify_the_same_order() {
 }
 
 #[tokio::test]
-async fn free_time_requires_both_private_agenda_and_booking_access_before_any_reads() {
+async fn free_time_permission_denial_returns_recoverable_error_and_never_reprompts() {
     let mut profile = access();
     profile.categories = vec![Category::Calendar];
-    let (mut task, http) = start(BOOK, &profile, booking(false));
+    let (mut task, http) = start(
+        BOOK,
+        &profile,
+        [
+            calls([
+                tool("venue", "search_venues", json!({"date":"2026-12-14"})),
+                tool(
+                    "free",
+                    "query_calendar",
+                    json!({"kind":"free","date":"2026-12-14"}),
+                ),
+            ]),
+            calls([tool(
+                "retry_free",
+                "query_calendar",
+                json!({"kind":"free","date":"2026-12-14"}),
+            )]),
+            crate::task::mock::answer("你拒绝了日程权限，已跳过忙闲查询。"),
+        ],
+    );
     let (venues, r) = need(task.next(&profile).await);
     assert_eq!(r, Request::Permission(Category::Venues));
     let (agenda, r) = need(task.resume(venues, Response::Permission(true), &profile));
     assert_eq!(r, Request::Permission(Category::Agenda));
     assert_eq!(
         task.resume(agenda, Response::Permission(false), &profile),
-        Event::Finished(Stop::Denied)
+        Event::Continue
     );
-    assert_eq!(http.requests().len(), 1);
+    // 同轮再次请求已拒绝的 Agenda 类别，直接返回 permission_denied 并继续，不再重复弹窗。
+    assert_eq!(task.next(&profile).await, Event::Continue);
+    assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
+    assert_eq!(
+        task.take_message().as_deref(),
+        Some("你拒绝了日程权限，已跳过忙闲查询。")
+    );
+    assert_eq!(http.requests().len(), 3);
     assert_eq!(task.writes().len(), 0);
 }
 
 #[tokio::test]
 async fn changed_time_preserves_established_order_without_creating_the_follow_up() {
-    let (mut task, submit) = submit_order(false).await;
+    let (mut task, submit) = submit_order().await;
     let (check, _) = need(task.resume(
         submit,
         Response::Action(Reply::Submitted { order_id: Some(97) }),

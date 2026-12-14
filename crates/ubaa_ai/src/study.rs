@@ -52,6 +52,7 @@ pub struct StudyRequest {
     /// 每天尽早或尽晚。
     pub preference: Preference,
     /// 仅在用户要求本次查询范围内的下一场考试前完成时启用。
+    #[serde(default)]
     pub before_next_exam: bool,
     /// 仅填写用户点名时使用的课程名或简称，空列表表示综合规划。
     #[serde(default)]

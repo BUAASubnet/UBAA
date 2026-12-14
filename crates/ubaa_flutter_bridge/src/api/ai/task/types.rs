@@ -90,7 +90,6 @@ pub struct BridgeTaskAccess {
     pub service: String,
     pub binding: u64,
     pub enabled: bool,
-    pub automatic: bool,
     pub school: bool,
     pub records: bool,
     pub files: bool,
@@ -196,14 +195,12 @@ pub struct BridgeTaskNeed {
     pub campus: Option<super::super::campus::BridgeAiCampus>,
     pub memory: Option<BridgeTaskMemory>,
     pub guide: Option<super::super::guide::BridgeGuidePlan>,
-    pub sharing_summary: bool,
     pub business: Option<super::super::business::BridgeAiBusinessDecision>,
     pub records: Option<Vec<BridgeTaskRecord>>,
     pub ticket: BridgeTaskTicket,
     pub kind: BridgeTaskNeedKind,
     pub category: Option<BridgeTaskCategory>,
     pub required_categories: Vec<BridgeTaskCategory>,
-    pub automatic: bool,
     pub reads: Vec<BridgeTaskRead>,
     pub action: Option<BridgeTaskAction>,
     pub choices: Vec<String>,
@@ -248,15 +245,28 @@ pub enum BridgeTaskReplyKind {
     Cancel,
     Interrupted,
 }
-/// 只回传当前页状态和展示条数。姓名、编号和卡片内容不进入工具消息。
+/// 允许模型读取的单条脱敏业务事实，不含真实学校或数据库原始 ID。
+pub struct BridgeTaskFactEntry {
+    pub reference: Option<String>,
+    pub title: String,
+    pub detail: String,
+    pub location: Option<String>,
+    pub source: Option<String>,
+}
+/// 回传当前页状态、展示条数及白名单脱敏条目。Rust 侧统一做隐私校验与限长。
 pub struct BridgeTaskRecordResult {
     pub state: super::super::records::BridgeRecordState,
     pub visible: u32,
+    pub range: Option<String>,
+    pub note: Option<String>,
+    pub items: Vec<BridgeTaskFactEntry>,
+    pub truncated: bool,
 }
 pub struct BridgeTaskReply {
     pub recalled: Option<String>,
     pub record_results: Option<Vec<BridgeTaskRecordResult>>,
     pub local_status: Option<BridgeTaskLocalStatus>,
+    pub local_summary: Option<String>,
     pub kind: BridgeTaskReplyKind,
     pub accepted: Option<bool>,
     pub reference: Option<String>,

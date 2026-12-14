@@ -34,6 +34,10 @@ const _files = {
   BridgeAiBusiness.scanDelete: AiFileKind.scanDelete,
 };
 
+/// 属于文件交接的业务操作：办理详情（文件名、路径、链接等）仅在本机展示，不作为摘要回传模型。
+bool isFileBusinessOperation(BridgeAiBusiness operation) =>
+    _files.containsKey(operation);
+
 Future<String> handoffFile(BridgeAiBusiness operation, BusinessJob job) async {
   final kind = _files[operation];
   final handoff = job.ui.files;

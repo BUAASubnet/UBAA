@@ -85,7 +85,6 @@ impl Run {
         use BridgeTaskNeedKind as Kind;
         let mut result = BridgeTaskNeed {
             campus: None,
-            sharing_summary: self.session.sharing_summary(),
             memory: None,
             guide: None,
             business: None,
@@ -99,7 +98,6 @@ impl Run {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
-            automatic: self.session.automatic_submit(),
             reads: queries(request).iter().map(Into::into).collect(),
             action: None,
             choices: vec![],
@@ -124,7 +122,11 @@ impl Run {
                     Step::Check {
                         action, order_id, ..
                     } => (Kind::Check, action, *order_id),
-                    Step::Select { .. } | Step::Verified(_) | Step::Stop(_) | Step::Ignored => {
+                    Step::Select { .. }
+                    | Step::Verified(_)
+                    | Step::Declined
+                    | Step::Stop(_)
+                    | Step::Ignored => {
                         return Err(TaskError::InvalidReply);
                     }
                 };
@@ -197,14 +199,15 @@ impl Run {
         cmd: &ubaa_ai::task::local::Command,
         reply: BridgeTaskReply,
     ) -> Result<Response, TaskError> {
-        use ubaa_ai::task::local::{Command, MemoryOp, Observation, RecordResult};
+        use ubaa_ai::task::local::{Command, FactEntry, MemoryOp, Observation, RecordResult};
         Ok(match cmd {
             Command::Memory(MemoryOp::Recall, _) if reply.recalled.is_some() => Response::Local(
                 Observation::Recalled(reply.recalled.ok_or(TaskError::InvalidReply)?),
             ),
-            Command::Guide(_) | Command::Memory(..) => Response::Local(Observation::Local(
-                reply.local_status.ok_or(TaskError::InvalidReply)?.into(),
-            )),
+            Command::Guide(_) | Command::Memory(..) => Response::Local(Observation::Local {
+                status: reply.local_status.ok_or(TaskError::InvalidReply)?.into(),
+                summary: reply.local_summary,
+            }),
             Command::Plan(_) => {
                 Response::Local(self.plan_result.take().ok_or(TaskError::InvalidReply)?)
             }
@@ -216,12 +219,27 @@ impl Run {
                     .map(|v| RecordResult {
                         state: v.state.into(),
                         visible: v.visible,
+                        range: v.range,
+                        note: v.note,
+                        items: v
+                            .items
+                            .into_iter()
+                            .map(|item| FactEntry {
+                                r#ref: item.reference,
+                                title: item.title,
+                                detail: item.detail,
+                                location: item.location,
+                                source: item.source,
+                            })
+                            .collect(),
+                        truncated: v.truncated,
                     })
                     .collect(),
             )),
-            Command::Business(_) => Response::Local(Observation::Business(
-                reply.local_status.ok_or(TaskError::InvalidReply)?.into(),
-            )),
+            Command::Business(_) => Response::Local(Observation::Business {
+                status: reply.local_status.ok_or(TaskError::InvalidReply)?.into(),
+                summary: reply.local_summary,
+            }),
         })
     }
 

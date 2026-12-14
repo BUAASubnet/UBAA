@@ -36,10 +36,23 @@ impl From<Kind> for AgendaKind {
 }
 
 fn time(value: Option<&str>) -> Result<Option<AgendaTime>, ToolError> {
+    const FORMATS: &[&str] = &[
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%dT%H:%M:%S",
+    ];
     value
         .map(|raw| {
-            NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M")
-                .ok()
+            let trimmed = raw.trim();
+            if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+                return Ok(AgendaTime::new(
+                    parsed.with_timezone(&Shanghai).fixed_offset(),
+                ));
+            }
+            FORMATS
+                .iter()
+                .find_map(|fmt| NaiveDateTime::parse_from_str(trimmed, fmt).ok())
                 .and_then(|t| t.and_local_timezone(Shanghai).single())
                 .map(|t| AgendaTime::new(t.fixed_offset()))
                 .ok_or(Clarify)

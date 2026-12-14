@@ -55,9 +55,9 @@ void main() {
   });
   Future<AiModelProfile> current() async => (await service.profiles()).first;
 
-  test('新建可明确授权日常类别和连续办理，不授予敏感、旧校园查询和旧自主写入', () async {
+  test('新建可明确授权日常类别，不授予敏感、旧校园查询和旧自主写入', () async {
     final draft = _draft.copyWith(
-      permissions: AiProfilePermissions.daily(automatic: true),
+      permissions: AiProfilePermissions.daily(),
       dialect: AiDialect.deepSeek,
     );
     expect(draft.requiresConfirmation(null), isTrue);
@@ -70,7 +70,6 @@ void main() {
         reason: category.name,
       );
     }
-    expect(selected.automatic, isTrue);
     expect(selected.dialect, AiDialect.deepSeek);
     expect(selected.campusAccess || selected.fullAccess, isFalse);
     expect(keys, isEmpty);
@@ -94,7 +93,6 @@ void main() {
     final old = await current();
     expect(old.fullAccess && old.campusAccess, isTrue);
     expect(old.permissions, isNull);
-    expect(old.automatic, isFalse);
     expect(AiDataCategory.values.where(old.allows), isEmpty);
     expect(
       old
@@ -106,7 +104,6 @@ void main() {
     final kept = await current();
     expect(kept.permissions, isNotNull);
     expect(kept.fullAccess && kept.campusAccess, isTrue);
-    expect(kept.automatic, isFalse);
     expect(AiDataCategory.values.where(kept.allows), isEmpty);
   });
 
@@ -166,7 +163,11 @@ void main() {
     );
     expect(
       b
-          .copyWith(permissions: AiProfilePermissions(automatic: true))
+          .copyWith(
+            permissions: AiProfilePermissions(
+              categories: [...secondGrant.categories, AiDataCategory.loans],
+            ),
+          )
           .requiresConfirmation(b),
       isTrue,
     );
@@ -179,20 +180,11 @@ void main() {
       AiDataCategory.agenda,
     ];
     await service.save(
-      _draft.copyWith(
-        permissions: AiProfilePermissions(
-          categories: required,
-          automatic: true,
-        ),
-      ),
+      _draft.copyWith(permissions: AiProfilePermissions(categories: required)),
       'fixture',
     );
     final selected = await current();
-    await service.requireProfile(
-      selected,
-      categories: required,
-      automatic: true,
-    );
+    await service.requireProfile(selected, categories: required);
     final denied = throwsA(isA<AiException>());
     await expectLater(
       service.requireProfile(selected, categories: [AiDataCategory.loans]),
@@ -200,7 +192,9 @@ void main() {
     );
     await service.save(
       selected.copyWith(
-        permissions: AiProfilePermissions(categories: required),
+        permissions: AiProfilePermissions(
+          categories: [AiDataCategory.calendar],
+        ),
       ),
       null,
     );
@@ -209,7 +203,7 @@ void main() {
       denied,
     );
     await expectLater(
-      service.requireProfile(await current(), automatic: true),
+      service.requireProfile(await current(), categories: required),
       denied,
     );
     expect(keys, isEmpty);
@@ -217,10 +211,7 @@ void main() {
 
   test('换路径必须换凭据并清空权限与探测，本机地址不会继承远端密钥', () async {
     await service.save(
-      _draft.copyWith(
-        permissions: AiProfilePermissions.daily(automatic: true),
-        probe: _probe,
-      ),
+      _draft.copyWith(permissions: AiProfilePermissions.daily(), probe: _probe),
       'fixture-a',
     );
     final saved = await current();
@@ -258,10 +249,7 @@ void main() {
     expect(actual.permissions, isNull);
     expect(actual.probe, isNull);
     expect((await store.load()).single.apiKey, isEmpty);
-    expect(
-      actual.automatic || actual.fullAccess || actual.campusAccess,
-      isFalse,
-    );
+    expect(actual.fullAccess || actual.campusAccess, isFalse);
     await expectLater(
       service.test(local, 'fixture-a'),
       throwsA(isA<AiException>()),
@@ -308,7 +296,7 @@ void main() {
 
   test('探测回写不覆盖另一实例的撤权，也不写入已轮换密钥的连接', () async {
     await service.save(
-      _draft.copyWith(permissions: AiProfilePermissions.daily(automatic: true)),
+      _draft.copyWith(permissions: AiProfilePermissions.daily()),
       'fixture-a',
     );
     final saved = (await store.load()).single;
@@ -335,7 +323,6 @@ void main() {
     final revoked = await current();
     expect(revoked.name, '改名');
     expect(revoked.permissions!.categories, isEmpty);
-    expect(revoked.automatic, isFalse);
     expect(revoked.probe!.streaming, isTrue);
     await service.save(revoked, 'fixture-b');
     await store.recordProbe(saved, _probe);
@@ -363,10 +350,7 @@ void main() {
     expect(selected.probe, result.record);
     expect(selected.allows(AiDataCategory.loans), isTrue);
     expect(selected.allows(AiDataCategory.finance), isFalse);
-    expect(
-      selected.automatic || selected.campusAccess || selected.fullAccess,
-      isFalse,
-    );
+    expect(selected.campusAccess || selected.fullAccess, isFalse);
   });
 
   test('单条损坏或标识冲突仅隔离问题条目，选择和修改有效配置不覆盖原件', () async {

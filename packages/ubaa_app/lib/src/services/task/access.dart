@@ -25,7 +25,6 @@ extension _TaskAccess on AssistantTask {
       profile,
       initialProfile: initialProfile,
       categories: need?.requiredCategories.map(_category) ?? const [],
-      requireAutomatic: need?.automatic == true,
       tools: tools,
       memory: _allowMemory,
     );
@@ -34,7 +33,7 @@ extension _TaskAccess on AssistantTask {
   }
 
   Future<void> _allowAlways(BridgeTaskNeed need) async {
-    if (need.kind != BridgeTaskNeedKind.permission || need.sharingSummary) {
+    if (need.kind != BridgeTaskNeedKind.permission) {
       throw const AiException('授权步骤已失效。');
     }
     final category = _category(need.category!);
@@ -46,7 +45,6 @@ extension _TaskAccess on AssistantTask {
         final updated = profile.copyWith(
           permissions: AiProfilePermissions(
             categories: {...?profile.permissions?.categories, category},
-            automatic: profile.automatic,
           ),
         );
         await connection.store.save(storedProfile(updated, null));
@@ -92,7 +90,6 @@ extension _TaskProfileAccess on AssistantTasks {
     required Iterable<AiDataCategory> categories,
     AiTurnTools? tools,
     AiModelProfile? initialProfile,
-    bool requireAutomatic = false,
     bool memory = false,
   }) async {
     final initial = revision;
@@ -118,7 +115,6 @@ extension _TaskProfileAccess on AssistantTasks {
     final latest = profile.requireAccess(
       displayProfile(saved),
       categories: categories,
-      automatic: requireAutomatic,
     );
     if (initial != revision) throw const AiException('账号或服务已变更。');
     final school =
@@ -130,11 +126,6 @@ extension _TaskProfileAccess on AssistantTasks {
         tools != null &&
         resources?.agendaService != null &&
         tools.agenda != null;
-    final automatic = school && latest.automaticRenewal;
-    if (school && latest.automaticRenewal != profile.automaticRenewal ||
-        (requireAutomatic && !automatic)) {
-      throw const AiException('自动办理权限已变更，请重新确认。');
-    }
     return BridgeTaskAccess(
       guide: tools?.guide != null,
       memory: memory,
@@ -143,7 +134,6 @@ extension _TaskProfileAccess on AssistantTasks {
       service: latest.id,
       binding: BigInt.from(revision),
       enabled: true,
-      automatic: automatic,
       school: school,
       records: records != null,
       files: school && tools.filesAvailable,

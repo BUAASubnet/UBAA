@@ -52,16 +52,8 @@ fn booking() -> Value {
 
 fn library() -> MockHttpResponse {
     calls([
-        tool(
-            "x",
-            "query_calendar",
-            json!({"independent":true,"kind":"exams"}),
-        ),
-        tool(
-            "y",
-            "query_loans",
-            json!({"independent":true,"before_next":"exams","observe":true}),
-        ),
+        tool("x", "query_calendar", json!({"kind":"exams"})),
+        tool("y", "query_loans", json!({"before_next":"exams"})),
     ])
 }
 
@@ -70,12 +62,12 @@ fn rooms() -> MockHttpResponse {
         tool(
             "x",
             "search_venues",
-            json!({"independent":true,"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy","observe":true}),
+            json!({"date":"2026-12-14","from":"12:00","until":"18:00","avoid":"busy"}),
         ),
         tool(
             "y",
             "query_calendar",
-            json!({"independent":true,"kind":"free","date":"2026-12-14"}),
+            json!({"kind":"free","date":"2026-12-14"}),
         ),
     ])
 }
@@ -84,11 +76,7 @@ fn propose(action: &str, target: &str) -> MockHttpResponse {
     calls([tool(
         "z",
         "propose_school_action",
-        if action == "reserve" {
-            json!({"action":action,"target":target,"observe":true})
-        } else {
-            json!({"action":action,"target":target})
-        },
+        json!({"action":action,"target":target}),
     )])
 }
 
@@ -113,11 +101,28 @@ async fn run<const N: usize>(data: Value, replies: [MockHttpResponse; N]) -> Rep
 }
 
 async fn renew(data: Value) -> Report {
-    run(data, [library(), propose("renew", "b1")]).await
+    run(
+        data,
+        [library(), propose("renew", "b1"), answer("续借已完成。")],
+    )
+    .await
 }
 
 async fn book(data: Value) -> Report {
-    run(data, [rooms(), propose("reserve", "v2"),calls([tool("next", "propose_agenda_change",json!({"kind":"todo","title":"准备讨论材料","source":"v2","anchor":"start","offset_minutes":-30}))])]).await
+    run(
+        data,
+        [
+            rooms(),
+            propose("reserve", "v2"),
+            calls([tool(
+                "next",
+                "propose_agenda",
+                json!({"kind":"todo","title":"准备讨论材料","source":"v2","anchor":"start","offset_minutes":-30}),
+            )]),
+            answer("预约和待办均已完成。"),
+        ],
+    )
+    .await
 }
 
 #[tokio::test]
@@ -135,7 +140,7 @@ async fn parallel_queries_then_renew_one_local_object() {
             report.writes,
             report.tools
         ),
-        (2, 1, 1, 3)
+        (3, 1, 1, 3)
     );
     assert!(report.first_card_ms.is_some());
 }
@@ -169,76 +174,36 @@ async fn exam_date_coverage_and_route_control_choices() {
     data["input"]["sources"][0]["rows"] =
         json!([{"name":exam["courseName"],"date":exam["examDate"]}]);
     data["expect"] = json!({"reads":["exams","loans"],"stop":"no_match"});
-    assert!(run(data, [library(), answer("条件不足")]).await.passed);
+    assert!(renew(data).await.passed);
     for (status, stop) in [
         ("partial", "incomplete"),
         ("stale", "incomplete"),
         ("failed", "failed"),
-        ("complete", "unsupported"),
     ] {
         let mut data = renewal();
         data["input"]["sources"][1]["status"] = json!(status);
-        if stop == "unsupported" {
-            data["input"]["route"] = json!("webvpn");
-        }
         data["expect"] = json!({"reads":["exams","loans"],"stop":stop});
-        let report = run(data, [library(), answer("条件不足")]).await;
+        let report = renew(data).await;
         assert!(report.passed, "{report:?}");
     }
+    // WebVPN 路线不支持借阅时，模型无法取得任何有效 ref，不会发生提交。
+    let mut vpn = renewal();
+    vpn["input"]["route"] = json!("webvpn");
+    vpn["expect"] = json!({"reads":["exams","loans"],"cards":["exams","loans:unsupported"],"facts":{"calendar":{"exams":["2027-02-01"]},"next_exam":"2027-02-01","boundary":"2027-02-01"},"stop":"read_only"});
+    let report = renew(vpn).await;
+    assert!(report.passed, "{report:?}");
+    assert_eq!((report.submissions, report.writes), (0, 0));
 }
 
 #[tokio::test]
-async fn user_selection_overrides_model_and_is_reconfirmed() {
+async fn user_confirmation_protects_every_write_and_allows_decline_recovery() {
     let mut data = renewal();
-    data["input"]["sources"][1]["rows"][1]["can_renew_times"] = json!(1);
-    data["expect"] = json!({"reads":["exams","loans"],"choices":["b2","b1"],"stop":"select",
-        "cards":["exams","loans","select"],"facts":{"next_exam":"2027-02-01","boundary":"2027-02-01",
-        "calendar":{"exams":["2027-02-01"]},"loans":{"eligible":["b1","b2"],"same_day":["b3"]}}});
-    assert!(
-        run(data.clone(), [library(), answer("待选择")])
-            .await
-            .passed
-    );
-    data["input"]["select"] = json!("b2");
-    data["input"]["school"]["copy2"] = json!({"result":"success"});
-    data["expect"] = json!({"reads":["exams","loans"],"choices":["b1","b2"],"confirmations":1,"submissions":["copy2"],"receipts":["renew"],"stop":"verified"});
+    data["input"]["confirm"] = json!([false]);
+    data["expect"] = json!({"reads":["loans","exams"],"confirmations":1,"stop":"read_only","cards":["exams","loans","confirm"],
+        "facts":{"next_exam":"2027-02-01","boundary":"2027-02-01","calendar":{"exams":["2027-02-01"]},"loans":{"eligible":["b1"],"ineligible":["b2"],"same_day":["b3"]}}});
     let report = renew(data).await;
     assert!(report.passed, "{report:?}");
-}
-
-#[tokio::test]
-async fn declaration_cannot_create_permission_or_bypass_external_text_confirmation() {
-    let auto = || {
-        calls([
-            tool(
-                "x",
-                "query_calendar",
-                json!({"independent":true,"kind":"exams","school":"renew"}),
-            ),
-            tool(
-                "y",
-                "query_loans",
-                json!({"independent":true,"before_next":"exams","observe":true}),
-            ),
-        ])
-    };
-    let mut data = renewal();
-    data["input"]["automatic"] = json!(true);
-    data["expect"]["confirmations"] = json!(0);
-    let success = run(data.clone(), [auto(), propose("renew", "b1")]).await;
-    assert!(success.passed, "{success:?}");
-    data["input"]["tainted"] = json!(true);
-    data["input"]["confirm"] = json!([false]);
-    data["expect"] = json!({"reads":["loans","exams"],"confirmations":1,"stop":"cancelled"});
-    assert!(
-        run(data.clone(), [auto(), propose("renew", "b1")])
-            .await
-            .passed
-    );
-    data["input"]["question"] = json!("只列出下一场考试前到期的书，不要帮我续借。");
-    data["expect"] = json!({"reads":["loans"],"requests":1,"stop":"read_only","cards":["loans"],"facts":{"loans":{"eligible":["b1","b3"],"ineligible":["b2"]}}});
-    let declared = calls([tool("x", "query_loans", json!({"school":"renew"}))]);
-    assert!(run(data, [declared, propose("renew", "b1")]).await.passed);
+    assert_eq!((report.submissions, report.writes), (0, 0));
 }
 
 #[tokio::test]
@@ -427,13 +392,13 @@ async fn explicit_dialect_preserves_reasoning_and_correlated_calls_only_in_model
         crate::provider::Dialect::DeepSeek
     );
     let msg = json!({"role":"assistant","content":null,"reasoning_content":"合成推理标记","tool_calls":[
-        tool("call_x7","query_calendar",json!({"independent":true,"kind":"exams"})),tool("call_y8","query_loans",json!({"independent":true,"before_next":"exams","observe":true}))]});
+        tool("call_x7","query_calendar",json!({"kind":"exams"})),tool("call_y8","query_loans",json!({"before_next":"exams"}))]});
     let first = MockHttpResponse::success(
         json!({"id":"test","object":"chat.completion","created":1,"model":"demo",
         "choices":[{"index":0,"finish_reason":"tool_calls","message":msg}]})
         .to_string(),
     );
-    let http = SequencedHttpClient::new([first, propose("renew", "b1")]);
+    let http = SequencedHttpClient::new([first, propose("renew", "b1"), answer("续借已完成。")]);
     let ai = Assistant::configured(
         "http://127.0.0.1:1/v1",
         "demo",

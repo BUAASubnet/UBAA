@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import '../ai_endpoint.dart' show AiProviderPreset, sameAiEndpoint;
 import 'common/error.dart';
 import 'common/route.dart';
 import 'assistant_guide.dart';
@@ -192,14 +191,9 @@ extension AiProfileCheck on AiService {
   Future<AiModelProfile> requireProfile(
     AiModelProfile expected, {
     Iterable<AiDataCategory> categories = const [],
-    bool automatic = false,
   }) async {
     final active = (await profiles()).firstOrNull;
-    return expected.requireAccess(
-      active,
-      categories: categories,
-      automatic: automatic,
-    );
+    return expected.requireAccess(active, categories: categories);
   }
 }
 
@@ -324,6 +318,14 @@ typedef AiGuideRun =
       Future<bool> Function() valid,
     );
 
+/// 允许聊天页在等待态收到用户新消息时，原子作废旧票据并保留脱敏轮次上下文。
+final class AiTaskControl {
+  bool Function()? _supersede;
+  void bind(bool Function() supersede) => _supersede = supersede;
+  void clear() => _supersede = null;
+  bool supersede() => _supersede?.call() ?? false;
+}
+
 /// 聊天只通过当前订阅交付卡片、内联交互和回执。
 final class AiTurnTools {
   const AiTurnTools({
@@ -337,6 +339,7 @@ final class AiTurnTools {
     this.guide,
     this.agenda,
     this.campus,
+    this.control,
   });
   final void Function(AiToolCard) onCard;
   final void Function(AiTaskEvent) onTask;
@@ -347,6 +350,7 @@ final class AiTurnTools {
   final AiGuideRun? guide;
   final AiAgendaTurn? agenda;
   final AiCampus? campus;
+  final AiTaskControl? control;
 }
 
 typedef AiStudySelection = ({String cardId, List<int> numbers});

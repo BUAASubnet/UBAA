@@ -57,7 +57,7 @@ fn derived(source: CalendarKind, venues: bool) -> Policy {
         ..Filter::default()
     };
     spec.action.anchor = Some(Anchor::Start);
-    p.bind(&spec, "", None);
+    p.bind(&spec);
     p
 }
 fn event() -> Proposal {
@@ -74,12 +74,9 @@ fn event() -> Proposal {
 fn alias_and_equivalent_coverage_are_independent_of_order() {
     for kind in [CalendarKind::Free, CalendarKind::Busy] {
         let mut p = derived(kind, true);
-        p.scope.plan.deliver = true;
-        assert!(!p.read_complete());
         let mut partial = data().remove(0);
         partial.status = Coverage::Partial;
         read(&mut p, &batch(vec![facilities()]), &[partial]);
-        assert!(!p.read_complete());
         let personal = if kind == CalendarKind::Free {
             complete(2, vec![calendar(tomorrow(11), tomorrow(12))])
         } else {
@@ -93,7 +90,6 @@ fn alias_and_equivalent_coverage_are_independent_of_order() {
             }],
             &[personal],
         );
-        assert!(p.read_complete());
         assert_eq!(
             p.summary().venues,
             [
@@ -116,7 +112,6 @@ fn only_the_locally_derived_event_can_be_issued_and_all_sources_must_be_reviewed
         let mut p = derived(CalendarKind::Busy, true);
         let mut reads = data();
         read(&mut p, &requests, &reads);
-        assert!(!p.read_complete());
         let step = p.propose(event(), ACCESS);
         let Step::Confirm { id, action } = step else {
             panic!("{step:?}")
@@ -211,7 +206,7 @@ fn todo_uses_slot_end_and_does_not_require_school_authority() {
     let mut spec = plan(&requests);
     spec.action.anchor = Some(Anchor::End);
     spec.action.offset_minutes = Some(15);
-    p.bind(&spec, "", None);
+    p.bind(&spec);
     let result = vec![complete(1, vec![venue("a", "南馆", 10)])];
     p.begin_reads(&requests, access).unwrap();
     p.finish_reads(&result, access).unwrap();
@@ -267,7 +262,7 @@ fn 相对下一场考试的待办必须由真实开考时间算出且复查一�
             ..ActionTerms::default()
         };
         let mut p = Policy::new(now(), ACCESS);
-        p.bind(&spec, "", None);
+        p.bind(&spec);
         let mut data = vec![complete(1, vec![calendar(tomorrow(10), tomorrow(11))])];
         if !changed {
             data[0].rows = vec![Row::Calendar {

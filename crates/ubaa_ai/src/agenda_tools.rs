@@ -21,6 +21,8 @@ pub use chat::{AgendaBinding, AgendaChat};
 pub use recurrence::SeriesChange;
 pub use turn::AgendaTool;
 
+type RecoverableTurn = (Uuid, Vec<Arc<AgendaItem>>, Option<u64>);
+
 /// 宿主固定同一个 AgendaService、accountId、accountGeneration 和会话。
 /// 所有参数仅用于本机操作和确认卡。不得把原始日程或错误正文交给模型。
 pub trait AgendaHost: Send + Sync {
@@ -241,8 +243,14 @@ impl AgendaSession {
     }
     // 先取走前一轮唯一收据，只有本轮成功创建或修改同一条目才会再次发布。
     fn begin(&self, input: Option<u64>) -> Result<(Uuid, Vec<Arc<AgendaItem>>), ToolError> {
+        self.begin_recoverable(input)
+            .map(|(turn, created, _)| (turn, created))
+    }
+
+    fn begin_recoverable(&self, input: Option<u64>) -> Result<RecoverableTurn, ToolError> {
         let mut state = self.state.lock().map_err(|_| ToolError::Cancelled)?;
         let turn = Uuid::new_v4();
+        let prior_input = state.last_input;
         if let Some(number) = input {
             if state.last_input.is_some_and(|last| number <= last) {
                 return Err(ToolError::NotPending);
@@ -250,7 +258,18 @@ impl AgendaSession {
             state.last_input = Some(number);
         }
         state.active = Some(turn);
-        Ok((turn, std::mem::take(&mut state.created)))
+        Ok((turn, std::mem::take(&mut state.created), prior_input))
+    }
+
+    /// 仅在未发出确认和写入前的参数校验/定位失败时回滚，允许同轮模型自纠并保留前序收据。
+    fn rollback(&self, turn: Uuid, prior_input: Option<u64>, created: Vec<Arc<AgendaItem>>) {
+        if let Ok(mut state) = self.state.lock()
+            && state.active == Some(turn)
+        {
+            state.active = None;
+            state.last_input = prior_input;
+            state.created = created;
+        }
     }
 
     fn check_turn(&self, turn: Uuid) -> Result<(), ToolError> {

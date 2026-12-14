@@ -15,7 +15,7 @@ extension _TaskInteraction on AssistantTask {
     switch (need.kind) {
       case BridgeTaskNeedKind.permission:
         final category = _category(need.category!);
-        if (!need.sharingSummary && profile.allows(category)) {
+        if (profile.allows(category)) {
           reply(
             const BridgeTaskReply(
               kind: BridgeTaskReplyKind.permissionSaved,
@@ -32,9 +32,9 @@ extension _TaskInteraction on AssistantTask {
               case AiTaskPermissionChoice.deny:
                 accept(BridgeTaskReplyKind.permission, false);
               case AiTaskPermissionChoice.always:
-                if (!need.sharingSummary) reply(null);
+                reply(null);
             }
-          }, summaryOnly: need.sharingSummary),
+          }),
         );
       case BridgeTaskNeedKind.selection:
         _select(need, reply);
@@ -109,7 +109,7 @@ extension _TaskInteraction on AssistantTask {
   Future<BridgeTaskReply> _plan(BridgeTaskNeed need) async {
     final selected = need.campus;
     AiCampus? area = selected == null
-        ? tools.campus
+        ? (tools.campus ?? _classroomCampus)
         : AiCampus.values.byName(selected.name);
     if (need.kind == BridgeTaskNeedKind.classrooms && area == null) {
       const campuses = {
@@ -131,6 +131,7 @@ extension _TaskInteraction on AssistantTask {
           reads: [],
         );
       area = campuses.keys.elementAt(index);
+      _classroomCampus = area;
     }
     return TaskPlanning(
       active,

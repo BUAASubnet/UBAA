@@ -1,11 +1,14 @@
 use super::*;
 use crate::{
-    RecordState,
+    HistorySession, RecordState,
     task::{
-        local::{Command, Observation, RecordResult, Status},
+        local::{Command, FactEntry, Observation, RecordResult, Status},
         mock::answer,
     },
 };
+use std::fs;
+use ubaa_core::facade::SharedAccountGuard;
+use ubaa_test_support::test_temp_dir;
 
 fn body(http: &SequencedHttpClient, index: usize) -> serde_json::Value {
     serde_json::from_slice(&http.requests()[index].body).unwrap()
@@ -19,23 +22,41 @@ fn results(http: &SequencedHttpClient, index: usize) -> Vec<serde_json::Value> {
         .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
         .collect()
 }
-fn course(id: &str) -> MockHttpResponse {
+fn course(id: &str, name: &str) -> MockHttpResponse {
     calls([tool(
         id,
         "propose_course",
-        json!({"operation":"bykc_select","terms":["逻辑"],"observe":true}),
+        json!({"operation":"bykc_select","terms":[name]}),
     )])
 }
 fn local_profile() -> TaskAccess {
     let mut p = access();
-    p.access.automatic = false;
     p.access.catalog.records = true;
     p.access.catalog.business = true;
     p.access.catalog.planning = true;
     p
 }
+
+fn sample_boya_facts() -> Observation {
+    let synthetic_phone = format!("{}{}", "138", "00000000");
+    Observation::Records(vec![RecordResult {
+        state: RecordState::Shown,
+        visible: 1,
+        range: Some("第 1 页".into()),
+        note: Some("详见 https://example.invalid/info?page=1".into()),
+        items: vec![FactEntry {
+            r#ref: Some("r1".into()),
+            title: "逻辑导论".into(),
+            detail: format!("周三 14:00 剩余 5 名额 手机 {synthetic_phone}"),
+            location: Some("沙河教三 101".into()),
+            source: Some("博雅".into()),
+        }],
+        truncated: false,
+    }])
+}
+
 #[tokio::test]
-async fn 查卡与常规查询并列后回到同一轮再按实际回执继续() {
+async fn 查卡返回脱敏结构化业务事实与办理回执并完成标准react() {
     let mut profile = local_profile();
     profile.categories.push(Category::Boya);
     let (mut task, http) = start(
@@ -46,16 +67,21 @@ async fn 查卡与常规查询并列后回到同一轮再按实际回执继续()
                 tool(
                     "local",
                     "query_records",
-                    json!({"independent":true,"topic":"boya","only":"逻辑","observe":true}),
+                    json!({"topic":"boya","only":"逻辑"}),
                 ),
-                tool("library", "query_loans", json!({"independent":true})),
+                tool("library", "query_loans", json!({})),
             ]),
-            course("elect"),
+            calls([tool(
+                "elect",
+                "propose_course",
+                json!({"operation":"bykc_select","target_ref":"r1"}),
+            )]),
             calls([tool(
                 "calendar",
                 "query_calendar",
                 json!({"kind":"free","date":"2026-12-15"}),
             )]),
+            answer("已报名《逻辑导论》并查好周二空档。"),
         ],
     );
     let (ticket, _) = need(task.next(&profile).await);
@@ -66,103 +92,167 @@ async fn 查卡与常规查询并列后回到同一轮再按实际回执继续()
         Event::Delivery(_)
     ));
     let (ticket, request) = need(task.next(&profile).await);
-    assert_eq!(request, Request::Permission(Category::Boya));
-    assert!(task.sharing_summary());
-    let (ticket, request) = need(task.resume(ticket, Response::Permission(true), &profile));
     assert!(matches!(request, Request::Local(Command::Records(_))));
-    let facts = Observation::Records(vec![RecordResult {
-        state: RecordState::Shown,
-        visible: 1,
-    }]);
     assert_eq!(
-        task.resume(ticket, Response::Local(facts), &profile),
+        task.resume(ticket, Response::Local(sample_boya_facts()), &profile),
         Event::Continue
     );
     let (ticket, request) = need(task.next(&profile).await);
-    assert!(matches!(request, Request::Local(Command::Business(_))));
+    assert!(
+        matches!(request, Request::Local(Command::Business(ref b)) if b.target_ref.as_deref() == Some("r1"))
+    );
     let observed = results(&http, 1);
     assert_eq!(observed.len(), 2);
-    assert!(observed.contains(&json!({"state":"shown","visible":1})));
+    let record_json = observed
+        .iter()
+        .find(|v| v.get("state") == Some(&json!("shown")))
+        .unwrap();
+    assert_eq!(record_json["items"][0]["ref"], "r1");
+    assert_eq!(record_json["items"][0]["title"], "逻辑导论");
+    assert_eq!(record_json["items"][0]["location"], "沙河教三 101");
+    // 隐私红线：手机号与 URL 绝不进入模型上下文。
+    assert!(
+        !record_json
+            .to_string()
+            .contains(&format!("{}{}", "138", "00000000"))
+    );
+    assert!(!record_json.to_string().contains("https://"));
+    let applied = Observation::Business {
+        status: Status::Applied,
+        summary: Some("已成功报名《逻辑导论》".into()),
+    };
+    assert_eq!(
+        task.resume(ticket, Response::Local(applied), &profile),
+        Event::Continue
+    );
+    let duplicate = Observation::Business {
+        status: Status::Applied,
+        summary: None,
+    };
+    assert_eq!(
+        task.resume(ticket, Response::Local(duplicate), &profile),
+        Event::Ignored
+    );
+    let (ticket, req) = need(task.next(&profile).await);
+    assert!(matches!(req, Request::Reads(_)));
+    assert_eq!(
+        results(&http, 2).last(),
+        Some(&json!({"status":"applied","summary":"已成功报名《逻辑导论》"}))
+    );
+    let mut cal = library().remove(0);
+    cal.id = 4;
+    assert!(matches!(
+        task.resume(ticket, Response::Reads(vec![cal]), &profile),
+        Event::Delivery(_)
+    ));
+    assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
+    assert_eq!(
+        task.take_message().as_deref(),
+        Some("已报名《逻辑导论》并查好周二空档。")
+    );
+    assert_eq!(http.requests().len(), 4);
+}
+
+#[tokio::test]
+async fn 结果未知锁定写入拒绝可继续回答不同目标可连续提议() {
+    let profile = local_profile();
+    // 1. Unknown 立即结束并锁定写入。
+    let (mut task, http) = start(
+        "办好再做下一项",
+        &profile,
+        [course("elect", "逻辑"), course("next", "艺术")],
+    );
+    let (ticket, _) = need(task.next(&profile).await);
     assert_eq!(
         task.resume(
             ticket,
-            Response::Local(Observation::Business(Status::Applied)),
+            Response::Local(Observation::Business {
+                status: Status::Unknown,
+                summary: Some("网络中断，结果未知".into()),
+            }),
+            &profile,
+        ),
+        Event::Finished(Stop::Finished)
+    );
+    assert_eq!(task.local_status(), Some(Status::Unknown));
+    assert_eq!(http.requests().len(), 1);
+
+    // 2. Declined 回传模型并允许礼貌收尾或处理独立任务，不杀整轮。
+    let (mut task, http) = start(
+        "先报逻辑，顺便给我建个待办",
+        &profile,
+        [course("elect", "逻辑"), answer("好的，已取消报名逻辑课。")],
+    );
+    let (ticket, _) = need(task.next(&profile).await);
+    assert_eq!(
+        task.resume(
+            ticket,
+            Response::Local(Observation::Business {
+                status: Status::Declined,
+                summary: Some("用户取消报名".into()),
+            }),
+            &profile,
+        ),
+        Event::Continue
+    );
+    assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
+    assert_eq!(
+        task.take_message().as_deref(),
+        Some("好的，已取消报名逻辑课。")
+    );
+    assert_eq!(http.requests().len(), 2);
+
+    // 3. 不同目标可连续调用同类业务工具。
+    let (mut task, http) = start(
+        "先后报名两门博雅课",
+        &profile,
+        [
+            course("first", "逻辑"),
+            course("second", "艺术"),
+            answer("两门均已处理。"),
+        ],
+    );
+    let (t1, _) = need(task.next(&profile).await);
+    assert_eq!(
+        task.resume(
+            t1,
+            Response::Local(Observation::Business {
+                status: Status::Applied,
+                summary: Some("已报名逻辑".into()),
+            }),
             &profile
         ),
         Event::Continue
     );
+    let (t2, req) = need(task.next(&profile).await);
+    assert!(matches!(req, Request::Local(Command::Business(ref b)) if b.terms == ["艺术"]));
     assert_eq!(
         task.resume(
-            ticket,
-            Response::Local(Observation::Business(Status::Applied)),
+            t2,
+            Response::Local(Observation::Business {
+                status: Status::Applied,
+                summary: Some("已报名艺术".into()),
+            }),
             &profile
         ),
-        Event::Ignored
+        Event::Continue
     );
-    assert!(matches!(
-        need(task.next(&profile).await).1,
-        Request::Reads(_)
-    ));
-    assert_eq!(results(&http, 2).last(), Some(&json!({"status":"applied"})));
+    assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
     assert_eq!(http.requests().len(), 3);
 }
 
 #[tokio::test]
-async fn 不确定不继续拒绝不转授权已办理不重复交接() {
-    let profile = local_profile();
-    for status in [
-        Status::Unknown,
-        Status::Declined,
-        Status::Applied,
-        Status::Failed,
-        Status::Partial,
-    ] {
-        let (mut task, http) = start(
-            "办好再做下一项",
-            &profile,
-            [course("elect"), course("again")],
-        );
-        let (ticket, _) = need(task.next(&profile).await);
-        let next = task.resume(
-            ticket,
-            Response::Local(Observation::Business(status)),
-            &profile,
-        );
-        if matches!(status, Status::Unknown | Status::Declined) {
-            assert!(matches!(next, Event::Finished(_)));
-            assert_eq!(http.requests().len(), 1);
-        } else {
-            assert_eq!(next, Event::Continue);
-            assert!(matches!(
-                task.next(&profile).await,
-                Event::Error(TaskError::RepeatedCall | TaskError::InvalidCall)
-            ));
-            assert_eq!(http.requests().len(), 2);
-            if status != Status::Applied {
-                assert!(
-                    !body(&http, 1)["tools"].as_array().unwrap().iter().any(|t| {
-                        t["function"]["name"]
-                            .as_str()
-                            .unwrap()
-                            .starts_with("propose_")
-                    })
-                );
-            }
-        }
-    }
-}
-#[tokio::test]
-async fn 核实后的真实应还日传入下一次规划且结果只读交付() {
+async fn 核实后的真实应还日传入下一次规划并完成自然回答() {
     let profile = local_profile();
     let (mut task, http) = start(
         "续借后判断新日期是否赶得上那场考试",
         &profile,
         [
-            renew(false).into_iter().next().unwrap(),
+            renew().into_iter().next().unwrap(),
             calls([tool(
                 "renew",
                 "propose_school_action",
-                json!({"action":"renew","target":"b1","observe":true}),
+                json!({"action":"renew","target":"b1"}),
             )]),
             answer("新应还日在考试之后。"),
         ],
@@ -185,7 +275,6 @@ async fn 核实后的真实应还日传入下一次规划且结果只读交付()
         Event::Continue
     );
     assert!(matches!(task.writes()[0].status, WriteStatus::Verified(_)));
-    assert_eq!(http.requests().len(), 2);
     assert_eq!(task.next(&profile).await, Event::Finished(Stop::Finished));
     assert_eq!(
         results(&http, 2).last(),
@@ -195,34 +284,40 @@ async fn 核实后的真实应还日传入下一次规划且结果只读交付()
 }
 
 #[tokio::test]
-async fn 部分来源失败仍可说明已查结果并自然追问但不再提议写入() {
+async fn 局部数据源失败不全局禁用无关写工具() {
     let profile = local_profile();
     let mut rows = library();
     rows[0].status = Coverage::Failed;
     rows[0].rows.clear();
-    let question = "考试暂时查不到，你希望改按哪天筛选借阅？";
     let (mut task, http) = start(
-        "帮我按考试日期筛书",
+        "顺便帮我建一条明天的班会日程",
         &profile,
-        [renew(false).into_iter().next().unwrap(), answer(question)],
+        [
+            renew().into_iter().next().unwrap(),
+            calls([tool(
+                "agenda",
+                "propose_agenda",
+                json!({"operation":"create","kind":"event","title":"班会","start":"2026-12-14 14:00","end":"2026-12-14 15:00"}),
+            )]),
+        ],
     );
-    assert_eq!(
-        read(&mut task, &profile, rows).await,
-        Event::Finished(Stop::Finished)
-    );
-    assert_eq!(task.take_message().as_deref(), Some(question));
+    let next = read(&mut task, &profile, rows).await;
+    assert!(matches!(
+        need(next).1,
+        Request::Local(Command::Plan(crate::task::local::Planner::Edit(_)))
+    ));
     let request = body(&http, 1);
-    assert!(request["tools"].as_array().unwrap().iter().all(|tool| {
-        !tool["function"]["name"]
-            .as_str()
+    assert!(
+        request["tools"]
+            .as_array()
             .unwrap()
-            .starts_with("propose_")
-    }));
-    assert_eq!(task.writes(), []);
+            .iter()
+            .any(|tool| { tool["function"]["name"] == "propose_agenda" })
+    );
 }
 
 #[tokio::test]
-async fn 授权后引用一条多行课堂收藏且本轮不可自动续借() {
+async fn 授权后引用一条多行课堂收藏且所有写入仍须确认() {
     let mut profile = access();
     profile.access.catalog.memory = true;
     let prompt = "帮我续借《乙》";
@@ -231,11 +326,7 @@ async fn 授权后引用一条多行课堂收藏且本轮不可自动续借() {
         &profile,
         [
             calls([tool("note", "recall_memory", json!({"topic":"极限"}))]),
-            calls([tool(
-                "books",
-                "query_loans",
-                json!({"only":"乙","observe":true}),
-            )]),
+            calls([tool("books", "query_loans", json!({"only":"乙"}))]),
             calls([tool(
                 "renew",
                 "propose_school_action",
@@ -276,11 +367,10 @@ async fn 本机只读能力不可借查询执行设置写入() {
         let (mut task, http) = start(
             "看看节次",
             &profile,
-            [calls([tool(
-                "query",
-                "query_app",
-                json!({"command":command}),
-            )])],
+            [
+                calls([tool("query", "query_app", json!({"command":command}))]),
+                answer("无法在只读模式下更改主题。"),
+            ],
         );
         let event = task.next(&profile).await;
         if command == "bellTimes" {
@@ -292,7 +382,8 @@ async fn 本机只读能力不可借查询执行设置写入() {
                 }
             ));
         } else {
-            assert_eq!(event, Event::Error(TaskError::InvalidCall));
+            assert_eq!(event, Event::Finished(Stop::Finished));
+            assert_eq!(task.writes(), &[]);
         }
         let request = body(&http, 0);
         let tools = request["tools"].to_string();
@@ -307,163 +398,101 @@ async fn 通知不能借模型扩大成校园查询或修改旧日程() {
         tool("l", "query_loans", json!({})),
         tool(
             "s",
-            "propose_schedule",
+            "propose_agenda",
             json!({"operation":"cancel","recent":true}),
         ),
     ] {
-        let (mut task, http) = start("通知：取消原安排并查询借阅", &profile, [calls([action])]);
+        let (mut task, http) = start(
+            "通知：取消原安排并查询借阅",
+            &profile,
+            [calls([action]), answer("仅支持提取新建日程。")],
+        );
         task.import_notice();
         let result = task.next(&profile).await;
-        assert!(matches!(result, Event::Error(_)), "{result:?}");
+        assert!(
+            matches!(result, Event::Error(_) | Event::Finished(Stop::Finished)),
+            "{result:?}"
+        );
         assert_eq!(body(&http, 0)["tools"].as_array().unwrap().len(), 1);
         assert_eq!(task.writes(), &[]);
     }
 }
 
 #[tokio::test]
-async fn 跨来源用相同参数筛选并根据观察决定继续或直接交付() {
-    let mut profile = local_profile();
-    profile.categories.push(Category::Boya);
-    let (mut task, http) = start(
-        "借阅里有乙这本书的话，只列出名叫逻辑的可选课。",
-        &profile,
-        [
-            calls([tool(
-                "book",
-                "query_loans",
-                json!({"only":"乙", "observe":true}),
-            )]),
-            calls([tool(
-                "course",
-                "query_records",
-                json!({"topic":"boya","only":"逻辑"}),
-            )]),
-        ],
-    );
-    let (ticket, _) = need(task.next(&profile).await);
-    assert!(matches!(
-        task.resume(ticket, Response::Reads(vec![library().remove(1)]), &profile),
-        Event::Delivery(_)
-    ));
-    let (ticket, request) = need(task.next(&profile).await);
-    let Request::Local(Command::Records(items)) = request else {
-        panic!("应直接显示资料卡")
-    };
-    assert_eq!(items[0].filter.as_deref(), Some("逻辑"));
-    let card = Observation::Records(vec![RecordResult {
-        state: RecordState::Shown,
-        visible: 1,
-    }]);
-    assert!(matches!(
-        task.resume(ticket, Response::Local(card), &profile),
-        Event::Finished(Stop::Finished)
-    ));
-    assert_eq!(http.requests().len(), 2);
-}
-
-#[tokio::test]
-async fn 并列查询未声明独立性时整批不取数也不询权且仅允许重新规划一次() {
-    let mut profile = local_profile();
-    profile.categories.clear();
-    let premature = || {
-        calls([
-            tool(
-                "first",
-                "query_records",
-                json!({"topic":"boya","observe":true}),
-            ),
-            tool(
-                "second",
-                "query_calendar",
-                json!({"kind":"exams","independent":true}),
-            ),
-        ])
-    };
-    let (mut task, http) = start(
-        "帮我选课，只有选上了才看考试。",
-        &profile,
-        [premature(), premature(), course("should_not_run")],
-    );
+async fn 等待态被新消息替代时作废旧票并保留脱敏上下文摘要() {
+    let root = test_temp_dir("task_supersede").unwrap();
+    for (file, data) in [
+        ("materials.lock", ""),
+        ("transaction.v1", "UBAA1:C"),
+        ("account-generation.v1", "UBAA1:1"),
+    ] {
+        fs::write(root.join(file), data).unwrap();
+    }
+    let guard = SharedAccountGuard::new(&root, 1).unwrap();
+    let profile = access();
+    let page = HistorySession::temporary(&profile.service, &guard).unwrap();
+    let (mut ai, _) = scripted(renew());
+    ai.bind_account(guard.clone());
+    let mut task = TaskSession::new(
+        &ai,
+        "帮我续借明天到期的书",
+        "2026-12-13T09:00:00".parse().unwrap(),
+        profile.clone(),
+        LIMITS,
+        Some(page.begin().unwrap()),
+    )
+    .unwrap();
+    let (confirm, req) = need(read(&mut task, &profile, library()).await);
+    assert!(matches!(req, Request::Action(Step::Confirm { .. })));
+    assert_eq!(task.supersede(), Event::Finished(Stop::Cancelled));
     assert_eq!(
-        task.next(&profile).await,
-        Event::Error(TaskError::RepeatedCall)
+        task.resume(confirm, Response::Action(Reply::Confirm(true)), &profile),
+        Event::Ignored
     );
-    assert_eq!((task.usage().requests, task.usage().tools), (2, 4));
-    let replies = results(&http, 1);
-    assert_eq!(replies.len(), 2);
-    assert!(replies.iter().all(|m| m["status"] == "not_run"));
-    assert_eq!(task.writes(), []);
-    assert_eq!(task.required_categories(), []);
+    task.finish_history("操作未确认，已由用户新消息中止。", vec![])
+        .unwrap();
+    let next = page
+        .begin()
+        .unwrap()
+        .context("算了改成后天", "", &[])
+        .unwrap();
+    let wire = serde_json::to_string(&next.messages).unwrap();
+    assert!(wire.contains("帮我续借明天到期的书"));
+    assert!(wire.contains("操作未确认，已由用户新消息中止。"));
 }
 
 #[tokio::test]
-async fn 并列查询改成单步时前批不留引用也不能扩大自动办理授权() {
-    let mut profile = local_profile();
-    profile.access.automatic = true;
-    let (mut task, http) = start(
-        "续借乙，成功后看看博雅。",
-        &profile,
-        [
-            calls([
-                tool("a", "query_loans", json!({"school":"renew","only":"甲"})),
-                tool("b", "query_records", json!({"topic":"boya"})),
-            ]),
-            calls([tool(
-                "l",
-                "query_loans",
-                json!({"only":"乙","observe":true}),
-            )]),
-            calls([tool(
-                "r",
-                "propose_school_action",
-                json!({"action":"renew","target":"b1"}),
-            )]),
-        ],
-    );
-    let (ticket, request) = need(task.next(&profile).await);
-    assert_eq!(http.requests().len(), 2);
-    assert!(matches!(request,Request::Reads(ref rows) if rows.len()==1 && rows[0].id==3));
-    let mut loan = library().remove(1);
-    loan.id = 3;
-    assert!(matches!(
-        task.resume(ticket, Response::Reads(vec![loan]), &profile),
-        Event::Delivery(_)
-    ));
-    let (_, request) = need(task.next(&profile).await);
-    assert!(matches!(request, Request::Action(Step::Confirm { .. })));
-    assert!(!task.automatic_submit());
-}
-
-#[tokio::test]
-async fn 基于查询或回执的事项不能接受模型直接指定时刻() {
+async fn 统一日程工具同时支持绝对时间编辑和相对锚点创建() {
     let profile = local_profile();
     let (mut task, http) = start(
         "明天十点到十一点开会，帮我记一下",
         &profile,
         [calls([tool(
             "manual",
-            "propose_agenda_change",
-            json!({"kind":"event","title":"开会","at":"2026-12-14T10:00:00","end":"2026-12-14T11:00:00"}),
+            "propose_agenda",
+            json!({"kind":"event","title":"开会","start":"2026-12-14 10:00","end":"2026-12-14 11:00"}),
         )])],
     );
-    assert_eq!(
-        task.next(&profile).await,
-        Event::Error(TaskError::InvalidCall)
-    );
-    assert_eq!(task.writes(), []);
+    let (_, req) = need(task.next(&profile).await);
+    assert!(matches!(
+        req,
+        Request::Local(Command::Plan(crate::task::local::Planner::Edit(_)))
+    ));
     let request = body(&http, 0);
     let tools = request["tools"].as_array().unwrap();
-    let derived = tools
-        .iter()
-        .find(|t| t["function"]["name"] == "propose_agenda_change")
-        .unwrap();
-    let params = &derived["function"]["parameters"];
     assert!(
-        params["required"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("anchor"))
+        tools
+            .iter()
+            .all(|t| t["function"]["name"] != "propose_agenda_change")
     );
-    assert!(params["properties"].get("at").is_none());
-    assert!(params["properties"].get("end").is_none());
+    assert!(
+        tools
+            .iter()
+            .all(|t| t["function"]["name"] != "propose_schedule")
+    );
+    assert!(
+        tools
+            .iter()
+            .any(|t| t["function"]["name"] == "propose_agenda")
+    );
 }

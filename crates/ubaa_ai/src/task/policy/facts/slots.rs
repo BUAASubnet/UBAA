@@ -83,7 +83,7 @@ impl Facts {
                 };
                 if a < b
                     && scope.plan.filter(query)?.matches(name, &[])?
-                    && self.interval(scope, query, a, b)? == Finding::Eligible
+                    && self.interval(scope, query, a, b, true)? == Finding::Eligible
                 {
                     slots.push(Slot {
                         start: a,

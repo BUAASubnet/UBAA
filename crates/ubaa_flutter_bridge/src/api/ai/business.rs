@@ -54,6 +54,7 @@ pub enum BridgeAiBusiness {
 /// 无账号、权限、候选编号和执行能力，只用于当前用户消息。
 pub struct BridgeAiBusinessPlan {
     pub operation: BridgeAiBusiness,
+    pub target_ref: Option<String>,
     pub terms: Vec<String>,
     pub exclude: Vec<String>,
     pub day: Option<String>,
@@ -77,6 +78,7 @@ impl From<&ubaa_ai::task::local::Business> for BridgeAiBusinessDecision {
         Self {
             plan: BridgeAiBusinessPlan {
                 operation: value.operation.into(),
+                target_ref: value.target_ref.clone(),
                 terms: value.terms.clone(),
                 exclude: value.exclude.clone(),
                 day: value.day.map(|day| day.to_string()),

@@ -2,7 +2,7 @@ import 'package:test/test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 void main() {
-  test('正式连接只允许新版明确授权的单本续借免确认，旧全权不扩大范围', () {
+  test('按 ADR 0014 划分日常与敏感两级权限，旧全权不扩大范围', () {
     const old = AiModelProfile(
       id: 'service',
       name: '服务',
@@ -11,40 +11,19 @@ void main() {
       fullAccess: true,
       campusAccess: true,
     );
-    expect(old.supportsAutomaticRenewal, isTrue);
-    expect(old.automaticRenewal, isFalse);
-    final enabled = old.copyWith(
-      permissions: AiProfilePermissions(automatic: true),
+    expect(old.allows(AiDataCategory.loans), isFalse);
+    final routine = old.copyWith(
+      permissions: AiProfilePermissions(categories: aiRoutineDataCategories),
     );
-    expect(enabled.automaticRenewal, isTrue);
-    expect(enabled.allows(AiDataCategory.loans), isFalse);
+    expect(routine.allows(AiDataCategory.grades), isTrue);
+    expect(routine.allows(AiDataCategory.loans), isTrue);
+    expect(routine.allows(AiDataCategory.finance), isFalse);
+    expect(routine.allows(AiDataCategory.health), isFalse);
+    expect(routine.allows(AiDataCategory.files), isFalse);
     expect(
-      enabled.copyWith(dialect: AiDialect.deepSeek).automaticRenewal,
-      isTrue,
+      aiRoutineDataCategories.intersection(aiSensitiveDataCategories),
+      isEmpty,
     );
-    expect(
-      enabled
-          .copyWith(permissions: AiProfilePermissions.daily())
-          .automaticRenewal,
-      isFalse,
-    );
-    for (final other in [
-      enabled.copyWith(model: 'deepseek-v4-pro'),
-      enabled.copyWith(dialect: AiDialect.openAi),
-      enabled.copyWith(baseUrl: 'https://api.deepseek.com/proxy'),
-      enabled.copyWith(baseUrl: 'https://api.deepseek.com.example.org'),
-      enabled.copyWith(
-        probe: (
-          streaming: true,
-          tools: false,
-          nonStreaming: false,
-          structuredOutput: null,
-        ),
-      ),
-    ]) {
-      expect(other.supportsAutomaticRenewal, isFalse);
-      expect(other.automaticRenewal, isFalse);
-    }
   });
   test('卡片、权限和逐项回执不占用文字通道', () {
     final events = <AiTaskEvent>[];

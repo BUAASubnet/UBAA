@@ -57,7 +57,6 @@ void main() {
         service: 'a',
         binding: BigInt.one,
         enabled: true,
-        automatic: false,
         school: true,
         records: true,
         files: true,

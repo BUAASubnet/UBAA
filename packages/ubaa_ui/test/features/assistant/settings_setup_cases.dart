@@ -53,13 +53,7 @@ void _setupTests() {
     await _tap(tester, find.byTooltip('隐藏密钥'));
     await _tap(tester, find.text('保存'));
     final dialog = find.byType(AlertDialog);
-    for (final label in [
-      'api.deepseek.com',
-      '课表与考试',
-      '图书借阅',
-      '场地',
-      '本机日程与待办',
-    ]) {
+    for (final label in ['api.deepseek.com', '全部日常校园资料', '逐笔确认']) {
       expect(
         find.descendant(of: dialog, matching: find.textContaining(label)),
         findsOneWidget,
@@ -72,13 +66,8 @@ void _setupTests() {
     expect(draft.probe, isNull);
     expect(draft.dialect, AiDialect.deepSeek);
     expect(draft.model, 'deepseek-flash');
-    expect(draft.permissions!.categories, {
-      AiDataCategory.calendar,
-      AiDataCategory.venues,
-      AiDataCategory.loans,
-      AiDataCategory.agenda,
-    });
-    expect(draft.automatic || draft.campusAccess || draft.fullAccess, isFalse);
+    expect(draft.permissions!.categories, aiRoutineDataCategories.toSet());
+    expect(draft.campusAccess || draft.fullAccess, isFalse);
     expect(key, '合成输入');
     expect(service.lists, isEmpty);
     expect(service.tests, isEmpty);

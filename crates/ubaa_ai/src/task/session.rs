@@ -10,7 +10,7 @@ pub use event::{
 };
 
 use super::{
-    Declaration, Limits, SchoolKind, TaskError, TaskUsage,
+    Limits, SchoolKind, TaskError, TaskUsage,
     host::{Dispatch, TaskHost},
     policy::{Reply, Step, Stop},
 };
@@ -23,7 +23,6 @@ static NEXT_TASK: AtomicU64 = AtomicU64::new(1);
 enum State {
     Running,
     Waiting(Request),
-    Delivered,
     Finished,
 }
 
@@ -37,10 +36,10 @@ pub struct TaskSession {
     state: State,
     suspended: Option<Request>,
     once: Vec<Category>,
-    shared: Vec<Category>,
+    denied: Vec<Category>,
     required: Vec<Category>,
-    ceiling: Declaration,
     writes: Vec<WriteRecord>,
+    write_locked: bool,
     check_only: bool,
     message: Option<String>,
     invalidated: bool,
@@ -81,14 +80,10 @@ impl TaskSession {
             state: State::Running,
             suspended: None,
             once: vec![],
-            shared: vec![],
+            denied: vec![],
             required: vec![],
-            ceiling: Declaration {
-                school: Some(SchoolKind::Renew),
-                allow_choice: true,
-                ..Declaration::default()
-            },
             writes: vec![],
+            write_locked: false,
             check_only: false,
             message: None,
             invalidated: false,
@@ -144,21 +139,16 @@ impl TaskSession {
         &self.local_results
     }
 
-    // 本机展示授权不能自动扩大成模型分析授权。
-    #[must_use]
-    pub fn sharing_summary(&self) -> bool {
-        self.host.model.observing() && self.suspended.as_ref().is_some_and(Request::local_summary)
-    }
-
     /// 修改成功后旧卡片只供查看。宿主同步丢弃这些卡片对应的执行对象。
     pub fn invalidate_targets(&mut self) -> bool {
         std::mem::take(&mut self.invalidated)
     }
+
     fn invalidate(&mut self) {
         self.invalidated = true;
-        self.ceiling.school = None;
         self.host.invalidate();
     }
+
     pub fn take_message(&mut self) -> Option<String> {
         self.message.take()
     }
@@ -166,7 +156,7 @@ impl TaskSession {
     #[must_use]
     pub fn phase(&self) -> Phase {
         match &self.state {
-            State::Running | State::Delivered => Phase::Running,
+            State::Running => Phase::Running,
             State::Waiting(request) => request.phase(),
             State::Finished => Phase::Finished,
         }
@@ -181,14 +171,6 @@ impl TaskSession {
     #[must_use]
     pub fn required_categories(&self) -> Vec<Category> {
         self.required.clone()
-    }
-
-    /// 开启自动模式的任务也可能实际经过内联确认。
-    #[must_use]
-    pub fn automatic_submit(&self) -> bool {
-        self.frozen.access.automatic
-            && self.ceiling.school == Some(SchoolKind::Renew)
-            && self.phase() == Phase::Executing
     }
 
     #[must_use]
@@ -234,23 +216,7 @@ impl TaskSession {
         if !self.authorized(current) {
             return self.stop(Stop::Denied);
         }
-        if matches!(self.state, State::Delivered) {
-            return self.stop(Stop::Finished);
-        }
-        // 换代重查会创建新的 Rig 运行，但不能借第二次首轮声明放宽原上限。
-        let dispatch = self
-            .host
-            .advance(self.frozen.access, |declaration| {
-                let declared = declaration.unwrap_or_default();
-                self.ceiling.school = self
-                    .ceiling
-                    .school
-                    .filter(|kind| Some(*kind) == declared.school);
-                self.ceiling.allow_choice &=
-                    declared.school == Some(SchoolKind::Reserve) && declared.allow_choice;
-                Some(self.ceiling)
-            })
-            .await;
+        let dispatch = self.host.next(self.frozen.access).await;
         self.dispatch(dispatch)
     }
 
@@ -263,37 +229,56 @@ impl TaskSession {
             Ok(Dispatch::Local(command)) => self.issue(Request::Local(command)),
             Ok(Dispatch::Read(batch)) => self.issue(Request::Reads(batch)),
             Ok(Dispatch::ReadProgress) => Event::Delivery(self.host.delivery().clone()),
-            Ok(Dispatch::ReadOnly(delivery)) => {
-                self.state = State::Delivered;
-                Event::Delivery(delivery)
-            }
             Ok(Dispatch::Action(step)) => self.action(step),
-            Ok(Dispatch::RejectedAnswer(_)) => self.stop(Stop::Incomplete),
+            Err(error) => self.error(error),
+        }
+    }
+
+    fn deny_request(&mut self, request: &Request, category: Category) -> Event {
+        if !self.denied.contains(&category) {
+            self.denied.push(category);
+        }
+        if matches!(request, Request::Action(Step::Check { .. })) || !self.host.model.waiting_call()
+        {
+            return self.stop(Stop::Denied);
+        }
+        match request {
+            Request::Reads(_) => self.host.abort_pending_reads(),
+            Request::Action(_) => self.host.abort_pending_action(),
+            Request::Local(_) | Request::Permission(_) | Request::Authenticate => {}
+        }
+        match self.host.model.fail_pending(
+            "permission_denied",
+            "用户拒绝了该类别权限，请勿再次请求或绕过，可继续完成其他已授权部分或如实说明。",
+            Some(category.as_str()),
+        ) {
+            Ok(()) => Event::Continue,
             Err(error) => self.error(error),
         }
     }
 
     fn issue(&mut self, mut request: Request) -> Event {
-        if matches!(request, Request::Local(super::local::Command::Memory(..)))
-            && let Some(turn) = self.host.model.history.as_mut()
+        if matches!(
+            request,
+            Request::Local(super::local::Command::Memory(
+                super::local::MemoryOp::Save | super::local::MemoryOp::Forget,
+                _
+            ))
+        ) && let Some(turn) = self.host.model.history.as_mut()
             && let Err(error) = turn.mark_once()
         {
             return self.error(error.into());
         }
-        let share = self.host.model.observing() && request.local_summary();
         for category in request.categories() {
-            if share {
-                if self.shared.contains(&category) {
-                    continue;
-                }
-            } else {
-                if self.once.contains(&category) || self.required.contains(&category) {
-                    continue;
-                }
-                if self.frozen.categories.contains(&category) {
-                    self.required.push(category);
-                    continue;
-                }
+            if self.denied.contains(&category) {
+                return self.deny_request(&request, category);
+            }
+            if self.once.contains(&category) || self.required.contains(&category) {
+                continue;
+            }
+            if self.frozen.categories.contains(&category) {
+                self.required.push(category);
+                continue;
             }
             self.suspended = Some(request);
             request = Request::Permission(category);
@@ -327,21 +312,19 @@ impl TaskSession {
                 {
                     return self.error(error.into());
                 }
-                if self.sharing_summary() {
-                    self.shared.push(category);
-                } else {
-                    self.once.push(category);
-                }
+                self.once.push(category);
                 self.restore()
             }
             (Request::Permission(category), Response::PermissionSaved) => {
-                if self.sharing_summary() {
-                    return self.stop(Stop::Denied);
-                }
                 self.required.push(category);
                 self.restore()
             }
-            (Request::Permission(_), Response::Permission(false)) => self.stop(Stop::Denied),
+            (Request::Permission(category), Response::Permission(false)) => {
+                match self.suspended.take() {
+                    Some(pending) => self.deny_request(&pending, category),
+                    None => self.stop(Stop::Denied),
+                }
+            }
             (Request::Authenticate, Response::Authenticated(true)) => self.restore(),
             (Request::Authenticate, Response::Authenticated(false)) => self.stop(Stop::Cancelled),
             (
@@ -374,25 +357,51 @@ impl TaskSession {
             Ok(s) => s,
             Err(e) => return self.error(e),
         };
-        if matches!(
-            result,
-            super::local::Observation::Recalled(_)
-                | super::local::Observation::Overview(_)
-                | super::local::Observation::Rooms(_)
-        ) {
+        let external_records = matches!(
+            command,
+            super::local::Command::Records(items)
+                if items.iter().any(|item| item.categories().iter().any(|c| matches!(
+                    c,
+                    Category::Notices | Category::Ihome | Category::Files | Category::Finance | Category::Health
+                )))
+        );
+        if external_records
+            || matches!(
+                result,
+                super::local::Observation::Recalled(_)
+                    | super::local::Observation::Overview(_)
+                    | super::local::Observation::Rooms(_)
+            )
+        {
             self.taint();
         }
+        if matches!(result, super::local::Observation::Recalled(_))
+            && let Some(turn) = self.host.model.history.as_mut()
+            && let Err(error) = turn.mark_once()
+        {
+            return self.error(error.into());
+        }
+        if status == Status::Unknown {
+            self.write_locked = true;
+            self.host.model.write_locked = true;
+        }
         self.local_results.push(status);
-        if !self.host.model.observing()
+        if !self.host.model.waiting_local()
+            || self.host.model.entry == super::model::Entry::Notice
             || self.check_only
             || matches!(
                 status,
-                Status::Declined | Status::Cancelled | Status::Unknown | Status::Handoff
+                Status::Cancelled | Status::Unknown | Status::Handoff
             )
         {
             return self.stop(Stop::Finished);
         }
-        if command.mutating() {
+        if command.mutating()
+            && matches!(
+                status,
+                Status::Applied | Status::Partial | Status::Unknown | Status::Handoff
+            )
+        {
             self.invalidate();
         }
         match self.host.model.local_result(command, result, status) {
@@ -400,6 +409,7 @@ impl TaskSession {
             Err(e) => self.error(e),
         }
     }
+
     fn restore(&mut self) -> Event {
         match self.suspended.take() {
             Some(request) => self.issue(request),
@@ -421,6 +431,17 @@ impl TaskSession {
         }
     }
 
+    /// 等待态被用户新消息替代：立即作废当前票据与所有挂起提议，但保留历史手柄以保存脱敏轮次摘要。
+    #[must_use]
+    pub fn supersede(&mut self) -> Event {
+        if matches!(self.state, State::Finished) {
+            Event::Ignored
+        } else {
+            self.end();
+            Event::Finished(Stop::Cancelled)
+        }
+    }
+
     fn error(&mut self, error: TaskError) -> Event {
         self.end();
         Event::Error(error)
@@ -438,6 +459,7 @@ impl TaskSession {
         self.state = State::Finished;
         self.suspended = None;
         self.once.clear();
+        self.denied.clear();
         self.required.clear();
         self.host.cancel();
         if let Some(last) = self.writes.last_mut()

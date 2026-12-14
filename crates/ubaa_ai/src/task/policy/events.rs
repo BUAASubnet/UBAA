@@ -9,7 +9,6 @@ pub struct Access {
     pub binding: u64,
     pub route: ConnectionMode,
     pub enabled: bool,
-    pub automatic: bool,
 }
 
 /// 步骤号仅在当前任务句柄内有效。宿主执行一次后，按原号交回结构化结果。
@@ -39,6 +38,8 @@ pub enum Step {
         reads: Vec<ReadRequest>,
     },
     Verified(VerifiedReceipt),
+    /// 本人拒绝了确认卡上的此项提议；任务继续，允许模型说明或处理其他独立请求。
+    Declined,
     Stop(Stop),
     Ignored,
 }

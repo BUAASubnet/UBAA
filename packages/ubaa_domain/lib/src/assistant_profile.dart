@@ -32,23 +32,16 @@ enum AiDataCategory {
 
 /// 仅保存长期选择。仅本次放行由任务持有，不进入模型档案。
 final class AiProfilePermissions {
-  AiProfilePermissions({
-    Iterable<AiDataCategory> categories = const [],
-    this.automatic = false,
-  }) : categories = Set.unmodifiable(categories);
+  AiProfilePermissions({Iterable<AiDataCategory> categories = const []})
+    : categories = Set.unmodifiable(categories);
 
   /// 只在用户同意后创建。落盘保存具体类别，升级时不会自动加入新类别。
-  AiProfilePermissions.daily({bool automatic = false})
-    : this(
-        categories: AiDataCategory.values.where((item) => !item.sensitive),
-        automatic: automatic,
-      );
+  AiProfilePermissions.daily()
+    : this(categories: AiDataCategory.values.where((item) => !item.sensitive));
 
   final Set<AiDataCategory> categories;
-  final bool automatic;
 
   bool expands(AiProfilePermissions? previous) =>
-      (automatic && previous?.automatic != true) ||
       categories.any((item) => previous?.categories.contains(item) != true);
 }
 
@@ -83,7 +76,6 @@ final class AiModelProfile {
 
   /// null 表示还未决定扩展范围。明确拒绝扩权时保存空权限，保留旧许可。
   final AiProfilePermissions? permissions;
-  bool get automatic => permissions?.automatic == true;
   bool allows(AiDataCategory category) =>
       permissions?.categories.contains(category) == true;
 

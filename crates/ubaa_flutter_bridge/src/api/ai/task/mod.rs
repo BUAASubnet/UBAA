@@ -39,6 +39,7 @@ struct Waiting {
     ticket: Ticket,
     request: Request,
     run: Run,
+    planning: bool,
 }
 
 struct Run {
@@ -70,11 +71,73 @@ impl Slot {
         self.calendar = None;
     }
 
+    pub(super) fn supersede(&mut self) -> bool {
+        self.calendar = None;
+        let Some(mut wait) = self.waiting.take() else {
+            return false;
+        };
+        let _ = wait.run.session.supersede();
+        wait.run.finish_superseded()
+    }
+
     fn take(&mut self, ticket: Ticket) -> Option<Waiting> {
-        if self.waiting.as_ref()?.ticket != ticket {
+        let wait = self.waiting.as_ref()?;
+        if wait.planning || wait.ticket != ticket {
             return None;
         }
         self.waiting.take()
+    }
+
+    pub(super) fn begin_plan(
+        &mut self,
+        ticket: Ticket,
+        access: BridgeTaskAccess,
+    ) -> Result<
+        (
+            BridgeAiConversation,
+            TaskAccess,
+            ubaa_ai::task::local::Planner,
+        ),
+        AiError,
+    > {
+        let wait = self.waiting.as_mut().ok_or(AiError::Cancelled)?;
+        if wait.planning || wait.ticket != ticket {
+            return Err(AiError::Cancelled);
+        }
+        let current = access.current(wait.run.read_only);
+        if !wait.run.session.accepts(wait.ticket, &current) || wait.run.plan_result.is_some() {
+            return Err(AiError::Cancelled);
+        }
+        let Request::Local(ubaa_ai::task::local::Command::Plan(plan)) = &wait.request else {
+            return Err(AiError::InvalidResponse);
+        };
+        wait.planning = true;
+        Ok((wait.run.page.clone(), current, plan.clone()))
+    }
+
+    pub(super) fn finish_plan(
+        &mut self,
+        ticket: Ticket,
+        observation: ubaa_ai::task::local::Observation,
+    ) -> Result<(), AiError> {
+        let wait = self.waiting.as_mut().ok_or(AiError::Cancelled)?;
+        if !wait.planning || wait.ticket != ticket {
+            return Err(AiError::Cancelled);
+        }
+        wait.planning = false;
+        wait.run.plan_result = Some(observation);
+        Ok(())
+    }
+
+    pub(super) fn abort_plan(&mut self, ticket: Ticket) {
+        if self
+            .waiting
+            .as_ref()
+            .is_some_and(|wait| wait.planning && wait.ticket == ticket)
+            && let Some(mut wait) = self.waiting.take()
+        {
+            let _ = wait.run.session.cancel();
+        }
     }
 }
 
@@ -95,9 +158,11 @@ impl BridgeAiTurn {
         self.active_task().is_ok()
             && self.task_slot().is_ok_and(|slot| {
                 slot.waiting.as_ref().is_some_and(|wait| {
-                    wait.run
-                        .session
-                        .accepts(ticket.into(), &access.current(wait.run.read_only))
+                    !wait.planning
+                        && wait
+                            .run
+                            .session
+                            .accepts(ticket.into(), &access.current(wait.run.read_only))
                 })
             })
     }
@@ -126,8 +191,8 @@ impl BridgeAiTurn {
             project::now(),
             current.clone(),
             Limits {
-                requests: 8,
-                tools: 12,
+                requests: 12,
+                tools: 24,
             },
             Some(history),
         )?;
@@ -409,6 +474,7 @@ impl BridgeAiTurn {
                             ticket,
                             request,
                             run,
+                            planning: false,
                         })
                         .is_ok()
                         && sink.add(message).is_err()

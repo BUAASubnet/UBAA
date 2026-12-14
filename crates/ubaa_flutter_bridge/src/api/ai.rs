@@ -102,6 +102,20 @@ impl BridgeAiTurn {
         }
     }
 
+    /// 等待态被新消息替代时：立即作废当前票据和确认卡，并保存脱敏轮次摘要以便续聊承接上下文。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn supersede_task(&self) -> bool {
+        let valid = self.guard.check().is_ok() && !*self.cancelled.borrow();
+        self.cancelled.send_replace(true);
+        if !valid {
+            if let Ok(mut task) = self.task.lock() {
+                task.cancel();
+            }
+            return false;
+        }
+        self.task.lock().is_ok_and(|mut task| task.supersede())
+    }
+
     async fn while_active<T>(
         &self,
         task: impl Future<Output = Result<T, AiError>>,

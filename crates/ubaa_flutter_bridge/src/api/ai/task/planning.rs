@@ -8,10 +8,7 @@ use crate::api::ai::{
     cards::BridgeAiCard,
 };
 use flutter_rust_bridge::DartFnFuture;
-use ubaa_ai::{
-    AiError,
-    task::{local::Command, session::Request},
-};
+use ubaa_ai::AiError;
 
 impl BridgeAiTurn {
     /// 消费本次排期或日程提议。执行期间票据不在等待槽，不能并发或重复执行。
@@ -29,32 +26,36 @@ impl BridgeAiTurn {
         review: impl Fn(BridgeAiCard) -> DartFnFuture<bool> + Send + Sync + 'static,
     ) -> Result<BridgeTaskPlan, BridgeAiError> {
         self.active_task()?;
-        let mut wait = self
-            .task_slot()?
-            .take(ticket.into())
-            .ok_or(AiError::Cancelled)?;
-        let current = access.current(wait.run.read_only);
-        if !wait.run.session.accepts(wait.ticket, &current) || wait.run.plan_result.is_some() {
-            return Err(AiError::Cancelled.into());
-        }
-        let Request::Local(Command::Plan(plan)) = &wait.request else {
-            return Err(AiError::InvalidResponse.into());
-        };
+        let ticket_id = ticket.into();
+        let (page, current, plan) = self.task_slot()?.begin_plan(ticket_id, access)?;
         let mut cancel = self.cancelled.subscribe();
         let action = super::super::actions::planning::PlanTurn {
             turn: self,
-            page: &wait.run.page,
+            page: &page,
             current: &current,
             number,
         };
-        let (observation, result) = tokio::select! {
+        let executed = tokio::select! {
             biased;
-            _=cancel.wait_for(|v|*v)=>return Err(AiError::Cancelled.into()),
-            value=action.execute(plan.clone(),host,review)=>value?,
+            _ = cancel.wait_for(|v| *v) => Err(AiError::Cancelled.into()),
+            value = action.execute(plan, host, review) => value,
         };
-        self.active_task()?;
-        wait.run.plan_result = Some(observation);
-        self.park(wait)?;
+        let (observation, result) = match executed {
+            Ok(pair) => pair,
+            Err(error) => {
+                if let Ok(mut slot) = self.task_slot() {
+                    slot.abort_plan(ticket_id);
+                }
+                return Err(error);
+            }
+        };
+        if self.active_task().is_err() {
+            if let Ok(mut slot) = self.task_slot() {
+                slot.abort_plan(ticket_id);
+            }
+            return Err(AiError::Cancelled.into());
+        }
+        self.task_slot()?.finish_plan(ticket_id, observation)?;
         Ok(result)
     }
 }

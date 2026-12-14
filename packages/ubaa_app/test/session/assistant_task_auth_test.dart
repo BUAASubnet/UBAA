@@ -204,10 +204,7 @@ void main() {
           next.repliesSent.single.kind,
           BridgeTaskReplyKind.permissionSaved,
         );
-        expect(
-          next.accessLog.every((a) => !a.automatic && a.categories.isEmpty),
-          isTrue,
-        );
+        expect(next.accessLog.every((a) => a.categories.isEmpty), isTrue);
         expect(
           (await scope.assistant!.profiles()).single.allows(
             AiDataCategory.loans,

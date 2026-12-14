@@ -52,7 +52,6 @@ async fn independent_requests_classify_credentials_before_and_after_serializatio
             &ai,
             prompt,
             now.datetime.naive_local(),
-            false,
             crate::task::Limits {
                 requests: 2,
                 tools: 2,
@@ -190,7 +189,7 @@ async fn personal_identifiers_never_reach_the_provider() {
         assert_eq!(client.requests().len(), 0);
         assert_eq!(result, Err(AiError::SensitiveInput));
         assert_eq!(
-            ModelTask::new(&ai, input, now, false, limits).err(),
+            ModelTask::new(&ai, input, now, limits).err(),
             Some(TaskError::Model(AiError::SensitiveInput))
         );
     }

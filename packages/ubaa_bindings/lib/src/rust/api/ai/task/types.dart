@@ -30,7 +30,6 @@ class BridgeTaskAccess {
   final String service;
   final BigInt binding;
   final bool enabled;
-  final bool automatic;
   final bool school;
   final bool records;
   final bool files;
@@ -45,7 +44,6 @@ class BridgeTaskAccess {
     required this.service,
     required this.binding,
     required this.enabled,
-    required this.automatic,
     required this.school,
     required this.records,
     required this.files,
@@ -62,7 +60,6 @@ class BridgeTaskAccess {
       service.hashCode ^
       binding.hashCode ^
       enabled.hashCode ^
-      automatic.hashCode ^
       school.hashCode ^
       records.hashCode ^
       files.hashCode ^
@@ -81,7 +78,6 @@ class BridgeTaskAccess {
           service == other.service &&
           binding == other.binding &&
           enabled == other.enabled &&
-          automatic == other.automatic &&
           school == other.school &&
           records == other.records &&
           files == other.files &&
@@ -349,6 +345,42 @@ class BridgeTaskEvidence {
           ttlSeconds == other.ttlSeconds;
 }
 
+/// 允许模型读取的单条脱敏业务事实，不含真实学校或数据库原始 ID。
+class BridgeTaskFactEntry {
+  final String? reference;
+  final String title;
+  final String detail;
+  final String? location;
+  final String? source;
+
+  const BridgeTaskFactEntry({
+    this.reference,
+    required this.title,
+    required this.detail,
+    this.location,
+    this.source,
+  });
+
+  @override
+  int get hashCode =>
+      reference.hashCode ^
+      title.hashCode ^
+      detail.hashCode ^
+      location.hashCode ^
+      source.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTaskFactEntry &&
+          runtimeType == other.runtimeType &&
+          reference == other.reference &&
+          title == other.title &&
+          detail == other.detail &&
+          location == other.location &&
+          source == other.source;
+}
+
 enum BridgeTaskFinding {
   eligible,
   sameDay,
@@ -472,14 +504,12 @@ class BridgeTaskNeed {
   final BridgeAiCampus? campus;
   final BridgeTaskMemory? memory;
   final BridgeGuidePlan? guide;
-  final bool sharingSummary;
   final BridgeAiBusinessDecision? business;
   final List<BridgeTaskRecord>? records;
   final BridgeTaskTicket ticket;
   final BridgeTaskNeedKind kind;
   final BridgeTaskCategory? category;
   final List<BridgeTaskCategory> requiredCategories;
-  final bool automatic;
   final List<BridgeTaskRead> reads;
   final BridgeTaskAction? action;
   final List<String> choices;
@@ -488,14 +518,12 @@ class BridgeTaskNeed {
     this.campus,
     this.memory,
     this.guide,
-    required this.sharingSummary,
     this.business,
     this.records,
     required this.ticket,
     required this.kind,
     this.category,
     required this.requiredCategories,
-    required this.automatic,
     required this.reads,
     this.action,
     required this.choices,
@@ -506,14 +534,12 @@ class BridgeTaskNeed {
       campus.hashCode ^
       memory.hashCode ^
       guide.hashCode ^
-      sharingSummary.hashCode ^
       business.hashCode ^
       records.hashCode ^
       ticket.hashCode ^
       kind.hashCode ^
       category.hashCode ^
       requiredCategories.hashCode ^
-      automatic.hashCode ^
       reads.hashCode ^
       action.hashCode ^
       choices.hashCode;
@@ -526,14 +552,12 @@ class BridgeTaskNeed {
           campus == other.campus &&
           memory == other.memory &&
           guide == other.guide &&
-          sharingSummary == other.sharingSummary &&
           business == other.business &&
           records == other.records &&
           ticket == other.ticket &&
           kind == other.kind &&
           category == other.category &&
           requiredCategories == other.requiredCategories &&
-          automatic == other.automatic &&
           reads == other.reads &&
           action == other.action &&
           choices == other.choices;
@@ -775,15 +799,32 @@ class BridgeTaskRecord {
           card == other.card;
 }
 
-/// 只回传当前页状态和展示条数。姓名、编号和卡片内容不进入工具消息。
+/// 回传当前页状态、展示条数及白名单脱敏条目。Rust 侧统一做隐私校验与限长。
 class BridgeTaskRecordResult {
   final BridgeRecordState state;
   final int visible;
+  final String? range;
+  final String? note;
+  final List<BridgeTaskFactEntry> items;
+  final bool truncated;
 
-  const BridgeTaskRecordResult({required this.state, required this.visible});
+  const BridgeTaskRecordResult({
+    required this.state,
+    required this.visible,
+    this.range,
+    this.note,
+    required this.items,
+    required this.truncated,
+  });
 
   @override
-  int get hashCode => state.hashCode ^ visible.hashCode;
+  int get hashCode =>
+      state.hashCode ^
+      visible.hashCode ^
+      range.hashCode ^
+      note.hashCode ^
+      items.hashCode ^
+      truncated.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -791,13 +832,18 @@ class BridgeTaskRecordResult {
       other is BridgeTaskRecordResult &&
           runtimeType == other.runtimeType &&
           state == other.state &&
-          visible == other.visible;
+          visible == other.visible &&
+          range == other.range &&
+          note == other.note &&
+          items == other.items &&
+          truncated == other.truncated;
 }
 
 class BridgeTaskReply {
   final String? recalled;
   final List<BridgeTaskRecordResult>? recordResults;
   final BridgeTaskLocalStatus? localStatus;
+  final String? localSummary;
   final BridgeTaskReplyKind kind;
   final bool? accepted;
   final String? reference;
@@ -810,6 +856,7 @@ class BridgeTaskReply {
     this.recalled,
     this.recordResults,
     this.localStatus,
+    this.localSummary,
     required this.kind,
     this.accepted,
     this.reference,
@@ -824,6 +871,7 @@ class BridgeTaskReply {
       recalled.hashCode ^
       recordResults.hashCode ^
       localStatus.hashCode ^
+      localSummary.hashCode ^
       kind.hashCode ^
       accepted.hashCode ^
       reference.hashCode ^
@@ -840,6 +888,7 @@ class BridgeTaskReply {
           recalled == other.recalled &&
           recordResults == other.recordResults &&
           localStatus == other.localStatus &&
+          localSummary == other.localSummary &&
           kind == other.kind &&
           accepted == other.accepted &&
           reference == other.reference &&

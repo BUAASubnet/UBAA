@@ -154,26 +154,20 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     final previous = widget.profile;
     final connection = _connection();
     if (_moved) return connection;
-    final choice = _access;
     final selected =
-        choice ??
+        _access ??
         (previous == null
-            ? AiProfilePermissions(categories: aiTaskSummaries)
+            ? AiProfilePermissions(categories: aiRoutineDataCategories)
             : previous.permissions);
-    final probe = _probe;
-    final supports = connection.copyWith(probe: probe).supportsAutomaticRenewal;
-    final permitted = choice?.automatic ?? previous?.automaticRenewal ?? false;
     return AiModelProfile(
       id: connection.id,
       name: connection.name,
       baseUrl: _url,
       model: connection.model,
       dialect: _dialect,
-      permissions: selected?.automatic == true && (!supports || !permitted)
-          ? AiProfilePermissions(categories: selected!.categories)
-          : selected,
+      permissions: selected,
       // 已存档案由测试接口按原连接更新能力，编辑时不回写旧快照。
-      probe: saving && previous != null ? null : probe,
+      probe: saving && previous != null ? null : _probe,
     );
   }
 
@@ -308,9 +302,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             generation: widget.generation,
             draft: profile,
             moved: _moved,
-            grantingRenewal:
-                profile.automaticRenewal &&
-                widget.profile?.automaticRenewal != true,
             firstQuestion: widget.firstQuestion,
           );
           if (!agreed || !mounted || !_current) return;

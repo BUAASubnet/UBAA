@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
+import 'package:ubaa_app/src/services/assistant_records.dart';
 import 'package:ubaa_app/src/bridge/live_bridge_adapter.dart';
 import 'package:ubaa_app/src/services/assistant_business.dart';
 import 'package:ubaa_app/ubaa_app.dart' show AccountSessionScope, ResourceStore;
@@ -80,7 +81,7 @@ void main() {
         fullAccess: true,
         campusAccess: true,
         dialect: AiDialect.deepSeek,
-        permissions: AiProfilePermissions(automatic: true),
+        permissions: AiProfilePermissions(),
         probe: const (
           streaming: false,
           tools: true,
@@ -144,7 +145,6 @@ void main() {
     expect(turn.prompts, isEmpty);
     expect(connections.single.dialect, BridgeAiDialect.deepSeek);
     expect(connections.single.nonStreaming, isTrue);
-    expect(turn.accessLog.every((a) => a.automatic), isTrue);
     expect(
       events.whereType<AiTaskDelivery>().single.cards.single.resolvedRoute,
       ConnectionMode.direct,
@@ -180,7 +180,6 @@ void main() {
     ).drain<void>();
     final latest = (await service.profiles()).single;
     expect(latest.permissions!.categories, {AiDataCategory.loans});
-    expect(latest.automatic, isTrue);
     expect(
       events.whereType<AiTaskPermissionSaved>().single.category,
       AiDataCategory.loans,
@@ -219,10 +218,8 @@ void main() {
       },
     ).drain<void>();
     selected = (await service.profiles()).first;
-    expect(selected.automatic, isFalse);
     expect(selected.permissions!.categories, {AiDataCategory.loans});
     expect(turn.tickets, [1]);
-    expect(turn.accessLog.any((a) => a.automatic), isFalse);
     next.segments.addAll([
       [taskNeed(BridgeTaskNeedKind.permission, 1)],
       [taskCards, taskFinished],
@@ -235,7 +232,6 @@ void main() {
     expect(events.whereType<AiTaskPermission>(), hasLength(1));
     expect(next.accessLog.first.categories, [BridgeTaskCategory.loans]);
     expect(next.repliesSent.single.kind, BridgeTaskReplyKind.permissionSaved);
-    expect(next.accessLog.any((a) => a.automatic), isFalse);
   });
 
   test('持续授权后外部撤销，后续票据不能恢复，也不补写已撤销的授权', () async {
@@ -357,9 +353,7 @@ void main() {
     expect(turn.tickets, isEmpty);
     expect(next.entries.single, isTrue);
     expect(
-      next.accessLog.single.school ||
-          next.accessLog.single.agenda ||
-          next.accessLog.single.automatic,
+      next.accessLog.single.school || next.accessLog.single.agenda,
       isFalse,
     );
   });
@@ -442,7 +436,6 @@ void main() {
       selected.copyWith(
         permissions: AiProfilePermissions(
           categories: [AiDataCategory.loans, AiDataCategory.calendar],
-          automatic: true,
         ),
       ),
       null,
@@ -476,10 +469,7 @@ void main() {
     expect(card.rows.single.reference, isNull);
     expect(turn.calendars, 1);
     expect(turn.keys.last, turn.keys.first);
-    expect(
-      turn.accessLog.every((a) => !a.automatic && !a.school && !a.agenda),
-      isTrue,
-    );
+    expect(turn.accessLog.every((a) => !a.school && !a.agenda), isTrue);
     expect(turn.entries, isEmpty);
     expect(turn.prompts, isEmpty);
   });
@@ -531,7 +521,7 @@ void main() {
     expect(writes.sent, isEmpty);
   });
 
-  test('撤销工具能力后不能沿用先前的免确认执行许可', () async {
+  test('撤销工具能力后不能沿用先前的工具会话许可', () async {
     turn.segments.add([taskNeed(BridgeTaskNeedKind.permission, 1)]);
     final pending = Completer<AiTaskPermission>();
     final result = chat(
@@ -611,7 +601,6 @@ void main() {
           next.accessLog.single.generation,
           BigInt.from(binding.generation),
         );
-        expect(next.accessLog.single.automatic, isTrue);
         expect(next.accessLog.single.service, selected.id);
         expect(next.accessLog.single.account, account.id);
         expect(scope.assistant!.models, same(service.models));
@@ -622,4 +611,140 @@ void main() {
       expect(turn.cancelled, !requested);
     });
   }
+
+  test('records 交接将脱敏结构化条目与短引用回传给模型，不含真实业务编号', () async {
+    final client = FakeBridgeSessionClient();
+    final resources = ResourceStore(
+      client: client,
+      now: () => DateTime(2026, 12, 12),
+    );
+    addTearDown(resources.dispose);
+    resources.grades.seed(
+      const FeatureResult.success(
+        overview: GradesTermOverview(
+          requestTerm: '2026',
+          termCode: '2026',
+          grades: [
+            GradePresentation(courseName: '高等数学', score: '95', credit: 4),
+          ],
+        ),
+      ),
+      updatedAt: DateTime(2026, 12, 12),
+    );
+    final localTurn = FakeTaskTurn();
+    final withRecords = AccountAssistant(
+      profiles,
+      configDir: '/fixture',
+      resources: resources,
+      records: AssistantRecords(resources, client),
+      checkInput: ({required text}) => false,
+      temporary: FakeAiPage.new,
+      openHistory: ({required configDir, required accountId}) async => history,
+      business: AssistantBusiness(
+        client,
+        writes,
+        ihome: () => null,
+        report: (_) => fail('不应发起业务写入'),
+      ),
+      open:
+          ({
+            required binding,
+            required baseUrl,
+            required model,
+            required apiKey,
+            required options,
+          }) async => localTurn,
+    );
+    addTearDown(withRecords.dispose);
+    localTurn.segments.addAll([
+      [
+        BridgeTaskEvent(
+          kind: BridgeTaskEventKind.need,
+          phase: BridgeTaskPhase.host,
+          need: BridgeTaskNeed(
+            ticket: BridgeTaskTicket(task: BigInt.one, serial: 1),
+            kind: BridgeTaskNeedKind.records,
+            requiredCategories: const [],
+            reads: const [],
+            choices: const [],
+            records: const [
+              BridgeTaskRecord(
+                topic: BridgeRecordTopic.grades,
+                allTerms: false,
+              ),
+            ],
+          ),
+        ),
+      ],
+      [taskFinished],
+    ]);
+    final cards = <AiToolCard>[];
+    await withRecords
+        .chat(
+          '查一下这学期成绩',
+          expectedProfile: selected,
+          tools: AiTurnTools(onCard: cards.add, onTask: events.add),
+        )
+        .drain<void>();
+    expect(cards, hasLength(1));
+    final reply = localTurn.repliesSent.single;
+    expect(reply.kind, BridgeTaskReplyKind.local);
+    final result = reply.recordResults!.single;
+    expect(result.state, BridgeRecordState.shown);
+    expect(result.truncated, isFalse);
+    expect(result.items.map((item) => item.title), contains('高等数学'));
+  });
+
+  test('文件类业务回执仅在本机卡片展示，不把文件名摘要传回模型', () async {
+    turn.segments.addAll([
+      [
+        BridgeTaskEvent(
+          kind: BridgeTaskEventKind.need,
+          phase: BridgeTaskPhase.host,
+          need: BridgeTaskNeed(
+            ticket: BridgeTaskTicket(task: BigInt.one, serial: 1),
+            kind: BridgeTaskNeedKind.business,
+            requiredCategories: const [],
+            reads: const [],
+            choices: const [],
+            business: const BridgeAiBusinessDecision(
+              plan: BridgeAiBusinessPlan(
+                operation: BridgeAiBusiness.bhpanDownload,
+                terms: ['计划书.pdf'],
+                exclude: [],
+              ),
+              fields: ['name'],
+              allowChoice: false,
+              preferred: [],
+            ),
+          ),
+        ),
+      ],
+      [taskFinished],
+    ]);
+    final cards = <AiToolCard>[];
+    await service
+        .chat(
+          '下载计划书.pdf',
+          expectedProfile: selected,
+          tools: AiTurnTools(
+            onCard: cards.add,
+            onTask: events.add,
+            onBusiness: () => AiBusinessInteraction(
+              choose: (_) async => null,
+              confirm: (_, _) async => true,
+              files: (kind, current, {criteria}) async => (
+                summary: '已完成 1/1 项。\n计划书.pdf：已完成',
+                outcome: AiFileOutcome.completed,
+              ),
+            ),
+          ),
+        )
+        .drain<void>();
+    expect(cards.single.note, contains('计划书.pdf'));
+    final reply = turn.repliesSent.single;
+    expect(reply.kind, BridgeTaskReplyKind.local);
+    expect(reply.localStatus, BridgeTaskLocalStatus.applied);
+    expect(reply.localSummary, isNull);
+  });
 }

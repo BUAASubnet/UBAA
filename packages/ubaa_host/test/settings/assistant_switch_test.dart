@@ -177,16 +177,8 @@ void _firstQuestionTests() {
       expect(profile.dialect, preset.dialect);
       expect(profile.probe?.nonStreaming, isTrue);
       expect(offline.probes, 1);
-      expect(profile.permissions!.categories, const {
-        AiDataCategory.calendar,
-        AiDataCategory.loans,
-        AiDataCategory.venues,
-        AiDataCategory.agenda,
-      });
-      expect(
-        profile.automatic || profile.campusAccess || profile.fullAccess,
-        isFalse,
-      );
+      expect(profile.permissions!.categories, aiRoutineDataCategories.toSet());
+      expect(profile.campusAccess || profile.fullAccess, isFalse);
       await tester.tap(find.byTooltip('返回'));
       await _tap(tester, toggle);
       await pumpRecoveryUntil(
@@ -279,8 +271,7 @@ void _recipientTests() {
           apiKey: '合成密钥',
           fullAccess: true,
           permissions: AiProfilePermissions(
-            categories: aiTaskCategories,
-            automatic: true,
+            categories: aiRoutineDataCategories,
           ),
           probe: (
             streaming: false,

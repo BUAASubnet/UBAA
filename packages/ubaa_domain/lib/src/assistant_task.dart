@@ -1,56 +1,50 @@
 part of 'assistant.dart';
 
-/// 当前组合任务实际支持的资料类别。扩大范围需要另行征得用户同意。
-const Set<AiDataCategory> aiTaskSummaries = {
+/// 按 ADR 0014 划分的日常校园资料（首次启用默认勾选，支持逐类关闭）。
+const Set<AiDataCategory> aiRoutineDataCategories = {
   AiDataCategory.calendar,
+  AiDataCategory.agenda,
+  AiDataCategory.assignments,
+  AiDataCategory.grades,
+  AiDataCategory.boya,
   AiDataCategory.loans,
   AiDataCategory.venues,
-  AiDataCategory.agenda,
-};
-
-const Set<AiDataCategory> aiTaskCategories = {
-  ...aiTaskSummaries,
-  AiDataCategory.assignments,
   AiDataCategory.classrooms,
-  AiDataCategory.boya,
-  AiDataCategory.grades,
-  AiDataCategory.profile,
   AiDataCategory.cardBalance,
-  AiDataCategory.unreadMail,
   AiDataCategory.network,
-  AiDataCategory.ihome,
   AiDataCategory.exercise,
   AiDataCategory.notices,
+  AiDataCategory.ihome,
+  AiDataCategory.profile,
+  AiDataCategory.unreadMail,
+};
+
+/// 按 ADR 0014 划分的敏感个人资料（默认关闭，按需询问）。
+const Set<AiDataCategory> aiSensitiveDataCategories = {
   AiDataCategory.finance,
   AiDataCategory.health,
   AiDataCategory.files,
 };
 
+const Set<AiDataCategory> aiTaskCategories = {
+  ...aiRoutineDataCategories,
+  ...aiSensitiveDataCategories,
+};
+
 extension AiTaskProfile on AiModelProfile {
-  /// 校验当前服务和本次读写所需的持久授权，不将旧版许可换算成类别。
+  /// 校验当前服务和本次读取所需的持久授权，不将旧版许可换算成类别。
   AiModelProfile requireAccess(
     AiModelProfile? active, {
     required Iterable<AiDataCategory> categories,
-    required bool automatic,
   }) {
     if (active == null || !active.matchesTask(this)) {
       throw const AiException('模型服务或授权已变更，请重新开始任务');
     }
-    if (!categories.every(active.allows) || (automatic && !active.automatic)) {
-      throw const AiException('当前服务未获准使用本次所需的资料或自动办理');
+    if (!categories.every(active.allows)) {
+      throw const AiException('当前服务未获准使用本次所需的资料');
     }
     return active;
   }
-
-  /// 首版只支持 DeepSeek 官方接口的 deepseek-flash 免确认续借单本图书。
-  bool get supportsAutomaticRenewal =>
-      sameAiEndpoint(baseUrl, AiProviderPreset.deepSeek.baseUrl) &&
-      model == 'deepseek-flash' &&
-      (dialect == AiDialect.auto || dialect == AiDialect.deepSeek) &&
-      probe?.tools != false;
-
-  /// 数据访问许可独立检查，具体对象和能否免确认由 Rust 判定。
-  bool get automaticRenewal => automatic && supportsAutomaticRenewal;
 }
 
 /// 卡片通过本轮回调交付，文字流仍只接收回答正文。
@@ -76,12 +70,7 @@ final class AiTaskProgress extends AiTaskEvent {
 enum AiTaskPermissionChoice { once, always, deny }
 
 final class AiTaskPermission extends AiTaskEvent {
-  const AiTaskPermission(
-    this.category,
-    this.respond, {
-    this.summaryOnly = false,
-  });
-  final bool summaryOnly;
+  const AiTaskPermission(this.category, this.respond);
   final AiDataCategory category;
   final void Function(AiTaskPermissionChoice) respond;
 }

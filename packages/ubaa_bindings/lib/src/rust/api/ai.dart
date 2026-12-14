@@ -179,6 +179,9 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     BridgeTaskEntry? entry,
   });
 
+  /// 等待态被新消息替代时：立即作废当前票据和确认卡，并保存脱敏轮次摘要以便续聊承接上下文。
+  bool supersedeTask();
+
   /// 宿主的候选选择和表单可以跨越多次界面交互，每次交付前都要核对当前票与历史修订。
   Future<bool> taskCurrent({
     required BridgeTaskTicket ticket,

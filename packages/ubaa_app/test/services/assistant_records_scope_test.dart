@@ -349,7 +349,12 @@ void main() {
       BridgeRecordState.shown,
     );
     expect(cards.single.rows.single.title, '计划书');
+    expect(turn.lastRefs, {0: 'r1'});
+    final sameTurnRef = turn.takeRef(BridgeAiBusiness.bhpanDownload, 'r1');
+    expect(sameTurnRef?.key, (parent: '个人根', id: '根下文件', title: '计划书'));
+    expect(turn.takeRef(BridgeAiBusiness.bhpanDownload, 'r9'), isNull);
     final next = memory.begin(('甲', '服务', '会话', store.sessionGeneration));
+    expect(turn.takeRef(BridgeAiBusiness.bhpanDownload, 'r1'), isNull);
     final target = next.takeTarget(BridgeAiBusiness.bhpanDownload, {
       'previousRow': '1',
     });
@@ -438,6 +443,49 @@ void main() {
     );
     expect(cards.single.rows.single.title, '课16');
     expect(cards.single.note, contains('不完整'));
+  });
+  test('同轮多卡短引用顺序编号不冲突，单条消费与清理后立即失效', () async {
+    client.onFetchDynamicSlot = (key, _, _) async => FeatureResult.success(
+      details: [
+        for (final id in [101, 102])
+          FeatureDetail(
+            title: '博雅课$id',
+            presentation: BykcCoursePresentation(
+              id: id,
+              courseName: '博雅课$id',
+              status: BykcCourseStatus.available,
+              courseStartDate: '2026-12-22 14:00',
+            ),
+            actions: [
+              BykcSelectAction(
+                courseId: id,
+                eligibility: ActionEligibility.allowed,
+              ),
+            ],
+          ),
+      ],
+    );
+    expect(
+      await ask('查第一批博雅', BridgeRecordTopic.boya),
+      BridgeRecordState.shown,
+    );
+    final firstRefs = Map<int, String>.from(turn.lastRefs);
+    expect(firstRefs.values, ['r1', 'r2']);
+    expect(
+      await ask('查第二批博雅', BridgeRecordTopic.boya),
+      BridgeRecordState.shown,
+    );
+    final secondRefs = Map<int, String>.from(turn.lastRefs);
+    expect(secondRefs.values, ['r3', 'r4']);
+    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r1'), isNotNull);
+    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r3'), isNotNull);
+    turn.consumeRef('r1');
+    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r1'), isNull);
+    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r2'), isNotNull);
+    turn.clearRefs();
+    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r2'), isNull);
+    expect(turn.takeRef(BridgeAiBusiness.bykcSelect, 'r3'), isNull);
+    expect(turn.lastRefs, isEmpty);
   });
 }
 

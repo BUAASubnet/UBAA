@@ -25,18 +25,9 @@ String? _target(ChatTaskView task, AiTaskConfirmation action) {
 extension _InlineChoices on ChatTaskPanel {
   String _permissionText(AiTaskPermission step, AiModelProfile profile) {
     final service = '${profile.name}（${Uri.parse(profile.baseUrl).host}）';
-    if (step.summaryOnly) {
-      if (step.category == AiDataCategory.assignments) {
-        return '本轮可向 $service 发送作业条数、读取状态及分析所需的截止时间和标题，不发送作业正文。';
-      }
-      if (step.category == AiDataCategory.classrooms) {
-        return '将本次空教室、校区和可用时段发送给 $service，仅供本轮继续判断。';
-      }
-      return '将本页显示条数和读取状态发送给 $service，仅供本轮继续判断。不发送清单内容。';
-    }
-    return aiTaskSummaries.contains(step.category)
-        ? '将本次所需资料发送给 $service。'
-        : '资料仅在本机展示，不会把清单内容交给模型。';
+    return step.category.sensitive
+        ? '此项属于敏感个人资料。同意后仅将本轮所需的脱敏业务事实提供给 $service，不含密码、令牌或强身份标识。'
+        : '同意后将本轮所需的脱敏${step.category.label}业务事实提供给 $service。';
   }
 
   Widget _permission(AiChatTurn turn, AiTaskPermission step) {
@@ -45,7 +36,7 @@ extension _InlineChoices on ChatTaskPanel {
         onAnswer(step, () => step.respond(value));
     return _inlineCard('允许使用${step.category.label}？', [
       Text(_permissionText(step, profile)),
-      if (!step.summaryOnly) const Text('始终允许会记住这项选择，可在模型服务中撤销。'),
+      const Text('“仅本次”仅用于当前任务且不保留历史明细；“始终允许”可在模型服务中随时撤销。'),
       Wrap(
         spacing: 8,
         children: [
@@ -53,11 +44,10 @@ extension _InlineChoices on ChatTaskPanel {
             onPressed: () => choose(AiTaskPermissionChoice.once),
             child: const Text('仅本次'),
           ),
-          if (!step.summaryOnly)
-            OutlinedButton(
-              onPressed: () => choose(AiTaskPermissionChoice.always),
-              child: const Text('始终允许'),
-            ),
+          OutlinedButton(
+            onPressed: () => choose(AiTaskPermissionChoice.always),
+            child: const Text('始终允许'),
+          ),
           TextButton(
             onPressed: () => choose(AiTaskPermissionChoice.deny),
             child: const Text('不允许'),

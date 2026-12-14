@@ -192,7 +192,7 @@ void main() {
       emit(AiTaskPermission(AiDataCategory.loans, answers.add));
       await tester.pumpAndSettle();
       expect(find.textContaining('常用服务（one.example.org）'), findsOneWidget);
-      expect(find.textContaining('图书借阅'), findsOneWidget);
+      expect(find.text('允许使用图书借阅？'), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
       await tapChatText(tester, label);
       expect(answers, [choice]);
