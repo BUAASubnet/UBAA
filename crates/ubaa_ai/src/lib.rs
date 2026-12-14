@@ -1,6 +1,7 @@
 //! 个人模型服务。与学校客户端分开创建，不共享凭据、路由和重试策略。
 mod agenda;
 pub mod agenda_tools;
+pub mod agent;
 mod business;
 pub mod campus;
 pub mod classrooms;
