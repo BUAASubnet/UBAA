@@ -49,8 +49,11 @@ class ChatDriver {
       .widgetList<Text>(find.byType(Text))
       .map((w) => w.data ?? '')
       .join('\n');
-  Future<void> wait(Finder finder) =>
-      pumpUntilReal(tester, () => finder.evaluate().isNotEmpty);
+  Future<void> wait(Finder finder) => pumpUntilReal(
+    tester,
+    () => finder.evaluate().isNotEmpty,
+    timeout: live ? const Duration(seconds: 45) : const Duration(seconds: 15),
+  );
   Future<void> tap(Finder finder) async {
     await wait(finder);
     await tester.ensureVisible(finder.last);

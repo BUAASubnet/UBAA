@@ -299,6 +299,22 @@ extension DynamicSchoolRoutes on SimCampusRoutes {
               'kcmc': school.title,
               'kccj': 95 - who.index * 6,
             });
+            if (school.compareGrades) {
+              grades['d']['fixture2'] = {
+                ...grades['d']['fixture'],
+                'kcmc': '离散结构',
+                'kch': 'FIX-4',
+                'xf': '3.0',
+                'kccj': 72,
+              };
+              grades['d']['fixture3'] = {
+                ...grades['d']['fixture'],
+                'kcmc': '图论',
+                'kch': 'FIX-2',
+                'xf': '2.5',
+                'kccj': 88,
+              };
+            }
             return SimHttpReply.json(grades);
           }
         }

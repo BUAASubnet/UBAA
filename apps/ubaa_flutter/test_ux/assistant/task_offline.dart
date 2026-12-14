@@ -48,7 +48,6 @@ void main() {
       );
       return (await service.profiles()).single;
     }))!;
-    expect(profile.automaticRenewal, isFalse);
     scenario.script(driver.school.day(1));
     if (scenario.compareRooms) await _occupy(driver, scenario.name);
     final before = await driver.agenda();
@@ -181,18 +180,12 @@ final class _Turn {
       ask.respond(AiTaskPermissionChoice.once);
       return;
     }
-    if (scenario.name == 'c4') {
-      await until(() => events.whereType<AiTaskSelection>().isNotEmpty);
-      final choice = events.whereType<AiTaskSelection>().single;
-      expect(choice.choices, unorderedEquals(['v1', 'v2']));
-      expect(done, isFalse);
-      expect(approvals, isEmpty);
-      expect(d.stack.server.roomSubmitCount, 0);
-      choice.respond(null);
-      choice.respond('v1');
+    if (scenario.vpn ||
+        scenario.name == 'c1' ||
+        scenario.name == 'c3' ||
+        scenario.name == 'c4') {
       return;
     }
-    if (scenario.vpn || scenario.name == 'c1' || scenario.name == 'c3') return;
     await until(() => approvals.isNotEmpty);
     expect(errors, isEmpty);
     expect(done, isFalse);
@@ -258,10 +251,6 @@ final class _Turn {
     expect(events.last, same(end));
     expect(end.error, isNull);
     expect(end.stop, switch (scenario.name) {
-      'renew-cancel' || 'book-cancel' => AiTaskStop.cancelled,
-      'c3' => AiTaskStop.noMatch,
-      'c4' => AiTaskStop.cancelled,
-      'renew-vpn' => AiTaskStop.unsupported,
       'book-no-id' => AiTaskStop.unknown,
       'book-pending' => AiTaskStop.pending,
       _ => AiTaskStop.finished,

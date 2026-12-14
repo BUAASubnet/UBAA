@@ -17,6 +17,7 @@ class CampusFixtures {
   final seen = <String>{};
   // 业务验收仅计数，不记录信封、身份或模型消息。
   bool compareElectives = false;
+  bool compareGrades = false;
   bool twoEvaluations = false;
   final evaluations = <String>[];
   int catalogReads = 0, loanReads = 0, postRenewReads = 0;

@@ -26,7 +26,21 @@ final class TaskCase {
   }.contains(name);
   bool get branching => name.startsWith('branch-');
   bool get booking => name.startsWith('book') || compareRooms;
-  bool get oneRequest => readOnly || name == 'c1' || name == 'read-stop';
+  bool get oneRequest => name == 'read-stop';
+  bool get hasFinalAnswer => !const {
+    'renew-reauth',
+    'renew-reauth-ui',
+    'renew-revoke',
+    'renew-switch',
+    'read-stop',
+    'book-stop',
+    'book-no-id',
+    'book-no-id-ui',
+    'book-pending',
+    'renew-vpn',
+    'c3',
+    'c4',
+  }.contains(name);
   bool get renews => name == 'renew' || name == 'renew-reauth';
   bool get noProposal => vpn || name == 'c3' || name == 'c4';
   String get target => switch (name) {
@@ -85,11 +99,7 @@ final class TaskCase {
         AiDataCategory.venues,
         AiDataCategory.assignments,
       ],
-      if (name == 'periods-ui') ...[
-        AiDataCategory.assignments,
-        AiDataCategory.classrooms,
-      ],
-      if (branching) AiDataCategory.boya,
+      if (name == 'periods-ui') AiDataCategory.classrooms,
       if (name != 'c5' && name != 'ordered-course-ui') AiDataCategory.calendar,
       if (booking) ...[
         AiDataCategory.venues,
@@ -113,9 +123,9 @@ final class TaskCase {
       final steps = name == 'schedule-ui' || name == 'notice-ui'
           ? [
               {
-                if (name == 'notice-ui') 'only_tool': 'propose_schedule',
+                if (name == 'notice-ui') 'only_tool': 'propose_agenda',
                 'calls': [
-                  call('propose_schedule', {
+                  call('propose_agenda', {
                     'operation': 'create',
                     'kind': 'event',
                     'start': '$tomorrow 16:00',
@@ -127,9 +137,14 @@ final class TaskCase {
               },
               if (name == 'schedule-ui')
                 {
+                  'receipt': {'status': 'applied'},
+                  'content': '已创建项目分工日程。',
+                },
+              if (name == 'schedule-ui')
+                {
                   'prior': question,
                   'calls': [
-                    call('propose_schedule', {
+                    call('propose_agenda', {
                       'operation': 'move',
                       'recent': true,
                       'minutes': 15,
@@ -138,13 +153,23 @@ final class TaskCase {
                 },
               if (name == 'schedule-ui')
                 {
+                  'receipt': {'status': 'applied'},
+                  'content': '已将日程往后顺延 15 分钟。',
+                },
+              if (name == 'schedule-ui')
+                {
                   'prior': '往后挪一刻钟',
                   'calls': [
-                    call('propose_schedule', {
+                    call('propose_agenda', {
                       'operation': 'cancel',
                       'recent': true,
                     }),
                   ],
+                },
+              if (name == 'schedule-ui')
+                {
+                  'receipt': {'status': 'applied'},
+                  'content': '已取消该日程。',
                 },
             ]
           : [
@@ -165,6 +190,7 @@ final class TaskCase {
                   }),
                 ],
               },
+              {'content': name == 'study-ui' ? '已将复习计划加入日历。' : '已生成复习计划建议。'},
             ];
       File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
       return;
@@ -183,7 +209,6 @@ final class TaskCase {
                 'task': {'kind': 'assignments'},
                 'from': tomorrow,
                 'to': end,
-                'observe': true,
               }),
             ],
           },
@@ -198,6 +223,7 @@ final class TaskCase {
               }),
             ],
           },
+          {'content': '已查好未交作业与下周三下午可用空教室。'},
         ]),
       );
       return;
@@ -207,7 +233,7 @@ final class TaskCase {
           ? [
               {
                 'calls': [
-                  call('propose_app', {'command': 'dark', 'observe': true}),
+                  call('propose_app', {'command': 'dark'}),
                 ],
               },
               {
@@ -215,6 +241,10 @@ final class TaskCase {
                 'calls': [
                   call('query_app', {'command': 'appearance'}),
                 ],
+              },
+              {
+                'receipt': {'status': 'shown'},
+                'content': '已切换到深色模式并核对了当前外观。',
               },
             ]
           : [
@@ -229,6 +259,10 @@ final class TaskCase {
                     },
                   }),
                 ],
+              },
+              {
+                'receipt': {'status': 'applied'},
+                'content': '已为你保存复习时间偏好。',
               },
               {
                 'prior': '本次分析',
@@ -252,6 +286,10 @@ final class TaskCase {
                   call('forget_memory', {'topic': '复习时间'}),
                 ],
               },
+              {
+                'receipt': {'status': 'applied'},
+                'content': '已删除该条个人记忆。',
+              },
             ];
       File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
       return;
@@ -268,37 +306,38 @@ final class TaskCase {
               }),
             ],
           },
+          {
+            'receipt': {'status': 'applied'},
+            'content': '已提交图论与拓扑学的课程评教。',
+          },
         ]),
       );
       return;
     }
     if (name.startsWith('ordered-')) {
       final enroll = name == 'ordered-course-ui';
-      final list = call('query_records', {'topic': 'boya', 'observe': true});
+      final course = call('propose_course', {
+        'operation': 'bykc_select',
+        'terms': ['图论与城市交通'],
+        'fields': ['name'],
+      });
       final calendar = call('query_calendar', {
         'kind': 'schedule',
         'date': tomorrow,
       });
-      final loans = call('query_loans', {'observe': true});
+      final loans = call('query_loans', {});
+      final renew = call('propose_school_action', {
+        'action': 'renew',
+        'target': 'b1',
+      });
       File('$folder/steps.json').writeAsStringSync(
         jsonEncode([
-          // 第一批误把后置查询提前。第二批仍须走原查询、确认和真实提交路径。
+          // 第一批误把写工具和读工具混在同一批，触发可恢复 invalid_batch 后再按序执行。
           {
-            'calls': enroll ? [list, calendar] : [loans, list],
+            'calls': enroll ? [course, calendar] : [loans, renew],
           },
           {
-            'local_only': ['李老师', '乙楼202', '甲楼101', '应还日：'],
-            'calls': [
-              if (enroll)
-                call('propose_course', {
-                  'operation': 'bykc_select',
-                  'terms': ['图论与城市交通'],
-                  'fields': ['name'],
-                  'observe': true,
-                })
-              else
-                loans,
-            ],
+            'calls': [enroll ? course : loans],
           },
           if (enroll)
             {
@@ -307,29 +346,19 @@ final class TaskCase {
             }
           else
             {
-              'calls': [
-                call('propose_school_action', {
-                  'action': 'renew',
-                  'target': 'b1',
-                  'observe': true,
-                }),
-              ],
+              'calls': [renew],
             },
+          if (enroll) {'content': '已报名图论与城市交通并查好明天课表。'},
         ]),
       );
       return;
     }
     if (branching) {
-      const local = ['李老师', '乙楼202', '图论与通信'];
       File('$folder/steps.json').writeAsStringSync(
         jsonEncode([
           {
             'calls': [
-              call('query_records', {
-                'topic': 'boya',
-                'only': '音乐与建筑',
-                'observe': true,
-              }),
+              call('query_records', {'topic': 'boya', 'only': '音乐与建筑'}),
             ],
           },
           {
@@ -337,7 +366,6 @@ final class TaskCase {
               'shown': [
                 {
                   'receipt': {'state': 'shown', 'visible': 1},
-                  'local_only': local,
                   'calls': [
                     call('query_calendar', {
                       'kind': 'schedule',
@@ -345,25 +373,24 @@ final class TaskCase {
                     }),
                   ],
                 },
+                {'content': '已查到音乐与建筑，并列出明天课表。'},
               ],
               'empty': [
                 {
                   'receipt': {'state': 'empty', 'visible': 0},
-                  'local_only': local,
                   'calls': [
                     call('propose_course', {
                       'operation': 'bykc_select',
                       'fields': ['name'],
                       'terms': ['图论与城市交通'],
-                      'observe': true,
                     }),
                   ],
                 },
                 {
                   'receipt': {'status': 'applied'},
-                  'local_only': local,
                   'calls': [call('query_loans', {})],
                 },
+                {'content': '未找到音乐与建筑，已报名图论与城市交通并查好当前借阅。'},
               ],
             },
           },
@@ -372,6 +399,7 @@ final class TaskCase {
       return;
     }
     if (name.startsWith('boya-')) {
+      final accept = name == 'boya-ui';
       File('$folder/steps.json').writeAsStringSync(
         jsonEncode([
           {
@@ -380,13 +408,12 @@ final class TaskCase {
             ],
           },
           {
-            'prior': name == 'boya-ui' ? question : '本次分析',
-            'local_only': [
-              '李老师',
-              '乙楼202',
-              '图论与通信',
-              if (name != 'boya-ui') question,
-            ],
+            'receipt': {'state': 'shown', 'visible': 1},
+            'content': '找到一门图论方向博雅课《图论与城市交通》。',
+          },
+          {
+            'prior': accept ? question : '本次分析',
+            'local_only': [if (!accept) question],
             'calls': [
               call('propose_course', {
                 'operation': 'bykc_select',
@@ -395,6 +422,10 @@ final class TaskCase {
               }),
             ],
           },
+          {
+            'receipt': {'status': accept ? 'applied' : 'declined'},
+            'content': accept ? '已为你报名图论与城市交通。' : '好的，未报名该课程。',
+          },
         ]),
       );
       return;
@@ -402,18 +433,15 @@ final class TaskCase {
     if (name == 'calendar-reauth-ui') {
       final read = {
         'calls': [
-          call('query_calendar', {
-            'independent': true,
-            'kind': 'schedule',
-            'date': tomorrow,
-          }),
-          call('query_calendar', {'independent': true, 'kind': 'exams'}),
+          call('query_calendar', {'kind': 'schedule', 'date': tomorrow}),
+          call('query_calendar', {'kind': 'exams'}),
         ],
       };
       File('$folder/steps.json').writeAsStringSync(
         jsonEncode([
           read,
           {...read, 'after_login': true},
+          {'content': '已重新查好明天的课表和考试安排。'},
         ]),
       );
       return;
@@ -423,7 +451,6 @@ final class TaskCase {
         'calls': [
           if (name != 'c5')
             call('query_calendar', {
-              'independent': true,
               'kind': booking
                   ? 'free'
                   : readOnly
@@ -433,36 +460,37 @@ final class TaskCase {
             }),
           if (booking)
             call('search_venues', {
-              'independent': true,
               'date': tomorrow,
               'from': compareRooms ? '14:00' : '12:00',
               'until': compareRooms ? '17:00' : '18:00',
               'avoid': 'busy',
-              if (!oneRequest) 'observe': true,
             })
           else
             call('query_loans', {
-              if (name != 'c5') 'independent': true,
               if (name == 'c5')
                 'exclude': ['城南散记']
               else if (!readOnly)
                 'before_next': 'exams',
-              if (!oneRequest) 'observe': true,
             }),
         ],
       },
       if (noProposal)
-        {'content': name == 'c4' ? '待选择' : '条件不足'}
+        {
+          'content': name == 'c4'
+              ? '松风室和竹影室都符合条件，你想预约哪一场？'
+              : vpn
+              ? '校外网络暂不支持图书馆续借。'
+              : '没有同时满足空闲和可约条件的场次，未预约。',
+        }
+      else if (readOnly || name == 'c1')
+        {'content': name == 'c1' ? '明天 14:00 至 17:00 仅竹影室时段可用。' : '已查好课表与借阅清单。'}
       else if (!oneRequest)
         {
           'calls': [
             call('propose_school_action', {
               'action': booking ? 'reserve' : 'renew',
               'target': target,
-              if (booking && !compareRooms) ...{
-                'pick': 'suggest',
-                'observe': true,
-              },
+              if (booking && !compareRooms) ...{'pick': 'suggest'},
             }),
           ],
         },
@@ -475,7 +503,7 @@ final class TaskCase {
             'end': '${tomorrow}T15:10:00',
           },
           'calls': [
-            call('propose_agenda_change', {
+            call('propose_agenda', {
               'kind': 'todo',
               'title': '准备讨论材料',
               'source': target,
@@ -484,17 +512,30 @@ final class TaskCase {
             }),
           ],
         },
-      if (name == 'book-ui')
+      if (hasFinalAnswer && !readOnly && name != 'c1')
+        {
+          if (name == 'renew-cancel' || name == 'book-cancel')
+            'receipt': {'status': 'declined'},
+          'content': name == 'renew-cancel' || name == 'book-cancel'
+              ? '好的，已取消该操作。'
+              : '已完成核实。',
+        },
+      if (name == 'book-ui') ...[
         {
           'prior': question,
           'calls': [
-            call('propose_schedule', {
+            call('propose_agenda', {
               'operation': 'move',
               'recent': true,
               'minutes': 10,
             }),
           ],
         },
+        {
+          'receipt': {'status': 'applied'},
+          'content': '已将待办往后顺延 10 分钟。',
+        },
+      ],
     ];
     File('$folder/steps.json').writeAsStringSync(jsonEncode(steps));
   }
@@ -510,25 +551,35 @@ final class TaskCase {
       final enroll = name == 'ordered-course-ui';
       expect(rows.map((r) => r['tools']), [
         if (enroll)
-          ['query_records', 'query_calendar']
+          ['propose_course', 'query_calendar']
         else
-          ['query_loans', 'query_records'],
+          ['query_loans', 'propose_school_action'],
         [enroll ? 'propose_course' : 'query_loans'],
         [enroll ? 'query_calendar' : 'propose_school_action'],
+        if (enroll) <String>[],
       ]);
-      expect(rows.map((r) => r['results']), [0, 2, 3]);
+      expect(rows.map((r) => r['results']), [0, 2, 3, if (enroll) 4]);
       return;
     }
     if (editing) {
       expect(
         rows.map((r) => r['tools']),
-        name == 'schedule-ui' || name == 'notice-ui'
+        name == 'notice-ui'
             ? [
-                for (int i = 0; i < (name == 'notice-ui' ? 1 : 3); i++)
-                  ['propose_schedule'],
+                ['propose_agenda'],
+              ]
+            : name == 'schedule-ui'
+            ? [
+                ['propose_agenda'],
+                <String>[],
+                ['propose_agenda'],
+                <String>[],
+                ['propose_agenda'],
+                <String>[],
               ]
             : [
                 ['suggest_study_plan'],
+                <String>[],
               ],
       );
       return;
@@ -537,6 +588,7 @@ final class TaskCase {
       expect(rows.map((r) => r['tools']), [
         ['query_agenda'],
         ['query_classrooms'],
+        <String>[],
       ]);
       return;
     }
@@ -547,12 +599,15 @@ final class TaskCase {
             ? [
                 ['propose_app'],
                 ['query_app'],
+                <String>[],
               ]
             : [
                 ['remember'],
+                <String>[],
                 ['recall_memory'],
                 <String>[],
                 ['forget_memory'],
+                <String>[],
               ],
       );
       return;
@@ -560,6 +615,7 @@ final class TaskCase {
     if (name == 'evaluation-ui') {
       expect(rows.map((r) => r['tools']), [
         ['propose_course'],
+        <String>[],
       ]);
       return;
     }
@@ -569,45 +625,52 @@ final class TaskCase {
         if (name == 'branch-empty-ui') ...[
           ['propose_course'],
           ['query_loans'],
-        ] else
+          <String>[],
+        ] else ...[
           ['query_calendar'],
+          <String>[],
+        ],
       ]);
       return;
-    }
-    if (name == 'book-ui') {
-      final edit = rows.removeLast();
-      expect(edit['tools'], ['propose_schedule']);
-      expect(edit['status'], 200);
-      expect(edit['live'], isFalse);
-    }
-    expect(
-      rows,
-      hasLength(
-        oneRequest
-            ? 1
-            : followUp
-            ? 3
-            : 2,
-      ),
-    );
-    for (final row in rows) {
-      expect(row['live'], isFalse);
-      expect(row['status'], 200);
-      expect(row['turn'], 1);
     }
     if (name.startsWith('boya-')) {
       expect(rows.map((r) => r['tools']), [
         ['query_records'],
+        <String>[],
         ['propose_course'],
+        <String>[],
       ]);
       return;
     }
     if (name == 'calendar-reauth-ui') {
-      for (final row in rows) {
-        expect(row['tools'], ['query_calendar', 'query_calendar']);
-        expect(row['results'], 0);
-      }
+      expect(rows.map((r) => r['tools']), [
+        ['query_calendar', 'query_calendar'],
+        ['query_calendar', 'query_calendar'],
+        <String>[],
+      ]);
+      expect(rows.map((r) => r['results']), [0, 0, 2]);
       return;
+    }
+    if (name == 'book-ui') {
+      final finalAnswer = rows.removeLast();
+      final edit = rows.removeLast();
+      expect(edit['tools'], ['propose_agenda']);
+      expect(finalAnswer['tools'], <String>[]);
+      expect(edit['status'], 200);
+      expect(edit['live'], isFalse);
+    }
+    final expectedLength = oneRequest
+        ? 1
+        : readOnly || name == 'c1' || noProposal
+        ? 2
+        : followUp
+        ? (hasFinalAnswer ? 4 : 3)
+        : (hasFinalAnswer ? 3 : 2);
+    expect(rows, hasLength(expectedLength));
+    for (final row in rows) {
+      expect(row['live'], isFalse);
+      expect(row['status'], 200);
+      expect(row['turn'], 1);
     }
     expect(rows.first['tools'], [
       if (name != 'c5') 'query_calendar',
@@ -617,10 +680,15 @@ final class TaskCase {
       expect(rows[1]['results'], name == 'c5' ? 1 : 2);
       expect(
         rows[1]['tools'],
-        noProposal ? <String>[] : ['propose_school_action'],
+        noProposal || readOnly || name == 'c1'
+            ? <String>[]
+            : ['propose_school_action'],
       );
     }
-    if (followUp) expect(rows.last['tools'], ['propose_agenda_change']);
+    if (followUp) expect(rows[2]['tools'], ['propose_agenda']);
+    if (hasFinalAnswer && !readOnly && name != 'c1') {
+      expect(rows.last['tools'], <String>[]);
+    }
     if (usage != null) {
       expect(usage.requests, rows.length);
       expect(usage.tools, rows.expand((row) => row['tools'] as List).length);

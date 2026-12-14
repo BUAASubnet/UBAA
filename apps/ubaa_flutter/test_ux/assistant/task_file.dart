@@ -37,12 +37,11 @@ void main() {
         {
           'calls': [
             {
-              'name': 'propose_course_file',
+              'name': 'propose_files',
               'arguments': {
                 'operation': 'spoc_submit',
                 'fields': ['name'],
                 'terms': ['下周练习'],
-                'observe': true,
               },
             },
           ],
@@ -53,6 +52,10 @@ void main() {
           'calls': [
             {'name': 'query_loans', 'arguments': {}},
           ],
+        },
+        {
+          'local_only': ['local-only.txt', 'LOCAL_FILE_CONTENT', folder.path],
+          'content': '已提交作业并查好当前借阅。',
         },
       ]),
     );
@@ -127,8 +130,9 @@ void main() {
         .readAsLinesSync()
         .map((s) => jsonDecode(s) as Map);
     expect(calls.map((row) => row['tools']), [
-      ['propose_course_file'],
+      ['propose_files'],
       ['query_loans'],
+      <String>[],
     ]);
     expect(
       calls.every((row) => row['live'] == false && row['status'] == 200),

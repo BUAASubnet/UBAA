@@ -436,11 +436,11 @@ class RelayTest(AssistantTest):
         now = dict(role='system', content='当前北京时间 2026-12-08')
         source = dict(role='user', content='群通知：2026-12-09 16:00 至 17:00 在甲楼301 复习。')
         prompt = dict(role='user', content='把这条通知加入日程。')
-        tools = {'propose_schedule'}
+        tools = {'propose_agenda'}
         self.assertIsNone(choose([now, prompt], tools))
         self.assertIsNone(choose([now, source, prompt], set()))
         name, item = choose([now, source, prompt], tools)
-        self.assertEqual((name, item['location'], item['start']), ('propose_schedule', '甲楼301', '2026-12-09 16:00'))
+        self.assertEqual((name, item['location'], item['start']), ('propose_agenda', '甲楼301', '2026-12-09 16:00'))
 
     def test_业务场景加入默认离线组且不扩大真实调用(self):
         run = relay.__wrapped__.__globals__['run']
@@ -595,6 +595,17 @@ class RelayTest(AssistantTest):
         with patch.dict(os.environ, {'CI': 'true'}), self.assertRaisesRegex(SystemExit, 'CI 禁止真实模型'):
             with relay(live=True):
                 self.fail('CI 不应启动真实模型中继')
+
+    def test_续借回执和拒绝结果交回模型时不崩溃(self):
+        choose = runpy.run_path(str(Path(__file__).with_name('model.py')))['choose']
+        base = [dict(role='system', content='北京时间 2026-12-11'), dict(role='user', content='帮我续借《拓扑学导论》。')]
+        tools = {'query_loans', 'propose_school_action'}
+        for payload in (
+            dict(verified='renewed', ref='b1', due_date='2026-12-27'),
+            dict(status='declined', message='用户拒绝了该操作'),
+            dict(error='invalid_batch', message='写操作须单独调用'),
+        ):
+            self.assertIsNone(choose([*base, dict(role='tool', content=json.dumps(payload, ensure_ascii=False))], tools))
 
 
 if __name__ == '__main__':

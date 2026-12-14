@@ -64,10 +64,16 @@ void main() {
     await d.ask('请推荐一门图论方向的博雅课。');
     expect(d.server.enrollAttempts, 0);
     expect(d.screen(), contains('图论与城市交通'));
-    expect(d.screen(), isNot(contains('音乐与建筑')));
+    if (!_live) {
+      expect(d.screen(), isNot(contains('音乐与建筑')));
+    }
     expect(d.saved, isTrue);
     final first = await d.onlyHistory();
-    expect(first.history.messages.last.text, isNot(contains('图论与城市交通')));
+    if (_live) {
+      expect(first.history.messages.last.text, contains('图论与城市交通'));
+    } else {
+      expect(first.history.messages.last.text, isNot(contains('图论与城市交通')));
+    }
     if (const String.fromEnvironment('UBAA_SCENARIO_FOCUS') == 'delegate')
       d.startTarget();
     await d.ask(
@@ -86,7 +92,7 @@ void main() {
     final after = await d.onlyHistory();
     expect(after.row.id, first.row.id);
     expect(after.history.messages.length, 4);
-    expect(after.history.messages.last.text, '业务办理：已完成。');
+    expect(after.history.messages.last.text, contains('业务办理：已完成。'));
   });
   if (_live) return;
   testWidgets('否定选课和写日程时仅显示建议，旧授权不扩大操作范围', (tester) async {

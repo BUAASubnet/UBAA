@@ -38,9 +38,9 @@ def choose(messages, names):
     # 真实引用只能取自本轮工具回复。
     if 'query_loans' in names and (loan := re.search(r'帮我续借《([^》]+)》', prompt)):
         if messages[-1]['role'] != 'tool':
-            return 'query_loans', dict(observe=True)
+            return 'query_loans', {}
         result = json.loads(text(messages[-1]))
-        if result['source'] != 'loans' or result['status'] != 'complete':
+        if not isinstance(result, dict) or result.get('source') != 'loans' or result.get('status') != 'complete':
             return None
         matches = [r['ref'] for r in result['rows'] if r['title'] == loan[1]]
         if len(matches) == 1 and 'propose_school_action' in names:
@@ -73,7 +73,7 @@ def choose(messages, names):
             if topic[0] == '选座':
                 args['study'] = dict(seating=dict(name='靠窗'), favorite=False, difficulty=False)
             return 'remember', args
-    if 'propose_schedule' in names:
+    if 'propose_agenda' in names:
         if '刚' in prompt or '整批' in prompt:
             verb = users[-2] if '整批' in prompt else prompt
             multiple = any(('复习计划' in u or '每天' in u) and '只提建议' not in u for u in users[:-1])
@@ -81,16 +81,16 @@ def choose(messages, names):
                 return None
             args = dict(recent=True, batch=multiple)
             if re.search('推迟|往后挪', verb):
-                return 'propose_schedule', dict(operation='move', minutes=60, **args)
+                return 'propose_agenda', dict(operation='move', minutes=60, **args)
             if re.search('取消|删掉', verb):
-                return 'propose_schedule', dict(operation='cancel', **args)
+                return 'propose_agenda', dict(operation='cancel', **args)
         if '日程' in prompt and re.search('通知|消息', prompt):
             for source in reversed(users):
                 match = re.search(r'(\d{4}-\d\d-\d\d) (\d\d:\d\d) 至 (\d\d:\d\d) 在(\S+) (\S+?)。', source)
                 if match:
                     when, start, end, place, title = match.groups()
-                    return 'propose_schedule', dict(operation='create', kind='event', title=title, location=place,
-                                                     start=f'{when} {start}', end=f'{when} {end}')
+                    return 'propose_agenda', dict(operation='create', kind='event', title=title, location=place,
+                                                  start=f'{when} {start}', end=f'{when} {end}')
     if 'query_classrooms' in names and '教室' in prompt and '自习' in prompt:
         return 'query_classrooms', dict(day={'next_week': 3}, start_minute=840, end_minute=1095, min_minutes=120)
     if 'suggest_study_plan' in names and re.search('复习计划|课表.*复习|备考', prompt):
@@ -149,9 +149,9 @@ def completion(body, msg):
     return 'application/json', payload.encode()
 
 
-TASK_TOOLS = {'query_calendar', 'query_loans', 'search_venues', 'propose_school_action', 'propose_agenda_change',
-              'query_records', 'propose_booking', 'propose_course', 'propose_ihome', 'propose_course_file',
-              'propose_print', 'propose_drive', 'propose_schedule', 'propose_study_selection', 'suggest_study_plan',
+TASK_TOOLS = {'query_calendar', 'query_loans', 'search_venues', 'propose_school_action', 'propose_agenda',
+              'query_records', 'propose_booking', 'propose_course', 'propose_ihome', 'propose_files',
+              'propose_study_selection', 'suggest_study_plan',
               'query_agenda', 'query_classrooms', 'query_app', 'propose_app', 'remember', 'recall_memory', 'forget_memory'}
 DEFAULT_TOTAL_REQUESTS = 48
 
@@ -173,8 +173,10 @@ class ReplyScript:
             result = json.loads(text(body['messages'][-1]))
             self.steps[self.index:] = step['branches'][result['state']]
             step = self.steps[self.index]
-        if 'receipt' in step and json.loads(text(body['messages'][-1])) != step['receipt']:
-            raise ValueError('工具回执与实际模拟状态不一致')
+        if 'receipt' in step:
+            actual = json.loads(text(body['messages'][-1]))
+            if not isinstance(actual, dict) or any(actual.get(k) != v for k, v in step['receipt'].items()):
+                raise ValueError('工具回执与实际模拟状态不一致')
         if prior := step.get('prior'):
             history = [text(m) for m in body['messages'] if m['role'] == 'user']
             if len(history) < 2 or prior not in history[-2]:

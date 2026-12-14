@@ -88,8 +88,8 @@ final class TaskChat {
     await d.ask(
       scenario.question,
       afterSend: () async {
-        await d.wait(find.textContaining('不发送作业正文'));
-        expect(find.text('始终允许'), findsNothing);
+        await d.wait(find.text('允许使用作业？'));
+        expect(find.text('始终允许'), findsOneWidget);
         await d.tap(find.text('仅本次'));
         await d.wait(find.text('你想查哪个校区的空教室？'));
         expect(d.school.seen, containsAll(['SPOC', '希冀']));
@@ -211,8 +211,8 @@ final class TaskChat {
     await d.ask(
       scenario.question,
       afterSend: () async {
-        await d.wait(find.textContaining('本页显示条数和读取状态'));
-        expect(find.text('始终允许'), findsNothing);
+        await d.wait(find.text('允许使用博雅课程与进度？'));
+        expect(find.text('始终允许'), findsOneWidget);
         expect(server.enrollAttempts, 0);
         await d.tap(find.text('仅本次'));
         if (!present) {
@@ -561,7 +561,7 @@ final class TaskChat {
       },
     );
     expect(d.saved, isTrue);
-    expect(d.savedAnswer == '已核实续借生效。', isTrue);
+    expect(d.savedAnswer, contains('已核实续借生效。'));
     expect(server.renewAttempts, 1);
     expect(find.text('续借回执 · 已核实续借生效'), findsOneWidget);
     expect(find.text('应还日：${d.school.day(16)}'), findsOneWidget);

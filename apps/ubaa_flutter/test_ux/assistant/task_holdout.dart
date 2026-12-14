@@ -47,10 +47,7 @@ extension on _Turn {
     expect(server.renewAttempts, name == 'c5' ? 1 : 0);
     expect(forms, name == 'c2' ? 1 : 0);
     expect(approvals, hasLength(name == 'c2' || name == 'c5' ? 1 : 0));
-    expect(
-      events.whereType<AiTaskSelection>(),
-      hasLength(name == 'c4' ? 1 : 0),
-    );
+    expect(events.whereType<AiTaskSelection>(), isEmpty);
     expect(events.whereType<AiTaskPermission>(), isEmpty);
     expect(events.whereType<AiTaskAuthentication>(), isEmpty);
     expect(
