@@ -163,7 +163,7 @@ impl ToolHandler for Agenda {
         props["completed"] = json!({"type":"boolean"});
         ToolDefinition::new(
             "manage_agenda".try_into().unwrap(),
-            "draft 用 items（标题、起止时间）预览冲突；用 draft_ref 加 overrides（item_ref 加偏移或绝对时间）、remove_refs、add_items 调整。create 用 draft_ref 和可选 selected_item_refs、overrides，或直接用 items（start 或 anchor_ref 加偏移，无 end 为待办）。修改删除用 target_ref，修改字段放顶层，完成状态用 completed。",
+            "draft 用 items（标题、起止时间）预览冲突；用 draft_ref 加 overrides（item_ref 加偏移或绝对时间）、remove_refs、add_items 调整。create 已有草稿时优先传 draft_ref（配合 selected_item_refs、overrides 保留原标题与其余项，勿重写 items），或直接用 items（start 或 anchor_ref 加偏移，无 end 为待办）。修改删除用 target_ref，修改字段放顶层，完成状态用 completed。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":props}),
         )
     }
