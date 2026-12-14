@@ -1,5 +1,8 @@
 mod agenda;
 mod detail;
+mod draft;
+mod free_slots;
+mod memory;
 mod schedule;
 
 use super::{
@@ -37,12 +40,15 @@ impl DetailRegistry {
     }
 }
 
-pub fn register_slice1_tools(registry: &mut ToolRegistry) {
+pub fn register_tools(registry: &mut ToolRegistry, beijing: bool) {
     let mut details = DetailRegistry::default();
     details.register("assignment", detail::Spoc);
-    registry.register(schedule::Schedule);
+    registry.register(schedule::Schedule(beijing));
+    registry.register(free_slots::Slots(beijing));
+    registry.register(memory::Recall);
+    registry.register(memory::Manage);
     registry.register(details);
-    registry.register(agenda::Agenda);
+    registry.register(agenda::Agenda(beijing));
 }
 
 fn invalid() -> ToolError {

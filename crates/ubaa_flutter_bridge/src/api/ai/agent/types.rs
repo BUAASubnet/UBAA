@@ -1,6 +1,11 @@
 use super::super::{BridgeAiFailure, probe::BridgeAiProviderOptions};
 
+pub enum BridgeAgentCampus {
+    Beijing,
+    Hangzhou,
+}
 pub struct BridgeAgentConfig {
+    pub campus: BridgeAgentCampus,
     pub account_id: String,
     pub auth_generation: u64,
     pub session_id: String,
@@ -62,6 +67,7 @@ pub struct BridgeAgentRow {
 }
 pub struct BridgeAgentDraftItem {
     pub item_ref: String,
+    pub conflicts: Vec<String>,
     pub title: String,
     pub start: String,
     pub end: String,
@@ -142,8 +148,73 @@ pub enum BridgeAgentReadKind {
     Assignments,
     AssignmentDetail,
     CheckAgenda,
+    Timeline,
+    Memories,
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BridgeTimelineSource {
+    Courses,
+    Exams,
+    Agenda,
+    Bookings,
+}
+#[derive(serde::Deserialize)]
+pub struct BridgeTimelineQuery {
+    pub start_date: String,
+    pub end_date: String,
+    pub sources: Vec<BridgeTimelineSource>,
+}
+#[derive(serde::Serialize)]
+pub struct BridgeTimelineEntry {
+    pub id: String,
+    pub source: BridgeTimelineSource,
+    pub title: String,
+    pub location: Option<String>,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub due: Option<String>,
+    pub status: String,
+}
+#[derive(serde::Serialize)]
+pub struct BridgeTimeline {
+    pub items: Vec<BridgeTimelineEntry>,
+    pub missing_sources: Vec<BridgeTimelineSource>,
+    pub stale: bool,
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BridgeAgentMemoryAction {
+    Save,
+    Update,
+    Delete,
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BridgeAgentMemoryKind {
+    Preference,
+    Goal,
+    LearningExperience,
+}
+#[derive(serde::Serialize)]
+pub struct BridgeAgentMemory {
+    pub id: String,
+    pub kind: BridgeAgentMemoryKind,
+    pub topic: String,
+    pub text: String,
+    pub version: String,
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct BridgeMemoryChange {
+    pub action: BridgeAgentMemoryAction,
+    pub id: Option<String>,
+    pub version: Option<String>,
+    pub kind: Option<BridgeAgentMemoryKind>,
+    pub topic: Option<String>,
+    pub text: Option<String>,
 }
 pub struct BridgeAgentRead {
+    pub timeline: Option<BridgeTimelineQuery>,
     pub kind: BridgeAgentReadKind,
     pub course_id: Option<String>,
     pub assignment_id: Option<String>,
@@ -164,6 +235,8 @@ pub struct BridgeAgentAgenda {
     pub completed: Option<bool>,
 }
 pub struct BridgeAgentHostCall {
+    pub agenda_batch: Option<Vec<BridgeAgentAgenda>>,
+    pub memory: Option<BridgeMemoryChange>,
     pub kind: BridgeAgentHostKind,
     pub read: Option<BridgeAgentRead>,
     pub agenda: Option<BridgeAgentAgenda>,
@@ -200,6 +273,11 @@ pub struct BridgeAgentDetail {
     pub attachments: Vec<String>,
     pub stale: bool,
 }
+pub struct BridgePreparedMemory {
+    pub memory: BridgeMemoryChange,
+    pub confirmation: BridgeAgentConfirmation,
+    pub host_resource_token: String,
+}
 pub struct BridgeAgentPrepared {
     pub agenda: BridgeAgentAgenda,
     pub confirmation: BridgeAgentConfirmation,
@@ -217,6 +295,7 @@ pub enum BridgeWriteOutcomeKind {
     Unknown,
 }
 pub struct BridgeWriteOutcome {
+    pub memory_id: Option<String>,
     pub kind: BridgeWriteOutcomeKind,
     pub receipt: Option<BridgeAgentReceipt>,
     pub reason: Option<String>,
@@ -239,6 +318,10 @@ pub enum BridgeAgentReplyKind {
     Reauth,
 }
 pub struct BridgeAgentReply {
+    pub prepared_batch: Option<Vec<BridgeAgentPrepared>>,
+    pub timeline: Option<BridgeTimeline>,
+    pub memories: Option<Vec<BridgeAgentMemory>>,
+    pub prepared_memory: Option<BridgePreparedMemory>,
     pub kind: BridgeAgentReplyKind,
     pub decision: Option<BridgeAgentDecision>,
     pub approved: Option<bool>,

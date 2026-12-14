@@ -41,6 +41,8 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
     use BridgeAgentReadKind as Read;
     let mut output = BridgeAgentHostCall {
         kind: Kind::Read,
+        agenda_batch: None,
+        memory: None,
         read: None,
         agenda: None,
         submit_token: None,
@@ -49,12 +51,19 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
     match call {
         HostCall::Read(query) => {
             let kind = match query["kind"].as_str()? {
+                "timeline" => Read::Timeline,
+                "memories" => Read::Memories,
                 "assignments" => Read::Assignments,
                 "assignment_detail" => Read::AssignmentDetail,
                 "check_agenda" => Read::CheckAgenda,
                 _ => return None,
             };
             output.read = Some(BridgeAgentRead {
+                timeline: if matches!(kind, Read::Timeline) {
+                    Some(serde_json::from_value(query.clone()).ok()?)
+                } else {
+                    None
+                },
                 kind,
                 course_id: text(&query["course_id"]),
                 assignment_id: text(&query["assignment_id"]),
@@ -63,12 +72,16 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
         }
         HostCall::Prepare(value, resource) => {
             output.kind = Kind::Prepare;
-            output.agenda = Some(agenda(&value)?);
+            if let Some(items) = value["items"].as_array() {
+                output.agenda_batch = Some(items.iter().map(agenda).collect::<Option<_>>()?);
+            } else {
+                set_write(&mut output, &value)?;
+            }
             output.host_resource_token = resource.map(|token| token.0);
         }
         HostCall::Submit(token, action) => {
             output.kind = Kind::Submit;
-            output.agenda = Some(agenda(&action.local)?);
+            set_write(&mut output, &action.local)?;
             output.host_resource_token = Some(action.resource?.0);
             output.submit_token = Some(token.consume()?);
         }
@@ -76,6 +89,14 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
     Some(output)
 }
 
+fn set_write(output: &mut BridgeAgentHostCall, value: &Value) -> Option<()> {
+    if value["domain"] == "memory" {
+        output.memory = Some(serde_json::from_value(value.clone()).ok()?);
+    } else {
+        output.agenda = Some(agenda(value)?);
+    }
+    Some(())
+}
 fn prepared(data: BridgeAgentPrepared) -> PreparedAction {
     use BridgeAgentAgendaAction as Action;
     let item = data.agenda;
@@ -139,7 +160,16 @@ fn receipt(data: BridgeAgentReceipt) -> Option<Receipt> {
 }
 fn outcome(data: BridgeWriteOutcome) -> WriteOutcome {
     use BridgeWriteOutcomeKind as Kind;
-    let receipt = data.receipt.and_then(receipt);
+    let receipt = data.receipt.and_then(receipt).or_else(|| {
+        data.memory_id
+            .filter(|id| !id.is_empty())
+            .map(|id| Receipt {
+                start: None,
+                end: None,
+                date: None,
+                local: json!({"memory_id":id}),
+            })
+    });
     match data.kind {
         Kind::Verified => receipt.map_or_else(
             || WriteOutcome::Unknown("回执不完整".into()),
@@ -170,7 +200,11 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
         Kind::Read => AgentReply::Read(if let Some(issue) = data.error {
             Err(error(issue))
         } else {
-            let facts = if let Some(assignments) = data.assignments {
+            let facts = if let Some(timeline) = data.timeline {
+                json!(timeline)
+            } else if let Some(items) = data.memories {
+                json!({"items":items})
+            } else if let Some(assignments) = data.assignments {
                 list(assignments)
             } else if let Some(detail) = data.detail {
                 json!({"body":detail.body,"attachments":detail.attachments,"stale":detail.stale})
@@ -182,6 +216,24 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
         }),
         Kind::Prepared => AgentReply::Prepared(if let Some(issue) = data.error {
             Err(error(issue))
+        } else if let Some(batch) = data.prepared_batch {
+            Ok(batch.into_iter().map(prepared).collect())
+        } else if let Some(item) = data.prepared_memory {
+            let mut local = json!(item.memory);
+            local["domain"] = json!("memory");
+            let confirm = item.confirmation;
+            Ok(vec![PreparedAction {
+                canonical_object_key: String::new(),
+                effect_key: String::new(),
+                route: "local".into(),
+                resource: Some(HostResourceToken(item.host_resource_token)),
+                confirmation: Confirmation {
+                    target: confirm.target,
+                    conflicts: confirm.conflicts,
+                    consequence: confirm.consequence,
+                },
+                local,
+            }])
         } else {
             Ok(vec![prepared(data.prepared?)])
         }),

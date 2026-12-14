@@ -79,19 +79,37 @@ pub(super) fn conflicts(rows: &[Row<'_>]) -> (Vec<Conflict>, Vec<UiItem>) {
 
 // 占用已按开始时间排序。游标始终位于已见区间最晚的结束处，嵌套事项不会产生假空档。
 fn gaps(window: Span, rows: &[Row<'_>], minimum: Duration, out: &mut Vec<Interval>) {
-    let mut cursor = window.start;
-    for busy in rows.iter().filter_map(Row::span) {
-        if busy.start >= window.end {
+    let busy = rows
+        .iter()
+        .filter_map(Row::span)
+        .map(|span| (span.start, span.end));
+    for (start, end) in free_intervals(window.start, window.end, busy, minimum) {
+        out.push(Span::new(start, end).interval());
+    }
+}
+
+/// 从窗口中扣除按开始时间升序排列的占用区间，保留达到最短时长的空档。
+pub fn free_intervals<TimePoint: Copy + Ord + std::ops::Sub<Output = Duration>>(
+    start: TimePoint,
+    end: TimePoint,
+    busy: impl IntoIterator<Item = (TimePoint, TimePoint)>,
+    minimum: Duration,
+) -> Vec<(TimePoint, TimePoint)> {
+    let mut cursor = start;
+    let mut out = vec![];
+    for (left, right) in busy {
+        if left >= end {
             break;
         }
-        if busy.start - cursor >= minimum {
-            out.push(Span::new(cursor, busy.start).interval());
+        if left - cursor >= minimum {
+            out.push((cursor, left));
         }
-        cursor = cursor.max(busy.end);
+        cursor = cursor.max(right);
     }
-    if window.end - cursor >= minimum {
-        out.push(Span::new(cursor, window.end).interval());
+    if end - cursor >= minimum {
+        out.push((cursor, end));
     }
+    out
 }
 
 pub(super) fn study(

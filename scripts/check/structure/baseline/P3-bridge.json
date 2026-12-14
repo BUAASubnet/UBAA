@@ -625,8 +625,9 @@
         "final String name"
       ],
       "class BridgeAgentConfig": [
-        "const new ({required this.accountId, required this.authGeneration, required this.sessionId, required this.baseUrl, required this.model, required this.apiKey, this.options})",
+        "const new ({required this.campus, required this.accountId, required this.authGeneration, required this.sessionId, required this.baseUrl, required this.model, required this.apiKey, this.options})",
         "final BigInt authGeneration",
+        "final BridgeAgentCampus campus",
         "final BridgeAiProviderOptions? options",
         "final String accountId",
         "final String apiKey",
@@ -647,7 +648,8 @@
         "final bool stale"
       ],
       "class BridgeAgentDraftItem": [
-        "const new ({required this.itemRef, required this.title, required this.start, required this.end})",
+        "const new ({required this.itemRef, required this.conflicts, required this.title, required this.start, required this.end})",
+        "final List<String> conflicts",
         "final String end",
         "final String itemRef",
         "final String start",
@@ -677,11 +679,13 @@
         "final bool usedEphemeralOnce"
       ],
       "class BridgeAgentHostCall": [
-        "const new ({required this.kind, this.read, this.agenda, this.submitToken, this.hostResourceToken})",
+        "const new ({this.agendaBatch, this.memory, required this.kind, this.read, this.agenda, this.submitToken, this.hostResourceToken})",
         "final BigInt? submitToken",
         "final BridgeAgentAgenda? agenda",
         "final BridgeAgentHostKind kind",
         "final BridgeAgentRead? read",
+        "final BridgeMemoryChange? memory",
+        "final List<BridgeAgentAgenda>? agendaBatch",
         "final String? hostResourceToken"
       ],
       "class BridgeAgentLimits": [
@@ -689,6 +693,14 @@
         "final int maxRequests",
         "final int maxRounds",
         "final int maxTools"
+      ],
+      "class BridgeAgentMemory": [
+        "const new ({required this.id, required this.kind, required this.topic, required this.text, required this.version})",
+        "final BridgeAgentMemoryKind kind",
+        "final String id",
+        "final String text",
+        "final String topic",
+        "final String version"
       ],
       "class BridgeAgentNeed": [
         "const new ({required this.ticket, required this.kind, this.category, required this.confirmations, this.input, this.call})",
@@ -706,9 +718,10 @@
         "final String hostResourceToken"
       ],
       "class BridgeAgentRead": [
-        "const new ({required this.kind, this.courseId, this.assignmentId, this.agenda})",
+        "const new ({this.timeline, required this.kind, this.courseId, this.assignmentId, this.agenda})",
         "final BridgeAgentAgenda? agenda",
         "final BridgeAgentReadKind kind",
+        "final BridgeTimelineQuery? timeline",
         "final String? assignmentId",
         "final String? courseId"
       ],
@@ -728,7 +741,7 @@
         "final String? receiptRef"
       ],
       "class BridgeAgentReply": [
-        "const new ({required this.kind, this.decision, this.approved, this.hostResourceToken, this.assignments, this.detail, this.checked, this.prepared, this.outcome, this.error})",
+        "const new ({this.preparedBatch, this.timeline, this.memories, this.preparedMemory, required this.kind, this.decision, this.approved, this.hostResourceToken, this.assignments, this.detail, this.checked, this.prepared, this.outcome, this.error})",
         "final BridgeAgentAssignments? assignments",
         "final BridgeAgentDecision? decision",
         "final BridgeAgentDetail? detail",
@@ -736,7 +749,11 @@
         "final BridgeAgentPrepared? prepared",
         "final BridgeAgentReceipt? checked",
         "final BridgeAgentReplyKind kind",
+        "final BridgePreparedMemory? preparedMemory",
+        "final BridgeTimeline? timeline",
         "final BridgeWriteOutcome? outcome",
+        "final List<BridgeAgentMemory>? memories",
+        "final List<BridgeAgentPrepared>? preparedBatch",
         "final String? hostResourceToken",
         "final bool? approved"
       ],
@@ -760,10 +777,49 @@
         "final BigInt? outputTokens",
         "final bool usedEphemeralOnce"
       ],
+      "class BridgeMemoryChange": [
+        "const new ({required this.action, this.id, this.version, this.kind, this.topic, this.text})",
+        "final BridgeAgentMemoryAction action",
+        "final BridgeAgentMemoryKind? kind",
+        "final String? id",
+        "final String? text",
+        "final String? topic",
+        "final String? version"
+      ],
+      "class BridgePreparedMemory": [
+        "const new ({required this.memory, required this.confirmation, required this.hostResourceToken})",
+        "final BridgeAgentConfirmation confirmation",
+        "final BridgeMemoryChange memory",
+        "final String hostResourceToken"
+      ],
+      "class BridgeTimeline": [
+        "const new ({required this.items, required this.missingSources, required this.stale})",
+        "final List<BridgeTimelineEntry> items",
+        "final List<BridgeTimelineSource> missingSources",
+        "final bool stale"
+      ],
+      "class BridgeTimelineEntry": [
+        "const new ({required this.id, required this.source, required this.title, this.location, this.start, this.end, this.due, required this.status})",
+        "final BridgeTimelineSource source",
+        "final String id",
+        "final String status",
+        "final String title",
+        "final String? due",
+        "final String? end",
+        "final String? location",
+        "final String? start"
+      ],
+      "class BridgeTimelineQuery": [
+        "const new ({required this.startDate, required this.endDate, required this.sources})",
+        "final List<BridgeTimelineSource> sources",
+        "final String endDate",
+        "final String startDate"
+      ],
       "class BridgeWriteOutcome": [
-        "const new ({required this.kind, this.receipt, this.reason})",
+        "const new ({this.memoryId, required this.kind, this.receipt, this.reason})",
         "final BridgeAgentReceipt? receipt",
         "final BridgeWriteOutcomeKind kind",
+        "final String? memoryId",
         "final String? reason"
       ],
       "enum BridgeAgentAgendaAction": [
@@ -771,6 +827,10 @@
         "update",
         "delete",
         "setCompletion"
+      ],
+      "enum BridgeAgentCampus": [
+        "beijing",
+        "hangzhou"
       ],
       "enum BridgeAgentCardKind": [
         "info",
@@ -807,6 +867,16 @@
         "prepare",
         "submit"
       ],
+      "enum BridgeAgentMemoryAction": [
+        "save",
+        "update",
+        "delete"
+      ],
+      "enum BridgeAgentMemoryKind": [
+        "preference",
+        "goal",
+        "learningExperience"
+      ],
       "enum BridgeAgentNeedKind": [
         "permission",
         "confirm",
@@ -817,7 +887,9 @@
       "enum BridgeAgentReadKind": [
         "assignments",
         "assignmentDetail",
-        "checkAgenda"
+        "checkAgenda",
+        "timeline",
+        "memories"
       ],
       "enum BridgeAgentReplyKind": [
         "permission",
@@ -846,6 +918,12 @@
         "pendingApproval",
         "verified",
         "unknown"
+      ],
+      "enum BridgeTimelineSource": [
+        "courses",
+        "exams",
+        "agenda",
+        "bookings"
       ],
       "enum BridgeWriteOutcomeKind": [
         "verified",
@@ -4598,5 +4676,5 @@
       ]
     }
   },
-  "version": 141
+  "version": 142
 }

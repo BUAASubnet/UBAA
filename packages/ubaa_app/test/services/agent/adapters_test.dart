@@ -262,4 +262,141 @@ void main() {
     expect(await submit(state), BridgeWriteOutcomeKind.rejected);
     expect(backend.writes, 0);
   });
+
+  test('时间轴按账号校区裁剪预约，保留草稿核验所需的起止时间', () async {
+    final timing = AgendaTiming(
+      kind: AgendaTimingKind.period,
+      start: agendaTime(DateTime.utc(2026, 12, 15, 9)),
+      end: agendaTime(DateTime.utc(2026, 12, 15, 10)),
+    );
+    for (final feature in [
+      AgendaFeature.schedule,
+      AgendaFeature.exam,
+      AgendaFeature.cgyy,
+    ]) {
+      backend.entries.add(
+        AgendaEntry(
+          timing: timing,
+          soon: false,
+          completed: false,
+          hidden: false,
+          school: SchoolAgendaItem(
+            key: SchoolAgendaKey(source: feature.name, upstreamId: '内部编号'),
+            timing: timing,
+            title: '占用',
+            subtitle: '',
+            statusLabel: '',
+            upstreamStatus: AgendaUpstreamStatus(
+              feature: feature,
+              completed: false,
+            ),
+            navigation: AgendaNavigation(feature: feature),
+            homeTodo: true,
+          ),
+        ),
+      );
+    }
+    backend.entries.add(
+      AgendaEntry(
+        timing: timing,
+        soon: false,
+        completed: false,
+        hidden: false,
+        local: AgendaOccurrence(
+          itemId: '日程',
+          recurrenceId: '单次',
+          content: AgendaContent(
+            kind: AgendaKind.event,
+            title: '组会',
+            start: timing.start,
+            end: timing.end,
+            allDay: false,
+          ),
+          overridden: false,
+        ),
+      ),
+    );
+    Future<BridgeTimeline> load() async => (await host(
+      const BridgeAgentHostCall(
+        kind: BridgeAgentHostKind.read,
+        read: BridgeAgentRead(
+          kind: BridgeAgentReadKind.timeline,
+          timeline: BridgeTimelineQuery(
+            startDate: '2026-12-15',
+            endDate: '2026-12-15',
+            sources: BridgeTimelineSource.values,
+          ),
+        ),
+      ),
+      resources,
+      () async => true,
+    )).timeline!;
+    final data = await load();
+    expect(
+      data.items.map((row) => row.source),
+      unorderedEquals(BridgeTimelineSource.values),
+    );
+    expect(data.items.first.start, '2026-12-15T09:00:00');
+    expect(data.items.last.end, '2026-12-15T10:00:00');
+    store.accountScopeSnapshot = const AccountScope(
+      campusPreference: CampusPreference.hangzhou,
+    );
+    final other = await load();
+    expect(other.items.length, 3);
+    expect(
+      other.missingSources,
+      isNot(contains(BridgeTimelineSource.bookings)),
+    );
+    expect(backend.writes, 0);
+  });
+  test('批量准备显示同批冲突，不写入，提交逐条消费不同资源', () async {
+    const batch = [
+      BridgeAgentAgenda(
+        action: BridgeAgentAgendaAction.create,
+        title: '组会',
+        start: '2026-12-15T09:00:00',
+        end: '2026-12-15T10:00:00',
+      ),
+      BridgeAgentAgenda(
+        action: BridgeAgentAgendaAction.create,
+        title: '讨论',
+        start: '2026-12-15T09:30:00',
+        end: '2026-12-15T10:30:00',
+      ),
+    ];
+    final reply = await host(
+      const BridgeAgentHostCall(
+        kind: BridgeAgentHostKind.prepare,
+        agendaBatch: batch,
+      ),
+      resources,
+      () async => true,
+    );
+    final items = reply.preparedBatch!;
+    expect(backend.writes, 0);
+    expect(items.first.confirmation.conflicts.join(), contains('讨论'));
+    expect(items.first.hostResourceToken, isNot(items.last.hostResourceToken));
+    expect(await submit(items.first), BridgeWriteOutcomeKind.verified);
+    final row = backend.row!;
+    backend.entries.add(
+      AgendaEntry(
+        timing: AgendaTiming(
+          kind: AgendaTimingKind.period,
+          start: row.content.start,
+          end: row.content.end,
+        ),
+        local: AgendaOccurrence(
+          itemId: row.id,
+          recurrenceId: '单次',
+          content: row.content,
+          overridden: false,
+        ),
+        soon: false,
+        completed: false,
+        hidden: false,
+      ),
+    );
+    expect(await submit(items.last), BridgeWriteOutcomeKind.verified);
+    expect(backend.writes, 2);
+  });
 }

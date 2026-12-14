@@ -134,11 +134,13 @@ fn card(value: UiCard) -> BridgeAgentCard {
         }
         UiCard::Draft { draft_ref, items } => {
             data.kind = Kind::Draft;
+            data.title = "日程草稿".into();
             data.draft_ref = Some(draft_ref.as_str().into());
             data.items = items
                 .into_iter()
                 .map(|item| BridgeAgentDraftItem {
                     item_ref: item.item_ref.as_str().into(),
+                    conflicts: item.conflicts,
                     title: item.title,
                     start: item.start.as_str().into(),
                     end: item.end.as_str().into(),

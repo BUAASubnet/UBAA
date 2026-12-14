@@ -23,6 +23,7 @@ pub struct Receipt {
 #[derive(Clone, Debug)]
 pub struct DraftItem {
     pub item_ref: RefId,
+    pub conflicts: Vec<String>,
     pub title: String,
     pub start: BeijingDateTime,
     pub end: BeijingDateTime,
@@ -51,18 +52,10 @@ pub struct RefRecord {
 
 impl RefRecord {
     #[must_use]
-    pub fn draft(key: String, items: Vec<DraftItem>) -> Self {
-        let mut draft = Self::new(RefKind::Draft, key, OpaqueLocal::Object(Value::Null));
-        draft.local_payload = OpaqueLocal::Draft {
-            draft_ref: draft.ref_id.clone(),
-            items,
-        };
-        draft
-    }
-
-    #[must_use]
     pub fn new(kind: RefKind, key: String, payload: OpaqueLocal) -> Self {
-        let ref_id = fresh(&kind);
+        Self::with_id(fresh(&kind), kind, key, payload)
+    }
+    fn with_id(ref_id: RefId, kind: RefKind, key: String, payload: OpaqueLocal) -> Self {
         let mut local_payload = payload;
         if let OpaqueLocal::Draft { draft_ref, .. } = &mut local_payload {
             draft_ref.clone_from(&ref_id);
@@ -101,13 +94,48 @@ pub struct HistoryClue {
 
 #[derive(Default)]
 pub struct RefStore {
+    item_sequence: u64,
+    draft_sequence: u64,
     previous: Vec<RefId>,
     issued: Vec<RefId>,
     current: HashMap<RefId, RefRecord>,
     anchors: HashMap<RefId, SessionAnchor>,
 }
 
+impl super::TurnContext {
+    pub(crate) fn draft_record(&self, items: Vec<DraftItem>) -> Result<RefRecord, ToolError> {
+        let draft_ref = self.state()?.refs.allocate(&RefKind::Draft);
+        Ok(RefRecord::with_id(
+            draft_ref.clone(),
+            RefKind::Draft,
+            draft_ref.as_str().into(),
+            OpaqueLocal::Draft { draft_ref, items },
+        ))
+    }
+    pub(crate) fn draft_item(&self, local: Value) -> Result<RefRecord, ToolError> {
+        let id = self.state()?.refs.allocate(&RefKind::Item);
+        Ok(RefRecord::with_id(
+            id.clone(),
+            RefKind::Item,
+            id.as_str().into(),
+            OpaqueLocal::Object(local),
+        ))
+    }
+}
 impl RefStore {
+    fn allocate(&mut self, kind: &RefKind) -> RefId {
+        match kind {
+            RefKind::Draft => {
+                self.draft_sequence += 1;
+                RefId(format!("draft_{}", self.draft_sequence))
+            }
+            RefKind::Item => {
+                self.item_sequence += 1;
+                RefId(format!("item_{}", self.item_sequence))
+            }
+            RefKind::Object(_) | RefKind::Receipt => fresh(kind),
+        }
+    }
     pub(super) fn previous(&self) -> &[RefId] {
         &self.previous
     }
@@ -141,10 +169,15 @@ impl RefStore {
         categories: &[DataCategory],
         once: bool,
     ) -> Result<RefRecord, ToolError> {
-        record.ref_id = fresh(&record.kind);
+        record.ref_id = self.allocate(&record.kind);
         record.local_payload = payload;
         if let OpaqueLocal::Draft { draft_ref, .. } = &mut record.local_payload {
             draft_ref.clone_from(&record.ref_id);
+        }
+        for category in categories {
+            if !record.origin_categories.contains(category) {
+                record.origin_categories.push(category.clone());
+            }
         }
         let account = record.account_id.clone();
         self.insert(record.clone(), &account, categories, once)?;
@@ -174,9 +207,11 @@ impl RefStore {
         }
         account.clone_into(&mut record.account_id);
         record.ephemeral_once |= once;
-        for category in categories {
-            if !record.origin_categories.contains(category) {
-                record.origin_categories.push(category.clone());
+        if record.origin_categories.is_empty() {
+            for category in categories {
+                if !record.origin_categories.contains(category) {
+                    record.origin_categories.push(category.clone());
+                }
             }
         }
         self.issued.push(record.ref_id.clone());

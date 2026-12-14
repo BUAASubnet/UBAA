@@ -1,6 +1,6 @@
-use super::{facts, invalid, parse, plan, schedule};
+use super::{draft, facts, free_slots, invalid, parse, plan, schedule};
 use crate::agent::{
-    protocol::{BeijingDateTime, RefId, ToolError},
+    protocol::{BeijingDateTime, RefId, ToolError, ToolProjection},
     runtime::{
         CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
         Receipt, RefRecord, ToolFuture, ToolHandler, TurnContext,
@@ -11,13 +11,12 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub(super) struct Agenda;
+pub(super) struct Agenda(pub bool);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Args {
     action: String,
-    items: Option<[Item; 1]>,
     target_ref: Option<RefId>,
     completed: Option<bool>,
     title: Option<String>,
@@ -27,36 +26,14 @@ struct Args {
     offset_days: Option<i32>,
     offset_minutes: Option<i32>,
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Item {
-    title: String,
-    start: Option<BeijingDateTime>,
-    end: Option<BeijingDateTime>,
-    anchor_ref: Option<RefId>,
-    offset_days: Option<i32>,
-    offset_minutes: Option<i32>,
-}
-
 fn arguments(value: &Value) -> Result<Args, ToolError> {
-    let mut args: Args = parse(value)?;
+    let args: Args = parse(value)?;
     let empty = args.title.is_none()
         && args.start.is_none()
         && args.end.is_none()
         && args.anchor_ref.is_none()
         && args.offset_days.is_none()
         && args.offset_minutes.is_none();
-    if let Some([item]) = args.items.take() {
-        if args.action != "create" || !empty {
-            return Err(invalid());
-        }
-        args.title = Some(item.title);
-        args.start = item.start;
-        args.end = item.end;
-        args.anchor_ref = item.anchor_ref;
-        args.offset_days = item.offset_days;
-        args.offset_minutes = item.offset_minutes;
-    }
     let anchor = args.anchor_ref.is_some();
     let offset = args.offset_days.is_some() || args.offset_minutes.is_some();
     let valid = match args.action.as_str() {
@@ -111,10 +88,9 @@ fn anchor_time(record: &RefRecord, args: &Args) -> Result<String, ToolError> {
     Ok(value)
 }
 
-fn request(call: &Invocation<'_>) -> Result<Value, ToolError> {
-    let args = arguments(&call.arguments)?;
+fn request(args: Args, record: Option<&RefRecord>) -> Result<Value, ToolError> {
     let start = if args.anchor_ref.is_some() {
-        Some(anchor_time(&call.records[0], &args)?)
+        Some(anchor_time(record.ok_or_else(ToolError::stale)?, &args)?)
     } else {
         args.start.map(|date| date.as_str().to_owned())
     };
@@ -124,7 +100,7 @@ fn request(call: &Invocation<'_>) -> Result<Value, ToolError> {
         return Err(invalid());
     }
     let id = if args.target_ref.is_some() {
-        let local = match &call.records[0].local_payload {
+        let local = match &record.ok_or_else(ToolError::stale)?.local_payload {
             OpaqueLocal::Receipt(receipt) => &receipt.local,
             OpaqueLocal::Object(local) => local,
             OpaqueLocal::Draft { .. } => return Err(ToolError::stale()),
@@ -138,32 +114,84 @@ fn request(call: &Invocation<'_>) -> Result<Value, ToolError> {
     )
 }
 
+fn singles(value: &Value) -> Result<Vec<Args>, ToolError> {
+    let Some(items) = value.get("items") else {
+        return Ok(vec![arguments(value)?]);
+    };
+    let items = items.as_array().ok_or_else(invalid)?;
+    if value["action"] != "create"
+        || items.is_empty()
+        || value.as_object().is_none_or(|obj| obj.len() != 2)
+    {
+        return Err(invalid());
+    }
+    items
+        .iter()
+        .map(|item| {
+            let mut fields = item.as_object().ok_or_else(invalid)?.clone();
+            if fields.insert("action".into(), json!("create")).is_some() {
+                return Err(invalid());
+            }
+            arguments(&Value::Object(fields))
+        })
+        .collect()
+}
 impl ToolHandler for Agenda {
     fn definition(&self) -> ToolDefinition {
         let fields = json!({"title":{"type":"string"},"anchor_ref":{"type":"string"},"offset_days":{"type":"integer"},"offset_minutes":{"type":"integer"},"start":{"type":"string","description":"北京时间 YYYY-MM-DDTHH:MM:SS"},"end":{"type":"string"}});
         let mut props = fields.clone();
-        props["items"] = json!({"type":"array","minItems":1,"maxItems":1,"items":{"type":"object","required":["title"],"properties":fields,"additionalProperties":false}});
-        props["action"] = json!({"enum":["create","update","delete","set_completion"]});
+        props["items"] = json!({"type":"array","minItems":1,"items":{"type":"object","required":["title"],"properties":fields,"additionalProperties":false}});
+        props["draft_ref"] = json!({"type":"string"});
+        props["add_items"] = props["items"].clone();
+        for field in ["remove_refs", "selected_item_refs"] {
+            props[field] = json!({"type":"array","minItems":1,"items":{"type":"string"}});
+        }
+        let mut changes = fields.clone();
+        changes.as_object_mut().unwrap().remove("anchor_ref");
+        changes["item_ref"] = json!({"type":"string"});
+        props["overrides"] = json!({"type":"array","items":{"type":"object","required":["item_ref"],"properties":changes,"additionalProperties":false}});
+        props["action"] = json!({"enum":["draft","create","update","delete","set_completion"]});
         props["target_ref"] = json!({"type":"string"});
         props["completed"] = json!({"type":"boolean"});
         ToolDefinition::new(
             "manage_agenda".try_into().unwrap(),
-            "创建单条日程用 items，指定标题和 start 或 anchor_ref 加有符号偏移，省略 end 为待办。修改和删除用日程回执 target_ref，修改字段放顶层，完成状态用 completed。",
+            "draft 用 items（标题、起止时间）预览冲突；用 draft_ref 加 overrides（item_ref 加偏移或绝对时间）、remove_refs、add_items 调整。create 用 draft_ref 和可选 selected_item_refs、overrides，或直接用 items（start 或 anchor_ref 加偏移，无 end 为待办）。修改删除用 target_ref，修改字段放顶层，完成状态用 completed。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":props}),
         )
     }
     fn plan(&self, value: Value) -> Result<CallPlan, ToolError> {
-        let args = arguments(&value)?;
-        let refs = args.target_ref.or(args.anchor_ref).into_iter().collect();
-        let mut plan = plan(value, refs, vec![]);
-        plan.mode = ExecutionMode::Mutating;
-        Ok(plan)
+        let (refs, mode) = if value.get("draft_ref").is_some() || value["action"] == "draft" {
+            draft::validate(&value)?
+        } else {
+            let refs = singles(&value)?
+                .into_iter()
+                .filter_map(|args| args.target_ref.or(args.anchor_ref))
+                .collect();
+            (refs, ExecutionMode::Mutating)
+        };
+        let required = if matches!(value["action"].as_str(), Some("delete" | "set_completion")) {
+            vec![]
+        } else {
+            schedule::categories(&schedule::occupied(self.0))
+        };
+        let mut result = plan(value, refs, required);
+        result.mode = mode;
+        Ok(result)
+    }
+    fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
+        Box::pin(draft::preview(call, self.0))
     }
     fn revalidate<'call>(
         &'call self,
         ctx: &'call TurnContext,
         record: &'call RefRecord,
     ) -> ToolFuture<'call, OpaqueLocal> {
+        if record.kind == crate::agent::runtime::RefKind::Object("slot".into()) {
+            return Box::pin(free_slots::recheck(ctx, record, self.0));
+        }
+        if matches!(record.kind, crate::agent::runtime::RefKind::Draft) {
+            return Box::pin(draft::revalidate(ctx, record, self.0));
+        }
         schedule::revalidate(ctx, record)
     }
     fn prepare<'call>(
@@ -171,41 +199,63 @@ impl ToolHandler for Agenda {
         call: &'call Invocation<'_>,
     ) -> ToolFuture<'call, Vec<PreparedAction>> {
         Box::pin(async move {
-            let request = request(call)?;
-            let mut actions = call.context.host_prepare(request.clone(), None).await?;
-            let [action] = actions.as_mut_slice() else {
-                return Err(ToolError::unavailable());
+            let requests = if call.arguments.get("draft_ref").is_some() {
+                draft::requests(call)?
+            } else {
+                let mut records = call.records.iter();
+                singles(&call.arguments)?
+                    .into_iter()
+                    .map(|args| {
+                        let record = if args.anchor_ref.is_some() || args.target_ref.is_some() {
+                            records.next()
+                        } else {
+                            None
+                        };
+                        request(args, record)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
             };
-            if action
-                .resource
-                .as_ref()
-                .is_none_or(|token| token.0.is_empty())
-                || ["action", "id", "completed"]
-                    .iter()
-                    .any(|field| request[field] != action.local[field])
-                || ["title", "start", "end"]
-                    .iter()
-                    .any(|field| !request[field].is_null() && request[field] != action.local[field])
-            {
+            let payload = if requests.len() == 1 {
+                requests[0].clone()
+            } else {
+                json!({"items":requests})
+            };
+            let mut batch = call.context.host_prepare(payload, None).await?;
+            if batch.len() != requests.len() {
                 return Err(ToolError::unavailable());
             }
-            action.canonical_object_key = json!([
-                "agenda",
-                request["id"].as_str().map_or_else(
-                    || json!([request["title"], request["start"], request["end"]]),
-                    |id| json!(id)
-                )
-            ])
-            .to_string();
-            action.effect_key = json!([
-                request["action"],
-                action.local["title"],
-                action.local["start"],
-                action.local["end"],
-                request["completed"]
-            ])
-            .to_string();
-            Ok(actions)
+            for (request, action) in requests.iter().zip(&mut batch) {
+                if action
+                    .resource
+                    .as_ref()
+                    .is_none_or(|token| token.0.is_empty())
+                    || ["action", "id", "completed"]
+                        .iter()
+                        .any(|field| request[field] != action.local[field])
+                    || ["title", "start", "end"].iter().any(|field| {
+                        !request[field].is_null() && request[field] != action.local[field]
+                    })
+                {
+                    return Err(ToolError::unavailable());
+                }
+                action.canonical_object_key = json!([
+                    "agenda",
+                    request["id"].as_str().map_or_else(
+                        || json!([request["title"], request["start"], request["end"]]),
+                        |id| json!(id)
+                    )
+                ])
+                .to_string();
+                action.effect_key = json!([
+                    request["action"],
+                    action.local["title"],
+                    action.local["start"],
+                    action.local["end"],
+                    request["completed"]
+                ])
+                .to_string();
+            }
+            Ok(batch)
         })
     }
     fn check<'call>(

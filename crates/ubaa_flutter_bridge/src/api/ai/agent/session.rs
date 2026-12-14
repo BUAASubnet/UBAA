@@ -15,12 +15,13 @@ use ubaa_ai::{
             AgentBinding, AgentEvent, AgentHistory, AgentLimits, AgentSession, AgentUsage,
             HistoryExchange, PermissionGrant, ToolRegistry,
         },
-        tools::register_slice1_tools,
+        tools::register_tools,
     },
 };
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAgentSession {
+    beijing: bool,
     inner: AgentSession,
     recipient: String,
     session_id: String,
@@ -79,6 +80,7 @@ impl BridgeAgentSession {
             },
         );
         Ok(Self {
+            beijing: matches!(config.campus, super::types::BridgeAgentCampus::Beijing),
             inner: AgentSession::with_history(assistant, binding, history)?,
             recipient,
             session_id,
@@ -195,7 +197,7 @@ impl BridgeAgentSession {
             return;
         }
         let mut registry = ToolRegistry::default();
-        register_slice1_tools(&mut registry);
+        register_tools(&mut registry, self.beijing);
         match task {
             TurnRequest::Prompt(prompt) => {
                 let _ = turn.run(&prompt, &registry).await;

@@ -118,6 +118,8 @@ class BridgeAgentAssignments {
           stale == other.stale;
 }
 
+enum BridgeAgentCampus { beijing, hangzhou }
+
 class BridgeAgentCard {
   final BridgeAgentCardKind kind;
   final String title;
@@ -180,6 +182,7 @@ class BridgeAgentCategory {
 enum BridgeAgentCategoryKind { daily, sensitive, detail }
 
 class BridgeAgentConfig {
+  final BridgeAgentCampus campus;
   final String accountId;
   final BigInt authGeneration;
   final String sessionId;
@@ -189,6 +192,7 @@ class BridgeAgentConfig {
   final BridgeAiProviderOptions? options;
 
   const BridgeAgentConfig({
+    required this.campus,
     required this.accountId,
     required this.authGeneration,
     required this.sessionId,
@@ -200,6 +204,7 @@ class BridgeAgentConfig {
 
   @override
   int get hashCode =>
+      campus.hashCode ^
       accountId.hashCode ^
       authGeneration.hashCode ^
       sessionId.hashCode ^
@@ -213,6 +218,7 @@ class BridgeAgentConfig {
       identical(this, other) ||
       other is BridgeAgentConfig &&
           runtimeType == other.runtimeType &&
+          campus == other.campus &&
           accountId == other.accountId &&
           authGeneration == other.authGeneration &&
           sessionId == other.sessionId &&
@@ -275,12 +281,14 @@ class BridgeAgentDetail {
 
 class BridgeAgentDraftItem {
   final String itemRef;
+  final List<String> conflicts;
   final String title;
   final String start;
   final String end;
 
   const BridgeAgentDraftItem({
     required this.itemRef,
+    required this.conflicts,
     required this.title,
     required this.start,
     required this.end,
@@ -288,7 +296,11 @@ class BridgeAgentDraftItem {
 
   @override
   int get hashCode =>
-      itemRef.hashCode ^ title.hashCode ^ start.hashCode ^ end.hashCode;
+      itemRef.hashCode ^
+      conflicts.hashCode ^
+      title.hashCode ^
+      start.hashCode ^
+      end.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -296,6 +308,7 @@ class BridgeAgentDraftItem {
       other is BridgeAgentDraftItem &&
           runtimeType == other.runtimeType &&
           itemRef == other.itemRef &&
+          conflicts == other.conflicts &&
           title == other.title &&
           start == other.start &&
           end == other.end;
@@ -410,6 +423,8 @@ class BridgeAgentHistoryExchange {
 }
 
 class BridgeAgentHostCall {
+  final List<BridgeAgentAgenda>? agendaBatch;
+  final BridgeMemoryChange? memory;
   final BridgeAgentHostKind kind;
   final BridgeAgentRead? read;
   final BridgeAgentAgenda? agenda;
@@ -417,6 +432,8 @@ class BridgeAgentHostCall {
   final String? hostResourceToken;
 
   const BridgeAgentHostCall({
+    this.agendaBatch,
+    this.memory,
     required this.kind,
     this.read,
     this.agenda,
@@ -426,6 +443,8 @@ class BridgeAgentHostCall {
 
   @override
   int get hashCode =>
+      agendaBatch.hashCode ^
+      memory.hashCode ^
       kind.hashCode ^
       read.hashCode ^
       agenda.hashCode ^
@@ -437,6 +456,8 @@ class BridgeAgentHostCall {
       identical(this, other) ||
       other is BridgeAgentHostCall &&
           runtimeType == other.runtimeType &&
+          agendaBatch == other.agendaBatch &&
+          memory == other.memory &&
           kind == other.kind &&
           read == other.read &&
           agenda == other.agenda &&
@@ -478,6 +499,45 @@ class BridgeAgentLimits {
           maxTools == other.maxTools &&
           maxRequests == other.maxRequests;
 }
+
+class BridgeAgentMemory {
+  final String id;
+  final BridgeAgentMemoryKind kind;
+  final String topic;
+  final String text;
+  final String version;
+
+  const BridgeAgentMemory({
+    required this.id,
+    required this.kind,
+    required this.topic,
+    required this.text,
+    required this.version,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      kind.hashCode ^
+      topic.hashCode ^
+      text.hashCode ^
+      version.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAgentMemory &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          kind == other.kind &&
+          topic == other.topic &&
+          text == other.text &&
+          version == other.version;
+}
+
+enum BridgeAgentMemoryAction { save, update, delete }
+
+enum BridgeAgentMemoryKind { preference, goal, learningExperience }
 
 class BridgeAgentNeed {
   final BridgeAgentTicket ticket;
@@ -546,12 +606,14 @@ class BridgeAgentPrepared {
 }
 
 class BridgeAgentRead {
+  final BridgeTimelineQuery? timeline;
   final BridgeAgentReadKind kind;
   final String? courseId;
   final String? assignmentId;
   final BridgeAgentAgenda? agenda;
 
   const BridgeAgentRead({
+    this.timeline,
     required this.kind,
     this.courseId,
     this.assignmentId,
@@ -560,6 +622,7 @@ class BridgeAgentRead {
 
   @override
   int get hashCode =>
+      timeline.hashCode ^
       kind.hashCode ^
       courseId.hashCode ^
       assignmentId.hashCode ^
@@ -570,13 +633,20 @@ class BridgeAgentRead {
       identical(this, other) ||
       other is BridgeAgentRead &&
           runtimeType == other.runtimeType &&
+          timeline == other.timeline &&
           kind == other.kind &&
           courseId == other.courseId &&
           assignmentId == other.assignmentId &&
           agenda == other.agenda;
 }
 
-enum BridgeAgentReadKind { assignments, assignmentDetail, checkAgenda }
+enum BridgeAgentReadKind {
+  assignments,
+  assignmentDetail,
+  checkAgenda,
+  timeline,
+  memories,
+}
 
 class BridgeAgentReceipt {
   final String agendaId;
@@ -638,6 +708,10 @@ class BridgeAgentReceiptView {
 }
 
 class BridgeAgentReply {
+  final List<BridgeAgentPrepared>? preparedBatch;
+  final BridgeTimeline? timeline;
+  final List<BridgeAgentMemory>? memories;
+  final BridgePreparedMemory? preparedMemory;
   final BridgeAgentReplyKind kind;
   final BridgeAgentDecision? decision;
   final bool? approved;
@@ -650,6 +724,10 @@ class BridgeAgentReply {
   final BridgeAgentHostError? error;
 
   const BridgeAgentReply({
+    this.preparedBatch,
+    this.timeline,
+    this.memories,
+    this.preparedMemory,
     required this.kind,
     this.decision,
     this.approved,
@@ -664,6 +742,10 @@ class BridgeAgentReply {
 
   @override
   int get hashCode =>
+      preparedBatch.hashCode ^
+      timeline.hashCode ^
+      memories.hashCode ^
+      preparedMemory.hashCode ^
       kind.hashCode ^
       decision.hashCode ^
       approved.hashCode ^
@@ -680,6 +762,10 @@ class BridgeAgentReply {
       identical(this, other) ||
       other is BridgeAgentReply &&
           runtimeType == other.runtimeType &&
+          preparedBatch == other.preparedBatch &&
+          timeline == other.timeline &&
+          memories == other.memories &&
+          preparedMemory == other.preparedMemory &&
           kind == other.kind &&
           decision == other.decision &&
           approved == other.approved &&
@@ -799,21 +885,190 @@ enum BridgeAgentWriteState {
   unknown,
 }
 
+class BridgeMemoryChange {
+  final BridgeAgentMemoryAction action;
+  final String? id;
+  final String? version;
+  final BridgeAgentMemoryKind? kind;
+  final String? topic;
+  final String? text;
+
+  const BridgeMemoryChange({
+    required this.action,
+    this.id,
+    this.version,
+    this.kind,
+    this.topic,
+    this.text,
+  });
+
+  @override
+  int get hashCode =>
+      action.hashCode ^
+      id.hashCode ^
+      version.hashCode ^
+      kind.hashCode ^
+      topic.hashCode ^
+      text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeMemoryChange &&
+          runtimeType == other.runtimeType &&
+          action == other.action &&
+          id == other.id &&
+          version == other.version &&
+          kind == other.kind &&
+          topic == other.topic &&
+          text == other.text;
+}
+
+class BridgePreparedMemory {
+  final BridgeMemoryChange memory;
+  final BridgeAgentConfirmation confirmation;
+  final String hostResourceToken;
+
+  const BridgePreparedMemory({
+    required this.memory,
+    required this.confirmation,
+    required this.hostResourceToken,
+  });
+
+  @override
+  int get hashCode =>
+      memory.hashCode ^ confirmation.hashCode ^ hostResourceToken.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgePreparedMemory &&
+          runtimeType == other.runtimeType &&
+          memory == other.memory &&
+          confirmation == other.confirmation &&
+          hostResourceToken == other.hostResourceToken;
+}
+
+class BridgeTimeline {
+  final List<BridgeTimelineEntry> items;
+  final List<BridgeTimelineSource> missingSources;
+  final bool stale;
+
+  const BridgeTimeline({
+    required this.items,
+    required this.missingSources,
+    required this.stale,
+  });
+
+  @override
+  int get hashCode => items.hashCode ^ missingSources.hashCode ^ stale.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTimeline &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          missingSources == other.missingSources &&
+          stale == other.stale;
+}
+
+class BridgeTimelineEntry {
+  final String id;
+  final BridgeTimelineSource source;
+  final String title;
+  final String? location;
+  final String? start;
+  final String? end;
+  final String? due;
+  final String status;
+
+  const BridgeTimelineEntry({
+    required this.id,
+    required this.source,
+    required this.title,
+    this.location,
+    this.start,
+    this.end,
+    this.due,
+    required this.status,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      source.hashCode ^
+      title.hashCode ^
+      location.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      due.hashCode ^
+      status.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTimelineEntry &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          source == other.source &&
+          title == other.title &&
+          location == other.location &&
+          start == other.start &&
+          end == other.end &&
+          due == other.due &&
+          status == other.status;
+}
+
+class BridgeTimelineQuery {
+  final String startDate;
+  final String endDate;
+  final List<BridgeTimelineSource> sources;
+
+  const BridgeTimelineQuery({
+    required this.startDate,
+    required this.endDate,
+    required this.sources,
+  });
+
+  @override
+  int get hashCode => startDate.hashCode ^ endDate.hashCode ^ sources.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTimelineQuery &&
+          runtimeType == other.runtimeType &&
+          startDate == other.startDate &&
+          endDate == other.endDate &&
+          sources == other.sources;
+}
+
+enum BridgeTimelineSource { courses, exams, agenda, bookings }
+
 class BridgeWriteOutcome {
+  final String? memoryId;
   final BridgeWriteOutcomeKind kind;
   final BridgeAgentReceipt? receipt;
   final String? reason;
 
-  const BridgeWriteOutcome({required this.kind, this.receipt, this.reason});
+  const BridgeWriteOutcome({
+    this.memoryId,
+    required this.kind,
+    this.receipt,
+    this.reason,
+  });
 
   @override
-  int get hashCode => kind.hashCode ^ receipt.hashCode ^ reason.hashCode;
+  int get hashCode =>
+      memoryId.hashCode ^ kind.hashCode ^ receipt.hashCode ^ reason.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeWriteOutcome &&
           runtimeType == other.runtimeType &&
+          memoryId == other.memoryId &&
           kind == other.kind &&
           receipt == other.receipt &&
           reason == other.reason;

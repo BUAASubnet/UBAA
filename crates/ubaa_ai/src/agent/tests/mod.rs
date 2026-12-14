@@ -8,6 +8,7 @@ mod fixture;
 mod reads;
 mod runner;
 mod slice1;
+mod slice2;
 mod writes;
 use fixture::*;
 

@@ -80,6 +80,7 @@ fn open(root: &std::path::Path, rounds: usize) -> Arc<BridgeAgentSession> {
         BridgeAgentSession::open(
             &scope,
             BridgeAgentConfig {
+                campus: BridgeAgentCampus::Beijing,
                 account_id: "甲".into(),
                 session_id: "对话".into(),
                 auth_generation: 1,
@@ -97,6 +98,10 @@ fn open(root: &std::path::Path, rounds: usize) -> Arc<BridgeAgentSession> {
 fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
     use BridgeAgentReplyKind as Kind;
     let mut reply = BridgeAgentReply {
+        prepared_batch: None,
+        timeline: None,
+        memories: None,
+        prepared_memory: None,
         kind: Kind::Read,
         decision: None,
         approved: None,
@@ -144,7 +149,9 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
                             stale: false,
                         });
                     }
-                    BridgeAgentReadKind::CheckAgenda => panic!(),
+                    BridgeAgentReadKind::Timeline
+                    | BridgeAgentReadKind::Memories
+                    | BridgeAgentReadKind::CheckAgenda => panic!(),
                 },
                 BridgeAgentHostKind::Prepare => {
                     reply.kind = Kind::Prepared;
@@ -165,6 +172,7 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
                     assert_eq!(call.host_resource_token.as_deref(), Some("资源"));
                     reply.kind = Kind::Submitted;
                     reply.outcome = Some(BridgeWriteOutcome {
+                        memory_id: None,
                         kind: BridgeWriteOutcomeKind::Verified,
                         receipt: Some(BridgeAgentReceipt {
                             agenda_id: "本机编号".into(),
@@ -252,4 +260,71 @@ async fn cancel_and_supersede_invalidate_tickets() {
         let need = received.try_recv().unwrap();
         assert!(!session.reply_interaction(need.ticket, answer(need)));
     }
+}
+
+#[test]
+fn typed_timeline_draft_and_batch() {
+    use ubaa_ai::agent::{
+        protocol::UiCard,
+        runtime::{AgentEvent, AgentNeed, Confirmation, DraftItem, HostCall, InteractionTicket},
+    };
+    let query = json!({"kind":"timeline","start_date":"2026-12-15","end_date":"2026-12-16","sources":["courses","exams","agenda","bookings"]});
+    let read = super::host::host(HostCall::Read(query))
+        .unwrap()
+        .read
+        .unwrap();
+    let timeline = read.timeline.unwrap();
+    assert_eq!(timeline.sources.len(), 4);
+    assert!(matches!(
+        timeline.sources[3],
+        BridgeTimelineSource::Bookings
+    ));
+    let item = DraftItem {
+        item_ref: "item_1".to_owned().try_into().unwrap(),
+        title: "组会".into(),
+        start: "2026-12-15T09:00:00".to_owned().try_into().unwrap(),
+        end: "2026-12-15T10:00:00".to_owned().try_into().unwrap(),
+        conflicts: vec!["物理".into()],
+    };
+    let draft = UiCard::Draft {
+        draft_ref: "draft_1".to_owned().try_into().unwrap(),
+        items: vec![item],
+    };
+    let card = super::convert::event(1, AgentEvent::Card(draft))
+        .unwrap()
+        .card
+        .unwrap();
+    assert!(matches!(card.kind, BridgeAgentCardKind::Draft));
+    assert_eq!(card.items[0].conflicts, ["物理"]);
+    let batch = json!({"items":[{"action":"create","title":"组会","start":"2026-12-15T09:00:00"},{"action":"create","title":"健身","start":"2026-12-15T13:00:00"}]});
+    let items = super::host::host(HostCall::Prepare(batch, None))
+        .unwrap()
+        .agenda_batch
+        .unwrap();
+    let confirm = AgentNeed::Confirm(
+        items
+            .into_iter()
+            .map(|row| Confirmation {
+                target: row.title.unwrap(),
+                conflicts: vec![],
+                consequence: "创建".into(),
+            })
+            .collect(),
+    );
+    let ticket = InteractionTicket {
+        turn_id: 1,
+        ticket_id: 2,
+        auth_generation: 1,
+    };
+    let need = super::convert::event(1, AgentEvent::Need(ticket, confirm))
+        .unwrap()
+        .need
+        .unwrap();
+    assert_eq!(need.confirmations.len(), 2);
+    assert_eq!(need.confirmations[1].target, "健身");
+    let memory=super::host::host(HostCall::Prepare(json!({"domain":"memory","action":"save","kind":"learning_experience","topic":"物理","text":"实验"}),None)).unwrap().memory.unwrap();
+    assert!(matches!(
+        memory.kind,
+        Some(BridgeAgentMemoryKind::LearningExperience)
+    ));
 }

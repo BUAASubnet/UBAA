@@ -1,5 +1,5 @@
 use super::*;
-use crate::agent::tools::register_slice1_tools;
+use crate::agent::tools::register_tools;
 
 fn slice_turn(session: &AgentSession, observed: Arc<Mutex<Vec<DataCategory>>>) -> AgentTurn {
     let ledger = session.clone();
@@ -57,7 +57,7 @@ async fn assignment_detail_and_anchored_receipt() {
     let permissions = Arc::new(Mutex::new(vec![]));
     let turn = slice_turn(&session, permissions.clone());
     let mut tools = ToolRegistry::default();
-    register_slice1_tools(&mut tools);
+    register_tools(&mut tools, true);
     let run = |name: &str, arguments| {
         tools.batch(
             &turn.ctx,
@@ -137,7 +137,7 @@ async fn denied_detail_never_reads_body_and_invalid_queries_do_not_prompt() {
         }))))
     });
     let mut tools = ToolRegistry::default();
-    register_slice1_tools(&mut tools);
+    register_tools(&mut tools, true);
     let run = |name: &str, arguments| {
         tools.batch(
             &turn.ctx,
@@ -150,7 +150,7 @@ async fn denied_detail_never_reads_body_and_invalid_queries_do_not_prompt() {
     let mut query = json!({"start_date":"2026-12-15","end_date":"2026-12-15","sources":["assignments"],"status":"all"});
     for (key, value) in [
         ("status", json!("invalid")),
-        ("sources", json!(["courses"])),
+        ("sources", json!(["invalid"])),
         ("end_date", json!("2026-12-14")),
         ("start_date", json!("2026-2-1")),
     ] {

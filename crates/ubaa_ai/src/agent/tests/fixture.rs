@@ -41,7 +41,16 @@ pub fn reply_frame(actions: &[Value], answer: &str) -> MockHttpResponse {
 }
 
 pub fn named_frame(name: &str, actions: &[Value], answer: &str) -> MockHttpResponse {
-    let calls:Vec<_>=actions.iter().enumerate().map(|(index,args)|json!({"index":index,"id":format!("call_{index}"),"type":"function","function":{"name":name,"arguments":args.to_string()}})).collect();
+    tool_frame(
+        &actions
+            .iter()
+            .map(|args| (name, args.clone()))
+            .collect::<Vec<_>>(),
+        answer,
+    )
+}
+pub fn tool_frame(actions: &[(&str, Value)], answer: &str) -> MockHttpResponse {
+    let calls:Vec<_>=actions.iter().enumerate().map(|(index,(name,args))|json!({"index":index,"id":format!("call_{index}"),"type":"function","function":{"name":name,"arguments":args.to_string()}})).collect();
     let (message, reason) = if actions.is_empty() {
         (json!({"role":"assistant","content":answer}), "stop")
     } else {

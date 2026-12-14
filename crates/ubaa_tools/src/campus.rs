@@ -4,7 +4,7 @@ mod entries;
 mod intervals;
 
 pub use coverage::week_for_day;
-pub use intervals::{BusyPeriods, busy};
+pub use intervals::{BusyPeriods, busy, free_intervals};
 use intervals::{Span, midnight};
 
 use chrono::NaiveDate;
