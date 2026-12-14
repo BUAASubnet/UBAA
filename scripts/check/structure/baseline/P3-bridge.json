@@ -570,6 +570,290 @@
         "judge"
       ]
     },
+    "ai/agent/session.dart": {
+      "abstract class BridgeAgentSession implements RustOpaqueInterface": [
+        "Future<String> recipientId ()",
+        "Future<bool> handoffReauth ({required BridgeAgentTicket ticket, required BridgeSharedAccount scope, required String accountId, required BigInt authGeneration})",
+        "Future<bool> replyInteraction ({required BridgeAgentTicket ticket, required BridgeAgentReply reply})",
+        "Future<void> cancelTurn ({required BigInt turnId})",
+        "Future<void> grantPermission ({required BridgeAgentCategory category, required BridgeAgentDecision decision})",
+        "Future<void> revokePermission ({required BridgeAgentCategory category})",
+        "Future<void> supersedeTurn ()",
+        "Stream<BridgeAgentEvent> checkOperation ({required String tool, required BigInt operation})",
+        "Stream<BridgeAgentEvent> startTurn ({required String prompt, required BridgeAgentLimits limits})",
+        "static Future<BridgeAgentSession> open ({required BridgeSharedAccount scope, required BridgeAgentConfig config, BridgeAgentHistory? history})"
+      ]
+    },
+    "ai/agent/types.dart": {
+      "class BridgeAgentAgenda": [
+        "const new ({required this.action, this.id, this.title, this.start, this.end, this.completed})",
+        "final BridgeAgentAgendaAction action",
+        "final String? end",
+        "final String? id",
+        "final String? start",
+        "final String? title",
+        "final bool? completed"
+      ],
+      "class BridgeAgentAssignment": [
+        "const new ({required this.source, required this.courseId, required this.assignmentId, required this.title, required this.course, required this.due, required this.status})",
+        "final BridgeAgentSource source",
+        "final BridgeAgentSubmission status",
+        "final String assignmentId",
+        "final String course",
+        "final String courseId",
+        "final String due",
+        "final String title"
+      ],
+      "class BridgeAgentAssignments": [
+        "const new ({required this.items, required this.missingSources, required this.stale})",
+        "final List<BridgeAgentAssignment> items",
+        "final List<BridgeAgentSource> missingSources",
+        "final bool stale"
+      ],
+      "class BridgeAgentCard": [
+        "const new ({required this.kind, required this.title, required this.rows, this.draftRef, required this.items, this.receipt})",
+        "final BridgeAgentCardKind kind",
+        "final BridgeAgentReceiptView? receipt",
+        "final List<BridgeAgentDraftItem> items",
+        "final List<BridgeAgentRow> rows",
+        "final String title",
+        "final String? draftRef"
+      ],
+      "class BridgeAgentCategory": [
+        "const new ({required this.kind, required this.name})",
+        "final BridgeAgentCategoryKind kind",
+        "final String name"
+      ],
+      "class BridgeAgentConfig": [
+        "const new ({required this.accountId, required this.authGeneration, required this.sessionId, required this.baseUrl, required this.model, required this.apiKey, this.options})",
+        "final BigInt authGeneration",
+        "final BridgeAiProviderOptions? options",
+        "final String accountId",
+        "final String apiKey",
+        "final String baseUrl",
+        "final String model",
+        "final String sessionId"
+      ],
+      "class BridgeAgentConfirmation": [
+        "const new ({required this.target, required this.conflicts, required this.consequence})",
+        "final List<String> conflicts",
+        "final String consequence",
+        "final String target"
+      ],
+      "class BridgeAgentDetail": [
+        "const new ({required this.body, required this.attachments, required this.stale})",
+        "final List<String> attachments",
+        "final String body",
+        "final bool stale"
+      ],
+      "class BridgeAgentDraftItem": [
+        "const new ({required this.itemRef, required this.title, required this.start, required this.end})",
+        "final String end",
+        "final String itemRef",
+        "final String start",
+        "final String title"
+      ],
+      "class BridgeAgentEvent": [
+        "const new ({required this.turnId, required this.kind, this.text, this.card, this.need, this.usage, this.failure})",
+        "final BigInt turnId",
+        "final BridgeAgentCard? card",
+        "final BridgeAgentEventKind kind",
+        "final BridgeAgentNeed? need",
+        "final BridgeAgentUsage? usage",
+        "final BridgeAiFailure? failure",
+        "final String? text"
+      ],
+      "class BridgeAgentHistory": [
+        "const new ({required this.accountId, required this.sessionId, required this.recipientId, required this.exchanges})",
+        "final List<BridgeAgentHistoryExchange> exchanges",
+        "final String accountId",
+        "final String recipientId",
+        "final String sessionId"
+      ],
+      "class BridgeAgentHistoryExchange": [
+        "const new ({required this.prompt, required this.answer, required this.usedEphemeralOnce})",
+        "final String answer",
+        "final String prompt",
+        "final bool usedEphemeralOnce"
+      ],
+      "class BridgeAgentHostCall": [
+        "const new ({required this.kind, this.read, this.agenda, this.submitToken, this.hostResourceToken})",
+        "final BigInt? submitToken",
+        "final BridgeAgentAgenda? agenda",
+        "final BridgeAgentHostKind kind",
+        "final BridgeAgentRead? read",
+        "final String? hostResourceToken"
+      ],
+      "class BridgeAgentLimits": [
+        "const new ({required this.maxRounds, required this.maxTools, required this.maxRequests})",
+        "final int maxRequests",
+        "final int maxRounds",
+        "final int maxTools"
+      ],
+      "class BridgeAgentNeed": [
+        "const new ({required this.ticket, required this.kind, this.category, required this.confirmations, this.input, this.call})",
+        "final BridgeAgentCategory? category",
+        "final BridgeAgentHostCall? call",
+        "final BridgeAgentNeedKind kind",
+        "final BridgeAgentTicket ticket",
+        "final List<BridgeAgentConfirmation> confirmations",
+        "final String? input"
+      ],
+      "class BridgeAgentPrepared": [
+        "const new ({required this.agenda, required this.confirmation, required this.hostResourceToken})",
+        "final BridgeAgentAgenda agenda",
+        "final BridgeAgentConfirmation confirmation",
+        "final String hostResourceToken"
+      ],
+      "class BridgeAgentRead": [
+        "const new ({required this.kind, this.courseId, this.assignmentId, this.agenda})",
+        "final BridgeAgentAgenda? agenda",
+        "final BridgeAgentReadKind kind",
+        "final String? assignmentId",
+        "final String? courseId"
+      ],
+      "class BridgeAgentReceipt": [
+        "const new ({required this.agendaId, this.start, this.end})",
+        "final String agendaId",
+        "final String? end",
+        "final String? start"
+      ],
+      "class BridgeAgentReceiptView": [
+        "const new ({required this.tool, required this.operation, required this.target, required this.state, this.receiptRef, this.reason})",
+        "final BigInt operation",
+        "final BridgeAgentWriteState state",
+        "final String target",
+        "final String tool",
+        "final String? reason",
+        "final String? receiptRef"
+      ],
+      "class BridgeAgentReply": [
+        "const new ({required this.kind, this.decision, this.approved, this.hostResourceToken, this.assignments, this.detail, this.checked, this.prepared, this.outcome, this.error})",
+        "final BridgeAgentAssignments? assignments",
+        "final BridgeAgentDecision? decision",
+        "final BridgeAgentDetail? detail",
+        "final BridgeAgentHostError? error",
+        "final BridgeAgentPrepared? prepared",
+        "final BridgeAgentReceipt? checked",
+        "final BridgeAgentReplyKind kind",
+        "final BridgeWriteOutcome? outcome",
+        "final String? hostResourceToken",
+        "final bool? approved"
+      ],
+      "class BridgeAgentRow": [
+        "const new ({required this.label, required this.value})",
+        "final String label",
+        "final String value"
+      ],
+      "class BridgeAgentTicket": [
+        "const new ({required this.turnId, required this.ticketId, required this.authGeneration})",
+        "final BigInt authGeneration",
+        "final BigInt ticketId",
+        "final BigInt turnId"
+      ],
+      "class BridgeAgentUsage": [
+        "const new ({required this.rounds, required this.tools, required this.requests, this.inputTokens, this.outputTokens, required this.usedEphemeralOnce})",
+        "final BigInt requests",
+        "final BigInt rounds",
+        "final BigInt tools",
+        "final BigInt? inputTokens",
+        "final BigInt? outputTokens",
+        "final bool usedEphemeralOnce"
+      ],
+      "class BridgeWriteOutcome": [
+        "const new ({required this.kind, this.receipt, this.reason})",
+        "final BridgeAgentReceipt? receipt",
+        "final BridgeWriteOutcomeKind kind",
+        "final String? reason"
+      ],
+      "enum BridgeAgentAgendaAction": [
+        "create",
+        "update",
+        "delete",
+        "setCompletion"
+      ],
+      "enum BridgeAgentCardKind": [
+        "info",
+        "draft",
+        "receipt"
+      ],
+      "enum BridgeAgentCategoryKind": [
+        "daily",
+        "sensitive",
+        "detail"
+      ],
+      "enum BridgeAgentDecision": [
+        "allowOnce",
+        "allowAlways",
+        "deny"
+      ],
+      "enum BridgeAgentEventKind": [
+        "progress",
+        "card",
+        "need",
+        "textDelta",
+        "textReset",
+        "finished"
+      ],
+      "enum BridgeAgentHostError": [
+        "unavailable",
+        "authRequired",
+        "staleRef",
+        "ineligible",
+        "unsupported"
+      ],
+      "enum BridgeAgentHostKind": [
+        "read",
+        "prepare",
+        "submit"
+      ],
+      "enum BridgeAgentNeedKind": [
+        "permission",
+        "confirm",
+        "hostInput",
+        "hostCall",
+        "reauth"
+      ],
+      "enum BridgeAgentReadKind": [
+        "assignments",
+        "assignmentDetail",
+        "checkAgenda"
+      ],
+      "enum BridgeAgentReplyKind": [
+        "permission",
+        "confirm",
+        "hostInput",
+        "read",
+        "prepared",
+        "submitted",
+        "reauth"
+      ],
+      "enum BridgeAgentSource": [
+        "spoc",
+        "judge"
+      ],
+      "enum BridgeAgentSubmission": [
+        "pending",
+        "submitted",
+        "unknown"
+      ],
+      "enum BridgeAgentWriteState": [
+        "prepared",
+        "declined",
+        "notSent",
+        "possiblySent",
+        "rejected",
+        "pendingApproval",
+        "verified",
+        "unknown"
+      ],
+      "enum BridgeWriteOutcomeKind": [
+        "verified",
+        "pendingApproval",
+        "rejected",
+        "unknown"
+      ]
+    },
     "ai/business.dart": {
       "class BridgeAiBusinessDecision": [
         "const new ({required this.plan, this.fields, required this.allowChoice, required this.preferred, this.latest})",
@@ -4314,5 +4598,5 @@
       ]
     }
   },
-  "version": 140
+  "version": 141
 }

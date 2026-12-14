@@ -245,7 +245,7 @@ impl AgentSession {
 }
 
 pub struct AgentTurn {
-    pub(super) ctx: TurnContext,
+    pub(crate) ctx: TurnContext,
     pub(super) limits: AgentLimits,
     pub(super) registration: Option<AbortRegistration>,
 }

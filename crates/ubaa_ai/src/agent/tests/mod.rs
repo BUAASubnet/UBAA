@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 mod fixture;
 mod reads;
 mod runner;
+mod slice1;
 mod writes;
 use fixture::*;
 

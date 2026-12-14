@@ -1,0 +1,252 @@
+use super::super::{BridgeAiFailure, probe::BridgeAiProviderOptions};
+
+pub struct BridgeAgentConfig {
+    pub account_id: String,
+    pub auth_generation: u64,
+    pub session_id: String,
+    pub base_url: String,
+    pub model: String,
+    pub api_key: String,
+    pub options: Option<BridgeAiProviderOptions>,
+}
+pub struct BridgeAgentHistoryExchange {
+    pub prompt: String,
+    pub answer: String,
+    pub used_ephemeral_once: bool,
+}
+pub struct BridgeAgentHistory {
+    pub account_id: String,
+    pub session_id: String,
+    pub recipient_id: String,
+    pub exchanges: Vec<BridgeAgentHistoryExchange>,
+}
+pub struct BridgeAgentLimits {
+    pub max_rounds: u32,
+    pub max_tools: u32,
+    pub max_requests: u32,
+}
+pub struct BridgeAgentUsage {
+    pub rounds: usize,
+    pub tools: usize,
+    pub requests: usize,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub used_ephemeral_once: bool,
+}
+
+pub enum BridgeAgentEventKind {
+    Progress,
+    Card,
+    Need,
+    TextDelta,
+    TextReset,
+    Finished,
+}
+pub struct BridgeAgentEvent {
+    pub turn_id: u64,
+    pub kind: BridgeAgentEventKind,
+    pub text: Option<String>,
+    pub card: Option<BridgeAgentCard>,
+    pub need: Option<BridgeAgentNeed>,
+    pub usage: Option<BridgeAgentUsage>,
+    pub failure: Option<BridgeAiFailure>,
+}
+pub enum BridgeAgentCardKind {
+    Info,
+    Draft,
+    Receipt,
+}
+pub struct BridgeAgentRow {
+    pub label: String,
+    pub value: String,
+}
+pub struct BridgeAgentDraftItem {
+    pub item_ref: String,
+    pub title: String,
+    pub start: String,
+    pub end: String,
+}
+pub struct BridgeAgentCard {
+    pub kind: BridgeAgentCardKind,
+    pub title: String,
+    pub rows: Vec<BridgeAgentRow>,
+    pub draft_ref: Option<String>,
+    pub items: Vec<BridgeAgentDraftItem>,
+    pub receipt: Option<BridgeAgentReceiptView>,
+}
+pub enum BridgeAgentWriteState {
+    Prepared,
+    Declined,
+    NotSent,
+    PossiblySent,
+    Rejected,
+    PendingApproval,
+    Verified,
+    Unknown,
+}
+pub struct BridgeAgentReceiptView {
+    pub tool: String,
+    pub operation: u64,
+    pub target: String,
+    pub state: BridgeAgentWriteState,
+    pub receipt_ref: Option<String>,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+pub struct BridgeAgentTicket {
+    pub turn_id: u64,
+    pub ticket_id: u64,
+    pub auth_generation: u64,
+}
+pub enum BridgeAgentCategoryKind {
+    Daily,
+    Sensitive,
+    Detail,
+}
+pub struct BridgeAgentCategory {
+    pub kind: BridgeAgentCategoryKind,
+    pub name: String,
+}
+pub enum BridgeAgentDecision {
+    AllowOnce,
+    AllowAlways,
+    Deny,
+}
+pub struct BridgeAgentConfirmation {
+    pub target: String,
+    pub conflicts: Vec<String>,
+    pub consequence: String,
+}
+pub enum BridgeAgentNeedKind {
+    Permission,
+    Confirm,
+    HostInput,
+    HostCall,
+    Reauth,
+}
+pub struct BridgeAgentNeed {
+    pub ticket: BridgeAgentTicket,
+    pub kind: BridgeAgentNeedKind,
+    pub category: Option<BridgeAgentCategory>,
+    pub confirmations: Vec<BridgeAgentConfirmation>,
+    pub input: Option<String>,
+    pub call: Option<BridgeAgentHostCall>,
+}
+pub enum BridgeAgentHostKind {
+    Read,
+    Prepare,
+    Submit,
+}
+pub enum BridgeAgentReadKind {
+    Assignments,
+    AssignmentDetail,
+    CheckAgenda,
+}
+pub struct BridgeAgentRead {
+    pub kind: BridgeAgentReadKind,
+    pub course_id: Option<String>,
+    pub assignment_id: Option<String>,
+    pub agenda: Option<BridgeAgentAgenda>,
+}
+pub enum BridgeAgentAgendaAction {
+    Create,
+    Update,
+    Delete,
+    SetCompletion,
+}
+pub struct BridgeAgentAgenda {
+    pub action: BridgeAgentAgendaAction,
+    pub id: Option<String>,
+    pub title: Option<String>,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub completed: Option<bool>,
+}
+pub struct BridgeAgentHostCall {
+    pub kind: BridgeAgentHostKind,
+    pub read: Option<BridgeAgentRead>,
+    pub agenda: Option<BridgeAgentAgenda>,
+    pub submit_token: Option<u64>,
+    pub host_resource_token: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+pub enum BridgeAgentSource {
+    Spoc,
+    Judge,
+}
+pub enum BridgeAgentSubmission {
+    Pending,
+    Submitted,
+    Unknown,
+}
+pub struct BridgeAgentAssignment {
+    pub source: BridgeAgentSource,
+    pub course_id: String,
+    pub assignment_id: String,
+    pub title: String,
+    pub course: String,
+    pub due: String,
+    pub status: BridgeAgentSubmission,
+}
+pub struct BridgeAgentAssignments {
+    pub items: Vec<BridgeAgentAssignment>,
+    pub missing_sources: Vec<BridgeAgentSource>,
+    pub stale: bool,
+}
+pub struct BridgeAgentDetail {
+    pub body: String,
+    pub attachments: Vec<String>,
+    pub stale: bool,
+}
+pub struct BridgeAgentPrepared {
+    pub agenda: BridgeAgentAgenda,
+    pub confirmation: BridgeAgentConfirmation,
+    pub host_resource_token: String,
+}
+pub struct BridgeAgentReceipt {
+    pub agenda_id: String,
+    pub start: Option<String>,
+    pub end: Option<String>,
+}
+pub enum BridgeWriteOutcomeKind {
+    Verified,
+    PendingApproval,
+    Rejected,
+    Unknown,
+}
+pub struct BridgeWriteOutcome {
+    pub kind: BridgeWriteOutcomeKind,
+    pub receipt: Option<BridgeAgentReceipt>,
+    pub reason: Option<String>,
+}
+#[derive(Clone, Copy)]
+pub enum BridgeAgentHostError {
+    Unavailable,
+    AuthRequired,
+    StaleRef,
+    Ineligible,
+    Unsupported,
+}
+pub enum BridgeAgentReplyKind {
+    Permission,
+    Confirm,
+    HostInput,
+    Read,
+    Prepared,
+    Submitted,
+    Reauth,
+}
+pub struct BridgeAgentReply {
+    pub kind: BridgeAgentReplyKind,
+    pub decision: Option<BridgeAgentDecision>,
+    pub approved: Option<bool>,
+    pub host_resource_token: Option<String>,
+    pub assignments: Option<BridgeAgentAssignments>,
+    pub detail: Option<BridgeAgentDetail>,
+    pub checked: Option<BridgeAgentReceipt>,
+    pub prepared: Option<BridgeAgentPrepared>,
+    pub outcome: Option<BridgeWriteOutcome>,
+    pub error: Option<BridgeAgentHostError>,
+}

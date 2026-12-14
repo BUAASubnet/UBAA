@@ -5,6 +5,20 @@ import '../business/targets.dart' show businessLabel;
 import 'intent.dart';
 import 'reader.dart';
 
+SpocAssignmentPresentation? verifiedSpocDetail(
+  FeatureResult result,
+  String courseId,
+  String assignmentId,
+) {
+  final data = result.details.singleOrNull?.presentation;
+  return data is SpocAssignmentPresentation &&
+          data.isDetail &&
+          data.courseId == courseId &&
+          data.assignmentId == assignmentId
+      ? data
+      : null;
+}
+
 extension RecordAssignments on RecordRead {
   Future<void> assignment() async {
     final spoc = topic == AiReadTopic.spoc;
@@ -104,10 +118,8 @@ extension RecordAssignments on RecordRead {
     if (item != null &&
         data is SpocAssignmentPresentation &&
         spoc &&
-        data.isDetail &&
-        data.assignmentId == q.assignmentId &&
         summary is SpocAssignmentPresentation &&
-        data.courseId == summary.courseId) {
+        verifiedSpocDetail(detail, summary.courseId, q.assignmentId!) != null) {
       _assignmentTarget((
         parent: data.courseId,
         id: data.assignmentId,

@@ -34,12 +34,23 @@ pub enum UiCard {
 }
 
 pub struct ToolProjection {
+    pub(crate) facts: Option<Value>,
     pub(crate) model_view: ToolOutput,
     pub ui_cards: Vec<UiCard>,
     pub local_refs: Vec<RefRecord>,
 }
 
 impl ToolProjection {
+    #[must_use]
+    pub fn host_facts(facts: Value) -> Self {
+        Self {
+            facts: Some(facts),
+            model_view: ToolOutput::new(super::Status::Ok),
+            ui_cards: vec![],
+            local_refs: vec![],
+        }
+    }
+
     /// # Errors
     /// 模型视图含凭据、身份信息或本机路径。
     pub fn new(model_view: ToolOutput) -> Result<Self, ToolError> {
@@ -47,6 +58,7 @@ impl ToolProjection {
             return Err(ToolError::unavailable());
         }
         Ok(Self {
+            facts: None,
             model_view,
             ui_cards: vec![],
             local_refs: vec![],

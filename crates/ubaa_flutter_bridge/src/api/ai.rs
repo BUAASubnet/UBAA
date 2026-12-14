@@ -1,5 +1,6 @@
 //! 每轮模型请求固定账号代次和接收方，取消信号独立于请求。
 pub mod actions;
+pub mod agent;
 pub mod business;
 pub mod campus;
 pub mod cards;
