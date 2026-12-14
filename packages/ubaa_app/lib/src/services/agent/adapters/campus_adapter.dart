@@ -1,129 +1,194 @@
-part of 'catalog_adapter.dart';
+part of 'domain_reader.dart';
 
-extension AgentCampusAdapter on AgentCatalogAdapter {
-  Future<BridgeCatalogPage> _guide(_Scope scope, _Valid valid) async {
-    if (scope == _Scope.appStatus) {
-      return _page([
-        BridgeCatalogRow(
-          key: 'campus',
-          title: '当前校区',
-          summary: store.accountScopeSnapshot.effectiveCampus.label,
-          folder: false,
-        ),
-        BridgeCatalogRow(
-          key: 'network',
-          title: '设备网络',
-          summary: writes.offline.value ? '离线' : '在线',
-          folder: false,
-        ),
-        BridgeCatalogRow(
-          key: 'session',
-          title: '应用会话',
-          summary: '已绑定当前账号，Bridge v${client.contractVersion}',
-          folder: false,
-        ),
-      ]);
-    }
-    final run = guide ?? _changed();
-    final card = await run(
-      const AiGuidePlan(command: AiGuideCommand.publicCampus),
-      valid,
-    );
-    if (card == null || card.unknown) _changed();
-    return _page([
-      if (card.note case final note?)
-        BridgeCatalogRow(
-          key: 'guide',
-          title: card.title,
-          summary: note,
-          folder: false,
-        ),
-      for (final (index, row) in card.rows.indexed)
-        _row('guide_$index', row, false),
-    ]);
-  }
+typedef _Campus = BridgeCampusInfoScope;
+BridgeMetricAmount _amount(CampusAmount amount) =>
+    BridgeMetricAmount(value: amount.value, unit: amount.unit);
 
-  Future<AgentActionForm> _exercise(_Valid valid) async {
-    final form = ui.sport ?? _changed();
-    final job = _job(valid);
-    final data = await job.read(CoreSlotId.ygdk);
-    bool eligible(FeatureDetail row) {
-      final action = row.action<YgdkSubmitAction>();
-      final item = row.presentation;
-      return item is YgdkItemPresentation &&
-          action != null &&
-          action.hasCanonicalTarget &&
-          action.itemId == item.itemId;
-    }
-
-    final options = data.details.where(eligible).toList();
-    if (options.isEmpty) _changed();
-    final input = await form(options) ?? _changed();
-    final action = input.action;
-    final selected =
-        options
-            .where((row) => identical(row.action<YgdkSubmitAction>(), action))
-            .singleOrNull ??
-        _changed();
-    String today() => homeDateKey(homeCampusTime(store.currentTimestamp()));
-    final date = today();
-    final route = data.resolvedRoute!;
-    final key = 'exercise:$date:${action.classifyId}:${action.itemId}';
-    Future<bool> current() async {
-      final fresh = await job.read(CoreSlotId.ygdk);
-      final matches = fresh.details.where(eligible).where((row) {
-        final item = row.action<YgdkSubmitAction>()!;
-        return item.classifyId == action.classifyId &&
-            item.itemId == action.itemId &&
-            row.title == selected.title;
-      });
-      return date == today() &&
-          route == fresh.resolvedRoute &&
-          matches.length == 1 &&
-          await valid();
-    }
-
-    if (!await current()) _changed();
-    final title =
-        '${selected.title} · $date · ${input.startTime} 至 ${input.endTime} · ${input.shareToSquare ? "公开到广场" : "不公开"}';
-    return AgentActionForm(key, route.name, title, '提交所选项目和照片', () async {
-      if (!await current()) return _State.rejected;
-      final result = await writes.ygdkSubmit(input);
-      await job.receipt(Future.value(result));
-      final receipt = result.ygdkReceipt;
-      if (!result.success) return _status(job.outcome);
-      if (receipt == null ||
-          !receipt.isValid ||
-          result.resolvedRoute != route) {
-        return _State.unknown;
-      }
-      _exerciseReceipts[key] = (
-        action.classifyId,
-        action.itemId,
-        receipt.recordId,
-      );
-      return _checkExercise(
-        BridgeCatalogRequest(target: key, route: route.name),
-        job,
-      );
-    });
-  }
-
-  Future<_State> _checkExercise(
-    BridgeCatalogRequest request,
-    BusinessJob job,
+extension CampusRead on DomainReader {
+  Future<BridgeCampusInfoPage> campus(
+    BridgeCampusInfoRequest request,
+    ConnectionMode? route,
+    bool offline,
   ) async {
-    final receipt = _exerciseReceipts[request.target];
-    if (receipt == null) return _State.unknown;
-    final data = await job.read(YgdkRecordsKey(classifyId: receipt.$1));
-    if (data.resolvedRoute?.name != request.route) return _State.unknown;
-    final rows = data.details
-        .map((row) => row.presentation)
-        .whereType<YgdkRecordPresentation>();
-    return rows.any(
-          (row) => row.recordId == receipt.$3 && row.itemId == receipt.$2,
-        )
-        ? _State.verified
-        : _State.unknown;
+    final campus = store.accountScopeSnapshot.effectiveCampus.label;
+    switch (request.scope) {
+      case _Campus.appStatus:
+        return BridgeCampusInfoPage(
+          appStatus: BridgeAppStatus(
+            route:
+                (route ??
+                        store.scheduleWeeks.value.data?.resolvedRoute ??
+                        store.scheduleTerms.value.data?.resolvedRoute)
+                    ?.name ??
+                'unknown',
+            online: !offline,
+            campus: campus,
+          ),
+          stale: false,
+          partial: false,
+        );
+      case _Campus.campusGuide:
+        return BridgeCampusInfoPage(
+          campusGuide: [
+            for (final hit in campusGuideFacts(request.query))
+              BridgeGuideTopic(topic: hit.title, summary: hit.text),
+          ],
+          stale: false,
+          partial: false,
+        );
+      case _Campus.profile:
+        final profile = await core(
+          CoreSlotId.campusProfile,
+          store.campusProfile,
+        );
+        evidence(profile.profileEvidence, store.campusProfile.staleTime);
+        final department = profile.department;
+        if (department == null || department.isEmpty) _changed();
+        return BridgeCampusInfoPage(
+          profile: BridgeDepartment(department: department, campus: campus),
+          partial: partial,
+          stale: stale,
+        );
+      case _Campus.campusCard:
+      case _Campus.unreadMailCount:
+      case _Campus.network:
+        return _metrics(request.scope);
+      case _Campus.exerciseProgress:
+        allow(FeatureId.ygdk);
+        final data = await core(CoreSlotId.ygdk, store.ygdk);
+        final info = data.overview;
+        if (info is! YgdkOverview) _changed();
+        return BridgeCampusInfoPage(
+          exerciseProgress: [
+            for (final (period, count, target) in [
+              ('term', info.termCount, info.termTarget),
+              ('month', info.monthCount, info.monthTarget),
+              ('week', info.weekCount, info.weekTarget),
+              ('day', info.dayCount, null),
+            ])
+              if (count != null)
+                BridgeExerciseProgress(
+                  period: period,
+                  completedCount: count,
+                  targetCount: target,
+                ),
+          ],
+          partial: partial,
+          stale: stale,
+        );
+      case _Campus.finance:
+        return _finance();
+      case _Campus.fitness:
+        return _fitness(request.term);
+    }
+  }
+
+  Future<BridgeCampusInfoPage> _metrics(_Campus scope) async {
+    if (scope == _Campus.network) {
+      final usage = await core(CoreSlotId.networkUsage, store.networkUsage);
+      final balance = store.campusMetrics.value.data?.networkBalance;
+      return BridgeCampusInfoPage(
+        network: [
+          for (final item in usage.products)
+            BridgeNetworkFact(
+              product: item.productName,
+              used: _amount(item.used),
+              remaining: item.freeRemaining == null
+                  ? null
+                  : _amount(item.freeRemaining!),
+              billableRemaining: item.billableRemaining == null
+                  ? null
+                  : _amount(item.billableRemaining!),
+              balance: balance is CampusMetricValue<CampusAmount>
+                  ? _amount(balance.value)
+                  : null,
+            ),
+        ],
+        stale: stale,
+        partial: partial,
+      );
+    }
+    final metrics = await core(CoreSlotId.campusMetrics, store.campusMetrics);
+    if (scope == _Campus.campusCard) {
+      final card = metrics.cardBalance;
+      if (card is! CampusMetricValue<CampusAmount>) _changed();
+      return BridgeCampusInfoPage(
+        campusCard: _amount(card.value),
+        partial: partial,
+        stale: stale,
+      );
+    }
+    final mail = metrics.unreadMail;
+    if (mail is! CampusMetricValue<int>) _changed();
+    return BridgeCampusInfoPage(
+      unreadCount: mail.value,
+      partial: partial,
+      stale: stale,
+    );
+  }
+
+  Future<BridgeCampusInfoPage> _finance() async {
+    FinanceSnapshot? data;
+    try {
+      data = await client.fetchFinanceIncomes();
+    } on Exception {
+      await check();
+      data = await client.readCachedFinance();
+      stale = true;
+    }
+    if (data == null) _changed();
+    return BridgeCampusInfoPage(
+      finance: [
+        for (final item in data.entries)
+          BridgeIncomeFact(
+            date: item.recordedDate,
+            category: item.projectName ?? item.project,
+            amount: item.amountCents == null ? null : item.amountCents! / 100,
+            paid: item.paidCents == null ? null : item.paidCents! / 100,
+          ),
+      ],
+      partial: data.entries.length < data.total,
+      stale: stale || data.fromCache,
+    );
+  }
+
+  Future<BridgeCampusInfoPage> _fitness(String? term) async {
+    var page = await client.fetchHealthCloudPage();
+    if (term != null) {
+      final year =
+          page.years.where((year) => '${year.year}' == term).singleOrNull ??
+          _changed();
+      if (year.key.isEmpty) _changed();
+      if (year.key != page.selectedYear) {
+        await check();
+        final resolved = await client.fetchHealthCloudPage(year: year.key);
+        if (resolved.selectedYear != year.key || resolved.route != page.route)
+          _changed();
+        page = resolved;
+      }
+    }
+    final year =
+        page.years
+            .where((year) => year.key == page.selectedYear)
+            .singleOrNull
+            ?.year
+            .toString() ??
+        term ??
+        _changed();
+    final report = page.report ?? _changed();
+    return BridgeCampusInfoPage(
+      fitness: [
+        for (final item in report.events)
+          BridgeFitnessFact(
+            term: year,
+            item: item.name,
+            score: item.score?.toDouble(),
+            level: item.grade,
+            result: item.result,
+          ),
+      ],
+      partial: false,
+      stale: false,
+    );
   }
 }

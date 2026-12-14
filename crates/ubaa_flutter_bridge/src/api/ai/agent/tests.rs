@@ -10,8 +10,8 @@ use std::{
     sync::Arc,
 };
 
+mod academic;
 mod campus;
-mod catalog;
 
 fn model(rounds: usize, campus: bool) -> String {
     scripted(rounds, campus, false)
@@ -128,8 +128,10 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
 fn empty_reply() -> BridgeAgentReply {
     use BridgeAgentReplyKind as Kind;
     BridgeAgentReply {
-        catalog_page: None,
-        catalog_prepared: None,
+        academic_page: None,
+        campus_info_page: None,
+        files_page: None,
+        action_prepared: None,
         renewal_baseline: None,
         loans: None,
         spaces: None,
@@ -212,7 +214,10 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
                     assert_eq!(call.host_resource_token.as_deref(), Some("资源"));
                     reply.kind = Kind::Submitted;
                     reply.outcome = Some(BridgeWriteOutcome {
-                        catalog_key: None,
+                        exercise_record_id: None,
+                        moved: None,
+                        app_action: None,
+                        action_key: None,
                         campus_receipt: None,
                         memory_id: None,
                         kind: BridgeWriteOutcomeKind::Verified,

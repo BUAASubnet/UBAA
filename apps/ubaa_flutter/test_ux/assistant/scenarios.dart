@@ -6,10 +6,13 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/src/services/agent/runner.dart';
 
 import 'driver.dart';
-import 'agent_school.dart';
+import '../support/real_stack_app.dart' show pumpUntilReal;
+
+import 'package:flutter/material.dart' show TextField;
+import 'package:ubaa_ui/src/features/assistant/chat_task.dart' show LedgerCard;
 
 void main() {
-  testWidgets('正式聊天入口保存流式回答，拒绝借阅权限不触发业务', (tester) async {
+  testWidgets('正式聊天经模拟校园读取作业、调整草稿、联动预约并核对中断续借', (tester) async {
     final driver = ChatDriver(tester);
     await driver.open();
     await driver.ask('请用一句话回答');
@@ -49,6 +52,9 @@ void main() {
       '第 1 项 · 已核实生效',
       '第 2 项 · 已核实生效',
     ]);
+    await assignment(driver);
+    await reservations(driver);
+    await renewals(driver);
     expect(
       await tester.runAsync(() async {
         await _scenarios();
@@ -88,7 +94,6 @@ Future<void> _scenarios() async {
   try {
     await interrupt(session, supersede: false);
     await interrupt(session, supersede: true);
-    await exercise(session);
   } finally {
     session.dispose();
     scope.dispose();
@@ -139,97 +144,99 @@ Future<void> interrupt(
   );
 }
 
-Future<void> exercise(BridgeAgentSession session) async {
-  final school = AgentSchool();
-  final cards = <BridgeAgentCard>[];
-  final grants = <String>[];
-  final approvals = <int>[];
-  final events = <BridgeAgentEvent>[];
-  final runner = AgentTurnRunner(
-    session,
-    valid: () async => true,
-    onEvent: (event) {
-      events.add(event);
-      if (event.card case final card?) cards.add(card);
+Future<void> assignment(ChatDriver driver) async {
+  final school = driver.school;
+  final before = school.assignmentDetails;
+  final due = DateTime.parse(school.assignment(1)['zyjzsj']!)
+      .toUtc()
+      .add(const Duration(hours: 8, minutes: -30))
+      .toIso8601String()
+      .substring(0, 19);
+  await driver.ask(
+    '查实验作业 ${school.day(0)} 至 ${school.day(7)}，读矩阵练习要求后提前半小时提醒我',
+    afterSend: () async {
+      await driver.tap(find.text('始终允许'));
+      await driver.wait(find.text('确认办理'));
+      expect(find.textContaining(due), findsWidgets);
+      await driver.tap(find.text('确认办理'));
     },
-    interact: (need, resources) async {
-      if (need.category case final category?) {
-        grants.add(category.name);
-        return const BridgeAgentReply(
-          kind: BridgeAgentReplyKind.permission,
-          decision: BridgeAgentDecision.allowOnce,
-        );
-      }
-      expect(need.kind, BridgeAgentNeedKind.confirm);
-      approvals.add(need.confirmations.length);
-      return const BridgeAgentReply(
-        kind: BridgeAgentReplyKind.confirm,
-        approved: true,
-      );
-    },
-    host: (call, resources, valid) async => school.reply(call),
   );
-  Future<void> ask(String prompt) async {
-    events.clear();
-    cards.clear();
-    grants.clear();
-    await runner.run(
-      () => session.startTurn(
-        prompt: prompt,
-        limits: const BridgeAgentLimits(
-          maxRounds: 12,
-          maxTools: 20,
-          maxRequests: 14,
-        ),
-      ),
-    );
-    expect(events.last.failure, isNull, reason: prompt);
-    expect(events.last.usage?.usedEphemeralOnce, isTrue, reason: prompt);
-    expect(
-      events.map((event) => event.kind),
-      contains(BridgeAgentEventKind.textDelta),
-    );
-  }
+  expect(school.assignmentDetails, greaterThan(before));
+  expect(driver.savedCards.single.rows.single.title, contains('已核实生效'));
+}
 
-  await ask('查实验作业，读要求后提前半小时提醒我');
-  expect(grants, containsAll(['assignments', 'assignment_body']));
-  expect(school.created.single.start, '2026-12-16T09:30:00');
-  await ask('找两天空档，拟个自习草稿');
-  expect(cards.last.items, hasLength(2));
-  await ask('第一项推迟半小时');
-  expect(cards.last.items.first.start, '2026-12-16T09:30:00');
-  await ask('两项都创建');
-  expect(school.created, hasLength(3));
-  expect(approvals, contains(2));
-  await ask('预约两间研讨室，然后把三本书续借');
-  expect(school.rooms, hasLength(2));
-  expect(school.renewed, 2);
-  final receipts = cards
-      .map((card) => card.receipt)
-      .whereType<BridgeAgentReceiptView>()
-      .toList();
-  expect(
-    receipts.where((row) => row.state == BridgeAgentWriteState.verified),
-    hasLength(3),
+Future<void> reservations(ChatDriver driver) async {
+  final school = driver.school;
+  final days = [school.day(5), school.day(6)];
+  final before = school.orderDetails;
+  await driver.ask(
+    '预约两次研讨室 ${days.join(' 和 ')}，分别提前半小时提醒我准备材料',
+    afterSend: () async {
+      for (final day in days) {
+        await driver.wait(find.text('学术研讨类'));
+        for (final entry in {
+          '联系电话': '10000000000',
+          '预约主题': '讨论 $day',
+          '参与人数': '2',
+          '活动内容': '课程讨论',
+          '参与人说明': '同组学生',
+        }.entries) {
+          final field = find.byWidgetPredicate(
+            (widget) =>
+                widget is TextField &&
+                widget.decoration?.labelText == entry.key,
+          );
+          await driver.tester.ensureVisible(field);
+          await driver.tester.enterText(field, entry.value);
+          await driver.tester.pump();
+        }
+        await driver.tap(find.text('提交预约'));
+        await driver.tap(find.text('确认办理'));
+      }
+      await driver.wait(find.text('确认办理'));
+      for (final day in days) {
+        expect(find.textContaining('${day}T13:30:00'), findsWidgets);
+      }
+      await driver.tap(find.text('确认办理'));
+    },
   );
-  expect(
-    receipts.map((row) => row.state),
-    containsAll([BridgeAgentWriteState.unknown, BridgeAgentWriteState.notSent]),
+  expect(driver.stack.server.roomSubmitCount, 2);
+  expect(school.orderDetails - before, greaterThanOrEqualTo(2));
+  expect(driver.savedCards, hasLength(4));
+}
+
+Future<void> renewals(ChatDriver driver) async {
+  final school = driver.school..interruptSecondRenewal = true;
+  final server = driver.stack.server;
+  await driver.ask(
+    '三本书都续借',
+    once: true,
+    afterSend: () async {
+      await driver.tap(find.text('仅本次'));
+      await driver.tap(find.text('确认办理'));
+    },
   );
-  expect(receipts.map((row) => row.operation).toSet(), hasLength(5));
-  final unknown = receipts.singleWhere(
-    (row) => row.state == BridgeAgentWriteState.unknown,
+  expect(server.renewAttempts, 2);
+  expect(school.renewedCopies, ['copy28', 'copy45']);
+  expect(find.text('执行回执 · 结果未知，请勿重复提交'), findsOneWidget);
+  expect(find.text('执行回执 · 未发送'), findsOneWidget);
+  final unknown = find.ancestor(
+    of: find.text('执行回执 · 结果未知，请勿重复提交'),
+    matching: find.byType(LedgerCard),
   );
-  grants.clear();
-  cards.clear();
-  await runner.run(
-    () => session.checkOperation(
-      tool: unknown.tool,
-      operation: unknown.operation,
-    ),
+  final key = driver.tester.widget<LedgerCard>(unknown).key!;
+  final verified = find.descendant(
+    of: find.byKey(key),
+    matching: find.text('执行回执 · 已核实生效'),
   );
-  expect(grants, contains('library_loans'));
-  expect(cards.single.receipt?.operation, unknown.operation);
-  expect(cards.single.receipt?.state, BridgeAgentWriteState.verified);
-  expect(school.renewed, 2);
+  final reads = server.loanAttempts;
+  await driver.tap(find.text('只读核对'));
+  await driver.tap(find.text('仅本次'));
+  await pumpUntilReal(
+    driver.tester,
+    () => server.loanAttempts > reads && verified.evaluate().isNotEmpty,
+  );
+  expect(server.loanAttempts, greaterThan(reads));
+  expect(server.renewAttempts, 2);
+  expect(find.text('执行回执 · 结果未知，请勿重复提交'), findsNothing);
 }

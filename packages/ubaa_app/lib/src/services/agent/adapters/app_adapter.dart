@@ -2,20 +2,25 @@ import 'dart:async';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-typedef _Action = BridgeCatalogAction;
+typedef _Action = BridgeAppAction;
 typedef _State = BridgeWriteOutcomeKind;
 
 Never _changed() => throw const FormatException('宿主不支持指定操作');
 
 final class AgentActionForm {
-  const AgentActionForm(
+  BridgeAcademicRequest? signin;
+  int? exerciseRecordId;
+  BridgeMoveReceipt? moved;
+  AgentActionForm(
     this.key,
     this.route,
     this.title,
     this.effect,
     this.submit, {
     this.dispose,
+    this.exercise,
   });
+  final BridgeExerciseRequest? exercise;
   final void Function()? dispose;
   final String key, route, title, effect;
   final Future<BridgeWriteOutcomeKind> Function() submit;
@@ -54,7 +59,7 @@ Future<AgentActionForm> prepareInteractiveAction(
   );
 }
 
-AiGuideCommand _command(BridgeCatalogRequest request) {
+AiGuideCommand _command(BridgeAppRequest request) {
   final options = AiGuideCommand.values.asNameMap();
   if (request.action == _Action.openPage) {
     final page = options[request.page];
@@ -91,7 +96,7 @@ AiGuideCommand _command(BridgeCatalogRequest request) {
 }
 
 Future<AgentActionForm> prepareAppAction(
-  BridgeCatalogRequest request,
+  BridgeAppRequest request,
   Future<bool> Function() valid,
   AiGuideRun? guide,
 ) {

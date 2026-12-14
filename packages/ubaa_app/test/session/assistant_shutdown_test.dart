@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
-import 'package:ubaa_app/src/services/assistant_records.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
@@ -51,7 +50,6 @@ void main() {
       createAssistant: (profiles) => AccountAssistant(
         profiles,
         configDir: '/fixture',
-        records: AssistantRecords(store, client),
         checkInput: ({required text}) => false,
         capture: (_) async => FakeAccount(),
         openAgent: (scope, config, service, history) async {

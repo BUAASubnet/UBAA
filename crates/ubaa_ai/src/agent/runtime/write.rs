@@ -125,6 +125,16 @@ impl Invocation<'_> {
                     .emit(AgentEvent::Card(UiCard::Receipt(view.clone())));
                 return Ok(view);
             }
+            WriteOutcome::Unverified(receipt) => {
+                let view =
+                    self.context
+                        .state()?
+                        .ledger
+                        .unverified(self.context.id, index, receipt)?;
+                self.context
+                    .emit(AgentEvent::Card(UiCard::Receipt(view.clone())));
+                return Ok(view);
+            }
             WriteOutcome::PendingApproval(receipt) => {
                 let view = self
                     .context

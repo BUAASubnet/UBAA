@@ -1,5 +1,6 @@
-part of 'catalog_adapter.dart';
+part of 'domain_host.dart';
 
+typedef _Action = BridgeFilesAction;
 const _fileOps = {
   _Action.download: [
     _Op.bhpanDownload,
@@ -26,9 +27,49 @@ const _fileOps = {
   _Action.exportPpt: [_Op.classroomPptExport],
 };
 
-extension AgentFilesAdapter on AgentCatalogAdapter {
+extension AgentFilesAdapter on AgentDomainHost {
+  Future<BridgeFileEntry> _fresh(BridgeFileEntry entry, _Valid valid) async {
+    final reader = DomainReader(store, client, valid, owner!)..force = true;
+    final rows = await reader.entries(entry.view, entry, true);
+    if (reader.stale ||
+        !entry.available ||
+        entry.id.isEmpty ||
+        rows.where((row) => row == entry).length != 1 ||
+        !await valid())
+      _changed();
+    return entry;
+  }
+
+  AiFileReference _reference(BridgeFileEntry entry) =>
+      (id: entry.id, parent: entry.parent, title: entry.name);
+  List<_Op> _operations(BridgeFileEntry entry) => switch (entry.view) {
+    _View.directory => [
+      _Op.bhpanDownload,
+      _Op.bhpanPreview,
+      _Op.bhpanRename,
+      _Op.bhpanCopy,
+      _Op.bhpanMove,
+      _Op.bhpanRecycle,
+      _Op.bhpanCreateShare,
+    ],
+    _View.trash => [_Op.bhpanRestore, _Op.bhpanDeleteForever],
+    _View.shares => [
+      _Op.bhpanUpdateShare,
+      _Op.bhpanCancelShare,
+      _Op.bhpanCopyLink,
+    ],
+    _View.documents => [_Op.printPreview, _Op.printDelete],
+    _View.scans => [_Op.scanSave, _Op.scanPreview, _Op.scanDelete],
+    _View.courses => entry.folder ? [] : [_Op.courseDownload],
+    _View.assignments => [
+      _Op.spocAttachmentDownload,
+      _Op.spocSubmissionDownload,
+      _Op.spocSubmit,
+    ],
+    _View.classroom => entry.folder ? [] : [_Op.classroomPptExport],
+  };
   Future<AgentActionForm> _file(
-    BridgeCatalogRequest request,
+    BridgeFilesRequest request,
     _Valid valid,
   ) async {
     final action = request.action!;
@@ -39,7 +80,7 @@ extension AgentFilesAdapter on AgentCatalogAdapter {
         ? null
         : await _fresh(request.destination!, valid);
     final operation = _fileOps[action]
-        ?.where((op) => target?.operations.containsKey(op) == true)
+        ?.where((op) => target != null && _operations(target).contains(op))
         .singleOrNull;
     const independent = {
       _Action.upload: AiFileKind.bhpanUpload,
@@ -53,15 +94,16 @@ extension AgentFilesAdapter on AgentCatalogAdapter {
         (operation == null
             ? _changed()
             : AiFileKind.values.byName(operation.name));
-    final file = target?.operations[operation] as AiFileReference?;
+    final file = target == null || operation == null
+        ? null
+        : _reference(target);
     final folder = destination ?? (operation == null ? target : null);
-    if (folder != null &&
-        (folder.link?.kind != _Topic.drive || folder.link?.target == null)) {
+    if (folder != null && (folder.view != _View.directory || !folder.folder)) {
       _changed();
     }
-    final key = request.target ?? kind.name;
+    final key = target == null ? kind.name : fileKey(target);
     if (action == _Action.copy || action == _Action.move) {
-      final parent = destination?.link?.target ?? _changed();
+      final parent = _reference(destination ?? _changed());
       if (file == null ||
           file.id == parent.id ||
           action == _Action.move && file.parent == parent.id) {
@@ -75,15 +117,9 @@ extension AgentFilesAdapter on AgentCatalogAdapter {
         kind,
         valid,
         criteria: AiBusinessCriteria(
-          reference:
-              file ??
-              folder?.operations.values
-                  .whereType<AiFileReference>()
-                  .firstOrNull,
-          courseFolderId: target?.source.kind == _Topic.courseFiles
-              ? target?.source.target?.id
-              : null,
-          folder: folder?.row.title,
+          reference: file ?? (folder == null ? null : _reference(folder)),
+          courseFolderId: target?.directory,
+          folder: folder?.name,
           newName: request.name,
           confirmPrepared: confirm,
         ),
@@ -107,7 +143,7 @@ extension AgentFilesAdapter on AgentCatalogAdapter {
       };
     }
 
-    final title = target?.row.title ?? kind.label;
+    final title = target?.name ?? kind.label;
     if (const {
       _Action.download,
       _Action.preview,
@@ -122,20 +158,22 @@ extension AgentFilesAdapter on AgentCatalogAdapter {
   }
 
   AgentActionForm _relocate(
-    BridgeCatalogRequest request,
+    BridgeFilesRequest request,
     AiFileReference file,
     AiFileReference parent,
     _Valid valid,
   ) {
     final copy = request.action == _Action.copy;
-    final key = request.target!;
-    return AgentActionForm(
+    final key = fileKey(request.target!);
+    if (request.target!.route != request.destination!.route) _changed();
+    late final AgentActionForm prepared;
+    prepared = AgentActionForm(
       key,
-      'bhpan',
+      request.target!.route!,
       file.title,
       '${copy ? "复制" : "移动"}到「${parent.title}」',
       () async {
-        await _fresh(key, valid);
+        await _fresh(request.target!, valid);
         await _fresh(request.destination!, valid);
         if (!await valid()) return _State.rejected;
         final write = await writes.bhpanWrite(
@@ -150,35 +188,39 @@ extension AgentFilesAdapter on AgentCatalogAdapter {
         if (!write.success) return _status(job.outcome);
         final item = write.bhpanReceipt?.item;
         if (item == null) return _State.unknown;
-        _moves[(key, request.destination!, request.action!)] = (
-          parent.id,
-          item.handle,
-          item.name,
-        );
-        return _checkMove(request);
+        final moved = BridgeMoveReceipt(handle: item.handle, name: item.name);
+        prepared.moved = moved;
+        return _checkMove(request, moved);
       },
     );
+    return prepared;
   }
 
-  Future<_State> _checkMove(BridgeCatalogRequest request) async {
-    final item =
-        _moves[(request.target!, request.destination!, request.action!)];
-    if (item == null) return _State.unknown;
+  Future<_State> _checkMove(
+    BridgeFilesRequest request,
+    BridgeMoveReceipt item,
+  ) async {
+    final destination = request.destination ?? _changed();
     final after = await (client.bhpan ?? _changed()).read(
-      BhpanRead(BhpanReadView.directory, target: item.$1),
+      BhpanRead(BhpanReadView.directory, target: destination.id),
     );
-    return after.items.any(
-          (entry) => entry.handle == item.$2 && entry.name == item.$3,
-        )
+    return after.route.name == destination.route &&
+            after.items.any(
+              (entry) => entry.handle == item.handle && entry.name == item.name,
+            )
         ? _State.verified
         : _State.unknown;
   }
 
-  Future<_State> _checkRemoval(BridgeCatalogRequest request) async {
-    final target = _targets[request.target];
-    final file = target?.operations.values
-        .whereType<AiFileReference>()
-        .firstOrNull;
+  Future<_State> _checkRemoval(BridgeFilesRequest request) async {
+    if (request.moved case final moved?) return _checkMove(request, moved);
+    if (!const {
+      _Action.printCancel,
+      _Action.deleteScan,
+      _Action.cancelShare,
+    }.contains(request.action))
+      return _State.unknown;
+    final file = request.target;
     if (file == null) return _State.unknown;
     if (request.action == _Action.cancelShare) {
       final shares = await (client.bhpan ?? _changed()).shares();
@@ -196,14 +238,13 @@ extension AgentFilesAdapter on AgentCatalogAdapter {
   }
 
   Future<BridgeAgentReply> _detail(
-    BridgeCatalogRequest request,
+    BridgeFilesRequest request,
     _Valid valid,
   ) async {
     final target = await _fresh(request.target!, valid);
-    final file =
-        target.operations.values.whereType<AiFileReference>().firstOrNull ??
-        _changed();
-    if (target.source.kind == _Topic.spoc) {
+    final file = _reference(target);
+    if (target.folder) _changed();
+    if (target.view == _View.assignments) {
       final result = await _job(valid).read(SpocDetailKey(file.id));
       final data =
           verifiedSpocDetail(result, file.parent, file.id) ?? _changed();
@@ -221,13 +262,11 @@ extension AgentFilesAdapter on AgentCatalogAdapter {
     final temp = await Directory.systemTemp.createTemp('ubaa-agent-');
     try {
       final path = File('${temp.path}/body');
-      if (target.operations.containsKey(_Op.courseDownload)) {
+      if (_operations(target).contains(_Op.courseDownload)) {
         final service = client.spocFiles ?? _changed();
         final entries = await service.courseFiles(
           file.parent,
-          folderId: target.source.target?.id.isEmpty == true
-              ? null
-              : target.source.target?.id,
+          folderId: target.directory,
         );
         final item =
             entries.data
@@ -242,7 +281,7 @@ extension AgentFilesAdapter on AgentCatalogAdapter {
             _changed();
         if (!await valid()) _changed();
         await service.downloadCourseFile(item, path.path);
-      } else if (target.operations.containsKey(_Op.bhpanDownload)) {
+      } else if (_operations(target).contains(_Op.bhpanDownload)) {
         final drive = client.bhpan ?? _changed();
         final transfer = drive.createTransfer();
         try {

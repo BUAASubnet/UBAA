@@ -140,7 +140,7 @@ impl Space {
         );
         let mut item = self.view();
         item["ref"] = json!(record.ref_id);
-        (item, self.card(), record)
+        (item, self.card(), Some(record))
     }
 }
 impl ToolHandler for Spaces {

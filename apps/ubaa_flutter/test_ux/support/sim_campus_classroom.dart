@@ -10,6 +10,7 @@ extension CourseResourcesRoutes on CampusResources {
       final i = const ['a1', 'a2', 'a3'].indexOf(id ?? '');
       if (i < 0) return null;
       final body = jsonDecode(readFixtureText('readonly/spoc-detail.json'));
+      school.assignmentDetails++;
       final assignment = school.assignment(i + 1);
       for (final key in ['zymc', 'zykssj', 'zyjzsj']) {
         body['content'][key] = assignment[key];

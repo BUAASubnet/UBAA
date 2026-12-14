@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/bridge/bridge_adapter.dart'
     show RequestCancellation;
-import 'package:ubaa_app/src/services/agent/adapters/catalog_adapter.dart';
+import 'package:ubaa_app/src/services/agent/adapters/domain_host.dart';
 import 'package:ubaa_app/src/services/agent/host_resources.dart';
 import 'package:ubaa_app/src/store/resource_keys.dart';
 import 'package:ubaa_app/src/store/resource_store.dart';
@@ -68,7 +68,7 @@ class _Fixture {
   final writes = HandoffWrites();
   final client = _Client();
   final sent = <String>[];
-  late final AgentCatalogAdapter adapter;
+  late final AgentDomainHost adapter;
   _Fixture() {
     store.attachClient(client, accountId: client.accountId);
     store.accountScopeSnapshot = const AccountScope(
@@ -78,7 +78,7 @@ class _Fixture {
     addTearDown(client.dispose);
     addTearDown(store.dispose);
     addTearDown(resources.close);
-    adapter = AgentCatalogAdapter(
+    adapter = AgentDomainHost(
       store,
       client,
       writes,
@@ -123,16 +123,23 @@ class _Fixture {
     );
   }
   Future<BridgeAgentReply> call(
-    BridgeCatalogRequest request, {
-    BridgeCatalogPrepared? submit,
+    Object request, {
+    BridgeActionPrepared? submit,
   }) => adapter.call(
     BridgeAgentHostCall(
       kind: submit != null
           ? BridgeAgentHostKind.submit
-          : request.action == null
+          : request is BridgeAcademicRequest && request.action == null ||
+                request is BridgeCampusInfoRequest
           ? BridgeAgentHostKind.read
           : BridgeAgentHostKind.prepare,
-      catalog: request,
+      academic: request is BridgeAcademicRequest ? request : null,
+      campusInfo: request is BridgeCampusInfoRequest ? request : null,
+      app: request is BridgeAppRequest ? request : null,
+      files: request is BridgeFilesRequest ? request : null,
+      exercise: request is BridgeExerciseRequest
+          ? submit?.exercise ?? request
+          : null,
       hostResourceToken: submit?.hostResourceToken,
       submitToken: submit == null ? null : BigInt.one,
     ),
@@ -149,16 +156,16 @@ void main() {
       updatedAt: fixture.store.currentTimestamp(),
     );
     final rows = await fixture.call(
-      const BridgeCatalogRequest(scope: BridgeCatalogScope.evaluations),
+      const BridgeAcademicRequest(scope: BridgeAcademicScope.evaluations),
     );
-    final target = rows.catalogPage!.items.single;
+    final target = rows.academicPage!.evaluations!.single.target;
     expect(target.title, '物理');
-    final request = BridgeCatalogRequest(
-      action: BridgeCatalogAction.submitEvaluation,
-      scope: BridgeCatalogScope.evaluations,
-      target: target.key,
+    final request = BridgeAcademicRequest(
+      action: BridgeAcademicAction.submitEvaluation,
+      scope: BridgeAcademicScope.evaluations,
+      target: target,
     );
-    final form = (await fixture.call(request)).catalogPrepared!;
+    final form = (await fixture.call(request)).actionPrepared!;
     expect(fixture.writes.sent, isEmpty);
     expect(
       (await fixture.call(request, submit: form)).outcome!.kind,
@@ -186,17 +193,16 @@ void main() {
       updatedAt: fixture.store.currentTimestamp(),
     );
     final result = await fixture.call(
-      const BridgeCatalogRequest(scope: BridgeCatalogScope.exerciseProgress),
+      const BridgeCampusInfoRequest(
+        scope: BridgeCampusInfoScope.exerciseProgress,
+      ),
     );
-    expect(result.catalogPage!.items.single.summary, '4 / 10 次');
+    expect(result.campusInfoPage!.exerciseProgress!.single.completedCount, 4);
   });
   test('打卡照片只留在宿主，轮次结束后令牌失效', () async {
     final fixture = _Fixture();
-    const request = BridgeCatalogRequest(
-      action: BridgeCatalogAction.exerciseCheckin,
-      input: BridgeCatalogInput.photo,
-    );
-    final form = (await fixture.call(request)).catalogPrepared!;
+    const request = BridgeExerciseRequest();
+    final form = (await fixture.call(request)).actionPrepared!;
     expect(form.confirmation.target, contains('长跑'));
     expect(form.confirmation.target, isNot(contains('private.png')));
     expect(form.hostResourceToken, startsWith('resource_'));
@@ -207,10 +213,8 @@ void main() {
   });
   test('云打印先选文件再确认，宿主摘要不外发', () async {
     final fixture = _Fixture();
-    const request = BridgeCatalogRequest(
-      action: BridgeCatalogAction.printSubmit,
-    );
-    final form = (await fixture.call(request)).catalogPrepared!;
+    const request = BridgeFilesRequest(action: BridgeFilesAction.printSubmit);
+    final form = (await fixture.call(request)).actionPrepared!;
     expect(form.confirmation.consequence, contains('两份'));
     expect(fixture.sent, isEmpty);
     final reply = await fixture.call(request, submit: form);
@@ -222,20 +226,20 @@ void main() {
     final fixture = _Fixture();
     await expectLater(
       fixture.call(
-        const BridgeCatalogRequest(
-          action: BridgeCatalogAction.updateSetting,
+        const BridgeAppRequest(
+          action: BridgeAppAction.updateSetting,
           setting: 'theme',
           value: 'clearCache',
         ),
       ),
       throwsFormatException,
     );
-    const request = BridgeCatalogRequest(
-      action: BridgeCatalogAction.updateSetting,
+    const request = BridgeAppRequest(
+      action: BridgeAppAction.updateSetting,
       setting: 'theme',
       value: 'dark',
     );
-    final form = (await fixture.call(request)).catalogPrepared!;
+    final form = (await fixture.call(request)).actionPrepared!;
     expect(fixture.sent, isEmpty);
     fixture.resources.close();
     expect(
@@ -244,7 +248,7 @@ void main() {
     );
     expect(fixture.sent, isEmpty);
     final next = _Fixture();
-    final active = (await next.call(request)).catalogPrepared!;
+    final active = (await next.call(request)).actionPrepared!;
     expect(
       (await next.call(request, submit: active)).outcome!.kind,
       BridgeWriteOutcomeKind.verified,

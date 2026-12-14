@@ -1,22 +1,43 @@
 use super::*;
-use crate::api::ai::agent::catalog::*;
+use crate::api::ai::agent::academic::*;
 
 fn respond(call: BridgeAgentHostCall) -> BridgeAgentReply {
     let mut reply = empty_reply();
-    let request = call.catalog.unwrap();
+    let request = call.academic.unwrap();
     assert!(matches!(
         request.scope,
-        Some(BridgeCatalogScope::BoyaEnrolled)
+        Some(BridgeAcademicScope::BoyaEnrolled)
     ));
     match call.kind {
         BridgeAgentHostKind::Read => {
-            reply.catalog_page = Some(BridgeCatalogPage {
-                items: vec![BridgeCatalogRow {
-                    key: "本机编号".into(),
+            reply.academic_page = Some(BridgeAcademicPage {
+                courses: None,
+                grades: None,
+                statistics: None,
+                progress: None,
+                evaluations: None,
+                materials: None,
+                boya: Some(vec![BridgeBoyaFact {
+                    target: BridgeAcademicTarget {
+                        key: "本机编号".into(),
+                        route: "direct".into(),
+                        title: "音乐".into(),
+                        course_id: "12".into(),
+                        record_id: Some(34),
+                        selection: None,
+                    },
                     title: "音乐".into(),
-                    summary: "已选".into(),
-                    folder: false,
-                }],
+                    category: None,
+                    start: None,
+                    end: None,
+                    campus: vec![],
+                    location: None,
+                    status: None,
+                    capacity: None,
+                    selected: None,
+                    state: "enrolled".into(),
+                    checkin: None,
+                }]),
                 partial: false,
                 stale: false,
             });
@@ -24,11 +45,12 @@ fn respond(call: BridgeAgentHostCall) -> BridgeAgentReply {
         BridgeAgentHostKind::Prepare => {
             assert!(matches!(
                 request.action,
-                Some(BridgeCatalogAction::BoyaSignout)
+                Some(BridgeAcademicAction::BoyaSignout)
             ));
             reply.kind = BridgeAgentReplyKind::Prepared;
-            reply.catalog_prepared = Some(BridgeCatalogPrepared {
-                request,
+            reply.action_prepared = Some(BridgeActionPrepared {
+                signin: None,
+                exercise: None,
                 key: "本机编号".into(),
                 effect: "签退".into(),
                 route: "direct".into(),
@@ -43,10 +65,16 @@ fn respond(call: BridgeAgentHostCall) -> BridgeAgentReply {
         BridgeAgentHostKind::Submit => {
             assert!(call.submit_token.is_some());
             assert_eq!(call.host_resource_token.as_deref(), Some("本机编号表单"));
-            assert_eq!(request.target.as_deref(), Some("本机编号"));
+            assert_eq!(
+                request.target.as_ref().map(|target| target.key.as_str()),
+                Some("本机编号")
+            );
             reply.kind = BridgeAgentReplyKind::Submitted;
             reply.outcome = Some(BridgeWriteOutcome {
-                catalog_key: request.target,
+                exercise_record_id: None,
+                moved: None,
+                app_action: None,
+                action_key: request.target.map(|target| target.key),
                 kind: BridgeWriteOutcomeKind::Verified,
                 campus_receipt: None,
                 receipt: None,

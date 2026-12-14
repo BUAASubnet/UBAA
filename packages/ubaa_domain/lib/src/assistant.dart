@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'assistant_guide.dart';
 export 'assistant_guide.dart';
+export 'campus_guide.dart';
 import 'assistant_business.dart';
 import 'agenda/models.dart';
 import 'agenda/school.dart';
-export 'assistant_records.dart';
 
 import 'assistant_profile.dart';
 export 'assistant_profile.dart';

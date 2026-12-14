@@ -80,12 +80,7 @@ void main() {
           profiles,
           configDir: '/fixture',
           resources: store,
-          business: AssistantBusiness(
-            client,
-            writes,
-            ihome: () => null,
-            report: (_) => fail('不应提交'),
-          ),
+          business: AssistantBusiness(client, writes),
           checkInput: ({required text}) => false,
           capture: (binding) async {
             opened.add(binding.generation);

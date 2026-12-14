@@ -6,10 +6,57 @@
 import '../../../frb_generated.dart';
 import '../../ai.dart';
 import '../probe.dart';
-import 'catalog.dart';
+import 'academic.dart';
+import 'app.dart';
+import 'campus_info.dart';
+import 'exercise.dart';
+import 'files.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`
+
+class BridgeActionPrepared {
+  final BridgeAcademicTarget? signin;
+  final String key;
+  final String effect;
+  final String route;
+  final BridgeAgentConfirmation confirmation;
+  final String hostResourceToken;
+  final BridgeExerciseRequest? exercise;
+
+  const BridgeActionPrepared({
+    this.signin,
+    required this.key,
+    required this.effect,
+    required this.route,
+    required this.confirmation,
+    required this.hostResourceToken,
+    this.exercise,
+  });
+
+  @override
+  int get hashCode =>
+      signin.hashCode ^
+      key.hashCode ^
+      effect.hashCode ^
+      route.hashCode ^
+      confirmation.hashCode ^
+      hostResourceToken.hashCode ^
+      exercise.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeActionPrepared &&
+          runtimeType == other.runtimeType &&
+          signin == other.signin &&
+          key == other.key &&
+          effect == other.effect &&
+          route == other.route &&
+          confirmation == other.confirmation &&
+          hostResourceToken == other.hostResourceToken &&
+          exercise == other.exercise;
+}
 
 class BridgeAgentAgenda {
   final BridgeAgentAgendaAction action;
@@ -428,7 +475,11 @@ class BridgeAgentHistoryExchange {
 }
 
 class BridgeAgentHostCall {
-  final BridgeCatalogRequest? catalog;
+  final BridgeAcademicRequest? academic;
+  final BridgeCampusInfoRequest? campusInfo;
+  final BridgeFilesRequest? files;
+  final BridgeExerciseRequest? exercise;
+  final BridgeAppRequest? app;
   final BridgeCampusRequest? campusRequest;
   final List<BridgeAgentAgenda>? agendaBatch;
   final BridgeMemoryChange? memory;
@@ -439,7 +490,11 @@ class BridgeAgentHostCall {
   final String? hostResourceToken;
 
   const BridgeAgentHostCall({
-    this.catalog,
+    this.academic,
+    this.campusInfo,
+    this.files,
+    this.exercise,
+    this.app,
     this.campusRequest,
     this.agendaBatch,
     this.memory,
@@ -452,7 +507,11 @@ class BridgeAgentHostCall {
 
   @override
   int get hashCode =>
-      catalog.hashCode ^
+      academic.hashCode ^
+      campusInfo.hashCode ^
+      files.hashCode ^
+      exercise.hashCode ^
+      app.hashCode ^
       campusRequest.hashCode ^
       agendaBatch.hashCode ^
       memory.hashCode ^
@@ -467,7 +526,11 @@ class BridgeAgentHostCall {
       identical(this, other) ||
       other is BridgeAgentHostCall &&
           runtimeType == other.runtimeType &&
-          catalog == other.catalog &&
+          academic == other.academic &&
+          campusInfo == other.campusInfo &&
+          files == other.files &&
+          exercise == other.exercise &&
+          app == other.app &&
           campusRequest == other.campusRequest &&
           agendaBatch == other.agendaBatch &&
           memory == other.memory &&
@@ -768,8 +831,10 @@ class BridgeAgentReceiptView {
 }
 
 class BridgeAgentReply {
-  final BridgeCatalogPage? catalogPage;
-  final BridgeCatalogPrepared? catalogPrepared;
+  final BridgeAcademicPage? academicPage;
+  final BridgeCampusInfoPage? campusInfoPage;
+  final BridgeFilesPage? filesPage;
+  final BridgeActionPrepared? actionPrepared;
   final BridgeAgentLoan? renewalBaseline;
   final List<BridgeAgentLoan>? loans;
   final BridgeAgentSpaces? spaces;
@@ -790,8 +855,10 @@ class BridgeAgentReply {
   final BridgeAgentHostError? error;
 
   const BridgeAgentReply({
-    this.catalogPage,
-    this.catalogPrepared,
+    this.academicPage,
+    this.campusInfoPage,
+    this.filesPage,
+    this.actionPrepared,
     this.renewalBaseline,
     this.loans,
     this.spaces,
@@ -814,8 +881,10 @@ class BridgeAgentReply {
 
   @override
   int get hashCode =>
-      catalogPage.hashCode ^
-      catalogPrepared.hashCode ^
+      academicPage.hashCode ^
+      campusInfoPage.hashCode ^
+      filesPage.hashCode ^
+      actionPrepared.hashCode ^
       renewalBaseline.hashCode ^
       loans.hashCode ^
       spaces.hashCode ^
@@ -840,8 +909,10 @@ class BridgeAgentReply {
       identical(this, other) ||
       other is BridgeAgentReply &&
           runtimeType == other.runtimeType &&
-          catalogPage == other.catalogPage &&
-          catalogPrepared == other.catalogPrepared &&
+          academicPage == other.academicPage &&
+          campusInfoPage == other.campusInfoPage &&
+          filesPage == other.filesPage &&
+          actionPrepared == other.actionPrepared &&
           renewalBaseline == other.renewalBaseline &&
           loans == other.loans &&
           spaces == other.spaces &&
@@ -1377,7 +1448,10 @@ class BridgeTimelineQuery {
 enum BridgeTimelineSource { courses, exams, agenda, bookings }
 
 class BridgeWriteOutcome {
-  final String? catalogKey;
+  final int? exerciseRecordId;
+  final BridgeMoveReceipt? moved;
+  final BridgeAppAction? appAction;
+  final String? actionKey;
   final BridgeCampusReceipt? campusReceipt;
   final String? memoryId;
   final BridgeWriteOutcomeKind kind;
@@ -1385,7 +1459,10 @@ class BridgeWriteOutcome {
   final String? reason;
 
   const BridgeWriteOutcome({
-    this.catalogKey,
+    this.exerciseRecordId,
+    this.moved,
+    this.appAction,
+    this.actionKey,
     this.campusReceipt,
     this.memoryId,
     required this.kind,
@@ -1395,7 +1472,10 @@ class BridgeWriteOutcome {
 
   @override
   int get hashCode =>
-      catalogKey.hashCode ^
+      exerciseRecordId.hashCode ^
+      moved.hashCode ^
+      appAction.hashCode ^
+      actionKey.hashCode ^
       campusReceipt.hashCode ^
       memoryId.hashCode ^
       kind.hashCode ^
@@ -1407,7 +1487,10 @@ class BridgeWriteOutcome {
       identical(this, other) ||
       other is BridgeWriteOutcome &&
           runtimeType == other.runtimeType &&
-          catalogKey == other.catalogKey &&
+          exerciseRecordId == other.exerciseRecordId &&
+          moved == other.moved &&
+          appAction == other.appAction &&
+          actionKey == other.actionKey &&
           campusReceipt == other.campusReceipt &&
           memoryId == other.memoryId &&
           kind == other.kind &&

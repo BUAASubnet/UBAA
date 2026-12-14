@@ -2,7 +2,6 @@ mod academic;
 mod agenda;
 mod app;
 mod campus;
-mod catalog;
 mod detail;
 mod draft;
 mod exercise;
@@ -10,7 +9,7 @@ mod files;
 mod free_slots;
 mod loans;
 mod memory;
-mod operations;
+mod projection;
 mod schedule;
 mod spaces;
 
@@ -85,7 +84,11 @@ fn invalid() -> ToolError {
     ToolError::new(ErrorCode::InvalidArgs, "请按工具定义检查参数和时间范围")
 }
 
-type Listed = (Value, super::protocol::UiCard, super::runtime::RefRecord);
+type Listed = (
+    Value,
+    super::protocol::UiCard,
+    Option<super::runtime::RefRecord>,
+);
 fn page(
     rows: Vec<Listed>,
     number: Option<std::num::NonZeroU32>,
@@ -102,7 +105,7 @@ fn page(
     for (item, card, record) in rows.into_iter().skip(offset).take(limit as usize) {
         items.push(item);
         cards.push(card);
-        refs.push(record);
+        refs.extend(record);
     }
     let mut output = super::protocol::ToolOutput::ok(
         serde_json::json!({"items":items,"page":number,"limit":limit}),

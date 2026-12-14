@@ -8,7 +8,11 @@ import '../../ai.dart';
 import '../../shared_account.dart';
 import '../history.dart';
 import '../probe.dart';
-import 'catalog.dart';
+import 'academic.dart';
+import 'app.dart';
+import 'campus_info.dart';
+import 'exercise.dart';
+import 'files.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 

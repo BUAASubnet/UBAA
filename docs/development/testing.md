@@ -63,7 +63,7 @@ cargo test --locked -p ubaa-ai --lib
 cargo test --locked -p ubaa_flutter_bridge --lib -- api::ai:: api::write::tests::contract::
 cargo test --locked -p ubaa-runtime --lib
 cargo test --locked -p ubaa-cli --test mcp_stdio
-(cd packages/ubaa_app && flutter test --no-pub test/services/assistant_records_test.dart test/services/assistant_agenda_test.dart)
+(cd packages/ubaa_app && flutter test --no-pub test/services/agent test/services/assistant_agenda_test.dart)
 (cd packages/ubaa_app && flutter test --no-pub test/services/assistant_profiles_test.dart test/services/agent)
 (cd packages/ubaa_ui && flutter test --no-pub test/features/assistant test/features/spoc_classroom/recording_learning_test.dart)
 (cd packages/ubaa_host && flutter test --no-pub test/session/privacy_agreement_test.dart)

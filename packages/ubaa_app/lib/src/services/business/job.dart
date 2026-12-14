@@ -79,8 +79,6 @@ final class BusinessJob {
     }
     if (data.pagination case final paging?) {
       final requested = switch (key) {
-        LibbookBookingsKey() => key.page,
-        CgyyOrdersKey() => key.page + 1,
         BykcCoursesKey() => key.page,
         _ => page,
       };

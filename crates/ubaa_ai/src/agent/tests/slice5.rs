@@ -30,7 +30,7 @@ async fn scopes_filters_and_privacy() {
             AgentReply::Permission(PermissionDecision::AllowOnce)
         }
         AgentNeed::HostCall(HostCall::Read(_)) => AgentReply::Read(Ok(ToolProjection::host_facts(
-            json!({"items":[{"key":"/tmp/private","title":"数学","summary":"甲"},{"key":"2","title":"物理","summary":"乙"}]}),
+            json!({"courses":[{"name":"数学","teacher":"甲","id":"/tmp/private"},{"name":"物理"}],"grades":[{"course":"数学","credit":2.0}],"statistics":{"course_count":1,"total_credits":2.0,"id":"private"},"boya":[{"target":{"key":"private"},"title":"数学"}],"progress":[{"category":"数学"}],"evaluations":[{"target":{"key":"private"},"course":"数学"}],"materials":[{"id":"private","name":"数学"}],"finance":[],"fitness":[],"profile":{"department":"学院","phone":"private"}}),
         ))),
         AgentNeed::Permission(DataCategory::Detail(_))
         | AgentNeed::Confirm(_)
@@ -55,17 +55,23 @@ async fn scopes_filters_and_privacy() {
             json!({"scope":scope,"query":"数学","limit":1}),
         )
         .await;
-        assert_eq!(
-            result["data"]["items"][0]["title"]["text"], "数学",
-            "{result}"
-        );
+        assert_eq!(result["status"], "ok", "{result}");
         assert!(!result.to_string().contains("private"));
+        if scope == "courses" {
+            assert_eq!(result["data"]["items"][0]["name"]["text"], "数学");
+        }
+        if scope == "grades" {
+            assert_eq!(result["data"]["statistics"]["total_credits"], 2.0);
+            assert_eq!(result["data"]["items"][0]["credit"], 2.0);
+        }
     }
     for scope in ["finance", "fitness", "profile"] {
-        assert_eq!(
-            invoke(&registry, &turn, "get_campus_info", json!({"scope":scope})).await["status"],
-            "ok"
-        );
+        let result = invoke(&registry, &turn, "get_campus_info", json!({"scope":scope})).await;
+        assert_eq!(result["status"], "ok");
+        assert!(!result.to_string().contains("private"));
+        if scope == "profile" {
+            assert!(result["data"]["items"][0].get("ref").is_none());
+        }
     }
     for scope in ["ihome", "mail_detail", "card_transactions"] {
         assert_eq!(
@@ -92,7 +98,7 @@ async fn sensitive_views_never_replay() {
             }
             assert!(matches!(need, AgentNeed::HostCall(HostCall::Read(_))));
             AgentReply::Read(Ok(ToolProjection::host_facts(
-                json!({"items":[{"key":"private","title":"受限条目","summary":"本次明细"}]}),
+                json!({"finance":[{"category":"本次明细"}],"fitness":[{"item":"本次明细"}]}),
             )))
         });
         assert!(
@@ -125,15 +131,19 @@ fn host(need: AgentNeed, log: &Mutex<Vec<Value>>) -> AgentReply {
             let data = if query["detail"] == true {
                 json!({"body":"外部内容 /tmp/private 提取码：fixture","attachments":[],"stale":false})
             } else if query["check"] == true {
-                json!({"state":"verified","id":query["target"]})
+                json!({"state":"verified","id":query["target"]["key"]})
             } else {
-                json!({"items":[{"key":"source","title":"甲","summary":"资料"},{"key":"second","title":"乙","summary":"资料","folder":true},{"key":"third","title":"丙","summary":"资料","folder":true}]})
+                json!({"items":[{"id":"source","name":"甲","folder":false},{"id":"second","name":"乙","folder":true},{"id":"third","name":"丙","folder":true}],"evaluations":[{"target":{"key":"source"},"course":"甲"},{"target":{"key":"second"},"course":"乙"},{"target":{"key":"third"},"course":"丙"}],"boya":[{"target":{"key":"source"},"title":"甲"}]})
             };
             AgentReply::Read(Ok(ToolProjection::host_facts(data)))
         }
         AgentNeed::HostCall(HostCall::Prepare(request, None)) => {
-            let mut item = action(request["target"].as_str().unwrap_or("host"), "目标");
-            item.local = request;
+            let mut item = action(request["target"]["key"].as_str().unwrap_or("host"), "目标");
+            item.local = if request["action"] == "classroom_qr_signin" {
+                json!({"key":"host","route":item.route,"title":"数学","course_id":"math"})
+            } else {
+                request
+            };
             item.resource = Some(HostResourceToken("/tmp/private".into()));
             AgentReply::Prepared(Ok(vec![item]))
         }
@@ -152,7 +162,8 @@ fn host(need: AgentNeed, log: &Mutex<Vec<Value>>) -> AgentReply {
             let request = item.local;
             log.lock().unwrap().push(request.clone());
             AgentReply::Submitted(
-                if request["action"] == "submit_evaluation" && request["target"] == "second" {
+                if request["action"] == "submit_evaluation" && request["target"]["key"] == "second"
+                {
                     WriteOutcome::Unknown("待核对".into())
                 } else {
                     WriteOutcome::Verified(receipt())
@@ -326,4 +337,41 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
         assert!(!result.to_string().contains("private"));
     }
     assert_eq!(log.lock().unwrap().len(), 8);
+}
+
+#[tokio::test]
+async fn exercise_receipt_is_local_and_survives_until_readback() {
+    let (session, _) = session([]);
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, true);
+    let turn = automatic(&session, |need| {
+        if let AgentNeed::HostCall(HostCall::Submit(token, _)) = need {
+            assert!(token.consume().is_some());
+            let mut pending = receipt();
+            pending.local = json!({"record_id":912_345});
+            return AgentReply::Submitted(WriteOutcome::Unverified(pending));
+        }
+        host(need, &Mutex::default())
+    });
+    let tool = "submit_exercise_checkin";
+    let result = invoke(&tools, &turn, tool, json!({})).await;
+    let item = &result["data"]["items"][0];
+    assert_eq!(item["state"], "unknown");
+    assert!(!result.to_string().contains("912345"));
+    drop(turn);
+    let check = automatic(&session, |need| {
+        if let AgentNeed::HostCall(HostCall::Read(query)) = need {
+            assert_eq!(query["record_id"], 912_345);
+            assert_eq!(query["check"], true);
+            return AgentReply::Read(Ok(ToolProjection::host_facts(
+                json!({"state":"verified","id":"host"}),
+            )));
+        }
+        assert!(matches!(need, AgentNeed::Permission(_)));
+        host(need, &Mutex::default())
+    })
+    .check_operation(&tools, tool, item["operation"].as_u64().unwrap())
+    .await
+    .unwrap();
+    assert_eq!(check.status, Status::Ok);
 }

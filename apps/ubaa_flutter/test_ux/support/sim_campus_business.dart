@@ -206,7 +206,8 @@ extension SchoolBusinessRoutes on CampusResources {
   ) {
     final data = state.forStudent(who);
     if (school.task?.needsLogin == true) return const SimHttpReply(status: 401);
-    final compare = school.task?.compareBooks == true;
+    final batch = school.interruptSecondRenewal;
+    final compare = batch || school.task?.compareBooks == true;
     final initialDue = school.day(compare ? 9 : 2);
     final count = data['renewals'] as int? ?? (compare ? 2 : 1);
     final id = compare ? 'copy83' : 'loan-${who.index}';
@@ -244,8 +245,11 @@ extension SchoolBusinessRoutes on CampusResources {
                       'loanId': copy,
                       'title': title,
                       'item': {'barCode': copy},
-                      'dueDate': '${school.day(days)} 23:59:00',
-                      'renewTimes': renewed,
+                      'dueDate':
+                          '${school.day(days + (data[copy] == true ? 30 : 0))} 23:59:00',
+                      'renewTimes': batch
+                          ? (data[copy] == true ? 2 : 1)
+                          : renewed,
                       'loanStatus': 'normal',
                       'loanType': 'normal',
                     },
@@ -282,6 +286,20 @@ extension SchoolBusinessRoutes on CampusResources {
         });
       case ('POST', '$base/batch_renew'):
         final form = jsonDecode(req.bodyText);
+        if (batch && form['source'] == 1 && form['loanIds'] is List) {
+          final copy = (form['loanIds'] as List).singleOrNull;
+          if (copy == 'copy28' || copy == 'copy45') {
+            school.renewedCopies.add(copy as String);
+            return state.save(
+              who,
+              {copy: true},
+              school.renewedCopies.length == 2
+                  ? SimHttpReply.networkError()
+                  : SimHttpReply.json({'code': 0, 'msg': null, 'data': null}),
+              fault,
+            );
+          }
+        }
         if (form['source'] != 1 ||
             form['loanIds'] is! List ||
             (form['loanIds'] as List).singleOrNull != id) {

@@ -50,8 +50,8 @@ impl ToolHandler for DetailRegistry {
         if record.kind == RefKind::Object("booking".into()) {
             return super::spaces::refresh(ctx, record);
         }
-        if super::catalog::is_entry(record) {
-            return super::catalog::refresh(ctx, record);
+        if super::projection::local(record).is_ok() {
+            return super::projection::refresh(ctx, record);
         }
         schedule::revalidate(ctx, record)
     }
@@ -104,9 +104,8 @@ impl DetailResolver for Spoc {
             let OpaqueLocal::Object(local) = &call.records[0].local_payload else {
                 return Err(unsupported());
             };
-            let request = if super::catalog::is_entry(&call.records[0]) && local["folder"] == false
-            {
-                json!({"domain":"catalog","scope":local["scope"],"target":local["target"],"detail":true})
+            let request = if local["domain"] == "files" && local["folder"] == false {
+                json!({"domain":"files","target":local["target"],"detail":true})
             } else if local["source"] == "spoc" {
                 json!({
                     "kind":"assignment_detail",
@@ -144,7 +143,7 @@ impl DetailResolver for Spoc {
                 more,
             ));
             let mut projection = ToolProjection::new(output)?;
-            let file = local["domain"] == "catalog" && local["view"] != "assignments";
+            let file = local["domain"] == "files" && local["view"] != "assignments";
             projection.ui_cards.push(UiCard::Info {
                 title: if file { "文件详情" } else { "作业详情" }.into(),
                 rows: vec![

@@ -484,61 +484,268 @@
         "history"
       ]
     },
-    "ai/agent/catalog.dart": {
-      "class BridgeCatalogPage": [
-        "const new ({required this.items, required this.partial, required this.stale})",
-        "final List<BridgeCatalogRow> items",
+    "ai/agent/academic.dart": {
+      "class BridgeAcademicPage": [
+        "const new ({this.courses, this.grades, this.statistics, this.boya, this.progress, this.evaluations, this.materials, required this.partial, required this.stale})",
+        "final BridgeGradeTotals? statistics",
+        "final List<BridgeBoyaFact>? boya",
+        "final List<BridgeBoyaProgress>? progress",
+        "final List<BridgeCourseFact>? courses",
+        "final List<BridgeEvaluationFact>? evaluations",
+        "final List<BridgeFileEntry>? materials",
+        "final List<BridgeGradeFact>? grades",
         "final bool partial",
         "final bool stale"
       ],
-      "class BridgeCatalogPrepared": [
-        "const new ({required this.request, required this.key, required this.effect, required this.route, required this.confirmation, required this.hostResourceToken})",
-        "final BridgeAgentConfirmation confirmation",
-        "final BridgeCatalogRequest request",
-        "final String effect",
-        "final String hostResourceToken",
-        "final String key",
-        "final String route"
-      ],
-      "class BridgeCatalogRequest": [
-        "const new ({this.input, this.scope, this.action, this.view, this.term, this.allTerms, this.fitFree, this.refresh, this.check, this.route, this.detail, this.target, this.destination, this.name, this.page, this.setting, this.value, this.from, this.through, this.includeCompleted, this.session})",
-        "final BridgeCatalogAction? action",
-        "final BridgeCatalogInput? input",
-        "final BridgeCatalogScope? scope",
-        "final BridgeCatalogView? view",
-        "final String? destination",
-        "final String? from",
-        "final String? name",
-        "final String? page",
-        "final String? route",
-        "final String? session",
-        "final String? setting",
-        "final String? target",
+      "class BridgeAcademicRequest": [
+        "const new ({this.scope, this.term, this.allTerms, this.fitFree, this.query, this.folder, this.action, this.target, this.check, this.refresh})",
+        "final BridgeAcademicAction? action",
+        "final BridgeAcademicScope? scope",
+        "final BridgeAcademicTarget? target",
+        "final BridgeFileEntry? folder",
+        "final String? query",
         "final String? term",
-        "final String? through",
-        "final String? value",
         "final bool? allTerms",
         "final bool? check",
-        "final bool? detail",
         "final bool? fitFree",
-        "final bool? includeCompleted",
         "final bool? refresh"
       ],
-      "class BridgeCatalogRow": [
-        "const new ({required this.key, required this.title, required this.summary, required this.folder})",
+      "class BridgeAcademicTarget": [
+        "const new ({required this.key, required this.route, required this.title, required this.courseId, this.recordId, this.selection})",
+        "final String courseId",
         "final String key",
-        "final String summary",
+        "final String route",
         "final String title",
-        "final bool folder"
+        "final String? selection",
+        "final int? recordId"
       ],
-      "enum BridgeCatalogAction": [
+      "class BridgeBoyaFact": [
+        "const new ({required this.target, required this.title, this.category, this.start, this.end, required this.campus, this.location, this.status, this.capacity, this.selected, required this.state, this.checkin})",
+        "final BridgeAcademicTarget target",
+        "final List<String> campus",
+        "final String state",
+        "final String title",
+        "final String? category",
+        "final String? end",
+        "final String? location",
+        "final String? start",
+        "final String? status",
+        "final int? capacity",
+        "final int? checkin",
+        "final int? selected"
+      ],
+      "class BridgeBoyaProgress": [
+        "const new ({required this.category, this.completed, this.required_})",
+        "final String category",
+        "final int? completed",
+        "final int? required_"
+      ],
+      "class BridgeCourseFact": [
+        "const new ({required this.name, this.term, this.teacher, this.credits})",
+        "final String name",
+        "final String? teacher",
+        "final String? term",
+        "final double? credits"
+      ],
+      "class BridgeEvaluationFact": [
+        "const new ({required this.target, required this.course, this.teacher, required this.evaluated})",
+        "final BridgeAcademicTarget target",
+        "final String course",
+        "final String? teacher",
+        "final bool evaluated"
+      ],
+      "class BridgeGradeFact": [
+        "const new ({this.term, this.course, this.credit, this.score, this.gpa})",
+        "final String? course",
+        "final String? gpa",
+        "final String? score",
+        "final String? term",
+        "final double? credit"
+      ],
+      "class BridgeGradeTotals": [
+        "const new ({this.term, required this.courseCount, this.totalCredits, this.gpa, this.weightedAverage, this.gpaCredits, this.averageCredits})",
+        "final String? term",
+        "final double? averageCredits",
+        "final double? gpa",
+        "final double? gpaCredits",
+        "final double? totalCredits",
+        "final double? weightedAverage",
+        "final int courseCount"
+      ],
+      "enum BridgeAcademicAction": [
         "boyaSelect",
         "boyaDrop",
         "boyaSignin",
         "boyaSignout",
         "submitEvaluation",
-        "classroomQrSignin",
-        "exerciseCheckin",
+        "classroomQrSignin"
+      ],
+      "enum BridgeAcademicScope": [
+        "courses",
+        "grades",
+        "credits",
+        "boyaAvailable",
+        "boyaEnrolled",
+        "boyaProgress",
+        "evaluations",
+        "courseMaterials"
+      ]
+    },
+    "ai/agent/app.dart": {
+      "class BridgeAppRequest": [
+        "const new ({required this.action, this.name, this.page, this.setting, this.value, this.from, this.through, this.includeCompleted, this.session})",
+        "final BridgeAppAction action",
+        "final String? from",
+        "final String? name",
+        "final String? page",
+        "final String? session",
+        "final String? setting",
+        "final String? through",
+        "final String? value",
+        "final bool? includeCompleted"
+      ],
+      "enum BridgeAppAction": [
+        "openPage",
+        "updateSetting",
+        "exportIcs",
+        "openLiveOrReplay"
+      ]
+    },
+    "ai/agent/campus_info.dart": {
+      "class BridgeAppStatus": [
+        "const new ({required this.route, required this.online, required this.campus})",
+        "final String campus",
+        "final String route",
+        "final bool online"
+      ],
+      "class BridgeCampusInfoPage": [
+        "const new ({this.profile, this.campusCard, this.network, this.unreadCount, this.exerciseProgress, this.campusGuide, this.appStatus, this.finance, this.fitness, required this.partial, required this.stale})",
+        "final BridgeAppStatus? appStatus",
+        "final BridgeDepartment? profile",
+        "final BridgeMetricAmount? campusCard",
+        "final List<BridgeExerciseProgress>? exerciseProgress",
+        "final List<BridgeFitnessFact>? fitness",
+        "final List<BridgeGuideTopic>? campusGuide",
+        "final List<BridgeIncomeFact>? finance",
+        "final List<BridgeNetworkFact>? network",
+        "final bool partial",
+        "final bool stale",
+        "final int? unreadCount"
+      ],
+      "class BridgeCampusInfoRequest": [
+        "const new ({this.query, required this.scope, this.term})",
+        "final BridgeCampusInfoScope scope",
+        "final String? query",
+        "final String? term"
+      ],
+      "class BridgeDepartment": [
+        "const new ({required this.department, this.campus})",
+        "final String department",
+        "final String? campus"
+      ],
+      "class BridgeExerciseProgress": [
+        "const new ({required this.period, required this.completedCount, this.targetCount})",
+        "final String period",
+        "final int completedCount",
+        "final int? targetCount"
+      ],
+      "class BridgeFitnessFact": [
+        "const new ({required this.term, required this.item, this.score, this.level, this.result})",
+        "final String item",
+        "final String term",
+        "final String? level",
+        "final String? result",
+        "final double? score"
+      ],
+      "class BridgeGuideTopic": [
+        "const new ({required this.topic, required this.summary})",
+        "final String summary",
+        "final String topic"
+      ],
+      "class BridgeIncomeFact": [
+        "const new ({this.date, this.category, this.amount, this.paid})",
+        "final String? category",
+        "final String? date",
+        "final double? amount",
+        "final double? paid"
+      ],
+      "class BridgeMetricAmount": [
+        "const new ({required this.value, required this.unit})",
+        "final String unit",
+        "final String value"
+      ],
+      "class BridgeNetworkFact": [
+        "const new ({required this.product, required this.used, this.remaining, this.billableRemaining, this.balance})",
+        "final BridgeMetricAmount used",
+        "final BridgeMetricAmount? balance",
+        "final BridgeMetricAmount? billableRemaining",
+        "final BridgeMetricAmount? remaining",
+        "final String product"
+      ],
+      "enum BridgeCampusInfoScope": [
+        "profile",
+        "campusCard",
+        "network",
+        "unreadMailCount",
+        "exerciseProgress",
+        "campusGuide",
+        "appStatus",
+        "finance",
+        "fitness"
+      ]
+    },
+    "ai/agent/exercise.dart": {
+      "class BridgeExerciseRequest": [
+        "const new ({this.recordId, this.check, this.classifyId, this.itemId, this.date, this.route})",
+        "final String? date",
+        "final String? route",
+        "final bool? check",
+        "final int? classifyId",
+        "final int? itemId",
+        "final int? recordId"
+      ]
+    },
+    "ai/agent/files.dart": {
+      "class BridgeFileEntry": [
+        "const new ({this.route, required this.id, required this.parent, this.directory, required this.name, required this.folder, this.size, this.updatedAt, required this.kind, required this.view, this.course, required this.available})",
+        "final BridgeFilesView view",
+        "final String id",
+        "final String kind",
+        "final String name",
+        "final String parent",
+        "final String? course",
+        "final String? directory",
+        "final String? route",
+        "final String? size",
+        "final String? updatedAt",
+        "final bool available",
+        "final bool folder"
+      ],
+      "class BridgeFilesPage": [
+        "const new ({required this.items, required this.partial, required this.stale})",
+        "final List<BridgeFileEntry> items",
+        "final bool partial",
+        "final bool stale"
+      ],
+      "class BridgeFilesRequest": [
+        "const new ({this.moved, this.scope, this.view, this.target, this.destination, this.action, this.name, this.detail, this.check, this.refresh})",
+        "final BridgeFileEntry? destination",
+        "final BridgeFileEntry? target",
+        "final BridgeFilesAction? action",
+        "final BridgeFilesScope? scope",
+        "final BridgeFilesView? view",
+        "final BridgeMoveReceipt? moved",
+        "final String? name",
+        "final bool? check",
+        "final bool? detail",
+        "final bool? refresh"
+      ],
+      "class BridgeMoveReceipt": [
+        "const new ({required this.handle, required this.name})",
+        "final String handle",
+        "final String name"
+      ],
+      "enum BridgeFilesAction": [
         "download",
         "downloadSubmission",
         "upload",
@@ -561,42 +768,14 @@
         "printSubmit",
         "printCancel",
         "exportPpt",
-        "deleteScan",
-        "openPage",
-        "updateSetting",
-        "exportIcs",
-        "openLiveOrReplay"
+        "deleteScan"
       ],
-      "enum BridgeCatalogInput": [
-        "photo",
-        "scan",
-        "file",
-        "printDocument",
-        "share"
-      ],
-      "enum BridgeCatalogScope": [
-        "courses",
-        "grades",
-        "credits",
-        "boyaAvailable",
-        "boyaEnrolled",
-        "boyaProgress",
-        "evaluations",
-        "courseMaterials",
-        "profile",
-        "campusCard",
-        "network",
-        "unreadMailCount",
-        "exerciseProgress",
-        "campusGuide",
-        "appStatus",
-        "finance",
-        "fitness",
+      "enum BridgeFilesScope": [
         "bhpan",
         "cloudPrint",
         "spocFiles"
       ],
-      "enum BridgeCatalogView": [
+      "enum BridgeFilesView": [
         "directory",
         "shares",
         "trash",
@@ -623,6 +802,16 @@
       ]
     },
     "ai/agent/types.dart": {
+      "class BridgeActionPrepared": [
+        "const new ({this.signin, required this.key, required this.effect, required this.route, required this.confirmation, required this.hostResourceToken, this.exercise})",
+        "final BridgeAcademicTarget? signin",
+        "final BridgeAgentConfirmation confirmation",
+        "final BridgeExerciseRequest? exercise",
+        "final String effect",
+        "final String hostResourceToken",
+        "final String key",
+        "final String route"
+      ],
       "class BridgeAgentAgenda": [
         "const new ({required this.action, this.id, this.title, this.start, this.end, this.completed})",
         "final BridgeAgentAgendaAction action",
@@ -718,13 +907,17 @@
         "final bool usedEphemeralOnce"
       ],
       "class BridgeAgentHostCall": [
-        "const new ({this.catalog, this.campusRequest, this.agendaBatch, this.memory, required this.kind, this.read, this.agenda, this.submitToken, this.hostResourceToken})",
+        "const new ({this.academic, this.campusInfo, this.files, this.exercise, this.app, this.campusRequest, this.agendaBatch, this.memory, required this.kind, this.read, this.agenda, this.submitToken, this.hostResourceToken})",
         "final BigInt? submitToken",
+        "final BridgeAcademicRequest? academic",
         "final BridgeAgentAgenda? agenda",
         "final BridgeAgentHostKind kind",
         "final BridgeAgentRead? read",
+        "final BridgeAppRequest? app",
+        "final BridgeCampusInfoRequest? campusInfo",
         "final BridgeCampusRequest? campusRequest",
-        "final BridgeCatalogRequest? catalog",
+        "final BridgeExerciseRequest? exercise",
+        "final BridgeFilesRequest? files",
         "final BridgeMemoryChange? memory",
         "final List<BridgeAgentAgenda>? agendaBatch",
         "final String? hostResourceToken"
@@ -793,7 +986,9 @@
         "final String? receiptRef"
       ],
       "class BridgeAgentReply": [
-        "const new ({this.catalogPage, this.catalogPrepared, this.renewalBaseline, this.loans, this.spaces, this.campusPrepared, this.preparedBatch, this.timeline, this.memories, this.preparedMemory, required this.kind, this.decision, this.approved, this.hostResourceToken, this.assignments, this.detail, this.checked, this.prepared, this.outcome, this.error})",
+        "const new ({this.academicPage, this.campusInfoPage, this.filesPage, this.actionPrepared, this.renewalBaseline, this.loans, this.spaces, this.campusPrepared, this.preparedBatch, this.timeline, this.memories, this.preparedMemory, required this.kind, this.decision, this.approved, this.hostResourceToken, this.assignments, this.detail, this.checked, this.prepared, this.outcome, this.error})",
+        "final BridgeAcademicPage? academicPage",
+        "final BridgeActionPrepared? actionPrepared",
         "final BridgeAgentAssignments? assignments",
         "final BridgeAgentDecision? decision",
         "final BridgeAgentDetail? detail",
@@ -803,9 +998,9 @@
         "final BridgeAgentReceipt? checked",
         "final BridgeAgentReplyKind kind",
         "final BridgeAgentSpaces? spaces",
+        "final BridgeCampusInfoPage? campusInfoPage",
         "final BridgeCampusPrepared? campusPrepared",
-        "final BridgeCatalogPage? catalogPage",
-        "final BridgeCatalogPrepared? catalogPrepared",
+        "final BridgeFilesPage? filesPage",
         "final BridgePreparedMemory? preparedMemory",
         "final BridgeTimeline? timeline",
         "final BridgeWriteOutcome? outcome",
@@ -930,13 +1125,16 @@
         "final String startDate"
       ],
       "class BridgeWriteOutcome": [
-        "const new ({this.catalogKey, this.campusReceipt, this.memoryId, required this.kind, this.receipt, this.reason})",
+        "const new ({this.exerciseRecordId, this.moved, this.appAction, this.actionKey, this.campusReceipt, this.memoryId, required this.kind, this.receipt, this.reason})",
         "final BridgeAgentReceipt? receipt",
+        "final BridgeAppAction? appAction",
         "final BridgeCampusReceipt? campusReceipt",
+        "final BridgeMoveReceipt? moved",
         "final BridgeWriteOutcomeKind kind",
-        "final String? catalogKey",
+        "final String? actionKey",
         "final String? memoryId",
-        "final String? reason"
+        "final String? reason",
+        "final int? exerciseRecordId"
       ],
       "enum BridgeAgentAgendaAction": [
         "create",
@@ -4112,5 +4310,5 @@
       ]
     }
   },
-  "version": 145
+  "version": 146
 }

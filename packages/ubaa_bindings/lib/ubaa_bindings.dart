@@ -27,7 +27,11 @@ export 'src/rust/api/campus.dart';
 export 'src/rust/api/ai.dart';
 export 'src/rust/api/ai/agent/session.dart';
 export 'src/rust/api/ai/agent/types.dart';
-export 'src/rust/api/ai/agent/catalog.dart';
+export 'src/rust/api/ai/agent/academic.dart';
+export 'src/rust/api/ai/agent/campus_info.dart';
+export 'src/rust/api/ai/agent/files.dart';
+export 'src/rust/api/ai/agent/exercise.dart';
+export 'src/rust/api/ai/agent/app.dart';
 export 'src/rust/api/ai/probe.dart';
 
 export 'src/rust/api/ai/history.dart';

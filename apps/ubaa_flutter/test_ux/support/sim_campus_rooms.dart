@@ -281,6 +281,7 @@ extension ReservationsRoutes on CampusResources {
         });
       case ('GET', final path)
           when order != null && path == '$base/api/orders/$id':
+        school.orderDetails++;
         school.task?.detailsServed++;
         return ok(view(order));
       case ('POST', final path)

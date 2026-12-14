@@ -236,7 +236,11 @@ pub struct BridgeAgentAgenda {
     pub completed: Option<bool>,
 }
 pub struct BridgeAgentHostCall {
-    pub catalog: Option<super::catalog::BridgeCatalogRequest>,
+    pub academic: Option<super::academic::BridgeAcademicRequest>,
+    pub campus_info: Option<super::campus_info::BridgeCampusInfoRequest>,
+    pub files: Option<super::files::BridgeFilesRequest>,
+    pub exercise: Option<super::exercise::BridgeExerciseRequest>,
+    pub app: Option<super::app::BridgeAppRequest>,
     pub campus_request: Option<BridgeCampusRequest>,
     pub agenda_batch: Option<Vec<BridgeAgentAgenda>>,
     pub memory: Option<BridgeMemoryChange>,
@@ -298,7 +302,10 @@ pub enum BridgeWriteOutcomeKind {
     Unknown,
 }
 pub struct BridgeWriteOutcome {
-    pub catalog_key: Option<String>,
+    pub exercise_record_id: Option<i32>,
+    pub moved: Option<super::files::BridgeMoveReceipt>,
+    pub app_action: Option<super::app::BridgeAppAction>,
+    pub action_key: Option<String>,
     pub campus_receipt: Option<BridgeCampusReceipt>,
     pub memory_id: Option<String>,
     pub kind: BridgeWriteOutcomeKind,
@@ -323,8 +330,10 @@ pub enum BridgeAgentReplyKind {
     Reauth,
 }
 pub struct BridgeAgentReply {
-    pub catalog_page: Option<super::catalog::BridgeCatalogPage>,
-    pub catalog_prepared: Option<super::catalog::BridgeCatalogPrepared>,
+    pub academic_page: Option<super::academic::BridgeAcademicPage>,
+    pub campus_info_page: Option<super::campus_info::BridgeCampusInfoPage>,
+    pub files_page: Option<super::files::BridgeFilesPage>,
+    pub action_prepared: Option<BridgeActionPrepared>,
     pub renewal_baseline: Option<BridgeAgentLoan>,
     pub loans: Option<Vec<BridgeAgentLoan>>,
     pub spaces: Option<BridgeAgentSpaces>,
@@ -430,4 +439,14 @@ pub struct BridgeCampusReceipt {
     pub start: Option<String>,
     pub end: Option<String>,
     pub date: Option<String>,
+}
+
+pub struct BridgeActionPrepared {
+    pub signin: Option<super::academic::BridgeAcademicTarget>,
+    pub key: String,
+    pub effect: String,
+    pub route: String,
+    pub confirmation: BridgeAgentConfirmation,
+    pub host_resource_token: String,
+    pub exercise: Option<super::exercise::BridgeExerciseRequest>,
 }

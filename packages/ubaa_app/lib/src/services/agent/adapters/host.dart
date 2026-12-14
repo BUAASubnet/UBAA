@@ -5,7 +5,7 @@ import '../../../bridge/live_bridge_adapter.dart';
 import '../../../session/app_session_writes.dart';
 import '../host_resources.dart';
 import 'agenda_adapter.dart';
-import 'catalog_adapter.dart';
+import 'domain_host.dart';
 import 'memory_adapter.dart';
 import 'schedule_adapter.dart';
 import 'assignments_adapter.dart';
@@ -19,7 +19,7 @@ final class AgentHost {
     this.memory,
     this.loans,
     this.spaces,
-    this.catalog,
+    this.domains,
   }) : schedule = AgentScheduleAdapter(assignments, agenda);
   factory AgentHost.live(
     AgentAssignmentsAdapter assignments,
@@ -35,16 +35,17 @@ final class AgentHost {
     memory: memory,
     loans: AgentLoansAdapter.live(client, writes),
     spaces: AgentSpacesAdapter(client, writes, interaction),
-    catalog: AgentCatalogAdapter(
+    domains: AgentDomainHost(
       assignments.store,
       client,
       writes,
       interaction,
       guide,
       () => client.accountId,
+      agenda.route,
     ),
   );
-  final AgentCatalogAdapter? catalog;
+  final AgentDomainHost? domains;
   final AgentScheduleAdapter schedule;
   final AgentMemoryAdapter? memory;
   final AgentLoansAdapter? loans;
@@ -60,8 +61,12 @@ final class AgentHost {
     Future<bool> Function() valid,
   ) async {
     try {
-      if (request.catalog != null) {
-        final adapter = catalog ?? (throw const FormatException('当前账号未提供业务服务'));
+      if (request.academic != null ||
+          request.campusInfo != null ||
+          request.files != null ||
+          request.app != null ||
+          request.exercise != null) {
+        final adapter = domains ?? (throw const FormatException('当前账号未提供业务服务'));
         return await adapter.call(request, resources, valid);
       }
       if (request.campusRequest case final campus?) {

@@ -40,7 +40,11 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
     use BridgeAgentHostKind as Kind;
     use BridgeAgentReadKind as Read;
     let mut output = BridgeAgentHostCall {
-        catalog: None,
+        academic: None,
+        campus_info: None,
+        files: None,
+        exercise: None,
+        app: None,
         campus_request: None,
         kind: Kind::Read,
         agenda_batch: None,
@@ -51,8 +55,12 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
         host_resource_token: None,
     };
     match call {
-        HostCall::Read(query) if query["domain"] == "catalog" => {
-            output.catalog = Some(serde_json::from_value(query).ok()?);
+        HostCall::Read(query)
+            if query["domain"].as_str().is_some_and(|domain| {
+                matches!(domain, "academic" | "campus_info" | "files" | "exercise")
+            }) =>
+        {
+            set_write(&mut output, &query)?;
         }
         HostCall::Read(query) if query["domain"] == "campus" => {
             output.campus_request = Some(serde_json::from_value(query).ok()?);
@@ -98,8 +106,16 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
 }
 
 fn set_write(output: &mut BridgeAgentHostCall, value: &Value) -> Option<()> {
-    if value["domain"] == "catalog" {
-        output.catalog = Some(serde_json::from_value(value.clone()).ok()?);
+    if value["domain"] == "academic" {
+        output.academic = Some(serde_json::from_value(value.clone()).ok()?);
+    } else if value["domain"] == "campus_info" {
+        output.campus_info = Some(serde_json::from_value(value.clone()).ok()?);
+    } else if value["domain"] == "files" {
+        output.files = Some(serde_json::from_value(value.clone()).ok()?);
+    } else if value["domain"] == "exercise" {
+        output.exercise = Some(serde_json::from_value(value.clone()).ok()?);
+    } else if value["domain"] == "app" {
+        output.app = Some(serde_json::from_value(value.clone()).ok()?);
     } else if value["domain"] == "campus" {
         output.campus_request = Some(serde_json::from_value(value.clone()).ok()?);
     } else if value["domain"] == "memory" {
@@ -192,13 +208,13 @@ fn outcome(data: BridgeWriteOutcome) -> WriteOutcome {
                 .then_some(result)
         })
         .or_else(|| {
-            data.catalog_key
+            data.action_key
                 .filter(|key| !key.is_empty())
                 .map(|key| Receipt {
                     start: None,
                     end: None,
                     date: None,
-                    local: json!({"id":key}),
+                    local: json!({"id":key,"record_id":data.exercise_record_id,"moved":data.moved,"action":data.app_action}),
                 })
         })
         .or_else(|| data.receipt.and_then(receipt))
@@ -219,6 +235,11 @@ fn outcome(data: BridgeWriteOutcome) -> WriteOutcome {
         ),
         Kind::PendingApproval => WriteOutcome::PendingApproval(receipt),
         Kind::Rejected => WriteOutcome::Rejected(data.reason.unwrap_or_else(|| "未执行".into())),
+        Kind::Unknown
+            if receipt.is_some() && (data.exercise_record_id.is_some() || data.moved.is_some()) =>
+        {
+            WriteOutcome::Unverified(receipt.expect("已检查回执"))
+        }
         Kind::Unknown => {
             WriteOutcome::Unknown(data.reason.unwrap_or_else(|| "请只读核对操作结果".into()))
         }
@@ -235,9 +256,12 @@ fn error(value: BridgeAgentHostError) -> ToolError {
     }
 }
 
-fn catalog_prepared(item: super::catalog::BridgeCatalogPrepared) -> PreparedAction {
-    let mut local = json!(item.request);
-    local["domain"] = json!("catalog");
+fn action_prepared(item: super::types::BridgeActionPrepared) -> PreparedAction {
+    let local = if let Some(target) = item.signin {
+        json!(target)
+    } else {
+        json!(item.exercise)
+    };
     let confirm = item.confirmation;
     PreparedAction {
         canonical_object_key: item.key,
@@ -268,11 +292,17 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
                         json!({"state":"verified","id":receipt.local["id"],"start":receipt.start,"end":receipt.end})
                     }
                     WriteOutcome::Rejected(_) => json!({"state":"rejected"}),
-                    WriteOutcome::PendingApproval(_) | WriteOutcome::Unknown(_) => {
+                    WriteOutcome::PendingApproval(_)
+                    | WriteOutcome::Unverified(_)
+                    | WriteOutcome::Unknown(_) => {
                         json!({"state":"unknown"})
                     }
                 }
-            } else if let Some(page) = data.catalog_page {
+            } else if let Some(page) = data.academic_page {
+                json!(page)
+            } else if let Some(page) = data.campus_info_page {
+                json!(page)
+            } else if let Some(page) = data.files_page {
                 json!(page)
             } else if let Some(loans) = data.loans {
                 json!({"items":loans})
@@ -294,8 +324,8 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
         }),
         Kind::Prepared => AgentReply::Prepared(if let Some(issue) = data.error {
             Err(error(issue))
-        } else if let Some(item) = data.catalog_prepared {
-            Ok(vec![catalog_prepared(item)])
+        } else if let Some(item) = data.action_prepared {
+            Ok(vec![action_prepared(item)])
         } else if let Some(item) = data.campus_prepared {
             let mut local = json!(item.request);
             local["domain"] = json!("campus");

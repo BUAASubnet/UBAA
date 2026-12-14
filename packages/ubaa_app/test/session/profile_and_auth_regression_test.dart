@@ -19,9 +19,9 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     await session.setAssistantEnabled(true);
     final previous = session.assistant!;
-    final reader = (previous as AccountAssistant).records!;
-    expect(reader.store, same(session.store));
-    expect(reader.client, same(client));
+    final reader = (previous as AccountAssistant).resources!;
+    expect(reader, same(session.store));
+    expect(reader.activeBridgeClient, same(client));
     await previous.save(
       const AiModelProfile(
         id: '',
@@ -64,7 +64,7 @@ void main() {
     final current = session.assistant!;
     expect((await current.profiles()).single.id, target.id);
     expect(current, isNot(same(previous)));
-    expect((current as AccountAssistant).records, same(reader));
+    expect((current as AccountAssistant).resources, same(reader));
     await expectLater(previous.profiles(), throwsA(isA<AiException>()));
     await expectLater(
       previous.draft('合成通知', expectedProfile: target),

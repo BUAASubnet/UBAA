@@ -1,11 +1,11 @@
-part of 'catalog_adapter.dart';
+part of 'domain_host.dart';
 
 const _academicOps = {
-  _Action.boyaSelect: (_Op.bykcSelect, '选修博雅课程'),
-  _Action.boyaDrop: (_Op.bykcDeselect, '退出博雅课程'),
-  _Action.boyaSignin: (_Op.bykcSignIn, '提交上课签到'),
-  _Action.boyaSignout: (_Op.bykcSignOut, '提交下课签退'),
-  _Action.submitEvaluation: (_Op.evaluation, '提交本门课程评教'),
+  BridgeAcademicAction.boyaSelect: (_Op.bykcSelect, '选修博雅课程'),
+  BridgeAcademicAction.boyaDrop: (_Op.bykcDeselect, '退出博雅课程'),
+  BridgeAcademicAction.boyaSignin: (_Op.bykcSignIn, '提交上课签到'),
+  BridgeAcademicAction.boyaSignout: (_Op.bykcSignOut, '提交下课签退'),
+  BridgeAcademicAction.submitEvaluation: (_Op.evaluation, '提交本门课程评教'),
 };
 
 _State _status(AiPhase phase) => switch (phase) {
@@ -27,20 +27,18 @@ _State _status(AiPhase phase) => switch (phase) {
   AiPhase.handoff => _State.unknown,
 };
 
-extension AgentAcademicAdapter on AgentCatalogAdapter {
+extension AgentAcademicAdapter on AgentDomainHost {
   Future<AgentActionForm> _academic(
-    BridgeCatalogRequest request,
+    BridgeAcademicRequest request,
     _Valid valid,
   ) async {
     final (operation, label) = _academicOps[request.action] ?? _changed();
-    final key = request.target ?? _changed();
-    final target = _targets[key] ?? _changed();
-    final identity = target.operations[operation] ?? _changed();
-    final route = switch (identity) {
-      (_, final ConnectionMode route, _) ||
-      (_, final ConnectionMode route) => route,
-      _ => _changed(),
-    };
+    final target = request.target ?? _changed();
+    final key = target.key;
+    final route = ConnectionMode.values.byName(target.route);
+    final Object identity = operation == _Op.evaluation
+        ? (target.selection ?? _changed(), route)
+        : (int.parse(target.courseId), route, target.recordId);
     final job = _job(valid);
     Future<BusinessChoice> find() async {
       job.page = 1;
@@ -59,7 +57,7 @@ extension AgentAcademicAdapter on AgentCatalogAdapter {
     if (operation == _Op.evaluation) {
       final course = choice.facts[AiBusinessField.number];
       if (course == null || course.isEmpty) _changed();
-      _evaluationIds[key] = course;
+      if (course != target.courseId) _changed();
     }
     return AgentActionForm(key, route.name, choice.label, label, () async {
       final fresh = await find();
@@ -71,12 +69,12 @@ extension AgentAcademicAdapter on AgentCatalogAdapter {
       }
       await job.commit(() => fresh.send(null), verify: fresh.verify);
       if (job.outcome != AiPhase.applied) return _status(job.outcome);
-      return _checkCourse(request.action!, key, route.name, job);
+      return _checkCourse(request.action!, target, job);
     });
   }
 
   Future<AgentActionForm> _scan(
-    BridgeCatalogRequest request,
+    BridgeAcademicRequest request,
     _Valid valid,
   ) async {
     final scan = ui.scan ?? _changed();
@@ -115,6 +113,15 @@ extension AgentAcademicAdapter on AgentCatalogAdapter {
           await valid();
     }
 
+    final baseline = BridgeAcademicRequest(
+      action: request.action,
+      target: BridgeAcademicTarget(
+        key: key,
+        route: data.resolvedRoute!.name,
+        title: selected.title,
+        courseId: course.courseId,
+      ),
+    );
     return AgentActionForm(
       key,
       data.resolvedRoute!.name,
@@ -126,30 +133,20 @@ extension AgentAcademicAdapter on AgentCatalogAdapter {
         if (result == null) return _State.rejected;
         await job.receipt(Future.value(result));
         if (job.outcome != AiPhase.applied) return _status(job.outcome);
-        return _check(
-          BridgeCatalogRequest(
-            action: request.action,
-            target: key,
-            route: data.resolvedRoute!.name,
-          ),
-          valid,
-        );
+        return _check(baseline, valid);
       },
-    );
+    )..signin = baseline;
   }
 
-  Future<_State> _check(BridgeCatalogRequest request, _Valid valid) async {
+  Future<_State> _check(BridgeAcademicRequest request, _Valid valid) async {
     final job = _job(valid);
-    if (request.action == _Action.exerciseCheckin) {
-      return _checkExercise(request, job);
-    }
-    if (request.action == _Action.classroomQrSignin) {
+    if (request.action == BridgeAcademicAction.classroomQrSignin) {
       final data = await job.read(CoreSlotId.signinToday);
       final today = homeDateKey(homeCampusTime(store.currentTimestamp()));
       for (final row in data.details) {
         if (row.presentation case SigninPresentation course
-            when request.route == data.resolvedRoute?.name &&
-                request.target ==
+            when request.target!.route == data.resolvedRoute?.name &&
+                request.target!.key ==
                     'signin:$today:${course.courseId}:${course.classBeginTime}' &&
                 [SigninPhase.completed, SigninPhase.completedOpen].contains(
                   signinPhase(course, homeCampusTime(store.currentTimestamp())),
@@ -157,34 +154,25 @@ extension AgentAcademicAdapter on AgentCatalogAdapter {
           return _State.verified;
         }
       }
+      return _State.unknown;
     }
-    if (request.destination != null) {
-      return _checkMove(request);
-    }
-    if (request.action == _Action.printCancel ||
-        request.action == _Action.deleteScan ||
-        request.action == _Action.cancelShare) {
-      return _checkRemoval(request);
-    }
-    return _checkCourse(request.action!, request.target!, request.route!, job);
+    return _checkCourse(request.action!, request.target!, job);
   }
 
   Future<_State> _checkCourse(
-    _Action action,
-    String key,
-    String route,
+    BridgeAcademicAction action,
+    BridgeAcademicTarget target,
     BusinessJob job,
   ) async {
-    final target = _targets[key];
-    if (target == null) return _State.unknown;
-    if (action == _Action.submitEvaluation) {
+    final route = target.route;
+    if (action == BridgeAcademicAction.submitEvaluation) {
       final data = await job.read(CoreSlotId.evaluation);
       if (data.resolvedRoute?.name != route) return _State.unknown;
       final rows = data.details.where((row) {
         final item = row.presentation;
-        return row.title == target.row.title &&
+        return row.title == target.title &&
             item is EvaluationCoursePresentation &&
-            item.courseId == _evaluationIds[key];
+            item.courseId == target.courseId;
       });
       if (rows.singleOrNull?.presentation case EvaluationCoursePresentation(
         isEvaluated: true,
@@ -192,11 +180,9 @@ extension AgentAcademicAdapter on AgentCatalogAdapter {
         return _State.verified;
       }
     }
-    if (target.operations[_academicOps[action]?.$1] case (
-      final int id,
-      _,
-      final record,
-    )) {
+    if (action != BridgeAcademicAction.submitEvaluation) {
+      final id = int.parse(target.courseId);
+      final record = target.recordId;
       final data = await job.read(CoreSlotId.bykcChosen);
       if (data.resolvedRoute?.name != route) return _State.unknown;
       final rows = data.details
@@ -205,17 +191,17 @@ extension AgentAcademicAdapter on AgentCatalogAdapter {
           .where((row) => row.courseId == id);
       final chosen = rows.singleOrNull;
       if (chosen != null && chosen.recordId == record) {
-        if (action == _Action.boyaSignin &&
+        if (action == BridgeAcademicAction.boyaSignin &&
             const {1, 5, 6, 9, 10, 11}.contains(chosen.checkin)) {
           return _State.verified;
         }
-        if (action == _Action.boyaSignout &&
+        if (action == BridgeAcademicAction.boyaSignout &&
             const {1, 7, 8, 9, 10, 11}.contains(chosen.checkin)) {
           return _State.verified;
         }
       }
-      if (action == _Action.boyaSelect && rows.length == 1 ||
-          action == _Action.boyaDrop &&
+      if (action == BridgeAcademicAction.boyaSelect && rows.length == 1 ||
+          action == BridgeAcademicAction.boyaDrop &&
               rows.isEmpty &&
               data.completeBusinessList) {
         return _State.verified;

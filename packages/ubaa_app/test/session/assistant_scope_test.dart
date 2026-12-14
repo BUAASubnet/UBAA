@@ -56,7 +56,6 @@ void main() {
     expect(events, [assistant]);
     final current = assistant as AccountAssistant;
     expect(current.resources, same(session.store));
-    expect(current.records!.client, same(session.activeClient));
     expect(current.business, isNotNull);
     expect(current.configDir, '/fixture');
     expect(await current.profiles(), isEmpty);

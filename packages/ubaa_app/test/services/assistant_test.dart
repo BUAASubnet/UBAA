@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
-import 'package:ubaa_app/src/services/assistant_records.dart';
 import 'package:ubaa_app/ubaa_app.dart' show AccountSessionScope, ResourceStore;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -25,7 +24,6 @@ const profile = AiModelProfile(
 void main() {
   late SecureLocalAccountStore accounts;
   late AccountAssistant service;
-  late ResourceStore recordStore;
   late FakeAssistantTurn turn;
   late int requests;
   late FakeAiHistory history;
@@ -44,12 +42,8 @@ void main() {
     openFails = false;
     captured = null;
     requests = 0;
-    final client = FakeBridgeSessionClient();
-    recordStore = ResourceStore(client: client);
-    addTearDown(recordStore.dispose);
     service = AccountAssistant(
       AiProfileStore(accounts.materials, account.id),
-      records: AssistantRecords(recordStore, client),
       configDir: '/fixture',
       checkInput: ({required text}) => false,
       capture: (binding) async {

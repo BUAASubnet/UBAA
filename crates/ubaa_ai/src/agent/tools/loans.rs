@@ -132,7 +132,7 @@ impl LoanEntry {
                 ),
             ],
         };
-        (item, card, record)
+        (item, card, Some(record))
     }
 }
 impl ToolHandler for Loans {

@@ -45,6 +45,7 @@ pub enum WriteOutcome {
     PendingApproval(Option<Receipt>),
     Rejected(String),
     Unknown(String),
+    Unverified(Receipt),
 }
 
 pub enum CheckOutcome {
@@ -254,6 +255,22 @@ impl ExecutionLedger {
             .is_some_and(|permit| permit.load(Ordering::Acquire))
     }
 
+    pub(super) fn unverified(
+        &mut self,
+        turn: u64,
+        index: usize,
+        receipt: Receipt,
+    ) -> Result<ReceiptView, ToolError> {
+        let view = self.record(
+            turn,
+            index,
+            WriteState::Unknown {
+                check_hint: "请只读核对操作结果".into(),
+            },
+        )?;
+        self.entries[index].pending_receipt = Some(receipt);
+        Ok(view)
+    }
     pub(super) fn pending(
         &mut self,
         turn: u64,

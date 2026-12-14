@@ -3,7 +3,20 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../../store/resource_keys.dart';
 import '../../../store/resource_slot.dart';
 import '../../../store/resource_store.dart';
-import '../../records/assignments.dart' show verifiedSpocDetail;
+
+SpocAssignmentPresentation? verifiedSpocDetail(
+  FeatureResult result,
+  String courseId,
+  String assignmentId,
+) {
+  final data = result.details.singleOrNull?.presentation;
+  return data is SpocAssignmentPresentation &&
+          data.isDetail &&
+          data.courseId == courseId &&
+          data.assignmentId == assignmentId
+      ? data
+      : null;
+}
 
 final class AgentAssignmentsAdapter {
   AgentAssignmentsAdapter(this.store);

@@ -1,7 +1,6 @@
-import 'package:ubaa_app/src/services/assistant_types.dart';
-import 'package:ubaa_app/src/services/records/intent.dart';
+import 'package:ubaa_app/src/services/agent/adapters/domain_reader.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/src/services/assistant_records.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -56,7 +55,7 @@ void main() {
   );
   late FakeBridgeSessionClient client;
   late ResourceStore store;
-  late List<AiToolCard> cards;
+
   late bool authorized;
   setUp(() {
     client = FakeBridgeSessionClient(accountId: 'fixture')
@@ -70,63 +69,54 @@ void main() {
       );
     addTearDown(store.dispose);
     authorized = true;
-    cards = [];
   });
 
-  Future<BridgeRecordState> read({
-    BridgeRecordTopic topic = BridgeRecordTopic.grades,
-    String? term,
-    String? filter,
-  }) => AssistantRecords(store, client).readScope(
-    RecordScope(topic, allTerms: true, term: term ?? '', filter: filter ?? ''),
-    owner: 'fixture',
-    valid: () async => authorized,
-    deliver: cards.add,
-  );
+  Future<BridgeAcademicPage> read({String? term, String? filter}) {
+    final generation = store.sessionGeneration;
+    return DomainReader(
+      store,
+      client,
+      () async => authorized && store.sessionGeneration == generation,
+      'fixture',
+    ).academic(
+      BridgeAcademicRequest(
+        scope: BridgeAcademicScope.grades,
+        allTerms: true,
+        term: term,
+        query: filter,
+      ),
+    );
+  }
 
-  test('全部学期合并实际课程学分算 GPA，明细留在本机，筛选按课程重算', () async {
-    expect(await read(), BridgeRecordState.shown);
-    expect(client.fetchedCoreSlots, [CoreSlotId.scheduleTerms]);
-    expect(client.fetchedDynamicSlots, unorderedEquals([first, second]));
-    final card = cards.single;
-    expect(card.range, '全部学期');
-    expect(card.rows.first.timing, contains('GPA 1.75'));
-    expect(card.rows.first.timing, contains('合计 6'));
-    expect(card.rows.skip(1).map((r) => r.source), ['a', 'a', 'b']);
-    expect(card.unknown, isFalse);
-    cards.clear();
-    expect(await read(filter: '代数'), BridgeRecordState.shown);
-    expect(cards.single.rows.first.timing, contains('GPA 4'));
-    expect(cards.single.rows.last.title, '代数');
+  test('全学期合并实际课程学分，筛选后重算', () async {
+    final page = await read();
+    expect(page.statistics!.gpa, 1.75);
+    expect(page.statistics!.totalCredits, 6);
+    expect(page.grades!.map((grade) => grade.term), ['a', 'a', 'b']);
+    expect(page.partial, isFalse);
+    final filtered = await read(filter: '代数');
+    expect(filtered.statistics!.gpa, 4);
+    expect(filtered.grades!.single.course, '代数');
     expect(client.fetchedDynamicSlots, hasLength(2));
   });
-
-  test('缺学期或回执学期不符时仅展示已核实学期，不能把部分统计当作全部', () async {
+  test('学期不符时只统计已核实学期', () async {
     client.remoteDynamicData[second] = spring;
-    expect(await read(), BridgeRecordState.partial);
-    expect(cards.single.unknown, isTrue);
-    expect(cards.single.coverage, contains('部分统计 · 已读取 1/2 个学期'));
-    expect(cards.single.rows.first.timing, contains('GPA 4'));
-    expect(cards.single.rows, hasLength(3));
+    final page = await read();
+    expect(page.partial, isTrue);
+    expect(page.statistics!.gpa, 4);
+    expect(page.grades, hasLength(2));
   });
-
   test('索引缺失时不能把默认学期当作累计成绩', () async {
     client.remoteCoreData[CoreSlotId.scheduleTerms] =
         const FeatureResult.empty();
-    expect(await read(), BridgeRecordState.unavailable);
-    expect(cards.single.rows, isEmpty);
+    await expectLater(read(), throwsFormatException);
     expect(client.fetchedCoreSlots, [CoreSlotId.scheduleTerms]);
   });
 
   test('全学期只用于成绩且不能指定单学期', () async {
-    expect(await read(term: '2026'), BridgeRecordState.needsSelection);
-    expect(
-      await read(topic: BridgeRecordTopic.health),
-      BridgeRecordState.needsSelection,
-    );
+    await expectLater(read(term: '2026'), throwsFormatException);
     expect(client.fetchedCoreSlots, isEmpty);
     expect(client.fetchedDynamicSlots, isEmpty);
-    expect(cards, isEmpty);
   });
 
   test('学期索引返回时授权撤销，不再读取任何成绩', () async {
@@ -134,9 +124,8 @@ void main() {
       authorized = false;
       return index;
     };
-    expect(await read(), BridgeRecordState.cancelled);
+    await expectLater(read(), throwsFormatException);
     expect(client.fetchedDynamicSlots, isEmpty);
-    expect(cards, isEmpty);
   });
 
   test('分学期读取期间同号会话代次变化不交付', () async {
@@ -144,8 +133,7 @@ void main() {
       if (key == first) store.attachClient(client, accountId: 'fixture');
       return key == first ? spring : autumn;
     };
-    expect(await read(), BridgeRecordState.cancelled);
-    expect(cards, isEmpty);
+    await expectLater(read(), throwsFormatException);
   });
 
   test('任一学期来源账号错误时整卡作废', () async {
@@ -159,8 +147,7 @@ void main() {
         savedForOffline: true,
       ),
     );
-    expect(await read(), BridgeRecordState.cancelled);
-    expect(cards, isEmpty);
+    await expectLater(read(), throwsFormatException);
   });
 
   test('研究生全学期仍采用研究生成绩总览提供的统计', () async {
@@ -182,9 +169,9 @@ void main() {
             ),
           ),
         );
-    expect(await read(), BridgeRecordState.shown);
+    final page = await read();
     expect(client.fetchedCoreSlots, isEmpty);
     expect(client.fetchedDynamicSlots, [const GradesOverviewKey()]);
-    expect(cards.single.rows.first.timing, contains('GPA 3.2'));
+    expect(page.statistics!.gpa, 3.2);
   });
 }

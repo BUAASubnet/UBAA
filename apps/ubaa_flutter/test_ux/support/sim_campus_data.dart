@@ -16,6 +16,9 @@ class CampusFixtures {
   String get nextWednesday => day(10 - today.weekday);
   final seen = <String>{};
   // 业务验收仅计数，不记录信封、身份或模型消息。
+  bool interruptSecondRenewal = false;
+  int assignmentDetails = 0, orderDetails = 0;
+  final renewedCopies = <String>[];
   bool compareElectives = false;
   bool compareGrades = false;
   bool twoEvaluations = false;

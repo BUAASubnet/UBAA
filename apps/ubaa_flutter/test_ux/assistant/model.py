@@ -33,13 +33,14 @@ def select_call(messages):
     step = len(results)
     if any('本机编号' in text(msg) or '合成订单' in text(msg) for msg in messages):
         raise ValueError('本机标识进入模型')
+    days = re.findall(r'\d{4}-\d{2}-\d{2}', prompt)
     if '查实验作业' in prompt:
         if step == 0:
-            return 'get_schedule', dict(start_date='2026-12-14', end_date='2026-12-17', sources=['assignments'], status='pending')
-        reference = results[0]['data']['items'][0]['ref']
+            return 'get_schedule', dict(start_date=days[0], end_date=days[1], sources=['assignments'], status='pending')
+        reference = next(row['ref'] for row in results[0]['data']['items'] if row['source'] == 'spoc' and '矩阵练习' in str(row['title']))
         if step == 1:
             return 'get_item_detail', dict(target_ref=reference)
-        if step == 2 and results[1]['status'] == 'ok':
+        if step == 2 and results[1]['status'] == 'ok' and results[1]['data']['body']['untrusted'] and '说明推导过程' in results[1]['data']['body']['text']:
             return 'manage_agenda', dict(action='create', title='提交实验', anchor_ref=reference, offset_minutes=-30)
     if '自习草稿' in prompt:
         if step == 0:
@@ -50,15 +51,24 @@ def select_call(messages):
         return 'manage_agenda', dict(action='draft',draft_ref=drafts[-1],overrides=[dict(item_ref=items[0],offset_minutes=30)])
     if '两项都创建' in prompt and not step:
         return 'manage_agenda', dict(action='create',draft_ref=drafts[-1])
-    if '两间研讨室' in prompt:
-        if not step:
-            return 'get_spaces', dict(scope='venues',date='2026-12-18')
-        if step in (1,2):
-            return 'book_or_cancel_space',dict(action='reserve',target_ref=results[0]['data']['items'][step-1]['ref'])
-        if step == 3:
-            return 'get_library_loans', {}
+    if '两次研讨室' in prompt:
+        if step in (0, 1):
+            return 'get_spaces', dict(scope='venues', date=days[step])
+        if step in (2, 3):
+            slot = results[step - 2]['data']['items'][0]
+            return 'book_or_cancel_space', dict(action='reserve', target_ref=slot['ref'])
         if step == 4:
-            return 'renew_library_loans',dict(target_refs=[item['ref'] for item in results[-1]['data']['items']])
+            refs = [result['data']['items'][0]['receipt_ref'] for result in results[2:4]]
+            if len(set(refs)) != 2:
+                raise ValueError('不同预约共用了回执')
+            return 'manage_agenda', dict(action='create', items=[
+                dict(title=f'准备材料{index}', anchor_ref=ref, offset_minutes=-30)
+                for index, ref in enumerate(refs, 1)])
+    if '三本书' in prompt:
+        if not step:
+            return 'get_library_loans', {}
+        if step == 1:
+            return 'renew_library_loans', dict(target_refs=[item['ref'] for item in results[0]['data']['items']])
     if '借阅' in prompt and not step:
         return 'get_library_loans', {}
     return None

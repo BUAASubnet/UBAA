@@ -15,7 +15,6 @@ import 'assistant_campus.dart';
 import 'assistant_failure.dart';
 import 'assistant_memories.dart';
 import 'assistant_profiles.dart';
-import 'assistant_records.dart';
 import '../bridge/agenda/live_agenda_backend.dart';
 import 'assistant_history.dart';
 import 'assistant_chat.dart';
@@ -34,7 +33,6 @@ final class AccountAssistant
     this.resources,
     this.syncClient,
     this.openSync = BridgeAiSync.open,
-    this.records,
     this.business,
     this.checkInput = bridgeAiSensitiveInput,
     this.open = openAssistantTurn,
@@ -59,7 +57,6 @@ final class AccountAssistant
   openSync;
   @override
   late final AiSyncService sync = _AccountSync(this);
-  final AssistantRecords? records;
 
   @override
   final AssistantBusiness? business;

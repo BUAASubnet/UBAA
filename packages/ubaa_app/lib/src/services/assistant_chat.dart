@@ -368,7 +368,7 @@ final class _AssistantChat {
     if (client is LiveBridgeSessionClient &&
         client.accountId != binding.account.id)
       throw const AiException('业务账号已变更');
-    if (form != null && owner._host?.catalog == null) owner._host = null;
+    if (form != null && owner._host?.domains == null) owner._host = null;
     final adapter = owner._host ??=
         client is LiveBridgeSessionClient && form != null
         ? AgentHost.live(
@@ -382,8 +382,8 @@ final class _AssistantChat {
           )
         : AgentHost(assignments, calendar, memory: memory);
     if (form != null) {
-      adapter.catalog?.ui = form;
-      adapter.catalog?.guide = tools.guide;
+      adapter.domains?.ui = form;
+      adapter.domains?.guide = tools.guide;
       adapter.spaces?.ui = form;
     }
     return adapter.call(call, resources, check);

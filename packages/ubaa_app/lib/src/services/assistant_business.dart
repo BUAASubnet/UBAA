@@ -9,14 +9,7 @@ import 'business/targets.dart';
 part 'business/courses.dart';
 
 final class AssistantBusiness {
-  AssistantBusiness(
-    this.client,
-    this.writes, {
-    required this.ihome,
-    required this.report,
-  });
+  AssistantBusiness(this.client, this.writes);
   final BridgeSessionClient client;
   final AppSessionWrites writes;
-  final IhomeService? Function() ihome;
-  final void Function(UiError) report;
 }
