@@ -5,6 +5,7 @@ import '../../../bridge/live_bridge_adapter.dart';
 import '../../../session/app_session_writes.dart';
 import '../host_resources.dart';
 import 'agenda_adapter.dart';
+import 'catalog_adapter.dart';
 import 'memory_adapter.dart';
 import 'schedule_adapter.dart';
 import 'assignments_adapter.dart';
@@ -18,6 +19,7 @@ final class AgentHost {
     this.memory,
     this.loans,
     this.spaces,
+    this.catalog,
   }) : schedule = AgentScheduleAdapter(assignments, agenda);
   factory AgentHost.live(
     AgentAssignmentsAdapter assignments,
@@ -26,13 +28,23 @@ final class AgentHost {
     AppSessionWrites writes,
     AiBusinessInteraction interaction, {
     AgentMemoryAdapter? memory,
+    AiGuideRun? guide,
   }) => AgentHost(
     assignments,
     agenda,
     memory: memory,
     loans: AgentLoansAdapter.live(client, writes),
     spaces: AgentSpacesAdapter(client, writes, interaction),
+    catalog: AgentCatalogAdapter(
+      assignments.store,
+      client,
+      writes,
+      interaction,
+      guide,
+      () => client.accountId,
+    ),
   );
+  final AgentCatalogAdapter? catalog;
   final AgentScheduleAdapter schedule;
   final AgentMemoryAdapter? memory;
   final AgentLoansAdapter? loans;
@@ -48,6 +60,10 @@ final class AgentHost {
     Future<bool> Function() valid,
   ) async {
     try {
+      if (request.catalog != null) {
+        final adapter = catalog ?? (throw const FormatException('当前账号未提供业务服务'));
+        return await adapter.call(request, resources, valid);
+      }
       if (request.campusRequest case final campus?) {
         switch (campus.kind) {
           case BridgeCampusOperation.loans ||

@@ -27,18 +27,22 @@ class RecordScope {
   final keys = <int, Map<BridgeAiBusiness, Object>>{};
   final RecordActions actions = {};
   bool Function()? canRefreshCalendar;
-  RecordScope fresh() => RecordScope(
-    kind,
-    filter: filter,
-    extra: extra,
-    term: term,
-    allTerms: allTerms,
-    page: page,
-    day: day,
-    period: period,
-    explicitPage: explicitPage,
-    target: target,
-  )..canRefreshCalendar = canRefreshCalendar;
+  bool nestedFiles = false;
+  RecordScope fresh() =>
+      RecordScope(
+          kind,
+          filter: filter,
+          extra: extra,
+          term: term,
+          allTerms: allTerms,
+          page: page,
+          day: day,
+          period: period,
+          explicitPage: explicitPage,
+          target: target,
+        )
+        ..canRefreshCalendar = canRefreshCalendar
+        ..nestedFiles = nestedFiles;
   final links = <int, RecordScope>{};
   final String filter, extra, term;
   final int page;

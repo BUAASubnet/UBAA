@@ -570,6 +570,129 @@
         "judge"
       ]
     },
+    "ai/agent/catalog.dart": {
+      "class BridgeCatalogPage": [
+        "const new ({required this.items, required this.partial, required this.stale})",
+        "final List<BridgeCatalogRow> items",
+        "final bool partial",
+        "final bool stale"
+      ],
+      "class BridgeCatalogPrepared": [
+        "const new ({required this.request, required this.key, required this.effect, required this.route, required this.confirmation, required this.hostResourceToken})",
+        "final BridgeAgentConfirmation confirmation",
+        "final BridgeCatalogRequest request",
+        "final String effect",
+        "final String hostResourceToken",
+        "final String key",
+        "final String route"
+      ],
+      "class BridgeCatalogRequest": [
+        "const new ({this.input, this.scope, this.action, this.view, this.term, this.allTerms, this.fitFree, this.refresh, this.check, this.route, this.detail, this.target, this.destination, this.name, this.page, this.setting, this.value, this.from, this.through, this.includeCompleted, this.session})",
+        "final BridgeCatalogAction? action",
+        "final BridgeCatalogInput? input",
+        "final BridgeCatalogScope? scope",
+        "final BridgeCatalogView? view",
+        "final String? destination",
+        "final String? from",
+        "final String? name",
+        "final String? page",
+        "final String? route",
+        "final String? session",
+        "final String? setting",
+        "final String? target",
+        "final String? term",
+        "final String? through",
+        "final String? value",
+        "final bool? allTerms",
+        "final bool? check",
+        "final bool? detail",
+        "final bool? fitFree",
+        "final bool? includeCompleted",
+        "final bool? refresh"
+      ],
+      "class BridgeCatalogRow": [
+        "const new ({required this.key, required this.title, required this.summary, required this.folder})",
+        "final String key",
+        "final String summary",
+        "final String title",
+        "final bool folder"
+      ],
+      "enum BridgeCatalogAction": [
+        "boyaSelect",
+        "boyaDrop",
+        "boyaSignin",
+        "boyaSignout",
+        "submitEvaluation",
+        "classroomQrSignin",
+        "exerciseCheckin",
+        "download",
+        "downloadSubmission",
+        "upload",
+        "submitAssignment",
+        "preview",
+        "open",
+        "createFolder",
+        "rename",
+        "move",
+        "copy",
+        "recycle",
+        "restore",
+        "deleteForever",
+        "createShare",
+        "updateShare",
+        "cancelShare",
+        "copyLink",
+        "saveReceived",
+        "downloadReceived",
+        "printSubmit",
+        "printCancel",
+        "exportPpt",
+        "deleteScan",
+        "openPage",
+        "updateSetting",
+        "exportIcs",
+        "openLiveOrReplay"
+      ],
+      "enum BridgeCatalogInput": [
+        "photo",
+        "scan",
+        "file",
+        "printDocument",
+        "share"
+      ],
+      "enum BridgeCatalogScope": [
+        "courses",
+        "grades",
+        "credits",
+        "boyaAvailable",
+        "boyaEnrolled",
+        "boyaProgress",
+        "evaluations",
+        "courseMaterials",
+        "profile",
+        "campusCard",
+        "network",
+        "unreadMailCount",
+        "exerciseProgress",
+        "campusGuide",
+        "appStatus",
+        "finance",
+        "fitness",
+        "bhpan",
+        "cloudPrint",
+        "spocFiles"
+      ],
+      "enum BridgeCatalogView": [
+        "directory",
+        "shares",
+        "trash",
+        "documents",
+        "scans",
+        "courses",
+        "assignments",
+        "classroom"
+      ]
+    },
     "ai/agent/session.dart": {
       "abstract class BridgeAgentSession implements RustOpaqueInterface": [
         "Future<String> recipientId ()",
@@ -625,7 +748,7 @@
         "final String name"
       ],
       "class BridgeAgentConfig": [
-        "const new ({required this.campus, required this.accountId, required this.authGeneration, required this.sessionId, required this.baseUrl, required this.model, required this.apiKey, this.options})",
+        "const new ({this.appActions, required this.campus, required this.accountId, required this.authGeneration, required this.sessionId, required this.baseUrl, required this.model, required this.apiKey, this.options})",
         "final BigInt authGeneration",
         "final BridgeAgentCampus campus",
         "final BridgeAiProviderOptions? options",
@@ -633,7 +756,8 @@
         "final String apiKey",
         "final String baseUrl",
         "final String model",
-        "final String sessionId"
+        "final String sessionId",
+        "final bool? appActions"
       ],
       "class BridgeAgentConfirmation": [
         "const new ({required this.target, required this.conflicts, required this.consequence})",
@@ -679,12 +803,13 @@
         "final bool usedEphemeralOnce"
       ],
       "class BridgeAgentHostCall": [
-        "const new ({this.campusRequest, this.agendaBatch, this.memory, required this.kind, this.read, this.agenda, this.submitToken, this.hostResourceToken})",
+        "const new ({this.catalog, this.campusRequest, this.agendaBatch, this.memory, required this.kind, this.read, this.agenda, this.submitToken, this.hostResourceToken})",
         "final BigInt? submitToken",
         "final BridgeAgentAgenda? agenda",
         "final BridgeAgentHostKind kind",
         "final BridgeAgentRead? read",
         "final BridgeCampusRequest? campusRequest",
+        "final BridgeCatalogRequest? catalog",
         "final BridgeMemoryChange? memory",
         "final List<BridgeAgentAgenda>? agendaBatch",
         "final String? hostResourceToken"
@@ -753,7 +878,7 @@
         "final String? receiptRef"
       ],
       "class BridgeAgentReply": [
-        "const new ({this.renewalBaseline, this.loans, this.spaces, this.campusPrepared, this.preparedBatch, this.timeline, this.memories, this.preparedMemory, required this.kind, this.decision, this.approved, this.hostResourceToken, this.assignments, this.detail, this.checked, this.prepared, this.outcome, this.error})",
+        "const new ({this.catalogPage, this.catalogPrepared, this.renewalBaseline, this.loans, this.spaces, this.campusPrepared, this.preparedBatch, this.timeline, this.memories, this.preparedMemory, required this.kind, this.decision, this.approved, this.hostResourceToken, this.assignments, this.detail, this.checked, this.prepared, this.outcome, this.error})",
         "final BridgeAgentAssignments? assignments",
         "final BridgeAgentDecision? decision",
         "final BridgeAgentDetail? detail",
@@ -764,6 +889,8 @@
         "final BridgeAgentReplyKind kind",
         "final BridgeAgentSpaces? spaces",
         "final BridgeCampusPrepared? campusPrepared",
+        "final BridgeCatalogPage? catalogPage",
+        "final BridgeCatalogPrepared? catalogPrepared",
         "final BridgePreparedMemory? preparedMemory",
         "final BridgeTimeline? timeline",
         "final BridgeWriteOutcome? outcome",
@@ -888,10 +1015,11 @@
         "final String startDate"
       ],
       "class BridgeWriteOutcome": [
-        "const new ({this.campusReceipt, this.memoryId, required this.kind, this.receipt, this.reason})",
+        "const new ({this.catalogKey, this.campusReceipt, this.memoryId, required this.kind, this.receipt, this.reason})",
         "final BridgeAgentReceipt? receipt",
         "final BridgeCampusReceipt? campusReceipt",
         "final BridgeWriteOutcomeKind kind",
+        "final String? catalogKey",
         "final String? memoryId",
         "final String? reason"
       ],
@@ -4766,5 +4894,5 @@
       ]
     }
   },
-  "version": 143
+  "version": 144
 }

@@ -5,6 +5,7 @@ pub enum BridgeAgentCampus {
     Hangzhou,
 }
 pub struct BridgeAgentConfig {
+    pub app_actions: Option<bool>,
     pub campus: BridgeAgentCampus,
     pub account_id: String,
     pub auth_generation: u64,
@@ -235,6 +236,7 @@ pub struct BridgeAgentAgenda {
     pub completed: Option<bool>,
 }
 pub struct BridgeAgentHostCall {
+    pub catalog: Option<super::catalog::BridgeCatalogRequest>,
     pub campus_request: Option<BridgeCampusRequest>,
     pub agenda_batch: Option<Vec<BridgeAgentAgenda>>,
     pub memory: Option<BridgeMemoryChange>,
@@ -296,6 +298,7 @@ pub enum BridgeWriteOutcomeKind {
     Unknown,
 }
 pub struct BridgeWriteOutcome {
+    pub catalog_key: Option<String>,
     pub campus_receipt: Option<BridgeCampusReceipt>,
     pub memory_id: Option<String>,
     pub kind: BridgeWriteOutcomeKind,
@@ -320,6 +323,8 @@ pub enum BridgeAgentReplyKind {
     Reauth,
 }
 pub struct BridgeAgentReply {
+    pub catalog_page: Option<super::catalog::BridgeCatalogPage>,
+    pub catalog_prepared: Option<super::catalog::BridgeCatalogPrepared>,
     pub renewal_baseline: Option<BridgeAgentLoan>,
     pub loans: Option<Vec<BridgeAgentLoan>>,
     pub spaces: Option<BridgeAgentSpaces>,

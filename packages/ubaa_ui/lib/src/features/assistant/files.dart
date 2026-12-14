@@ -138,6 +138,7 @@ class _FilesState extends State<AiFilesPage> {
   AssignmentDetailAccess get _assignments => _access.assignments;
   String? _operation, _receipt;
   bool _dispatched = false, _manualTarget = false;
+  bool _approved = false;
   Widget? _approval;
   Completer<bool>? _answer;
   AiBusinessCriteria? get _criteria => widget._proposal?.criteria;
@@ -317,7 +318,10 @@ class _FilesState extends State<AiFilesPage> {
   Future<void> _confirm(String title, String message, String action) async {
     await _check();
     if (!mounted) throw _changed;
-    final accepted = widget._proposal != null
+    final prepared = _criteria?.confirmPrepared;
+    final accepted = prepared != null
+        ? await prepared('$title\n$message')
+        : widget._proposal != null
         ? await _approve(title, message, action)
         : await uiConfirmIrreversible(
             context,
@@ -328,6 +332,7 @@ class _FilesState extends State<AiFilesPage> {
             generation: widget.scope,
           );
     if (!accepted) throw const _Cancelled();
+    _approved = true;
     await _check();
   }
 
@@ -372,6 +377,7 @@ class _FilesState extends State<AiFilesPage> {
   }) async {
     await _check();
     if (_route?.isCurrent != true) throw _changed;
+    if (_criteria?.confirmPrepared != null && !_approved) throw _changed;
     if (batchHandle == null
         ? _dispatched
         : _criteria?.isBatch != true || !_sentHandles.add(batchHandle))

@@ -6,6 +6,7 @@
 import '../../../frb_generated.dart';
 import '../../ai.dart';
 import '../probe.dart';
+import 'catalog.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`
@@ -182,6 +183,7 @@ class BridgeAgentCategory {
 enum BridgeAgentCategoryKind { daily, sensitive, detail }
 
 class BridgeAgentConfig {
+  final bool? appActions;
   final BridgeAgentCampus campus;
   final String accountId;
   final BigInt authGeneration;
@@ -192,6 +194,7 @@ class BridgeAgentConfig {
   final BridgeAiProviderOptions? options;
 
   const BridgeAgentConfig({
+    this.appActions,
     required this.campus,
     required this.accountId,
     required this.authGeneration,
@@ -204,6 +207,7 @@ class BridgeAgentConfig {
 
   @override
   int get hashCode =>
+      appActions.hashCode ^
       campus.hashCode ^
       accountId.hashCode ^
       authGeneration.hashCode ^
@@ -218,6 +222,7 @@ class BridgeAgentConfig {
       identical(this, other) ||
       other is BridgeAgentConfig &&
           runtimeType == other.runtimeType &&
+          appActions == other.appActions &&
           campus == other.campus &&
           accountId == other.accountId &&
           authGeneration == other.authGeneration &&
@@ -423,6 +428,7 @@ class BridgeAgentHistoryExchange {
 }
 
 class BridgeAgentHostCall {
+  final BridgeCatalogRequest? catalog;
   final BridgeCampusRequest? campusRequest;
   final List<BridgeAgentAgenda>? agendaBatch;
   final BridgeMemoryChange? memory;
@@ -433,6 +439,7 @@ class BridgeAgentHostCall {
   final String? hostResourceToken;
 
   const BridgeAgentHostCall({
+    this.catalog,
     this.campusRequest,
     this.agendaBatch,
     this.memory,
@@ -445,6 +452,7 @@ class BridgeAgentHostCall {
 
   @override
   int get hashCode =>
+      catalog.hashCode ^
       campusRequest.hashCode ^
       agendaBatch.hashCode ^
       memory.hashCode ^
@@ -459,6 +467,7 @@ class BridgeAgentHostCall {
       identical(this, other) ||
       other is BridgeAgentHostCall &&
           runtimeType == other.runtimeType &&
+          catalog == other.catalog &&
           campusRequest == other.campusRequest &&
           agendaBatch == other.agendaBatch &&
           memory == other.memory &&
@@ -759,6 +768,8 @@ class BridgeAgentReceiptView {
 }
 
 class BridgeAgentReply {
+  final BridgeCatalogPage? catalogPage;
+  final BridgeCatalogPrepared? catalogPrepared;
   final BridgeAgentLoan? renewalBaseline;
   final List<BridgeAgentLoan>? loans;
   final BridgeAgentSpaces? spaces;
@@ -779,6 +790,8 @@ class BridgeAgentReply {
   final BridgeAgentHostError? error;
 
   const BridgeAgentReply({
+    this.catalogPage,
+    this.catalogPrepared,
     this.renewalBaseline,
     this.loans,
     this.spaces,
@@ -801,6 +814,8 @@ class BridgeAgentReply {
 
   @override
   int get hashCode =>
+      catalogPage.hashCode ^
+      catalogPrepared.hashCode ^
       renewalBaseline.hashCode ^
       loans.hashCode ^
       spaces.hashCode ^
@@ -825,6 +840,8 @@ class BridgeAgentReply {
       identical(this, other) ||
       other is BridgeAgentReply &&
           runtimeType == other.runtimeType &&
+          catalogPage == other.catalogPage &&
+          catalogPrepared == other.catalogPrepared &&
           renewalBaseline == other.renewalBaseline &&
           loans == other.loans &&
           spaces == other.spaces &&
@@ -1360,6 +1377,7 @@ class BridgeTimelineQuery {
 enum BridgeTimelineSource { courses, exams, agenda, bookings }
 
 class BridgeWriteOutcome {
+  final String? catalogKey;
   final BridgeCampusReceipt? campusReceipt;
   final String? memoryId;
   final BridgeWriteOutcomeKind kind;
@@ -1367,6 +1385,7 @@ class BridgeWriteOutcome {
   final String? reason;
 
   const BridgeWriteOutcome({
+    this.catalogKey,
     this.campusReceipt,
     this.memoryId,
     required this.kind,
@@ -1376,6 +1395,7 @@ class BridgeWriteOutcome {
 
   @override
   int get hashCode =>
+      catalogKey.hashCode ^
       campusReceipt.hashCode ^
       memoryId.hashCode ^
       kind.hashCode ^
@@ -1387,6 +1407,7 @@ class BridgeWriteOutcome {
       identical(this, other) ||
       other is BridgeWriteOutcome &&
           runtimeType == other.runtimeType &&
+          catalogKey == other.catalogKey &&
           campusReceipt == other.campusReceipt &&
           memoryId == other.memoryId &&
           kind == other.kind &&

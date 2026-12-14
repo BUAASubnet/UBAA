@@ -128,7 +128,7 @@ final class AssistantRecords {
   }
 }
 
-extension on RecordRead {
+extension RecordExecution on RecordRead {
   Future<void> execute() => switch (kind) {
     BridgeRecordTopic.libraries => libraries(),
     BridgeRecordTopic.venues || BridgeRecordTopic.hangzhouVenues => venues(),

@@ -102,6 +102,8 @@ typedef AiSeatPreference = ({
 /// 模型提供条件，本机展示实际匹配的清单。文件句柄和实际写入对象由在线业务列表提供。
 final class AiBusinessCriteria {
   const AiBusinessCriteria({
+    this.confirmPrepared,
+    this.courseFolderId,
     this.terms = const [],
     this.fields = const [],
     this.exclude = const [],
@@ -113,6 +115,8 @@ final class AiBusinessCriteria {
     this.reference,
   });
   final AiFileReference? reference;
+  final Future<bool> Function(String effect)? confirmPrepared;
+  final String? courseFolderId;
 
   final List<String> terms;
 

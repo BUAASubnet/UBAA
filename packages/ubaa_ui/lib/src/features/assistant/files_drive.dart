@@ -41,6 +41,26 @@ extension _DriveTasks on _FilesState {
     String? disabled,
     bool personal = false,
   }) async {
+    if (_criteria case AiBusinessCriteria(
+      reference: final ref?,
+      folder: final folder?,
+      confirmPrepared: != null,
+    )) {
+      final query = BhpanRead(BhpanReadView.directory, target: ref.parent);
+      final entries = await _pageOf(query);
+      final item = entries.items
+          .where(
+            (row) =>
+                row.handle == ref.id &&
+                row.name == folder &&
+                row.isFolder &&
+                row.scope == BhpanScope.personal,
+          )
+          .singleOrNull;
+      if (item == null) throw _changed;
+      _track(query, item);
+      return item;
+    }
     final name = personal || exclude != null
         ? _criteria?.destination
         : _criteria?.folder;

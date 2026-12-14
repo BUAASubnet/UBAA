@@ -63,6 +63,13 @@ extension _PrintTasks on _FilesState {
           ),
         ),
       );
+      if (_criteria?.confirmPrepared != null) {
+        await _confirm(
+          '提交打印任务',
+          '${sources.single.name} · ${options.copies} 份 · ${options.color ? "彩色" : "黑白"} · ${options.paper.name} · ${options.duplex.name} · ${options.from ?? 1} 至 ${options.to ?? "末页"}',
+          '提交',
+        );
+      }
       final results = await _dispatch(() {
         if (!_printCurrent()) throw _changed;
         return _printer.upload(sources, options);

@@ -7,6 +7,7 @@ import '../../../frb_generated.dart';
 import '../../ai.dart';
 import '../../shared_account.dart';
 import '../probe.dart';
+import 'catalog.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 

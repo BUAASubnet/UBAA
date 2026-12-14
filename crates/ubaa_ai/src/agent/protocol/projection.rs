@@ -90,6 +90,11 @@ fn safe_fields(value: &Value) -> bool {
                     | "idcard"
                     | "phone"
                     | "sharecode"
+                    | "extractioncode"
+                    | "pickupcode"
+                    | "studentno"
+                    | "schoolid"
+                    | "identitynumber"
                     | "rawresponse"
                     | "localpath"
                     | "accountid"
@@ -107,10 +112,13 @@ fn safe_fields(value: &Value) -> bool {
                     "/home/",
                     "/private/",
                     "/tmp/",
+                    "/storage/emulated/",
+                    "/data/user/",
+                    "/var/mobile/",
+                    "content://",
                     "file://",
                     ":\\",
-                    "提取码：",
-                    "提取码:",
+                    "提取码",
                 ]
                 .iter()
                 .any(|part| text.contains(part))

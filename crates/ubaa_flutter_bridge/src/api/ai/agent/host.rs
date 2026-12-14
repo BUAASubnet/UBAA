@@ -40,6 +40,7 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
     use BridgeAgentHostKind as Kind;
     use BridgeAgentReadKind as Read;
     let mut output = BridgeAgentHostCall {
+        catalog: None,
         campus_request: None,
         kind: Kind::Read,
         agenda_batch: None,
@@ -50,6 +51,9 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
         host_resource_token: None,
     };
     match call {
+        HostCall::Read(query) if query["domain"] == "catalog" => {
+            output.catalog = Some(serde_json::from_value(query).ok()?);
+        }
         HostCall::Read(query) if query["domain"] == "campus" => {
             output.campus_request = Some(serde_json::from_value(query).ok()?);
         }
@@ -94,7 +98,9 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
 }
 
 fn set_write(output: &mut BridgeAgentHostCall, value: &Value) -> Option<()> {
-    if value["domain"] == "campus" {
+    if value["domain"] == "catalog" {
+        output.catalog = Some(serde_json::from_value(value.clone()).ok()?);
+    } else if value["domain"] == "campus" {
         output.campus_request = Some(serde_json::from_value(value.clone()).ok()?);
     } else if value["domain"] == "memory" {
         output.memory = Some(serde_json::from_value(value.clone()).ok()?);
@@ -185,6 +191,16 @@ fn outcome(data: BridgeWriteOutcome) -> WriteOutcome {
             (result.date.is_some() || result.start.is_some() && result.end.is_some())
                 .then_some(result)
         })
+        .or_else(|| {
+            data.catalog_key
+                .filter(|key| !key.is_empty())
+                .map(|key| Receipt {
+                    start: None,
+                    end: None,
+                    date: None,
+                    local: json!({"id":key}),
+                })
+        })
         .or_else(|| data.receipt.and_then(receipt))
         .or_else(|| {
             data.memory_id
@@ -219,6 +235,24 @@ fn error(value: BridgeAgentHostError) -> ToolError {
     }
 }
 
+fn catalog_prepared(item: super::catalog::BridgeCatalogPrepared) -> PreparedAction {
+    let mut local = json!(item.request);
+    local["domain"] = json!("catalog");
+    let confirm = item.confirmation;
+    PreparedAction {
+        canonical_object_key: item.key,
+        effect_key: item.effect,
+        route: item.route,
+        local,
+        resource: Some(HostResourceToken(item.host_resource_token)),
+        confirmation: Confirmation {
+            target: confirm.target,
+            conflicts: confirm.conflicts,
+            consequence: confirm.consequence,
+        },
+    }
+}
+
 pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
     use BridgeAgentReplyKind as Kind;
     Some(match data.kind {
@@ -238,6 +272,8 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
                         json!({"state":"unknown"})
                     }
                 }
+            } else if let Some(page) = data.catalog_page {
+                json!(page)
             } else if let Some(loans) = data.loans {
                 json!({"items":loans})
             } else if let Some(spaces) = data.spaces {
@@ -258,6 +294,8 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
         }),
         Kind::Prepared => AgentReply::Prepared(if let Some(issue) = data.error {
             Err(error(issue))
+        } else if let Some(item) = data.catalog_prepared {
+            Ok(vec![catalog_prepared(item)])
         } else if let Some(item) = data.campus_prepared {
             let mut local = json!(item.request);
             local["domain"] = json!("campus");

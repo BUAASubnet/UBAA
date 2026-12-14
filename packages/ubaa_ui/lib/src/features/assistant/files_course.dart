@@ -15,9 +15,12 @@ extension _CourseTasks on _FilesState {
     final course = await _course(await service.courses());
     SpocCourseFile? folder;
     while (true) {
+      final original = _criteria?.courseFolderId;
       final page = await service.courseFiles(
         course.courseId,
-        folderId: folder?.id,
+        folderId:
+            folder?.id ??
+            (original == null || original.isEmpty ? null : original),
       );
       final selected = await _choose(
         '下载课件 · ${folder?.name ?? course.name}',

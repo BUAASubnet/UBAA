@@ -116,7 +116,9 @@ extension RecordCatalog on RecordRead {
           target: (parent: course.courseId, id: f.id, title: f.name),
         );
       }
-      if (!f.isFolder && f.downloadAllowed && folder == null)
+      if (!f.isFolder &&
+          f.downloadAllowed &&
+          (folder == null || selection.nestedFiles))
         file(
           (parent: course.courseId, id: f.id, title: f.name),
           [BridgeAiBusiness.courseDownload],

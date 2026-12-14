@@ -11,6 +11,7 @@ import 'api/agenda/school.dart';
 import 'api/agenda/sync.dart';
 import 'api/ai.dart';
 import 'api/ai/actions.dart';
+import 'api/ai/agent/catalog.dart';
 import 'api/ai/agent/session.dart';
 import 'api/ai/agent/types.dart';
 import 'api/ai/business.dart';
@@ -932,6 +933,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCaptchaFrame dco_decode_box_autoadd_bridge_captcha_frame(dynamic raw);
+
+  @protected
+  BridgeCatalogAction dco_decode_box_autoadd_bridge_catalog_action(dynamic raw);
+
+  @protected
+  BridgeCatalogInput dco_decode_box_autoadd_bridge_catalog_input(dynamic raw);
+
+  @protected
+  BridgeCatalogPage dco_decode_box_autoadd_bridge_catalog_page(dynamic raw);
+
+  @protected
+  BridgeCatalogPrepared dco_decode_box_autoadd_bridge_catalog_prepared(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeCatalogRequest dco_decode_box_autoadd_bridge_catalog_request(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeCatalogScope dco_decode_box_autoadd_bridge_catalog_scope(dynamic raw);
+
+  @protected
+  BridgeCatalogView dco_decode_box_autoadd_bridge_catalog_view(dynamic raw);
 
   @protected
   BridgeCgyyCancelOrderRequest
@@ -2012,6 +2038,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCaptchaFrame dco_decode_bridge_captcha_frame(dynamic raw);
+
+  @protected
+  BridgeCatalogAction dco_decode_bridge_catalog_action(dynamic raw);
+
+  @protected
+  BridgeCatalogInput dco_decode_bridge_catalog_input(dynamic raw);
+
+  @protected
+  BridgeCatalogPage dco_decode_bridge_catalog_page(dynamic raw);
+
+  @protected
+  BridgeCatalogPrepared dco_decode_bridge_catalog_prepared(dynamic raw);
+
+  @protected
+  BridgeCatalogRequest dco_decode_bridge_catalog_request(dynamic raw);
+
+  @protected
+  BridgeCatalogRow dco_decode_bridge_catalog_row(dynamic raw);
+
+  @protected
+  BridgeCatalogScope dco_decode_bridge_catalog_scope(dynamic raw);
+
+  @protected
+  BridgeCatalogView dco_decode_bridge_catalog_view(dynamic raw);
 
   @protected
   BridgeCgyyCancelOrderRequest dco_decode_bridge_cgyy_cancel_order_request(
@@ -3265,6 +3315,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BridgeCaptchaAnswer> dco_decode_list_bridge_captcha_answer(dynamic raw);
 
   @protected
+  List<BridgeCatalogRow> dco_decode_list_bridge_catalog_row(dynamic raw);
+
+  @protected
   List<BridgeCgyyOrder> dco_decode_list_bridge_cgyy_order(dynamic raw);
 
   @protected
@@ -3973,6 +4026,41 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCaptchaFrame? dco_decode_opt_box_autoadd_bridge_captcha_frame(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeCatalogAction? dco_decode_opt_box_autoadd_bridge_catalog_action(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeCatalogInput? dco_decode_opt_box_autoadd_bridge_catalog_input(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeCatalogPage? dco_decode_opt_box_autoadd_bridge_catalog_page(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeCatalogPrepared? dco_decode_opt_box_autoadd_bridge_catalog_prepared(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeCatalogRequest? dco_decode_opt_box_autoadd_bridge_catalog_request(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeCatalogScope? dco_decode_opt_box_autoadd_bridge_catalog_scope(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeCatalogView? dco_decode_opt_box_autoadd_bridge_catalog_view(
     dynamic raw,
   );
 
@@ -5187,6 +5275,41 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCaptchaFrame sse_decode_box_autoadd_bridge_captcha_frame(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogAction sse_decode_box_autoadd_bridge_catalog_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogInput sse_decode_box_autoadd_bridge_catalog_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogPage sse_decode_box_autoadd_bridge_catalog_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogPrepared sse_decode_box_autoadd_bridge_catalog_prepared(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogRequest sse_decode_box_autoadd_bridge_catalog_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogScope sse_decode_box_autoadd_bridge_catalog_scope(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogView sse_decode_box_autoadd_bridge_catalog_view(
     SseDeserializer deserializer,
   );
 
@@ -6669,6 +6792,44 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCaptchaFrame sse_decode_bridge_captcha_frame(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogAction sse_decode_bridge_catalog_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogInput sse_decode_bridge_catalog_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogPage sse_decode_bridge_catalog_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogPrepared sse_decode_bridge_catalog_prepared(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogRequest sse_decode_bridge_catalog_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogRow sse_decode_bridge_catalog_row(SseDeserializer deserializer);
+
+  @protected
+  BridgeCatalogScope sse_decode_bridge_catalog_scope(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogView sse_decode_bridge_catalog_view(
     SseDeserializer deserializer,
   );
 
@@ -8342,6 +8503,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeCatalogRow> sse_decode_list_bridge_catalog_row(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<BridgeCgyyOrder> sse_decode_list_bridge_cgyy_order(
     SseDeserializer deserializer,
   );
@@ -9236,6 +9402,41 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCaptchaFrame? sse_decode_opt_box_autoadd_bridge_captcha_frame(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogAction? sse_decode_opt_box_autoadd_bridge_catalog_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogInput? sse_decode_opt_box_autoadd_bridge_catalog_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogPage? sse_decode_opt_box_autoadd_bridge_catalog_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogPrepared? sse_decode_opt_box_autoadd_bridge_catalog_prepared(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogRequest? sse_decode_opt_box_autoadd_bridge_catalog_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogScope? sse_decode_opt_box_autoadd_bridge_catalog_scope(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCatalogView? sse_decode_opt_box_autoadd_bridge_catalog_view(
     SseDeserializer deserializer,
   );
 
@@ -10694,6 +10895,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_captcha_frame(
     BridgeCaptchaFrame self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_action(
+    BridgeCatalogAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_input(
+    BridgeCatalogInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_page(
+    BridgeCatalogPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_prepared(
+    BridgeCatalogPrepared self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_request(
+    BridgeCatalogRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_scope(
+    BridgeCatalogScope self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_view(
+    BridgeCatalogView self,
     SseSerializer serializer,
   );
 
@@ -12542,6 +12785,54 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_captcha_frame(
     BridgeCaptchaFrame self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_catalog_action(
+    BridgeCatalogAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_catalog_input(
+    BridgeCatalogInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_catalog_page(
+    BridgeCatalogPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_catalog_prepared(
+    BridgeCatalogPrepared self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_catalog_request(
+    BridgeCatalogRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_catalog_row(
+    BridgeCatalogRow self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_catalog_scope(
+    BridgeCatalogScope self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_catalog_view(
+    BridgeCatalogView self,
     SseSerializer serializer,
   );
 
@@ -14664,6 +14955,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_bridge_catalog_row(
+    List<BridgeCatalogRow> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_bridge_cgyy_order(
     List<BridgeCgyyOrder> self,
     SseSerializer serializer,
@@ -15720,6 +16017,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_captcha_frame(
     BridgeCaptchaFrame? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_action(
+    BridgeCatalogAction? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_input(
+    BridgeCatalogInput? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_page(
+    BridgeCatalogPage? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_prepared(
+    BridgeCatalogPrepared? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_request(
+    BridgeCatalogRequest? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_scope(
+    BridgeCatalogScope? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_view(
+    BridgeCatalogView? self,
     SseSerializer serializer,
   );
 

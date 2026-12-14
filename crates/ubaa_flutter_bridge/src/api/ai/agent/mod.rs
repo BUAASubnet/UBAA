@@ -1,3 +1,4 @@
+pub mod catalog;
 mod convert;
 mod host;
 pub mod session;

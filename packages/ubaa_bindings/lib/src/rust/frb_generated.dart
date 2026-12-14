@@ -11,6 +11,7 @@ import 'api/agenda/school.dart';
 import 'api/agenda/sync.dart';
 import 'api/ai.dart';
 import 'api/ai/actions.dart';
+import 'api/ai/agent/catalog.dart';
 import 'api/ai/agent/session.dart';
 import 'api/ai/agent/types.dart';
 import 'api/ai/business.dart';
@@ -16220,6 +16221,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeCatalogAction dco_decode_box_autoadd_bridge_catalog_action(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_catalog_action(raw);
+  }
+
+  @protected
+  BridgeCatalogInput dco_decode_box_autoadd_bridge_catalog_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_catalog_input(raw);
+  }
+
+  @protected
+  BridgeCatalogPage dco_decode_box_autoadd_bridge_catalog_page(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_catalog_page(raw);
+  }
+
+  @protected
+  BridgeCatalogPrepared dco_decode_box_autoadd_bridge_catalog_prepared(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_catalog_prepared(raw);
+  }
+
+  @protected
+  BridgeCatalogRequest dco_decode_box_autoadd_bridge_catalog_request(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_catalog_request(raw);
+  }
+
+  @protected
+  BridgeCatalogScope dco_decode_box_autoadd_bridge_catalog_scope(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_catalog_scope(raw);
+  }
+
+  @protected
+  BridgeCatalogView dco_decode_box_autoadd_bridge_catalog_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_catalog_view(raw);
+  }
+
+  @protected
   BridgeCgyyCancelOrderRequest
   dco_decode_box_autoadd_bridge_cgyy_cancel_order_request(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -17368,17 +17417,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentConfig dco_decode_bridge_agent_config(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return BridgeAgentConfig(
-      campus: dco_decode_bridge_agent_campus(arr[0]),
-      accountId: dco_decode_String(arr[1]),
-      authGeneration: dco_decode_u_64(arr[2]),
-      sessionId: dco_decode_String(arr[3]),
-      baseUrl: dco_decode_String(arr[4]),
-      model: dco_decode_String(arr[5]),
-      apiKey: dco_decode_String(arr[6]),
-      options: dco_decode_opt_box_autoadd_bridge_ai_provider_options(arr[7]),
+      appActions: dco_decode_opt_box_autoadd_bool(arr[0]),
+      campus: dco_decode_bridge_agent_campus(arr[1]),
+      accountId: dco_decode_String(arr[2]),
+      authGeneration: dco_decode_u_64(arr[3]),
+      sessionId: dco_decode_String(arr[4]),
+      baseUrl: dco_decode_String(arr[5]),
+      model: dco_decode_String(arr[6]),
+      apiKey: dco_decode_String(arr[7]),
+      options: dco_decode_opt_box_autoadd_bridge_ai_provider_options(arr[8]),
     );
   }
 
@@ -17485,17 +17535,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentHostCall dco_decode_bridge_agent_host_call(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return BridgeAgentHostCall(
-      campusRequest: dco_decode_opt_box_autoadd_bridge_campus_request(arr[0]),
-      agendaBatch: dco_decode_opt_list_bridge_agent_agenda(arr[1]),
-      memory: dco_decode_opt_box_autoadd_bridge_memory_change(arr[2]),
-      kind: dco_decode_bridge_agent_host_kind(arr[3]),
-      read: dco_decode_opt_box_autoadd_bridge_agent_read(arr[4]),
-      agenda: dco_decode_opt_box_autoadd_bridge_agent_agenda(arr[5]),
-      submitToken: dco_decode_opt_box_autoadd_u_64(arr[6]),
-      hostResourceToken: dco_decode_opt_String(arr[7]),
+      catalog: dco_decode_opt_box_autoadd_bridge_catalog_request(arr[0]),
+      campusRequest: dco_decode_opt_box_autoadd_bridge_campus_request(arr[1]),
+      agendaBatch: dco_decode_opt_list_bridge_agent_agenda(arr[2]),
+      memory: dco_decode_opt_box_autoadd_bridge_memory_change(arr[3]),
+      kind: dco_decode_bridge_agent_host_kind(arr[4]),
+      read: dco_decode_opt_box_autoadd_bridge_agent_read(arr[5]),
+      agenda: dco_decode_opt_box_autoadd_bridge_agent_agenda(arr[6]),
+      submitToken: dco_decode_opt_box_autoadd_u_64(arr[7]),
+      hostResourceToken: dco_decode_opt_String(arr[8]),
     );
   }
 
@@ -17658,27 +17709,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentReply dco_decode_bridge_agent_reply(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 18)
-      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    if (arr.length != 20)
+      throw Exception('unexpected arr length: expect 20 but see ${arr.length}');
     return BridgeAgentReply(
-      renewalBaseline: dco_decode_opt_box_autoadd_bridge_agent_loan(arr[0]),
-      loans: dco_decode_opt_list_bridge_agent_loan(arr[1]),
-      spaces: dco_decode_opt_box_autoadd_bridge_agent_spaces(arr[2]),
-      campusPrepared: dco_decode_opt_box_autoadd_bridge_campus_prepared(arr[3]),
-      preparedBatch: dco_decode_opt_list_bridge_agent_prepared(arr[4]),
-      timeline: dco_decode_opt_box_autoadd_bridge_timeline(arr[5]),
-      memories: dco_decode_opt_list_bridge_agent_memory(arr[6]),
-      preparedMemory: dco_decode_opt_box_autoadd_bridge_prepared_memory(arr[7]),
-      kind: dco_decode_bridge_agent_reply_kind(arr[8]),
-      decision: dco_decode_opt_box_autoadd_bridge_agent_decision(arr[9]),
-      approved: dco_decode_opt_box_autoadd_bool(arr[10]),
-      hostResourceToken: dco_decode_opt_String(arr[11]),
-      assignments: dco_decode_opt_box_autoadd_bridge_agent_assignments(arr[12]),
-      detail: dco_decode_opt_box_autoadd_bridge_agent_detail(arr[13]),
-      checked: dco_decode_opt_box_autoadd_bridge_agent_receipt(arr[14]),
-      prepared: dco_decode_opt_box_autoadd_bridge_agent_prepared(arr[15]),
-      outcome: dco_decode_opt_box_autoadd_bridge_write_outcome(arr[16]),
-      error: dco_decode_opt_box_autoadd_bridge_agent_host_error(arr[17]),
+      catalogPage: dco_decode_opt_box_autoadd_bridge_catalog_page(arr[0]),
+      catalogPrepared: dco_decode_opt_box_autoadd_bridge_catalog_prepared(
+        arr[1],
+      ),
+      renewalBaseline: dco_decode_opt_box_autoadd_bridge_agent_loan(arr[2]),
+      loans: dco_decode_opt_list_bridge_agent_loan(arr[3]),
+      spaces: dco_decode_opt_box_autoadd_bridge_agent_spaces(arr[4]),
+      campusPrepared: dco_decode_opt_box_autoadd_bridge_campus_prepared(arr[5]),
+      preparedBatch: dco_decode_opt_list_bridge_agent_prepared(arr[6]),
+      timeline: dco_decode_opt_box_autoadd_bridge_timeline(arr[7]),
+      memories: dco_decode_opt_list_bridge_agent_memory(arr[8]),
+      preparedMemory: dco_decode_opt_box_autoadd_bridge_prepared_memory(arr[9]),
+      kind: dco_decode_bridge_agent_reply_kind(arr[10]),
+      decision: dco_decode_opt_box_autoadd_bridge_agent_decision(arr[11]),
+      approved: dco_decode_opt_box_autoadd_bool(arr[12]),
+      hostResourceToken: dco_decode_opt_String(arr[13]),
+      assignments: dco_decode_opt_box_autoadd_bridge_agent_assignments(arr[14]),
+      detail: dco_decode_opt_box_autoadd_bridge_agent_detail(arr[15]),
+      checked: dco_decode_opt_box_autoadd_bridge_agent_receipt(arr[16]),
+      prepared: dco_decode_opt_box_autoadd_bridge_agent_prepared(arr[17]),
+      outcome: dco_decode_opt_box_autoadd_bridge_write_outcome(arr[18]),
+      error: dco_decode_opt_box_autoadd_bridge_agent_host_error(arr[19]),
     );
   }
 
@@ -19745,6 +19800,104 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       height: dco_decode_u_32(arr[1]),
       rgba: dco_decode_list_prim_u_8_strict(arr[2]),
     );
+  }
+
+  @protected
+  BridgeCatalogAction dco_decode_bridge_catalog_action(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeCatalogAction.values[raw as int];
+  }
+
+  @protected
+  BridgeCatalogInput dco_decode_bridge_catalog_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeCatalogInput.values[raw as int];
+  }
+
+  @protected
+  BridgeCatalogPage dco_decode_bridge_catalog_page(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return BridgeCatalogPage(
+      items: dco_decode_list_bridge_catalog_row(arr[0]),
+      partial: dco_decode_bool(arr[1]),
+      stale: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  BridgeCatalogPrepared dco_decode_bridge_catalog_prepared(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return BridgeCatalogPrepared(
+      request: dco_decode_bridge_catalog_request(arr[0]),
+      key: dco_decode_String(arr[1]),
+      effect: dco_decode_String(arr[2]),
+      route: dco_decode_String(arr[3]),
+      confirmation: dco_decode_bridge_agent_confirmation(arr[4]),
+      hostResourceToken: dco_decode_String(arr[5]),
+    );
+  }
+
+  @protected
+  BridgeCatalogRequest dco_decode_bridge_catalog_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 21)
+      throw Exception('unexpected arr length: expect 21 but see ${arr.length}');
+    return BridgeCatalogRequest(
+      input: dco_decode_opt_box_autoadd_bridge_catalog_input(arr[0]),
+      scope: dco_decode_opt_box_autoadd_bridge_catalog_scope(arr[1]),
+      action: dco_decode_opt_box_autoadd_bridge_catalog_action(arr[2]),
+      view: dco_decode_opt_box_autoadd_bridge_catalog_view(arr[3]),
+      term: dco_decode_opt_String(arr[4]),
+      allTerms: dco_decode_opt_box_autoadd_bool(arr[5]),
+      fitFree: dco_decode_opt_box_autoadd_bool(arr[6]),
+      refresh: dco_decode_opt_box_autoadd_bool(arr[7]),
+      check: dco_decode_opt_box_autoadd_bool(arr[8]),
+      route: dco_decode_opt_String(arr[9]),
+      detail: dco_decode_opt_box_autoadd_bool(arr[10]),
+      target: dco_decode_opt_String(arr[11]),
+      destination: dco_decode_opt_String(arr[12]),
+      name: dco_decode_opt_String(arr[13]),
+      page: dco_decode_opt_String(arr[14]),
+      setting: dco_decode_opt_String(arr[15]),
+      value: dco_decode_opt_String(arr[16]),
+      from: dco_decode_opt_String(arr[17]),
+      through: dco_decode_opt_String(arr[18]),
+      includeCompleted: dco_decode_opt_box_autoadd_bool(arr[19]),
+      session: dco_decode_opt_String(arr[20]),
+    );
+  }
+
+  @protected
+  BridgeCatalogRow dco_decode_bridge_catalog_row(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return BridgeCatalogRow(
+      key: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      summary: dco_decode_String(arr[2]),
+      folder: dco_decode_bool(arr[3]),
+    );
+  }
+
+  @protected
+  BridgeCatalogScope dco_decode_bridge_catalog_scope(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeCatalogScope.values[raw as int];
+  }
+
+  @protected
+  BridgeCatalogView dco_decode_bridge_catalog_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeCatalogView.values[raw as int];
   }
 
   @protected
@@ -23833,14 +23986,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeWriteOutcome dco_decode_bridge_write_outcome(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return BridgeWriteOutcome(
-      campusReceipt: dco_decode_opt_box_autoadd_bridge_campus_receipt(arr[0]),
-      memoryId: dco_decode_opt_String(arr[1]),
-      kind: dco_decode_bridge_write_outcome_kind(arr[2]),
-      receipt: dco_decode_opt_box_autoadd_bridge_agent_receipt(arr[3]),
-      reason: dco_decode_opt_String(arr[4]),
+      catalogKey: dco_decode_opt_String(arr[0]),
+      campusReceipt: dco_decode_opt_box_autoadd_bridge_campus_receipt(arr[1]),
+      memoryId: dco_decode_opt_String(arr[2]),
+      kind: dco_decode_bridge_write_outcome_kind(arr[3]),
+      receipt: dco_decode_opt_box_autoadd_bridge_agent_receipt(arr[4]),
+      reason: dco_decode_opt_String(arr[5]),
     );
   }
 
@@ -24333,6 +24487,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return (raw as List<dynamic>)
         .map(dco_decode_bridge_captcha_answer)
         .toList();
+  }
+
+  @protected
+  List<BridgeCatalogRow> dco_decode_list_bridge_catalog_row(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_bridge_catalog_row).toList();
   }
 
   @protected
@@ -25819,6 +25979,72 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return raw == null
         ? null
         : dco_decode_box_autoadd_bridge_captcha_frame(raw);
+  }
+
+  @protected
+  BridgeCatalogAction? dco_decode_opt_box_autoadd_bridge_catalog_action(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_catalog_action(raw);
+  }
+
+  @protected
+  BridgeCatalogInput? dco_decode_opt_box_autoadd_bridge_catalog_input(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_catalog_input(raw);
+  }
+
+  @protected
+  BridgeCatalogPage? dco_decode_opt_box_autoadd_bridge_catalog_page(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bridge_catalog_page(raw);
+  }
+
+  @protected
+  BridgeCatalogPrepared? dco_decode_opt_box_autoadd_bridge_catalog_prepared(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_catalog_prepared(raw);
+  }
+
+  @protected
+  BridgeCatalogRequest? dco_decode_opt_box_autoadd_bridge_catalog_request(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_catalog_request(raw);
+  }
+
+  @protected
+  BridgeCatalogScope? dco_decode_opt_box_autoadd_bridge_catalog_scope(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_catalog_scope(raw);
+  }
+
+  @protected
+  BridgeCatalogView? dco_decode_opt_box_autoadd_bridge_catalog_view(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bridge_catalog_view(raw);
   }
 
   @protected
@@ -28046,6 +28272,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeCatalogAction sse_decode_box_autoadd_bridge_catalog_action(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_catalog_action(deserializer));
+  }
+
+  @protected
+  BridgeCatalogInput sse_decode_box_autoadd_bridge_catalog_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_catalog_input(deserializer));
+  }
+
+  @protected
+  BridgeCatalogPage sse_decode_box_autoadd_bridge_catalog_page(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_catalog_page(deserializer));
+  }
+
+  @protected
+  BridgeCatalogPrepared sse_decode_box_autoadd_bridge_catalog_prepared(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_catalog_prepared(deserializer));
+  }
+
+  @protected
+  BridgeCatalogRequest sse_decode_box_autoadd_bridge_catalog_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_catalog_request(deserializer));
+  }
+
+  @protected
+  BridgeCatalogScope sse_decode_box_autoadd_bridge_catalog_scope(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_catalog_scope(deserializer));
+  }
+
+  @protected
+  BridgeCatalogView sse_decode_box_autoadd_bridge_catalog_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_catalog_view(deserializer));
+  }
+
+  @protected
   BridgeCgyyCancelOrderRequest
   sse_decode_box_autoadd_bridge_cgyy_cancel_order_request(
     SseDeserializer deserializer,
@@ -29498,6 +29780,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_appActions = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_campus = sse_decode_bridge_agent_campus(deserializer);
     var var_accountId = sse_decode_String(deserializer);
     var var_authGeneration = sse_decode_u_64(deserializer);
@@ -29509,6 +29792,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       deserializer,
     );
     return BridgeAgentConfig(
+      appActions: var_appActions,
       campus: var_campus,
       accountId: var_accountId,
       authGeneration: var_authGeneration,
@@ -29649,6 +29933,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_catalog = sse_decode_opt_box_autoadd_bridge_catalog_request(
+      deserializer,
+    );
     var var_campusRequest = sse_decode_opt_box_autoadd_bridge_campus_request(
       deserializer,
     );
@@ -29664,6 +29951,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_submitToken = sse_decode_opt_box_autoadd_u_64(deserializer);
     var var_hostResourceToken = sse_decode_opt_String(deserializer);
     return BridgeAgentHostCall(
+      catalog: var_catalog,
       campusRequest: var_campusRequest,
       agendaBatch: var_agendaBatch,
       memory: var_memory,
@@ -29886,6 +30174,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   BridgeAgentReply sse_decode_bridge_agent_reply(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_catalogPage = sse_decode_opt_box_autoadd_bridge_catalog_page(
+      deserializer,
+    );
+    var var_catalogPrepared =
+        sse_decode_opt_box_autoadd_bridge_catalog_prepared(deserializer);
     var var_renewalBaseline = sse_decode_opt_box_autoadd_bridge_agent_loan(
       deserializer,
     );
@@ -29929,6 +30222,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       deserializer,
     );
     return BridgeAgentReply(
+      catalogPage: var_catalogPage,
+      catalogPrepared: var_catalogPrepared,
       renewalBaseline: var_renewalBaseline,
       loans: var_loans,
       spaces: var_spaces,
@@ -32487,6 +32782,150 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       height: var_height,
       rgba: var_rgba,
     );
+  }
+
+  @protected
+  BridgeCatalogAction sse_decode_bridge_catalog_action(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeCatalogAction.values[inner];
+  }
+
+  @protected
+  BridgeCatalogInput sse_decode_bridge_catalog_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeCatalogInput.values[inner];
+  }
+
+  @protected
+  BridgeCatalogPage sse_decode_bridge_catalog_page(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_items = sse_decode_list_bridge_catalog_row(deserializer);
+    var var_partial = sse_decode_bool(deserializer);
+    var var_stale = sse_decode_bool(deserializer);
+    return BridgeCatalogPage(
+      items: var_items,
+      partial: var_partial,
+      stale: var_stale,
+    );
+  }
+
+  @protected
+  BridgeCatalogPrepared sse_decode_bridge_catalog_prepared(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_request = sse_decode_bridge_catalog_request(deserializer);
+    var var_key = sse_decode_String(deserializer);
+    var var_effect = sse_decode_String(deserializer);
+    var var_route = sse_decode_String(deserializer);
+    var var_confirmation = sse_decode_bridge_agent_confirmation(deserializer);
+    var var_hostResourceToken = sse_decode_String(deserializer);
+    return BridgeCatalogPrepared(
+      request: var_request,
+      key: var_key,
+      effect: var_effect,
+      route: var_route,
+      confirmation: var_confirmation,
+      hostResourceToken: var_hostResourceToken,
+    );
+  }
+
+  @protected
+  BridgeCatalogRequest sse_decode_bridge_catalog_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_input = sse_decode_opt_box_autoadd_bridge_catalog_input(
+      deserializer,
+    );
+    var var_scope = sse_decode_opt_box_autoadd_bridge_catalog_scope(
+      deserializer,
+    );
+    var var_action = sse_decode_opt_box_autoadd_bridge_catalog_action(
+      deserializer,
+    );
+    var var_view = sse_decode_opt_box_autoadd_bridge_catalog_view(deserializer);
+    var var_term = sse_decode_opt_String(deserializer);
+    var var_allTerms = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_fitFree = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_refresh = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_check = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_route = sse_decode_opt_String(deserializer);
+    var var_detail = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_target = sse_decode_opt_String(deserializer);
+    var var_destination = sse_decode_opt_String(deserializer);
+    var var_name = sse_decode_opt_String(deserializer);
+    var var_page = sse_decode_opt_String(deserializer);
+    var var_setting = sse_decode_opt_String(deserializer);
+    var var_value = sse_decode_opt_String(deserializer);
+    var var_from = sse_decode_opt_String(deserializer);
+    var var_through = sse_decode_opt_String(deserializer);
+    var var_includeCompleted = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_session = sse_decode_opt_String(deserializer);
+    return BridgeCatalogRequest(
+      input: var_input,
+      scope: var_scope,
+      action: var_action,
+      view: var_view,
+      term: var_term,
+      allTerms: var_allTerms,
+      fitFree: var_fitFree,
+      refresh: var_refresh,
+      check: var_check,
+      route: var_route,
+      detail: var_detail,
+      target: var_target,
+      destination: var_destination,
+      name: var_name,
+      page: var_page,
+      setting: var_setting,
+      value: var_value,
+      from: var_from,
+      through: var_through,
+      includeCompleted: var_includeCompleted,
+      session: var_session,
+    );
+  }
+
+  @protected
+  BridgeCatalogRow sse_decode_bridge_catalog_row(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_key = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_summary = sse_decode_String(deserializer);
+    var var_folder = sse_decode_bool(deserializer);
+    return BridgeCatalogRow(
+      key: var_key,
+      title: var_title,
+      summary: var_summary,
+      folder: var_folder,
+    );
+  }
+
+  @protected
+  BridgeCatalogScope sse_decode_bridge_catalog_scope(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeCatalogScope.values[inner];
+  }
+
+  @protected
+  BridgeCatalogView sse_decode_bridge_catalog_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeCatalogView.values[inner];
   }
 
   @protected
@@ -37268,6 +37707,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_catalogKey = sse_decode_opt_String(deserializer);
     var var_campusReceipt = sse_decode_opt_box_autoadd_bridge_campus_receipt(
       deserializer,
     );
@@ -37278,6 +37718,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     var var_reason = sse_decode_opt_String(deserializer);
     return BridgeWriteOutcome(
+      catalogKey: var_catalogKey,
       campusReceipt: var_campusReceipt,
       memoryId: var_memoryId,
       kind: var_kind,
@@ -38071,6 +38512,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <BridgeCaptchaAnswer>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_bridge_captcha_answer(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<BridgeCatalogRow> sse_decode_list_bridge_catalog_row(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <BridgeCatalogRow>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_bridge_catalog_row(deserializer));
     }
     return ans_;
   }
@@ -40521,6 +40976,97 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_bridge_captcha_frame(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BridgeCatalogAction? sse_decode_opt_box_autoadd_bridge_catalog_action(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_catalog_action(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BridgeCatalogInput? sse_decode_opt_box_autoadd_bridge_catalog_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_catalog_input(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BridgeCatalogPage? sse_decode_opt_box_autoadd_bridge_catalog_page(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_catalog_page(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BridgeCatalogPrepared? sse_decode_opt_box_autoadd_bridge_catalog_prepared(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_catalog_prepared(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BridgeCatalogRequest? sse_decode_opt_box_autoadd_bridge_catalog_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_catalog_request(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BridgeCatalogScope? sse_decode_opt_box_autoadd_bridge_catalog_scope(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_catalog_scope(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BridgeCatalogView? sse_decode_opt_box_autoadd_bridge_catalog_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_catalog_view(deserializer));
     } else {
       return null;
     }
@@ -43361,6 +43907,69 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bridge_catalog_action(
+    BridgeCatalogAction self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_catalog_action(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_input(
+    BridgeCatalogInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_catalog_input(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_page(
+    BridgeCatalogPage self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_catalog_page(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_prepared(
+    BridgeCatalogPrepared self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_catalog_prepared(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_request(
+    BridgeCatalogRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_catalog_request(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_scope(
+    BridgeCatalogScope self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_catalog_scope(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_catalog_view(
+    BridgeCatalogView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_catalog_view(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_bridge_cgyy_cancel_order_request(
     BridgeCgyyCancelOrderRequest self,
     SseSerializer serializer,
@@ -44689,6 +45298,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_bool(self.appActions, serializer);
     sse_encode_bridge_agent_campus(self.campus, serializer);
     sse_encode_String(self.accountId, serializer);
     sse_encode_u_64(self.authGeneration, serializer);
@@ -44799,6 +45409,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_bridge_catalog_request(self.catalog, serializer);
     sse_encode_opt_box_autoadd_bridge_campus_request(
       self.campusRequest,
       serializer,
@@ -44975,6 +45586,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_bridge_catalog_page(
+      self.catalogPage,
+      serializer,
+    );
+    sse_encode_opt_box_autoadd_bridge_catalog_prepared(
+      self.catalogPrepared,
+      serializer,
+    );
     sse_encode_opt_box_autoadd_bridge_agent_loan(
       self.renewalBaseline,
       serializer,
@@ -46936,6 +47555,108 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.width, serializer);
     sse_encode_u_32(self.height, serializer);
     sse_encode_list_prim_u_8_strict(self.rgba, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_catalog_action(
+    BridgeCatalogAction self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_catalog_input(
+    BridgeCatalogInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_catalog_page(
+    BridgeCatalogPage self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_bridge_catalog_row(self.items, serializer);
+    sse_encode_bool(self.partial, serializer);
+    sse_encode_bool(self.stale, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_catalog_prepared(
+    BridgeCatalogPrepared self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_catalog_request(self.request, serializer);
+    sse_encode_String(self.key, serializer);
+    sse_encode_String(self.effect, serializer);
+    sse_encode_String(self.route, serializer);
+    sse_encode_bridge_agent_confirmation(self.confirmation, serializer);
+    sse_encode_String(self.hostResourceToken, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_catalog_request(
+    BridgeCatalogRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_bridge_catalog_input(self.input, serializer);
+    sse_encode_opt_box_autoadd_bridge_catalog_scope(self.scope, serializer);
+    sse_encode_opt_box_autoadd_bridge_catalog_action(self.action, serializer);
+    sse_encode_opt_box_autoadd_bridge_catalog_view(self.view, serializer);
+    sse_encode_opt_String(self.term, serializer);
+    sse_encode_opt_box_autoadd_bool(self.allTerms, serializer);
+    sse_encode_opt_box_autoadd_bool(self.fitFree, serializer);
+    sse_encode_opt_box_autoadd_bool(self.refresh, serializer);
+    sse_encode_opt_box_autoadd_bool(self.check, serializer);
+    sse_encode_opt_String(self.route, serializer);
+    sse_encode_opt_box_autoadd_bool(self.detail, serializer);
+    sse_encode_opt_String(self.target, serializer);
+    sse_encode_opt_String(self.destination, serializer);
+    sse_encode_opt_String(self.name, serializer);
+    sse_encode_opt_String(self.page, serializer);
+    sse_encode_opt_String(self.setting, serializer);
+    sse_encode_opt_String(self.value, serializer);
+    sse_encode_opt_String(self.from, serializer);
+    sse_encode_opt_String(self.through, serializer);
+    sse_encode_opt_box_autoadd_bool(self.includeCompleted, serializer);
+    sse_encode_opt_String(self.session, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_catalog_row(
+    BridgeCatalogRow self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.key, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.summary, serializer);
+    sse_encode_bool(self.folder, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_catalog_scope(
+    BridgeCatalogScope self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_catalog_view(
+    BridgeCatalogView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -50639,6 +51360,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.catalogKey, serializer);
     sse_encode_opt_box_autoadd_bridge_campus_receipt(
       self.campusReceipt,
       serializer,
@@ -51296,6 +52018,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_bridge_captcha_answer(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_bridge_catalog_row(
+    List<BridgeCatalogRow> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_bridge_catalog_row(item, serializer);
     }
   }
 
@@ -53526,6 +54260,97 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_bridge_captcha_frame(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_action(
+    BridgeCatalogAction? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_catalog_action(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_input(
+    BridgeCatalogInput? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_catalog_input(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_page(
+    BridgeCatalogPage? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_catalog_page(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_prepared(
+    BridgeCatalogPrepared? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_catalog_prepared(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_request(
+    BridgeCatalogRequest? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_catalog_request(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_scope(
+    BridgeCatalogScope? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_catalog_scope(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_catalog_view(
+    BridgeCatalogView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_catalog_view(self, serializer);
     }
   }
 

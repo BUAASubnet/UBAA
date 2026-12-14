@@ -11,8 +11,12 @@ use std::{
 };
 
 mod campus;
+mod catalog;
 
 fn model(rounds: usize, campus: bool) -> String {
+    scripted(rounds, campus, false)
+}
+fn scripted(rounds: usize, campus: bool, catalog: bool) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -46,7 +50,16 @@ fn model(rounds: usize, campus: bool) -> String {
                     serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
                 reference = result["data"]["items"].clone();
             }
-            let tool = if campus {
+            let tool = if catalog {
+                match index {
+                    0 => Some(("get_academic_info", json!({"scope":"boya_enrolled"}))),
+                    1 => Some((
+                        "run_academic_action",
+                        json!({"action":"boya_signout","target_ref":reference[0]["ref"]}),
+                    )),
+                    _ => None,
+                }
+            } else if campus {
                 campus::step(index, &reference)
             } else {
                 let reference = &reference[0]["ref"];
@@ -96,6 +109,7 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
         BridgeAgentSession::open(
             &scope,
             BridgeAgentConfig {
+                app_actions: Some(true),
                 campus: BridgeAgentCampus::Beijing,
                 account_id: "甲".into(),
                 session_id: "对话".into(),
@@ -114,6 +128,8 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
 fn empty_reply() -> BridgeAgentReply {
     use BridgeAgentReplyKind as Kind;
     BridgeAgentReply {
+        catalog_page: None,
+        catalog_prepared: None,
         renewal_baseline: None,
         loans: None,
         spaces: None,
@@ -196,6 +212,7 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
                     assert_eq!(call.host_resource_token.as_deref(), Some("资源"));
                     reply.kind = Kind::Submitted;
                     reply.outcome = Some(BridgeWriteOutcome {
+                        catalog_key: None,
                         campus_receipt: None,
                         memory_id: None,
                         kind: BridgeWriteOutcomeKind::Verified,

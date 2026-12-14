@@ -20347,6 +20347,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentCategoryKind {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfig {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_appActions = <Option<bool>>::sse_decode(deserializer);
         let mut var_campus =
             <crate::api::ai::agent::types::BridgeAgentCampus>::sse_decode(deserializer);
         let mut var_accountId = <String>::sse_decode(deserializer);
@@ -20358,6 +20359,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfig {
         let mut var_options =
             <Option<crate::api::ai::probe::BridgeAiProviderOptions>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentConfig {
+            app_actions: var_appActions,
             campus: var_campus,
             account_id: var_accountId,
             auth_generation: var_authGeneration,
@@ -20507,6 +20509,10 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentHistoryExchange {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentHostCall {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_catalog =
+            <Option<crate::api::ai::agent::catalog::BridgeCatalogRequest>>::sse_decode(
+                deserializer,
+            );
         let mut var_campusRequest =
             <Option<crate::api::ai::agent::types::BridgeCampusRequest>>::sse_decode(deserializer);
         let mut var_agendaBatch =
@@ -20524,6 +20530,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentHostCall {
         let mut var_submitToken = <Option<u64>>::sse_decode(deserializer);
         let mut var_hostResourceToken = <Option<String>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentHostCall {
+            catalog: var_catalog,
             campus_request: var_campusRequest,
             agenda_batch: var_agendaBatch,
             memory: var_memory,
@@ -20777,6 +20784,12 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReceiptView {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentReply {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_catalogPage =
+            <Option<crate::api::ai::agent::catalog::BridgeCatalogPage>>::sse_decode(deserializer);
+        let mut var_catalogPrepared =
+            <Option<crate::api::ai::agent::catalog::BridgeCatalogPrepared>>::sse_decode(
+                deserializer,
+            );
         let mut var_renewalBaseline =
             <Option<crate::api::ai::agent::types::BridgeAgentLoan>>::sse_decode(deserializer);
         let mut var_loans =
@@ -20818,6 +20831,8 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReply {
         let mut var_error =
             <Option<crate::api::ai::agent::types::BridgeAgentHostError>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentReply {
+            catalog_page: var_catalogPage,
+            catalog_prepared: var_catalogPrepared,
             renewal_baseline: var_renewalBaseline,
             loans: var_loans,
             spaces: var_spaces,
@@ -23702,6 +23717,220 @@ impl SseDecode for crate::api::interactive_auth::BridgeCaptchaFrame {
             width: var_width,
             height: var_height,
             rgba: var_rgba,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::agent::catalog::BridgeCatalogAction {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::agent::catalog::BridgeCatalogAction::BoyaSelect,
+            1 => crate::api::ai::agent::catalog::BridgeCatalogAction::BoyaDrop,
+            2 => crate::api::ai::agent::catalog::BridgeCatalogAction::BoyaSignin,
+            3 => crate::api::ai::agent::catalog::BridgeCatalogAction::BoyaSignout,
+            4 => crate::api::ai::agent::catalog::BridgeCatalogAction::SubmitEvaluation,
+            5 => crate::api::ai::agent::catalog::BridgeCatalogAction::ClassroomQrSignin,
+            6 => crate::api::ai::agent::catalog::BridgeCatalogAction::ExerciseCheckin,
+            7 => crate::api::ai::agent::catalog::BridgeCatalogAction::Download,
+            8 => crate::api::ai::agent::catalog::BridgeCatalogAction::DownloadSubmission,
+            9 => crate::api::ai::agent::catalog::BridgeCatalogAction::Upload,
+            10 => crate::api::ai::agent::catalog::BridgeCatalogAction::SubmitAssignment,
+            11 => crate::api::ai::agent::catalog::BridgeCatalogAction::Preview,
+            12 => crate::api::ai::agent::catalog::BridgeCatalogAction::Open,
+            13 => crate::api::ai::agent::catalog::BridgeCatalogAction::CreateFolder,
+            14 => crate::api::ai::agent::catalog::BridgeCatalogAction::Rename,
+            15 => crate::api::ai::agent::catalog::BridgeCatalogAction::Move,
+            16 => crate::api::ai::agent::catalog::BridgeCatalogAction::Copy,
+            17 => crate::api::ai::agent::catalog::BridgeCatalogAction::Recycle,
+            18 => crate::api::ai::agent::catalog::BridgeCatalogAction::Restore,
+            19 => crate::api::ai::agent::catalog::BridgeCatalogAction::DeleteForever,
+            20 => crate::api::ai::agent::catalog::BridgeCatalogAction::CreateShare,
+            21 => crate::api::ai::agent::catalog::BridgeCatalogAction::UpdateShare,
+            22 => crate::api::ai::agent::catalog::BridgeCatalogAction::CancelShare,
+            23 => crate::api::ai::agent::catalog::BridgeCatalogAction::CopyLink,
+            24 => crate::api::ai::agent::catalog::BridgeCatalogAction::SaveReceived,
+            25 => crate::api::ai::agent::catalog::BridgeCatalogAction::DownloadReceived,
+            26 => crate::api::ai::agent::catalog::BridgeCatalogAction::PrintSubmit,
+            27 => crate::api::ai::agent::catalog::BridgeCatalogAction::PrintCancel,
+            28 => crate::api::ai::agent::catalog::BridgeCatalogAction::ExportPpt,
+            29 => crate::api::ai::agent::catalog::BridgeCatalogAction::DeleteScan,
+            30 => crate::api::ai::agent::catalog::BridgeCatalogAction::OpenPage,
+            31 => crate::api::ai::agent::catalog::BridgeCatalogAction::UpdateSetting,
+            32 => crate::api::ai::agent::catalog::BridgeCatalogAction::ExportIcs,
+            33 => crate::api::ai::agent::catalog::BridgeCatalogAction::OpenLiveOrReplay,
+            _ => unreachable!("Invalid variant for BridgeCatalogAction: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::agent::catalog::BridgeCatalogInput {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::agent::catalog::BridgeCatalogInput::Photo,
+            1 => crate::api::ai::agent::catalog::BridgeCatalogInput::Scan,
+            2 => crate::api::ai::agent::catalog::BridgeCatalogInput::File,
+            3 => crate::api::ai::agent::catalog::BridgeCatalogInput::PrintDocument,
+            4 => crate::api::ai::agent::catalog::BridgeCatalogInput::Share,
+            _ => unreachable!("Invalid variant for BridgeCatalogInput: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::agent::catalog::BridgeCatalogPage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_items =
+            <Vec<crate::api::ai::agent::catalog::BridgeCatalogRow>>::sse_decode(deserializer);
+        let mut var_partial = <bool>::sse_decode(deserializer);
+        let mut var_stale = <bool>::sse_decode(deserializer);
+        return crate::api::ai::agent::catalog::BridgeCatalogPage {
+            items: var_items,
+            partial: var_partial,
+            stale: var_stale,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::agent::catalog::BridgeCatalogPrepared {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_request =
+            <crate::api::ai::agent::catalog::BridgeCatalogRequest>::sse_decode(deserializer);
+        let mut var_key = <String>::sse_decode(deserializer);
+        let mut var_effect = <String>::sse_decode(deserializer);
+        let mut var_route = <String>::sse_decode(deserializer);
+        let mut var_confirmation =
+            <crate::api::ai::agent::types::BridgeAgentConfirmation>::sse_decode(deserializer);
+        let mut var_hostResourceToken = <String>::sse_decode(deserializer);
+        return crate::api::ai::agent::catalog::BridgeCatalogPrepared {
+            request: var_request,
+            key: var_key,
+            effect: var_effect,
+            route: var_route,
+            confirmation: var_confirmation,
+            host_resource_token: var_hostResourceToken,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::agent::catalog::BridgeCatalogRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_input =
+            <Option<crate::api::ai::agent::catalog::BridgeCatalogInput>>::sse_decode(deserializer);
+        let mut var_scope =
+            <Option<crate::api::ai::agent::catalog::BridgeCatalogScope>>::sse_decode(deserializer);
+        let mut var_action =
+            <Option<crate::api::ai::agent::catalog::BridgeCatalogAction>>::sse_decode(deserializer);
+        let mut var_view =
+            <Option<crate::api::ai::agent::catalog::BridgeCatalogView>>::sse_decode(deserializer);
+        let mut var_term = <Option<String>>::sse_decode(deserializer);
+        let mut var_allTerms = <Option<bool>>::sse_decode(deserializer);
+        let mut var_fitFree = <Option<bool>>::sse_decode(deserializer);
+        let mut var_refresh = <Option<bool>>::sse_decode(deserializer);
+        let mut var_check = <Option<bool>>::sse_decode(deserializer);
+        let mut var_route = <Option<String>>::sse_decode(deserializer);
+        let mut var_detail = <Option<bool>>::sse_decode(deserializer);
+        let mut var_target = <Option<String>>::sse_decode(deserializer);
+        let mut var_destination = <Option<String>>::sse_decode(deserializer);
+        let mut var_name = <Option<String>>::sse_decode(deserializer);
+        let mut var_page = <Option<String>>::sse_decode(deserializer);
+        let mut var_setting = <Option<String>>::sse_decode(deserializer);
+        let mut var_value = <Option<String>>::sse_decode(deserializer);
+        let mut var_from = <Option<String>>::sse_decode(deserializer);
+        let mut var_through = <Option<String>>::sse_decode(deserializer);
+        let mut var_includeCompleted = <Option<bool>>::sse_decode(deserializer);
+        let mut var_session = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ai::agent::catalog::BridgeCatalogRequest {
+            input: var_input,
+            scope: var_scope,
+            action: var_action,
+            view: var_view,
+            term: var_term,
+            all_terms: var_allTerms,
+            fit_free: var_fitFree,
+            refresh: var_refresh,
+            check: var_check,
+            route: var_route,
+            detail: var_detail,
+            target: var_target,
+            destination: var_destination,
+            name: var_name,
+            page: var_page,
+            setting: var_setting,
+            value: var_value,
+            from: var_from,
+            through: var_through,
+            include_completed: var_includeCompleted,
+            session: var_session,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::agent::catalog::BridgeCatalogRow {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_key = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_summary = <String>::sse_decode(deserializer);
+        let mut var_folder = <bool>::sse_decode(deserializer);
+        return crate::api::ai::agent::catalog::BridgeCatalogRow {
+            key: var_key,
+            title: var_title,
+            summary: var_summary,
+            folder: var_folder,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::agent::catalog::BridgeCatalogScope {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::agent::catalog::BridgeCatalogScope::Courses,
+            1 => crate::api::ai::agent::catalog::BridgeCatalogScope::Grades,
+            2 => crate::api::ai::agent::catalog::BridgeCatalogScope::Credits,
+            3 => crate::api::ai::agent::catalog::BridgeCatalogScope::BoyaAvailable,
+            4 => crate::api::ai::agent::catalog::BridgeCatalogScope::BoyaEnrolled,
+            5 => crate::api::ai::agent::catalog::BridgeCatalogScope::BoyaProgress,
+            6 => crate::api::ai::agent::catalog::BridgeCatalogScope::Evaluations,
+            7 => crate::api::ai::agent::catalog::BridgeCatalogScope::CourseMaterials,
+            8 => crate::api::ai::agent::catalog::BridgeCatalogScope::Profile,
+            9 => crate::api::ai::agent::catalog::BridgeCatalogScope::CampusCard,
+            10 => crate::api::ai::agent::catalog::BridgeCatalogScope::Network,
+            11 => crate::api::ai::agent::catalog::BridgeCatalogScope::UnreadMailCount,
+            12 => crate::api::ai::agent::catalog::BridgeCatalogScope::ExerciseProgress,
+            13 => crate::api::ai::agent::catalog::BridgeCatalogScope::CampusGuide,
+            14 => crate::api::ai::agent::catalog::BridgeCatalogScope::AppStatus,
+            15 => crate::api::ai::agent::catalog::BridgeCatalogScope::Finance,
+            16 => crate::api::ai::agent::catalog::BridgeCatalogScope::Fitness,
+            17 => crate::api::ai::agent::catalog::BridgeCatalogScope::Bhpan,
+            18 => crate::api::ai::agent::catalog::BridgeCatalogScope::CloudPrint,
+            19 => crate::api::ai::agent::catalog::BridgeCatalogScope::SpocFiles,
+            _ => unreachable!("Invalid variant for BridgeCatalogScope: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::agent::catalog::BridgeCatalogView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::agent::catalog::BridgeCatalogView::Directory,
+            1 => crate::api::ai::agent::catalog::BridgeCatalogView::Shares,
+            2 => crate::api::ai::agent::catalog::BridgeCatalogView::Trash,
+            3 => crate::api::ai::agent::catalog::BridgeCatalogView::Documents,
+            4 => crate::api::ai::agent::catalog::BridgeCatalogView::Scans,
+            5 => crate::api::ai::agent::catalog::BridgeCatalogView::Courses,
+            6 => crate::api::ai::agent::catalog::BridgeCatalogView::Assignments,
+            7 => crate::api::ai::agent::catalog::BridgeCatalogView::Classroom,
+            _ => unreachable!("Invalid variant for BridgeCatalogView: {}", inner),
         };
     }
 }
@@ -29158,6 +29387,7 @@ impl SseDecode for crate::api::read::BridgeWeeklySchedule {
 impl SseDecode for crate::api::ai::agent::types::BridgeWriteOutcome {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_catalogKey = <Option<String>>::sse_decode(deserializer);
         let mut var_campusReceipt =
             <Option<crate::api::ai::agent::types::BridgeCampusReceipt>>::sse_decode(deserializer);
         let mut var_memoryId = <Option<String>>::sse_decode(deserializer);
@@ -29167,6 +29397,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeWriteOutcome {
             <Option<crate::api::ai::agent::types::BridgeAgentReceipt>>::sse_decode(deserializer);
         let mut var_reason = <Option<String>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeWriteOutcome {
+            catalog_key: var_catalogKey,
             campus_receipt: var_campusReceipt,
             memory_id: var_memoryId,
             kind: var_kind,
@@ -29951,6 +30182,18 @@ impl SseDecode for Vec<crate::api::interactive_auth::BridgeCaptchaAnswer> {
             ans_.push(
                 <crate::api::interactive_auth::BridgeCaptchaAnswer>::sse_decode(deserializer),
             );
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::ai::agent::catalog::BridgeCatalogRow> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::ai::agent::catalog::BridgeCatalogRow>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -32324,6 +32567,97 @@ impl SseDecode for Option<crate::api::interactive_auth::BridgeCaptchaFrame> {
         if (<bool>::sse_decode(deserializer)) {
             return Some(
                 <crate::api::interactive_auth::BridgeCaptchaFrame>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::agent::catalog::BridgeCatalogAction> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::ai::agent::catalog::BridgeCatalogAction>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::agent::catalog::BridgeCatalogInput> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::ai::agent::catalog::BridgeCatalogInput>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::agent::catalog::BridgeCatalogPage> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::ai::agent::catalog::BridgeCatalogPage>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::agent::catalog::BridgeCatalogPrepared> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::ai::agent::catalog::BridgeCatalogPrepared>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::agent::catalog::BridgeCatalogRequest> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::ai::agent::catalog::BridgeCatalogRequest>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::agent::catalog::BridgeCatalogScope> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::ai::agent::catalog::BridgeCatalogScope>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::agent::catalog::BridgeCatalogView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::ai::agent::catalog::BridgeCatalogView>::sse_decode(deserializer),
             );
         } else {
             return None;
@@ -35102,6 +35436,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentConfig {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.app_actions.into_into_dart().into_dart(),
             self.campus.into_into_dart().into_dart(),
             self.account_id.into_into_dart().into_dart(),
             self.auth_generation.into_into_dart().into_dart(),
@@ -35315,6 +35650,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentHostCall {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.catalog.into_into_dart().into_dart(),
             self.campus_request.into_into_dart().into_dart(),
             self.agenda_batch.into_into_dart().into_dart(),
             self.memory.into_into_dart().into_dart(),
@@ -35671,6 +36007,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentReply {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.catalog_page.into_into_dart().into_dart(),
+            self.catalog_prepared.into_into_dart().into_dart(),
             self.renewal_baseline.into_into_dart().into_dart(),
             self.loans.into_into_dart().into_dart(),
             self.spaces.into_into_dart().into_dart(),
@@ -39517,6 +39855,259 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::interactive_auth::BridgeCaptc
     for crate::api::interactive_auth::BridgeCaptchaFrame
 {
     fn into_into_dart(self) -> crate::api::interactive_auth::BridgeCaptchaFrame {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::catalog::BridgeCatalogAction {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::BoyaSelect => 0.into_dart(),
+            Self::BoyaDrop => 1.into_dart(),
+            Self::BoyaSignin => 2.into_dart(),
+            Self::BoyaSignout => 3.into_dart(),
+            Self::SubmitEvaluation => 4.into_dart(),
+            Self::ClassroomQrSignin => 5.into_dart(),
+            Self::ExerciseCheckin => 6.into_dart(),
+            Self::Download => 7.into_dart(),
+            Self::DownloadSubmission => 8.into_dart(),
+            Self::Upload => 9.into_dart(),
+            Self::SubmitAssignment => 10.into_dart(),
+            Self::Preview => 11.into_dart(),
+            Self::Open => 12.into_dart(),
+            Self::CreateFolder => 13.into_dart(),
+            Self::Rename => 14.into_dart(),
+            Self::Move => 15.into_dart(),
+            Self::Copy => 16.into_dart(),
+            Self::Recycle => 17.into_dart(),
+            Self::Restore => 18.into_dart(),
+            Self::DeleteForever => 19.into_dart(),
+            Self::CreateShare => 20.into_dart(),
+            Self::UpdateShare => 21.into_dart(),
+            Self::CancelShare => 22.into_dart(),
+            Self::CopyLink => 23.into_dart(),
+            Self::SaveReceived => 24.into_dart(),
+            Self::DownloadReceived => 25.into_dart(),
+            Self::PrintSubmit => 26.into_dart(),
+            Self::PrintCancel => 27.into_dart(),
+            Self::ExportPpt => 28.into_dart(),
+            Self::DeleteScan => 29.into_dart(),
+            Self::OpenPage => 30.into_dart(),
+            Self::UpdateSetting => 31.into_dart(),
+            Self::ExportIcs => 32.into_dart(),
+            Self::OpenLiveOrReplay => 33.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::catalog::BridgeCatalogAction
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::catalog::BridgeCatalogAction>
+    for crate::api::ai::agent::catalog::BridgeCatalogAction
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::catalog::BridgeCatalogAction {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::catalog::BridgeCatalogInput {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Photo => 0.into_dart(),
+            Self::Scan => 1.into_dart(),
+            Self::File => 2.into_dart(),
+            Self::PrintDocument => 3.into_dart(),
+            Self::Share => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::catalog::BridgeCatalogInput
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::catalog::BridgeCatalogInput>
+    for crate::api::ai::agent::catalog::BridgeCatalogInput
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::catalog::BridgeCatalogInput {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::catalog::BridgeCatalogPage {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.items.into_into_dart().into_dart(),
+            self.partial.into_into_dart().into_dart(),
+            self.stale.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::catalog::BridgeCatalogPage
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::catalog::BridgeCatalogPage>
+    for crate::api::ai::agent::catalog::BridgeCatalogPage
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::catalog::BridgeCatalogPage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::catalog::BridgeCatalogPrepared {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.request.into_into_dart().into_dart(),
+            self.key.into_into_dart().into_dart(),
+            self.effect.into_into_dart().into_dart(),
+            self.route.into_into_dart().into_dart(),
+            self.confirmation.into_into_dart().into_dart(),
+            self.host_resource_token.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::catalog::BridgeCatalogPrepared
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::catalog::BridgeCatalogPrepared>
+    for crate::api::ai::agent::catalog::BridgeCatalogPrepared
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::catalog::BridgeCatalogPrepared {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::catalog::BridgeCatalogRequest {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.input.into_into_dart().into_dart(),
+            self.scope.into_into_dart().into_dart(),
+            self.action.into_into_dart().into_dart(),
+            self.view.into_into_dart().into_dart(),
+            self.term.into_into_dart().into_dart(),
+            self.all_terms.into_into_dart().into_dart(),
+            self.fit_free.into_into_dart().into_dart(),
+            self.refresh.into_into_dart().into_dart(),
+            self.check.into_into_dart().into_dart(),
+            self.route.into_into_dart().into_dart(),
+            self.detail.into_into_dart().into_dart(),
+            self.target.into_into_dart().into_dart(),
+            self.destination.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.page.into_into_dart().into_dart(),
+            self.setting.into_into_dart().into_dart(),
+            self.value.into_into_dart().into_dart(),
+            self.from.into_into_dart().into_dart(),
+            self.through.into_into_dart().into_dart(),
+            self.include_completed.into_into_dart().into_dart(),
+            self.session.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::catalog::BridgeCatalogRequest
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::catalog::BridgeCatalogRequest>
+    for crate::api::ai::agent::catalog::BridgeCatalogRequest
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::catalog::BridgeCatalogRequest {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::catalog::BridgeCatalogRow {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.key.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.summary.into_into_dart().into_dart(),
+            self.folder.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::catalog::BridgeCatalogRow
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::catalog::BridgeCatalogRow>
+    for crate::api::ai::agent::catalog::BridgeCatalogRow
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::catalog::BridgeCatalogRow {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::catalog::BridgeCatalogScope {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Courses => 0.into_dart(),
+            Self::Grades => 1.into_dart(),
+            Self::Credits => 2.into_dart(),
+            Self::BoyaAvailable => 3.into_dart(),
+            Self::BoyaEnrolled => 4.into_dart(),
+            Self::BoyaProgress => 5.into_dart(),
+            Self::Evaluations => 6.into_dart(),
+            Self::CourseMaterials => 7.into_dart(),
+            Self::Profile => 8.into_dart(),
+            Self::CampusCard => 9.into_dart(),
+            Self::Network => 10.into_dart(),
+            Self::UnreadMailCount => 11.into_dart(),
+            Self::ExerciseProgress => 12.into_dart(),
+            Self::CampusGuide => 13.into_dart(),
+            Self::AppStatus => 14.into_dart(),
+            Self::Finance => 15.into_dart(),
+            Self::Fitness => 16.into_dart(),
+            Self::Bhpan => 17.into_dart(),
+            Self::CloudPrint => 18.into_dart(),
+            Self::SpocFiles => 19.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::catalog::BridgeCatalogScope
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::catalog::BridgeCatalogScope>
+    for crate::api::ai::agent::catalog::BridgeCatalogScope
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::catalog::BridgeCatalogScope {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::catalog::BridgeCatalogView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Directory => 0.into_dart(),
+            Self::Shares => 1.into_dart(),
+            Self::Trash => 2.into_dart(),
+            Self::Documents => 3.into_dart(),
+            Self::Scans => 4.into_dart(),
+            Self::Courses => 5.into_dart(),
+            Self::Assignments => 6.into_dart(),
+            Self::Classroom => 7.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::catalog::BridgeCatalogView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::catalog::BridgeCatalogView>
+    for crate::api::ai::agent::catalog::BridgeCatalogView
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::catalog::BridgeCatalogView {
         self
     }
 }
@@ -46880,6 +47471,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::read::BridgeWeeklySchedule>
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeWriteOutcome {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.catalog_key.into_into_dart().into_dart(),
             self.campus_receipt.into_into_dart().into_dart(),
             self.memory_id.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
@@ -48318,6 +48910,7 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentCategoryKind {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentConfig {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<bool>>::sse_encode(self.app_actions, serializer);
         <crate::api::ai::agent::types::BridgeAgentCampus>::sse_encode(self.campus, serializer);
         <String>::sse_encode(self.account_id, serializer);
         <u64>::sse_encode(self.auth_generation, serializer);
@@ -48438,6 +49031,10 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentHistoryExchange {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentHostCall {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::ai::agent::catalog::BridgeCatalogRequest>>::sse_encode(
+            self.catalog,
+            serializer,
+        );
         <Option<crate::api::ai::agent::types::BridgeCampusRequest>>::sse_encode(
             self.campus_request,
             serializer,
@@ -48676,6 +49273,14 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentReceiptView {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentReply {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::ai::agent::catalog::BridgeCatalogPage>>::sse_encode(
+            self.catalog_page,
+            serializer,
+        );
+        <Option<crate::api::ai::agent::catalog::BridgeCatalogPrepared>>::sse_encode(
+            self.catalog_prepared,
+            serializer,
+        );
         <Option<crate::api::ai::agent::types::BridgeAgentLoan>>::sse_encode(
             self.renewal_baseline,
             serializer,
@@ -50975,6 +51580,202 @@ impl SseEncode for crate::api::interactive_auth::BridgeCaptchaFrame {
         <u32>::sse_encode(self.width, serializer);
         <u32>::sse_encode(self.height, serializer);
         <Vec<u8>>::sse_encode(self.rgba, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::agent::catalog::BridgeCatalogAction {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::agent::catalog::BridgeCatalogAction::BoyaSelect => 0,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::BoyaDrop => 1,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::BoyaSignin => 2,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::BoyaSignout => 3,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::SubmitEvaluation => 4,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::ClassroomQrSignin => 5,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::ExerciseCheckin => 6,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::Download => 7,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::DownloadSubmission => 8,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::Upload => 9,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::SubmitAssignment => 10,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::Preview => 11,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::Open => 12,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::CreateFolder => 13,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::Rename => 14,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::Move => 15,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::Copy => 16,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::Recycle => 17,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::Restore => 18,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::DeleteForever => 19,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::CreateShare => 20,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::UpdateShare => 21,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::CancelShare => 22,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::CopyLink => 23,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::SaveReceived => 24,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::DownloadReceived => 25,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::PrintSubmit => 26,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::PrintCancel => 27,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::ExportPpt => 28,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::DeleteScan => 29,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::OpenPage => 30,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::UpdateSetting => 31,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::ExportIcs => 32,
+                crate::api::ai::agent::catalog::BridgeCatalogAction::OpenLiveOrReplay => 33,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::ai::agent::catalog::BridgeCatalogInput {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::agent::catalog::BridgeCatalogInput::Photo => 0,
+                crate::api::ai::agent::catalog::BridgeCatalogInput::Scan => 1,
+                crate::api::ai::agent::catalog::BridgeCatalogInput::File => 2,
+                crate::api::ai::agent::catalog::BridgeCatalogInput::PrintDocument => 3,
+                crate::api::ai::agent::catalog::BridgeCatalogInput::Share => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::ai::agent::catalog::BridgeCatalogPage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::ai::agent::catalog::BridgeCatalogRow>>::sse_encode(self.items, serializer);
+        <bool>::sse_encode(self.partial, serializer);
+        <bool>::sse_encode(self.stale, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::agent::catalog::BridgeCatalogPrepared {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::ai::agent::catalog::BridgeCatalogRequest>::sse_encode(
+            self.request,
+            serializer,
+        );
+        <String>::sse_encode(self.key, serializer);
+        <String>::sse_encode(self.effect, serializer);
+        <String>::sse_encode(self.route, serializer);
+        <crate::api::ai::agent::types::BridgeAgentConfirmation>::sse_encode(
+            self.confirmation,
+            serializer,
+        );
+        <String>::sse_encode(self.host_resource_token, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::agent::catalog::BridgeCatalogRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::ai::agent::catalog::BridgeCatalogInput>>::sse_encode(
+            self.input, serializer,
+        );
+        <Option<crate::api::ai::agent::catalog::BridgeCatalogScope>>::sse_encode(
+            self.scope, serializer,
+        );
+        <Option<crate::api::ai::agent::catalog::BridgeCatalogAction>>::sse_encode(
+            self.action,
+            serializer,
+        );
+        <Option<crate::api::ai::agent::catalog::BridgeCatalogView>>::sse_encode(
+            self.view, serializer,
+        );
+        <Option<String>>::sse_encode(self.term, serializer);
+        <Option<bool>>::sse_encode(self.all_terms, serializer);
+        <Option<bool>>::sse_encode(self.fit_free, serializer);
+        <Option<bool>>::sse_encode(self.refresh, serializer);
+        <Option<bool>>::sse_encode(self.check, serializer);
+        <Option<String>>::sse_encode(self.route, serializer);
+        <Option<bool>>::sse_encode(self.detail, serializer);
+        <Option<String>>::sse_encode(self.target, serializer);
+        <Option<String>>::sse_encode(self.destination, serializer);
+        <Option<String>>::sse_encode(self.name, serializer);
+        <Option<String>>::sse_encode(self.page, serializer);
+        <Option<String>>::sse_encode(self.setting, serializer);
+        <Option<String>>::sse_encode(self.value, serializer);
+        <Option<String>>::sse_encode(self.from, serializer);
+        <Option<String>>::sse_encode(self.through, serializer);
+        <Option<bool>>::sse_encode(self.include_completed, serializer);
+        <Option<String>>::sse_encode(self.session, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::agent::catalog::BridgeCatalogRow {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.key, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.summary, serializer);
+        <bool>::sse_encode(self.folder, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::agent::catalog::BridgeCatalogScope {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::agent::catalog::BridgeCatalogScope::Courses => 0,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::Grades => 1,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::Credits => 2,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::BoyaAvailable => 3,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::BoyaEnrolled => 4,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::BoyaProgress => 5,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::Evaluations => 6,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::CourseMaterials => 7,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::Profile => 8,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::CampusCard => 9,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::Network => 10,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::UnreadMailCount => 11,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::ExerciseProgress => 12,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::CampusGuide => 13,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::AppStatus => 14,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::Finance => 15,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::Fitness => 16,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::Bhpan => 17,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::CloudPrint => 18,
+                crate::api::ai::agent::catalog::BridgeCatalogScope::SpocFiles => 19,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::ai::agent::catalog::BridgeCatalogView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::agent::catalog::BridgeCatalogView::Directory => 0,
+                crate::api::ai::agent::catalog::BridgeCatalogView::Shares => 1,
+                crate::api::ai::agent::catalog::BridgeCatalogView::Trash => 2,
+                crate::api::ai::agent::catalog::BridgeCatalogView::Documents => 3,
+                crate::api::ai::agent::catalog::BridgeCatalogView::Scans => 4,
+                crate::api::ai::agent::catalog::BridgeCatalogView::Courses => 5,
+                crate::api::ai::agent::catalog::BridgeCatalogView::Assignments => 6,
+                crate::api::ai::agent::catalog::BridgeCatalogView::Classroom => 7,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -55084,6 +55885,7 @@ impl SseEncode for crate::api::read::BridgeWeeklySchedule {
 impl SseEncode for crate::api::ai::agent::types::BridgeWriteOutcome {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.catalog_key, serializer);
         <Option<crate::api::ai::agent::types::BridgeCampusReceipt>>::sse_encode(
             self.campus_receipt,
             serializer,
@@ -55672,6 +56474,16 @@ impl SseEncode for Vec<crate::api::interactive_auth::BridgeCaptchaAnswer> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::interactive_auth::BridgeCaptchaAnswer>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::ai::agent::catalog::BridgeCatalogRow> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::ai::agent::catalog::BridgeCatalogRow>::sse_encode(item, serializer);
         }
     }
 }
@@ -57468,6 +58280,76 @@ impl SseEncode for Option<crate::api::interactive_auth::BridgeCaptchaFrame> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::interactive_auth::BridgeCaptchaFrame>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::agent::catalog::BridgeCatalogAction> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::agent::catalog::BridgeCatalogAction>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::agent::catalog::BridgeCatalogInput> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::agent::catalog::BridgeCatalogInput>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::agent::catalog::BridgeCatalogPage> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::agent::catalog::BridgeCatalogPage>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::agent::catalog::BridgeCatalogPrepared> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::agent::catalog::BridgeCatalogPrepared>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::agent::catalog::BridgeCatalogRequest> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::agent::catalog::BridgeCatalogRequest>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::agent::catalog::BridgeCatalogScope> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::agent::catalog::BridgeCatalogScope>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::agent::catalog::BridgeCatalogView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::agent::catalog::BridgeCatalogView>::sse_encode(value, serializer);
         }
     }
 }

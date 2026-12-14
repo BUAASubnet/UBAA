@@ -1,12 +1,20 @@
+mod academic;
 mod agenda;
+mod app;
+mod campus;
+mod catalog;
 mod detail;
 mod draft;
+mod exercise;
+mod files;
 mod free_slots;
 mod loans;
 mod memory;
+mod operations;
 mod schedule;
 mod spaces;
 
+pub use app::AppCapabilities;
 pub use loans::LoanEntry;
 
 use super::{
@@ -45,7 +53,20 @@ impl DetailRegistry {
 }
 
 pub fn register_tools(registry: &mut ToolRegistry, beijing: bool) {
+    register_with_host(registry, beijing, AppCapabilities::default());
+}
+
+pub fn register_with_host(
+    registry: &mut ToolRegistry,
+    beijing: bool,
+    capabilities: AppCapabilities,
+) {
     let mut details = DetailRegistry::default();
+    academic::register(registry, beijing);
+    campus::register(registry);
+    exercise::register(registry);
+    files::register(registry, &mut details);
+    app::register(registry, capabilities);
     details.register("assignment", detail::Spoc);
     details.register("booking", spaces::Booking);
     registry.register(loans::Loans);

@@ -1,6 +1,6 @@
 part of '../assistant_business.dart';
 
-extension on BusinessJob {
+extension BusinessCourses on BusinessJob {
   Future<List<BusinessChoice>> loans() async {
     final rows = await client.fetchDynamicSlot(
       const LibraryLoansKey(),

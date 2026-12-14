@@ -103,6 +103,7 @@ fn host(call: BridgeAgentHostCall) -> BridgeAgentReply {
                 return reply;
             }
             reply.outcome = Some(BridgeWriteOutcome {
+                catalog_key: None,
                 kind: BridgeWriteOutcomeKind::Verified,
                 campus_receipt: Some(BridgeCampusReceipt {
                     id,
