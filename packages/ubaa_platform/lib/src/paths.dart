@@ -2,11 +2,21 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as paths;
 import 'package:path_provider/path_provider.dart';
-import 'material/user_directory.dart';
 
 final _privateDirectory = PrivateConfigDirectory();
-String defaultConfigDirectory() => _privateDirectory.resolve();
-Future<void> initializePrivateDirectory() => _privateDirectory.initialize();
+String? _desktopDirectory;
+void useDesktopConfigDirectory(String directory) {
+  if (!paths.isAbsolute(directory)) {
+    throw const FileSystemException('应用私有目录暂不可用');
+  }
+  _desktopDirectory = directory;
+}
+
+String defaultConfigDirectory() =>
+    _desktopDirectory ?? _privateDirectory.resolve();
+Future<void> initializePrivateDirectory() async {
+  if (_desktopDirectory == null) await _privateDirectory.initialize();
+}
 
 /// 系统插件取得目录；Android 独立薄通道仅补 noBackupFilesDir。
 final class PrivateConfigDirectory {
@@ -19,7 +29,7 @@ final class PrivateConfigDirectory {
        operatingSystem = operatingSystem ?? Platform.operatingSystem,
        channel =
            channel ?? const MethodChannel('cn.edu.buaa.ubaa/private-paths'),
-       _supportDirectory = supportDirectory ?? _platformSupportDirectory;
+       _supportDirectory = supportDirectory ?? getApplicationSupportDirectory;
   final Map<String, String> environment;
   final String operatingSystem;
   final MethodChannel channel;
@@ -33,9 +43,11 @@ final class PrivateConfigDirectory {
       return;
     }
     try {
-      final path = operatingSystem == 'android'
-          ? await channel.invokeMethod<String>('configDirectory')
-          : paths.join((await _supportDirectory()).path, 'UBAA');
+      final path = switch (operatingSystem) {
+        'android' => await channel.invokeMethod<String>('configDirectory'),
+        'ios' || 'ohos' => paths.join((await _supportDirectory()).path, 'UBAA'),
+        _ => throw const FileSystemException(),
+      };
       if (path == null || path.isEmpty || !paths.isAbsolute(path))
         throw const FileSystemException();
       _native = path;
@@ -55,21 +67,6 @@ final class PrivateConfigDirectory {
       throw const FileSystemException('请先初始化应用私有目录');
     return path;
   }
-}
-
-Future<Directory> _platformSupportDirectory() async {
-  if (!Platform.isMacOS) return getApplicationSupportDirectory();
-  final home = systemMaterialDirectory().parent.parent.parent.parent.path;
-  final legacy = Directory(
-    '$home/Library/Containers/cn.edu.ubaa/Data/Library/Application Support/cn.edu.ubaa',
-  );
-  final current = Directory('$home/Library/Application Support/cn.edu.ubaa');
-  final oldExists = await Directory('${legacy.path}/UBAA').exists();
-  final currentExists = await Directory('${current.path}/UBAA').exists();
-  if (oldExists && currentExists)
-    throw const FileSystemException('发现两份应用资料，请先确定使用的资料目录');
-  // 保留已安装版本的资料原位使用，不复制会话、SQLite WAL 或安全材料。
-  return currentExists ? current : legacy;
 }
 
 /// 材料协调独立于业务数据目录覆盖；移动端采用原生应用私有目录。

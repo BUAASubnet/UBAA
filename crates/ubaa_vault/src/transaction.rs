@@ -73,6 +73,32 @@ fn validate_generation(generation: u64) -> Result<()> {
 }
 
 impl Transaction<'_> {
+    /// # Errors
+    /// 专用随机键无法写入、回读或删除时返回不可用。
+    pub fn probe(&mut self, suffix: &str) -> Result<()> {
+        self.attempt(|tx| {
+            let key = material_key(&format!("capability.{suffix}"))?;
+            let backend = &tx.vault.backend;
+            if backend.read(&key)?.is_some() {
+                return Err(Error::Unavailable);
+            }
+            tx.begin(if cfg!(windows) {
+                MaterialMutation::Save
+            } else {
+                MaterialMutation::Probe
+            })?;
+            backend.write(&key, "probe-ok")?;
+            let stored = backend.read(&key);
+            backend.delete(&key)?;
+            if stored?.as_ref().map(|value| value.as_str()) != Some("probe-ok")
+                || backend.read(&key)?.is_some()
+            {
+                return Err(Error::Unavailable);
+            }
+            Ok(())
+        })
+    }
+
     /// 只读启动对账前已发布的代次，不创建或修补版本文件。
     ///
     /// # Errors

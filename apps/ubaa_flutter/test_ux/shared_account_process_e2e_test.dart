@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/src/session_bindings.dart';
+import 'package:ubaa_platform/shared_accounts.dart'
+    show AiProfile, AiProfileStore;
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
@@ -70,6 +72,58 @@ final class _Widgets implements ScheduleWidgetGateway {
 }
 
 void main() {
+  test('桌面凭据和助手材料共用代次，过期写入不能覆盖新值', () async {
+    final stack = await RealStackTestEnv.create(sharedMaterials: true);
+    addTearDown(stack.dispose);
+    final accounts = stack.localAccountStore;
+    final vault = stack.credentialVault;
+    const saved = Credential(
+      username: _username,
+      password: 'fixture-password',
+      autoLogin: true,
+    );
+    await vault.save(saved);
+    await accounts.retain(_username, retainSession: true);
+    final snapshot = (await accounts.capture())!;
+    expect(await vault.readForRestore(snapshot), saved);
+    final profiles = AiProfileStore.fromSnapshot(accounts, snapshot);
+    await profiles.save(
+      const AiProfile(
+        id: '',
+        name: '合成模型',
+        baseUrl: 'http://127.0.0.1:8080',
+        model: 'fixture',
+        apiKey: '',
+      ),
+    );
+    expect((await profiles.load()).single.model, 'fixture');
+    expect(await profiles.assistantEnabled(), isTrue);
+    await profiles.setAssistantEnabled(false);
+    expect(await profiles.assistantEnabled(), isFalse);
+    await profiles.saveVerifiedSyncCode(null, 'a' * 64);
+    await expectLater(
+      profiles.saveVerifiedSyncCode(null, 'b' * 64),
+      throwsA(isA<LocalAccountConflict>()),
+    );
+    expect(await profiles.syncCode(), 'a' * 64);
+    final renewed = await accounts.refreshIfCurrent(snapshot);
+    expect(await vault.readForRestore(snapshot), isNull);
+    expect(await vault.readForRestore(renewed), saved);
+    expect(await profiles.syncCode(), 'a' * 64);
+    await expectLater(
+      accounts.revokeIfCurrent(snapshot),
+      throwsA(isA<LocalAccountConflict>()),
+    );
+    expect((await accounts.revokeIfCurrent(renewed)).canRestore, isFalse);
+    await vault.clear();
+    expect(await vault.load(), isNull);
+    expect(await vault.readForRestore(snapshot), isNull);
+    await expectLater(
+      profiles.setAssistantEnabled(true),
+      throwsA(isA<LocalAccountConflict>()),
+    );
+  });
+
   for (final version in [1, 2]) {
     testWidgets('旧版 v$version：CLI 沿用原会话，宿主读回缓存与日程，退出撤销旧许可', (tester) async {
       final stack = (await tester.runAsync(
@@ -81,9 +135,7 @@ void main() {
         await tester.runAsync(stack.dispose);
       });
       final accounts = stack.localAccountStore;
-      final vault = PlatformCredentialVault(
-        store: MaterialCredentialStore(accounts.materials),
-      );
+      final vault = stack.credentialVault;
       final input = LoginInput(
         username: _username,
         password: 'fixture-password',
@@ -97,7 +149,7 @@ void main() {
       final alias = legacy.state.account!.id;
       final keyName = 'cache-key.$alias';
       final originalKey = (await tester.runAsync(
-        () => accounts.materials.read(keyName),
+        () => stack.fixtureMaterials.read(keyName),
       ))!;
       bool passwordLogin() => stack.server.requests.any(
         (r) => r.method == 'POST' && Uri.parse(r.url).path == '/login',
@@ -127,7 +179,10 @@ void main() {
       expect(passwordLogin(), isFalse);
       await tester.runAsync(() async {
         expect(await accounts.validate(legacy, authoritative: true), isTrue);
-        expect(await accounts.materials.read(keyName) == originalKey, isTrue);
+        expect(
+          await stack.fixtureMaterials.read(keyName) == originalKey,
+          isTrue,
+        );
         final saved = (await vault.load())!;
         expect(saved.username, _username);
         expect(saved.password == input.password, isTrue);
@@ -137,7 +192,7 @@ void main() {
         expect(await accounts.validate(legacy), isFalse);
         expect(await vault.readForRestore(legacy), isNull);
         final index = jsonDecode(
-          (await accounts.materials.read('account-index.v1'))!,
+          (await stack.fixtureMaterials.read('account-index.v1'))!,
         ) as Map<String, dynamic>;
         expect(index['version'], 3);
         expect(index['activeId'], isNull);
@@ -156,7 +211,10 @@ void main() {
         ], input: 'fixture-cli-input\n');
         final current = (await accounts.capture())!;
         expect(current.state.account?.id, alias);
-        expect(await accounts.materials.read(keyName) == originalKey, isTrue);
+        expect(
+          await stack.fixtureMaterials.read(keyName) == originalKey,
+          isTrue,
+        );
         expect((await vault.load())?.password == input.password, isTrue);
         expect(await vault.readForRestore(current) != null, input.autoLogin);
         expect(await vault.readForRestore(legacy), isNull);
@@ -269,6 +327,11 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), _username);
     await tester.enterText(find.byType(TextField).at(1), 'fixture-password');
     final button = find.widgetWithText(FilledButton, '登录');
+    await pumpUntilReal(
+      tester,
+      () => tester.widget<FilledButton>(button).onPressed != null,
+      reason: '输入账号和密码后应允许重新登录',
+    );
     await tester.ensureVisible(button);
     await tester.tap(button);
     await pumpUntilReal(
@@ -374,7 +437,7 @@ Future<LocalAccountSnapshot> _legacyAccount(
   }
   final state = (await accounts.read())!;
   final account = state.account!;
-  await accounts.materials.write(
+  await stack.fixtureMaterials.write(
     'account-index.v1',
     jsonEncode({
       'version': version,

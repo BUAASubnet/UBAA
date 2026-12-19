@@ -1,52 +1,17 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('macOS 原生层收到真实登录钥匙串参数且不创建数据保护访问控制', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    const channel = MethodChannel(
-      'plugins.it_nomads.com/flutter_secure_storage',
-    );
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    addTearDown(() {
-      debugDefaultTargetPlatformOverride = null;
-      messenger.setMockMethodCallHandler(channel, null);
-    });
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      final arguments = call.arguments as Map<Object?, Object?>;
-      final options = arguments['options'] as Map<Object?, Object?>;
-      expect(options['usesDataProtectionKeychain'], 'false');
-      expect(options.containsKey('accessibility'), isFalse);
-      return null;
-    });
-    await const PlatformSecureMaterialTransport(
-      operatingSystem: 'macos',
-    ).read('ubaa.material.v2.capability');
-  });
-
-  test('Windows 生产分支只调用保留式后端，读取不触发旧凭据迁移通道', () async {
-    const channel = MethodChannel(
-      'plugins.it_nomads.com/flutter_secure_storage',
-    );
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (_) async => fail('不得访问旧迁移通道'));
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final backend = _Transport();
-    backend.values['synthetic-existing'] = 'synthetic-original';
-    final transport = PlatformSecureMaterialTransport(
-      operatingSystem: 'windows',
-      windowsTransport: backend,
-    );
-    expect(await transport.read('synthetic-existing'), 'synthetic-original');
-    await transport.write('synthetic-new', 'synthetic-value');
-    await transport.delete('synthetic-new');
-    expect(backend.values, {'synthetic-existing': 'synthetic-original'});
+  test('移动端材料适配拒绝桌面系统，不调用安全存储插件', () {
+    for (final os in ['macos', 'linux', 'windows']) {
+      final transport = PlatformSecureMaterialTransport(operatingSystem: os);
+      expect(
+        () => transport.read('fixture'),
+        throwsA(isA<SecureMaterialException>()),
+      );
+    }
   });
 
   test('凭据与缓存材料使用独立安全键且不进入错误文本', () async {

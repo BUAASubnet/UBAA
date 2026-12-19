@@ -2,6 +2,75 @@ use crate::desktop::{Snapshot, index::Index};
 use ubaa_test_support::test_temp_dir;
 
 #[test]
+fn 移除索引之外的遗留别名时只清理对应材料() {
+    use crate::DesktopAccounts;
+    use ubaa_vault::Vault;
+    let root = test_temp_dir("desktop_orphan").unwrap();
+    let vault = std::sync::Arc::new(Vault::memory(root.path()).unwrap());
+    let gui = DesktopAccounts::new(root.to_path_buf(), vault.clone());
+    let id = "a".repeat(32);
+    let key = format!("cache-key.{id}");
+    vault.coordinate(|tx| tx.write(&key, "fixture")).unwrap();
+    assert!(gui.reset_key(&id, false).is_err());
+    assert!(gui.reset_key("invalid", true).is_err());
+    gui.reset_key(&id, true).unwrap();
+    assert!(vault.coordinate(|tx| tx.read(&key)).unwrap().is_none());
+    assert!(!gui.capture().unwrap().unwrap().can_restore);
+}
+
+#[tokio::test]
+async fn 图形端和命令共用材料且旧快照不能覆盖助手设置() {
+    use crate::{AssistantSlot, DesktopAccounts, Session};
+    use std::sync::Arc;
+    use ubaa_vault::Vault;
+    let root = test_temp_dir("desktop_interop").unwrap();
+    let open = || Arc::new(Vault::synthetic(root.path(), root.join("coord")).unwrap());
+    let gui = DesktopAccounts::new(root.to_path_buf(), open());
+    assert!(gui.reconcile().unwrap().is_none());
+    gui.probe().unwrap();
+    let first = gui
+        .login(Some(0), "fixture", true, "synthetic", true)
+        .unwrap();
+    let alias = first.id.unwrap();
+    let key = gui.cache_key(&alias, "fixture", Some(1)).unwrap();
+    let mut cli = Session::open(root.to_path_buf(), open(), || true)
+        .await
+        .unwrap();
+    assert_eq!(cli.username(), Some("fixture"));
+    assert!(cli.can_restore());
+    assert_eq!(
+        gui.credential(Some(1)).unwrap().unwrap().password.as_str(),
+        "synthetic"
+    );
+    gui.write_assistant(1, AssistantSlot::Profiles, None, "[]")
+        .unwrap();
+    assert!(
+        gui.write_assistant(1, AssistantSlot::Profiles, None, "[{}]")
+            .is_err()
+    );
+    cli.revoke().await.unwrap();
+    assert!(gui.credential(Some(1)).unwrap().is_none());
+    assert!(
+        gui.write_assistant(1, AssistantSlot::Enabled, None, "1")
+            .is_err()
+    );
+    assert!(
+        gui.login(Some(1), "fixture", true, "changed", true)
+            .is_err()
+    );
+    let next = gui.login(Some(2), "fixture", true, "", false).unwrap();
+    assert_eq!(next.id.as_ref(), Some(&alias));
+    assert_eq!(gui.cache_key(&alias, "fixture", Some(3)).unwrap(), key);
+    assert_eq!(
+        gui.read_assistant(3, AssistantSlot::Profiles)
+            .unwrap()
+            .unwrap()
+            .as_str(),
+        "[]"
+    );
+}
+
+#[test]
 fn 旧快照拒绝同号重登而密钥补建不改变身份() {
     let root = test_temp_dir("runtime_generation").unwrap();
     let mut index = Index::default();

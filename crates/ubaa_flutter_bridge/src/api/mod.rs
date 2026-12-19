@@ -3,6 +3,7 @@ pub mod app_service;
 #[path = "client/cache.rs"]
 pub mod cache;
 pub mod client;
+pub mod desktop;
 #[path = "client/initialization.rs"]
 pub mod initialization;
 pub mod interactive_auth;

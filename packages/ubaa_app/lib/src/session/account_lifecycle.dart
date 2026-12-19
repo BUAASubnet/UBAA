@@ -13,6 +13,22 @@ typedef AccountActivation = ({
   SharedAccountBinding? binding,
 });
 
+extension SessionAccountKey on LocalAccountStore {
+  Future<Uint8List> sessionKey(
+    LocalAccount account,
+    LocalAccountSnapshot? snapshot,
+  ) {
+    final accounts = this;
+    if (accounts is DesktopAccountStore) {
+      if (snapshot == null || snapshot.state.account?.id != account.id) {
+        throw const LocalAccountConflict();
+      }
+      return accounts.boundCacheKey(snapshot);
+    }
+    return cacheKey(account);
+  }
+}
+
 final class AccountLifecycle {
   const AccountLifecycle({
     required this.directory,
@@ -62,6 +78,14 @@ final class AccountLifecycle {
     }
 
     try {
+      if (accounts is DesktopAccountStore) {
+        if (snapshot == null || !isCurrent()) return false;
+        return await accounts.clearRejected(
+          snapshot,
+          attempt.username,
+          attempt.password,
+        );
+      }
       return accounts is SecureLocalAccountStore
           ? await accounts.materials.coordinate(removeMatchingCredential)
           : await removeMatchingCredential();
@@ -88,7 +112,8 @@ final class AccountLifecycle {
       confirmIdentity: confirmIdentity,
     );
     final (identity, binding) = account;
-    final key = await store?.cacheKey(identity) ?? Uint8List(32);
+    final key =
+        await store?.sessionKey(identity, binding?.snapshot) ?? Uint8List(32);
     try {
       await _setExistingAgendaActive(identity, binding, active: true);
       return await activate((account: identity, key: key, binding: binding));
@@ -121,6 +146,18 @@ final class AccountLifecycle {
     Future<void> Function()? confirmIdentity,
   }) async {
     final accounts = store;
+    if (accounts is DesktopAccountStore) {
+      await confirmIdentity?.call();
+      final binding = await accounts.login(
+        username: username,
+        password: input.password,
+        remember: input.rememberPassword,
+        autoLogin: input.autoLogin,
+        previous: previous,
+        checkPrevious: previous != null || confirmIdentity != null,
+      );
+      return (binding.account, binding);
+    }
     Future<(LocalAccount, SharedAccountBinding?)> update() async {
       if (accounts is SecureLocalAccountStore &&
           (previous != null || confirmIdentity != null)) {
@@ -190,9 +227,12 @@ final class AccountLifecycle {
       }
     }
 
-    if (accounts is SecureLocalAccountStore) {
+    if (accounts is AccountStateStore) {
       try {
-        revoked = clearAccount && onMaterialClearFailure != null
+        revoked =
+            accounts is SecureLocalAccountStore &&
+                clearAccount &&
+                onMaterialClearFailure != null
             ? await _revokeForClear(accounts, snapshot, onMaterialClearFailure)
             : await accounts.revokeBinding(snapshot);
       } on LocalAccountConflict {
@@ -231,7 +271,15 @@ final class AccountLifecycle {
         }
       }
 
-      if (accounts is SecureLocalAccountStore) {
+      if (accounts is DesktopAccountStore) {
+        final cleared = await attempt(
+          () => accounts.clearLocal(revoked!, account.id),
+        );
+        if (!cleared && onMaterialClearFailure != null) {
+          await revoked!.validate();
+          await attempt(onMaterialClearFailure);
+        }
+      } else if (accounts is SecureLocalAccountStore) {
         await accounts.materials.coordinate(clear);
       } else {
         await clear();

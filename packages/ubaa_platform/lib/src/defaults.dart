@@ -12,7 +12,7 @@ import 'media/video_playback.dart';
 
 /// 生产宿主的默认平台能力组合。
 ///
-/// 图片、安全材料和目录均交给注册插件；平台策略只在此组合。
+/// 桌面账号由组合根注入，移动端使用平台插件。
 /// 尚未接通的位置能力明确不可用，不向业务层泄露插件细节。
 final class PlatformCapabilities {
   const PlatformCapabilities({
@@ -21,6 +21,7 @@ final class PlatformCapabilities {
     required this.permissionGateway,
     required this.locationProvider,
     this.secureMaterials,
+    this.accountStore,
     this.materialRecovery,
     this.galleryImageSaver = const UnavailableGalleryImageSaver(),
     this.videoPlayback = const UnavailableVideoPlayback(),
@@ -29,6 +30,7 @@ final class PlatformCapabilities {
 
   final CredentialVault credentialVault;
   final SecureMaterialStore? secureMaterials;
+  final AccountStateStore? accountStore;
   final MaterialTransactionRecovery? materialRecovery;
   final PlatformPhotoPicker photoPicker;
   final PlatformPermissionGateway permissionGateway;
@@ -42,22 +44,28 @@ final class PlatformCapabilities {
 final class SessionPlatformCapabilities {
   const SessionPlatformCapabilities({
     required this.credentialVault,
-    required this.secureMaterials,
+    this.secureMaterials,
+    this.accountStore,
     this.materialRecovery,
   });
   final CredentialVault credentialVault;
   final SecureMaterialStore? secureMaterials;
+  final AccountStateStore? accountStore;
   final MaterialTransactionRecovery? materialRecovery;
-  LocalAccountStore? createAccountStore() => secureMaterials == null
-      ? null
-      : SecureLocalAccountStore(secureMaterials!);
+  LocalAccountStore? createAccountStore() =>
+      accountStore ??
+      (secureMaterials == null
+          ? null
+          : SecureLocalAccountStore(secureMaterials!));
 }
 
 Future<SessionPlatformCapabilities> createDefaultSessionPlatformCapabilities({
   MaterialCoordinator? coordinator,
   SecureMaterialTransport? transport,
 }) async {
-  await initializePrivateDirectory();
+  if (coordinator == null || transport == null) {
+    await initializePrivateDirectory();
+  }
   final materials = SecureMaterialStore(
     coordinator: coordinator,
     transport: transport,
@@ -78,13 +86,16 @@ Future<SessionPlatformCapabilities> createDefaultSessionPlatformCapabilities({
 Future<PlatformCapabilities> createDefaultPlatformCapabilities({
   MaterialCoordinator? coordinator,
   SecureMaterialTransport? transport,
+  SessionPlatformCapabilities? sessionCapabilities,
   VideoPlaybackCapability videoPlayback = const UnavailableVideoPlayback(),
   PlatformQrScanner qrScanner = const UnavailableQrScanner(),
 }) async {
-  final session = await createDefaultSessionPlatformCapabilities(
-    coordinator: coordinator,
-    transport: transport,
-  );
+  final session =
+      sessionCapabilities ??
+      await createDefaultSessionPlatformCapabilities(
+        coordinator: coordinator,
+        transport: transport,
+      );
   final photos = await createDefaultPhotoCapabilities();
   const locationProvider = UnavailableLocationProvider();
   return PlatformCapabilities(
@@ -92,6 +103,7 @@ Future<PlatformCapabilities> createDefaultPlatformCapabilities({
     // 探测失败时不把不可用的句柄交给宿主，避免宿主把它误当成可用
     // 的本地账号仓库，随后所有加密缓存写入才会统一返回 unavailable。
     secureMaterials: session.secureMaterials,
+    accountStore: session.accountStore,
     materialRecovery: session.materialRecovery,
     photoPicker: photos.picker,
     permissionGateway: photos.permissions,

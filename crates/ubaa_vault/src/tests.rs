@@ -10,6 +10,24 @@ use std::{
 use zeroize::Zeroizing;
 
 struct Root(PathBuf);
+
+#[cfg(windows)]
+#[test]
+fn 合成文件原子创建和替换不覆盖意外存在的原件() {
+    use super::windows::replace;
+    let root = Root::new();
+    let pending = root.0.join("fixture.pending");
+    let target = root.0.join("fixture.dat");
+    fs::write(&pending, b"first").unwrap();
+    replace(&pending, &target, false).unwrap();
+    fs::write(&pending, b"second").unwrap();
+    assert!(replace(&pending, &target, false).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"first");
+    replace(&pending, &target, true).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"second");
+    assert!(!pending.exists());
+    assert!(!pending.with_added_extension("previous").exists());
+}
 impl Root {
     fn new() -> Self {
         let base = std::env::var_os("UBAA_TEST_TMP")

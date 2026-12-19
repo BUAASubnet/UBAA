@@ -1,4 +1,5 @@
 //! 桌面共享身份、缓存和会话生命周期。
+mod accounts;
 mod cache;
 mod index;
 mod materials;
@@ -230,6 +231,8 @@ pub struct Logout {
     cleanup: Snapshot,
 }
 
+pub use accounts::{AssistantSlot, DesktopAccounts, DesktopState, ReconcileError};
 pub use cache::Binding;
+pub use materials::Credential;
 pub use mcp::{McpGrant, McpScope};
 pub use recovery::ClientLease;

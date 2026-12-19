@@ -23,8 +23,22 @@ void main() {
     expect(directory.resolve(), '/data/user/0/synthetic.app/no_backup/UBAA');
   });
 
-  test('五端和OHOS目录由插件取得，不依赖 HOME，重复初始化只读取一次', () async {
-    for (final os in ['ios', 'macos', 'linux', 'windows', 'ohos']) {
+  test('桌面未注入 Rust 目录时不能回退插件路径', () async {
+    for (final os in ['macos', 'linux', 'windows']) {
+      final directory = PrivateConfigDirectory(
+        environment: {},
+        operatingSystem: os,
+        supportDirectory: () async => Directory('/synthetic/app-support'),
+      );
+      await expectLater(
+        directory.initialize(),
+        throwsA(isA<FileSystemException>()),
+      );
+    }
+  });
+
+  test('iOS 和 OHOS 目录由插件取得，重复初始化只读取一次', () async {
+    for (final os in ['ios', 'ohos']) {
       var calls = 0;
       final directory = PrivateConfigDirectory(
         environment: {},

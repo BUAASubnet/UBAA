@@ -14,20 +14,20 @@ test-support = ["dep:serde_json"]
 [dependencies]
 zeroize = { workspace = true, features = ["serde"] }
 
-[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
 nix = { version = "0.32.0", features = ["user"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7.0"
 security-framework-sys = "2.17.0"
 
-[target.'cfg(not(any(target_os = "linux", windows)))'.dependencies]
+[target.'cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), windows)))'.dependencies]
 serde_json = { workspace = true, optional = true }
 
-[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+[target.'cfg(any(all(target_os = "linux", not(target_env = "ohos")), windows))'.dependencies]
 serde_json.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
 libsecret = "0.9.0"
 glib = "=0.22.8"
 gio = "=0.22.8"

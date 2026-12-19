@@ -18,7 +18,7 @@ final class AccountSessionScope {
     this.autoLoginAllowed = true,
     this.sharedSnapshot,
     AccountAssistant? assistant,
-    SecureLocalAccountStore? accounts,
+    AccountStateStore? accounts,
     AccountAssistant Function(AiProfileStore)? createAssistant,
     void Function()? onAssistantChanged,
   }) : _createAssistant = createAssistant,
@@ -54,12 +54,12 @@ final class AccountSessionScope {
   bool get canManageAssistant => !_disposed && _profiles != null;
 
   void _bindProfiles(
-    SecureLocalAccountStore? accounts,
+    AccountStateStore? accounts,
     LocalAccountSnapshot? snapshot,
   ) {
     _profiles =
         accounts != null &&
-            accounts.materials.isAvailable &&
+            accounts.isAvailable &&
             snapshot != null &&
             snapshot.state.account?.id == account.id
         ? AiProfileStore.fromSnapshot(accounts, snapshot)

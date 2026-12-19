@@ -4687,7 +4687,6 @@ dependencies = [
  "async-trait",
  "base64",
  "hex",
- "nix",
  "rand",
  "serde",
  "serde_json",
@@ -4764,6 +4763,7 @@ dependencies = [
  "ubaa-core",
  "ubaa-runtime",
  "ubaa-test-support",
+ "ubaa-vault",
  "uuid",
  "zeroize",
 ]

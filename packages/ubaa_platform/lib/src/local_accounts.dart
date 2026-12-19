@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:meta/meta.dart';
 
 import 'material/material_coordination.dart';
 import 'material/secure_material_core.dart';
@@ -45,11 +46,115 @@ abstract interface class LocalAccountStore {
 
 enum MaterialTransactionRecovery { reconciled, reset }
 
+abstract class AccountStateStore implements LocalAccountStore {
+  bool get isAvailable;
+  Future<LocalAccountSnapshot?> capture();
+  Future<SharedAccountBinding> bindSnapshot(
+    LocalAccountSnapshot snapshot, {
+    bool requireRestore = true,
+  });
+  Future<bool> validate(
+    LocalAccountSnapshot snapshot, {
+    bool requireRestore = true,
+    bool authoritative = false,
+  });
+  Future<LocalAccountSnapshot> recoverySuccessor(LocalAccountSnapshot snapshot);
+  Future<LocalAccountSnapshot> refreshIfCurrent(LocalAccountSnapshot snapshot);
+  Future<SharedAccountBinding> revokeBinding(LocalAccountSnapshot? snapshot);
+  Future<LocalAccountState> revokeIfCurrent(
+    LocalAccountSnapshot snapshot,
+  ) async => (await revokeBinding(snapshot)).snapshot.state;
+  Future<void> commitIfCurrent(
+    LocalAccountSnapshot snapshot,
+    void Function() commit, {
+    bool requireRestore = true,
+  });
+}
+
+enum AssistantMaterial { profiles, enabled, syncCode }
+
+abstract class DesktopAccountStore extends AccountStateStore {
+  @override
+  bool get isAvailable => true;
+
+  @protected
+  LocalAccountSnapshot snapshotOf(LocalAccountState state, int continuity) =>
+      LocalAccountSnapshot._(this, state, continuity);
+
+  @protected
+  SharedAccountBinding bindingOf(
+    LocalAccountSnapshot snapshot,
+    String directory, {
+    bool revoked = false,
+  }) =>
+      SharedAccountBinding._(this, snapshot, directory, isRevocation: revoked);
+
+  @protected
+  int generationOf(LocalAccountSnapshot snapshot) {
+    if (!identical(snapshot._owner, this)) throw const LocalAccountConflict();
+    return snapshot.state.generation;
+  }
+
+  @override
+  Future<LocalAccountSnapshot> recoverySuccessor(
+    LocalAccountSnapshot snapshot,
+  ) async {
+    final current = await capture();
+    if (current == null ||
+        !current.state.canRestore ||
+        current._continuity != snapshot._continuity ||
+        current.state.generation < generationOf(snapshot) ||
+        current.state.account?.id != snapshot.state.account?.id ||
+        current.state.account?.username != snapshot.state.account?.username) {
+      throw const LocalAccountConflict();
+    }
+    return current;
+  }
+
+  @override
+  Future<void> commitIfCurrent(
+    LocalAccountSnapshot snapshot,
+    void Function() commit, {
+    bool requireRestore = true,
+  }) async {
+    if (!await validate(snapshot, requireRestore: requireRestore)) {
+      throw const LocalAccountConflict();
+    }
+    commit();
+  }
+
+  Future<SharedAccountBinding> login({
+    required String username,
+    required String password,
+    required bool remember,
+    required bool autoLogin,
+    required LocalAccountSnapshot? previous,
+    required bool checkPrevious,
+  });
+  Future<bool> clearRejected(
+    LocalAccountSnapshot snapshot,
+    String username,
+    String password,
+  );
+  Future<void> clearLocal(SharedAccountBinding revoked, String accountId);
+  Future<Uint8List> boundCacheKey(LocalAccountSnapshot snapshot);
+  Future<String?> readAssistant(
+    LocalAccountSnapshot snapshot,
+    AssistantMaterial slot,
+  );
+  Future<void> writeAssistant(
+    LocalAccountSnapshot snapshot,
+    AssistantMaterial slot,
+    String? previous,
+    String value,
+  );
+}
+
 /// 持久代次快照只能由安全索引捕获；不接受文件或命令参数构造身份。
 final class LocalAccountSnapshot {
   LocalAccountSnapshot._(this._owner, this.state, this._continuity);
   final int _continuity;
-  final SecureMaterialStore _owner;
+  final Object _owner;
   final LocalAccountState state;
   @override
   String toString() => 'LocalAccountSnapshot(generation: ${state.generation})';
@@ -63,7 +168,7 @@ final class SharedAccountBinding {
     this.directory, {
     this.isRevocation = false,
   });
-  final SecureLocalAccountStore accounts;
+  final AccountStateStore accounts;
   final LocalAccountSnapshot snapshot;
   final String directory;
   final bool isRevocation;
@@ -88,9 +193,11 @@ final class LocalAccountConflict extends SecureMaterialException {
 }
 
 /// 安全索引与随机缓存密钥分开保存；失去密钥不生成替代密钥覆盖旧数据。
-final class SecureLocalAccountStore implements LocalAccountStore {
+final class SecureLocalAccountStore extends AccountStateStore {
   SecureLocalAccountStore(this.materials);
   final SecureMaterialStore materials;
+  @override
+  bool get isAvailable => materials.isAvailable;
   static const _indexKey = 'account-index.v1';
   static final _caches = Expando<_AccountStoreCache>();
 
@@ -204,6 +311,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   }
 
   /// 仅捕获本机状态，不签发已核实的 Core 身份或学校写资格。
+  @override
   Future<LocalAccountSnapshot?> capture() => _serial(() async {
     final index = await _load();
     return index == null
@@ -212,6 +320,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   });
 
   /// 在权威索引事务内捕获本机撤销版本，不签发学校身份。
+  @override
   Future<SharedAccountBinding> bindSnapshot(
     LocalAccountSnapshot snapshot, {
     bool requireRestore = true,
@@ -240,6 +349,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
       index.canRestore == snapshot.state.canRestore &&
       (!requireRestore || index.state.canRestore);
 
+  @override
   Future<bool> validate(
     LocalAccountSnapshot snapshot, {
     bool requireRestore = true,
@@ -257,6 +367,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   }
 
   /// 只延续已允许恢复的同一账号；失效快照不能开启许可或切换账号。
+  @override
   Future<LocalAccountSnapshot> refreshIfCurrent(
     LocalAccountSnapshot snapshot,
   ) => _serial(() async {
@@ -268,6 +379,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   });
 
   /// 仅恢复发布产生的同一连续身份可以续接；显式登录和退出永久撤销旧快照。
+  @override
   Future<LocalAccountSnapshot> recoverySuccessor(
     LocalAccountSnapshot snapshot,
   ) => _serial(() async {
@@ -285,6 +397,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   });
 
   /// 结果交付的短提交边界；回调同步执行，不允许在材料锁内进行网络或管道等待。
+  @override
   Future<void> commitIfCurrent(
     LocalAccountSnapshot snapshot,
     void Function() commit, {
@@ -297,6 +410,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   });
 
   /// 显式退出只撤销原快照，返回本次撤销所属的固定版本供受限清理。
+  @override
   Future<SharedAccountBinding> revokeBinding(LocalAccountSnapshot? snapshot) =>
       _serial(() async {
         final current = await _load();
@@ -323,6 +437,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
         );
       });
 
+  @override
   Future<LocalAccountState> revokeIfCurrent(LocalAccountSnapshot snapshot) =>
       _serial(() async {
         final index = await _load();

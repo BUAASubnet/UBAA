@@ -4,6 +4,7 @@ library;
 export 'src/bridge/bridge_adapter.dart';
 export 'src/bridge/bridge_exceptions.dart';
 export 'src/bridge/contract_version.dart';
+export 'src/bridge/desktop_accounts.dart';
 export 'src/bridge/live_bridge_adapter.dart';
 export 'src/contracts/app_service.dart';
 export 'src/controller/error_mapper.dart';

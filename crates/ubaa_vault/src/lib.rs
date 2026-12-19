@@ -4,13 +4,23 @@ use std::{fmt, fs::File, path::PathBuf, time::Duration};
 use zeroize::Zeroizing;
 
 mod coordination;
-#[cfg(any(windows, target_os = "linux", test, feature = "test-support"))]
+#[cfg(any(
+    windows,
+    all(target_os = "linux", not(target_env = "ohos")),
+    test,
+    feature = "test-support"
+))]
 mod json_store;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod paths;
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
+pub use paths::user_data_root;
 #[cfg(any(test, feature = "test-support"))]
 mod synthetic;
 #[cfg(test)]

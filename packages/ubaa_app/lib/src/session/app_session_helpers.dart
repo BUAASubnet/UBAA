@@ -98,7 +98,7 @@ Future<SharedAccountBinding?> captureStoredAccount(
   LocalAccountStore store,
   LocalAccount account,
 ) async {
-  if (store is! SecureLocalAccountStore) return null;
+  if (store is! AccountStateStore) return null;
   final snapshot = await store.capture();
   if (snapshot == null || snapshot.state.account?.id != account.id) {
     throw const LocalAccountConflict();
@@ -167,7 +167,7 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
 
   // 原地重认证会复用客户端，另一进程也可能推进同号代次。只在本机校验期间持有材料锁。
   Future<void> check({bool restoring = false}) async {
-    if (accounts is SecureLocalAccountStore &&
+    if (accounts is AccountStateStore &&
         (snapshot == null ||
             !await accounts.validate(
               snapshot,
@@ -279,8 +279,8 @@ Future<void> replyL0bCredentialRequest({
       }
     }
 
-    // 平台取钥可能跨越其他进程的同号重登。仅在原代次的材料锁内同步回填，不等待网络。
-    if (accounts is SecureLocalAccountStore) {
+    // 平台取钥可能跨越其他进程的同号重登，回填前再次核对原代次。
+    if (accounts is AccountStateStore) {
       if (snapshot == null) throw const LocalAccountConflict();
       await accounts.commitIfCurrent(snapshot, deliver);
     } else {

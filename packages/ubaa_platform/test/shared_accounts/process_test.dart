@@ -4,8 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'package:test/test.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
-import '../support/shared_account_worker.dart'
-    show syntheticWindowsMaterials, SyntheticMaterialCodec;
+import '../support/shared_account_worker.dart' show SyntheticFileMaterials;
 
 void main() {
   late Directory workerDirectory;
@@ -35,7 +34,7 @@ void main() {
   setUp(() async {
     root = await Directory.systemTemp.createTemp('ubaa_synthetic_process_');
     materials = SecureMaterialStore(
-      transport: syntheticWindowsMaterials(root),
+      transport: SyntheticFileMaterials(root),
       coordinator: MaterialCoordinator(
         directory: Directory('${root.path}/coordination'),
       ),
@@ -51,15 +50,11 @@ void main() {
     String command, {
     String value = '',
     String? lockPath,
-    Map<String, String> environment = const {},
   }) async {
     final child = await Process.start(
       workerExecutable,
       [root.path, command, value, if (lockPath != null) lockPath],
-      environment: {
-        'UBAA_CONFIG_DIR': '${root.path}/config-$command-$value',
-        ...environment,
-      },
+      environment: {'UBAA_CONFIG_DIR': '${root.path}/config-$command-$value'},
     );
     var exited = false;
     final exit = child.exitCode.then<void>((_) {
@@ -81,22 +76,6 @@ void main() {
 
   Future<String> run(String command, [String value = '']) async =>
       output(await start(command, value: value));
-
-  test('同一系统用户修改 HOME、USERPROFILE 和 XDG 后默认锁域仍相同', () async {
-    Future<String> resolve(String suffix) async => output(
-      await start(
-        'defaultDirectory',
-        environment: {
-          'HOME': '${root.path}/home-$suffix',
-          'USERPROFILE': '${root.path}/profile-$suffix',
-          'XDG_DATA_HOME': '${root.path}/xdg-$suffix',
-          'UBAA_CONFIG_DIR': '${root.path}/config-$suffix',
-        },
-      ),
-    );
-
-    expect(await resolve('one'), await resolve('two'));
-  });
 
   test('两个真实进程在不同config目录保留同账号：别名和密钥唯一、代次推进', () async {
     final results = await Future.wait([
@@ -235,11 +214,9 @@ void main() {
     final raw =
         jsonDecode(
               utf8.decode(
-                const SyntheticMaterialCodec().decrypt(
-                  await File(
-                    '${root.path}/synthetic_materials.dat',
-                  ).readAsBytes(),
-                ),
+                (await File(
+                  '${root.path}/synthetic_materials.dat',
+                ).readAsBytes()).sublist(1),
               ),
             )
             as Map<String, dynamic>;

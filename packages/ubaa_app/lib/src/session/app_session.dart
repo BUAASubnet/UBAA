@@ -244,9 +244,9 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   }) async {
     Uint8List? cacheKey;
     try {
-      cacheKey = await accounts.cacheKey(account);
-      if (_disposed) return false;
       final binding = await captureStoredAccount(accounts, account);
+      cacheKey = await accounts.sessionKey(account, binding?.snapshot);
+      if (_disposed) return false;
       final result = _bridge.openAccount(
         configDir: _configDir,
         appService: _appService,
@@ -339,7 +339,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     }
     final accounts = _localAccountStore;
     final scope = AccountSessionScope(
-      accounts: accounts is SecureLocalAccountStore ? accounts : null,
+      accounts: accounts is AccountStateStore ? accounts : null,
       onAssistantChanged: _publishAssistant,
       createAssistant: (profiles) => AccountAssistant(
         profiles,
@@ -556,15 +556,22 @@ final class AppSession with AppSessionWrites, AppSessionReads {
       // 释放客户端和打开登录页时也可能发生同号重登。核实撤销代次后再清偏好。
       final revoked = binding;
       if (revoked == null) {
-        if (_localAccountStore is SecureLocalAccountStore) {
+        if (_localAccountStore is AccountStateStore) {
           throw const LocalAccountConflict();
         }
         await clear();
       } else {
-        await revoked.accounts.materials.coordinate(() async {
+        final accounts = revoked.accounts;
+        Future<void> clearCurrent() async {
           await revoked.validate();
           await clear();
-        });
+        }
+
+        if (accounts is SecureLocalAccountStore) {
+          await accounts.materials.coordinate(clearCurrent);
+        } else {
+          await clearCurrent();
+        }
       }
     }
     if (failure case (final error, final stack)) {

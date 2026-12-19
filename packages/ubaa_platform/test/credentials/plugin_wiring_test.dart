@@ -59,7 +59,7 @@ void main() {
   });
 
   test('生产凭据与缓存材料共用插件，旧通道即使宣称可用也不得选中', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     const legacy = MethodChannel('cn.edu.buaa.ubaa/platform');
     const plugin = MethodChannel(
       'plugins.it_nomads.com/flutter_secure_storage',
@@ -102,9 +102,7 @@ void main() {
     });
     final capabilities = await createDefaultPlatformCapabilities(
       coordinator: MaterialCoordinator(directory: coordination),
-      transport: const PlatformSecureMaterialTransport(
-        operatingSystem: "macos",
-      ),
+      transport: const PlatformSecureMaterialTransport(operatingSystem: 'ios'),
     );
     expect(legacyCalls, isEmpty);
     expect(capabilities.credentialVault.isAvailable, isTrue);

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
-import 'user_directory.dart';
 
 /// 只报告协调状态，不包含材料、路径或平台异常正文。
 final class MaterialCoordinationException implements Exception {
@@ -30,15 +29,6 @@ final class MaterialCoordinator {
   final Duration waitLimit;
   final Object _zoneKey = Object();
   final Object _operationKey = Object();
-
-  /// 桌面固定在 OS 当前用户目录，忽略环境、配置与可执行名称。
-  static Directory desktopDirectory() {
-    try {
-      return systemMaterialDirectory();
-    } on Object {
-      throw const MaterialCoordinationException(false);
-    }
-  }
 
   /// 恢复操作独占锁与材料事务锁分离。只按 recovery → materials 顺序取锁。
   /// 网络期间保留此 fd，退出或崩溃由 OS 释放，不留下持久的在途许可。

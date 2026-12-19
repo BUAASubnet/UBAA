@@ -8,15 +8,15 @@ use ubaa_vault::{Error, MaterialMutation, Result, Transaction};
 use zeroize::Zeroizing;
 
 const INDEX: &str = "account-index.v1";
-const CREDENTIAL: &str = "credentials.com.buaa.ubaa.credentials.v1";
+pub(super) const CREDENTIAL: &str = "credentials.com.buaa.ubaa.credentials.v1";
 pub(super) type Key = Zeroizing<[u8; 32]>;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Credential {
-    username: String,
-    password: Zeroizing<String>,
-    auto_login: bool,
+pub struct Credential {
+    pub username: String,
+    pub password: Zeroizing<String>,
+    pub auto_login: bool,
 }
 impl Credential {
     fn decode(raw: &str) -> Result<Self> {
@@ -29,11 +29,11 @@ impl Credential {
     fn keep_for_login(&self, username: &str) -> bool {
         self.username.eq_ignore_ascii_case(username)
     }
-    fn permits(&self, username: &str) -> bool {
+    pub(super) fn permits(&self, username: &str) -> bool {
         self.auto_login && self.username.trim() == username
     }
 }
-fn credential(tx: &mut Transaction<'_>) -> Result<Option<Credential>> {
+pub(super) fn credential(tx: &mut Transaction<'_>) -> Result<Option<Credential>> {
     tx.read(CREDENTIAL)?
         .map(|raw| Credential::decode(&raw))
         .transpose()
@@ -93,10 +93,14 @@ pub(super) fn logout_key(tx: &mut Transaction<'_>, id: &str) -> Result<Key> {
     decode_key(&raw)
 }
 pub(super) fn cache_key(tx: &mut Transaction<'_>, index: &mut Index) -> Result<Key> {
+    let id = index.active_id.clone().ok_or(Error::InvalidInput)?;
+    account_key(tx, index, &id)
+}
+pub(super) fn account_key(tx: &mut Transaction<'_>, index: &mut Index, id: &str) -> Result<Key> {
     let account = index
         .accounts
         .iter_mut()
-        .find(|a| Some(&a.id) == index.active_id.as_ref())
+        .find(|account| account.id == id)
         .ok_or(Error::InvalidInput)?;
     let name = format!("cache-key.{}", account.id);
     let key = match tx.read(&name)? {
@@ -152,15 +156,15 @@ fn assess(
     }
 }
 
-pub(super) fn reconcile(tx: &mut Transaction<'_>, intent: MaterialMutation) -> Result<()> {
+pub(super) fn reconcile(tx: &mut Transaction<'_>, intent: MaterialMutation) -> Result<bool> {
     if intent == MaterialMutation::Probe {
-        return Ok(());
+        return Ok(false);
     }
     let raw = tx.read(INDEX)?.ok_or(Error::Uncertain)?;
     let published = tx.read_generation_for_reconciliation()?;
     let mut index = Index::decode(&raw)?;
     let keys = match assess(&index, published, intent, |name| tx.read(name))? {
-        Reset::None => return Ok(()),
+        Reset::None => return Ok(intent == MaterialMutation::Remove),
         Reset::Revoke(keys) => {
             index.generation = index.generation.max(published);
             index.reset_pending = true;
@@ -180,6 +184,7 @@ pub(super) fn reconcile(tx: &mut Transaction<'_>, intent: MaterialMutation) -> R
     for account in &index.accounts {
         for name in [
             format!("ai-profiles.v1.{}", account.id),
+            format!("ai-enabled.v1.{}", account.id),
             format!("ai-sync.v1.{}", account.id),
             crate::desktop::mcp::grant_key(&account.id),
         ] {
@@ -193,5 +198,6 @@ pub(super) fn reconcile(tx: &mut Transaction<'_>, intent: MaterialMutation) -> R
     }
     index.accounts.clear();
     index.active_id = None;
-    save(tx, &index, true)
+    save(tx, &index, true)?;
+    Ok(true)
 }

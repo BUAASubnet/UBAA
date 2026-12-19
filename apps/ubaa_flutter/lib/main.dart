@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
+import 'package:ubaa_app/ubaa_app.dart' show desktopSessionCapabilities;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -27,9 +30,13 @@ Future<void> bootstrapUbaaFlutterApp({
       ensureInitialized ?? WidgetsFlutterBinding.ensureInitialized,
   initializeSdk: initializeRust ?? RustLib.init,
   debugHello: debugHello ?? bridgeHello,
-  createCapabilities: (navigatorKey) =>
+  createCapabilities: (navigatorKey) async =>
       createCapabilities?.call() ??
       createDefaultPlatformCapabilities(
+        sessionCapabilities:
+            Platform.isMacOS || Platform.isWindows || Platform.isLinux
+            ? await desktopSessionCapabilities()
+            : null,
         videoPlayback: createMediaKitVideoPlaybackCapability(),
         qrScanner: createFlutterQrScanner(navigatorKey),
       ),

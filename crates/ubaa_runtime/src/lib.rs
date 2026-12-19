@@ -5,8 +5,25 @@ pub use shared::{
     permit_credential, read,
 };
 
-#[cfg(feature = "desktop")]
+#[cfg(all(
+    feature = "desktop",
+    any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", not(target_env = "ohos"))
+    )
+))]
 #[path = "desktop.rs"]
 mod desktop;
-#[cfg(feature = "desktop")]
-pub use desktop::{Binding, ClientLease, Error, Logout, McpGrant, McpScope, Session};
+#[cfg(all(
+    feature = "desktop",
+    any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", not(target_env = "ohos"))
+    )
+))]
+pub use desktop::{
+    AssistantSlot, Binding, ClientLease, Credential, DesktopAccounts, DesktopState, Error, Logout,
+    McpGrant, McpScope, ReconcileError, Session,
+};

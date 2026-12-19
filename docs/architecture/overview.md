@@ -10,7 +10,7 @@ flowchart TD
   Host --> UI[零路线领域界面<br/>ubaa_ui · ValueListenableBuilder]
   UI --> Session[AppSession & ResourceStore<br/>ComputedListenable · ubaa_app]
   CMD[桌面命令入口<br/>ubaa_cli] --> Runtime[账号与恢复<br/>ubaa_runtime]
-  Runtime -->|仅桌面命令| Vault[系统安全存储与协调锁<br/>ubaa_vault]
+  Runtime -->|桌面 GUI、CLI 和 MCP| Vault[系统安全存储与协调锁<br/>ubaa_vault]
   Runtime --> Facade
   Host --> Session
   Host --> Platform[平台能力<br/>LocalNetworkMonitor 0ms/800ms · ubaa_platform]

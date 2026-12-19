@@ -1,26 +1,41 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:ubaa_platform/shared_accounts.dart';
 
-/// 实际 Windows 整文件传输加合成 codec；不调用 DPAPI 或默认材料目录。
-WindowsFileMaterials syntheticWindowsMaterials(Directory root) =>
-    WindowsFileMaterials(
-      file: () async => File('${root.path}/synthetic_materials.dat'),
-      codec: const SyntheticMaterialCodec(),
-    );
+final class SyntheticFileMaterials implements SecureMaterialTransport {
+  SyntheticFileMaterials(Directory root)
+    : file = File('${root.path}/synthetic_materials.dat');
+  final File file;
 
-final class SyntheticMaterialCodec implements WindowsMaterialCodec {
-  const SyntheticMaterialCodec();
-  @override
-  Uint8List decrypt(Uint8List bytes) {
-    if (bytes.isEmpty || bytes.first != 1) throw const FormatException('合成格式');
-    return Uint8List.fromList(bytes.sublist(1));
+  Future<Map<String, dynamic>> _load() async {
+    if (!await file.exists()) return {};
+    final bytes = await file.readAsBytes();
+    if (bytes.first != 1) throw const FormatException('合成格式');
+    return jsonDecode(utf8.decode(bytes.sublist(1))) as Map<String, dynamic>;
   }
 
   @override
-  Uint8List encrypt(Uint8List bytes) => Uint8List.fromList([1, ...bytes]);
+  Future<String?> read(String key) async => (await _load())[key] as String?;
+  @override
+  Future<void> write(String key, String value) async => _save(
+    await _load()
+      ..[key] = value,
+  );
+  @override
+  Future<void> delete(String key) async => _save(
+    await _load()
+      ..remove(key),
+  );
+
+  Future<void> _save(Map<String, dynamic> values) async {
+    final pending = File('${file.path}.$pid.pending');
+    await pending.writeAsBytes([
+      1,
+      ...utf8.encode(jsonEncode(values)),
+    ], flush: true);
+    await pending.rename(file.path);
+  }
 }
 
 final class _PausingMaterials implements SecureMaterialTransport {
@@ -44,10 +59,6 @@ final class _PausingMaterials implements SecureMaterialTransport {
 Future<void> main(List<String> args) async {
   final root = Directory(args[0]);
   final command = args[1];
-  if (command == 'defaultDirectory') {
-    stdout.writeln(MaterialCoordinator.desktopDirectory().path);
-    return;
-  }
   // 使用固定材料域解析器；配置目录、路径别名与可执行名称不参与锁域。
   final coordinator = MaterialCoordinator(
     directory: args.length > 3
@@ -67,8 +78,8 @@ Future<void> main(List<String> args) async {
   }
   final materials = SecureMaterialStore(
     transport: command == 'crash'
-        ? _PausingMaterials(syntheticWindowsMaterials(root))
-        : syntheticWindowsMaterials(root),
+        ? _PausingMaterials(SyntheticFileMaterials(root))
+        : SyntheticFileMaterials(root),
     coordinator: coordinator,
   );
   final accounts = SecureLocalAccountStore(materials);

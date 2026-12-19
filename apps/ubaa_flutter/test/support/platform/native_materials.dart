@@ -4,12 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:ubaa_platform/shared_accounts.dart'
-    show
-        WindowsFileMaterials,
-        WindowsMaterialCodec,
-        WindowsDpapiCodec,
-        replaceWindowsMaterial;
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 /// 原生合成测试的数据与协调目录共用私有域，Linux仅接受专用隔离入口。
@@ -17,18 +11,10 @@ Future<SecureMaterialStore> createNativeTestMaterials({
   required Directory domain,
   String? operatingSystem,
   SecureMaterialTransport Function()? nativeTransport,
-  WindowsMaterialCodec? windowsCodec,
-  Future<void> Function(File, File)? windowsReplace,
 }) async {
   final os = operatingSystem ?? Platform.operatingSystem;
   late SecureMaterialTransport transport;
-  if (os == 'windows') {
-    transport = WindowsFileMaterials(
-      file: () async => File('${domain.path}/synthetic-materials.dat'),
-      codec: windowsCodec ?? const WindowsDpapiCodec(),
-      replace: windowsReplace ?? replaceWindowsMaterial,
-    );
-  } else if (os == 'linux') {
+  if (os == 'linux') {
     const isolated = bool.fromEnvironment('UBAA_SYNTHETIC_SECRET_SERVICE');
     final root = Platform.environment['UBAA_SYNTHETIC_SECRET_SERVICE_ROOT'];
     if (!isolated ||

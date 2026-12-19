@@ -67,9 +67,7 @@ void main() {
     });
     final minimal = await createDefaultSessionPlatformCapabilities(
       coordinator: MaterialCoordinator(directory: coordination),
-      transport: const PlatformSecureMaterialTransport(
-        operatingSystem: "macos",
-      ),
+      transport: const PlatformSecureMaterialTransport(operatingSystem: 'ios'),
     );
     expect(photoCalls, 0);
     expect(locationCalls, 0);
@@ -87,9 +85,7 @@ void main() {
     final key = await accounts.cacheKey(before);
     final gui = await createDefaultPlatformCapabilities(
       coordinator: MaterialCoordinator(directory: coordination),
-      transport: const PlatformSecureMaterialTransport(
-        operatingSystem: "macos",
-      ),
+      transport: const PlatformSecureMaterialTransport(operatingSystem: 'ios'),
     );
     expect(photoCalls, 1);
     expect(locationCalls, 0);

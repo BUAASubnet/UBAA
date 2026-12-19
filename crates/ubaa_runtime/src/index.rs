@@ -42,6 +42,13 @@ impl Default for Index {
 }
 
 impl Index {
+    pub fn valid_id(id: &str) -> bool {
+        id.len() == 32
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    }
+
     pub fn decode(raw: &str) -> Result<Self> {
         if raw.encode_utf16().count() > 65536 {
             return Err(Error::Uncertain);
@@ -91,10 +98,7 @@ impl Index {
         for entry in items {
             let id = entry["id"].as_str().ok_or(Error::Uncertain)?;
             let username = entry["username"].as_str().ok_or(Error::Uncertain)?;
-            if id.len() != 32
-                || !id
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            if !Self::valid_id(id)
                 || username.trim().is_empty()
                 || username.encode_utf16().count() > 128
                 || index

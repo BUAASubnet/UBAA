@@ -45,7 +45,7 @@ fn path_text(path: &Path) -> Result<&str> {
     path.to_str().ok_or(Error::Unavailable)
 }
 
-fn replace(pending: &Path, target: &Path, existed: bool) -> Result<()> {
+pub(super) fn replace(pending: &Path, target: &Path, existed: bool) -> Result<()> {
     if regular_file(target).map_err(|_| Error::Unavailable)? != existed {
         return Err(Error::Unavailable);
     }

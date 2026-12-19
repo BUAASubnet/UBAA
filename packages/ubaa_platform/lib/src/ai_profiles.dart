@@ -122,7 +122,12 @@ final class AiProfile {
   }
 }
 
-typedef _Rows = ({List<AiProfile> profiles, List<Object?> damaged});
+typedef _Rows = ({
+  LocalAccountSnapshot owner,
+  String? original,
+  List<AiProfile> profiles,
+  List<Object?> damaged,
+});
 
 /// 模型配置按本机账号独立保存，列表首项即当前服务。
 final class AiProfileStore {
@@ -137,70 +142,104 @@ final class AiProfileStore {
   AiProfileStore.fromBinding(SharedAccountBinding binding)
     : this.fromSnapshot(binding.accounts, binding.snapshot);
 
-  final SecureLocalAccountStore _accounts;
+  final AccountStateStore _accounts;
   final String accountId;
   LocalAccountSnapshot? _owner;
-  SecureMaterialStore get _materials => _accounts.materials;
-  String get _key => SecureLocalAccountStore.aiProfilesKey(accountId);
-
   @override
   String toString() => 'AiProfileStore([REDACTED])';
 
-  /// 在同一材料锁内核对身份和读改写。恢复发布可续接，退出后重登须重新绑定。
-  Future<T> _access<T>(Future<T> Function() action) =>
-      _materials.coordinate(() async {
-        final current = await _accounts.capture();
-        if (current == null || current.state.account?.id != accountId) {
-          throw const LocalAccountConflict();
-        }
-        final previous = _owner;
-        if (previous != null &&
-            previous.state.generation != current.state.generation) {
-          await _accounts.recoverySuccessor(previous);
-        }
-        _owner = current;
-        return action();
-      });
+  Future<T> _access<T>(Future<T> Function(LocalAccountSnapshot) action) {
+    Future<T> run() async {
+      final current = await _accounts.capture();
+      if (current == null || current.state.account?.id != accountId) {
+        throw const LocalAccountConflict();
+      }
+      final previous = _owner;
+      if (previous != null &&
+          previous.state.generation != current.state.generation) {
+        await _accounts.recoverySuccessor(previous);
+      }
+      _owner = current;
+      return action(current);
+    }
 
-  /// 访问本机历史前核对账号与代次，不读取模型配置或密钥。
-  Future<void> validateOwner() => _access(() async {});
+    final accounts = _accounts;
+    return accounts is SecureLocalAccountStore
+        ? accounts.materials.coordinate(run)
+        : run();
+  }
+
+  String _key(AssistantMaterial slot) => switch (slot) {
+    AssistantMaterial.profiles => SecureLocalAccountStore.aiProfilesKey(
+      accountId,
+    ),
+    AssistantMaterial.enabled => SecureLocalAccountStore.aiEnabledKey(
+      accountId,
+    ),
+    AssistantMaterial.syncCode => SecureLocalAccountStore.aiSyncKey(accountId),
+  };
+
+  Future<String?> _get(LocalAccountSnapshot owner, AssistantMaterial slot) {
+    final accounts = _accounts;
+    if (accounts is DesktopAccountStore) {
+      return accounts.readAssistant(owner, slot);
+    }
+    return (accounts as SecureLocalAccountStore).materials.read(_key(slot));
+  }
+
+  Future<void> _put(
+    LocalAccountSnapshot owner,
+    AssistantMaterial slot,
+    String? previous,
+    String value,
+  ) {
+    final accounts = _accounts;
+    if (accounts is DesktopAccountStore) {
+      return accounts.writeAssistant(owner, slot, previous, value);
+    }
+    return (accounts as SecureLocalAccountStore).materials.write(
+      _key(slot),
+      value,
+    );
+  }
+
+  Future<void> validateOwner() => _access((_) async {});
 
   Future<SharedAccountBinding> syncBinding() => _access(_bindOwner);
 
-  Future<String?> syncCode() => _access(
-    () => _materials.read(SecureLocalAccountStore.aiSyncKey(accountId)),
-  );
+  Future<String?> syncCode() =>
+      _access((owner) => _get(owner, AssistantMaterial.syncCode));
 
-  /// 云端验证不持有材料锁。回写时重新核对账号和原密钥，避免覆盖另一设备恢复流程的结果。
   Future<void> saveVerifiedSyncCode(String? previous, String code) =>
-      _access(() async {
-        final slot = SecureLocalAccountStore.aiSyncKey(accountId);
+      _access((owner) async {
+        const slot = AssistantMaterial.syncCode;
         if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(code) ||
-            await _materials.read(slot) != previous) {
+            (_accounts is SecureLocalAccountStore &&
+                await _get(owner, slot) != previous)) {
           throw const SecureMaterialException();
         }
-        if (previous != code) await _materials.write(slot, code);
+        if (previous != code || _accounts is DesktopAccountStore) {
+          await _put(owner, slot, previous, code);
+        }
       });
 
-  /// 只有从未选择过的旧账号才按现有配置决定初始状态。开关不改写档案和许可。
-  Future<bool> assistantEnabled() => _access(() async {
-    final saved = await _materials.read(
-      SecureLocalAccountStore.aiEnabledKey(accountId),
-    );
-    return saved == null ? (await _read()).isNotEmpty : saved == '1';
+  Future<bool> assistantEnabled() => _access((owner) async {
+    final saved = await _get(owner, AssistantMaterial.enabled);
+    return saved == null ? (await _read(owner)).isNotEmpty : saved == '1';
   });
 
-  Future<void> setAssistantEnabled(bool enabled) => _access(
-    () => _materials.write(
-      SecureLocalAccountStore.aiEnabledKey(accountId),
-      enabled ? '1' : '0',
-    ),
-  );
+  Future<void> setAssistantEnabled(bool enabled) => _access((owner) async {
+    const slot = AssistantMaterial.enabled;
+    final previous = _accounts is DesktopAccountStore
+        ? await _get(owner, slot)
+        : null;
+    await _put(owner, slot, previous, enabled ? '1' : '0');
+  });
 
   Future<List<AiProfile>> load() => _access(_read);
 
-  Future<SharedAccountBinding> _bindOwner() =>
-      _accounts.bindSnapshot(_owner!, requireRestore: false);
+  Future<SharedAccountBinding> _bindOwner(LocalAccountSnapshot owner) =>
+      _accounts.bindSnapshot(owner, requireRestore: false);
 
   /// 只在打开个人记忆时读取已核实账号的缓存密钥。离开材料锁后再调用原生层。
   Future<T> withMemoryKey<T>(
@@ -208,9 +247,12 @@ final class AiProfileStore {
   ) async {
     Uint8List? key;
     try {
-      final binding = await _access(() async {
-        final current = await _bindOwner();
-        key = await _accounts.cacheKey(current.account);
+      final binding = await _access((owner) async {
+        final current = await _bindOwner(owner);
+        final accounts = _accounts;
+        key = accounts is DesktopAccountStore
+            ? await accounts.boundCacheKey(owner)
+            : await accounts.cacheKey(current.account);
         return current;
       });
       return await open(binding, key!);
@@ -219,19 +261,25 @@ final class AiProfileStore {
     }
   }
 
-  /// 在读取模型密钥的同一材料锁内签发本轮绑定，不因异步开连接而重新捕获账号。
+  /// 用同一账号代次签发绑定并读取模型密钥，异步开连接时不重新捕获账号。
   Future<({List<AiProfile> profiles, SharedAccountBinding binding})>
-  loadBound() => _access(() async {
-    final binding = await _bindOwner();
-    return (profiles: await _read(), binding: binding);
+  loadBound() => _access((owner) async {
+    final binding = await _bindOwner(owner);
+    return (profiles: await _read(owner), binding: binding);
   });
 
-  Future<List<AiProfile>> _read() async => (await _rows()).profiles;
+  Future<List<AiProfile>> _read(LocalAccountSnapshot owner) async =>
+      (await _rows(owner)).profiles;
 
   /// 错行不参与选择、授权或取钥；写入其他配置时保留原件，只有明确清除才删除。
-  Future<_Rows> _rows() async {
-    final raw = await _materials.read(_key);
-    final rows = (profiles: <AiProfile>[], damaged: <Object?>[]);
+  Future<_Rows> _rows(LocalAccountSnapshot owner) async {
+    final raw = await _get(owner, AssistantMaterial.profiles);
+    final rows = (
+      owner: owner,
+      original: raw,
+      profiles: <AiProfile>[],
+      damaged: <Object?>[],
+    );
     if (raw == null) return rows;
     final Object? items;
     try {
@@ -263,8 +311,10 @@ final class AiProfileStore {
   }
 
   Future<void> _write(_Rows rows, {String? testedId, AiProbeRecord? probe}) =>
-      _materials.write(
-        _key,
+      _put(
+        rows.owner,
+        AssistantMaterial.profiles,
+        rows.original,
         jsonEncode([
           for (final profile in rows.profiles)
             profile._encode(tested: testedId == profile.id ? probe : null),
@@ -273,24 +323,24 @@ final class AiProfileStore {
       );
 
   /// 只更新发起探测时的连接，不用旧快照回写授权、名称和当前选择。
-  Future<void> recordProbe(AiProfile tested, AiProbeRecord probe) => _access(
-    () async {
-      final rows = await _rows();
-      final current = rows.profiles.where((p) => p.id == tested.id).firstOrNull;
-      if (current == null ||
-          !sameAiEndpoint(current.baseUrl, tested.baseUrl) ||
-          current.apiKey != tested.apiKey ||
-          current.model != tested.model ||
-          current.dialect != tested.dialect ||
-          current.probe == probe) {
-        return;
-      }
-      await _write(rows, testedId: tested.id, probe: probe);
-    },
-  );
+  Future<void> recordProbe(AiProfile tested, AiProbeRecord probe) => _access((
+    owner,
+  ) async {
+    final rows = await _rows(owner);
+    final current = rows.profiles.where((p) => p.id == tested.id).firstOrNull;
+    if (current == null ||
+        !sameAiEndpoint(current.baseUrl, tested.baseUrl) ||
+        current.apiKey != tested.apiKey ||
+        current.model != tested.model ||
+        current.dialect != tested.dialect ||
+        current.probe == probe) {
+      return;
+    }
+    await _write(rows, testedId: tested.id, probe: probe);
+  });
 
-  Future<void> save(AiProfile profile) => _access(() async {
-    final rows = await _rows();
+  Future<void> save(AiProfile profile) => _access((owner) async {
+    final rows = await _rows(owner);
     final profiles = rows.profiles;
     final index = profile.id.isEmpty ? null : _indexOf(profiles, profile.id);
     final old = index == null ? null : profiles[index];
@@ -322,22 +372,28 @@ final class AiProfileStore {
     await _write(rows);
   });
 
-  Future<void> select(String id) => _access(() async {
-    final rows = await _rows();
+  Future<void> select(String id) => _access((owner) async {
+    final rows = await _rows(owner);
     final profiles = rows.profiles;
     if (profiles.isNotEmpty && profiles.first.id == id) return;
     profiles.insert(0, profiles.removeAt(_indexOf(profiles, id)));
     await _write(rows);
   });
 
-  Future<void> delete(String id) => _access(() async {
-    final rows = await _rows();
+  Future<void> delete(String id) => _access((owner) async {
+    final rows = await _rows(owner);
     rows.profiles.removeAt(_indexOf(rows.profiles, id));
     await _write(rows);
   });
 
   // 写入空列表，避免配置删除中断后触发整个账号的重置。
-  Future<void> clear() => _access(() => _materials.write(_key, '[]'));
+  Future<void> clear() => _access((owner) async {
+    const slot = AssistantMaterial.profiles;
+    final previous = _accounts is DesktopAccountStore
+        ? await _get(owner, slot)
+        : null;
+    await _put(owner, slot, previous, '[]');
+  });
 
   static int _indexOf(List<AiProfile> profiles, String id) {
     final index = profiles.indexWhere((p) => p.id == id);

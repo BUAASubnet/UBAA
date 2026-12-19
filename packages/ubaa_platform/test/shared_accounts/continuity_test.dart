@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
-import '../support/shared_account_worker.dart' show syntheticWindowsMaterials;
+import '../support/shared_account_worker.dart' show SyntheticFileMaterials;
 
 void main() {
   late Directory root;
@@ -10,7 +10,7 @@ void main() {
   setUp(() async {
     root = await Directory.systemTemp.createTemp('ubaa_synthetic_continuity_');
     final materials = SecureMaterialStore(
-      transport: syntheticWindowsMaterials(root),
+      transport: SyntheticFileMaterials(root),
       coordinator: MaterialCoordinator(
         directory: Directory('${root.path}/lock'),
       ),

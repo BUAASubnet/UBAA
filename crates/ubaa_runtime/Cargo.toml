@@ -9,7 +9,8 @@ version.workspace = true
 
 [features]
 default = ["desktop"]
-desktop = ["dep:base64", "dep:hex", "dep:rand", "dep:serde", "dep:serde_json", "dep:tokio", "dep:ubaa-vault", "dep:nix", "dep:winsafe"]
+ux-sim = ["ubaa-vault?/test-support"]
+desktop = ["dep:base64", "dep:hex", "dep:rand", "dep:serde", "dep:serde_json", "dep:tokio", "dep:ubaa-vault", "dep:winsafe"]
 
 [dependencies]
 base64 = { workspace = true, optional = true }
@@ -19,11 +20,10 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt", "sync"], optional = true }
 ubaa-core = { path = "../ubaa_core" }
-ubaa-vault = { path = "../ubaa_vault", optional = true }
 zeroize.workspace = true
 
-[target.'cfg(unix)'.dependencies]
-nix = { version = "0.32.0", features = ["user"], optional = true }
+[target.'cfg(any(target_os = "macos", windows, all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
+ubaa-vault = { path = "../ubaa_vault", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winsafe = { version = "=0.0.29", features = ["shell"], optional = true }

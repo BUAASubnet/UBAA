@@ -1,4 +1,4 @@
-//! 与 Dart 测试的 syntheticWindowsMaterials 共享文件。首字节是格式标记，不是加密。
+//! 与 Dart 测试的 `SyntheticFileMaterials` 共享文件。首字节是格式标记，不是加密。
 use crate::{Error, Result, Vault, coordination::regular_file, json_store::Document};
 use std::{
     fs::{self, OpenOptions},

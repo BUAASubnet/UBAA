@@ -71,9 +71,11 @@ Future<void> bootstrapUbaaHost({
     runApplication(
       UbaaAppHost(
         credentialVault: capabilities.credentialVault,
-        localAccountStore: capabilities.secureMaterials?.isAvailable == true
-            ? SecureLocalAccountStore(capabilities.secureMaterials!)
-            : null,
+        localAccountStore:
+            capabilities.accountStore ??
+            (capabilities.secureMaterials?.isAvailable == true
+                ? SecureLocalAccountStore(capabilities.secureMaterials!)
+                : null),
         media: _platformMedia(capabilities),
         initialThemeMode: themeMode,
         initialAccent: accent,

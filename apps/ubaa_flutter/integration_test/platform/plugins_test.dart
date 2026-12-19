@@ -27,9 +27,13 @@ void main() {
     }
   });
   testWidgets('真实插件私有目录与普通偏好写读重开删除', (tester) async {
-    final directory = PrivateConfigDirectory(environment: {});
-    await directory.initialize();
-    expect(Directory(directory.resolve()).isAbsolute, isTrue);
+    if (Platform.isAndroid ||
+        Platform.isIOS ||
+        Platform.operatingSystem == 'ohos') {
+      final directory = PrivateConfigDirectory(environment: {});
+      await directory.initialize();
+      expect(Directory(directory.resolve()).isAbsolute, isTrue);
+    }
     final scope =
         'ubaa-synthetic-plugin-${DateTime.now().microsecondsSinceEpoch}';
     PreferencesYgdkReminderStore reminders() =>

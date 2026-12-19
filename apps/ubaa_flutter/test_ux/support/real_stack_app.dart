@@ -16,7 +16,7 @@ import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../../../../packages/ubaa_platform/test/support/shared_account_worker.dart'
-    show syntheticWindowsMaterials;
+    show SyntheticFileMaterials;
 import 'rust_sim_lib.dart';
 import 'sim_campus_server.dart';
 
@@ -28,14 +28,18 @@ final class RealStackTestEnv {
     required this.configDir,
     required this.localAccountStore,
     required this.credentialVault,
+    required this.fixtureMaterials,
+    this.desktop,
     required this.appServiceHandle,
     required this.appServiceBackend,
   });
 
   final SimCampusServer server;
   final Directory configDir;
-  final SecureLocalAccountStore localAccountStore;
-  final MemoryCredentialVault credentialVault;
+  final AccountStateStore localAccountStore;
+  final CredentialVault credentialVault;
+  final shared.SecureMaterialStore fixtureMaterials;
+  final BridgeDesktopAccounts? desktop;
   final BridgeAppService appServiceHandle;
   final BridgeAppServiceBackend appServiceBackend;
 
@@ -55,13 +59,21 @@ final class RealStackTestEnv {
     final coordinator = MaterialCoordinator(directory: configDir);
     final materials = sharedMaterials
         ? SecureMaterialStore(
-            transport: syntheticWindowsMaterials(configDir),
+            transport: SyntheticFileMaterials(configDir),
             coordinator: coordinator,
           )
         : _StackMaterials(coordinator);
     await materials.probe();
-    final accountStore = SecureLocalAccountStore(materials);
-    final vault = MemoryCredentialVault();
+    final desktop = sharedMaterials
+        ? await BridgeDesktopAccounts.open(syntheticRoot: configDir.path)
+        : null;
+    final session = desktop == null
+        ? null
+        : await desktopSessionCapabilities(backend: desktop);
+    final accountStore = session == null
+        ? SecureLocalAccountStore(materials)
+        : session.accountStore!;
+    final vault = session?.credentialVault ?? MemoryCredentialVault();
     final appService = await BridgeAppService.open(
       configDir: configDir.path,
       serviceUrl: server.baseUrl,
@@ -78,6 +90,8 @@ final class RealStackTestEnv {
       configDir: configDir,
       localAccountStore: accountStore,
       credentialVault: vault,
+      fixtureMaterials: materials,
+      desktop: desktop,
       appServiceHandle: appService,
       appServiceBackend: BridgeAppServiceBackend(appService),
     );
@@ -109,7 +123,7 @@ final class RealStackTestEnv {
 
   /// 等待界面已启动的材料事务释放文件锁。真实 I/O 和虚拟时钟上的锁重试都需要继续推进。
   Future<void> settleMaterials(WidgetTester tester) async {
-    final materials = localAccountStore.materials;
+    final materials = fixtureMaterials;
     if (materials is _StackMaterials && materials.pending != 0) {
       await pumpUntilReal(
         tester,
@@ -121,6 +135,7 @@ final class RealStackTestEnv {
 
   /// 释放 Rust 句柄、停止回环服务并清理临时目录。
   Future<void> dispose() async {
+    desktop?.dispose();
     appServiceHandle.dispose();
     await server.close();
     for (var attempt = 0; attempt < 5; attempt++) {

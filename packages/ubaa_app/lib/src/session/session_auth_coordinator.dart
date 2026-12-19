@@ -462,7 +462,10 @@ final class SessionAuthCoordinator {
     final mappedProfile = outcome.profile == null
         ? null
         : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
-    final cacheKey = await _localAccountStore?.cacheKey(scope.account);
+    final cacheKey = await _localAccountStore?.sessionKey(
+      scope.account,
+      scope.sharedSnapshot,
+    );
     try {
       if (!isCurrent()) return;
       final binding = await _lifecycle(scope.client).completeInPlaceReauth(

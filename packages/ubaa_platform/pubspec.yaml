@@ -13,8 +13,6 @@ dependencies:
   file_selector: 1.1.0
   gal: ^3.0.1
   mime: 2.1.0
-  ffi: 2.2.0
-  win32: 6.4.0
   crypto: ^3.0.8
   image_picker: 1.2.4
   path_provider: 2.1.6

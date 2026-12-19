@@ -8,8 +8,16 @@ impl Session {
         root: Option<&Path>,
         current: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Result<Self> {
-        let root = Self::config_directory(root)?;
-        Self::open(root, Vault::desktop()?.into(), current).await
+        let explicit = root.map(Path::to_owned);
+        let (root, vault) = tokio::task::spawn_blocking(move || -> Result<_> {
+            Ok((
+                Self::config_directory(explicit.as_deref())?,
+                Vault::desktop()?,
+            ))
+        })
+        .await
+        .map_err(|_| Error::Material)??;
+        Self::open(root, vault.into(), current).await
     }
     /// 只解析业务目录，供不需要账号材料的安装级服务使用。
     /// # Errors
@@ -38,42 +46,20 @@ fn absolute(root: PathBuf) -> Result<PathBuf> {
         Err(Error::Material)
     }
 }
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn home() -> Result<PathBuf> {
-    use nix::unistd::{Uid, User};
-    absolute(
-        User::from_uid(Uid::effective())
-            .map_err(|_| Error::Material)?
-            .ok_or(Error::Material)?
-            .dir,
-    )
-}
 #[cfg(target_os = "macos")]
 fn default_directory() -> Result<PathBuf> {
-    mac_directory(&home()?)
+    Ok(ubaa_vault::user_data_root()?)
 }
-#[cfg(any(test, target_os = "macos"))]
-fn mac_directory(home: &Path) -> Result<PathBuf> {
-    let legacy = home
-        .join("Library/Containers/cn.edu.ubaa/Data/Library/Application Support/cn.edu.ubaa/UBAA");
-    let current = home.join("Library/Application Support/cn.edu.ubaa/UBAA");
-    let exists = |path: &Path| path.try_exists().map_err(|_| Error::Material);
-    match (exists(&legacy)?, exists(&current)?) {
-        (true, true) => Err(Error::Material),
-        (false, true) => Ok(current),
-        (_, false) => Ok(legacy),
-    }
-}
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 fn default_directory() -> Result<PathBuf> {
     let data = if let Some(path) = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
         absolute(path.into())?
     } else {
-        home()?.join(".local/share")
+        ubaa_vault::user_data_root()?
     };
     Ok(linux_directory(&data))
 }
-#[cfg(any(test, target_os = "linux"))]
+#[cfg(any(test, all(target_os = "linux", not(target_env = "ohos"))))]
 fn linux_directory(data: &Path) -> PathBuf {
     let current = data.join("cn.edu.ubaa");
     let legacy = data.join("ubaa_flutter");
@@ -94,27 +80,22 @@ fn default_directory() -> Result<PathBuf> {
         .map_err(|_| Error::Material)?;
     absolute(PathBuf::from(roaming).join("cn.edu.ubaa/UBAA/UBAA"))
 }
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(not(any(
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos")),
+    windows
+)))]
 fn default_directory() -> Result<PathBuf> {
     Err(Error::Material)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{linux_directory, mac_directory, resolve};
+    use super::{linux_directory, resolve};
     use ubaa_test_support::test_temp_dir;
     #[test]
     fn 默认目录沿用桌面旧安装和现行目录选择() {
         let home = test_temp_dir("runtime_home").unwrap();
-        let legacy = home.join(
-            "Library/Containers/cn.edu.ubaa/Data/Library/Application Support/cn.edu.ubaa/UBAA",
-        );
-        let current = home.join("Library/Application Support/cn.edu.ubaa/UBAA");
-        assert_eq!(mac_directory(&home).unwrap(), legacy);
-        std::fs::create_dir_all(&current).unwrap();
-        assert_eq!(mac_directory(&home).unwrap(), current);
-        std::fs::create_dir_all(&legacy).unwrap();
-        assert!(mac_directory(&home).is_err());
         let data = home.join(".local/share");
         assert_eq!(linux_directory(&data), data.join("cn.edu.ubaa/UBAA"));
         std::fs::create_dir_all(data.join("ubaa_flutter")).unwrap();

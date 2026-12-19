@@ -1,8 +1,16 @@
 use crate::{Error, Result, Vault};
-#[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos")),
+    windows,
+    test
+))]
 use std::path::{Path, PathBuf};
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
 fn system_home() -> Result<PathBuf> {
     use nix::unistd::{Uid, User};
     User::from_uid(Uid::effective())
@@ -14,6 +22,11 @@ fn system_home() -> Result<PathBuf> {
 
 #[cfg(any(target_os = "macos", test))]
 pub(super) fn mac_directory(home: &Path) -> Result<PathBuf> {
+    Ok(mac_config(home)?.join("material_coordination_v1"))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn mac_config(home: &Path) -> Result<PathBuf> {
     let legacy = home
         .join("Library/Containers/cn.edu.ubaa/Data/Library/Application Support/cn.edu.ubaa/UBAA");
     let current = home.join("Library/Application Support/cn.edu.ubaa/UBAA");
@@ -23,7 +36,7 @@ pub(super) fn mac_directory(home: &Path) -> Result<PathBuf> {
         (false, true) => current,
         (_, false) => legacy,
     };
-    Ok(selected.join("material_coordination_v1"))
+    Ok(selected)
 }
 
 #[cfg(target_os = "macos")]
@@ -34,12 +47,12 @@ pub(super) fn desktop() -> Result<Vault> {
     })
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), test))]
 pub(super) fn linux_directory(home: &Path) -> PathBuf {
     home.join(".local/share/UBAA/material_coordination_v1")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub(super) fn desktop() -> Result<Vault> {
     Ok(Vault {
         directory: linux_directory(&system_home()?),
@@ -80,7 +93,25 @@ pub(super) fn desktop() -> Result<Vault> {
     })
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(
+    windows,
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+)))]
 pub(super) fn desktop() -> Result<Vault> {
     Err(Error::Unavailable)
+}
+
+/// # Errors
+/// 无法确定用户目录或新旧资料目录并存时拒绝选择。
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
+pub fn user_data_root() -> Result<PathBuf> {
+    let home = system_home()?;
+    #[cfg(target_os = "macos")]
+    return mac_config(&home);
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    Ok(home.join(".local/share"))
 }
