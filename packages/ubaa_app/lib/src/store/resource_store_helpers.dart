@@ -317,22 +317,9 @@ bool matchesDynamicResource(
   String resource, {
   String? scopeKey,
 }) => switch (key) {
-  CgyySitesKey(:final hangzhou) ||
-  CgyyDayKey(:final hangzhou) ||
-  CgyyOrdersKey(
-    :final hangzhou,
-  ) => hangzhou ? resource == 'hangzhou_cgyy' : resource == 'cgyy',
-  CgyyOrderDetailKey() => resource == 'cgyy',
-  LibbookLibrariesKey() ||
-  LibbookAreasKey() ||
-  LibbookAreaDetailKey() ||
-  LibbookSeatsKey() ||
-  LibbookBookingsKey() => resource == 'libbook',
-  BykcCoursesKey() ||
-  BykcCourseDetailKey() ||
-  BykcStatisticsKey() ||
-  BykcProfileKey() ||
-  BykcChosenDetailKey() => resource == 'bykc',
+  CgyyKey(:final hangzhou) => resource == (hangzhou ? 'hangzhou_cgyy' : 'cgyy'),
+  LibbookKey() => resource == 'libbook',
+  BykcKey() => resource == 'bykc',
   LibraryLoansKey() => resource == 'library_loans',
   SpocDetailKey() => resource == 'spoc',
   JudgeSummariesKey() || JudgeDetailKey() => resource == 'judge',

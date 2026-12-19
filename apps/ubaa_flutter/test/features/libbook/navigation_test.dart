@@ -3,6 +3,8 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart'
+    show LibbookAreasKey, LibbookSeatsKey, LibbookBookingsKey;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -15,10 +17,10 @@ void main() {
     testWidgets('图书馆父标识 $state 仅沿合法分区自动加载', (tester) async {
       final backend = await _open(tester, state: state);
       expect(
-        backend.libraryReads.last.view,
+        backend.libraryReads.last,
         state == 'conflicting-parents'
-            ? FeatureQueryView.libbookAreas
-            : FeatureQueryView.libbookSeats,
+            ? isA<LibbookAreasKey>()
+            : isA<LibbookSeatsKey>(),
       );
       if (state == 'missing-parents') {
         final original = libraryData(backend.libraryReads[1], state);
@@ -62,7 +64,10 @@ void main() {
       tester,
       find.widgetWithText(CheckedPopupMenuItem<String>, '合成乙馆'),
     );
-    expect(backend.libraryReads.last.areaId, 'library-b-floor-1-area-1');
+    expect(
+      (backend.libraryReads.last as LibbookSeatsKey).areaId,
+      'library-b-floor-1-area-1',
+    );
     expect(find.text('已选座位：A1'), findsNothing);
     await tapVisibleWithScroll(tester, find.byTooltip('返回'));
     expect(find.widgetWithText(Card, FeatureId.libbook.title), findsOneWidget);
@@ -71,7 +76,7 @@ void main() {
   testWidgets('我的预约仍沿分页上下文读取且不准备写入', (tester) async {
     final backend = await _open(tester);
     await tapVisibleWithScroll(tester, find.text('我的预约'));
-    expect(backend.libraryReads.last.view, FeatureQueryView.libbookBookings);
+    expect(backend.libraryReads.last, isA<LibbookBookingsKey>());
     expect(backend.preparedBookings, isEmpty);
   });
 }

@@ -48,7 +48,7 @@ FeatureResult bridgeMapCgyyDayInfo(
           .toList();
       // 重复编号没有唯一时间含义，保留原槽位但不借用第一项标签。
       final time = matching.length == 1 ? matching.single : null;
-      final eligibility = _toCgyyActionEligibility(slot.reservationEligibility);
+      final eligibility = bridgeActionEligibility(slot.reservationEligibility);
       final target = slot.reservationTarget;
       final usable = _usableTarget(eligibility, target);
       details.add(

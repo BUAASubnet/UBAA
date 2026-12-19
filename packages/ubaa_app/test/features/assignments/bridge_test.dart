@@ -4,7 +4,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 void main() {
-  test('上课状态分组在缓存与在线一致，未知资格和缺目标仍只读', () {
+  test('在线与缓存保留原上课状态，缺少目标时不授予操作资格', () {
     final items = [
       for (final status in [0, 1, null])
         BridgeSigninClass(
@@ -16,21 +16,27 @@ void main() {
           signinEligibility: BridgeActionEligibility.unknown,
         ),
     ];
-    for (final (view, expected) in [
-      (FeatureQueryView.summary, ['合成0', '合成1', '合成null']),
-      (FeatureQueryView.signinPending, ['合成0']),
-      (FeatureQueryView.signinCompleted, ['合成1']),
+    final cached = [
+      for (final item in items)
+        BridgeCachedSigninClass(
+          courseId: item.courseId,
+          courseName: item.courseName,
+          classBeginTime: item.classBeginTime,
+          classEndTime: item.classEndTime,
+          signStatus: item.signStatus,
+        ),
+    ];
+    for (final result in [
+      bridgeMapSigninHome(items, ConnectionMode.direct),
+      bridgeMapCachedSignin(cached, ConnectionMode.direct),
     ]) {
-      for (final persisted in [false, true]) {
-        final result = bridgeMapSigninHome(
-          items,
-          FeatureQuery(view: view),
-          ConnectionMode.direct,
-          persisted: persisted,
-        );
-        expect(result.details.map((d) => d.title), expected);
-        expect(result.details.expand((d) => d.actions), isEmpty);
-      }
+      expect(
+        result.details.map(
+          (detail) => (detail.presentation! as SigninPresentation).signStatus,
+        ),
+        [0, 1, null],
+      );
+      expect(result.details.expand((detail) => detail.actions), isEmpty);
     }
   });
 }

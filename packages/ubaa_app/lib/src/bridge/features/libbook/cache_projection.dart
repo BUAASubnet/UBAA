@@ -3,10 +3,8 @@ part of 'projection.dart';
 FeatureResult bridgeProjectLibbookLibraries(
   List<BridgeLibBookLibrary> data,
   ConnectionMode route,
-  String today,
-  FeatureQuery query, {
-  bool persisted = false,
-}) {
+  LibbookLibrariesKey key,
+) {
   final details = data
       .map(
         (item) => FeatureDetail(
@@ -16,7 +14,7 @@ FeatureResult bridgeProjectLibbookLibraries(
             name: item.name,
             freeNum: item.freeNum,
             totalNum: item.totalNum,
-            queryDate: today,
+            queryDate: key.day,
             storeys: List.unmodifiable(
               item.storeys.map(
                 (floor) => LibbookStoreyPresentation(
@@ -48,10 +46,8 @@ FeatureResult bridgeProjectLibbookLibraries(
 FeatureResult bridgeProjectLibbookAreas(
   List<BridgeLibBookArea> data,
   ConnectionMode route,
-  String today,
-  FeatureQuery query, {
-  bool persisted = false,
-}) {
+  LibbookAreasKey key,
+) {
   final details = data
       .map(
         (item) => FeatureDetail(
@@ -65,7 +61,7 @@ FeatureResult bridgeProjectLibbookAreas(
             storeyId: item.storeyId,
             freeNum: item.freeNum,
             totalNum: item.totalNum,
-            queryDate: today,
+            queryDate: key.day,
           ),
           readNavigation: item.id.trim().isEmpty
               ? null
@@ -74,7 +70,7 @@ FeatureResult bridgeProjectLibbookAreas(
                   query: FeatureQuery(
                     view: FeatureQueryView.libbookAreaDetail,
                     areaId: item.id,
-                    date: DateTime.parse(today),
+                    date: DateTime.parse(key.day),
                   ),
                 ),
           fields: bridgeCompactFields(<FeatureField?>[
@@ -94,72 +90,19 @@ FeatureResult bridgeProjectLibbookAreas(
   );
 }
 
-FeatureResult bridgeProjectLibbookAreaDetail(
-  BridgeLibBookAreaDetail data,
-  ConnectionMode route,
-  String today,
-  FeatureQuery query, {
-  bool persisted = false,
-}) {
-  final detail = data;
-  return FeatureResult.success(
-    summary: '可用日期 ${detail.availableDates.length} 天',
-    details: <FeatureDetail>[
-      FeatureDetail(
-        title: detail.name,
-        presentation: LibbookAreaDetailPresentation(
-          id: detail.id,
-          name: detail.name,
-          availableDates: List.unmodifiable(detail.availableDates),
-          timeSlots: List.unmodifiable(
-            detail.timeSlots.map(
-              (slot) => LibbookTimeSlotPresentation(
-                id: slot.id,
-                start: slot.start,
-                end: slot.end,
-                label: slot.label,
-              ),
-            ),
-          ),
-        ),
-        fields: bridgeCompactFields(<FeatureField?>[
-          bridgeField('分区 ID', detail.id),
-          bridgeField(
-            '可用日期',
-            detail.availableDates.isEmpty
-                ? null
-                : detail.availableDates.join('、'),
-          ),
-          bridgeField(
-            '时段',
-            detail.timeSlots.isEmpty
-                ? null
-                : detail.timeSlots.map((slot) => slot.label).join('、'),
-          ),
-        ]),
-      ),
-    ],
-    resolvedRoute: route,
-  );
-}
-
 FeatureResult bridgeProjectLibbookSeats(
   List<BridgeLibBookSeat> data,
   ConnectionMode route,
-  String today,
-  FeatureQuery query, {
-  bool persisted = false,
-}) {
-  final areaId = bridgeRequiredQueryValue(query.areaId, '分区 ID');
-  final segment = bridgeRequiredQueryValue(query.segment, '时段');
-  final startTime = bridgeRequiredQueryValue(query.startTime, '开始时间');
-  final endTime = bridgeRequiredQueryValue(query.endTime, '结束时间');
+  LibbookSeatsKey key,
+) {
+  final areaId = bridgeRequiredQueryValue(key.areaId, '分区 ID');
+  final segment = bridgeRequiredQueryValue(key.segment, '时段');
+  final startTime = bridgeRequiredQueryValue(key.startTime, '开始时间');
+  final endTime = bridgeRequiredQueryValue(key.endTime, '结束时间');
   final details = data
       .map((item) {
         final target = item.reserveTarget?.trim();
-        final eligibility = _toLibbookActionEligibility(
-          item.reserveEligibility,
-        );
+        final eligibility = bridgeActionEligibility(item.reserveEligibility);
         return FeatureDetail(
           title: item.name,
           subtitle: item.no,
@@ -170,7 +113,7 @@ FeatureResult bridgeProjectLibbookSeats(
             status: item.status,
             statusName: item.statusName,
             areaId: areaId,
-            queryDate: today,
+            queryDate: key.day,
             segment: segment,
             startTime: startTime,
             endTime: endTime,
@@ -178,22 +121,21 @@ FeatureResult bridgeProjectLibbookSeats(
           fields: bridgeCompactFields(<FeatureField?>[
             bridgeField('分区 ID', areaId),
             bridgeField('座位 ID', item.id),
-            bridgeField('日期', today),
+            bridgeField('日期', key.day),
             bridgeField('时段', segment),
             bridgeField('开始时间', startTime),
             bridgeField('结束时间', endTime),
             bridgeField('状态码', item.status?.toString()),
             bridgeField('状态', item.statusName),
-            if (!persisted)
-              bridgeField('可预约', _libbookEligibilityLabel(eligibility)),
+            bridgeField('可预约', _libbookEligibilityLabel(eligibility)),
           ]),
-          actions: persisted || target == null || target.isEmpty
+          actions: target == null || target.isEmpty
               ? const <FeatureAction>[]
               : <FeatureAction>[
                   LibbookReserveAction(
                     areaId: areaId,
                     seatId: target,
-                    day: today,
+                    day: key.day,
                     segment: segment,
                     startTime: startTime,
                     endTime: endTime,
@@ -214,14 +156,11 @@ FeatureResult bridgeProjectLibbookSeats(
 FeatureResult bridgeProjectLibbookBookings(
   BridgeLibBookBookingsPage data,
   ConnectionMode route,
-  String today,
-  FeatureQuery query, {
-  bool persisted = false,
-}) {
+) {
   final details = data.bookings
       .map((item) {
         final target = item.cancelTarget?.trim();
-        final eligibility = _toLibbookActionEligibility(item.cancelEligibility);
+        final eligibility = bridgeActionEligibility(item.cancelEligibility);
         return FeatureDetail(
           title: item.nameMerge,
           subtitle: item.areaName,
@@ -243,10 +182,9 @@ FeatureResult bridgeProjectLibbookBookings(
             bridgeField('时段', '${item.beginTime}–${item.endTime}'),
             bridgeField('状态码', item.status?.toString()),
             bridgeField('状态', item.statusName),
-            if (!persisted)
-              bridgeField('可取消', _libbookEligibilityLabel(eligibility)),
+            bridgeField('可取消', _libbookEligibilityLabel(eligibility)),
           ]),
-          actions: persisted || target == null || target.isEmpty
+          actions: target == null || target.isEmpty
               ? const <FeatureAction>[]
               : <FeatureAction>[
                   LibbookCancelAction(

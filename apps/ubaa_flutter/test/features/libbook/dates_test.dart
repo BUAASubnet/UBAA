@@ -7,6 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_app/ubaa_app.dart'
+    show
+        LibbookAreasKey,
+        LibbookSeatsKey,
+        LibbookKey,
+        LibbookLibrariesKey,
+        LibbookAreaDetailKey;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -20,31 +27,31 @@ void main() {
       final backend = await _open(tester, width: width);
       await _secondDay(tester);
       final before = backend.libraryReads.length;
-      final selected = backend.libraryReads.last;
+      final selected = backend.libraryReads.last as LibbookSeatsKey;
       backend.refreshedFree = 7;
       await tapVisible(tester, find.byTooltip('刷新当前查询'));
-      expect(backend.libraryReads.skip(before).map((q) => q.view), [
-        FeatureQueryView.summary,
-        FeatureQueryView.libbookAreas,
-        FeatureQueryView.libbookAreaDetail,
-        FeatureQueryView.libbookSeats,
+      expect(backend.libraryReads.skip(before), [
+        isA<LibbookLibrariesKey>(),
+        isA<LibbookAreasKey>(),
+        isA<LibbookAreaDetailKey>(),
+        isA<LibbookSeatsKey>(),
       ]);
-      expect(backend.libraryReads.last.hasSameParameters(selected), isTrue);
-      expect(backend.libraryReads[before].date, selected.date);
+      expect(backend.libraryReads.last, selected);
+      expect(backend.libraryReads[before], LibbookLibrariesKey(selected.day));
       expect(find.textContaining('一层 · 空 7/20'), findsWidgets);
       expect(find.textContaining('空 7/10'), findsWidgets);
       expect(backend.preparedSeats, isEmpty);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
     testWidgets('进入分区自动读取首日首时段并只显示可预约座位 $width', (tester) async {
       final backend = await _open(tester, width: width);
-      expect(backend.libraryReads.map((q) => q.view), [
-        FeatureQueryView.summary,
-        FeatureQueryView.libbookAreas,
-        FeatureQueryView.libbookAreaDetail,
-        FeatureQueryView.libbookSeats,
+      expect(backend.libraryReads, [
+        isA<LibbookLibrariesKey>(),
+        isA<LibbookAreasKey>(),
+        isA<LibbookAreaDetailKey>(),
+        isA<LibbookSeatsKey>(),
       ]);
-      final query = backend.libraryReads.last;
-      expect(query.date, DateTime(2026, 9, 4));
+      final query = backend.libraryReads.last as LibbookSeatsKey;
+      expect(query.day, '2026-09-04');
       expect(
         [query.segment, query.startTime, query.endTime],
         ['first-slot', '08:00', '10:00'],
@@ -61,9 +68,7 @@ void main() {
     final before = backend.libraryReads.length;
     backend.failNext = true;
     await tapVisible(tester, find.byTooltip('刷新当前查询'));
-    expect(backend.libraryReads.skip(before).map((q) => q.view), [
-      FeatureQueryView.summary,
-    ]);
+    expect(backend.libraryReads.skip(before), [isA<LibbookLibrariesKey>()]);
     expect(find.text('重试'), findsOneWidget);
     expect(backend.preparedSeats, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
@@ -78,9 +83,7 @@ void main() {
     await tester.pump();
     gate.complete();
     await tester.pumpAndSettle();
-    expect(backend.libraryReads.skip(before).map((q) => q.view), [
-      FeatureQueryView.summary,
-    ]);
+    expect(backend.libraryReads.skip(before), [isA<LibbookLibrariesKey>()]);
     expect(find.widgetWithText(Card, FeatureId.libbook.title), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   testWidgets('刷新后座位不可预约时清除原选择且展示可用座位为空', (tester) async {
@@ -113,8 +116,8 @@ void main() {
     final before = backend.libraryReads.length;
     await _secondDay(tester);
     expect(backend.libraryReads, hasLength(before + 1));
-    final query = backend.libraryReads.last;
-    expect(query.date, DateTime(2026, 9, 5));
+    final query = backend.libraryReads.last as LibbookSeatsKey;
+    expect(query.day, '2026-09-05');
     expect(
       [query.segment, query.startTime, query.endTime],
       ['second-slot', '14:00', '16:00'],
@@ -163,8 +166,11 @@ void main() {
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
     await tapVisible(tester, _choice('时段', '次日时段 14:00–16:00'));
-    expect(backend.libraryReads.last.segment, 'second-slot');
-    expect(backend.libraryReads.last.date, DateTime(2026, 9, 4));
+    expect(
+      (backend.libraryReads.last as LibbookSeatsKey).segment,
+      'second-slot',
+    );
+    expect((backend.libraryReads.last as LibbookSeatsKey).day, '2026-09-04');
     expect(find.text('已选座位：A1'), findsNothing);
   });
   for (final parent in ['楼馆', '楼层', '分区']) {
@@ -180,12 +186,15 @@ void main() {
         '楼层' => find.textContaining('二层 · 空 2/20').last,
         _ => find.textContaining('安静阅览区 2').last,
       });
-      expect(backend.libraryReads.last.view, FeatureQueryView.libbookSeats);
-      expect(backend.libraryReads.last.areaId, switch (parent) {
-        '楼馆' => 'library-b-floor-1-area-1',
-        '楼层' => 'library-a-floor-2-area-1',
-        _ => 'library-a-floor-1-area-2',
-      });
+      expect(backend.libraryReads.last, isA<LibbookSeatsKey>());
+      expect(
+        (backend.libraryReads.last as LibbookSeatsKey).areaId,
+        switch (parent) {
+          '楼馆' => 'library-b-floor-1-area-1',
+          '楼层' => 'library-a-floor-2-area-1',
+          _ => 'library-a-floor-1-area-2',
+        },
+      );
       expect(find.text('已选座位：A1'), findsNothing);
       expect(backend.preparedSeats, isEmpty);
     });
@@ -249,12 +258,7 @@ void main() {
             ? findsNothing
             : findsOneWidget,
       );
-      expect(
-        backend.libraryReads.where(
-          (q) => q.view == FeatureQueryView.libbookSeats,
-        ),
-        isEmpty,
-      );
+      expect(backend.libraryReads.whereType<LibbookSeatsKey>(), isEmpty);
       expect(backend.preparedSeats, isEmpty);
     });
   }
@@ -265,7 +269,7 @@ void main() {
     final requested = backend.libraryReads.last;
     expect(find.text('重试'), findsOneWidget);
     await tapVisible(tester, find.text('重试'));
-    expect(backend.libraryReads.last.hasSameParameters(requested), isTrue);
+    expect(backend.libraryReads.last, requested);
     expect(find.widgetWithText(Card, 'A1'), findsOneWidget);
     expect(backend.preparedSeats, isEmpty);
   });
@@ -286,16 +290,10 @@ class _ScheduleBackend extends LibraryBackend {
   bool noAvailableSeats = false;
   int? refreshedFree;
   @override
-  Future<FeatureResult> loadFeatureQuery(
-    FeatureId feature,
-    FeatureQuery query,
-  ) async {
-    final result = await super.loadFeatureQuery(feature, query);
+  Future<FeatureResult> loadLibbook(LibbookKey query) async {
+    final result = await super.loadLibbook(query);
     if (refreshedFree != null &&
-        {
-          FeatureQueryView.summary,
-          FeatureQueryView.libbookAreas,
-        }.contains(query.view)) {
+        (query is LibbookLibrariesKey || query is LibbookAreasKey)) {
       return FeatureResult.success(
         resolvedRoute: ConnectionMode.direct,
         details: [
@@ -335,7 +333,7 @@ class _ScheduleBackend extends LibraryBackend {
         ],
       );
     }
-    if (noAvailableSeats && query.view == FeatureQueryView.libbookSeats) {
+    if (noAvailableSeats && query is LibbookSeatsKey) {
       return FeatureResult.success(
         summary: '合成不可预约座位',
         resolvedRoute: ConnectionMode.direct,
@@ -346,9 +344,7 @@ class _ScheduleBackend extends LibraryBackend {
             .toList(),
       );
     }
-    if (result.details.isEmpty ||
-        feature != FeatureId.libbook ||
-        query.view != FeatureQueryView.libbookAreaDetail) {
+    if (result.details.isEmpty || query is! LibbookAreaDetailKey) {
       return result;
     }
     return FeatureResult.success(
@@ -358,7 +354,7 @@ class _ScheduleBackend extends LibraryBackend {
         FeatureDetail(
           title: '错误展示分区',
           presentation: LibbookAreaSchedulePresentation(
-            id: query.areaId!,
+            id: query.areaId,
             name: '合成分区',
             days: days,
           ),

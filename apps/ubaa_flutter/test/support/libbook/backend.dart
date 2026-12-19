@@ -11,23 +11,20 @@ class LibraryBackend extends CourseworkBackend {
   LibraryBackend({super.state}) {
     signedIn = true;
   }
-  final libraryReads = <FeatureQuery>[];
+  final libraryReads = <LibbookKey>[];
   final preparedSeats = <LibbookReserveAction>[];
   final preparedBookings = <(String, int, int)>[];
   Completer<void>? pending;
   bool failNext = false;
   bool emptyNext = false;
   @override
-  Future<FeatureResult> loadFeature(FeatureId feature) =>
-      loadFeatureQuery(feature, const FeatureQuery());
-  @override
   Future<FeatureResult> loadFeatureQuery(
     FeatureId feature,
     FeatureQuery query,
-  ) async {
-    if (feature != FeatureId.libbook) {
-      return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
-    }
+  ) async => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+
+  @override
+  Future<FeatureResult> loadLibbook(LibbookKey query) async {
     libraryReads.add(query);
     final gate = pending;
     if (gate != null) await gate.future;

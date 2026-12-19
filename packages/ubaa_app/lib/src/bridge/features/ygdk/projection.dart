@@ -1,38 +1,90 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../support/mapping.dart'
-    show bridgeCompactFields, bridgeCountResult, bridgeField, bridgePagination;
-part 'projection_home.dart';
+    show
+        bridgeActionEligibility,
+        bridgeCompactFields,
+        bridgeCountResult,
+        bridgeField,
+        bridgePagination;
 
 FeatureResult bridgeMapYgdkOverviewResult(
   BridgeYgdkOverview data,
-  ConnectionMode resolvedRoute, {
-  YgdkHomeRecords? records,
-}) {
+  ConnectionMode resolvedRoute,
+) {
   final itemIdCounts = <int, int>{};
   for (final item in data.items) {
     itemIdCounts.update(item.itemId, (count) => count + 1, ifAbsent: () => 1);
   }
-  final details = data.items
-      .map(
-        (item) => FeatureDetail(
-          title: item.name,
-          presentation: YgdkItemPresentation(
+  return _ygdkOverview(
+    data.summary,
+    resolvedRoute,
+    classifyId: data.classifyId,
+    classifyName: data.classifyName,
+    defaultItemId: data.defaultItemId,
+    defaultItemName: data.defaultItemName,
+    details: [
+      for (final item in data.items)
+        _ygdkItem(
+          YgdkItemPresentation(
             itemId: item.itemId,
             name: item.name,
             kind: item.kind,
             sort: item.sort,
           ),
-          fields: bridgeCompactFields(<FeatureField?>[
-            bridgeField('项目编号', '${item.itemId}'),
-            item.kind == null ? null : bridgeField('类型', '${item.kind}'),
-          ]),
           actions: _ygdkSubmitActions(data, item, itemIdCounts),
         ),
-      )
-      .toList(growable: false);
-  final termCount = data.summary.termCount;
-  final termTarget = data.summary.termTarget;
+    ],
+  );
+}
+
+FeatureResult bridgeMapCachedYgdkOverview(
+  BridgeCachedYgdkOverview data,
+  ConnectionMode route,
+) => _ygdkOverview(
+  data.summary,
+  route,
+  classifyId: data.classifyId,
+  classifyName: data.classifyName,
+  defaultItemId: data.defaultItemId,
+  defaultItemName: data.defaultItemName,
+  details: [
+    for (final item in data.items)
+      _ygdkItem(
+        YgdkItemPresentation(
+          itemId: item.itemId,
+          name: item.name,
+          kind: item.kind,
+          sort: item.sort,
+        ),
+      ),
+  ],
+);
+
+FeatureDetail _ygdkItem(
+  YgdkItemPresentation item, {
+  List<FeatureAction> actions = const [],
+}) => FeatureDetail(
+  title: item.name,
+  presentation: item,
+  fields: bridgeCompactFields([
+    bridgeField('项目编号', '${item.itemId}'),
+    if (item.kind != null) bridgeField('类型', '${item.kind}'),
+  ]),
+  actions: actions,
+);
+
+FeatureResult _ygdkOverview(
+  BridgeYgdkTermSummary counts,
+  ConnectionMode resolvedRoute, {
+  required int classifyId,
+  required String classifyName,
+  required int defaultItemId,
+  required String defaultItemName,
+  required List<FeatureDetail> details,
+}) {
+  final termCount = counts.termCount;
+  final termTarget = counts.termTarget;
   final summary = switch ((termCount, termTarget)) {
     (null, _) => '学期次数未知',
     (final count?, null) => '已打卡 $count 次',
@@ -41,21 +93,20 @@ FeatureResult bridgeMapYgdkOverviewResult(
   return FeatureResult.success(
     summary: summary,
     overview: YgdkOverview(
-      termId: data.summary.termId,
-      termName: data.summary.termName,
-      termCount: data.summary.termCount,
-      termTarget: data.summary.termTarget,
-      weekCount: data.summary.weekCount,
-      weekTarget: data.summary.weekTarget,
-      monthCount: data.summary.monthCount,
-      monthTarget: data.summary.monthTarget,
-      dayCount: data.summary.dayCount,
-      goodCount: data.summary.goodCount,
-      classifyId: data.classifyId,
-      classifyName: data.classifyName,
-      defaultItemId: data.defaultItemId,
-      defaultItemName: data.defaultItemName,
-      records: records,
+      termId: counts.termId,
+      termName: counts.termName,
+      termCount: counts.termCount,
+      termTarget: counts.termTarget,
+      weekCount: counts.weekCount,
+      weekTarget: counts.weekTarget,
+      monthCount: counts.monthCount,
+      monthTarget: counts.monthTarget,
+      dayCount: counts.dayCount,
+      goodCount: counts.goodCount,
+      classifyId: classifyId,
+      classifyName: classifyName,
+      defaultItemId: defaultItemId,
+      defaultItemName: defaultItemName,
     ),
     details: details,
     resolvedRoute: resolvedRoute,
@@ -122,18 +173,10 @@ List<FeatureAction> _ygdkSubmitActions(
     YgdkSubmitAction(
       classifyId: target.classifyId,
       itemId: target.itemId,
-      eligibility: _toYgdkActionEligibility(item.submitEligibility),
+      eligibility: bridgeActionEligibility(item.submitEligibility),
     ),
   ];
 }
-
-ActionEligibility _toYgdkActionEligibility(
-  BridgeActionEligibility eligibility,
-) => switch (eligibility) {
-  BridgeActionEligibility.allowed => ActionEligibility.allowed,
-  BridgeActionEligibility.denied => ActionEligibility.denied,
-  BridgeActionEligibility.unknown => ActionEligibility.unknown,
-};
 
 YgdkRecordPresentation _ygdkRecordPresentation(BridgeYgdkRecord item) =>
     YgdkRecordPresentation(

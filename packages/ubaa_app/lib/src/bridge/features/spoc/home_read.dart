@@ -34,22 +34,13 @@ Future<FeatureResult> bridgeFetchHomeSpoc(
       );
     }
   }
-  final result = bridgeOnlineRead(
+  return bridgeOnlineRead(
     bridgeMapSpocHome(
       scan.data,
       bridgeToConnectionMode(scan.route.resolvedRoute),
     ),
     complete: scan.complete,
     accountId: accountId,
-  );
-  if (scan.complete) return result;
-  return FeatureResult.partial(
-    error: result.error ?? _partialScan,
-    summary: result.summary,
-    details: result.details,
-    overview: result.overview,
-    resolvedRoute: result.resolvedRoute,
-    evidence: result.evidence,
   );
 }
 

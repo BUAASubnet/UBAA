@@ -27,6 +27,34 @@ abstract class SyntheticBridgeBackend implements BridgeAdapter {
 
   Future<FeatureResult> loadFeatureQuery(FeatureId feature, FeatureQuery query);
 
+  Future<FeatureResult> loadLibbook(LibbookKey key) =>
+      loadFeatureQuery(FeatureId.libbook, switch (key) {
+        LibbookLibrariesKey() => FeatureQuery(date: DateTime.tryParse(key.day)),
+        LibbookAreasKey() => FeatureQuery(
+          view: FeatureQueryView.libbookAreas,
+          premisesId: key.premisesId,
+          storeyId: key.storeyId,
+          date: DateTime.tryParse(key.day),
+        ),
+        LibbookAreaDetailKey() => FeatureQuery(
+          view: FeatureQueryView.libbookAreaDetail,
+          areaId: key.areaId,
+        ),
+        LibbookBookingsKey() => FeatureQuery(
+          view: FeatureQueryView.libbookBookings,
+          page: key.page,
+          size: key.limit,
+        ),
+        LibbookSeatsKey() => FeatureQuery(
+          view: FeatureQueryView.libbookSeats,
+          areaId: key.areaId,
+          date: DateTime.tryParse(key.day),
+          segment: key.segment,
+          startTime: key.startTime,
+          endTime: key.endTime,
+        ),
+      });
+
   Future<List<HomeTodo>> projectHomeTodoList() async => const <HomeTodo>[];
 
   Future<List<FeatureDetail>> loadLibraryLoans() async =>
@@ -475,81 +503,67 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
     DynamicResourceKey key, {
     bool forceRefresh = false,
     RequestCancellation? cancellation,
-  }) => _fetchDynamic(key, forceRefresh);
-
-  Future<Object?> _fetchDynamic(DynamicResourceKey key, bool forceRefresh) =>
-      switch (key) {
-        ScheduleWeeksKey(:final term) => _backend.loadFeatureQuery(
-          FeatureId.schedule,
-          FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
+  }) => switch (key) {
+    ScheduleWeeksKey(:final term) => _backend.loadFeatureQuery(
+      FeatureId.schedule,
+      FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
+    ),
+    ScheduleWeekKey(:final term, :final week) => _backend.loadFeatureQuery(
+      FeatureId.schedule,
+      FeatureQuery(view: FeatureQueryView.scheduleWeek, term: term, week: week),
+    ),
+    ExamArrangementKey(:final term) => _backend.loadFeatureQuery(
+      FeatureId.exam,
+      FeatureQuery(term: term),
+    ),
+    GradesTermKey(:final term) => _backend.loadFeatureQuery(
+      FeatureId.grades,
+      FeatureQuery(term: term),
+    ),
+    BykcCoursesKey(:final page, :final size) => _backend.loadFeatureQuery(
+      FeatureId.bykc,
+      FeatureQuery(view: FeatureQueryView.summary, page: page, size: size),
+    ),
+    BykcCourseDetailKey(:final courseId, :final full) =>
+      _backend.loadFeatureQuery(
+        FeatureId.bykc,
+        FeatureQuery(
+          view: full
+              ? FeatureQueryView.bykcDetail
+              : FeatureQueryView.bykcChosenCourses,
+          courseId: '$courseId',
         ),
-        ScheduleWeekKey(:final term, :final week) => _backend.loadFeatureQuery(
-          FeatureId.schedule,
-          FeatureQuery(
-            view: FeatureQueryView.scheduleWeek,
-            term: term,
-            week: week,
-          ),
+      ),
+    ClassroomsKey(:final campus, :final date) => _backend.loadFeatureQuery(
+      FeatureId.classroom,
+      FeatureQuery(campus: campus, date: DateTime.tryParse(date)),
+    ),
+    SpocDetailKey(:final assignmentId) => _backend.loadFeatureQuery(
+      FeatureId.spoc,
+      FeatureQuery(
+        view: FeatureQueryView.spocDetail,
+        assignmentId: assignmentId,
+      ),
+    ),
+    JudgeDetailKey(:final courseId, :final assignmentId) =>
+      _backend.loadFeatureQuery(
+        FeatureId.judge,
+        FeatureQuery(
+          view: FeatureQueryView.judgeDetail,
+          courseId: courseId,
+          assignmentId: assignmentId,
         ),
-        ExamArrangementKey(:final term) => _backend.loadFeatureQuery(
-          FeatureId.exam,
-          FeatureQuery(term: term),
+      ),
+    YgdkRecordsKey(:final classifyId, :final page, :final size) =>
+      _backend.loadFeatureQuery(
+        FeatureId.ygdk,
+        FeatureQuery(
+          view: FeatureQueryView.ygdkRecords,
+          siteId: classifyId,
+          page: page,
+          size: size,
         ),
-        GradesTermKey(:final term) => _backend.loadFeatureQuery(
-          FeatureId.grades,
-          FeatureQuery(term: term),
-        ),
-        BykcCoursesKey(:final page, :final size) => _backend.loadFeatureQuery(
-          FeatureId.bykc,
-          FeatureQuery(view: FeatureQueryView.summary, page: page, size: size),
-        ),
-        BykcCourseDetailKey(:final courseId, :final full) =>
-          _backend.loadFeatureQuery(
-            FeatureId.bykc,
-            FeatureQuery(
-              view: full
-                  ? FeatureQueryView.bykcDetail
-                  : FeatureQueryView.bykcChosenCourses,
-              courseId: '$courseId',
-            ),
-          ),
-        ClassroomsKey(:final campus, :final date) => _backend.loadFeatureQuery(
-          FeatureId.classroom,
-          FeatureQuery(campus: campus, date: DateTime.tryParse(date)),
-        ),
-        SpocDetailKey(:final assignmentId) => _backend.loadFeatureQuery(
-          FeatureId.spoc,
-          FeatureQuery(
-            view: FeatureQueryView.spocDetail,
-            assignmentId: assignmentId,
-          ),
-        ),
-        JudgeDetailKey(:final courseId, :final assignmentId) =>
-          _backend.loadFeatureQuery(
-            FeatureId.judge,
-            FeatureQuery(
-              view: FeatureQueryView.judgeDetail,
-              courseId: courseId,
-              assignmentId: assignmentId,
-            ),
-          ),
-        YgdkRecordsKey(:final classifyId, :final page, :final size) =>
-          _backend.loadFeatureQuery(
-            FeatureId.ygdk,
-            FeatureQuery(
-              view: FeatureQueryView.ygdkRecords,
-              siteId: classifyId,
-              page: page,
-              size: size,
-            ),
-          ),
-        _ => _fetchVenueAndFileDynamic(key, forceRefresh),
-      };
-
-  Future<Object?> _fetchVenueAndFileDynamic(
-    DynamicResourceKey key,
-    bool forceRefresh,
-  ) => switch (key) {
+      ),
     CgyyDayKey(:final siteId, :final date, :final hangzhou) =>
       _backend.loadFeatureQuery(
         hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
@@ -570,53 +584,7 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
         hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
         FeatureQuery(view: FeatureQueryView.cgyyOrders, page: page, size: size),
       ),
-    LibbookLibrariesKey(:final day) => _backend.loadFeatureQuery(
-      FeatureId.libbook,
-      FeatureQuery(
-        view: FeatureQueryView.summary,
-        date: DateTime.tryParse(day),
-      ),
-    ),
-    LibbookAreasKey(:final premisesId, :final storeyId, :final day) =>
-      _backend.loadFeatureQuery(
-        FeatureId.libbook,
-        FeatureQuery(
-          view: FeatureQueryView.libbookAreas,
-          premisesId: premisesId,
-          storeyId: storeyId,
-          date: DateTime.tryParse(day),
-        ),
-      ),
-    LibbookAreaDetailKey(:final areaId) => _backend.loadFeatureQuery(
-      FeatureId.libbook,
-      FeatureQuery(view: FeatureQueryView.libbookAreaDetail, areaId: areaId),
-    ),
-    LibbookSeatsKey(
-      :final areaId,
-      :final day,
-      :final segment,
-      :final startTime,
-      :final endTime,
-    ) =>
-      _backend.loadFeatureQuery(
-        FeatureId.libbook,
-        FeatureQuery(
-          view: FeatureQueryView.libbookSeats,
-          areaId: areaId,
-          date: DateTime.tryParse(day),
-          segment: segment,
-          startTime: startTime,
-          endTime: endTime,
-        ),
-      ),
-    LibbookBookingsKey(:final page, :final limit) => _backend.loadFeatureQuery(
-      FeatureId.libbook,
-      FeatureQuery(
-        view: FeatureQueryView.libbookBookings,
-        page: page,
-        size: limit,
-      ),
-    ),
+    LibbookKey() => _backend.loadLibbook(key),
     LibraryLoansKey() => _backend.loadLibraryLoans(),
     CgyySitesKey(:final hangzhou) => _backend.loadFeatureQuery(
       hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
@@ -645,7 +613,6 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       FeatureId.grades,
       const FeatureQuery(view: FeatureQueryView.gradesOverview),
     ),
-    _ => Future<Object?>.value(const FeatureResult.empty()),
   };
 
   @override

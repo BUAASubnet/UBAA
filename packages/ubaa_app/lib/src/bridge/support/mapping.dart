@@ -22,6 +22,14 @@ UserSummary? bridgeProfileSummary(
   );
 }
 
+ActionEligibility bridgeActionEligibility(
+  BridgeActionEligibility eligibility,
+) => switch (eligibility) {
+  BridgeActionEligibility.allowed => ActionEligibility.allowed,
+  BridgeActionEligibility.denied => ActionEligibility.denied,
+  BridgeActionEligibility.unknown => ActionEligibility.unknown,
+};
+
 ConnectionMode bridgeToConnectionMode(BridgeConnectionMode mode) =>
     switch (mode) {
       BridgeConnectionMode.direct => ConnectionMode.direct,
@@ -71,39 +79,62 @@ FeatureResult bridgeOnlineRead(
     complete: complete,
     savedForOffline: false,
   );
-  if (!complete) {
+  return bridgeWithEvidence(result, evidence, incomplete: !complete);
+}
+
+DataEvidence bridgePersistedEvidence(
+  int fetchedAtSeconds,
+  bool complete,
+  String accountId, {
+  String? scopeDate,
+}) => DataEvidence(
+  origin: DataOrigin.persisted,
+  fetchedAt: bridgeCacheTime(fetchedAtSeconds),
+  complete: complete,
+  savedForOffline: true,
+  accountId: accountId,
+  scopeDate: scopeDate,
+);
+
+FeatureResult bridgeWithEvidence(
+  FeatureResult res,
+  DataEvidence evidence, {
+  bool incomplete = false,
+}) {
+  if (incomplete || res.error != null) {
     return FeatureResult.partial(
       error:
-          result.error ??
+          res.error ??
           const UiError(
             code: UbaaErrorCode.upstreamUnavailable,
             title: '读取不完整',
             message: '学校只返回了部分数据。',
             retryable: true,
           ),
-      summary: result.summary,
-      overview: result.overview,
-      details: result.details,
-      resolvedRoute: result.resolvedRoute,
-      pagination: result.pagination,
+      summary: res.summary,
+      overview: res.overview,
+      details: res.details,
+      resolvedRoute: res.resolvedRoute,
+      pagination: res.pagination,
       evidence: evidence,
     );
   }
-  return result.isEmpty
-      ? FeatureResult.empty(
-          overview: result.overview,
-          resolvedRoute: result.resolvedRoute,
-          pagination: result.pagination,
-          evidence: evidence,
-        )
-      : FeatureResult.success(
-          summary: result.summary,
-          overview: result.overview,
-          details: result.details,
-          resolvedRoute: result.resolvedRoute,
-          pagination: result.pagination,
-          evidence: evidence,
-        );
+  if (res.isEmpty) {
+    return FeatureResult.empty(
+      overview: res.overview,
+      resolvedRoute: res.resolvedRoute,
+      pagination: res.pagination,
+      evidence: evidence,
+    );
+  }
+  return FeatureResult.success(
+    summary: res.summary,
+    overview: res.overview,
+    details: res.details,
+    resolvedRoute: res.resolvedRoute,
+    pagination: res.pagination,
+    evidence: evidence,
+  );
 }
 
 FeaturePagination bridgePagination({
@@ -147,28 +178,6 @@ String bridgeRequiredQueryValue(String? value, String label) {
     throw BackendException(UbaaErrorCode.invalidInput, detail: '$label 不能为空');
   }
   return trimmed;
-}
-
-int bridgeRequiredPositiveInt(int? value, String label) {
-  if (value == null || value <= 0) {
-    throw BackendException(UbaaErrorCode.invalidInput, detail: '$label 必须为正整数');
-  }
-  return value;
-}
-
-int bridgeRequiredPositiveQueryInt(String? value, String label) {
-  final trimmed = value?.trim();
-  final parsed = trimmed == null ? null : int.tryParse(trimmed);
-  if (parsed == null || parsed <= 0) {
-    throw BackendException(UbaaErrorCode.invalidInput, detail: '$label 必须为正整数');
-  }
-  return parsed;
-}
-
-String bridgeDateOnly(DateTime value) {
-  final month = value.month.toString().padLeft(2, '0');
-  final day = value.day.toString().padLeft(2, '0');
-  return '${value.year}-$month-$day';
 }
 
 String? bridgeNonBlank(String? value) {

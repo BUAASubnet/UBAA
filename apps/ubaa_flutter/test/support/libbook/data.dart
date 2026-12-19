@@ -1,11 +1,7 @@
 part of 'backend.dart';
 
-FeatureResult libraryData(FeatureQuery q, String state) {
-  final page = q.page <= 0 ? 1 : q.page;
-  final size = q.size.clamp(1, 100);
-  final day = q.date == null
-      ? '2026-09-04'
-      : '${q.date!.year}-${q.date!.month.toString().padLeft(2, '0')}-${q.date!.day.toString().padLeft(2, '0')}';
+FeatureResult libraryData(LibbookKey key, String state) {
+  FeaturePagination? pagination;
   String label(String value) =>
       state == 'long' ? '$value——跨学科协作学习与讨论空间长名称' : value;
   FeatureDetail item(
@@ -22,8 +18,8 @@ FeatureResult libraryData(FeatureQuery q, String state) {
     ],
   );
   List<FeatureDetail> details;
-  switch (q.view) {
-    case FeatureQueryView.summary:
+  switch (key) {
+    case LibbookLibrariesKey():
       details = [
         for (final id in ['library-a', 'library-b'])
           item(
@@ -33,7 +29,7 @@ FeatureResult libraryData(FeatureQuery q, String state) {
               name: label(id == 'library-a' ? '合成甲馆' : '合成乙馆'),
               freeNum: 3,
               totalNum: 40,
-              queryDate: day,
+              queryDate: key.day,
               storeys: [
                 LibbookStoreyPresentation(
                   id: '$id-floor-1',
@@ -51,9 +47,9 @@ FeatureResult libraryData(FeatureQuery q, String state) {
             ),
           ),
       ];
-    case FeatureQueryView.libbookAreas:
-      final parent = q.premisesId!;
-      final floor = q.storeyId!;
+    case LibbookAreasKey():
+      final parent = key.premisesId;
+      final floor = key.storeyId!;
       details = [
         for (final index in [1, 2])
           item(
@@ -70,16 +66,16 @@ FeatureResult libraryData(FeatureQuery q, String state) {
               storeyId: state == 'missing-parents' ? '' : floor,
               freeNum: 1,
               totalNum: 10,
-              queryDate: day,
+              queryDate: key.day,
             ),
           ),
       ];
-    case FeatureQueryView.libbookAreaDetail:
+    case LibbookAreaDetailKey():
       details = [
         item(
           label('分区时段'),
           LibbookAreaSchedulePresentation(
-            id: q.areaId!,
+            id: key.areaId,
             name: label('分区时段'),
             days: [
               for (final day in ['2026-09-04', '2026-09-05'])
@@ -107,7 +103,7 @@ FeatureResult libraryData(FeatureQuery q, String state) {
           ),
         ),
       ];
-    case FeatureQueryView.libbookSeats:
+    case LibbookSeatsKey():
       details = [
         for (final i in List.generate(state == 'many' ? 42 : 8, (i) => i))
           item(
@@ -126,22 +122,22 @@ FeatureResult libraryData(FeatureQuery q, String state) {
                   : i % 3 == 1
                   ? '使用中'
                   : '未知',
-              areaId: q.areaId!,
-              queryDate: day,
-              segment: q.segment!,
-              startTime: q.startTime!,
-              endTime: q.endTime!,
+              areaId: key.areaId,
+              queryDate: key.day,
+              segment: key.segment,
+              startTime: key.startTime,
+              endTime: key.endTime,
             ),
             actions: i % 3 == 2
                 ? const []
                 : [
                     LibbookReserveAction(
-                      areaId: q.areaId!,
+                      areaId: key.areaId,
                       seatId: 'canonical-seat-$i',
-                      day: day,
-                      segment: q.segment!,
-                      startTime: q.startTime!,
-                      endTime: q.endTime!,
+                      day: key.day,
+                      segment: key.segment,
+                      startTime: key.startTime,
+                      endTime: key.endTime,
                       eligibility: i % 3 == 0
                           ? ActionEligibility.allowed
                           : ActionEligibility.denied,
@@ -149,7 +145,7 @@ FeatureResult libraryData(FeatureQuery q, String state) {
                   ],
           ),
       ];
-    case FeatureQueryView.libbookBookings:
+    case LibbookBookingsKey(:final page, limit: final size):
       final all = [
         for (final index in [1, 2, 3])
           item(
@@ -188,17 +184,13 @@ FeatureResult libraryData(FeatureQuery q, String state) {
           ),
       ];
       details = all.skip((page - 1) * size).take(size).toList();
-    default:
-      throw const BackendException(UbaaErrorCode.invalidInput);
+      pagination = FeaturePagination(
+        page: page,
+        size: size,
+        total: 3,
+        hasMore: page * size < 3,
+      );
   }
-  final pagination = q.view == FeatureQueryView.libbookBookings
-      ? FeaturePagination(
-          page: page,
-          size: size,
-          total: 3,
-          hasMore: page * size < 3,
-        )
-      : null;
   if (details.isEmpty) {
     return FeatureResult.empty(
       resolvedRoute: ConnectionMode.direct,

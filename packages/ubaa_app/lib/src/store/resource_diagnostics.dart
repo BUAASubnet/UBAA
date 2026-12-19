@@ -62,22 +62,10 @@ Enum _core(CoreSlotId id) => switch (id) {
 };
 
 Enum _dynamic(DynamicResourceKey key) => switch (key) {
-  CgyyDayKey(:final hangzhou) ||
-  CgyyOrdersKey(:final hangzhou) ||
-  CgyySitesKey(
-    :final hangzhou,
-  ) => hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
-  CgyyOrderDetailKey() => FeatureId.cgyy,
-  LibbookLibrariesKey() ||
-  LibbookAreasKey() ||
-  LibbookAreaDetailKey() ||
-  LibbookSeatsKey() ||
-  LibbookBookingsKey() => FeatureId.libbook,
-  BykcCoursesKey() ||
-  BykcCourseDetailKey() ||
-  BykcStatisticsKey() ||
-  BykcProfileKey() ||
-  BykcChosenDetailKey() => FeatureId.bykc,
+  CgyyKey(:final hangzhou) =>
+    hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
+  LibbookKey() => FeatureId.libbook,
+  BykcKey() => FeatureId.bykc,
   ClassroomsKey() => FeatureId.classroom,
   ScheduleWeekKey() || ScheduleWeeksKey() => FeatureId.schedule,
   ExamArrangementKey() => FeatureId.exam,

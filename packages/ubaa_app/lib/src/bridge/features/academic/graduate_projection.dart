@@ -2,6 +2,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
+import '../../../presentation/grades.dart';
 import '../../support/mapping.dart' show bridgeToConnectionMode;
 import 'projection.dart';
 
@@ -53,14 +54,35 @@ FeatureResult bridgeProjectGradeOverview(
   );
 }
 
-Future<FeatureResult> bridgeReadGraduateGrades(BridgeClient client) async {
+FeatureResult bridgeGradesResult(
+  BridgeGradeData data,
+  String term,
+  ConnectionMode route,
+) {
+  final grades = [for (final g in data.grades) bridgeMapGradePresentation(g)];
+  final resolvedTerm = data.termCode.trim().isNotEmpty
+      ? data.termCode.trim()
+      : term;
+  final overview = GradesTermOverview(
+    requestTerm: term,
+    termCode: resolvedTerm,
+    grades: grades,
+    statistics: bridgeGradeStatistics(data.statistics),
+  );
+  return projectGrades(overview, FeatureQueryView.summary, route);
+}
+
+Future<FeatureResult> bridgeReadGraduateGrades(
+  BridgeClient client,
+  String accountId,
+) async {
   final read = await client.gradesOverview();
   return bridgeProjectGradeOverview(
     read.data,
     bridgeToConnectionMode(read.route.resolvedRoute),
     // Core 成功返回前核实全部成绩页，分页不完整会返回错误。
     evidence: DataEvidence(
-      accountId: '',
+      accountId: accountId,
       origin: DataOrigin.online,
       fetchedAt: DateTime.now(),
       complete: read.data.graduate,

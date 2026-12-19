@@ -4,6 +4,7 @@ FeatureResult bridgeProjectCgyySites(
   List<BridgeCgyyVenueSite> data,
   ConnectionMode route,
   String today,
+  CgyySitesKey key,
 ) {
   final details = data
       .map(
@@ -24,7 +25,9 @@ FeatureResult bridgeProjectCgyySites(
           readNavigation: item.id <= 0
               ? null
               : FeatureReadNavigation(
-                  feature: FeatureId.cgyy,
+                  feature: key.hangzhou
+                      ? FeatureId.hangzhouCgyy
+                      : FeatureId.cgyy,
                   query: FeatureQuery(
                     view: FeatureQueryView.cgyyDayInfo,
                     siteId: item.id,
@@ -32,7 +35,9 @@ FeatureResult bridgeProjectCgyySites(
                   ),
                 ),
           fields: bridgeCompactFields(<FeatureField?>[
-            bridgeField('站点 ID', '${item.id}'),
+            key.hangzhou
+                ? bridgeField('场馆', item.venueName)
+                : bridgeField('站点 ID', '${item.id}'),
             bridgeField('校区', item.campusName),
             item.seatCount == null
                 ? null
@@ -48,7 +53,7 @@ FeatureResult bridgeProjectCgyySites(
       .toList(growable: false);
   return bridgeCountResult(
     data.length,
-    '个研讨室预约站点',
+    key.hangzhou ? '个杭州场馆' : '个研讨室预约站点',
     details: details,
     resolvedRoute: route,
   );

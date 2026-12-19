@@ -7,7 +7,7 @@ import 'features/academic/graduate_projection.dart';
 import 'features/cgyy/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
-import 'live_bridge_reads.dart';
+import 'features/academic/projection.dart';
 import 'support/mapping.dart';
 
 Future<Object?> readLiveLocalDynamicSlot(
@@ -17,102 +17,39 @@ Future<Object?> readLiveLocalDynamicSlot(
 }) async {
   switch (key) {
     case ExamArrangementKey():
-    case GradesTermKey():
-    case GradesOverviewKey():
-    case ScheduleWeekKey():
-    case ScheduleWeeksKey():
-      return _readLocalAcademicDynamic(client, key, accountId: accountId);
-    case SpocDetailKey():
-    case JudgeSummariesKey():
-    case JudgeDetailKey():
-    case CgyyOrdersKey():
-    case CgyyOrderDetailKey():
-      return _readLocalFeatureDynamic(client, key, accountId: accountId);
-    case LibbookLibrariesKey():
-    case LibbookAreasKey():
-    case LibbookAreaDetailKey():
-    case LibbookSeatsKey():
-    case LibbookBookingsKey():
-    case CgyySitesKey():
-    case CgyyDayKey():
-    case BykcCoursesKey():
-    case BykcCourseDetailKey():
-    case BykcStatisticsKey():
-    case BykcProfileKey():
-    case BykcChosenDetailKey():
-    case ClassroomsKey():
-    case YgdkRecordsKey():
-    case LibraryLoansKey():
-      return null;
-  }
-}
-
-DataEvidence _persistedDynamicEvidence(
-  int fetchedAtSeconds,
-  bool complete,
-  String accountId,
-) => DataEvidence(
-  origin: DataOrigin.persisted,
-  fetchedAt: bridgeCacheTime(fetchedAtSeconds),
-  complete: complete,
-  savedForOffline: true,
-  accountId: accountId,
-);
-
-FeatureResult _attachDynamicEvidence(FeatureResult res, DataEvidence ev) =>
-    res.isEmpty
-    ? FeatureResult.empty(
-        overview: res.overview,
-        resolvedRoute: res.resolvedRoute,
-        pagination: res.pagination,
-        evidence: ev,
-      )
-    : FeatureResult.success(
-        summary: res.summary,
-        overview: res.overview,
-        details: res.details,
-        resolvedRoute: res.resolvedRoute,
-        pagination: res.pagination,
-        evidence: ev,
-      );
-
-Future<Object?> _readLocalAcademicDynamic(
-  BridgeClient client,
-  DynamicResourceKey key, {
-  required String accountId,
-}) async {
-  switch (key) {
-    case ExamArrangementKey():
       final r = await client.readAcademicExamsCached(term: key.term);
       if (r == null) return null;
-      return _attachDynamicEvidence(
+      return bridgeWithEvidence(
         bridgeExamsResult(
           r.data,
           key.term,
           bridgeToConnectionMode(r.sourceRoute),
         ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+        bridgePersistedEvidence(r.fetchedAt.toInt(), r.complete, accountId),
       );
     case GradesTermKey():
       final r = await client.readAcademicGradesCached(term: key.term);
       if (r == null) return null;
-      return _attachDynamicEvidence(
+      return bridgeWithEvidence(
         bridgeGradesResult(
           r.data,
           key.term,
           bridgeToConnectionMode(r.sourceRoute),
         ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+        bridgePersistedEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+        incomplete: !r.data.complete,
       );
     case GradesOverviewKey():
       final r = await client.readAcademicGradesOverviewCached();
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeProjectGradeOverview(
-          r.data,
-          bridgeToConnectionMode(r.sourceRoute),
+      return bridgeProjectGradeOverview(
+        r.data,
+        bridgeToConnectionMode(r.sourceRoute),
+        evidence: bridgePersistedEvidence(
+          r.fetchedAt.toInt(),
+          r.complete,
+          accountId,
         ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
       );
     case ScheduleWeekKey():
       final r = await client.readAcademicWeekCached(
@@ -122,58 +59,24 @@ Future<Object?> _readLocalAcademicDynamic(
       if (r == null) return null;
       return bridgeWeekResult(
         r.data,
-        bridgeCacheTime(r.fetchedAt.toInt()),
-        r.complete,
-        true,
-        persistedOrigin: true,
+        bridgePersistedEvidence(r.fetchedAt.toInt(), r.complete, accountId),
         route: bridgeToConnectionMode(r.sourceRoute),
-        accountId: accountId,
       );
     case ScheduleWeeksKey():
       final r = await client.readAcademicWeeksCached(term: key.term);
       if (r == null) return null;
-      return _attachDynamicEvidence(
+      return bridgeWithEvidence(
         bridgeWeeksResult(r.data, route: bridgeToConnectionMode(r.sourceRoute)),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+        bridgePersistedEvidence(r.fetchedAt.toInt(), r.complete, accountId),
       );
-    case SpocDetailKey():
-    case JudgeSummariesKey():
-    case JudgeDetailKey():
-    case CgyyOrdersKey():
-    case LibbookLibrariesKey():
-    case LibbookAreasKey():
-    case LibbookAreaDetailKey():
-    case LibbookSeatsKey():
-    case LibbookBookingsKey():
-    case CgyySitesKey():
-    case CgyyDayKey():
-    case CgyyOrderDetailKey():
-    case BykcCoursesKey():
-    case BykcCourseDetailKey():
-    case BykcStatisticsKey():
-    case BykcProfileKey():
-    case BykcChosenDetailKey():
-    case ClassroomsKey():
-    case YgdkRecordsKey():
-    case LibraryLoansKey():
-      return null;
-  }
-}
-
-Future<Object?> _readLocalFeatureDynamic(
-  BridgeClient client,
-  DynamicResourceKey key, {
-  required String accountId,
-}) async {
-  switch (key) {
     case SpocDetailKey():
       final r = await client.readHomeSpocDetailCached(
         assignmentId: key.assignmentId,
       );
       if (r == null) return null;
-      return _attachDynamicEvidence(
+      return bridgeWithEvidence(
         bridgeMapSpocHomeDetail(r.data, bridgeToConnectionMode(r.sourceRoute)),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+        bridgePersistedEvidence(r.fetchedAt.toInt(), r.complete, accountId),
       );
     case JudgeSummariesKey():
       final r = await client.readJudgeCached(
@@ -189,14 +92,27 @@ Future<Object?> _readLocalFeatureDynamic(
         ),
       );
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        FeatureResult.success(
-          summary: '希冀作业详情',
-          details: [bridgeJudgeDetailPresentation(r.data)],
-          resolvedRoute: bridgeToConnectionMode(r.sourceRoute),
-        ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+      return bridgeWithEvidence(
+        bridgeJudgeDetailResult(r.data, bridgeToConnectionMode(r.sourceRoute)),
+        bridgePersistedEvidence(r.fetchedAt.toInt(), r.complete, accountId),
       );
+    case CgyyKey():
+      return _readCachedCgyy(client, key, accountId);
+    case LibbookKey():
+    case BykcKey():
+    case ClassroomsKey():
+    case YgdkRecordsKey():
+    case LibraryLoansKey():
+      return null;
+  }
+}
+
+Future<FeatureResult?> _readCachedCgyy(
+  BridgeClient client,
+  CgyyKey key,
+  String accountId,
+) async {
+  switch (key) {
     case CgyyOrdersKey():
       if (key.hangzhou) return null;
       final r = await client.readCgyyOrdersCached(
@@ -204,43 +120,25 @@ Future<Object?> _readLocalFeatureDynamic(
         size: key.size,
       );
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeMapCgyyOrdersResult(
-          bridgeCachedCgyyOrdersPage(r.data),
+      return bridgeWithEvidence(
+        bridgeMapCachedCgyyOrders(
+          r.data,
           bridgeToConnectionMode(r.sourceRoute),
         ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+        bridgePersistedEvidence(r.fetchedAt.toInt(), r.complete, accountId),
       );
     case CgyyOrderDetailKey():
       final r = await client.readCgyyDetailCached(orderId: key.orderId);
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeMapCgyyOrderDetailResult(
-          bridgeCachedCgyyOrder(r.data),
+      return bridgeWithEvidence(
+        bridgeMapCachedCgyyDetail(
+          r.data,
           bridgeToConnectionMode(r.sourceRoute),
         ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+        bridgePersistedEvidence(r.fetchedAt.toInt(), r.complete, accountId),
       );
-    case ExamArrangementKey():
-    case GradesTermKey():
-    case GradesOverviewKey():
-    case ScheduleWeekKey():
-    case ScheduleWeeksKey():
-    case LibbookLibrariesKey():
-    case LibbookAreasKey():
-    case LibbookAreaDetailKey():
-    case LibbookSeatsKey():
-    case LibbookBookingsKey():
     case CgyySitesKey():
     case CgyyDayKey():
-    case BykcCoursesKey():
-    case BykcCourseDetailKey():
-    case BykcStatisticsKey():
-    case BykcProfileKey():
-    case BykcChosenDetailKey():
-    case ClassroomsKey():
-    case YgdkRecordsKey():
-    case LibraryLoansKey():
       return null;
   }
 }

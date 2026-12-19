@@ -309,19 +309,30 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
         ),
       );
 
-  @override
-  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
+  Future<Object?> _readSlot(
+    Future<Object?> Function() read, [
+    RequestCancellation? cancellation,
+  ]) async {
+    if (cancellation?.isCancelled ?? false) return null;
     try {
-      return await readLiveLocalCoreSlot(
-        _client,
-        id,
-        scopeKey: scopeKey,
-        accountId: accountId ?? '',
-      );
+      final result = await read();
+      return (cancellation?.isCancelled ?? false) ? null : result;
     } on Object catch (error, stack) {
+      if (cancellation?.isCancelled ?? false) return null;
       throwMappedBridgeError(error, stack);
     }
   }
+
+  @override
+  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) =>
+      _readSlot(
+        () => readLiveLocalCoreSlot(
+          _client,
+          id,
+          scopeKey: scopeKey,
+          accountId: accountId ?? '',
+        ),
+      );
 
   @override
   Future<Object?> fetchCoreSlot(
@@ -329,33 +340,36 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
     String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
-  }) async {
-    try {
-      return await fetchLiveCoreSlot(
-        _client,
-        id,
-        forceRefresh: forceRefresh,
-        cancellation: cancellation,
-        scopeKey: scopeKey,
-        accountId: accountId ?? '',
-      );
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
+  }) => _readSlot(
+    () => fetchLiveCoreSlot(
+      _client,
+      id,
+      forceRefresh: forceRefresh,
+      scopeKey: scopeKey,
+      accountId: accountId ?? '',
+    ),
+    cancellation,
+  );
 
   @override
-  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) async {
-    try {
-      return await readLiveLocalDynamicSlot(
-        _client,
-        key,
-        accountId: accountId ?? '',
-      );
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
+  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) => _readSlot(
+    () => readLiveLocalDynamicSlot(_client, key, accountId: accountId ?? ''),
+  );
+
+  @override
+  Future<Object?> fetchDynamicSlot(
+    DynamicResourceKey key, {
+    bool forceRefresh = false,
+    RequestCancellation? cancellation,
+  }) => _readSlot(
+    () => fetchLiveDynamicSlot(
+      _client,
+      key,
+      accountId: accountId ?? '',
+      forceRefresh: forceRefresh,
+    ),
+    cancellation,
+  );
 
   @override
   Future<InteractiveLoginAttempt> startInteractiveLogin(
@@ -391,25 +405,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   void cancelInteractiveLogin(InteractiveLoginAttempt? current) =>
       cancelLiveInteractiveLogin(_client, current);
-
-  @override
-  Future<Object?> fetchDynamicSlot(
-    DynamicResourceKey key, {
-    bool forceRefresh = false,
-    RequestCancellation? cancellation,
-  }) async {
-    try {
-      return await fetchLiveDynamicSlot(
-        _client,
-        key,
-        accountId: accountId ?? '',
-        forceRefresh: forceRefresh,
-        cancellation: cancellation,
-      );
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
 
   @override
   Future<CacheUsageSummary> cacheUsage() async {

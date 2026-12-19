@@ -1,44 +1,44 @@
 part of 'projection.dart';
 
-bool bridgeIsCgyyCacheQuery(FeatureId feature, FeatureQuery query) =>
-    feature == FeatureId.cgyy &&
-    {
-      FeatureQueryView.summary,
-      FeatureQueryView.cgyyPurposeTypes,
-      FeatureQueryView.cgyyDayInfo,
-      FeatureQueryView.cgyyOrders,
-      FeatureQueryView.cgyyOrderDetail,
-    }.contains(query.view);
+FeatureResult bridgeMapCachedCgyyOrders(
+  BridgeCachedCgyyOrdersPage data,
+  ConnectionMode route,
+) => _orders(
+  [
+    for (final item in data.content)
+      _orderDetail(_cachedOrder(item), item.state, navigate: true),
+  ],
+  route,
+  bridgePagination(
+    page: data.number + 1,
+    size: data.size,
+    total: data.totalElements,
+    totalPages: data.totalPages,
+  ),
+);
 
-BridgeCgyyOrder bridgeCachedCgyyOrder(BridgeCachedCgyyOrder v) =>
-    BridgeCgyyOrder(
-      id: v.id,
-      state: v.state,
-      venueSiteId: v.venueSiteId,
-      reservationDate: v.reservationDate,
-      reservationDateDetail: v.reservationDateDetail,
-      venueSpaceName: v.venueSpaceName,
-      campusName: v.campusName,
-      venueName: v.venueName,
-      siteName: v.siteName,
-      reservationStartDate: v.reservationStartDate,
-      reservationEndDate: v.reservationEndDate,
-      orderStatus: v.orderStatus,
-      checkStatus: v.checkStatus,
-      theme: v.theme,
-      purposeTypeName: v.purposeTypeName,
-      joinerNum: v.joinerNum,
-      cancelEligibility: BridgeActionEligibility.unknown,
-      cancelTarget: null,
-      cancelledTarget: null,
-    );
+FeatureResult bridgeMapCachedCgyyDetail(
+  BridgeCachedCgyyOrder item,
+  ConnectionMode route,
+) => _orderResult(_orderDetail(_cachedOrder(item), item.state), route);
 
-BridgeCgyyOrdersPage bridgeCachedCgyyOrdersPage(BridgeCachedCgyyOrdersPage v) =>
-    BridgeCgyyOrdersPage(
-      complete: true,
-      content: v.content.map(bridgeCachedCgyyOrder).toList(),
-      totalElements: v.totalElements,
-      totalPages: v.totalPages,
-      size: v.size,
-      number: v.number,
+CgyyOrderPresentation _cachedOrder(BridgeCachedCgyyOrder item) =>
+    CgyyOrderPresentation(
+      id: item.id,
+      venueSiteId: item.venueSiteId,
+      reservationDate: item.reservationDate,
+      reservationDateDetail: item.reservationDateDetail,
+      venueSpaceName: item.venueSpaceName,
+      campusName: item.campusName,
+      venueName: item.venueName,
+      siteName: item.siteName,
+      reservationStartDate: item.reservationStartDate,
+      reservationEndDate: item.reservationEndDate,
+      orderStatus: item.orderStatus,
+      checkStatus: item.checkStatus,
+      theme: item.theme,
+      purposeTypeName: item.purposeTypeName,
+      joinerNum: item.joinerNum,
+      statusText: _orderStatusText(item.state, item.checkStatus),
+      checkStatusText: _cgyyCheckStatusText(item.checkStatus),
     );

@@ -18,15 +18,14 @@ final class _FeatureBinding {
     this.landingCoreId,
     this.notifier,
   ) : activeSlot = landingSlot,
-      activeCoreId = landingCoreId;
+      activeTarget = landingCoreId;
 
   final FeatureId feature;
   final ResourceSlot<FeatureResult> landingSlot;
   final CoreSlotId? landingCoreId;
   final ValueNotifier<FeatureSnapshot> notifier;
   ResourceSlot<FeatureResult> activeSlot;
-  CoreSlotId? activeCoreId;
-  DynamicResourceKey? activeDynamicKey;
+  FeatureTarget? activeTarget;
   FeatureQuery? activeQuery;
   int requestRevision = 0;
   VoidCallback? listener;
@@ -133,7 +132,7 @@ final class HostSessionBindings {
       final binding = _FeatureBinding(feature, slot, coreId, notifier);
       void onChanged() {
         if (_disposed ||
-            (binding.activeDynamicKey != null &&
+            (binding.activeTarget is DynamicResourceKey &&
                 identical(binding.activeSlot, binding.landingSlot)))
           return;
         binding.notifier.value = _projectBindingSnapshot(feature, binding);
@@ -158,11 +157,11 @@ final class HostSessionBindings {
     );
     final projected =
         feature == FeatureId.ygdk &&
-            binding.activeDynamicKey is YgdkRecordsKey &&
+            binding.activeTarget is YgdkRecordsKey &&
             base.overview is! YgdkOverview
         ? _mergeYgdkOverviewSnapshot(
             base,
-            binding.activeDynamicKey! as YgdkRecordsKey,
+            binding.activeTarget! as YgdkRecordsKey,
           )
         : base;
     return applyFeatureViewFilter(projected, binding.activeQuery);
@@ -230,7 +229,7 @@ final class HostSessionBindings {
     final binding = _features[feature];
     if (_disposed || binding == null || binding.visible) return;
     binding.visible = true;
-    if (binding.activeDynamicKey case final key?
+    if (binding.activeTarget case final DynamicResourceKey key
         when identical(binding.activeSlot, binding.landingSlot)) {
       _refreshReboundSlot(binding, key);
     } else {
@@ -281,7 +280,7 @@ final class HostSessionBindings {
     binding.visible = false;
     binding.releaseVisibility?.call();
     binding.releaseVisibility = null;
-    if (binding.activeDynamicKey != null)
+    if (binding.activeTarget is DynamicResourceKey)
       _bindFeatureSlot(binding, binding.landingSlot);
   }
 
@@ -318,33 +317,30 @@ final class HostSessionBindings {
     if (_disposed) return;
     final binding = _features[feature];
     if (binding == null) return;
-    final (coreId, dynamicKey) = _targets.resolve(feature, query);
-    final nextSlot = dynamicKey != null
-        ? _store.dynamicSlot<FeatureResult>(dynamicKey)
-        : (coreId != null
-              ? _store.coreSlot(coreId) as ResourceSlot<FeatureResult>
-              : binding.activeSlot);
-    _bindFeatureSlot(binding, nextSlot, dynamicKey: dynamicKey);
-    binding.activeCoreId = dynamicKey == null ? coreId : null;
-    binding.activeDynamicKey = dynamicKey;
+    final target = _targets.resolve(feature, query);
+    final slot = switch (target) {
+      DynamicResourceKey() => _store.dynamicSlot<FeatureResult>(target),
+      CoreSlotId() => _store.coreSlot(target) as ResourceSlot<FeatureResult>,
+    };
+    _bindFeatureSlot(
+      binding,
+      slot,
+      dynamicKey: target is DynamicResourceKey ? target : null,
+    );
+    binding.activeTarget = target;
     if (recordQuery) binding.activeQuery = query;
     binding.requestRevision++;
     binding.notifier.value = _projectBindingSnapshot(feature, binding);
-    if (dynamicKey != null) {
-      final isBykcKey =
-          dynamicKey is BykcCoursesKey ||
-          dynamicKey is BykcCourseDetailKey ||
-          dynamicKey is BykcChosenDetailKey ||
-          dynamicKey is BykcStatisticsKey ||
-          dynamicKey is BykcProfileKey;
+    if (target is DynamicResourceKey) {
+      final isBykcKey = target is BykcKey;
       final staleAfterWrite =
           isBykcKey &&
-          (_bykcFetchedGenerations[dynamicKey] ?? 0) < _bykcWriteGeneration;
+          (_bykcFetchedGenerations[target] ?? 0) < _bykcWriteGeneration;
       if (isBykcKey) {
-        _bykcFetchedGenerations[dynamicKey] = _bykcWriteGeneration;
+        _bykcFetchedGenerations[target] = _bykcWriteGeneration;
       }
       if (feature == FeatureId.ygdk &&
-          dynamicKey is YgdkRecordsKey &&
+          target is YgdkRecordsKey &&
           (_store.ygdk.value.data == null || query.fullRefresh)) {
         await Future.wait<void>([
           _store.refreshCoreSlot(
@@ -353,27 +349,27 @@ final class HostSessionBindings {
             forceRefresh: query.fullRefresh,
           ),
           _store.refreshDynamicSlot<FeatureResult>(
-            dynamicKey,
+            target,
             userInitiated: query.fullRefresh,
             forceRefresh: query.fullRefresh || staleAfterWrite,
           ),
         ]);
       } else {
         await _store.refreshDynamicSlot<FeatureResult>(
-          dynamicKey,
+          target,
           userInitiated: query.fullRefresh,
           forceRefresh: query.fullRefresh || staleAfterWrite,
         );
       }
-    } else if (coreId != null) {
+    } else if (target is CoreSlotId) {
       final staleAfterWrite =
-          coreId == CoreSlotId.bykcChosen &&
+          target == CoreSlotId.bykcChosen &&
           _bykcChosenFetchedGeneration < _bykcWriteGeneration;
-      if (coreId == CoreSlotId.bykcChosen) {
+      if (target == CoreSlotId.bykcChosen) {
         _bykcChosenFetchedGeneration = _bykcWriteGeneration;
       }
       await _store.refreshCoreSlot(
-        coreId,
+        target,
         userInitiated: query.fullRefresh,
         forceRefresh: query.fullRefresh || staleAfterWrite,
       );
@@ -384,7 +380,7 @@ final class HostSessionBindings {
     if (_disposed) return;
     final binding = _features[feature];
     if (binding == null) return;
-    if (binding.activeDynamicKey case final key?) {
+    if (binding.activeTarget case final DynamicResourceKey key) {
       _bindFeatureSlot(
         binding,
         _store.dynamicSlot<FeatureResult>(key),
@@ -412,8 +408,7 @@ final class HostSessionBindings {
       );
       return;
     }
-    final coreId = binding.activeCoreId;
-    if (coreId != null) {
+    if (binding.activeTarget case final CoreSlotId coreId) {
       await _store.refreshCoreSlot(
         coreId,
         userInitiated: true,
@@ -421,11 +416,7 @@ final class HostSessionBindings {
       );
       return;
     }
-    await _runFeatureQuery(
-      feature,
-      binding.activeQuery ?? const FeatureQuery(),
-      recordQuery: binding.activeQuery != null,
-    );
+    await _runFeatureQuery(feature, const FeatureQuery(), recordQuery: false);
   }
 
   Future<void> refreshHome() => _home.refresh();
@@ -508,7 +499,7 @@ final class HostSessionBindings {
     agendaRevision.value++;
     _bykcFetchedGenerations.clear();
     for (final binding in _features.values) {
-      if (binding.activeDynamicKey case final key?
+      if (binding.activeTarget case final DynamicResourceKey key
           when !identical(binding.activeSlot, binding.landingSlot)) {
         _refreshReboundSlot(binding, key);
       }
