@@ -1,10 +1,14 @@
-//! 模型输入先检查用户原话，再通过 Rig 的传输钩子检查最终消息，覆盖工具回传和独立提取请求。
-use crate::{AiError, provider::ProviderOptions};
+//! Rig 编码前检查消息语义，发送前核对认证头与请求正文。
+use crate::AiError;
 use rig_agent::completion::PromptError;
 use rig_core::{
     ProviderError,
     http_client::{self, Bytes, DynHttpClient, Exchange, HeaderMap, HttpClientExt, HttpMiddleware},
     wasm_compat::WasmBoxedFuture,
+};
+use rig_core::{
+    completion::CompletionRequest,
+    message::{AssistantContent, Message, UserContent},
 };
 use serde_json::Value;
 
@@ -25,16 +29,16 @@ pub(crate) fn check(input: &str) -> Result<(), AiError> {
 pub(crate) fn configuration(address: &str, model: &str, key: &str) -> Result<(), AiError> {
     check(model)?;
     check(address)?;
-    if key.len() >= 8 && (address.contains(key) || model.contains(key)) {
+    if !key.is_empty() && (address.contains(key) || model.contains(key)) {
         return Err(AiError::SensitiveInput);
     }
     Ok(())
 }
 
-struct Protect(ProviderOptions);
+struct Protect;
 
 #[derive(Debug)]
-struct Blocked;
+pub(crate) struct Blocked;
 
 impl std::fmt::Display for Blocked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -45,7 +49,8 @@ impl std::fmt::Display for Blocked {
 impl std::error::Error for Blocked {}
 
 pub(crate) fn provider_blocked(error: &ProviderError) -> bool {
-    matches!(error, ProviderError::Http(http) if matches!(http.as_ref(), http_client::Error::Permanent(cause) if cause.is::<Blocked>()))
+    matches!(error, ProviderError::Request(cause) if cause.is::<Blocked>())
+        || matches!(error, ProviderError::Http(http) if matches!(http.as_ref(), http_client::Error::Permanent(cause) if cause.is::<Blocked>()))
 }
 
 pub(crate) fn is_blocked(error: &PromptError) -> bool {
@@ -55,6 +60,9 @@ pub(crate) fn is_blocked(error: &PromptError) -> bool {
         PromptError::Report(report) if report.kind == rig_core::ErrorKind::Http => {
             report.message == ProviderError::from(blocked_error()).to_string()
         }
+        PromptError::Report(report) if report.kind == rig_core::ErrorKind::Request => {
+            report.message == ProviderError::request(Blocked).to_string()
+        }
         _ => false,
     }
 }
@@ -63,8 +71,51 @@ fn blocked_error() -> http_client::Error {
     http_client::Error::Permanent(Box::new(Blocked))
 }
 
-pub(crate) fn guard(http: impl HttpClientExt + 'static, options: ProviderOptions) -> DynHttpClient {
-    DynHttpClient::new(http).with_middleware(Protect(options))
+pub(crate) fn guard(http: impl HttpClientExt + 'static) -> DynHttpClient {
+    DynHttpClient::new(http).with_middleware(Protect)
+}
+
+pub(crate) fn outbound(request: &CompletionRequest, key: &str) -> Result<(), Blocked> {
+    let key = (!key.is_empty()).then_some(key);
+    let inspect = |value: Value| {
+        if blocked(&value, key) {
+            Err(Blocked)
+        } else {
+            Ok(())
+        }
+    };
+    for message in &request.chat_history {
+        match message.as_ref() {
+            Message::System { content } => inspect(Value::String(content.clone()))?,
+            Message::User { content } => {
+                for part in content {
+                    if !matches!(part, UserContent::Image(_)) {
+                        inspect(serde_json::to_value(part).map_err(|_| Blocked)?)?;
+                    }
+                }
+            }
+            Message::Assistant(turn) => {
+                for part in &turn.content {
+                    match part {
+                        AssistantContent::Text(text) => inspect(Value::String(text.text.clone()))?,
+                        AssistantContent::Reasoning(reasoning) => {
+                            inspect(Value::String(reasoning.text.clone()))?;
+                        }
+                        AssistantContent::ToolCall(call) => {
+                            inspect(Value::String(
+                                serde_json::to_string(&call.function.arguments)
+                                    .map_err(|_| Blocked)?,
+                            ))?;
+                            inspect(serde_json::to_value(&call.function).map_err(|_| Blocked)?)?;
+                        }
+                        AssistantContent::Image(_) | AssistantContent::Opaque(_) => (),
+                        _ => inspect(serde_json::to_value(part).map_err(|_| Blocked)?)?,
+                    }
+                }
+            }
+        }
+    }
+    inspect(serde_json::to_value((&request.documents, &request.tools)).map_err(|_| Blocked)?)
 }
 
 fn blocked(value: &Value, key: Option<&str>) -> bool {
@@ -102,41 +153,43 @@ impl HttpMiddleware for Protect {
             {
                 return Ok(body);
             }
-            let key = headers
-                .get("authorization")
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.strip_prefix("Bearer "))
-                .filter(|key| key.len() >= 8);
-            let rejected = || {
-                http_client::Error::Permanent(std::io::Error::other("本次消息无法安全发送").into())
-            };
-            let mut request: Value = serde_json::from_slice(&body).map_err(|_| rejected())?;
-            let fields = request.as_object_mut().ok_or_else(rejected)?;
-            let mut changed = !self.0.stream_options && fields.remove("stream_options").is_some();
-            let messages = fields
-                .get_mut("messages")
-                .and_then(Value::as_array_mut)
-                .ok_or_else(rejected)?;
-            for message in messages {
-                if self.0.system_as_text
-                    && message["role"] == "system"
-                    && let Some([part]) = message["content"].as_array_mut().map(Vec::as_mut_slice)
-                    && part["type"] == "text"
-                    && part["text"].is_string()
-                {
-                    message["content"] = part["text"].take();
-                    changed = true;
-                }
-                if blocked(message, key) {
-                    return Err(blocked_error());
-                }
+            let request: Value = serde_json::from_slice(&body).map_err(|_| blocked_error())?;
+            if exchange.method != "POST"
+                || !request
+                    .as_object()
+                    .is_some_and(|fields| fields.values().any(Value::is_array))
+            {
+                return Err(blocked_error());
             }
-            if changed {
-                return serde_json::to_vec(&request)
-                    .map(Bytes::from)
-                    .map_err(|_| rejected());
+            let auth = ["authorization", "x-api-key", "x-goog-api-key"];
+            if !auth.iter().any(|name| headers.contains_key(*name)) && blocked(&request, None) {
+                return Err(blocked_error());
+            }
+            for name in auth {
+                if let Some(header) = headers.get(name) {
+                    let value = header.to_str().map_err(|_| blocked_error())?;
+                    let key = if name == "authorization" {
+                        value.strip_prefix("Bearer ").unwrap_or(value)
+                    } else {
+                        value
+                    };
+                    if !key.is_empty() && contains_key(&request, key) {
+                        return Err(blocked_error());
+                    }
+                }
             }
             Ok(body)
         })
+    }
+}
+
+fn contains_key(value: &Value, key: &str) -> bool {
+    match value {
+        Value::String(text) => text.contains(key),
+        Value::Array(items) => items.iter().any(|item| contains_key(item, key)),
+        Value::Object(fields) => fields
+            .iter()
+            .any(|(name, item)| name.contains(key) || contains_key(item, key)),
+        _ => false,
     }
 }

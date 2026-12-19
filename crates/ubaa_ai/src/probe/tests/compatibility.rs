@@ -1,6 +1,7 @@
 use super::{
     Assistant, MockHttpResponse, SequencedHttpClient, Value, json, model, plain, rejected, text,
 };
+use crate::probe::Support;
 use crate::provider::{Dialect, Effort, ProviderIssue, ProviderOptions, Reasoning, StreamMode};
 use futures_util::StreamExt;
 use rig_agent::{AgentBuilder, agent::MultiTurnStreamItem};
@@ -115,14 +116,19 @@ async fn plain_probe_never_attempts_streaming_and_preserves_text_success() {
         [
             plain(&json!({"role":"assistant","content":"可用"})),
             rejected(400),
+            rejected(400),
         ],
     );
     let report = ai.probe_detailed().await.unwrap();
     assert_eq!(report.stream_failure, None);
     assert_eq!(report.tool_failure, Some(ProviderIssue::Parameters));
-    assert!(!report.streaming && !report.tools && !ai.uses_streaming());
+    assert!(
+        report.streaming != Support::Supported
+            && report.tools != Support::Supported
+            && !ai.uses_streaming()
+    );
     let calls = http.requests();
-    assert_eq!(calls.len(), 2);
+    assert_eq!(calls.len(), 3);
     for call in calls {
         assert_ne!(
             serde_json::from_slice::<Value>(&call.body).unwrap()["stream"],
@@ -228,15 +234,15 @@ async fn gateway_returning_plain_json_instead_of_sse_can_be_probed() {
         rejected(400),
     ]);
     let report = ai.probe_detailed().await.unwrap();
-    assert!(!report.streaming && !ai.uses_streaming());
-    assert_eq!(http.requests().len(), 3);
+    assert!(report.streaming != Support::Supported && !ai.uses_streaming());
+    assert_eq!(http.requests().len(), 4);
 }
 
 #[tokio::test]
 async fn model_listing_does_not_exempt_posts_or_nonempty_bodies_from_privacy_checks() {
     use rig_core::http_client::{Bytes, HttpClientExt, Request};
     let http = SequencedHttpClient::new([]);
-    let guard = crate::privacy::guard(http.clone(), ProviderOptions::default());
+    let guard = crate::privacy::guard(http.clone());
     let url = "https://example.org/v1/models";
     for request in [
         Request::post(url).body(Bytes::new()).unwrap(),

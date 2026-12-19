@@ -1,3 +1,4 @@
+mod budget;
 mod campus_write;
 mod dialogue;
 mod ledger;
@@ -7,6 +8,8 @@ mod runner;
 mod session;
 mod step;
 mod types;
+#[cfg(test)]
+mod wire_tests;
 mod write;
 
 pub use dialogue::{AgentHistory, HistoryExchange};

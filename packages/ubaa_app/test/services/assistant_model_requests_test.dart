@@ -45,12 +45,12 @@ void main() {
             required binding,
             required baseUrl,
             required apiKey,
-            required dialect,
+            required options,
             required cancellation,
           }) {
             calls++;
             supplied = apiKey;
-            sentDialect = dialect;
+            sentDialect = options.dialect;
             sent.complete();
             return models.future;
           },
@@ -101,8 +101,10 @@ void main() {
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: false,
-        tools: true,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.unknown,
+        tools: BridgeAiSupport.supported,
         nonStreaming: true,
       ),
     );
@@ -121,8 +123,10 @@ void main() {
     expect(turn.released, isTrue);
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: true,
-        tools: true,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.supported,
+        tools: BridgeAiSupport.supported,
         nonStreaming: false,
       ),
     );

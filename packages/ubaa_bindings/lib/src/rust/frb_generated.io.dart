@@ -1273,6 +1273,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiPreview dco_decode_bridge_ai_preview(dynamic raw);
 
   @protected
+  BridgeAiProtocol dco_decode_bridge_ai_protocol(dynamic raw);
+
+  @protected
   BridgeAiProviderError dco_decode_bridge_ai_provider_error(dynamic raw);
 
   @protected
@@ -1283,6 +1286,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiSummary dco_decode_bridge_ai_summary(dynamic raw);
+
+  @protected
+  BridgeAiSupport dco_decode_bridge_ai_support(dynamic raw);
 
   @protected
   BridgeAppAction dco_decode_bridge_app_action(dynamic raw);
@@ -4913,6 +4919,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiPreview sse_decode_bridge_ai_preview(SseDeserializer deserializer);
 
   @protected
+  BridgeAiProtocol sse_decode_bridge_ai_protocol(SseDeserializer deserializer);
+
+  @protected
   BridgeAiProviderError sse_decode_bridge_ai_provider_error(
     SseDeserializer deserializer,
   );
@@ -4929,6 +4938,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiSummary sse_decode_bridge_ai_summary(SseDeserializer deserializer);
+
+  @protected
+  BridgeAiSupport sse_decode_bridge_ai_support(SseDeserializer deserializer);
 
   @protected
   BridgeAppAction sse_decode_bridge_app_action(SseDeserializer deserializer);
@@ -9491,6 +9503,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_ai_protocol(
+    BridgeAiProtocol self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_ai_provider_error(
     BridgeAiProviderError self,
     SseSerializer serializer,
@@ -9511,6 +9529,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_summary(
     BridgeAiSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_ai_support(
+    BridgeAiSupport self,
     SseSerializer serializer,
   );
 

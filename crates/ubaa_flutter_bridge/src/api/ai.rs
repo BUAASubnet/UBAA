@@ -24,6 +24,7 @@ pub enum BridgeAiFailure {
     IncompleteAgenda,
     Cancelled,
     History,
+    ContextLimit,
 }
 
 #[derive(Debug)]
@@ -47,6 +48,7 @@ impl From<AiError> for BridgeAiError {
                 AiError::Unavailable => BridgeAiFailure::Unavailable,
                 AiError::InvalidResponse => BridgeAiFailure::InvalidResponse,
                 AiError::IncompleteAgenda => BridgeAiFailure::IncompleteAgenda,
+                AiError::ContextLimit => BridgeAiFailure::ContextLimit,
                 AiError::History => BridgeAiFailure::History,
                 AiError::Cancelled => BridgeAiFailure::Cancelled,
             },

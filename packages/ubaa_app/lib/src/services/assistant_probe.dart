@@ -28,7 +28,7 @@ typedef AssistantModels =
       required SharedAccountBinding binding,
       required String baseUrl,
       required String apiKey,
-      required BridgeAiDialect dialect,
+      required BridgeAiProviderOptions options,
       required AiRequestCancellation cancellation,
     });
 
@@ -110,6 +110,7 @@ final class AssistantConnections {
       model: saved.model,
       apiKey: connectionKey(saved, address, null),
       options: BridgeAiProviderOptions(
+        protocol: BridgeAiProtocol.values.byName(saved.protocol.name),
         dialect: BridgeAiDialect.values.byName(saved.dialect.name),
         nonStreaming: saved.probe?.nonStreaming == true,
       ),
@@ -148,7 +149,7 @@ final class AssistantConnections {
         binding: request.binding,
         baseUrl: request.profile.baseUrl.trim(),
         apiKey: request.key,
-        dialect: request.dialect,
+        options: request.options,
         cancellation: request.cancel,
       ),
     ),
@@ -171,7 +172,12 @@ final class AssistantConnections {
         throw const AiException('配置已失效，请重新选择模型服务');
       }
       final address = profile.baseUrl.trim();
-      final key = connectionKey(saved, address, apiKey);
+      final key = connectionKey(
+        saved,
+        address,
+        apiKey,
+        protocol: profile.protocol,
+      );
       checkProfileKeys(profiles, [address, profile.model]);
       final request = _ModelRequest(
         binding,
@@ -220,25 +226,24 @@ final class AssistantConnections {
       baseUrl: request.profile.baseUrl.trim(),
       model: request.profile.model,
       apiKey: request.key,
-      options: BridgeAiProviderOptions(
-        dialect: request.dialect,
-        nonStreaming: false,
-      ),
+      options: request.options,
     );
     try {
       await access(request.binding.validate);
       request.cancel.check();
       final result = await request.cancel.waitFor(turn.probe());
       return (
-        streaming: result.streaming,
-        tools: result.tools,
+        streaming: AiSupport.values.byName(result.streaming.name),
+        tools: AiSupport.values.byName(result.tools.name),
+        vision: AiSupport.values.byName(result.vision.name),
+        reasoning: AiSupport.values.byName(result.reasoning.name),
         nonStreaming: result.nonStreaming,
         streamIssue: result.streamFailure == null
             ? null
             : '流式请求失败。${probeIssue(result.streamFailure!)}',
         toolIssue: result.toolFailure != null
             ? probeIssue(result.toolFailure!)
-            : result.tools
+            : result.tools == BridgeAiSupport.supported
             ? null
             : '未验证工具调用，请检查模型和服务是否支持工具调用。',
       );
@@ -261,6 +266,11 @@ final class _ModelRequest {
   final AiModelProfile profile;
   final String key;
   final BridgeAiDialect dialect;
+  BridgeAiProviderOptions get options => BridgeAiProviderOptions(
+    protocol: BridgeAiProtocol.values.byName(profile.protocol.name),
+    dialect: dialect,
+    nonStreaming: false,
+  );
   final AiRequestCancellation cancel;
 }
 
@@ -279,7 +289,7 @@ Future<List<String>> listAssistantModels({
   required SharedAccountBinding binding,
   required String baseUrl,
   required String apiKey,
-  required BridgeAiDialect dialect,
+  required BridgeAiProviderOptions options,
   required AiRequestCancellation cancellation,
 }) async {
   final scope = await captureNativeAccount(binding);
@@ -289,7 +299,7 @@ Future<List<String>> listAssistantModels({
       scope: scope,
       baseUrl: baseUrl,
       apiKey: apiKey,
-      dialect: dialect,
+      options: options,
     );
   } finally {
     scope.dispose();

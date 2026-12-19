@@ -9,6 +9,7 @@ AiModelProfile displayProfile(AiProfile p) => AiModelProfile(
   baseUrl: p.baseUrl,
   model: p.model,
   consentConfirmed: p.consentConfirmed,
+  protocol: p.protocol,
   dialect: p.dialect,
   probe: p.probe,
 );
@@ -20,20 +21,27 @@ AiProfile storedProfile(AiModelProfile profile, String? apiKey) => AiProfile(
   model: profile.model,
   apiKey: apiKey ?? '',
   consentConfirmed: profile.consentConfirmed,
+  protocol: profile.protocol,
   dialect: profile.dialectSetting,
   probe: profile.probe,
 );
 
-String connectionKey(AiProfile? saved, String address, String? apiKey) {
+String connectionKey(
+  AiProfile? saved,
+  String address,
+  String? apiKey, {
+  AiProtocol? protocol,
+}) {
   try {
-    return AiProfile.resolveKey(saved, address, apiKey);
+    return AiProfile.resolveKey(saved, address, apiKey, protocol: protocol);
   } on SecureMaterialException {
     throw const AiException('请检查服务地址并为当前服务输入新的 API 密钥');
   }
 }
 
 bool testingSavedProfile(AiProfile saved, AiModelProfile test, String key) =>
-    sameAiEndpoint(saved.baseUrl, test.baseUrl) &&
+    saved.protocol == test.protocol &&
+    sameAiEndpoint(saved.baseUrl, test.baseUrl, protocol: test.protocol) &&
     saved.model == test.model &&
     saved.apiKey == key &&
     saved.dialect == (test.dialectSetting ?? saved.dialect);

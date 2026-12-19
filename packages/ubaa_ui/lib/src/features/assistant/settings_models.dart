@@ -82,18 +82,18 @@ class AiProbeDetails extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                record.nonStreaming
-                    ? '流式输出：已切换为普通模式，回答会一次显示。'
-                    : record.streaming
-                    ? '流式输出：已收到多段文本'
-                    : '流式输出：仅收到一段文本，尚未验证增量输出。',
+                '流式输出：${record.streaming.label}。${record.nonStreaming
+                    ? '已切换为普通模式，回答会一次显示。'
+                    : record.streaming == AiSupport.supported
+                    ? '已收到多段文本'
+                    : '仅收到一段文本，尚未验证增量输出。'}',
               ),
               if (report?.streamIssue case final issue?) Text(issue),
               Text(
-                record.tools
-                    ? '工具调用：已执行本机测试工具'
-                    : '工具调用：${report?.toolIssue ?? '未通过，请改用支持工具调用的模型。'}',
+                '工具调用：${record.tools.label}${record.tools == AiSupport.supported ? '，已执行本机测试工具' : ''}',
               ),
+              if (report?.toolIssue case final issue?) Text(issue),
+              Text('图片：${record.vision.label} · 推理：${record.reasoning.label}'),
               if (saveBeforeTest) const Text('连接已修改。请保存后重新测试，以便记住本次连接的能力。'),
             ],
           ),

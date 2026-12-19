@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 24,
+  version: 25,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -13,7 +13,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 12 月 19 日。',
+      text: '生效日期：2026 年 12 月 20 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -108,7 +108,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '点击“获取模型列表”会向所填地址请求可用模型。点击“测试连接”会发送示例问题和用于检测工具调用的算术工具说明，一次测试最多发起 3 次请求，可能产生费用。两项操作都会使用您为该服务提供的密钥，不发送对话、记忆或校园资料。保存的连接检测结果用于选择回答方式。',
+          '点击“获取模型列表”会向所填地址请求可用模型。点击“测试连接”会发送示例问题、算术工具说明和一张 1×1 像素的合成图片，一次测试最多发起 4 次请求，可能产生费用。两项操作都会使用您为该服务提供的密钥，不发送对话、记忆或校园资料。保存的连接检测结果用于选择回答方式。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -494,5 +494,5 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>['助手对话和个人记忆仅保存在本机。个人记忆不再单独记录目标进度、期限或提醒设置。'],
+  changes: <String>['模型连接测试新增图片识别检查，使用固定的合成图片，不读取您的图片。'],
 );

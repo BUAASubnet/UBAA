@@ -54,7 +54,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -510156315;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -142164950;
 
 // Section: executor
 
@@ -3464,8 +3464,8 @@ fn wire__crate__api__ai__BridgeAiTurn_list_models_impl(
             >>::sse_decode(&mut deserializer);
             let api_base_url = <String>::sse_decode(&mut deserializer);
             let api_api_key = <String>::sse_decode(&mut deserializer);
-            let api_dialect =
-                <crate::api::ai::probe::BridgeAiDialect>::sse_decode(&mut deserializer);
+            let api_options =
+                <crate::api::ai::probe::BridgeAiProviderOptions>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::ai::probe::BridgeAiProviderError>(
@@ -3491,7 +3491,7 @@ fn wire__crate__api__ai__BridgeAiTurn_list_models_impl(
                             &*api_scope_guard,
                             api_base_url,
                             api_api_key,
-                            api_dialect,
+                            api_options,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -18087,6 +18087,39 @@ fn wire__crate__api__ai__probe__bridge_ai_dialect_default_impl(
         },
     )
 }
+fn wire__crate__api__ai__probe__bridge_ai_protocol_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "bridge_ai_protocol_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok =
+                        Ok::<_, ()>(crate::api::ai::probe::BridgeAiProtocol::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__ai__probe__bridge_ai_provider_options_default_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -20092,8 +20125,10 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentWriteState {
 impl SseDecode for crate::api::ai::probe::BridgeAiCapabilities {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_streaming = <bool>::sse_decode(deserializer);
-        let mut var_tools = <bool>::sse_decode(deserializer);
+        let mut var_streaming = <crate::api::ai::probe::BridgeAiSupport>::sse_decode(deserializer);
+        let mut var_tools = <crate::api::ai::probe::BridgeAiSupport>::sse_decode(deserializer);
+        let mut var_vision = <crate::api::ai::probe::BridgeAiSupport>::sse_decode(deserializer);
+        let mut var_reasoning = <crate::api::ai::probe::BridgeAiSupport>::sse_decode(deserializer);
         let mut var_nonStreaming = <bool>::sse_decode(deserializer);
         let mut var_streamFailure =
             <Option<crate::api::ai::probe::BridgeAiProviderIssue>>::sse_decode(deserializer);
@@ -20102,6 +20137,8 @@ impl SseDecode for crate::api::ai::probe::BridgeAiCapabilities {
         return crate::api::ai::probe::BridgeAiCapabilities {
             streaming: var_streaming,
             tools: var_tools,
+            vision: var_vision,
+            reasoning: var_reasoning,
             non_streaming: var_nonStreaming,
             stream_failure: var_streamFailure,
             tool_failure: var_toolFailure,
@@ -20149,6 +20186,7 @@ impl SseDecode for crate::api::ai::BridgeAiFailure {
             6 => crate::api::ai::BridgeAiFailure::IncompleteAgenda,
             7 => crate::api::ai::BridgeAiFailure::Cancelled,
             8 => crate::api::ai::BridgeAiFailure::History,
+            9 => crate::api::ai::BridgeAiFailure::ContextLimit,
             _ => unreachable!("Invalid variant for BridgeAiFailure: {}", inner),
         };
     }
@@ -20281,6 +20319,20 @@ impl SseDecode for crate::api::ai::history::BridgeAiPreview {
     }
 }
 
+impl SseDecode for crate::api::ai::probe::BridgeAiProtocol {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::probe::BridgeAiProtocol::OpenAiChat,
+            1 => crate::api::ai::probe::BridgeAiProtocol::OpenAiResponses,
+            2 => crate::api::ai::probe::BridgeAiProtocol::Anthropic,
+            3 => crate::api::ai::probe::BridgeAiProtocol::Gemini,
+            _ => unreachable!("Invalid variant for BridgeAiProtocol: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::ai::probe::BridgeAiProviderError {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -20317,9 +20369,11 @@ impl SseDecode for crate::api::ai::probe::BridgeAiProviderIssue {
 impl SseDecode for crate::api::ai::probe::BridgeAiProviderOptions {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_protocol = <crate::api::ai::probe::BridgeAiProtocol>::sse_decode(deserializer);
         let mut var_dialect = <crate::api::ai::probe::BridgeAiDialect>::sse_decode(deserializer);
         let mut var_nonStreaming = <bool>::sse_decode(deserializer);
         return crate::api::ai::probe::BridgeAiProviderOptions {
+            protocol: var_protocol,
             dialect: var_dialect,
             non_streaming: var_nonStreaming,
         };
@@ -20338,6 +20392,19 @@ impl SseDecode for crate::api::ai::history::BridgeAiSummary {
             title: var_title,
             updated_at_ms: var_updatedAtMs,
             service: var_service,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::probe::BridgeAiSupport {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::probe::BridgeAiSupport::Supported,
+            1 => crate::api::ai::probe::BridgeAiSupport::Unsupported,
+            2 => crate::api::ai::probe::BridgeAiSupport::Unknown,
+            _ => unreachable!("Invalid variant for BridgeAiSupport: {}", inner),
         };
     }
 }
@@ -30041,10 +30108,11 @@ fn pde_ffi_dispatcher_primary_impl(
 303 => wire__crate__api__agenda__home__agenda_project_home_impl(port, ptr, rust_vec_len, data_len),
 304 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
 305 => wire__crate__api__ai__probe__bridge_ai_dialect_default_impl(port, ptr, rust_vec_len, data_len),
-306 => wire__crate__api__ai__probe__bridge_ai_provider_options_default_impl(port, ptr, rust_vec_len, data_len),
-309 => wire__crate__api__ai__history__bridge_history_row_default_impl(port, ptr, rust_vec_len, data_len),
-310 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-311 => wire__crate__api__agenda__preview__preview_agent_series_impl(port, ptr, rust_vec_len, data_len),
+306 => wire__crate__api__ai__probe__bridge_ai_protocol_default_impl(port, ptr, rust_vec_len, data_len),
+307 => wire__crate__api__ai__probe__bridge_ai_provider_options_default_impl(port, ptr, rust_vec_len, data_len),
+310 => wire__crate__api__ai__history__bridge_history_row_default_impl(port, ptr, rust_vec_len, data_len),
+311 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+312 => wire__crate__api__agenda__preview__preview_agent_series_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -30086,9 +30154,9 @@ fn pde_ffi_dispatcher_sync_impl(
 296 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_client_impl(ptr, rust_vec_len, data_len),
 297 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_snapshot_impl(ptr, rust_vec_len, data_len),
 302 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
-307 => wire__crate__api__ai__probe__bridge_ai_sensitive_input_impl(ptr, rust_vec_len, data_len),
-308 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
-312 => wire__crate__api__ai__agent__snapshot__summarize_grades_impl(ptr, rust_vec_len, data_len),
+308 => wire__crate__api__ai__probe__bridge_ai_sensitive_input_impl(ptr, rust_vec_len, data_len),
+309 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
+313 => wire__crate__api__ai__agent__snapshot__summarize_grades_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -31964,6 +32032,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::probe::BridgeAiCapabiliti
         [
             self.streaming.into_into_dart().into_dart(),
             self.tools.into_into_dart().into_dart(),
+            self.vision.into_into_dart().into_dart(),
+            self.reasoning.into_into_dart().into_dart(),
             self.non_streaming.into_into_dart().into_dart(),
             self.stream_failure.into_into_dart().into_dart(),
             self.tool_failure.into_into_dart().into_dart(),
@@ -32034,6 +32104,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::BridgeAiFailure {
             Self::IncompleteAgenda => 6.into_dart(),
             Self::Cancelled => 7.into_dart(),
             Self::History => 8.into_dart(),
+            Self::ContextLimit => 9.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -32236,6 +32307,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::history::BridgeAiPreview>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::probe::BridgeAiProtocol {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::OpenAiChat => 0.into_dart(),
+            Self::OpenAiResponses => 1.into_dart(),
+            Self::Anthropic => 2.into_dart(),
+            Self::Gemini => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::probe::BridgeAiProtocol
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::probe::BridgeAiProtocol>
+    for crate::api::ai::probe::BridgeAiProtocol
+{
+    fn into_into_dart(self) -> crate::api::ai::probe::BridgeAiProtocol {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::ai::probe::BridgeAiProviderError {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -32289,6 +32383,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::probe::BridgeAiProviderIs
 impl flutter_rust_bridge::IntoDart for crate::api::ai::probe::BridgeAiProviderOptions {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.protocol.into_into_dart().into_dart(),
             self.dialect.into_into_dart().into_dart(),
             self.non_streaming.into_into_dart().into_dart(),
         ]
@@ -32326,6 +32421,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::history::BridgeAiSummary>
     for crate::api::ai::history::BridgeAiSummary
 {
     fn into_into_dart(self) -> crate::api::ai::history::BridgeAiSummary {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::probe::BridgeAiSupport {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Supported => 0.into_dart(),
+            Self::Unsupported => 1.into_dart(),
+            Self::Unknown => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::probe::BridgeAiSupport
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::probe::BridgeAiSupport>
+    for crate::api::ai::probe::BridgeAiSupport
+{
+    fn into_into_dart(self) -> crate::api::ai::probe::BridgeAiSupport {
         self
     }
 }
@@ -42571,8 +42688,10 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentWriteState {
 impl SseEncode for crate::api::ai::probe::BridgeAiCapabilities {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.streaming, serializer);
-        <bool>::sse_encode(self.tools, serializer);
+        <crate::api::ai::probe::BridgeAiSupport>::sse_encode(self.streaming, serializer);
+        <crate::api::ai::probe::BridgeAiSupport>::sse_encode(self.tools, serializer);
+        <crate::api::ai::probe::BridgeAiSupport>::sse_encode(self.vision, serializer);
+        <crate::api::ai::probe::BridgeAiSupport>::sse_encode(self.reasoning, serializer);
         <bool>::sse_encode(self.non_streaming, serializer);
         <Option<crate::api::ai::probe::BridgeAiProviderIssue>>::sse_encode(
             self.stream_failure,
@@ -42626,6 +42745,7 @@ impl SseEncode for crate::api::ai::BridgeAiFailure {
                 crate::api::ai::BridgeAiFailure::IncompleteAgenda => 6,
                 crate::api::ai::BridgeAiFailure::Cancelled => 7,
                 crate::api::ai::BridgeAiFailure::History => 8,
+                crate::api::ai::BridgeAiFailure::ContextLimit => 9,
                 _ => {
                     unimplemented!("");
                 }
@@ -42736,6 +42856,24 @@ impl SseEncode for crate::api::ai::history::BridgeAiPreview {
     }
 }
 
+impl SseEncode for crate::api::ai::probe::BridgeAiProtocol {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::probe::BridgeAiProtocol::OpenAiChat => 0,
+                crate::api::ai::probe::BridgeAiProtocol::OpenAiResponses => 1,
+                crate::api::ai::probe::BridgeAiProtocol::Anthropic => 2,
+                crate::api::ai::probe::BridgeAiProtocol::Gemini => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::ai::probe::BridgeAiProviderError {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -42771,6 +42909,7 @@ impl SseEncode for crate::api::ai::probe::BridgeAiProviderIssue {
 impl SseEncode for crate::api::ai::probe::BridgeAiProviderOptions {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::ai::probe::BridgeAiProtocol>::sse_encode(self.protocol, serializer);
         <crate::api::ai::probe::BridgeAiDialect>::sse_encode(self.dialect, serializer);
         <bool>::sse_encode(self.non_streaming, serializer);
     }
@@ -42783,6 +42922,23 @@ impl SseEncode for crate::api::ai::history::BridgeAiSummary {
         <String>::sse_encode(self.title, serializer);
         <i64>::sse_encode(self.updated_at_ms, serializer);
         <String>::sse_encode(self.service, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::probe::BridgeAiSupport {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::probe::BridgeAiSupport::Supported => 0,
+                crate::api::ai::probe::BridgeAiSupport::Unsupported => 1,
+                crate::api::ai::probe::BridgeAiSupport::Unknown => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

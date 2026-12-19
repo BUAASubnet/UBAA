@@ -91,9 +91,11 @@ class _OfflineAssistant extends Fake implements AiService {
     expect(profile.id, isEmpty);
     expect(profile.model, AiProviderPreset.deepSeek.suggestedModels.first);
     return (
-      streaming: false,
+      streaming: AiSupport.unsupported,
+      vision: AiSupport.unknown,
+      reasoning: AiSupport.unknown,
       nonStreaming: true,
-      tools: true,
+      tools: AiSupport.supported,
       streamIssue: '流式请求失败，普通请求成功。',
       toolIssue: null,
     );
@@ -266,7 +268,13 @@ void _recipientTests() {
           model: preset.suggestedModels.first,
           dialect: preset.dialect,
           apiKey: '合成密钥',
-          probe: (streaming: false, tools: true, nonStreaming: true),
+          probe: (
+            vision: AiSupport.unknown,
+            reasoning: AiSupport.unknown,
+            streaming: AiSupport.unknown,
+            tools: AiSupport.supported,
+            nonStreaming: true,
+          ),
         ),
       );
       final previous = (await store.load()).single;

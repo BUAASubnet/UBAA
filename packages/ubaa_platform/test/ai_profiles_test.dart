@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
+import 'package:ubaa_domain/ai_endpoint.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
 AiProfile _profile({
@@ -45,6 +46,35 @@ void main() {
     store = AiProfileStore(materials, account.id);
   });
   tearDown(() => root.delete(recursive: true));
+
+  test('同一地址切换协议后，保留密钥但清除原探测并拒绝迟到结果', () async {
+    const probe = (
+      streaming: AiSupport.supported,
+      tools: AiSupport.unsupported,
+      vision: AiSupport.supported,
+      reasoning: AiSupport.unknown,
+      nonStreaming: false,
+    );
+    await store.save(_profile());
+    final original = (await store.load()).single;
+    await store.recordProbe(original, probe);
+    expect((await store.load()).single.probe, probe);
+    await store.save(
+      AiProfile(
+        id: original.id,
+        name: original.name,
+        baseUrl: original.baseUrl,
+        model: original.model,
+        apiKey: '',
+        protocol: AiProtocol.openAiResponses,
+      ),
+    );
+    await store.recordProbe(original, probe);
+    final updated = (await store.load()).single;
+    expect(updated.protocol, AiProtocol.openAiResponses);
+    expect(updated.apiKey, original.apiKey);
+    expect(updated.probe, isNull);
+  });
 
   test('总开关按账号单独保存，切换不改写档案，清除账号同时清掉选择', () async {
     expect(await store.assistantEnabled(), isFalse);
@@ -95,7 +125,7 @@ void main() {
     await materials.write(slot, old);
     final bound = await store.loadBound();
     expect(bound.profiles.every((item) => !item.consentConfirmed), isTrue);
-    expect(bound.profiles.first.probe?.tools, isTrue);
+    expect(bound.profiles.first.probe?.tools, AiSupport.supported);
     expect(await materials.read(slot), old);
     await store.select('b');
     await store.save(_profile(id: 'b', name: '新名称', key: ''));
@@ -105,7 +135,7 @@ void main() {
     expect(saved.map((item) => item.consentConfirmed), [true, false]);
     expect(saved.first.model, 'fixture-model');
     expect(saved.first.baseUrl, 'https://example.invalid/v1');
-    expect(saved.first.probe?.streaming, isTrue);
+    expect(saved.first.probe?.streaming, AiSupport.supported);
     final raw = (await materials.read(slot))!;
     expect('consentConfirmed'.allMatches(raw), hasLength(1));
     for (final key in ['dataAccess', 'autonomousWrites', 'campusAccess']) {

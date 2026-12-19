@@ -6,15 +6,17 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// 本机检查在生成标题、确认接收方和创建对话前执行，不发起网络请求。
 bool bridgeAiSensitiveInput({required String text}) =>
     RustLib.instance.api.crateApiAiProbeBridgeAiSensitiveInput(text: text);
 
 class BridgeAiCapabilities {
-  final bool streaming;
-  final bool tools;
+  final BridgeAiSupport streaming;
+  final BridgeAiSupport tools;
+  final BridgeAiSupport vision;
+  final BridgeAiSupport reasoning;
   final bool nonStreaming;
   final BridgeAiProviderIssue? streamFailure;
   final BridgeAiProviderIssue? toolFailure;
@@ -22,6 +24,8 @@ class BridgeAiCapabilities {
   const BridgeAiCapabilities({
     required this.streaming,
     required this.tools,
+    required this.vision,
+    required this.reasoning,
     required this.nonStreaming,
     this.streamFailure,
     this.toolFailure,
@@ -31,6 +35,8 @@ class BridgeAiCapabilities {
   int get hashCode =>
       streaming.hashCode ^
       tools.hashCode ^
+      vision.hashCode ^
+      reasoning.hashCode ^
       nonStreaming.hashCode ^
       streamFailure.hashCode ^
       toolFailure.hashCode;
@@ -42,6 +48,8 @@ class BridgeAiCapabilities {
           runtimeType == other.runtimeType &&
           streaming == other.streaming &&
           tools == other.tools &&
+          vision == other.vision &&
+          reasoning == other.reasoning &&
           nonStreaming == other.nonStreaming &&
           streamFailure == other.streamFailure &&
           toolFailure == other.toolFailure;
@@ -57,6 +65,16 @@ enum BridgeAiDialect {
 
   static Future<BridgeAiDialect> default_() =>
       RustLib.instance.api.crateApiAiProbeBridgeAiDialectDefault();
+}
+
+enum BridgeAiProtocol {
+  openAiChat,
+  openAiResponses,
+  anthropic,
+  gemini;
+
+  static Future<BridgeAiProtocol> default_() =>
+      RustLib.instance.api.crateApiAiProbeBridgeAiProtocolDefault();
 }
 
 class BridgeAiProviderError implements FrbException {
@@ -91,10 +109,12 @@ enum BridgeAiProviderIssue {
 }
 
 class BridgeAiProviderOptions {
+  final BridgeAiProtocol protocol;
   final BridgeAiDialect dialect;
   final bool nonStreaming;
 
   const BridgeAiProviderOptions({
+    required this.protocol,
     required this.dialect,
     required this.nonStreaming,
   });
@@ -103,13 +123,17 @@ class BridgeAiProviderOptions {
       RustLib.instance.api.crateApiAiProbeBridgeAiProviderOptionsDefault();
 
   @override
-  int get hashCode => dialect.hashCode ^ nonStreaming.hashCode;
+  int get hashCode =>
+      protocol.hashCode ^ dialect.hashCode ^ nonStreaming.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeAiProviderOptions &&
           runtimeType == other.runtimeType &&
+          protocol == other.protocol &&
           dialect == other.dialect &&
           nonStreaming == other.nonStreaming;
 }
+
+enum BridgeAiSupport { supported, unsupported, unknown }

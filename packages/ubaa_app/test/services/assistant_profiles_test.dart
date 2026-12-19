@@ -16,7 +16,13 @@ const _draft = AiModelProfile(
   baseUrl: 'https://example.invalid/v1',
   model: 'demo',
 );
-const _probe = (streaming: false, tools: true, nonStreaming: true);
+const _probe = (
+  vision: AiSupport.unknown,
+  reasoning: AiSupport.unknown,
+  streaming: AiSupport.unknown,
+  tools: AiSupport.supported,
+  nonStreaming: true,
+);
 
 void main() {
   late AiProfileStore store;
@@ -51,6 +57,21 @@ void main() {
   });
   Future<AiModelProfile> current() async => (await service.profiles()).first;
 
+  test('原地址和模型切换协议后清空探测，旧探测不能回写', () async {
+    await service.save(_draft.copyWith(probe: _probe), 'fixture-a');
+    final before = await current();
+    final original = (await store.load()).single;
+    final next = before.copyWith(protocol: AiProtocol.openAiResponses);
+    expect(next.probe, isNull);
+    expect(next.matchesTask(before), isFalse);
+    await service.save(next, null);
+    await store.recordProbe(original, _probe);
+    final after = await current();
+    expect(after.protocol, AiProtocol.openAiResponses);
+    expect(after.probe, isNull);
+    expect(after.matchesTask(before), isFalse);
+  });
+
   test('旧服务测试连接不代为授权，确认升级保留密钥与探测结果', () async {
     await service.save(_draft.copyWith(consentConfirmed: false), 'fixture-a');
     final legacy = await current();
@@ -59,8 +80,10 @@ void main() {
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: true,
-        tools: true,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.supported,
+        tools: BridgeAiSupport.supported,
         nonStreaming: false,
       ),
     );
@@ -70,7 +93,7 @@ void main() {
     await service.save(tested.copyWith(consentConfirmed: true), null);
     final selected = await current();
     expect(selected.consentConfirmed, isTrue);
-    expect(selected.probe?.tools, isTrue);
+    expect(selected.probe?.tools, AiSupport.supported);
     expect((await store.load()).single.apiKey, 'fixture-a');
   });
 
@@ -117,8 +140,10 @@ void main() {
     expect(keys, ['']);
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: false,
-        tools: true,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.unknown,
+        tools: BridgeAiSupport.supported,
         nonStreaming: true,
         streamFailure: BridgeAiProviderIssue.invalidResponse,
       ),
@@ -134,8 +159,10 @@ void main() {
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: false,
-        tools: false,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.unknown,
+        tools: BridgeAiSupport.unsupported,
         nonStreaming: false,
         toolFailure: BridgeAiProviderIssue.rateLimited,
       ),
@@ -169,8 +196,10 @@ void main() {
     );
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: true,
-        tools: true,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.supported,
+        tools: BridgeAiSupport.supported,
         nonStreaming: false,
       ),
     );
@@ -178,7 +207,7 @@ void main() {
     final updated = await current();
     expect(updated.name, '改名');
     expect(updated.consentConfirmed, isTrue);
-    expect(updated.probe!.streaming, isTrue);
+    expect(updated.probe!.streaming, AiSupport.supported);
     await service.save(updated, 'fixture-b');
     await store.recordProbe(saved, _probe);
     expect((await current()).probe, isNull);
@@ -189,8 +218,10 @@ void main() {
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: true,
-        tools: true,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.supported,
+        tools: BridgeAiSupport.supported,
         nonStreaming: false,
       ),
     );

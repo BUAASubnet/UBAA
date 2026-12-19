@@ -31,7 +31,7 @@ async fn one_notice_yields_a_local_draft_not_a_write() {
     let ai = Assistant::with_http(
         "https://example.org/",
         "demo",
-        "demo".into(),
+        "fixture-credential".into(),
         client.clone(),
     )
     .unwrap();
@@ -61,7 +61,7 @@ async fn 重复通知不能生成单次草稿() {
     let ai = Assistant::with_http(
         "https://example.org/",
         "demo",
-        "demo".into(),
+        "fixture-credential".into(),
         client.clone(),
     )
     .unwrap();
@@ -78,8 +78,13 @@ async fn 重复通知不能生成单次草稿() {
 #[tokio::test]
 async fn reversed_event_is_not_offered_for_saving() {
     let client = notice_response("2026-12-13 17:00", "2026-12-13 16:00");
-    let ai =
-        Assistant::with_http("https://example.org/v1/", "demo", "demo".into(), client).unwrap();
+    let ai = Assistant::with_http(
+        "https://example.org/v1/",
+        "demo",
+        "fixture-credential".into(),
+        client,
+    )
+    .unwrap();
     assert_eq!(
         ai.draft("组会时间待定", now()).await,
         Err(AiError::IncompleteAgenda)
@@ -92,7 +97,7 @@ async fn service_error_is_classified_without_exposing_body_or_retrying() {
     let ai = Assistant::with_http(
         "https://example.org/custom/v1",
         "demo",
-        "demo".into(),
+        "fixture-credential".into(),
         client.clone(),
     )
     .unwrap();
@@ -128,7 +133,7 @@ async fn stream_only_shows_answer_text() {
     let ai = Assistant::with_http(
         "https://example.org",
         "demo",
-        "demo".into(),
+        "fixture-credential".into(),
         MockStreamingClient {
             sse_bytes: answer_sse().into(),
         },
@@ -148,7 +153,7 @@ fn rejects_remote_plaintext_and_credentials_in_the_url() {
         "https://name@example.org",
     ] {
         assert!(matches!(
-            Assistant::new(url, "demo", "demo".into()),
+            Assistant::new(url, "demo", "fixture-credential".into()),
             Err(AiError::Configuration)
         ));
     }

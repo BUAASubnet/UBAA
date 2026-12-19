@@ -309,8 +309,9 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     final host = Uri.tryParse(item.baseUrl)?.host ?? '';
     final status = [
       if (current) '当前使用',
+      item.protocol.label,
       if (item.probe?.nonStreaming == true) '普通模式',
-      if (item.probe?.tools == false) '工具调用未通过',
+      if (item.probe?.tools == AiSupport.unsupported) '工具调用未通过',
       '逐笔确认',
     ];
     return ListTile(

@@ -103,7 +103,13 @@ void main() {
           baseUrl: 'https://example.invalid',
           model: 'demo',
           dialect: AiDialect.deepSeek,
-          probe: (streaming: false, tools: true, nonStreaming: true),
+          probe: (
+            vision: AiSupport.unknown,
+            reasoning: AiSupport.unknown,
+            streaming: AiSupport.unknown,
+            tools: AiSupport.supported,
+            nonStreaming: true,
+          ),
         ),
         'fixture-key',
       );

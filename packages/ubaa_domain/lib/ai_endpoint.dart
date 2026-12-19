@@ -9,17 +9,28 @@ bool validAiEndpoint(String address) => _endpoint(address) != null;
 bool aiEndpointRequiresKey(String address) => !_local(_endpoint(address)?.host);
 
 /// 按 Rust 最终使用的服务前缀比较。无效地址不能继承密钥或授权。
-bool sameAiEndpoint(String a, String b) {
-  final base = _baseUrl(a);
-  return base != null && base == _baseUrl(b);
+bool sameAiEndpoint(
+  String a,
+  String b, {
+  AiProtocol protocol = AiProtocol.openAiChat,
+  AiProtocol? previous,
+}) {
+  final base = _baseUrl(a, previous ?? protocol);
+  return base != null && base == _baseUrl(b, protocol);
 }
 
 /// 按完整地址回显预设，不覆盖用户已选的方言或模型。
-AiProviderPreset aiProviderPresetFor(String address) {
-  final base = _baseUrl(address);
+AiProviderPreset aiProviderPresetFor(
+  String address, {
+  AiProtocol protocol = AiProtocol.openAiChat,
+}) {
+  final base = _baseUrl(address, protocol);
   if (base == null) return AiProviderPreset.custom;
   for (final preset in AiProviderPreset.values) {
-    if (_baseUrl(preset.baseUrl) == base) return preset;
+    if (preset.protocol == protocol &&
+        _baseUrl(preset.baseUrl, protocol) == base) {
+      return preset;
+    }
   }
   return AiProviderPreset.custom;
 }
@@ -57,13 +68,22 @@ Uri? _endpoint(String address) {
   return url;
 }
 
-String? _baseUrl(String address) {
+String? _baseUrl(String address, AiProtocol protocol) {
   final url = _endpoint(address);
   if (url == null) return null;
-  var path = url.path;
-  if (path.isEmpty || path == '/') {
-    path = url.host == 'openrouter.ai' ? '/api/v1' : '/v1';
+  var path = url.path.replaceFirst(RegExp(r'/+$'), '');
+  path = path.replaceFirst(switch (protocol) {
+    AiProtocol.openAiChat => RegExp(r'/chat/completions$'),
+    AiProtocol.openAiResponses => RegExp(r'/responses$'),
+    AiProtocol.anthropic => RegExp(r'/(?:v1/messages|messages|v1)$'),
+    AiProtocol.gemini => RegExp(r'/v1beta(?:/.*)?$'),
+  }, '');
+  if (path.isEmpty) {
+    path = switch (protocol) {
+      AiProtocol.openAiChat => url.host == 'openrouter.ai' ? '/api/v1' : '/v1',
+      AiProtocol.openAiResponses => '/v1',
+      AiProtocol.anthropic || AiProtocol.gemini => '',
+    };
   }
-  path = path.replaceFirst(RegExp(r'/+$'), '');
-  return url.origin + path.replaceFirst(RegExp(r'/chat/completions$'), '');
+  return url.origin + path;
 }

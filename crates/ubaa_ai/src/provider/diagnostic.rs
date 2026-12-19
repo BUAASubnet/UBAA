@@ -82,7 +82,7 @@ impl ProviderIssue {
 impl From<AiError> for ProviderIssue {
     fn from(error: AiError) -> Self {
         match error {
-            AiError::Configuration => Self::Configuration,
+            AiError::ContextLimit | AiError::Configuration => Self::Configuration,
             AiError::Authentication => Self::Authentication,
             AiError::SensitiveInput => Self::SensitiveInput,
             AiError::RateLimited => Self::RateLimited,

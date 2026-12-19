@@ -4,15 +4,19 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 void main() {
   test('流式探测只有一个片段不切普通模式，诊断不随能力记录保存', () {
     const AiCapabilities result = (
-      streaming: false,
-      tools: false,
+      vision: AiSupport.unknown,
+      reasoning: AiSupport.unknown,
+      streaming: AiSupport.unknown,
+      tools: AiSupport.unsupported,
       nonStreaming: false,
       streamIssue: '没有观察到多段文本',
       toolIssue: '工具未通过',
     );
     expect(result.record, (
-      streaming: false,
-      tools: false,
+      vision: AiSupport.unknown,
+      reasoning: AiSupport.unknown,
+      streaming: AiSupport.unknown,
+      tools: AiSupport.unsupported,
       nonStreaming: false,
     ));
   });

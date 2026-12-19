@@ -1,3 +1,22 @@
+enum AiProtocol {
+  openAiChat('OpenAI Chat'),
+  openAiResponses('OpenAI Responses'),
+  anthropic('Anthropic Messages'),
+  gemini('Google Gemini');
+
+  const AiProtocol(this.label);
+  final String label;
+}
+
+enum AiSupport {
+  supported('支持'),
+  unsupported('不支持'),
+  unknown('尚未验证');
+
+  const AiSupport(this.label);
+  final String label;
+}
+
 /// 与 Rust 的 Dialect 对应。配置保存枚举名，自动识别由 Rust 负责。
 enum AiDialect {
   auto('自动识别'),
@@ -32,6 +51,27 @@ enum AiProviderPreset {
     AiDialect.openAi,
     suggestedModels: ['gpt-5.4-mini', 'gpt-5.4'],
   ),
+  responses(
+    'OpenAI Responses',
+    'https://api.openai.com/v1',
+    AiDialect.auto,
+    protocol: AiProtocol.openAiResponses,
+    suggestedModels: ['gpt-5.4-mini'],
+  ),
+  anthropic(
+    'Anthropic / Claude',
+    'https://api.anthropic.com',
+    AiDialect.auto,
+    protocol: AiProtocol.anthropic,
+    suggestedModels: ['claude-sonnet-4-6'],
+  ),
+  gemini(
+    'Google / Gemini',
+    'https://generativelanguage.googleapis.com',
+    AiDialect.auto,
+    protocol: AiProtocol.gemini,
+    suggestedModels: ['gemini-2.5-flash'],
+  ),
   openRouter(
     'OpenRouter',
     'https://openrouter.ai/api/v1',
@@ -57,12 +97,13 @@ enum AiProviderPreset {
     suggestedModels: ['gpt-oss:20b'],
   ),
   llamaCpp('llama.cpp（本机）', 'http://127.0.0.1:9931/v1', AiDialect.openAi),
-  custom('自定义 OpenAI 兼容服务', '', AiDialect.auto, modelListDocumented: false);
+  custom('自定义模型服务', '', AiDialect.auto, modelListDocumented: false);
 
   const AiProviderPreset(
     this.label,
     this.baseUrl,
     this.dialect, {
+    this.protocol = AiProtocol.openAiChat,
     this.suggestedModels = const [],
     this.modelListDocumented = true,
   });
@@ -70,6 +111,7 @@ enum AiProviderPreset {
   final String label;
   final String baseUrl;
   final AiDialect dialect;
+  final AiProtocol protocol;
 
   /// 只作候选。列表为空时可手填或查询服务端返回的模型 ID。
   final List<String> suggestedModels;

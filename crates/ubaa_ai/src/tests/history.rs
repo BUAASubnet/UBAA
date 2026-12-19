@@ -17,8 +17,13 @@ fn mock(count: usize) -> (Assistant, SequencedHttpClient) {
     let client = SequencedHttpClient::new(
         (0..count).map(|_| MockHttpResponse::success_typed(answer_sse(), "text/event-stream")),
     );
-    let ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     (ai, client)
 }
 
@@ -32,8 +37,13 @@ async fn provider_errors_and_answers_without_visible_text_do_not_add_history() {
         MockHttpResponse::ErrorResponse(401_u16.try_into().unwrap(), "拒绝".into()),
         MockHttpResponse::success_typed(blank, "text/event-stream"),
     ]);
-    let ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     for error in [AiError::Authentication, AiError::InvalidResponse] {
         assert_eq!(
             saved(&ai, &history, "one", &id, "失败问题").await,
@@ -287,8 +297,13 @@ fn numbered_mock(count: usize) -> (Assistant, SequencedHttpClient) {
             .replace("有课", &format!("{n:02}"));
         MockHttpResponse::success_typed(answer, "text/event-stream")
     }));
-    let ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     (ai, client)
 }
 

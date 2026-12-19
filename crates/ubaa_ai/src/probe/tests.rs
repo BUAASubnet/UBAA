@@ -1,3 +1,4 @@
+use super::Support;
 use crate::{AiError, Assistant};
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
 use serde_json::{Value, json};
@@ -34,7 +35,7 @@ fn tool(name: &str, args: &Value) -> MockHttpResponse {
 fn model(
     responses: impl IntoIterator<Item = MockHttpResponse>,
 ) -> (Assistant, SequencedHttpClient) {
-    let client = SequencedHttpClient::new(responses);
+    let client = SequencedHttpClient::new(responses.into_iter().chain([rejected(400)]));
     let ai = Assistant::with_http(
         "https://example.org/custom/v1/",
         "demo",
@@ -50,14 +51,28 @@ fn rejected(code: u16) -> MockHttpResponse {
 
 #[tokio::test]
 async fn measures_independent_text_deltas_and_actual_local_execution() {
-    let (ai, client) = model([text(), tool("sample_sum", &json!({"left":17,"right":26}))]);
+    let (ai, client) = model([
+        text(),
+        tool("sample_sum", &json!({"left":17,"right":26})),
+        sse(vec![json!({"content":"黑色"})], "stop"),
+    ]);
     let result = ai.probe().await.unwrap();
-    assert!(result.streaming && result.tools);
+    assert!(result.streaming == Support::Supported && result.tools == Support::Supported);
     assert_eq!(result.stream_failure, None);
     assert_eq!(result.tool_failure, None);
+    assert_eq!(result.vision, Support::Supported);
+    assert_eq!(result.reasoning, Support::Unknown);
+    let vision: Value = serde_json::from_slice(&client.requests()[2].body).unwrap();
+    let image = vision["messages"][0]["content"][1]["image_url"]["url"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        image.strip_prefix("data:image/png;base64,"),
+        Some(super::PIXEL)
+    );
     let calls = client.requests();
-    assert_eq!(calls.len(), 2);
-    for (i, call) in calls.iter().enumerate() {
+    assert_eq!(calls.len(), 3);
+    for (i, call) in calls.iter().take(2).enumerate() {
         let body: Value = serde_json::from_slice(&call.body).unwrap();
         assert_eq!(call.uri, "https://example.org/custom/v1/chat/completions");
         assert_eq!(body["stream"], true);
@@ -92,9 +107,12 @@ async fn one_visible_delta_reasoning_and_claims_are_not_evidence() {
     );
     let (ai, client) = model([single, claims]);
     let result = ai.probe().await.unwrap();
-    assert!(!result.streaming && !result.tools);
+    assert_eq!(result.reasoning, Support::Supported);
+    assert_eq!(result.streaming, Support::Unknown);
+    assert_eq!(result.vision, Support::Unsupported);
+    assert_eq!(result.tools, Support::Unknown);
     assert_eq!(result.stream_failure, None);
-    assert_eq!(client.requests().len(), 2);
+    assert_eq!(client.requests().len(), 3);
 }
 
 #[tokio::test]
@@ -108,9 +126,9 @@ async fn unsupported_or_invalid_tools_never_erase_text_success() {
     ] {
         let (ai, client) = model([text(), failed]);
         let result = ai.probe().await.unwrap();
-        assert!(result.streaming);
-        assert!(!result.tools);
-        assert_eq!(client.requests().len(), 2);
+        assert_eq!(result.streaming, Support::Supported);
+        assert_ne!(result.tools, Support::Supported);
+        assert_eq!(client.requests().len(), 3);
     }
 }
 
@@ -119,11 +137,12 @@ async fn ordinary_text_fallback_is_confirmed_without_assuming_streaming() {
     let response=MockHttpResponse::success(json!({"id":"test","object":"chat.completion","created":1,"model":"demo","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"春暖花开"}}]}).to_string());
     let (ai, client) = model([rejected(400), response, rejected(400)]);
     let result = ai.probe().await.unwrap();
-    assert!(!result.streaming && !result.tools);
+    assert_eq!(result.streaming, Support::Unsupported);
+    assert_eq!(result.tools, Support::Unsupported);
     assert_eq!(result.stream_failure, Some(AiError::Configuration));
     assert_eq!(result.tool_failure, Some(AiError::Configuration));
     let calls = client.requests();
-    assert_eq!(calls.len(), 3);
+    assert_eq!(calls.len(), 4);
     assert_ne!(
         serde_json::from_slice::<Value>(&calls[1].body).unwrap()["stream"],
         true
@@ -149,8 +168,8 @@ async fn ordinary_tool_support_requires_one_real_typed_call() {
         ),
     ]);
     let result = ai.probe().await.unwrap();
-    assert!(result.tools && !result.streaming);
-    assert_eq!(http.requests().len(), 3);
+    assert!(result.tools == Support::Supported && result.streaming != Support::Supported);
+    assert_eq!(http.requests().len(), 4);
 }
 
 fn plain(message: &Value) -> MockHttpResponse {
@@ -170,18 +189,19 @@ async fn confirmed_plain_mode_is_used_for_subsequent_chat_without_replaying() {
         plain(
             &json!({"role":"assistant","tool_calls":[{"id":"tool","type":"function","function":{"name":"sample_sum","arguments":"{\"left\":17,\"right\":26}"}}]}),
         ),
+        rejected(400),
         plain(&json!({"role":"assistant","reasoning_content":"内部内容","content":"完整回答"})),
     ]);
     let clone = ai.clone();
     let report = ai.probe().await.unwrap();
-    assert!(!report.streaming && report.tools);
+    assert!(report.streaming != Support::Supported && report.tools == Support::Supported);
     let answer =
         crate::tests::dialogue::answer(&crate::tests::dialogue::page(&clone), "本轮问题", |_| {})
             .await
             .unwrap();
     assert_eq!(answer, "完整回答");
     let requests = http.requests();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
     for request in &requests[1..] {
         let body: Value = serde_json::from_slice(&request.body).unwrap();
         assert_ne!(body["stream"], true);

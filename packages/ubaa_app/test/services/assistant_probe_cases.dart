@@ -49,15 +49,17 @@ void probeCases(
     expect(history.opened, isFalse);
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: true,
-        tools: false,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.supported,
+        tools: BridgeAiSupport.unsupported,
         nonStreaming: false,
         toolFailure: BridgeAiProviderIssue.rateLimited,
       ),
     );
     final report = await result;
-    expect(report.streaming, isTrue);
-    expect(report.tools, isFalse);
+    expect(report.streaming, AiSupport.supported);
+    expect(report.tools, AiSupport.unsupported);
     expect(report.toolIssue, contains('限流'));
     expect(turn.released, isTrue);
   });
@@ -118,15 +120,17 @@ void probeCases(
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: false,
-        tools: true,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.unknown,
+        tools: BridgeAiSupport.supported,
         nonStreaming: true,
         streamFailure: BridgeAiProviderIssue.configuration,
       ),
     );
     final report = await pending;
     expect(report.streamIssue, contains('流式'));
-    expect(report.tools, isTrue);
+    expect(report.tools, AiSupport.supported);
   });
   test('模型能力检测不能交付切换账号前的晚到结果', () async {
     final (:service, :turn, :selected, history: _) = fixture();
@@ -135,8 +139,10 @@ void probeCases(
     await switchOwner();
     turn.capability.complete(
       const BridgeAiCapabilities(
-        streaming: true,
-        tools: true,
+        vision: BridgeAiSupport.unknown,
+        reasoning: BridgeAiSupport.unknown,
+        streaming: BridgeAiSupport.supported,
+        tools: BridgeAiSupport.supported,
         nonStreaming: false,
       ),
     );

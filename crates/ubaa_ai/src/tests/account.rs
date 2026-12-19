@@ -30,8 +30,13 @@ fn assistant() -> (Assistant, SequencedHttpClient) {
     let client = SequencedHttpClient::new(
         (0..2).map(|_| MockHttpResponse::success_typed(answer_sse(), "text/event-stream")),
     );
-    let ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     (ai, client)
 }
 
@@ -87,8 +92,13 @@ async fn revoked_account_does_not_dispatch_chat_or_notice() {
     let (root, guard) = account();
     let (mut ai, client) = assistant();
     let notice = notice_response("2026-12-13 16:00", "2026-12-13 17:00");
-    let mut draft =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), notice.clone()).unwrap();
+    let mut draft = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        notice.clone(),
+    )
+    .unwrap();
     draft.bind_account(guard.clone());
     ai.bind_account(guard);
     switch_account(&root);

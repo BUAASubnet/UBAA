@@ -1,9 +1,15 @@
 import '../ai_endpoint.dart';
 
-export '../ai_endpoint.dart' show AiDialect;
+export '../ai_endpoint.dart' show AiDialect, AiProtocol, AiSupport;
 
 /// 普通模式仅根据实际降级记录选择。只观察到一段文字，并不表示流式失败。
-typedef AiProbeRecord = ({bool streaming, bool tools, bool nonStreaming});
+typedef AiProbeRecord = ({
+  AiSupport streaming,
+  AiSupport tools,
+  AiSupport vision,
+  AiSupport reasoning,
+  bool nonStreaming,
+});
 
 /// 模型服务的展示配置。密钥只在用户提交设置时传入。
 final class AiModelProfile {
@@ -14,10 +20,12 @@ final class AiModelProfile {
     required this.model,
     this.consentConfirmed = false,
     AiDialect? dialect,
+    this.protocol = AiProtocol.openAiChat,
     this.probe,
   }) : dialectSetting = dialect;
   final String id, name, baseUrl, model;
 
+  final AiProtocol protocol;
   final bool consentConfirmed;
   final AiDialect? dialectSetting;
   AiDialect get dialect => dialectSetting ?? AiDialect.auto;
@@ -27,18 +35,21 @@ final class AiModelProfile {
       previous == null ||
       id.isEmpty ||
       id != previous.id ||
-      !sameAiEndpoint(baseUrl, previous.baseUrl) ||
+      protocol != previous.protocol ||
+      !sameAiEndpoint(baseUrl, previous.baseUrl, protocol: protocol) ||
       !previous.consentConfirmed;
 
   bool matchesTask(AiModelProfile expected) =>
       id.isNotEmpty &&
       id == expected.id &&
       model == expected.model &&
-      sameAiEndpoint(baseUrl, expected.baseUrl) &&
+      protocol == expected.protocol &&
+      sameAiEndpoint(baseUrl, expected.baseUrl, protocol: protocol) &&
       dialect == expected.dialect &&
       consentConfirmed == expected.consentConfirmed;
 
   AiModelProfile copyWith({
+    AiProtocol? protocol,
     String? name,
     String? baseUrl,
     String? model,
@@ -46,12 +57,16 @@ final class AiModelProfile {
     bool? consentConfirmed,
     AiProbeRecord? probe,
   }) {
-    final moved = baseUrl != null && !sameAiEndpoint(this.baseUrl, baseUrl);
+    final moved =
+        (protocol != null && protocol != this.protocol) ||
+        baseUrl != null &&
+            !sameAiEndpoint(this.baseUrl, baseUrl, protocol: this.protocol);
     final sameModel =
         !moved &&
         (model == null || this.model == model) &&
         (dialect == null || this.dialect == dialect);
     return AiModelProfile(
+      protocol: protocol ?? this.protocol,
       id: id,
       name: name ?? this.name,
       baseUrl: baseUrl ?? this.baseUrl,

@@ -57,8 +57,13 @@ async fn rig_sends_only_the_requested_quote_and_a_local_card_anchors_the_citatio
             "stop",
         ),
     ]);
-    let ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     let agent = AgentBuilder::new(ai.provider.chat(&ai.model))
         .tool(tool)
         .build();
@@ -332,9 +337,13 @@ async fn recording_chat_preserves_answers_with_imprecise_citations_but_requires_
             ),
             turn(&json!({"role":"assistant","content":answer}), "stop"),
         ]);
-        let mut ai =
-            Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone())
-                .unwrap();
+        let mut ai = Assistant::with_http(
+            "https://example.org",
+            "demo",
+            "fixture-credential".into(),
+            client.clone(),
+        )
+        .unwrap();
         ai.bind_account((*scope.account).clone());
         let reply = ai
             .ask_recording(
@@ -384,8 +393,13 @@ async fn missing_tool_call_is_unavailable_and_empty_material_stays_local() {
         &json!({"role":"assistant","content":"不经检索声称能定位。[1]"}),
         "stop",
     )]);
-    let mut ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let mut ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     ai.bind_account((*scope.account).clone());
     let invalid = ai
         .ask_recording(
@@ -478,8 +492,13 @@ async fn credentials_in_a_question_never_reach_the_model() {
     let (_dir, scope) = scope();
     let (text, _) = fixture(&scope);
     let client = SequencedHttpClient::new([]);
-    let mut ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let mut ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     ai.bind_account((*scope.account).clone());
     for question in [
         "比较第一段和第二段，密码: 示例",
@@ -516,8 +535,13 @@ async fn image_only_term_finds_the_ocr_page_and_its_actual_timestamp() {
             "stop",
         ),
     ]);
-    let mut ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let mut ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     ai.bind_account((*scope.account).clone());
     let page = SlideText {
         page: 7,
@@ -565,8 +589,13 @@ async fn vision_turn_has_only_png_data_and_never_registers_tools_or_history() {
         &json!({"role":"assistant","content":"{\"text\":\"光栅常数\"}"}),
         "stop",
     )]);
-    let mut ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let mut ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     ai.bind_account((*scope.account).clone());
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==";
     assert_eq!(
@@ -597,8 +626,13 @@ async fn unsupported_vision_is_not_accepted_as_slide_text_or_retried() {
         &json!({"role":"assistant","content":"无法查看图片"}),
         "stop",
     )]);
-    let mut ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let mut ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     ai.bind_account((*scope.account).clone());
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==";
     assert_eq!(

@@ -121,6 +121,7 @@ impl BridgeAgentSession {
         let recipient = serde_json::json!([
             config.base_url,
             config.model,
+            options.protocol as u8,
             options.dialect as u8,
             options.non_streaming
         ])

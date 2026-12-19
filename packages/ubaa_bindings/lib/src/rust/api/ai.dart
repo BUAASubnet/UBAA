@@ -39,12 +39,12 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
     required BridgeSharedAccount scope,
     required String baseUrl,
     required String apiKey,
-    required BridgeAiDialect dialect,
+    required BridgeAiProviderOptions options,
   }) => RustLib.instance.api.crateApiAiBridgeAiTurnListModels(
     scope: scope,
     baseUrl: baseUrl,
     apiKey: apiKey,
-    dialect: dialect,
+    options: options,
   );
 
   /// 创建时绑定已核实的共享账号代次，后续请求不能更换身份。
@@ -100,4 +100,5 @@ enum BridgeAiFailure {
   incompleteAgenda,
   cancelled,
   history,
+  contextLimit,
 }

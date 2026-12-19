@@ -316,6 +316,7 @@ final class _AssistantChat {
     tools.agenda?.session,
     memoryEnabled,
     profile.id,
+    profile.protocol,
     binding.generation,
     agentCampus(owner.service.resources),
   );
@@ -364,6 +365,7 @@ final class _AssistantChat {
         model: saved.model,
         apiKey: key,
         options: BridgeAiProviderOptions(
+          protocol: BridgeAiProtocol.values.byName(saved.protocol.name),
           dialect: BridgeAiDialect.values.byName(saved.dialect.name),
           nonStreaming: saved.probe?.nonStreaming == true,
         ),

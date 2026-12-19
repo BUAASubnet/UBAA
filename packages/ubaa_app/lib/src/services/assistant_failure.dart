@@ -19,6 +19,7 @@ AiException assistantFailure(Object error) {
     BridgeAiFailure.configuration => '请检查服务地址、模型名和接口兼容性',
     BridgeAiFailure.incompleteAgenda => '请一次输入一项，补全日期和起止时间',
     BridgeAiFailure.invalidResponse => '模型未返回可用内容，请检查模型是否支持所需功能',
+    BridgeAiFailure.contextLimit => '本轮必要内容超过模型上下文预算，请缩小查询范围或拆分任务',
     BridgeAiFailure.history => '本机历史不可用，请重试或使用临时对话',
     BridgeAiFailure.cancelled => '本次请求已取消',
     BridgeAiFailure.unavailable || null => '无法连接模型服务，请检查网络和服务地址',

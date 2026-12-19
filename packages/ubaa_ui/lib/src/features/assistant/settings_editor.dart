@@ -38,6 +38,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   final _errors = <TextEditingController, String>{};
   final _details = GlobalKey();
   final _fields = GlobalKey();
+  late AiProtocol _protocol = widget.profile?.protocol ?? AiProtocol.openAiChat;
   AiDialect? _explicitDialect;
   late AiProbeRecord? _savedProbe = widget.profile?.probe;
   late final int _generation;
@@ -47,22 +48,33 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   bool _showKey = false, _writing = false, _listing = false;
 
   String get _url => _address.text.trim();
-  AiProviderPreset get _preset => aiProviderPresetFor(_url);
-  AiDialect get _dialect =>
-      _explicitDialect ??
-      (widget.profile != null && !_moved
-          ? widget.profile!.dialect
-          : _preset.dialect);
+  AiProviderPreset get _preset =>
+      aiProviderPresetFor(_url, protocol: _protocol);
+  AiDialect get _dialect => _protocol != AiProtocol.openAiChat
+      ? AiDialect.auto
+      : _explicitDialect ??
+            (widget.profile != null && !_moved
+                ? widget.profile!.dialect
+                : _preset.dialect);
   String? get _key => _secret.text.trim().isEmpty ? null : _secret.text.trim();
   bool get _busy => _writing || _request != null;
   bool get _current =>
       _generation == widget.generation.value &&
       ModalRoute.isCurrentOf(context) == true;
   bool get _moved =>
-      widget.profile != null && !sameAiEndpoint(widget.profile!.baseUrl, _url);
+      widget.profile != null &&
+      !sameAiEndpoint(
+        widget.profile!.baseUrl,
+        _url,
+        previous: widget.profile!.protocol,
+        protocol: _protocol,
+      );
   bool get _sameModel => !_moved && widget.profile?.model == _model.text.trim();
   bool get _sameConnection =>
-      _sameModel && _key == null && _dialect == widget.profile?.dialect;
+      _sameModel &&
+      _protocol == widget.profile?.protocol &&
+      _key == null &&
+      _dialect == widget.profile?.dialect;
   AiProbeRecord? get _probe =>
       _report?.record ?? (_sameConnection ? _savedProbe : null);
 
@@ -109,7 +121,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   }
 
   void _bindKey() {
-    if (_keyRecipient != null && !sameAiEndpoint(_url, _keyRecipient!)) {
+    if (_keyRecipient != null &&
+        !sameAiEndpoint(_url, _keyRecipient!, protocol: _protocol)) {
       _secret.clear();
       _showKey = false;
     }
@@ -121,6 +134,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     setState(() {
       _changed();
       _bindKey();
+      _protocol = preset.protocol;
       _address.text = preset.baseUrl;
       _model.text = preset.suggestedModels.firstOrNull ?? '';
       _explicitDialect = null;
@@ -146,6 +160,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     name: _name.text.trim().isEmpty ? _suggestedName : _name.text.trim(),
     baseUrl: _url,
     model: listOnly ? '' : _model.text.trim(),
+    protocol: _protocol,
     dialect: _dialect,
     consentConfirmed: _moved || (widget.profile?.consentConfirmed ?? true),
     probe: widget.profile == null ? _probe : null,
@@ -389,7 +404,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       _modelField(),
       _models(),
       Text(
-        '测试可跳过，直接保存即可。测试只发送示例问题和算术工具说明，最多 3 次请求，可能计费。\n'
+        '测试可跳过，直接保存即可。测试只发送示例问题、算术工具说明和 1×1 合成图片，最多 4 次请求，可能计费。\n'
         '获取列表和测试时，密钥只发给所填服务，不发送对话、记忆或校园资料。',
         style: Theme.of(context).textTheme.bodySmall,
       ),
@@ -507,25 +522,45 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         ),
       ),
       const SizedBox(height: 16),
-      DropdownButtonFormField<AiDialect>(
-        isExpanded: true,
-        initialValue: _dialect,
-        decoration: const InputDecoration(labelText: '接口方言'),
+      DropdownButtonFormField<AiProtocol>(
+        initialValue: _protocol,
+        decoration: const InputDecoration(labelText: '接口协议'),
         items: [
-          for (final value in AiDialect.values)
+          for (final value in AiProtocol.values)
             DropdownMenuItem(value: value, child: Text(value.label)),
         ],
         onChanged: _writing
             ? null
             : (value) {
-                if (value != null && value != _dialect) {
+                if (value != null && value != _protocol) {
                   setState(() {
                     _changed();
-                    _explicitDialect = value;
+                    _protocol = value;
+                    _explicitDialect = null;
                   });
                 }
               },
       ),
+      if (_protocol == AiProtocol.openAiChat)
+        DropdownButtonFormField<AiDialect>(
+          isExpanded: true,
+          initialValue: _dialect,
+          decoration: const InputDecoration(labelText: '接口方言'),
+          items: [
+            for (final value in AiDialect.values)
+              DropdownMenuItem(value: value, child: Text(value.label)),
+          ],
+          onChanged: _writing
+              ? null
+              : (value) {
+                  if (value != null && value != _dialect) {
+                    setState(() {
+                      _changed();
+                      _explicitDialect = value;
+                    });
+                  }
+                },
+        ),
     ],
   );
 }

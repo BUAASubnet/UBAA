@@ -18,7 +18,6 @@ use futures_util::StreamExt;
 use rig_agent::{
     AgentBuilder,
     agent::MultiTurnStreamItem,
-    completion::PromptError,
     streaming::{Item, StreamEvent},
 };
 use ubaa_core::facade::SharedAccountGuard;
@@ -36,17 +35,7 @@ pub enum AiError {
     IncompleteAgenda,
     Cancelled,
     History,
-}
-
-impl AiError {
-    fn response(status: Option<u16>) -> Self {
-        match status {
-            Some(401 | 403) => Self::Authentication,
-            Some(429) => Self::RateLimited,
-            Some(400 | 404 | 422) => Self::Configuration,
-            _ => Self::Unavailable,
-        }
-    }
+    ContextLimit,
 }
 
 #[derive(Clone)]
@@ -93,18 +82,7 @@ impl Assistant {
                 Ok(item) => item,
                 Err(error) => {
                     self.check_account()?;
-                    if privacy::is_blocked(&error) {
-                        return Err(AiError::SensitiveInput);
-                    }
-                    return Err(match error {
-                        PromptError::Cancelled { .. } => AiError::Cancelled,
-                        PromptError::MaxTurns { .. } | PromptError::UnknownToolCall { .. } => {
-                            AiError::InvalidResponse
-                        }
-                        _ => {
-                            AiError::response(error.provider_response_status().map(|s| s.as_u16()))
-                        }
-                    });
+                    return Err(provider::ProviderIssue::from_prompt(&error).into());
                 }
             };
             match item {

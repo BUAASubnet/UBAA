@@ -18,9 +18,11 @@ final class AiProfile {
     required this.apiKey,
     this.consentConfirmed = false,
     AiDialect? dialect,
+    this.protocol = AiProtocol.openAiChat,
     this.probe,
   }) : dialectSetting = dialect;
 
+  final AiProtocol protocol;
   final String id;
   final String name;
   final String baseUrl;
@@ -32,9 +34,21 @@ final class AiProfile {
   final AiProbeRecord? probe;
 
   /// 保存与试连采用同一规则。只有原接收方可沿用原密钥，本机可不提供密钥。
-  static String resolveKey(AiProfile? saved, String address, String? input) {
+  static String resolveKey(
+    AiProfile? saved,
+    String address,
+    String? input, {
+    AiProtocol? protocol,
+  }) {
     final supplied = input?.trim() ?? '';
-    final same = saved != null && sameAiEndpoint(saved.baseUrl, address);
+    final same =
+        saved != null &&
+        sameAiEndpoint(
+          saved.baseUrl,
+          address,
+          previous: saved.protocol,
+          protocol: protocol ?? saved.protocol,
+        );
     final key = supplied.isEmpty && same ? saved.apiKey.trim() : supplied;
     if (!validAiEndpoint(address) ||
         (key.isEmpty && aiEndpointRequiresKey(address)) ||
@@ -63,12 +77,15 @@ final class AiProfile {
     'baseUrl': baseUrl,
     'model': model,
     'apiKey': apiKey,
+    'protocol': protocol.name,
     'dialect': dialect.name,
     if (consentConfirmed) 'consentConfirmed': true,
     if ((tested ?? probe) case final result?)
       'probe': {
-        'streaming': result.streaming,
-        'tools': result.tools,
+        'streaming': result.streaming.name,
+        'vision': result.vision.name,
+        'reasoning': result.reasoning.name,
+        'tools': result.tools.name,
         'nonStreaming': result.nonStreaming,
       },
   };
@@ -81,6 +98,10 @@ final class AiProfile {
       'model': String model,
       'apiKey': String apiKey,
     }) {
+      final protocol = AiProtocol.values
+          .where((item) => item.name == (value['protocol'] ?? 'openAiChat'))
+          .firstOrNull;
+      if (protocol == null) throw const SecureMaterialException();
       final rawDialect = value['dialect'];
       final dialect = rawDialect == null
           ? AiDialect.auto
@@ -89,6 +110,7 @@ final class AiProfile {
                 .firstOrNull;
       if (dialect == null) throw const SecureMaterialException();
       return AiProfile(
+        protocol: protocol,
         dialect: dialect,
         consentConfirmed: value['consentConfirmed'] == true,
         probe: _probe(value['probe']),
@@ -104,14 +126,25 @@ final class AiProfile {
 
   static AiProbeRecord? _probe(Object? data) {
     if (data case {
-      'streaming': bool streaming,
-      'tools': bool tools,
+      'streaming': final streaming,
+      'tools': final tools,
       'nonStreaming': bool fallback,
     }) {
-      return (streaming: streaming, tools: tools, nonStreaming: fallback);
+      return (
+        streaming: _support(streaming),
+        tools: _support(tools),
+        vision: _support(data['vision']),
+        reasoning: _support(data['reasoning']),
+        nonStreaming: fallback,
+      );
     }
     return null;
   }
+
+  static AiSupport _support(Object? value) => value == true
+      ? AiSupport.supported
+      : AiSupport.values.where((item) => item.name == value).firstOrNull ??
+            AiSupport.unknown;
 }
 
 typedef _Rows = ({
@@ -302,7 +335,12 @@ final class AiProfileStore {
     final rows = await _rows(owner);
     final current = rows.profiles.where((p) => p.id == tested.id).firstOrNull;
     if (current == null ||
-        !sameAiEndpoint(current.baseUrl, tested.baseUrl) ||
+        current.protocol != tested.protocol ||
+        !sameAiEndpoint(
+          current.baseUrl,
+          tested.baseUrl,
+          protocol: tested.protocol,
+        ) ||
         current.apiKey != tested.apiKey ||
         current.model != tested.model ||
         current.dialect != tested.dialect ||
@@ -318,12 +356,25 @@ final class AiProfileStore {
     final index = profile.id.isEmpty ? null : _indexOf(profiles, profile.id);
     final old = index == null ? null : profiles[index];
     final address = profile.baseUrl.trim();
-    final changed = old != null && !sameAiEndpoint(old.baseUrl, address);
-    final key = AiProfile.resolveKey(old, address, profile.apiKey);
+    final changed =
+        old != null &&
+        !sameAiEndpoint(
+          old.baseUrl,
+          address,
+          previous: old.protocol,
+          protocol: profile.protocol,
+        );
+    final key = AiProfile.resolveKey(
+      old,
+      address,
+      profile.apiKey,
+      protocol: profile.protocol,
+    );
     final dialect = profile.dialectSetting ?? (changed ? null : old?.dialect);
     final resetProbe =
         old != null &&
         (changed ||
+            old.protocol != profile.protocol ||
             old.model != profile.model ||
             old.apiKey != key ||
             old.dialect != dialect);
@@ -332,6 +383,7 @@ final class AiProfileStore {
       name: profile.name,
       baseUrl: address,
       model: profile.model,
+      protocol: profile.protocol,
       apiKey: key,
       dialect: dialect,
       consentConfirmed: profile.consentConfirmed,

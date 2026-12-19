@@ -2,6 +2,40 @@ import 'package:test/test.dart';
 import 'package:ubaa_domain/ai_endpoint.dart';
 
 void main() {
+  test('各协议只剥离自己的端点，保留代理前缀', () {
+    const root = 'https://gateway.example.org';
+    for (final (family, base, path) in [
+      (AiProtocol.openAiChat, '', '/v1/chat/completions'),
+      (AiProtocol.openAiResponses, '', '/v1/responses'),
+      (AiProtocol.anthropic, '/proxy', '/proxy/v1/messages'),
+      (AiProtocol.anthropic, '/proxy', '/proxy/messages'),
+      (
+        AiProtocol.gemini,
+        '/proxy',
+        '/proxy/v1beta/models/demo:generateContent',
+      ),
+      (AiProtocol.gemini, '', '/v1beta'),
+    ]) {
+      expect(
+        sameAiEndpoint('$root$base', '$root$path/', protocol: family),
+        isTrue,
+      );
+    }
+    expect(
+      sameAiEndpoint(root, '$root/v1', protocol: AiProtocol.gemini),
+      isFalse,
+    );
+    for (final preset in [
+      AiProviderPreset.responses,
+      AiProviderPreset.anthropic,
+      AiProviderPreset.gemini,
+    ]) {
+      expect(
+        aiProviderPresetFor(preset.baseUrl, protocol: preset.protocol),
+        preset,
+      );
+    }
+  });
   if (const bool.fromEnvironment('UBAA_UX_SIM')) {
     test('模拟中继的 HTTP 入口仍限带端口的 IPv4 回环原点', () {
       expect(validAiEndpoint('http://127.0.0.1:3210'), isTrue);

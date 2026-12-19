@@ -95,16 +95,23 @@ final class AiRequestCancellation {
 }
 
 typedef AiCapabilities = ({
-  bool streaming,
-  bool tools,
+  AiSupport streaming,
+  AiSupport tools,
+  AiSupport vision,
+  AiSupport reasoning,
   bool nonStreaming,
   String? streamIssue,
   String? toolIssue,
 });
 
 extension AiProbeResult on AiCapabilities {
-  AiProbeRecord get record =>
-      (streaming: streaming, tools: tools, nonStreaming: nonStreaming);
+  AiProbeRecord get record => (
+    vision: vision,
+    reasoning: reasoning,
+    streaming: streaming,
+    tools: tools,
+    nonStreaming: nonStreaming,
+  );
 }
 
 abstract interface class AiService {

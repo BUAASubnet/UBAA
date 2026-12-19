@@ -24,7 +24,19 @@ Future<void> _mountSwitch(WidgetTester tester, _Service service) async {
 
 Future<void> _preset(WidgetTester tester, AiProviderPreset preset) async {
   await _tap(tester, find.byKey(const ValueKey('ai-preset')));
-  await _tap(tester, find.text(preset.label).last);
+  final label = find.text(preset.label);
+  if (label.evaluate().isEmpty) {
+    final menu = find.byType(Scrollable).last;
+    for (final delta in [-120.0, 120.0]) {
+      try {
+        await tester.scrollUntilVisible(label, delta, scrollable: menu);
+        break;
+      } on StateError {
+        if (delta > 0) rethrow;
+      }
+    }
+  }
+  await _tap(tester, label.last);
 }
 
 void _setupTests() {
@@ -39,7 +51,7 @@ void _setupTests() {
     expect(find.byType(AiSetupPage), findsOneWidget);
     expect(find.byType(AiSettingsPage), findsNothing);
     expect(find.text('测试连接').hitTestable(), findsOneWidget);
-    for (final hint in ['可跳过', '示例问题', '算术工具', '最多 3 次请求', '可能计费']) {
+    for (final hint in ['可跳过', '示例问题', '算术工具', '合成图片', '最多 4 次请求', '可能计费']) {
       expect(find.textContaining(hint), findsOneWidget);
     }
     await _preset(tester, AiProviderPreset.deepSeek);

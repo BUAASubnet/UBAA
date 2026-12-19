@@ -4,6 +4,7 @@ use crate::{
     provider::{ProviderIssue, StreamMode},
 };
 use futures_util::StreamExt;
+use rig_core::message::{AssistantContent, DocumentSourceKind, Image, ImageMediaType, UserContent};
 use rig_core::{
     completion::{CompletionRequest, CompletionResponse, ToolDefinition},
     streaming::{Item, StreamEvent},
@@ -14,14 +15,33 @@ use serde::Deserialize;
 #[cfg(test)]
 mod tests;
 
+const PIXEL: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const TEXT: &str = "请用两三句话解释地球为什么有四季。";
 const TASK: &str = "请调用一次 sample_sum 工具计算 17 和 26 的和。";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Support {
+    Supported,
+    Unsupported,
+    Unknown,
+}
+
+fn observed(result: Result<bool, ProviderIssue>) -> Support {
+    match result {
+        Ok(true) => Support::Supported,
+        Err(ProviderIssue::Parameters) => Support::Unsupported,
+        Ok(false) | Err(_) => Support::Unknown,
+    }
+}
 
 /// 只有实际得到可见文本才返回。单段回答不能证明模型能增量输出。
 #[derive(Debug)]
 pub struct Capabilities<E = AiError> {
-    pub streaming: bool,
-    pub tools: bool,
+    pub streaming: Support,
+    pub tools: Support,
+    pub vision: Support,
+    pub reasoning: Support,
     pub stream_failure: Option<E>,
     pub tool_failure: Option<E>,
 }
@@ -67,6 +87,8 @@ impl Assistant {
         Ok(Capabilities {
             streaming: report.streaming,
             tools: report.tools,
+            vision: report.vision,
+            reasoning: report.reasoning,
             stream_failure: report.stream_failure.map(Into::into),
             tool_failure: report.tool_failure.map(Into::into),
         })
@@ -80,27 +102,33 @@ impl Assistant {
         let mode = self.provider.options.stream;
         let mut plain = mode == StreamMode::NonStreaming;
         let mut stream_failure = None;
-        let streaming = match self.probe_text(!plain).await {
-            Ok(incremental) => incremental,
+        let mut reasoning = Support::Unknown;
+        let streaming = match self.probe_text(!plain, &mut reasoning).await {
+            Ok(true) => Support::Supported,
+            Ok(false) => Support::Unknown,
             Err(error @ (ProviderIssue::Parameters | ProviderIssue::InvalidResponse))
                 if mode == StreamMode::Auto =>
             {
                 self.check_account()?;
-                self.probe_text(false).await?;
+                self.probe_text(false, &mut reasoning).await?;
                 stream_failure = Some(error);
                 plain = true;
-                false
+                observed(Err(error))
             }
             Err(error) => return Err(error),
         };
         self.check_account()?;
-        let result = self.probe_tool(!plain).await;
+        let result = self.probe_tool(!plain, &mut reasoning).await;
+        self.check_account()?;
+        let vision = self.probe_vision(!plain, &mut reasoning).await;
         self.check_account()?;
         self.provider.set_probed_streaming(!plain);
         Ok(Capabilities {
             streaming,
             stream_failure,
-            tools: matches!(result, Ok(true)),
+            tools: observed(result),
+            vision: observed(vision),
+            reasoning,
             tool_failure: result.err(),
         })
     }
@@ -109,6 +137,7 @@ impl Assistant {
         &self,
         request: CompletionRequest,
         streaming: bool,
+        reasoning: &mut Support,
     ) -> Result<(CompletionResponse, usize), ProviderIssue> {
         let model = self.provider.model(&self.model, streaming);
         let classify = |e| ProviderIssue::from_provider(&e);
@@ -128,12 +157,24 @@ impl Assistant {
             model.call(request).await
         };
         self.check_account()?;
-        Ok((response.map_err(classify)?, deltas))
+        let response = response.map_err(classify)?;
+        if response
+            .choice
+            .iter()
+            .any(|part| matches!(part, AssistantContent::Reasoning(_)))
+        {
+            *reasoning = Support::Supported;
+        }
+        Ok((response, deltas))
     }
 
-    async fn probe_text(&self, streaming: bool) -> Result<bool, ProviderIssue> {
+    async fn probe_text(
+        &self,
+        streaming: bool,
+        reasoning: &mut Support,
+    ) -> Result<bool, ProviderIssue> {
         let (answer, deltas) = self
-            .probe_call(CompletionRequest::new(TEXT), streaming)
+            .probe_call(CompletionRequest::new(TEXT), streaming, reasoning)
             .await?;
         if answer.text().trim().is_empty() {
             return Err(ProviderIssue::InvalidResponse);
@@ -141,14 +182,43 @@ impl Assistant {
         Ok(deltas > 1)
     }
 
-    async fn probe_tool(&self, streaming: bool) -> Result<bool, ProviderIssue> {
+    async fn probe_vision(
+        &self,
+        streaming: bool,
+        reasoning: &mut Support,
+    ) -> Result<bool, ProviderIssue> {
+        let image = Image {
+            data: DocumentSourceKind::base64(PIXEL.to_owned()),
+            media_type: Some(ImageMediaType::PNG),
+            ..Image::default()
+        };
+        let request = CompletionRequest::new(vec![
+            UserContent::text("图片中的像素是什么颜色？只回答颜色。"),
+            UserContent::Image(image),
+        ]);
+        let (response, _) = self.probe_call(request, streaming, reasoning).await?;
+        Ok(matches!(
+            response.text().trim().trim_end_matches('。'),
+            "黑" | "黑色" | "black" | "Black"
+        ))
+    }
+
+    async fn probe_tool(
+        &self,
+        streaming: bool,
+        reasoning: &mut Support,
+    ) -> Result<bool, ProviderIssue> {
         let tool = Sum;
         let name = Sum::NAME
             .try_into()
             .map_err(|_| ProviderIssue::Configuration)?;
         let definition = ToolDefinition::new(name, tool.description(), tool.parameters());
         let (response, _) = self
-            .probe_call(CompletionRequest::new(TASK).tool(definition), streaming)
+            .probe_call(
+                CompletionRequest::new(TASK).tool(definition),
+                streaming,
+                reasoning,
+            )
             .await?;
         let mut calls = response.tool_calls();
         let Some(call) = calls.next() else {

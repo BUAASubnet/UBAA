@@ -39,8 +39,10 @@ class _Service implements AiService {
   final saves = <(AiModelProfile, String?)>[];
   final tests = <(AiModelProfile, String?)>[];
   AiCapabilities result = (
-    streaming: true,
-    tools: true,
+    vision: AiSupport.unknown,
+    reasoning: AiSupport.unknown,
+    streaming: AiSupport.supported,
+    tools: AiSupport.supported,
     nonStreaming: false,
     streamIssue: null,
     toolIssue: null,
@@ -76,6 +78,7 @@ class _Service implements AiService {
           name: profile.name,
           baseUrl: profile.baseUrl,
           model: profile.model,
+          protocol: profile.protocol,
           dialect: profile.dialect,
           consentConfirmed: profile.consentConfirmed,
           probe: profile.probe,

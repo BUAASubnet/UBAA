@@ -38,8 +38,7 @@ impl Assistant {
             .stream();
         while let Some(event) = stream.next().await {
             self.check_account()?;
-            let event = event
-                .map_err(|e| AiError::response(e.provider_response_status().map(|s| s.as_u16())))?;
+            let event = event.map_err(|e| crate::provider::ProviderIssue::from_prompt(&e))?;
             if let MultiTurnStreamItem::FinalResponse(response) = event {
                 let value: Readback = serde_json::from_str(&response.output())
                     .map_err(|_| AiError::InvalidResponse)?;

@@ -2,7 +2,8 @@
 use super::{BridgeAiTurn, BridgeSharedAccount};
 use ubaa_ai::{
     Assistant,
-    provider::{Dialect, ProviderIssue, ProviderOptions, StreamMode},
+    probe::Support,
+    provider::{Dialect, ProtocolFamily, ProviderIssue, ProviderOptions, StreamMode},
 };
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -28,14 +29,49 @@ impl From<BridgeAiDialect> for Dialect {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum BridgeAiProtocol {
+    #[default]
+    OpenAiChat,
+    OpenAiResponses,
+    Anthropic,
+    Gemini,
+}
+impl From<BridgeAiProtocol> for ProtocolFamily {
+    fn from(value: BridgeAiProtocol) -> Self {
+        match value {
+            BridgeAiProtocol::OpenAiChat => Self::OpenAiChat,
+            BridgeAiProtocol::OpenAiResponses => Self::OpenAiResponses,
+            BridgeAiProtocol::Anthropic => Self::Anthropic,
+            BridgeAiProtocol::Gemini => Self::Gemini,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeAiSupport {
+    Supported,
+    Unsupported,
+    Unknown,
+}
+impl From<Support> for BridgeAiSupport {
+    fn from(value: Support) -> Self {
+        match value {
+            Support::Supported => Self::Supported,
+            Support::Unsupported => Self::Unsupported,
+            Support::Unknown => Self::Unknown,
+        }
+    }
+}
 #[derive(Clone, Copy, Default)]
 pub struct BridgeAiProviderOptions {
+    pub protocol: BridgeAiProtocol,
     pub dialect: BridgeAiDialect,
     pub non_streaming: bool,
 }
 impl From<BridgeAiProviderOptions> for ProviderOptions {
     fn from(value: BridgeAiProviderOptions) -> Self {
         Self {
+            protocol: value.protocol.into(),
             dialect: value.dialect.into(),
             stream: if value.non_streaming {
                 StreamMode::NonStreaming
@@ -98,8 +134,10 @@ impl std::error::Error for BridgeAiProviderError {}
 
 #[derive(Debug)]
 pub struct BridgeAiCapabilities {
-    pub streaming: bool,
-    pub tools: bool,
+    pub streaming: BridgeAiSupport,
+    pub tools: BridgeAiSupport,
+    pub vision: BridgeAiSupport,
+    pub reasoning: BridgeAiSupport,
     pub non_streaming: bool,
     pub stream_failure: Option<BridgeAiProviderIssue>,
     pub tool_failure: Option<BridgeAiProviderIssue>,
@@ -113,11 +151,11 @@ impl BridgeAiTurn {
         scope: &BridgeSharedAccount,
         base_url: String,
         api_key: String,
-        dialect: BridgeAiDialect,
+        options: BridgeAiProviderOptions,
     ) -> Result<Vec<String>, BridgeAiProviderError> {
         let check = || scope.guard.check().map_err(|_| ProviderIssue::Cancelled);
         check()?;
-        let models = Assistant::list_models(&base_url, api_key, dialect.into()).await;
+        let models = Assistant::list_models(&base_url, api_key, options.into()).await;
         check()?;
         Ok(models?)
     }
@@ -132,8 +170,10 @@ impl BridgeAiTurn {
             report = self.assistant.probe_detailed() => report?,
         };
         Ok(BridgeAiCapabilities {
-            streaming: report.streaming,
-            tools: report.tools,
+            streaming: report.streaming.into(),
+            tools: report.tools.into(),
+            vision: report.vision.into(),
+            reasoning: report.reasoning.into(),
             non_streaming: !self.assistant.uses_streaming(),
             stream_failure: report.stream_failure.map(Into::into),
             tool_failure: report.tool_failure.map(Into::into),
@@ -156,6 +196,7 @@ mod tests {
         let auto = ProviderOptions::from(BridgeAiProviderOptions::default());
         assert_eq!(auto.stream, StreamMode::Auto);
         let plain = ProviderOptions::from(BridgeAiProviderOptions {
+            protocol: BridgeAiProtocol::OpenAiChat,
             dialect: BridgeAiDialect::Moonshot,
             non_streaming: true,
         });

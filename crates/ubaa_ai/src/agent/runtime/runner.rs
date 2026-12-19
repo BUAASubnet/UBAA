@@ -13,15 +13,7 @@ use serde_json::Value;
 use std::fmt::Write;
 
 fn provider_error(error: &ProviderError) -> AiError {
-    if privacy::provider_blocked(error) {
-        AiError::SensitiveInput
-    } else {
-        AiError::response(
-            error
-                .provider_response_status()
-                .map(|status| status.as_u16()),
-        )
-    }
+    crate::provider::ProviderIssue::from_provider(error).into()
 }
 
 impl AgentTurn {
@@ -113,6 +105,7 @@ impl AgentTurn {
             .map_err(|_| AiError::Cancelled)?
             .dialogue
             .messages();
+        let prior_messages = history.len();
         history.push(Message::user(message));
         while usage.requests < self.limits.max_requests {
             self.ctx.boundary().map_err(|_| AiError::Cancelled)?;
@@ -129,10 +122,19 @@ impl AgentTurn {
             }
             let tools_disabled = tools.is_empty();
             let (last, prior) = history.split_last().ok_or(AiError::InvalidResponse)?;
-            let request = CompletionRequest::new(last.clone())
+            let mut request = CompletionRequest::new(last.clone())
                 .messages(prior.iter().cloned())
                 .preamble(instructions)
                 .tools(tools);
+            request.max_tokens = Some(
+                self.ctx
+                    .assistant()
+                    .provider
+                    .options
+                    .max_output_tokens
+                    .unwrap_or(4096),
+            );
+            super::budget::fit(&mut request, prior_messages, 65_536)?;
             usage.requests += 1;
             let response = self.ctx.complete(request).await?;
             self.ctx.boundary().map_err(|_| AiError::Cancelled)?;

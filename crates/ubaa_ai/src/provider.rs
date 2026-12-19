@@ -9,10 +9,14 @@ pub use rig_core::completion::{Effort, Reasoning};
 
 use crate::{AiError, Assistant, privacy};
 use rig_core::{
-    DynModel, Model,
+    DynModel,
     http_client::HttpClientExt,
     operation::Completion,
     providers::openai::{OpenAI, OpenAIConfig, wire as api},
+    providers::{
+        anthropic::{Anthropic, AnthropicConfig},
+        gemini::{Gemini, GeminiConfig},
+    },
 };
 use std::{
     sync::{
@@ -22,6 +26,15 @@ use std::{
     time::Duration,
 };
 use url::Url;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProtocolFamily {
+    #[default]
+    OpenAiChat,
+    OpenAiResponses,
+    Anthropic,
+    Gemini,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Dialect {
@@ -69,6 +82,7 @@ pub enum StreamMode {
 
 #[derive(Clone, Copy, Debug)]
 pub struct ProviderOptions {
+    pub protocol: ProtocolFamily,
     pub dialect: Dialect,
     pub stream: StreamMode,
     /// 把只有一个文本块的系统提示转换为字符串。
@@ -85,6 +99,7 @@ pub struct ProviderOptions {
 impl Default for ProviderOptions {
     fn default() -> Self {
         Self {
+            protocol: ProtocolFamily::OpenAiChat,
             dialect: Dialect::Auto,
             stream: StreamMode::Auto,
             system_as_text: true,
@@ -98,15 +113,37 @@ impl Default for ProviderOptions {
 
 #[derive(Clone)]
 pub(crate) struct Client {
-    inner: OpenAI,
+    inner: Backend,
     pub(crate) options: ProviderOptions,
     plain: Arc<AtomicBool>,
 }
 
-fn endpoint(address: &str) -> Result<(Url, bool), AiError> {
-    let mut url = Url::parse(address.trim()).map_err(|_| AiError::Configuration)?;
+#[derive(Clone)]
+enum Backend {
+    Chat(OpenAI),
+    Responses(OpenAI),
+    Anthropic(Anthropic),
+    Gemini(Gemini),
+}
+
+fn endpoint(address: &str, protocol: ProtocolFamily) -> Result<(Url, bool), AiError> {
+    let address = address.trim();
+    let authority = address
+        .split_once("://")
+        .and_then(|(_, tail)| tail.split('/').next())
+        .ok_or(AiError::Configuration)?;
+    if authority.is_empty()
+        || authority.contains(['@', '%'])
+        || authority.ends_with(':')
+        || address.contains(['\\', ' '])
+        || address.chars().any(char::is_control)
+    {
+        return Err(AiError::Configuration);
+    }
+    let mut url = Url::parse(address).map_err(|_| AiError::Configuration)?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
-    if (url.scheme() != "https" && !(local && url.scheme() == "http"))
+    if url.port() == Some(0)
+        || (url.scheme() != "https" && !(local && url.scheme() == "http"))
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
@@ -114,17 +151,40 @@ fn endpoint(address: &str) -> Result<(Url, bool), AiError> {
     {
         return Err(AiError::Configuration);
     }
-    if url.path() == "/" {
-        url.set_path(if url.host_str() == Some("openrouter.ai") {
-            "/api/v1"
-        } else {
-            "/v1"
-        });
+    let path = url.path().trim_end_matches('/');
+    let path = match protocol {
+        ProtocolFamily::OpenAiChat => path.strip_suffix("/chat/completions").unwrap_or(path),
+        ProtocolFamily::OpenAiResponses => path.strip_suffix("/responses").unwrap_or(path),
+        ProtocolFamily::Anthropic => path
+            .strip_suffix("/v1/messages")
+            .or_else(|| path.strip_suffix("/messages"))
+            .or_else(|| path.strip_suffix("/v1"))
+            .unwrap_or(path),
+        ProtocolFamily::Gemini => path.split_once("/v1beta/").map_or_else(
+            || path.strip_suffix("/v1beta").unwrap_or(path),
+            |(base, _)| base,
+        ),
+    }
+    .to_owned();
+    url.set_path(&path);
+    if path.is_empty()
+        && matches!(
+            protocol,
+            ProtocolFamily::OpenAiChat | ProtocolFamily::OpenAiResponses
+        )
+    {
+        url.set_path(
+            if protocol == ProtocolFamily::OpenAiChat && url.host_str() == Some("openrouter.ai") {
+                "/api/v1"
+            } else {
+                "/v1"
+            },
+        );
     }
     Ok((url, local))
 }
 
-fn network(address: &str) -> Result<rig_reqwest::ReqwestClient, AiError> {
+fn network(address: &str, protocol: ProtocolFamily) -> Result<rig_reqwest::ReqwestClient, AiError> {
     #[cfg(feature = "ux-sim")]
     if !address
         .strip_prefix("http://127.0.0.1:")
@@ -135,7 +195,7 @@ fn network(address: &str) -> Result<rig_reqwest::ReqwestClient, AiError> {
     {
         return Err(AiError::Configuration);
     }
-    let (_, local) = endpoint(address)?;
+    let (_, local) = endpoint(address, protocol)?;
     let client = reqwest::Client::builder();
     let client = if local { client.no_proxy() } else { client };
     client
@@ -155,7 +215,7 @@ impl Client {
         options: ProviderOptions,
         http: impl HttpClientExt + 'static,
     ) -> Result<Self, AiError> {
-        let (url, local) = endpoint(address)?;
+        let (url, local) = endpoint(address, options.protocol)?;
         if (!local && key.trim().is_empty())
             || options.max_output_tokens == Some(0)
             || options
@@ -173,13 +233,31 @@ impl Client {
         } else {
             key.trim().to_owned()
         };
-        let mut config = OpenAIConfig::with_key(&dialect, key)
-            .with_base_url(base.strip_suffix("/chat/completions").unwrap_or(base));
-        if local {
-            config = config.with_auth(api::Auth::OptionalBearer);
-        }
+        let http = privacy::guard(http);
+        let inner = match options.protocol {
+            ProtocolFamily::Anthropic => {
+                Backend::Anthropic(AnthropicConfig::new(key).with_base_url(base).connect(http))
+            }
+            ProtocolFamily::Gemini => {
+                Backend::Gemini(GeminiConfig::new(key).with_base_url(base).connect(http))
+            }
+            ProtocolFamily::OpenAiChat | ProtocolFamily::OpenAiResponses => {
+                let chat = options.protocol == ProtocolFamily::OpenAiChat;
+                let mut config =
+                    OpenAIConfig::with_key(if chat { &dialect } else { &api::OPENAI }, key)
+                        .with_base_url(base);
+                if local {
+                    config = config.with_auth(api::Auth::OptionalBearer);
+                }
+                if chat {
+                    Backend::Chat(config.connect(http))
+                } else {
+                    Backend::Responses(config.connect(http))
+                }
+            }
+        };
         Ok(Self {
-            inner: config.connect(privacy::guard(http, options)),
+            inner,
             options,
             plain: Arc::new(AtomicBool::new(options.stream == StreamMode::NonStreaming)),
         })
@@ -190,16 +268,37 @@ impl Client {
     }
 
     pub(crate) fn model(&self, model: &str, streaming: bool) -> DynModel<Completion> {
-        let inner = self.inner.chat(model);
-        Model::new(
-            wire::Chat {
-                inner: inner.wire,
-                options: self.options,
+        let options = self.options;
+        match &self.inner {
+            Backend::Chat(client) => wire::wrap(
+                client.chat(model),
+                options,
                 streaming,
-            },
-            inner.transport,
-        )
-        .erase()
+                Some(client.config().dialect.quirks.rewrite),
+                &client.config().api_key,
+            ),
+            Backend::Responses(client) => wire::wrap(
+                client.responses(model),
+                options,
+                streaming,
+                None,
+                &client.config().api_key,
+            ),
+            Backend::Anthropic(client) => wire::wrap(
+                client.completion(model),
+                options,
+                streaming,
+                None,
+                &client.config().api_key,
+            ),
+            Backend::Gemini(client) => wire::wrap(
+                client.completion(model),
+                options,
+                streaming,
+                None,
+                &client.config().api_key,
+            ),
+        }
     }
 
     pub(crate) fn set_probed_streaming(&self, streaming: bool) {
@@ -209,16 +308,21 @@ impl Client {
     }
 
     pub(crate) async fn list_models(&self) -> Result<Vec<String>, ProviderIssue> {
-        let models = self
-            .inner
-            .list_models()
-            .await
-            .map_err(|e| ProviderIssue::from_provider(&e))?;
-        let key = self.inner.config().api_key.expose();
+        let (models, key) = match &self.inner {
+            Backend::Chat(client) | Backend::Responses(client) => {
+                (client.list_models().await, &client.config().api_key)
+            }
+            Backend::Anthropic(client) => (client.list_models().await, &client.config().api_key),
+            Backend::Gemini(client) => (client.list_models().await, &client.config().api_key),
+        };
+        let models = models.map_err(|error| ProviderIssue::from_provider(&error))?;
+        let key = key.expose();
         let mut ids = Vec::new();
         for model in models.data {
             let id = model.id.trim();
-            if id.is_empty() || privacy::sensitive_input(id) || (key.len() >= 8 && id.contains(key))
+            if id.is_empty()
+                || privacy::sensitive_input(id)
+                || (!key.is_empty() && id.contains(key))
             {
                 continue;
             }
@@ -250,7 +354,13 @@ impl Assistant {
         options: ProviderOptions,
     ) -> Result<Self, AiError> {
         let base = base_url.as_ref();
-        Self::configured(base, model.as_ref(), key, options, network(base)?)
+        Self::configured(
+            base,
+            model.as_ref(),
+            key,
+            options,
+            network(base, options.protocol)?,
+        )
     }
 
     #[cfg(test)]
@@ -299,14 +409,11 @@ impl Assistant {
     pub async fn list_models(
         base_url: &str,
         key: String,
-        dialect: Dialect,
+        options: ProviderOptions,
     ) -> Result<Vec<String>, ProviderIssue> {
         privacy::configuration(base_url, "", key.trim())?;
-        let options = ProviderOptions {
-            dialect,
-            ..ProviderOptions::default()
-        };
-        Client::connect(base_url, key, options, network(base_url)?)?
+
+        Client::connect(base_url, key, options, network(base_url, options.protocol)?)?
             .list_models()
             .await
     }

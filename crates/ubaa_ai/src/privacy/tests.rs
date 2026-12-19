@@ -106,8 +106,13 @@ async fn guard_distinguishes_local_refusal_from_provider_errors() {
         503_u16.try_into().unwrap(),
         super::Blocked.to_string(),
     )]);
-    let ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     assert_eq!(ask(&page(&ai), "正常提问").await, Err(AiError::Unavailable));
     assert_eq!(client.requests().len(), 1);
 }
@@ -246,8 +251,13 @@ async fn masked_turns_keep_context_without_resending_credentials() {
     };
     assert!(q.contains("再查课表") && a.starts_with("请保管") && a.ends_with("下周再查。"));
     let client = SequencedHttpClient::new([text()]);
-    let ai =
-        Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
+    let ai = Assistant::with_http(
+        "https://example.org",
+        "demo",
+        "fixture-credential".into(),
+        client.clone(),
+    )
+    .unwrap();
     saved(&ai, &history, "A", &id, "继续").await.unwrap();
     let requests = client.requests();
     assert_eq!(requests.len(), 1);
