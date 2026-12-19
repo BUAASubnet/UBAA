@@ -4,14 +4,16 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../../frb_generated.dart';
+import '../../agenda.dart';
 import '../../ai.dart';
+import '../../client.dart';
 import '../../read.dart';
 import '../../shared_account.dart';
 import '../history.dart';
+import '../memory.dart';
 import '../probe.dart';
 import 'academic.dart';
 import 'app.dart';
-import 'campus_info.dart';
 import 'exercise.dart';
 import 'files.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -27,18 +29,26 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,
     required BridgeSharedAccount scope,
-    required String accountId,
-    required BigInt authGeneration,
+    required BridgeClient client,
+    BridgeAgendaStore? agenda,
+    BridgeAiMemories? memories,
+    required BridgeAgentAccess access,
   });
 
   /// # Errors
   /// 当前账号、模型配置或历史归属无效。
   static Future<BridgeAgentSession> open({
     required BridgeSharedAccount scope,
+    required BridgeClient client,
+    BridgeAgendaStore? agenda,
+    BridgeAiMemories? memories,
     required BridgeAgentConfig config,
     BridgeAgentHistory? history,
   }) => RustLib.instance.api.crateApiAiAgentSessionBridgeAgentSessionOpen(
     scope: scope,
+    client: client,
+    agenda: agenda,
+    memories: memories,
     config: config,
     history: history,
   );
@@ -47,10 +57,16 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
   /// 当前账号或历史版本已变化。
   static Future<BridgeAgentSession> openSaved({
     required BridgeSharedAccount scope,
+    required BridgeClient client,
+    BridgeAgendaStore? agenda,
+    BridgeAiMemories? memories,
     required BridgeAgentConfig config,
     required BridgeAgentHistoryTurn saved,
   }) => RustLib.instance.api.crateApiAiAgentSessionBridgeAgentSessionOpenSaved(
     scope: scope,
+    client: client,
+    agenda: agenda,
+    memories: memories,
     config: config,
     saved: saved,
   );

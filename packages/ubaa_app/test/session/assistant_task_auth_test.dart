@@ -83,7 +83,7 @@ void main() {
             opened.add(binding.generation);
             return FakeAccount();
           },
-          openAgent: (scope, config, history) async {
+          openAgent: (scope, config, history, handles) async {
             expect(config.options!.dialect, BridgeAiDialect.deepSeek);
             expect(config.options!.nonStreaming, isTrue);
             return turn;

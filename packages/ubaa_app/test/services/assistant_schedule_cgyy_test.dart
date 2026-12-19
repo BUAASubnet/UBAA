@@ -1,6 +1,4 @@
 import 'package:ubaa_app/src/services/agent/adapters/agenda_adapter.dart';
-import 'package:ubaa_app/src/services/agent/adapters/assignments_adapter.dart';
-import 'package:ubaa_app/src/services/agent/adapters/schedule_adapter.dart';
 import 'package:ubaa_app/src/services/agent/host_resources.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_schedule.dart';
@@ -107,68 +105,6 @@ void main() {
     addTearDown(store.dispose);
     asks = 0;
     reviews.clear();
-  });
-  test('无资源时校区未知，时间轴仅补读过期来源并保留缺失标记', () async {
-    expect(agentCampus(null), BridgeAgentCampus.unknown);
-    final adapter = AgentScheduleAdapter(
-      AgentAssignmentsAdapter(store),
-      AgentAgendaAdapter(api, store: store, route: _route),
-    );
-    Future<BridgeTimeline> load() async => (await adapter.timeline(
-      const BridgeTimelineQuery(
-        startDate: '2027-06-07',
-        endDate: '2027-06-07',
-        sources: BridgeTimelineSource.values,
-      ),
-      () async => true,
-    )).timeline!;
-    calendar.orderAge = 0;
-    expect((await load()).missingSources, isEmpty);
-    expect(client.fetchedDynamicSlots, isEmpty);
-    calendar.orderAge = 86400;
-    final result = await load();
-    expect(result.stale, isTrue);
-    expect(result.missingSources, [BridgeTimelineSource.bookings]);
-    expect(client.fetchedDynamicSlots, [const CgyyOrdersKey()]);
-  });
-  test('时间轴按请求补查相交教学周和考试，轮次失效后不再刷新', () async {
-    calendar.academicAge = 86400;
-    store.scheduleWeeks.seed(
-      const FeatureResult.success(
-        details: [
-          FeatureDetail(
-            title: '第一周',
-            presentation: WeekPresentation(
-              requestTerm: 'T',
-              responseTerm: 'T',
-              number: 1,
-              current: true,
-              startDate: '2027-06-07',
-              endDate: '2027-06-13',
-            ),
-          ),
-        ],
-      ),
-      updatedAt: store.currentTimestamp(),
-    );
-    final adapter = AgentScheduleAdapter(
-      AgentAssignmentsAdapter(store),
-      AgentAgendaAdapter(api, store: store, route: _route),
-    );
-    const query = BridgeTimelineQuery(
-      startDate: '2027-06-07',
-      endDate: '2027-06-07',
-      sources: [BridgeTimelineSource.courses, BridgeTimelineSource.exams],
-    );
-    final cached = await adapter.timeline(query, () async => false);
-    expect(cached.timeline!.stale, isTrue);
-    expect(client.fetchedDynamicSlots, isEmpty);
-    final refreshed = await adapter.timeline(query, () async => true);
-    expect(client.fetchedDynamicSlots, [
-      const ScheduleWeekKey(term: 'T', week: 1),
-      const ExamArrangementKey('T'),
-    ]);
-    expect(refreshed.timeline!.missingSources, query.sources);
   });
   test('创建日程前补查缺失场馆，无法核实时在确认卡提示', () async {
     final adapter = AgentAgendaAdapter(

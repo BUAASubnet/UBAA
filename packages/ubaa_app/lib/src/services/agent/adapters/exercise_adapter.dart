@@ -1,8 +1,5 @@
 part of 'domain_host.dart';
 
-String _exerciseKey(BridgeExerciseRequest request) =>
-    'exercise:${request.date}:${request.classifyId}:${request.itemId}';
-
 extension ExerciseAdapter on AgentDomainHost {
   Future<AgentActionForm> _exercise(_Valid valid) async {
     final form = ui.sport ?? _changed();

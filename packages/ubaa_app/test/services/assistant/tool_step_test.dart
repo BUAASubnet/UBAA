@@ -18,7 +18,7 @@ void main() {
       configDir: '/fixture',
       checkInput: ({required text}) => false,
       capture: (binding) async => FakeAccount(),
-      openAgent: (scope, config, history) async => turn,
+      openAgent: (scope, config, history, handles) async => turn,
       openHistory: ({required configDir, required accountId}) async => history,
       openMemories:
           ({required history, required binding, required accountKey}) async =>

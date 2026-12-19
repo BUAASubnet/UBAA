@@ -12,10 +12,8 @@ chrono.workspace = true
 chrono-tz.workspace = true
 schemars.workspace = true
 serde.workspace = true
-ubaa-core = { path = "../ubaa_core" }
-
-[dev-dependencies]
 serde_json.workspace = true
+ubaa-core = { path = "../ubaa_core" }
 
 [lints]
 workspace = true

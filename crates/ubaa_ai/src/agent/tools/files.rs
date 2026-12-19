@@ -8,6 +8,7 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
+use ubaa_tools::backend::ReadQuery;
 pub(super) fn register(registry: &mut ToolRegistry, details: &mut DetailRegistry) {
     registry.register(Read);
     registry.register(Write);
@@ -84,11 +85,11 @@ impl ToolHandler for Read {
             }
             let data: Value = facts(
                 call.context,
-                json!({
-                    "domain":"files", "scope":scope,
+                ReadQuery::Files(parse(&json!({
+                    "scope":scope,
                     "view":args["view"],
                     "target":parent.map(|value| &value["target"])
-                }),
+                }))?),
             )
             .await?;
             let fields = &["name", "folder", "size", "updated_at", "kind", "view"];

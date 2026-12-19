@@ -12,17 +12,29 @@ import 'agent/runner.dart';
 import 'agent/host_resources.dart';
 import 'agent/adapters/host.dart';
 import 'agent/adapters/agenda_adapter.dart';
-import 'agent/adapters/assignments_adapter.dart';
+
 import 'agent/adapters/memory_adapter.dart';
-import 'agent/adapters/schedule_adapter.dart';
 
 part 'assistant_interaction.dart';
 
+BridgeAgentCampus agentCampus(ResourceStore? store) =>
+    switch (store?.accountScopeSnapshot.effectiveCampus) {
+      null => BridgeAgentCampus.unknown,
+      CampusArea.beijing => BridgeAgentCampus.beijing,
+      CampusArea.hangzhou => BridgeAgentCampus.hangzhou,
+    };
+
+typedef AgentHandles = ({
+  BridgeClient? client,
+  BridgeAgendaStore? agenda,
+  BridgeAiMemories? memories,
+});
 typedef OpenAgent =
     Future<BridgeAgentSession> Function(
       BridgeSharedAccount,
       BridgeAgentConfig,
       BridgeAgentHistoryTurn?,
+      AgentHandles,
     );
 
 abstract interface class AssistantChatOwner implements AiService {
@@ -30,6 +42,7 @@ abstract interface class AssistantChatOwner implements AiService {
   AssistantBusiness? get business;
   Future<BridgeSharedAccount> Function(SharedAccountBinding) get capture;
   OpenAgent get openAgent;
+  Future<T> withMemories<T>(Future<T> Function(BridgeAiMemories) action);
 }
 
 final class AssistantChat {
@@ -72,11 +85,21 @@ Future<BridgeAgentSession> openAgentSession(
   BridgeSharedAccount scope,
   BridgeAgentConfig config,
   BridgeAgentHistoryTurn? history,
+  AgentHandles handles,
 ) => history == null
-    ? BridgeAgentSession.open(scope: scope, config: config)
+    ? BridgeAgentSession.open(
+        scope: scope,
+        client: handles.client!,
+        agenda: handles.agenda,
+        memories: handles.memories,
+        config: config,
+      )
     : BridgeAgentSession.openSaved(
         scope: scope,
         config: config,
+        client: handles.client!,
+        agenda: handles.agenda,
+        memories: handles.memories,
         saved: history,
       );
 
@@ -226,7 +249,33 @@ final class _AssistantChat {
     }
   }
 
+  bool get offline => owner.service.business?.writes.offline.value ?? true;
+  Future<T> withHandles<T>(Future<T> Function(AgentHandles) action) {
+    final source =
+        owner.service.business?.client ??
+        owner.service.resources?.activeBridgeClient;
+    Future<T> run(BridgeAiMemories? memories) async {
+      await binding.validate();
+      if (!current || generation != owner.service.resources?.sessionGeneration)
+        throw const AiException('会话已变更');
+      if (source is LiveBridgeSessionClient &&
+          source.accountId != binding.account.id)
+        throw const AiException('业务账号已变更');
+      return action((
+        client: source is AgentClientSource
+            ? (source as AgentClientSource).agentClient
+            : null,
+        agenda: source is LiveBridgeSessionClient ? source.agentAgenda : null,
+        memories: memories,
+      ));
+    }
+
+    return memoryEnabled ? owner.service.withMemories(run) : run(null);
+  }
+
   Object get sessionIdentity => (
+    offline,
+    owner.service.resources?.sessionGeneration,
     id,
     tools.agenda?.session,
     memoryEnabled,
@@ -280,6 +329,7 @@ final class _AssistantChat {
         campus: agentCampus(owner.service.resources),
         appActions: tools.hostActions != null,
         memoryEnabled: memoryEnabled,
+        offline: offline,
       );
       final identity = sessionIdentity;
       if (owner._agentKey != identity ||
@@ -288,7 +338,9 @@ final class _AssistantChat {
           owner._agentProfile?.matchesTask(profile) != true ||
           owner._agentProfile?.probe != profile.probe ||
           !owner._agentUsesKey(key)) {
-        final fresh = await owner.service.openAgent(scope, config, history);
+        final fresh = await withHandles(
+          (handles) => owner.service.openAgent(scope, config, history, handles),
+        );
         if (!current) {
           fresh.dispose();
           return;
@@ -316,17 +368,17 @@ final class _AssistantChat {
         business = owner.service.business;
     if (store == null ||
         agenda == null ||
-        (tools.readOnly && call.kind != BridgeAgentHostKind.read))
+        (tools.readOnly && call.kind != BridgeAgentHostKind.appAction))
       return BridgeAgentReply(
-        kind: call.kind == BridgeAgentHostKind.read
-            ? BridgeAgentReplyKind.read
+        kind: call.kind == BridgeAgentHostKind.appAction
+            ? BridgeAgentReplyKind.appAction
             : BridgeAgentReplyKind.prepared,
         error: BridgeAgentHostError.unavailable,
       );
     if (current && call.kind == BridgeAgentHostKind.submit) {
       tools.onTask(const AiTaskProgress(AiTaskPhase.executing));
     }
-    final assignments = AgentAssignmentsAdapter(store);
+
     final calendar = AgentAgendaAdapter(
       agenda,
       store: store,
@@ -344,7 +396,7 @@ final class _AssistantChat {
     final adapter = owner._host ??=
         client is LiveBridgeSessionClient && form != null
         ? AgentHost.live(
-            assignments,
+            store,
             calendar,
             client,
             business!.writes,
@@ -352,7 +404,7 @@ final class _AssistantChat {
             memory: memory,
             hostActions: tools.hostActions,
           )
-        : AgentHost(assignments, calendar, memory: memory);
+        : AgentHost(calendar, memory: memory);
     if (form != null) {
       adapter.domains?.ui = form;
       adapter.domains?.hostActions = tools.hostActions;

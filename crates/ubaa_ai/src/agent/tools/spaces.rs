@@ -15,6 +15,7 @@ use rig_core::completion::ToolDefinition;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
+use ubaa_tools::backend::ReadQuery;
 use ubaa_tools::snapshot::campus_matches;
 
 pub(super) struct Spaces;
@@ -251,7 +252,7 @@ impl ToolHandler for Spaces {
             let query: Filter = parse(&call.arguments)?;
             let mut list: List = facts(
                 call.context,
-                json!({"domain":"campus","kind":"spaces","filter":query.read_filter(&call.arguments)}),
+                ReadQuery::Spaces(parse(&query.read_filter(&call.arguments))?),
             )
             .await?;
             let kind = match query.scope.as_str() {
@@ -292,7 +293,11 @@ async fn latest(ctx: &TurnContext, record: &RefRecord, kind: &str) -> Result<Spa
     };
     let list: List = facts(
         ctx,
-        json!({"domain":"campus","kind":local(record,kind)?,"space":data}),
+        if local(record, kind)? == "booking_detail" {
+            ReadQuery::Booking(parse(data)?)
+        } else {
+            ReadQuery::RefreshSpace(parse(data)?)
+        },
     )
     .await?;
     let [row]: [_; 1] = list.items.try_into().map_err(|_| ToolError::stale())?;
@@ -391,7 +396,11 @@ impl ToolHandler for Book {
             };
             let list: List = facts(
                 ctx,
-                json!({"domain":"campus","kind":kind,"space":action.local["space"]}),
+                if kind == "booking_detail" {
+                    ReadQuery::Booking(parse(&action.local["space"])?)
+                } else {
+                    ReadQuery::RefreshSpace(parse(&action.local["space"])?)
+                },
             )
             .await?;
             if list.items.len() != 1 || json!(list.items[0]) != action.local["space"] {

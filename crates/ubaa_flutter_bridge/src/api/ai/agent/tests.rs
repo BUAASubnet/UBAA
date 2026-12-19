@@ -9,6 +9,7 @@ use std::{
 
 mod academic;
 mod campus;
+mod reads;
 
 fn model(rounds: usize, campus: bool) -> String {
     scripted(rounds, campus, false)
@@ -105,10 +106,16 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
     let scope =
         BridgeSharedAccount::capture(root.to_string_lossy().into_owned(), 1, false).unwrap();
     Arc::new(
-        BridgeAgentSession::open(
+        BridgeAgentSession::build(
             &scope,
+            |binding, _, _| {
+                binding.backend = Some(Arc::new(reads::Reads));
+                Ok(())
+            },
             BridgeAgentConfig {
                 app_actions: Some(true),
+                route: None,
+                offline: Some(true),
                 memory_enabled: false,
                 campus: BridgeAgentCampus::Beijing,
                 account_id: "甲".into(),
@@ -120,6 +127,7 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
                 options: None,
             },
             None,
+            None,
         )
         .unwrap(),
     )
@@ -129,23 +137,15 @@ fn empty_reply() -> BridgeAgentReply {
     use BridgeAgentReplyKind as Kind;
     BridgeAgentReply {
         order_check: None,
-        academic_page: None,
-        campus_info_page: None,
-        files_page: None,
         action_prepared: None,
         renewal_baseline: None,
         loans: None,
-        spaces: None,
         campus_prepared: None,
         prepared_batch: None,
-        timeline: None,
-        memories: None,
         prepared_memory: None,
-        kind: Kind::Read,
+        kind: Kind::AppAction,
         approved: None,
         host_resource_token: None,
-        assignments: None,
-        detail: None,
         prepared: None,
         outcome: None,
         error: None,
@@ -163,33 +163,7 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
         BridgeAgentNeedKind::HostCall => {
             let call = need.call.unwrap();
             match call.kind {
-                BridgeAgentHostKind::Read => match call.read.unwrap().kind {
-                    BridgeAgentReadKind::Assignments => {
-                        reply.assignments = Some(BridgeAgentAssignments {
-                            items: vec![BridgeAgentAssignment {
-                                school_source: None,
-                                school_id: None,
-                                source: BridgeAgentSource::Spoc,
-                                course_id: "课程编号".into(),
-                                assignment_id: "本机编号".into(),
-                                title: "作业".into(),
-                                course: "物理".into(),
-                                due: "2026-12-16T10:00:00".into(),
-                                status: BridgeAgentSubmission::Pending,
-                            }],
-                            missing_sources: vec![],
-                            stale: false,
-                        });
-                    }
-                    BridgeAgentReadKind::AssignmentDetail => {
-                        reply.detail = Some(BridgeAgentDetail {
-                            body: "完成实验".into(),
-                            attachments: vec![],
-                            stale: false,
-                        });
-                    }
-                    BridgeAgentReadKind::Timeline | BridgeAgentReadKind::Memories => panic!(),
-                },
+                BridgeAgentHostKind::AppAction => panic!(),
                 BridgeAgentHostKind::Prepare => {
                     reply.kind = Kind::Prepared;
                     let agenda = call.agenda.unwrap();
@@ -294,7 +268,7 @@ async fn typed_stream() {
 async fn cancel_and_supersede_invalidate_tickets() {
     for cancel in [true, false] {
         let root = ubaa_test_support::test_temp_dir("agent-interrupt").unwrap();
-        let session = open(&root, 1);
+        let session = open(&root, 3);
         let handle = session.clone();
         let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
         session
@@ -321,17 +295,6 @@ fn typed_timeline_draft_and_batch() {
         protocol::UiCard,
         runtime::{AgentEvent, AgentNeed, Confirmation, DraftItem, HostCall, InteractionTicket},
     };
-    let query = json!({"kind":"timeline","start_date":"2026-12-15","end_date":"2026-12-16","sources":["courses","exams","agenda","bookings"]});
-    let read = super::host::host(HostCall::Read(query))
-        .unwrap()
-        .read
-        .unwrap();
-    let timeline = read.timeline.unwrap();
-    assert_eq!(timeline.sources.len(), 4);
-    assert!(matches!(
-        timeline.sources[3],
-        BridgeTimelineSource::Bookings
-    ));
     let item = DraftItem {
         all_day: false,
         item_ref: "item_1".to_owned().try_into().unwrap(),

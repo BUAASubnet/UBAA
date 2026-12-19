@@ -97,7 +97,8 @@ impl OfflineCache {
         self.guard = Some(guard);
         self
     }
-    pub(super) fn account_alias(&self) -> &str {
+    #[must_use]
+    pub fn account_alias(&self) -> &str {
         &self.account_alias
     }
     /// 打开已由安全账号索引确认归属的私有缓存。

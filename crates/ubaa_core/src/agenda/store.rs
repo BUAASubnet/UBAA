@@ -83,13 +83,12 @@ impl AgendaStore {
         self.guard = Some(guard);
         self
     }
-    pub(crate) fn account_alias(&self) -> &str {
+    #[must_use]
+    pub fn account_alias(&self) -> &str {
         &self.account_alias
     }
-    pub(crate) fn matches_sync_guard(
-        &self,
-        guard: Option<&crate::facade::SharedAccountGuard>,
-    ) -> bool {
+    #[must_use]
+    pub fn matches_sync_guard(&self, guard: Option<&crate::facade::SharedAccountGuard>) -> bool {
         self.guard
             .as_ref()
             .zip(guard)

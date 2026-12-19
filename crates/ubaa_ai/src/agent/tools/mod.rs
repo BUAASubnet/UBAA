@@ -163,13 +163,9 @@ fn plan(arguments: Value, refs: Vec<RefId>, title: &'static str) -> CallPlan {
 }
 async fn facts<Output: DeserializeOwned>(
     ctx: &TurnContext,
-    request: Value,
+    request: ubaa_tools::backend::ReadQuery,
 ) -> Result<Output, ToolError> {
-    let value = ctx
-        .host_read(request)
-        .await?
-        .facts
-        .ok_or_else(ToolError::unavailable)?;
+    let value = ctx.campus(request).await?;
     serde_json::from_value(value).map_err(|_| ToolError::unavailable())
 }
 fn coverage(empty: bool, missing_sources: Vec<String>, stale: bool, more: bool) -> Coverage {

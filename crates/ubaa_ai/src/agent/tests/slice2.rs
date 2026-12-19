@@ -42,16 +42,14 @@ async fn unknown_campus_does_not_offer_campus_specific_planning() {
 #[tokio::test]
 async fn hangzhou_slots() {
     let (session, _) = session([]);
-    let turn = automatic(&session, |need| match need {
-        AgentNeed::HostCall(HostCall::Read(query)) => {
-            assert_eq!(query["sources"], json!(["courses", "exams", "agenda"]));
-            AgentReply::Read(Ok(ToolProjection::host_facts(timeline())))
-        }
-        AgentNeed::HostCall(HostCall::Prepare(..) | HostCall::Submit(..))
-        | AgentNeed::Confirm(_)
-        | AgentNeed::Reauth
-        | AgentNeed::HostInput(_) => panic!(),
+    backend(&session, |query| {
+        let ReadQuery::Timeline(query) = query else {
+            panic!()
+        };
+        assert_eq!(query.sources, ["courses", "exams", "agenda"]);
+        CampusFacts::Timeline(from_value(timeline()).unwrap())
     });
+    let turn = automatic(&session, |_| panic!());
     let tools = registry(false);
     let mut query = date();
     query["start_time"] = json!("08:00");
@@ -89,9 +87,36 @@ struct Seen {
     submitted: Vec<Value>,
     drafts: usize,
     reads: usize,
-    pending: Vec<(InteractionTicket, Value)>,
 }
-fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool, parallel: bool) -> AgentTurn {
+fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool) -> AgentTurn {
+    let reads = seen.clone();
+    let root = ubaa_test_support::test_temp_dir("agent_recall").unwrap();
+    let db = crate::History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
+    let memories = crate::PersonalMemories::open(&db, [51; 32]).unwrap();
+    memories.set_memory_enabled(true).unwrap();
+    memories
+        .add_memory(
+            crate::MemoryKind::Preference,
+            "时间",
+            "上午",
+            crate::MemorySource::ExplicitRequest,
+        )
+        .unwrap();
+    session.set_reads(
+        Arc::new(FakeCampusReadBackend(move |query| match query {
+            ReadQuery::Timeline(_) => {
+                reads.lock().unwrap().reads += 1;
+                CampusFacts::Timeline(from_value(timeline()).unwrap())
+            }
+            ReadQuery::Assignments => CampusFacts::Timeline(Timeline {
+                items: vec![],
+                missing_sources: vec!["judge".into()],
+                stale: true,
+            }),
+            _ => panic!(),
+        })),
+        Some(memories),
+    );
     let handle = session.clone();
     let respond = move |event| {
         if let AgentEvent::Card(UiCard::Draft { items, .. }) = &event {
@@ -103,32 +128,7 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool, parallel: b
         };
         let mut log = seen.lock().unwrap();
         let answer = match need {
-            AgentNeed::HostCall(HostCall::Read(query)) => {
-                let data = match query["kind"].as_str().unwrap() {
-                    "timeline" => {
-                        log.reads += 1;
-                        timeline()
-                    }
-                    "assignments" => json!({"items":[],"missing_sources":["judge"],"stale":true}),
-                    "memories" => {
-                        json!({"items":[{"id":"秘密","kind":"preference","topic":"时间","text":"上午","version":"1"}]})
-                    }
-                    _ => panic!(),
-                };
-                if parallel && log.reads <= 2 && query["kind"] != "assignments" {
-                    log.pending.push((ticket, data));
-                    if log.pending.len() == 3 {
-                        for (id, value) in log.pending.drain(..) {
-                            assert!(handle.reply(
-                                id,
-                                AgentReply::Read(Ok(ToolProjection::host_facts(value)))
-                            ));
-                        }
-                    }
-                    return;
-                }
-                AgentReply::Read(Ok(ToolProjection::host_facts(data)))
-            }
+            AgentNeed::HostCall(HostCall::AppAction(_)) => panic!("校园查询不能调用应用操作"),
             AgentNeed::HostCall(HostCall::Prepare(value, None)) => {
                 let rows = value["items"]
                     .as_array()
@@ -187,15 +187,16 @@ fn results(http: &SequencedHttpClient, index: usize) -> Vec<Value> {
 #[tokio::test]
 async fn moved_occurrence_and_school_key_stay_local_and_require_matching_actions() {
     let (session, _) = session([]);
-    let turn = automatic(&session, |need| match need {
-        AgentNeed::HostCall(HostCall::Read(_)) => {
-            AgentReply::Read(Ok(ToolProjection::host_facts(json!({
+    backend(&session, |_| {
+        CampusFacts::Timeline(from_value(json!({
                 "items":[
                     {"source":"agenda","id":"内部系列","title":"调期组会","start":"2026-12-15T09:00:00","end":"2026-12-15T10:00:00","rrule":"FREQ=WEEKLY;COUNT=3","occurrence_start":"2026-12-14T09:00:00","status":"scheduled"},
                     {"source":"exams","id":"内部考试","school_source":"exam","title":"数学","start":"2026-12-15T12:00:00","end":"2026-12-15T13:00:00","status":"scheduled"}
                 ],"missing_sources":[],"stale":false
-            }))))
-        }
+            })).unwrap())
+    });
+    let turn = automatic(&session, |need| match need {
+        AgentNeed::HostCall(HostCall::AppAction(_)) => panic!("校园查询不能调用应用操作"),
         AgentNeed::HostCall(HostCall::Prepare(row, None)) => {
             if row["action"] == "delete" {
                 assert_eq!(row["id"], "内部系列");
@@ -249,7 +250,7 @@ async fn moved_occurrence_and_school_key_stay_local_and_require_matching_actions
 async fn all_day_draft_requires_exclusive_midnight_and_keeps_flag() {
     let (session, _) = session([]);
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let turn = start(&session, seen.clone(), false, false);
+    let turn = start(&session, seen.clone(), false);
     let tools = registry(true);
     let run = |args| tools.batch(&turn.ctx, vec![tool("manage_agenda", args)]);
     let mut args = json!({"action":"draft","items":[{"title":"全天","all_day":true,"start":"2026-12-15T00:00:00","end":"2026-12-16T00:00:00"}]});
@@ -271,7 +272,7 @@ async fn all_day_draft_requires_exclusive_midnight_and_keeps_flag() {
 async fn confirmation_includes_overlapping_but_not_adjacent_batch_items() {
     let (session, _) = session([]);
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let turn = start(&session, seen.clone(), false, false);
+    let turn = start(&session, seen.clone(), false);
     let mut args = draft();
     args["action"] = json!("create");
     args["items"][1]["start"] = json!("2026-12-15T09:30:00");
@@ -318,7 +319,7 @@ async fn planning_and_batch() {
     ]);
     let seen = Arc::new(Mutex::new(Seen::default()));
     let tools = registry(true);
-    let turn = start(&session, seen.clone(), false, true);
+    let turn = start(&session, seen.clone(), false);
     tokio::time::timeout(
         std::time::Duration::from_secs(30),
         turn.run("根据考试和个人偏好安排三段时间", &tools),
@@ -336,7 +337,7 @@ async fn planning_and_batch() {
     assert_eq!(data["items"][0]["conflicts"], json!(["物理"]));
     assert_eq!(seen.lock().unwrap().drafts, 1);
     assert_eq!(seen.lock().unwrap().confirms, [] as [usize; 0]);
-    start(&session, seen.clone(), false, false)
+    start(&session, seen.clone(), false)
         .run("确认加入日程", &tools)
         .await
         .unwrap();
@@ -351,7 +352,7 @@ async fn planning_and_batch() {
 async fn stop_batch() {
     let (session, _) = session([]);
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let turn = start(&session, seen.clone(), true, false);
+    let turn = start(&session, seen.clone(), true);
     let tools = registry(true);
     let data = json!(
         tools
@@ -408,7 +409,7 @@ async fn disabled_memory_is_absent_from_schema_and_cannot_be_called() {
 async fn memories() {
     let (session, _) = session([]);
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let turn = start(&session, seen.clone(), false, false);
+    let turn = start(&session, seen.clone(), false);
     let tools = registry(true);
     let data = json!(
         tools
@@ -443,7 +444,7 @@ async fn memories() {
 async fn revise_and_select_only_current_draft_items() {
     let (session, _) = session([]);
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let turn = start(&session, seen.clone(), false, false);
+    let turn = start(&session, seen.clone(), false);
     let tools = registry(true);
     let run = |args| tools.batch(&turn.ctx, vec![tool("manage_agenda", args)]);
     let first = json!(run(draft()).await);

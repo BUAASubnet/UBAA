@@ -8,6 +8,7 @@ use crate::agent::{
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use ubaa_tools::backend::ReadQuery;
 
 use super::detail::external;
 use chrono::NaiveDateTime;
@@ -173,7 +174,12 @@ async fn timeline_rows(
 ) -> Result<List, ToolError> {
     let mut list: List = facts(
         ctx,
-        json!({"kind":"timeline","hidden_only":hidden,"sources":sources,"start_date":start,"end_date":end}),
+        ReadQuery::Timeline(ubaa_tools::backend::TimelineQuery {
+            start_date: start.parse().map_err(|_| invalid())?,
+            end_date: end.parse().map_err(|_| invalid())?,
+            sources: sources.to_vec(),
+            hidden_only: Some(hidden),
+        }),
     )
     .await?;
     let midnight = format!("{start}T00:00:00");
@@ -232,6 +238,9 @@ impl ToolHandler for Schedule {
                 .await
                 {
                     Ok(data) => data,
+                    Err(error) if error.code != crate::agent::protocol::ErrorCode::Unavailable => {
+                        return Err(error);
+                    }
                     Err(_) if assignments => List {
                         missing_sources: sources.clone(),
                         ..List::default()
@@ -240,7 +249,7 @@ impl ToolHandler for Schedule {
                 }
             };
             if assignments && query.status.as_deref() != Some("hidden") {
-                match facts::<List>(call.context, json!({"kind":"assignments"})).await {
+                match facts::<List>(call.context, ReadQuery::Assignments).await {
                     Ok(data) => {
                         list.items.extend(data.items.into_iter().filter(|item| {
                             matches!(item.source.as_str(), "spoc" | "judge")
@@ -251,6 +260,9 @@ impl ToolHandler for Schedule {
                         }));
                         list.stale |= data.stale;
                         list.missing_sources.extend(data.missing_sources);
+                    }
+                    Err(error) if error.code != crate::agent::protocol::ErrorCode::Unavailable => {
+                        return Err(error);
                     }
                     Err(_) if !sources.is_empty() => {
                         list.missing_sources.push("assignments".into());

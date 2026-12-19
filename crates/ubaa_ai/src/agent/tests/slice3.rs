@@ -25,19 +25,24 @@ fn loans() -> Value {
 fn rooms() -> Value {
     json!({"items":([("沙河","09:00","10:00"),("学院路","14:00","15:00"),("沙河","15:00","17:00")].map(|(campus,start,end)|json!({"id":campus,"provider":"beijing","title":"研讨室","building":"主楼","campus":campus,"start":format!("2026-12-18T{start}:00"),"end":format!("2026-12-18T{end}:00"),"route":"direct","eligible":true,"status":"可预约"})))})
 }
-fn read(query: &Value) -> Value {
-    match query["kind"].as_str().unwrap() {
-        "loans" => loans(),
-        "spaces" => rooms(),
-        "booking_detail" | "refresh_space" => json!({"items":[query["space"]]}),
-        "timeline" => json!({"items":[],"missing_sources":[],"stale":false}),
-        "check_loan" => {
-            let mut data = loans();
-            data["items"][1]["due_date"] = json!("2027-01-20");
-            data["items"][1]["renew_times"] = json!(1);
-            data
-        }
-        other => panic!("{other}"),
+fn space_rows(data: &Value) -> CampusFacts {
+    CampusFacts::Spaces(Spaces {
+        items: from_value(data["items"].clone()).unwrap(),
+        ..Default::default()
+    })
+}
+fn read(query: ReadQuery) -> CampusFacts {
+    match query {
+        ReadQuery::Loans => CampusFacts::Loans {
+            items: from_value(loans()["items"].clone()).unwrap(),
+        },
+        ReadQuery::Spaces(_) => space_rows(&rooms()),
+        ReadQuery::RefreshSpace(space) | ReadQuery::Booking(space) => CampusFacts::Spaces(Spaces {
+            items: vec![space],
+            ..Default::default()
+        }),
+        ReadQuery::Timeline(_) => CampusFacts::Timeline(Timeline::default()),
+        _ => panic!(),
     }
 }
 fn prepared(local: Value) -> PreparedAction {
@@ -57,14 +62,13 @@ fn prepared(local: Value) -> PreparedAction {
 fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, AgentTurn) {
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    backend(session, read);
     let turn = automatic(session, move |need| match need {
         AgentNeed::Confirm(items) => {
             log.lock().unwrap().push(json!(items.len()));
             AgentReply::Confirm(true)
         }
-        AgentNeed::HostCall(HostCall::Read(query)) => {
-            AgentReply::Read(Ok(ToolProjection::host_facts(read(&query))))
-        }
+        AgentNeed::HostCall(HostCall::AppAction(_)) => panic!("校园查询不能调用应用操作"),
         AgentNeed::HostCall(HostCall::Prepare(value, _)) => {
             AgentReply::Prepared(Ok(if let Some(items) = value["items"].as_array() {
                 items.iter().cloned().map(prepared).collect()
@@ -96,19 +100,24 @@ async fn campus_aliases_keep_subcampus_filters() {
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
-    let turn = automatic(&session, |need| {
-        if let AgentNeed::HostCall(HostCall::Read(query)) = need {
+    backend(&session, |query| {
+        if let ReadQuery::Spaces(query) = query {
             assert!(matches!(
-                query["filter"]["campus"].as_str(),
+                query
+                    .campuses
+                    .as_ref()
+                    .and_then(|names| names.first())
+                    .map(String::as_str),
                 Some("北京" | "杭州" | "沙河")
             ));
             let mut data = rooms();
             data["items"][2]["campus"] = json!("杭州国际校园");
             data["items"][2]["end"] = json!("2026-12-18T16:00:00");
-            return AgentReply::Read(Ok(ToolProjection::host_facts(data)));
+            return space_rows(&data);
         }
         panic!()
     });
+    let turn = automatic(&session, |_| panic!());
     for (campus, count) in [
         ("北京", 2),
         ("beijing", 2),
@@ -129,11 +138,18 @@ async fn library_seats_filter_by_host_campus_not_library_name() {
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
-    let turn = automatic(&session, |need| {
-        if let AgentNeed::HostCall(HostCall::Read(query)) = need {
-            assert_eq!(query["filter"]["scope"], "library_seats");
+    backend(&session, |query| {
+        if let ReadQuery::Spaces(query) = query {
             assert!(matches!(
-                query["filter"]["campus"].as_str(),
+                query.scope,
+                ubaa_tools::backend::SpaceScope::LibrarySeats
+            ));
+            assert!(matches!(
+                query
+                    .campuses
+                    .as_ref()
+                    .and_then(|names| names.first())
+                    .map(String::as_str),
                 Some("北京" | "杭州")
             ));
             let items = [("主馆", "北京"), ("杭州馆", "杭州")].map(|(building, campus)| json!({
@@ -141,10 +157,11 @@ async fn library_seats_filter_by_host_campus_not_library_name() {
                 "campus":campus, "start":"2026-12-18T09:00:00", "end":"2026-12-18T10:00:00",
                 "route":"direct", "eligible":true, "status":"可预约"
             }));
-            return AgentReply::Read(Ok(ToolProjection::host_facts(json!({"items":items}))));
+            return space_rows(&json!({"items":items}));
         }
         panic!()
     });
+    let turn = automatic(&session, |_| panic!());
     for (campus, building) in [("beijing", "主馆"), ("hangzhou", "杭州馆")] {
         let call = tool(
             "get_spaces",
@@ -271,18 +288,15 @@ async fn unknown_allowance_is_not_renewable_and_dates_are_local() {
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
-    let turn = automatic(&session, |need| match need {
-        AgentNeed::HostCall(HostCall::Read(_)) => {
-            let mut data = loans();
-            data["items"][0]["remaining"] = Value::Null;
-            data["items"][0]["due_date"] = json!("2026-12-20 23:59:00");
-            AgentReply::Read(Ok(ToolProjection::host_facts(data)))
+    backend(&session, |_| {
+        let mut data = loans();
+        data["items"][0]["remaining"] = Value::Null;
+        data["items"][0]["due_date"] = json!("2026-12-20 23:59:00");
+        CampusFacts::Loans {
+            items: from_value(data["items"].clone()).unwrap(),
         }
-        AgentNeed::Confirm(_)
-        | AgentNeed::HostCall(HostCall::Submit(..) | HostCall::Prepare(..))
-        | AgentNeed::HostInput(_)
-        | AgentNeed::Reauth => panic!(),
     });
+    let turn = automatic(&session, |_| panic!());
     let result = json!(
         tools
             .batch(

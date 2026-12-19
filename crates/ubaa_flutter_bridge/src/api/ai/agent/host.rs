@@ -1,12 +1,11 @@
 use super::types::{
-    BridgeAgentAgenda, BridgeAgentAssignments, BridgeAgentHostCall, BridgeAgentHostError,
-    BridgeAgentHostKind, BridgeAgentPrepared, BridgeAgentRead, BridgeAgentReadKind,
-    BridgeAgentReceipt, BridgeAgentReply, BridgeAgentReplyKind, BridgeAgentSource,
-    BridgeAgentSubmission, BridgeWriteOutcome, BridgeWriteOutcomeKind,
+    BridgeAgentAgenda, BridgeAgentHostCall, BridgeAgentHostError, BridgeAgentHostKind,
+    BridgeAgentPrepared, BridgeAgentReceipt, BridgeAgentReply, BridgeAgentReplyKind,
+    BridgeWriteOutcome, BridgeWriteOutcomeKind,
 };
 use serde_json::{Value, json};
 use ubaa_ai::agent::{
-    protocol::{BeijingDateTime, ErrorCode, ToolError, ToolProjection},
+    protocol::{BeijingDateTime, ErrorCode, ToolError},
     runtime::{
         AgentReply, Confirmation, HostCall, HostResourceToken, PreparedAction, Receipt,
         WriteOutcome,
@@ -23,53 +22,21 @@ fn agenda(value: &Value) -> Option<BridgeAgentAgenda> {
 
 pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
     use BridgeAgentHostKind as Kind;
-    use BridgeAgentReadKind as Read;
     let mut output = BridgeAgentHostCall {
         academic: None,
-        campus_info: None,
         files: None,
         exercise: None,
         app: None,
         campus_request: None,
-        kind: Kind::Read,
+        kind: Kind::AppAction,
         agenda_batch: None,
         memory: None,
-        read: None,
         agenda: None,
         host_resource_token: None,
     };
     match call {
-        HostCall::Read(query)
-            if query["domain"].as_str().is_some_and(|domain| {
-                matches!(
-                    domain,
-                    "academic" | "campus_info" | "files" | "exercise" | "app"
-                )
-            }) =>
-        {
-            set_write(&mut output, &query)?;
-        }
-        HostCall::Read(query) if query["domain"] == "campus" => {
-            output.campus_request = Some(serde_json::from_value(query).ok()?);
-        }
-        HostCall::Read(query) => {
-            let kind = match query["kind"].as_str()? {
-                "timeline" => Read::Timeline,
-                "memories" => Read::Memories,
-                "assignments" => Read::Assignments,
-                "assignment_detail" => Read::AssignmentDetail,
-                _ => return None,
-            };
-            output.read = Some(BridgeAgentRead {
-                timeline: if matches!(kind, Read::Timeline) {
-                    Some(serde_json::from_value(query.clone()).ok()?)
-                } else {
-                    None
-                },
-                kind,
-                course_id: text(&query["course_id"]),
-                assignment_id: text(&query["assignment_id"]),
-            });
+        HostCall::AppAction(query) => {
+            output.app = Some(serde_json::from_value(query).ok()?);
         }
         HostCall::Prepare(value, resource) => {
             output.kind = Kind::Prepare;
@@ -92,8 +59,6 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
 fn set_write(output: &mut BridgeAgentHostCall, value: &Value) -> Option<()> {
     if value["domain"] == "academic" {
         output.academic = Some(serde_json::from_value(value.clone()).ok()?);
-    } else if value["domain"] == "campus_info" {
-        output.campus_info = Some(serde_json::from_value(value.clone()).ok()?);
     } else if value["domain"] == "files" {
         output.files = Some(serde_json::from_value(value.clone()).ok()?);
     } else if value["domain"] == "exercise" {
@@ -123,32 +88,6 @@ fn prepared(data: BridgeAgentPrepared) -> PreparedAction {
         },
         local: json!(data.agenda),
     }
-}
-
-fn source(value: BridgeAgentSource) -> &'static str {
-    match value {
-        BridgeAgentSource::Spoc => "spoc",
-        BridgeAgentSource::Judge => "judge",
-    }
-}
-fn list(data: BridgeAgentAssignments) -> Value {
-    let items: Vec<_> = data
-        .items
-        .into_iter()
-        .map(|item| {
-            let status = match item.status {
-                BridgeAgentSubmission::Pending => "pending",
-                BridgeAgentSubmission::Submitted => "submitted",
-                BridgeAgentSubmission::Unknown => "unknown",
-            };
-            json!({
-                "school_source":item.school_source,"school_id":item.school_id,"source":source(item.source),"status":status,
-                "course_id":item.course_id,"assignment_id":item.assignment_id,
-                "course":item.course,"title":item.title,"due":item.due
-            })
-        })
-        .collect();
-    json!({"items":items,"missing_sources":data.missing_sources.into_iter().map(source).collect::<Vec<_>>(),"stale":data.stale})
 }
 
 fn receipt(data: BridgeAgentReceipt) -> Option<Receipt> {
@@ -278,36 +217,10 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
     Some(match data.kind {
         Kind::Confirm => AgentReply::Confirm(data.approved?),
         Kind::HostInput => AgentReply::HostInput(data.host_resource_token.map(HostResourceToken)),
-        Kind::Read => AgentReply::Read(if let Some(issue) = data.error {
+        Kind::AppAction => AgentReply::AppAction(if let Some(issue) = data.error {
             Err(error(issue))
         } else {
-            let facts = if let Some(check) = data
-                .order_check
-                .map(super::snapshot::order_outcome)
-                .or_else(|| data.outcome.map(outcome))
-            {
-                checked_state(check)
-            } else if let Some(page) = data.academic_page {
-                json!(page)
-            } else if let Some(page) = data.campus_info_page {
-                json!(page)
-            } else if let Some(page) = data.files_page {
-                json!(page)
-            } else if let Some(loans) = data.loans {
-                json!({"items":loans})
-            } else if let Some(spaces) = data.spaces {
-                json!(spaces)
-            } else if let Some(timeline) = data.timeline {
-                json!(timeline)
-            } else if let Some(items) = data.memories {
-                json!({"items":items})
-            } else if let Some(assignments) = data.assignments {
-                list(assignments)
-            } else {
-                let detail = data.detail?;
-                json!({"body":detail.body,"attachments":detail.attachments,"stale":detail.stale})
-            };
-            Ok(ToolProjection::host_facts(facts))
+            Ok(checked_state(outcome(data.outcome?)))
         }),
         Kind::Prepared => AgentReply::Prepared(if let Some(issue) = data.error {
             Err(error(issue))

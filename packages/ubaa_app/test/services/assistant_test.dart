@@ -54,7 +54,7 @@ void main() {
         captured = binding;
         return FakeAccount();
       },
-      openAgent: (scope, config, history) async {
+      openAgent: (scope, config, history, handles) async {
         configSent = config;
         requests++;
         return turn;

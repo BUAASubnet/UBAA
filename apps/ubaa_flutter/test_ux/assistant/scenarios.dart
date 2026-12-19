@@ -69,12 +69,23 @@ Future<void> _scenarios() async {
     generation: BigInt.one,
     retainSession: false,
   );
+  const account = '0123456789abcdef0123456789abcdef';
+  final client = await BridgeClient.open(configDir: root.path);
+  await client.bindSharedAccount(scope: scope);
+  final agenda = await BridgeAgendaStore.openShared(
+    configDir: root.path,
+    accountId: account,
+    scope: scope,
+  );
   final session = await BridgeAgentSession.open(
+    client: client,
+    agenda: agenda,
     scope: scope,
     config: BridgeAgentConfig(
       campus: BridgeAgentCampus.beijing,
       memoryEnabled: false,
-      accountId: '合成',
+      accountId: account,
+      offline: true,
       authGeneration: BigInt.one,
       sessionId: '合成会话',
       baseUrl: 'http://127.0.0.1:${Platform.environment['UBAA_SCENARIO_PORT']}',
@@ -87,6 +98,8 @@ Future<void> _scenarios() async {
     await interrupt(session, supersede: true);
   } finally {
     session.dispose();
+    agenda.dispose();
+    client.dispose();
     scope.dispose();
     await root.delete(recursive: true);
   }
@@ -101,18 +114,18 @@ Future<void> interrupt(
   final runner = AgentTurnRunner(
     session,
     valid: () async => true,
-    interact: (_, _) async => fail('只读查询不应要求用户交互'),
+    interact: (_, _) async => fail('写入准备前不应要求用户交互'),
     host: (call, resources, valid) => reply.future,
     onEvent: (event) {
       if (event.kind == BridgeAgentEventKind.finished && !waiting.isCompleted) {
-        waiting.completeError(StateError('未收到只读请求'));
+        waiting.completeError(StateError('未收到准备请求'));
       }
     },
   );
   final turn = runner.run(
     () => session
         .startTurn(
-          prompt: '查看借阅',
+          prompt: '中断日程准备',
           limits: const BridgeAgentLimits(
             maxRounds: 3,
             maxTools: 3,
@@ -122,7 +135,7 @@ Future<void> interrupt(
         .map((event) {
           if (event.need case final need?) {
             expect(need.kind, BridgeAgentNeedKind.hostCall);
-            expect(need.call!.kind, BridgeAgentHostKind.read);
+            expect(need.call!.kind, BridgeAgentHostKind.prepare);
             waiting.complete(need.ticket);
           }
           return event;
@@ -131,7 +144,7 @@ Future<void> interrupt(
   final ticket = await waiting.future.timeout(const Duration(seconds: 10));
   await runner.cancel(supersede: supersede);
   const lateReply = BridgeAgentReply(
-    kind: BridgeAgentReplyKind.read,
+    kind: BridgeAgentReplyKind.prepared,
     error: BridgeAgentHostError.unavailable,
   );
   reply.complete(lateReply);

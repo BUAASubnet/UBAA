@@ -3,7 +3,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../../bridge/bridge_exceptions.dart';
 import '../../../bridge/live_bridge_adapter.dart';
 import '../../../bridge/live_bridge_dynamic_reads.dart';
-import '../../../store/resource_keys.dart';
+
 import '../../../store/resource_store.dart';
 import '../../../session/app_session_writes.dart';
 import '../host_resources.dart';
@@ -29,7 +29,7 @@ final class AgentLoansAdapter {
     required this.prepare,
     required this.send,
   });
-  final Future<List<BridgeAgentLoan>> Function(bool pinned) read;
+  final Future<List<BridgeAgentLoan>> Function() read;
   final Future<BridgeAgentLoan> Function(String) prepare;
   final Future<ActionResult> Function(LibraryLoanRenewRequest) send;
 
@@ -48,26 +48,8 @@ final class AgentLoansAdapter {
     }
 
     return AgentLoansAdapter(
-      read: (pinned) async {
+      read: () async {
         current();
-        if (!pinned) {
-          const key = LibraryLoansKey();
-          await store.refreshDynamicSlot<List<LibraryLoan>>(
-            key,
-            forceRefresh: true,
-          );
-          current();
-          final slot = store.dynamicSlot<List<LibraryLoan>>(key).value;
-          if (slot.issue case final issue?) throw issue;
-          final rows = slot.data;
-          if (rows is! OnlineLibraryLoans ||
-              rows.evidence.accountId != owner ||
-              !rows.evidence.complete ||
-              rows.route != ConnectionMode.direct) {
-            throw const FormatException('未取得当前账号的完整借阅列表');
-          }
-          return rows.map(_loan).toList();
-        }
         final result = await client.libraryLoansOnRoute(
           BridgeConnectionMode.direct,
         );
@@ -108,9 +90,8 @@ final class AgentLoansAdapter {
       throw const FormatException('原借阅路线不可用');
     }
     switch (call.kind) {
-      case BridgeAgentHostKind.read:
-        final rows = await read(loan != null);
-        return BridgeAgentReply(kind: BridgeAgentReplyKind.read, loans: rows);
+      case BridgeAgentHostKind.appAction:
+        throw const FormatException('交互类型错误');
       case BridgeAgentHostKind.prepare:
         if (loan == null ||
             request.kind != BridgeCampusOperation.renew ||
@@ -173,7 +154,7 @@ final class AgentLoansAdapter {
     return BridgeAgentReply(
       kind: BridgeAgentReplyKind.submitted,
       renewalBaseline: loan,
-      loans: await read(true),
+      loans: await read(),
     );
   }
 

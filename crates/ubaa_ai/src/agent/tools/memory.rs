@@ -1,4 +1,4 @@
-use super::{coverage, detail::external, facts, invalid, parse, plan};
+use super::{coverage, detail::external, invalid, parse, plan};
 use crate::agent::{
     protocol::{RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent},
     runtime::{
@@ -19,11 +19,6 @@ struct Search {
     kind: Option<String>,
     limit: Option<NonZeroUsize>,
 }
-#[derive(Deserialize)]
-struct Memories {
-    items: Vec<Memory>,
-}
-#[derive(Deserialize)]
 struct Memory {
     id: String,
     version: String,
@@ -34,10 +29,36 @@ struct Memory {
 fn valid(kind: &str) -> bool {
     matches!(kind, "preference" | "goal" | "learning_experience")
 }
-async fn read(ctx: &TurnContext) -> Result<Vec<Memory>, ToolError> {
-    Ok(facts::<Memories>(ctx, json!({"kind":"memories"}))
-        .await?
-        .items)
+fn read(ctx: &TurnContext) -> Result<Vec<Memory>, ToolError> {
+    let binding = ctx.binding()?;
+    let store = binding.memories.ok_or_else(ToolError::unavailable)?;
+    let load = || {
+        if !store.memory_enabled()? {
+            return Err(crate::AiError::Cancelled);
+        }
+        store.list_memories()
+    };
+    let rows = if let Some(guard) = binding.guard {
+        guard.with_current(load).map_err(|_| ToolError::stale())?
+    } else {
+        load()
+    }
+    .map_err(|_| ToolError::unavailable())?;
+    Ok(rows
+        .into_iter()
+        .map(|row| Memory {
+            id: row.id,
+            version: row.updated_at_ms.to_string(),
+            topic: row.topic,
+            text: row.text,
+            kind: match row.kind {
+                crate::MemoryKind::Preference => "preference",
+                crate::MemoryKind::Goal => "goal",
+                crate::MemoryKind::LearningExperience => "learning_experience",
+            }
+            .into(),
+        })
+        .collect())
 }
 impl ToolHandler for Recall {
     fn definition(&self) -> ToolDefinition {
@@ -62,7 +83,7 @@ impl ToolHandler for Recall {
             let mut records = vec![];
             let mut items = vec![];
             let mut more = false;
-            for item in read(call.context).await? {
+            for item in read(call.context)? {
                 let content = format!("{} {}", item.topic, item.text).to_lowercase();
                 if args.kind.as_ref().is_some_and(|kind| *kind != item.kind)
                     || !query.split_whitespace().all(|term| content.contains(term))

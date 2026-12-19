@@ -15,29 +15,6 @@ String _version(AiMemory row) =>
 final class AgentMemoryAdapter {
   AgentMemoryAdapter(this.service);
   final AiMemoryService service;
-  Future<BridgeAgentReply> read() async {
-    final snapshot = await service.read();
-    if (!snapshot.enabled) {
-      return const BridgeAgentReply(
-        kind: BridgeAgentReplyKind.read,
-        error: BridgeAgentHostError.ineligible,
-      );
-    }
-    return BridgeAgentReply(
-      kind: BridgeAgentReplyKind.read,
-      memories: [
-        for (final row in snapshot.items)
-          BridgeAgentMemory(
-            id: row.id,
-            version: _version(row),
-            kind: BridgeAgentMemoryKind.values.byName(row.kind.name),
-            topic: row.topic,
-            text: row.text,
-          ),
-      ],
-    );
-  }
-
   _PreparedMemory? _resolve(
     BridgeMemoryChange request,
     AiMemorySnapshot snapshot,

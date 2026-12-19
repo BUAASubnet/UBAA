@@ -36,7 +36,12 @@ impl Drop for SharedAccountPermit {
     }
 }
 impl SharedAccountGuard {
-    pub(crate) fn same_scope(&self, other: &Self) -> bool {
+    #[must_use]
+    pub fn matches_generation(&self, generation: u64) -> bool {
+        self.expected.as_ref() == format!("UBAA1:{generation}")
+    }
+    #[must_use]
+    pub fn same_scope(&self, other: &Self) -> bool {
         self.directory == other.directory
             && (self.directory.is_some() || Arc::ptr_eq(&self.revoked, &other.revoked))
             && self.expected == other.expected

@@ -9,9 +9,3 @@ bool requiresAgentAuth(Object error) => switch (error) {
             error.captchaRequired),
   _ => false,
 };
-
-bool canDegradeRead(Exception error) =>
-    error is! BackendException ||
-    !error.accountMismatch &&
-        !error.clientDisposed &&
-        !requiresAgentAuth(error);

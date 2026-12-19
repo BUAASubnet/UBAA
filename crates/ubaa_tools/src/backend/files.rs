@@ -1,0 +1,339 @@
+use super::{
+    CampusClient, Detail, ReadError, ReadResult,
+    file_types::{FileEntry, FilesPage, FilesRequest, FilesScope, FilesView},
+    route,
+};
+use std::{io::Read, path::PathBuf};
+use ubaa_core::facade::{
+    BhpanItemKind, BhpanListRange, BhpanScope, ClassroomStatus, SpocDownloadTarget,
+    bhpan::BhpanTransfer,
+};
+fn entry(view: FilesView, id: String, name: String, kind: &str) -> FileEntry {
+    FileEntry {
+        view,
+        id,
+        name,
+        kind: kind.into(),
+        folder: matches!(kind, "course" | "folder"),
+        parent: String::new(),
+        directory: None,
+        route: None,
+        size: None,
+        updated_at: None,
+        course: None,
+        available: true,
+    }
+}
+impl CampusClient {
+    pub(super) async fn files(&self, query: FilesRequest) -> ReadResult<FilesPage> {
+        let view = query
+            .view
+            .or_else(|| query.target.as_ref().map(|target| target.view))
+            .unwrap_or(match query.scope {
+                FilesScope::Bhpan => FilesView::Directory,
+                FilesScope::CloudPrint => FilesView::Documents,
+                FilesScope::SpocFiles => FilesView::Courses,
+            });
+        let mut partial = false;
+        let items = match view {
+            FilesView::Courses | FilesView::Classroom => {
+                self.spoc_files(view, query.target).await?
+            }
+            FilesView::Assignments => {
+                let data = self.client.scan_spoc_observed(None).await?;
+                partial = !data.data.complete;
+                data.data
+                    .data
+                    .assignments
+                    .into_iter()
+                    .map(|row| FileEntry {
+                        route: Some(route(data.resolution.mode)),
+                        parent: row.course_id,
+                        ..entry(view, row.assignment_id, row.title, "assignment")
+                    })
+                    .collect()
+            }
+            FilesView::Documents | FilesView::Scans => {
+                let scans = matches!(view, FilesView::Scans);
+                self.client
+                    .cloud_print_documents(scans)
+                    .await?
+                    .data
+                    .into_iter()
+                    .map(|doc| FileEntry {
+                        updated_at: Some(doc.date),
+                        available: !doc.expired,
+                        ..entry(
+                            view,
+                            doc.id,
+                            doc.name,
+                            if scans { "scan" } else { "document" },
+                        )
+                    })
+                    .collect()
+            }
+            FilesView::Shares => self
+                .client
+                .bhpan_share_history()
+                .await?
+                .into_iter()
+                .map(|row| entry(view, row.handle, row.title, "share"))
+                .collect(),
+            FilesView::Directory | FilesView::Trash => {
+                return self.drive(view, query.target).await;
+            }
+        };
+        Ok(FilesPage {
+            items,
+            partial,
+            stale: false,
+        })
+    }
+    async fn drive(&self, view: FilesView, target: Option<FileEntry>) -> ReadResult<FilesPage> {
+        let trash = matches!(view, FilesView::Trash);
+        let mut parent = target.map_or_else(String::new, |target| target.id);
+        let mut mode = None;
+        if !trash && parent.is_empty() {
+            let root = self.client.bhpan_personal_root().await?;
+            let [row] = root.items.as_slice() else {
+                return Err(ReadError::Stale);
+            };
+            if row.kind != BhpanItemKind::Folder
+                || row.scope != BhpanScope::Personal
+                || row.handle.is_empty()
+            {
+                return Err(ReadError::Stale);
+            }
+            parent.clone_from(&row.handle);
+            mode = Some(root.route);
+        }
+        let data = if trash {
+            self.client.bhpan_recycle().await?
+        } else {
+            self.client.bhpan_list(&parent).await?
+        };
+        if mode.is_some_and(|mode| mode != data.route) {
+            return Err(ReadError::Stale);
+        }
+        let partial = data.range == BhpanListRange::FirstHundred && data.items.len() >= 100;
+        let items = data
+            .items
+            .into_iter()
+            .filter(|row| {
+                row.scope
+                    == if trash {
+                        BhpanScope::Recycle
+                    } else {
+                        BhpanScope::Personal
+                    }
+            })
+            .map(|row| FileEntry {
+                route: Some(route(data.route)),
+                parent: parent.clone(),
+                size: row.bytes.map(|size| size.to_string()),
+                updated_at: row
+                    .modified_at
+                    .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+                    .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+                ..entry(
+                    view,
+                    row.handle,
+                    row.name,
+                    if row.kind == BhpanItemKind::Folder {
+                        "folder"
+                    } else {
+                        "file"
+                    },
+                )
+            })
+            .collect();
+        Ok(FilesPage {
+            items,
+            partial,
+            stale: false,
+        })
+    }
+    pub(super) async fn spoc_files(
+        &self,
+        view: FilesView,
+        target: Option<FileEntry>,
+    ) -> ReadResult<Vec<FileEntry>> {
+        let courses = self.client.spoc_courses().await?.data;
+        let Some(target) = target else {
+            return Ok(courses
+                .into_iter()
+                .filter(|row| !row.course_id.is_empty())
+                .map(|row| FileEntry {
+                    parent: row.course_id.clone(),
+                    course: Some(row.name.clone()),
+                    ..entry(view, row.course_id, row.name, "course")
+                })
+                .collect());
+        };
+        if !courses
+            .iter()
+            .any(|row| row.course_id == target.parent && Some(&row.name) == target.course.as_ref())
+        {
+            return Err(ReadError::Stale);
+        }
+        if matches!(view, FilesView::Classroom) {
+            let result = self.client.spoc_classroom_catalog(&target.parent).await?;
+            return Ok(result
+                .data
+                .sessions
+                .into_iter()
+                .map(|row| FileEntry {
+                    parent: target.parent.clone(),
+                    course: target.course.clone(),
+                    route: Some(route(result.resolution.mode)),
+                    available: row.status == ClassroomStatus::Replay,
+                    ..entry(view, row.sub_id, row.title, "classroom")
+                })
+                .collect());
+        }
+        let directory = (target.kind != "course").then_some(target.id);
+        let result = self
+            .client
+            .spoc_course_files(&target.parent, directory.as_deref())
+            .await?;
+        Ok(result
+            .data
+            .into_iter()
+            .map(|row| FileEntry {
+                parent: target.parent.clone(),
+                directory: directory.clone(),
+                course: target.course.clone(),
+                route: Some(route(result.resolution.mode)),
+                size: row.size_text,
+                updated_at: row.uploaded_at_text,
+                available: row.is_folder || row.download_allowed,
+                ..entry(
+                    view,
+                    row.id,
+                    row.name,
+                    if row.is_folder { "folder" } else { "file" },
+                )
+            })
+            .collect())
+    }
+    pub(super) async fn detail(&self, file: FileEntry) -> ReadResult<Detail> {
+        if file.folder || !file.available {
+            return Err(ReadError::Stale);
+        }
+        if matches!(file.view, FilesView::Assignments) {
+            return self.assignment(&file.parent, &file.id, true).await;
+        }
+        if !matches!(
+            file.name.to_lowercase().rsplit_once('.'),
+            Some((_, "txt" | "csv" | "md"))
+        ) {
+            return Err(ReadError::Stale);
+        }
+        let temp = Download::new()?;
+        let path = temp.0.join("body");
+        match file.view {
+            FilesView::Courses => {
+                let result = self
+                    .client
+                    .spoc_course_files(&file.parent, file.directory.as_deref())
+                    .await?;
+                if Some(route(result.resolution.mode)) != file.route
+                    || result
+                        .data
+                        .iter()
+                        .filter(|item| {
+                            item.id == file.id
+                                && item.name == file.name
+                                && item.download_allowed
+                                && !item.is_folder
+                        })
+                        .count()
+                        != 1
+                {
+                    return Err(ReadError::Stale);
+                }
+                self.client
+                    .spoc_download(
+                        &SpocDownloadTarget::CourseFile {
+                            id: file.id,
+                            name: file.name,
+                        },
+                        &path,
+                    )
+                    .await?;
+            }
+            FilesView::Directory => {
+                let data = self.client.bhpan_list(&file.parent).await?;
+                if Some(route(data.route)) != file.route
+                    || !data.items.iter().any(|row| {
+                        row.handle == file.id
+                            && row.name == file.name
+                            && row.kind == BhpanItemKind::File
+                            && row.bytes.is_none_or(|size| size <= LIMIT)
+                    })
+                {
+                    return Err(ReadError::Stale);
+                }
+                self.client
+                    .bhpan_download(
+                        &[file.id],
+                        &file.name,
+                        path.clone(),
+                        false,
+                        BhpanTransfer::new(),
+                    )
+                    .await?;
+            }
+            _ => return Err(ReadError::Stale),
+        }
+        let body = text(std::fs::File::open(path).map_err(|_| ReadError::Unavailable)?)?;
+        Ok(Detail {
+            body,
+            attachments: vec![],
+            stale: false,
+        })
+    }
+}
+const LIMIT: u64 = 1024 * 1024;
+fn text(reader: impl Read) -> ReadResult<String> {
+    let mut body = String::new();
+    let size = reader
+        .take(LIMIT + 1)
+        .read_to_string(&mut body)
+        .map_err(|_| ReadError::Unavailable)?;
+    if size as u64 > LIMIT || body.contains('\0') {
+        return Err(ReadError::Unavailable);
+    }
+    Ok(body)
+}
+struct Download(PathBuf);
+impl Download {
+    fn new() -> ReadResult<Self> {
+        let path = std::env::temp_dir().join(format!(
+            "ubaa-agent-{}-{}",
+            std::process::id(),
+            chrono::Utc::now()
+                .timestamp_nanos_opt()
+                .ok_or(ReadError::Unavailable)?
+        ));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&path).map_err(|_| ReadError::Unavailable)?;
+        Ok(Self(path))
+    }
+}
+impl Drop for Download {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+#[test]
+fn text_limit() {
+    assert!(text(vec![b'a'; 1 << 20].as_slice()).is_ok());
+    assert!(text(vec![b'a'; (1 << 20) + 1].as_slice()).is_err());
+    assert!(text(&[0xff][..]).is_err());
+}

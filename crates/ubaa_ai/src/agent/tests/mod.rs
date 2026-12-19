@@ -4,6 +4,7 @@ use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
 use serde_json::{Value, from_value, json};
 use std::sync::{Arc, Mutex};
 
+mod catalog;
 mod fixture;
 mod reads;
 mod runner;
@@ -13,6 +14,7 @@ mod slice3;
 mod slice5;
 mod writes;
 use fixture::*;
+use ubaa_tools::backend::{CampusFacts, Detail, ReadQuery, Spaces, Timeline};
 
 #[test]
 fn strict_inputs_and_orthogonal_coverage() {

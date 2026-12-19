@@ -48,6 +48,8 @@ impl State {
             || next.session_id != self.binding.session_id
             || next.auth_generation <= self.binding.auth_generation
             || (self.binding.guard.is_some() && next.guard.is_none())
+            || (self.binding.backend.is_some() && next.backend.is_none())
+            || (self.binding.memories.is_some() && next.memories.is_none())
             || !next.valid()
         {
             self.stop();
@@ -66,6 +68,16 @@ pub struct AgentSession {
 }
 
 impl AgentSession {
+    #[cfg(test)]
+    pub(crate) fn set_reads(
+        &self,
+        backend: Arc<dyn ubaa_tools::backend::CampusReadBackend>,
+        memories: Option<crate::PersonalMemories>,
+    ) {
+        let mut state = self.lock();
+        state.binding.backend = Some(backend);
+        state.binding.memories = memories;
+    }
     #[must_use]
     pub fn new(assistant: Assistant, mut binding: AgentBinding) -> Self {
         if binding.guard.is_none() {
@@ -136,6 +148,7 @@ impl AgentSession {
         Ok(AgentTurn {
             ctx: TurnContext {
                 session: self.clone(),
+                reauth_gate: futures_util::lock::Mutex::default(),
                 id,
                 emit: Arc::new(emit),
             },
@@ -237,6 +250,7 @@ impl Drop for AgentTurn {
 }
 
 pub struct TurnContext {
+    pub(super) reauth_gate: futures_util::lock::Mutex<()>,
     session: AgentSession,
     pub(super) id: u64,
     emit: Arc<dyn Fn(AgentEvent) + Send + Sync>,

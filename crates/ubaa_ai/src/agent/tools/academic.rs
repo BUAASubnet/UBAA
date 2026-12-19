@@ -7,6 +7,7 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
+use ubaa_tools::backend::ReadQuery;
 pub(super) fn register(registry: &mut ToolRegistry) {
     registry.register(Read);
     registry.register(Write);
@@ -77,12 +78,12 @@ impl ToolHandler for Read {
             }
             let mut data: Value = facts(
                 call.context,
-                json!({
-                    "domain":"academic", "scope":scope,
+                ReadQuery::Academic(parse(&json!({
+                    "scope":scope,
                     "term":args["term"], "all_terms":args["all_terms"],
                     "fit_free":args["fit_free"],
                     "folder":parent.map(|value| &value["target"])
-                }),
+                }))?),
             )
             .await?;
             if matches!(scope, "grades" | "credits") {

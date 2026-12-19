@@ -97,9 +97,22 @@ final class LiveBridgeAdapter implements BridgeAdapter {
   }
 }
 
+abstract interface class AgentClientSource {
+  BridgeClient get agentClient;
+}
+
 final class LiveBridgeSessionClient extends LiveBridgeWriteClient
     with LiveBridgeWrites
-    implements BridgeSessionClient, InteractiveLoginSessionClient {
+    implements
+        BridgeSessionClient,
+        InteractiveLoginSessionClient,
+        AgentClientSource {
+  @override
+  BridgeClient get agentClient => _client;
+  BridgeAgendaStore? get agentAgenda =>
+      _agendaBackend?.openAccountId == accountId
+      ? _agendaBackend?.openStore
+      : null;
   LiveBridgeSessionClient(
     this._client, {
     required this.configDir,

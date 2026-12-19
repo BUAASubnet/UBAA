@@ -1,18 +1,67 @@
 use super::*;
 
 #[tokio::test]
+async fn parallel_reads_retry_once_on_rebound_backend() {
+    use ubaa_tools::backend::{CampusReadBackend, ReadError, ReadFuture};
+    struct Bound(u64);
+    impl CampusReadBackend for Bound {
+        fn read<'read>(
+            &'read self,
+            account: &'read str,
+            generation: u64,
+            query: ReadQuery,
+        ) -> ReadFuture<'read> {
+            assert_eq!((account, generation), ("甲", self.0));
+            assert!(matches!(query, ReadQuery::Loans));
+            Box::pin(async move {
+                if generation == 1 {
+                    Err(ReadError::AuthRequired)
+                } else {
+                    Ok(CampusFacts::Loans { items: vec![] })
+                }
+            })
+        }
+    }
+    let (session, _) = session([]);
+    session.set_reads(Arc::new(Bound(1)), None);
+    let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+    let turn = session
+        .start_turn(LIMITS, move |event| {
+            if let AgentEvent::Need(ticket, need) = event {
+                assert!(matches!(need, AgentNeed::Reauth));
+                send.send(ticket).unwrap();
+            }
+        })
+        .unwrap();
+    let mut tools = ToolRegistry::default();
+    crate::agent::tools::register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    let calls = (0..2)
+        .map(|_| ToolCall {
+            name: "get_library_loans".into(),
+            arguments: json!({}),
+        })
+        .collect();
+    let (results, ()) = tokio::join!(tools.batch(&turn.ctx, calls), async {
+        let ticket = receive.recv().await.unwrap();
+        let mut next = binding(2);
+        next.backend = Some(Arc::new(Bound(2)));
+        assert!(session.handoff(ticket, next));
+    });
+    assert!(receive.try_recv().is_err());
+    assert_eq!(results.len(), 2);
+    for row in results {
+        assert_eq!(json!(row)["data"]["items"], json!([]));
+    }
+}
+
+#[tokio::test]
 async fn steps_pair_parallel_calls_and_never_expose_arguments_or_host_errors() {
     let (session, _) = session([]);
     let steps = Arc::new(Mutex::new(Vec::new()));
     let sink = steps.clone();
-    let handle = session.clone();
     let turn = session
         .start_turn(LIMITS, move |event| match event {
             AgentEvent::ToolStep(step) => sink.lock().unwrap().push(step),
-            AgentEvent::Need(ticket, AgentNeed::HostCall(HostCall::Read(_))) => {
-                let error = ToolError::new(ErrorCode::Unavailable, "obj_55 /tmp/fixture/private");
-                assert!(handle.reply(ticket, AgentReply::Read(Err(error))));
-            }
             AgentEvent::Need(..)
             | AgentEvent::Card(_)
             | AgentEvent::Progress(_)
@@ -49,27 +98,26 @@ async fn steps_pair_parallel_calls_and_never_expose_arguments_or_host_errors() {
 #[tokio::test]
 async fn foreign_account_reference_is_rejected_before_publish() {
     let (session, _) = session([]);
-    let turn = automatic(&session, |_| {
-        let mut record = RefRecord::new(
-            RefKind::Object("示例".into()),
-            "对象".into(),
-            OpaqueLocal::Object(json!({})),
-        );
-        record.account_id = "其他账号".into();
-        let mut result = ToolProjection::new(ToolOutput::ok(json!({}))).unwrap();
-        result.local_refs.push(record);
-        AgentReply::Read(Ok(result))
-    });
-    let outputs = Example::default()
-        .registry()
-        .batch(
-            &turn.ctx,
-            vec![ToolCall {
-                name: "example".into(),
-                arguments: call("host"),
-            }],
-        )
-        .await;
+    let turn = automatic(&session, |_| panic!());
+    let mut record = RefRecord::new(
+        RefKind::Object("示例".into()),
+        "对象".into(),
+        OpaqueLocal::Object(json!({})),
+    );
+    record.account_id = "其他账号".into();
+    let outputs = Example {
+        record: Some(record),
+        ..Default::default()
+    }
+    .registry()
+    .batch(
+        &turn.ctx,
+        vec![ToolCall {
+            name: "example".into(),
+            arguments: call("host"),
+        }],
+    )
+    .await;
     assert_eq!(outputs[0].error.as_ref().unwrap().code, ErrorCode::StaleRef);
     assert!(session.snapshot().is_empty());
 }
@@ -138,17 +186,15 @@ async fn session_reference_remains_stable_across_turns() {
         detail(),
         response(&[]),
     ]);
-    let example = Example::default();
+    let example = Example {
+        record: Some(record),
+        ..Default::default()
+    };
     let registry = example.registry();
-    automatic(&session, move |need| {
-        assert!(matches!(need, AgentNeed::HostCall(HostCall::Read(_))));
-        let mut result = ToolProjection::new(ToolOutput::ok(json!({"ref":record.ref_id}))).unwrap();
-        result.local_refs.push(record.clone());
-        AgentReply::Read(Ok(result))
-    })
-    .run("查询", &registry)
-    .await
-    .unwrap();
+    automatic(&session, |_| panic!())
+        .run("查询", &registry)
+        .await
+        .unwrap();
     automatic(&session, |_| panic!())
         .run("再查", &registry)
         .await

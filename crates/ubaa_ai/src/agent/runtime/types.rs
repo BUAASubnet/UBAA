@@ -1,5 +1,5 @@
 use super::Receipt;
-use crate::agent::protocol::{ToolError, ToolProjection, UiCard};
+use crate::agent::protocol::{ToolError, UiCard};
 use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
 use ubaa_core::facade::SharedAccountGuard;
@@ -21,6 +21,8 @@ pub struct AgentBinding {
     pub auth_generation: u64,
     pub recipient_id: String,
     pub session_id: String,
+    pub backend: Option<std::sync::Arc<dyn ubaa_tools::backend::CampusReadBackend>>,
+    pub memories: Option<crate::PersonalMemories>,
     pub guard: Option<SharedAccountGuard>,
 }
 
@@ -30,10 +32,9 @@ impl AgentBinding {
             && !self.recipient_id.trim().is_empty()
             && !self.session_id.trim().is_empty()
             && self.auth_generation > 0
-            && self
-                .guard
-                .as_ref()
-                .is_none_or(|guard| guard.check().is_ok())
+            && self.guard.as_ref().is_none_or(|guard| {
+                guard.matches_generation(self.auth_generation) && guard.check().is_ok()
+            })
     }
 }
 
@@ -85,7 +86,9 @@ impl AgentNeed {
         match self {
             Self::Confirm(_) => |reply| matches!(reply, AgentReply::Confirm(_)),
             Self::HostInput(_) => |reply| matches!(reply, AgentReply::HostInput(_)),
-            Self::HostCall(HostCall::Read(_)) => |reply| matches!(reply, AgentReply::Read(_)),
+            Self::HostCall(HostCall::AppAction(_)) => {
+                |reply| matches!(reply, AgentReply::AppAction(_))
+            }
             Self::HostCall(HostCall::Prepare(..)) => {
                 |reply| matches!(reply, AgentReply::Prepared(_))
             }
@@ -123,7 +126,7 @@ pub enum WriteOutcome {
 }
 
 pub enum HostCall {
-    Read(Value),
+    AppAction(Value),
     Prepare(Value, Option<HostResourceToken>),
     Submit(Box<PreparedAction>),
 }
@@ -131,7 +134,7 @@ pub enum HostCall {
 pub enum AgentReply {
     Confirm(bool),
     HostInput(Option<HostResourceToken>),
-    Read(Result<ToolProjection, ToolError>),
+    AppAction(Result<Value, ToolError>),
     Prepared(Result<Vec<PreparedAction>, ToolError>),
     Submitted(WriteOutcome),
     Reauth(AgentBinding),

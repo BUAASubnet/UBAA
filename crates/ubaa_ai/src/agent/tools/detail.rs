@@ -6,6 +6,7 @@ use crate::agent::{
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use ubaa_tools::backend::ReadQuery;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,13 +84,12 @@ impl DetailResolver for Spoc {
                 return Err(unsupported());
             };
             let request = if local["domain"] == "files" && local["folder"] == false {
-                json!({"domain":"files","target":local["target"],"detail":true})
+                ReadQuery::FileDetail(parse(&local["target"])?)
             } else if local["source"] == "spoc" {
-                json!({
-                    "kind":"assignment_detail",
-                    "assignment_id":local["assignment_id"],
-                    "course_id":local["course_id"]
-                })
+                ReadQuery::AssignmentDetail {
+                    assignment_id: parse(&local["assignment_id"])?,
+                    course_id: parse(&local["course_id"])?,
+                }
             } else {
                 return Err(unsupported());
             };

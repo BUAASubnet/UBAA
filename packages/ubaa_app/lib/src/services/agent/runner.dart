@@ -102,7 +102,7 @@ final class AgentTurnRunner {
         final call = need.call!;
         if (!await check()) return false;
         reply = await host(call, resources, check);
-        if (call.kind == BridgeAgentHostKind.read && !await check()) {
+        if (call.kind == BridgeAgentHostKind.appAction && !await check()) {
           return false;
         }
       case BridgeAgentNeedKind.reauth:

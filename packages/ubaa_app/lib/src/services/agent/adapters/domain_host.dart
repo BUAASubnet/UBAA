@@ -1,7 +1,5 @@
 import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'app_adapter.dart';
-import 'domain_reader.dart';
-import 'dart:io';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../../bridge/bridge_adapter.dart';
@@ -11,7 +9,6 @@ import '../../../store/resource_store.dart';
 import '../../assistant_business.dart';
 
 import '../../business/job.dart';
-import 'assignments_adapter.dart' show verifiedSpocDetail;
 import '../host_resources.dart';
 part 'academic_adapter.dart';
 part 'exercise_adapter.dart';
@@ -59,18 +56,22 @@ final class AgentDomainHost {
     Future<bool> active() async => current() && await valid() && current();
     if (!await active()) _changed();
     final request =
-        call.academic ??
-        call.files ??
-        call.exercise ??
-        call.app ??
-        call.campusInfo ??
-        _changed();
+        call.academic ?? call.files ?? call.exercise ?? call.app ?? _changed();
     switch (call.kind) {
-      case BridgeAgentHostKind.read:
-        final reader = DomainReader(store, client, active, owner!);
-        final reply = await _read(reader, request, active);
-        await reader.check();
-        return reply;
+      case BridgeAgentHostKind.appAction:
+        if (request is! BridgeAppRequest ||
+            (request.action != BridgeAppAction.openPage &&
+                request.action != BridgeAppAction.openLiveOrReplay))
+          _changed();
+        final form = await prepareAppAction(request, active, hostActions);
+        final result = await form.submit();
+        if (!await active()) _changed();
+        return _outcome(
+          form.key,
+          result,
+          read: true,
+          appAction: request.action,
+        );
       case BridgeAgentHostKind.prepare:
         final form = await _prepare(request, active);
         if (!await active()) {
@@ -124,66 +125,6 @@ final class AgentDomainHost {
     }
   }
 
-  Future<BridgeAgentReply> _read(
-    DomainReader reader,
-    Object request,
-    _Valid valid,
-  ) async {
-    if (request is BridgeAppRequest &&
-        (request.action == BridgeAppAction.openPage ||
-            request.action == BridgeAppAction.openLiveOrReplay)) {
-      final form = await prepareAppAction(request, valid, hostActions);
-      return _outcome(
-        form.key,
-        await form.submit(),
-        read: true,
-        appAction: request.action,
-      );
-    }
-    if (request is BridgeAcademicRequest) {
-      if (request.check == true)
-        return _outcome(
-          request.target!.key,
-          await _check(request, valid),
-          read: true,
-        );
-      return BridgeAgentReply(
-        kind: BridgeAgentReplyKind.read,
-        academicPage: await reader.academic(request),
-      );
-    }
-    if (request is BridgeCampusInfoRequest)
-      return BridgeAgentReply(
-        kind: BridgeAgentReplyKind.read,
-        campusInfoPage: await reader.campus(
-          request,
-          route,
-          request.scope == BridgeCampusInfoScope.appStatus &&
-              writes.offline.value,
-        ),
-      );
-    if (request is BridgeFilesRequest) {
-      if (request.detail == true) return _detail(request, valid);
-      if (request.check == true)
-        return _outcome(
-          request.target == null ? '' : fileKey(request.target!),
-          await _checkRemoval(request),
-          read: true,
-        );
-      return BridgeAgentReply(
-        kind: BridgeAgentReplyKind.read,
-        filesPage: await reader.files(request),
-      );
-    }
-    if (request is BridgeExerciseRequest)
-      return _outcome(
-        _exerciseKey(request),
-        await _checkExercise(request, _job(valid)),
-        read: true,
-      );
-    _changed();
-  }
-
   Future<AgentActionForm> _prepare(Object request, _Valid valid) =>
       switch (request) {
         BridgeAcademicRequest() =>
@@ -202,7 +143,9 @@ final class AgentDomainHost {
     AgentActionForm? form,
     BridgeAppAction? appAction,
   }) => BridgeAgentReply(
-    kind: read ? BridgeAgentReplyKind.read : BridgeAgentReplyKind.submitted,
+    kind: read
+        ? BridgeAgentReplyKind.appAction
+        : BridgeAgentReplyKind.submitted,
     outcome: BridgeWriteOutcome(
       kind: state,
       actionKey:

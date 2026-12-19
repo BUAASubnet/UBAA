@@ -153,7 +153,7 @@ impl ToolHandler for AppAction {
         Box::pin(async move {
             let mut request = call.arguments.clone();
             request["domain"] = json!("app");
-            let result: Value = super::facts(call.context, request).await?;
+            let result: Value = call.context.app_action(request).await?;
             if result["state"] != "verified" {
                 return Err(ToolError::unavailable());
             }

@@ -15,7 +15,7 @@ pub(super) fn step(index: usize, items: &Value) -> Option<(&'static str, Value)>
         _ => None,
     }
 }
-fn room(id: &str) -> BridgeAgentSpace {
+pub(super) fn room(id: &str) -> BridgeAgentSpace {
     serde_json::from_value(json!({"provider":"beijing","id":id,"title":"研讨室","campus":"沙河","building":"主楼","start":"2026-12-18T09:00:00","end":"2026-12-18T10:00:00","status":"可约","eligible":true,"route":"direct"})).unwrap()
 }
 
@@ -54,55 +54,9 @@ fn verification_requires_one_matching_order_on_the_original_route() {
     changed.order_id = "2".into();
     assert!(matches!(order_outcome(changed), WriteOutcome::Unknown(_)));
 }
-fn read(request: BridgeCampusRequest, reply: &mut BridgeAgentReply) {
-    use BridgeCampusOperation as Op;
-    match request.kind {
-        Op::Spaces | Op::RefreshSpace => {
-            let items = request.space.map_or_else(
-                || vec![room("本机编号甲"), room("本机编号乙")],
-                |row| vec![row],
-            );
-            reply.spaces = Some(BridgeAgentSpaces {
-                rooms: None,
-                items,
-                missing_sources: vec![],
-            });
-        }
-        Op::Loans => {
-            reply.loans = Some(
-                (1..=3)
-                    .map(|index| BridgeAgentLoan {
-                        id: format!("本机编号{index}"),
-                        title: format!("书{index}"),
-                        loan_date: None,
-                        due_date: Some("2026-12-20 23:59:00".into()),
-                        renew_times: Some(0),
-                        remaining: Some(1),
-                        overdue: Some(false),
-                        route: "direct".into(),
-                    })
-                    .collect(),
-            );
-        }
-        Op::Renew
-        | Op::Reserve
-        | Op::Cancel
-        | Op::CheckLoan
-        | Op::CheckSpace
-        | Op::BookingDetail => panic!(),
-    }
-}
 fn host(call: BridgeAgentHostCall) -> BridgeAgentReply {
     let mut reply = empty_reply();
-    let Some(request) = call.campus_request else {
-        assert!(call.read.unwrap().timeline.is_some());
-        reply.timeline = Some(BridgeTimeline {
-            items: vec![],
-            missing_sources: vec![],
-            stale: false,
-        });
-        return reply;
-    };
+    let request = call.campus_request.unwrap();
     let id = request
         .loan
         .as_ref()
@@ -111,7 +65,7 @@ fn host(call: BridgeAgentHostCall) -> BridgeAgentReply {
         .cloned()
         .unwrap_or_default();
     match call.kind {
-        BridgeAgentHostKind::Read => read(request, &mut reply),
+        BridgeAgentHostKind::AppAction => panic!(),
         BridgeAgentHostKind::Prepare => {
             reply.kind = BridgeAgentReplyKind::Prepared;
             reply.campus_prepared = Some(BridgeCampusPrepared {

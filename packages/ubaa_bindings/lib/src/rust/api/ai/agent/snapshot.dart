@@ -11,9 +11,6 @@ import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `fact`, `order_outcome`, `slot`
 
-BridgeBoyaSelection selectBoya({required List<BridgeBoyaFact> rows}) =>
-    RustLib.instance.api.crateApiAiAgentSnapshotSelectBoya(rows: rows);
-
 BridgeAgendaReview reviewAgentAgenda({
   required BridgeAgendaFact target,
   required List<BridgeAgendaFact> rows,
@@ -88,24 +85,6 @@ class BridgeAgendaReview {
           conflicts == other.conflicts;
 }
 
-class BridgeBoyaSelection {
-  final Uint64List indices;
-  final bool duplicate;
-
-  const BridgeBoyaSelection({required this.indices, required this.duplicate});
-
-  @override
-  int get hashCode => indices.hashCode ^ duplicate.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBoyaSelection &&
-          runtimeType == other.runtimeType &&
-          indices == other.indices &&
-          duplicate == other.duplicate;
-}
-
 class BridgeOrderCheck {
   final BridgeAgentSpace target;
   final BridgeAgentSpace actual;
@@ -159,43 +138,4 @@ class BridgeOrderCheck {
           orderStatus == other.orderStatus &&
           checkStatus == other.checkStatus &&
           seatEligibility == other.seatEligibility;
-}
-
-class BridgeRoomAvailability {
-  final String id;
-  final String title;
-  final String campus;
-  final String building;
-  final String sections;
-  final String route;
-
-  const BridgeRoomAvailability({
-    required this.id,
-    required this.title,
-    required this.campus,
-    required this.building,
-    required this.sections,
-    required this.route,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      title.hashCode ^
-      campus.hashCode ^
-      building.hashCode ^
-      sections.hashCode ^
-      route.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeRoomAvailability &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          title == other.title &&
-          campus == other.campus &&
-          building == other.building &&
-          sections == other.sections &&
-          route == other.route;
 }

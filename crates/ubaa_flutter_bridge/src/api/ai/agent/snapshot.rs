@@ -1,30 +1,11 @@
 use super::{
-    academic::{BridgeBoyaFact, BridgeGradeFact, BridgeGradeTotals},
+    academic::{BridgeGradeFact, BridgeGradeTotals},
     types::BridgeAgentSpace,
 };
 use crate::api::read::{BridgeActionEligibility, BridgeCgyyOrderState};
 use ubaa_ai::agent::runtime::{Receipt, WriteOutcome};
 use ubaa_core::facade::CgyyOrderState;
 use ubaa_tools::snapshot::{AgendaFact, OrderEvidence, OrderResult, SpaceSlot, review_agenda};
-
-pub struct BridgeBoyaSelection {
-    pub indices: Vec<usize>,
-    pub duplicate: bool,
-}
-
-#[flutter_rust_bridge::frb(sync)]
-pub fn select_boya(rows: Vec<BridgeBoyaFact>) -> BridgeBoyaSelection {
-    use ubaa_tools::snapshot::{BoyaCandidate, available_courses};
-    let (indices, duplicate) = available_courses(rows.iter().map(|row| BoyaCandidate {
-        id: &row.target.course_id,
-        available: row.status.as_deref() == Some("available"),
-        selectable: row.selectable == Some(true),
-        enrolled: row.already_selected == Some(true),
-        selected: row.selected,
-        capacity: row.capacity,
-    }));
-    BridgeBoyaSelection { indices, duplicate }
-}
 
 pub struct BridgeAgendaFact {
     pub id: Option<String>,
@@ -80,16 +61,6 @@ pub fn summarize_grades(rows: Vec<BridgeGradeFact>) -> BridgeGradeTotals {
         gpa_credits: None,
         average_credits: None,
     }
-}
-
-#[derive(serde::Serialize)]
-pub struct BridgeRoomAvailability {
-    pub id: String,
-    pub title: String,
-    pub campus: String,
-    pub building: String,
-    pub sections: String,
-    pub route: String,
 }
 
 pub struct BridgeOrderCheck {

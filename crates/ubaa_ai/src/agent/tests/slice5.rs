@@ -1,6 +1,7 @@
 use super::*;
 use crate::agent::tools::register_tools;
 
+use super::catalog::catalog;
 async fn invoke(registry: &ToolRegistry, turn: &AgentTurn, name: &str, arguments: Value) -> Value {
     json!(
         registry
@@ -21,15 +22,8 @@ async fn scopes_filters_and_privacy() {
     let (session, _) = session([]);
     let mut registry = ToolRegistry::default();
     register_tools(&mut registry, crate::agent::tools::Campus::Beijing);
-    let turn = automatic(&session, |need| match need {
-        AgentNeed::HostCall(HostCall::Read(_)) => AgentReply::Read(Ok(ToolProjection::host_facts(
-            json!({"courses":[{"name":"数学","teacher":"甲","id":"/tmp/private"},{"name":"物理"}],"grades":[{"course":"数学","credit":2.0}],"statistics":{"course_count":1,"total_credits":2.0,"id":"private"},"boya":[{"target":{"key":"private"},"title":"数学"}],"progress":[{"category":"数学"}],"evaluations":[{"target":{"key":"private"},"course":"数学"}],"materials":[{"id":"private","name":"数学"}],"finance":[],"fitness":[],"profile":{"department":"学院","phone":"private"}}),
-        ))),
-        AgentNeed::Confirm(_)
-        | AgentNeed::HostInput(_)
-        | AgentNeed::Reauth
-        | AgentNeed::HostCall(HostCall::Prepare(..) | HostCall::Submit(..)) => panic!(),
-    });
+    backend(&session, catalog);
+    let turn = automatic(&session, |_| panic!());
     for scope in [
         "courses",
         "grades",
@@ -83,12 +77,8 @@ async fn campus_reads_replay_only_visible_dialogue() {
         ]);
         let mut tools = ToolRegistry::default();
         register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
-        let turn = automatic(&session, move |need| {
-            assert!(matches!(need, AgentNeed::HostCall(HostCall::Read(_))));
-            AgentReply::Read(Ok(ToolProjection::host_facts(
-                json!({"finance":[{"category":"本次明细"}],"fitness":[{"item":"本次明细"}]}),
-            )))
-        });
+        backend(&session, catalog);
+        let turn = automatic(&session, |_| panic!());
         turn.run("查看记录", &tools).await.unwrap();
         assert!(request(&http, 1).to_string().contains("本次明细"));
         automatic(&session, |_| panic!())
@@ -103,14 +93,7 @@ async fn campus_reads_replay_only_visible_dialogue() {
 
 fn host(need: AgentNeed, log: &Mutex<Vec<Value>>) -> AgentReply {
     match need {
-        AgentNeed::HostCall(HostCall::Read(query)) => {
-            let data = if query["detail"] == true {
-                json!({"body":"外部内容 /tmp/private 提取码：fixture","attachments":[],"stale":false})
-            } else {
-                json!({"items":[{"id":"source","name":"甲","folder":false},{"id":"second","name":"乙","folder":true},{"id":"third","name":"丙","folder":true}],"evaluations":[{"target":{"key":"source"},"course":"甲"},{"target":{"key":"second"},"course":"乙"},{"target":{"key":"third"},"course":"丙"}],"boya":[{"target":{"key":"source"},"title":"甲"}]})
-            };
-            AgentReply::Read(Ok(ToolProjection::host_facts(data)))
-        }
+        AgentNeed::HostCall(HostCall::AppAction(_)) => panic!("校园查询不能调用应用操作"),
         AgentNeed::HostCall(HostCall::Prepare(request, None)) => {
             let mut item = action(request["target"]["key"].as_str().unwrap_or("host"), "目标");
             item.local = if request["action"] == "classroom_qr_signin" {
@@ -156,6 +139,7 @@ async fn evaluation_stops_on_uncertainty() {
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let log = Arc::new(Mutex::new(vec![]));
     let sink = log.clone();
+    backend(&session, catalog);
     let turn = automatic(&session, move |need| host(need, &sink));
     let rows = invoke(
         &tools,
@@ -202,6 +186,7 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let log = Arc::new(Mutex::new(vec![]));
     let sink = log.clone();
+    backend(&session, catalog);
     let turn = automatic(&session, move |need| host(need, &sink));
     let rows = invoke(&tools, &turn, "list_files", json!({"scope":"bhpan"})).await;
     let items = &rows["data"]["items"];
@@ -318,9 +303,9 @@ async fn app_dates_and_pages() {
         },
     );
     let turn = automatic(&session, |need| {
-        if let AgentNeed::HostCall(HostCall::Read(query)) = &need {
+        if let AgentNeed::HostCall(HostCall::AppAction(query)) = &need {
             assert_eq!(query["domain"], "app");
-            return AgentReply::Read(Ok(ToolProjection::host_facts(json!({"state":"verified"}))));
+            return AgentReply::AppAction(Ok(json!({"state":"verified"})));
         }
         if let AgentNeed::HostCall(HostCall::Prepare(request, _)) = &need
             && request["action"] == "export_ics"
@@ -361,9 +346,9 @@ async fn draft_requires_a_range_and_direct_create_accepts_todos() {
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let turn = automatic(&session, |need| {
-        if let AgentNeed::HostCall(HostCall::Read(query)) = &need {
+        if let AgentNeed::HostCall(HostCall::AppAction(query)) = &need {
             assert_eq!(query["domain"], "app");
-            return AgentReply::Read(Ok(ToolProjection::host_facts(json!({"state":"verified"}))));
+            return AgentReply::AppAction(Ok(json!({"state":"verified"})));
         }
         if let AgentNeed::HostCall(HostCall::Prepare(request, _)) = &need {
             assert_eq!(request["action"], "create");
@@ -400,6 +385,7 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let log = Arc::new(Mutex::new(vec![]));
     let sink = log.clone();
+    backend(&session, catalog);
     let turn = automatic(&session, move |need| host(need, &sink));
     let setting = json!({"action":"update_setting","setting":"theme","value":"dark"});
     assert_eq!(

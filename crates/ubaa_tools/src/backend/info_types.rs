@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum BridgeCampusInfoScope {
+pub enum CampusInfoScope {
     Profile,
     CampusCard,
     Network,
@@ -13,54 +13,54 @@ pub enum BridgeCampusInfoScope {
     Fitness,
 }
 #[derive(Serialize, Deserialize)]
-pub struct BridgeCampusInfoRequest {
+pub struct CampusInfoRequest {
     pub query: Option<String>,
-    pub scope: BridgeCampusInfoScope,
+    pub scope: CampusInfoScope,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<String>,
 }
 #[derive(Serialize)]
-pub struct BridgeDepartment {
+pub struct Department {
     pub department: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub campus: Option<String>,
 }
 #[derive(Serialize)]
-pub struct BridgeMetricAmount {
+pub struct MetricAmount {
     pub value: String,
     pub unit: String,
 }
 #[derive(Serialize)]
-pub struct BridgeNetworkFact {
+pub struct NetworkFact {
     pub product: String,
-    pub used: BridgeMetricAmount,
+    pub used: MetricAmount,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub remaining: Option<BridgeMetricAmount>,
+    pub remaining: Option<MetricAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub billable_remaining: Option<BridgeMetricAmount>,
+    pub billable_remaining: Option<MetricAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub balance: Option<BridgeMetricAmount>,
+    pub balance: Option<MetricAmount>,
 }
 #[derive(Serialize)]
-pub struct BridgeExerciseProgress {
+pub struct ExerciseProgress {
     pub period: String,
     pub completed_count: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_count: Option<i32>,
 }
 #[derive(Serialize)]
-pub struct BridgeGuideTopic {
+pub struct GuideTopic {
     pub topic: String,
     pub summary: String,
 }
 #[derive(Serialize)]
-pub struct BridgeAppStatus {
+pub struct AppStatus {
     pub route: String,
     pub online: bool,
     pub campus: String,
 }
 #[derive(Serialize)]
-pub struct BridgeIncomeFact {
+pub struct IncomeFact {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,7 +71,7 @@ pub struct BridgeIncomeFact {
     pub paid: Option<f64>,
 }
 #[derive(Serialize)]
-pub struct BridgeFitnessFact {
+pub struct FitnessFact {
     pub term: String,
     pub item: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -81,26 +81,26 @@ pub struct BridgeFitnessFact {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<String>,
 }
-#[derive(Serialize)]
-pub struct BridgeCampusInfoPage {
+#[derive(Serialize, Default)]
+pub struct CampusInfoPage {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub profile: Option<BridgeDepartment>,
+    pub profile: Option<Department>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub campus_card: Option<BridgeMetricAmount>,
+    pub campus_card: Option<MetricAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub network: Option<Vec<BridgeNetworkFact>>,
+    pub network: Option<Vec<NetworkFact>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unread_count: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub exercise_progress: Option<Vec<BridgeExerciseProgress>>,
+    pub exercise_progress: Option<Vec<ExerciseProgress>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub campus_guide: Option<Vec<BridgeGuideTopic>>,
+    pub campus_guide: Option<Vec<GuideTopic>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub app_status: Option<BridgeAppStatus>,
+    pub app_status: Option<AppStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub finance: Option<Vec<BridgeIncomeFact>>,
+    pub finance: Option<Vec<IncomeFact>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub fitness: Option<Vec<BridgeFitnessFact>>,
+    pub fitness: Option<Vec<FitnessFact>>,
     pub partial: bool,
     pub stale: bool,
 }

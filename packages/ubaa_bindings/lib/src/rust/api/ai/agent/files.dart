@@ -82,30 +82,6 @@ enum BridgeFilesAction {
   deleteScan,
 }
 
-class BridgeFilesPage {
-  final List<BridgeFileEntry> items;
-  final bool partial;
-  final bool stale;
-
-  const BridgeFilesPage({
-    required this.items,
-    required this.partial,
-    required this.stale,
-  });
-
-  @override
-  int get hashCode => items.hashCode ^ partial.hashCode ^ stale.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeFilesPage &&
-          runtimeType == other.runtimeType &&
-          items == other.items &&
-          partial == other.partial &&
-          stale == other.stale;
-}
-
 class BridgeFilesRequest {
   final BridgeMoveReceipt? moved;
   final BridgeFilesScope? scope;
@@ -114,9 +90,6 @@ class BridgeFilesRequest {
   final BridgeFileEntry? destination;
   final BridgeFilesAction? action;
   final String? name;
-  final bool? detail;
-  final bool? check;
-  final bool? refresh;
 
   const BridgeFilesRequest({
     this.moved,
@@ -126,9 +99,6 @@ class BridgeFilesRequest {
     this.destination,
     this.action,
     this.name,
-    this.detail,
-    this.check,
-    this.refresh,
   });
 
   @override
@@ -139,10 +109,7 @@ class BridgeFilesRequest {
       target.hashCode ^
       destination.hashCode ^
       action.hashCode ^
-      name.hashCode ^
-      detail.hashCode ^
-      check.hashCode ^
-      refresh.hashCode;
+      name.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -155,10 +122,7 @@ class BridgeFilesRequest {
           target == other.target &&
           destination == other.destination &&
           action == other.action &&
-          name == other.name &&
-          detail == other.detail &&
-          check == other.check &&
-          refresh == other.refresh;
+          name == other.name;
 }
 
 enum BridgeFilesScope { bhpan, cloudPrint, spocFiles }

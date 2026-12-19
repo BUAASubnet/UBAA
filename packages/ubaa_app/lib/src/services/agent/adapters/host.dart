@@ -7,22 +7,14 @@ import 'agenda_adapter.dart';
 import 'domain_host.dart';
 import 'memory_adapter.dart';
 import 'read_error.dart';
-import 'schedule_adapter.dart';
-import 'assignments_adapter.dart';
+import '../../../store/resource_store.dart';
 import 'loans_adapter.dart';
 import 'spaces_adapter.dart';
 
 final class AgentHost {
-  AgentHost(
-    this.assignments,
-    this.agenda, {
-    this.memory,
-    this.loans,
-    this.spaces,
-    this.domains,
-  }) : schedule = AgentScheduleAdapter(assignments, agenda);
+  AgentHost(this.agenda, {this.memory, this.loans, this.spaces, this.domains});
   factory AgentHost.live(
-    AgentAssignmentsAdapter assignments,
+    ResourceStore store,
     AgentAgendaAdapter agenda,
     LiveBridgeSessionClient client,
     AppSessionWrites writes,
@@ -30,13 +22,12 @@ final class AgentHost {
     AgentMemoryAdapter? memory,
     AssistantHostActions? hostActions,
   }) => AgentHost(
-    assignments,
     agenda,
     memory: memory,
-    loans: AgentLoansAdapter.live(assignments.store, client, writes),
-    spaces: AgentSpacesAdapter(assignments.store, writes, interaction),
+    loans: AgentLoansAdapter.live(store, client, writes),
+    spaces: AgentSpacesAdapter(store, writes, interaction),
     domains: AgentDomainHost(
-      assignments.store,
+      store,
       client,
       writes,
       interaction,
@@ -46,11 +37,11 @@ final class AgentHost {
     ),
   );
   final AgentDomainHost? domains;
-  final AgentScheduleAdapter schedule;
+
   final AgentMemoryAdapter? memory;
   final AgentLoansAdapter? loans;
   final AgentSpacesAdapter? spaces;
-  final AgentAssignmentsAdapter assignments;
+
   final AgentAgendaAdapter agenda;
 
   AgentMemoryAdapter get _memory =>
@@ -62,7 +53,6 @@ final class AgentHost {
   ) async {
     try {
       if (request.academic != null ||
-          request.campusInfo != null ||
           request.files != null ||
           request.app != null ||
           request.exercise != null) {
@@ -71,30 +61,19 @@ final class AgentHost {
       }
       if (request.campusRequest case final campus?) {
         switch (campus.kind) {
-          case BridgeCampusOperation.loans ||
-              BridgeCampusOperation.checkLoan ||
-              BridgeCampusOperation.renew:
+          case BridgeCampusOperation.renew:
             final adapter =
                 loans ?? (throw const FormatException('当前账号未提供借阅服务'));
             return await adapter.call(request, resources, valid);
-          case BridgeCampusOperation.spaces ||
-              BridgeCampusOperation.refreshSpace ||
-              BridgeCampusOperation.bookingDetail ||
-              BridgeCampusOperation.checkSpace ||
-              BridgeCampusOperation.reserve ||
-              BridgeCampusOperation.cancel:
+          case BridgeCampusOperation.reserve || BridgeCampusOperation.cancel:
             final adapter =
                 spaces ?? (throw const FormatException('当前账号未提供预约服务'));
             return await adapter.call(request, resources, valid);
         }
       }
       switch (request.kind) {
-        case BridgeAgentHostKind.read:
-          final read = request.read!;
-          if (read.kind == BridgeAgentReadKind.memories) {
-            return await _memory.read();
-          }
-          return await schedule.read(read, valid);
+        case BridgeAgentHostKind.appAction:
+          throw const FormatException('交互类型错误');
         case BridgeAgentHostKind.prepare:
           if (request.memory case final change?) {
             return await _memory.prepare(change, resources);
@@ -127,8 +106,8 @@ final class AgentHost {
       );
     }
     return BridgeAgentReply(
-      kind: kind == BridgeAgentHostKind.read
-          ? BridgeAgentReplyKind.read
+      kind: kind == BridgeAgentHostKind.appAction
+          ? BridgeAgentReplyKind.appAction
           : BridgeAgentReplyKind.prepared,
       error: requiresAgentAuth(error)
           ? BridgeAgentHostError.authRequired

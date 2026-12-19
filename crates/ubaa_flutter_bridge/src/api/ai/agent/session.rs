@@ -6,6 +6,9 @@ use super::{
         BridgeAgentReply, BridgeAgentTicket,
     },
 };
+use super::{backend::Handles, types::BridgeAgentAccess};
+use crate::api::{agenda::BridgeAgendaStore, ai::memory::BridgeAiMemories, client::BridgeClient};
+use crate::frb_generated::RustAutoOpaque;
 use crate::frb_generated::StreamSink;
 use std::sync::{Arc, OnceLock};
 use ubaa_ai::{
@@ -33,23 +36,60 @@ impl BridgeAgentSession {
     /// 当前账号、模型配置或历史归属无效。
     pub fn open(
         scope: &BridgeSharedAccount,
+        client: &BridgeClient,
+        agenda: Option<RustAutoOpaque<BridgeAgendaStore>>,
+        memories: Option<RustAutoOpaque<BridgeAiMemories>>,
         config: BridgeAgentConfig,
         history: Option<BridgeAgentHistory>,
     ) -> Result<Self, BridgeAiError> {
-        Self::build(scope, config, history, None)
+        Self::build(
+            scope,
+            move |binding, campus, enabled| {
+                Handles {
+                    client,
+                    agenda,
+                    memories,
+                    route: config.route,
+                    offline: config.offline.unwrap_or(false),
+                }
+                .attach(binding, campus, enabled)
+            },
+            config,
+            history,
+            None,
+        )
     }
     /// # Errors
     /// 当前账号或历史版本已变化。
     pub fn open_saved(
         scope: &BridgeSharedAccount,
+        client: &BridgeClient,
+        agenda: Option<RustAutoOpaque<BridgeAgendaStore>>,
+        memories: Option<RustAutoOpaque<BridgeAiMemories>>,
         config: BridgeAgentConfig,
         saved: &super::super::history::BridgeAgentHistoryTurn,
     ) -> Result<Self, BridgeAiError> {
-        Self::build(scope, config, None, Some(saved))
+        Self::build(
+            scope,
+            move |binding, campus, enabled| {
+                Handles {
+                    client,
+                    agenda,
+                    memories,
+                    route: config.route,
+                    offline: config.offline.unwrap_or(false),
+                }
+                .attach(binding, campus, enabled)
+            },
+            config,
+            None,
+            Some(saved),
+        )
     }
     #[flutter_rust_bridge::frb(ignore)]
-    fn build(
+    pub(super) fn build(
         scope: &BridgeSharedAccount,
+        attach: impl FnOnce(&mut AgentBinding, Campus, bool) -> Result<(), AiError>,
         config: BridgeAgentConfig,
         history: Option<BridgeAgentHistory>,
         saved: Option<&super::super::history::BridgeAgentHistoryTurn>,
@@ -69,13 +109,21 @@ impl BridgeAgentSession {
         ])
         .to_string();
         let session_id = config.session_id;
-        let binding = AgentBinding {
+        let mut binding = AgentBinding {
+            backend: None,
+            memories: None,
             account_id: config.account_id,
             auth_generation: config.auth_generation,
             recipient_id: recipient.clone(),
             session_id: session_id.clone(),
             guard: Some(scope.guard.clone()),
         };
+        let campus = match config.campus {
+            super::types::BridgeAgentCampus::Beijing => Campus::Beijing,
+            super::types::BridgeAgentCampus::Hangzhou => Campus::Hangzhou,
+            super::types::BridgeAgentCampus::Unknown => Campus::Unknown,
+        };
+        attach(&mut binding, campus, config.memory_enabled)?;
         let history = history.map_or_else(
             || AgentHistory {
                 account_id: binding.account_id.clone(),
@@ -116,11 +164,7 @@ impl BridgeAgentSession {
                 enabled: config.app_actions.unwrap_or(false),
                 memory_enabled: config.memory_enabled,
             },
-            campus: match config.campus {
-                super::types::BridgeAgentCampus::Beijing => Campus::Beijing,
-                super::types::BridgeAgentCampus::Hangzhou => Campus::Hangzhou,
-                super::types::BridgeAgentCampus::Unknown => Campus::Unknown,
-            },
+            campus,
             inner: AgentSession::with_history(assistant, binding, history)?,
             recipient,
             session_id,
@@ -155,19 +199,31 @@ impl BridgeAgentSession {
         &self,
         ticket: BridgeAgentTicket,
         scope: &BridgeSharedAccount,
-        account_id: String,
-        auth_generation: u64,
+        client: &BridgeClient,
+        agenda: Option<RustAutoOpaque<BridgeAgendaStore>>,
+        memories: Option<RustAutoOpaque<BridgeAiMemories>>,
+        access: BridgeAgentAccess,
     ) -> bool {
-        self.inner.handoff(
-            ticket.into(),
-            AgentBinding {
-                account_id,
-                auth_generation,
-                recipient_id: self.recipient.clone(),
-                session_id: self.session_id.clone(),
-                guard: Some(scope.guard.clone()),
-            },
-        )
+        let mut binding = AgentBinding {
+            account_id: access.account_id,
+            auth_generation: access.auth_generation,
+            recipient_id: self.recipient.clone(),
+            session_id: self.session_id.clone(),
+            guard: Some(scope.guard.clone()),
+            backend: None,
+            memories: None,
+        };
+        let handles = Handles {
+            client,
+            agenda,
+            memories,
+            route: access.route,
+            offline: access.offline,
+        };
+        handles
+            .attach(&mut binding, self.campus, self.capabilities.memory_enabled)
+            .is_ok()
+            && self.inner.handoff(ticket.into(), binding)
     }
 }
 

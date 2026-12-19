@@ -4,7 +4,6 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../../frb_generated.dart';
-import 'files.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 enum BridgeAcademicAction {
@@ -16,95 +15,15 @@ enum BridgeAcademicAction {
   classroomQrSignin,
 }
 
-class BridgeAcademicPage {
-  final bool? graduate;
-  final List<BridgeCourseFact>? courses;
-  final List<BridgeGradeFact>? grades;
-  final BridgeGradeTotals? statistics;
-  final List<BridgeBoyaFact>? boya;
-  final List<BridgeBoyaProgress>? progress;
-  final List<BridgeEvaluationFact>? evaluations;
-  final List<BridgeFileEntry>? materials;
-  final bool partial;
-  final bool stale;
-
-  const BridgeAcademicPage({
-    this.graduate,
-    this.courses,
-    this.grades,
-    this.statistics,
-    this.boya,
-    this.progress,
-    this.evaluations,
-    this.materials,
-    required this.partial,
-    required this.stale,
-  });
-
-  @override
-  int get hashCode =>
-      graduate.hashCode ^
-      courses.hashCode ^
-      grades.hashCode ^
-      statistics.hashCode ^
-      boya.hashCode ^
-      progress.hashCode ^
-      evaluations.hashCode ^
-      materials.hashCode ^
-      partial.hashCode ^
-      stale.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAcademicPage &&
-          runtimeType == other.runtimeType &&
-          graduate == other.graduate &&
-          courses == other.courses &&
-          grades == other.grades &&
-          statistics == other.statistics &&
-          boya == other.boya &&
-          progress == other.progress &&
-          evaluations == other.evaluations &&
-          materials == other.materials &&
-          partial == other.partial &&
-          stale == other.stale;
-}
-
 class BridgeAcademicRequest {
   final BridgeAcademicScope? scope;
-  final String? term;
-  final bool? allTerms;
-  final bool? fitFree;
-  final BridgeFileEntry? folder;
   final BridgeAcademicAction? action;
   final BridgeAcademicTarget? target;
-  final bool? check;
-  final bool? refresh;
 
-  const BridgeAcademicRequest({
-    this.scope,
-    this.term,
-    this.allTerms,
-    this.fitFree,
-    this.folder,
-    this.action,
-    this.target,
-    this.check,
-    this.refresh,
-  });
+  const BridgeAcademicRequest({this.scope, this.action, this.target});
 
   @override
-  int get hashCode =>
-      scope.hashCode ^
-      term.hashCode ^
-      allTerms.hashCode ^
-      fitFree.hashCode ^
-      folder.hashCode ^
-      action.hashCode ^
-      target.hashCode ^
-      check.hashCode ^
-      refresh.hashCode;
+  int get hashCode => scope.hashCode ^ action.hashCode ^ target.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -112,14 +31,8 @@ class BridgeAcademicRequest {
       other is BridgeAcademicRequest &&
           runtimeType == other.runtimeType &&
           scope == other.scope &&
-          term == other.term &&
-          allTerms == other.allTerms &&
-          fitFree == other.fitFree &&
-          folder == other.folder &&
           action == other.action &&
-          target == other.target &&
-          check == other.check &&
-          refresh == other.refresh;
+          target == other.target;
 }
 
 enum BridgeAcademicScope {
@@ -170,158 +83,6 @@ class BridgeAcademicTarget {
           courseId == other.courseId &&
           recordId == other.recordId &&
           selection == other.selection;
-}
-
-class BridgeBoyaFact {
-  final bool? selectable;
-  final bool? alreadySelected;
-  final BridgeAcademicTarget target;
-  final String title;
-  final String? category;
-  final String? start;
-  final String? end;
-  final List<String> campus;
-  final String? location;
-  final String? status;
-  final int? capacity;
-  final int? selected;
-  final String state;
-  final int? checkin;
-
-  const BridgeBoyaFact({
-    this.selectable,
-    this.alreadySelected,
-    required this.target,
-    required this.title,
-    this.category,
-    this.start,
-    this.end,
-    required this.campus,
-    this.location,
-    this.status,
-    this.capacity,
-    this.selected,
-    required this.state,
-    this.checkin,
-  });
-
-  @override
-  int get hashCode =>
-      selectable.hashCode ^
-      alreadySelected.hashCode ^
-      target.hashCode ^
-      title.hashCode ^
-      category.hashCode ^
-      start.hashCode ^
-      end.hashCode ^
-      campus.hashCode ^
-      location.hashCode ^
-      status.hashCode ^
-      capacity.hashCode ^
-      selected.hashCode ^
-      state.hashCode ^
-      checkin.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBoyaFact &&
-          runtimeType == other.runtimeType &&
-          selectable == other.selectable &&
-          alreadySelected == other.alreadySelected &&
-          target == other.target &&
-          title == other.title &&
-          category == other.category &&
-          start == other.start &&
-          end == other.end &&
-          campus == other.campus &&
-          location == other.location &&
-          status == other.status &&
-          capacity == other.capacity &&
-          selected == other.selected &&
-          state == other.state &&
-          checkin == other.checkin;
-}
-
-class BridgeBoyaProgress {
-  final String category;
-  final int? completed;
-  final int? required_;
-
-  const BridgeBoyaProgress({
-    required this.category,
-    this.completed,
-    this.required_,
-  });
-
-  @override
-  int get hashCode =>
-      category.hashCode ^ completed.hashCode ^ required_.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBoyaProgress &&
-          runtimeType == other.runtimeType &&
-          category == other.category &&
-          completed == other.completed &&
-          required_ == other.required_;
-}
-
-class BridgeCourseFact {
-  final String name;
-  final String? term;
-  final String? teacher;
-  final double? credits;
-
-  const BridgeCourseFact({
-    required this.name,
-    this.term,
-    this.teacher,
-    this.credits,
-  });
-
-  @override
-  int get hashCode =>
-      name.hashCode ^ term.hashCode ^ teacher.hashCode ^ credits.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCourseFact &&
-          runtimeType == other.runtimeType &&
-          name == other.name &&
-          term == other.term &&
-          teacher == other.teacher &&
-          credits == other.credits;
-}
-
-class BridgeEvaluationFact {
-  final BridgeAcademicTarget target;
-  final String course;
-  final String? teacher;
-  final bool evaluated;
-
-  const BridgeEvaluationFact({
-    required this.target,
-    required this.course,
-    this.teacher,
-    required this.evaluated,
-  });
-
-  @override
-  int get hashCode =>
-      target.hashCode ^ course.hashCode ^ teacher.hashCode ^ evaluated.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeEvaluationFact &&
-          runtimeType == other.runtimeType &&
-          target == other.target &&
-          course == other.course &&
-          teacher == other.teacher &&
-          evaluated == other.evaluated;
 }
 
 class BridgeGradeFact {

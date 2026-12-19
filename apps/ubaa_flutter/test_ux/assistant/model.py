@@ -31,6 +31,8 @@ def select_call(messages):
     if any('本机编号' in text(msg) or '合成订单' in text(msg) for msg in messages):
         raise ValueError('本机标识进入模型')
     days = re.findall(r'\d{4}-\d{2}-\d{2}', prompt)
+    if '中断日程准备' in prompt and not step:
+        return 'manage_agenda', dict(action='create', title='实验', start='2026-12-16T09:00:00')
     if '查实验作业' in prompt:
         if step == 0:
             return 'get_schedule', dict(start_date=days[0], end_date=days[1], sources=['assignments'], status='pending')

@@ -54,6 +54,11 @@ fn enabled(conn: &Connection) -> Result<bool, AiError> {
 }
 
 impl PersonalMemories {
+    /// # Errors
+    /// 无法读取记忆库所属账号时返回存储错误。
+    pub fn account_alias(&self) -> Result<String, AiError> {
+        self.history.account_alias()
+    }
     /// 从账号已有的业务缓存密钥派生记忆专用密钥。首次使用时在同一事务中建表并默认关闭。
     ///
     /// # Errors

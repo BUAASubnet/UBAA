@@ -190,14 +190,11 @@ class _Fixture {
     BridgeAgentHostCall(
       kind: submit != null
           ? BridgeAgentHostKind.submit
-          : request is BridgeAcademicRequest && request.action == null ||
-                request is BridgeCampusInfoRequest ||
-                request is BridgeAppRequest &&
-                    request.action == BridgeAppAction.openPage
-          ? BridgeAgentHostKind.read
+          : request is BridgeAppRequest &&
+                request.action == BridgeAppAction.openPage
+          ? BridgeAgentHostKind.appAction
           : BridgeAgentHostKind.prepare,
       academic: request is BridgeAcademicRequest ? request : null,
-      campusInfo: request is BridgeCampusInfoRequest ? request : null,
       app: request is BridgeAppRequest ? request : null,
       files: request is BridgeFilesRequest ? request : null,
       exercise: request is BridgeExerciseRequest
@@ -216,7 +213,7 @@ void main() {
     final result = await fixture.call(
       const BridgeAppRequest(action: BridgeAppAction.openPage, page: 'agenda'),
     );
-    expect(result.kind, BridgeAgentReplyKind.read);
+    expect(result.kind, BridgeAgentReplyKind.appAction);
     expect(result.outcome!.kind, BridgeWriteOutcomeKind.verified);
     expect(fixture.sent, ['agenda']);
   });
@@ -226,11 +223,17 @@ void main() {
       _evaluation,
       updatedAt: fixture.store.currentTimestamp(),
     );
-    final rows = await fixture.call(
-      const BridgeAcademicRequest(scope: BridgeAcademicScope.evaluations),
+    final selection = _evaluation.details.single
+        .action<EvaluationSubmitAction>()!
+        .target!
+        .selectionKey;
+    final target = BridgeAcademicTarget(
+      key: 'evaluation:$selection',
+      route: 'direct',
+      title: '物理',
+      courseId: 'course',
+      selection: selection,
     );
-    final target = rows.academicPage!.evaluations!.single.target;
-    expect(target.title, '物理');
     final request = BridgeAcademicRequest(
       action: BridgeAcademicAction.submitEvaluation,
       scope: BridgeAcademicScope.evaluations,
@@ -247,28 +250,6 @@ void main() {
       BridgeWriteOutcomeKind.rejected,
     );
     expect(fixture.writes.sent, hasLength(1));
-  });
-  test('阳光进度读取学校统计，不从记录列表推算', () async {
-    final fixture = _Fixture();
-    fixture.store.ygdk.seed(
-      const FeatureResult.success(
-        overview: YgdkOverview(
-          termCount: 4,
-          termTarget: 10,
-          classifyId: 1,
-          classifyName: '运动',
-          defaultItemId: 2,
-          defaultItemName: '长跑',
-        ),
-      ),
-      updatedAt: fixture.store.currentTimestamp(),
-    );
-    final result = await fixture.call(
-      const BridgeCampusInfoRequest(
-        scope: BridgeCampusInfoScope.exerciseProgress,
-      ),
-    );
-    expect(result.campusInfoPage!.exerciseProgress!.single.completedCount, 4);
   });
   test('打卡照片只留在宿主，轮次结束后令牌失效', () async {
     final fixture = _Fixture();

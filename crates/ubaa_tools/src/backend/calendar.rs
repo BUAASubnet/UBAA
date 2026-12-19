@@ -1,0 +1,346 @@
+use super::{CampusClient, ReadError, ReadResult};
+use chrono::{NaiveDate, Timelike, Utc};
+use serde::{Deserialize, Serialize};
+use ubaa_core::facade::{
+    AgendaEntryItem, AgendaQuery, AgendaSourceState, AgendaTime, AgendaTiming, CachePayload,
+    CacheQuery, ReadonlyFeature as Feature,
+};
+
+#[derive(Deserialize, Serialize)]
+pub struct TimelineQuery {
+    pub start_date: NaiveDate,
+    pub end_date: NaiveDate,
+    pub sources: Vec<String>,
+    pub hidden_only: Option<bool>,
+}
+#[derive(Default, Serialize, Deserialize)]
+pub struct Timeline {
+    pub items: Vec<TimelineRow>,
+    pub missing_sources: Vec<String>,
+    pub stale: bool,
+}
+#[derive(Default, Serialize, Deserialize)]
+pub struct TimelineRow {
+    pub source: String,
+    pub id: Option<String>,
+    pub school_source: Option<String>,
+    pub school_id: Option<String>,
+    pub occurrence_start: Option<String>,
+    pub rrule: Option<String>,
+    pub all_day: Option<bool>,
+    pub course_id: Option<String>,
+    pub assignment_id: Option<String>,
+    pub title: String,
+    pub course: Option<String>,
+    pub location: Option<String>,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub due: Option<String>,
+    pub status: String,
+}
+fn stamp(time: AgendaTime) -> String {
+    time.datetime
+        .with_timezone(&chrono_tz::Asia::Shanghai)
+        .format("%FT%T")
+        .to_string()
+}
+fn ttl(feature: Feature) -> i64 {
+    if feature == Feature::Exam { 1800 } else { 240 }
+}
+const SOURCES: [(&str, Feature); 4] = [
+    ("boya", Feature::Bykc),
+    ("courses", Feature::Schedule),
+    ("exams", Feature::Exam),
+    ("bookings", Feature::Cgyy),
+];
+impl CampusClient {
+    pub(super) async fn term(&self) -> ReadResult<String> {
+        let (CachePayload::Terms(terms), _) = self
+            .cached(CacheQuery::ScheduleTerms, 1800, async {
+                Ok(CachePayload::Terms(
+                    self.client.schedule_terms().await?.data,
+                ))
+            })
+            .await?
+        else {
+            return Err(ReadError::Unavailable);
+        };
+        terms
+            .into_iter()
+            .find(|row| row.selected)
+            .map(|row| row.item_code)
+            .ok_or(ReadError::Unavailable)
+    }
+    async fn refresh_schedule(&self, query: &AgendaQuery) -> ReadResult<()> {
+        let term = &query.term;
+        let (CachePayload::Weeks(weeks), _) = self
+            .cached(
+                CacheQuery::ScheduleWeeks { term: term.clone() },
+                240,
+                async {
+                    Ok(CachePayload::Weeks(
+                        self.client.schedule_weeks(term).await?.data,
+                    ))
+                },
+            )
+            .await?
+        else {
+            return Err(ReadError::Unavailable);
+        };
+        for week in weeks {
+            if !intersects(&week, term, query.from, query.to) {
+                continue;
+            }
+            let number = week.serial_number;
+            let result = self
+                .cached(
+                    CacheQuery::ScheduleWeek {
+                        term: term.clone(),
+                        week: number,
+                    },
+                    240,
+                    async {
+                        Ok(CachePayload::Week(
+                            self.client.schedule_week(term, number).await?.data,
+                        ))
+                    },
+                )
+                .await;
+            if let Err(error @ (ReadError::AuthRequired | ReadError::Stale)) = result {
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+    async fn refresh_orders(&self) -> ReadResult<()> {
+        let first = self.client.cgyy_orders(0, 20).await?;
+        for number in 1..first.data.total_pages {
+            self.cached(
+                CacheQuery::CgyyOrders {
+                    page: number,
+                    size: 20,
+                },
+                240,
+                async {
+                    Ok(CachePayload::CgyyOrders(
+                        self.client.cgyy_orders(number, 20).await?.data.into(),
+                    ))
+                },
+            )
+            .await?;
+        }
+        Ok(())
+    }
+    pub(super) async fn timeline(&self, input: TimelineQuery) -> ReadResult<Timeline> {
+        let agenda = self.agenda.as_ref().ok_or(ReadError::Unavailable)?;
+        let wanted = |name: &str| {
+            (name != "bookings" || self.campus == "北京")
+                && input.sources.iter().any(|item| item == name)
+        };
+        let features: Vec<_> = SOURCES
+            .iter()
+            .filter(|(name, _)| wanted(name))
+            .map(|(_, feature)| *feature)
+            .collect();
+        let term = if wanted("courses") || wanted("exams") {
+            match self.term().await {
+                Ok(term) => term,
+                Err(ReadError::Unavailable) => String::new(),
+                Err(error) => return Err(error),
+            }
+        } else {
+            String::new()
+        };
+        let now = Utc::now()
+            .with_nanosecond(0)
+            .ok_or(ReadError::Unavailable)?;
+        let mut query = AgendaQuery::new(
+            self.route,
+            term,
+            input.start_date,
+            input.end_date.succ_opt().ok_or(ReadError::Unavailable)?,
+            AgendaTime::new(now.fixed_offset()),
+        );
+        query.include_hidden = input.hidden_only.unwrap_or(false);
+        let load = || {
+            self.cache
+                .as_ref()
+                .filter(|_| !features.is_empty())
+                .and_then(|cache| cache.query_agenda_sources(agenda, &query, &features).ok())
+                .map_or_else(
+                    || {
+                        agenda
+                            .query_local_agenda(&query)
+                            .map_err(|_| ReadError::Unavailable)
+                    },
+                    Ok,
+                )
+        };
+        let mut data = load()?;
+        let covered = |data: &ubaa_core::facade::AgendaQueryResult, feature| {
+            data.sources.iter().any(|row| {
+                row.feature == feature
+                    && row.state == AgendaSourceState::Cached
+                    && !row.observations.is_empty()
+                    && row
+                        .observations
+                        .iter()
+                        .all(|obs| obs.is_fresh(now.timestamp(), ttl(feature)))
+            })
+        };
+        let mut output = Timeline::default();
+        for (name, feature) in SOURCES {
+            if !wanted(name) || covered(&data, feature) {
+                continue;
+            }
+            if self.online && self.cache.is_some() {
+                let result = match feature {
+                    Feature::Schedule if !query.term.is_empty() => {
+                        self.refresh_schedule(&query).await
+                    }
+                    Feature::Exam if !query.term.is_empty() => self
+                        .client
+                        .exam_arrangement(&query.term)
+                        .await
+                        .map(|_| ())
+                        .map_err(ReadError::from),
+                    Feature::Bykc => self
+                        .client
+                        .bykc_chosen_courses()
+                        .await
+                        .map(|_| ())
+                        .map_err(ReadError::from),
+                    Feature::Cgyy => self.refresh_orders().await,
+                    _ => Ok(()),
+                };
+                if let Err(error @ (ReadError::AuthRequired | ReadError::Stale)) = result {
+                    return Err(error);
+                }
+                data = load()?;
+            }
+            if !covered(&data, feature) {
+                output.missing_sources.push(name.into());
+                output.stale |= data.sources.iter().any(|row| {
+                    row.feature == feature
+                        && row
+                            .observations
+                            .iter()
+                            .any(|obs| !obs.is_fresh(now.timestamp(), ttl(feature)))
+                });
+            }
+        }
+        Ok(project(data, output, query.include_hidden, wanted))
+    }
+}
+fn project(
+    data: ubaa_core::facade::AgendaQueryResult,
+    mut output: Timeline,
+    hidden: bool,
+    wanted: impl Fn(&str) -> bool,
+) -> Timeline {
+    for entry in data.entries {
+        if entry.hidden != hidden {
+            continue;
+        }
+        let mut row = TimelineRow {
+            title: entry.title().into(),
+            ..Default::default()
+        };
+        match &entry.item {
+            AgendaEntryItem::Local(local) => {
+                row.source = "agenda".into();
+                row.id = Some(local.item_id.to_string());
+                row.location.clone_from(&local.content.location);
+                row.all_day = Some(local.content.all_day);
+                row.rrule.clone_from(&local.rrule);
+                if row.rrule.is_some() {
+                    row.occurrence_start =
+                        chrono::DateTime::parse_from_rfc3339(&local.recurrence_id)
+                            .ok()
+                            .map(AgendaTime::new)
+                            .map(stamp);
+                }
+            }
+            AgendaEntryItem::School(item) => {
+                let Some((name, feature)) = SOURCES
+                    .iter()
+                    .find(|(_, feature)| *feature == item.navigation.feature())
+                else {
+                    continue;
+                };
+                if *feature == Feature::Cgyy && !item.home_todo {
+                    continue;
+                }
+                row.source = (*name).into();
+                row.id = Some(item.key.upstream_id.clone());
+                row.school_source = Some(item.key.source.clone());
+                row.location.clone_from(&item.location);
+            }
+        }
+        if !wanted(&row.source) {
+            continue;
+        }
+        match entry.timing() {
+            AgendaTiming::Period {
+                start: Some(start),
+                end: Some(end),
+            } if start < end => {
+                row.start = Some(stamp(start));
+                row.end = Some(stamp(end));
+            }
+            AgendaTiming::Deadline(due) => row.due = Some(stamp(due)),
+            AgendaTiming::AllDay { from, to } => {
+                row.start = Some(format!("{from}T00:00:00"));
+                row.end = Some(format!("{to}T00:00:00"));
+            }
+            AgendaTiming::Undated => continue,
+            AgendaTiming::Period { .. } => {
+                if !output.missing_sources.contains(&row.source) {
+                    output.missing_sources.push(row.source);
+                }
+                continue;
+            }
+        }
+        row.status = if entry.hidden {
+            "hidden"
+        } else if entry.completed {
+            "completed"
+        } else if row.due.is_some() {
+            "pending"
+        } else {
+            "scheduled"
+        }
+        .into();
+        output.items.push(row);
+    }
+    output
+}
+
+fn intersects(week: &ubaa_core::facade::Week, term: &str, from: NaiveDate, to: NaiveDate) -> bool {
+    let parse = |raw: &str| {
+        raw.parse::<NaiveDate>()
+            .or_else(|_| NaiveDate::parse_from_str(raw, "%Y%m%d"))
+            .ok()
+    };
+    week.term == term
+        && week.serial_number > 0
+        && parse(&week.start_date)
+            .zip(parse(&week.end_date))
+            .is_some_and(|(start, end)| {
+                start < to && end >= from && (0..=6).contains(&(end - start).num_days())
+            })
+}
+#[test]
+fn only_refresh_intersecting_teaching_weeks() {
+    let week = ubaa_core::facade::Week {
+        term: "秋".into(),
+        serial_number: 1,
+        start_date: "2026-12-14".into(),
+        end_date: "2026-12-20".into(),
+        ..Default::default()
+    };
+    let day = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+    assert!(intersects(&week, "秋", day(20), day(21)));
+    assert!(!intersects(&week, "秋", day(13), day(14)));
+    assert!(!intersects(&week, "春", day(15), day(16)));
+}

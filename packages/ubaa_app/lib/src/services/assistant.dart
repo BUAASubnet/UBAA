@@ -217,6 +217,7 @@ final class AccountAssistant
   }
 
   /// 按账号借用记忆句柄，仅在回调期间有效。普通历史和临时对话不走此路径。
+  @override
   Future<T> withMemories<T>(Future<T> Function(BridgeAiMemories) action) =>
       _saved((history) async {
         final revision = _revision;

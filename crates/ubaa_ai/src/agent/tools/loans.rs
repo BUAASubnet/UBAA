@@ -13,6 +13,7 @@ use std::num::NonZeroU32;
 use ubaa_core::facade::{
     LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus, LibraryLoans, LibraryRenewStatus,
 };
+use ubaa_tools::backend::ReadQuery;
 
 pub(super) struct Loans;
 pub(super) struct Renew;
@@ -134,7 +135,7 @@ impl ToolHandler for Loans {
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let query: Filter = parse(&call.arguments)?;
-            let list: List = facts(call.context, json!({"domain":"campus","kind":"loans"})).await?;
+            let list: List = facts(call.context, ReadQuery::Loans).await?;
             let term = query.query.unwrap_or_default().to_lowercase();
             let rows = list
                 .items
@@ -150,8 +151,8 @@ impl ToolHandler for Loans {
         })
     }
 }
-async fn current(ctx: &TurnContext, loan: &LoanEntry, kind: &str) -> Result<LoanEntry, ToolError> {
-    let list: List = facts(ctx, json!({"domain":"campus","kind":kind,"loan":loan})).await?;
+async fn current(ctx: &TurnContext, loan: &LoanEntry) -> Result<LoanEntry, ToolError> {
+    let list: List = facts(ctx, ReadQuery::Loans).await?;
     let mut matches = list
         .items
         .into_iter()
@@ -218,7 +219,7 @@ impl ToolHandler for Renew {
     ) -> ToolFuture<'call, ()> {
         Box::pin(async move {
             let loan: LoanEntry = parse(&action.local["loan"])?;
-            if current(ctx, &loan, "loans").await? != loan {
+            if current(ctx, &loan).await? != loan {
                 return Err(ToolError::stale());
             }
             Ok(())

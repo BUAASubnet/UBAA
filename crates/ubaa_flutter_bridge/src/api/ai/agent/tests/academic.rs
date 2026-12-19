@@ -9,42 +9,7 @@ fn respond(call: BridgeAgentHostCall) -> BridgeAgentReply {
         Some(BridgeAcademicScope::BoyaEnrolled)
     ));
     match call.kind {
-        BridgeAgentHostKind::Read => {
-            reply.academic_page = Some(BridgeAcademicPage {
-                graduate: None,
-                courses: None,
-                grades: None,
-                statistics: None,
-                progress: None,
-                evaluations: None,
-                materials: None,
-                boya: Some(vec![BridgeBoyaFact {
-                    selectable: None,
-                    already_selected: None,
-                    target: BridgeAcademicTarget {
-                        key: "本机编号".into(),
-                        route: "direct".into(),
-                        title: "音乐".into(),
-                        course_id: "12".into(),
-                        record_id: Some(34),
-                        selection: None,
-                    },
-                    title: "音乐".into(),
-                    category: None,
-                    start: None,
-                    end: None,
-                    campus: vec![],
-                    location: None,
-                    status: None,
-                    capacity: None,
-                    selected: None,
-                    state: "enrolled".into(),
-                    checkin: None,
-                }]),
-                partial: false,
-                stale: false,
-            });
-        }
+        BridgeAgentHostKind::AppAction => panic!(),
         BridgeAgentHostKind::Prepare => {
             assert!(matches!(
                 request.action,

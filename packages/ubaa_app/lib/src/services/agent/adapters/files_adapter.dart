@@ -4,10 +4,8 @@ typedef _Action = BridgeFilesAction;
 
 extension AgentFilesAdapter on AgentDomainHost {
   Future<BridgeFileEntry> _fresh(BridgeFileEntry entry, _Valid valid) async {
-    final reader = DomainReader(store, client, valid, owner!)..force = true;
-    final rows = await reader.entries(entry.view, entry, true);
-    if (reader.stale ||
-        !entry.available ||
+    final rows = await entries(entry.view, entry);
+    if (!entry.available ||
         entry.id.isEmpty ||
         rows.where((row) => row == entry).length != 1 ||
         !await valid()) {
@@ -225,72 +223,84 @@ extension AgentFilesAdapter on AgentDomainHost {
         : _State.unknown;
   }
 
-  Future<BridgeAgentReply> _detail(
-    BridgeFilesRequest request,
-    _Valid valid,
+  Future<List<BridgeFileEntry>> entries(
+    BridgeFilesView view,
+    BridgeFileEntry? target,
   ) async {
-    final file = await _fresh(request.target!, valid);
-    if (file.folder) _changed();
-    if (file.view == _View.assignments) {
-      final result = await _job(valid).read(SpocDetailKey(file.id));
-      final data =
-          verifiedSpocDetail(result, file.parent, file.id) ?? _changed();
-      return _body(data.contentPlainText ?? '', [
-        ?data.attachment?.fileName,
-        ?data.submittedFile?.fileName,
-      ]);
-    }
-    if (!RegExp(r'\.(txt|md|csv)$', caseSensitive: false).hasMatch(file.name)) {
-      _changed();
-    }
-    final temp = await Directory.systemTemp.createTemp('ubaa-agent-');
-    try {
-      final path = File('${temp.path}/body');
-      if (file.view == _View.courses) {
-        final service = client.spocFiles ?? _changed();
-        final entries = await service.courseFiles(
-          file.parent,
-          folderId: file.directory,
-        );
-        final item =
-            entries.data
-                .where(
-                  (row) =>
-                      row.id == file.id &&
-                      row.name == file.name &&
-                      row.downloadAllowed &&
-                      !row.isFolder,
-                )
-                .singleOrNull ??
-            _changed();
-        if (!await valid()) _changed();
-        await service.downloadCourseFile(item, path.path);
-      } else if (file.view == _View.directory) {
-        final drive = client.bhpan ?? _changed();
-        final transfer = drive.createTransfer();
-        try {
-          await drive.download(
-            [file.id],
-            file.name,
-            path.path,
-            false,
-            transfer,
-          );
-        } finally {
-          transfer.dispose();
-        }
-      } else {
+    switch (view) {
+      case _View.documents:
+      case _View.scans:
+        final service = client.cloudPrint ?? _changed();
+        final docs = await service.documents(scans: view == _View.scans);
+        if (!service.isCurrent) _changed();
+        return [
+          for (final doc in docs)
+            BridgeFileEntry(
+              id: doc.id,
+              parent: '',
+              name: doc.name,
+              folder: false,
+              updatedAt: doc.date,
+              kind: view == _View.scans ? 'scan' : 'document',
+              view: view,
+              available: !doc.expired,
+            ),
+        ];
+      case _View.shares:
+        final shares = await (client.bhpan ?? _changed()).shares();
+        return [
+          for (final share in shares)
+            BridgeFileEntry(
+              id: share.handle,
+              parent: '',
+              name: share.title,
+              folder: false,
+              kind: 'share',
+              view: view,
+              available: true,
+            ),
+        ];
+      case _View.trash:
+      case _View.directory:
+        return _drive(view, target?.parent);
+      case _View.assignments:
+      case _View.courses:
+      case _View.classroom:
         _changed();
-      }
-      if (!await valid() || await path.length() > 1024 * 1024) _changed();
-      return _body(await path.readAsString(), const []);
-    } finally {
-      await temp.delete(recursive: true);
     }
   }
 
-  BridgeAgentReply _body(String text, List<String> names) => BridgeAgentReply(
-    kind: BridgeAgentReplyKind.read,
-    detail: BridgeAgentDetail(body: text, attachments: names, stale: false),
-  );
+  Future<List<BridgeFileEntry>> _drive(
+    BridgeFilesView view,
+    String? directory,
+  ) async {
+    final service = client.bhpan ?? _changed();
+    final trash = view == _View.trash;
+    var parent = directory ?? '';
+    if (!trash && parent.isEmpty) _changed();
+    final data = await service.read(
+      trash
+          ? const BhpanRead(BhpanReadView.recycle)
+          : BhpanRead(BhpanReadView.directory, target: parent),
+    );
+    return [
+      for (final item in data.items)
+        if (item.scope == (trash ? BhpanScope.recycle : BhpanScope.personal))
+          BridgeFileEntry(
+            id: item.handle,
+            route: data.route.name,
+            parent: parent,
+            name: item.name,
+            folder: item.isFolder,
+            kind: item.isFolder ? 'folder' : 'file',
+            view: view,
+            size: item.bytes?.toString(),
+            updatedAt: item.modifiedAt?.toIso8601String(),
+            available: true,
+          ),
+    ];
+  }
 }
+
+String fileKey(BridgeFileEntry entry) =>
+    '${entry.view.name}:${entry.parent}:${entry.id}';

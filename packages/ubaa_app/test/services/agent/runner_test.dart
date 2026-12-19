@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/agent/adapters/agenda_adapter.dart';
-import 'package:ubaa_app/src/services/agent/adapters/assignments_adapter.dart';
 import 'package:ubaa_app/src/services/agent/adapters/domain_host.dart';
 import 'package:ubaa_app/src/services/agent/adapters/host.dart';
 import 'package:ubaa_app/src/services/agent/host_resources.dart';
@@ -12,19 +11,6 @@ import 'package:ubaa_test_support/fake_bridge.dart';
 import '../business_fixture.dart';
 
 class _Agenda extends Fake implements AgendaBackend {}
-
-class _Classroom extends Fake implements ClassroomService {
-  final courses = <String>[];
-  @override
-  Future<ClassroomRead<ClassroomCatalog>> catalog(String kcid) async {
-    courses.add(kcid);
-    throw const UiError(
-      code: UbaaErrorCode.businessUnavailable,
-      title: '课堂',
-      message: '无录屏',
-    );
-  }
-}
 
 class _Session implements BridgeAgentSession {
   final replies = <BridgeAgentReply>[];
@@ -48,9 +34,8 @@ class _Session implements BridgeAgentSession {
 }
 
 void main() {
-  test('课堂目录无录屏只使本次工具不可用，同轮继续交付正文和结束事件', () async {
-    final classroom = _Classroom();
-    final client = FakeBridgeSessionClient(classroom: classroom);
+  test('扫描件目标缺失只使本次工具不可用，同轮继续交付正文和结束事件', () async {
+    final client = FakeBridgeSessionClient();
     final store = ResourceStore(client: client, accountId: client.accountId)
       ..accountScopeSnapshot = const AccountScope(
         academic: StudentKind.undergraduate,
@@ -58,11 +43,7 @@ void main() {
       );
     addTearDown(client.dispose);
     addTearDown(store.dispose);
-    store.spocCourses.seed(const [
-      SpocCourse(courseId: '1', name: '物理'),
-    ], updatedAt: store.currentTimestamp());
     final host = AgentHost(
-      AgentAssignmentsAdapter(store),
       AgentAgendaAdapter(AgendaService(_Agenda())),
       domains: AgentDomainHost(
         store,
@@ -100,20 +81,10 @@ void main() {
             kind: BridgeAgentNeedKind.hostCall,
             confirmations: const [],
             call: const BridgeAgentHostCall(
-              kind: BridgeAgentHostKind.read,
+              kind: BridgeAgentHostKind.prepare,
               files: BridgeFilesRequest(
-                scope: BridgeFilesScope.spocFiles,
-                view: BridgeFilesView.classroom,
-                target: BridgeFileEntry(
-                  id: '1',
-                  parent: '1',
-                  name: '物理',
-                  folder: true,
-                  kind: 'course',
-                  course: '物理',
-                  view: BridgeFilesView.courses,
-                  available: true,
-                ),
+                action: BridgeFilesAction.deleteScan,
+                scope: BridgeFilesScope.cloudPrint,
               ),
             ),
           ),
@@ -126,13 +97,13 @@ void main() {
         BridgeAgentEvent(turnId: id, kind: BridgeAgentEventKind.finished),
       ]),
     );
-    expect(classroom.courses, ['1']);
+
     expect(session.replies.single.error, BridgeAgentHostError.unavailable);
     expect(session.cancelled, isNull);
     expect(events.first.text, '其他结果');
     expect(events.last.kind, BridgeAgentEventKind.finished);
   });
-  test('读取期间接收方变更，销毁资源且不回传资料', () async {
+  test('页面操作期间接收方变更，销毁资源且不回传结果', () async {
     final session = _Session();
     var current = true, released = false;
     final runner = AgentTurnRunner(
@@ -149,12 +120,8 @@ void main() {
         );
         current = false;
         return const BridgeAgentReply(
-          kind: BridgeAgentReplyKind.read,
-          detail: BridgeAgentDetail(
-            body: '课程要求',
-            attachments: [],
-            stale: false,
-          ),
+          kind: BridgeAgentReplyKind.appAction,
+          error: BridgeAgentHostError.unavailable,
         );
       },
     );
@@ -173,8 +140,11 @@ void main() {
             kind: BridgeAgentNeedKind.hostCall,
             confirmations: const [],
             call: const BridgeAgentHostCall(
-              kind: BridgeAgentHostKind.read,
-              read: BridgeAgentRead(kind: BridgeAgentReadKind.assignmentDetail),
+              kind: BridgeAgentHostKind.appAction,
+              app: BridgeAppRequest(
+                action: BridgeAppAction.openPage,
+                page: 'agenda',
+              ),
             ),
           ),
         ),

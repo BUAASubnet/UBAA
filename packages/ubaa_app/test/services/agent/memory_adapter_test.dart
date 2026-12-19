@@ -70,24 +70,24 @@ void main() {
     expect(first.confirmation.target, contains('上午'));
     expect(await submit(first), BridgeWriteOutcomeKind.verified);
     expect(await submit(first), BridgeWriteOutcomeKind.rejected);
-    final item = (await adapter.read()).memories!.single;
+    final item = store.item!;
     final update = await prepare(
       BridgeMemoryChange(
         action: BridgeAgentMemoryAction.update,
         id: item.id,
-        version: item.version,
+        version: item.updatedAt.millisecondsSinceEpoch.toString(),
         text: '下午',
       ),
     );
     expect(update.confirmation.target, contains('上午'));
     expect(update.confirmation.target, contains('下午'));
     expect(await submit(update), BridgeWriteOutcomeKind.verified);
-    final latest = (await adapter.read()).memories!.single;
+    final latest = store.item!;
     final delete = await prepare(
       BridgeMemoryChange(
         action: BridgeAgentMemoryAction.delete,
         id: latest.id,
-        version: latest.version,
+        version: latest.updatedAt.millisecondsSinceEpoch.toString(),
       ),
     );
     expect(delete.confirmation.target, contains('下午'));
@@ -96,10 +96,10 @@ void main() {
     expect(store.item, isNull);
     expect(store.writes, 3);
   });
-  test('关闭记忆后禁止读取和提交已准备的写入', () async {
+  test('关闭记忆后禁止提交已准备的写入', () async {
     final state = await prepare(save);
     store.enabled = false;
-    expect((await adapter.read()).memories, isNull);
+
     expect(await submit(state), BridgeWriteOutcomeKind.rejected);
     expect(store.writes, 0);
   });

@@ -14,6 +14,8 @@ pub fn binding(generation: u64) -> AgentBinding {
         auth_generation: generation,
         recipient_id: "模型甲".into(),
         session_id: "对话甲".into(),
+        backend: None,
+        memories: None,
         guard: None,
     }
 }
@@ -101,6 +103,7 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
 pub struct Example {
     pub seen: Arc<Mutex<Vec<String>>>,
     pub reads: Arc<AtomicUsize>,
+    pub record: Option<RefRecord>,
 }
 
 impl Example {
@@ -148,7 +151,15 @@ impl ToolHandler for Example {
             self.seen.lock().unwrap().push(name.into());
             match name {
                 "fail" => return Err(ToolError::unavailable()),
-                "host" => return invocation.context.host_read(json!({})).await,
+                "host" => {
+                    let record = self.record.clone().ok_or_else(|| {
+                        ToolError::new(ErrorCode::Unavailable, "obj_55 /tmp/fixture/private")
+                    })?;
+                    let mut result =
+                        ToolProjection::new(ToolOutput::ok(json!({"ref":record.ref_id})))?;
+                    result.local_refs.push(record);
+                    return Ok(result);
+                }
                 "reauth" if count == 0 => {
                     return Err(ToolError::new(ErrorCode::AuthRequired, "需认证"));
                 }
@@ -227,4 +238,27 @@ pub fn automatic(
             }
         })
         .unwrap()
+}
+
+pub struct FakeCampusReadBackend<Handler>(pub Handler);
+impl<Handler> ubaa_tools::backend::CampusReadBackend for FakeCampusReadBackend<Handler>
+where
+    Handler: Fn(ReadQuery) -> CampusFacts + Send + Sync,
+{
+    fn read<'read>(
+        &'read self,
+        account: &'read str,
+        generation: u64,
+        query: ReadQuery,
+    ) -> ubaa_tools::backend::ReadFuture<'read> {
+        assert_eq!(account, "甲");
+        assert_eq!(generation, 1);
+        Box::pin(async move { Ok((self.0)(query)) })
+    }
+}
+pub fn backend(
+    session: &AgentSession,
+    handler: impl Fn(ReadQuery) -> CampusFacts + Send + Sync + 'static,
+) {
+    session.set_reads(Arc::new(FakeCampusReadBackend(handler)), None);
 }

@@ -13,9 +13,8 @@ import '../../../write/cgyy_validation.dart';
 import '../../business/period.dart';
 import '../../business/targets.dart';
 import '../host_resources.dart';
-import 'read_error.dart';
 
-part 'space_catalog.dart';
+part 'space_preflight.dart';
 part 'space_orders.dart';
 
 typedef _Candidate = ({
@@ -47,26 +46,8 @@ final class AgentSpacesAdapter {
     final request = call.campusRequest!;
     final reader = _Reader(store, client, valid);
     switch (call.kind) {
-      case BridgeAgentHostKind.read:
-        if (request.kind == BridgeCampusOperation.checkSpace) {
-          return reader.check(request.space!, request.cancel!, request.order);
-        }
-        final rows = request.filter != null
-            ? await reader.search(request.filter!)
-            : [
-                await reader.reload(
-                  request.space!,
-                  request.kind == BridgeCampusOperation.bookingDetail,
-                ),
-              ];
-        return BridgeAgentReply(
-          kind: BridgeAgentReplyKind.read,
-          spaces: BridgeAgentSpaces(
-            rooms: reader.rooms,
-            items: rows.map((item) => item.row).toList(),
-            missingSources: reader.missing.toList(),
-          ),
-        );
+      case BridgeAgentHostKind.appAction:
+        throw const FormatException('交互类型错误');
       case BridgeAgentHostKind.prepare:
         return _prepare(reader, request, resources);
       case BridgeAgentHostKind.submit:
@@ -221,7 +202,6 @@ final class AgentSpacesAdapter {
       cancel,
       order?.toString(),
       accepted: result.success,
-      submitted: true,
     );
   }
 }
@@ -229,7 +209,7 @@ final class AgentSpacesAdapter {
 final class _Reader {
   _Reader(this.store, this.client, this.valid);
   final ResourceStore store;
-  final rooms = <BridgeRoomAvailability>[];
+
   final BridgeSessionClient client;
   final _Valid valid;
   final missing = <String>{};
@@ -254,16 +234,9 @@ final class _Reader {
 
   Future<_Candidate> reload(BridgeAgentSpace row, bool booking) async {
     if (booking) return order(row, row.id);
-    final filter = BridgeSpaceQuery(
-      scope: row.provider == 'seat'
-          ? BridgeSpaceScope.librarySeats
-          : BridgeSpaceScope.venues,
-      date: row.start.substring(0, 10),
-      building: row.building,
-    );
     final items = row.provider == 'seat'
-        ? await seats(filter, row)
-        : await venues(filter, row.provider == 'hangzhou', row);
+        ? await seats(row)
+        : await venues(row.provider == 'hangzhou', row);
     final current = items
         .where((candidate) => candidate.row == row)
         .singleOrNull;

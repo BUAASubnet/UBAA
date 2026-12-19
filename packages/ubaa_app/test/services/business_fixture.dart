@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/bridge/features/bykc/projection.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -5,6 +6,8 @@ import 'package:ubaa_app/src/session/app_session_writes.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 class LoanWrites implements AppSessionWrites {
+  @override
+  final offline = ValueNotifier(false);
   final sent = <Object>[];
   bool unknown = false;
   @override

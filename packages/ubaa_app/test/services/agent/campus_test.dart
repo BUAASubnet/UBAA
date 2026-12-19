@@ -66,88 +66,6 @@ class _Client extends FakeBridgeSessionClient {
     return FeatureResult.success(
       resolvedRoute: ConnectionMode.direct,
       details: switch (key) {
-        LibbookLibrariesKey() => [
-          for (final name in ['主馆', '杭州图书馆', '沙河馆'])
-            FeatureDetail(
-              title: name,
-              space: LibbookLibraryRecord(
-                id: name,
-                name: name,
-                freeNum: 1,
-                totalNum: 1,
-                queryDate: _date,
-                storeys: const [],
-              ),
-            ),
-        ],
-        LibbookAreasKey() => [
-          FeatureDetail(
-            title: '一层',
-            space: LibbookAreaRecord(
-              id: 'area',
-              name: '一层',
-              areaName: '一层',
-              premisesId: key.premisesId,
-              storeyId: '',
-              freeNum: 1,
-              totalNum: 1,
-              queryDate: _date,
-            ),
-          ),
-        ],
-        LibbookAreaDetailKey() => const [
-          FeatureDetail(
-            title: '开放',
-            space: LibbookAreaScheduleRecord(
-              id: 'area',
-              name: '一层',
-              days: [
-                LibbookDaySchedulePresentation(
-                  day: _date,
-                  bookStart: '00:00',
-                  bookEnd: '23:59',
-                  bookClose: '23:59',
-                  timeSlots: [
-                    LibbookTimeSlotPresentation(
-                      id: 'slot',
-                      start: '09:00',
-                      end: '10:00',
-                      label: '上午',
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-        LibbookSeatsKey() => const [
-          FeatureDetail(
-            title: '座位',
-            space: LibbookSeatRecord(
-              id: 'seat',
-              name: '座位',
-              number: '01',
-              status: 1,
-              statusName: '空闲',
-              areaId: 'area',
-              queryDate: _date,
-              segment: 'slot',
-              startTime: '09:00',
-              endTime: '10:00',
-            ),
-            actions: [
-              LibbookReserveAction(
-                areaId: 'area',
-                seatId: 'seat',
-                day: _date,
-                segment: 'slot',
-                startTime: '09:00',
-                endTime: '10:00',
-                eligibility: ActionEligibility.allowed,
-              ),
-            ],
-          ),
-        ],
         CgyySitesKey() => const [
           FeatureDetail(
             title: '主楼',
@@ -253,6 +171,21 @@ final _ui = AiBusinessInteraction(
   ),
 );
 
+BridgeAgentSpace _room(int id, {bool booking = false}) => BridgeAgentSpace(
+  provider: 'beijing',
+  id: '$id',
+  site: '1',
+  segment: booking ? null : '1:0:null',
+  title: '研讨室 · 房间$id',
+  campus: '沙河',
+  building: '主楼',
+  start: '${_date}T09:00:00',
+  end: '${_date}T10:00:00',
+  route: 'direct',
+  eligible: true,
+  status: booking ? '审批通过' : '可预约',
+  page: booking ? 1 : null,
+);
 void main() {
   late AgentHostResourceStore resources;
   late AgentSpacesAdapter adapter;
@@ -277,97 +210,10 @@ void main() {
       campusRequest: BridgeCampusRequest(kind: kind, space: row),
     ),
   )).campusPrepared!;
-  Future<BridgeAgentSpaces> search(
-    BridgeSpaceScope scope, [
-    String? campus,
-  ]) async => (await call(
-    BridgeAgentHostCall(
-      kind: BridgeAgentHostKind.read,
-      campusRequest: BridgeCampusRequest(
-        kind: BridgeCampusOperation.spaces,
-        filter: BridgeSpaceQuery(
-          scope: scope,
-          date: _date,
-          campuses: campus == null
-              ? null
-              : campus == '北京'
-              ? ['北京', '沙河', '学院路']
-              : [campus],
-        ),
-      ),
-    ),
-  )).spaces!;
-  test('主馆按北京筛选，杭州和沙河独立匹配', () async {
-    for (final (campus, expected) in [
-      ('北京', {'主馆': '北京', '沙河馆': '沙河'}),
-      ('杭州', {'杭州图书馆': '杭州'}),
-      ('沙河', {'沙河馆': '沙河'}),
-    ]) {
-      final page = await search(BridgeSpaceScope.librarySeats, campus);
-      expect({for (final row in page.items) row.site: row.campus}, expected);
-    }
-  });
-  test('单个场馆源不可用仍返回其余场馆，认证失效则上报', () async {
-    writes.client.hangzhouError = const UiError(
-      code: UbaaErrorCode.networkError,
-      title: '测试',
-      message: '不可用',
-    );
-    final page = await search(BridgeSpaceScope.venues);
-    expect(page.items, isNotEmpty);
-    expect(page.missingSources, ['hangzhou']);
-    writes.client.hangzhouError = const UiError(
-      code: UbaaErrorCode.authenticationRequired,
-      title: '测试',
-      message: '需要认证',
-    );
-    await expectLater(
-      search(BridgeSpaceScope.venues),
-      throwsA(
-        isA<UiError>().having(
-          (error) => error.code,
-          '认证状态',
-          UbaaErrorCode.authenticationRequired,
-        ),
-      ),
-    );
-  });
-  test('指定学院路时不读取沙河场馆的日表', () async {
-    final page = await search(BridgeSpaceScope.venues, '学院路');
-    expect(writes.client.dayReads, 0);
-    expect(page.items, isEmpty);
-    expect(page.missingSources, isEmpty);
-  });
-  test('北京场馆查询包含沙河校区', () async {
-    final rows = (await call(
-      const BridgeAgentHostCall(
-        kind: BridgeAgentHostKind.read,
-        campusRequest: BridgeCampusRequest(
-          kind: BridgeCampusOperation.spaces,
-          filter: BridgeSpaceQuery(
-            scope: BridgeSpaceScope.venues,
-            date: _date,
-            campuses: ['北京', '学院路', '沙河'],
-          ),
-        ),
-      ),
-    )).spaces!.items;
-    expect(rows.map((row) => row.campus), contains('沙河'));
-  });
   test('两笔预约逆序消费各自表单，已消费的许可不能再次提交', () async {
-    final rows = (await call(
-      const BridgeAgentHostCall(
-        kind: BridgeAgentHostKind.read,
-        campusRequest: BridgeCampusRequest(
-          kind: BridgeCampusOperation.spaces,
-          filter: BridgeSpaceQuery(
-            scope: BridgeSpaceScope.venues,
-            date: _date,
-            campuses: ['沙河'],
-          ),
-        ),
-      ),
-    )).spaces!.items;
+    final rows = [
+      for (final id in [1, 2]) _room(id),
+    ];
     final first = await prepare(rows.first, BridgeCampusOperation.reserve);
     final second = await prepare(rows.last, BridgeCampusOperation.reserve);
     expect(first.hostResourceToken, isNot(second.hostResourceToken));
@@ -382,29 +228,9 @@ void main() {
     expect(writes.sent, [(2, '主题2'), (1, '主题1')]);
   });
   test('取消后只读核对原订单，不再次调用取消', () async {
-    final rows = (await call(
-      const BridgeAgentHostCall(
-        kind: BridgeAgentHostKind.read,
-        campusRequest: BridgeCampusRequest(
-          kind: BridgeCampusOperation.spaces,
-          filter: BridgeSpaceQuery(scope: BridgeSpaceScope.myBookings),
-        ),
-      ),
-    )).spaces!.items;
-    final item = rows.first;
+    final item = _room(1, booking: true);
     final form = await prepare(item, BridgeCampusOperation.cancel);
     expect((await call(_submit(form))).orderCheck!.cancelled, isTrue);
-    final check = await call(
-      BridgeAgentHostCall(
-        kind: BridgeAgentHostKind.read,
-        campusRequest: BridgeCampusRequest(
-          kind: BridgeCampusOperation.checkSpace,
-          space: item,
-          cancel: true,
-        ),
-      ),
-    );
-    expect(check.orderCheck!.actual.id, item.id);
     expect(writes.sent, [1]);
   });
   test('续借核对保留原借阅身份，未见新应还日时不签发回执', () async {
@@ -417,11 +243,10 @@ void main() {
       overdue: false,
       route: 'direct',
     );
-    var row = loan;
+    const row = loan;
     var count = 0;
     final loans = AgentLoansAdapter(
-      read: (pinned) async {
-        expect(pinned, isTrue);
+      read: () async {
         return [row];
       },
       prepare: (_) async => row,
@@ -455,27 +280,6 @@ void main() {
     expect(sent.renewalBaseline, loan);
     expect(sent.loans!.single, loan);
     expect(sent.outcome, isNull);
-    row = const BridgeAgentLoan(
-      id: '借阅甲',
-      title: '物理',
-      dueDate: '2027-01-18',
-      remaining: 0,
-      renewTimes: 1,
-      overdue: false,
-      route: 'direct',
-    );
-    final check = await loans.call(
-      const BridgeAgentHostCall(
-        kind: BridgeAgentHostKind.read,
-        campusRequest: BridgeCampusRequest(
-          kind: BridgeCampusOperation.checkLoan,
-          loan: loan,
-        ),
-      ),
-      resources,
-      _valid,
-    );
-    expect(check.loans!.single.dueDate, '2027-01-18');
     expect(count, 1);
   });
 }

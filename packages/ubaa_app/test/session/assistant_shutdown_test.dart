@@ -54,7 +54,7 @@ void main() {
         configDir: '/fixture',
         checkInput: ({required text}) => false,
         capture: (_) async => FakeAccount(),
-        openAgent: (scope, config, history) async {
+        openAgent: (scope, config, history, handles) async {
           await hit('/model');
           return turn;
         },

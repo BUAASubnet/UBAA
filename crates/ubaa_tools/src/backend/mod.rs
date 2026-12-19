@@ -1,0 +1,234 @@
+mod academic;
+mod academic_types;
+mod assignments;
+mod calendar;
+mod file_types;
+mod files;
+mod grades;
+mod guide;
+mod info;
+mod info_types;
+mod space_types;
+mod spaces;
+
+pub use academic_types::*;
+pub use calendar::{Timeline, TimelineQuery, TimelineRow};
+pub use file_types::*;
+pub use info_types::*;
+use serde::Serialize;
+pub use space_types::*;
+use std::{future::Future, pin::Pin, sync::Arc};
+use ubaa_core::facade::{
+    AgendaStore, CachePayload, CacheQuery, ConnectionMode, OfflineCache, RoutedError, UbaaClient,
+    UbaaError,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    AuthRequired,
+    Stale,
+    Unavailable,
+}
+impl From<UbaaError> for ReadError {
+    fn from(error: UbaaError) -> Self {
+        if error.is_client_closed()
+            || error.is_shared_account_conflict()
+            || error.is_session_conflict()
+        {
+            Self::Stale
+        } else if error.permits_primary_reauth() || error.is_captcha_required() {
+            Self::AuthRequired
+        } else {
+            Self::Unavailable
+        }
+    }
+}
+impl From<RoutedError> for ReadError {
+    fn from(error: RoutedError) -> Self {
+        error.error.into()
+    }
+}
+pub type ReadResult<T> = Result<T, ReadError>;
+pub struct CampusClient {
+    pub client: Arc<UbaaClient>,
+    pub cache: Option<OfflineCache>,
+    pub agenda: Option<AgendaStore>,
+    pub campus: String,
+    pub route: ConnectionMode,
+    pub online: bool,
+}
+pub trait CampusClientSource: Send + Sync {
+    /// # Errors
+    /// 账号、授权代次或客户端生命周期不匹配时返回失效错误。
+    fn borrow(&self, account: &str, generation: u64) -> ReadResult<CampusClient>;
+}
+pub enum ReadQuery {
+    Timeline(TimelineQuery),
+    Assignments,
+    AssignmentDetail {
+        course_id: String,
+        assignment_id: String,
+    },
+    Academic(AcademicRequest),
+    Info(CampusInfoRequest),
+    Files(FilesRequest),
+    FileDetail(FileEntry),
+    Loans,
+    Spaces(SpaceQuery),
+    Booking(Space),
+    RefreshSpace(Space),
+}
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum CampusFacts {
+    Timeline(Timeline),
+    Detail(Detail),
+    Academic(Box<AcademicPage>),
+    Info(Box<CampusInfoPage>),
+    Files(FilesPage),
+    Loans { items: Vec<Loan> },
+    Spaces(Spaces),
+}
+#[derive(Serialize)]
+pub struct Detail {
+    pub body: String,
+    pub attachments: Vec<String>,
+    pub stale: bool,
+}
+pub type ReadFuture<'read> = Pin<Box<dyn Future<Output = ReadResult<CampusFacts>> + Send + 'read>>;
+pub trait CampusReadBackend: Send + Sync {
+    fn read<'read>(
+        &'read self,
+        account: &'read str,
+        generation: u64,
+        query: ReadQuery,
+    ) -> ReadFuture<'read>;
+}
+pub struct CoreCampusBackend(pub Arc<dyn CampusClientSource>);
+impl CampusReadBackend for CoreCampusBackend {
+    fn read<'read>(
+        &'read self,
+        account: &'read str,
+        generation: u64,
+        query: ReadQuery,
+    ) -> ReadFuture<'read> {
+        Box::pin(async move {
+            let current = self.0.borrow(account, generation)?;
+            let result = Box::pin(current.execute(query)).await;
+            let after = self.0.borrow(account, generation)?;
+            if !Arc::ptr_eq(&current.client, &after.client) {
+                return Err(ReadError::Stale);
+            }
+            result
+        })
+    }
+}
+fn route(mode: ConnectionMode) -> String {
+    match mode {
+        ConnectionMode::Direct => "direct",
+        ConnectionMode::WebVpn => "webvpn",
+    }
+    .into()
+}
+impl CampusClient {
+    async fn cached(
+        &self,
+        query: CacheQuery,
+        ttl: i64,
+        fetch: impl Future<Output = ReadResult<CachePayload>>,
+    ) -> ReadResult<(CachePayload, bool)> {
+        let cached = self.client.read_cached_query(query).ok().flatten();
+        if let Some(record) = cached.as_ref()
+            && record.is_fresh(chrono::Utc::now().timestamp(), ttl)
+        {
+            return Ok((record.payload.clone(), false));
+        }
+        if self.online {
+            match fetch.await {
+                Ok(data) => return Ok((data, false)),
+                Err(ReadError::Unavailable) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        cached
+            .map(|record| (record.payload, true))
+            .ok_or(ReadError::Unavailable)
+    }
+    async fn execute(&self, query: ReadQuery) -> ReadResult<CampusFacts> {
+        if !self.online
+            && !matches!(
+                &query,
+                ReadQuery::Timeline(_)
+                    | ReadQuery::Assignments
+                    | ReadQuery::Academic(AcademicRequest {
+                        scope: AcademicScope::Grades
+                            | AcademicScope::Credits
+                            | AcademicScope::Courses,
+                        ..
+                    })
+                    | ReadQuery::Info(CampusInfoRequest {
+                        scope: CampusInfoScope::AppStatus
+                            | CampusInfoScope::CampusGuide
+                            | CampusInfoScope::Finance
+                            | CampusInfoScope::Profile
+                            | CampusInfoScope::Network
+                            | CampusInfoScope::UnreadMailCount
+                            | CampusInfoScope::CampusCard,
+                        ..
+                    })
+            )
+        {
+            return Err(ReadError::Unavailable);
+        }
+        Ok(match query {
+            ReadQuery::Timeline(query) => CampusFacts::Timeline(self.timeline(query).await?),
+            ReadQuery::Assignments => CampusFacts::Timeline(self.assignments().await?),
+            ReadQuery::AssignmentDetail {
+                course_id,
+                assignment_id,
+            } => CampusFacts::Detail(self.assignment(&course_id, &assignment_id, false).await?),
+            ReadQuery::Academic(query) => {
+                CampusFacts::Academic(Box::new(self.academic(query).await?))
+            }
+            ReadQuery::Info(query) => CampusFacts::Info(Box::new(self.info(query).await?)),
+            ReadQuery::Files(query) => CampusFacts::Files(self.files(query).await?),
+            ReadQuery::FileDetail(target) => CampusFacts::Detail(self.detail(target).await?),
+            ReadQuery::Spaces(query) => CampusFacts::Spaces(self.spaces(query).await?),
+            ReadQuery::Booking(target) => {
+                CampusFacts::Spaces(self.refresh_space(target, true).await?)
+            }
+            ReadQuery::RefreshSpace(target) => {
+                CampusFacts::Spaces(self.refresh_space(target, false).await?)
+            }
+            ReadQuery::Loans => {
+                let result = self.client.current_library_loans().await?;
+                if result.data.entries.len() != result.data.total as usize {
+                    return Err(ReadError::Unavailable);
+                }
+                let route = route(result.resolution.mode);
+                CampusFacts::Loans {
+                    items: result
+                        .data
+                        .entries
+                        .into_iter()
+                        .map(|row| Loan {
+                            id: row.id,
+                            title: row.title,
+                            loan_date: row.loan_date,
+                            due_date: row.due_date,
+                            renew_times: row.renew_times,
+                            remaining: row.can_renew_times,
+                            overdue: match row.status {
+                                ubaa_core::facade::LibraryLoanStatus::Other => None,
+                                status => {
+                                    Some(status == ubaa_core::facade::LibraryLoanStatus::Overdue)
+                                }
+                            },
+                            route: route.clone(),
+                        })
+                        .collect(),
+                }
+            }
+        })
+    }
+}

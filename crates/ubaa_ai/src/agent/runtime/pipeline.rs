@@ -152,9 +152,15 @@ impl TurnContext {
         };
         match plan.mode {
             ExecutionMode::ReadOnly => {
+                let generation = self.state()?.binding.auth_generation;
                 let mut result = handler.read(&call).await;
                 if needs_auth(&result) {
-                    self.reauth().await?;
+                    {
+                        let _permit = self.reauth_gate.lock().await;
+                        if self.state()?.binding.auth_generation == generation {
+                            self.reauth().await?;
+                        }
+                    }
                     result = handler.read(&call).await;
                 }
                 call.publish(result?)
@@ -180,16 +186,40 @@ impl TurnContext {
         Ok(resource)
     }
 
-    /// # Errors
-    /// 宿主读取失败或票据失效。
-    pub async fn host_read(&self, request: Value) -> Result<ToolProjection, ToolError> {
-        let AgentReply::Read(result) = self
-            .ask(AgentNeed::HostCall(HostCall::Read(request)))
+    pub(crate) async fn app_action(&self, request: Value) -> Result<Value, ToolError> {
+        let AgentReply::AppAction(result) = self
+            .ask(AgentNeed::HostCall(HostCall::AppAction(request)))
             .await?
         else {
             return Err(ToolError::unavailable());
         };
         result
+    }
+
+    pub(crate) fn binding(&self) -> Result<super::AgentBinding, ToolError> {
+        self.boundary()?;
+        Ok(self.state()?.binding.clone())
+    }
+
+    pub(crate) async fn campus(
+        &self,
+        query: ubaa_tools::backend::ReadQuery,
+    ) -> Result<Value, ToolError> {
+        use ubaa_tools::backend::ReadError;
+        let binding = self.binding()?;
+        let backend = binding.backend.ok_or_else(ToolError::unavailable)?;
+        let result = backend
+            .read(&binding.account_id, binding.auth_generation, query)
+            .await;
+        if self.binding()?.auth_generation != binding.auth_generation {
+            return Err(ToolError::new(ErrorCode::AuthRequired, "会话已更新"));
+        }
+        let facts = result.map_err(|error| match error {
+            ReadError::AuthRequired => ToolError::new(ErrorCode::AuthRequired, "请重新登录"),
+            ReadError::Stale => ToolError::stale(),
+            ReadError::Unavailable => ToolError::unavailable(),
+        })?;
+        serde_json::to_value(facts).map_err(|_| ToolError::unavailable())
     }
 
     /// # Errors

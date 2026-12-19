@@ -97,7 +97,7 @@ fn approve(need: &AgentNeed) -> AgentReply {
             AgentReply::Submitted(WriteOutcome::Verified(receipt()))
         }
         AgentNeed::HostInput(_)
-        | AgentNeed::HostCall(HostCall::Read(_) | HostCall::Prepare(..))
+        | AgentNeed::HostCall(HostCall::AppAction(_) | HostCall::Prepare(..))
         | AgentNeed::Reauth => panic!(),
     }
 }
@@ -215,7 +215,7 @@ async fn declined_and_not_sent_allow_handoff_and_independent_submission() {
         }
         other @ (AgentNeed::Confirm(_)
         | AgentNeed::HostCall(
-            HostCall::Read(_) | HostCall::Prepare(_, None) | HostCall::Submit(..),
+            HostCall::AppAction(_) | HostCall::Prepare(_, None) | HostCall::Submit(..),
         )) => approve(&other),
     })
     .run("执行", &Example::default().registry())

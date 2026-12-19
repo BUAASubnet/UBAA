@@ -89,11 +89,8 @@ extension _Orders on _Reader {
     bool cancel,
     String? orderId, {
     bool accepted = false,
-    bool submitted = false,
   }) async {
-    final kind = submitted
-        ? BridgeAgentReplyKind.submitted
-        : BridgeAgentReplyKind.read;
+    const kind = BridgeAgentReplyKind.submitted;
     final unknown = BridgeAgentReply(kind: kind, outcome: _unknown);
     if (cancel) orderId = row.id;
     if (orderId == null) {

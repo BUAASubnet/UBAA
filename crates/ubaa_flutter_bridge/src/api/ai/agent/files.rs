@@ -72,16 +72,4 @@ pub struct BridgeFilesRequest {
     pub action: Option<BridgeFilesAction>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub detail: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub check: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub refresh: Option<bool>,
-}
-#[derive(Serialize)]
-pub struct BridgeFilesPage {
-    pub items: Vec<BridgeFileEntry>,
-    pub partial: bool,
-    pub stale: bool,
 }

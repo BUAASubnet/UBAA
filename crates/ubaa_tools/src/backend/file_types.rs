@@ -1,0 +1,54 @@
+use serde::{Deserialize, Serialize};
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilesScope {
+    Bhpan,
+    CloudPrint,
+    SpocFiles,
+}
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilesView {
+    Directory,
+    Shares,
+    Trash,
+    Documents,
+    Scans,
+    Courses,
+    Assignments,
+    Classroom,
+}
+#[derive(Serialize, Deserialize)]
+pub struct FileEntry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    pub id: String,
+    pub parent: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub directory: Option<String>,
+    pub name: String,
+    pub folder: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    pub kind: String,
+    pub view: FilesView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub course: Option<String>,
+    pub available: bool,
+}
+#[derive(Serialize, Deserialize)]
+pub struct FilesRequest {
+    pub scope: FilesScope,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<FilesView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<FileEntry>,
+}
+#[derive(Serialize, Default)]
+pub struct FilesPage {
+    pub items: Vec<FileEntry>,
+    pub partial: bool,
+    pub stale: bool,
+}

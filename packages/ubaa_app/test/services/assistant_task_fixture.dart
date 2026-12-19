@@ -26,10 +26,12 @@ class AuthSession extends FakeAssistantTurn {
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,
     required BridgeSharedAccount scope,
-    required String accountId,
-    required BigInt authGeneration,
+    required BridgeClient client,
+    BridgeAgendaStore? agenda,
+    BridgeAiMemories? memories,
+    required BridgeAgentAccess access,
   }) async {
-    generation = authGeneration;
+    generation = access.authGeneration;
     tickets.add(ticket.ticketId.toInt());
     finish();
     return true;

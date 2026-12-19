@@ -7,6 +7,8 @@ fn binding(ai: &Assistant) -> AgentBinding {
         recipient_id: "model".into(),
         session_id: "page".into(),
         auth_generation: 1,
+        backend: None,
+        memories: None,
         guard: ai.account.clone(),
     }
 }

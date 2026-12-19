@@ -1,6 +1,6 @@
 pub mod academic;
 pub mod app;
-pub mod campus_info;
+mod backend;
 mod convert;
 pub mod exercise;
 pub mod files;

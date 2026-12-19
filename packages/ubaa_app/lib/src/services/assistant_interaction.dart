@@ -94,11 +94,19 @@ extension _Interaction on _AssistantChat {
       }
       final accepted =
           current &&
-          await session.handoffReauth(
-            ticket: ticket,
-            scope: scope,
-            accountId: binding.account.id,
-            authGeneration: BigInt.from(binding.generation),
+          await withHandles(
+            (handles) => session.handoffReauth(
+              client: handles.client!,
+              agenda: handles.agenda,
+              memories: handles.memories,
+              ticket: ticket,
+              scope: scope,
+              access: BridgeAgentAccess(
+                offline: offline,
+                accountId: binding.account.id,
+                authGeneration: BigInt.from(binding.generation),
+              ),
+            ),
           );
       if (accepted && current) owner._agentKey = sessionIdentity;
       return accepted;
