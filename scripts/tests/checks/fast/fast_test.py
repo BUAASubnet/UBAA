@@ -25,13 +25,13 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertNotIn('dart-guard', names)
 
     def test_桌面Rust和共享原生输入不漏快检(self):
-        for path in ('crates/ubaa_vault/native/service.cc', 'crates/ubaa_vault/build.rs',
+        for path in ('crates/ubaa_vault/native/prompt.h', 'crates/ubaa_vault/native/service.cc', 'crates/ubaa_vault/build.rs',
                      'crates/ubaa_runtime/Cargo.toml', 'crates/ubaa_cli/src/main.rs',
-                     'packages/ubaa_platform/native/linux/command_materials.cc'):
+                     'crates/ubaa_vault/src/paths.rs'):
             with self.subTest(path=path):
                 names = {name for name, _, _ in FAST.build_plan(REPO_ROOT, 'push', [path], 'HEAD')}
                 self.assertTrue({'structure-source', 'rust-fmt', 'rust-guard', 'cli-guard'} <= names)
-                self.assertFalse({'flutter-analyze', 'dart-guard'} & names)
+                self.assertEqual('flutter-analyze' in names, 'ubaa_cli' not in path)
 
     def test_rust_commit_and_push_plans(self):
         with tempfile.TemporaryDirectory() as tmp:

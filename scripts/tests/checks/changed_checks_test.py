@@ -336,24 +336,29 @@ class ChangedChecksTest(unittest.TestCase):
                     self.assertFalse(plan['full'])
                     self.assertEqual(plan['rust_crates'], expected)
                     self.assertIn(['just', 'check-risk', *expected], gates.commands(plan))
-                    self.assertFalse(plan['packages'] or plan['native'] or plan['extra'])
+                    shared = path.startswith(('crates/ubaa_vault/', 'crates/ubaa_runtime/'))
+                    self.assertEqual(bool(plan['packages']), shared)
+                    self.assertEqual(bool(plan['native']), shared)
+                    self.assertFalse(plan['extra'])
             for name in ('ubaa_vault', 'ubaa_runtime', 'ubaa_cli'):
                 path = f'crates/{name}/Cargo.toml'
                 plan = self.plan(path)
                 self.assertIn(name.replace('_', '-'), plan['rust_crates'])
-                self.assertEqual(gates.CODEGEN in plan['extra'], name == 'ubaa_runtime', path)
+                self.assertEqual(gates.CODEGEN in plan['extra'], name != 'ubaa_cli', path)
                 self.assertFalse(self.plan(f'crates/{name}/README.md')['full'])
             # 新增运行时接线后，依赖图应自动覆盖 CLI，无需修改路径选择表。
             packages['ubaa-cli'] = package('ubaa_cli', 'ubaa_command', 'ubaa_core', 'ubaa_runtime')
             self.assertEqual(self.plan('crates/ubaa_vault/build.rs')['rust_crates'],
                              ['ubaa-cli', 'ubaa-runtime', 'ubaa-vault'])
 
-    def test_共享原生材料同时保留Linux和Rust检查(self):
-        plan = self.plan('packages/ubaa_platform/native/linux/command_materials.cc')
-        self.assertIn('ubaa-vault', plan['rust_crates'])
-        self.assertIn('ubaa_platform', plan['packages'])
-        self.assertIn(['just', 'integration-test', 'suite=ci', 'platform=linux'], plan['native'])
-        self.assertFalse(plan['full'])
+    def test_共享材料覆盖图形宿主和命令行(self):
+        for path in ('crates/ubaa_vault/native/service.cc', 'crates/ubaa_vault/native/prompt.h', 'crates/ubaa_runtime/src/index.rs'):
+            plan = self.plan(path)
+            self.assertIn('ubaa_flutter_bridge', plan['rust_crates'])
+            self.assertIn('ubaa-cli', plan['rust_crates'])
+            self.assertIn('ubaa_app', plan['packages'])
+            self.assertTrue(plan['native'])
+            self.assertFalse(plan['full'])
 
     def test_regular_rust_does_not_regenerate_bindings_or_run_flutter(self):
         plan = self.plan('crates/ubaa_command/src/render/tables.rs')

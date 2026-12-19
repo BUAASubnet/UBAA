@@ -9,7 +9,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT
-from rust_workspace import VAULT_NATIVE_INPUTS
+from rust_workspace import SHARED_RUNTIME, VAULT_NATIVE
 from source_files import dart_ui_test
 
 PROD_DART_RE = re.compile(r'^(?:apps|packages)/[^/]+/(?:lib|bin)/.*\.dart$')
@@ -62,7 +62,7 @@ def _is_frb_generated(path: str) -> bool:
 
 
 def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
-    rust = any(path.endswith('.rs') or Path(path).name in RUST_MANIFESTS or path in VAULT_NATIVE_INPUTS
+    rust = any(path.endswith('.rs') or Path(path).name in RUST_MANIFESTS or path.startswith(VAULT_NATIVE)
                for path in paths)
     existing_dart = [
         path for path in paths
@@ -187,7 +187,7 @@ def build_plan(
                 [sys.executable, 'scripts/check/structure/rust_guard.py', '--clippy'],
                 base_env,
             ))
-        if flags['dart']:
+        if flags['dart'] or any(path.startswith(SHARED_RUNTIME) for path in paths):
             steps.append(('flutter-analyze', ['bash', 'scripts/check/flutter-workspace.sh', 'analyze'], {}))
     return steps
 

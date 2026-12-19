@@ -113,6 +113,8 @@ test("Linux Vault 依赖覆盖开发与完整验收的 Rust 作业，夜间复�
     }
   }
   assert.match(workflow("dev-nightly").jobs.verify.uses, /workflows\/ci\.yml@dev$/);
+  const codegen = workflow("frb-codegen").jobs.codegen.steps;
+  assert.equal(codegen.find(step => step.uses === "./.github/actions/toolchain").with.linux_vault, true);
 });
 
 test("桌面宿主单独检查默认 feature，生产构建保留已有宿主", () => {

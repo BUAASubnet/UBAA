@@ -38,7 +38,6 @@ class SelectionTest(unittest.TestCase):
                                          ['linux', 'windows', 'macos']),
             'apps/ubaa_flutter/ios/Runner/AppDelegate.swift': ({'ios-simulator'}, ['ios-simulator']),
             'packages/ubaa_bindings/android/build.gradle': ({'android-apk'}, ['android-apk'] * 3),
-            'packages/ubaa_platform/native/linux/command_materials.cc': ({'cli', 'linux-bundle'}, ['linux']),
             'apps/ubaa_flutter/linux/CMakeLists.txt': ({'linux', 'linux-bundle'}, ['linux']),
             'crates/ubaa_command/src/lib.rs': ({'cli', 'linux-bundle', 'macos', 'windows'},
                                               ['linux', 'windows', 'macos']),
@@ -63,20 +62,22 @@ class SelectionTest(unittest.TestCase):
 
     def test_共享运行时修改覆盖六端和命令宿主(self):
         for path in ('crates/ubaa_runtime/src/lib.rs', 'crates/ubaa_runtime/src/shared.rs',
-                     'crates/ubaa_runtime/Cargo.toml'):
+                     'crates/ubaa_runtime/Cargo.toml', 'crates/ubaa_runtime/src/desktop.rs',
+                     'crates/ubaa_vault/src/lib.rs', 'crates/ubaa_vault/Cargo.toml',
+                     'crates/ubaa_vault/native/prompt.h', 'crates/ubaa_vault/native/service.cc'):
             with self.subTest(path=path):
                 selected = changes.select([path])
                 self.assertTrue(selected['rust'])
                 self.assertFalse(selected['desktop_rust_only'])
+                self.assertTrue(selected['flutter'])
+                self.assertIn('ubaa_app', selected['flutter_packages'])
                 self.assertEqual(selected['build_targets'], changes.build_targets(None))
 
     def test_dev纯桌面Rust不触发Flutter或移动端构建(self):
         members = {name: {'manifest_path': str(ROOT / 'crates' / name.replace('-', '_') / 'Cargo.toml'),
                           'dependencies': []} for name in ('ubaa-vault', 'ubaa-runtime', 'ubaa-cli')}
         with patch('rust_workspace.members', return_value=members):
-            for path in ('crates/ubaa_vault/src/lib.rs', 'crates/ubaa_vault/Cargo.toml',
-                         'crates/ubaa_vault/native/service.cc', 'crates/ubaa_runtime/src/desktop.rs',
-                         'crates/ubaa_cli/src/main.rs', 'crates/ubaa_cli/Cargo.toml'):
+            for path in ('crates/ubaa_cli/src/main.rs', 'crates/ubaa_cli/Cargo.toml'):
                 with self.subTest(path=path):
                     selected = changes.select([path])
                     self.assertTrue(selected['rust'])
@@ -87,10 +88,6 @@ class SelectionTest(unittest.TestCase):
             fallback = changes.select(['crates/ubaa_vault/src/lib.rs'])
             self.assertTrue(fallback['codegen'])
             self.assertFalse(fallback['desktop_rust_only'])
-        shared = changes.select(['packages/ubaa_platform/native/linux/command_materials.cc'])
-        self.assertTrue(shared['rust'] and shared['flutter'])
-        self.assertFalse(shared['desktop_rust_only'])
-        self.assertCountEqual(shared['build_targets'], ['cli', 'linux-bundle'])
         for other in ('crates/ubaa_core/src/lib.rs', 'crates/ubaa_command/src/lib.rs',
                       'packages/ubaa_ui/lib/src/app/shell.dart', 'Cargo.lock', 'scripts/check/fast.py'):
             self.assertFalse(changes.select(['crates/ubaa_cli/src/main.rs', other])['desktop_rust_only'])

@@ -257,6 +257,14 @@ jobs:
         with:
           ref: ${{ inputs.checkout_ref }}
       - uses: ./.github/actions/toolchain
+      - name: 核对 HarmonyOS Bridge 不引入桌面安全存储
+        shell: bash
+        run: |
+          tree=$(cargo tree --locked -p ubaa_flutter_bridge --target aarch64-unknown-linux-ohos --prefix none)
+          if grep -E '^(ubaa-vault|libsecret|glib|gio)(-sys)? v' <<< "$tree"; then
+            echo 'HarmonyOS 依赖树包含桌面 Vault 或 Linux 系统库' >&2
+            exit 1
+          fi
       - name: 准备 HarmonyOS 托管环境
         shell: bash
         run: |

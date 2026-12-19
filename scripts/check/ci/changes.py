@@ -11,7 +11,7 @@ from changed_checks import (BRIDGE_SRC, CORE, NATIVE_PARTS, NATIVE_RUST_CRATES, 
                             generated_binding_input, git_paths, rust_test_input)
 from plan import codegen_required
 from repo import ROOT
-from rust_workspace import DESKTOP_CRATES, RUNTIME, SHARED_RUNTIME, UX_COMMAND_INPUTS, VAULT_NATIVE_INPUTS
+from rust_workspace import DESKTOP_CRATES, SHARED_RUNTIME, UX_COMMAND_INPUTS
 from source_files import handwritten_paths
 
 
@@ -63,7 +63,7 @@ OFFICIAL_GUI_INPUTS = (
 )
 CLI_INPUTS = (
     *RUST_BUILD_INPUTS, 'crates/ubaa_command/', 'crates/ubaa_tools/',
-    'packages/ubaa_platform/native/linux/', 'scripts/build/command.py',
+    'scripts/build/command.py',
     'scripts/tests/platform/desktop_command.py',
 )
 BUILD_INPUTS = {
@@ -85,7 +85,7 @@ BUILD_INPUTS['linux-bundle'] = (*BUILD_INPUTS['linux'], *CLI_INPUTS,
 def build_targets(paths):
     if paths is None:
         return sorted(BUILD_INPUTS)
-    paths = set(paths)
+    paths = set(paths) - UX_COMMAND_INPUTS
     return sorted(target for target, inputs in BUILD_INPUTS.items() if any(
         any(path.startswith(entry) for path in paths) if entry.endswith('/') else entry in paths
         for entry in inputs
@@ -124,6 +124,8 @@ def flutter_packages(paths, shared):
     seeds = {name for name, directory in PACKAGES.items()
              if any(path.startswith(directory + '/') for path in paths)}
     seeds.update(flutter_guard_packages(paths))
+    if any(path.startswith(SHARED_RUNTIME) for path in paths):
+        seeds.add('ubaa_app')
     try:
         selected = dependents(ROOT, seeds) if seeds else set()
     except (OSError, ValueError):
@@ -141,12 +143,11 @@ def select(paths):
     codegen = codegen_required(paths)
     # 未知范围或依赖解析失败时生成检查会保守开启，此时也保留原有 FFI 验收。
     desktop_only = (bool(paths) and not codegen and not UX_COMMAND_INPUTS.intersection(paths)
-                    and all(path.startswith((*DESKTOP_CRATES, RUNTIME)) and not path.startswith(SHARED_RUNTIME)
+                    and all(path.startswith(DESKTOP_CRATES)
                             for path in paths))
     return {
         'desktop_rust_only': desktop_only,
-        'rust': shared or any(path in VAULT_NATIVE_INPUTS or
-                             path.startswith(('crates/', 'tools/', 'fixtures/', '.cargo/')) or
+        'rust': shared or any(path.startswith(('crates/', 'tools/', 'fixtures/', '.cargo/')) or
                              path in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
                                       'rustfmt.toml', 'deny.toml',
                                       'docs/contracts/cli-json.schema.json'} for path in paths),
