@@ -204,6 +204,7 @@ void main() {
         answer: '回答',
         calls: BigInt.one,
         outcomes: const [],
+        reads: const [],
       ),
       throwsA(isA<BridgeAiError>()),
     );
