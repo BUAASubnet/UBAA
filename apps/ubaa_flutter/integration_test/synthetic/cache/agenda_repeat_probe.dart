@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart' show captureNativeAccount;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/agenda/format.dart'
@@ -46,11 +47,7 @@ Future<void> probeAgendaRepeat(WidgetTester tester, String directory) async {
     BridgeSharedAccount? sharedScope;
     try {
       final binding = await accounts.bindSnapshot((await accounts.capture())!);
-      sharedScope = await BridgeSharedAccount.capture(
-        directory: binding.directory,
-        generation: BigInt.from(binding.generation),
-        retainSession: binding.snapshot.state.canRestore,
-      );
+      sharedScope = await captureNativeAccount(binding);
       backend.bindSharedScope(sharedScope);
       await service.openAccount(alias);
       final item = await service.create(

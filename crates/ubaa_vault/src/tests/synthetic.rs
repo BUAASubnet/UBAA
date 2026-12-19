@@ -35,13 +35,10 @@ fn synthetic_rejects_relative_directories_and_preserves_corrupt_files() {
     let original = fs::read(&file).unwrap();
     assert_eq!(
         vault.coordinate(|tx| tx.write("index", "fixture")),
-        Err(Error::Uncertain)
+        Err(Error::Unavailable)
     );
     assert_eq!(fs::read(&file).unwrap(), original);
-    assert_eq!(
-        fs::read_to_string(lock.join("transaction.v1")).unwrap(),
-        "UBAA1:B:save"
-    );
+    assert!(!lock.join("transaction.v1").exists());
 }
 
 #[test]
@@ -95,8 +92,5 @@ fn synthetic_shares_dart_document_and_lock_across_processes() {
             .unwrap()
             .is_some_and(|s| *s == "来自命令")
     );
-    assert_eq!(
-        fs::read_to_string(root.0.join("transaction.v1")).unwrap(),
-        "UBAA1:C"
-    );
+    assert!(!root.0.join("transaction.v1").exists());
 }

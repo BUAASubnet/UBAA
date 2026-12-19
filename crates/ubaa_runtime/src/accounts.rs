@@ -1,4 +1,4 @@
-use super::{Credential, Error, Index, Result, Session, materials, mcp};
+use super::{AccountState, Credential, Error, Result, materials};
 use rand::TryRng;
 use std::{path::PathBuf, sync::Arc};
 use ubaa_vault::{Error as Failure, Result as LocalResult, Transaction, Vault};
@@ -7,8 +7,7 @@ use zeroize::Zeroizing;
 pub struct DesktopState {
     pub id: Option<String>,
     pub username: Option<String>,
-    pub generation: u64,
-    pub continuity: u64,
+    pub revision: u64,
     pub can_restore: bool,
     pub directory: PathBuf,
 }
@@ -43,24 +42,27 @@ pub enum ReconcileError {
     Unrecoverable,
 }
 
-fn state(tx: &mut Transaction<'_>, index: &Index) -> LocalResult<DesktopState> {
+fn state(tx: &mut Transaction<'_>, index: &AccountState) -> LocalResult<DesktopState> {
     Ok(DesktopState {
-        id: index.active_id.clone(),
+        id: index.active().map(|owner| owner.data_id.clone()),
         username: index.active().map(|account| account.username.clone()),
-        generation: index.generation,
-        continuity: index.continuity,
+        revision: index.revision,
         can_restore: index.can_restore,
-        directory: tx.account_generation_directory(index.generation)?,
+        directory: tx.account_generation_directory(index.revision)?,
     })
 }
 
-fn checked(tx: &mut Transaction<'_>, expected: Option<u64>) -> LocalResult<Index> {
-    let index = materials::load(tx)?.unwrap_or_default();
-    if expected.is_some_and(|generation| generation != index.generation) {
+fn checked(
+    root: &std::path::Path,
+    tx: &mut Transaction<'_>,
+    expected: Option<u64>,
+) -> LocalResult<AccountState> {
+    let index = materials::load(tx, root)?.unwrap_or_default();
+    if expected.is_some_and(|generation| generation != index.revision) {
         return Err(Failure::InvalidInput);
     }
-    if index.generation != 0 {
-        tx.account_generation_directory(index.generation)?;
+    if index.revision != 0 {
+        tx.account_generation_directory(index.revision)?;
     }
     Ok(index)
 }
@@ -82,10 +84,8 @@ impl DesktopAccounts {
     /// # Errors
     /// 系统目录不明确时拒绝打开。
     pub fn desktop() -> Result<Self> {
-        Ok(Self::new(
-            Session::config_directory(None)?,
-            Vault::desktop()?.into(),
-        ))
+        let (root, vault) = super::paths::open_desktop(None)?;
+        Ok(Self::new(root, vault.into()))
     }
 
     /// # Errors
@@ -103,20 +103,18 @@ impl DesktopAccounts {
 
     /// # Errors
     /// 未完成事务无法核对时阻止启动。
-    pub fn reconcile(&self) -> std::result::Result<Option<bool>, ReconcileError> {
-        let mut failure = ReconcileError::Unavailable;
+    pub fn reconcile(&self) -> std::result::Result<bool, ReconcileError> {
         self.vault
-            .reconcile_while(
-                || true,
-                |tx, intent| {
-                    let result = materials::reconcile(tx, intent);
-                    if matches!(result, Err(Failure::Uncertain)) {
-                        failure = ReconcileError::Unrecoverable;
-                    }
-                    result
-                },
-            )
-            .map_err(|_| failure)
+            .coordinate(|tx| {
+                materials::load_with_recovery(tx, &self.root).map(|(_, resumed)| resumed)
+            })
+            .map_err(|error| {
+                if error == Failure::Uncertain {
+                    ReconcileError::Unrecoverable
+                } else {
+                    ReconcileError::Unavailable
+                }
+            })
     }
 
     /// # Errors
@@ -132,10 +130,10 @@ impl DesktopAccounts {
     fn update<T>(
         &self,
         expected: Option<u64>,
-        action: impl FnOnce(&mut Transaction<'_>, &mut Index) -> LocalResult<T>,
+        action: impl FnOnce(&mut Transaction<'_>, &mut AccountState) -> LocalResult<T>,
     ) -> Result<T> {
         Ok(self.vault.coordinate(|tx| {
-            let mut index = checked(tx, expected)?;
+            let mut index = checked(&self.root, tx, expected)?;
             action(tx, &mut index)
         })?)
     }
@@ -144,7 +142,7 @@ impl DesktopAccounts {
     /// 索引损坏或已发布代次不符时拒绝绑定。
     pub fn capture(&self) -> Result<Option<DesktopState>> {
         Ok(self.vault.coordinate(|tx| {
-            materials::load(tx)?
+            materials::load(tx, &self.root)?
                 .map(|index| state(tx, &index))
                 .transpose()
         })?)
@@ -160,29 +158,18 @@ impl DesktopAccounts {
         can_restore: bool,
     ) -> Result<Option<DesktopState>> {
         Ok(self.vault.coordinate(|tx| {
-            let Some(index) = materials::load(tx)? else {
+            let Some(index) = materials::load(tx, &self.root)? else {
                 return Ok(None);
             };
-            if index.generation != expected
+            if index.revision != expected
                 || index.can_restore != can_restore
-                || index.active_id.as_deref() != id
+                || index.active().map(|owner| owner.data_id.as_str()) != id
                 || index.active().map(|account| account.username.as_str()) != username
             {
                 return Ok(None);
             }
             state(tx, &index).map(Some)
         })?)
-    }
-
-    /// # Errors
-    /// 账号无效、槽位已满或材料不可用时失败。
-    pub fn retain(&self, username: &str, retain_session: bool) -> Result<DesktopState> {
-        self.update(None, |tx, index| {
-            index.retain(username)?;
-            index.can_restore = retain_session;
-            materials::save(tx, index, false)?;
-            state(tx, index)
-        })
     }
 
     /// # Errors
@@ -196,7 +183,7 @@ impl DesktopAccounts {
         auto_login: bool,
     ) -> Result<DesktopState> {
         self.update(expected, |tx, index| {
-            index.retain(username)?;
+            materials::register(tx, index, username)?;
             index.can_restore = remember;
             if remember && !password.is_empty() {
                 save_credential(
@@ -213,7 +200,7 @@ impl DesktopAccounts {
             {
                 tx.delete(materials::CREDENTIAL)?;
             }
-            materials::save(tx, index, false)?;
+            materials::save(tx, index)?;
             state(tx, index)
         })
     }
@@ -223,20 +210,7 @@ impl DesktopAccounts {
     pub fn revoke(&self, expected: Option<u64>) -> Result<DesktopState> {
         self.update(expected, |tx, index| {
             index.revoke()?;
-            materials::save(tx, index, true)?;
-            state(tx, index)
-        })
-    }
-
-    /// # Errors
-    /// 仅允许当前已获许可的账号延续代次。
-    pub fn refresh(&self, expected: u64) -> Result<DesktopState> {
-        self.update(Some(expected), |tx, index| {
-            if !index.can_restore || index.generation >= i64::MAX as u64 {
-                return Err(Failure::InvalidInput);
-            }
-            index.generation += 1;
-            materials::save(tx, index, false)?;
+            materials::save(tx, index)?;
             state(tx, index)
         })
     }
@@ -248,10 +222,10 @@ impl DesktopAccounts {
             let Some(expected) = restore else {
                 return materials::credential(tx);
             };
-            let Some(index) = materials::load(tx)? else {
+            let Some(index) = materials::load(tx, &self.root)? else {
                 return Ok(None);
             };
-            if index.generation != expected || !index.can_restore {
+            if index.revision != expected || !index.can_restore {
                 return Ok(None);
             }
             tx.account_generation_directory(expected)?;
@@ -267,9 +241,9 @@ impl DesktopAccounts {
     /// 单独修改凭据前必须成功撤销原许可。
     pub fn replace_credential(&self, value: Option<&Credential>) -> Result<()> {
         self.update(None, |tx, index| {
-            if index.generation != 0 {
+            if index.revision != 0 {
                 index.revoke()?;
-                materials::save(tx, index, true)?;
+                materials::save(tx, index)?;
             }
             match value {
                 Some(value) => save_credential(tx, value),
@@ -303,14 +277,12 @@ impl DesktopAccounts {
     ) -> Result<materials::Key> {
         self.update(expected, |tx, index| {
             if !index
-                .accounts
-                .iter()
-                .any(|account| account.id == id && account.username == username)
-                || (expected.is_some() && index.active_id.as_deref() != Some(id))
+                .active()
+                .is_some_and(|owner| owner.data_id == id && owner.username == username)
             {
                 return Err(Failure::InvalidInput);
             }
-            materials::account_key(tx, index, id)
+            materials::logout_key(tx, id)
         })
     }
 
@@ -322,7 +294,10 @@ impl DesktopAccounts {
         slot: AssistantSlot,
     ) -> Result<Option<Zeroizing<String>>> {
         self.update(Some(expected), |tx, index| {
-            let id = index.active_id.as_deref().ok_or(Failure::InvalidInput)?;
+            let id = index
+                .active()
+                .map(|owner| owner.data_id.as_str())
+                .ok_or(Failure::InvalidInput)?;
             tx.read(&slot.key(id))
         })
     }
@@ -337,7 +312,10 @@ impl DesktopAccounts {
         value: &str,
     ) -> Result<()> {
         self.update(Some(expected), |tx, index| {
-            let id = index.active_id.as_deref().ok_or(Failure::InvalidInput)?;
+            let id = index
+                .active()
+                .map(|owner| owner.data_id.as_str())
+                .ok_or(Failure::InvalidInput)?;
             let key = slot.key(id);
             if tx.read(&key)?.as_ref().map(|raw| raw.as_str()) != previous {
                 return Err(Failure::InvalidInput);
@@ -365,69 +343,11 @@ impl DesktopAccounts {
     /// # Errors
     /// 清除本机数据时只接受原撤销代次；业务库删除失败时保留密钥。
     pub fn clear_local(&self, expected: u64, id: &str) -> Result<()> {
-        let deleted = self.update(Some(expected), |tx, index| {
-            if index.can_restore || index.active_id.as_deref() != Some(id) {
+        self.update(Some(expected), |tx, index| {
+            if index.can_restore || index.active().map(|owner| owner.data_id.as_str()) != Some(id) {
                 return Err(Failure::InvalidInput);
             }
-            let mut deleted = true;
-            for folder in ["business-cache", "ai"] {
-                for suffix in ["", "-journal", "-wal", "-shm"] {
-                    let file = self.root.join(folder).join(format!("{id}.sqlite{suffix}"));
-                    if let Err(error) = std::fs::remove_file(file) {
-                        deleted &= error.kind() == std::io::ErrorKind::NotFound;
-                    }
-                }
-            }
-            tx.delete(materials::CREDENTIAL)?;
-            if deleted {
-                reset(tx, index, id, false)?;
-            }
-            Ok(deleted)
-        })?;
-        if deleted {
-            Ok(())
-        } else {
-            Err(Error::Material)
-        }
+            materials::clear(tx, &self.root, index)
+        })
     }
-
-    /// # Errors
-    /// 仅已撤销账号可轮换密钥；完整移除先持久撤销，再删除材料。
-    pub fn reset_key(&self, id: &str, remove: bool) -> Result<()> {
-        self.update(None, |tx, index| reset(tx, index, id, remove))
-    }
-}
-
-fn reset(tx: &mut Transaction<'_>, index: &mut Index, id: &str, remove: bool) -> LocalResult<()> {
-    if remove {
-        if !Index::valid_id(id) {
-            return Err(Failure::InvalidInput);
-        }
-        index.revoke()?;
-        materials::save(tx, index, true)?;
-        index.accounts.retain(|account| account.id != id);
-        if index.active_id.as_deref() == Some(id) {
-            index.active_id = None;
-        }
-    } else {
-        if index.can_restore {
-            return Err(Failure::InvalidInput);
-        }
-        let account = index
-            .accounts
-            .iter_mut()
-            .find(|account| account.id == id)
-            .ok_or(Failure::InvalidInput)?;
-        account.cache_key_pending = true;
-    }
-    for slot in [
-        AssistantSlot::Profiles,
-        AssistantSlot::Enabled,
-        AssistantSlot::Sync,
-    ] {
-        tx.delete(&slot.key(id))?;
-    }
-    tx.delete(&mcp::grant_key(id))?;
-    tx.delete(&format!("cache-key.{id}"))?;
-    materials::save(tx, index, true)
 }

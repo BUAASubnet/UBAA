@@ -18,7 +18,7 @@ use ubaa_test_support::{
 };
 use ubaa_vault::Vault;
 
-const INDEX: &str = "account-index.v1";
+const INDEX: &str = "account-state.v1";
 const CREDENTIAL: &str = "credentials.com.buaa.ubaa.credentials.v1";
 const LOGIN: &[&str] = &["auth", "login", "--username-stdin", "--password-stdin"];
 const WRITE: &[&str] = &["bykc", "select", "--course-id", "42", "--confirm-write"];
@@ -219,27 +219,27 @@ async fn 登录后跨命令读写日程并在登出后撤销旧守卫() {
     assert_eq!(app.run("b", &show, b"").await.0, 0);
 }
 #[tokio::test]
-async fn 仅关闭恢复许可不妨碍离线日程() {
+async fn 撤销后禁止命令访问保留的离线日程() {
     let app = Sandbox::new();
     app.login("a").await;
     let mut index = app.index();
     index["canRestore"] = false.into();
-    index["generation"] = 2.into();
-    index["continuity"] = 2.into();
+    index["revision"] = 2.into();
+
     app.vault
         .coordinate(|tx| {
-            tx.write_revocation(INDEX, &index.to_string())?;
+            tx.write(INDEX, &index.to_string())?;
             tx.publish_account_generation(2)
         })
         .unwrap();
-    assert_eq!(app.run("a", &["agenda", "unsynced"], b"").await.0, 0);
+    assert_eq!(app.run("a", &["agenda", "unsynced"], b"").await.0, 3);
     assert_eq!(app.run("a", &["user", "show"], b"").await.0, 3);
 }
 async fn logout_damaged(missing_key: bool) {
     let app = Sandbox::new();
     app.login("a").await;
     let index = app.index();
-    let id = index["activeId"].as_str().unwrap();
+    let id = index["owner"]["dataId"].as_str().unwrap();
     if missing_key {
         app.vault
             .coordinate(|tx| tx.delete(&format!("cache-key.{id}")))
@@ -335,7 +335,7 @@ async fn 本机日程区分库锁忙和不支持的版本() {
     ];
     assert_eq!(app.run("a", &args, b"").await.0, 0);
     let index = app.index();
-    let id = index["activeId"].as_str().unwrap();
+    let id = index["owner"]["dataId"].as_str().unwrap();
     let db = rusqlite::Connection::open(app.root.join(format!("a/agenda/{id}.sqlite"))).unwrap();
     for (sql, expected) in [
         ("BEGIN EXCLUSIVE;", "agenda_busy"),

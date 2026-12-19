@@ -67,7 +67,7 @@ final class _Vault extends MemoryCredentialVault {
 
 void main() {
   test('外部同号重登后拒绝旧作用域发起首次扫码准备', () async {
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final accounts = await savedAccounts() as MobileAccountStateStore;
     final client = _Client(_Stage.first);
     final vault = _Vault(client);
     final session = AppSession(
@@ -78,7 +78,7 @@ void main() {
     );
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
-    await SecureLocalAccountStore(
+    await MobileAccountStateStore(
       accounts.materials,
     ).retain('fixture-user', retainSession: true);
     client.waiting.release();
@@ -98,7 +98,7 @@ void main() {
   for (final stage in _Stage.values) {
     for (final change in ['未变化', '外部同号重登', '原地重认证']) {
       test('扫码准备 ${stage.name} 等待期间$change，不跨代取钥、恢复、补跑或交付', () async {
-        final accounts = await savedAccounts() as SecureLocalAccountStore;
+        final accounts = await savedAccounts() as MobileAccountStateStore;
         final client = _Client(stage);
         final vault = _Vault(client);
         final session = AppSession(
@@ -122,7 +122,7 @@ void main() {
             ),
           );
         } else if (change == '外部同号重登') {
-          await SecureLocalAccountStore(
+          await MobileAccountStateStore(
             accounts.materials,
           ).retain('fixture-user', retainSession: true);
         }

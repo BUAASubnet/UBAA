@@ -5,7 +5,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../diagnostic_operation.dart';
 import 'credentials.dart';
 import 'infrastructure/preferences.dart';
-import 'local_accounts.dart';
 import 'secure_material.dart';
 import 'media.dart';
 import 'infrastructure/agenda_file.dart';
@@ -238,35 +237,17 @@ final class LocalDiagnostics {
   List<DiagnosticRecord> get records =>
       List.unmodifiable(_records.where((row) => _visible(row._scope.tag)));
 
-  /// 记录已提交的启动对账，返回撤销后应显示的登录提示。
-  UiError? recordMaterialRecovery(
-    MaterialTransactionRecovery recovery, {
-    required DiagnosticInitializationStage stage,
-  }) {
-    if (recovery == MaterialTransactionRecovery.reconciled) {
-      _append(
-        DiagnosticRecord._(
-          scope: _startup,
-          issueId: 'UBAA-$_runId-${++_sequence}',
-          operation: DiagnosticOperation.initialization,
-          cause: DiagnosticCause.none,
-          localReason: 'material_transaction_reconciled',
-          initializationStage: stage,
-          timestamp: DateTime.now().toUtc(),
-          source: const [],
-        ),
-      );
-      return null;
-    }
-    return record(
-      operation: DiagnosticOperation.initialization,
-      initializationStage: stage,
-      cause: recovery,
-      error: const UiError(
-        code: UbaaErrorCode.authenticationRequired,
-        kind: UbaaErrorKind.authentication,
-        title: '请重新登录',
-        message: '本地登录状态已失效，请重新登录',
+  void recordMaterialRecovery({required DiagnosticInitializationStage stage}) {
+    _append(
+      DiagnosticRecord._(
+        scope: _startup,
+        issueId: 'UBAA-$_runId-${++_sequence}',
+        operation: DiagnosticOperation.initialization,
+        cause: DiagnosticCause.none,
+        localReason: 'material_transaction_reconciled',
+        initializationStage: stage,
+        timestamp: DateTime.now().toUtc(),
+        source: const [],
       ),
     );
   }
@@ -434,7 +415,6 @@ final _localReasons = <String>{
   'material_transaction_uncertain',
   'material_transaction_unrecoverable',
   'material_transaction_reconciled',
-  'material_transaction_reset',
   'material_coordination_unavailable',
   'agenda_file_save_failed',
   for (final failure in CacheMaintenanceFailure.values) 'cache_${failure.name}',
@@ -446,12 +426,6 @@ String? _localReason(Object? cause) => switch (cause) {
     'permission_${permission.name}_${status.name}',
   CredentialVaultException(:final code) => 'credential_${code.name}',
   MaterialTransactionUnrecoverable() => 'material_transaction_unrecoverable',
-  MaterialTransactionRecovery.reset => 'material_transaction_reset',
-  SecureMaterialCoordinationException(:final uncertain) ||
-  MaterialCoordinationException(:final uncertain) =>
-    uncertain
-        ? 'material_transaction_uncertain'
-        : 'material_coordination_unavailable',
   AgendaFileException() => 'agenda_file_save_failed',
   CacheMaintenanceFailure failure => 'cache_${failure.name}',
   AgendaException(:final failure) => 'agenda_${failure.name}',
@@ -466,8 +440,7 @@ DiagnosticCause _classify(Object? cause) => switch (cause) {
   AgendaException(failure: AgendaFailure.busy) => DiagnosticCause.cacheBusy,
   AgendaException() => DiagnosticCause.agenda,
   AgendaFileException() => DiagnosticCause.file,
-  MaterialCoordinationException() => DiagnosticCause.secureMaterial,
-  MaterialTransactionRecovery.reset => DiagnosticCause.secureMaterial,
+
   CredentialVaultException() => DiagnosticCause.credentialStorage,
   SecureMaterialException() => DiagnosticCause.secureMaterial,
   TimeoutException() => DiagnosticCause.timeout,

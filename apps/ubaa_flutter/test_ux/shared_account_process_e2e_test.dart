@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,6 +13,8 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'support/real_stack_app.dart';
+
+part 'support/account_transition_cases.dart';
 
 const _username = 'TEST-0001';
 const _title = '跨进程自建日程';
@@ -72,6 +75,7 @@ final class _Widgets implements ScheduleWidgetGateway {
 }
 
 void main() {
+  transitionCases();
   test('桌面凭据和助手材料共用代次，过期写入不能覆盖新值', () async {
     final stack = await RealStackTestEnv.create(sharedMaterials: true);
     addTearDown(stack.dispose);
@@ -106,10 +110,18 @@ void main() {
       throwsA(isA<LocalAccountConflict>()),
     );
     expect(await profiles.syncCode(), 'a' * 64);
-    final renewed = await accounts.refreshIfCurrent(snapshot);
+    await accounts.retain(_username, retainSession: true);
+    final renewed = (await accounts.capture())!;
     expect(await vault.readForRestore(snapshot), isNull);
     expect(await vault.readForRestore(renewed), saved);
-    expect(await profiles.syncCode(), 'a' * 64);
+    await expectLater(
+      profiles.syncCode(),
+      throwsA(isA<LocalAccountConflict>()),
+    );
+    expect(
+      await AiProfileStore.fromSnapshot(accounts, renewed).syncCode(),
+      'a' * 64,
+    );
     await expectLater(
       accounts.revokeIfCurrent(snapshot),
       throwsA(isA<LocalAccountConflict>()),
@@ -192,13 +204,11 @@ void main() {
         expect(await accounts.validate(legacy), isFalse);
         expect(await vault.readForRestore(legacy), isNull);
         final index = jsonDecode(
-          (await stack.fixtureMaterials.read('account-index.v1'))!,
+          (await stack.fixtureMaterials.read('account-state.v1'))!,
         ) as Map<String, dynamic>;
-        expect(index['version'], 3);
-        expect(index['activeId'], isNull);
         expect(index['canRestore'], isFalse);
-        expect(index['generation'], legacy.state.generation + 1);
-        expect(index['accounts'].single['id'], alias);
+        expect(index['revision'], legacy.state.generation + 1);
+        expect(index['owner']['dataId'], alias);
         await _command(stack, ['user', 'show'], expectedExit: 3);
 
         // 同号显式重登不得保存本次命令输入，也不能复活退出前的恢复许可。
@@ -347,6 +357,7 @@ void main() {
         'login',
         '--username',
         'TEST-0002',
+        '--clear-previous',
         '--password-stdin',
       ], input: 'fixture-password\n');
       expect(
@@ -417,8 +428,10 @@ Future<LocalAccountSnapshot> _legacyAccount(
   RealStackTestEnv stack,
   CredentialVault vault,
   LoginInput input,
-  int version,
-) async {
+  int version, {
+  bool signedOut = false,
+  bool multiple = false,
+}) async {
   final accounts = stack.localAccountStore;
   final session = AppSession(
     configDir: stack.configDir.path,
@@ -435,16 +448,18 @@ Future<LocalAccountSnapshot> _legacyAccount(
   } finally {
     await session.dispose();
   }
-  final state = (await accounts.read())!;
+  final before = (await accounts.capture())!;
+  final state = before.state;
   final account = state.account!;
   await stack.fixtureMaterials.write(
     'account-index.v1',
     jsonEncode({
       'version': version,
       'generation': state.generation,
-      'activeId': account.id,
-      'canRestore': state.canRestore,
+      'activeId': signedOut ? null : account.id,
+      'canRestore': !signedOut && state.canRestore,
       'accounts': [
+        if (multiple) {'id': 'b' * 32, 'username': 'old-other'},
         {
           'id': account.id,
           'username': account.username,
@@ -453,5 +468,6 @@ Future<LocalAccountSnapshot> _legacyAccount(
       ],
     }),
   );
-  return (await accounts.capture())!;
+  await stack.fixtureMaterials.delete('account-state.v1');
+  return before;
 }

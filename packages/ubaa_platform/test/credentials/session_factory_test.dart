@@ -66,7 +66,7 @@ void main() {
       }
     });
     final minimal = await createDefaultSessionPlatformCapabilities(
-      coordinator: MaterialCoordinator(directory: coordination),
+      configDirectory: coordination.path,
       transport: const PlatformSecureMaterialTransport(operatingSystem: 'ios'),
     );
     expect(photoCalls, 0);
@@ -84,14 +84,14 @@ void main() {
     )).account!;
     final key = await accounts.cacheKey(before);
     final gui = await createDefaultPlatformCapabilities(
-      coordinator: MaterialCoordinator(directory: coordination),
+      configDirectory: coordination.path,
       transport: const PlatformSecureMaterialTransport(operatingSystem: 'ios'),
     );
     expect(photoCalls, 1);
     expect(locationCalls, 0);
     expect(gui.locationProvider.isAvailable, isFalse);
     expect(await gui.credentialVault.read(), saved);
-    final reopened = SecureLocalAccountStore(gui.secureMaterials!);
+    final reopened = MobileAccountStateStore(gui.secureMaterials!);
     final after = (await reopened.read())!.account!;
     expect(after.id, before.id);
     expect(after.username, before.username);

@@ -29,7 +29,7 @@ impl ClientRuntime {
         let result = self.capture_transport(pending).await;
         let head = self.finish_request_response(result, &url, session_cookies.then_some(now))?;
         if self.readonly_generation.is_none() {
-            self.ensure_session_revision_skipping_shared_account()?;
+            self.ensure_session_revision()?;
         }
         let deliver = || {
             self.ensure_readonly_generation()?;
@@ -128,7 +128,7 @@ impl ClientRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if self.readonly_generation.is_some() {
-            self.ensure_session_revision()?;
+            self.ensure_session_revision_with_permit()?;
         } else if let Some(scope) = &shared_account {
             scope.check()?;
         }

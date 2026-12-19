@@ -76,12 +76,12 @@ class _Sync implements BridgeAiSync {
 
 void main() {
   late AccountAssistant assistant;
-  late SecureLocalAccountStore accounts;
+  late MobileAccountStateStore accounts;
   late AiProfileStore store;
   late _Sync sync;
   late _History history;
   setUp(() async {
-    accounts = await savedAccounts() as SecureLocalAccountStore;
+    accounts = await savedAccounts() as MobileAccountStateStore;
     final account = (await accounts.read())!.account!;
     store = AiProfileStore(accounts.materials, account.id);
     final client = _Client();
@@ -154,7 +154,7 @@ void main() {
     expect(history.enabled, isFalse);
     expect(
       await accounts.materials.read(
-        SecureLocalAccountStore.aiSyncKey(store.accountId),
+        MobileAccountStateStore.aiSyncKey(store.accountId),
       ),
       isNull,
     );

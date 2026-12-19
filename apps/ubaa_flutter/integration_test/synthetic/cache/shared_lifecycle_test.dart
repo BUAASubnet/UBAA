@@ -21,14 +21,10 @@ AgendaDraft _draft(String title) => AgendaDraft(
 );
 
 Future<BridgeSharedAccount> _captureScope(
-  SecureLocalAccountStore accounts,
+  MobileAccountStateStore accounts,
 ) async {
   final binding = await accounts.bindSnapshot((await accounts.capture())!);
-  return BridgeSharedAccount.capture(
-    directory: binding.directory,
-    generation: BigInt.from(binding.generation),
-    retainSession: binding.snapshot.state.canRestore,
-  );
+  return captureNativeAccount(binding);
 }
 
 /// 退出协议由 Rust Mock 验证；此原生用例只验证真实本机库与应用接线。
@@ -311,11 +307,7 @@ void main() {
     final accounts = await openAccounts(root);
     final state = await accounts.retain('synthetic-user', retainSession: true);
     final binding = await accounts.bindSnapshot((await accounts.capture())!);
-    final scope = await BridgeSharedAccount.capture(
-      directory: binding.directory,
-      generation: BigInt.from(binding.generation),
-      retainSession: binding.snapshot.state.canRestore,
-    );
+    final scope = await captureNativeAccount(binding);
     final handle = await BridgeAgendaStore.openShared(
       configDir: root.path,
       accountId: state.account!.id,
@@ -382,6 +374,7 @@ void main() {
           await external.signOut();
         }
         if (action == '切号') {
+          await external.removeAccount(retained.owner!.id);
           await external.retain('synthetic-other', retainSession: true);
         }
         if (action == '退出重登') {

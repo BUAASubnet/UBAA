@@ -24,7 +24,7 @@ export 'src/infrastructure/recent_features.dart';
 export 'src/app_information.dart';
 export 'src/infrastructure/appearance.dart';
 export 'src/secure_material.dart';
-export 'src/local_accounts.dart';
+export 'src/account_state.dart';
 export 'src/schedule_widgets.dart';
 export 'src/infrastructure/preferences.dart';
 export 'src/infrastructure/network_monitor.dart';

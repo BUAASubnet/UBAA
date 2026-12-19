@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -11,20 +10,6 @@ import 'issue_access.dart';
 LocalDiagnostics newStartupDiagnostics(PreferenceValues preferences) =>
     LocalDiagnostics(storage: preferences)
       ..setEnvironment(platform: Platform.operatingSystem);
-
-void showMaterialRecoveryNotice(
-  GlobalKey<ScaffoldMessengerState> messenger,
-  AppSession session,
-  UiError notice,
-) {
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!session.isDisposed && session.phase.value == AppPhase.login) {
-      messenger.currentState?.showSnackBar(
-        SnackBar(content: Text(notice.message)),
-      );
-    }
-  });
-}
 
 Future<void> readDiagnosticVersion(
   LocalDiagnostics diagnostics,

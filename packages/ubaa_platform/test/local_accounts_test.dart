@@ -1,24 +1,42 @@
-import 'dart:io';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
-  test('账号索引可重开，缓存密钥与密码分离，退出不会自动恢复', () async {
-    final transport = _MemoryTransport();
+  test('旧事务未完成且索引缺失时保留原件，不创建新账号', () async {
+    final root = await Directory.systemTemp.createTemp('account-pending-');
+    addTearDown(() => root.delete(recursive: true));
     final materials = SecureMaterialStore(
-      coordinator: _syntheticCoordinator(),
-      transport: transport,
+      transport: _MemoryTransport(),
+      configDirectory: root.path,
     );
     await materials.probe();
-    final accounts = SecureLocalAccountStore(materials);
+    final marker = await File(
+      '${root.path}/material_coordination_v1/transaction.v1',
+    ).create(recursive: true);
+    await marker.writeAsString('UBAA1:B:remove');
+    final accounts = MobileAccountStateStore(materials);
+    await expectLater(
+      accounts.reconcileForStartup(),
+      throwsA(isA<MaterialTransactionUnrecoverable>()),
+    );
+    expect(await materials.read('account-state.v1'), isNull);
+    expect(await marker.readAsString(), 'UBAA1:B:remove');
+  });
+
+  test('账号索引可重开，缓存密钥与密码分离，退出不会自动恢复', () async {
+    final transport = _MemoryTransport();
+    final materials = SecureMaterialStore(transport: transport);
+    await materials.probe();
+    final accounts = MobileAccountStateStore(materials);
     expect(await accounts.read(), isNull);
     final saved = await accounts.retain('fixture-user', retainSession: true);
     final key = await accounts.cacheKey(saved.account!);
     expect(key.length, 32);
     expect(saved.canRestore, isTrue);
     expect(saved.toString(), isNot(contains('fixture-user')));
-    final reopened = SecureLocalAccountStore(materials);
+    final reopened = MobileAccountStateStore(materials);
     expect((await reopened.read())?.account?.id, saved.account!.id);
     await reopened.signOut();
     final signedOut = await accounts.read();
@@ -29,182 +47,109 @@ void main() {
     expect(await accounts.cacheKey(again.account!), key);
   });
 
-  test('业务库清除后密钥轮换保留账号别名和撤销代次', () async {
+  test('唯一已退出账号原位继承密码、密钥和日程，清除中断后重开续办', () async {
+    final root = await Directory.systemTemp.createTemp('account-inherit-');
+    addTearDown(() => root.delete(recursive: true));
     final transport = _MemoryTransport();
     final materials = SecureMaterialStore(
-      coordinator: _syntheticCoordinator(),
       transport: transport,
+      configDirectory: root.path,
     );
     await materials.probe();
-    final accounts = SecureLocalAccountStore(materials);
-    final account = (await accounts.retain(
-      'fixture-user',
-      retainSession: true,
-    )).account!;
-    final oldKey = await accounts.cacheKey(account);
-    final revoked = await accounts.revokeBinding(await accounts.capture());
-    await accounts.resetAccountCacheKey(account.id);
-    expect((await accounts.read())?.generation, revoked.generation);
-    expect((await accounts.read())?.canRestore, isFalse);
-    expect((await accounts.read())?.account?.id, account.id);
-    expect(
-      transport.values.keys.where(
-        (key) => key.endsWith('cache-key.${account.id}'),
-      ),
-      isEmpty,
-    );
-    final retained = await accounts.retain(
-      account.username,
-      retainSession: true,
-    );
-    expect(retained.account?.id, account.id);
-    expect(await accounts.cacheKey(retained.account!), isNot(oldKey));
-  });
-
-  test('换账号不共用密钥，清除账号保留禁止恢复标记', () async {
-    final materials = SecureMaterialStore(
-      coordinator: _syntheticCoordinator(),
-      transport: _MemoryTransport(),
-    );
-    await materials.probe();
-    final accounts = SecureLocalAccountStore(materials);
-    final a = await accounts.retain('fixture-a', retainSession: true);
-    final b = await accounts.retain('fixture-b', retainSession: false);
-    expect(b.canRestore, isFalse);
-    expect(a.account!.id, isNot(b.account!.id));
-    expect(
-      await accounts.cacheKey(a.account!),
-      isNot(await accounts.cacheKey(b.account!)),
-    );
-    await accounts.removeAccount(b.account!.id);
-    final removed = await accounts.read();
-    expect(removed?.account, isNull);
-    expect(removed?.canRestore, isFalse);
-    await expectLater(
-      accounts.cacheKey(b.account!),
-      throwsA(isA<SecureMaterialException>()),
-    );
-    expect(
-      (await accounts.retain('fixture-a', retainSession: true)).account?.id,
-      a.account!.id,
-    );
-  });
-
-  test('已知账号失去缓存密钥仍保留同一日程身份，缓存拒绝生成替代密钥', () async {
-    final transport = _MemoryTransport();
-    final materials = SecureMaterialStore(
-      coordinator: _syntheticCoordinator(),
-      transport: transport,
-    );
-    await materials.probe();
-    final accounts = SecureLocalAccountStore(materials);
-    final a = await accounts.retain('fixture-a', retainSession: true);
-    await accounts.cacheKey(a.account!);
-    transport.values.removeWhere((key, _) => key.contains('cache-key.'));
-    await expectLater(
-      accounts.cacheKey(a.account!),
-      throwsA(isA<SecureMaterialException>()),
-    );
-    final again = await accounts.retain('fixture-a', retainSession: true);
-    expect(again.account!.id, a.account!.id);
-    await expectLater(
-      accounts.cacheKey(again.account!),
-      throwsA(isA<SecureMaterialException>()),
-    );
-    expect(
-      transport.values.keys.where((key) => key.contains('cache-key.')),
-      isEmpty,
-    );
-  });
-
-  test('首次保留账号只建立身份，缓存密钥延后到业务缓存打开时创建', () async {
-    final transport = _MemoryTransport();
-    final materials = SecureMaterialStore(
-      coordinator: _syntheticCoordinator(),
-      transport: transport,
-    );
-    await materials.probe();
-    final accounts = SecureLocalAccountStore(materials);
-    final saved = await accounts.retain('fixture-a', retainSession: true);
-    expect(
-      transport.values.keys.where((key) => key.contains('cache-key.')),
-      isEmpty,
-    );
-    final reopened = SecureLocalAccountStore(materials);
-    expect((await reopened.read())!.account!.id, saved.account!.id);
-    expect((await reopened.cacheKey(saved.account!)).length, 32);
-  });
-  test('旧版索引缺少密钥不会被识别为首次建密钥，也不会换别名', () async {
-    final transport = _MemoryTransport();
-    final materials = SecureMaterialStore(
-      coordinator: _syntheticCoordinator(),
-      transport: transport,
-    );
-    await materials.probe();
-    const alias = '00000000000000000000000000000001';
+    final id = 'a' * 32;
     await materials.write(
       'account-index.v1',
       jsonEncode({
-        'version': 1,
-        'generation': 1,
-        'activeId': alias,
-        'canRestore': true,
+        'version': 2,
+        'generation': 3,
+        'activeId': null,
+        'canRestore': false,
         'accounts': [
-          {'id': alias, 'username': 'fixture-legacy'},
+          {'id': id, 'username': 'fixture'},
         ],
       }),
     );
-    final accounts = SecureLocalAccountStore(materials);
-    final saved = await accounts.retain('fixture-legacy', retainSession: true);
-    expect(saved.account!.id, alias);
+    final key = List.filled(32, 9);
+    await materials.write('cache-key.$id', base64Encode(key));
+    const credentials = 'credentials.com.buaa.ubaa.credentials.v1';
+    await materials.write(credentials, 'synthetic');
+    final file = await File(
+      '${root.path}/agenda/$id.sqlite',
+    ).create(recursive: true);
+    await file.writeAsString('synthetic');
+    final accounts = MobileAccountStateStore(materials);
+    final old = (await accounts.capture())!;
+    expect(old.state.owner!.dataId, id);
+    expect(old.state.canRestore, isFalse);
+    expect(await materials.read(credentials), 'synthetic');
+    expect(await file.readAsString(), 'synthetic');
+    expect(await accounts.cacheKey(old.state.owner!), key);
+    expect(await materials.read('account-index.v1'), isNull);
+    final blocked = await Directory('${file.path}-wal').create();
     await expectLater(
-      accounts.cacheKey(saved.account!),
+      accounts.removeAccount(id),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await materials.read('cache-key.$id'), base64Encode(key));
+    await blocked.delete();
+    await MobileAccountStateStore(materials).reconcileForStartup();
+    expect(await file.exists(), isFalse);
+    expect((await accounts.read())!.owner, isNull);
+    expect(await materials.read(credentials), isNull);
+    expect(await materials.read('cache-key.$id'), isNull);
+    expect(await File('${root.path}/materials.lock').exists(), isFalse);
+  });
+  test('多账号无活动身份时不删除原件，缺钥不覆盖，命中后原位接管', () async {
+    final materials = SecureMaterialStore(transport: _MemoryTransport());
+    await materials.probe();
+    final first = 'a' * 32;
+    final second = 'b' * 32;
+    await materials.write(
+      'account-index.v1',
+      jsonEncode({
+        'version': 3,
+        'generation': 2,
+        'activeId': null,
+        'canRestore': false,
+        'accounts': [
+          {'id': first, 'username': 'one'},
+          {'id': second, 'username': 'two'},
+        ],
+      }),
+    );
+    await materials.write('cache-key.$first', base64Encode(List.filled(32, 1)));
+    final accounts = MobileAccountStateStore(materials);
+    expect((await accounts.read())!.owner, isNull);
+    await expectLater(
+      accounts.retain('two', retainSession: true),
       throwsA(isA<SecureMaterialException>()),
+    );
+    expect(await materials.read('cache-key.$second'), isNull);
+    await materials.write(
+      'cache-key.$second',
+      base64Encode(List.filled(32, 2)),
     );
     expect(
-      transport.values.keys.where((key) => key.contains('cache-key.')),
-      isEmpty,
+      (await accounts.retain('two', retainSession: true)).owner!.id,
+      second,
     );
-    await materials.write('account-index.v1', '{invalid');
+    expect(await materials.read('cache-key.$first'), isNotNull);
     await expectLater(
-      accounts.retain('fixture-legacy', retainSession: true),
-      throwsA(isA<SecureMaterialException>()),
+      accounts.retain('one', retainSession: true),
+      throwsA(isA<LocalAccountConflict>()),
     );
-    expect(await materials.read('account-index.v1'), '{invalid');
   });
-
-  test('绑定后高频 read/validate 命中进程内缓存，写操作后仍保持一致', () async {
-    final transport = _CountingTransport();
-    final materials = SecureMaterialStore(
-      coordinator: _syntheticCoordinator(),
-      transport: transport,
-    );
+  test('串行撤销只允许一个相同版本的操作成功', () async {
+    final materials = SecureMaterialStore(transport: _MemoryTransport());
     await materials.probe();
-    final accounts = SecureLocalAccountStore(materials);
-    await accounts.retain('fixture-user', retainSession: true);
-    final snapshot = (await accounts.capture())!;
-    await accounts.bindSnapshot(snapshot);
-
-    transport.indexReads = 0;
-    for (var i = 0; i < 10; i++) {
-      expect((await accounts.read())?.account?.id, snapshot.state.account!.id);
-      expect(await accounts.validate(snapshot), isTrue);
-    }
-    expect(transport.indexReads, 0);
-
-    await accounts.signOut();
-    expect(await accounts.validate(snapshot), isFalse);
-    expect((await accounts.read())?.canRestore, isFalse);
+    final accounts = MobileAccountStateStore(materials);
+    await accounts.retain('fixture', retainSession: true);
+    final old = await accounts.capture();
+    final first = accounts.revokeBinding(old);
+    final second = accounts.revokeBinding(old);
+    await first;
+    await expectLater(second, throwsA(isA<LocalAccountConflict>()));
   });
-}
-
-class _CountingTransport extends _MemoryTransport {
-  int indexReads = 0;
-  @override
-  Future<String?> read(String key) async {
-    if (key.endsWith('account-index.v1')) indexReads++;
-    return super.read(key);
-  }
 }
 
 class _MemoryTransport implements SecureMaterialTransport {
@@ -220,13 +165,4 @@ class _MemoryTransport implements SecureMaterialTransport {
   Future<void> delete(String key) async {
     values.remove(key);
   }
-}
-
-MaterialCoordinator _syntheticCoordinator() {
-  final directory = Directory.systemTemp.createTempSync(
-    'ubaa_synthetic_materials_',
-  );
-  // 普通异步用例已等待全部账号/材料操作，此时真实文件锁已释放。
-  addTearDown(() => directory.delete(recursive: true));
-  return MaterialCoordinator(directory: directory);
 }

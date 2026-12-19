@@ -19,7 +19,7 @@ import 'captcha_fake_client.dart';
 
 SessionAuthCoordinator _auth(
   AccountSessionScope scope,
-  SecureLocalAccountStore accounts,
+  MobileAccountStateStore accounts,
 ) => SessionAuthCoordinator(
   diagnostics: scope.store.diagnostics,
   signals: (
@@ -59,7 +59,7 @@ SessionAuthCoordinator _auth(
 void main() {
   for (final outcome in ['成功', '取消', '失败', '身份不符', '业务会话变更', '原任务取消']) {
     test('本轮原位认证经验证码返回：$outcome', () async {
-      final accounts = await savedAccounts() as SecureLocalAccountStore;
+      final accounts = await savedAccounts() as MobileAccountStateStore;
       final snapshot = (await accounts.capture())!;
       final account = snapshot.state.account!;
       final client = CaptchaFakeClient(accountId: account.id);

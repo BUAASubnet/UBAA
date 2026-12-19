@@ -9,7 +9,7 @@ mod recovery;
 #[cfg(test)]
 mod tests;
 
-use index::Index;
+use index::{AccountState, Owner};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -48,45 +48,29 @@ impl From<ubaa_vault::Error> for Error {
 }
 type Result<T> = std::result::Result<T, Error>;
 
-#[derive(Clone, PartialEq)]
-struct Owner {
-    id: String,
-    username: String,
-}
-impl Index {
-    fn owner(&self) -> Option<Owner> {
-        self.active().map(|a| Owner {
-            id: a.id.clone(),
-            username: a.username.clone(),
-        })
-    }
-}
 #[derive(Clone)]
 struct Snapshot {
     owner: Option<Owner>,
-    generation: u64,
-    continuity: u64,
+    revision: u64,
     guard: SharedAccountGuard,
 }
 impl Snapshot {
-    fn new(dir: &Path, index: &Index) -> ubaa_vault::Result<Self> {
-        let guard = crate::capture_account(dir, index.generation, index.can_restore)
+    fn new(dir: &Path, index: &AccountState) -> ubaa_vault::Result<Self> {
+        let guard = crate::capture_account(dir, index.revision, index.can_restore)
             .map_err(|_| ubaa_vault::Error::Uncertain)?;
         Ok(Self {
-            owner: index.owner(),
-            generation: index.generation,
-            continuity: index.continuity,
+            owner: index.owner.clone(),
+            revision: index.revision,
             guard,
         })
     }
-    fn bind(tx: &mut Transaction<'_>, index: &Index) -> ubaa_vault::Result<Self> {
-        Self::new(&tx.account_generation_directory(index.generation)?, index)
+    fn bind(tx: &mut Transaction<'_>, index: &AccountState) -> ubaa_vault::Result<Self> {
+        Self::new(&tx.account_generation_directory(index.revision)?, index)
     }
-    fn matches(&self, index: &Index) -> bool {
-        self.generation == index.generation
-            && self.continuity == index.continuity
+    fn matches(&self, index: &AccountState) -> bool {
+        self.revision == index.revision
             && self.guard.retains_session() == index.can_restore
-            && self.owner == index.owner()
+            && self.owner == index.owner.clone()
     }
     fn account(&self) -> Result<&Owner> {
         self.owner.as_ref().ok_or(Error::Conflict)
@@ -118,11 +102,8 @@ impl Session {
         };
         tokio::task::spawn_blocking(move || {
             let current = || (session.current)();
-            session
-                .vault
-                .reconcile_while(current, materials::reconcile)?;
             session.snapshot = session.vault.coordinate_while(current, |tx| {
-                materials::load(tx)?
+                materials::load(tx, &session.root)?
                     .as_ref()
                     .map(|index| Snapshot::bind(tx, index))
                     .transpose()
@@ -157,19 +138,18 @@ impl Session {
     // 不在材料锁内调用守卫的 check，直接比较同一事务读取的权威代次和归属。
     async fn transaction<T: Send + 'static>(
         &self,
-        action: impl FnOnce(&mut Transaction<'_>, &mut Index) -> ubaa_vault::Result<T> + Send + 'static,
+        action: impl FnOnce(&mut Transaction<'_>, &mut AccountState) -> ubaa_vault::Result<T>
+        + Send
+        + 'static,
     ) -> Result<T> {
         let session = self.clone();
         tokio::task::spawn_blocking(move || {
             session.vault.coordinate_while(
                 || (session.current)(),
                 |tx| {
-                    let mut index = match (&session.snapshot, materials::load(tx)?) {
-                        (None, None) => Index::default(),
-                        (Some(expected), Some(index)) if expected.matches(&index) => {
-                            tx.account_generation_directory(index.generation)?;
-                            index
-                        }
+                    let mut index = match (&session.snapshot, materials::load(tx, &session.root)?) {
+                        (None, None) => AccountState::default(),
+                        (Some(expected), Some(index)) if expected.matches(&index) => index,
                         _ => return Err(ubaa_vault::Error::InvalidInput),
                     };
                     if !(session.current)() {
@@ -187,21 +167,54 @@ impl Session {
     /// 只接受当前客户端显式登录签发的一次性身份。
     /// # Errors
     /// 身份过期、登录期间切号、材料写入或本机激活失败时返回错误。
-    pub async fn register(&mut self, client: Arc<UbaaClient>) -> Result<()> {
+    pub async fn register(&mut self, client: Arc<UbaaClient>, clear_previous: bool) -> Result<()> {
         let identity = client.take_verified_login_identity()?;
         let username = client.validate_login_identity(&identity)?;
+        if !clear_previous
+            && self
+                .username()
+                .is_some_and(|owner| !owner.eq_ignore_ascii_case(&username))
+        {
+            return Err(Error::Client(UbaaError::invalid_input(
+                "切换账号会清除本机缓存、AI 对话、个人记忆、自建日程、偏好和保存的密码。确认后请使用 --clear-previous",
+            )));
+        }
         let issuer = client.clone();
+        let root = self.root.clone();
         self.snapshot = Some(
             self.transaction(move |tx, index| {
                 issuer
                     .consume_login_identity(&identity)
                     .map_err(|_| ubaa_vault::Error::InvalidInput)?;
+                if index
+                    .active()
+                    .is_some_and(|owner| !owner.username.eq_ignore_ascii_case(&username))
+                {
+                    materials::clear(tx, &root, index)?;
+                }
                 materials::register(tx, index, &username)?;
+                materials::save(tx, index)?;
                 Snapshot::bind(tx, index)
             })
             .await?,
         );
         self.activate(&client).await
+    }
+    /// # Errors
+    /// 撤销后身份变化、缺钥或文件仍在使用时停止清除。
+    pub async fn clear_local(&mut self) -> Result<()> {
+        let root = self.root.clone();
+        self.snapshot = Some(
+            self.transaction(move |tx, state| {
+                if state.can_restore {
+                    return Err(ubaa_vault::Error::InvalidInput);
+                }
+                materials::clear(tx, &root, state)?;
+                Snapshot::bind(tx, state)
+            })
+            .await?,
+        );
+        Ok(())
     }
     /// 先发布撤销代次，后续清理只使用该代次。
     /// # Errors
@@ -209,11 +222,10 @@ impl Session {
     pub async fn revoke(&mut self) -> Result<Logout> {
         let (revoked, owner) = self
             .transaction(|tx, index| {
-                let owner = index.owner();
+                let owner = index.owner.clone();
                 index.revoke()?;
-                // 关闭恢复许可仍可离线使用日程；显式登出还要在所有业务目录撤销活动账号。
-                index.active_id = None;
-                materials::save(tx, index, true)?;
+
+                materials::save(tx, index)?;
                 Ok((Snapshot::bind(tx, index)?, owner))
             })
             .await?;

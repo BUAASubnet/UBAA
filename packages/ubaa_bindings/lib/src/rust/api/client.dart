@@ -50,17 +50,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required List<int> cacheKey,
   });
 
-  /// 在绑定共享账号代次的核对下激活并绑定当前客户端账号库（仅受限共享账号流程使用）。
-  ///
-  /// # Errors
-  /// 身份版本已撤销、密钥非法或本地存储不可用时返回稳定错误。
-  Future<void> activateAccountShared({
-    required String accountId,
-    required String expectedIdentity,
-    required List<int> cacheKey,
-    required BridgeSharedAccount scope,
-  });
-
   /// 将已激活账号的 SQLite v9 加密缓存挂载到当前客户端（不触发重新激活代次）。
   ///
   /// # Errors
@@ -83,6 +72,10 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// 已销毁或账号为空时返回安全错误。
   BridgeInteractiveLogin beginInteractiveLogin({required String username});
+
+  /// # Errors
+  /// 已关闭或已绑定的客户端拒绝开启候选登录。
+  Future<void> beginLoginCandidate();
 
   Future<BridgeBhpanCapabilities> bhpanCapabilities();
 
@@ -818,20 +811,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeInteractiveLogin login,
     required BridgeConnectionMode route,
   });
-
-  /// 凭当前撤销票据删除旧账号的本机原生票据，再解除共享归属。
-  ///
-  /// # Errors
-  /// 撤销票据过时、客户端已关闭或本机清理失败时返回稳定错误。
-  Future<void> releaseRevokedSharedAccountForLogin({
-    required BridgeSharedAccount scope,
-  });
-
-  /// 为显式登录解除本进程的共享归属，清理旧写意图与派生读取。
-  ///
-  /// # Errors
-  /// 客户端已关闭或更新门控生效时返回稳定错误。
-  Future<void> releaseSharedAccountForLogin();
 
   /// 显式重置网络路由并重新探测校园网关（用于诊断排障操作）。
   ///

@@ -24,11 +24,9 @@ Future<SessionPlatformCapabilities> desktopSessionCapabilities({
       backend ??
       await _material<BridgeDesktopAccounts>(BridgeDesktopAccounts.open);
   useDesktopConfigDirectory(await _material(bridge.configDirectory));
-  final recovery = switch (await _material(bridge.reconcile)) {
-    null => null,
-    true => MaterialTransactionRecovery.reset,
-    false => MaterialTransactionRecovery.reconciled,
-  };
+  final recovery = await _material(bridge.reconcile)
+      ? MaterialTransactionRecovery.reconciled
+      : null;
   try {
     await _material(bridge.probe);
   } on SecureMaterialException {
@@ -59,9 +57,8 @@ final class _DesktopAccounts extends DesktopAccountStore {
           ? null
           : LocalAccount(id: value.id!, username: value.username!),
       canRestore: value.canRestore,
-      generation: value.generation.toInt(),
+      generation: value.revision.toInt(),
     ),
-    value.continuity.toInt(),
   );
 
   @override
@@ -72,13 +69,6 @@ final class _DesktopAccounts extends DesktopAccountStore {
 
   @override
   Future<LocalAccountState?> read() async => (await capture())?.state;
-
-  @override
-  Future<LocalAccountSnapshot> refreshIfCurrent(
-    LocalAccountSnapshot snapshot,
-  ) async => _snapshot(
-    await _material(() => bridge.refresh(expected: expected(snapshot))),
-  );
 
   Future<BridgeDesktopState?> _bind(
     LocalAccountSnapshot snapshot,
@@ -144,11 +134,14 @@ final class _DesktopAccounts extends DesktopAccountStore {
   Future<LocalAccountState> retain(
     String username, {
     required bool retainSession,
-  }) async => _snapshot(
-    await _material(
-      () => bridge.retain(username: username, retainSession: retainSession),
-    ),
-  ).state;
+  }) async => (await login(
+    username: username,
+    password: '',
+    remember: retainSession,
+    autoLogin: false,
+    previous: await capture(),
+    checkPrevious: true,
+  )).snapshot.state;
 
   @override
   Future<SharedAccountBinding> revokeBinding(
@@ -207,12 +200,12 @@ final class _DesktopAccounts extends DesktopAccountStore {
   }
 
   @override
-  Future<void> resetAccountCacheKey(String accountId) =>
-      _material(() => bridge.resetKey(id: accountId, remove: false));
-
-  @override
-  Future<void> removeAccount(String accountId) =>
-      _material(() => bridge.resetKey(id: accountId, remove: true));
+  Future<void> removeAccount(String accountId) async {
+    final snapshot = await capture();
+    if (snapshot?.state.owner?.id != accountId)
+      throw const LocalAccountConflict();
+    await clearLocal(await revokeBinding(snapshot), accountId);
+  }
 
   BridgeAssistantSlot _slot(AssistantMaterial slot) => switch (slot) {
     AssistantMaterial.profiles => BridgeAssistantSlot.profiles,

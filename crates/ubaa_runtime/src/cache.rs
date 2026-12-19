@@ -11,7 +11,7 @@ impl Snapshot {
     pub(super) fn open_agenda(&self, root: &Path) -> Result<AgendaStore> {
         Ok(AgendaStore::open_shared(
             root,
-            &self.account()?.id,
+            &self.account()?.data_id,
             self.guard.clone(),
         )?)
     }
@@ -19,7 +19,7 @@ impl Snapshot {
         let account = self.account()?;
         Ok(OfflineCache::open_shared(
             root,
-            &account.id,
+            &account.data_id,
             &account.username,
             CacheKey::new(**key),
             CacheLimits::default(),
@@ -71,7 +71,7 @@ impl Snapshot {
     fn existing(&self, root: &Path, folder: &str) -> Result<bool> {
         let owner = self.account()?;
         root.join(folder)
-            .join(format!("{}.sqlite", owner.id))
+            .join(format!("{}.sqlite", owner.data_id))
             .try_exists()
             .map_err(|_| Error::Cache(CacheError::Unavailable))
     }
@@ -81,6 +81,9 @@ impl Session {
     /// # Errors
     /// 账号未登记、守卫失效或日程库不可用时失败。
     pub fn agenda(&self) -> Result<AgendaStore> {
+        if !self.can_restore() {
+            return Err(Error::Conflict);
+        }
         self.bound()?.open_agenda(&self.root)
     }
     async fn key(&self) -> Result<Key> {
@@ -196,14 +199,10 @@ impl super::Logout {
         let key = self
             .session
             .transaction(move |tx, index| {
-                if !index
-                    .accounts
-                    .iter()
-                    .any(|a| a.id == owner.id && a.username == owner.username)
-                {
+                if index.active() != Some(&owner) {
                     return Err(ubaa_vault::Error::InvalidInput);
                 }
-                materials::logout_key(tx, &owner.id)
+                materials::logout_key(tx, &owner.data_id)
             })
             .await?;
         let cache = match self.cleanup.attach(root, client, &key, false) {

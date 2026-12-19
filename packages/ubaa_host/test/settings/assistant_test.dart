@@ -15,7 +15,7 @@ void main() {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = MobileAccountStateStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
       await AiProfileStore.fromSnapshot(
         accounts,
@@ -58,7 +58,7 @@ void main() {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = MobileAccountStateStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
       await AiProfileStore.fromSnapshot(
         accounts,
@@ -96,7 +96,7 @@ void _modelSettingsTests() {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = MobileAccountStateStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
       await AiProfileStore.fromSnapshot(
         accounts,
@@ -154,7 +154,7 @@ void _temporaryChatTests() {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = MobileAccountStateStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
       final id = (await accounts.read())!.account!.id;
       await AiProfileStore(materials, id).save(

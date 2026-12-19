@@ -21,7 +21,7 @@ void main() {
   late Directory root;
   late _Transport transport;
   late SecureMaterialStore materials;
-  late SecureLocalAccountStore accounts;
+  late MobileAccountStateStore accounts;
   late LocalAccount account;
   late AiProfileStore store;
   final unavailable = throwsA(isA<SecureMaterialException>());
@@ -32,10 +32,10 @@ void main() {
     transport = _Transport();
     materials = SecureMaterialStore(
       transport: transport,
-      coordinator: MaterialCoordinator(directory: root),
+      configDirectory: root.path,
     );
     await materials.probe();
-    accounts = SecureLocalAccountStore(materials);
+    accounts = MobileAccountStateStore(materials);
     account = (await accounts.retain(
       'fixture-a',
       retainSession: true,
@@ -49,7 +49,7 @@ void main() {
     expect(await store.assistantEnabled(), isFalse);
     await store.save(_profile());
     expect(await store.assistantEnabled(), isTrue);
-    final slot = SecureLocalAccountStore.aiProfilesKey(account.id);
+    final slot = MobileAccountStateStore.aiProfilesKey(account.id);
     final value = await materials.read(slot);
     await store.setAssistantEnabled(false);
     expect(
@@ -64,8 +64,11 @@ void main() {
     await rebound.setAssistantEnabled(true);
     expect(await materials.read(slot), value);
     await accounts.signOut();
-    await accounts.resetAccountCacheKey(account.id);
-    await accounts.retain('fixture-a', retainSession: true);
+    await accounts.removeAccount(account.id);
+    account = (await accounts.retain(
+      'fixture-a',
+      retainSession: true,
+    )).account!;
     expect(
       await AiProfileStore(materials, account.id).assistantEnabled(),
       isFalse,
@@ -73,7 +76,7 @@ void main() {
   });
 
   test('旧字段不影响连接，重排不代为授权，升级只标记当前服务', () async {
-    final slot = SecureLocalAccountStore.aiProfilesKey(account.id);
+    final slot = MobileAccountStateStore.aiProfilesKey(account.id);
     final old = jsonEncode([
       for (final id in ['a', 'b'])
         {
@@ -175,19 +178,19 @@ void main() {
   test('核对历史归属只读账号索引，另一实例撤销后拒绝旧助手', () async {
     final peer = SecureMaterialStore(
       transport: transport,
-      coordinator: MaterialCoordinator(directory: root),
+      configDirectory: root.path,
     );
     await peer.probe();
-    final other = SecureLocalAccountStore(peer);
+    final other = MobileAccountStateStore(peer);
     await materials.write(
-      SecureLocalAccountStore.aiProfilesKey(account.id),
+      MobileAccountStateStore.aiProfilesKey(account.id),
       '{',
     );
     transport.reads.clear();
     await store.validateOwner();
-    expect(transport.reads, ['ubaa.material.v2.account-index.v1']);
-    await other.refreshIfCurrent((await other.capture())!);
-    await store.validateOwner();
+    expect(transport.reads, ['ubaa.material.v2.account-state.v1']);
+    await other.retain(account.username, retainSession: true);
+    await expectLater(store.validateOwner(), conflict);
     await other.signOut();
     await expectLater(store.validateOwner(), conflict);
     await other.retain(account.username, retainSession: true);
@@ -282,10 +285,7 @@ void main() {
     transport.failProfileMutation = true;
     await expectLater(store.clear(), unavailable);
     transport.failProfileMutation = false;
-    expect(
-      await accounts.reconcileForStartup(),
-      MaterialTransactionRecovery.reconciled,
-    );
+    expect(await accounts.reconcileForStartup(), isNull);
     expect((await accounts.read())!.account?.id, account.id);
     expect(await accounts.cacheKey(account), key);
   });
@@ -305,12 +305,12 @@ void main() {
     expect((await store.load()).single.apiKey, 'fixture-secret');
   });
 
-  test('不同实例并发保存不会互相覆盖，恢复发布后仍可使用', () async {
+  test('不同实例并发保存不会互相覆盖', () async {
     await Future.wait([
       store.save(_profile(name: '甲')),
       AiProfileStore(materials, account.id).save(_profile(name: '乙')),
     ]);
-    await accounts.refreshIfCurrent((await accounts.capture())!);
+
     expect(
       (await store.load()).map((e) => e.name),
       unorderedEquals(['甲', '乙']),
@@ -338,6 +338,7 @@ void main() {
   test('切换账号后阻止旧页面访问，未记住密码的登录也可独立保存', () async {
     await store.save(_profile());
     final first = (await store.load()).single;
+    await accounts.removeAccount(account.id);
     final other = (await accounts.retain(
       'fixture-b',
       retainSession: false,
@@ -352,9 +353,6 @@ void main() {
     await expectLater(store.delete(first.id), conflict);
     await expectLater(store.clear(), conflict);
     expect((await otherStore.load()).single.apiKey, 'fixture-b-only');
-    await accounts.retain('fixture-a', retainSession: true);
-    final restored = await AiProfileStore(materials, account.id).load();
-    expect(restored.single.id, first.id);
   });
 
   test('移除后拒绝同一账号的旧页面及新实例重新写入', () async {
@@ -376,8 +374,11 @@ void main() {
     final current = AiProfileStore(materials, account.id);
     expect((await current.load()).single.apiKey, 'fixture-secret');
     await accounts.revokeBinding(await accounts.capture());
-    await accounts.resetAccountCacheKey(account.id);
-    await accounts.retain('fixture-a', retainSession: true);
+    await accounts.removeAccount(account.id);
+    account = (await accounts.retain(
+      'fixture-a',
+      retainSession: true,
+    )).account!;
     await expectLater(current.save(_profile()), conflict);
     expect(await AiProfileStore(materials, account.id).load(), isEmpty);
   });
@@ -409,19 +410,16 @@ void main() {
   });
 
   test('安全存储不可用时拒绝读写，不回退到其他存储', () async {
-    final unprobed = SecureMaterialStore(
-      transport: transport,
-      coordinator: materials.coordinator,
-    );
+    final unprobed = SecureMaterialStore(transport: transport);
     final blocked = AiProfileStore(unprobed, account.id);
     await expectLater(blocked.load(), unavailable);
     await expectLater(blocked.save(_profile()), unavailable);
     expect(await store.load(), isEmpty);
   });
 
-  test('普通登出保留模型设置，清除账号数据时只保留别名', () async {
+  test('普通登出保留模型设置，清除账号数据时删除设置和密钥', () async {
     final key = 'ai-profiles.v1.${account.id}';
-    final sync = SecureLocalAccountStore.aiSyncKey(account.id);
+    final sync = MobileAccountStateStore.aiSyncKey(account.id);
     await store.saveVerifiedSyncCode(null, 'a' * 64);
     await materials.write(key, 'fixture-a');
     await accounts.signOut();
@@ -429,31 +427,18 @@ void main() {
     expect(await materials.read(sync), 'a' * 64);
     await expectLater(store.syncCode(), conflict);
     transport.deleted.clear();
-    await accounts.resetAccountCacheKey(account.id);
+    await accounts.removeAccount(account.id);
     expect(
       transport.deleted.where((name) => name.endsWith('.${account.id}')),
       unorderedEquals([
         'ubaa.material.v2.$key',
         'ubaa.material.v2.$sync',
+        'ubaa.material.v2.ai-enabled.v1.${account.id}',
         'ubaa.material.v2.cache-key.${account.id}',
       ]),
     );
     expect(await materials.read(key), isNull);
-    expect((await accounts.read())!.account!.id, account.id);
-  });
-
-  test('移除非当前账号时只删除该账号的模型设置', () async {
-    final other = (await accounts.retain(
-      'fixture-b',
-      retainSession: false,
-    )).account!;
-    final a = 'ai-profiles.v1.${account.id}';
-    final b = 'ai-profiles.v1.${other.id}';
-    await materials.write(a, 'fixture-a');
-    await materials.write(b, 'fixture-b');
-    await accounts.removeAccount(account.id);
-    expect(await materials.read(a), isNull);
-    expect(await materials.read(b), 'fixture-b');
+    expect((await accounts.read())!.account, isNull);
   });
 
   test('删除本机账号一并销毁独立同步密钥', () async {
@@ -475,11 +460,11 @@ void main() {
     transport.failDelete = false;
     expect(
       await accounts.reconcileForStartup(),
-      MaterialTransactionRecovery.reset,
+      MaterialTransactionRecovery.reconciled,
     );
     expect(await materials.read(key), isNull);
     expect(
-      await materials.read(SecureLocalAccountStore.aiSyncKey(account.id)),
+      await materials.read(MobileAccountStateStore.aiSyncKey(account.id)),
       isNull,
     );
     expect((await accounts.read())!.account, isNull);

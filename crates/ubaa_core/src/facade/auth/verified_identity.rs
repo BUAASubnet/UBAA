@@ -19,6 +19,34 @@ impl std::fmt::Debug for VerifiedLoginIdentity {
     }
 }
 impl UbaaClient {
+    /// # Errors
+    /// 只允许未绑定账号的新客户端在内存中准备登录。
+    pub fn begin_login_candidate(&self) -> Result<()> {
+        if self.is_readonly_fork || self.shared_account_guard().is_some() {
+            return Err(unverified());
+        }
+        self.sessions.begin_candidate()?;
+        self.auth_tree.ibuaa.set_candidate(true);
+        self.clear_login_routes()
+    }
+
+    /// # Errors
+    /// 仅在宿主确认归属后绑定当前版本并提交候选路线。
+    pub fn activate_shared_account(
+        &self,
+        guard: &crate::facade::SharedAccountGuard,
+        username: Option<String>,
+    ) -> Result<()> {
+        guard.with_current(|| {
+            self.bind_shared_account_with_diagnostics(Some(guard.clone()), username);
+            if self.sessions.commit_candidate()? {
+                self.auth_tree.ibuaa.set_candidate(false);
+                self.auth_tree.ibuaa.discard_ticket_binding()?;
+            }
+            Ok(())
+        })?
+    }
+
     pub(super) fn login_generations(&self) -> (Uuid, Uuid) {
         (
             self.direct_state.authentication_generation(),

@@ -23,9 +23,30 @@ pub fn bind_account(
     guard: &SharedAccountGuard,
     username: Option<String>,
 ) -> Result<(), UbaaError> {
-    guard.check()?;
-    client.bind_shared_account_with_diagnostics(Some(guard.clone()), username);
-    Ok(())
+    client.activate_shared_account(guard, username)
+}
+
+/// # Errors
+/// 撤销版本已过期或清理本机会话失败时返回错误。
+pub async fn logout_revoked(
+    client: &UbaaClient,
+    guard: &SharedAccountGuard,
+) -> Result<(), UbaaError> {
+    struct Restore<'a> {
+        client: &'a UbaaClient,
+        previous: Option<SharedAccountGuard>,
+    }
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            self.client.bind_shared_account(self.previous.take());
+        }
+    }
+    let _restore = guard.with_current(|| {
+        let previous = client.shared_account_guard();
+        client.bind_shared_account(Some(guard.clone()));
+        Restore { client, previous }
+    })?;
+    client.logout().await
 }
 
 /// 检查操作开始时保存的守卫。未登录的显式认证没有旧账号。

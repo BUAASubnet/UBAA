@@ -101,7 +101,7 @@ void main() {
 
   for (final changed in [false, true]) {
     test('共享运行时：只给取钥前的账号代次回填，期间同号重登：$changed', () async {
-      final accounts = await savedAccounts() as SecureLocalAccountStore;
+      final accounts = await savedAccounts() as MobileAccountStateStore;
       final client = _CredentialClient();
       final pause = AsyncPause();
       final session = AppSession(

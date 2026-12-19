@@ -79,6 +79,7 @@ impl<'a> Credential<'a> {
 
 #[derive(Default)]
 struct State {
+    candidate: bool,
     binding: Option<Binding>,
     account: Option<Account>,
     revision: u64,
@@ -193,6 +194,10 @@ impl IbuaaCoordinator {
         self.state.lock().unwrap().binding.is_some()
     }
 
+    pub(crate) fn set_candidate(&self, value: bool) {
+        self.state.lock().expect("i 北航会话锁").candidate = value;
+    }
+
     pub(crate) fn bind_ticket_key(&self, account: Option<String>, key: Option<CacheKey>) {
         let mut state = self.state.lock().expect("i 北航会话锁");
         state.binding = account
@@ -217,6 +222,9 @@ impl IbuaaCoordinator {
         let mut state = self.state.lock().expect("i 北航会话锁");
         state.binding = None;
         state.revision = state.revision.wrapping_add(1);
+        if state.candidate {
+            return Ok(());
+        }
         self.store.as_ref().map_or(Ok(()), TicketStore::delete)
     }
 
@@ -229,6 +237,9 @@ impl IbuaaCoordinator {
         state.binding = None;
         state.account = None;
         state.revision = state.revision.wrapping_add(1);
+        if state.candidate {
+            return Ok(());
+        }
         self.store.as_ref().map_or(Ok(()), TicketStore::delete)
     }
 

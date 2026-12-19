@@ -279,7 +279,8 @@ async fn single_http_request_does_not_double_acquire_shared_account_guard() {
     let acquire_calls = guard.acquire_calls.clone();
     *runtime.shared.shared_account.write().unwrap() = Some(guard);
     let mut readonly = runtime.fork_parallel_readonly();
-
+    readonly.ensure_session_revision().unwrap();
+    assert_eq!(acquire_calls.load(Ordering::SeqCst), 0);
     let response = readonly
         .request(HttpRequest::get("https://synthetic.invalid/read"))
         .await

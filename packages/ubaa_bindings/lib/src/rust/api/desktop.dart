@@ -78,27 +78,12 @@ abstract class BridgeDesktopAccounts implements RustOpaqueInterface {
   });
 
   /// # Errors
-  /// 未完成事务无法恢复时失败。空值表示无事务，真值表示已重置。
-  Future<bool?> reconcile();
-
-  /// # Errors
-  /// 无恢复许可或代次不符时失败。
-  Future<BridgeDesktopState> refresh({required BigInt expected});
+  /// 无法核实归属时失败。返回是否续办了中断的账号操作。
+  Future<bool> reconcile();
 
   /// # Errors
   /// 无法撤销原许可时不替换凭据。
   Future<void> replaceCredential({BridgeDesktopCredential? value});
-
-  /// # Errors
-  /// 账号不符或密钥无法删除时失败。
-  Future<void> resetKey({required String id, required bool remove});
-
-  /// # Errors
-  /// 无法保留本机账号时失败。
-  Future<BridgeDesktopState> retain({
-    required String username,
-    required bool retainSession,
-  });
 
   /// # Errors
   /// 不能撤销新一代登录。
@@ -144,16 +129,14 @@ class BridgeDesktopCredential {
 class BridgeDesktopState {
   final String? id;
   final String? username;
-  final BigInt generation;
-  final BigInt continuity;
+  final BigInt revision;
   final bool canRestore;
   final String directory;
 
   const BridgeDesktopState({
     this.id,
     this.username,
-    required this.generation,
-    required this.continuity,
+    required this.revision,
     required this.canRestore,
     required this.directory,
   });
@@ -162,8 +145,7 @@ class BridgeDesktopState {
   int get hashCode =>
       id.hashCode ^
       username.hashCode ^
-      generation.hashCode ^
-      continuity.hashCode ^
+      revision.hashCode ^
       canRestore.hashCode ^
       directory.hashCode;
 
@@ -174,8 +156,7 @@ class BridgeDesktopState {
           runtimeType == other.runtimeType &&
           id == other.id &&
           username == other.username &&
-          generation == other.generation &&
-          continuity == other.continuity &&
+          revision == other.revision &&
           canRestore == other.canRestore &&
           directory == other.directory;
 }

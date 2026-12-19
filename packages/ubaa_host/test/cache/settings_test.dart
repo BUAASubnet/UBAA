@@ -13,7 +13,7 @@ void main() {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(_Materials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = MobileAccountStateStore(materials);
       final account = await accounts.retain('synthetic', retainSession: true);
       final client = FakeBridgeSessionClient(accountId: account.account!.id)
         ..savedSession = true

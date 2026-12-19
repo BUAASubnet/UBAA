@@ -1,169 +1,163 @@
 use rand::TryRng;
-use serde::Serialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use ubaa_vault::{Error, Result};
 
 #[cfg(test)]
 mod tests;
 
-#[derive(Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Account {
-    pub id: String,
+pub(super) struct Owner {
     pub username: String,
-    pub cache_key_pending: bool,
+    #[serde(alias = "id")]
+    pub data_id: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Index {
-    version: u8,
-    pub continuity: u64,
-    pub generation: u64,
-    pub active_id: Option<String>,
+pub(super) enum PendingTransition {
+    Clearing,
+    RemovingKey,
+    Activating,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AccountState {
+    pub owner: Option<Owner>,
     pub can_restore: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub reset_pending: bool,
-    pub accounts: Vec<Account>,
+    pub revision: u64,
+    pub pending: Option<PendingTransition>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub legacy_aliases: BTreeMap<String, String>,
 }
 
-impl Default for Index {
-    fn default() -> Self {
-        Self {
-            version: 3,
-            continuity: 0,
-            generation: 0,
-            active_id: None,
-            can_restore: false,
-            reset_pending: false,
-            accounts: Vec::new(),
-        }
-    }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Legacy {
+    version: u8,
+    generation: u64,
+    active_id: Option<String>,
+    can_restore: bool,
+    accounts: Vec<Owner>,
+    #[serde(default)]
+    reset_pending: bool,
 }
 
-impl Index {
-    pub fn valid_id(id: &str) -> bool {
-        id.len() == 32
-            && id
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    }
-
+fn valid(username: &str, id: &str) -> bool {
+    !username.trim().is_empty()
+        && username.encode_utf16().count() <= 128
+        && id.len() == 32
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+impl AccountState {
     pub fn decode(raw: &str) -> Result<Self> {
-        if raw.encode_utf16().count() > 65536 {
-            return Err(Error::Uncertain);
-        }
-        let value: Value = serde_json::from_str(raw).map_err(|_| Error::Uncertain)?;
-        let version = value["version"]
-            .as_u64()
-            .filter(|n| (1..=3).contains(n))
-            .ok_or(Error::Uncertain)?;
-        let generation = value["generation"]
-            .as_u64()
-            .filter(|n| i64::try_from(*n).is_ok())
-            .ok_or(Error::Uncertain)?;
-        let continuity = if version == 3 {
-            value["continuity"]
-                .as_u64()
-                .filter(|n| *n <= generation)
-                .ok_or(Error::Uncertain)?
-        } else {
-            generation
-        };
-        let can_restore = value["canRestore"].as_bool().ok_or(Error::Uncertain)?;
-        let reset_pending = value.get("resetPending").is_some();
-        if reset_pending
-            && (version != 3
-                || value["resetPending"] != true
-                || can_restore
-                || generation == 0
-                || continuity != generation)
+        let state: Self = serde_json::from_str(raw).map_err(|_| Error::Uncertain)?;
+        if state.revision == 0
+            || state.revision > i64::MAX as u64
+            || (state.owner.is_none() && (state.can_restore || state.pending.is_some()))
+            || state
+                .owner
+                .as_ref()
+                .is_some_and(|owner| !valid(&owner.username, &owner.data_id))
+            || state
+                .legacy_aliases
+                .iter()
+                .any(|(name, id)| !valid(name, id))
         {
             return Err(Error::Uncertain);
         }
-        let active_id =
-            serde_json::from_value(value["activeId"].clone()).map_err(|_| Error::Uncertain)?;
-        let mut index = Self {
-            continuity,
-            generation,
-            active_id,
-            can_restore,
-            reset_pending,
-            ..Self::default()
-        };
-        let items = value["accounts"]
-            .as_array()
-            .filter(|items| items.len() <= 16)
-            .ok_or(Error::Uncertain)?;
-        for entry in items {
-            let id = entry["id"].as_str().ok_or(Error::Uncertain)?;
-            let username = entry["username"].as_str().ok_or(Error::Uncertain)?;
-            if !Self::valid_id(id)
-                || username.trim().is_empty()
-                || username.encode_utf16().count() > 128
-                || index
-                    .accounts
-                    .iter()
-                    .any(|a| a.id == id || a.username == username)
+        Ok(state)
+    }
+    pub fn inherit(raw: &str) -> Result<Self> {
+        let legacy: Legacy = serde_json::from_str(raw).map_err(|_| Error::Uncertain)?;
+        if !(1..=3).contains(&legacy.version)
+            || legacy.reset_pending
+            || (legacy.can_restore && legacy.active_id.is_none())
+            || legacy.generation > i64::MAX as u64
+        {
+            return Err(Error::Uncertain);
+        }
+        let mut aliases = BTreeMap::new();
+        let mut ids = BTreeSet::new();
+        for account in &legacy.accounts {
+            if !valid(&account.username, &account.data_id)
+                || !ids.insert(&account.data_id)
+                || aliases
+                    .insert(account.username.clone(), account.data_id.clone())
+                    .is_some()
             {
                 return Err(Error::Uncertain);
             }
-            let cache_key_pending =
-                version != 1 && entry["cacheKeyPending"].as_bool().ok_or(Error::Uncertain)?;
-            index.accounts.push(Account {
-                id: id.to_owned(),
-                username: username.to_owned(),
-                cache_key_pending,
-            });
         }
-        if (index.active_id.is_some() || can_restore) && index.active().is_none() {
-            return Err(Error::Uncertain);
+        let owner = match legacy.active_id {
+            Some(id) => Some(
+                legacy
+                    .accounts
+                    .iter()
+                    .find(|account| account.data_id == id)
+                    .ok_or(Error::Uncertain)?
+                    .clone(),
+            ),
+            None if legacy.accounts.len() == 1 => legacy.accounts.first().cloned(),
+            None => None,
+        };
+        if let Some(current) = &owner {
+            aliases.remove(&current.username);
         }
-        Ok(index)
+        Ok(Self {
+            owner,
+            can_restore: legacy.can_restore,
+            revision: legacy.generation.max(1),
+            pending: None,
+            legacy_aliases: aliases,
+        })
     }
-    pub fn active(&self) -> Option<&Account> {
-        let id = self.active_id.as_ref()?;
-        self.accounts.iter().find(|a| &a.id == id)
-    }
-    fn advance(&mut self) -> Result<()> {
-        if self.generation >= i64::MAX as u64 {
-            return Err(Error::Uncertain);
-        }
-        self.generation += 1;
-        self.continuity = self.generation;
-        Ok(())
+    pub fn active(&self) -> Option<&Owner> {
+        self.owner.as_ref()
     }
     pub fn revoke(&mut self) -> Result<()> {
-        self.advance()?;
+        if self.revision >= i64::MAX as u64 {
+            return Err(Error::Uncertain);
+        }
+        self.revision += 1;
         self.can_restore = false;
         Ok(())
     }
-    pub fn retain(&mut self, username: &str) -> Result<()> {
+    pub fn retain(&mut self, username: &str) -> Result<bool> {
         let username = username.trim();
-        if username.is_empty() || username.encode_utf16().count() > 128 {
+        if username.is_empty()
+            || username.encode_utf16().count() > 128
+            || self
+                .owner
+                .as_ref()
+                .is_some_and(|owner| !owner.username.eq_ignore_ascii_case(username))
+        {
             return Err(Error::InvalidInput);
         }
-        let id = if let Some(a) = self.accounts.iter().find(|a| a.username == username) {
-            a.id.clone()
+        self.revoke()?;
+        self.can_restore = true;
+        if self.owner.is_some() {
+            return Ok(false);
+        }
+        let inherited = self.legacy_aliases.remove(username);
+        let fresh = inherited.is_none();
+        let data_id = if let Some(id) = inherited {
+            id
         } else {
-            if self.accounts.len() >= 16 {
-                return Err(Error::Unavailable);
-            }
             let mut bytes = [0; 16];
             rand::rngs::SysRng
                 .try_fill_bytes(&mut bytes)
                 .map_err(|_| Error::Unavailable)?;
-            let id = hex::encode(bytes);
-            self.accounts.push(Account {
-                id: id.clone(),
-                username: username.to_owned(),
-                cache_key_pending: true,
-            });
-            id
+            hex::encode(bytes)
         };
-        self.advance()?;
-        self.active_id = Some(id);
-        self.can_restore = true;
-        Ok(())
+        self.owner = Some(Owner {
+            username: username.into(),
+            data_id,
+        });
+        Ok(fresh)
     }
 }

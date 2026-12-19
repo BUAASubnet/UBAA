@@ -23,8 +23,7 @@ pub struct BridgeDesktopAccounts {
 pub struct BridgeDesktopState {
     pub id: Option<String>,
     pub username: Option<String>,
-    pub generation: u64,
-    pub continuity: u64,
+    pub revision: u64,
     pub can_restore: bool,
     pub directory: String,
 }
@@ -57,8 +56,7 @@ mod platform {
             Self {
                 id: state.id,
                 username: state.username,
-                generation: state.generation,
-                continuity: state.continuity,
+                revision: state.revision,
                 can_restore: state.can_restore,
                 directory: state.directory.to_string_lossy().into_owned(),
             }
@@ -199,8 +197,8 @@ impl BridgeDesktopAccounts {
     }
 
     /// # Errors
-    /// 未完成事务无法恢复时失败。空值表示无事务，真值表示已重置。
-    pub async fn reconcile(&self) -> Result<Option<bool>, BridgeError> {
+    /// 无法核实归属时失败。返回是否续办了中断的账号操作。
+    pub async fn reconcile(&self) -> Result<bool, BridgeError> {
         desktop_task!(self, accounts(), accounts.reconcile())
     }
 
@@ -239,20 +237,6 @@ impl BridgeDesktopAccounts {
     }
 
     /// # Errors
-    /// 无法保留本机账号时失败。
-    pub async fn retain(
-        &self,
-        username: String,
-        retain_session: bool,
-    ) -> Result<BridgeDesktopState, BridgeError> {
-        desktop_task!(
-            self,
-            accounts(username, retain_session),
-            accounts.retain(&username, retain_session).map(Into::into)
-        )
-    }
-
-    /// # Errors
     /// 登录期间代次变化时拒绝替换凭据。
     pub async fn login(
         &self,
@@ -282,16 +266,6 @@ impl BridgeDesktopAccounts {
             self,
             accounts(expected),
             accounts.revoke(expected).map(Into::into)
-        )
-    }
-
-    /// # Errors
-    /// 无恢复许可或代次不符时失败。
-    pub async fn refresh(&self, expected: u64) -> Result<BridgeDesktopState, BridgeError> {
-        desktop_task!(
-            self,
-            accounts(expected),
-            accounts.refresh(expected).map(Into::into)
         )
     }
 
@@ -412,11 +386,5 @@ impl BridgeDesktopAccounts {
             accounts(expected, id),
             accounts.clear_local(expected, &id)
         )
-    }
-
-    /// # Errors
-    /// 账号不符或密钥无法删除时失败。
-    pub async fn reset_key(&self, id: String, remove: bool) -> Result<(), BridgeError> {
-        desktop_task!(self, accounts(id, remove), accounts.reset_key(&id, remove))
     }
 }

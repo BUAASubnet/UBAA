@@ -43,6 +43,7 @@ fn mac_config(home: &Path) -> Result<PathBuf> {
 pub(super) fn desktop() -> Result<Vault> {
     Ok(Vault {
         directory: mac_directory(&system_home()?)?,
+        profile: None,
         backend: Box::new(crate::macos::Keychain),
     })
 }
@@ -56,6 +57,7 @@ pub(super) fn linux_directory(home: &Path) -> PathBuf {
 pub(super) fn desktop() -> Result<Vault> {
     Ok(Vault {
         directory: linux_directory(&system_home()?),
+        profile: None,
         backend: Box::new(crate::linux::SecretService),
     })
 }
@@ -89,6 +91,7 @@ pub(super) fn desktop() -> Result<Vault> {
     }
     Ok(Vault {
         directory,
+        profile: None,
         backend: Box::new(crate::windows::Dpapi(file)),
     })
 }

@@ -21,6 +21,57 @@ const _settings = YgdkReminderSettings(
 );
 
 void main() {
+  test('启动时普通退出保留偏好，外部清除后只移除原数据集的偏好和小组件', () async {
+    final materials = syntheticMaterials(_Materials());
+    await materials.probe();
+    final store = MobileAccountStateStore(materials);
+    final saved = await store.retain('fixture-user', retainSession: true);
+    final dataId = saved.owner!.id;
+    final receipt = AccountPreferences<String>(
+      scope: 'synthetic',
+      kind: 'account_owner',
+      values: MemoryPreferenceValues(),
+      decode: (value) => value as String,
+      encode: (value) => value,
+    );
+    final recent = MemoryRecentFeatureStore();
+    await recent.write(dataId, [FeatureId.exam]);
+    await recent.write('other', [FeatureId.exam]);
+    var revoked = 0;
+    HostLocalData open() => HostLocalData(
+      session: () => throw StateError('启动核对不依赖活动会话'),
+      stores: HostLocalDataStores(
+        campusPreferenceStore: MemoryCampusPreferenceStore(),
+        placeStore: PlacePreferenceStore.memory(allowedKeys: {}),
+        recentFeatureStore: recent,
+        bykcFilterStore: MemoryBykcCourseFilterStore(),
+        reminderStore: _Reminders(),
+        cgyyDefaultsStore: MemoryCgyyReservationDefaultsStore(),
+        gradeScoreStore: _Grades(),
+      ),
+      isMounted: () => true,
+      restorePlaces: (_) async {},
+      preferencesChanged: () {},
+      revokeScheduleWidgets: () async => revoked++,
+    );
+    final local = open();
+    await local.reconcilePreferences(store, receipt);
+    local.migratePreferences(
+      LocalDataOwnerScope(accountKey: dataId, isCurrent: () => true),
+    );
+    await local.preferenceMigration;
+    await store.signOut();
+    await open().reconcilePreferences(store, receipt);
+    expect(await recent.read(dataId), [FeatureId.exam]);
+    expect(revoked, 0);
+    await store.removeAccount(dataId);
+    await open().reconcilePreferences(store, receipt);
+    expect(await recent.read(dataId), isEmpty);
+    expect(await recent.read('other'), [FeatureId.exam]);
+    expect(revoked, 1);
+    expect(await receipt.read('current'), isNull);
+  });
+
   late _LogoutClient client;
   late FakeBridgeAdapter backend;
   late _Materials materials;
@@ -29,7 +80,7 @@ void main() {
   late _Vault vault;
   late MemoryRecentFeatureStore recents;
   late MemoryCgyyReservationDefaultsStore defaults;
-  late SecureLocalAccountStore accounts;
+  late MobileAccountStateStore accounts;
   late PreferenceValues preferences;
 
   BootstrapData fixtureBootstrap() {
@@ -57,7 +108,7 @@ void main() {
     materials = _Materials();
     final secure = syntheticMaterials(materials, tester: tester);
     await secure.probe();
-    accounts = SecureLocalAccountStore(secure);
+    accounts = MobileAccountStateStore(secure);
     await accounts.retain('fixture-user', retainSession: true);
     preferences = acceptedPrivacyPreferences();
     client = _LogoutClient(accountId: 'fixture-user')
@@ -113,9 +164,11 @@ void main() {
     testWidgets('$stage：旧界面清除必须提示重新核实，不清理新登录偏好', (tester) async {
       await tester.runAsync(() async {
         final shell = await mount(tester);
-        final cli = SecureLocalAccountStore(accounts.materials);
+        final cli = MobileAccountStateStore(accounts.materials);
         late LocalAccountState newer;
         Future<void> login() async {
+          if (stage == '撤销前切号')
+            await cli.removeAccount((await cli.read())!.owner!.id);
           newer = await cli.retain(
             stage == '撤销前切号' ? 'other' : 'fixture-user',
             retainSession: true,
@@ -183,7 +236,7 @@ void main() {
         await tester.tap(target);
         await tester.pumpAndSettle();
       }
-      await SecureLocalAccountStore(
+      await MobileAccountStateStore(
         accounts.materials,
       ).retain('fixture-user', retainSession: true);
       await tester.tap(find.text('退出并清除'));
@@ -201,7 +254,7 @@ void main() {
   testWidgets('账号索引无法核实，旧界面不按别名清理本机偏好', (tester) async {
     await tester.runAsync(() async {
       final shell = await mount(tester);
-      await SecureLocalAccountStore(
+      await MobileAccountStateStore(
         accounts.materials,
       ).retain('fixture-user', retainSession: true);
       materials.failRead = true;
@@ -239,7 +292,7 @@ void main() {
       expect((await defaults.read('other'))?.theme, '合成主题');
       expect(grades.cleared, isNot(contains('other')));
       final retained = await accounts.read();
-      expect(retained?.account?.username, 'fixture-user');
+      expect(retained?.owner, isNull);
       expect(retained?.canRestore ?? false, isFalse);
       await tester.pumpWidget(const SizedBox());
     });

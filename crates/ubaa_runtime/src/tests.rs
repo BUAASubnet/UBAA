@@ -1,22 +1,5 @@
-use crate::desktop::{Snapshot, index::Index};
+use crate::desktop::{Snapshot, index::AccountState};
 use ubaa_test_support::test_temp_dir;
-
-#[test]
-fn 移除索引之外的遗留别名时只清理对应材料() {
-    use crate::DesktopAccounts;
-    use ubaa_vault::Vault;
-    let root = test_temp_dir("desktop_orphan").unwrap();
-    let vault = std::sync::Arc::new(Vault::memory(root.path()).unwrap());
-    let gui = DesktopAccounts::new(root.to_path_buf(), vault.clone());
-    let id = "a".repeat(32);
-    let key = format!("cache-key.{id}");
-    vault.coordinate(|tx| tx.write(&key, "fixture")).unwrap();
-    assert!(gui.reset_key(&id, false).is_err());
-    assert!(gui.reset_key("invalid", true).is_err());
-    gui.reset_key(&id, true).unwrap();
-    assert!(vault.coordinate(|tx| tx.read(&key)).unwrap().is_none());
-    assert!(!gui.capture().unwrap().unwrap().can_restore);
-}
 
 #[tokio::test]
 async fn 图形端和命令共用材料且旧快照不能覆盖助手设置() {
@@ -26,7 +9,7 @@ async fn 图形端和命令共用材料且旧快照不能覆盖助手设置() {
     let root = test_temp_dir("desktop_interop").unwrap();
     let open = || Arc::new(Vault::synthetic(root.path(), root.join("coord")).unwrap());
     let gui = DesktopAccounts::new(root.to_path_buf(), open());
-    assert!(gui.reconcile().unwrap().is_none());
+    assert!(!gui.reconcile().unwrap());
     gui.probe().unwrap();
     let first = gui
         .login(Some(0), "fixture", true, "synthetic", true)
@@ -73,24 +56,24 @@ async fn 图形端和命令共用材料且旧快照不能覆盖助手设置() {
 #[test]
 fn 旧快照拒绝同号重登而密钥补建不改变身份() {
     let root = test_temp_dir("runtime_generation").unwrap();
-    let mut index = Index::default();
+    let mut index = AccountState::default();
     index.retain("fixture").unwrap();
     let snapshot = Snapshot::new(root.path(), &index).unwrap();
-    index.accounts[0].cache_key_pending = false;
+
     assert!(snapshot.matches(&index));
     index.retain("fixture").unwrap();
     assert!(!snapshot.matches(&index));
     index.revoke().unwrap();
     let revoked = Snapshot::new(root.path(), &index).unwrap();
     assert!(!revoked.guard.retains_session());
-    index.accounts[0].username = "other".into();
+    index.owner.as_mut().unwrap().username = "other".into();
     assert!(!revoked.matches(&index));
 }
 #[test]
 fn 跨进程撤销后旧缓存和日程句柄停止访问() {
     let root = test_temp_dir("runtime_cache").unwrap();
     std::fs::File::create(root.join("materials.lock")).unwrap();
-    let mut index = Index::default();
+    let mut index = AccountState::default();
     index.retain("fixture").unwrap();
     std::fs::write(root.join("transaction.v1"), "UBAA1:C").unwrap();
     std::fs::write(root.join("account-generation.v1"), "UBAA1:1").unwrap();
@@ -130,8 +113,12 @@ async fn 授权默认关闭且撤销重授与切号不能复活旧许可() {
     let register = |username| {
         vault
             .coordinate(|tx| {
-                let mut index = materials::load(tx)?.unwrap_or_default();
-                materials::register(tx, &mut index, username)
+                let mut index = materials::load(tx, root.path())?.unwrap_or_default();
+                if index.owner.is_some() {
+                    materials::clear(tx, root.path(), &mut index)?;
+                }
+                materials::register(tx, &mut index, username)?;
+                materials::save(tx, &index)
             })
             .unwrap();
     };

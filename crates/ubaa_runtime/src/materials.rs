@@ -1,13 +1,15 @@
 #[cfg(test)]
 mod tests;
-use crate::desktop::index::Index;
+use super::index::{AccountState, PendingTransition};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rand::TryRng;
 use serde::Deserialize;
-use ubaa_vault::{Error, MaterialMutation, Result, Transaction};
+use std::path::Path;
+use ubaa_vault::{Error, Result, Transaction};
 use zeroize::Zeroizing;
 
-const INDEX: &str = "account-index.v1";
+const STATE: &str = "account-state.v1";
+const LEGACY: &str = "account-index.v1";
 pub(super) const CREDENTIAL: &str = "credentials.com.buaa.ubaa.credentials.v1";
 pub(super) type Key = Zeroizing<[u8; 32]>;
 
@@ -46,32 +48,114 @@ pub(super) fn restore(
         .filter(|c| c.permits(username))
         .map(|c| c.password))
 }
-pub(super) fn register(tx: &mut Transaction<'_>, index: &mut Index, username: &str) -> Result<()> {
-    index.retain(username)?;
-    // 显式登录只登记已验证的身份。保留同号旧凭据及其授权，不保存本次输入。
-    if credential(tx)?.is_some_and(|c| !c.keep_for_login(username)) {
+
+pub(super) fn load(tx: &mut Transaction<'_>, root: &Path) -> Result<Option<AccountState>> {
+    load_with_recovery(tx, root).map(|(state, _)| state)
+}
+
+pub(super) fn load_with_recovery(
+    tx: &mut Transaction<'_>,
+    root: &Path,
+) -> Result<(Option<AccountState>, bool)> {
+    let mut state = if let Some(raw) = tx.read(STATE)? {
+        AccountState::decode(&raw)?
+    } else if let Some(raw) = tx.read(LEGACY)? {
+        let state = AccountState::inherit(&raw)?;
+        if let Some(owner) = state.active() {
+            logout_key(tx, &owner.data_id)?;
+        }
+        tx.account_generation_directory(state.revision)?;
+        save(tx, &state)?;
+        tx.delete(LEGACY)?;
+        state
+    } else {
+        return Ok((None, false));
+    };
+    let resumed = state.pending.is_some();
+    if resumed {
+        tx.publish_account_generation(state.revision)?;
+        resume(tx, root, &mut state)?;
+    }
+    tx.account_generation_directory(state.revision)?;
+    Ok((Some(state), resumed))
+}
+
+pub(super) fn save(tx: &mut Transaction<'_>, state: &AccountState) -> Result<()> {
+    let raw = Zeroizing::new(serde_json::to_string(state).map_err(|_| Error::Unavailable)?);
+    tx.write(STATE, &raw)?;
+    tx.publish_account_generation(state.revision)
+}
+
+pub(super) fn register(
+    tx: &mut Transaction<'_>,
+    state: &mut AccountState,
+    username: &str,
+) -> Result<()> {
+    let fresh = state.retain(username)?;
+    let id = &state.active().ok_or(Error::InvalidInput)?.data_id;
+    if fresh {
+        let name = format!("cache-key.{id}");
+        if tx.read(&name)?.is_some() {
+            return Err(Error::Uncertain);
+        }
+        let mut key = Key::default();
+        rand::rngs::SysRng
+            .try_fill_bytes(key.as_mut_slice())
+            .map_err(|_| Error::Unavailable)?;
+        tx.write(&name, &Zeroizing::new(STANDARD.encode(key.as_slice())))?;
+    } else {
+        logout_key(tx, id)?;
+    }
+    state.pending = Some(PendingTransition::Activating);
+    state.can_restore = false;
+    save(tx, state)?;
+    if credential(tx)?.is_some_and(|value| !value.keep_for_login(username)) {
         tx.delete(CREDENTIAL)?;
     }
-    save(tx, index, false)
+    state.pending = None;
+    state.can_restore = true;
+    Ok(())
 }
-pub(super) fn load(tx: &mut Transaction<'_>) -> Result<Option<Index>> {
-    tx.read(INDEX)?
-        .map(|raw| {
-            let mut index = Index::decode(&raw)?;
-            index.reset_pending = false;
-            Ok(index)
-        })
-        .transpose()
+
+pub(super) fn clear(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Result<()> {
+    cache_key(tx, state)?;
+    state.revoke()?;
+    state.pending = Some(PendingTransition::Clearing);
+    save(tx, state)?;
+    resume(tx, root, state)
 }
-pub(super) fn save(tx: &mut Transaction<'_>, index: &Index, revoking: bool) -> Result<()> {
-    let raw = Zeroizing::new(serde_json::to_string(index).map_err(|_| Error::Unavailable)?);
-    if revoking {
-        tx.write_revocation(INDEX, &raw)?;
-    } else {
-        tx.write(INDEX, &raw)?;
+
+fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Result<()> {
+    let id = state.active().ok_or(Error::Uncertain)?.data_id.clone();
+    if matches!(state.pending, Some(PendingTransition::Clearing)) {
+        logout_key(tx, &id)?;
+        for folder in ["business-cache", "ai", "agenda"] {
+            for suffix in ["", "-journal", "-wal", "-shm"] {
+                let path = root.join(folder).join(format!("{id}.sqlite{suffix}"));
+                if let Err(error) = std::fs::remove_file(path)
+                    && error.kind() != std::io::ErrorKind::NotFound
+                {
+                    return Err(Error::Unavailable);
+                }
+            }
+        }
+        for prefix in ["ai-profiles.v1", "ai-enabled.v1", "ai-sync.v1"] {
+            tx.delete(&format!("{prefix}.{id}"))?;
+        }
+        tx.delete(super::mcp::GRANT)?;
+        tx.delete(CREDENTIAL)?;
+        state.pending = Some(PendingTransition::RemovingKey);
+        save(tx, state)?;
     }
-    tx.publish_account_generation(index.generation)
+    if matches!(state.pending, Some(PendingTransition::RemovingKey)) {
+        tx.delete(&format!("cache-key.{id}"))?;
+        state.owner = None;
+    }
+    state.pending = None;
+    state.can_restore = false;
+    save(tx, state)
 }
+
 fn decode_key(raw: &str) -> Result<Key> {
     if raw.encode_utf16().count() > 65536 {
         return Err(Error::Unavailable);
@@ -92,112 +176,6 @@ pub(super) fn logout_key(tx: &mut Transaction<'_>, id: &str) -> Result<Key> {
         .ok_or(Error::Unavailable)?;
     decode_key(&raw)
 }
-pub(super) fn cache_key(tx: &mut Transaction<'_>, index: &mut Index) -> Result<Key> {
-    let id = index.active_id.clone().ok_or(Error::InvalidInput)?;
-    account_key(tx, index, &id)
-}
-pub(super) fn account_key(tx: &mut Transaction<'_>, index: &mut Index, id: &str) -> Result<Key> {
-    let account = index
-        .accounts
-        .iter_mut()
-        .find(|account| account.id == id)
-        .ok_or(Error::InvalidInput)?;
-    let name = format!("cache-key.{}", account.id);
-    let key = match tx.read(&name)? {
-        Some(raw) => decode_key(&raw)?,
-        None if account.cache_key_pending => {
-            let mut key = Key::default();
-            rand::rngs::SysRng
-                .try_fill_bytes(key.as_mut_slice())
-                .map_err(|_| Error::Unavailable)?;
-            tx.write(&name, &Zeroizing::new(STANDARD.encode(key.as_slice())))?;
-            key
-        }
-        None => return Err(Error::Unavailable),
-    };
-    if account.cache_key_pending {
-        account.cache_key_pending = false;
-        save(tx, index, false)?;
-    }
-    Ok(key)
-}
-
-enum Reset {
-    None,
-    Revoke(Vec<String>),
-    Resume(Vec<String>),
-}
-fn assess(
-    index: &Index,
-    published: u64,
-    intent: MaterialMutation,
-    mut read: impl FnMut(&str) -> Result<Option<Zeroizing<String>>>,
-) -> Result<Reset> {
-    let mut consistent = index.generation == published;
-    let mut present = Vec::new();
-    for account in &index.accounts {
-        let name = format!("cache-key.{}", account.id);
-        if let Some(raw) = read(&name)? {
-            present.push(name);
-            if intent == MaterialMutation::Save && decode_key(&raw).is_err() {
-                consistent = false;
-            }
-        } else if !account.cache_key_pending {
-            consistent = false;
-        }
-    }
-    let resume = intent == MaterialMutation::Remove && index.reset_pending;
-    if consistent && (intent == MaterialMutation::Save || (resume && index.accounts.is_empty())) {
-        Ok(Reset::None)
-    } else if resume && index.generation >= published {
-        Ok(Reset::Resume(present))
-    } else {
-        Ok(Reset::Revoke(present))
-    }
-}
-
-pub(super) fn reconcile(tx: &mut Transaction<'_>, intent: MaterialMutation) -> Result<bool> {
-    if intent == MaterialMutation::Probe {
-        return Ok(false);
-    }
-    let raw = tx.read(INDEX)?.ok_or(Error::Uncertain)?;
-    let published = tx.read_generation_for_reconciliation()?;
-    let mut index = Index::decode(&raw)?;
-    let keys = match assess(&index, published, intent, |name| tx.read(name))? {
-        Reset::None => return Ok(intent == MaterialMutation::Remove),
-        Reset::Revoke(keys) => {
-            index.generation = index.generation.max(published);
-            index.reset_pending = true;
-            index.revoke()?;
-            save(tx, &index, true)?;
-            keys
-        }
-        Reset::Resume(keys) => {
-            if index.generation > published {
-                tx.publish_account_generation(index.generation)?;
-            }
-            keys
-        }
-    };
-    // 与 GUI 同序：先撤销旧守卫，再删除模型配置、助手同步密钥、MCP 许可和缓存密钥，最后才清空别名。
-    // 尚未建库的账号也可能有配置和许可。中断后依靠原索引续办。
-    for account in &index.accounts {
-        for name in [
-            format!("ai-profiles.v1.{}", account.id),
-            format!("ai-enabled.v1.{}", account.id),
-            format!("ai-sync.v1.{}", account.id),
-            crate::desktop::mcp::grant_key(&account.id),
-        ] {
-            if tx.read(&name)?.is_some() {
-                tx.delete(&name)?;
-            }
-        }
-    }
-    for name in keys {
-        tx.delete(&name)?;
-    }
-    index.accounts.clear();
-    index.active_id = None;
-    save(tx, &index, true)?;
-    Ok(true)
+pub(super) fn cache_key(tx: &mut Transaction<'_>, state: &mut AccountState) -> Result<Key> {
+    logout_key(tx, &state.active().ok_or(Error::InvalidInput)?.data_id)
 }

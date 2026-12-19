@@ -1,12 +1,10 @@
-//! 独立于模型设置的本机读取许可。按账号别名保存，仅签发时的登录代次有效。
+//! 独立于模型设置的本机读取许可。绑定当前数据标识，仅签发时的登录代次有效。
 use crate::desktop::{Result, Session};
 use rand::TryRng;
 use serde::{Deserialize, Serialize};
 use ubaa_vault::Error;
 
-pub(super) fn grant_key(id: &str) -> String {
-    format!("mcp-grant.v1.{id}")
-}
+pub(super) const GRANT: &str = "mcp-grant.v2";
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,10 +17,10 @@ pub struct McpScope {
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpGrant {
-    generation: u64,
-    continuity: u64,
+    data_id: String,
+    revision: u64,
     // 即使重新授予相同范围，旧进程也不能继续交付结果。
-    revision: [u8; 16],
+    grant_id: [u8; 16],
     pub scope: McpScope,
 }
 
@@ -35,13 +33,12 @@ impl Session {
             let Some(account) = index.active().filter(|_| index.can_restore) else {
                 return Ok(None);
             };
-            let Some(raw) = tx.read(&grant_key(&account.id))? else {
+            let Some(raw) = tx.read(GRANT)? else {
                 return Ok(None);
             };
             let grant: Option<McpGrant> =
                 serde_json::from_str(&raw).map_err(|_| Error::Unavailable)?;
-            Ok(grant
-                .filter(|g| g.generation == index.generation && g.continuity == index.continuity))
+            Ok(grant.filter(|g| g.revision == index.revision && g.data_id == account.data_id))
         })
         .await
     }
@@ -55,31 +52,31 @@ impl Session {
                 return Err(Error::InvalidInput);
             }
             let account = index.active().ok_or(Error::InvalidInput)?;
-            let mut revision = [0; 16];
+            let mut grant_id = [0; 16];
             rand::rngs::SysRng
-                .try_fill_bytes(&mut revision)
+                .try_fill_bytes(&mut grant_id)
                 .map_err(|_| Error::Unavailable)?;
             let grant = McpGrant {
-                generation: index.generation,
-                continuity: index.continuity,
-                revision,
+                revision: index.revision,
+                data_id: account.data_id.clone(),
+                grant_id,
                 scope,
             };
             tx.write(
-                &grant_key(&account.id),
+                GRANT,
                 &serde_json::to_string(&grant).map_err(|_| Error::Unavailable)?,
             )
         })
         .await
     }
 
-    /// 仅关闭 MCP，不改变学校登录。保存空许可，避免触发账号材料删除对账。
+    /// 仅关闭 MCP，不改变学校登录。
     /// # Errors
     /// 账号变化或无法持久化时失败。
     pub async fn revoke_mcp(&self) -> Result<()> {
         self.transaction(|tx, index| {
-            let account = index.active().ok_or(Error::InvalidInput)?;
-            tx.write(&grant_key(&account.id), "null")
+            index.active().ok_or(Error::InvalidInput)?;
+            tx.delete(GRANT)
         })
         .await
     }

@@ -2,7 +2,7 @@
 mod shared;
 pub use shared::{
     ReadAttempt, ReadFailure, RecoveryTarget, bind_account, capture_account, check_delivery,
-    permit_credential, read,
+    logout_revoked, permit_credential, read,
 };
 
 #[cfg(all(

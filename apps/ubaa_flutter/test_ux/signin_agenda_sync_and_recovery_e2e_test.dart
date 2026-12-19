@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart' show captureNativeAccount;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
@@ -37,16 +38,10 @@ Future<void> _expectSharedAccountRevocation(RealStackTestEnv stack) async {
   final root = stack.configDir.path;
   final accounts = stack.localAccountStore;
   final state = (await accounts.read())!;
-  expect(await File('$root/materials.lock').exists(), isTrue);
-  expect(await File('$root/transaction.v1').readAsString(), 'UBAA1:C');
-  expect(
-    await File('$root/account-generation.v1').readAsString(),
-    'UBAA1:${state.generation}',
-  );
-  final scope = await BridgeSharedAccount.capture(
-    directory: root,
-    generation: BigInt.from(state.generation),
-    retainSession: state.canRestore,
+  expect(await File('$root/materials.lock').exists(), isFalse);
+  expect(await File('$root/transaction.v1').exists(), isFalse);
+  final scope = await captureNativeAccount(
+    await accounts.bindSnapshot((await accounts.capture())!),
   );
   try {
     final agenda = await BridgeAgendaStore.openShared(

@@ -163,7 +163,7 @@ impl Cli {
         matches!(
             self.command,
             Command::Auth(AuthArgs {
-                command: AuthCommand::Logout
+                command: AuthCommand::Logout { .. }
             })
         )
     }

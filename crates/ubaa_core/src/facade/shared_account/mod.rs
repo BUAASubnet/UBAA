@@ -13,7 +13,7 @@ use std::{
 
 #[derive(Clone)]
 pub struct SharedAccountGuard {
-    directory: Arc<PathBuf>,
+    directory: Option<Arc<PathBuf>>,
     expected: Arc<str>,
     revoked: Arc<AtomicBool>,
     retain_session: bool,
@@ -25,18 +25,20 @@ pub struct SharedAccountGuard {
 }
 
 /// 仅覆盖同步本地事务或 transport 交付，不允许跨网络 await 持有。
-pub(crate) struct SharedAccountPermit(File);
+pub(crate) struct SharedAccountPermit(Option<File>);
 impl Drop for SharedAccountPermit {
     fn drop(&mut self) {
+        let Some(file) = &self.0 else { return };
         #[cfg(target_os = "android")]
-        let _ = fs2::FileExt::unlock(&self.0);
+        let _ = fs2::FileExt::unlock(file);
         #[cfg(not(target_os = "android"))]
-        let _ = self.0.unlock();
+        let _ = file.unlock();
     }
 }
 impl SharedAccountGuard {
     pub(crate) fn same_scope(&self, other: &Self) -> bool {
         self.directory == other.directory
+            && (self.directory.is_some() || Arc::ptr_eq(&self.revoked, &other.revoked))
             && self.expected == other.expected
             && self.retain_session == other.retain_session
     }
@@ -67,9 +69,16 @@ impl SharedAccountGuard {
         if !directory.is_absolute() || generation == 0 {
             return Err(UbaaError::shared_account_conflict());
         }
-        Ok(Self {
-            directory: Arc::new(directory.to_owned()),
-            expected: Arc::from(format!("UBAA1:{generation}")),
+        let mut guard = Self::memory(generation);
+        guard.directory = Some(Arc::new(directory.to_owned()));
+        Ok(guard)
+    }
+
+    #[must_use]
+    pub fn memory(revision: u64) -> Self {
+        Self {
+            directory: None,
+            expected: Arc::from(format!("UBAA1:{revision}")),
             revoked: Arc::new(AtomicBool::new(false)),
             retain_session: true,
             account_identity: None,
@@ -77,7 +86,11 @@ impl SharedAccountGuard {
             wait_hook: None,
             #[cfg(test)]
             acquire_calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        })
+        }
+    }
+
+    pub fn revoke(&self) {
+        self.revoked.store(true, Ordering::Release);
     }
     /// 设置此共享归属下的业务会话材料是否允许写盘。
     #[must_use]
@@ -94,7 +107,7 @@ impl SharedAccountGuard {
     /// 核对原版本，不采用外部更新。
     ///
     /// # Errors
-    /// 版本变化、材料事务未完成、损坏或不可用均永久拒绝当前能力。
+    /// 版本变化、损坏或不可用均永久拒绝当前能力。
     pub fn check(&self) -> Result<()> {
         self.acquire().map(drop)
     }
@@ -143,14 +156,26 @@ impl SharedAccountGuard {
         &self,
         timeout: Duration,
     ) -> std::result::Result<SharedAccountPermit, AcquireError> {
-        let root = self.directory.as_ref();
+        let Some(root) = self.directory.as_deref() else {
+            return Ok(SharedAccountPermit(None));
+        };
         let metadata = std::fs::symlink_metadata(root)
             .map_err(conflict)
             .map_err(AcquireError::Permanent)?;
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
             return Err(AcquireError::Permanent(UbaaError::shared_account_conflict()));
         }
-        let file = open_regular(&root.join("materials.lock")).map_err(AcquireError::Permanent)?;
+        let lock_root = if root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("profile.") && name.len() == 40)
+        {
+            root.parent().unwrap_or(root)
+        } else {
+            root
+        };
+        let file =
+            open_regular(&lock_root.join("materials.lock")).map_err(AcquireError::Permanent)?;
         let deadline = Instant::now() + timeout;
         while !try_shared(&file).map_err(AcquireError::Permanent)? {
             #[cfg(test)]
@@ -164,13 +189,7 @@ impl SharedAccountGuard {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        let permit = SharedAccountPermit(file);
-        if read_small(&root.join("transaction.v1")).map_err(AcquireError::Permanent)? != "UBAA1:C" {
-            return Err(AcquireError::Permanent(
-                UbaaError::shared_account_conflict()
-                    .with_diagnostic("shared_account", "shared_transaction_incomplete"),
-            ));
-        }
+        let permit = SharedAccountPermit(Some(file));
         if read_small(&root.join("account-generation.v1")).map_err(AcquireError::Permanent)?
             != self.expected.as_ref()
         {

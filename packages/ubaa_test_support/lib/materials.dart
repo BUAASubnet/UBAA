@@ -27,10 +27,7 @@ SyntheticMaterials syntheticMaterials(
 
 class SyntheticMaterials extends SecureMaterialStore {
   SyntheticMaterials._(this._directory, SecureMaterialTransport transport)
-    : super(
-        coordinator: MaterialCoordinator(directory: _directory),
-        transport: transport,
-      );
+    : super(configDirectory: _directory.path, transport: transport);
 
   final Directory _directory;
   final _pending = <Future<void>>{};

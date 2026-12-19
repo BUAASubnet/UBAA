@@ -113,7 +113,7 @@ Future<void> _mount(
 }) async {
   final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
   await materials.probe();
-  final accounts = SecureLocalAccountStore(materials);
+  final accounts = MobileAccountStateStore(materials);
   await accounts.retain('fixture-user', retainSession: true);
   final id = (await accounts.read())!.account!.id;
   await AiProfileStore(materials, id).save(

@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:ubaa_domain/ai_endpoint.dart';
 import 'package:ubaa_domain/ubaa_domain.dart' show AiProbeRecord;
 
-import 'local_accounts.dart';
+import 'account_state.dart';
 import 'material/secure_material_core.dart';
 
 /// 包含模型密钥的本机配置。向界面传递展示字段时应排除密钥。
@@ -132,7 +132,7 @@ typedef _Rows = ({
 /// 模型配置按本机账号独立保存，列表首项即当前服务。
 final class AiProfileStore {
   AiProfileStore(SecureMaterialStore materials, this.accountId)
-    : _accounts = SecureLocalAccountStore(materials);
+    : _accounts = MobileAccountStateStore(materials);
 
   /// 以宿主启动或重认证时已确认的快照为准，不能在首次提问时另认同名登录。
   AiProfileStore.fromSnapshot(this._accounts, LocalAccountSnapshot snapshot)
@@ -157,26 +157,26 @@ final class AiProfileStore {
       final previous = _owner;
       if (previous != null &&
           previous.state.generation != current.state.generation) {
-        await _accounts.recoverySuccessor(previous);
+        throw const LocalAccountConflict();
       }
       _owner = current;
       return action(current);
     }
 
     final accounts = _accounts;
-    return accounts is SecureLocalAccountStore
+    return accounts is MobileAccountStateStore
         ? accounts.materials.coordinate(run)
         : run();
   }
 
   String _key(AssistantMaterial slot) => switch (slot) {
-    AssistantMaterial.profiles => SecureLocalAccountStore.aiProfilesKey(
+    AssistantMaterial.profiles => MobileAccountStateStore.aiProfilesKey(
       accountId,
     ),
-    AssistantMaterial.enabled => SecureLocalAccountStore.aiEnabledKey(
+    AssistantMaterial.enabled => MobileAccountStateStore.aiEnabledKey(
       accountId,
     ),
-    AssistantMaterial.syncCode => SecureLocalAccountStore.aiSyncKey(accountId),
+    AssistantMaterial.syncCode => MobileAccountStateStore.aiSyncKey(accountId),
   };
 
   Future<String?> _get(LocalAccountSnapshot owner, AssistantMaterial slot) {
@@ -184,7 +184,7 @@ final class AiProfileStore {
     if (accounts is DesktopAccountStore) {
       return accounts.readAssistant(owner, slot);
     }
-    return (accounts as SecureLocalAccountStore).materials.read(_key(slot));
+    return (accounts as MobileAccountStateStore).materials.read(_key(slot));
   }
 
   Future<void> _put(
@@ -197,7 +197,7 @@ final class AiProfileStore {
     if (accounts is DesktopAccountStore) {
       return accounts.writeAssistant(owner, slot, previous, value);
     }
-    return (accounts as SecureLocalAccountStore).materials.write(
+    return (accounts as MobileAccountStateStore).materials.write(
       _key(slot),
       value,
     );
@@ -214,7 +214,7 @@ final class AiProfileStore {
       _access((owner) async {
         const slot = AssistantMaterial.syncCode;
         if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(code) ||
-            (_accounts is SecureLocalAccountStore &&
+            (_accounts is MobileAccountStateStore &&
                 await _get(owner, slot) != previous)) {
           throw const SecureMaterialException();
         }

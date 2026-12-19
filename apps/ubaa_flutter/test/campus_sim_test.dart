@@ -137,11 +137,11 @@ void main() {
       final keys = _Keys();
       Future<AiProfileStore> open({bool init = false}) async {
         final materials = SecureMaterialStore(
-          coordinator: MaterialCoordinator(directory: root),
+          configDirectory: root.path,
           transport: SimMaterials(keys, [first, second], initModels: init),
         );
         await materials.probe();
-        final accounts = SecureLocalAccountStore(materials);
+        final accounts = MobileAccountStateStore(materials);
         final current =
             await accounts.read() ??
             await accounts.retain('fixture-user', retainSession: true);

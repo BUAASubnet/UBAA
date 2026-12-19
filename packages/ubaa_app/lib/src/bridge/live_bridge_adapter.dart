@@ -107,6 +107,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }) : super(_client);
 
   final BridgeClient _client;
+  Future<void> beginLoginCandidate() => _client.beginLoginCandidate();
   final String configDir;
   String? accountId;
   BridgeSharedAccount? _sharedAccount;

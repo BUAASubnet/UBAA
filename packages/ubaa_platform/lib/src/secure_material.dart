@@ -3,37 +3,16 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'material/secure_material_core.dart' as core;
 import 'material/secure_material_core.dart' show SecureMaterialTransport;
-import 'material/material_coordination.dart';
-import 'paths.dart';
+
 export 'material/secure_material_core.dart' hide SecureMaterialStore;
 export 'material/material_credentials.dart';
-export 'material/material_coordination.dart';
 
 /// Flutter 生产适配；纯 Dart 消费者从 shared_accounts.dart 注入安全传输。
 final class SecureMaterialStore extends core.SecureMaterialStore {
   SecureMaterialStore({
     SecureMaterialTransport? transport,
-    MaterialCoordinator? coordinator,
-  }) : super(
-         transport: transport ?? const PlatformSecureMaterialTransport(),
-         probeMutation: switch (transport) {
-           PlatformSecureMaterialTransport(:final operatingSystem) =>
-             _platformProbeMutation(
-               operatingSystem ?? Platform.operatingSystem,
-             ),
-           null => _platformProbeMutation(Platform.operatingSystem),
-           _ => MaterialMutation.probe,
-         },
-         coordinator:
-             coordinator ??
-             MaterialCoordinator.resolving(mobileMaterialCoordinationDirectory),
-       );
-
-  static MaterialMutation? _platformProbeMutation(String operatingSystem) =>
-      switch (operatingSystem) {
-        'android' => null,
-        _ => MaterialMutation.probe,
-      };
+    super.configDirectory,
+  }) : super(transport: transport ?? const PlatformSecureMaterialTransport());
 }
 
 /// 移动端使用flutter_secure_storage插件合同；OHOS由宿主注册对应插件。

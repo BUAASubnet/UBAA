@@ -115,7 +115,7 @@ fn 材料锁前排队的真实事务在外部撤销后不提交() {
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
-fn 未完成材料事务和损坏版本均拒绝实际存储且保留记录() {
+fn 过期和损坏版本均拒绝实际存储且保留记录() {
     for value in ["损坏", "UBAA1:2"] {
         let root = root();
         let (store, _) = open(&root, 1);
@@ -133,43 +133,43 @@ fn 未完成材料事务和损坏版本均拒绝实际存储且保留记录() {
         drop(store);
         std::fs::remove_dir_all(root).unwrap();
     }
-    let root = root();
-    let (store, _) = open(&root, 1);
-    std::fs::write(root.join("transaction.v1"), "UBAA1:B").unwrap();
-    assert_eq!(store.create(item()), Err(CacheError::Superseded));
-    drop(store);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
-fn diagnostics_contract_共享身份撤销区分事务与代次且保留判断位置() {
-    for (file, value, reason) in [
-        ("transaction.v1", "UBAA1:B", "shared_transaction_incomplete"),
-        (
-            "account-generation.v1",
-            "UBAA1:2",
-            "shared_generation_changed",
-        ),
-    ] {
-        let root = root();
-        let guard = SharedAccountGuard::new(&root, 1).unwrap();
-        std::fs::write(root.join(file), value).unwrap();
-        let error = guard.check().unwrap_err();
-        assert!(error.is_shared_account_conflict());
-        assert_eq!(error.diagnostic().reason.as_deref(), Some(reason));
-        assert!(
-            error
-                .diagnostic()
-                .source
-                .contains("facade/shared_account/mod.rs:")
-        );
-        assert!(!error.diagnostic().to_json().unwrap().contains(value));
-        assert_eq!(
-            guard.check().unwrap_err().diagnostic().reason.as_deref(),
-            Some("shared_authority_revoked")
-        );
-        std::fs::remove_dir_all(root).unwrap();
-    }
+fn 内存授权撤销所有副本且独立于同版本新授权() {
+    let original = SharedAccountGuard::memory(1);
+    let copy = original.clone();
+    copy.check().unwrap();
+    original.revoke();
+    assert!(copy.with_current(|| panic!("不应交付")).is_err());
+    SharedAccountGuard::memory(1).check().unwrap();
+}
+
+#[test]
+fn diagnostics_contract_共享身份撤销核对代次且保留判断位置() {
+    let (file, value, reason) = (
+        "account-generation.v1",
+        "UBAA1:2",
+        "shared_generation_changed",
+    );
+    let root = root();
+    let guard = SharedAccountGuard::new(&root, 1).unwrap();
+    std::fs::write(root.join(file), value).unwrap();
+    let error = guard.check().unwrap_err();
+    assert!(error.is_shared_account_conflict());
+    assert_eq!(error.diagnostic().reason.as_deref(), Some(reason));
+    assert!(
+        error
+            .diagnostic()
+            .source
+            .contains("facade/shared_account/mod.rs:")
+    );
+    assert!(!error.diagnostic().to_json().unwrap().contains(value));
+    assert_eq!(
+        guard.check().unwrap_err().diagnostic().reason.as_deref(),
+        Some("shared_authority_revoked")
+    );
+    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn 子进程材料与真实存储工作器() {

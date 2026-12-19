@@ -4,7 +4,7 @@ import 'package:ubaa_domain/ai_endpoint.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/src/phase_home.dart';
 import 'package:ubaa_platform/ubaa_platform.dart'
-    show LocalAccountStore, SecureLocalAccountStore;
+    show LocalAccountStore, MobileAccountStateStore;
 import 'package:ubaa_platform/shared_accounts.dart'
     show AiProfile, AiProfileStore;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -250,7 +250,7 @@ void _recipientTests() {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = MobileAccountStateStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
       final store = AiProfileStore.fromSnapshot(
         accounts,

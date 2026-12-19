@@ -21,15 +21,15 @@ mod paths;
     all(target_os = "linux", not(target_env = "ohos"))
 ))]
 pub use paths::user_data_root;
+mod materials;
 #[cfg(any(test, feature = "test-support"))]
 mod synthetic;
 #[cfg(test)]
 mod tests;
-mod transaction;
 #[cfg(windows)]
 mod windows;
 
-pub use transaction::{MaterialMutation, Transaction};
+pub use materials::Transaction;
 
 /// 不保存平台错误、路径、材料名或材料正文。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,16 +64,24 @@ trait Backend: Send + Sync {
 
 pub struct Vault {
     directory: PathBuf,
+    profile: Option<String>,
     backend: Box<dyn Backend>,
 }
 
-/// 恢复期间保留句柄，释放后其他进程才能进入恢复流程。
-#[must_use]
-pub struct RecoveryGuard {
-    _lock: File,
-}
-
 impl Vault {
+    #[must_use]
+    pub fn with_profile(mut self, id: [u8; 16]) -> Self {
+        self.profile = Some(format!("profile.{:032x}", u128::from_be_bytes(id)));
+        self
+    }
+
+    fn revision_directory(&self) -> PathBuf {
+        match &self.profile {
+            Some(profile) => self.directory.join(profile),
+            None => self.directory.clone(),
+        }
+    }
+
     /// 只解析当前系统用户的路径，不探测或改写材料。
     ///
     /// # Errors
@@ -94,11 +102,12 @@ impl Vault {
         }
         Ok(Self {
             directory,
+            profile: None,
             backend: Box::new(json_store::Memory::default()),
         })
     }
 
-    /// 独占材料锁，回调成功后才提交变更。不要在回调中重入、等待输入或访问网络。
+    /// 独占材料锁，在锁内读写材料。不要在回调中重入、等待输入或访问网络。
     ///
     /// # Errors
     /// 锁超时、未完成事务、存储失败或回调失败时返回错误。
@@ -119,33 +128,10 @@ impl Vault {
         action: impl FnOnce(&mut Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
         let _lock = self.lock_materials(is_current)?;
-        if transaction::pending(self)?.is_some() {
-            return Err(Error::Uncertain);
+        match coordination::read(&self.directory.join("transaction.v1"))?.as_deref() {
+            None | Some("UBAA1:C") => action(&mut Transaction { vault: self }),
+            Some(_) => Err(Error::Uncertain),
         }
-        transaction::run(self, None, action)
-    }
-
-    /// 仅供启动对账。干净状态返回 `None`，不调用回调。回调须先核对安全索引、
-    /// 已发布代次和关联密钥，完成必要的撤销后才能返回成功。探测意图无需读取账号。
-    ///
-    /// # Errors
-    /// 锁不可用、取消、标记异常或对账失败时拒绝提交。未完成的事务仍阻止普通访问。
-    pub fn reconcile_while<T>(
-        &self,
-        mut is_current: impl FnMut() -> bool,
-        action: impl FnOnce(&mut Transaction<'_>, MaterialMutation) -> Result<T>,
-    ) -> Result<Option<T>> {
-        let _lock = self.lock_materials(&mut is_current)?;
-        let Some(intent) = transaction::pending(self)? else {
-            return Ok(None);
-        };
-        transaction::run(self, Some(intent), |tx| {
-            let value = action(tx, intent)?;
-            if !is_current() {
-                return Err(Error::Cancelled);
-            }
-            Ok(Some(value))
-        })
     }
 
     fn lock_materials(&self, is_current: impl FnMut() -> bool) -> Result<File> {
@@ -155,19 +141,5 @@ impl Vault {
             Duration::from_secs(5),
             is_current,
         )
-    }
-
-    /// 先取得恢复锁，再短暂取得材料锁。网络等待期间只保留恢复锁。
-    ///
-    /// # Errors
-    /// 等待取消、超过两分钟或无法加锁时失败。
-    pub fn recovery(&self, is_current: impl FnMut() -> bool) -> Result<RecoveryGuard> {
-        let lock = coordination::acquire(
-            &self.directory,
-            "recovery.lock",
-            Duration::from_secs(120),
-            is_current,
-        )?;
-        Ok(RecoveryGuard { _lock: lock })
     }
 }

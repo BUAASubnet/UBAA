@@ -107,6 +107,15 @@ Future<void> _pushConsent(
 }
 
 void main() {
+  test('离线政策说明普通退出与确认清除对自建日程的不同影响', () {
+    final body = bundledPrivacyPolicy.blocks
+        .map((block) => block.text)
+        .join('\n');
+    expect(body, contains('普通退出登录或清理缓存会保留自建日程'));
+    expect(body, contains('确认切换账号或选择“退出并清除本机数据”'));
+    expect(body, contains('个人记忆、自建日程、本机待办和账号偏好'));
+  });
+
   testWidgets('离线政策保留密码等敏感信息的加粗样式', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: PrivacyPolicyPage(policy: bundledPrivacyPolicy)),

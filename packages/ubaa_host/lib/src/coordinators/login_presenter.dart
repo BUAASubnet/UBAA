@@ -11,7 +11,7 @@ final class HostLoginPresenter {
   HostLoginPresenter({
     required AppSession session,
     required GlobalKey<NavigatorState> navigatorKey,
-    required bool credentialPersistenceAvailable,
+    Future<void> Function(LocalAccount)? clearPreferences,
     CredentialVault? credentialVault,
     required bool Function() isDisposed,
     required bool Function() privacyAccepted,
@@ -21,7 +21,6 @@ final class HostLoginPresenter {
     required String Function() readDiagnostics,
   }) : _session = session,
        _navigatorKey = navigatorKey,
-       _credentialPersistenceAvailable = credentialPersistenceAvailable,
        _credentialVault = credentialVault,
        _isDisposed = isDisposed,
        _privacyAccepted = privacyAccepted,
@@ -30,13 +29,43 @@ final class HostLoginPresenter {
        _appServiceAvailable = appServiceAvailable,
        _readDiagnostics = readDiagnostics,
        _lastPhase = session.phase.value {
+    if (clearPreferences != null) {
+      session.configureAccountSwitch(
+        confirm: _confirmSwitch,
+        clearPreferences: clearPreferences,
+      );
+    }
     _session.phase.addListener(_handlePhaseChange);
     _session.loginVerification.addListener(_syncCaptchaDialog);
   }
 
+  Future<bool> _confirmSwitch() async {
+    final context = _navigatorKey.currentContext;
+    if (context == null || _isDisposed()) return false;
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('切换账号并清除本机数据？'),
+            content: const Text(
+              '切换为新账号将清除原账号在本机的全部缓存、AI 对话、个人记忆、自建日程、偏好设置及保存的密码（不影响学校服务器及云盘备份），是否继续？',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('清除并切换'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
   final AppSession _session;
   final GlobalKey<NavigatorState> _navigatorKey;
-  final bool _credentialPersistenceAvailable;
   final CredentialVault? _credentialVault;
   final bool Function() _isDisposed;
   final bool Function() _privacyAccepted;
@@ -272,7 +301,7 @@ final class HostLoginPresenter {
       isLoading: inPlace
           ? _inPlaceLoading || _captchaSubmitting
           : _session.phase.value == AppPhase.loggingIn,
-      credentialPersistenceAvailable: _credentialPersistenceAvailable,
+      credentialPersistenceAvailable: _credentialVault != null,
       onUsernameChanged: inPlace
           ? null
           : (value) {

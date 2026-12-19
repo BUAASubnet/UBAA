@@ -14,7 +14,7 @@ void main() {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = MobileAccountStateStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
       final service = _ClassroomAndFilesService();
       final client = FakeBridgeSessionClient(

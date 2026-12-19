@@ -573,7 +573,7 @@ async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
         .bind_shared_account(&scope, Some("fixture-user".into()))
         .unwrap();
     bridge
-        .activate_account_shared(account.into(), "fixture-user".into(), key.to_vec(), &scope)
+        .activate_account(account.into(), "fixture-user".into(), key.to_vec())
         .await
         .unwrap();
     assert!(bridge.check_storage_watermark().await.is_ok());

@@ -10,6 +10,7 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import '../controller/diagnostic_calls.dart';
 
 import '../bridge/bridge_adapter.dart';
+import '../bridge/live_bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
 import '../bridge/support/mapping.dart';
 import '../controller/error_mapper.dart';
@@ -112,6 +113,9 @@ final class SessionAuthCoordinator {
   late final _interactiveLogin = InteractiveLoginFlow(diagnostics);
   int _interactiveAuthGeneration = 0;
   AiTaskAuthentication? _captchaTask;
+  Future<bool> Function()? confirmSwitch;
+  Future<void> Function(LocalAccount)? clearPreferences;
+  LocalAccountSnapshot? _captchaOwner;
 
   ValueListenable<LoginVerificationState?> get verification =>
       _interactiveLogin.verification;
@@ -143,11 +147,17 @@ final class SessionAuthCoordinator {
 
     try {
       await _teardownActiveScope();
+      final accounts = _localAccountStore;
+      final previous = accounts is AccountStateStore
+          ? await accounts.capture()
+          : null;
       final client = _loginClient() ?? await _openClient();
       _setLoginClient(null);
 
       final BridgeLoginOutcome outcome;
       try {
+        if (client is LiveBridgeSessionClient && accounts is AccountStateStore)
+          await client.beginLoginCandidate();
         if (client is InteractiveLoginSessionClient) {
           final interactive = client as InteractiveLoginSessionClient;
           final attempt = await interactive.startInteractiveLogin(
@@ -160,6 +170,7 @@ final class SessionAuthCoordinator {
             return;
           }
           if (attempt.needsCaptcha) {
+            _captchaOwner = previous;
             _setLoginClient(client);
             _interactiveLogin.attachPending(
               client: interactive,
@@ -172,7 +183,6 @@ final class SessionAuthCoordinator {
             return;
           }
           if (!attempt.isReady) {
-            _setLoginClient(client);
             _phase.value = AppPhase.login;
             final uiErr =
                 attempt.verification.routes
@@ -189,7 +199,7 @@ final class SessionAuthCoordinator {
           outcome = await client.login(input.username, input.password);
         }
       } on Object {
-        if (!_isDisposed()) _setLoginClient(client);
+        await _discardFailedLogin(client);
         rethrow;
       }
       if (_isDisposed()) {
@@ -197,6 +207,7 @@ final class SessionAuthCoordinator {
         return;
       }
       await _finalizeFreshLogin(
+        previous: previous,
         client: client,
         input: input,
         outcome: outcome,
@@ -212,14 +223,23 @@ final class SessionAuthCoordinator {
     }
   }
 
+  Future<void> _discardFailedLogin(BridgeSessionClient client) async {
+    if (_isDisposed() || client is LiveBridgeSessionClient) {
+      await client.dispose();
+    } else {
+      _setLoginClient(client);
+    }
+  }
+
   Future<void> _finalizeFreshLogin({
+    required LocalAccountSnapshot? previous,
     required BridgeSessionClient client,
     required LoginInput input,
     required BridgeLoginOutcome outcome,
     required bool triggerStartupRevalidation,
   }) async {
     if (outcome.readiness == BridgeLoginReadiness.noneReady) {
-      _setLoginClient(client);
+      await _discardFailedLogin(client);
       _phase.value = AppPhase.login;
       final uiErr = resolveLoginFailureUiError(outcome);
       _error.value = uiErr;
@@ -230,35 +250,47 @@ final class SessionAuthCoordinator {
         ? null
         : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
     try {
-      await _lifecycle(client).completeLoginAndActivate(input, mappedProfile, (
-        activation,
-      ) async {
-        final (:account, :key, :binding) = activation;
-        await bindSessionSharedAccountAndIbuaa(
-          client: client,
-          binding: binding,
-          username: account.username,
-          cacheKey: _localAccountStore == null ? null : key,
-          appService: _appService,
-        );
-        final snapshot = await client.activateAccount(
-          accountId: account.id,
-          expectedIdentity: account.username,
-          cacheKey: key,
-        );
-        if (_isDisposed()) {
-          await client.dispose();
-          return;
-        }
-        await _activateOpenedScope(
-          account: account,
-          client: client,
-          snapshot: snapshot,
-          triggerStartupRevalidation: triggerStartupRevalidation,
-          initialProfile: mappedProfile,
-          sharedSnapshot: binding?.snapshot,
-        );
-      });
+      await _lifecycle(client).completeLoginAndActivate(
+        input,
+        mappedProfile,
+        (activation) async {
+          final (:account, :key, :binding) = activation;
+          await bindSessionSharedAccountAndIbuaa(
+            client: client,
+            binding: binding,
+            username: account.username,
+            cacheKey: _localAccountStore == null ? null : key,
+            appService: _appService,
+          );
+          final snapshot = await client.activateAccount(
+            accountId: account.id,
+            expectedIdentity: account.username,
+            cacheKey: key,
+          );
+          if (_isDisposed()) {
+            await client.dispose();
+            return;
+          }
+          await _activateOpenedScope(
+            account: account,
+            client: client,
+            snapshot: snapshot,
+            triggerStartupRevalidation: triggerStartupRevalidation,
+            initialProfile: mappedProfile,
+            sharedSnapshot: binding?.snapshot,
+          );
+        },
+        previous: previous,
+        captured: true,
+        confirmSwitch: () async {
+          final accepted = await confirmSwitch?.call();
+          return accepted == true && !_isDisposed();
+        },
+        clearPreferences: clearPreferences,
+      );
+    } on AccountSwitchCancelled {
+      await client.dispose();
+      if (!_isDisposed()) _phase.value = AppPhase.login;
     } on Object {
       await client.dispose();
       rethrow;
@@ -331,6 +363,7 @@ final class SessionAuthCoordinator {
           return;
         }
         await _finalizeFreshLogin(
+          previous: _captchaOwner,
           client: client,
           input: input,
           outcome: outcome,

@@ -31,6 +31,7 @@ struct DualSessionState {
     direct_revision: u64,
     webvpn_revision: u64,
     conflicted: bool,
+    candidate: bool,
 }
 
 impl DualSessionState {
@@ -73,6 +74,7 @@ impl DualSessionCoordinator {
                 direct_revision: current.revision,
                 webvpn_revision: current.revision,
                 conflicted: false,
+                candidate: false,
             })),
             business_cache: Weak::new(),
         })
@@ -86,6 +88,45 @@ impl DualSessionCoordinator {
             .store
             .directory()
             .to_path_buf()
+    }
+
+    pub(crate) fn begin_candidate(&self) -> Result<()> {
+        let mut state = self.state.lock().map_err(|_| dual_session_conflict())?;
+        if state.conflicted {
+            return Err(dual_session_conflict());
+        }
+        state.candidate = true;
+        state.snapshot = DualSessionSnapshot::new(None, None);
+        Ok(())
+    }
+
+    pub(crate) fn commit_candidate(&self) -> Result<bool> {
+        let mut state = self.state.lock().map_err(|_| dual_session_conflict())?;
+        if !state.candidate {
+            return Ok(false);
+        }
+        if state.conflicted
+            || (state.snapshot.sessions.direct.is_none()
+                && state.snapshot.sessions.webvpn.is_none())
+        {
+            return Err(dual_session_conflict());
+        }
+        let cache = self.business_cache.upgrade();
+        match state.store.compare_exchange_dual_with_revocation(
+            state.revision,
+            Some(&state.snapshot),
+            Some((Invalidation::RevokeAll, cache.as_deref())),
+        )? {
+            DualSessionMutation::Applied { revision } => {
+                state.revision = revision;
+                state.candidate = false;
+                Ok(true)
+            }
+            DualSessionMutation::Conflict => {
+                self.lose_ownership(state);
+                Err(dual_session_conflict())
+            }
+        }
     }
 
     pub(crate) fn with_business_cache(mut self, cache: &Arc<BusinessSessionCache>) -> Self {
@@ -161,6 +202,9 @@ impl DualSessionCoordinator {
             self.lose_ownership(state);
             return Err(dual_session_conflict());
         }
+        if state.candidate {
+            return Ok(Ok(()));
+        }
         let cache = self.business_cache.upgrade();
         let Some(result) =
             state
@@ -211,6 +255,15 @@ impl DualSessionCoordinator {
             .webvpn_revision
             .checked_add(1)
             .ok_or_else(|| session_error("session revision is exhausted"))?;
+        if state.candidate {
+            state.snapshot = DualSessionSnapshot::new(None, None);
+            state.direct_revision = next_direct;
+            state.webvpn_revision = next_webvpn;
+            return Ok(DualRouteRevisions {
+                direct: next_direct,
+                webvpn: next_webvpn,
+            });
+        }
         let cache = self.business_cache.upgrade();
         let mutation = match state.store.compare_exchange_dual_with_revocation(
             state.revision,
@@ -301,6 +354,16 @@ impl CoordinatedRouteSessionStore {
             } else {
                 Some(&candidate)
             };
+        if state.candidate {
+            state.snapshot = candidate;
+            match self.mode {
+                ConnectionMode::Direct => state.direct_revision = next_route_revision,
+                ConnectionMode::WebVpn => state.webvpn_revision = next_route_revision,
+            }
+            return Ok(SessionMutation::Applied {
+                revision: next_route_revision,
+            });
+        }
         let cache = self.coordinator.business_cache.upgrade();
         let mutation = match state.store.compare_exchange_dual_with_revocation(
             state.revision,

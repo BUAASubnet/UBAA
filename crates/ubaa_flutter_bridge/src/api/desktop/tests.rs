@@ -27,7 +27,7 @@ async fn 图形端与命令端双向读写同一合成材料域() {
     let gui = BridgeDesktopAccounts {
         accounts: DesktopAccounts::new(root.to_path_buf(), open()),
     };
-    assert!(gui.reconcile().await.unwrap().is_none());
+    assert!(!gui.reconcile().await.unwrap());
     gui.probe().await.unwrap();
     let state = gui
         .login(
@@ -66,7 +66,18 @@ async fn 图形端与命令端双向读写同一合成材料域() {
     assert!(
         matches!(gui.write_assistant(1, BridgeAssistantSlot::Enabled, None, "1".into()).await, Err(error) if error.code == BridgeErrorCode::OperationConflict)
     );
-    let next = gui.retain("fixture".into(), true).await.unwrap();
+    let next = gui
+        .login(
+            Some(2),
+            BridgeDesktopCredential {
+                username: "fixture".into(),
+                password: "synthetic".into(),
+                auto_login: true,
+            },
+            true,
+        )
+        .await
+        .unwrap();
     assert_eq!(next.id.as_ref(), Some(&id));
     assert_eq!(
         gui.cache_key(id.clone(), "fixture".into(), Some(3))
@@ -77,21 +88,13 @@ async fn 图形端与命令端双向读写同一合成材料域() {
     gui.revoke(Some(3)).await.unwrap();
     gui.clear_local(4, id.clone()).await.unwrap();
     assert!(gui.credential(None).await.unwrap().is_none());
-    assert!(
-        gui.read_assistant(4, BridgeAssistantSlot::Sync)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(gui.capture().await.unwrap().unwrap().id.is_none());
     assert!(
         Vault::synthetic(root.path(), root.path())
             .unwrap()
-            .coordinate(|tx| tx.read(&format!("mcp-grant.v1.{id}")))
+            .coordinate(|tx| tx.read("mcp-grant.v2"))
             .unwrap()
             .is_none()
     );
-    assert_ne!(
-        gui.cache_key(id, "fixture".into(), Some(4)).await.unwrap(),
-        key
-    );
+    assert!(gui.cache_key(id, "fixture".into(), Some(4)).await.is_err());
 }

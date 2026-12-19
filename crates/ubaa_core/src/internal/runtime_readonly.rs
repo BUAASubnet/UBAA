@@ -376,7 +376,7 @@ impl ClientRuntime {
         cache: Option<&crate::session::business_cache::BusinessSessionCache>,
         shared_account: Option<&crate::facade::SharedAccountGuard>,
     ) {
-        if self.ensure_session_revision().is_err() {
+        if self.ensure_session_revision_with_permit().is_err() {
             return;
         }
         if let Some(credential) = self.feature_state().signin.credential()

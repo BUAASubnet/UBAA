@@ -140,8 +140,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     final migrating = _localData.migratePreferences(
       owner,
       aliases: [
-        if (user?.schoolId case final id? when id.isNotEmpty) id,
         if (user != null && user.username.isNotEmpty) user.username,
+        if (user?.schoolId case final id? when id.isNotEmpty) id,
       ],
     );
     _localData.syncCampusPreference(owner, migrating: migrating);
@@ -164,7 +164,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   bool _inHomePhase = false;
   bool _disposed = false;
   bool _wasBackgrounded = false;
-  UiError? _materialRecoveryNotice;
   ({bool privacyAccepted})? _pendingStartupBootstrap;
   DartCrashHandlers? _crashHandlers;
   late TelemetryClient _appServiceTelemetry;
@@ -199,9 +198,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _ => false,
     };
     WidgetsBinding.instance.addObserver(this);
-    if (widget.materialRecovery case final recovery?) {
-      _materialRecoveryNotice = _diagnostics.recordMaterialRecovery(
-        recovery,
+    if (widget.materialRecovery != null) {
+      _diagnostics.recordMaterialRecovery(
         stage: DiagnosticInitializationStage.platformCapabilities,
       );
     }
@@ -240,9 +238,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   }
 
   void _installPreferenceStores() {
-    final preferences = _preferences;
     _stores = HostStores.resolve(
-      preferences: preferences,
+      preferences: _preferences,
       usePreferenceValues: widget.preferenceValues != null,
       synthetic: _usesSyntheticBackend,
       reminder: widget.reminderStore,
@@ -251,7 +248,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       recentFeature: widget.recentFeatureStore,
     );
     _appearance.attach(
-      ThemePreferenceStore(values: preferences),
+      ThemePreferenceStore(values: _preferences),
       startupResolved: isStartupAppearanceResolved(_diagnostics),
     );
   }
@@ -387,13 +384,13 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   Future<void> _runStartupBootstrap({required bool privacyAccepted}) async {
     if (_disposed) return;
     try {
+      await _localData.reconcilePreferences(
+        widget.localAccountStore,
+        _stores.owner,
+      );
       await _login?.restoreSavedCredential();
       if (_disposed) return;
       await _session.bootstrap(triggerStartupRevalidation: privacyAccepted);
-      if (_materialRecoveryNotice case final notice?) {
-        _materialRecoveryNotice = null;
-        showMaterialRecoveryNotice(_messengerKey, _session, notice);
-      }
     } on Object catch (error, stackTrace) {
       if (_disposed) return;
       _bindings.dispose();
@@ -453,7 +450,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _login = HostLoginPresenter(
       session: _session,
       navigatorKey: _navigatorKey,
-      credentialPersistenceAvailable: widget.credentialVault != null,
+      clearPreferences: _localData.clearSwitchedAccount,
       credentialVault: widget.credentialVault,
       isDisposed: () => _disposed,
       privacyAccepted: () => _appSync!.privacyAccepted,

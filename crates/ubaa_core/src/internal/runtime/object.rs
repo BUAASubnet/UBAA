@@ -235,7 +235,7 @@ impl ClientRuntime {
             error = transfer.cancelled() => return Err(error),
             response = self.capture_transport(pending) => response,
         }?;
-        self.ensure_session_revision()?;
+        self.ensure_session_revision_with_permit()?;
         transfer.ensure_active()?;
         Ok(response)
     }

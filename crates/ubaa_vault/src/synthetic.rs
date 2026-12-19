@@ -23,6 +23,7 @@ impl Vault {
         }
         Ok(Self {
             directory,
+            profile: None,
             backend: Box::new(SyntheticFile(root.join("synthetic_materials.dat"))),
         })
     }

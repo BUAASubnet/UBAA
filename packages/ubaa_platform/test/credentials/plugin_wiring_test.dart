@@ -48,7 +48,7 @@ void main() {
       messenger.setMockMethodCallHandler(plugin, null);
     });
     final materials = SecureMaterialStore(
-      coordinator: MaterialCoordinator(directory: coordination),
+      configDirectory: coordination.path,
       transport: const PlatformSecureMaterialTransport(
         operatingSystem: 'android',
       ),
@@ -101,7 +101,7 @@ void main() {
       messenger.setMockMethodCallHandler(plugin, null);
     });
     final capabilities = await createDefaultPlatformCapabilities(
-      coordinator: MaterialCoordinator(directory: coordination),
+      configDirectory: coordination.path,
       transport: const PlatformSecureMaterialTransport(operatingSystem: 'ios'),
     );
     expect(legacyCalls, isEmpty);

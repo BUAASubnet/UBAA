@@ -111,9 +111,10 @@ void main() {
     await openUtility(tester, '设置');
     await _tap(tester, '退出并清除本机数据');
     expect(find.text('退出并清除数据？'), findsOneWidget);
-    expect(find.textContaining('模型服务配置、API 密钥、全部本机对话和个人记忆'), findsOneWidget);
+    expect(find.textContaining('删除当前账号在本机的全部缓存、自建日程'), findsOneWidget);
+    expect(find.textContaining('模型服务配置、API 密钥、AI 对话和个人记忆'), findsOneWidget);
     expect(find.textContaining('助手同步密钥'), findsOneWidget);
-    expect(find.textContaining('云盘快照会保留'), findsOneWidget);
+    expect(find.textContaining('学校服务器上的数据和云盘备份不受影响'), findsOneWidget);
     profile.value = const UserSummary(username: 'new-account');
     await tester.pumpAndSettle();
     await _tap(tester, '退出并清除');

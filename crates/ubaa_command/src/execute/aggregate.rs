@@ -286,7 +286,7 @@ pub(crate) async fn execute_auth(
             Err(error) => AggregateResult::Error(error),
         },
         Command::Auth(AuthArgs {
-            command: AuthCommand::Logout,
+            command: AuthCommand::Logout { .. },
         }) => AggregateResult::Logout {
             result: backend.logout().await,
         },

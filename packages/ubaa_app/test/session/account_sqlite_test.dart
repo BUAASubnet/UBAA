@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/session/account_lifecycle.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
-import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 
 void main() {
@@ -11,10 +10,13 @@ void main() {
     test('撤销后同号重登优先报告代次冲突，保留历史和密钥（客户端退出失败：$failedLogout）', () async {
       final dir = await Directory.systemTemp.createTemp('ubaa_logout_relogin_');
       addTearDown(() => dir.delete(recursive: true));
-      final materials = syntheticMaterials(MemoryMaterials());
+      final materials = SecureMaterialStore(
+        transport: MemoryMaterials(),
+        configDirectory: dir.path,
+      );
       await materials.probe();
-      final store = SecureLocalAccountStore(materials);
-      final cli = SecureLocalAccountStore(materials);
+      final store = MobileAccountStateStore(materials);
+      final cli = MobileAccountStateStore(materials);
       final account = (await store.retain(
         'fixture-a',
         retainSession: true,
@@ -55,9 +57,12 @@ void main() {
   test('历史库删除失败时继续清理附属文件，全部删除成功后才重置业务缓存密钥', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_history_cleanup_');
     addTearDown(() => dir.delete(recursive: true));
-    final materials = syntheticMaterials(MemoryMaterials());
+    final materials = SecureMaterialStore(
+      transport: MemoryMaterials(),
+      configDirectory: dir.path,
+    );
     await materials.probe();
-    final store = SecureLocalAccountStore(materials);
+    final store = MobileAccountStateStore(materials);
     final lifecycle = AccountLifecycle(
       directory: dir.path,
       store: store,
@@ -92,9 +97,8 @@ void main() {
     }
     expect(await materials.read(key), encoded);
     await blocked.delete();
-    await store.retain(account.username, retainSession: true);
     final db = await File(path).create();
-    await clear();
+    await MobileAccountStateStore(materials).reconcileForStartup();
     expect(await db.exists(), isFalse);
     expect(await other.exists(), isTrue);
     expect(await materials.read(key), isNull);

@@ -47,7 +47,7 @@ void main() {
   late _Turn turn;
   late AiModelProfile selected;
   setUp(() async {
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final accounts = await savedAccounts() as MobileAccountStateStore;
     final account = (await accounts.read())!.account!;
     turn = _Turn();
     service = AccountAssistant(

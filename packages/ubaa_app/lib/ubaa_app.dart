@@ -18,6 +18,7 @@ export 'src/services/classroom_slide_export.dart';
 export 'src/services/spoc_files.dart';
 export 'src/services/ygdk_reminders.dart';
 export 'src/session/account_scope_state.dart';
+export 'src/session/account_lifecycle.dart' show captureNativeAccount;
 export 'src/session/app_session.dart';
 export 'src/store/computed_listenable.dart';
 export 'src/store/course_hub_store.dart' show CourseHubResourceStore;

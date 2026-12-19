@@ -323,6 +323,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
     _store.attachClient(client, accountId: account.id);
     _store.seedFromBootstrap(snapshot);
     final mergedUser = _mergeUserSummary(
+      dataId: _localAccountStore is AccountStateStore ? account.dataId : null,
       base:
           snapshot.effectiveProfile ??
           initialProfile ??
@@ -425,11 +426,15 @@ final class AppSession with AppSessionWrites, AppSessionReads {
   }
 
   UserSummary? _mergeUserSummary({
+    String? dataId,
     UserSummary? base,
     UserSummary? override,
     PortalIdentity? identity,
   }) => mergeSessionUserSummary(
     activeUsername: _activeScope?.account.username,
+    dataId:
+        dataId ??
+        (_localAccountStore is AccountStateStore ? localAccountId : null),
     base: base,
     override: override,
     identity: identity,
@@ -457,6 +462,14 @@ final class AppSession with AppSessionWrites, AppSessionReads {
       _unauthenticatedClient = client;
     }
     _phase.value = AppPhase.login;
+  }
+
+  void configureAccountSwitch({
+    required Future<bool> Function() confirm,
+    required Future<void> Function(LocalAccount) clearPreferences,
+  }) {
+    _auth.confirmSwitch = confirm;
+    _auth.clearPreferences = clearPreferences;
   }
 
   Future<void> login(
@@ -563,11 +576,14 @@ final class AppSession with AppSessionWrites, AppSessionReads {
       } else {
         final accounts = revoked.accounts;
         Future<void> clearCurrent() async {
-          await revoked.validate();
+          final current = await accounts.capture();
+          if (current?.state.owner != null ||
+              current?.state.revision != revoked.generation + 1)
+            throw const LocalAccountConflict();
           await clear();
         }
 
-        if (accounts is SecureLocalAccountStore) {
+        if (accounts is MobileAccountStateStore) {
           await accounts.materials.coordinate(clearCurrent);
         } else {
           await clearCurrent();

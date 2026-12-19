@@ -1,7 +1,7 @@
 import 'dart:convert';
 import '../credentials.dart';
 import 'secure_material_core.dart';
-import '../local_accounts.dart';
+import '../account_state.dart';
 
 /// 保留旧 autoLogin 授权值；升级不会将关闭状态改为允许提交密码。
 final class MaterialCredentialStore
@@ -10,7 +10,7 @@ final class MaterialCredentialStore
   final SecureMaterialStore materials;
   Future<void> _revoke(String namespace) async {
     if (namespace != 'com.buaa.ubaa.credentials.v1') return;
-    final accounts = SecureLocalAccountStore(materials);
+    final accounts = MobileAccountStateStore(materials);
     if (await accounts.read() != null) await accounts.signOut();
   }
 
@@ -18,7 +18,7 @@ final class MaterialCredentialStore
   @override
   Future<Credential?> readForRestore(LocalAccountSnapshot snapshot) =>
       materials.coordinate(() async {
-        if (!await SecureLocalAccountStore(
+        if (!await MobileAccountStateStore(
           materials,
         ).validate(snapshot, authoritative: true)) {
           return null;
@@ -113,7 +113,7 @@ final class MaterialCredentialStore
   }
 
   void _requireTransaction() {
-    if (!materials.coordinator.isCoordinating) {
+    if (!materials.isCoordinating) {
       throw const CredentialVaultException(
         CredentialVaultErrorCode.storageFailure,
       );

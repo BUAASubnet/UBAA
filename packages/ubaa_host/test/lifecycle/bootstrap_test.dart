@@ -197,7 +197,7 @@ void main() {
             photoPicker: base.photoPicker,
             permissionGateway: base.permissionGateway,
             locationProvider: base.locationProvider,
-            materialRecovery: MaterialTransactionRecovery.reset,
+            materialRecovery: MaterialTransactionRecovery.reconciled,
           );
         },
         runApplication: apps.add,
@@ -211,10 +211,10 @@ void main() {
     expect(sdkCalls, 1);
     expect(capabilityCalls, 2);
     final host = apps.last as UbaaAppHost;
-    expect(host.materialRecovery, MaterialTransactionRecovery.reset);
+    expect(host.materialRecovery, MaterialTransactionRecovery.reconciled);
   });
 
-  testWidgets('安全数据不可恢复时停在启动错误页并提示清除应用数据', (tester) async {
+  testWidgets('安全数据不可恢复时停止启动并提示保留原件', (tester) async {
     final apps = <Widget>[];
     await expectLater(
       bootstrapUbaaHost(
@@ -230,7 +230,7 @@ void main() {
       throwsA(isA<MaterialTransactionUnrecoverable>()),
     );
     await tester.pumpWidget(apps.last);
-    expect(find.text('本地安全数据需要重置，请清除应用数据后重新登录'), findsOneWidget);
+    expect(find.text('无法确认本机账号数据的完整性，请保留应用数据并联系支持'), findsOneWidget);
     expect(find.text('重试启动'), findsNothing);
     expect(apps.whereType<UbaaAppHost>(), isEmpty);
   });

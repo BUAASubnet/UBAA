@@ -61,9 +61,7 @@ Future<SecureMaterialStore> createNativeTestMaterials({
     throw StateError('此平台尚无隔离原生材料测试适配');
   }
   return SecureMaterialStore(
-    coordinator: MaterialCoordinator(
-      directory: Directory('${domain.path}/coordination'),
-    ),
+    configDirectory: domain.path,
     transport: _NativeDiagnostics(transport),
   );
 }

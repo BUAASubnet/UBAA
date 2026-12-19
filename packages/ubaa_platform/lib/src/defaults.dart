@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'credentials.dart';
-import 'local_accounts.dart';
+import 'account_state.dart';
 import 'secure_material.dart';
 import 'infrastructure/gallery_image_saver.dart';
 import 'location.dart';
@@ -56,24 +56,25 @@ final class SessionPlatformCapabilities {
       accountStore ??
       (secureMaterials == null
           ? null
-          : SecureLocalAccountStore(secureMaterials!));
+          : MobileAccountStateStore(secureMaterials!));
 }
 
 Future<SessionPlatformCapabilities> createDefaultSessionPlatformCapabilities({
-  MaterialCoordinator? coordinator,
+  String? configDirectory,
   SecureMaterialTransport? transport,
 }) async {
-  if (coordinator == null || transport == null) {
+  if (configDirectory == null && transport == null) {
     await initializePrivateDirectory();
+    configDirectory = defaultConfigDirectory();
   }
   final materials = SecureMaterialStore(
-    coordinator: coordinator,
+    configDirectory: configDirectory,
     transport: transport,
   );
-  final recovery = await SecureLocalAccountStore(
-    materials,
-  ).reconcileForStartup();
   await materials.probe();
+  final recovery = materials.isAvailable
+      ? await MobileAccountStateStore(materials).reconcileForStartup()
+      : null;
   return SessionPlatformCapabilities(
     credentialVault: PlatformCredentialVault(
       store: MaterialCredentialStore(materials),
@@ -84,7 +85,7 @@ Future<SessionPlatformCapabilities> createDefaultSessionPlatformCapabilities({
 }
 
 Future<PlatformCapabilities> createDefaultPlatformCapabilities({
-  MaterialCoordinator? coordinator,
+  String? configDirectory,
   SecureMaterialTransport? transport,
   SessionPlatformCapabilities? sessionCapabilities,
   VideoPlaybackCapability videoPlayback = const UnavailableVideoPlayback(),
@@ -93,7 +94,7 @@ Future<PlatformCapabilities> createDefaultPlatformCapabilities({
   final session =
       sessionCapabilities ??
       await createDefaultSessionPlatformCapabilities(
-        coordinator: coordinator,
+        configDirectory: configDirectory,
         transport: transport,
       );
   final photos = await createDefaultPhotoCapabilities();

@@ -35,6 +35,12 @@ pub struct LoginArgs {
     /// 从标准输入读取一行密码。
     #[arg(long)]
     pub password_stdin: bool,
+
+    #[arg(
+        long,
+        help = "核实为不同账号后清除旧账号全部本机数据（含自建日程和密码）"
+    )]
+    pub clear_previous: bool,
 }
 
 impl std::fmt::Debug for LoginArgs {
@@ -44,6 +50,7 @@ impl std::fmt::Debug for LoginArgs {
             .field("username", &self.username.as_ref().map(|_| "[REDACTED]"))
             .field("username_stdin", &self.username_stdin)
             .field("password_stdin", &self.password_stdin)
+            .field("clear_previous", &self.clear_previous)
             .finish()
     }
 }
@@ -63,7 +70,10 @@ pub enum AuthCommand {
     /// 通过用户中心验证已持久化的会话。
     Status,
     /// 尽可能远程退出，并始终清理本地状态。
-    Logout,
+    Logout {
+        #[arg(long, help = "同时清除当前账号全部本机数据（含自建日程和密码）")]
+        clear_data: bool,
+    },
 }
 
 /// 用户中心命令组。

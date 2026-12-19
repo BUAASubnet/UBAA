@@ -525,7 +525,6 @@ const _genericReasons = <String>{
   'shared_account_conflict',
   'shared_authority_revoked',
   'shared_generation_changed',
-  'shared_transaction_incomplete',
   'signature_envelope_shape',
   'signature_field_empty',
   'signature_field_shape',

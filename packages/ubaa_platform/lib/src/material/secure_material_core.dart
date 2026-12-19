@@ -1,6 +1,5 @@
 import 'dart:math';
-import 'dart:io';
-import 'material_coordination.dart';
+import 'dart:async';
 
 /// 系统安全存储传输；测试注入不改变生产实现的安全边界。
 abstract interface class SecureMaterialTransport {
@@ -19,49 +18,37 @@ class SecureMaterialException implements Exception {
 final class MaterialTransactionUnrecoverable extends SecureMaterialException {
   const MaterialTransactionUnrecoverable();
   @override
-  String toString() => '本地安全数据需要重置，请清除应用数据后重新登录';
+  String toString() => '无法确认本机账号数据的完整性，请保留应用数据并联系支持';
 }
 
-/// 跨进程协调失败；uncertain 表示必须保留材料并阻止后续恢复。
-final class SecureMaterialCoordinationException
-    extends SecureMaterialException {
-  const SecureMaterialCoordinationException(this.uncertain);
-  final bool uncertain;
-  @override
-  String toString() => uncertain ? '安全材料事务未完成，已阻止后续访问' : '安全材料协调暂不可用';
-}
-
-/// 不提供内存、文件或明文降级；材料只在调用期经过 Dart 内存。
 class SecureMaterialStore {
   SecureMaterialStore({
     required SecureMaterialTransport transport,
-    required this.coordinator,
-    MaterialMutation? probeMutation = MaterialMutation.probe,
-  }) : _transport = transport,
-       _probeMutation = probeMutation;
-  final MaterialCoordinator coordinator;
-  final MaterialMutation? _probeMutation;
-
-  /// 账号多步骤操作借用同一保护；回调仅可进行短本机操作。
-  Future<T> coordinate<T>(Future<T> Function() action) =>
-      _coordinate(() => coordinator.run(action));
-
-  Future<T?> reconcileForStartup<T>(
-    Future<T> Function(MaterialMutation) action,
-  ) => _coordinate(() => coordinator.reconcile(action));
-
-  Future<T> _coordinate<T>(Future<T> Function() action) async {
+    this.configDirectory,
+  }) : _transport = transport;
+  final String? configDirectory;
+  static Future<void> _tail = Future.value();
+  static final _zoneKey = Object();
+  static Object? _active;
+  bool get isCoordinating =>
+      _active != null && identical(_active, Zone.current[_zoneKey]);
+  Future<T> coordinate<T>(Future<T> Function() action) async {
+    if (isCoordinating) return action();
+    final previous = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    await previous;
+    final owner = Object();
+    _active = owner;
     try {
-      return await action();
-    } on MaterialCoordinationException catch (error) {
-      throw SecureMaterialCoordinationException(error.uncertain);
-    } on FileSystemException {
-      throw const SecureMaterialCoordinationException(true);
-    } on FormatException {
-      throw const SecureMaterialCoordinationException(true);
+      return await runZoned(action, zoneValues: {_zoneKey: owner});
+    } finally {
+      _active = null;
+      done.complete();
     }
   }
 
+  Future<void> Function()? revokeAuthorization;
   final SecureMaterialTransport _transport;
   bool _available = false;
   bool get isAvailable => _available;
@@ -78,11 +65,7 @@ class SecureMaterialStore {
     final capabilityKey = '${_prefix}capability.$suffix';
     try {
       await coordinate(() async {
-        // 读取失败时没有发出写入，不应留下未完成的事务标记。
         await _transport.read(capabilityKey);
-        if (_probeMutation case final mutation?) {
-          await coordinator.beforeMutation(mutation);
-        }
         try {
           await _transport.write(capabilityKey, _capabilityValue);
           if (await _transport.read(capabilityKey) != _capabilityValue) {
@@ -97,9 +80,7 @@ class SecureMaterialStore {
           _available = false;
           try {
             await _transport.delete(capabilityKey);
-          } on Object {
-            // 只清理自身随机键。整文件后端仍保留未完成事务标记。
-          }
+          } on Object {}
           rethrow;
         }
       });
@@ -112,7 +93,7 @@ class SecureMaterialStore {
     _validateKey(key);
     try {
       final value = await _transport.read('$_prefix$key');
-      if (value != null && value.length > 65536 && !coordinator.isReconciling) {
+      if (value != null && value.length > 65536) {
         throw const SecureMaterialException();
       }
       return value;
@@ -121,15 +102,10 @@ class SecureMaterialStore {
     }
   });
 
-  Future<void> write(
-    String key,
-    String value, {
-    MaterialMutation mutation = MaterialMutation.save,
-  }) => coordinate(() async {
+  Future<void> write(String key, String value) => coordinate(() async {
     _validateKey(key);
     if (value.length > 65536) throw const SecureMaterialException();
     try {
-      await coordinator.beforeMutation(mutation);
       await _transport.write('$_prefix$key', value);
       // 原生 API 无错误返回仍需确认实际可读，防止权限/签名问题静默丢失。
       if (await _transport.read('$_prefix$key') != value) {
@@ -143,7 +119,6 @@ class SecureMaterialStore {
   Future<void> delete(String key) => coordinate(() async {
     _validateKey(key);
     try {
-      await coordinator.beforeMutation(MaterialMutation.remove);
       await _transport.delete('$_prefix$key');
       if (await _transport.read('$_prefix$key') != null) {
         throw const SecureMaterialException();
@@ -154,7 +129,7 @@ class SecureMaterialStore {
   });
 
   void _validateKey(String key) {
-    if ((!_available && !coordinator.isReconciling) ||
+    if ((!_available) ||
         key.isEmpty ||
         key.length > 256 ||
         !RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(key)) {

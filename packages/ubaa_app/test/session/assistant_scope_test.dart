@@ -14,11 +14,7 @@ const _login = LoginInput(
 
 // 账号索引可用，单独模拟助手装配时的安全存储能力探测结果。
 class _Materials extends SecureMaterialStore {
-  _Materials(MemoryMaterials transport)
-    : super(
-        transport: transport,
-        coordinator: syntheticMaterials(transport).coordinator,
-      );
+  _Materials(MemoryMaterials transport) : super(transport: transport);
   bool enabled = false;
   @override
   bool get isAvailable => enabled && super.isAvailable;
@@ -28,7 +24,7 @@ void main() {
   test('启动时安全存储尚不可用，原地重认证成功后补建完整助手', () async {
     final materials = _Materials(MemoryMaterials());
     await materials.probe();
-    final accounts = SecureLocalAccountStore(materials);
+    final accounts = MobileAccountStateStore(materials);
     await accounts.retain(_login.username, retainSession: true);
     await AiProfileStore.fromSnapshot(
       accounts,

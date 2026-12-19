@@ -8,9 +8,7 @@ import 'cache.dart';
 import 'client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `release_shared_account`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LogoutRestore`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `drop`
+// These functions are ignored because they are not marked as `pub`: `deactivate_revoked_cache`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSharedAccount>>
 abstract class BridgeSharedAccount implements RustOpaqueInterface {
@@ -27,4 +25,16 @@ abstract class BridgeSharedAccount implements RustOpaqueInterface {
     generation: generation,
     retainSession: retainSession,
   );
+
+  Future<BridgeSharedAccount> duplicate();
+
+  static Future<BridgeSharedAccount> memory({
+    required BigInt revision,
+    required bool retainSession,
+  }) => RustLib.instance.api.crateApiSharedAccountBridgeSharedAccountMemory(
+    revision: revision,
+    retainSession: retainSession,
+  );
+
+  Future<void> revoke();
 }

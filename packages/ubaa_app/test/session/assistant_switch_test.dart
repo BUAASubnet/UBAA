@@ -20,11 +20,7 @@ const _other = LoginInput(
 
 // 暂停首次开关写入的取锁准备，检查后续选择是否能抢先进入材料事务。
 class _SwitchMaterials extends SecureMaterialStore {
-  _SwitchMaterials(MemoryMaterials transport)
-    : super(
-        transport: transport,
-        coordinator: syntheticMaterials(transport).coordinator,
-      );
+  _SwitchMaterials(MemoryMaterials transport) : super(transport: transport);
 
   final started = Completer<void>();
   final resume = Completer<void>();
@@ -45,10 +41,10 @@ class _SwitchMaterials extends SecureMaterialStore {
 }
 
 void main() {
-  late SecureLocalAccountStore accounts;
+  late MobileAccountStateStore accounts;
   late AiProfileStore profiles;
   setUp(() async {
-    accounts = await savedAccounts() as SecureLocalAccountStore;
+    accounts = await savedAccounts() as MobileAccountStateStore;
     profiles = AiProfileStore.fromSnapshot(
       accounts,
       (await accounts.capture())!,
@@ -87,7 +83,7 @@ void main() {
     expect(profile.consentConfirmed, isTrue);
     await session.dispose();
     await accounts.materials.write(
-      SecureLocalAccountStore.aiProfilesKey(profiles.accountId),
+      MobileAccountStateStore.aiProfilesKey(profiles.accountId),
       'invalid',
     );
     final damaged = await open();
@@ -144,7 +140,7 @@ void main() {
   test('开启取锁慢时关闭不能抢写，重启仍保持关闭', () async {
     final materials = _SwitchMaterials(MemoryMaterials());
     await materials.probe();
-    accounts = SecureLocalAccountStore(materials);
+    accounts = MobileAccountStateStore(materials);
     await accounts.retain(_login.username, retainSession: true);
     final session = await open();
     materials.delayNext = true;

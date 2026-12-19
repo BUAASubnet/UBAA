@@ -1,4 +1,4 @@
-use crate::desktop::{Snapshot, index::Index};
+use crate::desktop::{Snapshot, index::AccountState};
 use async_trait::async_trait;
 use ubaa_core::facade::{
     self as core, DualLoginInput, SecretValue, UbaaClient,
@@ -66,7 +66,7 @@ async fn 合成登录一次性身份激活缓存且退出停用旧库() {
     let username = client.validate_login_identity(&identity).unwrap();
     client.consume_login_identity(&identity).unwrap();
     assert!(client.consume_login_identity(&identity).is_err());
-    let mut index = Index::default();
+    let mut index = AccountState::default();
     index.retain(&username).unwrap();
     std::fs::File::create(root.join("materials.lock")).unwrap();
     std::fs::write(root.join("transaction.v1"), "UBAA1:C").unwrap();

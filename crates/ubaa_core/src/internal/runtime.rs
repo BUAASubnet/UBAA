@@ -469,23 +469,8 @@ impl ClientRuntime {
         self.shared.has_local_session()
     }
 
-    pub(crate) fn ensure_session_revision(&self) -> Result<()> {
-        self.ensure_session_revision_with_options(true).map(drop)
-    }
-
     pub(crate) fn ensure_session_revision_with_permit(
         &self,
-    ) -> Result<Option<crate::facade::SharedAccountPermit>> {
-        self.ensure_session_revision_with_options(true)
-    }
-
-    pub(crate) fn ensure_session_revision_skipping_shared_account(&self) -> Result<()> {
-        self.ensure_session_revision_with_options(false).map(drop)
-    }
-
-    fn ensure_session_revision_with_options(
-        &self,
-        check_shared_account: bool,
     ) -> Result<Option<crate::facade::SharedAccountPermit>> {
         self.check_consumer()?;
         let shared_account = self
@@ -494,14 +479,16 @@ impl ClientRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let permit = if check_shared_account {
-            shared_account
-                .as_ref()
-                .map(crate::facade::SharedAccountGuard::acquire)
-                .transpose()?
-        } else {
-            None
-        };
+        let permit = shared_account
+            .as_ref()
+            .map(crate::facade::SharedAccountGuard::acquire)
+            .transpose()?;
+        self.ensure_session_revision()?;
+        Ok(permit)
+    }
+
+    pub(crate) fn ensure_session_revision(&self) -> Result<()> {
+        self.check_consumer()?;
         self.ensure_readonly_generation()?;
         let _store_guard = self
             .shared
@@ -517,7 +504,7 @@ impl ClientRuntime {
         if !current {
             return Err(session_conflict());
         }
-        Ok(permit)
+        Ok(())
     }
 
     pub(crate) fn current_session_revision(&self) -> u64 {
@@ -693,7 +680,7 @@ impl ClientRuntime {
         self.ensure_primary_client()?;
         let now = self.now();
         self.prepare_request_cookie(&mut request, now)?;
-        self.ensure_session_revision_skipping_shared_account()?;
+        self.ensure_session_revision()?;
         pre_send_check(self)?;
         let request_url = request.url.clone();
         let permit = self.ensure_session_revision_with_permit()?;

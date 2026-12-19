@@ -74,8 +74,8 @@ void main() {
     expect(session.accountGeneration, greaterThan(staleGen));
     expect(clientA.logoutCalls, 1);
     expect(clientA.disposeCalls, 1);
-    expect(accounts.resetCacheKeyIds, ['id-a']);
-    expect((await accounts.read())?.account?.id, 'id-a');
+    expect(accounts.removedAccountIds, ['id-a']);
+    expect((await accounts.read())?.account, isNull);
     expect(await vault.read(), isNull);
 
     // 切换登录账号 B（复用 preAuth clientB）

@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 
-import 'local_accounts.dart' show LocalAccountSnapshot;
+import 'account_state.dart' show LocalAccountSnapshot;
 
 /// 一次登录操作使用的账号和密码。
 ///

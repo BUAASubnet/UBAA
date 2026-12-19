@@ -173,7 +173,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final materials = syntheticMaterials(MemoryMaterials());
     await materials.probe();
-    final store = SecureLocalAccountStore(materials);
+    final store = MobileAccountStateStore(materials);
     final session = AppSession(
       configDir: dir.path,
       bridge: FakeBridgeAdapter(
@@ -197,7 +197,7 @@ void main() {
     expect(await history.readAsString(), 'synthetic');
   });
 
-  test('P1-9: 清理业务库、AI 历史和附属文件，保留日程、别名与其他账号文件', () async {
+  test('P1-9: 清理当前账号业务库、AI 历史、日程和附属文件，保留其他账号文件', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_sqlite_cleanup_');
     addTearDown(() async {
       if (await dir.exists()) await dir.delete(recursive: true);
@@ -205,7 +205,7 @@ void main() {
 
     final materials = syntheticMaterials(MemoryMaterials());
     await materials.probe();
-    final store = SecureLocalAccountStore(materials);
+    final store = MobileAccountStateStore(materials);
     final account = (await store.retain(
       'fixture-a',
       retainSession: true,
@@ -215,13 +215,11 @@ void main() {
     final idA = account.id;
     const idB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     final targetFiles = <File>[
-      for (final folder in ['business-cache', 'ai'])
+      for (final folder in ['business-cache', 'ai', 'agenda'])
         for (final suffix in ['', '-journal', '-wal', '-shm'])
           File('${dir.path}/$folder/$idA.sqlite$suffix'),
     ];
     final otherFiles = <File>[
-      File('${dir.path}/agenda/$idA.sqlite'),
-      File('${dir.path}/agenda/$idA.sqlite-wal'),
       File('${dir.path}/business-cache/$idB.sqlite'),
       File('${dir.path}/ai/$idB.sqlite'),
       File('${dir.path}/ai/$idB.sqlite-wal'),
@@ -252,21 +250,21 @@ void main() {
       expect(await f.exists(), isTrue, reason: '不应误删其他账号文件 ${f.path}');
     }
     final signedOut = (await store.read())!;
-    expect(signedOut.account?.id, idA);
+    expect(signedOut.account, isNull);
     expect(signedOut.canRestore, isFalse);
-    expect(signedOut.generation, snapshot.state.generation + 1);
+    expect(signedOut.generation, snapshot.state.generation + 2);
     expect(await materials.read('cache-key.$idA'), isNull);
     final restored = await store.retain(account.username, retainSession: true);
-    expect(restored.account?.id, idA);
+    expect(restored.account?.id, isNot(idA));
     expect(await store.cacheKey(restored.account!), isNot(oldKey));
   });
 
-  test('清数据退出遇到跨进程切号时保留新账号密码、恢复许可和旧日程', () async {
+  test('清数据退出遇到跨进程切号时保留新账号密码和恢复许可', () async {
     final root = await Directory.systemTemp.createTemp('ubaa_logout_conflict_');
     addTearDown(() => root.delete(recursive: true));
     final materials = syntheticMaterials(MemoryMaterials());
     await materials.probe();
-    final store = SecureLocalAccountStore(materials);
+    final store = MobileAccountStateStore(materials);
     final vault = PlatformCredentialVault(
       store: MaterialCredentialStore(materials),
     );
@@ -285,6 +283,7 @@ void main() {
           ),
           UserSummary(username: username),
           (activation) async => activation,
+          confirmSwitch: () async => true,
         );
     final a = await login('fixture-a');
     final business = await File(
@@ -309,9 +308,9 @@ void main() {
     expect(loggedOut, isFalse);
     expect((await vault.read())?.username, b.account.username);
     expect(await store.validate(b.binding!.snapshot), isTrue);
-    expect(await business.exists(), isTrue);
-    expect(await history.exists(), isTrue);
-    expect(await agenda.exists(), isTrue);
+    expect(await business.exists(), isFalse);
+    expect(await history.exists(), isFalse);
+    expect(await agenda.exists(), isFalse);
   });
 
   test('登录返回其他账号时不登记账号、不保存密码且不激活缓存', () async {

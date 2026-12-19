@@ -1,4 +1,3 @@
-mod reconciliation;
 mod synthetic;
 
 use super::{Backend, Error, Result, Vault, json_store::Memory, paths};
@@ -48,6 +47,7 @@ impl Root {
     fn vault(&self, backend: impl Backend + 'static) -> Vault {
         Vault {
             directory: self.0.clone(),
+            profile: None,
             backend: Box::new(backend),
         }
     }
@@ -107,17 +107,14 @@ fn read_uses_gui_namespace_without_probing_or_writing() {
 }
 
 #[test]
-fn silent_write_failure_keeps_save_marker_even_if_caught() {
+fn silent_write_failure_is_reported_without_markers() {
     let root = Root::new();
-    let result = root.vault(Silent::default()).coordinate(|tx| {
-        let _ = tx.write("index", "fixture");
-        Ok(())
-    });
-    assert_eq!(result, Err(Error::Uncertain));
     assert_eq!(
-        fs::read_to_string(root.0.join("transaction.v1")).unwrap(),
-        "UBAA1:B:save"
+        root.vault(Silent::default())
+            .coordinate(|tx| tx.write("index", "fixture")),
+        Err(Error::Unavailable)
     );
+    assert!(!root.0.join("transaction.v1").exists());
 }
 
 #[test]
@@ -158,44 +155,6 @@ fn memory_requires_an_absolute_coordination_directory() {
 }
 
 #[test]
-fn gui_transaction_escalates_revocation_and_publishes_generation() {
-    let root = Root::new();
-    let vault = Vault::memory(&root.0).unwrap();
-    let state = root.0.join("transaction.v1");
-    let generation = root.0.join("account-generation.v1");
-    vault
-        .coordinate(|tx| {
-            tx.write("cache-key.a", "fixture")?;
-            assert_eq!(fs::read_to_string(&state).unwrap(), "UBAA1:B:save");
-            tx.write_revocation("account-index.v1", "fixture")?;
-            assert_eq!(fs::read_to_string(&state).unwrap(), "UBAA1:B:remove");
-            tx.publish_account_generation(2)?;
-            tx.delete("cache-key.a")?;
-            assert_eq!(fs::read_to_string(&state).unwrap(), "UBAA1:B:remove");
-            assert!(tx.read("cache-key.a")?.is_none());
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(fs::read_to_string(state).unwrap(), "UBAA1:C");
-    assert_eq!(fs::read_to_string(&generation).unwrap(), "UBAA1:2");
-    assert_eq!(
-        vault
-            .coordinate(|tx| tx.account_generation_directory(2))
-            .unwrap(),
-        root.0
-    );
-    assert_eq!(
-        vault.coordinate(|tx| tx.account_generation_directory(1)),
-        Err(Error::Uncertain)
-    );
-    assert_eq!(
-        vault.coordinate(|tx| tx.publish_account_generation(1)),
-        Err(Error::Uncertain)
-    );
-    assert_eq!(fs::read_to_string(generation).unwrap(), "UBAA1:2");
-}
-
-#[test]
 fn generation_initializes_only_when_absent() {
     let root = Root::new();
     let vault = root.vault(Silent::default());
@@ -224,22 +183,6 @@ fn generation_initializes_only_when_absent() {
 }
 
 #[test]
-fn failed_callback_after_delete_leaves_revocation_for_gui() {
-    let root = Root::new();
-    let vault = Vault::memory(&root.0).unwrap();
-    let result = vault.coordinate(|tx| {
-        tx.delete("cache-key.a")?;
-        Err::<(), _>(Error::Cancelled)
-    });
-    assert_eq!(result, Err(Error::Uncertain));
-    assert_eq!(
-        fs::read_to_string(root.0.join("transaction.v1")).unwrap(),
-        "UBAA1:B:remove"
-    );
-    assert_eq!(vault.coordinate(|_| Ok(())), Err(Error::Uncertain));
-}
-
-#[test]
 fn limits_follow_dart_utf16_and_key_alphabet() {
     let root = Root::new();
     let vault = Vault::memory(&root.0).unwrap();
@@ -264,16 +207,6 @@ fn limits_follow_dart_utf16_and_key_alphabet() {
 fn independent_handles_contend_and_release_without_unlinking() {
     let root = Root::new();
     let vault = Vault::memory(&root.0).unwrap();
-    let guard = vault.recovery(|| true).unwrap();
-    let recovery = fs::File::options()
-        .read(true)
-        .write(true)
-        .open(root.0.join("recovery.lock"))
-        .unwrap();
-    assert!(matches!(
-        recovery.try_lock(),
-        Err(fs::TryLockError::WouldBlock)
-    ));
     let materials = vault
         .coordinate(|_| {
             let file = fs::File::options()
@@ -298,10 +231,7 @@ fn independent_handles_contend_and_release_without_unlinking() {
         |_| panic!("不应进入事务"),
     );
     assert_eq!(cancelled, Err::<(), _>(Error::Cancelled));
-    drop(guard);
-    recovery.try_lock().unwrap();
     assert!(root.0.join("materials.lock").is_file());
-    assert!(root.0.join("recovery.lock").is_file());
 }
 
 #[test]
@@ -347,7 +277,6 @@ fn private_modes_and_non_regular_markers() {
     for (path, mode) in [
         ("", 0o700),
         ("materials.lock", 0o600),
-        ("transaction.v1", 0o600),
         ("account-generation.v1", 0o600),
     ] {
         assert_eq!(
@@ -360,7 +289,7 @@ fn private_modes_and_non_regular_markers() {
         );
     }
     let state = root.0.join("transaction.v1");
-    fs::rename(&state, root.0.join("state")).unwrap();
+    fs::write(root.0.join("state"), "UBAA1:C").unwrap();
     symlink("state", &state).unwrap();
     assert_eq!(vault.coordinate(|_| Ok(())), Err(Error::Uncertain));
 }

@@ -126,47 +126,6 @@ async fn 原生重认证拒绝空用户名或空密码() {
 }
 
 #[tokio::test]
-async fn 释放共享绑定只凭当前撤销票据清理旧账号票据() {
-    let root = fixture();
-    let client = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
-    let ticket = root.join("core/ibuaa_ticket.enc");
-    std::fs::write(&ticket, b"synthetic sealed bytes").unwrap();
-    let previous = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
-    client.bind_shared_account(&previous, None).unwrap();
-    advance(&root);
-
-    for error in [
-        client.clear_ibuaa_ticket().await.unwrap_err(),
-        client
-            .release_revoked_shared_account_for_login(&previous)
-            .await
-            .unwrap_err(),
-    ] {
-        assert_eq!(
-            error.code,
-            super::super::client::BridgeErrorCode::OperationConflict
-        );
-    }
-    assert!(ticket.is_file());
-
-    let revoked = BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, false).unwrap();
-    client
-        .release_revoked_shared_account_for_login(&revoked)
-        .await
-        .unwrap();
-    assert!(!ticket.exists());
-    assert!(
-        client
-            .current_client()
-            .unwrap()
-            .shared_account_guard()
-            .is_none()
-    );
-    client.dispose().await.unwrap();
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[tokio::test]
 async fn 旧撤销票据不撤销新绑定中的交互登录() {
     let root = fixture();
     let client = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
@@ -226,11 +185,10 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
     let original = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
     bridge.bind_shared_account(&original, None).unwrap();
     bridge
-        .activate_account_shared(
+        .activate_account(
             "0123456789abcdef0123456789abcdef".into(),
             "synthetic-user".into(),
             vec![7; 32],
-            &original,
         )
         .await
         .unwrap();
@@ -275,13 +233,13 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
             .shared_account_guard()
             .unwrap(),
     };
+    assert!(restored.guard.check().is_err());
     assert!(
         bridge
-            .activate_account_shared(
+            .activate_account(
                 "0123456789abcdef0123456789abcdef".into(),
                 "synthetic-user".into(),
                 vec![7; 32],
-                &restored,
             )
             .await
             .is_err()
@@ -308,11 +266,10 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
     let original = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
     bridge.bind_shared_account(&original, None).unwrap();
     bridge
-        .activate_account_shared(
+        .activate_account(
             "0123456789abcdef0123456789abcdef".into(),
             "synthetic-user".into(),
             vec![7; 32],
-            &original,
         )
         .await
         .unwrap();
@@ -342,13 +299,13 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
             .shared_account_guard()
             .unwrap(),
     };
+    assert!(restored.guard.check().is_err());
     assert!(
         bridge
-            .activate_account_shared(
+            .activate_account(
                 "0123456789abcdef0123456789abcdef".into(),
                 "synthetic-user".into(),
                 vec![7; 32],
-                &restored,
             )
             .await
             .is_err()
@@ -397,11 +354,10 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
             BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
         bridge.bind_shared_account(&original, None).unwrap();
         bridge
-            .activate_account_shared(
+            .activate_account(
                 "0123456789abcdef0123456789abcdef".into(),
                 "synthetic-user".into(),
                 vec![7; 32],
-                &original,
             )
             .await
             .unwrap();
@@ -421,11 +377,10 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
         assert!(bridge.cache_usage().await.is_err());
         assert!(
             bridge
-                .activate_account_shared(
+                .activate_account(
                     "0123456789abcdef0123456789abcdef".into(),
                     "synthetic-user".into(),
                     vec![7; 32],
-                    &restored
                 )
                 .await
                 .is_err()

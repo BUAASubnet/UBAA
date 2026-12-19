@@ -30,7 +30,7 @@ void main() {
       await (await request.close()).drain<void>();
     }
 
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final accounts = await savedAccounts() as MobileAccountStateStore;
     final snapshot = (await accounts.capture())!;
     final client = FakeBridgeSessionClient()
       ..onFetchDynamicSlot = (key, force, cancellation) async {

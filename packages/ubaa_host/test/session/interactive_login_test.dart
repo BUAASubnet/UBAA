@@ -35,7 +35,6 @@ void main() {
     final presenter = HostLoginPresenter(
       session: session,
       navigatorKey: nav,
-      credentialPersistenceAvailable: false,
       isDisposed: () => false,
       privacyAccepted: () => true,
       acceptPrivacy: () async {},
@@ -112,7 +111,6 @@ void main() {
     final presenter = HostLoginPresenter(
       session: session,
       navigatorKey: nav,
-      credentialPersistenceAvailable: false,
       isDisposed: () => false,
       privacyAccepted: () => true,
       acceptPrivacy: () async {},
@@ -163,7 +161,6 @@ void main() {
     final presenter = HostLoginPresenter(
       session: session,
       navigatorKey: nav,
-      credentialPersistenceAvailable: false,
       isDisposed: () => false,
       privacyAccepted: () => true,
       acceptPrivacy: () async {},
@@ -282,7 +279,7 @@ void main() {
         tester: tester,
       );
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = MobileAccountStateStore(materials);
       final before = await accounts.retain(
         'synthetic-account',
         retainSession: true,

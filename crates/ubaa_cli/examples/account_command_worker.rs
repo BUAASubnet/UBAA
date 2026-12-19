@@ -30,6 +30,33 @@ async fn run(root: PathBuf, args: impl Iterator<Item = OsString>, streams: Strea
     let Ok(vault) = Vault::synthetic(&root, &root) else {
         return 7;
     };
+    let mut args = args.peekable();
+    if args.peek().is_some_and(|value| value == "fixture-mcp") {
+        let Ok(session) = Session::open(root, vault.into(), || true).await else {
+            return 7;
+        };
+        return match args.nth(1).as_deref().and_then(std::ffi::OsStr::to_str) {
+            Some("serve") => {
+                ubaa_cli::mcp::serve(session, |_| Err(ubaa_runtime::Error::Material)).await
+            }
+            Some("grant") => {
+                if session
+                    .grant_mcp(ubaa_runtime::McpScope {
+                        agenda: true,
+                        campus: None,
+                    })
+                    .await
+                    .is_ok()
+                {
+                    0
+                } else {
+                    7
+                }
+            }
+            Some("revoke") if session.revoke_mcp().await.is_ok() => 0,
+            _ => 7,
+        };
+    }
     let arguments = [
         OsString::from("ubaa-cli"),
         OsString::from("--json"),
@@ -88,14 +115,10 @@ mod tests {
             host.coordinate(|tx| {
                 let alias = "0123456789abcdef0123456789abcdef";
                 let index = serde_json::json!({
-                    "version": 3,
-                    "continuity": generation,
-                    "generation": generation,
-                    "activeId": active.then_some(alias),
-                    "canRestore": false,
-                    "accounts": [{"id": alias, "username": "synthetic", "cacheKeyPending": true}]
+                    "revision":generation,"pending":null,"canRestore":active,
+                    "owner":{"dataId":alias,"username":"synthetic"}
                 });
-                tx.write("account-index.v1", &index.to_string())?;
+                tx.write("account-state.v1", &index.to_string())?;
                 tx.publish_account_generation(generation)
             })
         };

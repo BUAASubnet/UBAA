@@ -75,8 +75,9 @@ void main() {
         await places.write('fixture-student', legacy);
         final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
         await materials.probe();
-        final accounts = SecureLocalAccountStore(materials);
-        await accounts.retain('fixture', retainSession: true);
+        final accounts = MobileAccountStateStore(materials);
+        final saved = await accounts.retain('fixture', retainSession: true);
+        final dataId = saved.owner!.dataId;
 
         Future<void> mount() => tester.pumpWidget(
           buildTestHost(
@@ -102,9 +103,7 @@ void main() {
         if (migrationFails) {
           expect(values.rejectedPlaceWrites, greaterThan(0));
           expect(await places.read('fixture-student'), legacy);
-          expect(await places.read('fixture'), {
-            UiPlaceKeys.libbookArea: '新分区',
-          });
+          expect(await places.read(dataId), {UiPlaceKeys.libbookArea: '新分区'});
         }
         await tester.pumpWidget(const SizedBox());
 
@@ -123,7 +122,7 @@ void main() {
                   '新分区',
         );
         expect(_shell(tester).prefs.placePreferences, expected);
-        expect(await places.read('fixture'), expected);
+        expect(await places.read(dataId), expected);
         expect(await places.read('fixture-student'), isEmpty);
         await tester.pumpWidget(const SizedBox());
       });
@@ -141,8 +140,9 @@ void main() {
       await places.write('fixture-student', legacy);
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
-      await accounts.retain('fixture', retainSession: true);
+      final accounts = MobileAccountStateStore(materials);
+      final saved = await accounts.retain('fixture', retainSession: true);
+      final dataId = saved.owner!.dataId;
 
       await tester.pumpWidget(
         buildTestHost(
@@ -165,7 +165,7 @@ void main() {
         UiPlaceKeys.libbookLibrary: '原图书馆',
         UiPlaceKeys.libbookArea: '新分区',
       };
-      expect(await places.read('fixture'), expected);
+      expect(await places.read(dataId), expected);
       expect(await places.read('fixture-student'), legacy);
       await tester.pumpAndSettle();
       final shownAfterFailure = _shell(tester).prefs.placePreferences;
@@ -176,7 +176,7 @@ void main() {
       tester.showApp();
       await pumpRecoveryUntil(tester, () => values.removedPlaces > 0);
       expect(await places.read('fixture-student'), isEmpty);
-      expect(await places.read('fixture'), expected);
+      expect(await places.read(dataId), expected);
       expect(shownAfterFailure, expected);
       expect(_shell(tester).prefs.placePreferences, shownAfterFailure);
       await tester.pumpWidget(const SizedBox());

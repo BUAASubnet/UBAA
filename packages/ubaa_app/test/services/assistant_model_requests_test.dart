@@ -20,7 +20,7 @@ void main() {
   late String supplied;
   late BridgeAiDialect sentDialect;
   setUp(() async {
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final accounts = await savedAccounts() as MobileAccountStateStore;
     store = AiProfileStore.fromSnapshot(accounts, (await accounts.capture())!);
     turn = FakeAssistantTurn();
     sent = Completer();

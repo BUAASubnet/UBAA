@@ -170,9 +170,9 @@ Future<Widget> _open(
       bootstrap.profiles,
       initModels: env['UBAA_SIM_INIT_MODELS'] == '1',
     ),
-    coordinator: MaterialCoordinator(directory: dir),
+    configDirectory: dir.path,
   );
-  final accounts = SecureLocalAccountStore(materials);
+  final accounts = MobileAccountStateStore(materials);
   final recovery = await accounts.reconcileForStartup();
   await materials.probe();
   if (!materials.isAvailable) throw const SecureMaterialException();

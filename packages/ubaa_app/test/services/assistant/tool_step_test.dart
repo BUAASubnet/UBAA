@@ -9,7 +9,7 @@ import '../assistant_storage_fakes.dart';
 
 void main() {
   test('步骤独立交付，正文重置后只保存最终回答', () async {
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final accounts = await savedAccounts() as MobileAccountStateStore;
     final account = (await accounts.read())!.account!;
     final turn = FakeAssistantTurn();
     final history = FakeAiHistory();

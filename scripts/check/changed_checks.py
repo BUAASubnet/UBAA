@@ -177,7 +177,8 @@ SECURE_STORAGE = (
     *(CORE + path for path in ('session/file_store.rs', 'session/file_safety.rs', 'session/storage.rs',
                                'cache/crypto.rs')),
     *(PLATFORM_LIB + path for path in ('credentials.dart', 'shared_accounts.dart', 'src/credentials.dart',
-                                       'src/local_accounts.dart', 'src/secure_material.dart', 'src/material/')),
+                                       'src/account_state.dart', 'src/mobile_account_state.dart',
+                                       'src/secure_material.dart', 'src/material/')),
 )
 PROTOCOL = tuple(CORE + path for path in (
     'auth/', 'session/', 'connection/', 'connection.rs', 'connection_codec.rs', 'config.rs',

@@ -23,8 +23,9 @@ void main() {
       await store.write('other-fixture', CampusPreference.beijing);
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
-      await accounts.retain('fixture-user', retainSession: true);
+      final accounts = MobileAccountStateStore(materials);
+      final saved = await accounts.retain('fixture-user', retainSession: true);
+      final dataId = saved.owner!.dataId;
       await tester.pumpWidget(
         buildTestHost(
           backend: _schoolBackend(),
@@ -35,12 +36,14 @@ void main() {
       );
       await _waitForCampus(tester, CampusPreference.hangzhou);
       expect(find.text('研讨室预约'), findsNothing);
-      expect(await store.read('fixture-user'), CampusPreference.hangzhou);
+      expect(await store.read(dataId), CampusPreference.hangzhou);
+      expect(await store.read('fixture-user'), CampusPreference.auto);
       expect(await store.read('fixture-school'), CampusPreference.auto);
 
       await _shell(tester).session.onLogoutAndClearAccount();
       await tester.pumpAndSettle();
       expect(find.byType(UbaaLoginView), findsOneWidget);
+      expect(await store.read(dataId), CampusPreference.auto);
       expect(await store.read('fixture-user'), CampusPreference.auto);
       expect(await store.read('fixture-school'), CampusPreference.auto);
       expect(await store.read('other-fixture'), CampusPreference.beijing);
@@ -115,8 +118,9 @@ void main() {
       ).write('fixture-school', '合成损坏记录');
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
-      await accounts.retain('fixture-user', retainSession: true);
+      final accounts = MobileAccountStateStore(materials);
+      final saved = await accounts.retain('fixture-user', retainSession: true);
+      final dataId = saved.owner!.dataId;
       await tester.pumpWidget(
         buildTestHost(
           backend: _schoolBackend(),
@@ -132,7 +136,8 @@ void main() {
             _shell(tester).user?.schoolId == 'fixture-school',
       );
       await _shell(tester).home.onLoadRecentFeatures!();
-      expect(await store.read('fixture-user'), CampusPreference.hangzhou);
+      expect(await store.read(dataId), CampusPreference.hangzhou);
+      expect(await store.read('fixture-user'), CampusPreference.auto);
       await _waitForCampus(tester, CampusPreference.hangzhou);
       expect(find.text('研讨室预约'), findsNothing);
       await tester.pumpWidget(const SizedBox());
@@ -184,8 +189,9 @@ void main() {
       await store.write('fixture-school', CampusPreference.hangzhou);
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
-      await accounts.retain('fixture-user', retainSession: true);
+      final accounts = MobileAccountStateStore(materials);
+      final saved = await accounts.retain('fixture-user', retainSession: true);
+      final dataId = saved.owner!.dataId;
       await tester.pumpWidget(
         buildTestHost(
           backend: _schoolBackend(),
@@ -204,6 +210,7 @@ void main() {
       );
       expect(await store.read('fixture-user'), CampusPreference.auto);
       expect(await store.read('fixture-school'), CampusPreference.auto);
+      expect(await store.read(dataId), CampusPreference.auto);
       expect(_controls(tester)!.scope.campusPreference, CampusPreference.auto);
       await tester.pumpWidget(const SizedBox());
     });

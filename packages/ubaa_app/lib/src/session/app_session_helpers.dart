@@ -58,6 +58,7 @@ UiError resolveLoginFailureUiError(BridgeLoginOutcome outcome) {
 }
 
 UserSummary? mergeSessionUserSummary({
+  String? dataId,
   required String? activeUsername,
   UserSummary? base,
   UserSummary? override,
@@ -86,6 +87,7 @@ UserSummary? mergeSessionUserSummary({
         bridgeNonBlank(override?.idCardTypeName) ??
         bridgeNonBlank(base?.idCardTypeName),
     accountScope:
+        dataId ??
         bridgeNonBlank(override?.accountScope) ??
         bridgeNonBlank(base?.accountScope),
     profileEvidence: override?.profileEvidence ?? base?.profileEvidence,

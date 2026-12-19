@@ -140,6 +140,22 @@ class HostLocalData {
     }
   }
 
+  AccountPreferences<String>? _receipt;
+
+  Future<void> reconcilePreferences(
+    LocalAccountStore? accounts,
+    AccountPreferences<String> receipt,
+  ) async {
+    if (accounts is! AccountStateStore) return;
+    _receipt = receipt;
+    final previous = await receipt.read('current');
+    if (previous == null) return;
+    final state = await accounts.read();
+    if (state == null || state.owner?.dataId == previous) return;
+    await _revokeScheduleWidgets();
+    await _clearPreferences({previous});
+  }
+
   bool migratePreferences(
     LocalDataOwnerScope owner, {
     List<String> aliases = const [],
@@ -147,6 +163,13 @@ class HostLocalData {
     if (_preferenceOwner != owner.accountKey) {
       _preferenceOwner = owner.accountKey;
       _preferenceAliases.clear();
+      if (_receipt case final receipt?) {
+        preferenceMigration = preferenceMigration.then((_) async {
+          if (_preferenceOwner == owner.accountKey) {
+            await receipt.write('current', owner.accountKey);
+          }
+        });
+      }
     }
     var enqueued = false;
     for (final alias in aliases) {
@@ -272,6 +295,58 @@ class HostLocalData {
     }
   }
 
+  Future<void> clearSwitchedAccount(LocalAccount owner) async {
+    await preferenceMigration;
+    try {
+      final previous = _preferenceOwner;
+      await _clearPreferences({
+        owner.id,
+        owner.username,
+        if (previous != null &&
+            (previous == owner.id ||
+                previous == owner.username ||
+                _preferenceAliases.contains(owner.username))) ...[
+          previous,
+          ..._preferenceAliases,
+        ],
+      });
+    } finally {
+      await _revokeScheduleWidgets();
+    }
+  }
+
+  Future<void> _clearPreferences(Set<String> identities) async {
+    (Object, StackTrace)? failure;
+    for (final identity in identities) {
+      for (final clear in [
+        _stores.gradeScoreStore.clearAccount,
+        _stores.reminderStore.clear,
+        ?_stores.study?.clear,
+        _stores.bykcFilterStore.clearAccount,
+        _stores.cgyyDefaultsStore.clearAccount,
+        _stores.recentFeatureStore.clearAccount,
+        _stores.placeStore.clearAccount,
+        _stores.campusPreferenceStore.clearAccount,
+      ]) {
+        try {
+          await clear(identity);
+        } on LocalAccountConflict {
+          rethrow;
+        } on Object catch (error, stack) {
+          failure ??= (error, stack);
+        }
+      }
+    }
+    if (failure != null) {
+      Error.throwWithStackTrace(failure.$1, failure.$2);
+    }
+    final receipt = _receipt;
+    if (receipt != null && identities.contains(await receipt.read('current'))) {
+      await receipt.clear('current');
+      _preferenceOwner = null;
+    }
+  }
+
   Future<void> _clearAccountLocalData(
     LocalDataOwnerScope owner, {
     List<String> aliases = const [],
@@ -281,37 +356,10 @@ class HostLocalData {
       if (owner.accountKey.isNotEmpty) owner.accountKey,
       ...aliases,
     };
-    Future<void> clearPreferences() async {
-      (Object, StackTrace)? failure;
-      for (final identity in identities) {
-        for (final clear in [
-          _stores.gradeScoreStore.clearAccount,
-          _stores.reminderStore.clear,
-          ?_stores.study?.clear,
-          _stores.bykcFilterStore.clearAccount,
-          _stores.cgyyDefaultsStore.clearAccount,
-          _stores.recentFeatureStore.clearAccount,
-          _stores.placeStore.clearAccount,
-          _stores.campusPreferenceStore.clearAccount,
-        ]) {
-          try {
-            await clear(identity);
-          } on LocalAccountConflict {
-            rethrow;
-          } on Object catch (error, stack) {
-            failure ??= (error, stack);
-          }
-        }
-      }
-      if (failure != null) {
-        Error.throwWithStackTrace(failure.$1, failure.$2);
-      }
-    }
-
     try {
       await _session().logout(
         clearAccount: true,
-        clearPreferences: clearPreferences,
+        clearPreferences: () => _clearPreferences(identities),
       );
     } on LocalAccountConflict {
       throw const UiError(

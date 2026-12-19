@@ -323,7 +323,7 @@ class ChangedChecksTest(unittest.TestCase):
             'ubaa-core': package('ubaa_core'),
         }
         cases = {
-            'crates/ubaa_vault/src/transaction.rs': ['ubaa-runtime', 'ubaa-vault'],
+            'crates/ubaa_vault/src/materials.rs': ['ubaa-runtime', 'ubaa-vault'],
             'crates/ubaa_vault/native/service.cc': ['ubaa-runtime', 'ubaa-vault'],
             'crates/ubaa_runtime/src/index.rs': ['ubaa-runtime'],
             'crates/ubaa_cli/src/main.rs': ['ubaa-cli'],
@@ -380,6 +380,8 @@ class ChangedChecksTest(unittest.TestCase):
                      'scripts/release/macos-entitlements.sh',
                      'apps/ubaa_flutter/macos/Runner/Release.entitlements',
                      'packages/ubaa_platform/lib/src/secure_material.dart',
+                     'packages/ubaa_platform/lib/src/account_state.dart',
+                     'packages/ubaa_platform/lib/src/mobile_account_state.dart',
                      'packages/ubaa_bindings/lib/ubaa_bindings.dart']
         for path in high_risk:
             with self.subTest(path=path):

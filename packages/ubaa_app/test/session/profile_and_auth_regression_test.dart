@@ -8,7 +8,7 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
   test('同账号原地重认证仅成功后替换助手，新助手能读原配置且旧助手失效', () async {
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final accounts = await savedAccounts() as MobileAccountStateStore;
     final client = FakeBridgeSessionClient();
     final session = AppSession(
       configDir: '/fixture',
@@ -75,7 +75,7 @@ void main() {
   });
 
   test('启动恢复后尚未使用的助手不能续接同名账号的新登录', () async {
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final accounts = await savedAccounts() as MobileAccountStateStore;
     final session = AppSession(
       configDir: '/fixture',
       bridge: FakeBridgeAdapter(),
@@ -91,7 +91,7 @@ void main() {
   });
 
   test('重认证后尚未使用的新助手不能续接下一次同名显式登录', () async {
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final accounts = await savedAccounts() as MobileAccountStateStore;
     final session = AppSession(
       configDir: '/fixture',
       bridge: FakeBridgeAdapter(),

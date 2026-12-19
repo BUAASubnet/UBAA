@@ -30,10 +30,10 @@ void main() {
   late FakeAssistantTurn turn;
   late List<String> keys;
   setUp(() async {
-    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final accounts = await savedAccounts() as MobileAccountStateStore;
     store = AiProfileStore.fromSnapshot(accounts, (await accounts.capture())!);
     materials = accounts.materials;
-    slot = SecureLocalAccountStore.aiProfilesKey(store.accountId);
+    slot = MobileAccountStateStore.aiProfilesKey(store.accountId);
     turn = FakeAssistantTurn();
     keys = [];
     service = AccountAssistant(

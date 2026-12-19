@@ -1,7 +1,6 @@
 use super::{Error, Result, Session, Vault};
 use std::path::{Path, PathBuf};
 impl Session {
-    /// 显式资料目录只覆盖业务库，系统材料始终从固定用户域打开。
     /// # Errors
     /// 业务目录冲突、材料不可用或代次不一致时失败。
     pub async fn desktop(
@@ -9,14 +8,10 @@ impl Session {
         current: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Result<Self> {
         let explicit = root.map(Path::to_owned);
-        let (root, vault) = tokio::task::spawn_blocking(move || -> Result<_> {
-            Ok((
-                Self::config_directory(explicit.as_deref())?,
-                Vault::desktop()?,
-            ))
-        })
-        .await
-        .map_err(|_| Error::Material)??;
+        let (root, vault) =
+            tokio::task::spawn_blocking(move || -> Result<_> { open_desktop(explicit.as_deref()) })
+                .await
+                .map_err(|_| Error::Material)??;
         Self::open(root, vault.into(), current).await
     }
     /// 只解析业务目录，供不需要账号材料的安装级服务使用。
@@ -30,6 +25,43 @@ impl Session {
         &self.root
     }
 }
+pub(super) fn open_desktop(explicit: Option<&Path>) -> Result<(PathBuf, Vault)> {
+    let root = Session::config_directory(explicit)?;
+    let default = default_directory()?;
+    let vault = Vault::desktop()?;
+    if root == default
+        || root
+            .canonicalize()
+            .is_ok_and(|actual| default.canonicalize().is_ok_and(|path| path == actual))
+    {
+        return Ok((root, vault));
+    }
+    let vault = profile(vault, &root)?;
+    Ok((root, vault))
+}
+
+pub(super) fn profile(vault: Vault, root: &Path) -> Result<Vault> {
+    use rand::TryRng;
+    use ubaa_vault::Error as Failure;
+    let id = vault.coordinate(|_| {
+        let path = root.join(".ubaa-profile.v1");
+        match std::fs::read(&path) {
+            Ok(bytes) => bytes.try_into().map_err(|_| Failure::Uncertain),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir_all(root).map_err(|_| Failure::Unavailable)?;
+                let mut id = [0; 16];
+                rand::rngs::SysRng
+                    .try_fill_bytes(&mut id)
+                    .map_err(|_| Failure::Unavailable)?;
+                std::fs::write(path, id).map_err(|_| Failure::Unavailable)?;
+                Ok(id)
+            }
+            Err(_) => Err(Failure::Unavailable),
+        }
+    })?;
+    Ok(vault.with_profile(id))
+}
+
 pub(super) fn resolve(explicit: Option<&Path>, configured: Option<&str>) -> Result<PathBuf> {
     if let Some(root) = explicit {
         return std::path::absolute(root).map_err(|_| Error::Material);

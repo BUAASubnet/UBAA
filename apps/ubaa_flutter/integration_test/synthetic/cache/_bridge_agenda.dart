@@ -4,19 +4,21 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
-final Map<String, _MemoryTransport> _transports = <String, _MemoryTransport>{};
+final _materials = <String, SecureMaterialStore>{};
 
-/// 使用真实文件级 `MaterialCoordinator` 与共享内存存储打开本地账号域。
-Future<SecureLocalAccountStore> openAccounts(Directory root) async {
+/// 使用合成材料打开本地账号域。
+Future<MobileAccountStateStore> openAccounts(Directory root) async {
   await root.create(recursive: true);
   final key = await root.resolveSymbolicLinks();
-  final transport = _transports.putIfAbsent(key, _MemoryTransport.new);
-  final materials = SecureMaterialStore(
-    transport: transport,
-    coordinator: MaterialCoordinator(directory: root),
+  final materials = _materials.putIfAbsent(
+    key,
+    () => SecureMaterialStore(
+      transport: _MemoryTransport(),
+      configDirectory: root.path,
+    ),
   );
   await materials.probe();
-  return SecureLocalAccountStore(materials);
+  return MobileAccountStateStore(materials);
 }
 
 final class _MemoryTransport implements SecureMaterialTransport {

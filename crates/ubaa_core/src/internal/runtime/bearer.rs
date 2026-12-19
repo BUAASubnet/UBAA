@@ -89,7 +89,7 @@ impl ClientRuntime {
             }
             Ok(response)
         } else {
-            self.ensure_session_revision()?;
+            self.ensure_session_revision_with_permit()?;
             self.check_authentication_scope()?;
             Ok(response)
         }

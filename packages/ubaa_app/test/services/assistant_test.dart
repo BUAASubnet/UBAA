@@ -22,7 +22,7 @@ const profile = AiModelProfile(
 );
 
 void main() {
-  late SecureLocalAccountStore accounts;
+  late MobileAccountStateStore accounts;
   late AccountAssistant service;
   late FakeAssistantTurn turn;
   late int requests;
@@ -34,7 +34,7 @@ void main() {
   late AiModelProfile selected;
   SharedAccountBinding? captured;
   setUp(() async {
-    accounts = await savedAccounts() as SecureLocalAccountStore;
+    accounts = await savedAccounts() as MobileAccountStateStore;
     final account = (await accounts.read())!.account!;
     turn = FakeAssistantTurn();
     history = FakeAiHistory();
@@ -90,7 +90,8 @@ void main() {
     selected = (await service.profiles()).single;
   });
   Future<void> switchOwner() async {
-    await SecureLocalAccountStore(
+    await accounts.removeAccount((await accounts.read())!.owner!.id);
+    await MobileAccountStateStore(
       accounts.materials,
     ).retain('another-fixture', retainSession: true);
   }
@@ -256,7 +257,7 @@ void main() {
   });
 
   test('清除本机助手数据使用单次解绑清理，保留独立同步密钥', () async {
-    final slot = SecureLocalAccountStore.aiSyncKey(
+    final slot = MobileAccountStateStore.aiSyncKey(
       (await accounts.read())!.account!.id,
     );
     await accounts.materials.write(slot, 'a' * 64);
@@ -434,7 +435,7 @@ void main() {
   test('配置不可解码时仍能管理本账号历史', () async {
     final id = (await accounts.read())!.account!.id;
     await accounts.materials.write(
-      SecureLocalAccountStore.aiProfilesKey(id),
+      MobileAccountStateStore.aiProfilesKey(id),
       'invalid',
     );
     await expectLater(service.profiles(), throwsA(isA<AiException>()));

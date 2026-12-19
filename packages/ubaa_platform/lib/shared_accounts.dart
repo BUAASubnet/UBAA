@@ -5,5 +5,4 @@ export 'src/ai_profiles.dart';
 export 'src/credentials.dart';
 export 'src/material/secure_material_core.dart';
 export 'src/material/material_credentials.dart';
-export 'src/local_accounts.dart';
-export 'src/material/material_coordination.dart';
+export 'src/account_state.dart';

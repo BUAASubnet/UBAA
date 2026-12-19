@@ -1,26 +1,35 @@
 //! 平台安全索引捕获的撤销版本，不含凭据或学校身份。
 use super::{
     agenda::BridgeAgendaStore,
-    cache::{cache_error, local_task},
+    cache::cache_error,
     client::{BridgeClient, BridgeError, catch_panic, disposed_error},
 };
 use std::path::Path;
 use ubaa_core::facade as core;
 
-pub(crate) struct LogoutRestore<'a> {
-    pub(crate) client: &'a core::UbaaClient,
-    pub(crate) previous: Option<core::SharedAccountGuard>,
-}
-impl Drop for LogoutRestore<'_> {
-    fn drop(&mut self) {
-        self.client.bind_shared_account(self.previous.take());
-    }
-}
-
 pub struct BridgeSharedAccount {
     pub(crate) guard: core::SharedAccountGuard,
 }
 impl BridgeSharedAccount {
+    #[must_use]
+    pub fn memory(revision: u64, retain_session: bool) -> Self {
+        Self {
+            guard: core::SharedAccountGuard::memory(revision)
+                .with_session_retention(retain_session),
+        }
+    }
+
+    #[must_use]
+    pub fn duplicate(&self) -> Self {
+        Self {
+            guard: self.guard.clone(),
+        }
+    }
+
+    pub fn revoke(&self) {
+        self.guard.revoke();
+    }
+
     /// 只绑定固定本机版本，任何后续检查失败后永久失效。
     ///
     /// # Errors
@@ -153,19 +162,13 @@ impl BridgeClient {
         self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
         let client = self.current_client()?;
-        // 等待期间，共享归属可能已换到另一个账号。
-        let guard_for_logout = scope.guard.clone();
-        tokio::task::spawn_blocking(move || guard_for_logout.check())
-            .await
-            .map_err(|_| super::client::panic_error())?
-            .map_err(|error| BridgeError::from_core(error, None))?;
         self.hangzhou_challenges.clear();
         // 更换为匿名撤销票据会解绑缓存，先在该票据下关闭旧库的写回栅栏。
-        let cache_result = LogoutRestore::deactivate_cache(self, scope).await;
-        let restore = LogoutRestore::bind(client.as_ref(), scope)?;
-        let result = std::panic::AssertUnwindSafe(restore.client.logout())
-            .catch_unwind()
-            .await;
+        let cache_result = self.deactivate_revoked_cache(scope).await;
+        let result =
+            std::panic::AssertUnwindSafe(ubaa_runtime::logout_revoked(&client, &scope.guard))
+                .catch_unwind()
+                .await;
         client.unbind_repository();
         if let Some(cache) = self
             .local_cache
@@ -189,49 +192,12 @@ impl BridgeClient {
         }
     }
 
-    /// 为显式登录解除本进程的共享归属，清理旧写意图与派生读取。
-    ///
     /// # Errors
-    /// 客户端已关闭或更新门控生效时返回稳定错误。
-    pub async fn release_shared_account_for_login(&self) -> Result<(), BridgeError> {
-        self.release_shared_account(None).await
-    }
-
-    /// 凭当前撤销票据删除旧账号的本机原生票据，再解除共享归属。
-    ///
-    /// # Errors
-    /// 撤销票据过时、客户端已关闭或本机清理失败时返回稳定错误。
-    pub async fn release_revoked_shared_account_for_login(
-        &self,
-        scope: &BridgeSharedAccount,
-    ) -> Result<(), BridgeError> {
-        self.release_shared_account(Some(scope)).await
-    }
-
-    async fn release_shared_account(
-        &self,
-        scope: Option<&BridgeSharedAccount>,
-    ) -> Result<(), BridgeError> {
-        let client = self.current_client()?;
-        if let Some(scope) = scope {
-            let guard = scope.guard.clone();
-            tokio::task::spawn_blocking(move || guard.check())
-                .await
-                .map_err(|_| super::client::panic_error())?
-                .map_err(|error| BridgeError::from_core(error, None))?;
-            let restore = LogoutRestore::bind(client.as_ref(), scope)?;
-            restore
-                .client
-                .clear_ibuaa_ticket()
-                .map_err(|error| BridgeError::from_core(error, None))?;
-        } else {
-            client
-                .check_school_requests()
-                .map_err(|error| BridgeError::from_core(error, None))?;
-        }
-        client.bind_shared_account(None);
-        self.hangzhou_challenges.clear();
-        Ok(())
+    /// 已关闭或已绑定的客户端拒绝开启候选登录。
+    pub fn begin_login_candidate(&self) -> Result<(), BridgeError> {
+        self.current_client()?
+            .begin_login_candidate()
+            .map_err(|error| BridgeError::from_core(error, None))
     }
 
     /// 绑定本机版本。账号名用于比对原始诊断归属和首次接纳同账号的原生会话。
@@ -277,54 +243,22 @@ impl BridgeAgendaStore {
     }
 }
 impl BridgeClient {
-    /// 在绑定共享账号代次的核对下激活并绑定当前客户端账号库（仅受限共享账号流程使用）。
-    ///
-    /// # Errors
-    /// 身份版本已撤销、密钥非法或本地存储不可用时返回稳定错误。
-    pub async fn activate_account_shared(
-        &self,
-        account_id: String,
-        expected_identity: String,
-        mut cache_key: Vec<u8>,
-        scope: &BridgeSharedAccount,
-    ) -> Result<(), BridgeError> {
-        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
-        cache_key.fill(0);
-        let bytes = bytes.map_err(|_| cache_error(core::CacheError::InvalidInput))?;
-        let trimmed_identity = expected_identity.trim().to_owned();
-        if trimmed_identity.is_empty() || trimmed_identity.len() > 128 {
-            return Err(cache_error(core::CacheError::InvalidInput));
+    async fn deactivate_revoked_cache(&self, scope: &BridgeSharedAccount) -> core::CacheResult<()> {
+        let cache = self
+            .local_cache
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(cache) = cache else { return Ok(()) };
+        let cache = cache.with_shared_account(scope.guard.clone());
+        match tokio::task::spawn_blocking(move || cache.deactivate())
+            .await
+            .map_err(|_| core::CacheError::Unavailable)?
+        {
+            // 并发读取发现撤销后可能已经解绑旧库。绑定撤销票据时仍会核对代次。
+            Err(core::CacheError::Superseded) => Ok(()),
+            result => result,
         }
-        let client = self.current_client()?;
-        let guard = scope.guard.clone();
-        let config_dir = self.config_dir.clone();
-        let local_cache_slot = std::sync::Arc::clone(&self.local_cache);
-        let expected_slot = std::sync::Arc::clone(&self.expected_identity);
-        local_task(move || {
-            let cache = core::OfflineCache::open_shared(
-                &config_dir,
-                &account_id,
-                &trimmed_identity,
-                core::CacheKey::new(bytes),
-                core::CacheLimits::default(),
-                guard,
-            )
-            .map_err(cache_error)?;
-            cache.activate().map_err(cache_error)?;
-            client.bind_offline_cache(&cache).map_err(cache_error)?;
-            let previous = local_cache_slot
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .replace(cache);
-            if let Some(prev) = previous {
-                let _ = prev.close();
-            }
-            *expected_slot
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(trimmed_identity);
-            Ok(())
-        })
-        .await
     }
 }
 

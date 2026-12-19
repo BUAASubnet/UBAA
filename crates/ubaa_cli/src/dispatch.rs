@@ -201,13 +201,11 @@ async fn auth(
     confirmed: &mut Option<ConfirmedAccount>,
 ) -> Result<Outcome> {
     // 从未登记时仍允许聚合状态检查；显式退出后其他资料目录中的旧双槽不再授权。
-    if matches!(action, AuthCommand::Status)
-        && session.guard().is_some()
-        && session.username().is_none()
+    if matches!(action, AuthCommand::Status) && session.guard().is_some() && !session.can_restore()
     {
         return Err(Error::Conflict);
     }
-    let logout = if matches!(action, AuthCommand::Logout) {
+    let logout = if matches!(action, AuthCommand::Logout { .. }) {
         Some(session.revoke().await?)
     } else {
         None
@@ -221,7 +219,7 @@ async fn auth(
         session.guard().ok_or(Error::Conflict)?.check()?;
     } else if matches!(action, AuthCommand::Login(_)) {
         client.check_school_requests()?;
-        client.bind_shared_account(None);
+        client.begin_login_candidate()?;
     } else if session.username().is_some() {
         session.bind_online(&client, Binding::Read).await?;
     }
@@ -233,13 +231,24 @@ async fn auth(
     .await
     .into_result();
     cleanup?;
-    if matches!(action, AuthCommand::Login(_)) && result.authentication_succeeded() {
+    if matches!(action, AuthCommand::Logout { clear_data: true }) && session.username().is_some() {
+        session.clear_local().await?;
+    }
+    if let AuthCommand::Login(options) = action
+        && result.authentication_succeeded()
+    {
         return Ok(Outcome::Command(
-            if session.register(client).await.is_ok() {
-                *confirmed = confirmed_account(session);
-                result.registration_succeeded()
-            } else {
-                result.registration_failed()
+            match session.register(client, options.clear_previous).await {
+                Ok(()) => {
+                    *confirmed = confirmed_account(session);
+                    result.registration_succeeded()
+                }
+                Err(Error::Client(error))
+                    if error.code == ubaa_core::facade::ErrorCode::InvalidInput =>
+                {
+                    return Ok(Outcome::Error(error));
+                }
+                Err(_) => result.registration_failed(),
             },
         ));
     }

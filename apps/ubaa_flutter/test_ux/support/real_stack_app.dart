@@ -15,8 +15,7 @@ import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-import '../../../../packages/ubaa_platform/test/support/shared_account_worker.dart'
-    show SyntheticFileMaterials;
+import 'synthetic_file_materials.dart';
 import 'rust_sim_lib.dart';
 import 'sim_campus_server.dart';
 
@@ -56,13 +55,13 @@ final class RealStackTestEnv {
     }
     final configDir = await Directory.systemTemp.createTemp('ubaa-ux-e2e-');
     await server.bindConfigDir(configDir, gatewayState: gatewayState);
-    final coordinator = MaterialCoordinator(directory: configDir);
+
     final materials = sharedMaterials
         ? SecureMaterialStore(
             transport: SyntheticFileMaterials(configDir),
-            coordinator: coordinator,
+            configDirectory: configDir.path,
           )
-        : _StackMaterials(coordinator);
+        : _StackMaterials(configDir.path);
     await materials.probe();
     final desktop = sharedMaterials
         ? await BridgeDesktopAccounts.open(syntheticRoot: configDir.path)
@@ -71,7 +70,7 @@ final class RealStackTestEnv {
         ? null
         : await desktopSessionCapabilities(backend: desktop);
     final accountStore = session == null
-        ? SecureLocalAccountStore(materials)
+        ? MobileAccountStateStore(materials)
         : session.accountStore!;
     final vault = session?.credentialVault ?? MemoryCredentialVault();
     final appService = await BridgeAppService.open(
@@ -153,8 +152,8 @@ final class RealStackTestEnv {
 
 // 仅记录测试内存材料的在途事务，不改变协调器、锁超时或错误处理。
 final class _StackMaterials extends shared.SecureMaterialStore {
-  _StackMaterials(MaterialCoordinator coordinator)
-    : super(transport: MemoryMaterials(), coordinator: coordinator);
+  _StackMaterials(String root)
+    : super(transport: MemoryMaterials(), configDirectory: root);
 
   int pending = 0;
 
