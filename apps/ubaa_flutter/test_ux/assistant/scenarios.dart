@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_app/src/services/agent/runner.dart';
 
 import 'driver.dart';
@@ -19,7 +20,9 @@ void main() {
     expect(driver.stack.server.loanAttempts, greaterThan(0));
     expect(driver.saved, isTrue);
     expect(driver.savedAnswer, '收到。');
-    expect(driver.savedCards, isEmpty);
+    expect(driver.savedCards, hasLength(1));
+    expect(driver.savedCards.single.kind, AiHistoryCardKind.loans);
+    expect(driver.savedCards.single.rows.first.title, contains('拓扑学导论'));
     expect(find.text('查询在借图书'), findsNothing);
     await driver.tap(find.text('已调用 1 个工具'));
     expect(find.text('查询在借图书'), findsOneWidget);
@@ -30,10 +33,13 @@ void main() {
     expect(find.textContaining('2026-12-16T09:30:00'), findsWidgets);
     await driver.commitDraft();
     expect(find.text('执行回执 · 已核实生效'), findsNWidgets(2));
-    expect(driver.savedCards.map((card) => card.rows.single.title), [
-      '第 1 项 · 已核实生效',
-      '第 2 项 · 已核实生效',
-    ]);
+    final ops = driver.savedCards
+        .where((card) => card.kind == AiHistoryCardKind.operation)
+        .map((card) => card.rows.single.title)
+        .toList();
+    expect(ops, hasLength(2));
+    expect(ops[0], allOf(contains('物理'), contains('已核实生效')));
+    expect(ops[1], allOf(contains('数学'), contains('已核实生效')));
     await assignment(driver);
     await reservations(driver);
     await renewals(driver);
@@ -167,7 +173,10 @@ Future<void> assignment(ChatDriver driver) async {
     },
   );
   expect(school.assignmentDetails, greaterThan(before));
-  expect(driver.savedCards.single.rows.single.title, contains('已核实生效'));
+  final ops = driver.savedCards
+      .where((card) => card.kind == AiHistoryCardKind.operation)
+      .toList();
+  expect(ops.single.rows.single.title, contains('已核实生效'));
 }
 
 Future<void> reservations(ChatDriver driver) async {
@@ -205,7 +214,10 @@ Future<void> reservations(ChatDriver driver) async {
     },
   );
   expect(driver.stack.server.roomSubmitCount, 2);
-  expect(driver.savedCards, hasLength(4));
+  expect(
+    driver.savedCards.where((card) => card.kind == AiHistoryCardKind.operation),
+    hasLength(4),
+  );
 }
 
 Future<void> renewals(ChatDriver driver) async {
