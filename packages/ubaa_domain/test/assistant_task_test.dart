@@ -33,12 +33,11 @@ void main() {
         BigInt.one,
         'renew_library_loans',
         '图书',
-        AiLedgerState.unknown,
-        null,
+        AiLedgerState.uncertain,
         null,
       ),
     );
-    expect((events.single as AiLedgerReceipt).state, AiLedgerState.unknown);
+    expect((events.single as AiLedgerReceipt).state, AiLedgerState.uncertain);
   });
   test('异常回执需要置顶核对', () {
     for (final state in AiLedgerState.values) {
@@ -48,16 +47,8 @@ void main() {
         '研讨室',
         state,
         null,
-        null,
       );
-      expect(
-        item.attention,
-        [
-          AiLedgerState.unknown,
-          AiLedgerState.possiblySent,
-          AiLedgerState.rejected,
-        ].contains(state),
-      );
+      expect(item.attention, state == AiLedgerState.uncertain);
     }
   });
 }

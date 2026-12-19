@@ -83,8 +83,7 @@ void main() {
           BigInt.one,
           'renew_library_loans',
           '图书',
-          AiLedgerState.verified,
-          null,
+          AiLedgerState.succeeded,
           null,
         ),
       );

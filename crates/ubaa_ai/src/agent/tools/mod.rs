@@ -49,13 +49,20 @@ impl DetailRegistry {
     }
 }
 
-pub fn register_tools(registry: &mut ToolRegistry, beijing: bool) {
-    register_with_host(registry, beijing, AppCapabilities::default());
+#[derive(Clone, Copy)]
+pub enum Campus {
+    Beijing,
+    Hangzhou,
+    Unknown,
+}
+
+pub fn register_tools(registry: &mut ToolRegistry, campus: Campus) {
+    register_with_host(registry, campus, AppCapabilities::default());
 }
 
 pub fn register_with_host(
     registry: &mut ToolRegistry,
-    beijing: bool,
+    campus: Campus,
     capabilities: AppCapabilities,
 ) {
     let mut details = DetailRegistry::default();
@@ -69,14 +76,19 @@ pub fn register_with_host(
     registry.register(loans::Loans);
     registry.register(loans::Renew);
     registry.register(spaces::Spaces);
-    registry.register(spaces::Book(beijing));
-    registry.register(schedule::Schedule(beijing));
-    registry.register(free_slots::Slots(beijing));
     if capabilities.memory_enabled {
         registry.register(memory::Recall);
         registry.register(memory::Manage);
     }
     registry.register(details);
+    let beijing = match campus {
+        Campus::Beijing => true,
+        Campus::Hangzhou => false,
+        Campus::Unknown => return,
+    };
+    registry.register(spaces::Book(beijing));
+    registry.register(schedule::Schedule(beijing));
+    registry.register(free_slots::Slots(beijing));
     registry.register(agenda::Agenda(beijing));
 }
 
@@ -147,7 +159,6 @@ fn plan(arguments: Value, refs: Vec<RefId>, title: &'static str) -> CallPlan {
         refs,
         title,
         summary: None,
-        check_operation: None,
     }
 }
 async fn facts<Output: DeserializeOwned>(

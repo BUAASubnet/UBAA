@@ -78,9 +78,6 @@ fn fresh(kind: &RefKind) -> RefId {
     RefId(format!("{prefix}_{}", unique()))
 }
 
-#[derive(Clone)]
-pub struct SessionAnchor(RefRecord);
-
 #[derive(Serialize)]
 pub struct HistoryClue {
     pub kind: RefKind,
@@ -92,10 +89,7 @@ pub struct HistoryClue {
 pub struct RefStore {
     item_sequence: u64,
     draft_sequence: u64,
-    previous: Vec<RefId>,
-    issued: Vec<RefId>,
-    current: HashMap<RefId, RefRecord>,
-    anchors: HashMap<RefId, SessionAnchor>,
+    records: HashMap<RefId, RefRecord>,
 }
 
 impl super::TurnContext {
@@ -132,64 +126,27 @@ impl RefStore {
             RefKind::Object(_) | RefKind::Receipt => fresh(kind),
         }
     }
-    pub(super) fn previous(&self) -> &[RefId] {
-        &self.previous
-    }
-
-    pub(super) fn rotate(&mut self) {
-        self.previous = std::mem::take(&mut self.issued);
-        self.anchors.extend(
-            self.current
-                .drain()
-                .map(|(id, record)| (id, SessionAnchor(record))),
-        );
-    }
-
-    pub(super) fn locate(
-        &self,
-        id: &RefId,
-        account: &str,
-    ) -> Result<(&RefRecord, bool), ToolError> {
-        self.current
+    pub(super) fn locate(&self, id: &RefId, account: &str) -> Result<&RefRecord, ToolError> {
+        self.records
             .get(id)
-            .map(|record| (record, false))
-            .or_else(|| self.anchors.get(id).map(|anchor| (&anchor.0, true)))
-            .filter(|(record, _)| record.account_id == account)
+            .filter(|record| record.account_id == account)
             .ok_or_else(ToolError::stale)
-    }
-
-    pub(super) fn renew(
-        &mut self,
-        mut record: RefRecord,
-        payload: OpaqueLocal,
-    ) -> Result<RefRecord, ToolError> {
-        record.ref_id = self.allocate(&record.kind);
-        record.local_payload = payload;
-        if let OpaqueLocal::Draft { draft_ref, .. } = &mut record.local_payload {
-            draft_ref.clone_from(&record.ref_id);
-        }
-        let account = record.account_id.clone();
-        self.insert(record.clone(), &account)?;
-        Ok(record)
     }
 
     pub(super) fn insert(&mut self, mut record: RefRecord, account: &str) -> Result<(), ToolError> {
         if (!record.account_id.is_empty() && record.account_id != account)
-            || self.current.contains_key(&record.ref_id)
-            || self.anchors.contains_key(&record.ref_id)
+            || self.records.contains_key(&record.ref_id)
         {
             return Err(ToolError::stale());
         }
         account.clone_into(&mut record.account_id);
-        self.issued.push(record.ref_id.clone());
-        self.current.insert(record.ref_id.clone(), record);
+        self.records.insert(record.ref_id.clone(), record);
         Ok(())
     }
 
     pub(super) fn snapshot(&self) -> Vec<HistoryClue> {
-        self.current
+        self.records
             .values()
-            .chain(self.anchors.values().map(|anchor| &anchor.0))
             .map(|record| HistoryClue {
                 kind: record.kind.clone(),
                 canonical_object_key: record.canonical_object_key.clone(),

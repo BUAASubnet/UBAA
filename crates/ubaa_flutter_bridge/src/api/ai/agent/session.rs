@@ -12,17 +12,17 @@ use ubaa_ai::{
     AiError, Assistant,
     agent::{
         runtime::{
-            AgentBinding, AgentEvent, AgentHistory, AgentLimits, AgentSession, AgentUsage,
-            HistoryExchange, ToolRegistry,
+            AgentBinding, AgentEvent, AgentHistory, AgentLimits, AgentSession, HistoryExchange,
+            ToolRegistry,
         },
-        tools::{AppCapabilities, register_with_host},
+        tools::{AppCapabilities, Campus, register_with_host},
     },
 };
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAgentSession {
     capabilities: AppCapabilities,
-    beijing: bool,
+    campus: Campus,
     inner: AgentSession,
     recipient: String,
     session_id: String,
@@ -116,7 +116,11 @@ impl BridgeAgentSession {
                 enabled: config.app_actions.unwrap_or(false),
                 memory_enabled: config.memory_enabled,
             },
-            beijing: matches!(config.campus, super::types::BridgeAgentCampus::Beijing),
+            campus: match config.campus {
+                super::types::BridgeAgentCampus::Beijing => Campus::Beijing,
+                super::types::BridgeAgentCampus::Hangzhou => Campus::Hangzhou,
+                super::types::BridgeAgentCampus::Unknown => Campus::Unknown,
+            },
             inner: AgentSession::with_history(assistant, binding, history)?,
             recipient,
             session_id,
@@ -133,27 +137,8 @@ impl BridgeAgentSession {
         limits: BridgeAgentLimits,
         sink: StreamSink<BridgeAgentEvent>,
     ) {
-        self.drive(limits, TurnRequest::Prompt(prompt), move |event| {
-            sink.add(event).is_ok()
-        })
-        .await;
-    }
-    pub async fn check_operation(
-        &self,
-        tool: String,
-        operation: u64,
-        sink: StreamSink<BridgeAgentEvent>,
-    ) {
-        self.drive(
-            BridgeAgentLimits {
-                max_rounds: 0,
-                max_tools: 0,
-                max_requests: 0,
-            },
-            TurnRequest::Check(tool, operation),
-            move |event| sink.add(event).is_ok(),
-        )
-        .await;
+        self.drive(limits, prompt, move |event| sink.add(event).is_ok())
+            .await;
     }
     #[must_use]
     pub fn reply_interaction(&self, ticket: BridgeAgentTicket, reply: BridgeAgentReply) -> bool {
@@ -186,16 +171,11 @@ impl BridgeAgentSession {
     }
 }
 
-pub(super) enum TurnRequest {
-    Prompt(String),
-    Check(String, u64),
-}
-
 impl BridgeAgentSession {
     pub(super) async fn drive(
         &self,
         limits: BridgeAgentLimits,
-        task: TurnRequest,
+        prompt: String,
         emit: impl Fn(BridgeAgentEvent) -> bool + Send + Sync + 'static,
     ) {
         let id = Arc::new(OnceLock::new());
@@ -224,19 +204,7 @@ impl BridgeAgentSession {
             return;
         }
         let mut registry = ToolRegistry::default();
-        register_with_host(&mut registry, self.beijing, self.capabilities);
-        match task {
-            TurnRequest::Prompt(prompt) => {
-                let _ = turn.run(&prompt, &registry).await;
-            }
-            TurnRequest::Check(tool, operation) => {
-                let result = turn.check_operation(&registry, &tool, operation).await;
-                let status = match result {
-                    Ok(output) if output.error.is_none() => Ok(AgentUsage::default()),
-                    Ok(_) | Err(_) => Err(AiError::Unavailable),
-                };
-                emit(convert::event(turn_id, AgentEvent::Finished(status)).unwrap());
-            }
-        }
+        register_with_host(&mut registry, self.campus, self.capabilities);
+        let _ = turn.run(&prompt, &registry).await;
     }
 }

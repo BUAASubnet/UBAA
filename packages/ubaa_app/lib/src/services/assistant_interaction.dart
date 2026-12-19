@@ -113,29 +113,5 @@ extension _Interaction on _AssistantChat {
     item.target,
     AiLedgerState.values.byName(item.state.name),
     item.reason,
-    () => checkReceipt(item),
   );
-  Future<AiLedgerReceipt?> checkReceipt(BridgeAgentReceiptView item) async {
-    if (!sameSession || owner._chat != null || owner._checking) return null;
-    owner._checking = true;
-    AiLedgerReceipt? result;
-    try {
-      final check = AgentTurnRunner(
-        session,
-        valid: valid,
-        host: host,
-        interact: (_, _) async => throw const AiException('只读核对不能发起办理'),
-        onEvent: (event) {
-          if (event.card?.receipt case final view?) result = receipt(view);
-        },
-      );
-      await check.run(
-        () =>
-            session.checkOperation(tool: item.tool, operation: item.operation),
-      );
-      return result;
-    } finally {
-      owner._checking = false;
-    }
-  }
 }

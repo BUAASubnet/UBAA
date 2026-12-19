@@ -150,32 +150,6 @@ pub(super) async fn timeline(
     });
     Ok(list)
 }
-pub(super) fn revalidate<'call>(
-    ctx: &'call TurnContext,
-    record: &'call RefRecord,
-) -> ToolFuture<'call, OpaqueLocal> {
-    Box::pin(async move {
-        let OpaqueLocal::Object(local) = &record.local_payload else {
-            return Ok(record.local_payload.clone());
-        };
-        let list: List = if record.kind == RefKind::Object("assignment".into()) {
-            facts(ctx, json!({"kind":"assignments"})).await?
-        } else {
-            let source = local["source"].as_str().ok_or_else(ToolError::stale)?;
-            let day = &local["start"]
-                .as_str()
-                .or(local["due"].as_str())
-                .ok_or_else(ToolError::stale)?[..10];
-            timeline(ctx, &[source.into()], day, day).await?
-        };
-        list.items
-            .iter()
-            .filter_map(|row| row.record().ok())
-            .find(|item| item.canonical_object_key == record.canonical_object_key)
-            .map(|item| item.local_payload)
-            .ok_or_else(ToolError::stale)
-    })
-}
 impl ToolHandler for Schedule {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(

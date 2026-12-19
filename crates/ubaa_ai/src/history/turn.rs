@@ -2,7 +2,7 @@
 use super::{
     AiError, History, HistoryCard, HistoryCardKey,
     cards::{LocalMeta, StoredCard},
-    input, session,
+    session,
 };
 
 use rusqlite::params;
@@ -21,7 +21,6 @@ pub struct HistoryTurn {
     session: HistorySession,
     window: session::Window,
     // 本轮实际接触的正文与窗口继承的限制分开，避免把污染无限传给后续轮次。
-    external: bool,
 }
 
 impl HistorySession {
@@ -59,7 +58,6 @@ impl HistorySession {
         Ok(HistoryTurn {
             session: self.clone(),
             window,
-            external: false,
         })
     }
 }
@@ -72,13 +70,6 @@ impl HistoryTurn {
     #[must_use]
     pub fn revision(&self) -> i64 {
         self.window.revision
-    }
-    #[must_use]
-    pub fn tainted(&self) -> bool {
-        self.external || self.window.tainted
-    }
-    pub fn taint(&mut self) {
-        self.external = true;
     }
     #[must_use]
     pub fn matches(&self, account: &str, conversation: &str) -> bool {
@@ -103,7 +94,6 @@ impl HistoryTurn {
         model_calls: usize,
         cards: Vec<HistoryCard>,
     ) -> Result<(), AiError> {
-        let external = self.external || input::pasted_body(prompt);
         let revision = self.revision();
         self.session
             .guard
@@ -115,7 +105,6 @@ impl HistoryTurn {
                     (prompt, answer),
                     model_calls,
                     &LocalMeta {
-                        external,
                         cards: cards.into_iter().map(|c| c.0).collect(),
                     },
                 )

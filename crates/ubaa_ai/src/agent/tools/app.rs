@@ -14,7 +14,7 @@ pub struct AppCapabilities {
 
 pub(super) fn register(registry: &mut ToolRegistry, capabilities: AppCapabilities) {
     if capabilities.enabled {
-        registry.register(Write);
+        registry.register(AppAction);
     }
 }
 use crate::agent::protocol::{IsoDate, safe};
@@ -86,12 +86,12 @@ const SETTINGS: &[&str] = &[
     "telemetry",
     "maintenance",
 ];
-struct Write;
-impl ToolHandler for Write {
+struct AppAction;
+impl ToolHandler for AppAction {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "run_app_action".try_into().unwrap(),
-            "打开业务页（page）、修改设置（setting 和 value）、导出日程（可同时传 start_date 和 end_date，格式 YYYY-MM-DD）或按课程名称 name 打开直播回放（value 为 live 或 replay）。均由用户确认。",
+            "打开业务页（page）、修改设置（setting 和 value）、导出日程（可同时传 start_date 和 end_date，格式 YYYY-MM-DD）或按课程名称 name 打开直播回放（value 为 live 或 replay）。仅修改设置和导出日程需要用户确认。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"name":{"type":"string"},"page":{"type":"string","enum":PAGES},"setting":{"type":"string","enum":SETTINGS},"value":{"type":"string"},"start_date":{"type":"string"},"end_date":{"type":"string"},"session":{"type":"string"},"include_completed":{"type":"boolean"}}}),
         )
     }
@@ -141,8 +141,26 @@ impl ToolHandler for Write {
             _ => "操作应用",
         };
         let mut result = plan(args, vec![], title);
-        result.mode = ExecutionMode::Mutating;
+        if matches!(action, "update_setting" | "export_ics") {
+            result.mode = ExecutionMode::Mutating;
+        }
         Ok(result)
+    }
+    fn read<'call>(
+        &'call self,
+        call: &'call Invocation<'_>,
+    ) -> ToolFuture<'call, super::ToolProjection> {
+        Box::pin(async move {
+            let mut request = call.arguments.clone();
+            request["domain"] = json!("app");
+            let result: Value = super::facts(call.context, request).await?;
+            if result["state"] != "verified" {
+                return Err(ToolError::unavailable());
+            }
+            super::ToolProjection::new(crate::agent::protocol::ToolOutput::ok(
+                json!({"opened":true}),
+            ))
+        })
     }
     fn prepare<'call>(
         &'call self,

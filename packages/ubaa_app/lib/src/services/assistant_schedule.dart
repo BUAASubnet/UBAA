@@ -12,6 +12,13 @@ typedef CalendarRefresh = ({
   Future<bool> Function() authorize,
 });
 
+CalendarRefresh? agentCalendarRefresh(ResourceStore? store) {
+  if (store == null || store.activeBridgeClient == null) return null;
+  final generation = store.sessionGeneration;
+  bool current() => !store.isDisposed && generation == store.sessionGeneration;
+  return (current: current, authorize: () async => current());
+}
+
 bool scheduleExpired(AgendaObservation observation) {
   final ttl = switch (observation.scope.kind) {
     AgendaCacheKind.exams => ExamArrangementKey(
@@ -127,7 +134,25 @@ Future<AgendaQueryResult> assistantSchedule(
   required String to,
   required CalendarRefresh? refresh,
   required Future<bool> Function() valid,
+}) => loadSchedule(
+  service,
+  store,
+  scope: scope,
+  range: (from: from, to: to),
+  refresh: refresh,
+  valid: valid,
+);
+
+Future<AgendaQueryResult> loadSchedule(
+  AgendaService service,
+  ResourceStore? store, {
+  required ({ConnectionMode? route, String term}) scope,
+  required ({String from, String to}) range,
+  required CalendarRefresh? refresh,
+  Set<BridgeAiSource>? sources,
+  required Future<bool> Function() valid,
 }) async {
+  final (:from, :to) = range;
   ConnectionMode? resolved() =>
       scope.route ??
       store?.scheduleWeeks.value.data?.resolvedRoute ??
@@ -153,6 +178,7 @@ Future<AgendaQueryResult> assistantSchedule(
 
   final result = await query();
   final missing = missingCalendar(result, store);
+  if (sources != null) missing.retainWhere(sources.contains);
   if (store == null ||
       refresh == null ||
       missing.isEmpty ||
@@ -162,16 +188,14 @@ Future<AgendaQueryResult> assistantSchedule(
       !await valid()) {
     return result;
   }
-  await AssistantCampus.refresh(
+  final term = resolved() == null ? '' : store.currentAgendaTerm;
+  final load = AssistantCampus.refreshForTurn(
     store,
-    BridgeAiRefresh(
-      term: resolved() == null ? '' : store.currentAgendaTerm,
-      from: from,
-      to: to,
-      sources: missing,
-    ),
+    term,
+    valid,
     refresh.current,
   );
+  await load(BridgeAiRefresh(term: term, from: from, to: to, sources: missing));
   if (!refresh.current() || !await valid()) return result;
   return query();
 }

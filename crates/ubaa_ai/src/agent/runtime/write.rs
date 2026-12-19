@@ -1,7 +1,6 @@
 use super::{
-    AgentEvent, AgentNeed, AgentReply, CheckClue, CheckOutcome, Invocation, OpaqueLocal,
-    PreparedAction, ReceiptView, RefKind, RefRecord, ToolHandler, WriteOutcome, WriteState,
-    pipeline::needs_auth,
+    AgentEvent, AgentNeed, AgentReply, Invocation, OpaqueLocal, PreparedAction, ReceiptView,
+    RefKind, RefRecord, ToolHandler, WriteOutcome, WriteState, pipeline::needs_auth,
 };
 use crate::agent::protocol::{Status, ToolError, ToolOutput, UiCard};
 use serde_json::json;
@@ -19,7 +18,7 @@ impl Invocation<'_> {
             result = handler.prepare(self).await;
         }
         let actions = result?;
-        let ids = ctx.state()?.ledger.prepare(self, name, &actions)?;
+        let ids = ctx.state()?.ledger.prepare(name, &actions)?;
         let confirm = actions
             .iter()
             .map(|action| action.confirmation.clone())
@@ -29,19 +28,16 @@ impl Invocation<'_> {
             AgentReply::Confirm(true)
         );
         let mut views = vec![];
-        for (index, action) in ids.into_iter().zip(actions) {
+        let mut stopped = false;
+        for (index, action) in ids.zip(actions) {
             let view = if !approved {
                 self.record(index, WriteState::Declined)?
-            } else if ctx.state()?.ledger.blocked() {
-                self.record(
-                    index,
-                    WriteState::NotSent {
-                        reason: "前项结果未知".into(),
-                    },
-                )?
+            } else if stopped {
+                self.record(index, WriteState::stopped())?
             } else {
                 self.submit(handler, index, action).await?
             };
+            stopped |= matches!(view.state, WriteState::Uncertain { .. });
             views.push(view);
         }
         Ok(output(&views))
@@ -58,7 +54,7 @@ impl Invocation<'_> {
         if let Err(error) = handler.preflight(ctx, &action).await {
             let view = self.record(
                 index,
-                WriteState::NotSent {
+                WriteState::Failed {
                     reason: error.message,
                 },
             )?;
@@ -68,33 +64,16 @@ impl Invocation<'_> {
             return Ok(view);
         }
         ctx.boundary()?;
-        let token = ctx.state()?.ledger.issue(index)?;
-        let key = action.canonical_object_key.clone();
-        let outcome = handler.submit(ctx, action, token).await;
-        if !ctx.state()?.ledger.consumed() {
-            return self.record(
-                index,
-                WriteState::Unknown {
-                    check_hint: "未核实提交许可消费情况".into(),
-                },
-            );
+        {
+            let mut session = ctx.state()?;
+            session.ledger.in_flight = Some(index);
+            session.ledger.entries[index].state = WriteState::Uncertain {
+                hint: "提交中断，请查询确认".into(),
+            };
         }
+        let key = action.canonical_object_key.clone();
+        let outcome = ctx.host_submit(action).await;
         self.finish(index, key, outcome)
-    }
-
-    pub(super) async fn reconcile(
-        &self,
-        handler: &dyn ToolHandler,
-        index: usize,
-        clue: CheckClue,
-    ) -> Result<ToolOutput, ToolError> {
-        let key = clue.canonical_object_key.clone();
-        let outcome = match handler.check(self.context, clue).await? {
-            CheckOutcome::Verified(receipt) => WriteOutcome::Verified(receipt),
-            CheckOutcome::Rejected(reason) => WriteOutcome::Rejected(reason),
-        };
-        self.context.boundary()?;
-        Ok(output(&[self.finish(index, key, outcome)?]))
     }
 
     fn finish(
@@ -109,49 +88,29 @@ impl Invocation<'_> {
                 let receipt_ref = record.ref_id.clone();
                 let mut state = self.context.state()?;
                 let account = state.binding.account_id.clone();
-                let view = state.ledger.record(
-                    self.context.id,
-                    index,
-                    WriteState::Verified { receipt_ref },
-                )?;
                 state.refs.insert(record, &account)?;
-                drop(state);
-                self.context
-                    .emit(AgentEvent::Card(UiCard::Receipt(view.clone())));
-                return Ok(view);
+                WriteState::Succeeded { receipt_ref }
             }
-            WriteOutcome::Unverified(receipt) => {
-                let view =
-                    self.context
-                        .state()?
-                        .ledger
-                        .unverified(self.context.id, index, receipt)?;
-                self.context
-                    .emit(AgentEvent::Card(UiCard::Receipt(view.clone())));
-                return Ok(view);
-            }
-            WriteOutcome::PendingApproval(receipt) => {
-                let view = self
-                    .context
-                    .state()?
-                    .ledger
-                    .pending(self.context.id, index, receipt)?;
-                self.context
-                    .emit(AgentEvent::Card(UiCard::Receipt(view.clone())));
-                return Ok(view);
-            }
-            WriteOutcome::Rejected(reason) => WriteState::Rejected { reason },
-            WriteOutcome::Unknown(check_hint) => WriteState::Unknown { check_hint },
+            WriteOutcome::Unverified(_) => WriteState::Uncertain {
+                hint: "尚未核实操作结果".into(),
+            },
+            WriteOutcome::PendingApproval(_) => WriteState::Uncertain {
+                hint: "已提交，等待审核".into(),
+            },
+            WriteOutcome::Rejected(reason) => WriteState::Failed { reason },
+            WriteOutcome::Unknown(hint) => WriteState::Uncertain { hint },
         };
         self.record(index, state)
     }
 
     fn record(&self, index: usize, state: WriteState) -> Result<ReceiptView, ToolError> {
-        let view = self
-            .context
-            .state()?
-            .ledger
-            .record(self.context.id, index, state)?;
+        let view = {
+            let mut session = self.context.state()?;
+            session.ledger.in_flight = None;
+            let entry = &mut session.ledger.entries[index];
+            entry.state = state;
+            entry.clone()
+        };
         self.context
             .emit(AgentEvent::Card(UiCard::Receipt(view.clone())));
         Ok(view)
@@ -159,15 +118,10 @@ impl Invocation<'_> {
 }
 
 fn output(views: &[ReceiptView]) -> ToolOutput {
-    let status = [
-        Status::Unknown,
-        Status::Error,
-        Status::Declined,
-        Status::PendingApproval,
-    ]
-    .into_iter()
-    .find(|status| views.iter().any(|view| view.state.status() == *status))
-    .unwrap_or(Status::Ok);
+    let status = [Status::Unknown, Status::Error, Status::Declined]
+        .into_iter()
+        .find(|status| views.iter().any(|view| view.state.status() == *status))
+        .unwrap_or(Status::Ok);
     let mut output = ToolOutput::new(status);
     output.data = Some(json!({"items":views.iter().map(ReceiptView::fact).collect::<Vec<_>>()}));
     output

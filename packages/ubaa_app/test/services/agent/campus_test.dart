@@ -15,7 +15,6 @@ const _date = '2026-12-18';
 Future<bool> _valid() async => true;
 BridgeAgentHostCall _submit(BridgeCampusPrepared form) => BridgeAgentHostCall(
   kind: BridgeAgentHostKind.submit,
-  submitToken: BigInt.one,
   hostResourceToken: form.hostResourceToken,
   campusRequest: form.request,
 );

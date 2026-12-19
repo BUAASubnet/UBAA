@@ -19,16 +19,10 @@ import 'snapshot.dart';
 import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `build`, `drive`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `TurnRequest`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentSession>>
 abstract class BridgeAgentSession implements RustOpaqueInterface {
   Future<void> cancelTurn({required BigInt turnId});
-
-  Stream<BridgeAgentEvent> checkOperation({
-    required String tool,
-    required BigInt operation,
-  });
 
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,

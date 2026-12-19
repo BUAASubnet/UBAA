@@ -39,7 +39,6 @@ final class AssistantChat {
   final Future<BridgeAiHistory> Function() _database;
   final bool Function() closed;
   AiModelProfile? _agentProfile;
-  bool _checking = false;
   _AssistantChat? _chat;
   BridgeAgentSession? _agent;
   Object? _agentKey;
@@ -233,9 +232,7 @@ final class _AssistantChat {
     memoryEnabled,
     profile.id,
     binding.generation,
-    owner.service.resources == null
-        ? BridgeAgentCampus.hangzhou
-        : agentCampus(owner.service.resources!),
+    agentCampus(owner.service.resources),
   );
 
   Future<void> connect() async {
@@ -280,9 +277,7 @@ final class _AssistantChat {
           dialect: BridgeAiDialect.values.byName(saved.dialect.name),
           nonStreaming: saved.probe?.nonStreaming == true,
         ),
-        campus: owner.service.resources == null
-            ? BridgeAgentCampus.hangzhou
-            : agentCampus(owner.service.resources!),
+        campus: agentCampus(owner.service.resources),
         appActions: tools.hostActions != null,
         memoryEnabled: memoryEnabled,
       );

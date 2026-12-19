@@ -24,9 +24,6 @@ def choose(messages, names):
 
 
 def select_call(messages):
-    instructions = text(messages[0])
-    drafts = re.findall(r'"(draft_\d+)"', instructions)
-    items = re.findall(r'"(item_\d+)"', instructions)
     start = max(index for index, msg in enumerate(messages) if msg['role'] == 'user')
     prompt = text(messages[start])
     results = [json.loads(text(msg)) for msg in messages[start:] if msg['role'] == 'tool']
@@ -48,9 +45,10 @@ def select_call(messages):
         if step == 1:
             return 'manage_agenda', dict(action='draft',items=[dict(title=title,start=f'2026-12-{day}T09:00:00',end=f'2026-12-{day}T10:00:00') for day,title in [(16,'物理'),(17,'数学')]])
     if '推迟半小时' in prompt and not step:
-        return 'manage_agenda', dict(action='draft',draft_ref=drafts[-1],overrides=[dict(item_ref=items[0],offset_minutes=30)])
+        return 'manage_agenda', dict(action='draft', items=[dict(title='物理', start='2026-12-16T09:30:00', end='2026-12-16T10:30:00'), dict(title='数学', start='2026-12-17T09:00:00', end='2026-12-17T10:00:00')])
     if '两项都创建' in prompt and not step:
-        return 'manage_agenda', dict(action='create',draft_ref=drafts[-1])
+        previous = next(text(msg) for msg in reversed(messages[:start]) if msg['role'] == 'assistant')
+        return 'manage_agenda', dict(action='create', draft_ref=re.search(r'draft_\d+', previous).group())
     if '两次研讨室' in prompt:
         if step in (0, 1):
             return 'get_spaces', dict(scope='venues', date=days[step])
@@ -86,6 +84,8 @@ def mock(body, fault=''):
         msg['tool_calls'] = [{'index': 0, 'id': 'fixture', 'type': 'function',
                               'function': {'name': name, 'arguments': json.dumps(args, ensure_ascii=False)}}]
         msg['content'] = '过渡文字'
+    elif body['messages'][-1]['role'] == 'tool' and (draft := json.loads(text(body['messages'][-1])).get('data') or {}).get('draft_ref'):
+        msg['content'] = '已生成草稿 ' + draft['draft_ref']
     else:
         msg['content'] = '要删除其中哪一项，还是整批？' if '那条' in text(body['messages'][-1]) else '收到。'
     return completion(body, msg)

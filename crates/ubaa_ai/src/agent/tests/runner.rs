@@ -97,7 +97,7 @@ async fn changed_guard_during_confirmation_prevents_submission() {
     );
     assert!(matches!(
         session.receipts()[0].state,
-        WriteState::NotSent { .. }
+        WriteState::Failed { .. }
     ));
     assert_eq!(http.requests().len(), 1);
 }
@@ -124,7 +124,7 @@ async fn cancellation_wakes_pending_user_interaction() {
     assert_eq!(future.await, Err(AiError::Cancelled));
     assert!(matches!(
         session.receipts()[0].state,
-        WriteState::NotSent { .. }
+        WriteState::Failed { .. }
     ));
 }
 
@@ -159,10 +159,9 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
                 let reply = if matches!(need, AgentNeed::Confirm(_)) {
                     AgentReply::Confirm(true)
                 } else {
-                    let AgentNeed::HostCall(HostCall::Submit(token, _)) = need else {
+                    let AgentNeed::HostCall(HostCall::Submit(_)) = need else {
                         panic!()
                     };
-                    assert!(token.consume().is_some());
                     AgentReply::Submitted(WriteOutcome::Verified(receipt()))
                 };
                 assert!(handle.reply(ticket, reply));
@@ -179,7 +178,7 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
         ["不可交付", "清空", "回执", "操作", "完成", "结束"]
     );
     let wire = request(&http, 1);
-    assert!(wire["messages"][0].to_string().contains("verified"));
+    assert!(wire["messages"][0].to_string().contains("succeeded"));
     assert_eq!(wire["stream"], true);
 }
 

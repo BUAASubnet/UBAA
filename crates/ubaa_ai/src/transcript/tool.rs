@@ -25,7 +25,7 @@ pub enum TranscriptTask {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TranscriptQuery {
-    /// 取自当前问题的原词，多个词用空格分开。整节复习传空字符串。
+    /// 与当前问题相关的关键词，多个词用空格分开。整节复习传空字符串。
     #[schemars(length(max = 80))]
     pub keywords: String,
 }
@@ -34,7 +34,7 @@ pub struct TranscriptQuery {
 pub struct TranscriptCard {
     pub recording: Recording,
     pub result: TranscriptAnswer,
-    pub(super) sent: Vec<usize>,
+    pub(super) has_excerpt: bool,
 }
 
 /// 每次提问单独注册到只含课堂检索的 Agent；索引可在同节回放内复用。
@@ -73,15 +73,16 @@ impl TranscriptTool {
         }
         self.index.check(&self.scope).map_err(failure)?;
         let allowed = match &self.task {
-            TranscriptTask::Question(text) | TranscriptTask::Weakness(text) => {
-                !words.trim().is_empty() && words.split_whitespace().all(|word| text.contains(word))
-            }
-            TranscriptTask::Review(Some(topic)) => {
-                !words.trim().is_empty() && words.trim() == topic.trim()
-            }
+            TranscriptTask::Question(_)
+            | TranscriptTask::Weakness(_)
+            | TranscriptTask::Review(Some(_)) => !words.trim().is_empty(),
             TranscriptTask::Review(None) => words.is_empty(),
         };
-        if !allowed || words.contains('\0') || words.chars().count() > 80 {
+        if !allowed
+            || super::private_question(words, &self.scope.recording)
+            || words.contains('\0')
+            || words.chars().count() > 80
+        {
             return Err(failure(SearchError::InvalidQuery));
         }
         if self.used.swap(true, Ordering::Relaxed) {
@@ -90,21 +91,18 @@ impl TranscriptTool {
         let result = self.evidence(words).map_err(failure)?;
         let mut wire = result.clone();
         self.limit_transcript(&mut wire, words);
-        let sent = wire
-            .untrusted_evidence
-            .iter()
-            .filter(|c| !c.excerpt.is_empty())
-            .map(|c| c.number)
-            .collect();
         let delivered = self
             .scope
             .account
             .with_current(|| {
                 !(self.cancelled)()
                     && (self.receive)(TranscriptCard {
+                        has_excerpt: wire
+                            .untrusted_evidence
+                            .iter()
+                            .any(|item| !item.excerpt.is_empty()),
                         recording: self.scope.recording.clone(),
                         result,
-                        sent,
                     })
             })
             .map_err(|_| failure(SearchError::ScopeMismatch))?;
@@ -267,9 +265,9 @@ impl Tool for TranscriptTool {
     fn description(&self) -> String {
         let task = match self.task {
             TranscriptTask::Question(_) | TranscriptTask::Weakness(_) => {
-                "检索本节课堂证据。只用用户本次或先前问题的原词。比较不同内容时将两到三个关键词用空格分开。"
+                "检索本节课堂证据。可用相关术语或同义词。比较不同内容时将两到三个关键词用空格分开。"
             }
-            TranscriptTask::Review(Some(_)) => "提取本节复习提示。关键词原样填写完整指定主题。",
+            TranscriptTask::Review(Some(_)) => "提取本节复习提示。填写相关关键词。",
             TranscriptTask::Review(None) => "提取本节复习提示。关键词传空字符串。",
         };
         format!(

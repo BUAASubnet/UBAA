@@ -56,7 +56,7 @@ fn prepared(local: Value) -> PreparedAction {
 }
 fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, AgentTurn) {
     let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, true);
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let turn = automatic(session, move |need| match need {
         AgentNeed::Confirm(items) => {
             log.lock().unwrap().push(json!(items.len()));
@@ -72,8 +72,7 @@ fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, 
                 vec![prepared(value)]
             }))
         }
-        AgentNeed::HostCall(HostCall::Submit(token, action)) => {
-            assert!(token.consume().is_some());
+        AgentNeed::HostCall(HostCall::Submit(action)) => {
             let local = action.local;
             log.lock().unwrap().push(local.clone());
             if local["loan"]["id"] == "2" {
@@ -96,7 +95,7 @@ fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, 
 async fn campus_aliases_keep_subcampus_filters() {
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, true);
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let turn = automatic(&session, |need| {
         if let AgentNeed::HostCall(HostCall::Read(query)) = need {
             assert!(matches!(
@@ -129,7 +128,7 @@ async fn campus_aliases_keep_subcampus_filters() {
 async fn library_seats_filter_by_host_campus_not_library_name() {
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, true);
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let turn = automatic(&session, |need| {
         if let AgentNeed::HostCall(HostCall::Read(query)) = need {
             assert_eq!(query["filter"]["scope"], "library_seats");
@@ -248,33 +247,19 @@ fn reminder(items: &Value) -> ToolCall {
     )
 }
 #[tokio::test]
-async fn unknown_stops_batch_and_reconciles_without_replay() {
+async fn unknown_stops_batch_without_replay() {
     let (session, _) = session([]);
     let log = Arc::default();
     let (tools, turn) = setup(&session, Arc::clone(&log));
     let items = renew(&tools, &turn, 3).await;
     assert_eq!(
         [0, 1, 2].map(|index| items[index]["state"].clone()),
-        ["verified", "unknown", "not_sent"]
-    );
-    let blocked = tools.batch(&turn.ctx, vec![reminder(&items)]).await;
-    assert_eq!(
-        blocked[0].error.as_ref().unwrap().code,
-        ErrorCode::Ineligible
+        ["succeeded", "uncertain", "failed"]
     );
     drop(turn);
     let (_, next) = setup(&session, Arc::clone(&log));
     let independent = tools.batch(&next.ctx, vec![reminder(&items)]).await;
     assert_eq!(independent[0].status, Status::Ok);
-    let result = next
-        .check_operation(
-            &tools,
-            "renew_library_loans",
-            items[1]["operation"].as_u64().unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(result.status, Status::Ok);
     let log = log.lock().unwrap();
     assert_eq!(log[0], 3);
     assert_eq!(log.len(), 5);
@@ -285,7 +270,7 @@ async fn unknown_stops_batch_and_reconciles_without_replay() {
 async fn unknown_allowance_is_not_renewable_and_dates_are_local() {
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, true);
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let turn = automatic(&session, |need| match need {
         AgentNeed::HostCall(HostCall::Read(_)) => {
             let mut data = loans();

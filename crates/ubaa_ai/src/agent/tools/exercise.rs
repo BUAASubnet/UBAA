@@ -1,10 +1,7 @@
 use super::{ToolRegistry, invalid, plan, projection};
 use crate::agent::{
     protocol::ToolError,
-    runtime::{
-        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, PreparedAction, ToolFuture,
-        ToolHandler, TurnContext,
-    },
+    runtime::{CallPlan, ExecutionMode, Invocation, PreparedAction, ToolFuture, ToolHandler},
 };
 use rig_core::completion::ToolDefinition;
 
@@ -28,17 +25,6 @@ impl ToolHandler for Write {
         let mut result = plan(args, vec![], "提交阳光打卡");
         result.mode = ExecutionMode::Mutating;
         Ok(result)
-    }
-    fn check<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        clue: CheckClue,
-    ) -> ToolFuture<'call, CheckOutcome> {
-        let mut clue = clue;
-        if let Some(receipt) = &clue.pending_receipt {
-            clue.local["record_id"] = receipt.local["record_id"].clone();
-        }
-        projection::check(ctx, clue)
     }
     fn prepare<'call>(
         &'call self,

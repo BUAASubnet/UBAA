@@ -7,7 +7,6 @@ use std::num::NonZeroU32;
 pub enum Status {
     Ok,
     Declined,
-    PendingApproval,
     Unknown,
     Error,
 }

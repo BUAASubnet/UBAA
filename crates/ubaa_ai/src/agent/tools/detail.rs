@@ -1,9 +1,7 @@
-use super::{DetailRegistry, DetailResolver, coverage, facts, invalid, parse, plan, schedule};
+use super::{DetailRegistry, DetailResolver, coverage, facts, invalid, parse, plan};
 use crate::agent::{
     protocol::{ErrorCode, RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent, safe},
-    runtime::{
-        CallPlan, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
-    },
+    runtime::{CallPlan, Invocation, OpaqueLocal, ToolFuture, ToolHandler},
 };
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
@@ -33,19 +31,6 @@ impl ToolHandler for DetailRegistry {
         let query: Query = parse(&args)?;
         Ok(plan(args, vec![query.target_ref], "读取详情"))
     }
-    fn revalidate<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        record: &'call RefRecord,
-    ) -> ToolFuture<'call, OpaqueLocal> {
-        if record.kind == RefKind::Object("booking".into()) {
-            return super::spaces::refresh(ctx, record);
-        }
-        if super::projection::local(record).is_ok() {
-            return super::projection::refresh(ctx, record);
-        }
-        schedule::revalidate(ctx, record)
-    }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let query: Query = parse(&call.arguments)?;
@@ -71,9 +56,14 @@ pub(super) fn external(text: &str) -> String {
     }
     text.split_inclusive(char::is_whitespace)
         .map(|word| {
-            if word.trim() == "/" {
-                word
-            } else if word.contains(['/', '\\']) || !safe(&json!(word)) {
+            if word.contains("://")
+                || [
+                    "~/", "../", "./", "/opt/", "/var/", "/etc/", "mailto:", "data:", "tel:",
+                ]
+                .iter()
+                .any(|prefix| word.starts_with(prefix))
+                || !safe(&json!(word))
+            {
                 "[已隐藏] "
             } else {
                 word
@@ -118,7 +108,7 @@ impl DetailResolver for Spoc {
                 .collect();
             let mut data = json!({
                 "body":UntrustedContent::new(&chunk),
-                "attachments":names.iter().map(UntrustedContent::new).collect::<Vec<_>>()
+                "attachments":names
             });
             if more {
                 data["next_offset"] = json!(offset + 2048);
@@ -132,5 +122,23 @@ impl DetailResolver for Spoc {
             ));
             ToolProjection::new(output)
         })
+    }
+}
+
+#[test]
+fn external_keeps_campus_text_and_hides_private_material() {
+    let text = "2026/05/01 3/4 A/B测试 学院路/沙河";
+    assert_eq!(external(text), text);
+    for value in [
+        "/private/var/example",
+        "/tmp/private",
+        "file:///private",
+        "mailto:demo@example.invalid",
+        "~/Documents/private",
+        "https://example.invalid/private",
+        "提取码：abcd",
+        "password=private",
+    ] {
+        assert!(external(value).contains("[已隐藏]"), "{value}");
     }
 }

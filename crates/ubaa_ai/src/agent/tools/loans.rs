@@ -1,9 +1,9 @@
 use super::{facts, invalid, page, parse, plan, prepare_target};
 use crate::agent::{
-    protocol::{ErrorCode, IsoDate, RefId, ToolError, ToolProjection, UntrustedContent},
+    protocol::{ErrorCode, IsoDate, RefId, ToolError, ToolProjection},
     runtime::{
-        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
-        Receipt, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
+        CallPlan, ExecutionMode, Invocation, OpaqueLocal, PreparedAction, Receipt, RefKind,
+        RefRecord, ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -111,7 +111,7 @@ impl LoanEntry {
             OpaqueLocal::Object(json!(self)),
         );
         let due = self.core().due_day().map(|day| day.to_string());
-        let item = json!({"ref":record.ref_id,"title":UntrustedContent::new(&self.title),"due_date":due,"overdue":self.overdue,"remaining_renewals":self.remaining});
+        let item = json!({"ref":record.ref_id,"title":super::detail::external(&self.title),"due_date":due,"overdue":self.overdue,"remaining_renewals":self.remaining});
         (item, Some(record))
     }
 }
@@ -179,17 +179,6 @@ impl ToolHandler for Renew {
         result.mode = ExecutionMode::Mutating;
         Ok(result)
     }
-    fn revalidate<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        record: &'call RefRecord,
-    ) -> ToolFuture<'call, OpaqueLocal> {
-        Box::pin(async move {
-            let loan = LoanEntry::from_record(record)?;
-            let now = current(ctx, &loan, "loans").await?;
-            Ok(OpaqueLocal::Object(json!(now)))
-        })
-    }
     fn prepare<'call>(
         &'call self,
         call: &'call Invocation<'_>,
@@ -233,23 +222,6 @@ impl ToolHandler for Renew {
                 return Err(ToolError::stale());
             }
             Ok(())
-        })
-    }
-    fn check<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        clue: CheckClue,
-    ) -> ToolFuture<'call, CheckOutcome> {
-        Box::pin(async move {
-            let loan: LoanEntry = parse(&clue.local["loan"])?;
-            let list: List = facts(
-                ctx,
-                json!({"domain":"campus","kind":"check_loan","loan":loan}),
-            )
-            .await?;
-            loan.verified_renewal(&list.items)
-                .map(CheckOutcome::Verified)
-                .ok_or_else(ToolError::unavailable)
         })
     }
 }

@@ -201,13 +201,12 @@ void main() {
     start: '2026-12-15T19:30:00',
   );
   Future<BridgeAgentPrepared> prepare(BridgeAgentAgenda item) async =>
-      (await host.agenda.prepare(item, resources)).prepared!;
+      (await host.agenda.prepare(item, resources, () async => true)).prepared!;
   Future<BridgeWriteOutcomeKind> submit(BridgeAgentPrepared state) async {
     final call = BridgeAgentHostCall(
       kind: BridgeAgentHostKind.submit,
       agenda: state.agenda,
       hostResourceToken: state.hostResourceToken,
-      submitToken: BigInt.one,
     );
     return (await host(call, resources, () async => true)).outcome!.kind;
   }

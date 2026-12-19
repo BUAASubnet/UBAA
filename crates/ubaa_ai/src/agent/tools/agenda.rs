@@ -1,9 +1,9 @@
-use super::{draft, facts, free_slots, invalid, parse, plan, schedule};
+use super::{draft, invalid, parse, plan};
 use crate::agent::{
     protocol::{BeijingDateTime, RefId, ToolError, ToolProjection},
     runtime::{
-        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
-        Receipt, RefRecord, ToolFuture, ToolHandler, TurnContext,
+        CallPlan, ExecutionMode, Invocation, OpaqueLocal, PreparedAction, RefRecord, ToolFuture,
+        ToolHandler,
     },
 };
 use chrono::{NaiveDateTime, TimeDelta};
@@ -152,20 +152,14 @@ impl ToolHandler for Agenda {
         props["draft_ref"] = json!({"type":"string"});
         props["items"]["description"] =
             json!("draft 每项须同时传 start 和 end；待办直接用 create，省略 end。");
-        props["add_items"] = json!({"type":"array","minItems":1,"items":{"type":"object","required":["title","start","end"],"properties":{"title":fields["title"],"start":fields["start"],"end":fields["end"]},"additionalProperties":false}});
-        for field in ["remove_refs", "selected_item_refs"] {
-            props[field] = json!({"type":"array","minItems":1,"items":{"type":"string"}});
-        }
-        let mut changes = fields.clone();
-        changes.as_object_mut().unwrap().remove("anchor_ref");
-        changes["item_ref"] = json!({"type":"string"});
-        props["overrides"] = json!({"type":"array","items":{"type":"object","required":["item_ref"],"properties":changes,"additionalProperties":false}});
+        props["selected_item_refs"] =
+            json!({"type":"array","minItems":1,"items":{"type":"string"}});
         props["action"] = json!({"enum":["draft","create","update","delete","set_completion"]});
         props["target_ref"] = json!({"type":"string"});
         props["completed"] = json!({"type":"boolean"});
         ToolDefinition::new(
             "manage_agenda".try_into().unwrap(),
-            "draft 仅预览时段冲突，items 和 add_items 每项必填 title、start、end。待办直接用 create，省略 end。用 draft_ref 加 overrides（item_ref 加偏移或绝对时间）、remove_refs、add_items 调整。create 已有草稿时优先传 draft_ref（配合 selected_item_refs、overrides 保留原标题与其余项，勿重写 items），或直接用 items（start 或 anchor_ref 加偏移）。修改删除用 target_ref，修改字段放顶层，完成状态用 completed。",
+            "draft 用完整 items 预览冲突，调整时重新传入全部新版条目。create 可传 draft_ref 和可选的 selected_item_refs，或直接传 items（start 或 anchor_ref 加偏移）。修改删除用 target_ref，修改字段放顶层，完成状态用 completed。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":props}),
         )
     }
@@ -189,19 +183,6 @@ impl ToolHandler for Agenda {
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(draft::preview(call, self.0))
-    }
-    fn revalidate<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        record: &'call RefRecord,
-    ) -> ToolFuture<'call, OpaqueLocal> {
-        if record.kind == crate::agent::runtime::RefKind::Object("slot".into()) {
-            return Box::pin(free_slots::recheck(ctx, record, self.0));
-        }
-        if matches!(record.kind, crate::agent::runtime::RefKind::Draft) {
-            return Box::pin(draft::revalidate(ctx, record, self.0));
-        }
-        schedule::revalidate(ctx, record)
     }
     fn prepare<'call>(
         &'call self,
@@ -282,25 +263,6 @@ impl ToolHandler for Agenda {
                 .to_string();
             }
             Ok(batch)
-        })
-    }
-    fn check<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        clue: CheckClue,
-    ) -> ToolFuture<'call, CheckOutcome> {
-        Box::pin(async move {
-            let result: Value =
-                facts(ctx, json!({"kind":"check_agenda","agenda":clue.local})).await?;
-            let id = result["agenda_id"]
-                .as_str()
-                .ok_or_else(ToolError::unavailable)?;
-            Ok(CheckOutcome::Verified(Receipt {
-                start: parse(&result["start"])?,
-                end: parse(&result["end"])?,
-                date: None,
-                local: json!({"agenda_id":id}),
-            }))
         })
     }
 }

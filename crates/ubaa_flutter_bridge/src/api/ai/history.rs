@@ -188,12 +188,10 @@ impl BridgeAgentHistoryTurn {
             .map(|(index, state)| {
                 use BridgeAgentWriteState as State;
                 let label = match state {
-                    State::Prepared | State::NotSent => "未发送",
+                    State::Failed => "办理失败",
                     State::Declined => "已拒绝办理",
-                    State::PossiblySent | State::Unknown => "结果未知，请勿重复提交",
-                    State::Rejected => "未通过",
-                    State::PendingApproval => "已提交，等待审核",
-                    State::Verified => "已核实生效",
+                    State::Uncertain => "结果未知，请勿重复提交，可前往原页或通过查询确认",
+                    State::Succeeded => "已核实生效",
                 };
                 HistoryCard::summary(
                     HistoryCardKind::Operation,

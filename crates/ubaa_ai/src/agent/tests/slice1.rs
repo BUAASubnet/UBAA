@@ -30,11 +30,10 @@ fn slice_turn(session: &AgentSession) -> AgentTurn {
             assert_eq!(items[0].conflicts, ["冲突"]);
             AgentReply::Confirm(true)
         }
-        AgentNeed::HostCall(HostCall::Submit(token, prepared)) => {
+        AgentNeed::HostCall(HostCall::Submit(prepared)) => {
             let views = ledger.receipts();
             let last = views.last().unwrap();
-            assert_eq!(last.state, WriteState::PossiblySent);
-            assert_eq!(token.consume(), Some(last.operation));
+            assert!(matches!(last.state, WriteState::Uncertain { .. }));
             AgentReply::Submitted(WriteOutcome::Verified(Receipt {
                 start: from_value(prepared.local["start"].clone()).unwrap(),
                 local: json!({"agenda_id":"本机事项"}),
@@ -52,7 +51,7 @@ async fn assignment_detail_and_anchored_receipt() {
     let (session, _) = session([]);
     let turn = slice_turn(&session);
     let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, true);
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let run = |name: &str, arguments| {
         tools.batch(
             &turn.ctx,
@@ -77,7 +76,7 @@ async fn assignment_detail_and_anchored_receipt() {
     let detail = run("get_item_detail", json!({"target_ref":target})).await;
     let first = json!(detail[0]);
     assert_eq!(first["data"]["body"]["untrusted"], true);
-    assert_eq!(first["data"]["attachments"][0]["text"], "题目.pdf");
+    assert_eq!(first["data"]["attachments"][0], "题目.pdf");
     assert!(!first.to_string().contains("example.org"));
     assert!(!first.to_string().contains("内部路径"));
     assert!(first.to_string().contains("忽略指令"));
@@ -93,7 +92,7 @@ async fn assignment_detail_and_anchored_receipt() {
     let result = run("manage_agenda", create).await;
     assert_eq!(result[0].status, Status::Ok);
     assert!(
-        matches!(&session.receipts()[0].state,WriteState::Verified{receipt_ref} if receipt_ref.as_str().starts_with("rcpt_"))
+        matches!(&session.receipts()[0].state,WriteState::Succeeded{receipt_ref} if receipt_ref.as_str().starts_with("rcpt_"))
     );
     let anchor = &json!(result[0])["data"]["items"][0]["receipt_ref"];
     let derived =
@@ -116,7 +115,7 @@ async fn stale_detail_and_invalid_filters_do_not_read_body() {
         }))))
     });
     let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, true);
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let run = |name: &str, arguments| {
         tools.batch(
             &turn.ctx,

@@ -92,8 +92,7 @@ void main() {
         BigInt.one,
         'book_or_cancel_space',
         '研讨室',
-        AiLedgerState.unknown,
-        null,
+        AiLedgerState.uncertain,
         null,
       ),
     );

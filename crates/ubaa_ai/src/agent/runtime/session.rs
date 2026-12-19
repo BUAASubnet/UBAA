@@ -1,6 +1,6 @@
 use super::{
     AgentBinding, AgentEvent, AgentHistory, AgentLimits, AgentNeed, AgentReply, AgentUsage,
-    ExecutionLedger, HistoryClue, HistoryExchange, InteractionTicket, ReceiptView, RefStore,
+    HistoryClue, HistoryExchange, InteractionTicket, ReceiptView, RefStore, WriteLog,
     dialogue::Dialogue, unique,
 };
 use crate::{AiError, Assistant, agent::protocol::ToolError};
@@ -22,7 +22,7 @@ pub(super) struct State {
     pub dialogue: Dialogue,
     pub binding: AgentBinding,
     pub refs: RefStore,
-    pub ledger: ExecutionLedger,
+    pub ledger: WriteLog,
     waiting: HashMap<InteractionTicket, Waiting>,
     active: Option<(u64, AbortHandle)>,
     closed: bool,
@@ -55,7 +55,6 @@ impl State {
             return false;
         }
         self.binding = next;
-        self.refs.rotate();
         true
     }
 }
@@ -78,7 +77,7 @@ impl AgentSession {
                 dialogue: Dialogue::default(),
                 binding,
                 refs: RefStore::default(),
-                ledger: ExecutionLedger::default(),
+                ledger: WriteLog::default(),
                 waiting: HashMap::new(),
                 active: None,
                 closed: false,
@@ -130,7 +129,6 @@ impl AgentSession {
         if state.closed || state.active.is_some() || !state.binding.valid() {
             return Err(AiError::Cancelled);
         }
-        state.refs.rotate();
         state.ledger.begin();
         let id = unique();
         let (abort, registration) = AbortHandle::new_pair();
@@ -206,7 +204,7 @@ impl AgentSession {
         if state.closed {
             return vec![];
         }
-        state.ledger.views()
+        state.ledger.entries.clone()
     }
 
     #[must_use]
@@ -258,9 +256,6 @@ impl TurnContext {
             });
             usage
         });
-        if result.is_err() || state.ledger.unfinished() {
-            state.ledger.interrupt();
-        }
         state.release();
         drop(state);
         (self.emit)(AgentEvent::Finished(result));

@@ -119,8 +119,7 @@ extension _Timeline on _AiChatPageState {
         prompt(turn.prompt),
         if (task != null)
           for (final item in task.ledger.values)
-            if (item.attention)
-              LedgerCard(item, key: ValueKey(item.operation), enabled: !_busy),
+            if (item.attention) LedgerCard(item, key: ValueKey(item.operation)),
         ...turn.resultCards(
           availablePlan: _availablePlan,
           onAdjust: _busy ? null : () => _askAgain('把刚才的日程草稿调整为：'),
@@ -161,7 +160,7 @@ extension _Timeline on _AiChatPageState {
     final stop = task?.finish?.stop;
     final unresolved =
         task?.ledger.values.where((item) => item.attention).toList() ?? [];
-    if (unresolved.length == 1 && unresolved.single.check == null) {
+    if (unresolved.length == 1) {
       final command = switch (unresolved.single.tool) {
         'book_or_cancel_space' => 'venues',
         'renew_library_loans' => 'loans',
@@ -174,7 +173,7 @@ extension _Timeline on _AiChatPageState {
       }
     }
     final check =
-        unresolved.any((item) => item.check == null) ||
+        unresolved.isNotEmpty ||
         task?.inFlight == true ||
         stop == AiTaskStop.unknown ||
         stop == AiTaskStop.pending ||

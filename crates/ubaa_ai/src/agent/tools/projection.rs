@@ -1,10 +1,7 @@
-use super::{detail::external, facts, invalid, page};
+use super::{detail::external, invalid, page};
 use crate::agent::{
-    protocol::{ToolError, ToolProjection, UntrustedContent},
-    runtime::{
-        CheckClue, CheckOutcome, Invocation, OpaqueLocal, PreparedAction, Receipt, RefKind,
-        RefRecord, ToolFuture, TurnContext,
-    },
+    protocol::{ToolError, ToolProjection},
+    runtime::{Invocation, OpaqueLocal, PreparedAction, RefKind, RefRecord},
 };
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
@@ -15,35 +12,6 @@ pub(super) fn local(record: &RefRecord) -> Result<&Value, ToolError> {
         return Ok(value);
     }
     Err(ToolError::stale())
-}
-pub(super) fn refresh<'call>(
-    ctx: &'call TurnContext,
-    record: &'call RefRecord,
-) -> ToolFuture<'call, OpaqueLocal> {
-    Box::pin(async move {
-        let mut request = local(record)?.clone();
-        request["refresh"] = json!(true);
-        if request["scope"] == "course_materials" {
-            request["scope"] = json!("spoc_files");
-        }
-        let result: Value = facts(ctx, request.clone()).await?;
-        if result["stale"] == true
-            || !["items", "evaluations", "boya"].iter().any(|key| {
-                result[key].as_array().is_some_and(|entries| {
-                    entries
-                        .iter()
-                        .filter(|item| {
-                            **item == request["target"] || item["target"] == request["target"]
-                        })
-                        .count()
-                        == 1
-                })
-            })
-        {
-            return Err(ToolError::stale());
-        }
-        Ok(record.local_payload.clone())
-    })
 }
 pub(super) type Fields = (&'static str, &'static str, &'static [&'static str]);
 
@@ -73,7 +41,7 @@ pub(super) fn fields_for(scope: &str, item: &Value, fields: &[&str]) -> Value {
                     | "product"
                     | "item"
             ) {
-            json!(UntrustedContent::new(external(text)))
+            json!(external(text))
         } else {
             value.clone()
         };
@@ -182,26 +150,6 @@ pub(super) async fn prepare(
     item.local = request;
     item.confirmation.consequence.insert_str(0, warning);
     Ok(item)
-}
-pub(super) fn check(ctx: &TurnContext, clue: CheckClue) -> ToolFuture<'_, CheckOutcome> {
-    Box::pin(async move {
-        let mut request = clue.local;
-        request["check"] = json!(true);
-        request["route"] = json!(clue.route);
-        let result: Value = facts(ctx, request).await?;
-        match result["state"].as_str() {
-            Some("verified") if result["id"] == clue.canonical_object_key => {
-                Ok(CheckOutcome::Verified(Receipt {
-                    start: None,
-                    end: None,
-                    date: None,
-                    local: result,
-                }))
-            }
-            Some("rejected") => Ok(CheckOutcome::Rejected("核对确认未执行".into())),
-            _ => Err(ToolError::unavailable()),
-        }
-    })
 }
 
 fn reference(scope: &str, item: &Value, view: &Value) -> Option<RefRecord> {

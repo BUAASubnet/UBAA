@@ -94,15 +94,15 @@ final class AgentHost {
           if (read.kind == BridgeAgentReadKind.memories) {
             return await _memory.read();
           }
-          return await schedule.read(read);
+          return await schedule.read(read, valid);
         case BridgeAgentHostKind.prepare:
           if (request.memory case final change?) {
             return await _memory.prepare(change, resources);
           }
           if (request.agendaBatch case final items?) {
-            return await agenda.prepareBatch(items, resources);
+            return await agenda.prepareBatch(items, resources, valid);
           }
-          return await agenda.prepare(request.agenda!, resources);
+          return await agenda.prepare(request.agenda!, resources, valid);
         case BridgeAgentHostKind.submit:
           if (request.memory != null) {
             return await _memory.submit(request, resources, valid);

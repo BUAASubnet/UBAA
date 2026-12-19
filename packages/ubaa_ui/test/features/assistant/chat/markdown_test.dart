@@ -176,9 +176,8 @@ void main() {
         BigInt.one,
         'book_or_cancel_space',
         '研讨室甲 35031',
-        AiLedgerState.unknown,
+        AiLedgerState.uncertain,
         'shortref',
-        null,
       ),
     );
     emit(const AiTaskFinished(stop: AiTaskStop.unknown));

@@ -100,8 +100,7 @@ void main() {
         BigInt.one,
         'renew_library_loans',
         '编译原理',
-        AiLedgerState.possiblySent,
-        null,
+        AiLedgerState.uncertain,
         null,
       ),
     );
@@ -112,8 +111,7 @@ void main() {
         BigInt.one,
         'renew_library_loans',
         '编译原理 2027-01-15',
-        AiLedgerState.verified,
-        null,
+        AiLedgerState.succeeded,
         null,
       ),
     );
@@ -166,9 +164,9 @@ void main() {
     expect(find.text('确认办理'), findsOneWidget);
     await tapChatText(tester, '不办理');
     for (final state in [
-      AiLedgerState.rejected,
-      AiLedgerState.pendingApproval,
-      AiLedgerState.unknown,
+      AiLedgerState.failed,
+      AiLedgerState.declined,
+      AiLedgerState.uncertain,
     ]) {
       emit(
         AiLedgerReceipt(
@@ -176,7 +174,6 @@ void main() {
           'book',
           state.name,
           state,
-          null,
           null,
         ),
       );
@@ -229,8 +226,7 @@ void main() {
         BigInt.one,
         'book_or_cancel_space',
         '研讨室',
-        AiLedgerState.verified,
-        null,
+        AiLedgerState.succeeded,
         null,
       ),
     );
@@ -239,15 +235,14 @@ void main() {
         BigInt.two,
         'manage_agenda',
         '创建待办',
-        AiLedgerState.notSent,
-        null,
+        AiLedgerState.failed,
         null,
       ),
     );
     emit(const AiTaskFinished(stop: AiTaskStop.conflict));
     await _end(tester, service);
     expect(find.textContaining('已核实生效'), findsOneWidget);
-    expect(find.text('执行回执 · 未发送'), findsOneWidget);
+    expect(find.text('执行回执 · 办理失败'), findsOneWidget);
     expect(find.byTooltip('重新提问'), findsNothing);
     expect(find.text('编辑后重试'), findsNothing);
     expect(service.prompts, hasLength(1));
@@ -261,8 +256,7 @@ void main() {
         BigInt.one,
         'book_or_cancel_space',
         '研讨室',
-        AiLedgerState.possiblySent,
-        null,
+        AiLedgerState.uncertain,
         null,
       ),
     );

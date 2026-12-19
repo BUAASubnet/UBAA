@@ -2,10 +2,7 @@ use super::{DetailRegistry, DetailResolver, detail::Spoc};
 use super::{ToolRegistry, facts, invalid, parse, plan, projection};
 use crate::agent::{
     protocol::{ErrorCode, RefId, ToolError, ToolProjection},
-    runtime::{
-        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
-        RefRecord, ToolFuture, ToolHandler, TurnContext,
-    },
+    runtime::{CallPlan, ExecutionMode, Invocation, PreparedAction, ToolFuture, ToolHandler},
 };
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
@@ -72,13 +69,6 @@ impl ToolHandler for Read {
             _ => return Err(invalid()),
         };
         Ok(plan(args, query.target_ref.into_iter().collect(), title))
-    }
-    fn revalidate<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        record: &'call RefRecord,
-    ) -> ToolFuture<'call, OpaqueLocal> {
-        projection::refresh(ctx, record)
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
@@ -219,24 +209,6 @@ impl ToolHandler for Write {
         );
         result.mode = ExecutionMode::Mutating;
         Ok(result)
-    }
-    fn revalidate<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        record: &'call RefRecord,
-    ) -> ToolFuture<'call, OpaqueLocal> {
-        projection::refresh(ctx, record)
-    }
-    fn check<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        clue: CheckClue,
-    ) -> ToolFuture<'call, CheckOutcome> {
-        let mut clue = clue;
-        if let Some(receipt) = &clue.pending_receipt {
-            clue.local["moved"] = receipt.local["moved"].clone();
-        }
-        projection::check(ctx, clue)
     }
     fn prepare<'call>(
         &'call self,

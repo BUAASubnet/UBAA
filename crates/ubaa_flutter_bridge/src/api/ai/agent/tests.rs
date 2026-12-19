@@ -1,7 +1,4 @@
-use super::{
-    session::{BridgeAgentSession, TurnRequest},
-    types::*,
-};
+use super::{session::BridgeAgentSession, types::*};
 use crate::api::shared_account::BridgeSharedAccount;
 use serde_json::{Value, json};
 use std::{
@@ -209,7 +206,6 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
                     });
                 }
                 BridgeAgentHostKind::Submit => {
-                    assert!(call.submit_token.is_some());
                     assert_eq!(call.host_resource_token.as_deref(), Some("资源"));
                     reply.kind = Kind::Submitted;
                     reply.outcome = Some(BridgeWriteOutcome {
@@ -249,45 +245,41 @@ async fn typed_stream() {
     let handle = session.clone();
     let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
     session
-        .drive(
-            limits(),
-            TurnRequest::Prompt("提醒我交作业".into()),
-            move |event| {
-                if let Some(step) = event.tool_step {
-                    assert!(matches!(event.kind, BridgeAgentEventKind::ToolStep));
-                    assert_ne!(step.title, "");
-                    if step.title == "查询作业" {
-                        assert_eq!(step.summary.as_deref(), Some("2026-12-14 至 2026-12-17"));
-                        if matches!(step.state, BridgeAgentToolStepState::Done) {
-                            assert_eq!(step.detail.as_deref(), Some("返回 1 条结果"));
-                        }
-                    }
-                    match step.state {
-                        BridgeAgentToolStepState::Running => send.send("开始").unwrap(),
-                        BridgeAgentToolStepState::Done => send.send("完成").unwrap(),
-                        BridgeAgentToolStepState::Failed => panic!("工具执行失败"),
+        .drive(limits(), "提醒我交作业".into(), move |event| {
+            if let Some(step) = event.tool_step {
+                assert!(matches!(event.kind, BridgeAgentEventKind::ToolStep));
+                assert_ne!(step.title, "");
+                if step.title == "查询作业" {
+                    assert_eq!(step.summary.as_deref(), Some("2026-12-14 至 2026-12-17"));
+                    if matches!(step.state, BridgeAgentToolStepState::Done) {
+                        assert_eq!(step.detail.as_deref(), Some("返回 1 条结果"));
                     }
                 }
-                if let Some(need) = event.need {
-                    let ticket = need.ticket;
-                    assert!(handle.reply_interaction(ticket, answer(need)));
+                match step.state {
+                    BridgeAgentToolStepState::Running => send.send("开始").unwrap(),
+                    BridgeAgentToolStepState::Done => send.send("完成").unwrap(),
+                    BridgeAgentToolStepState::Failed => panic!("工具执行失败"),
                 }
-                if let Some(card) = event.card
-                    && let Some(receipt) = card.receipt
-                {
-                    assert!(matches!(receipt.state, BridgeAgentWriteState::Verified));
-                    send.send("回执").unwrap();
-                }
-                if matches!(event.kind, BridgeAgentEventKind::TextDelta) {
-                    send.send("正文").unwrap();
-                }
-                if matches!(event.kind, BridgeAgentEventKind::Finished) {
-                    assert_eq!(event.usage.unwrap().tools, 3);
-                    send.send("结束").unwrap();
-                }
-                true
-            },
-        )
+            }
+            if let Some(need) = event.need {
+                let ticket = need.ticket;
+                assert!(handle.reply_interaction(ticket, answer(need)));
+            }
+            if let Some(card) = event.card
+                && let Some(receipt) = card.receipt
+            {
+                assert!(matches!(receipt.state, BridgeAgentWriteState::Succeeded));
+                send.send("回执").unwrap();
+            }
+            if matches!(event.kind, BridgeAgentEventKind::TextDelta) {
+                send.send("正文").unwrap();
+            }
+            if matches!(event.kind, BridgeAgentEventKind::Finished) {
+                assert_eq!(event.usage.unwrap().tools, 3);
+                send.send("结束").unwrap();
+            }
+            true
+        })
         .await;
     for expected in [
         "开始", "完成", "开始", "完成", "开始", "回执", "完成", "正文", "结束",
@@ -304,21 +296,17 @@ async fn cancel_and_supersede_invalidate_tickets() {
         let handle = session.clone();
         let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
         session
-            .drive(
-                limits(),
-                TurnRequest::Prompt("查询".into()),
-                move |event| {
-                    if let Some(need) = event.need {
-                        if cancel {
-                            handle.cancel_turn(event.turn_id);
-                        } else {
-                            handle.supersede_turn();
-                        }
-                        send.send(need).unwrap();
+            .drive(limits(), "查询".into(), move |event| {
+                if let Some(need) = event.need {
+                    if cancel {
+                        handle.cancel_turn(event.turn_id);
+                    } else {
+                        handle.supersede_turn();
                     }
-                    true
-                },
-            )
+                    send.send(need).unwrap();
+                }
+                true
+            })
             .await;
         let need = received.try_recv().unwrap();
         assert!(!session.reply_interaction(need.ticket, answer(need)));

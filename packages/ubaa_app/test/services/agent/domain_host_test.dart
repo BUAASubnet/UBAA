@@ -97,6 +97,12 @@ class _Actions extends Fake implements AssistantHostActions {
   _Actions(this.sent);
   final List<String> sent;
   @override
+  Future<AssistantAction?> openPage(String page) async =>
+      AssistantAction('导航', () async {
+        sent.add(page);
+        return '已打开';
+      });
+  @override
   Future<AssistantAction?> updateSetting(String setting, String value) async {
     if (setting != 'theme' || value != 'dark') return null;
     return AssistantAction('切换深色模式', () async {
@@ -185,7 +191,9 @@ class _Fixture {
       kind: submit != null
           ? BridgeAgentHostKind.submit
           : request is BridgeAcademicRequest && request.action == null ||
-                request is BridgeCampusInfoRequest
+                request is BridgeCampusInfoRequest ||
+                request is BridgeAppRequest &&
+                    request.action == BridgeAppAction.openPage
           ? BridgeAgentHostKind.read
           : BridgeAgentHostKind.prepare,
       academic: request is BridgeAcademicRequest ? request : null,
@@ -196,7 +204,6 @@ class _Fixture {
           ? submit?.exercise ?? request
           : null,
       hostResourceToken: submit?.hostResourceToken,
-      submitToken: submit == null ? null : BigInt.one,
     ),
     resources,
     () async => true,
@@ -204,6 +211,15 @@ class _Fixture {
 }
 
 void main() {
+  test('打开页面直接执行，无需准备写入资源', () async {
+    final fixture = _Fixture();
+    final result = await fixture.call(
+      const BridgeAppRequest(action: BridgeAppAction.openPage, page: 'agenda'),
+    );
+    expect(result.kind, BridgeAgentReplyKind.read);
+    expect(result.outcome!.kind, BridgeWriteOutcomeKind.verified);
+    expect(fixture.sent, ['agenda']);
+  });
   test('单门评教复核原目标，未知结果不重发', () async {
     final fixture = _Fixture();
     fixture.store.evaluation.seed(

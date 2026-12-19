@@ -67,7 +67,6 @@ pub struct HistoryCardView {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct LocalMeta {
-    pub external: bool,
     pub cards: Vec<StoredCard>,
 }
 impl LocalMeta {

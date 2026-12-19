@@ -9,16 +9,7 @@ final class AiTextReset extends AiTaskEvent {
   const AiTextReset();
 }
 
-enum AiLedgerState {
-  prepared,
-  declined,
-  notSent,
-  possiblySent,
-  rejected,
-  pendingApproval,
-  verified,
-  unknown,
-}
+enum AiLedgerState { declined, succeeded, failed, uncertain }
 
 final class AiLedgerReceipt extends AiTaskEvent {
   const AiLedgerReceipt(
@@ -27,17 +18,12 @@ final class AiLedgerReceipt extends AiTaskEvent {
     this.target,
     this.state,
     this.reason,
-    this.check,
   );
   final BigInt operation;
   final String tool, target;
   final AiLedgerState state;
   final String? reason;
-  final Future<AiLedgerReceipt?> Function()? check;
-  bool get attention =>
-      state == AiLedgerState.unknown ||
-      state == AiLedgerState.possiblySent ||
-      state == AiLedgerState.rejected;
+  bool get attention => state == AiLedgerState.uncertain;
 }
 
 enum AiTaskPhase {

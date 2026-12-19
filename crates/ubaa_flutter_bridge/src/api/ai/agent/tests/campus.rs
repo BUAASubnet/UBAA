@@ -126,7 +126,6 @@ fn host(call: BridgeAgentHostCall) -> BridgeAgentReply {
         }
         BridgeAgentHostKind::Submit => {
             assert_eq!(call.host_resource_token, Some(format!("表单{id}")));
-            assert!(call.submit_token.is_some());
             assert_ne!(id, "本机编号3");
             reply.kind = BridgeAgentReplyKind::Submitted;
             if let Some(loan) = request.loan {
@@ -169,44 +168,40 @@ async fn two_rooms_then_interrupted_renewal() {
     budget.max_rounds = 8;
     budget.max_requests = 8;
     session
-        .drive(
-            budget,
-            TurnRequest::Prompt("预约并续借".into()),
-            move |event| {
-                if let Some(need) = event.need {
-                    let ticket = need.ticket;
-                    let reply = if let Some(call) = need.call {
-                        host(call)
-                    } else if need.confirmations.len() == 3 {
-                        assert!(need.confirmations[1].target.contains("书2"));
-                        let mut reply = empty_reply();
-                        reply.kind = BridgeAgentReplyKind::Confirm;
-                        reply.approved = Some(true);
-                        reply
-                    } else {
-                        answer(need)
-                    };
-                    assert!(handle.reply_interaction(ticket, reply));
-                }
-                if let Some(receipt) = event.card.and_then(|card| card.receipt) {
-                    send.send(receipt).unwrap();
-                }
-                true
-            },
-        )
+        .drive(budget, "预约并续借".into(), move |event| {
+            if let Some(need) = event.need {
+                let ticket = need.ticket;
+                let reply = if let Some(call) = need.call {
+                    host(call)
+                } else if need.confirmations.len() == 3 {
+                    assert!(need.confirmations[1].target.contains("书2"));
+                    let mut reply = empty_reply();
+                    reply.kind = BridgeAgentReplyKind::Confirm;
+                    reply.approved = Some(true);
+                    reply
+                } else {
+                    answer(need)
+                };
+                assert!(handle.reply_interaction(ticket, reply));
+            }
+            if let Some(receipt) = event.card.and_then(|card| card.receipt) {
+                send.send(receipt).unwrap();
+            }
+            true
+        })
         .await;
     let mut refs = std::collections::HashSet::new();
     for _ in 0..3 {
         let receipt = events.try_recv().unwrap();
-        assert!(matches!(receipt.state, BridgeAgentWriteState::Verified));
+        assert!(matches!(receipt.state, BridgeAgentWriteState::Succeeded));
         assert!(refs.insert(receipt.receipt_ref.unwrap()));
     }
     assert!(matches!(
         events.try_recv().unwrap().state,
-        BridgeAgentWriteState::Unknown
+        BridgeAgentWriteState::Uncertain
     ));
     assert!(matches!(
         events.try_recv().unwrap().state,
-        BridgeAgentWriteState::NotSent
+        BridgeAgentWriteState::Failed
     ));
 }

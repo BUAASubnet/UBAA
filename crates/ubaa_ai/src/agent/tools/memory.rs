@@ -2,8 +2,8 @@ use super::{coverage, detail::external, facts, invalid, parse, plan};
 use crate::agent::{
     protocol::{RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent},
     runtime::{
-        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
-        Receipt, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
+        CallPlan, ExecutionMode, Invocation, OpaqueLocal, PreparedAction, RefKind, RefRecord,
+        ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -78,7 +78,7 @@ impl ToolHandler for Recall {
                     json!(["memory", item.id]).to_string(),
                     OpaqueLocal::Object(json!({"memory_id":item.id,"version":item.version})),
                 );
-                items.push(json!({"ref":record.ref_id,"kind":item.kind,"topic":UntrustedContent::new(external(&item.topic)),"text":UntrustedContent::new(external(&item.text))}));
+                items.push(json!({"ref":record.ref_id,"kind":item.kind,"topic":external(&item.topic),"text":UntrustedContent::new(external(&item.text))}));
                 records.push(record);
             }
             let mut output = ToolOutput::ok(json!({"items":items}));
@@ -145,24 +145,6 @@ impl ToolHandler for Manage {
         result.mode = ExecutionMode::Mutating;
         Ok(result)
     }
-    fn revalidate<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        record: &'call RefRecord,
-    ) -> ToolFuture<'call, OpaqueLocal> {
-        Box::pin(async move {
-            let data = local(record)?;
-            if read(ctx)
-                .await?
-                .iter()
-                .any(|item| item.id == data["memory_id"] && item.version == data["version"])
-            {
-                Ok(record.local_payload.clone())
-            } else {
-                Err(ToolError::stale())
-            }
-        })
-    }
     fn prepare<'call>(
         &'call self,
         call: &'call Invocation<'_>,
@@ -191,44 +173,6 @@ impl ToolHandler for Manage {
             action.canonical_object_key = json!(["memory", request["id"]]).to_string();
             action.effect_key = request.to_string();
             Ok(actions)
-        })
-    }
-    fn check<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        clue: CheckClue,
-    ) -> ToolFuture<'call, CheckOutcome> {
-        Box::pin(async move {
-            let data = clue.local;
-            let items = read(ctx).await?;
-            let id = if data["action"] == "delete" {
-                if items.iter().any(|row| row.id == data["id"]) {
-                    return Err(ToolError::unavailable());
-                }
-                data["id"].clone()
-            } else {
-                let mut matches = items.iter().filter(|row| {
-                    [
-                        ("id", &row.id),
-                        ("kind", &row.kind),
-                        ("text", &row.text),
-                        ("topic", &row.topic),
-                    ]
-                    .iter()
-                    .all(|(key, value)| data[key].is_null() || data[key] == **value)
-                });
-                let row = matches.next().ok_or_else(ToolError::unavailable)?;
-                if matches.next().is_some() {
-                    return Err(ToolError::unavailable());
-                }
-                json!(row.id)
-            };
-            Ok(CheckOutcome::Verified(Receipt {
-                local: json!({"memory_id":id}),
-                start: None,
-                end: None,
-                date: None,
-            }))
         })
     }
 }

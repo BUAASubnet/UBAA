@@ -3,6 +3,7 @@ use super::super::{BridgeAiFailure, probe::BridgeAiProviderOptions};
 pub enum BridgeAgentCampus {
     Beijing,
     Hangzhou,
+    Unknown,
 }
 pub struct BridgeAgentConfig {
     pub app_actions: Option<bool>,
@@ -89,14 +90,10 @@ pub struct BridgeAgentCard {
     pub receipt: Option<BridgeAgentReceiptView>,
 }
 pub enum BridgeAgentWriteState {
-    Prepared,
     Declined,
-    NotSent,
-    PossiblySent,
-    Rejected,
-    PendingApproval,
-    Verified,
-    Unknown,
+    Succeeded,
+    Failed,
+    Uncertain,
 }
 pub struct BridgeAgentReceiptView {
     pub tool: String,
@@ -238,7 +235,6 @@ pub struct BridgeAgentHostCall {
     pub kind: BridgeAgentHostKind,
     pub read: Option<BridgeAgentRead>,
     pub agenda: Option<BridgeAgentAgenda>,
-    pub submit_token: Option<u64>,
     pub host_resource_token: Option<String>,
 }
 

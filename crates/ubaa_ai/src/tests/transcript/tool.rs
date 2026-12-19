@@ -176,7 +176,7 @@ async fn review_keeps_qa_start_but_never_invents_an_end_or_summary_seek_point() 
 }
 
 #[tokio::test]
-async fn the_model_cannot_choose_the_scope_task_or_a_second_topic() {
+async fn related_keywords_are_allowed_but_scope_and_call_count_stay_fixed() {
     let (_dir, scope) = scope();
     let (mut text, _) = fixture(&scope);
     text.segments.push(TranscriptSegment {
@@ -206,9 +206,14 @@ async fn the_model_cannot_choose_the_scope_task_or_a_second_topic() {
         |_| true,
     );
     let mut ctx = ToolContext::new();
-    assert!(tool.call(&mut ctx, query("第一段")).await.is_err());
+    assert!(
+        tool.call(&mut ctx, query("password=private"))
+            .await
+            .is_err()
+    );
+    assert!(tool.call(&mut ctx, query(&"词".repeat(81))).await.is_err());
     assert!(tool.call(&mut ctx, query("")).await.is_err());
-    tool.call(&mut ctx, query("第二段")).await.unwrap();
+    tool.call(&mut ctx, query("第一段")).await.unwrap();
     assert!(tool.call(&mut ctx, query("说了什么")).await.is_err());
     let tool = TranscriptTool::new(
         index,
@@ -263,7 +268,7 @@ async fn revoked_or_cancelled_queries_do_not_release_evidence() {
 }
 
 #[tokio::test]
-async fn a_focused_review_cannot_be_broadened_to_other_chapters_or_the_whole_lesson() {
+async fn focused_review_accepts_a_shorter_keyword() {
     let (_dir, current) = scope();
     let (_, summary) = fixture(&current);
     let index = Arc::new(TranscriptIndex::build(&current, None, Some(&summary)).unwrap());
@@ -275,10 +280,8 @@ async fn a_focused_review_cannot_be_broadened_to_other_chapters_or_the_whole_les
         |_| true,
     );
     let mut ctx = ToolContext::new();
-    for query_text in ["", "测试", "章节"] {
-        assert!(tool.call(&mut ctx, query(query_text)).await.is_err());
-    }
-    let answer = tool.call(&mut ctx, query("测试章节")).await.unwrap();
+    assert!(tool.call(&mut ctx, query("")).await.is_err());
+    let answer = tool.call(&mut ctx, query("章节")).await.unwrap();
     assert_eq!(answer.untrusted_evidence.len(), 1);
     assert_eq!(answer.untrusted_evidence[0].source, Source::Chapter);
 }
@@ -310,15 +313,15 @@ async fn a_single_short_transcript_stays_on_the_card_with_only_a_pointer_in_mode
 }
 
 #[tokio::test]
-async fn recording_chat_rejects_unverified_answers_and_limits_weakness_claims() {
+async fn recording_chat_preserves_answers_with_imprecise_citations_but_requires_evidence() {
     let (_dir, scope) = scope();
     let (text, summary) = fixture(&scope);
     for (keywords, answer, grounded) in [
         ("第二段", "回看第二段。[1]", true),
         ("第二段", "数组 a[i] 取出第 i 项。[1]", true),
-        ("第二段", "数组 a[i] 取出第 i 项。", false),
-        ("第二段", "数组 a[i] 的定义。[1][9]", false),
-        ("第二段", "没有这个编号。[9]", false),
+        ("第二段", "数组 a[i] 取出第 i 项。", true),
+        ("第二段", "数组 a[i] 的定义。[1][9]", true),
+        ("第二段", "没有这个编号。[9]", true),
         ("矩阵", "凭空编造。[1]", false),
     ] {
         let client = SequencedHttpClient::new([

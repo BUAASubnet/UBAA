@@ -168,7 +168,7 @@ class BridgeAgentAssignments {
           stale == other.stale;
 }
 
-enum BridgeAgentCampus { beijing, hangzhou }
+enum BridgeAgentCampus { beijing, hangzhou, unknown }
 
 class BridgeAgentCard {
   final BridgeAgentCardKind kind;
@@ -467,7 +467,6 @@ class BridgeAgentHostCall {
   final BridgeAgentHostKind kind;
   final BridgeAgentRead? read;
   final BridgeAgentAgenda? agenda;
-  final BigInt? submitToken;
   final String? hostResourceToken;
 
   const BridgeAgentHostCall({
@@ -482,7 +481,6 @@ class BridgeAgentHostCall {
     required this.kind,
     this.read,
     this.agenda,
-    this.submitToken,
     this.hostResourceToken,
   });
 
@@ -499,7 +497,6 @@ class BridgeAgentHostCall {
       kind.hashCode ^
       read.hashCode ^
       agenda.hashCode ^
-      submitToken.hashCode ^
       hostResourceToken.hashCode;
 
   @override
@@ -518,7 +515,6 @@ class BridgeAgentHostCall {
           kind == other.kind &&
           read == other.read &&
           agenda == other.agenda &&
-          submitToken == other.submitToken &&
           hostResourceToken == other.hostResourceToken;
 }
 
@@ -1115,16 +1111,7 @@ class BridgeAgentUsage {
           outputTokens == other.outputTokens;
 }
 
-enum BridgeAgentWriteState {
-  prepared,
-  declined,
-  notSent,
-  possiblySent,
-  rejected,
-  pendingApproval,
-  verified,
-  unknown,
-}
+enum BridgeAgentWriteState { declined, succeeded, failed, uncertain }
 
 enum BridgeCampusOperation {
   loans,

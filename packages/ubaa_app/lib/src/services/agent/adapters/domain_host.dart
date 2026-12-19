@@ -101,10 +101,7 @@ final class AgentDomainHost {
         final pair = resources.take<(Object, AgentActionForm)>(
           call.hostResourceToken ?? '',
         );
-        if (pair == null ||
-            pair.$1 != request ||
-            call.submitToken == null ||
-            !await active()) {
+        if (pair == null || pair.$1 != request || !await active()) {
           pair?.$2.dispose?.call();
           return _outcome('', _State.rejected);
         }
@@ -132,6 +129,17 @@ final class AgentDomainHost {
     Object request,
     _Valid valid,
   ) async {
+    if (request is BridgeAppRequest &&
+        (request.action == BridgeAppAction.openPage ||
+            request.action == BridgeAppAction.openLiveOrReplay)) {
+      final form = await prepareAppAction(request, valid, hostActions);
+      return _outcome(
+        form.key,
+        await form.submit(),
+        read: true,
+        appAction: request.action,
+      );
+    }
     if (request is BridgeAcademicRequest) {
       if (request.check == true)
         return _outcome(

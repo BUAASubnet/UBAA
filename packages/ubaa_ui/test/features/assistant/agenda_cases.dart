@@ -1,7 +1,7 @@
 part of 'chat_test.dart';
 
 void _agendaTests() {
-  testWidgets('清空过渡文字，模型回答不能覆盖多项回执，只读核对只更新原项', (tester) async {
+  testWidgets('清空过渡文字，模型回答不能覆盖多项回执，未知结果提示查询', (tester) async {
     final service = _Service();
     await _mount(tester, service);
     await _ask(tester, '续借两本书');
@@ -11,25 +11,13 @@ void _agendaTests() {
     expect(find.textContaining('正在查看图书', findRichText: true), findsWidgets);
     final send = service.lastTools!.onTask;
     send(const AiTextReset());
-    var checks = 0;
     send(
       AiLedgerReceipt(
         BigInt.one,
         'renew_library_loans',
         '数学',
-        AiLedgerState.unknown,
+        AiLedgerState.uncertain,
         null,
-        () async {
-          checks++;
-          return AiLedgerReceipt(
-            BigInt.one,
-            'renew_library_loans',
-            '数学',
-            AiLedgerState.verified,
-            null,
-            null,
-          );
-        },
       ),
     );
     send(
@@ -37,8 +25,7 @@ void _agendaTests() {
         BigInt.two,
         'renew_library_loans',
         '英语',
-        AiLedgerState.notSent,
-        null,
+        AiLedgerState.failed,
         null,
       ),
     );
@@ -52,12 +39,10 @@ void _agendaTests() {
     await _reply(tester, service, '已经全部办好');
     expect(find.textContaining('正在查看图书', findRichText: true), findsNothing);
     expect(find.textContaining('结果未知，请勿重复提交'), findsOneWidget);
-    expect(find.text('执行回执 · 未发送'), findsOneWidget);
+    expect(find.text('执行回执 · 办理失败'), findsOneWidget);
     expect(find.textContaining('本轮未办理业务'), findsNothing);
-    await _tapText(tester, '只读核对');
-    expect(checks, 1);
-    expect(find.text('执行回执 · 已核实生效'), findsOneWidget);
-    expect(find.text('执行回执 · 未发送'), findsOneWidget);
+    expect(find.text('只读核对'), findsNothing);
+    expect(find.textContaining('可前往原页或通过查询确认'), findsOneWidget);
     expect(service.prompts, hasLength(1));
   });
   testWidgets('学校作业只改 UBAA 标记，恢复与删除分开，课程只显示名称', (tester) async {

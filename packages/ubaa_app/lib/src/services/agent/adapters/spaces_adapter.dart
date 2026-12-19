@@ -71,10 +71,7 @@ final class AgentSpacesAdapter {
         return _prepare(reader, request, resources);
       case BridgeAgentHostKind.submit:
         final form = resources.take<_Form>(call.hostResourceToken ?? '');
-        if (call.submitToken == null ||
-            form == null ||
-            form.request != request ||
-            !await valid()) {
+        if (form == null || form.request != request || !await valid()) {
           return _submitted(_rejected);
         }
         return _submit(reader, form);

@@ -135,7 +135,7 @@ final class AgentMemoryAdapter {
         reason: '记忆已变化，请重新确认',
       ),
     );
-    if (call.submitToken == null || call.hostResourceToken == null) {
+    if (call.hostResourceToken == null) {
       return rejected;
     }
     final state = resources.take<_PreparedMemory>(call.hostResourceToken!);

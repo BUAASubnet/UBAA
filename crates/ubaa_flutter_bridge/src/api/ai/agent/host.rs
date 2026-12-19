@@ -51,13 +51,15 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
         memory: None,
         read: None,
         agenda: None,
-        submit_token: None,
         host_resource_token: None,
     };
     match call {
         HostCall::Read(query)
             if query["domain"].as_str().is_some_and(|domain| {
-                matches!(domain, "academic" | "campus_info" | "files" | "exercise")
+                matches!(
+                    domain,
+                    "academic" | "campus_info" | "files" | "exercise" | "app"
+                )
             }) =>
         {
             set_write(&mut output, &query)?;
@@ -95,11 +97,10 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
             }
             output.host_resource_token = resource.map(|token| token.0);
         }
-        HostCall::Submit(token, action) => {
+        HostCall::Submit(action) => {
             output.kind = Kind::Submit;
             set_write(&mut output, &action.local)?;
             output.host_resource_token = Some(action.resource?.0);
-            output.submit_token = Some(token.consume()?);
         }
     }
     Some(output)

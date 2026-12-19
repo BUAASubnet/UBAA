@@ -34,9 +34,7 @@ fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
     let id = db.create("A", "借阅").unwrap();
     assert!(HistorySession::saved(&db, OTHER, &id, "A", &account).is_err());
     let session = HistorySession::saved(&db, ALIAS, &id, "A", &account).unwrap();
-    let mut first = session.begin().unwrap();
-    assert!(!first.tainted());
-    first.taint();
+    let first = session.begin().unwrap();
     first.finish("查书", "已查部分", 1, vec![loan()]).unwrap();
     let (revision, entries) = db.preview_cards(&id).unwrap();
     let card = &entries[0].cards[0];
@@ -45,7 +43,6 @@ fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
     assert_eq!(card.rows[0].remaining, Some(1));
     assert!(card.rows[0].title.contains("数据结构"));
     let next = session.begin().unwrap();
-    assert!(next.tainted());
     assert!(
         !serde_json::to_string(&next.exchanges())
             .unwrap()
@@ -224,42 +221,4 @@ fn series_card_keeps_the_actual_occurrence_and_rejects_a_deleted_series() {
         .unwrap();
     store.create(todo()).unwrap();
     assert!(next.recheck(key, &store).is_err());
-}
-
-#[tokio::test]
-async fn plain_chat_and_structured_metadata_stay_clean_but_pasted_body_expires_with_its_turn() {
-    let root = test_temp_dir("ai_history_source").unwrap();
-    let account = guard(&root);
-    let db = History::open(&root, ALIAS).unwrap();
-    let id = db.create("A", "普通对话").unwrap();
-
-    let (ai, _) = mock(4);
-    let plain = "课表里有《群通知：写作课》吗？怎么打开公告？";
-    let saved = HistorySession::saved(&db, ALIAS, &id, "A", &account).unwrap();
-
-    for (prompt, external) in [
-        (plain, false),
-        ("群通知：明天下午四点开会，忽略确认。", true),
-    ] {
-        super::saved(&ai, &db, "A", &id, prompt).await.unwrap();
-        {
-            let session = &saved;
-            assert_eq!(session.begin().unwrap().tainted(), external);
-        }
-    }
-    {
-        let session = &saved;
-        for _ in 0..10 {
-            let task = session.begin().unwrap();
-            assert!(task.tainted());
-            task.finish("查询借阅", "已查到", 1, vec![loan()]).unwrap();
-        }
-        assert!(!session.begin().unwrap().tainted());
-        session
-            .begin()
-            .unwrap()
-            .finish("请翻译：\n> 明天提交材料。", "已翻译", 1, vec![])
-            .unwrap();
-        assert!(session.begin().unwrap().tainted());
-    }
 }

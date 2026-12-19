@@ -1,43 +1,16 @@
 part of 'chat_task.dart';
 
-class LedgerCard extends StatefulWidget {
-  const LedgerCard(this.receipt, {required this.enabled, super.key});
-  final AiLedgerReceipt receipt;
-  final bool enabled;
-  @override
-  State<LedgerCard> createState() => _LedgerCardState();
-}
-
-class _LedgerCardState extends State<LedgerCard> {
-  AiLedgerReceipt? checked;
-  bool checking = false, unresolved = false;
-  Future<void> check() async {
-    setState(() => checking = true);
-    AiLedgerReceipt? result;
-    try {
-      result = await widget.receipt.check?.call();
-    } on Exception {
-      result = null;
-    }
-    if (mounted)
-      setState(() {
-        checking = false;
-        unresolved = result == null;
-        checked = result ?? checked;
-      });
-  }
+class LedgerCard extends StatelessWidget {
+  const LedgerCard(this.item, {super.key});
+  final AiLedgerReceipt item;
 
   @override
   Widget build(BuildContext context) {
-    final item = checked ?? widget.receipt;
     final label = switch (item.state) {
-      AiLedgerState.verified => '已核实生效',
-      AiLedgerState.pendingApproval => '已提交，等待审核',
-      AiLedgerState.rejected => '未通过',
-      AiLedgerState.notSent => '未发送',
+      AiLedgerState.succeeded => '已核实生效',
+      AiLedgerState.failed => '办理失败',
       AiLedgerState.declined => '已拒绝办理',
-      AiLedgerState.prepared => '等待确认',
-      AiLedgerState.unknown || AiLedgerState.possiblySent => '结果未知，请勿重复提交',
+      AiLedgerState.uncertain => '结果未知，请勿重复提交，可前往原页或通过查询确认',
     };
     return Card.outlined(
       color: item.attention
@@ -61,14 +34,6 @@ class _LedgerCardState extends State<LedgerCard> {
             ),
             Text(item.target),
             if (item.reason case final reason?) Text(reason),
-            if (unresolved) const Text('尚未核实，请到原业务页查看。'),
-            if (item.attention || item.state == AiLedgerState.pendingApproval)
-              TextButton(
-                onPressed: widget.enabled && !checking && item.check != null
-                    ? check
-                    : null,
-                child: Text(checking ? '核对中…' : '只读核对'),
-              ),
           ],
         ),
       ),

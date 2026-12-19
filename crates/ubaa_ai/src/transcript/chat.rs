@@ -16,7 +16,7 @@ impl TranscriptTask {
     fn prompt(&self, recording: &Recording) -> Result<String, AiError> {
         let (instruction, text) = match self {
             Self::Question(text) => ("回答本节问题", text),
-            Self::Review(Some(text)) => ("复习这个主题，按原词查询", text),
+            Self::Review(Some(text)) => ("复习这个主题", text),
             Self::Review(None) => return Ok("提取本节有依据的复习重点，列出自测问题。".into()),
             Self::Weakness(text) => ("按我自述的疑点整理复习建议，不诊断掌握程度", text),
         };
@@ -30,28 +30,6 @@ impl TranscriptTask {
         }
         Ok(format!("{instruction}：{text}"))
     }
-}
-
-// 只认本轮实际外发了引文的编号。播放位置始终从本机卡片取得。
-fn cited(answer: &str, sent: &[usize]) -> bool {
-    let mut found = false;
-    for rest in answer.split('[').skip(1) {
-        // 课堂原文可以包含 a[i] 等表达式。只有方括号内的十进制编号才是引文。
-        let Some((label, _)) = rest.split_once(']') else {
-            continue;
-        };
-        if label.is_empty() || !label.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let Ok(number) = label.parse::<usize>() else {
-            return false;
-        };
-        if !sent.contains(&number) {
-            return false;
-        }
-        found = true;
-    }
-    found
 }
 
 impl Assistant {
@@ -78,12 +56,11 @@ impl Assistant {
         transcript: Option<&Transcript>,
         summary: Option<&ClassSummary>,
         slide: Option<&super::SlideText>,
-        mut task: TranscriptTask,
+        task: TranscriptTask,
         history: Vec<(String, String)>,
     ) -> Result<RecordingReply, AiError> {
         self.check_account()?;
         let prompt = task.prompt(&recording)?;
-        // 限制检索词来自本人说过的话，不能从模型旧回答或引文中扩充检索范围。
         let mut history = history
             .into_iter()
             .rev()
@@ -95,12 +72,6 @@ impl Assistant {
             })
             .collect::<Vec<_>>();
         history.reverse();
-        if let TranscriptTask::Question(words) | TranscriptTask::Weakness(words) = &mut task {
-            for (q, _) in &history {
-                words.push('\n');
-                words.push_str(q);
-            }
-        }
         let scope = TranscriptScope {
             account: Arc::new(self.account.clone().ok_or(AiError::Cancelled)?),
             recording,
@@ -132,7 +103,7 @@ impl Assistant {
         self.check_account()?;
         let card = card.get().ok_or(AiError::InvalidResponse)?;
         let evidence = card.result.clone();
-        let answer = cited(&text, &card.sent).then_some(text);
+        let answer = card.has_excerpt.then_some(text);
         Ok(RecordingReply { answer, evidence })
     }
 }

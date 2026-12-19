@@ -42,6 +42,7 @@ final class AgentAgendaAdapter {
   Future<List<String>?> _conflicts(
     BridgeAgentAgenda agenda,
     Map<String, BridgeAgentAgenda>? created,
+    Future<bool> Function() valid,
   ) async {
     if (agenda.action == BridgeAgentAgendaAction.delete ||
         agenda.action == BridgeAgentAgendaAction.setCompletion) {
@@ -61,8 +62,8 @@ final class AgentAgendaAdapter {
             .subtract(const Duration(microseconds: 1))
             .add(const Duration(days: 1)),
       ),
-      refresh: null,
-      valid: () async => true,
+      refresh: agentCalendarRefresh(store),
+      valid: valid,
     );
     final resultReview = review(
       target: _target(agenda),
@@ -115,7 +116,8 @@ final class AgentAgendaAdapter {
   }
 
   Future<_Prepared?> _resolve(
-    BridgeAgentAgenda request, [
+    BridgeAgentAgenda request,
+    Future<bool> Function() valid, [
     Map<String, BridgeAgentAgenda>? created,
   ]) async {
     final id = request.id;
@@ -166,7 +168,7 @@ final class AgentAgendaAdapter {
       courseKey: before?.courseKey,
       courseName: before?.courseName,
     );
-    final conflicts = await _conflicts(agenda, created);
+    final conflicts = await _conflicts(agenda, created, valid);
     if (conflicts == null) return null;
     return (
       agenda: agenda,
@@ -181,6 +183,7 @@ final class AgentAgendaAdapter {
   Future<BridgeAgentReply> prepareBatch(
     List<BridgeAgentAgenda> items,
     AgentHostResourceStore resources,
+    Future<bool> Function() valid,
   ) async {
     final batch = <BridgeAgentPrepared>[];
     final created = <String, BridgeAgentAgenda>{};
@@ -191,7 +194,7 @@ final class AgentAgendaAdapter {
           error: BridgeAgentHostError.ineligible,
         );
       }
-      final reply = await prepare(item, resources, created: created);
+      final reply = await prepare(item, resources, valid, created: created);
       final state = reply.prepared;
       if (state == null) return reply;
       batch.add(state);
@@ -204,10 +207,11 @@ final class AgentAgendaAdapter {
 
   Future<BridgeAgentReply> prepare(
     BridgeAgentAgenda request,
-    AgentHostResourceStore resources, {
+    AgentHostResourceStore resources,
+    Future<bool> Function() valid, {
     Map<String, BridgeAgentAgenda>? created,
   }) async {
-    final state = await _resolve(request, created);
+    final state = await _resolve(request, valid, created);
     if (state == null) {
       return const BridgeAgentReply(
         kind: BridgeAgentReplyKind.prepared,
@@ -382,12 +386,12 @@ final class AgentAgendaAdapter {
         reason: '准备状态已变化，请重新确认',
       ),
     );
-    if (call.submitToken == null || call.hostResourceToken == null) {
+    if (call.hostResourceToken == null) {
       return rejected;
     }
     final state = resources.take<_Prepared>(call.hostResourceToken!);
     if (state == null || state.agenda != call.agenda) return rejected;
-    final latest = await _resolve(state.agenda, state.created);
+    final latest = await _resolve(state.agenda, valid, state.created);
     if (latest == null ||
         state.version != latest.version ||
         _content(state.previous) != _content(latest.previous) ||

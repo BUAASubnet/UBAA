@@ -124,7 +124,7 @@ async fn mixed_batch_is_recoverable_and_has_no_effects() {
 }
 
 #[tokio::test]
-async fn anchors_revalidate_before_detail_and_issue_new_reference() {
+async fn session_reference_remains_stable_across_turns() {
     let record = RefRecord::new(
         RefKind::Object("样本".into()),
         "私有对象".into(),
@@ -160,11 +160,8 @@ async fn anchors_revalidate_before_detail_and_issue_new_reference() {
             .unwrap(),
     )
     .unwrap();
-    assert_ne!(result["data"]["ref"], json!(id));
+    assert_eq!(result["data"]["ref"], json!(id));
     assert_eq!(result["data"]["body"]["untrusted"], true);
-    assert_eq!(session.snapshot().len(), 2);
-    assert_eq!(
-        *example.seen.lock().unwrap(),
-        ["host", "私有对象", "detail"]
-    );
+    assert_eq!(session.snapshot().len(), 1);
+    assert_eq!(*example.seen.lock().unwrap(), ["host", "detail"]);
 }

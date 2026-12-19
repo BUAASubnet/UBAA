@@ -6,9 +6,7 @@ use crate::agent::{
     protocol::{
         BeijingDateTime, ClockTime, IsoDate, PositiveMinutes, ToolError, ToolOutput, ToolProjection,
     },
-    runtime::{
-        CallPlan, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
-    },
+    runtime::{CallPlan, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture, ToolHandler},
 };
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use rig_core::completion::ToolDefinition;
@@ -154,25 +152,6 @@ fn project(query: &Query, list: &List) -> Result<ToolProjection, ToolError> {
     let mut projection = ToolProjection::new(output)?;
     projection.local_refs = records;
     Ok(projection)
-}
-pub(super) async fn recheck(
-    ctx: &TurnContext,
-    record: &RefRecord,
-    beijing: bool,
-) -> Result<OpaqueLocal, ToolError> {
-    let OpaqueLocal::Object(local) = &record.local_payload else {
-        return Err(ToolError::stale());
-    };
-    let candidate: Candidate = parse(&json!({"start":local["start"],"end":local["end"]}))?;
-    let day = &candidate.start.as_str()[..10];
-    let list = schedule::timeline(ctx, &occupied(beijing), day, day).await?;
-    if list.stale
-        || !list.missing_sources.is_empty()
-        || !conflicts(&list, times(&candidate.start, &candidate.end)?).is_empty()
-    {
-        return Err(ToolError::stale());
-    }
-    Ok(record.local_payload.clone())
 }
 impl ToolHandler for Slots {
     fn definition(&self) -> ToolDefinition {

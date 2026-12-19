@@ -66,7 +66,6 @@ fn respond(call: BridgeAgentHostCall) -> BridgeAgentReply {
             });
         }
         BridgeAgentHostKind::Submit => {
-            assert!(call.submit_token.is_some());
             assert_eq!(call.host_resource_token.as_deref(), Some("本机编号表单"));
             assert_eq!(
                 request.target.as_ref().map(|target| target.key.as_str()),
@@ -96,28 +95,24 @@ async fn signout_round_trip() {
     let handle = session.clone();
     let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
     session
-        .drive(
-            limits(),
-            TurnRequest::Prompt("博雅签退".into()),
-            move |event| {
-                if let Some(need) = event.need {
-                    let ticket = need.ticket;
-                    let reply = if let Some(call) = need.call {
-                        respond(call)
-                    } else {
-                        answer(need)
-                    };
-                    assert!(handle.reply_interaction(ticket, reply));
-                }
-                if let Some(receipt) = event.card.and_then(|card| card.receipt) {
-                    send.send(receipt).unwrap();
-                }
-                true
-            },
-        )
+        .drive(limits(), "博雅签退".into(), move |event| {
+            if let Some(need) = event.need {
+                let ticket = need.ticket;
+                let reply = if let Some(call) = need.call {
+                    respond(call)
+                } else {
+                    answer(need)
+                };
+                assert!(handle.reply_interaction(ticket, reply));
+            }
+            if let Some(receipt) = event.card.and_then(|card| card.receipt) {
+                send.send(receipt).unwrap();
+            }
+            true
+        })
         .await;
     assert!(matches!(
         events.try_recv().unwrap().state,
-        BridgeAgentWriteState::Verified
+        BridgeAgentWriteState::Succeeded
     ));
 }

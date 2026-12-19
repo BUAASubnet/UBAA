@@ -53,7 +53,6 @@ void main() {
         BridgeAgentHostCall(
           kind: BridgeAgentHostKind.submit,
           memory: state.memory,
-          submitToken: BigInt.one,
           hostResourceToken: state.hostResourceToken,
         ),
         resources,

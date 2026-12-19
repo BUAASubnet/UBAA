@@ -4,11 +4,11 @@ use super::{
 use crate::agent::{
     protocol::{
         BeijingDateTime, ClockTime, IsoDate, PositiveMinutes, RefId, ToolError, ToolOutput,
-        ToolProjection, UntrustedContent,
+        ToolProjection,
     },
     runtime::{
-        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
-        Receipt, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
+        CallPlan, ExecutionMode, Invocation, OpaqueLocal, PreparedAction, RefKind, RefRecord,
+        ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -192,7 +192,7 @@ impl Space {
         }
     }
     fn view(&self) -> Value {
-        json!({"title":UntrustedContent::new(&self.title),"building":self.building,"campus":self.campus,"start":self.start,"end":self.end,"status":self.status,"eligible":self.eligible})
+        json!({"title":super::detail::external(&self.title),"building":self.building,"campus":self.campus,"start":self.start,"end":self.end,"status":self.status,"eligible":self.eligible})
     }
     fn listed(&self, kind: &str) -> super::Listed {
         let record = RefRecord::new(
@@ -301,19 +301,6 @@ async fn latest(ctx: &TurnContext, record: &RefRecord, kind: &str) -> Result<Spa
     }
     Ok(row)
 }
-pub(super) fn refresh<'call>(
-    ctx: &'call TurnContext,
-    record: &'call RefRecord,
-) -> ToolFuture<'call, OpaqueLocal> {
-    Box::pin(async move {
-        let kind = if record.kind == RefKind::Object("booking".into()) {
-            "booking"
-        } else {
-            "space"
-        };
-        Ok(OpaqueLocal::Object(json!(latest(ctx, record, kind).await?)))
-    })
-}
 impl DetailResolver for Booking {
     fn resolve<'call>(
         &'call self,
@@ -358,13 +345,6 @@ impl ToolHandler for Book {
         let mut result = plan(args, vec![target.target_ref], title);
         result.mode = ExecutionMode::Mutating;
         Ok(result)
-    }
-    fn revalidate<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        record: &'call RefRecord,
-    ) -> ToolFuture<'call, OpaqueLocal> {
-        refresh(ctx, record)
     }
     fn prepare<'call>(
         &'call self,
@@ -423,38 +403,6 @@ impl ToolHandler for Book {
                 return Err(ToolError::stale());
             }
             Ok(())
-        })
-    }
-    fn check<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        clue: CheckClue,
-    ) -> ToolFuture<'call, CheckOutcome> {
-        Box::pin(async move {
-            let row: Space = parse(&clue.local["space"])?;
-            let order = clue
-                .pending_receipt
-                .as_ref()
-                .and_then(|receipt| receipt.local["id"].as_str());
-            let request = json!({"domain":"campus","kind":"check_space","space":row,"cancel":clue.local["kind"]=="cancel","order":order});
-            let result: Value = facts(ctx, request).await?;
-            if result["state"] == "rejected" {
-                return Ok(CheckOutcome::Rejected("订单未获通过".into()));
-            }
-            if result["state"] != "verified"
-                || result["start"] != row.start.as_str()
-                || result["end"] != row.end.as_str()
-                || result["id"].as_str().is_none_or(str::is_empty)
-                || order.is_some_and(|id| result["id"] != id)
-            {
-                return Err(ToolError::unavailable());
-            }
-            Ok(CheckOutcome::Verified(Receipt {
-                start: Some(row.start),
-                end: Some(row.end),
-                date: None,
-                local: json!({"id":result["id"]}),
-            }))
         })
     }
 }

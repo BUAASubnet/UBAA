@@ -17,13 +17,12 @@ const RECENT_TOKENS: usize = 6144;
 pub(crate) struct Window {
     pub revision: i64,
     pub pairs: Vec<(String, String)>,
-    pub tainted: bool,
 }
 
 // 调用方在同一个事务中先核对账号和修订号。
 pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Window, AiError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT prompt,answer,local_meta FROM turns WHERE conversation=?1 ORDER BY seq DESC LIMIT ?2",
+        "SELECT prompt,answer FROM turns WHERE conversation=?1 ORDER BY seq DESC LIMIT ?2",
     )?;
     let mut rows = stmt.query(params![id, CONTEXT_TURNS])?;
     let mut window = Window {
@@ -31,8 +30,6 @@ pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Windo
         ..Window::default()
     };
     while let Some(row) = rows.next()? {
-        let meta = row.get::<_, String>(2)?;
-        window.tainted |= super::cards::LocalMeta::decode(&meta)?.external;
         window.pairs.push((row.get(0)?, row.get(1)?));
     }
     if window.pairs.is_empty() {

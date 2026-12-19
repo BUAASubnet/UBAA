@@ -45,10 +45,6 @@ impl ToolStep {
                     self.state = ToolStepState::Done;
                     overview(output)
                 }
-                Status::PendingApproval => {
-                    self.state = ToolStepState::Done;
-                    "等待审批".into()
-                }
                 Status::Unknown => "结果未知，请核对回执".into(),
                 Status::Declined => "已取消".into(),
                 Status::Error => "操作未完成".into(),

@@ -270,36 +270,13 @@ impl History {
         answer: &str,
         model_calls: usize,
     ) -> Result<(), AiError> {
-        self.append_text(
+        self.save(
             id,
             service,
             revision,
             (prompt, answer),
             model_calls,
-            input::pasted_body(prompt),
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn append_text(
-        &self,
-        id: &str,
-        service: &str,
-        revision: i64,
-        pair: (&str, &str),
-        model_calls: usize,
-        external: bool,
-    ) -> Result<(), AiError> {
-        self.save(
-            id,
-            service,
-            revision,
-            pair,
-            model_calls,
-            &LocalMeta {
-                external,
-                cards: Vec::new(),
-            },
+            &LocalMeta { cards: Vec::new() },
         )
     }
 

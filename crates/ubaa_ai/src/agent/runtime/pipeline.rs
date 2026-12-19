@@ -1,7 +1,6 @@
 use super::{
-    AgentEvent, AgentNeed, AgentReply, CheckClue, CheckOutcome, ExecutionMode, HostCall,
-    HostResourceToken, OpaqueLocal, PreparedAction, RefRecord, SubmitToken, ToolStep, TurnContext,
-    WriteOutcome,
+    AgentEvent, AgentNeed, AgentReply, ExecutionMode, HostCall, HostResourceToken, OpaqueLocal,
+    PreparedAction, RefRecord, ToolStep, TurnContext, WriteOutcome,
 };
 use crate::agent::protocol::{
     ErrorCode, RefId, ToolError, ToolOutput, ToolProjection, UiCard, safe,
@@ -17,7 +16,6 @@ pub struct CallPlan {
     pub summary: Option<String>,
     pub refs: Vec<RefId>,
     pub arguments: Value,
-    pub check_operation: Option<u64>,
 }
 
 pub struct ToolCall {
@@ -48,40 +46,12 @@ pub trait ToolHandler: Send + Sync {
     ) -> ToolFuture<'call, Vec<PreparedAction>> {
         unsupported()
     }
-    fn revalidate<'call>(
-        &'call self,
-        _ctx: &'call TurnContext,
-        record: &'call RefRecord,
-    ) -> ToolFuture<'call, OpaqueLocal> {
-        if matches!(
-            (&record.kind, &record.local_payload),
-            (super::RefKind::Receipt, OpaqueLocal::Receipt(_))
-        ) {
-            return Box::pin(async move { Ok(record.local_payload.clone()) });
-        }
-        unsupported()
-    }
     fn preflight<'call>(
         &'call self,
         _ctx: &'call TurnContext,
         _action: &'call PreparedAction,
     ) -> ToolFuture<'call, ()> {
         Box::pin(async { Ok(()) })
-    }
-    fn submit<'call>(
-        &'call self,
-        ctx: &'call TurnContext,
-        action: PreparedAction,
-        token: SubmitToken,
-    ) -> BoxFuture<'call, WriteOutcome> {
-        Box::pin(ctx.host_submit(action, token))
-    }
-    fn check<'call>(
-        &'call self,
-        _ctx: &'call TurnContext,
-        _clue: CheckClue,
-    ) -> ToolFuture<'call, CheckOutcome> {
-        unsupported()
     }
 }
 
@@ -168,45 +138,18 @@ impl TurnContext {
         plan: CallPlan,
     ) -> Result<ToolOutput, ToolError> {
         self.boundary()?;
-        let mut records = vec![];
-        let check = {
+        let records = {
             let state = self.state()?;
-            for id in &plan.refs {
-                let (record, old) = state.refs.locate(id, &state.binding.account_id)?;
-                records.push((record.clone(), old));
-            }
-            if plan.mode == ExecutionMode::Mutating {
-                if plan.check_operation.is_some() {
-                    return Err(ToolError::new(ErrorCode::Ineligible, "核对只允许读取"));
-                }
-                state.ledger.allow_write(
-                    name,
-                    records
-                        .iter()
-                        .map(|(record, _)| &record.canonical_object_key),
-                )?;
-            }
-            plan.check_operation
-                .map(|operation| state.ledger.check(operation, name))
-                .transpose()?
+            plan.refs
+                .iter()
+                .map(|id| state.refs.locate(id, &state.binding.account_id).cloned())
+                .collect::<Result<_, _>>()?
         };
-        let mut call = Invocation {
+        let call = Invocation {
             arguments: plan.arguments,
-            records: vec![],
+            records,
             context: self,
         };
-        for (record, old) in records {
-            let resolved = if old {
-                let payload = handler.revalidate(self, &record).await?;
-                self.state()?.refs.renew(record, payload)?
-            } else {
-                record
-            };
-            call.records.push(resolved);
-        }
-        if let Some((index, clue)) = check {
-            return call.reconcile(handler, index, clue).await;
-        }
         match plan.mode {
             ExecutionMode::ReadOnly => {
                 let mut result = handler.read(&call).await;
@@ -265,51 +208,14 @@ impl TurnContext {
         result
     }
 
-    async fn host_submit(&self, action: PreparedAction, token: SubmitToken) -> WriteOutcome {
+    pub(super) async fn host_submit(&self, action: PreparedAction) -> WriteOutcome {
         let Ok(AgentReply::Submitted(outcome)) = self
-            .ask(AgentNeed::HostCall(HostCall::Submit(
-                token,
-                Box::new(action),
-            )))
+            .ask(AgentNeed::HostCall(HostCall::Submit(Box::new(action))))
             .await
         else {
             return WriteOutcome::Unknown("未收到有效回执".into());
         };
         outcome
-    }
-}
-
-impl super::AgentTurn {
-    /// 按原操作的对象和路线只读复查，不调用模型。
-    /// # Errors
-    /// 原操作不存在、账号失效或无法核实结果。
-    pub async fn check_operation(
-        mut self,
-        registry: &ToolRegistry,
-        tool: &str,
-        operation: u64,
-    ) -> Result<ToolOutput, ToolError> {
-        let handler = registry.0.get(tool).ok_or_else(ToolError::stale)?;
-        let plan = CallPlan {
-            mode: ExecutionMode::ReadOnly,
-            title: "核对办理结果",
-            summary: None,
-            refs: vec![],
-            arguments: Value::Null,
-            check_operation: Some(operation),
-        };
-        let registration = self
-            .registration
-            .take()
-            .ok_or_else(ToolError::unavailable)?;
-        let result = futures_util::future::Abortable::new(
-            self.ctx.execute(tool, handler.as_ref(), plan),
-            registration,
-        )
-        .await
-        .map_err(|_| ToolError::unavailable())?;
-        self.ctx.state()?.release();
-        result
     }
 }
 

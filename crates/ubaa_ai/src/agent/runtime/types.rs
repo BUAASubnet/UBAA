@@ -1,4 +1,4 @@
-use super::{PreparedAction, SubmitToken, WriteOutcome};
+use super::Receipt;
 use crate::agent::protocol::{ToolError, ToolProjection, UiCard};
 use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -104,10 +104,28 @@ pub struct Confirmation {
     pub consequence: String,
 }
 
+#[derive(Clone)]
+pub struct PreparedAction {
+    pub canonical_object_key: String,
+    pub effect_key: String,
+    pub route: String,
+    pub confirmation: Confirmation,
+    pub local: Value,
+    pub resource: Option<HostResourceToken>,
+}
+
+pub enum WriteOutcome {
+    Verified(Receipt),
+    PendingApproval(Option<Receipt>),
+    Rejected(String),
+    Unknown(String),
+    Unverified(Receipt),
+}
+
 pub enum HostCall {
     Read(Value),
     Prepare(Value, Option<HostResourceToken>),
-    Submit(SubmitToken, Box<PreparedAction>),
+    Submit(Box<PreparedAction>),
 }
 
 pub enum AgentReply {

@@ -80,7 +80,7 @@ final class ChatTaskView {
         break;
       case AiLedgerReceipt():
         ledger[event.operation] = event;
-        inFlight = event.state == AiLedgerState.possiblySent;
+        inFlight = false;
       case AiTaskProgress():
         phase = event.phase;
         if (phase == AiTaskPhase.executing || phase == AiTaskPhase.checking) {

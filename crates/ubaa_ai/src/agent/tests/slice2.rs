@@ -4,7 +4,11 @@ fn registry(beijing: bool) -> ToolRegistry {
     let mut tools = ToolRegistry::default();
     register_with_host(
         &mut tools,
-        beijing,
+        if beijing {
+            crate::agent::tools::Campus::Beijing
+        } else {
+            crate::agent::tools::Campus::Hangzhou
+        },
         AppCapabilities {
             enabled: false,
             memory_enabled: true,
@@ -21,6 +25,20 @@ fn tool(name: &str, arguments: Value) -> ToolCall {
 fn date() -> Value {
     json!({"start_date":"2026-12-15","end_date":"2026-12-15"})
 }
+#[tokio::test]
+async fn unknown_campus_does_not_offer_campus_specific_planning() {
+    let (session, http) = session([response(&[])]);
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, crate::agent::tools::Campus::Unknown);
+    automatic(&session, |_| panic!())
+        .run("查询", &tools)
+        .await
+        .unwrap();
+    let wire = request(&http, 0)["tools"].to_string();
+    assert!(wire.contains("get_academic_info"));
+    assert!(!wire.contains("find_free_slots") && !wire.contains("book_or_cancel_space"));
+}
+
 #[tokio::test]
 async fn hangzhou_slots() {
     let (session, _) = session([]);
@@ -134,13 +152,12 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool, parallel: b
                     .extend(items.into_iter().map(|item| item.conflicts));
                 AgentReply::Confirm(true)
             }
-            AgentNeed::HostCall(HostCall::Submit(token, item)) => {
-                let id = token.consume().unwrap();
+            AgentNeed::HostCall(HostCall::Submit(item)) => {
                 assert!(
                     handle
                         .receipts()
                         .iter()
-                        .any(|row| row.operation == id && row.state == WriteState::PossiblySent)
+                        .any(|row| matches!(row.state, WriteState::Uncertain { .. }))
                 );
                 log.submitted.push(item.local);
                 AgentReply::Submitted(if fail && log.submitted.len() == 2 {
@@ -208,7 +225,7 @@ async fn planning_and_batch() {
         ],
         "",
     );
-    let create = json!({"action":"create","draft_ref":"draft_1","overrides":[{"item_ref":"item_3","offset_minutes":60}]});
+    let create = json!({"action":"create","draft_ref":"draft_1"});
     let (session, http) = session([
         first,
         named_frame("manage_agenda", &[draft()], ""),
@@ -237,15 +254,15 @@ async fn planning_and_batch() {
     assert_eq!(seen.lock().unwrap().drafts, 1);
     assert_eq!(seen.lock().unwrap().confirms, [] as [usize; 0]);
     start(&session, seen.clone(), false, false)
-        .run("把第三项往后挪一小时，其他确认加入日程", &tools)
+        .run("确认加入日程", &tools)
         .await
         .unwrap();
     let log = seen.lock().unwrap();
     assert_eq!(log.confirms, [3]);
-    assert_eq!(log.submitted[2]["start"], "2026-12-15T12:00:00");
-    assert_eq!(log.submitted[2]["end"], "2026-12-15T13:00:00");
-    assert_eq!(log.reads, 4);
-    assert!(session.receipts().iter().all(|row|matches!(&row.state,WriteState::Verified{receipt_ref} if receipt_ref.as_str().starts_with("rcpt_"))));
+    assert_eq!(log.submitted[2]["start"], "2026-12-15T11:00:00");
+    assert_eq!(log.submitted[2]["end"], "2026-12-15T12:00:00");
+    assert_eq!(log.reads, 3);
+    assert!(session.receipts().iter().all(|row|matches!(&row.state,WriteState::Succeeded{receipt_ref} if receipt_ref.as_str().starts_with("rcpt_"))));
 }
 #[tokio::test]
 async fn stop_batch() {
@@ -267,9 +284,9 @@ async fn stop_batch() {
         Status::Unknown
     );
     let rows = session.receipts();
-    assert!(matches!(rows[0].state, WriteState::Verified { .. }));
-    assert!(matches!(rows[1].state, WriteState::Unknown { .. }));
-    assert!(matches!(rows[2].state, WriteState::NotSent { .. }));
+    assert!(matches!(rows[0].state, WriteState::Succeeded { .. }));
+    assert!(matches!(rows[1].state, WriteState::Uncertain { .. }));
+    assert!(matches!(rows[2].state, WriteState::Failed { .. }));
     assert_eq!(seen.lock().unwrap().submitted.len(), 2);
     let mut next = draft();
     next["action"] = json!("create");
@@ -286,7 +303,7 @@ async fn stop_batch() {
 async fn disabled_memory_is_absent_from_schema_and_cannot_be_called() {
     let (session, http) = session([response(&[])]);
     let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, true);
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     automatic(&session, |_| panic!())
         .run("查课表", &tools)
         .await
@@ -347,7 +364,10 @@ async fn revise_and_select_only_current_draft_items() {
     let tools = registry(true);
     let run = |args| tools.batch(&turn.ctx, vec![tool("manage_agenda", args)]);
     let first = json!(run(draft()).await);
-    let change = json!({"action":"draft","draft_ref":first[0]["data"]["draft_ref"],"remove_refs":["item_2"],"add_items":[{"title":"讨论","start":"2026-12-15T17:00:00","end":"2026-12-15T18:00:00"}],"overrides":[{"item_ref":"item_3","title":"阅读"}]});
+    assert!(run(json!({"action":"draft","draft_ref":first[0]["data"]["draft_ref"],"remove_refs":["item_2"]})).await[0].error.is_some());
+    let mut change = draft();
+    change["items"][1]["title"] = json!("阅读");
+    change["items"][2]["title"] = json!("讨论");
     let revised = json!(run(change).await);
     let data = &revised[0]["data"];
     assert_eq!(data["items"][1]["title"], "阅读");

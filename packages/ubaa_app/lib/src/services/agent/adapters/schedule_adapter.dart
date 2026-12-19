@@ -6,8 +6,9 @@ import '../../assistant_schedule.dart';
 import 'agenda_adapter.dart';
 import 'assignments_adapter.dart';
 
-BridgeAgentCampus agentCampus(ResourceStore store) =>
-    switch (store.accountScopeSnapshot.effectiveCampus) {
+BridgeAgentCampus agentCampus(ResourceStore? store) =>
+    switch (store?.accountScopeSnapshot.effectiveCampus) {
+      null => BridgeAgentCampus.unknown,
       CampusArea.beijing => BridgeAgentCampus.beijing,
       CampusArea.hangzhou => BridgeAgentCampus.hangzhou,
     };
@@ -30,7 +31,10 @@ final class AgentScheduleAdapter {
   AgentScheduleAdapter(this.assignments, this.agenda);
   final AgentAssignmentsAdapter assignments;
   final AgentAgendaAdapter agenda;
-  Future<BridgeAgentReply> read(BridgeAgentRead request) async {
+  Future<BridgeAgentReply> read(
+    BridgeAgentRead request,
+    Future<bool> Function() valid,
+  ) async {
     switch (request.kind) {
       case BridgeAgentReadKind.assignments:
         return assignments.assignments();
@@ -39,13 +43,16 @@ final class AgentScheduleAdapter {
       case BridgeAgentReadKind.checkAgenda:
         return agenda.check(request.agenda!);
       case BridgeAgentReadKind.timeline:
-        return timeline(request.timeline!);
+        return timeline(request.timeline!, valid);
       case BridgeAgentReadKind.memories:
         throw const FormatException('记忆请求不属于时间轴');
     }
   }
 
-  Future<BridgeAgentReply> timeline(BridgeTimelineQuery query) async {
+  Future<BridgeAgentReply> timeline(
+    BridgeTimelineQuery query,
+    Future<bool> Function() valid,
+  ) async {
     final store = assignments.store;
     final sources = query.sources.toSet();
     if (agentCampus(store) != BridgeAgentCampus.beijing) {
@@ -54,18 +61,27 @@ final class AgentScheduleAdapter {
     final localOnly = sources.every(
       (source) => source == BridgeTimelineSource.agenda,
     );
-    final data = await assistantSchedule(
+    final data = await loadSchedule(
       agenda.service,
       localOnly ? null : store,
       scope: (route: localOnly ? null : agenda.route, term: ''),
-      from: query.startDate,
-      to: agendaDate(
-        DateTime.parse(
-          '${query.endDate}T00:00:00Z',
-        ).add(const Duration(days: 1)),
+      range: (
+        from: query.startDate,
+        to: agendaDate(
+          DateTime.parse(
+            '${query.endDate}T00:00:00Z',
+          ).add(const Duration(days: 1)),
+        ),
       ),
-      refresh: null,
-      valid: () async => true,
+      refresh: agentCalendarRefresh(localOnly ? null : store),
+      sources: {
+        if (sources.contains(BridgeTimelineSource.courses))
+          BridgeAiSource.schedule,
+        if (sources.contains(BridgeTimelineSource.exams)) BridgeAiSource.exam,
+        if (sources.contains(BridgeTimelineSource.bookings))
+          BridgeAiSource.cgyy,
+      },
+      valid: valid,
     );
     final missing = <BridgeTimelineSource>{};
     final issues = missingCalendar(data, store);

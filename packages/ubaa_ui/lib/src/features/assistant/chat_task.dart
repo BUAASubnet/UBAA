@@ -38,8 +38,7 @@ class ChatTaskPanel extends StatelessWidget {
         if (task.steps.isNotEmpty)
           ToolSteps(steps: task.steps.values, active: active),
         for (final item in task.ledger.values)
-          if (!item.attention)
-            LedgerCard(item, key: ValueKey(item.operation), enabled: !active),
+          if (!item.attention) LedgerCard(item, key: ValueKey(item.operation)),
         if (task.loginError case final message?) Text(message),
         if (task.endLabel case final message?) Text(message),
         if (turn.error case final error?) Text(error),

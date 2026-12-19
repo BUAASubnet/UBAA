@@ -99,7 +99,6 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
 
 #[derive(Default, Clone)]
 pub struct Example {
-    pub alias: Option<&'static str>,
     pub seen: Arc<Mutex<Vec<String>>>,
     pub reads: Arc<AtomicUsize>,
 }
@@ -115,7 +114,7 @@ impl Example {
 impl ToolHandler for Example {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            self.alias.unwrap_or("example").try_into().unwrap(),
+            "example".try_into().unwrap(),
             "示例",
             json!({"type":"object"}),
         )
@@ -127,21 +126,14 @@ impl ToolHandler for Example {
             summary: Some("今天".into()),
             refs: vec![],
             arguments: args.clone(),
-            check_operation: None,
         };
         match args["action"].as_str() {
-            Some("dependent") => {
-                plan.mode = ExecutionMode::Mutating;
-                plan.refs
-                    .push(from_value(args["target_ref"].clone()).unwrap());
-            }
             Some("create" | "batch" | "prepare" | "expired") => plan.mode = ExecutionMode::Mutating,
             Some("draft" | "fail" | "parallel" | "reauth" | "private" | "host") => (),
             Some("detail") => {
                 plan.refs
                     .push(from_value(args["target_ref"].clone()).map_err(|_| ToolError::stale())?);
             }
-            Some("check") => plan.check_operation = args["operation"].as_u64(),
             _ => return Err(ToolError::new(ErrorCode::InvalidArgs, "动作错误")),
         }
         Ok(plan)
@@ -179,19 +171,6 @@ impl ToolHandler for Example {
             let mut projection = ToolProjection::new(ToolOutput::ok(json!({"ref":record.ref_id})))?;
             projection.local_refs.push(record);
             Ok(projection)
-        })
-    }
-    fn revalidate<'call>(
-        &'call self,
-        _ctx: &'call TurnContext,
-        record: &'call RefRecord,
-    ) -> ToolFuture<'call, OpaqueLocal> {
-        Box::pin(async move {
-            self.seen
-                .lock()
-                .unwrap()
-                .push(record.canonical_object_key.clone());
-            Ok(record.local_payload.clone())
         })
     }
     fn prepare<'call>(
@@ -232,21 +211,6 @@ impl ToolHandler for Example {
                 return Err(ToolError::new(ErrorCode::AuthRequired, "未发送"));
             }
             Ok(())
-        })
-    }
-    fn check<'call>(
-        &'call self,
-        _ctx: &'call TurnContext,
-        clue: CheckClue,
-    ) -> ToolFuture<'call, CheckOutcome> {
-        Box::pin(async move {
-            assert_eq!(clue.route, "原路线");
-            if matches!(clue.state, WriteState::PendingApproval { .. }) {
-                assert_eq!(clue.pending_receipt.unwrap().local, receipt().local);
-                Ok(CheckOutcome::Rejected("未通过".into()))
-            } else {
-                Ok(CheckOutcome::Verified(receipt()))
-            }
         })
     }
 }

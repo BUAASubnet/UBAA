@@ -6,13 +6,11 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/src/services/agent/runner.dart';
 
 import 'driver.dart';
-import '../support/real_stack_app.dart' show pumpUntilReal;
 
 import 'package:flutter/material.dart' show TextField;
-import 'package:ubaa_ui/src/features/assistant/chat_task.dart' show LedgerCard;
 
 void main() {
-  testWidgets('正式聊天经模拟校园读取作业、调整草稿、联动预约并核对中断续借', (tester) async {
+  testWidgets('正式聊天经模拟校园读取作业、调整草稿、联动预约并提示续借中断', (tester) async {
     final driver = ChatDriver(tester);
     await driver.open();
     await driver.ask('请用一句话回答');
@@ -215,24 +213,8 @@ Future<void> renewals(ChatDriver driver) async {
   );
   expect(server.renewAttempts, 2);
   expect(school.renewedCopies, ['copy28', 'copy45']);
-  expect(find.text('执行回执 · 结果未知，请勿重复提交'), findsOneWidget);
-  expect(find.text('执行回执 · 未发送'), findsOneWidget);
-  final unknown = find.ancestor(
-    of: find.text('执行回执 · 结果未知，请勿重复提交'),
-    matching: find.byType(LedgerCard),
-  );
-  final key = driver.tester.widget<LedgerCard>(unknown).key!;
-  final verified = find.descendant(
-    of: find.byKey(key),
-    matching: find.text('执行回执 · 已核实生效'),
-  );
-  final reads = server.loanAttempts;
-  await driver.tap(find.text('只读核对'));
-  await pumpUntilReal(
-    driver.tester,
-    () => server.loanAttempts > reads && verified.evaluate().isNotEmpty,
-  );
-  expect(server.loanAttempts, greaterThan(reads));
-  expect(server.renewAttempts, 2);
-  expect(find.text('执行回执 · 结果未知，请勿重复提交'), findsNothing);
+  expect(find.text('执行回执 · 结果未知，请勿重复提交，可前往原页或通过查询确认'), findsOneWidget);
+  expect(find.text('执行回执 · 办理失败'), findsOneWidget);
+  expect(find.text('只读核对'), findsNothing);
+  expect(find.textContaining('前项结果未知，已停止后续提交'), findsOneWidget);
 }

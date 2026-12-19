@@ -136,7 +136,6 @@ final class AgentLoansAdapter {
       case BridgeAgentHostKind.submit:
         if (loan == null ||
             request.kind != BridgeCampusOperation.renew ||
-            call.submitToken == null ||
             resources.take<BridgeAgentLoan>(call.hostResourceToken ?? '') !=
                 loan ||
             !await valid()) {
