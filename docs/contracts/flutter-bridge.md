@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v146）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 146`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 146`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v147）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 147`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 147`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -40,22 +40,26 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 校园助手
 
-### Agent v2（v146）
+### Agent v2（v147）
+
+v147 移除资料类别、单轮授权及其历史标记、切换服务的授权接口和只读信息卡。宿主在聊天前核对统一授权，通过 `BridgeAgentConfig.memoryEnabled` 控制记忆工具，通过 `BridgeAgentEventKind.toolStep` 接收工具步骤。
 
 `BridgeAgentSession.open` 接收共享账号、`BridgeAgentConfig` 和可选历史，`openSaved` 使用已绑定的历史轮次。`startTurn(prompt, limits)` 按 `BridgeAgentLimits` 限制轮数、工具数和模型请求数。`checkOperation(tool, operation)` 只读核对已有操作。两个入口都返回 `BridgeAgentEvent` 流，按 `turnId` 区分轮次。
 
 | `BridgeAgentEvent.kind` | 宿主处理 |
 |---|---|
-| `progress`、`textDelta`、`textReset` | 更新进度、追加 `text`、撤回本次响应在调用工具前显示的文字。重置正文不删除回执 |
-| `card` | 按 `BridgeAgentCard.kind` 展示 `info`、`draft` 或 `receipt` |
+| `toolStep` | 读取 `BridgeAgentEvent.toolStep`，按 `turnId` 和 `stepId` 更新同一步骤，保留并行调用的独立状态 |
+| `progress`、`textDelta`、`textReset` | 更新进度、追加 `text`、撤回本次响应在调用工具前显示的文字。重置正文保留步骤、草稿和回执 |
+| `card` | 按 `BridgeAgentCard.kind` 在主时间线展示 `draft` 或 `receipt` |
 | `need` | 按 `BridgeAgentNeed` 暂停对应步骤，使用原 `BridgeAgentTicket` 回复 |
-| `finished` | 读取可选的 `usage` 和 `failure`。用量包含轮数、工具数、请求数、可用的 Token 计数和 `usedEphemeralOnce` |
+| `finished` | 读取可选的 `usage` 和 `failure`。用量包含轮数、工具数、请求数和可用的 Token 计数 |
+
+`BridgeAgentToolStep` 包含 `stepId: BigInt`、`title: String`、`summary: String?`、`state: BridgeAgentToolStepState` 和 `detail: String?`。`running` 表示执行中，`done` 和 `failed` 表示步骤结束。面板默认收起，可展开查看中文动作、范围和简要结果或错误。步骤状态不能代替业务回执。确认、回执、草稿和重认证提示不随面板折叠。
 
 票据包含 `turnId`、`ticketId` 和 `authGeneration`。`replyInteraction(ticket, reply)` 返回是否接受本次回复。`BridgeAgentReply` 按请求类型填写对应字段，迟到的回复不能恢复失效操作。
 
 | `BridgeAgentNeed.kind` | 回复与交接 |
 |---|---|
-| `permission` | `permission` 携带 `decision`。会话通过 `grantPermission` 和 `revokePermission` 更新类别授权 |
 | `confirm` | 展示 `confirmations` 中每项的目标、冲突和后果，`confirm` 返回 `approved` |
 | `hostInput` | `hostInput` 可返回不透明的 `hostResourceToken`，原生资源留在宿主 |
 | `hostCall` | `BridgeAgentHostCall` 的 `read`、`prepare`、`submit` 分别对应 `read`、`prepared`、`submitted`，返回业务数据、准备结果或 `BridgeWriteOutcome`。失败用 `BridgeAgentHostError` 表示 |
@@ -63,23 +67,23 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 `cancelTurn(turnId)` 取消指定轮次，`supersedeTurn()` 用新问题打断等待。两者都使旧票据失效。`AgentHostResourceStore` 随轮次释放，提交只消费一次准备资源。
 
-`BridgeAcademicRequest`、`BridgeCampusInfoRequest` 和 `BridgeFilesRequest` 分别读取教学、校园和文件资料。对应的 `BridgeAcademicPage`、`BridgeCampusInfoPage` 和 `BridgeFilesPage` 传递业务字段。Rust 分别生成模型数据、界面卡片和本机引用。成绩统计区分课程学分合计与计入绩点的学分。`BridgeAcademicTarget` 和 `BridgeFileEntry` 的定位信息只保存在本机。`BridgeExerciseRequest` 与 `BridgeAppRequest` 分别处理打卡和应用操作。`BridgeActionPrepared` 绑定确认内容、路线和一次性 `hostResourceToken`，照片、扫码和文件选择留在宿主。收入、体测和文件正文分别授权，仅本次授权的明细不进入后续对话。
+`BridgeAcademicRequest`、`BridgeCampusInfoRequest` 和 `BridgeFilesRequest` 分别读取教学、校园和文件资料。对应的 `BridgeAcademicPage`、`BridgeCampusInfoPage` 和 `BridgeFilesPage` 传递业务字段。Rust 分别生成脱敏模型数据、工具步骤和本机引用。成绩统计区分课程学分合计与计入绩点的学分。`BridgeAcademicTarget` 和 `BridgeFileEntry` 的定位信息只保存在本机。`BridgeExerciseRequest` 与 `BridgeAppRequest` 分别处理打卡和应用操作。`BridgeActionPrepared` 绑定确认内容、路线和一次性 `hostResourceToken`，照片、扫码和文件选择留在宿主。
 
 `BridgeCampusRequest` 支持查询借阅、空教室、京杭场馆、图书馆座位和已有预约。每笔准备结果通过 `hostResourceToken` 绑定独立表单。批量续借只确认一次，逐本提交并用 `renewalBaseline` 和原路线的借阅列表核对。遇到未知结果时，后续图书标记为未发送，跨轮用 `checkOperation` 只读复查。每笔已核实操作都有独立的 `rcpt_*` 引用。预约提醒按场次起止时间计算，续借提醒按新应还日北京时间 09:00 加上指定偏移量计算。
 
 `BridgeAgentConfig.campus` 取账号生效校区。时间轴通过 `BridgeTimelineQuery` 查询课表、考试、个人日程和适用的预约，作业沿用独立读取接口。日期包含首尾两天。空档和草稿共用时间轴，`BridgeAgentDraftItem.conflicts` 列出逐项冲突。批量创建逐项准备，合并为一次清单确认，再逐项消费提交票据。遇到未知结果时停止提交剩余项。
 
-`memories` 只在授权记忆正文后读取。`BridgeMemoryChange` 通过 `preparedMemory` 绑定待确认内容，宿主提交后从当前账号的加密记忆中核对结果。
+`BridgeAgentConfig.memoryEnabled` 是必填布尔值。宿主传入 `id != null && memorySnapshot.enabled`，仅在普通对话开启个人记忆时注册 `recall_memory` 和 `manage_memory`。`BridgeMemoryChange` 通过 `preparedMemory` 绑定待确认内容，宿主提交后从当前账号的加密记忆中核对结果。
 
 ### 正式聊天与权限
 
 普通聊天与临时聊天都由 `AgentTurnRunner` 驱动 `BridgeAgentSession`。`BridgeAiTurn` 用于独立的模型探测、日程提取和课堂问答。等待用户响应时发送新消息，宿主先调用 `supersedeTurn`，保留已交付的回执。旧票据不能回复新一轮请求。
 
-模型档案保留 15 类日常资料和 3 类敏感资料的选择。作业正文、预约详情、记忆正文和文件正文单独授权。`allowOnce` 只在当前轮有效，`allowAlways` 写入当前账号的模型档案，`deny` 拒绝该类读取。引用上轮对象时，运行时重新检查来源类别与详情权限，再核实对象。卡片序号和模型提供的编号都不能代替授权。
+按账号保存服务即统一授权按需读取校园资料，删除服务即撤销。新建或更换地址时须确认，旧配置首次用于聊天前补充确认一次。跨轮引用对象时核实原对象。所有写入都须确认，批量操作可一次确认清单。
 
 `AgentTurnRunner` 按 `turnId` 过滤事件，在启动、资料读取与交付、确认与提交三个边界核对账号和接收方配置。高频进度与正文事件不重读安全存储。
 
-`BridgeAgentReceiptView` 按 `operation`、`tool`、`target` 和 `state` 表示每一项操作。准备后可拒绝或不发送；提交前先记 `possiblySent`，随后区分 `verified`、`pendingApproval`、`rejected` 和 `unknown`。账本向模型提供操作序号、工具、状态和已核实的短引用。拒绝原因、核对提示和订单号留在本机。核对 `unknown`、`rejected` 或 `pendingApproval` 时按 `operation` 和 `tool` 查账本，重新申请所需权限，不再调用模型或提交写入。
+`BridgeAgentReceiptView` 按 `operation`、`tool`、`target` 和 `state` 表示每一项操作。准备后可拒绝或不发送；提交前先记 `possiblySent`，随后区分 `verified`、`pendingApproval`、`rejected` 和 `unknown`。账本向模型提供操作序号、工具、状态和已核实的短引用。拒绝原因、核对提示和订单号留在本机。核对 `unknown`、`rejected` 或 `pendingApproval` 时按 `operation` 和 `tool` 查账本，只读核实原对象，不调用模型或提交写入。
 
 日程草稿用 `draftRef` 和 `itemRef` 标识。调整时重新展示条目和冲突，勾选后将条目引用交给 `manage_agenda`。写入前展示实际目标、冲突和后果。文件、扫码和预约表单由宿主收集，确认时核对原目标和路线。
 
@@ -87,25 +91,25 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ### 对话与模型服务
 
-`BridgeAiHistory.open(configDir, accountId)` 按本机账号别名打开 `ai/<accountId>.sqlite`。标题和消息以明文保存，由系统文件权限保护，不使用专用密钥。`list()` 返回本账号的全部对话，每条 `BridgeAiSummary` 的 `service` 是唯一获准接收该对话的服务 ID。同步导入的对话没有获准接收方，`service` 为空字符串。`messages(id)` 返回同一快照中的完整问答和版本号。读取、重命名、删除和清空都不依赖模型配置。App 在操作前和交付结果前用 `AiProfileStore.validateOwner()` 核对账号及代次。
+`BridgeAiHistory.open(configDir, accountId)` 按本机账号别名打开 `ai/<accountId>.sqlite`。标题和消息以明文保存，由系统文件权限保护，不使用专用密钥。`list()` 返回本账号的全部对话，`BridgeAiSummary.service` 记录关联的服务 ID，不限制续聊接收方。同步导入时该字段为空字符串。`messages(id)` 返回同一快照中的完整问答和版本号。读取、重命名、删除和清空都不依赖模型配置。App 在操作前和交付结果前用 `AiProfileStore.validateOwner()` 核对账号及代次。
 
-v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当前账号的提问和回答中执行一次查询，按字面子串匹配，忽略大小写，返回去重后的会话 ID。标题筛选沿用已加载列表。搜索不读取个人记忆，不改变接收方授权。
+v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当前账号的提问和回答中执行一次查询，按字面子串匹配，忽略大小写，返回去重后的会话 ID。标题筛选沿用已加载列表。搜索不读取个人记忆，也不请求模型。
 
-`create(service, title)` 只预建内存草稿。`beginAgent` 绑定接收方与历史修订号，`BridgeAgentSession.openSaved` 核对账号、接收方和对话 ID 后读取可见问答。切换服务前，用户预览待发送的消息，同意后调用 `authorize(id, service, revision)`。修订号变化时重新确认。临时对话用 `open`，离开时释放内存上下文。
+`create(service, title)` 只预建内存草稿。`beginAgent` 仍传入当前 `service`，绑定账号、对话和历史修订号。`BridgeAgentSession.openSaved` 接收 `scope`、`config` 和 `saved`，核对账号、对话 ID 和历史版本，不再传入 `service`。同账号切换已授权服务或续聊导入的对话时直接读取相关问答，新会话不继承旧 `RefStore` 或挂起票据。临时对话用 `open`，离开时释放内存上下文。
 
-`BridgeAgentHistoryTurn.finish` 将问答和本机逐项状态分开保存。历史卡片不能直接发起写入，已有日程关联可用 `recheck` 复查原事项。选择“仅本次”时，`markOnce` 替换首轮草稿标题，结束后只保存固定摘要，不保存问题、回答或卡片明细，也不在下一轮回放该轮问答。
+`BridgeAgentHistoryTurn.finish` 接收 `prompt`、`answer`、`calls` 和 `outcomes`，按修订号核对并发修改，将问答和本机逐项状态分开保存，同时更新关联服务 ID。历史卡片不能直接发起写入，已有日程关联可用 `recheck` 复查原事项。
 
 模型配置和 API 密钥按账号保存在系统安全存储中。新服务使用随机 ID，更换地址不沿用旧 ID、密钥和授权。删除、改地址或切换服务都不删除历史。退出并清除本机数据时删除当前账号的配置、密钥、含个人记忆的历史库及附属文件。
 
-`AiProfileStore.loadBound()` 在同一次安全存储操作中读取配置并为本轮签发共享账号绑定。创建会话时通过 `BridgeSharedAccount` 将固定代次交给 Rust。其他进程退出或切换账号后，旧任务不能改绑新账号。对话和通知提取都传入界面展示的 `expectedProfile`。App 在读取密钥时核对当前服务的 ID、名称、地址、模型和操作权限，不一致时终止操作。
+`AiProfileStore.loadBound()` 在同一次安全存储操作中读取配置并为本轮签发共享账号绑定。创建会话时通过 `BridgeSharedAccount` 将固定代次交给 Rust。其他进程退出或切换账号后，旧任务不能改绑新账号。对话和通知提取都传入界面展示的 `expectedProfile`。App 在读取密钥时核对当前服务的 ID、名称、地址和模型等配置，不一致时终止操作。
 
-`AiTurnTools.onTask` 接收当前步骤的事件。`onCard` 交付本机资料、排期和办理结果。`onEvent` 反映宿主执行进度；只有实际回执能证明操作结果。
+`AiTurnTools.onTask` 接收 `AiToolStep`、交互请求、正文重置和逐项回执等事件。`onCard` 交付可交互的日程草稿。`onEvent` 反映宿主执行进度；只有实际回执能证明操作结果。
 
 `BridgeAiTurn.open` 的可选 `options` 指定模型方言和当前连接已验证的普通请求模式。`BridgeAiTurn.listModels` 不要求预填模型名。列表与连接检测均由用户主动发起，错误只交付 `BridgeAiProviderIssue` 分类和固定提示。
 
 `BridgeAiTurn.probe()` 用合成问题检测文本回答和流式输出，用本机算术工具 `sample_sum` 检测工具调用，不读取对话、记忆或校园数据。流式请求不兼容时另测普通文本。`BridgeAiCapabilities` 分别返回 `streaming`、`tools` 和对应的 `streamFailure`、`toolFailure`。`nonStreaming` 表示实际使用普通请求，单段输出不能据此判定降级。未探测的 `structuredOutput` 留空。没有可见回答时返回错误。
 
-宿主在确认接收方或生成标题前调用 `bridgeAiSensitiveInput(text: …)` 检查完整输入，打开模型服务前还在本机比对本账号已保存的服务密钥。Rust 在调用模型前检查输入，发现疑似凭据时返回 `BridgeAiFailure.sensitiveInput`。发送前还检查最终消息，包括工具返回的内容。输入检查和普通历史写入共用同一套凭据识别规则，覆盖夹在正文中的同步恢复码。
+宿主在发送提问或生成标题前调用 `bridgeAiSensitiveInput(text: …)` 检查完整输入，打开模型服务前还在本机比对本账号已保存的服务密钥。Rust 在调用模型前检查输入，发现疑似凭据时返回 `BridgeAiFailure.sensitiveInput`。发送前还检查最终消息，包括工具返回的内容。输入检查和普通历史写入共用同一套凭据识别规则，覆盖夹在正文中的同步恢复码。
 
 外部服务要求 HTTPS 和非空密钥。仅 `localhost` 和 `127.0.0.1` 允许 HTTP 或免密钥。启用 `ux-sim` 的模拟库只连接指定端口的 `127.0.0.1` 模拟服务。
 
@@ -113,7 +117,7 @@ v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当�
 
 ### 课堂问答
 
-回放页通过 `RecordingStudyService` 调用 `BridgeAiTurn.askRecording`。`BridgeRecordingRequest` 限定当前账号和教师路回放，使用已加载的逐字稿、章节、问答和摘要。v122 支持通过 `recognizeRecordingSlide` 单独识别用户选定的一页 PNG。`BridgeRecordingRequest.slide` 只包含页码、起始毫秒和提取的文字。`history` 只含当前回放面板最近三组问答，关闭面板即丢弃。可用本人先前问题的原词继续检索。每次请求单独建立内存索引，模型只能检索本节片段一次，回答须重新引用本次证据。问题、复习主题或用户自述的疑点和命中片段可发送给服务，不提供播放地址和回放标识。`BridgeRecordingReply` 只返回引用编号通过核对的回答和本机证据。跳转位置取自资料的毫秒时间戳，不解析模型文本。课堂问答不加载普通对话、个人记忆或日程工具。
+回放页独立确认课堂问答的发送范围，通过 `RecordingStudyService` 调用 `BridgeAiTurn.askRecording`。`BridgeRecordingRequest` 限定当前账号和教师路回放，使用已加载的逐字稿、章节、问答和摘要。v122 支持通过 `recognizeRecordingSlide` 识别用户选定的一页 PNG，外发图片须逐页确认。两项入口不依赖聊天授权。`BridgeRecordingRequest.slide` 只包含页码、起始毫秒和提取的文字。`history` 只含当前回放面板最近三组问答，关闭面板即丢弃。可用本人先前问题的原词继续检索。每次请求单独建立内存索引，模型只能检索本节片段一次，回答须重新引用本次证据。问题、复习主题或用户自述的疑点和命中片段可发送给服务，不提供播放地址和回放标识。`BridgeRecordingReply` 只返回引用编号通过核对的回答和本机证据。跳转位置取自资料的毫秒时间戳，不解析模型文本。课堂问答不加载普通对话、个人记忆或日程工具。
 
 ### 校园资料与本机操作
 
@@ -125,11 +129,11 @@ v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当�
 
 `PersonalMemories::open` 在本账号的历史库内建独立的记忆表。从已有缓存密钥按账号别名和用途派生记忆密钥，用 AES-256-GCM 加密类别、主题、来源和正文。开关、记录 ID 和更新时间不加密。密钥不匹配时拒绝打开，不重建或清除已有数据。打开和每次本机操作都通过 `SharedAccountGuard` 核对代次。`BridgeAiMemories::access` 只接受同步的本机操作，不能跨网络等待持有许可。
 
-v118 为 `BridgeAiMemory` 和 `save` 增加可选的 `BridgeAiMemoryStudy`。目标可设置校园日期 `dueDate`（YYYY-MM-DD）、`progress`（0–100）、`status`（进行中、已暂停、已完成）和 `followUp`。学习经历以 `topic` 为知识点，另存课程名 `course`、学期 `term` 和收藏标记 `favorite`。`PersonalMemory.study` 随原有加密标签读写。旧标签缺少该字段时读取为 `None`，无需迁移。`study` 还包含选座偏好 `seating`、本机排期时段 `studyWindow` 和薄弱点标记 `difficulty`。撤销编辑和恢复删除时一并还原。模型召回只返回正文。
+v118 为 `BridgeAiMemory` 和 `save` 增加可选的 `BridgeAiMemoryStudy`。目标可设置校园日期 `dueDate`（YYYY-MM-DD）、`progress`（0–100）、`status`（进行中、已暂停、已完成）和 `followUp`。学习经历以 `topic` 为知识点，另存课程名 `course`、学期 `term` 和收藏标记 `favorite`。`PersonalMemory.study` 随原有加密标签读写。旧标签缺少该字段时读取为 `None`，无需迁移。`study` 还包含选座偏好 `seating`、本机排期时段 `studyWindow` 和薄弱点标记 `difficulty`。撤销编辑和恢复删除时一并还原。模型检索结果包含短引用、类别、主题和正文。
 
-`snapshot()` 供本机管理页和本轮记忆选择器读取开关和记录。`setEnabled` 控制保存和检索，默认关闭。`save` 仅用于用户主动保存，来源为 `ExplicitRequest`，传入 ID 时更新原记录。关闭后仍可查看、`delete` 或 `clear`。清空记忆保留开关和对话。清空对话不清除个人记忆。
+`snapshot()` 供本机管理页读取开关和记录，普通对话据此决定是否启用记忆工具。`setEnabled` 控制保存和检索，默认关闭。`save` 仅用于用户主动保存，来源为 `ExplicitRequest`，传入 ID 时更新原记录。关闭后仍可查看、`delete` 或 `clear`。清空记忆保留开关和对话。清空对话不清除个人记忆。
 
-普通对话通过 `recall_memory` 和 `manage_memory` 使用已授权的记忆。保存和删除前在本机展示具体记录并确认。临时对话不绑定个人记忆。
+普通对话可以检索多条匹配记录。保存、修改和删除前在本机展示具体记录并确认。临时对话不注册记忆工具。
 
 ### 助手加密同步
 

@@ -18,11 +18,19 @@
 
 ## 决定
 
+### 2026-12-19 修订：按模型服务统一授予只读权限
+
+一次排期可能同时查询课表、作业、考试、个人日程和预约。逐项询问会打断同一任务，而且资料可能已出现在续聊的问答中。用户在保存服务时核对接收方和完整的只读范围，删除服务即撤销授权。更换地址须重新确认，旧配置保留连接参数和密钥，首次用于聊天前补充确认一次。
+
+这项选择也覆盖财务、健康和文件内容。工具只应查询与问题直接相关的资料。普通问答按账号保存，切换已授权服务或续聊导入的对话时可直接发送相关历史。不希望发送旧问答时可新建对话，不希望保存问答时可使用临时对话。切换服务重新建立运行时会话，不沿用对象引用或挂起票据。单轮内账号和接收方保持不变。
+
+个人记忆仍由账号开关单独控制，默认关闭。只有开启记忆的普通对话才传入 `memory_enabled = true`，由 Rust 注册 `recall_memory` 和 `manage_memory`。关闭记忆或使用临时对话时，模型无法调用这两个工具。只读授权不能代替任何写入确认。
+
 ### 七条核心原则
 
-1. **规划归模型，事实与执行归程序，决定权归用户**：模型负责自然语言理解、工具选择、跨业务分析与动态调整；程序负责数据真实性、确定性计算、权限、资格复核、防重提交与写后核对；用户对敏感资料授权与每一笔写入拥有最终决定权。
-2. **Agent 运行时脱离具体校园业务**：通用运行时只处理“会话、工具、引用、权限元数据、确认、执行账本、预算、取消与恢复”，不理解具体校园业务语义，也不按业务名称编写流程分支（保留类型化元数据与协议，不牺牲类型安全）。
-3. **单一执行管线**：所有工具（无论底层实现位于 Rust Core 还是 Flutter 宿主）共用同一套校验、权限、确认、记账、错误恢复与结果投影管线。
+1. **规划归模型，事实与执行归程序，决定权归用户**：模型负责自然语言理解、工具选择、跨业务分析与动态调整；程序负责数据真实性、确定性计算、资格复核、防重提交与写后核对；用户决定信任哪些模型服务，并确认每笔写入。
+2. **Agent 运行时脱离具体校园业务**：通用运行时只处理会话、工具、引用、步骤事件、确认、执行账本、预算、取消与恢复，不按业务名称编写流程分支。
+3. **单一执行管线**：所有工具（无论底层实现位于 Rust Core 还是 Flutter 宿主）共用同一套校验、确认、记账、错误恢复与结果投影管线。
 4. **清晰划分意图理解、查询筛选、业务核实与用户确认**：模型负责理解用户意图、遵守用户要求并选择合适的操作对象；查询工具严格执行当次筛选条件；业务能力负责核实真实对象、业务资格、已知冲突和操作后果；用户根据实际对象和明确后果作出最终决定；确认后任何影响用户决定的实质变化均须重新确认。运行时不维护跨查询筛选状态，也不重复推断用户意图，写工具不引入通用 `constraints` 字段。
 5. **按基础能力与自然业务域设计工具**：不为单个用户场景造专用工具，优先提供职责清晰、可自由组合的查询、确定性计算、详情读取与业务办理能力，把工具接口当作面向多档次 BYOK 模型的独立 API 维护。
 6. **一份真实事实，按需三向分离投影**：每一次业务查询或执行只产生一份权威事实，按需要分别投影为模型可见 JSON、用户可见卡片/回执、本机对象引用，切断展示文案与模型数据、真实业务标识的混用。
@@ -30,8 +38,8 @@
 
 ### 通用运行时：`ExecutionMode`、`RefStore` 与 `ExecutionLedger`
 
-1. **两类动态执行模式**：由工具解析合法参数后按当次实际动作返回 `ExecutionMode::ReadOnly`（允许同批并发、单工具拒权或失败不连坐、允许任务内临时草稿）或 `ExecutionMode::Mutating`（必须串行、必经 `Ledger Check -> Prepare -> Confirm -> PossiblySent -> Submit -> Verify`）。禁止将 `Mutating` 与其他工具混在同一批执行，混批返回可恢复错误。
-2. **扁平内存表 `RefStore`**：以 `ref_id -> RefRecord` 定位本机对象、已核实回执（`rcpt_*`）与通用计划草稿（`draft_*` / `item_*`），记录 `canonical_object_key`（跨查询识别同一真实目标）、多来源 `origin_categories: Vec<DataCategory>`、`ephemeral_once`、`account_id` 与不透明 `local_payload`，不建查询与对象的多对多关系图。明确区分三层生命周期：当前任务短引用、当前会话跨轮对象关联（跨轮必须按 `origin_categories` 重核权限与对象，`ephemeral_once` 永不跨轮免权入模）、持久化历史与回执线索（仅展示与只读复查，不继承权限，`ephemeral_once` 明细永不落盘）。
+1. **两类动态执行模式**：由工具解析合法参数后按当次实际动作返回 `ExecutionMode::ReadOnly`（允许同批并发和任务内临时草稿，单项失败不影响其他读取）或 `ExecutionMode::Mutating`（必须串行、必经 `Ledger Check -> Prepare -> Confirm -> PossiblySent -> Submit -> Verify`）。禁止将 `Mutating` 与其他工具混在同一批执行，混批返回可恢复错误。
+2. **扁平内存表 `RefStore`**：以 `ref_id -> RefRecord` 定位本机对象、已核实回执（`rcpt_*`）与通用计划草稿（`draft_*` / `item_*`），记录对象类型、`canonical_object_key`、`account_id` 与不透明 `local_payload`。当轮使用短引用，同一会话跨轮复用对象前由工具重新核实。持久化历史与回执线索只用于展示和只读复查，不能恢复可执行引用。
 3. **权威写入账本 `ExecutionLedger`**：记录 `Prepared -> Declined | NotSent | PossiblySent -> Rejected | PendingApproval | Verified | Unknown`（其中 `Unknown` / `PendingApproval` 可经只读核对收敛到 `Verified` / `Rejected`）。
    - 在将一次性 `SubmitToken` 交付执行前，立即落账 `PossiblySent`；
    - 同轮去重由业务能力在 `Prepare` 阶段计算真实效果键（`canonical_object_key` + 实际生效目标/参数），不按工具名或原始 JSON 盲拦，允许同轮对不同对象或不同目标连续办理；
@@ -42,17 +50,18 @@
 ### 统一模型侧工具协议与正交工具目录
 
 - **全局参数约定**：统一使用北京时间绝对日期 `date` / `start_date` / `end_date`（`YYYY-MM-DD`）、时刻 `start_time` / `end_time`（`HH:MM`）、时间戳 `start` / `end`（`YYYY-MM-DDTHH:MM:SS`）、正整数分钟 `duration_minutes` 与 `min_duration_minutes`、`action`、`target_ref` / `target_refs` / `anchor_ref` / `draft_ref`、扁平 `filters`、`exclude`、`page` / `limit` / `offset`。禁止位置对齐的平行数组。
-- **全局返回信封**：正交分离 `status`（`ok | declined | denied | pending_approval | unknown | error`）与 `coverage`（`complete | partial | empty` 及 `missing_sources` / `stale` / `truncated` / `has_more` / `next_page`），无关字段省略。
+- **全局返回信封**：正交分离 `status`（`ok | declined | pending_approval | unknown | error`）与 `coverage`（`complete | partial | empty` 及 `missing_sources` / `stale` / `truncated` / `has_more` / `next_page`），无关字段省略。
 - **正交工具目录**（严格对齐已有验证协议，首期不接入低频 iHome）：
-  - 只读、计算与详情：`get_schedule`、`find_free_slots`、`get_academic_info`、`get_library_loans`、`get_spaces`、`get_campus_info`、`list_files`、`get_item_detail`（按引用类型分派、独立校验正文权限、外部正文标注为不可信数据、支持 `offset` 续读）、`recall_memory`。
+  - 只读、计算与详情：`get_schedule`、`find_free_slots`、`get_academic_info`、`get_library_loans`、`get_spaces`、`get_campus_info`、`list_files`、`get_item_detail`（按引用类型分派、外部正文标注为不可信数据、支持 `offset` 续读）、`recall_memory`。
   - 办理与本机写入：`manage_agenda`（含 `ReadOnly` 的通用结构化计划草稿 `draft` 与 `Mutating` 的 `create` / `update` / `delete` / `set_completion`，取代专用复习计划工具）、`book_or_cancel_space`、`renew_library_loans`、`run_academic_action`（含 `boya_select` / `boya_drop` / `boya_signin` / `boya_signout` / `submit_evaluation` / `classroom_qr_signin`）、`submit_exercise_checkin`、`manage_files`、`manage_memory`、`run_app_action`（按宿主能力装配）。
-- **流式交付与回执权威**：工具全部调用结束后再启动最终总结的 `TextDelta` 流式发射；总结前注入本轮精简账本事实，UI 直接渲染账本权威回执卡并在存在 `Rejected` / `Unknown` 时置顶状态条。
+- **流式交付与回执权威**：`TextDelta` 逐段交付正文。模型随后调用工具时，`TextReset` 只撤回过渡文字，保留步骤和回执。下一次请求带上本轮精简账本事实，办理结果以账本回执为准。
 
 ### 类型化 FRB 协议与宿主职责分工
 
-- 保留强类型 FRB 协议（不退化为无类型 JSON），收敛为统一事件流 `Progress | Card | Need | TextDelta | Finished` 与五类挂起请求 `Permission | Confirm | HostInput | HostCall(Read | Prepare | Submit) | Reauth`。
+- 强类型 FRB 事件流包含 `ToolStep | Progress | Card | Need | TextDelta | TextReset | Finished`。四类挂起请求为 `Confirm | HostInput | HostCall(Read | Prepare | Submit) | Reauth`。
+- 工具提供中文动作和范围，运行时在执行前后发送同一步骤的状态与简要结果。面板默认收起，展开可逐项查看，避免重复展示只读结果卡。写入确认、执行回执、交互草稿和重认证始终留在主时间线。
 - Dart 宿主不再维护独立的 Agent 任务状态机与重认证恢复策略，可按不透明 `host_resource_token` 管理单次操作所需的临时原生资源（文件句柄、照片、扫码交互、表单对象），并在任务结束或取消时统一释放。
-- 仅在轮次启动、敏感资料读取/外发、确认提交三个边界核对账号代次与接收方配置；`Progress` / `TextDelta` / `Usage` 仅做轻量 `turn_id` 校验，避免重复读取安全存储。
+- 在轮次启动、资料读取与交付、确认与提交三个边界核对账号代次与接收方配置。进度、步骤和正文按 `turn_id` 过滤，避免重复读取安全存储。
 - 独立入口（如回放页课堂问答）保持独立隔离，不强行混入通用任务流。
 
 ## 备选与取舍

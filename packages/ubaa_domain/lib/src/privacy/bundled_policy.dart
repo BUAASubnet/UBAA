@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 21,
+  version: 22,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -13,7 +13,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '生效日期：2026 年 12 月 14 日。',
+      text: '生效日期：2026 年 12 月 19 日。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -94,6 +94,13 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
+          '保存模型服务即授权助手按需读取当前账号的校园资料，并将对话上下文和完成任务所需的信息发送给该服务。删除服务即撤销该授权。 新建服务或更换地址时，应用会显示服务地址和资料范围。点“同意并启用”才会保存。旧版配置保留连接参数和密钥，首次用于聊天前需补充确认一次。',
+      bold: <(int, int)>[(0, 60)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
           '设备直接连接您选定的模型服务，按请求发送该服务的 API 密钥、模型名称和所需内容。 外部服务使用 HTTPS，本机服务可使用 HTTP。UBAA 的应用服务器不中转模型请求。学校登录凭据和同步密钥不提供给模型。请勿把密码、验证码、提取码或无关个人信息写入问题或资料中。',
       bold: <(int, int)>[(0, 42)],
     ),
@@ -125,8 +132,15 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '普通对话的标题、问答和相关记录按账号以明文保存在本机 SQLite 数据库，由应用沙箱或系统文件权限保护，没有单独加密。 设备随问答记录每轮模型调用次数。缩短发送给模型的上下文不会删除原问答。临时对话发送本次提问和本页上下文，只在内存中保留，离开后清空，不读写个人记忆。选择“仅本次”提供资料时，普通对话历史只留分析提示，该轮问答和卡片明细不落盘，也不会在后续轮次重放。',
-      bold: <(int, int)>[(0, 60), (135, 185)],
+          '普通对话的标题、问答和相关记录按账号以明文保存在本机 SQLite 数据库，由应用沙箱或系统文件权限保护，没有单独加密。 其中包括查询校园资料时的问答。设备随问答记录每轮模型调用次数。缩短发送给模型的上下文不会删除原问答。',
+      bold: <(int, int)>[(0, 60)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '如不希望在本机保存问答，请在提问前选择临时对话。 临时对话仍会发送本次提问、本页上下文和所需资料，但只在本页内存中保留问答，离开后清空，不读写个人记忆。',
+      bold: <(int, int)>[(0, 24)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -150,8 +164,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '换用其他服务继续旧对话或首次使用导入的对话时，应用会显示接收方、主机和拟使用的历史范围，供您查看并确认。 拒绝时不发起请求、不改变授权、不删除记录。确认前内容发生变化须重新核对。同意后新服务取代原接收方，换回去也须再次确认。服务配置和 API 密钥按账号保存在系统安全存储中。更换地址须输入新密钥，原授权不沿用。',
-      bold: <(int, int)>[(0, 52)],
+          '在同一账号下切换模型服务后继续提问，应用会将问题和上述范围内的历史问答直接发给当前已授权的服务，不再另行确认。 从助手加密同步导入的对话也适用此规则。若不希望新服务收到已有问答，请新建对话。服务配置和 API 密钥按账号保存在系统安全存储中。更换地址不沿用原密钥和授权。',
+      bold: <(int, int)>[(0, 55)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -186,27 +200,14 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '日常校园资料首次启用时默认勾选，您可在“模型服务 → 资料与办理权限”逐类关闭。敏感个人资料包括财务收入、体测与健康、云盘与文件，默认关闭。读取作业正文、预约详情、记忆正文或文件正文还需相应的附加权限。',
-      bold: <(int, int)>[(0, 6), (40, 46)],
+          '普通和临时对话均可按需向模型服务提供校园资料，包括财务收入、体测与健康信息、云盘和文件内容，无需按资料类别或轮次再次确认。 模型还可收到课程、考试和自建日程标题、日期、时段、地点、作业期限及正文、成绩、余额、书名、应还日、剩余续借次数、场地名称、可约情况、预约详情，以及资料来源、完整程度和临时引用。',
+      bold: <(int, int)>[(0, 61)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '在对话中选择“仅本次”只允许当前轮次使用，选择“始终允许”会为当前账号的模型服务保存该项许可，选择“不允许”会拒绝该类读取。再次引用对象时，应用会重新核对所需权限。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.bullet,
-      level: 0,
-      text:
-          '普通和临时对话都可向模型服务提供授权范围内的脱敏业务事实。 例如课程、考试和自建日程标题、日期、时段、地点、作业期限、成绩、余额、书名、应还日、剩余续借次数、场地名称和可约情况。模型还可收到资料来源、完整程度、临时引用和获准读取的详情内容。',
-      bold: <(int, int)>[(0, 29)],
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.bullet,
-      level: 0,
-      text:
-          '工具禁止向模型发送学号、证件号等强身份标识，密码、Cookie、令牌、验证码等凭据，学校原始报文、本机路径或分享提取码。您主动写进提问的内容会随原文发送。',
+          '工具向模型提供脱敏结果，禁止发送学号、证件号等强身份标识，密码、Cookie、令牌、验证码等凭据，学校原始报文、本机路径或分享提取码。您主动写进提问的内容会随原文发送。聊天中的 Markdown 不加载外部图片，也不打开外部链接。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
@@ -249,8 +250,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '除仅保存分析提示的轮次外，普通对话保存您发送的原话、模型回答和本机办理状态摘要。 问答可能包含课程名、书名、文件名等信息，可能在续聊时发给您同意的接收方，也会在您使用助手加密同步时纳入快照。详细学校回执不写入聊天历史。临时对话只在本页内存中保留上下文。',
-      bold: <(int, int)>[(0, 40)],
+          '普通对话保存您发送的原话、模型回答和本机办理状态摘要。 问答可能包含课程名、书名、文件名等信息，可能在续聊时发给当前已授权的服务，也会在您使用助手加密同步时纳入快照。详细学校回执不写入聊天历史。临时对话只在本页内存中保留上下文。',
+      bold: <(int, int)>[(0, 27)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -267,8 +268,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '所有业务写入均采用逐笔确认。 续借图书、预约场馆或座位、创建或修改日程与待办、选退博雅课等写操作，均由设备在本机核实对象与当前资格后，在对话中展示具体内容及风险（例如续借会消耗一次续借机会），经您明确确认后才会执行。您可以在“模型服务 → 资料与办理权限”随时逐项调整资料访问权限。',
-      bold: <(int, int)>[(0, 14)],
+          '模型服务的只读授权不包括写入。 助手办理学校业务、创建或修改日程与待办、增删改个人记忆、导出日历、分享或删除云盘文件等操作，都需在本机核实对象并向您展示具体内容和后果，经您确认后才会执行。例如，续借会消耗一次续借机会。',
+      bold: <(int, int)>[(0, 15)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -280,7 +281,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '办理授权不代替系统授权、现场扫码或本人验证。更换历史接收方、发送校园资料、图片或记忆正文、保存或删除记忆分别征得同意。',
+      text: '确认办理不能代替系统授权、现场扫码或本人验证。课堂问答和向模型发送单页课件图片仍分别征得您的同意。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -304,8 +305,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '启用个人记忆并允许读取记忆正文后，普通对话可向模型服务提供匹配记录的类别、主题和正文，可能包含多条记录。 模型可据此参考您的偏好、学习目标和课堂收藏。管理页的搜索在本机进行。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空记忆和清空对话互不影响。',
-      bold: <(int, int)>[(0, 52)],
+          '启用个人记忆后，普通对话可向模型服务提供匹配记录的类别、主题和正文，可能包含多条记录。 模型可据此参考您的偏好、学习目标和课堂收藏。管理页的搜索在本机进行。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空记忆和清空对话互不影响。',
+      bold: <(int, int)>[(0, 43)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -328,7 +329,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '助手加密同步默认关闭，与日程同步相互独立。 您在“设置 → 模型服务 → 助手加密同步”中同意启用后，设备会先直连当前账号的北航云盘，检查已有快照。手动同步时，设备把普通对话的标题和完整问答（可能包含模型对办理结果的描述）、已保存的个人记忆（包括目标跟进信息、学习经历的课程、学期和收藏标记，以及关闭记忆功能后保留的记录）、更新时间、版本和删除记录在本机加密，再上传到个人北航云盘。问答可能包含您输入或模型复述的校园信息。云盘可见文件大小、随机发布标识、序号和时间。不包含临时对话、草稿、卡片摘要、事项关联、工具原始返回、学校缓存、模型配置、授权或密钥。导入对话后，向模型发送前须重新确认接收方和历史范围。同步不改变记忆开关。',
+          '助手加密同步默认关闭，与日程同步相互独立。 您在“设置 → 模型服务 → 助手加密同步”中同意启用后，设备会先直连当前账号的北航云盘，检查已有快照。手动同步时，设备把普通对话的标题和完整问答（可能包含模型对办理结果的描述）、已保存的个人记忆（包括目标跟进信息、学习经历的课程、学期和收藏标记，以及关闭记忆功能后保留的记录）、更新时间、版本和删除记录在本机加密，再上传到个人北航云盘。问答可能包含您输入或模型复述的校园信息。云盘可见文件大小、随机发布标识、序号和时间。不包含临时对话、草稿、卡片摘要、事项关联、工具原始返回、学校缓存、模型配置、授权或密钥。导入后仅在继续提问时向当前已授权的服务发送相关问答。同步不改变记忆开关。',
       bold: <(int, int)>[(0, 21)],
     ),
     PrivacyPolicyBlock(
@@ -524,7 +525,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '说明模型可收到的自建日程标题、排期时段和经授权的详情正文。',
-    '说明记忆检索可能返回多条匹配记录，以及仅本次授权的保存和续聊范围。',
+    '保存模型服务即统一授权按需读取校园资料，包括财务、健康和文件内容。删除服务可撤销授权，所有写入仍须确认。',
+    '普通对话不再提供单轮免保存选项。切换服务或续聊导入的对话时，相关问答可直接发给当前已授权的服务。',
   ],
 );

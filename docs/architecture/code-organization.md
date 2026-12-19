@@ -68,7 +68,7 @@ ubaa_ui/lib/src/
 
 - **会话与生命周期**：`AppSession` 持有当前登录账号作用域与单槽 `BridgeAdapter` 绑定，账号切换或退出时推进账号代次并清理全部槽位。
 - **读取与状态订阅**：`ResourceStore` 为每个业务槽位维护独立的 `ResourceSlot`，UI 按槽位精准订阅并触发局部刷新，不再使用单一巨型 `ChangeNotifier`；动态查询使用 `DynamicSlotRegistry` 按键隔离。
-- **写入与确认**：原业务页按操作请求确认，助手按本轮委托与服务授权决定是否逐笔确认。各入口防重入后，经 `AppSession` → `BridgeAdapter` 调用 Core `CommandExecutor` 单阶段执行；`write/` 仅做提交前输入校验，不维护两阶段状态机。
+- **写入与确认**：原业务页按操作请求确认，助手的所有写入都需确认，批量操作可一次确认清单。各入口防重入后，经 `AppSession` → `BridgeAdapter` 调用 Core `CommandExecutor` 单阶段执行；`write/` 仅做提交前输入校验，不维护两阶段状态机。
 
 Bridge 适配层的所有权：
 

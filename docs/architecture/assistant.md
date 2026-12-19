@@ -6,10 +6,12 @@
 
 1. Flutter 的 `AgentTurnRunner` 通过 [BridgeAgentSession](../../crates/ubaa_flutter_bridge/src/api/ai/agent/session.rs) 启动普通或临时对话。会话绑定账号、认证代次、模型接收方和会话标识。
 2. [通用运行时](../../crates/ubaa_ai/src/agent/runtime/) 用 Rig 驱动模型循环，管理上下文、模型请求和工具预算、票据、取消及重认证。运行时不按校园业务名称分支。
-3. [校园工具](../../crates/ubaa_ai/src/agent/tools/) 解析参数、声明权限、筛选对象、核实资格和冲突。工具复用确定性计算和[宿主适配器](../../packages/ubaa_app/lib/src/services/agent/adapters/)，通过已有业务服务和 Bridge 访问 Core。
-4. [模型协议](../../crates/ubaa_ai/src/agent/protocol/) 将同一份事实按需分成三份：`model_view` 是经出站检查的脱敏结果，`ui_cards` 面向用户，`local_refs` 在本机保存对象身份。卡片文案、订单号和宿主资源句柄不拼进模型消息。
+3. [校园工具](../../crates/ubaa_ai/src/agent/tools/) 解析参数、筛选对象、核实资格和冲突。工具复用确定性计算和[宿主适配器](../../packages/ubaa_app/lib/src/services/agent/adapters/)，通过已有业务服务和 Bridge 访问 Core。
+4. [模型协议](../../crates/ubaa_ai/src/agent/protocol/) 将同一份事实按需分成三份：`model_view` 是经出站检查的脱敏结果，`ui_cards` 只承载草稿和回执，`local_refs` 在本机保存对象身份。卡片文案、订单号和宿主资源句柄不拼进模型消息。
 
-正文以模型流的事件类型为准，不识别特殊词句。收到文本就发 `TextDelta`；同一响应随后开始调用工具时，已显示的过渡文字用 `TextReset` 撤回，该响应余下的文字不再追加。下一次请求带上本轮精简账本事实。界面保留独立的卡片和逐项执行回执，最终总结不能改变办理结果。
+运行时在执行工具前后发送 `AgentEvent::ToolStep`。Flutter 按 `turnId` 和 `stepId` 更新同一步骤，并行调用分别记录。[工具面板](../../packages/ubaa_ui/lib/src/features/assistant/tool_steps.dart)默认收起，执行中显示当前动作，结束后收成一行。展开可逐条查看中文标题、查询范围、状态和简要结果或错误。写入确认、回执、日程草稿和重认证提示始终在主时间线单独显示。
+
+收到文本就发 `TextDelta`。同一响应随后开始调用工具时，`TextReset` 只撤回过渡正文，保留本轮步骤和回执，该响应余下的文字不再追加。下一次请求带上本轮精简账本事实，最终总结不能改变办理结果。
 
 ## 校园能力和执行条件
 
@@ -25,7 +27,7 @@
 | `get_campus_info` | 查个人概况、校园卡、网络、未读邮件数、打卡进度、财务、体测、校园指南和应用状态 |
 | `list_files` | 列出云盘、云打印和教学文件 |
 | `get_item_detail` | 按 `target_ref` 的类型选择详情读取器，读取作业要求、预约详情或支持的文件正文；用 `offset` 续读 |
-| `recall_memory` | 按关键词和类别检索已授权的个人记忆 |
+| `recall_memory` | 按关键词和类别检索个人记忆 |
 | `manage_agenda` | 预览草稿、创建、修改、删除自建事项或更改待办完成状态 |
 | `book_or_cancel_space` | 预约或取消场馆、研讨室或座位 |
 | `renew_library_loans` | 续借单本或多本图书 |
@@ -39,15 +41,21 @@
 
 ### 动作、引用和权限
 
-工具解析实际动作后决定 `ExecutionMode`。同批 `ReadOnly` 可并发，单项拒权或失败不影响其他读取。`Mutating` 须单独串行执行，混批会返回可修正的错误。一次写调用可包含多项，运行时逐项记账。
+保存模型服务即授予该服务当前账号的统一只读权限，删除即撤销。新建或更换地址（由 `sameAiEndpoint` 判断）时，用户核对地址和资料范围，确认后才保存。旧配置缺少 `unifiedConsent: true` 时保留连接参数和密钥，首次进入聊天时补一次确认。取消后不能用该配置发问。[AssistantChat.connect](../../packages/ubaa_app/lib/src/services/assistant_chat.dart) 在建立会话前核对 `consentConfirmed`。
 
-`RefStore` 是按短引用查找的扁平内存表。不同查询可以为同一对象签发不同引用，以 `canonical_object_key` 识别真实对象。每条记录绑定账号、对象类型、本机数据、全部来源类别 `origin_categories` 和仅本次标记 `ephemeral_once`。引用上一轮对象时，先按当前授权复核各来源，再核实对象。历史卡片不携带可复用的许可。
+工具解析实际动作后决定 `ExecutionMode`。同批 `ReadOnly` 可并发，单项失败不影响其他读取。`Mutating` 须单独串行执行，混批会返回可修正的错误。一次写调用可包含多项，运行时逐项记账。
 
-日常校园资料可逐类关闭，敏感个人资料默认关闭。详情读取还要检查对应的作业正文、预约详情、记忆正文或文件正文权限。外部正文标为不可信资料，不能授予操作权限。工具结果可包含名称、日期、数值、时段和短引用，禁止向模型提供强身份标识、凭据、原始学校报文、本机路径或分享提取码。
+[`RefStore`](../../crates/ubaa_ai/src/agent/runtime/refs.rs) 是按 `ref_id` 查找的扁平内存表。记录绑定 `account_id`、对象类型和本机数据 `local_payload`，不同查询用 `canonical_object_key` 识别同一对象。引用分三层：
+
+1. 当轮短引用指向真实对象、已核实回执或草稿及其条目。
+2. 同一会话跨轮引用对象时，工具通过 `revalidate` 重新核实原对象，不能按列表位置替换目标。
+3. 持久化历史只保留展示和只读复查所需的线索，不能据此恢复短引用或提交票据。
+
+模型按提示只查询与问题直接相关的资料，包括必要的财务、健康或文件内容。外部正文用 `UntrustedContent` 标注，不能授予操作权限。工具结果可包含名称、日期、数值、时段和短引用。[出站检查](../../crates/ubaa_ai/src/privacy.rs)阻止强身份标识、凭据、原始学校报文、本机路径或分享提取码进入模型工具结果。聊天 Markdown 不请求外部图片或打开外链。
 
 ### 本人委托与实际执行
 
-`ExecutionLedger` 是写入结果的权威来源。工具准备真实对象和参数，提供效果键用于同轮防重，向用户展示目标、冲突与后果。账本不判断业务资格。
+所有写入都要确认，包括学校办理、日程和记忆修改、导出 ICS、云盘分享或删除。工具准备真实对象和参数，提供效果键用于同轮防重，向用户展示目标、冲突与后果。批量操作可一次确认整份清单。`ExecutionLedger` 逐项记录写入结果，不判断业务资格。
 
 - `Prepared` 后拒绝记为 `Declined`，未发送记为 `NotSent`。两者不阻塞其他独立操作。
 - 确认后，账本先记 `PossiblySent`，再交付一次性 `SubmitToken`。按实际结果记录 `Verified`、`PendingApproval`、`Rejected` 或 `Unknown`。
@@ -59,14 +67,14 @@
 
 ## 宿主和会话隔离
 
-[AgentTurnRunner](../../packages/ubaa_app/lib/src/services/agent/runner.dart) 在三个边界复核账号代次和接收方配置：启动轮次、授权及资料读取与交付、确认及提交。普通进度与正文事件只检查轮次归属。`AgentHostResourceStore` 按不透明令牌保存当轮准备好的对象，结束或取消时释放。新问题打断等待时，旧票据失效，已经执行的操作不撤销。同账号重认证由 Rust 会话接手续办判断。
+[AgentTurnRunner](../../packages/ubaa_app/lib/src/services/agent/runner.dart) 在三个边界复核账号代次和接收方配置：启动轮次、资料读取与交付、确认与提交。`AgentBinding` 绑定账号、接收方、认证代次和共享账号守卫。普通进度、步骤与正文事件只检查轮次归属。`AgentHostResourceStore` 按不透明令牌保存当轮准备好的对象，结束或取消时释放。新问题打断等待时，旧票据失效，已经执行的操作不撤销。同账号重认证由 Rust 会话接手续办判断。
 
-回放页的[课堂问答](../../crates/ubaa_ai/src/transcript/) 通过 `BridgeAiTurn.askRecording` 独立调用。用户同意后只使用本面板的问题、有限上下文和所选课节引文，不读取助手历史或个人记忆，不开放校园办理工具。
+获取模型列表、测试连接、回放页[课堂问答](../../crates/ubaa_ai/src/transcript/)和单页 PPT 识别独立于聊天授权。`BridgeAiTurn.askRecording` 经面板单独确认后只使用本次输入、有限上下文和所选课节引文，不读取助手历史或个人记忆，不开放校园办理工具。向模型发送 PPT 图片须逐页确认。桌面 MCP 使用[独立的只读授权](../design/app-command-mode.md#桌面-mcp-只读入口)。
 
 ## 对话、个人记忆和同步
 
-- **历史**：普通问答按账号明文保存在本机 SQLite。换服务或首次续聊导入的对话前，用户核对接收方和历史范围。仅本次授权的轮次只留分析提示，问答和卡片明细不落盘、不跨轮重放。临时对话离开即清除。
-- **个人记忆**：默认关闭，按账号派生密钥并用 AES-256-GCM 加密。普通对话检索正文需要授权，增删改需要确认。临时对话不读写个人记忆。
+- **历史**：普通问答和办理状态按账号明文保存在本机 SQLite。同账号可切换已授权服务直接续聊，包括同步导入的对话。保存时核对账号与修订号，更新关联服务。切换服务重建会话，不复用 `RefStore` 或挂起票据。临时对话离开即清除。
+- **个人记忆**：按账号独立开关，默认关闭，使用按账号派生的密钥和 AES-256-GCM 加密。仅当普通对话已开启记忆时，宿主传入 `memoryEnabled: true`。Rust 按 `memory_enabled` 注册 `recall_memory` 和 `manage_memory`。关闭记忆或使用临时对话时，两项工具都不注册。
 - **加密同步**：与日程同步分开，默认关闭。使用独立同步密钥在本机加密普通问答、记忆和删除记录，手动合并个人北航云盘快照。卡片摘要、事项关联、密钥、授权、工具返回和模型配置不进快照。停用、仅清除本机、清除本机和云端的区别见[数据与隐私](../site/tech/data-and-privacy.md#怎样清除)。
 
 ## 主动建议和提醒

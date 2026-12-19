@@ -74,7 +74,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 
 写入资格与目标由 Core 在新鲜读取中签发，界面只依据 typed [操作资格](../development/glossary.md#操作资格与目标)开放入口：
 
-1. **确认与防重入**：业务页面按操作后果请求确认，按钮防止重复提交。助手入口按[本人委托与实际执行](assistant.md#本人委托与实际执行)核实授权。两者都复用 `AppSession` 写方法，不能凭模型输出构造学校业务目标。
+1. **确认与防重入**：业务页面按操作后果请求确认，按钮防止重复提交。助手入口[核实目标并请求写入确认](assistant.md#本人委托与实际执行)。两者都复用 `AppSession` 写方法，不能凭模型输出构造学校业务目标。
 2. **命令级入口与写前恢复**：请求进入 Core `CommandExecutor`。若写前预检遇 401/SSO 跳转，走 `AuthTree` 单飞重放 1 次；若非 `DIRECT_ONLY` 写操作在发送前遇零字节建连失败或 69 字节拦截页，则在**命令入口级**切换至 WebVPN 重建整条命令（含重新获取会话绑定 Token，严禁裸 HTTP 层改写 URL）。
 3. **发后 `retry::never()` 与水位失效**：非幂等 POST 经专属 `retry::never()` 发送池至多发送一次，发后超时直接返回普通超时错误。写入成功后立即调用 `repo.invalidate` 推进 `control.mutation_seq` 与 `scope_watermarks`、取消陈旧 `QuerySingleflight` 并触发关联槽位静默重验。
 

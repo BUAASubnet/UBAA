@@ -105,7 +105,7 @@ Linux 安全存储的依赖：
 - 修改 iOS 启动画面时，参见[启动图资源说明](../../apps/ubaa_flutter/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md)。
 - 两个平台的 `main.dart` 只保留锁定 SDK/FRB 初始化、平台能力工厂和 `runApp` 注入；共享 `ubaa_host` 负责 `AppSession` / `ResourceStore` 生命周期与回调接线。
 - 生产默认通过 `LiveBridgeAdapter` 打开单槽 `BridgeClient`（初始化失败时回落到受限/不可用状态提示）；Demo 或合成适配器只用于显式注入的测试或预览。
-- 业务页确认或助手核实本轮写入授权后，各入口防重入并调用 `AppSession` 写方法，经 Bridge 调用 Core `CommandExecutor` 单阶段执行；平台位置或照片获取期间发生会话失效或页面销毁时，中止后续提交。
+- 用户在业务页或助手对话中确认写入后，各入口防重入并调用 `AppSession` 写方法，经 Bridge 调用 Core `CommandExecutor` 单阶段执行；平台位置或照片获取期间发生会话失效或页面销毁时，中止后续提交。
 - 取消类写入口：Bridge 适配层可以把图书馆状态名和研讨室订单/审核状态投影为展示字段，但共享 UI 只依据 Core 派生的 typed `cancelEligibility/cancelTarget` 开放入口，不按展示状态、中文文案或时间截止规则自行判断。缺失、格式未知或目标不一致时入口默认关闭；Core `CommandExecutor` 负责最终资格、时区、会话和上游错误判定，发后不自动重试或跨路线切换。
 
 ### 助手的系统能力
