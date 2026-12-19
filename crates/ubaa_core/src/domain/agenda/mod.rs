@@ -163,6 +163,7 @@ impl SchoolAgendaOverlay {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgendaOccurrence {
+    pub rrule: Option<String>,
     pub item_id: Uuid,
     pub recurrence_id: String,
     pub content: AgendaContent,

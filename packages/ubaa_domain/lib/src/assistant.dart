@@ -3,7 +3,6 @@ import 'dart:async';
 export 'campus_guide.dart';
 import 'assistant_business.dart';
 import 'agenda/models.dart';
-import 'agenda/school.dart';
 
 import 'assistant_profile.dart';
 export 'assistant_profile.dart';
@@ -188,17 +187,7 @@ final class AiToolCard {
 }
 
 /// 只有当前订阅接收执行事件。工具调用结束不等于本机操作成功。
-enum AiActivity {
-  assistant,
-  campus,
-  classrooms,
-  study,
-  records,
-  appAction,
-  memory,
-  agenda,
-  business,
-}
+enum AiActivity { assistant, appAction }
 
 enum AiPhase {
   started,

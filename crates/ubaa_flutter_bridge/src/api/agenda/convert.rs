@@ -165,6 +165,7 @@ impl From<core::AgendaOccurrence> for BridgeAgendaOccurrence {
     fn from(v: core::AgendaOccurrence) -> Self {
         Self {
             item_id: v.item_id.to_string(),
+            rrule: v.rrule,
             recurrence_id: v.recurrence_id,
             content: v.content.into(),
             completed_at: v.completed_at.map(Into::into),

@@ -40,8 +40,6 @@ final class AgentScheduleAdapter {
         return assignments.assignments();
       case BridgeAgentReadKind.assignmentDetail:
         return assignments.detail(request);
-      case BridgeAgentReadKind.checkAgenda:
-        return agenda.check(request.agenda!);
       case BridgeAgentReadKind.timeline:
         return timeline(request.timeline!, valid);
       case BridgeAgentReadKind.memories:
@@ -64,7 +62,11 @@ final class AgentScheduleAdapter {
     final data = await loadSchedule(
       agenda.service,
       localOnly ? null : store,
-      scope: (route: localOnly ? null : agenda.route, term: ''),
+      scope: (
+        route: localOnly ? null : agenda.route,
+        term: '',
+        includeHidden: query.hiddenOnly == true,
+      ),
       range: (
         from: query.startDate,
         to: agendaDate(
@@ -104,10 +106,28 @@ final class AgentScheduleAdapter {
           .expand((row) => row.observations)
           .any(scheduleExpired);
     }
+    final items = _entries(data, sources, missing, query.hiddenOnly == true);
+    return BridgeAgentReply(
+      kind: BridgeAgentReplyKind.read,
+      timeline: BridgeTimeline(
+        items: items,
+        missingSources: missing.toList(),
+        stale: stale,
+      ),
+    );
+  }
+
+  List<BridgeTimelineEntry> _entries(
+    AgendaQueryResult data,
+    Set<BridgeTimelineSource> sources,
+    Set<BridgeTimelineSource> missing,
+    bool hiddenOnly,
+  ) {
     final items = <BridgeTimelineEntry>[];
     for (final entry in data.entries) {
       final source = timelineSource(entry);
-      if (source == null || !sources.contains(source) || entry.hidden) continue;
+      if (source == null || !sources.contains(source)) continue;
+      if (entry.hidden != hiddenOnly) continue;
       final start = agendaStart(entry),
           end = agendaEnd(entry),
           due = agendaValue(entry.timing.due);
@@ -117,8 +137,15 @@ final class AgentScheduleAdapter {
         continue;
       }
       final local = entry.local, school = entry.school;
+      final rule = local?.rrule;
       items.add(
         BridgeTimelineEntry(
+          rrule: rule,
+          occurrenceStart: rule == null
+              ? null
+              : _stamp(campusDate(DateTime.parse(local!.recurrenceId))),
+          allDay: local?.content.allDay,
+          schoolSource: school?.key.source,
           id: local?.itemId ?? school!.key.upstreamId,
           source: source,
           title: local?.content.title ?? school!.title,
@@ -126,7 +153,9 @@ final class AgentScheduleAdapter {
           start: _stamp(start),
           end: _stamp(end),
           due: _stamp(due),
-          status: entry.completed
+          status: entry.hidden
+              ? 'hidden'
+              : entry.completed
               ? 'completed'
               : due == null
               ? 'scheduled'
@@ -134,13 +163,6 @@ final class AgentScheduleAdapter {
         ),
       );
     }
-    return BridgeAgentReply(
-      kind: BridgeAgentReplyKind.read,
-      timeline: BridgeTimeline(
-        items: items,
-        missingSources: missing.toList(),
-        stale: stale,
-      ),
-    );
+    return items;
   }
 }

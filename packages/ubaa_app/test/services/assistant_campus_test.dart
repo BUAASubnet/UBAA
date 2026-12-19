@@ -47,29 +47,16 @@ void main() {
     to: '2026-12-14',
     sources: sources,
   );
-  test('校园查询传入各刷新来源的有效期，五分钟前的考试仍有效', () {
-    final input = AssistantCampus.inputFor(store, null);
-    expect(input.term, term);
-    expect(
-      input.examTtlSeconds,
-      const ExamArrangementKey(term).staleTime.inSeconds,
-    );
-    expect(
-      input.scheduleTtlSeconds,
-      CoreSlotId.scheduleWeek.staleTime.inSeconds,
-    );
-    expect(
-      input.spocTtlSeconds,
-      CoreSlotId.spocAssignments.staleTime.inSeconds,
-    );
-    expect(
-      input.judgeTtlSeconds,
-      CoreSlotId.judgeSummaries.staleTime.inSeconds,
-    );
-    expect(input.scheduleTtlSeconds, CoreSlotId.cgyyOrders.staleTime.inSeconds);
+  test('五分钟前的考试仍有效，课表已过期', () {
     const age = Duration(minutes: 5);
-    expect(input.examTtlSeconds, greaterThan(age.inSeconds));
-    expect(input.scheduleTtlSeconds, lessThan(age.inSeconds));
+    expect(
+      const ExamArrangementKey(term).staleTime.inSeconds,
+      greaterThan(age.inSeconds),
+    );
+    expect(
+      CoreSlotId.scheduleWeek.staleTime.inSeconds,
+      lessThan(age.inSeconds),
+    );
   });
   test('缺课表只补相交周，结束日不含在内，不刷新整页', () async {
     final result = await AssistantCampus.refresh(
@@ -191,7 +178,7 @@ void main() {
     var active = true;
     final refresh = AssistantCampus.refreshForTurn(
       cold,
-      AssistantCampus.inputFor(cold, null).term,
+      cold.currentAgendaTerm,
       () async => true,
       () => active,
     );

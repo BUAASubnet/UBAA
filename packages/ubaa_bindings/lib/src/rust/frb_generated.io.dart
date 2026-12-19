@@ -7,6 +7,7 @@ import 'api/agenda.dart';
 import 'api/agenda/export.dart';
 import 'api/agenda/home.dart';
 import 'api/agenda/models.dart';
+import 'api/agenda/preview.dart';
 import 'api/agenda/school.dart';
 import 'api/agenda/sync.dart';
 import 'api/ai.dart';
@@ -1271,6 +1272,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgendaOverride dco_decode_bridge_agenda_override(dynamic raw);
+
+  @protected
+  BridgeAgendaPreview dco_decode_bridge_agenda_preview(dynamic raw);
 
   @protected
   BridgeAgendaQuery dco_decode_bridge_agenda_query(dynamic raw);
@@ -2949,6 +2953,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BridgeAgendaCompletion> dco_decode_list_bridge_agenda_completion(
     dynamic raw,
   );
+
+  @protected
+  List<BridgeAgendaContent> dco_decode_list_bridge_agenda_content(dynamic raw);
 
   @protected
   List<BridgeAgendaEntry> dco_decode_list_bridge_agenda_entry(dynamic raw);
@@ -5500,6 +5507,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAgendaPreview sse_decode_bridge_agenda_preview(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAgendaQuery sse_decode_bridge_agenda_query(
     SseDeserializer deserializer,
   );
@@ -7760,6 +7772,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BridgeAgendaCompletion> sse_decode_list_bridge_agenda_completion(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BridgeAgendaContent> sse_decode_list_bridge_agenda_content(
     SseDeserializer deserializer,
   );
 
@@ -10852,6 +10869,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_agenda_preview(
+    BridgeAgendaPreview self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_agenda_query(
     BridgeAgendaQuery self,
     SseSerializer serializer,
@@ -13719,6 +13742,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_bridge_agenda_completion(
     List<BridgeAgendaCompletion> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_bridge_agenda_content(
+    List<BridgeAgendaContent> self,
     SseSerializer serializer,
   );
 

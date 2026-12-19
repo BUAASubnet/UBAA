@@ -19,6 +19,11 @@ struct Args {
     action: String,
     target_ref: Option<RefId>,
     completed: Option<bool>,
+    hidden: Option<bool>,
+    note: Option<String>,
+    all_day: Option<bool>,
+    rrule: Option<String>,
+    scope: Option<String>,
     title: Option<String>,
     start: Option<BeijingDateTime>,
     end: Option<BeijingDateTime>,
@@ -26,9 +31,28 @@ struct Args {
     offset_days: Option<i32>,
     offset_minutes: Option<i32>,
 }
+pub(super) fn validate_day(
+    all_day: bool,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Result<(), ToolError> {
+    if all_day
+        && [start, end]
+            .iter()
+            .any(|time| time.is_none_or(|stamp| !stamp.ends_with("T00:00:00")))
+    {
+        return Err(ToolError::new(
+            crate::agent::protocol::ErrorCode::InvalidArgs,
+            "全天日程的 start 和 end 都须为北京时间零点，end 为最后一天的次日零点。",
+        ));
+    }
+    Ok(())
+}
 fn arguments(value: &Value) -> Result<Args, ToolError> {
     let args: Args = parse(value)?;
     let empty = args.title.is_none()
+        && args.all_day.is_none()
+        && args.rrule.is_none()
         && args.start.is_none()
         && args.end.is_none()
         && args.anchor_ref.is_none()
@@ -36,8 +60,29 @@ fn arguments(value: &Value) -> Result<Args, ToolError> {
         && args.offset_minutes.is_none();
     let anchor = args.anchor_ref.is_some();
     let offset = args.offset_days.is_some() || args.offset_minutes.is_some();
+    let overlay = args.hidden.is_some() || args.note.is_some();
+    if (overlay && args.action != "set_overlay")
+        || args
+            .rrule
+            .as_ref()
+            .is_some_and(|rule| rule.trim().is_empty())
+        || args.scope.as_deref().is_some_and(|scope| {
+            !matches!(scope, "this" | "this_and_future" | "all")
+                || !matches!(args.action.as_str(), "update" | "delete")
+        })
+        || (args.scope.as_deref() == Some("this") && args.rrule.is_some())
+    {
+        return Err(invalid());
+    }
     let valid = match args.action.as_str() {
         "create" => {
+            if !anchor {
+                validate_day(
+                    args.all_day == Some(true),
+                    args.start.as_ref().map(BeijingDateTime::as_str),
+                    args.end.as_ref().map(BeijingDateTime::as_str),
+                )?;
+            }
             args.target_ref.is_none()
                 && args.title.is_some()
                 && (anchor ^ args.start.is_some())
@@ -47,7 +92,10 @@ fn arguments(value: &Value) -> Result<Args, ToolError> {
         "update" => {
             args.target_ref.is_some() && !anchor && !offset && !empty && args.completed.is_none()
         }
-        "delete" | "set_completion" => {
+        "set_overlay" => {
+            args.target_ref.is_some() && empty && (overlay || args.completed.is_some())
+        }
+        "delete" | "set_completion" | "clear_overlay" => {
             args.target_ref.is_some()
                 && empty
                 && (args.completed.is_some() == (args.action == "set_completion"))
@@ -107,19 +155,33 @@ fn request(args: Args, record: Option<&RefRecord>) -> Result<Value, ToolError> {
     {
         return Err(invalid());
     }
-    let id = if args.target_ref.is_some() {
+    if args.action == "create" && args.anchor_ref.is_some() {
+        validate_day(
+            args.all_day == Some(true),
+            start.as_deref(),
+            args.end.as_ref().map(BeijingDateTime::as_str),
+        )?;
+    }
+    let mut result = json!({"action":args.action,"title":args.title,"start":start,"end":args.end,"completed":args.completed,"all_day":args.all_day,"rrule":args.rrule,"scope":args.scope});
+    if args.target_ref.is_some() {
         let local = match &record.ok_or_else(ToolError::stale)?.local_payload {
             OpaqueLocal::Receipt(receipt) => &receipt.local,
             OpaqueLocal::Object(local) => local,
             OpaqueLocal::Draft { .. } => return Err(ToolError::stale()),
         };
-        Some(local["agenda_id"].as_str().ok_or_else(ToolError::stale)?)
-    } else {
-        None
-    };
-    Ok(
-        json!({"action":args.action,"id":id,"title":args.title,"start":start,"end":args.end,"completed":args.completed}),
-    )
+        if matches!(args.action.as_str(), "set_overlay" | "clear_overlay") {
+            return Ok(
+                json!({"action":args.action,"id":local["school_id"].as_str().ok_or_else(ToolError::stale)?,"school_source":local["school_source"].as_str().ok_or_else(ToolError::stale)?,"title":local["title"],"completed":args.completed,"hidden":args.hidden,"note":args.note}),
+            );
+        }
+        result["id"] = json!(local["agenda_id"].as_str().ok_or_else(ToolError::stale)?);
+        if args.action != "set_completion" && local["series_id"].is_string() != args.scope.is_some()
+        {
+            return Err(invalid());
+        }
+        result["occurrence_start"] = local["occurrence_start"].clone();
+    }
+    Ok(result)
 }
 
 fn singles(value: &Value) -> Result<Vec<Args>, ToolError> {
@@ -146,20 +208,26 @@ fn singles(value: &Value) -> Result<Vec<Args>, ToolError> {
 }
 impl ToolHandler for Agenda {
     fn definition(&self) -> ToolDefinition {
-        let fields = json!({"title":{"type":"string"},"anchor_ref":{"type":"string"},"offset_days":{"type":"integer"},"offset_minutes":{"type":"integer"},"start":{"type":"string","description":"北京时间 YYYY-MM-DDTHH:MM:SS"},"end":{"type":"string"}});
+        let mut fields = json!({"title":{"type":"string"},"anchor_ref":{"type":"string"},"offset_days":{"type":"integer"},"offset_minutes":{"type":"integer"},"start":{"type":"string","description":"北京时间 YYYY-MM-DDTHH:MM:SS"},"end":{"type":"string"}});
+        fields["all_day"] =
+            json!({"type":"boolean","description":"全天日程起止均为北京时间零点，结束日不含在内"});
+        fields["rrule"] = json!({"type":"string","description":"创建或更新的 RFC 5545 规则正文，如 FREQ=WEEKLY;COUNT=4。省略保留原规则，draft 不传"});
         let mut props = fields.clone();
+        props["scope"] = json!({"enum":["this","this_and_future","all"],"description":"编辑或删除重复日程必填，all 修改系列首项"});
+        props["hidden"] = json!({"type":"boolean"});
+        props["note"] = json!({"type":"string"});
         props["items"] = json!({"type":"array","minItems":1,"items":{"type":"object","required":["title"],"properties":fields,"additionalProperties":false}});
         props["draft_ref"] = json!({"type":"string"});
         props["items"]["description"] =
             json!("draft 每项须同时传 start 和 end；待办直接用 create，省略 end。");
         props["selected_item_refs"] =
             json!({"type":"array","minItems":1,"items":{"type":"string"}});
-        props["action"] = json!({"enum":["draft","create","update","delete","set_completion"]});
+        props["action"] = json!({"enum":["draft","create","update","delete","set_completion","set_overlay","clear_overlay"]});
         props["target_ref"] = json!({"type":"string"});
         props["completed"] = json!({"type":"boolean"});
         ToolDefinition::new(
             "manage_agenda".try_into().unwrap(),
-            "draft 用完整 items 预览冲突，调整时重新传入全部新版条目。create 可传 draft_ref 和可选的 selected_item_refs，或直接传 items（start 或 anchor_ref 加偏移）。修改删除用 target_ref，修改字段放顶层，完成状态用 completed。",
+            "draft 用 title、start、end、可选 all_day 预览冲突，调整时重新传入全部新版条目。create 可传 draft_ref 和可选的 selected_item_refs，或直接传 items（start 或 anchor_ref 加偏移）。修改删除用 target_ref，修改字段放顶层，完成状态用 completed。学校事项用 set_overlay 设置 completed、hidden 或 note，clear_overlay 清除覆盖，仅更改本机状态，不影响学校系统。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":props}),
         )
     }
@@ -219,12 +287,23 @@ impl ToolHandler for Agenda {
                     .resource
                     .as_ref()
                     .is_none_or(|token| token.0.is_empty())
-                    || ["action", "id", "completed"]
+                    || [
+                        "action",
+                        "id",
+                        "completed",
+                        "scope",
+                        "occurrence_start",
+                        "school_source",
+                        "hidden",
+                        "note",
+                    ]
+                    .iter()
+                    .any(|field| request[field] != action.local[field])
+                    || ["title", "start", "end", "rrule", "all_day"]
                         .iter()
-                        .any(|field| request[field] != action.local[field])
-                    || ["title", "start", "end"].iter().any(|field| {
-                        !request[field].is_null() && request[field] != action.local[field]
-                    })
+                        .any(|field| {
+                            !request[field].is_null() && request[field] != action.local[field]
+                        })
                 {
                     return Err(ToolError::unavailable());
                 }
@@ -247,18 +326,26 @@ impl ToolHandler for Agenda {
                 }
                 action.canonical_object_key = json!([
                     "agenda",
+                    request["school_source"],
+                    request["occurrence_start"],
                     request["id"].as_str().map_or_else(
                         || json!([request["title"], request["start"], request["end"]]),
                         |id| json!(id)
                     )
                 ])
                 .to_string();
+                let local = &action.local;
                 action.effect_key = json!([
-                    request["action"],
-                    action.local["title"],
-                    action.local["start"],
-                    action.local["end"],
-                    request["completed"]
+                    local["action"],
+                    local["title"],
+                    local["start"],
+                    local["end"],
+                    local["completed"],
+                    local["all_day"] == true,
+                    local["rrule"],
+                    local["scope"],
+                    local["hidden"],
+                    local["note"]
                 ])
                 .to_string();
             }

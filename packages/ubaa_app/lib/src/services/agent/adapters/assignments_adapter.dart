@@ -1,5 +1,6 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../../presentation/course_hub.dart';
 import '../../../store/resource_keys.dart';
 import '../../../store/resource_slot.dart';
 import '../../../store/resource_store.dart';
@@ -126,7 +127,13 @@ final class AgentAssignmentsAdapter {
     final (courseId, id, course, due, status) = fields;
     final date = DateTime.tryParse(due ?? '');
     if (date == null || id.isEmpty || courseId.isEmpty) return null;
+    final key = courseHubAssignmentAgendaKey(
+      source == BridgeAgentSource.spoc ? FeatureId.spoc : FeatureId.judge,
+      row,
+    );
     return BridgeAgentAssignment(
+      schoolSource: key?.source,
+      schoolId: key?.upstreamId,
       source: source,
       courseId: courseId,
       assignmentId: id,

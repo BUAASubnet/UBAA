@@ -28,22 +28,12 @@ void _campusTests() {
     expect(service.ids[0], service.ids[1]);
     await _reply(tester, service, '明天上午有高数');
   });
-  testWidgets('选择记忆后取消修改，临时对话可另行提问', (tester) async {
+  testWidgets('取消修改记忆，临时对话可另行提问', (tester) async {
     final service = _Service();
     await _mount(tester, service);
     await _ask(tester, '修改我的复习笔记');
 
     final emit = service.lastTools!.onTask;
-    int? index;
-    emit(
-      AiTaskOptions(
-        const AiBusinessSelection('选择一条记忆', ['复习 · 春季', '复习 · 秋季']),
-        (i) => index = i,
-      ),
-    );
-    await tester.pump();
-    await _tapText(tester, '复习 · 秋季');
-    expect(index, 1);
     bool? accepted;
     emit(
       AiTaskApproval(

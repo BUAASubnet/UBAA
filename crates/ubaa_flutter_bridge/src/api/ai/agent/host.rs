@@ -1,8 +1,8 @@
 use super::types::{
-    BridgeAgentAgenda, BridgeAgentAgendaAction, BridgeAgentAssignments, BridgeAgentHostCall,
-    BridgeAgentHostError, BridgeAgentHostKind, BridgeAgentPrepared, BridgeAgentRead,
-    BridgeAgentReadKind, BridgeAgentReceipt, BridgeAgentReply, BridgeAgentReplyKind,
-    BridgeAgentSource, BridgeAgentSubmission, BridgeWriteOutcome, BridgeWriteOutcomeKind,
+    BridgeAgentAgenda, BridgeAgentAssignments, BridgeAgentHostCall, BridgeAgentHostError,
+    BridgeAgentHostKind, BridgeAgentPrepared, BridgeAgentRead, BridgeAgentReadKind,
+    BridgeAgentReceipt, BridgeAgentReply, BridgeAgentReplyKind, BridgeAgentSource,
+    BridgeAgentSubmission, BridgeWriteOutcome, BridgeWriteOutcomeKind,
 };
 use serde_json::{Value, json};
 use ubaa_ai::agent::{
@@ -18,22 +18,7 @@ fn text(value: &Value) -> Option<String> {
 }
 
 fn agenda(value: &Value) -> Option<BridgeAgentAgenda> {
-    use BridgeAgentAgendaAction as Action;
-    let action = match value["action"].as_str()? {
-        "create" => Action::Create,
-        "update" => Action::Update,
-        "delete" => Action::Delete,
-        "set_completion" => Action::SetCompletion,
-        _ => return None,
-    };
-    Some(BridgeAgentAgenda {
-        action,
-        id: text(&value["id"]),
-        title: text(&value["title"]),
-        start: text(&value["start"]),
-        end: text(&value["end"]),
-        completed: value["completed"].as_bool(),
-    })
+    serde_json::from_value(value.clone()).ok()
 }
 
 pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
@@ -73,7 +58,6 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
                 "memories" => Read::Memories,
                 "assignments" => Read::Assignments,
                 "assignment_detail" => Read::AssignmentDetail,
-                "check_agenda" => Read::CheckAgenda,
                 _ => return None,
             };
             output.read = Some(BridgeAgentRead {
@@ -85,7 +69,6 @@ pub(super) fn host(call: HostCall) -> Option<BridgeAgentHostCall> {
                 kind,
                 course_id: text(&query["course_id"]),
                 assignment_id: text(&query["assignment_id"]),
-                agenda: agenda(&query["agenda"]),
             });
         }
         HostCall::Prepare(value, resource) => {
@@ -127,14 +110,6 @@ fn set_write(output: &mut BridgeAgentHostCall, value: &Value) -> Option<()> {
     Some(())
 }
 fn prepared(data: BridgeAgentPrepared) -> PreparedAction {
-    use BridgeAgentAgendaAction as Action;
-    let item = data.agenda;
-    let action = match item.action {
-        Action::Create => "create",
-        Action::Update => "update",
-        Action::Delete => "delete",
-        Action::SetCompletion => "set_completion",
-    };
     let confirm = data.confirmation;
     PreparedAction {
         canonical_object_key: String::new(),
@@ -146,7 +121,7 @@ fn prepared(data: BridgeAgentPrepared) -> PreparedAction {
             conflicts: confirm.conflicts,
             consequence: confirm.consequence,
         },
-        local: json!({"action":action,"id":item.id,"title":item.title,"start":item.start,"end":item.end,"completed":item.completed}),
+        local: json!(data.agenda),
     }
 }
 
@@ -167,7 +142,7 @@ fn list(data: BridgeAgentAssignments) -> Value {
                 BridgeAgentSubmission::Unknown => "unknown",
             };
             json!({
-                "source":source(item.source),"status":status,
+                "school_source":item.school_source,"school_id":item.school_id,"source":source(item.source),"status":status,
                 "course_id":item.course_id,"assignment_id":item.assignment_id,
                 "course":item.course,"title":item.title,"due":item.due
             })
@@ -184,7 +159,13 @@ fn receipt(data: BridgeAgentReceipt) -> Option<Receipt> {
         start: data.start.map(BeijingDateTime::try_from).transpose().ok()?,
         end: data.end.map(BeijingDateTime::try_from).transpose().ok()?,
         date: None,
-        local: json!({"agenda_id":data.agenda_id}),
+        local: if let Some(source) = data.school_source {
+            json!({"school_source":source,"school_id":data.agenda_id,"title":data.title})
+        } else if let Some(at) = data.occurrence_start {
+            json!({"agenda_id":data.agenda_id,"series_id":data.agenda_id,"occurrence_start":at})
+        } else {
+            json!({"agenda_id":data.agenda_id})
+        },
     })
 }
 fn outcome(data: BridgeWriteOutcome) -> WriteOutcome {
@@ -322,11 +303,9 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
                 json!({"items":items})
             } else if let Some(assignments) = data.assignments {
                 list(assignments)
-            } else if let Some(detail) = data.detail {
-                json!({"body":detail.body,"attachments":detail.attachments,"stale":detail.stale})
             } else {
-                let checked = data.checked?;
-                json!({"agenda_id":checked.agenda_id,"start":checked.start,"end":checked.end})
+                let detail = data.detail?;
+                json!({"body":detail.body,"attachments":detail.attachments,"stale":detail.stale})
             };
             Ok(ToolProjection::host_facts(facts))
         }),

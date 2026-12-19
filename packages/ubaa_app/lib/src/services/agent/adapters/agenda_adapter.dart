@@ -4,21 +4,21 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../../store/resource_store.dart';
 import '../../assistant_schedule.dart';
+import '../../../bridge/agenda/models.dart';
+import 'agenda_overlay.dart';
+import 'agenda_series.dart';
 import '../host_resources.dart';
 
 typedef _Prepared = ({
   BridgeAgentAgenda agenda,
   AgendaContent content,
   AgendaContent? previous,
-  String? version,
+  Object? version,
+  String? expectedRule,
+  List<BridgeAgendaFact> targets,
   List<String> conflicts,
-  Map<String, BridgeAgentAgenda>? created,
+  List<BridgeAgendaFact>? created,
 });
-
-String? _stamp(AgendaTime? time) =>
-    agendaValue(time)?.toIso8601String().substring(0, 19);
-AgendaTime _time(String stamp) =>
-    AgendaTime(rfc3339: '$stamp+08:00', timezone: 'Asia/Shanghai');
 
 final class AgentAgendaAdapter {
   AgentAgendaAdapter(
@@ -27,6 +27,7 @@ final class AgentAgendaAdapter {
     this.changed,
     this.route,
     this.review = reviewAgentAgenda,
+    this.preview = previewAgentSeries,
   });
   final BridgeAgendaReview Function({
     required BridgeAgendaFact target,
@@ -34,6 +35,7 @@ final class AgentAgendaAdapter {
     required List<BridgeAgendaFact> created,
   })
   review;
+  final SeriesPreview preview;
   final AgendaService service;
   final ResourceStore? store;
   final void Function()? changed;
@@ -41,17 +43,25 @@ final class AgentAgendaAdapter {
 
   Future<List<String>?> _conflicts(
     BridgeAgentAgenda agenda,
-    Map<String, BridgeAgentAgenda>? created,
+    List<BridgeAgendaFact> targets,
+    List<BridgeAgendaFact>? created,
     Future<bool> Function() valid,
   ) async {
     if (agenda.action == BridgeAgentAgendaAction.delete ||
         agenda.action == BridgeAgentAgendaAction.setCompletion) {
       return [];
     }
-    final start = DateTime.parse('${agenda.start}Z');
-    final end = agenda.end == null
-        ? start.add(const Duration(seconds: 1))
-        : DateTime.parse('${agenda.end}Z');
+    if (targets.isEmpty) return ['没有可核实的发生项'];
+    final start = DateTime.parse('${targets.first.start}Z');
+    final end = targets
+        .map(
+          (target) => target.end == null
+              ? DateTime.parse(
+                  '${target.start}Z',
+                ).add(const Duration(seconds: 1))
+              : DateTime.parse('${target.end}Z'),
+        )
+        .reduce((left, right) => left.isAfter(right) ? left : right);
     final result = await assistantSchedule(
       service,
       store,
@@ -65,76 +75,56 @@ final class AgentAgendaAdapter {
       refresh: agentCalendarRefresh(store),
       valid: valid,
     );
-    final resultReview = review(
-      target: _target(agenda),
-      rows: [
-        for (final entry in result.entries)
-          if (_fact(entry) case final fact?) fact,
-      ],
-      created: [
-        if (created != null)
-          for (final prior in created.entries) _target(prior.value, prior.key),
-      ],
-    );
-    if (agenda.action == BridgeAgentAgendaAction.create &&
-        resultReview.matches.isNotEmpty)
-      return null;
+    final rows = [
+      for (final entry in result.entries)
+        if (!agenda.replaces(entry.local)) ?agendaFact(entry),
+    ];
+    final conflicts = <String>{};
+    String? previousEnd;
+    for (final target in targets) {
+      if (previousEnd != null && previousEnd.compareTo(target.start) > 0) {
+        conflicts.add('系列内时段重叠：${target.start}');
+      }
+      previousEnd = target.end;
+      final checked = review(
+        target: target,
+        rows: rows,
+        created: created ?? const [],
+      );
+      if (agenda.action == BridgeAgentAgendaAction.create &&
+          checked.matches.isNotEmpty) {
+        return null;
+      }
+      conflicts.addAll(checked.conflicts);
+    }
     return [
-      ...resultReview.conflicts,
+      ...conflicts,
       if (result.schoolCacheFailure != null ||
           missingCalendar(result, store).isNotEmpty)
         '部分学校日程未核实',
     ];
   }
 
-  BridgeAgendaFact _target(BridgeAgentAgenda item, [String? id]) =>
-      BridgeAgendaFact(
-        id: id ?? item.id,
-        title: item.title!,
-        start: item.start!,
-        end: item.end,
-        inactive: false,
-      );
-
-  BridgeAgendaFact? _fact(AgendaEntry entry) {
-    final feature = entry.school?.navigation.feature;
-    if (feature != null &&
-        feature != AgendaFeature.schedule &&
-        feature != AgendaFeature.exam &&
-        feature != AgendaFeature.cgyy)
-      return null;
-    final local = entry.local;
-    final start = agendaStart(entry) ?? agendaValue(entry.timing.due);
-    if (start == null) return null;
-    return BridgeAgendaFact(
-      id: local?.itemId,
-      title: local?.content.title ?? entry.school?.title ?? '已有事项',
-      start: start.toIso8601String().substring(0, 19),
-      end: agendaEnd(entry)?.toIso8601String().substring(0, 19),
-      inactive: entry.hidden || entry.completed,
-    );
-  }
-
   Future<_Prepared?> _resolve(
     BridgeAgentAgenda request,
     Future<bool> Function() valid, [
-    Map<String, BridgeAgentAgenda>? created,
+    List<BridgeAgendaFact>? created,
   ]) async {
     final id = request.id;
     final original = id == null ? null : await service.get(id);
-    if (request.action != BridgeAgentAgendaAction.create &&
-        (original == null ||
-            original.id != id ||
-            original.deletedAt != null ||
-            original.rrule != null ||
-            original.content.allDay)) {
+    final before = original == null ? null : request.before(original);
+    if (request.action != BridgeAgentAgendaAction.create && before == null) {
       return null;
     }
-    final before = original?.content;
+    final allDay = request.allDay ?? before?.allDay ?? false;
     final title = request.title ?? before?.title;
-    final start = request.start ?? _stamp(before?.start ?? before?.due);
-    final end = request.end ?? _stamp(before?.end);
+    final start = request.start ?? agendaStamp(before?.start ?? before?.due);
+    final end = request.end ?? agendaStamp(before?.end);
     if (start == null ||
+        (allDay &&
+            (!start.endsWith('T00:00:00') ||
+                end == null ||
+                !end.endsWith('T00:00:00'))) ||
         title == null ||
         title.trim().isEmpty ||
         (end != null && start.compareTo(end) >= 0)) {
@@ -149,6 +139,10 @@ final class AgentAgendaAdapter {
     }
     final agenda = BridgeAgentAgenda(
       action: request.action,
+      allDay: allDay,
+      rrule: request.rrule ?? original?.rrule,
+      scope: request.scope,
+      occurrenceStart: request.occurrenceStart,
       id: id,
       title: title,
       start: start,
@@ -158,24 +152,40 @@ final class AgentAgendaAdapter {
     final content = AgendaContent(
       kind: end == null ? AgendaKind.task : AgendaKind.event,
       title: title,
-      allDay: false,
-      start: end == null ? null : _time(start),
-      end: end == null ? null : _time(end),
-      due: end == null ? _time(start) : null,
+      allDay: allDay,
+      start: end == null ? null : agentTime(start),
+      end: end == null ? null : agentTime(end),
+      due: end == null ? agentTime(start) : null,
       location: before?.location,
       notes: before?.notes,
       color: before?.color,
       courseKey: before?.courseKey,
       courseName: before?.courseName,
     );
-    final conflicts = await _conflicts(agenda, created, valid);
+    final series = await agenda.expand(preview, original, content);
+    final targets = [
+      if (series == null)
+        _local(content)
+      else
+        for (final row in series.occurrences) _local(fromAgendaContent(row)),
+    ];
+    final conflicts = await _conflicts(agenda, targets, created, valid);
     if (conflicts == null) return null;
+    if (series?.incomplete == true) conflicts.add('部分重复日期未核实');
     return (
       agenda: agenda,
+      targets: targets,
       content: content,
       created: created,
       previous: before,
-      version: original?.updatedAt.rfc3339,
+      version: original == null
+          ? null
+          : (
+              original.updatedAt.rfc3339,
+              original.rrule,
+              original.exdates.map((day) => day.rfc3339).join(','),
+            ),
+      expectedRule: series?.rule ?? agenda.rrule,
       conflicts: conflicts,
     );
   }
@@ -186,19 +196,17 @@ final class AgentAgendaAdapter {
     Future<bool> Function() valid,
   ) async {
     final batch = <BridgeAgentPrepared>[];
-    final created = <String, BridgeAgentAgenda>{};
+    final created = <BridgeAgendaFact>[];
+    final spans = <List<BridgeAgendaFact>>[];
     for (final item in items) {
-      if (item.action != BridgeAgentAgendaAction.create) {
-        return const BridgeAgentReply(
-          kind: BridgeAgentReplyKind.prepared,
-          error: BridgeAgentHostError.ineligible,
-        );
-      }
-      final reply = await prepare(item, resources, valid, created: created);
-      final state = reply.prepared;
-      if (state == null) return reply;
-      batch.add(state);
+      if (item.action != BridgeAgentAgendaAction.create) return _ineligible;
+      final resolved = await _resolve(item, valid, created);
+      if (resolved == null) return _ineligible;
+      spans.add(resolved.targets);
+      final reply = _prepared(resolved, resources);
+      batch.add(reply.prepared!);
     }
+    reviewBatchSeries(batch, spans);
     return BridgeAgentReply(
       kind: BridgeAgentReplyKind.prepared,
       preparedBatch: batch,
@@ -208,24 +216,41 @@ final class AgentAgendaAdapter {
   Future<BridgeAgentReply> prepare(
     BridgeAgentAgenda request,
     AgentHostResourceStore resources,
-    Future<bool> Function() valid, {
-    Map<String, BridgeAgentAgenda>? created,
-  }) async {
-    final state = await _resolve(request, valid, created);
-    if (state == null) {
-      return const BridgeAgentReply(
-        kind: BridgeAgentReplyKind.prepared,
-        error: BridgeAgentHostError.ineligible,
-      );
+    Future<bool> Function() valid,
+  ) async {
+    if (request.schoolSource != null) {
+      return AgendaOverlayChange.prepare(service, request, resources);
     }
+    final state = await _resolve(request, valid);
+    return state == null ? _ineligible : _prepared(state, resources);
+  }
+
+  static const _ineligible = BridgeAgentReply(
+    kind: BridgeAgentReplyKind.prepared,
+    error: BridgeAgentHostError.ineligible,
+  );
+
+  BridgeAgentReply _prepared(
+    _Prepared state,
+    AgentHostResourceStore resources,
+  ) {
     final item = state.agenda;
-    final consequence = switch (item.action) {
+    final operation = switch (item.action) {
       BridgeAgentAgendaAction.create => '创建${item.end == null ? '待办' : '日程'}',
       BridgeAgentAgendaAction.update => '更新本机日程',
       BridgeAgentAgendaAction.delete => '删除本机日程',
       BridgeAgentAgendaAction.setCompletion =>
         item.completed! ? '标为已完成' : '恢复为未完成',
+      BridgeAgentAgendaAction.setOverlay ||
+      BridgeAgentAgendaAction.clearOverlay => throw const FormatException(
+        '缺少学校事项',
+      ),
     };
+    final consequence = [
+      operation,
+      if (item.scope != null) item.rangeLabel,
+      ?state.expectedRule,
+    ].join(' · ');
     final target = item.action == BridgeAgentAgendaAction.update
         ? '${_label(state.previous!)} → ${_label(state.content)}'
         : _label(state.content);
@@ -236,7 +261,7 @@ final class AgentAgendaAdapter {
         hostResourceToken: resources.put(state),
         confirmation: BridgeAgentConfirmation(
           target: target,
-          conflicts: state.conflicts,
+          conflicts: [...state.conflicts],
           consequence: consequence,
         ),
       ),
@@ -244,16 +269,15 @@ final class AgentAgendaAdapter {
   }
 
   String _label(AgendaContent content) {
-    final start = _stamp(content.start ?? content.due);
-    final end = _stamp(content.end);
-    return '${content.title} · $start${end == null ? '' : ' 至 $end'}';
+    final start = agendaStamp(content.start ?? content.due);
+    final end = agendaStamp(content.end);
+    return '${content.title} · ${content.allDay ? '全天（结束日不含） ' : ''}$start${end == null ? '' : ' 至 $end'}';
   }
 
-  BridgeAgendaFact _local(String id, AgendaContent content) => BridgeAgendaFact(
-    id: id,
+  BridgeAgendaFact _local(AgendaContent content) => BridgeAgendaFact(
     title: content.title,
-    start: _stamp(content.start ?? content.due) ?? '',
-    end: _stamp(content.end),
+    start: agendaStamp(content.start ?? content.due) ?? '',
+    end: agendaStamp(content.end),
     inactive: false,
   );
 
@@ -273,63 +297,43 @@ final class AgentAgendaAdapter {
           value.allDay,
         );
 
-  Future<BridgeAgentReceipt?> _verify(BridgeAgentAgenda item, String id) async {
+  Future<BridgeAgentReceipt?> _verify(_Prepared state, String id) async {
+    final item = state.agenda;
     final row = await service.get(id);
     if (item.action == BridgeAgentAgendaAction.delete) {
-      if (row != null && row.deletedAt == null) return null;
+      if (!item.deleted(row)) return null;
     } else {
       if (row == null ||
-          row.id != id ||
           row.deletedAt != null ||
-          review(
-                target: _target(item),
-                rows: [_local(id, row.content)],
-                created: const [],
-              ).matches.singleOrNull !=
-              id) {
+          row.id != id ||
+          row.rrule != state.expectedRule) {
         return null;
       }
-      if (item.completed != null &&
-          row.completions.any((mark) => mark.completedAt != null) !=
-              item.completed) {
-        return null;
+      final content = item.scope == 'this' || item.completed != null
+          ? item.before(row)
+          : row.content;
+      if (_content(content) != _content(state.content)) return null;
+      if (item.completed != null) {
+        final mark = row.completions
+            .where(
+              (mark) =>
+                  row.rrule == null || mark.recurrenceId == item.at!.rfc3339,
+            )
+            .singleOrNull;
+        if (mark == null || (mark.completedAt != null) != item.completed) {
+          return null;
+        }
       }
     }
-    return BridgeAgentReceipt(agendaId: id, start: item.start, end: item.end);
-  }
-
-  Future<BridgeAgentReply> check(BridgeAgentAgenda item) async {
-    var id = item.id;
-    if (id == null && item.action == BridgeAgentAgendaAction.create) {
-      final day = DateTime.parse('${item.start}Z');
-      final data = await service.queryLocal(
-        AgendaQuery(
-          route: ConnectionMode.direct,
-          term: '',
-          from: agendaDate(day),
-          to: agendaDate(day.add(const Duration(days: 1))),
-          now: agendaTime(campusDate(clock.now())),
-          includeHidden: true,
-          ygdkEnabled: false,
-          ygdkWeekDone: false,
-          ygdkTermDone: false,
-        ),
-      );
-      id = review(
-        target: _target(item),
-        rows: [
-          for (final entry in data.entries)
-            if (entry.local case final local?)
-              _local(local.itemId, local.content),
-        ],
-        created: const [],
-      ).matches.singleOrNull;
-    }
-    final receipt = id == null ? null : await _verify(item, id);
-    return BridgeAgentReply(
-      kind: BridgeAgentReplyKind.read,
-      checked: receipt,
-      error: receipt == null ? BridgeAgentHostError.unavailable : null,
+    return BridgeAgentReceipt(
+      agendaId: id,
+      start: item.start,
+      end: item.end,
+      occurrenceStart: item.rrule == null
+          ? null
+          : item.scope == 'this' || item.completed != null
+          ? item.occurrenceStart
+          : item.start,
     );
   }
 
@@ -339,17 +343,17 @@ final class AgentAgendaAdapter {
     switch (item.action) {
       case BridgeAgentAgendaAction.create:
         return (await service.create(
-          AgendaDraft(content: state.content, exdates: []),
+          AgendaDraft(content: state.content, rrule: item.rrule, exdates: []),
           now,
           beforeWrite: valid,
         )).id;
       case BridgeAgentAgendaAction.update:
         return await service.edit(
               item.id!,
-              AgendaEditScope.all,
-              null,
+              item.editScope,
+              item.at,
               state.content,
-              null,
+              item.rrule,
               now,
               beforeWrite: valid,
             ) ??
@@ -357,19 +361,22 @@ final class AgentAgendaAdapter {
       case BridgeAgentAgendaAction.delete:
         await service.delete(
           item.id!,
-          AgendaEditScope.all,
-          null,
+          item.editScope,
+          item.at,
           now,
           beforeWrite: valid,
         );
       case BridgeAgentAgendaAction.setCompletion:
         await service.complete(
           item.id!,
-          null,
+          item.at ?? state.content.due,
           item.completed!,
           now,
           beforeWrite: valid,
         );
+      case BridgeAgentAgendaAction.setOverlay ||
+          BridgeAgentAgendaAction.clearOverlay:
+        throw const FormatException('缺少学校事项');
     }
     return item.id!;
   }
@@ -389,11 +396,19 @@ final class AgentAgendaAdapter {
     if (call.hostResourceToken == null) {
       return rejected;
     }
+    final overlay = resources.take<AgendaOverlayChange>(
+      call.hostResourceToken!,
+    );
+    if (overlay != null) {
+      if (overlay.request != call.agenda) return rejected;
+      return overlay.submit(service, valid, changed);
+    }
     final state = resources.take<_Prepared>(call.hostResourceToken!);
     if (state == null || state.agenda != call.agenda) return rejected;
     final latest = await _resolve(state.agenda, valid, state.created);
     if (latest == null ||
         state.version != latest.version ||
+        state.expectedRule != latest.expectedRule ||
         _content(state.previous) != _content(latest.previous) ||
         !listEquals(state.conflicts, latest.conflicts) ||
         latest.agenda != state.agenda) {
@@ -401,8 +416,20 @@ final class AgentAgendaAdapter {
     }
     final id = await _apply(latest, valid);
     changed?.call();
-    final receipt = await _verify(state.agenda, id);
-    if (receipt != null) state.created?[id] = state.agenda;
+    final receipt = await _verify(state, id);
+    if (receipt != null) {
+      state.created?.addAll(
+        state.targets.map(
+          (target) => BridgeAgendaFact(
+            id: id,
+            title: target.title,
+            start: target.start,
+            end: target.end,
+            inactive: false,
+          ),
+        ),
+      );
+    }
     return BridgeAgentReply(
       kind: BridgeAgentReplyKind.submitted,
       outcome: BridgeWriteOutcome(

@@ -76,6 +76,7 @@ AgendaItem fromAgendaItem(BridgeAgendaItem v) => AgendaItem(
 AgendaOccurrence fromAgendaOccurrence(BridgeAgendaOccurrence v) =>
     AgendaOccurrence(
       itemId: v.itemId,
+      rrule: v.rrule,
       recurrenceId: v.recurrenceId,
       content: fromAgendaContent(v.content),
       completedAt: v.completedAt == null
@@ -191,3 +192,30 @@ BridgeCacheFailure toCacheFailure(CacheMaintenanceFailure v) => switch (v) {
   CacheMaintenanceFailure.capacity => BridgeCacheFailure.capacity,
   CacheMaintenanceFailure.busy => BridgeCacheFailure.busy,
 };
+
+BridgeAgendaItem toAgendaItem(AgendaItem item) => BridgeAgendaItem(
+  id: item.id,
+  content: toAgendaContent(item.content),
+  rrule: item.rrule,
+  exdates: item.exdates.map(toAgendaTime).toList(),
+  overrides: [
+    for (final o in item.overrides)
+      BridgeAgendaOverride(
+        recurrenceId: o.recurrenceId,
+        content: toAgendaContent(o.content),
+      ),
+  ],
+  completions: [
+    for (final c in item.completions)
+      BridgeAgendaCompletion(
+        recurrenceId: c.recurrenceId,
+        completedAt: c.completedAt == null
+            ? null
+            : toAgendaTime(c.completedAt!),
+      ),
+  ],
+  createdAt: toAgendaTime(item.createdAt),
+  updatedAt: toAgendaTime(item.updatedAt),
+  deletedAt: item.deletedAt == null ? null : toAgendaTime(item.deletedAt!),
+  locallyModified: item.locallyModified,
+);

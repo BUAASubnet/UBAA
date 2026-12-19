@@ -86,10 +86,7 @@ final class ChatTaskView {
         if (phase == AiTaskPhase.executing || phase == AiTaskPhase.checking) {
           inFlight = true;
         }
-      case AiTaskAgendaReview() ||
-          AiTaskOptions() ||
-          AiTaskApproval() ||
-          AiTaskAuthentication():
+      case AiTaskApproval() || AiTaskAuthentication():
         pending = event;
       case AiToolStep():
         steps[event.stepId] = event;

@@ -611,8 +611,16 @@ final class AgendaService {
   );
   Future<AgendaOverlay?> overlay(SchoolAgendaKey key) =>
       _run(() => _backend.overlay(key));
-  Future<void> clearOverlay(SchoolAgendaKey key, AgendaTime now) =>
-      _run(() => _backend.clearOverlay(key, now), write: true, syncNow: now);
+  Future<void> clearOverlay(
+    SchoolAgendaKey key,
+    AgendaTime now, {
+    Future<bool> Function()? beforeWrite,
+  }) => _run(
+    () => _backend.clearOverlay(key, now),
+    write: true,
+    beforeWrite: beforeWrite,
+    syncNow: now,
+  );
   Future<int> unsyncedCount() => _run(_backend.unsyncedCount);
   Future<int> clearLocalData() {
     final generation = _generation;

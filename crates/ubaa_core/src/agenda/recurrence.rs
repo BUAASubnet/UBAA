@@ -175,6 +175,7 @@ pub fn expand_agenda(
 }
 fn occurrence(item: &AgendaItem, key: String, content: AgendaContent) -> AgendaOccurrence {
     AgendaOccurrence {
+        rrule: item.rrule.clone(),
         item_id: item.id,
         overridden: item.overrides.contains_key(&key),
         completed_at: item.completions.get(&key).copied().flatten(),

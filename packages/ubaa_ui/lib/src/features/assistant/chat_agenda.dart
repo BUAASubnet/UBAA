@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/scope_boundary.dart';
-import '../agenda/format.dart' show agendaTitle, agendaWhen;
 
 Future<String?> importNotice(
   BuildContext context,
@@ -59,99 +58,6 @@ Future<String?> importNotice(
             ),
           ],
         ),
-      ),
-    ),
-  );
-}
-
-String _time(AgendaTime? value) {
-  final t = agendaValue(value);
-  if (t == null) return '未指定';
-  return '${agendaDate(t)} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-}
-
-String _summary(AgendaContent item) {
-  final timing = item.kind == AgendaKind.task
-      ? '截止：${_time(item.due)}'
-      : '${_time(item.start)} 至 ${_time(item.end)}${item.allDay ? '（全天，不含结束日）' : ''}';
-  return [
-    item.title,
-    if (item.courseName case final course?) '课程：$course',
-    timing,
-    if (item.location?.isNotEmpty == true) '地点：${item.location}',
-  ].join('\n');
-}
-
-({String title, String action, Widget content}) agendaReview(
-  AgendaContent? before,
-  AgendaContent? after, {
-  ({List<AgendaEntry> conflicts, bool incomplete})? check,
-  String? series,
-  ({bool completed, bool school})? mark,
-}) {
-  final conflicts = check?.conflicts ?? const <AgendaEntry>[];
-  final incomplete = check?.incomplete ?? false;
-  final item = after ?? before!;
-  final action = mark != null
-      ? (mark.completed ? '标为已完成' : '恢复未完成')
-      : before == null
-      ? '创建'
-      : after == null
-      ? '删除'
-      : '修改';
-  final kind = mark?.school == true
-      ? '学校作业'
-      : item.kind == AgendaKind.event
-      ? '日程'
-      : '待办';
-  return (
-    title: mark == null ? '确认$action$kind？' : '确认将$kind$action？',
-    action: conflicts.isEmpty ? '确认$action' : '仍然$action',
-    content: SizedBox(
-      width: 420,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (mark?.school == true) const Text('只改 UBAA 完成标记，不提交或撤回学校作业。'),
-          if (series != null) ...[
-            Text('重复事项：$series'),
-            const SizedBox(height: 12),
-          ],
-          if (before != null) ...[
-            if (after != null) const Text('修改前'),
-            Text(_summary(before)),
-          ],
-          if (after != null) ...[
-            if (before != null) ...[
-              const Divider(height: 24),
-              const Text('修改后'),
-            ],
-            Text(_summary(after)),
-          ],
-          const SizedBox(height: 14),
-          if (conflicts.isNotEmpty) ...[
-            const Text('时间冲突', style: TextStyle(fontWeight: FontWeight.bold)),
-            for (final entry in conflicts)
-              Text(
-                [
-                  if (series != null && agendaStart(entry) != null)
-                    agendaDate(agendaStart(entry)!),
-                  agendaTitle(entry),
-                  agendaWhen(entry),
-                ].join(' · '),
-              ),
-            const SizedBox(height: 12),
-          ],
-          if (incomplete)
-            Text(
-              series == null
-                  ? '部分日程或学校缓存不可用，可能还有其他冲突。'
-                  : '已预查重复时段（最多 366 天）。部分日期或学校数据可能未覆盖，请核对是否还有其他冲突。',
-            ),
-          if (conflicts.isNotEmpty || incomplete)
-            const Text('可以拒绝后重新安排，或保留当前时间。'),
-          const Text('时间为北京时间。操作会改变本机日程，开启同步后也会同步到云盘。'),
-        ],
       ),
     ),
   );

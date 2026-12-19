@@ -22,6 +22,8 @@ struct Plan {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Item {
+    #[serde(default)]
+    all_day: bool,
     title: String,
     start: BeijingDateTime,
     end: BeijingDateTime,
@@ -61,6 +63,11 @@ impl Item {
         if self.title.trim().is_empty() {
             return Err(invalid());
         }
+        super::agenda::validate_day(
+            self.all_day,
+            Some(self.start.as_str()),
+            Some(self.end.as_str()),
+        )?;
         times(&self.start, &self.end)?;
         Ok(())
     }
@@ -68,6 +75,7 @@ impl Item {
 impl From<&DraftItem> for Item {
     fn from(row: &DraftItem) -> Self {
         Self {
+            all_day: row.all_day,
             title: row.title.clone(),
             start: row.start.clone(),
             end: row.end.clone(),
@@ -102,7 +110,7 @@ fn resolve(call: &Invocation<'_>) -> Result<Vec<Item>, ToolError> {
 pub(super) fn requests(call: &Invocation<'_>) -> Result<Vec<Value>, ToolError> {
     Ok(resolve(call)?
         .into_iter()
-        .map(|item| json!({"action":"create","title":item.title,"start":item.start,"end":item.end}))
+        .map(|item| json!({"action":"create","all_day":item.all_day,"title":item.title,"start":item.start,"end":item.end}))
         .collect())
 }
 async fn check(ctx: &TurnContext, items: &[Item], beijing: bool) -> Result<List, ToolError> {
@@ -147,9 +155,10 @@ pub(super) async fn preview(
             .draft_item(json!({"start":row.start,"end":row.end}))?;
         let item_ref = record.ref_id.clone();
         records.push(record);
-        view.push(json!({"item_ref":item_ref,"title":super::detail::external(&row.title),"start":row.start,"end":row.end,"conflicts":overlap}));
+        view.push(json!({"item_ref":item_ref,"all_day":row.all_day,"title":super::detail::external(&row.title),"start":row.start,"end":row.end,"conflicts":overlap}));
         items.push(DraftItem {
             item_ref,
+            all_day: row.all_day,
             title: row.title.clone(),
             start: row.start.clone(),
             end: row.end.clone(),

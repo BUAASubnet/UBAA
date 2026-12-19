@@ -18,6 +18,7 @@ pub(super) fn local(a: &str, b: &str) -> AgendaEntry {
         hidden: false,
         note: Some("私密备注".into()),
         item: AgendaEntryItem::Local(AgendaOccurrence {
+            rrule: None,
             item_id: "00000000-0000-0000-0000-000000000000".parse().unwrap(),
             recurrence_id: "内部重复键".into(),
             completed_at: None,

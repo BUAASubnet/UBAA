@@ -327,7 +327,11 @@ final class _AssistantChat {
       tools.onTask(const AiTaskProgress(AiTaskPhase.executing));
     }
     final assignments = AgentAssignmentsAdapter(store);
-    final calendar = AgentAgendaAdapter(agenda, store: store);
+    final calendar = AgentAgendaAdapter(
+      agenda,
+      store: store,
+      changed: store.notifyAgendaChanged,
+    );
     final memory = !memoryEnabled
         ? null
         : AgentMemoryAdapter(owner.service.memories);
@@ -398,6 +402,7 @@ final class _AssistantChat {
                 (
                   title: item.title,
                   timing: [
+                    if (item.allDay) '全天',
                     item.start,
                     '至',
                     item.end,

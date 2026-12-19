@@ -57,30 +57,6 @@ final class AiToolStep extends AiTaskEvent {
   final String? summary, detail;
 }
 
-/// 候选项只在本轮有效。取消选择传 null。
-/// 业务候选和确认只在本机渲染。回调只接受当前清单的一次回答。
-final class AiTaskOptions extends AiTaskEvent {
-  const AiTaskOptions(this.selection, this.respond);
-  final AiBusinessSelection selection;
-  final void Function(int? index) respond;
-}
-
-final class AiTaskAgendaReview extends AiTaskEvent {
-  const AiTaskAgendaReview(
-    this.before,
-    this.after,
-    this.respond, {
-    this.check,
-    this.series,
-    this.mark,
-  });
-  final AgendaContent? before, after;
-  final void Function(bool) respond;
-  final ({List<AgendaEntry> conflicts, bool incomplete})? check;
-  final String? series;
-  final ({bool completed, bool school})? mark;
-}
-
 final class AiTaskApproval extends AiTaskEvent {
   const AiTaskApproval(
     this.operation,

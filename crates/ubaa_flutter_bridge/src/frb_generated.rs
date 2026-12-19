@@ -54,7 +54,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -733231070;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1535116214;
 
 // Section: executor
 
@@ -18156,6 +18156,57 @@ fn wire__crate__api__ai__agent__snapshot__matching_order_impl(
         },
     )
 }
+fn wire__crate__api__agenda__preview__preview_agent_series_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "preview_agent_series",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_previous = <Option<crate::api::agenda::models::BridgeAgendaItem>>::sse_decode(
+                &mut deserializer,
+            );
+            let api_draft =
+                <crate::api::agenda::models::BridgeAgendaDraft>::sse_decode(&mut deserializer);
+            let api_scope =
+                <crate::api::agenda::models::BridgeAgendaEditScope>::sse_decode(&mut deserializer);
+            let api_at = <Option<crate::api::agenda::models::BridgeAgendaTime>>::sse_decode(
+                &mut deserializer,
+            );
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::agenda::models::BridgeAgendaError>(
+                    (move || async move {
+                        let output_ok = crate::api::agenda::preview::preview_agent_series(
+                            api_previous,
+                            api_draft,
+                            api_scope,
+                            api_at,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__ai__agent__snapshot__review_agent_agenda_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -19366,6 +19417,7 @@ impl SseDecode for crate::api::agenda::school::BridgeAgendaObservation {
 impl SseDecode for crate::api::agenda::models::BridgeAgendaOccurrence {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_rrule = <Option<String>>::sse_decode(deserializer);
         let mut var_itemId = <String>::sse_decode(deserializer);
         let mut var_recurrenceId = <String>::sse_decode(deserializer);
         let mut var_content =
@@ -19374,6 +19426,7 @@ impl SseDecode for crate::api::agenda::models::BridgeAgendaOccurrence {
             <Option<crate::api::agenda::models::BridgeAgendaTime>>::sse_decode(deserializer);
         let mut var_overridden = <bool>::sse_decode(deserializer);
         return crate::api::agenda::models::BridgeAgendaOccurrence {
+            rrule: var_rrule,
             item_id: var_itemId,
             recurrence_id: var_recurrenceId,
             content: var_content,
@@ -19431,6 +19484,21 @@ impl SseDecode for crate::api::agenda::models::BridgeAgendaOverride {
         return crate::api::agenda::models::BridgeAgendaOverride {
             recurrence_id: var_recurrenceId,
             content: var_content,
+        };
+    }
+}
+
+impl SseDecode for crate::api::agenda::preview::BridgeAgendaPreview {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_occurrences =
+            <Vec<crate::api::agenda::models::BridgeAgendaContent>>::sse_decode(deserializer);
+        let mut var_incomplete = <bool>::sse_decode(deserializer);
+        let mut var_rule = <String>::sse_decode(deserializer);
+        return crate::api::agenda::preview::BridgeAgendaPreview {
+            occurrences: var_occurrences,
+            incomplete: var_incomplete,
+            rule: var_rule,
         };
     }
 }
@@ -19692,6 +19760,13 @@ impl SseDecode for crate::api::agenda::school::BridgeAgendaUpstreamStatus {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentAgenda {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_allDay = <Option<bool>>::sse_decode(deserializer);
+        let mut var_rrule = <Option<String>>::sse_decode(deserializer);
+        let mut var_scope = <Option<String>>::sse_decode(deserializer);
+        let mut var_occurrenceStart = <Option<String>>::sse_decode(deserializer);
+        let mut var_schoolSource = <Option<String>>::sse_decode(deserializer);
+        let mut var_hidden = <Option<bool>>::sse_decode(deserializer);
+        let mut var_note = <Option<String>>::sse_decode(deserializer);
         let mut var_action =
             <crate::api::ai::agent::types::BridgeAgentAgendaAction>::sse_decode(deserializer);
         let mut var_id = <Option<String>>::sse_decode(deserializer);
@@ -19700,6 +19775,13 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentAgenda {
         let mut var_end = <Option<String>>::sse_decode(deserializer);
         let mut var_completed = <Option<bool>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentAgenda {
+            all_day: var_allDay,
+            rrule: var_rrule,
+            scope: var_scope,
+            occurrence_start: var_occurrenceStart,
+            school_source: var_schoolSource,
+            hidden: var_hidden,
+            note: var_note,
             action: var_action,
             id: var_id,
             title: var_title,
@@ -19719,6 +19801,8 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentAgendaAction {
             1 => crate::api::ai::agent::types::BridgeAgentAgendaAction::Update,
             2 => crate::api::ai::agent::types::BridgeAgentAgendaAction::Delete,
             3 => crate::api::ai::agent::types::BridgeAgentAgendaAction::SetCompletion,
+            4 => crate::api::ai::agent::types::BridgeAgentAgendaAction::SetOverlay,
+            5 => crate::api::ai::agent::types::BridgeAgentAgendaAction::ClearOverlay,
             _ => unreachable!("Invalid variant for BridgeAgentAgendaAction: {}", inner),
         };
     }
@@ -19727,6 +19811,8 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentAgendaAction {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentAssignment {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_schoolSource = <Option<String>>::sse_decode(deserializer);
+        let mut var_schoolId = <Option<String>>::sse_decode(deserializer);
         let mut var_source =
             <crate::api::ai::agent::types::BridgeAgentSource>::sse_decode(deserializer);
         let mut var_courseId = <String>::sse_decode(deserializer);
@@ -19737,6 +19823,8 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentAssignment {
         let mut var_status =
             <crate::api::ai::agent::types::BridgeAgentSubmission>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentAssignment {
+            school_source: var_schoolSource,
+            school_id: var_schoolId,
             source: var_source,
             course_id: var_courseId,
             assignment_id: var_assignmentId,
@@ -19873,12 +19961,14 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentDetail {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentDraftItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_allDay = <bool>::sse_decode(deserializer);
         let mut var_itemRef = <String>::sse_decode(deserializer);
         let mut var_conflicts = <Vec<String>>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_start = <String>::sse_decode(deserializer);
         let mut var_end = <String>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentDraftItem {
+            all_day: var_allDay,
             item_ref: var_itemRef,
             conflicts: var_conflicts,
             title: var_title,
@@ -20187,14 +20277,11 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentRead {
             <crate::api::ai::agent::types::BridgeAgentReadKind>::sse_decode(deserializer);
         let mut var_courseId = <Option<String>>::sse_decode(deserializer);
         let mut var_assignmentId = <Option<String>>::sse_decode(deserializer);
-        let mut var_agenda =
-            <Option<crate::api::ai::agent::types::BridgeAgentAgenda>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentRead {
             timeline: var_timeline,
             kind: var_kind,
             course_id: var_courseId,
             assignment_id: var_assignmentId,
-            agenda: var_agenda,
         };
     }
 }
@@ -20206,9 +20293,8 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReadKind {
         return match inner {
             0 => crate::api::ai::agent::types::BridgeAgentReadKind::Assignments,
             1 => crate::api::ai::agent::types::BridgeAgentReadKind::AssignmentDetail,
-            2 => crate::api::ai::agent::types::BridgeAgentReadKind::CheckAgenda,
-            3 => crate::api::ai::agent::types::BridgeAgentReadKind::Timeline,
-            4 => crate::api::ai::agent::types::BridgeAgentReadKind::Memories,
+            2 => crate::api::ai::agent::types::BridgeAgentReadKind::Timeline,
+            3 => crate::api::ai::agent::types::BridgeAgentReadKind::Memories,
             _ => unreachable!("Invalid variant for BridgeAgentReadKind: {}", inner),
         };
     }
@@ -20217,10 +20303,16 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReadKind {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentReceipt {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_schoolSource = <Option<String>>::sse_decode(deserializer);
+        let mut var_title = <Option<String>>::sse_decode(deserializer);
+        let mut var_occurrenceStart = <Option<String>>::sse_decode(deserializer);
         let mut var_agendaId = <String>::sse_decode(deserializer);
         let mut var_start = <Option<String>>::sse_decode(deserializer);
         let mut var_end = <Option<String>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentReceipt {
+            school_source: var_schoolSource,
+            title: var_title,
+            occurrence_start: var_occurrenceStart,
             agenda_id: var_agendaId,
             start: var_start,
             end: var_end,
@@ -20293,8 +20385,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReply {
             );
         let mut var_detail =
             <Option<crate::api::ai::agent::types::BridgeAgentDetail>>::sse_decode(deserializer);
-        let mut var_checked =
-            <Option<crate::api::ai::agent::types::BridgeAgentReceipt>>::sse_decode(deserializer);
         let mut var_prepared =
             <Option<crate::api::ai::agent::types::BridgeAgentPrepared>>::sse_decode(deserializer);
         let mut var_outcome =
@@ -20320,7 +20410,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReply {
             host_resource_token: var_hostResourceToken,
             assignments: var_assignments,
             detail: var_detail,
-            checked: var_checked,
             prepared: var_prepared,
             outcome: var_outcome,
             error: var_error,
@@ -27580,6 +27669,10 @@ impl SseDecode for crate::api::ai::agent::types::BridgeTimeline {
 impl SseDecode for crate::api::ai::agent::types::BridgeTimelineEntry {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_occurrenceStart = <Option<String>>::sse_decode(deserializer);
+        let mut var_rrule = <Option<String>>::sse_decode(deserializer);
+        let mut var_allDay = <Option<bool>>::sse_decode(deserializer);
+        let mut var_schoolSource = <Option<String>>::sse_decode(deserializer);
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_source =
             <crate::api::ai::agent::types::BridgeTimelineSource>::sse_decode(deserializer);
@@ -27590,6 +27683,10 @@ impl SseDecode for crate::api::ai::agent::types::BridgeTimelineEntry {
         let mut var_due = <Option<String>>::sse_decode(deserializer);
         let mut var_status = <String>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeTimelineEntry {
+            occurrence_start: var_occurrenceStart,
+            rrule: var_rrule,
+            all_day: var_allDay,
+            school_source: var_schoolSource,
             id: var_id,
             source: var_source,
             title: var_title,
@@ -27605,11 +27702,13 @@ impl SseDecode for crate::api::ai::agent::types::BridgeTimelineEntry {
 impl SseDecode for crate::api::ai::agent::types::BridgeTimelineQuery {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_hiddenOnly = <Option<bool>>::sse_decode(deserializer);
         let mut var_startDate = <String>::sse_decode(deserializer);
         let mut var_endDate = <String>::sse_decode(deserializer);
         let mut var_sources =
             <Vec<crate::api::ai::agent::types::BridgeTimelineSource>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeTimelineQuery {
+            hidden_only: var_hiddenOnly,
             start_date: var_startDate,
             end_date: var_endDate,
             sources: var_sources,
@@ -27970,6 +28069,18 @@ impl SseDecode for Vec<crate::api::agenda::models::BridgeAgendaCompletion> {
             ans_.push(
                 <crate::api::agenda::models::BridgeAgendaCompletion>::sse_decode(deserializer),
             );
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::agenda::models::BridgeAgendaContent> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::agenda::models::BridgeAgendaContent>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -32136,6 +32247,7 @@ fn pde_ffi_dispatcher_primary_impl(
 305 => wire__crate__api__ai__probe__bridge_ai_provider_options_default_impl(port, ptr, rust_vec_len, data_len),
 308 => wire__crate__api__ai__history__bridge_history_row_default_impl(port, ptr, rust_vec_len, data_len),
 309 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+311 => wire__crate__api__agenda__preview__preview_agent_series_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -32180,9 +32292,9 @@ fn pde_ffi_dispatcher_sync_impl(
 306 => wire__crate__api__ai__probe__bridge_ai_sensitive_input_impl(ptr, rust_vec_len, data_len),
 307 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
 310 => wire__crate__api__ai__agent__snapshot__matching_order_impl(ptr, rust_vec_len, data_len),
-311 => wire__crate__api__ai__agent__snapshot__review_agent_agenda_impl(ptr, rust_vec_len, data_len),
-312 => wire__crate__api__ai__agent__snapshot__select_boya_impl(ptr, rust_vec_len, data_len),
-313 => wire__crate__api__ai__agent__snapshot__summarize_grades_impl(ptr, rust_vec_len, data_len),
+312 => wire__crate__api__ai__agent__snapshot__review_agent_agenda_impl(ptr, rust_vec_len, data_len),
+313 => wire__crate__api__ai__agent__snapshot__select_boya_impl(ptr, rust_vec_len, data_len),
+314 => wire__crate__api__ai__agent__snapshot__summarize_grades_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -33201,6 +33313,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::agenda::school::BridgeAgendaO
 impl flutter_rust_bridge::IntoDart for crate::api::agenda::models::BridgeAgendaOccurrence {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.rrule.into_into_dart().into_dart(),
             self.item_id.into_into_dart().into_dart(),
             self.recurrence_id.into_into_dart().into_dart(),
             self.content.into_into_dart().into_dart(),
@@ -33286,6 +33399,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::agenda::models::BridgeAgendaO
     for crate::api::agenda::models::BridgeAgendaOverride
 {
     fn into_into_dart(self) -> crate::api::agenda::models::BridgeAgendaOverride {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::agenda::preview::BridgeAgendaPreview {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.occurrences.into_into_dart().into_dart(),
+            self.incomplete.into_into_dart().into_dart(),
+            self.rule.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::agenda::preview::BridgeAgendaPreview
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::agenda::preview::BridgeAgendaPreview>
+    for crate::api::agenda::preview::BridgeAgendaPreview
+{
+    fn into_into_dart(self) -> crate::api::agenda::preview::BridgeAgendaPreview {
         self
     }
 }
@@ -33631,6 +33766,13 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::agenda::school::BridgeAgendaU
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentAgenda {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.all_day.into_into_dart().into_dart(),
+            self.rrule.into_into_dart().into_dart(),
+            self.scope.into_into_dart().into_dart(),
+            self.occurrence_start.into_into_dart().into_dart(),
+            self.school_source.into_into_dart().into_dart(),
+            self.hidden.into_into_dart().into_dart(),
+            self.note.into_into_dart().into_dart(),
             self.action.into_into_dart().into_dart(),
             self.id.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
@@ -33660,6 +33802,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
             Self::Update => 1.into_dart(),
             Self::Delete => 2.into_dart(),
             Self::SetCompletion => 3.into_dart(),
+            Self::SetOverlay => 4.into_dart(),
+            Self::ClearOverlay => 5.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -33679,6 +33823,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentAssignment {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.school_source.into_into_dart().into_dart(),
+            self.school_id.into_into_dart().into_dart(),
             self.source.into_into_dart().into_dart(),
             self.course_id.into_into_dart().into_dart(),
             self.assignment_id.into_into_dart().into_dart(),
@@ -33867,6 +34013,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentDraftItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.all_day.into_into_dart().into_dart(),
             self.item_ref.into_into_dart().into_dart(),
             self.conflicts.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
@@ -34255,7 +34402,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
             self.kind.into_into_dart().into_dart(),
             self.course_id.into_into_dart().into_dart(),
             self.assignment_id.into_into_dart().into_dart(),
-            self.agenda.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -34277,9 +34423,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
         match self {
             Self::Assignments => 0.into_dart(),
             Self::AssignmentDetail => 1.into_dart(),
-            Self::CheckAgenda => 2.into_dart(),
-            Self::Timeline => 3.into_dart(),
-            Self::Memories => 4.into_dart(),
+            Self::Timeline => 2.into_dart(),
+            Self::Memories => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -34299,6 +34444,9 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentReceipt {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.school_source.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.occurrence_start.into_into_dart().into_dart(),
             self.agenda_id.into_into_dart().into_dart(),
             self.start.into_into_dart().into_dart(),
             self.end.into_into_dart().into_dart(),
@@ -34364,7 +34512,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
             self.host_resource_token.into_into_dart().into_dart(),
             self.assignments.into_into_dart().into_dart(),
             self.detail.into_into_dart().into_dart(),
-            self.checked.into_into_dart().into_dart(),
             self.prepared.into_into_dart().into_dart(),
             self.outcome.into_into_dart().into_dart(),
             self.error.into_into_dart().into_dart(),
@@ -44251,6 +44398,10 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeTimel
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeTimelineEntry {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.occurrence_start.into_into_dart().into_dart(),
+            self.rrule.into_into_dart().into_dart(),
+            self.all_day.into_into_dart().into_dart(),
+            self.school_source.into_into_dart().into_dart(),
             self.id.into_into_dart().into_dart(),
             self.source.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
@@ -44278,6 +44429,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeTimel
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeTimelineQuery {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.hidden_only.into_into_dart().into_dart(),
             self.start_date.into_into_dart().into_dart(),
             self.end_date.into_into_dart().into_dart(),
             self.sources.into_into_dart().into_dart(),
@@ -45611,6 +45763,7 @@ impl SseEncode for crate::api::agenda::school::BridgeAgendaObservation {
 impl SseEncode for crate::api::agenda::models::BridgeAgendaOccurrence {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.rrule, serializer);
         <String>::sse_encode(self.item_id, serializer);
         <String>::sse_encode(self.recurrence_id, serializer);
         <crate::api::agenda::models::BridgeAgendaContent>::sse_encode(self.content, serializer);
@@ -45654,6 +45807,18 @@ impl SseEncode for crate::api::agenda::models::BridgeAgendaOverride {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.recurrence_id, serializer);
         <crate::api::agenda::models::BridgeAgendaContent>::sse_encode(self.content, serializer);
+    }
+}
+
+impl SseEncode for crate::api::agenda::preview::BridgeAgendaPreview {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::agenda::models::BridgeAgendaContent>>::sse_encode(
+            self.occurrences,
+            serializer,
+        );
+        <bool>::sse_encode(self.incomplete, serializer);
+        <String>::sse_encode(self.rule, serializer);
     }
 }
 
@@ -45870,6 +46035,13 @@ impl SseEncode for crate::api::agenda::school::BridgeAgendaUpstreamStatus {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentAgenda {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<bool>>::sse_encode(self.all_day, serializer);
+        <Option<String>>::sse_encode(self.rrule, serializer);
+        <Option<String>>::sse_encode(self.scope, serializer);
+        <Option<String>>::sse_encode(self.occurrence_start, serializer);
+        <Option<String>>::sse_encode(self.school_source, serializer);
+        <Option<bool>>::sse_encode(self.hidden, serializer);
+        <Option<String>>::sse_encode(self.note, serializer);
         <crate::api::ai::agent::types::BridgeAgentAgendaAction>::sse_encode(
             self.action,
             serializer,
@@ -45891,6 +46063,8 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentAgendaAction {
                 crate::api::ai::agent::types::BridgeAgentAgendaAction::Update => 1,
                 crate::api::ai::agent::types::BridgeAgentAgendaAction::Delete => 2,
                 crate::api::ai::agent::types::BridgeAgentAgendaAction::SetCompletion => 3,
+                crate::api::ai::agent::types::BridgeAgentAgendaAction::SetOverlay => 4,
+                crate::api::ai::agent::types::BridgeAgentAgendaAction::ClearOverlay => 5,
                 _ => {
                     unimplemented!("");
                 }
@@ -45903,6 +46077,8 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentAgendaAction {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentAssignment {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.school_source, serializer);
+        <Option<String>>::sse_encode(self.school_id, serializer);
         <crate::api::ai::agent::types::BridgeAgentSource>::sse_encode(self.source, serializer);
         <String>::sse_encode(self.course_id, serializer);
         <String>::sse_encode(self.assignment_id, serializer);
@@ -46016,6 +46192,7 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentDetail {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentDraftItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.all_day, serializer);
         <String>::sse_encode(self.item_ref, serializer);
         <Vec<String>>::sse_encode(self.conflicts, serializer);
         <String>::sse_encode(self.title, serializer);
@@ -46286,10 +46463,6 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentRead {
         <crate::api::ai::agent::types::BridgeAgentReadKind>::sse_encode(self.kind, serializer);
         <Option<String>>::sse_encode(self.course_id, serializer);
         <Option<String>>::sse_encode(self.assignment_id, serializer);
-        <Option<crate::api::ai::agent::types::BridgeAgentAgenda>>::sse_encode(
-            self.agenda,
-            serializer,
-        );
     }
 }
 
@@ -46300,9 +46473,8 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentReadKind {
             match self {
                 crate::api::ai::agent::types::BridgeAgentReadKind::Assignments => 0,
                 crate::api::ai::agent::types::BridgeAgentReadKind::AssignmentDetail => 1,
-                crate::api::ai::agent::types::BridgeAgentReadKind::CheckAgenda => 2,
-                crate::api::ai::agent::types::BridgeAgentReadKind::Timeline => 3,
-                crate::api::ai::agent::types::BridgeAgentReadKind::Memories => 4,
+                crate::api::ai::agent::types::BridgeAgentReadKind::Timeline => 2,
+                crate::api::ai::agent::types::BridgeAgentReadKind::Memories => 3,
                 _ => {
                     unimplemented!("");
                 }
@@ -46315,6 +46487,9 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentReadKind {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentReceipt {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.school_source, serializer);
+        <Option<String>>::sse_encode(self.title, serializer);
+        <Option<String>>::sse_encode(self.occurrence_start, serializer);
         <String>::sse_encode(self.agenda_id, serializer);
         <Option<String>>::sse_encode(self.start, serializer);
         <Option<String>>::sse_encode(self.end, serializer);
@@ -46396,10 +46571,6 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentReply {
         );
         <Option<crate::api::ai::agent::types::BridgeAgentDetail>>::sse_encode(
             self.detail,
-            serializer,
-        );
-        <Option<crate::api::ai::agent::types::BridgeAgentReceipt>>::sse_encode(
-            self.checked,
             serializer,
         );
         <Option<crate::api::ai::agent::types::BridgeAgentPrepared>>::sse_encode(
@@ -51807,6 +51978,10 @@ impl SseEncode for crate::api::ai::agent::types::BridgeTimeline {
 impl SseEncode for crate::api::ai::agent::types::BridgeTimelineEntry {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.occurrence_start, serializer);
+        <Option<String>>::sse_encode(self.rrule, serializer);
+        <Option<bool>>::sse_encode(self.all_day, serializer);
+        <Option<String>>::sse_encode(self.school_source, serializer);
         <String>::sse_encode(self.id, serializer);
         <crate::api::ai::agent::types::BridgeTimelineSource>::sse_encode(self.source, serializer);
         <String>::sse_encode(self.title, serializer);
@@ -51821,6 +51996,7 @@ impl SseEncode for crate::api::ai::agent::types::BridgeTimelineEntry {
 impl SseEncode for crate::api::ai::agent::types::BridgeTimelineQuery {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<bool>>::sse_encode(self.hidden_only, serializer);
         <String>::sse_encode(self.start_date, serializer);
         <String>::sse_encode(self.end_date, serializer);
         <Vec<crate::api::ai::agent::types::BridgeTimelineSource>>::sse_encode(
@@ -52086,6 +52262,16 @@ impl SseEncode for Vec<crate::api::agenda::models::BridgeAgendaCompletion> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::agenda::models::BridgeAgendaCompletion>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::agenda::models::BridgeAgendaContent> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::agenda::models::BridgeAgendaContent>::sse_encode(item, serializer);
         }
     }
 }

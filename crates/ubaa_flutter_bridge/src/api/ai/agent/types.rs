@@ -76,6 +76,7 @@ pub enum BridgeAgentCardKind {
     Receipt,
 }
 pub struct BridgeAgentDraftItem {
+    pub all_day: bool,
     pub item_ref: String,
     pub conflicts: Vec<String>,
     pub title: String,
@@ -136,7 +137,6 @@ pub enum BridgeAgentHostKind {
 pub enum BridgeAgentReadKind {
     Assignments,
     AssignmentDetail,
-    CheckAgenda,
     Timeline,
     Memories,
 }
@@ -150,12 +150,17 @@ pub enum BridgeTimelineSource {
 }
 #[derive(serde::Deserialize)]
 pub struct BridgeTimelineQuery {
+    pub hidden_only: Option<bool>,
     pub start_date: String,
     pub end_date: String,
     pub sources: Vec<BridgeTimelineSource>,
 }
 #[derive(serde::Serialize)]
 pub struct BridgeTimelineEntry {
+    pub occurrence_start: Option<String>,
+    pub rrule: Option<String>,
+    pub all_day: Option<bool>,
+    pub school_source: Option<String>,
     pub id: String,
     pub source: BridgeTimelineSource,
     pub title: String,
@@ -207,15 +212,26 @@ pub struct BridgeAgentRead {
     pub kind: BridgeAgentReadKind,
     pub course_id: Option<String>,
     pub assignment_id: Option<String>,
-    pub agenda: Option<BridgeAgentAgenda>,
 }
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BridgeAgentAgendaAction {
     Create,
     Update,
     Delete,
     SetCompletion,
+    SetOverlay,
+    ClearOverlay,
 }
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct BridgeAgentAgenda {
+    pub all_day: Option<bool>,
+    pub rrule: Option<String>,
+    pub scope: Option<String>,
+    pub occurrence_start: Option<String>,
+    pub school_source: Option<String>,
+    pub hidden: Option<bool>,
+    pub note: Option<String>,
     pub action: BridgeAgentAgendaAction,
     pub id: Option<String>,
     pub title: Option<String>,
@@ -249,6 +265,8 @@ pub enum BridgeAgentSubmission {
     Unknown,
 }
 pub struct BridgeAgentAssignment {
+    pub school_source: Option<String>,
+    pub school_id: Option<String>,
     pub source: BridgeAgentSource,
     pub course_id: String,
     pub assignment_id: String,
@@ -278,6 +296,9 @@ pub struct BridgeAgentPrepared {
     pub host_resource_token: String,
 }
 pub struct BridgeAgentReceipt {
+    pub school_source: Option<String>,
+    pub title: Option<String>,
+    pub occurrence_start: Option<String>,
     pub agenda_id: String,
     pub start: Option<String>,
     pub end: Option<String>,
@@ -334,7 +355,6 @@ pub struct BridgeAgentReply {
     pub host_resource_token: Option<String>,
     pub assignments: Option<BridgeAgentAssignments>,
     pub detail: Option<BridgeAgentDetail>,
-    pub checked: Option<BridgeAgentReceipt>,
     pub prepared: Option<BridgeAgentPrepared>,
     pub outcome: Option<BridgeWriteOutcome>,
     pub error: Option<BridgeAgentHostError>,

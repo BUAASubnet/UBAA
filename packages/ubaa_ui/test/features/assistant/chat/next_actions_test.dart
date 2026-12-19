@@ -106,12 +106,20 @@ void main() {
     expect(service.prompts, ['预约研讨室']);
   });
 
-  testWidgets('旧业务提交中断只选原页核对，不提供重试或复制为临时对话', (tester) async {
+  testWidgets('业务回执未知只选原页核对，不提供重试或复制为临时对话', (tester) async {
     final service = ChatTestService();
     var opened = 0;
     await _open(tester, service, open: () => opened++);
     await askChat(tester, '报名');
-    service.lastTools!.onEvent!(AiActivity.business, AiPhase.submitting);
+    service.lastTools!.onTask(
+      AiLedgerReceipt(
+        BigInt.one,
+        'manage_boya',
+        '报名',
+        AiLedgerState.uncertain,
+        null,
+      ),
+    );
     await pressChatButton(tester, '停止生成');
     expect(find.byTooltip('重新提问'), findsNothing);
     expect(find.text('改用临时对话'), findsNothing);

@@ -12,15 +12,13 @@ fn now() -> AgendaTime {
 }
 
 fn notice_response(start: &str, end: &str) -> RecordingHttpClient {
-    notice_with_repeat(start, end, None)
+    notice_with_repeat(start, end, false)
 }
 
-fn notice_with_repeat(start: &str, end: &str, repeat: Option<Value>) -> RecordingHttpClient {
+fn notice_with_repeat(start: &str, end: &str, repeat: bool) -> RecordingHttpClient {
     let mut arguments = json!({"kind":"event", "title":"组会", "location":"示例教室",
         "start":start, "end":end, "due":null, "all_day":false, "clarification":null});
-    if let Some(rule) = repeat {
-        arguments["repeat"] = rule;
-    }
+    arguments["repeat"] = json!(repeat);
     RecordingHttpClient::new(json!({"id":"example", "object":"chat.completion", "created":1,
         "model":"demo", "choices":[{"index":0,"finish_reason":"tool_calls",
         "message":{"role":"assistant","content":null,"tool_calls":[{"id":"proposal","type":"function",
@@ -59,11 +57,7 @@ async fn one_notice_yields_a_local_draft_not_a_write() {
 
 #[tokio::test]
 async fn 重复通知不能生成单次草稿() {
-    let client = notice_with_repeat(
-        "2026-12-13 16:00",
-        "2026-12-13 17:00",
-        Some(json!({"frequency":"weekly", "weekdays":[7], "count":4})),
-    );
+    let client = notice_with_repeat("2026-12-13 16:00", "2026-12-13 17:00", true);
     let ai = Assistant::with_http(
         "https://example.org/",
         "demo",
@@ -78,23 +72,7 @@ async fn 重复通知不能生成单次草稿() {
     );
     let body: Value = serde_json::from_slice(&client.requests()[0].body).unwrap();
     let schema = &body["tools"][0]["function"]["parameters"];
-    assert_eq!(
-        schema["properties"]["repeat"]["anyOf"][0]["$ref"],
-        "#/$defs/Repeat"
-    );
-    let definitions = &schema["$defs"];
-    assert_eq!(definitions["Repeat"]["required"], json!(["frequency"]));
-    assert_eq!(definitions["Repeat"]["additionalProperties"], false);
-    assert_eq!(
-        definitions["Frequency"]["enum"],
-        json!([
-            "daily", "weekly", "weekdays", "monthly", "yearly", "teaching"
-        ])
-    );
-    assert_eq!(
-        definitions["Pattern"]["enum"],
-        json!(["every", "odd", "even"])
-    );
+    assert_eq!(schema["properties"]["repeat"]["type"], "boolean");
 }
 
 #[tokio::test]

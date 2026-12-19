@@ -265,17 +265,11 @@ impl AgendaItem {
         scope: AgendaEditScope,
         at: Option<AgendaTime>,
         content: AgendaContent,
+        rrule: Option<String>,
     ) -> CacheResult<Self> {
         let mut item = self.clone();
         touch(&mut item, self.updated_at)?;
-        let next = apply_edit(
-            &mut item,
-            scope,
-            at,
-            content,
-            self.rrule.clone(),
-            self.updated_at,
-        )?;
+        let next = apply_edit(&mut item, scope, at, content, rrule, self.updated_at)?;
         validate_item(&item)?;
         if let Some(next) = next {
             validate_item(&next)?;

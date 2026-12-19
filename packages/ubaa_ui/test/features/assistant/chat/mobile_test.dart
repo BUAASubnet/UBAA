@@ -122,11 +122,12 @@ void main() {
     await askChat(tester, '完成复习');
     bool? review;
     service.lastTools!.onTask(
-      AiTaskAgendaReview(
-        AgendaContent(kind: AgendaKind.task, title: '复习', allDay: false),
-        null,
+      AiTaskApproval(
+        '完成复习',
+        '复习',
         (value) => review = value,
-        mark: (completed: true, school: false),
+        accept: '确认标为已完成',
+        reject: '拒绝',
       ),
     );
     await tester.pumpAndSettle();

@@ -137,7 +137,7 @@ Future<AgendaQueryResult> assistantSchedule(
 }) => loadSchedule(
   service,
   store,
-  scope: scope,
+  scope: (route: scope.route, term: scope.term, includeHidden: false),
   range: (from: from, to: to),
   refresh: refresh,
   valid: valid,
@@ -146,7 +146,7 @@ Future<AgendaQueryResult> assistantSchedule(
 Future<AgendaQueryResult> loadSchedule(
   AgendaService service,
   ResourceStore? store, {
-  required ({ConnectionMode? route, String term}) scope,
+  required ({ConnectionMode? route, String term, bool includeHidden}) scope,
   required ({String from, String to}) range,
   required CalendarRefresh? refresh,
   Set<BridgeAiSource>? sources,
@@ -165,7 +165,7 @@ Future<AgendaQueryResult> loadSchedule(
       from: from,
       to: to,
       now: agendaTime(campusDate(clock.now())),
-      includeHidden: false,
+      includeHidden: scope.includeHidden,
       ygdkEnabled: false,
       ygdkWeekDone: false,
       ygdkTermDone: false,

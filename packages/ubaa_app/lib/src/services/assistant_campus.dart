@@ -16,24 +16,6 @@ class AssistantCampus {
   final LiveBridgeSessionClient client;
   static final _scheduleTtl = CoreSlotId.scheduleWeek.staleTime;
 
-  static BridgeAiCampusInput inputFor(ResourceStore store, AiCampus? campus) {
-    final term = store.currentAgendaTerm;
-    return BridgeAiCampusInput(
-      term: term,
-      weeks: _weeks(term, store.scheduleWeeks.value.data),
-      scheduleTtlSeconds: _scheduleTtl.inSeconds,
-      examTtlSeconds: ExamArrangementKey(term).staleTime.inSeconds,
-      spocTtlSeconds: CoreSlotId.spocAssignments.staleTime.inSeconds,
-      judgeTtlSeconds: CoreSlotId.judgeSummaries.staleTime.inSeconds,
-      campus: switch (campus) {
-        AiCampus.xueyuanlu => BridgeAiCampus.xueyuanlu,
-        AiCampus.shahe => BridgeAiCampus.shahe,
-        AiCampus.hangzhou => BridgeAiCampus.hangzhou,
-        null => null,
-      },
-    );
-  }
-
   static Future<List<BridgeWeek>> Function(BridgeAiRefresh) refreshForTurn(
     ResourceStore store,
     String initialTerm,

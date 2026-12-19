@@ -94,6 +94,7 @@ fn card(value: UiCard) -> BridgeAgentCard {
             data.items = items
                 .into_iter()
                 .map(|item| BridgeAgentDraftItem {
+                    all_day: item.all_day,
                     item_ref: item.item_ref.as_str().into(),
                     conflicts: item.conflicts,
                     title: item.title,

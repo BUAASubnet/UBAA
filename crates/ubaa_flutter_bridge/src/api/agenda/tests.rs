@@ -51,6 +51,52 @@ async fn open() -> (ubaa_test_support::TestTempDir, BridgeAgendaStore) {
     (root, handle)
 }
 #[tokio::test]
+async fn agent_preview_keeps_exceptions_and_uses_the_remaining_count() {
+    let (_root, store) = open().await;
+    let mut series = draft();
+    series.rrule = Some("FREQ=WEEKLY;COUNT=4".into());
+    series.exdates.push(t("2026-04-07T08:00:00+08:00"));
+    let item = store.create(series.clone(), now()).await.unwrap();
+    let at = t("2026-03-31T08:00:00+08:00");
+    series.content.start = Some(t("2026-03-31T09:00:00+08:00"));
+    series.content.end = Some(t("2026-03-31T10:00:00+08:00"));
+    let preview = preview::preview_agent_series(
+        Some(item.clone()),
+        series.clone(),
+        BridgeAgendaEditScope::ThisAndFuture,
+        Some(at.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.rule, "FREQ=WEEKLY;COUNT=3");
+    assert!(!preview.incomplete);
+    assert_eq!(preview.occurrences.len(), 2);
+    assert_eq!(
+        preview.occurrences[1].start,
+        Some(t("2026-04-14T09:00:00+08:00"))
+    );
+    assert_eq!(
+        store.get(item.id.clone()).await.unwrap(),
+        Some(item.clone())
+    );
+    let next = store
+        .edit(
+            item.id.clone(),
+            BridgeAgendaEditScope::ThisAndFuture,
+            Some(at),
+            series.content,
+            series.rrule,
+            now(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let saved = store.get(next).await.unwrap().unwrap();
+    assert_eq!(saved.rrule, Some(preview.rule));
+    assert_eq!(saved.exdates, [t("2026-04-07T09:00:00+08:00")]);
+}
+
+#[tokio::test]
 async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
     let (root, h) = open().await;
     let item = h.create(draft(), now()).await.unwrap();

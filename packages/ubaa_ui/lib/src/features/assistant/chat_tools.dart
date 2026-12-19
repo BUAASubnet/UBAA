@@ -7,9 +7,6 @@ import '../../shared/dialogs/scope_boundary.dart';
 class AiToolProgress {
   bool receivedCard = false;
   final _latest = <AiActivity, AiPhase>{};
-  final _receipts = <String>[];
-
-  bool get agendaUnknown => _latest[AiActivity.agenda] == AiPhase.unknown;
   bool get needsCheck => _latest.values.any(
     (phase) => phase == AiPhase.submitting || phase == AiPhase.unknown,
   );
@@ -20,37 +17,12 @@ class AiToolProgress {
         _latest[activity] == AiPhase.declined) {
       return;
     }
-    if (activity == AiActivity.memory) {
-      // 一次请求可能并行保存多条记忆。调用结束不能覆盖各条已收到的回执。
-      if (phase == AiPhase.saved ||
-          phase == AiPhase.forgotten ||
-          phase == AiPhase.recalled) {
-        _receipts.add(_label(activity, phase));
-        _latest.remove(activity);
-        return;
-      }
-      final last = _latest[activity];
-      if (phase == AiPhase.completed &&
-          last != AiPhase.started &&
-          last != AiPhase.interaction &&
-          last != AiPhase.suggestion) {
-        return;
-      }
-      if (phase == AiPhase.skipped && last == AiPhase.declined) return;
-    }
     _latest[activity] = phase;
   }
 
   String _label(AiActivity activity, AiPhase phase) {
     final title = switch (activity) {
-      AiActivity.campus => '校园查询',
-      AiActivity.classrooms => '空教室',
-      AiActivity.study => '复习规划',
-      AiActivity.records => '本机资料',
       AiActivity.appAction => '本机操作',
-      AiActivity.memory => '个人记忆',
-      AiActivity.business => '业务办理',
-      AiActivity.agenda => '个人日程',
       AiActivity.assistant => '助手',
     };
     final state = switch (phase) {
@@ -64,7 +36,7 @@ class AiToolProgress {
       AiPhase.suggestion => '等待你确认是否保存',
       AiPhase.declined => '已拒绝',
       AiPhase.submitting => '正在提交',
-      AiPhase.applied => activity == AiActivity.business ? '办理成功' : '已执行',
+      AiPhase.applied => '已执行',
       AiPhase.unknown => '结果待核对，请勿重复提交',
       AiPhase.saved => '保存成功',
       AiPhase.forgotten => '已删除',
@@ -91,7 +63,6 @@ class AiToolProgress {
 
   Widget? status(BuildContext context, bool active) {
     final lines = [
-      ..._receipts,
       for (final item in _latest.entries)
         _label(item.key, _visible(item.value, active)),
       if (receivedCard) '数据范围见本轮卡片',

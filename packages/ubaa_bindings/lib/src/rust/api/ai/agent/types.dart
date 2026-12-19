@@ -61,6 +61,13 @@ class BridgeActionPrepared {
 }
 
 class BridgeAgentAgenda {
+  final bool? allDay;
+  final String? rrule;
+  final String? scope;
+  final String? occurrenceStart;
+  final String? schoolSource;
+  final bool? hidden;
+  final String? note;
   final BridgeAgentAgendaAction action;
   final String? id;
   final String? title;
@@ -69,6 +76,13 @@ class BridgeAgentAgenda {
   final bool? completed;
 
   const BridgeAgentAgenda({
+    this.allDay,
+    this.rrule,
+    this.scope,
+    this.occurrenceStart,
+    this.schoolSource,
+    this.hidden,
+    this.note,
     required this.action,
     this.id,
     this.title,
@@ -79,6 +93,13 @@ class BridgeAgentAgenda {
 
   @override
   int get hashCode =>
+      allDay.hashCode ^
+      rrule.hashCode ^
+      scope.hashCode ^
+      occurrenceStart.hashCode ^
+      schoolSource.hashCode ^
+      hidden.hashCode ^
+      note.hashCode ^
       action.hashCode ^
       id.hashCode ^
       title.hashCode ^
@@ -91,6 +112,13 @@ class BridgeAgentAgenda {
       identical(this, other) ||
       other is BridgeAgentAgenda &&
           runtimeType == other.runtimeType &&
+          allDay == other.allDay &&
+          rrule == other.rrule &&
+          scope == other.scope &&
+          occurrenceStart == other.occurrenceStart &&
+          schoolSource == other.schoolSource &&
+          hidden == other.hidden &&
+          note == other.note &&
           action == other.action &&
           id == other.id &&
           title == other.title &&
@@ -99,9 +127,18 @@ class BridgeAgentAgenda {
           completed == other.completed;
 }
 
-enum BridgeAgentAgendaAction { create, update, delete, setCompletion }
+enum BridgeAgentAgendaAction {
+  create,
+  update,
+  delete,
+  setCompletion,
+  setOverlay,
+  clearOverlay,
+}
 
 class BridgeAgentAssignment {
+  final String? schoolSource;
+  final String? schoolId;
   final BridgeAgentSource source;
   final String courseId;
   final String assignmentId;
@@ -111,6 +148,8 @@ class BridgeAgentAssignment {
   final BridgeAgentSubmission status;
 
   const BridgeAgentAssignment({
+    this.schoolSource,
+    this.schoolId,
     required this.source,
     required this.courseId,
     required this.assignmentId,
@@ -122,6 +161,8 @@ class BridgeAgentAssignment {
 
   @override
   int get hashCode =>
+      schoolSource.hashCode ^
+      schoolId.hashCode ^
       source.hashCode ^
       courseId.hashCode ^
       assignmentId.hashCode ^
@@ -135,6 +176,8 @@ class BridgeAgentAssignment {
       identical(this, other) ||
       other is BridgeAgentAssignment &&
           runtimeType == other.runtimeType &&
+          schoolSource == other.schoolSource &&
+          schoolId == other.schoolId &&
           source == other.source &&
           courseId == other.courseId &&
           assignmentId == other.assignmentId &&
@@ -312,6 +355,7 @@ class BridgeAgentDetail {
 }
 
 class BridgeAgentDraftItem {
+  final bool allDay;
   final String itemRef;
   final List<String> conflicts;
   final String title;
@@ -319,6 +363,7 @@ class BridgeAgentDraftItem {
   final String end;
 
   const BridgeAgentDraftItem({
+    required this.allDay,
     required this.itemRef,
     required this.conflicts,
     required this.title,
@@ -328,6 +373,7 @@ class BridgeAgentDraftItem {
 
   @override
   int get hashCode =>
+      allDay.hashCode ^
       itemRef.hashCode ^
       conflicts.hashCode ^
       title.hashCode ^
@@ -339,6 +385,7 @@ class BridgeAgentDraftItem {
       identical(this, other) ||
       other is BridgeAgentDraftItem &&
           runtimeType == other.runtimeType &&
+          allDay == other.allDay &&
           itemRef == other.itemRef &&
           conflicts == other.conflicts &&
           title == other.title &&
@@ -706,14 +753,12 @@ class BridgeAgentRead {
   final BridgeAgentReadKind kind;
   final String? courseId;
   final String? assignmentId;
-  final BridgeAgentAgenda? agenda;
 
   const BridgeAgentRead({
     this.timeline,
     required this.kind,
     this.courseId,
     this.assignmentId,
-    this.agenda,
   });
 
   @override
@@ -721,8 +766,7 @@ class BridgeAgentRead {
       timeline.hashCode ^
       kind.hashCode ^
       courseId.hashCode ^
-      assignmentId.hashCode ^
-      agenda.hashCode;
+      assignmentId.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -732,33 +776,45 @@ class BridgeAgentRead {
           timeline == other.timeline &&
           kind == other.kind &&
           courseId == other.courseId &&
-          assignmentId == other.assignmentId &&
-          agenda == other.agenda;
+          assignmentId == other.assignmentId;
 }
 
-enum BridgeAgentReadKind {
-  assignments,
-  assignmentDetail,
-  checkAgenda,
-  timeline,
-  memories,
-}
+enum BridgeAgentReadKind { assignments, assignmentDetail, timeline, memories }
 
 class BridgeAgentReceipt {
+  final String? schoolSource;
+  final String? title;
+  final String? occurrenceStart;
   final String agendaId;
   final String? start;
   final String? end;
 
-  const BridgeAgentReceipt({required this.agendaId, this.start, this.end});
+  const BridgeAgentReceipt({
+    this.schoolSource,
+    this.title,
+    this.occurrenceStart,
+    required this.agendaId,
+    this.start,
+    this.end,
+  });
 
   @override
-  int get hashCode => agendaId.hashCode ^ start.hashCode ^ end.hashCode;
+  int get hashCode =>
+      schoolSource.hashCode ^
+      title.hashCode ^
+      occurrenceStart.hashCode ^
+      agendaId.hashCode ^
+      start.hashCode ^
+      end.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeAgentReceipt &&
           runtimeType == other.runtimeType &&
+          schoolSource == other.schoolSource &&
+          title == other.title &&
+          occurrenceStart == other.occurrenceStart &&
           agendaId == other.agendaId &&
           start == other.start &&
           end == other.end;
@@ -822,7 +878,6 @@ class BridgeAgentReply {
   final String? hostResourceToken;
   final BridgeAgentAssignments? assignments;
   final BridgeAgentDetail? detail;
-  final BridgeAgentReceipt? checked;
   final BridgeAgentPrepared? prepared;
   final BridgeWriteOutcome? outcome;
   final BridgeAgentHostError? error;
@@ -846,7 +901,6 @@ class BridgeAgentReply {
     this.hostResourceToken,
     this.assignments,
     this.detail,
-    this.checked,
     this.prepared,
     this.outcome,
     this.error,
@@ -872,7 +926,6 @@ class BridgeAgentReply {
       hostResourceToken.hashCode ^
       assignments.hashCode ^
       detail.hashCode ^
-      checked.hashCode ^
       prepared.hashCode ^
       outcome.hashCode ^
       error.hashCode;
@@ -900,7 +953,6 @@ class BridgeAgentReply {
           hostResourceToken == other.hostResourceToken &&
           assignments == other.assignments &&
           detail == other.detail &&
-          checked == other.checked &&
           prepared == other.prepared &&
           outcome == other.outcome &&
           error == other.error;
@@ -1347,6 +1399,10 @@ class BridgeTimeline {
 }
 
 class BridgeTimelineEntry {
+  final String? occurrenceStart;
+  final String? rrule;
+  final bool? allDay;
+  final String? schoolSource;
   final String id;
   final BridgeTimelineSource source;
   final String title;
@@ -1357,6 +1413,10 @@ class BridgeTimelineEntry {
   final String status;
 
   const BridgeTimelineEntry({
+    this.occurrenceStart,
+    this.rrule,
+    this.allDay,
+    this.schoolSource,
     required this.id,
     required this.source,
     required this.title,
@@ -1369,6 +1429,10 @@ class BridgeTimelineEntry {
 
   @override
   int get hashCode =>
+      occurrenceStart.hashCode ^
+      rrule.hashCode ^
+      allDay.hashCode ^
+      schoolSource.hashCode ^
       id.hashCode ^
       source.hashCode ^
       title.hashCode ^
@@ -1383,6 +1447,10 @@ class BridgeTimelineEntry {
       identical(this, other) ||
       other is BridgeTimelineEntry &&
           runtimeType == other.runtimeType &&
+          occurrenceStart == other.occurrenceStart &&
+          rrule == other.rrule &&
+          allDay == other.allDay &&
+          schoolSource == other.schoolSource &&
           id == other.id &&
           source == other.source &&
           title == other.title &&
@@ -1394,24 +1462,31 @@ class BridgeTimelineEntry {
 }
 
 class BridgeTimelineQuery {
+  final bool? hiddenOnly;
   final String startDate;
   final String endDate;
   final List<BridgeTimelineSource> sources;
 
   const BridgeTimelineQuery({
+    this.hiddenOnly,
     required this.startDate,
     required this.endDate,
     required this.sources,
   });
 
   @override
-  int get hashCode => startDate.hashCode ^ endDate.hashCode ^ sources.hashCode;
+  int get hashCode =>
+      hiddenOnly.hashCode ^
+      startDate.hashCode ^
+      endDate.hashCode ^
+      sources.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeTimelineQuery &&
           runtimeType == other.runtimeType &&
+          hiddenOnly == other.hiddenOnly &&
           startDate == other.startDate &&
           endDate == other.endDate &&
           sources == other.sources;

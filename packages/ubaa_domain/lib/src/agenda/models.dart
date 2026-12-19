@@ -102,12 +102,14 @@ final class AgendaItem {
 
 final class AgendaOccurrence {
   AgendaOccurrence({
+    this.rrule,
     required this.itemId,
     required this.recurrenceId,
     required this.content,
     this.completedAt,
     required this.overridden,
   });
+  final String? rrule;
   final String itemId;
   final String recurrenceId;
   final AgendaContent content;

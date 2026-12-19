@@ -75,6 +75,7 @@ pub struct BridgeAgendaItem {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaOccurrence {
+    pub rrule: Option<String>,
     pub item_id: String,
     pub recurrence_id: String,
     pub content: BridgeAgendaContent,

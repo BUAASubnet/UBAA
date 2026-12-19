@@ -22,6 +22,7 @@ pub struct Receipt {
 
 #[derive(Clone, Debug)]
 pub struct DraftItem {
+    pub all_day: bool,
     pub item_ref: RefId,
     pub conflicts: Vec<String>,
     pub title: String,

@@ -196,6 +196,7 @@ class BridgeAgendaItem {
 enum BridgeAgendaKind { event, task }
 
 class BridgeAgendaOccurrence {
+  final String? rrule;
   final String itemId;
   final String recurrenceId;
   final BridgeAgendaContent content;
@@ -203,6 +204,7 @@ class BridgeAgendaOccurrence {
   final bool overridden;
 
   const BridgeAgendaOccurrence({
+    this.rrule,
     required this.itemId,
     required this.recurrenceId,
     required this.content,
@@ -212,6 +214,7 @@ class BridgeAgendaOccurrence {
 
   @override
   int get hashCode =>
+      rrule.hashCode ^
       itemId.hashCode ^
       recurrenceId.hashCode ^
       content.hashCode ^
@@ -223,6 +226,7 @@ class BridgeAgendaOccurrence {
       identical(this, other) ||
       other is BridgeAgendaOccurrence &&
           runtimeType == other.runtimeType &&
+          rrule == other.rrule &&
           itemId == other.itemId &&
           recurrenceId == other.recurrenceId &&
           content == other.content &&

@@ -181,12 +181,6 @@ extension _Timeline on _AiChatPageState {
     if (!check && stop != AiTaskStop.unsupported && turn.error == null) {
       return null;
     }
-    if (turn.tools.agendaUnknown) {
-      final open = _openOriginal('agenda');
-      if (open != null) {
-        return TextButton(onPressed: open, child: const Text('核对状态'));
-      }
-    }
     final links =
         widget.device?.call()?.links.values ?? const <AssistantLink>[];
     if (links.isEmpty) return null;

@@ -185,6 +185,89 @@ fn results(http: &SequencedHttpClient, index: usize) -> Vec<Value> {
         .collect()
 }
 #[tokio::test]
+async fn moved_occurrence_and_school_key_stay_local_and_require_matching_actions() {
+    let (session, _) = session([]);
+    let turn = automatic(&session, |need| match need {
+        AgentNeed::HostCall(HostCall::Read(_)) => {
+            AgentReply::Read(Ok(ToolProjection::host_facts(json!({
+                "items":[
+                    {"source":"agenda","id":"内部系列","title":"调期组会","start":"2026-12-15T09:00:00","end":"2026-12-15T10:00:00","rrule":"FREQ=WEEKLY;COUNT=3","occurrence_start":"2026-12-14T09:00:00","status":"scheduled"},
+                    {"source":"exams","id":"内部考试","school_source":"exam","title":"数学","start":"2026-12-15T12:00:00","end":"2026-12-15T13:00:00","status":"scheduled"}
+                ],"missing_sources":[],"stale":false
+            }))))
+        }
+        AgentNeed::HostCall(HostCall::Prepare(row, None)) => {
+            if row["action"] == "delete" {
+                assert_eq!(row["id"], "内部系列");
+                assert_eq!(row["occurrence_start"], "2026-12-14T09:00:00");
+                assert_eq!(row["scope"], "this_and_future");
+            } else {
+                assert_eq!(row["id"], "内部考试");
+                assert_eq!(row["school_source"], "exam");
+                assert_eq!(row["note"], "带证件");
+            }
+            let mut prepared = action("本机", "写入");
+            prepared.local = row;
+            prepared.resource = Some(HostResourceToken("本机资源".into()));
+            AgentReply::Prepared(Ok(vec![prepared]))
+        }
+        AgentNeed::Confirm(_) => AgentReply::Confirm(true),
+        AgentNeed::HostCall(HostCall::Submit(_)) => {
+            AgentReply::Submitted(WriteOutcome::Verified(receipt()))
+        }
+        _ => panic!(),
+    });
+    let tools = registry(true);
+    let mut query = date();
+    query["sources"] = json!(["agenda", "exams"]);
+    let output = json!(
+        tools
+            .batch(&turn.ctx, vec![tool("get_schedule", query)])
+            .await
+    );
+    assert!(!output.to_string().contains("内部"));
+    let items = &output[0]["data"]["items"];
+    let series = &items[0]["ref"];
+    let exam = &items[1]["ref"];
+    let run = |args| tools.batch(&turn.ctx, vec![tool("manage_agenda", args)]);
+    for args in [
+        json!({"action":"delete","target_ref":series}),
+        json!({"action":"delete","target_ref":exam}),
+        json!({"action":"set_overlay","target_ref":series,"hidden":true}),
+    ] {
+        assert!(run(args).await[0].error.is_some());
+    }
+    for args in [
+        json!({"action":"delete","target_ref":series,"scope":"this_and_future"}),
+        json!({"action":"set_overlay","target_ref":exam,"note":"带证件"}),
+    ] {
+        assert_eq!(run(args).await[0].status, Status::Ok);
+    }
+}
+
+#[tokio::test]
+async fn all_day_draft_requires_exclusive_midnight_and_keeps_flag() {
+    let (session, _) = session([]);
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let turn = start(&session, seen.clone(), false, false);
+    let tools = registry(true);
+    let run = |args| tools.batch(&turn.ctx, vec![tool("manage_agenda", args)]);
+    let mut args = json!({"action":"draft","items":[{"title":"全天","all_day":true,"start":"2026-12-15T00:00:00","end":"2026-12-16T00:00:00"}]});
+    let output = json!(run(args.clone()).await);
+    assert_eq!(output[0]["data"]["items"][0]["all_day"], true);
+    assert_eq!(
+        run(json!({"action":"create","draft_ref":output[0]["data"]["draft_ref"]})).await[0].status,
+        Status::Ok
+    );
+    assert_eq!(seen.lock().unwrap().submitted[0]["all_day"], true);
+    args["items"][0]["end"] = json!("2026-12-15T23:59:59");
+    for action in ["draft", "create"] {
+        args["action"] = json!(action);
+        assert!(run(args.clone()).await[0].error.is_some());
+    }
+}
+
+#[tokio::test]
 async fn confirmation_includes_overlapping_but_not_adjacent_batch_items() {
     let (session, _) = session([]);
     let seen = Arc::new(Mutex::new(Seen::default()));

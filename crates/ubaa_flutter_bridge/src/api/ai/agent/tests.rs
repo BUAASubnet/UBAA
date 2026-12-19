@@ -146,7 +146,6 @@ fn empty_reply() -> BridgeAgentReply {
         host_resource_token: None,
         assignments: None,
         detail: None,
-        checked: None,
         prepared: None,
         outcome: None,
         error: None,
@@ -168,6 +167,8 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
                     BridgeAgentReadKind::Assignments => {
                         reply.assignments = Some(BridgeAgentAssignments {
                             items: vec![BridgeAgentAssignment {
+                                school_source: None,
+                                school_id: None,
                                 source: BridgeAgentSource::Spoc,
                                 course_id: "课程编号".into(),
                                 assignment_id: "本机编号".into(),
@@ -187,9 +188,7 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
                             stale: false,
                         });
                     }
-                    BridgeAgentReadKind::Timeline
-                    | BridgeAgentReadKind::Memories
-                    | BridgeAgentReadKind::CheckAgenda => panic!(),
+                    BridgeAgentReadKind::Timeline | BridgeAgentReadKind::Memories => panic!(),
                 },
                 BridgeAgentHostKind::Prepare => {
                     reply.kind = Kind::Prepared;
@@ -217,6 +216,9 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
                         memory_id: None,
                         kind: BridgeWriteOutcomeKind::Verified,
                         receipt: Some(BridgeAgentReceipt {
+                            school_source: None,
+                            title: None,
+                            occurrence_start: None,
                             agenda_id: "本机编号".into(),
                             start: call.agenda.unwrap().start,
                             end: None,
@@ -331,6 +333,7 @@ fn typed_timeline_draft_and_batch() {
         BridgeTimelineSource::Bookings
     ));
     let item = DraftItem {
+        all_day: false,
         item_ref: "item_1".to_owned().try_into().unwrap(),
         title: "组会".into(),
         start: "2026-12-15T09:00:00".to_owned().try_into().unwrap(),
