@@ -184,7 +184,7 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
             },
             LIMITS,
             move |event| match event {
-                AgentEvent::DataChanged(_) => panic!(),
+                AgentEvent::DataChanged(_) | AgentEvent::ReasoningDelta(_) => panic!(),
                 AgentEvent::Progress(_) | AgentEvent::ToolStep(_) => (),
                 AgentEvent::Card(_) => seen.lock().unwrap().push("回执".into()),
                 AgentEvent::TextDelta(text) => seen.lock().unwrap().push(text),

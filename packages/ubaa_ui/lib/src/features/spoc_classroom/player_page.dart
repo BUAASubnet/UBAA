@@ -38,11 +38,13 @@ class ClassroomPlayerPage extends StatefulWidget {
     required this.courseTitle,
     this.term,
     required this.session,
+    this.initialPosition,
   });
   final SpocClassroomAccess access;
   final String courseId, courseTitle;
   final String? term;
   final ClassroomSessionSummary session;
+  final Duration? initialPosition;
 
   @override
   State<ClassroomPlayerPage> createState() => _ClassroomPlayerPageState();
@@ -242,6 +244,10 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       );
       if (!mounted) return;
       final session = read.data;
+      final position = widget.initialPosition;
+      if (position != null && session.status != ClassroomStatus.replay) {
+        throw StateError('该课节已无法回放');
+      }
       final teacher = _teacherSource(session);
       final guid = teacher?.resourceGuid;
       setState(() {
@@ -263,7 +269,9 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       });
       final first =
           teacher ?? (session.sources.isEmpty ? null : session.sources.first);
-      if (first != null) await _open(first, startAt: Duration.zero, play: true);
+      if (first != null) {
+        await _open(first, startAt: position ?? Duration.zero, play: true);
+      }
     } on Object catch (error) {
       if (mounted) setState(() => _sessionError = error);
     }

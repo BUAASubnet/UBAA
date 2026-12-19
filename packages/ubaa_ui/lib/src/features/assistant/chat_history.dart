@@ -1,6 +1,15 @@
 part of 'chat_task.dart';
 
 (String, String?) _historyPage(AiHistoryCardKind kind) => switch (kind) {
+  AiHistoryCardKind.academic => ('课程信息', 'spoc'),
+  AiHistoryCardKind.assignments => ('作业', 'assignments'),
+  AiHistoryCardKind.classrooms => ('空教室', 'classroom'),
+  AiHistoryCardKind.seats => ('图书馆座位', 'libbook'),
+  AiHistoryCardKind.bookings => ('我的预约', null),
+  AiHistoryCardKind.grades => ('成绩与学分', 'grades'),
+  AiHistoryCardKind.boya => ('博雅课程', 'boya'),
+  AiHistoryCardKind.evaluations => ('评教', 'evaluation'),
+  AiHistoryCardKind.recording => ('课堂录播', null),
   AiHistoryCardKind.operation => ('执行回执', null),
   AiHistoryCardKind.renewed => ('续借回执', 'loans'),
   AiHistoryCardKind.reserved => ('预约回执', 'venues'),
@@ -19,13 +28,15 @@ class ChatHistoryCard extends StatefulWidget {
   const ChatHistoryCard({
     super.key,
     required this.card,
-    required this.identity,
+    this.identity,
+    this.onRecording,
     required this.service,
     required this.profile,
     required this.openOriginal,
   });
   final AiHistoryCard card;
-  final AiHistoryCardKey identity;
+  final AiHistoryCardKey? identity;
+  final ValueChanged<AiRecordingPoint>? onRecording;
   final AiService service;
   final AiModelProfile? profile;
   final VoidCallback? Function(String) openOriginal;
@@ -47,7 +58,8 @@ class _ChatHistoryCardState extends State<ChatHistoryCard>
     final identity = widget.identity;
     final profile = widget.profile;
     final owner = widget.service;
-    if (_loading ||
+    if (identity == null ||
+        _loading ||
         profile == null ||
         owner is! AiHistoryActions ||
         route?.isCurrent != true) {
@@ -97,9 +109,15 @@ class _ChatHistoryCardState extends State<ChatHistoryCard>
     ].join(' · ');
     final rows = card.rows;
     final loan = command == 'loans';
-    return _inlineCard('历史记录 · $title', [
+    return _inlineCard(widget.identity == null ? title : '历史记录 · $title', [
       Text(source),
-      _rows(rows, coverage: status, loan: loan, open: open),
+      _rows(
+        rows,
+        coverage: status,
+        loan: loan,
+        open: open,
+        onRecording: widget.onRecording,
+      ),
       if (_message case final message?) Text(message),
       Wrap(
         spacing: 8,

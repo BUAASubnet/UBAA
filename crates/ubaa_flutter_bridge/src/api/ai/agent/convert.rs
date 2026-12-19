@@ -117,8 +117,13 @@ fn card(value: UiCard) -> BridgeAgentCard {
         draft_ref: None,
         items: vec![],
         receipt: None,
+        read: None,
     };
     match value {
+        UiCard::Read(view) => {
+            data.kind = Kind::Read;
+            data.read = Some(view.into());
+        }
         UiCard::Draft { draft_ref, items } => {
             data.title = "日程草稿".into();
             data.draft_ref = Some(draft_ref.as_str().into());
@@ -177,6 +182,10 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
         AgentEvent::Progress(text) => {
             data.text = Some(text);
             Kind::Progress
+        }
+        AgentEvent::ReasoningDelta(text) => {
+            data.text = Some(text);
+            Kind::ReasoningDelta
         }
         AgentEvent::TextDelta(text) => {
             data.text = Some(text);

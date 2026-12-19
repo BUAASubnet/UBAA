@@ -3,6 +3,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'assistant_profiles.dart';
+import 'assistant_history.dart';
 import 'assistant_probe.dart';
 import 'assistant_failure.dart';
 import '../bridge/live_bridge_adapter.dart';
@@ -136,7 +137,8 @@ final class _AssistantChat {
   int? generation;
   bool stopped = false, finished = false;
   final answer = StringBuffer();
-  final outcomes = <BigInt, BridgeAgentWriteState>{};
+  final outcomes = <BigInt, BridgeAgentOutcome>{};
+  final reads = <BridgeAiHistoryCard>[];
   BridgeAgentUsage? usage;
   bool get current =>
       !stopped &&
@@ -278,6 +280,7 @@ final class _AssistantChat {
         answer: answer.isEmpty ? '已在本机展示结果。' : answer.toString(),
         calls: usage!.requests,
         outcomes: outcomes.values.toList(),
+        reads: reads,
       );
       return true;
     } on BridgeAiError {
@@ -425,6 +428,8 @@ final class _AssistantChat {
         if (sameSession) _changed(value.scopes!);
       case BridgeAgentEventKind.progress:
         tools.onTask(const AiTaskProgress(AiTaskPhase.running));
+      case BridgeAgentEventKind.reasoningDelta:
+        tools.onTask(AiReasoningDelta(value.text!));
       case BridgeAgentEventKind.textDelta:
         answer.write(value.text!);
         output.add(value.text!);
@@ -444,9 +449,17 @@ final class _AssistantChat {
         );
       case BridgeAgentEventKind.card:
         final card = value.card!;
+        if (card.kind == BridgeAgentCardKind.read) {
+          reads.add(card.read!);
+          tools.onTask(AiReadCard(projectHistoryCard(card.read!)));
+          return;
+        }
         if (card.kind == BridgeAgentCardKind.receipt) {
           final item = card.receipt!;
-          outcomes[item.operation] = item.state;
+          outcomes[item.operation] = BridgeAgentOutcome(
+            target: item.target,
+            state: item.state,
+          );
           tools.onTask(receipt(item));
           return;
         }

@@ -132,6 +132,7 @@ pub enum AgentEvent {
     ToolStep(super::ToolStep),
     Card(UiCard),
     Need(InteractionTicket, AgentNeed),
+    ReasoningDelta(String),
     TextDelta(String),
     TextReset,
     Finished(Result<AgentUsage, crate::AiError>),

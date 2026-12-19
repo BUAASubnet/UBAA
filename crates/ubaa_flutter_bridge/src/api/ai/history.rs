@@ -173,7 +173,8 @@ impl BridgeAgentHistoryTurn {
         prompt: &str,
         answer: &str,
         calls: usize,
-        outcomes: Vec<BridgeAgentWriteState>,
+        outcomes: Vec<BridgeAgentOutcome>,
+        reads: Vec<BridgeAiHistoryCard>,
     ) -> Result<(), BridgeAiError> {
         let turn = self
             .0
@@ -182,26 +183,30 @@ impl BridgeAgentHistoryTurn {
             .take()
             .ok_or(AiError::History)?;
         let now = chrono::Utc::now().timestamp_millis();
-        let cards = outcomes
+        let cards = reads
             .into_iter()
-            .enumerate()
-            .map(|(index, state)| {
-                use BridgeAgentWriteState as State;
-                let label = match state {
-                    State::Failed => "办理失败",
-                    State::Declined => "已拒绝办理",
-                    State::Uncertain => "结果未知，请勿重复提交，可前往原页或通过查询确认",
-                    State::Succeeded => "已核实生效",
-                };
-                HistoryCard::summary(
-                    HistoryCardKind::Operation,
-                    HistoryRow {
-                        title: format!("第 {} 项 · {label}", index + 1),
-                        ..HistoryRow::default()
-                    },
-                    now,
-                )
-            })
+            .map(stored_read)
+            .chain(
+                outcomes
+                    .into_iter()
+                    .map(|BridgeAgentOutcome { target, state }| {
+                        use BridgeAgentWriteState as State;
+                        let label = match state {
+                            State::Failed => "办理失败",
+                            State::Declined => "已拒绝办理",
+                            State::Uncertain => "结果未知，请勿重复提交，可前往原页或通过查询确认",
+                            State::Succeeded => "已核实生效",
+                        };
+                        HistoryCard::summary(
+                            HistoryCardKind::Operation,
+                            HistoryRow {
+                                title: format!("{label} · {target}"),
+                                ..HistoryRow::default()
+                            },
+                            now,
+                        )
+                    }),
+            )
             .collect();
         Ok(turn.finish(prompt, answer, calls, cards)?)
     }
@@ -221,6 +226,7 @@ pub enum BridgeHistoryCoverage {
 }
 #[derive(Default)]
 pub struct BridgeHistoryRow {
+    pub recording: Option<BridgeRecordingPoint>,
     pub title: String,
     pub date: Option<String>,
     pub start: Option<BridgeAgendaTime>,
@@ -228,6 +234,16 @@ pub struct BridgeHistoryRow {
     pub not_arranged: bool,
     pub remaining: Option<u32>,
     pub available: Option<bool>,
+}
+pub struct BridgeRecordingPoint {
+    pub kcid: String,
+    pub course_id: String,
+    pub sub_id: String,
+    pub seconds: u32,
+}
+pub struct BridgeAgentOutcome {
+    pub target: String,
+    pub state: BridgeAgentWriteState,
 }
 pub struct BridgeAiHistoryCardKey {
     pub revision: i64,
@@ -255,6 +271,15 @@ pub enum BridgeAiHistoryCardKind {
     Todo,
     Event,
     Operation,
+    Academic,
+    Grades,
+    Boya,
+    Evaluations,
+    Recording,
+    Assignments,
+    Classrooms,
+    Seats,
+    Bookings,
 }
 pub struct BridgeAiHistoryCard {
     pub kind: BridgeAiHistoryCardKind,
@@ -262,6 +287,56 @@ pub struct BridgeAiHistoryCard {
     pub rows: Vec<BridgeHistoryRow>,
     pub coverage: Option<BridgeHistoryCoverage>,
     pub linked: bool,
+}
+fn stored_read(card: BridgeAiHistoryCard) -> HistoryCard {
+    use BridgeAiHistoryCardKind as Kind;
+    HistoryCard::read(HistoryCardView {
+        kind: match card.kind {
+            Kind::Exams => HistoryCardKind::Exams,
+            Kind::Schedule => HistoryCardKind::Schedule,
+            Kind::Busy => HistoryCardKind::Busy,
+            Kind::Free => HistoryCardKind::Free,
+            Kind::Loans => HistoryCardKind::Loans,
+            Kind::Venues => HistoryCardKind::Venues,
+            Kind::Renewed => HistoryCardKind::Renewed,
+            Kind::Reserved => HistoryCardKind::Reserved,
+            Kind::Todo => HistoryCardKind::Todo,
+            Kind::Event => HistoryCardKind::Event,
+            Kind::Operation => HistoryCardKind::Operation,
+            Kind::Academic => HistoryCardKind::Academic,
+            Kind::Grades => HistoryCardKind::Grades,
+            Kind::Boya => HistoryCardKind::Boya,
+            Kind::Evaluations => HistoryCardKind::Evaluations,
+            Kind::Recording => HistoryCardKind::Recording,
+            Kind::Assignments => HistoryCardKind::Assignments,
+            Kind::Classrooms => HistoryCardKind::Classrooms,
+            Kind::Seats => HistoryCardKind::Seats,
+            Kind::Bookings => HistoryCardKind::Bookings,
+        },
+        fetched_at_ms: card.fetched_at_ms,
+        linked: false,
+        coverage: card.coverage.map(|status| match status {
+            BridgeHistoryCoverage::Complete => HistoryCoverage::Complete,
+            BridgeHistoryCoverage::Partial => HistoryCoverage::Partial,
+            BridgeHistoryCoverage::Stale => HistoryCoverage::Stale,
+            BridgeHistoryCoverage::Failed => HistoryCoverage::Failed,
+            BridgeHistoryCoverage::Unsupported => HistoryCoverage::Unsupported,
+        }),
+        rows: card
+            .rows
+            .into_iter()
+            .map(|row| HistoryRow {
+                title: row.title,
+                recording: row.recording.map(|point| ubaa_ai::RecordingPoint {
+                    kcid: point.kcid,
+                    course_id: point.course_id,
+                    sub_id: point.sub_id,
+                    seconds: point.seconds,
+                }),
+                ..HistoryRow::default()
+            })
+            .collect(),
+    })
 }
 impl From<HistoryCardView> for BridgeAiHistoryCard {
     fn from(view: HistoryCardView) -> Self {
@@ -278,6 +353,15 @@ impl From<HistoryCardView> for BridgeAiHistoryCard {
                 HistoryCardKind::Reserved => Kind::Reserved,
                 HistoryCardKind::Todo => Kind::Todo,
                 HistoryCardKind::Event => Kind::Event,
+                HistoryCardKind::Academic => Kind::Academic,
+                HistoryCardKind::Grades => Kind::Grades,
+                HistoryCardKind::Boya => Kind::Boya,
+                HistoryCardKind::Evaluations => Kind::Evaluations,
+                HistoryCardKind::Recording => Kind::Recording,
+                HistoryCardKind::Assignments => Kind::Assignments,
+                HistoryCardKind::Classrooms => Kind::Classrooms,
+                HistoryCardKind::Seats => Kind::Seats,
+                HistoryCardKind::Bookings => Kind::Bookings,
                 HistoryCardKind::Operation => Kind::Operation,
             },
             fetched_at_ms: view.fetched_at_ms,
@@ -285,6 +369,12 @@ impl From<HistoryCardView> for BridgeAiHistoryCard {
                 .rows
                 .into_iter()
                 .map(|row| BridgeHistoryRow {
+                    recording: row.recording.map(|point| BridgeRecordingPoint {
+                        kcid: point.kcid,
+                        course_id: point.course_id,
+                        sub_id: point.sub_id,
+                        seconds: point.seconds,
+                    }),
                     title: row.title,
                     date: row.date.map(|d| d.to_string()),
                     start: row.start.map(time),

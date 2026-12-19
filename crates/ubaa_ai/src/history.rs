@@ -10,7 +10,7 @@ mod turn;
 use cards::LocalMeta;
 pub use cards::{
     HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView, HistoryCoverage, HistoryEntry,
-    HistoryRow,
+    HistoryRow, RecordingPoint,
 };
 
 pub(crate) use session::chat_context;

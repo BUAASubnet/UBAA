@@ -84,6 +84,7 @@ pub enum BridgeAgentEventKind {
     Progress,
     Card,
     Need,
+    ReasoningDelta,
     TextDelta,
     TextReset,
     Finished,
@@ -100,6 +101,7 @@ pub struct BridgeAgentEvent {
     pub failure: Option<BridgeAiFailure>,
 }
 pub enum BridgeAgentCardKind {
+    Read,
     Draft,
     Receipt,
 }
@@ -112,6 +114,7 @@ pub struct BridgeAgentDraftItem {
     pub end: String,
 }
 pub struct BridgeAgentCard {
+    pub read: Option<super::super::history::BridgeAiHistoryCard>,
     pub kind: BridgeAgentCardKind,
     pub title: String,
     pub draft_ref: Option<String>,

@@ -22,6 +22,7 @@ impl UntrustedContent {
 }
 
 pub enum UiCard {
+    Read(crate::HistoryCardView),
     Draft {
         draft_ref: RefId,
         items: Vec<DraftItem>,

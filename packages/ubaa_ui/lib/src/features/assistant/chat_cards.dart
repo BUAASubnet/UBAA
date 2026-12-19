@@ -92,6 +92,7 @@ Widget _rows(
   required bool loan,
   required AiTaskCoverage? coverage,
   VoidCallback? open,
+  ValueChanged<AiRecordingPoint>? onRecording,
 }) {
   if (rows.isEmpty) {
     return Text(_rowSummary(rows, loan, coverage));
@@ -109,6 +110,14 @@ Widget _rows(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(row.title),
+                  if (row.recording case final point?)
+                    TextButton.icon(
+                      onPressed: onRecording == null
+                          ? null
+                          : () => onRecording(point),
+                      icon: const Icon(Icons.play_circle_outline),
+                      label: Text(mediaClock(Duration(seconds: point.seconds))),
+                    ),
                   if (details.isNotEmpty) Text(details),
                 ],
               ),

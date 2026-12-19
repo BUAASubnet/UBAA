@@ -42,7 +42,8 @@ fn read(query: ReadQuery) -> CampusFacts {
             ..Default::default()
         }),
         ReadQuery::Timeline(_) => CampusFacts::Timeline(Timeline::default()),
-        ReadQuery::Assignments
+        ReadQuery::Recording(_)
+        | ReadQuery::Assignments
         | ReadQuery::AssignmentDetail { .. }
         | ReadQuery::Academic(_)
         | ReadQuery::Info(_)

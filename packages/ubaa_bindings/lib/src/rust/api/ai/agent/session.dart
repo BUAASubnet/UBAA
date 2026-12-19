@@ -5,6 +5,7 @@
 
 import '../../../frb_generated.dart';
 import '../../agenda.dart';
+import '../../agenda/models.dart';
 import '../../ai.dart';
 import '../../client.dart';
 import '../../read.dart';

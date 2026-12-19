@@ -18,6 +18,19 @@ extension _Timeline on _AiChatPageState {
     };
   }
 
+  void _recording(AiRecordingPoint point) {
+    final revision = _scope.value;
+    final owner = widget.service;
+    final shell = widget.device?.call();
+    bool current() =>
+        mounted &&
+        revision == _scope.value &&
+        identical(widget.service, owner) &&
+        ModalRoute.isCurrentOf(context) == true &&
+        shell?.current() == true;
+    unawaited(openRecording(context, point, shell, _scope, current));
+  }
+
   Widget _timeline() => LayoutBuilder(
     builder: (context, constraints) {
       final count = _turns.length + _restored.length;
@@ -93,6 +106,7 @@ extension _Timeline on _AiChatPageState {
               cardIndex,
             )),
             card: card,
+            onRecording: _recording,
             identity: (
               conversationId: _conversationId!,
               revision: _preview!.revision,
@@ -117,6 +131,23 @@ extension _Timeline on _AiChatPageState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         prompt(turn.prompt),
+        if (task != null && task.reasoning.isNotEmpty)
+          ExpansionTile(
+            key: ObjectKey(task.reasoning),
+            title: const Text('思考过程'),
+            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [SelectableText(task.reasoning.toString())],
+          ),
+        if (task != null)
+          for (final card in task.reads)
+            ChatHistoryCard(
+              key: ObjectKey(card),
+              card: card,
+              service: widget.service,
+              profile: null,
+              openOriginal: _openOriginal,
+              onRecording: _recording,
+            ),
         if (task != null)
           for (final item in task.ledger.values)
             if (item.attention) LedgerCard(item, key: ValueKey(item.operation)),

@@ -11,7 +11,7 @@ import '../shared_account.dart';
 import 'agent/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `task`, `time`
+// These functions are ignored because they are not marked as `pub`: `stored_read`, `task`, `time`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentHistoryTurn>>
@@ -22,7 +22,8 @@ abstract class BridgeAgentHistoryTurn implements RustOpaqueInterface {
     required String prompt,
     required String answer,
     required BigInt calls,
-    required List<BridgeAgentWriteState> outcomes,
+    required List<BridgeAgentOutcome> outcomes,
+    required List<BridgeAiHistoryCard> reads,
   });
 
   /// # Errors
@@ -82,6 +83,24 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// # Errors
   /// 本机历史数据库不可用。
   Future<List<String>> searchMessages({required String query});
+}
+
+class BridgeAgentOutcome {
+  final String target;
+  final BridgeAgentWriteState state;
+
+  const BridgeAgentOutcome({required this.target, required this.state});
+
+  @override
+  int get hashCode => target.hashCode ^ state.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAgentOutcome &&
+          runtimeType == other.runtimeType &&
+          target == other.target &&
+          state == other.state;
 }
 
 class BridgeAiHistoryCard {
@@ -155,6 +174,15 @@ enum BridgeAiHistoryCardKind {
   todo,
   event,
   operation,
+  academic,
+  grades,
+  boya,
+  evaluations,
+  recording,
+  assignments,
+  classrooms,
+  seats,
+  bookings,
 }
 
 class BridgeAiMessage {
@@ -230,6 +258,7 @@ class BridgeAiSummary {
 enum BridgeHistoryCoverage { complete, partial, stale, failed, unsupported }
 
 class BridgeHistoryRow {
+  final BridgeRecordingPoint? recording;
   final String title;
   final String? date;
   final BridgeAgendaTime? start;
@@ -239,6 +268,7 @@ class BridgeHistoryRow {
   final bool? available;
 
   const BridgeHistoryRow({
+    this.recording,
     required this.title,
     this.date,
     this.start,
@@ -253,6 +283,7 @@ class BridgeHistoryRow {
 
   @override
   int get hashCode =>
+      recording.hashCode ^
       title.hashCode ^
       date.hashCode ^
       start.hashCode ^
@@ -266,6 +297,7 @@ class BridgeHistoryRow {
       identical(this, other) ||
       other is BridgeHistoryRow &&
           runtimeType == other.runtimeType &&
+          recording == other.recording &&
           title == other.title &&
           date == other.date &&
           start == other.start &&
@@ -273,4 +305,32 @@ class BridgeHistoryRow {
           notArranged == other.notArranged &&
           remaining == other.remaining &&
           available == other.available;
+}
+
+class BridgeRecordingPoint {
+  final String kcid;
+  final String courseId;
+  final String subId;
+  final int seconds;
+
+  const BridgeRecordingPoint({
+    required this.kcid,
+    required this.courseId,
+    required this.subId,
+    required this.seconds,
+  });
+
+  @override
+  int get hashCode =>
+      kcid.hashCode ^ courseId.hashCode ^ subId.hashCode ^ seconds.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeRecordingPoint &&
+          runtimeType == other.runtimeType &&
+          kcid == other.kcid &&
+          courseId == other.courseId &&
+          subId == other.subId &&
+          seconds == other.seconds;
 }

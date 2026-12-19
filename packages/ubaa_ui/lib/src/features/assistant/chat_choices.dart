@@ -39,7 +39,9 @@ extension _InlineChoices on ChatTaskPanel {
             ],
           ),
         ]);
-      case AiTextReset() ||
+      case AiReasoningDelta() ||
+          AiReadCard() ||
+          AiTextReset() ||
           AiLedgerReceipt() ||
           AiTaskProgress() ||
           AiToolStep() ||

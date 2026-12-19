@@ -105,6 +105,7 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
             stale: false,
         }),
         ReadQuery::Timeline(_)
+        | ReadQuery::Recording(_)
         | ReadQuery::Assignments
         | ReadQuery::AssignmentDetail { .. }
         | ReadQuery::Loans

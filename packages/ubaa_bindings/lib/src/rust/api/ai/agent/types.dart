@@ -4,10 +4,12 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../../frb_generated.dart';
+import '../../agenda/models.dart';
 import '../../ai.dart';
 import '../../client.dart';
 import '../../read.dart';
 import '../../write.dart';
+import '../history.dart';
 import '../probe.dart';
 import 'app.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -48,6 +50,7 @@ class BridgeAgentAccess {
 enum BridgeAgentCampus { beijing, hangzhou, unknown }
 
 class BridgeAgentCard {
+  final BridgeAiHistoryCard? read;
   final BridgeAgentCardKind kind;
   final String title;
   final String? draftRef;
@@ -55,6 +58,7 @@ class BridgeAgentCard {
   final BridgeAgentReceiptView? receipt;
 
   const BridgeAgentCard({
+    this.read,
     required this.kind,
     required this.title,
     this.draftRef,
@@ -64,6 +68,7 @@ class BridgeAgentCard {
 
   @override
   int get hashCode =>
+      read.hashCode ^
       kind.hashCode ^
       title.hashCode ^
       draftRef.hashCode ^
@@ -75,6 +80,7 @@ class BridgeAgentCard {
       identical(this, other) ||
       other is BridgeAgentCard &&
           runtimeType == other.runtimeType &&
+          read == other.read &&
           kind == other.kind &&
           title == other.title &&
           draftRef == other.draftRef &&
@@ -82,7 +88,7 @@ class BridgeAgentCard {
           receipt == other.receipt;
 }
 
-enum BridgeAgentCardKind { draft, receipt }
+enum BridgeAgentCardKind { read, draft, receipt }
 
 class BridgeAgentConfig {
   final BridgeConnectionMode? route;
@@ -268,6 +274,7 @@ enum BridgeAgentEventKind {
   progress,
   card,
   need,
+  reasoningDelta,
   textDelta,
   textReset,
   finished,

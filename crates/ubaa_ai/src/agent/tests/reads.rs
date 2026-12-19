@@ -78,6 +78,7 @@ async fn steps_pair_parallel_calls_and_never_expose_arguments_or_host_errors() {
                 | AgentEvent::Card(_)
                 | AgentEvent::Progress(_)
                 | AgentEvent::TextDelta(_)
+                | AgentEvent::ReasoningDelta(_)
                 | AgentEvent::TextReset
                 | AgentEvent::Finished(_) => panic!(),
             },

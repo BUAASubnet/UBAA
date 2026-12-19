@@ -21,6 +21,7 @@ fn slice_turn(session: &AgentSession) -> AgentTurn {
             })
         }
         ReadQuery::Timeline(_)
+        | ReadQuery::Recording(_)
         | ReadQuery::Academic(_)
         | ReadQuery::Info(_)
         | ReadQuery::Files(_)

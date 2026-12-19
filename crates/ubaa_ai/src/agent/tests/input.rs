@@ -72,7 +72,9 @@ async fn selected_draft_needs_one_confirmation_and_no_model() {
             }
             AgentEvent::Need(..) => panic!(),
             AgentEvent::Progress(_) | AgentEvent::ToolStep(_) | AgentEvent::Finished(_) => (),
-            AgentEvent::Card(UiCard::Draft { .. }) | AgentEvent::TextReset => unreachable!(),
+            AgentEvent::Card(UiCard::Draft { .. } | UiCard::Read(_))
+            | AgentEvent::ReasoningDelta(_)
+            | AgentEvent::TextReset => unreachable!(),
         })
         .unwrap();
     let usage = turn.run(&tools).await.unwrap();

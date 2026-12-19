@@ -114,6 +114,7 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool) -> AgentTur
                 stale: true,
             }),
             ReadQuery::AssignmentDetail { .. }
+            | ReadQuery::Recording(_)
             | ReadQuery::Academic(_)
             | ReadQuery::Info(_)
             | ReadQuery::Files(_)

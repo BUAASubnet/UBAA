@@ -34,6 +34,15 @@ pub enum HistoryCardKind {
     Todo,
     Event,
     Operation,
+    Academic,
+    Grades,
+    Boya,
+    Evaluations,
+    Recording,
+    Assignments,
+    Classrooms,
+    Seats,
+    Bookings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +56,7 @@ pub enum HistoryCoverage {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryRow {
+    pub recording: Option<RecordingPoint>,
     pub title: String,
     pub date: Option<NaiveDate>,
     pub start: Option<NaiveDateTime>,
@@ -54,6 +64,14 @@ pub struct HistoryRow {
     pub available: Option<bool>,
     pub remaining: Option<u32>,
     pub not_arranged: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordingPoint {
+    pub kcid: String,
+    pub course_id: String,
+    pub sub_id: String,
+    pub seconds: u32,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -115,6 +133,9 @@ impl Link {
 }
 
 fn label(text: &str) -> String {
+    if text.contains("://") {
+        return "内容已隐藏".into();
+    }
     input::history_text(text)
         .chars()
         .filter(|c| !c.is_control())
@@ -122,6 +143,38 @@ fn label(text: &str) -> String {
         .collect()
 }
 impl HistoryCard {
+    #[must_use]
+    pub fn read(view: HistoryCardView) -> Self {
+        let rows = view
+            .rows
+            .into_iter()
+            .take(20)
+            .map(|row| HistoryRow {
+                title: label(&row.title),
+                recording: row.recording.filter(|point| {
+                    view.kind == HistoryCardKind::Recording
+                        && !point.kcid.trim().is_empty()
+                        && point.kcid.len() <= 128
+                        && !point.kcid.contains("://")
+                        && !point.kcid.chars().any(char::is_control)
+                        && [&point.course_id, &point.sub_id].iter().all(|id| {
+                            (1..=20).contains(&id.len())
+                                && id.bytes().all(|byte| byte.is_ascii_digit())
+                        })
+                }),
+                ..HistoryRow::default()
+            })
+            .collect();
+        Self(StoredCard {
+            kind: view.kind,
+            fetched_at_ms: view.fetched_at_ms,
+            rows,
+            coverage: view.coverage,
+            date: None,
+            campus: None,
+            link: None,
+        })
+    }
     #[must_use]
     pub fn summary(kind: HistoryCardKind, mut row: HistoryRow, fetched_at_ms: i64) -> Self {
         row.title = label(&row.title);

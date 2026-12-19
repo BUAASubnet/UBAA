@@ -9,6 +9,7 @@ use std::{
 
 mod academic;
 mod campus;
+mod cards;
 mod reads;
 
 fn model(rounds: usize, campus: bool) -> String {

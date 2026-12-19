@@ -253,6 +253,7 @@ impl CampusReadBackend for Reads {
                     stale: false,
                 })),
                 ReadQuery::Info(_)
+                | ReadQuery::Recording(_)
                 | ReadQuery::Files(_)
                 | ReadQuery::FileDetail(_)
                 | ReadQuery::Booking(_) => panic!(),

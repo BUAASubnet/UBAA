@@ -5,6 +5,16 @@ sealed class AiTaskEvent {
   const AiTaskEvent();
 }
 
+final class AiReasoningDelta extends AiTaskEvent {
+  const AiReasoningDelta(this.text);
+  final String text;
+}
+
+final class AiReadCard extends AiTaskEvent {
+  const AiReadCard(this.card);
+  final AiHistoryCard card;
+}
+
 final class AiTextReset extends AiTaskEvent {
   const AiTextReset();
 }
@@ -81,7 +91,15 @@ final class AiTaskAuthentication extends AiTaskEvent {
 
 enum AiTaskCoverage { complete, partial, stale, failed, unsupported }
 
+typedef AiRecordingPoint = ({
+  String kcid,
+  String courseId,
+  String subId,
+  int seconds,
+});
+
 typedef AiTaskRow = ({
+  AiRecordingPoint? recording,
   String title,
   String? reference,
   String? date,
@@ -172,6 +190,15 @@ enum AiHistoryCardKind {
   todo,
   event,
   operation,
+  academic,
+  grades,
+  boya,
+  evaluations,
+  recording,
+  assignments,
+  classrooms,
+  seats,
+  bookings,
 }
 
 typedef AiHistoryCard = ({

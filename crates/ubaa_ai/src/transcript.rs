@@ -215,7 +215,7 @@ fn private_question(text: &str, recording: &Recording) -> bool {
 }
 
 // 资料来自外部，含有认证字段的原段不进入索引，避免截取窗口拆开字段和值。
-fn private(text: &str, recording: &Recording) -> bool {
+pub(crate) fn private(text: &str, recording: &Recording) -> bool {
     if private_question(text, recording) {
         return true;
     }

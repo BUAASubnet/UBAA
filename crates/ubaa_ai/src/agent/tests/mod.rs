@@ -8,6 +8,7 @@ mod catalog;
 mod fixture;
 mod input;
 mod reads;
+mod recording;
 mod runner;
 mod slice1;
 mod slice2;

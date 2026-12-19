@@ -50,6 +50,7 @@ AiHistoryCard _card(AiHistoryCardKind kind) => (
       remaining: null,
       available: null,
       restriction: null,
+      recording: null,
     ),
   ],
   coverage: kind == AiHistoryCardKind.exams ? AiTaskCoverage.partial : null,

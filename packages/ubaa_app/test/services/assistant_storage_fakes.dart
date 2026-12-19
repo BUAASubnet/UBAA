@@ -11,14 +11,19 @@ class FakeAccount implements BridgeSharedAccount {
 
 class FakeAiPage implements BridgeAgentHistoryTurn {
   String? savedAnswer;
+  List<BridgeAiHistoryCard> savedReads = [];
+  List<BridgeAgentOutcome> savedOutcomes = [];
   @override
   Future<void> finish({
-    required List<BridgeAgentWriteState> outcomes,
+    required List<BridgeAgentOutcome> outcomes,
+    required List<BridgeAiHistoryCard> reads,
     required String prompt,
     required String answer,
     required BigInt calls,
   }) async {
     savedAnswer = answer;
+    savedReads = reads;
+    savedOutcomes = outcomes;
   }
 
   bool released = false;

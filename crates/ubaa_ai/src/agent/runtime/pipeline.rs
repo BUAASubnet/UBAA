@@ -170,7 +170,9 @@ impl TurnContext {
                     }
                     result = handler.read(&call).await;
                 }
-                call.publish(result?)
+                let mut projection = result?;
+                projection.attach_read_cards(name, &call.arguments);
+                call.publish(projection)
             }
             ExecutionMode::Mutating => call.write(name, handler).await,
         }
@@ -215,6 +217,13 @@ impl TurnContext {
         &self,
         query: ubaa_tools::backend::ReadQuery,
     ) -> Result<Value, ToolError> {
+        serde_json::to_value(self.campus_facts(query).await?).map_err(|_| ToolError::unavailable())
+    }
+
+    pub(crate) async fn campus_facts(
+        &self,
+        query: ubaa_tools::backend::ReadQuery,
+    ) -> Result<ubaa_tools::backend::CampusFacts, ToolError> {
         use ubaa_tools::backend::ReadError;
         let binding = self.binding()?;
         let backend = binding.backend.ok_or_else(ToolError::unavailable)?;
@@ -229,7 +238,7 @@ impl TurnContext {
             ReadError::Stale => ToolError::stale(),
             ReadError::Unavailable => ToolError::unavailable(),
         })?;
-        serde_json::to_value(facts).map_err(|_| ToolError::unavailable())
+        Ok(facts)
     }
 }
 

@@ -10,7 +10,8 @@ mod turn_guard;
 
 pub use history::{
     ConversationSummary, History, HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView,
-    HistoryCoverage, HistoryEntry, HistoryRow, HistorySession, HistoryTurn, VisibleMessage,
+    HistoryCoverage, HistoryEntry, HistoryRow, HistorySession, HistoryTurn, RecordingPoint,
+    VisibleMessage,
 };
 pub use history::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
 

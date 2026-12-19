@@ -48,6 +48,47 @@ void main() {
     turn.replies.add(
       BridgeAgentEvent(
         turnId: BigInt.one,
+        kind: BridgeAgentEventKind.reasoningDelta,
+        text: '仅本轮思考',
+      ),
+    );
+    final read = BridgeAiHistoryCard(
+      kind: BridgeAiHistoryCardKind.loans,
+      fetchedAtMs: 123,
+      linked: false,
+      rows: const [BridgeHistoryRow(title: '图书甲', notArranged: false)],
+    );
+    for (final card in [
+      BridgeAgentCard(
+        kind: BridgeAgentCardKind.read,
+        title: '',
+        items: const [],
+        read: read,
+      ),
+      BridgeAgentCard(
+        kind: BridgeAgentCardKind.receipt,
+        title: '图书甲',
+        items: const [],
+        receipt: BridgeAgentReceiptView(
+          tool: 'renew_library_loans',
+          operation: BigInt.one,
+          target: '图书甲',
+          state: BridgeAgentWriteState.succeeded,
+          receiptRef: 'receipt_1',
+        ),
+      ),
+    ]) {
+      turn.replies.add(
+        BridgeAgentEvent(
+          turnId: BigInt.one,
+          kind: BridgeAgentEventKind.card,
+          card: card,
+        ),
+      );
+    }
+    turn.replies.add(
+      BridgeAgentEvent(
+        turnId: BigInt.one,
         kind: BridgeAgentEventKind.textDelta,
         text: '过渡',
       ),
@@ -82,6 +123,10 @@ void main() {
     await turn.replies.close();
     expect(await output, ['过渡', '完成']);
     expect(history.lastPage.savedAnswer, '完成');
+    expect(history.lastPage.savedReads.single, read);
+    expect(history.lastPage.savedOutcomes.single.target, '图书甲');
+    expect(events.whereType<AiReasoningDelta>().single.text, '仅本轮思考');
+    expect(events.whereType<AiReadCard>().single.card.rows.single.title, '图书甲');
     expect(events.whereType<AiTextReset>(), hasLength(1));
     final steps = events.whereType<AiToolStep>();
     expect(steps.map((step) => step.state), [

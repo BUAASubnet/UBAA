@@ -50,6 +50,8 @@ final class AiChatTurn {
 
 /// 每条消息独占一份展示状态。只保留当前需要回答的事件，不复制业务执行状态。
 final class ChatTaskView {
+  final reasoning = StringBuffer();
+  final reads = <AiHistoryCard>[];
   final ledger = <BigInt, AiLedgerReceipt>{};
   AiTaskPhase phase = AiTaskPhase.running;
   AiTaskEvent? pending;
@@ -61,7 +63,10 @@ final class ChatTaskView {
   String? loginError;
 
   bool get delivered =>
-      ledger.isNotEmpty || finish != null || loginError != null;
+      reads.isNotEmpty ||
+      ledger.isNotEmpty ||
+      finish != null ||
+      loginError != null;
   bool get blocksReplay =>
       ledger.isNotEmpty ||
       inFlight ||
@@ -76,6 +81,10 @@ final class ChatTaskView {
 
   void receive(AiTaskEvent event) {
     switch (event) {
+      case AiReasoningDelta():
+        reasoning.write(event.text);
+      case AiReadCard():
+        reads.add(event.card);
       case AiTextReset():
         break;
       case AiLedgerReceipt():
@@ -87,12 +96,14 @@ final class ChatTaskView {
           inFlight = true;
         }
       case AiTaskApproval() || AiTaskAuthentication():
+        if (event is AiTaskAuthentication) reasoning.clear();
         pending = event;
       case AiToolStep():
         steps[event.stepId] = event;
       case AiTaskUsage():
         usage = event;
       case AiTaskFinished():
+        if (event.stop == AiTaskStop.cancelled) reasoning.clear();
         finish = event;
         pending = null;
     }

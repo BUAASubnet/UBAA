@@ -12,6 +12,20 @@ use rig_core::{
 use serde_json::Value;
 use std::fmt::Write;
 
+fn reasoning_fragment(text: &str, left: &mut usize) -> String {
+    let fragment: String = text.chars().take(*left).collect();
+    *left -= fragment.chars().count();
+    fragment
+}
+
+#[test]
+fn reasoning_budget_counts_characters_across_requests() {
+    let mut left = 3;
+    assert_eq!(reasoning_fragment("推理", &mut left), "推理");
+    assert_eq!(reasoning_fragment("🙂结束", &mut left), "🙂");
+    assert_eq!(reasoning_fragment("继续", &mut left), "");
+}
+
 fn provider_error(error: &ProviderError) -> AiError {
     crate::provider::ProviderIssue::from_provider(error).into()
 }
@@ -105,6 +119,7 @@ impl AgentTurn {
             .map_err(|_| AiError::Cancelled)?
             .dialogue
             .messages();
+        let mut reasoning_left = 16_000;
         let prior_messages = history.len();
         history.push(Message::user(message));
         while usage.requests < self.limits.max_requests {
@@ -136,7 +151,7 @@ impl AgentTurn {
             );
             super::budget::fit(&mut request, prior_messages, 65_536)?;
             usage.requests += 1;
-            let response = self.ctx.complete(request).await?;
+            let response = self.ctx.complete(request, &mut reasoning_left).await?;
             self.ctx.boundary().map_err(|_| AiError::Cancelled)?;
             usage.input_tokens = usage
                 .input_tokens
@@ -203,7 +218,11 @@ impl TurnContext {
         Ok(instructions)
     }
 
-    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, AiError> {
+    async fn complete(
+        &self,
+        request: CompletionRequest,
+        reasoning_left: &mut usize,
+    ) -> Result<CompletionResponse, AiError> {
         let mut stream = self
             .assistant()
             .chat_model()
@@ -217,6 +236,13 @@ impl TurnContext {
                 continue;
             }
             match item {
+                Item::Event(StreamEvent::Reasoning { text, .. }) => {
+                    self.boundary().map_err(|_| AiError::Cancelled)?;
+                    let delta = reasoning_fragment(&text, reasoning_left);
+                    if !delta.is_empty() {
+                        self.emit(AgentEvent::ReasoningDelta(delta));
+                    }
+                }
                 Item::Event(StreamEvent::Text { text, .. }) if !text.is_empty() => {
                     self.boundary().map_err(|_| AiError::Cancelled)?;
                     emitted = true;

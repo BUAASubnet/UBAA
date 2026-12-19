@@ -2,6 +2,7 @@ mod academic;
 mod agenda;
 mod app;
 mod campus;
+mod cards;
 mod detail;
 mod draft;
 mod exercise;
@@ -10,6 +11,7 @@ mod free_slots;
 mod loans;
 mod memory;
 mod projection;
+mod recording;
 mod schedule;
 mod spaces;
 
@@ -72,6 +74,7 @@ pub fn register_with_host(
     app::register(registry, capabilities);
     details.register("assignment", detail::Spoc);
     details.register("booking", spaces::Booking);
+    registry.register(recording::Read);
     registry.register(loans::Loans);
     registry.register(loans::Renew);
     registry.register(spaces::Spaces);

@@ -5,6 +5,15 @@ import '../bridge/agenda/models.dart';
 
 AiTaskRow _row(BridgeHistoryRow row) => (
   title: row.title,
+  recording: switch (row.recording) {
+    null => null,
+    final point => (
+      kcid: point.kcid,
+      courseId: point.courseId,
+      subId: point.subId,
+      seconds: point.seconds,
+    ),
+  },
   reference: null,
   date: row.date,
   start: row.start == null ? null : fromAgendaTime(row.start!),

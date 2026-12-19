@@ -12,6 +12,7 @@ import '../../theme.dart';
 import '../cgyy/access.dart';
 import '../ygdk/access.dart';
 import 'chat_agenda.dart';
+import 'recording_link.dart';
 import 'chat_business.dart';
 import 'chat_composer.dart';
 import 'chat_message.dart';
@@ -94,6 +95,7 @@ class _AiChatPageState extends State<AiChatPage> {
   void didUpdateWidget(AiChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.service, widget.service)) return;
+    _turns.lastOrNull?.task?.reasoning.clear();
     _scope.value++;
     _replacing = false;
     if (widget.pages != null && identical(widget.pages, oldWidget.pages)) {
@@ -381,7 +383,11 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   void _activity(AiChatTurn turn, AiActivity activity, AiPhase phase) {
-    if (activity == AiActivity.assistant || !mounted || _active != turn) return;
+    if (!mounted || _active != turn) return;
+    if (activity == AiActivity.assistant) {
+      if (phase == AiPhase.cancelled) turn.task?.reasoning.clear();
+      return;
+    }
     setState(() {
       turn.tools.record(activity, phase);
       if (phase == AiPhase.submitting ||
@@ -512,6 +518,7 @@ class _AiChatPageState extends State<AiChatPage> {
     _availablePlan = null;
     if (selection == null) _input.clear();
     setState(() {
+      _turns.lastOrNull?.task?.reasoning.clear();
       _active = turn;
       _turns.add(turn);
       if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -598,6 +605,7 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void>? _cancel() {
     if (_title == null) _conversationId = null;
     final subscription = _subscription;
+    _active?.task?.reasoning.clear();
     _active?.close();
     _active = null;
     _subscription = null;

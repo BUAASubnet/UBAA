@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../spoc_classroom/classroom_format.dart' show mediaClock;
 import 'chat_markdown.dart';
 import 'chat_message.dart';
 import 'tool_steps.dart';
@@ -54,6 +55,7 @@ class ChatTaskPanel extends StatelessWidget {
               (step) => step.state == AiToolStepState.running,
             ))
           if (task.phase == AiTaskPhase.running &&
+              task.reasoning.isEmpty &&
               !task.delivered &&
               turn.explanation.isEmpty)
             const ChatThinking()
