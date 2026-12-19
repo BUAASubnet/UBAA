@@ -1,8 +1,8 @@
 //! 独立本地缓存出口与明确绑定账号的在线读取，不持本地事务等待网络。
 use super::{RoutedError, UbaaClient};
 use crate::cache::{
-    CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery,
-    CacheReadTicket, CacheRecord, CacheResult, CacheScope, OfflineRepository,
+    CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CachePublication,
+    CacheQuery, CacheReadTicket, CacheRecord, CacheResult, CacheScope, OfflineRepository,
 };
 use crate::connection::RouteResolution;
 use crate::domain::{ConnectionMode, ReadonlyFeature, TodayClass, UserProfile};
@@ -169,6 +169,30 @@ impl OfflineCache {
         self.repository(|repository| repository.read(scope, now))
     }
 
+    pub(super) fn read_query(
+        &self,
+        route: ConnectionMode,
+        query: CacheQuery,
+    ) -> CacheResult<Option<CacheRecord>> {
+        self.read(&CacheScope { route, query }, chrono::Utc::now().timestamp())
+    }
+
+    pub(super) fn publish_read(
+        &self,
+        ticket: &CacheReadTicket,
+        payload: CachePayload,
+        now: i64,
+        complete: bool,
+    ) -> CacheResult<(CacheScope, CachePublication)> {
+        let completeness = if complete {
+            CacheCompleteness::Complete
+        } else {
+            CacheCompleteness::Partial
+        };
+        self.repository(|repository| repository.publish(ticket, payload, now, completeness))
+            .map(|publication| (ticket.scope().clone(), publication))
+    }
+
     /// 单次解密 `ImportedSchedules` 并返回完整的导入周次课表（任一周缺失则返回空）。
     ///
     /// # Errors
@@ -231,13 +255,7 @@ impl OfflineCache {
         let query = CacheQuery::ScheduleToday {
             date: crate::time::shanghai_date(std::time::SystemTime::now()),
         };
-        let current = self.read(
-            &CacheScope {
-                route,
-                query: query.clone(),
-            },
-            chrono::Utc::now().timestamp(),
-        )?;
+        let current = self.read_query(route, query.clone())?;
         if current.is_some() {
             return Ok(current);
         }
@@ -252,13 +270,7 @@ impl OfflineCache {
         route: ConnectionMode,
         include_expired: bool,
     ) -> CacheResult<Option<CacheRecord>> {
-        self.read(
-            &CacheScope {
-                route,
-                query: CacheQuery::JudgeSummaries { include_expired },
-            },
-            chrono::Utc::now().timestamp(),
-        )
+        self.read_query(route, CacheQuery::JudgeSummaries { include_expired })
     }
     /// 精确读取课程内的作业详情，不依赖在线会话。
     ///
@@ -270,15 +282,12 @@ impl OfflineCache {
         course_id: String,
         assignment_id: String,
     ) -> CacheResult<Option<CacheRecord>> {
-        self.read(
-            &CacheScope {
-                route,
-                query: CacheQuery::JudgeDetail {
-                    course_id,
-                    assignment_id,
-                },
+        self.read_query(
+            route,
+            CacheQuery::JudgeDetail {
+                course_id,
+                assignment_id,
             },
-            chrono::Utc::now().timestamp(),
         )
     }
     /// 先关闭缓存，再执行学校注销；阻止已发送读取回写。
@@ -517,29 +526,23 @@ impl UbaaClient {
                 },
             )
             .await?;
-        let resolution = refresh.resolution;
-        let (resolution, read) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            owner = refresh.school_id.as_str(),
-            crate::features::schedule::get_today_for_date(
-                &mut self.runtime_for(resolution.mode),
-                &campus_date,
-            )
-            .await
-        );
         let data = refresh
-            .read_result_async(self.finish_routed(resolution, read))
+            .read(self, |mut runtime| {
+                let campus_date = &campus_date;
+                async move {
+                    crate::features::schedule::get_today_for_date(&mut runtime, campus_date).await
+                }
+            })
             .await?;
         refresh
-            .finish_shared_async(
+            .finish_async(
                 data,
                 true,
                 |data| CachePayload::Today(data.clone()),
-                |payload| match payload {
+                Some(|payload| match payload {
                     CachePayload::Today(items) => Ok(items),
                     _ => Err(CacheError::Corrupt),
-                },
+                }),
             )
             .await
             .map(|value| value.result)

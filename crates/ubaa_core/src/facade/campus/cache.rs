@@ -1,7 +1,7 @@
 //! “我的”页的门户资料、账户指标与流量快照；先读本地，再在线刷新。
 use super::{
-    CachePayload, CacheQuery, CacheScope, CachedCampusMetrics, CampusMetrics, ConnectionMode,
-    NetworkUsage, OfflineCache, OfflineReadError, PortalProfile, ReadonlyFeature, UbaaClient,
+    CachePayload, CacheQuery, CachedCampusMetrics, CampusMetrics, ConnectionMode, NetworkUsage,
+    OfflineCache, OfflineReadError, PortalProfile, ReadonlyFeature, UbaaClient,
 };
 
 /// 三个固定范围，同账号跨路线共用。
@@ -53,13 +53,7 @@ impl OfflineCache {
         route: ConnectionMode,
         query: CampusCacheQuery,
     ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read(
-            &CacheScope {
-                route,
-                query: query.cache_query(),
-            },
-            chrono::Utc::now().timestamp(),
-        )
+        self.read_query(route, query.cache_query())
     }
 }
 
@@ -73,69 +67,35 @@ impl UbaaClient {
         cache: &OfflineCache,
         query: CampusCacheQuery,
     ) -> Result<CampusRefresh, OfflineReadError> {
+        use crate::features::campus;
+
         let mut refresh = self
             .prepare_cached_refresh(cache, query.feature(), query.cache_query())
             .await?;
-        let resolution = refresh.resolution;
-        match query {
-            CampusCacheQuery::Profile => {
-                let (resolution, read) = crate::facade::routing::read_with_fallback!(
-                    self,
-                    resolution,
-                    owner = refresh.school_id.as_str(),
-                    crate::features::campus::get_profile(&mut self.runtime_for(resolution.mode))
-                        .await
-                );
-                let data = refresh
-                    .read_result_async(self.finish_routed(resolution, read))
-                    .await?;
+        let data = match query {
+            CampusCacheQuery::Profile => CampusReadData::Profile(
                 refresh
-                    .finish_async(CampusReadData::Profile(data), true, |data| match data {
-                        CampusReadData::Profile(value) => {
-                            CachePayload::CampusProfile(value.clone())
-                        }
-                        _ => unreachable!("门户资料刷新只产生资料结果"),
+                    .read(self, |mut runtime| async move {
+                        campus::get_profile(&mut runtime).await
                     })
-                    .await
-            }
-            CampusCacheQuery::NetworkUsage => {
-                let (resolution, read) = crate::facade::routing::read_with_fallback!(
-                    self,
-                    resolution,
-                    owner = refresh.school_id.as_str(),
-                    crate::features::campus::get_usage(&mut self.runtime_for(resolution.mode))
-                        .await
-                );
-                let data = refresh
-                    .read_result_async(self.finish_routed(resolution, read))
-                    .await?;
+                    .await?,
+            ),
+            CampusCacheQuery::NetworkUsage => CampusReadData::NetworkUsage(
                 refresh
-                    .finish_async(
-                        CampusReadData::NetworkUsage(data),
-                        true,
-                        |data| match data {
-                            CampusReadData::NetworkUsage(value) => {
-                                CachePayload::NetworkUsage(value.clone())
-                            }
-                            _ => unreachable!("流量刷新只产生流量结果"),
-                        },
-                    )
-                    .await
-            }
+                    .read(self, |mut runtime| async move {
+                        campus::get_usage(&mut runtime).await
+                    })
+                    .await?,
+            ),
             CampusCacheQuery::Metrics => {
-                let (resolution, read) = crate::facade::routing::read_with_fallback!(
-                    self,
-                    resolution,
-                    owner = refresh.school_id.as_str(),
-                    crate::features::campus::get_metrics(&mut self.runtime_for(resolution.mode))
-                        .await
-                );
                 let online = refresh
-                    .read_result_async(self.finish_routed(resolution, read))
+                    .read(self, |mut runtime| async move {
+                        campus::get_metrics(&mut runtime).await
+                    })
                     .await?;
                 // 旧快照读取失败时按无旧值处理，只影响逐项回退，不阻断在线结果。
                 let cache_clone = cache.clone();
-                let route_mode = resolution.mode;
+                let route_mode = refresh.resolution.mode;
                 let previous = tokio::task::spawn_blocking(move || {
                     cache_clone
                         .read_campus(route_mode, CampusCacheQuery::Metrics)
@@ -149,20 +109,26 @@ impl UbaaClient {
                 .await
                 .unwrap_or(None);
                 let snapshot = CachedCampusMetrics::merge(previous.as_ref(), &online);
-                let complete = snapshot.is_complete();
-                refresh
-                    .finish_async(
-                        CampusReadData::Metrics(Box::new(CampusMetricsRead { online, snapshot })),
-                        complete,
-                        |data| match data {
-                            CampusReadData::Metrics(read) => {
-                                CachePayload::CampusMetrics(read.snapshot.clone())
-                            }
-                            _ => unreachable!("指标刷新只产生指标结果"),
-                        },
-                    )
-                    .await
+                CampusReadData::Metrics(Box::new(CampusMetricsRead { online, snapshot }))
             }
-        }
+        };
+        let complete =
+            !matches!(&data, CampusReadData::Metrics(read) if !read.snapshot.is_complete());
+        refresh
+            .finish_async(
+                data,
+                complete,
+                |data| match data {
+                    CampusReadData::Profile(value) => CachePayload::CampusProfile(value.clone()),
+                    CampusReadData::NetworkUsage(value) => {
+                        CachePayload::NetworkUsage(value.clone())
+                    }
+                    CampusReadData::Metrics(read) => {
+                        CachePayload::CampusMetrics(read.snapshot.clone())
+                    }
+                },
+                None,
+            )
+            .await
     }
 }

@@ -5,11 +5,13 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::cache::{
-    CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheResult, CacheScope,
+    CacheObservation, CachePayload, CacheQuery, CacheResult, CacheScope, CacheWriteMode,
     CachedSemesterSchedule, OfflineRepository, ReadFence,
 };
+use crate::connection::RouteResolution;
 use crate::domain::{ConnectionMode, EvaluationCoursesResponse, SpocAssignments};
 use crate::repository::BootstrapSnapshot;
+use crate::runtime::ClientRuntime;
 
 use super::super::offline::OfflineCache;
 use super::super::types::{Operation, Routed, RoutedResult};
@@ -71,47 +73,63 @@ impl UbaaClient {
         self.auth_tree.known_username()
     }
 
-    /// 在线读取成功后按读前栅栏提交到统一仓储，未绑定仓储或已被失效超越时静默忽略。
+    pub(in crate::facade) async fn read_for_cache<
+        T,
+        F: Future<Output = crate::error::Result<T>>,
+    >(
+        &self,
+        resolution: RouteResolution,
+        owner: Option<&str>,
+        read: impl Fn(ClientRuntime) -> F,
+    ) -> RoutedResult<T> {
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            |result: &crate::error::Result<T>| result.is_ok(),
+            true,
+            owner,
+            read(self.runtime_for(resolution.mode)).await
+        );
+        self.finish_routed(resolution, result)
+    }
+
+    pub(in crate::facade) async fn read_and_cache<
+        T,
+        F: Future<Output = crate::error::Result<T>>,
+    >(
+        &self,
+        resolution: RouteResolution,
+        query: Option<CacheQuery>,
+        read: impl Fn(ClientRuntime) -> F,
+        project: impl FnOnce(&T) -> (CachePayload, bool),
+    ) -> RoutedResult<T> {
+        let fence = self.repository.begin_fence().ok().flatten();
+        let routed = self.read_for_cache(resolution, None, read).await?;
+        if let (Some(fence), Some(query)) = (fence.as_ref(), query) {
+            let (payload, complete) = project(&routed.data);
+            let mode = if complete {
+                CacheWriteMode::ReplaceComplete
+            } else {
+                CacheWriteMode::PreservePreviousIfIncomplete
+            };
+            let _ =
+                self.persist_read_cache(Some(fence), routed.resolution.mode, query, payload, mode);
+        }
+        Ok(routed)
+    }
+
     pub(in crate::facade) fn persist_read_cache(
         &self,
         fence: Option<&ReadFence>,
         route: ConnectionMode,
         query: CacheQuery,
         payload: CachePayload,
-        completeness: CacheCompleteness,
-    ) {
-        let _ = self.persist_read_cache_with_failures(
-            fence,
-            route,
-            query,
-            payload,
-            completeness,
-            Vec::new(),
-        );
-    }
-
-    pub(in crate::facade) fn persist_read_cache_with_failures(
-        &self,
-        fence: Option<&ReadFence>,
-        route: ConnectionMode,
-        query: CacheQuery,
-        payload: CachePayload,
-        completeness: CacheCompleteness,
-        failed_subscopes: Vec<crate::cache::SubscopeFailure>,
+        mode: CacheWriteMode,
     ) -> CacheResult<Option<crate::cache::CachePublication>> {
         let Some(fence) = fence else {
             return Ok(None);
         };
         let now_secs = chrono::Utc::now().timestamp();
-        let mode = match completeness {
-            CacheCompleteness::Complete => crate::cache::CacheWriteMode::ReplaceComplete,
-            CacheCompleteness::Partial if failed_subscopes.is_empty() => {
-                crate::cache::CacheWriteMode::PreservePreviousIfIncomplete
-            }
-            CacheCompleteness::Partial => {
-                crate::cache::CacheWriteMode::MergeSubscopes(failed_subscopes)
-            }
-        };
         self.repository
             .publish_or_commit(
                 fence,

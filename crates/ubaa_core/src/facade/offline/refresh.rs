@@ -5,7 +5,7 @@ use crate::cache::{
     CacheRecord, CacheResult, CacheScope, SharedReadRecovery,
 };
 use crate::domain::{ConnectionMode, ReadonlyFeature};
-use crate::facade::{RouteResolution, RoutedResult, UbaaClient};
+use crate::facade::{RouteResolution, UbaaClient};
 
 /// 在线读取与本地发布分别报告；部分结果可以保留此前的完整记录。
 #[derive(Debug)]
@@ -22,9 +22,9 @@ pub(in crate::facade) struct SharedProjection<T> {
     pub(in crate::facade) decode: fn(CachePayload) -> CacheResult<T>,
 }
 
-pub(in crate::facade) struct CacheRefresh<'cache> {
-    cache: &'cache OfflineCache,
-    pub(in crate::facade) school_id: String,
+pub(in crate::facade) struct CacheRefresh {
+    cache: OfflineCache,
+    school_id: String,
     pub(in crate::facade) resolution: RouteResolution,
     scope: CacheScope,
     ticket: Option<CacheReadTicket>,
@@ -32,12 +32,12 @@ pub(in crate::facade) struct CacheRefresh<'cache> {
 }
 
 impl UbaaClient {
-    pub(in crate::facade) async fn prepare_cached_refresh<'cache>(
+    pub(in crate::facade) async fn prepare_cached_refresh(
         &self,
-        cache: &'cache OfflineCache,
+        cache: &OfflineCache,
         feature: ReadonlyFeature,
         query: CacheQuery,
-    ) -> Result<CacheRefresh<'cache>, OfflineReadError> {
+    ) -> Result<CacheRefresh, OfflineReadError> {
         cache
             .check_read_generation_async()
             .await
@@ -68,23 +68,13 @@ impl UbaaClient {
                     resolution,
                     cache_error: None,
                 })?;
-        Self::prepare_resolved_cached_refresh_async(cache, resolution, query, school_id).await
-    }
-
-    /// 调用方已持有指定路线并核验缓存身份。
-    async fn prepare_resolved_cached_refresh_async(
-        cache: &OfflineCache,
-        resolution: RouteResolution,
-        query: CacheQuery,
-        school_id: String,
-    ) -> Result<CacheRefresh<'_>, OfflineReadError> {
         let scope = CacheScope {
             route: resolution.mode,
             query,
         };
         let (ticket, save_error) = begin_refresh_async(cache, scope.clone()).await?;
         Ok(CacheRefresh {
-            cache,
+            cache: cache.clone(),
             school_id,
             resolution,
             scope,
@@ -94,12 +84,16 @@ impl UbaaClient {
     }
 }
 
-impl CacheRefresh<'_> {
-    pub(in crate::facade) async fn read_result_async<T>(
+impl CacheRefresh {
+    pub(in crate::facade) async fn read<T, F: Future<Output = crate::error::Result<T>>>(
         &mut self,
-        result: RoutedResult<T>,
+        client: &UbaaClient,
+        read: impl Fn(crate::runtime::ClientRuntime) -> F,
     ) -> Result<T, OfflineReadError> {
-        match result {
+        match client
+            .read_for_cache(self.resolution, Some(&self.school_id), read)
+            .await
+        {
             Ok(result) => {
                 self.resolution = result.resolution;
                 self.scope.route = result.resolution.mode;
@@ -109,7 +103,7 @@ impl CacheRefresh<'_> {
                 Ok(result.data)
             }
             Err(error) => {
-                if let Some(ticket) = self.ticket.clone() {
+                if let Some(ticket) = self.ticket.take() {
                     self.cache
                         .failure_async(ticket, chrono::Utc::now().timestamp())
                         .await;
@@ -124,68 +118,29 @@ impl CacheRefresh<'_> {
         data: T,
         complete: bool,
         payload: fn(&T) -> CachePayload,
+        recover: Option<fn(CachePayload) -> CacheResult<T>>,
     ) -> Result<CachedRefresh<T>, OfflineReadError> {
-        self.finish_projected_async(data, complete, payload, None)
-            .await
-    }
-
-    pub(in crate::facade) async fn finish_shared_async<T: Send + 'static>(
-        self,
-        data: T,
-        complete: bool,
-        payload: fn(&T) -> CachePayload,
-        from_cache: fn(CachePayload) -> CacheResult<T>,
-    ) -> Result<CachedRefresh<T>, OfflineReadError> {
-        self.finish_projected_async(
+        let shared = recover.map(|decode| SharedProjection {
+            encode: payload,
+            decode,
+        });
+        self.finish_with_async(
             data,
             complete,
-            payload,
-            Some(SharedProjection {
-                encode: payload,
-                decode: from_cache,
-            }),
+            None,
+            move |cache, ticket, value, now| {
+                cache.publish_read(ticket, payload(value), now, complete)
+            },
+            shared,
         )
         .await
-    }
-
-    async fn finish_projected_async<T: Send + 'static>(
-        self,
-        data: T,
-        complete: bool,
-        payload: fn(&T) -> CachePayload,
-        shared: Option<SharedProjection<T>>,
-    ) -> Result<CachedRefresh<T>, OfflineReadError> {
-        let cache = self.cache.clone();
-        let resolution = self.resolution;
-        let school_id = self.school_id;
-        let scope = self.scope;
-        let ticket = self.ticket;
-        let save_error = self.save_error;
-        let run = move || {
-            let owned = CacheRefresh {
-                cache: &cache,
-                school_id,
-                resolution,
-                scope,
-                ticket,
-                save_error,
-            };
-            owned.finish_projected(data, complete, payload, shared)
-        };
-        if tokio::runtime::Handle::try_current().is_ok() {
-            tokio::task::spawn_blocking(run)
-                .await
-                .map_err(|_| OfflineReadError::Cache(CacheError::Unavailable))?
-        } else {
-            run()
-        }
     }
 
     pub(in crate::facade) async fn finish_with_async<T: Send + 'static>(
         self,
         data: T,
         complete: bool,
-        fetched_at: i64,
+        fetched_at: Option<i64>,
         publish: impl FnMut(
             &OfflineCache,
             &CacheReadTicket,
@@ -196,27 +151,12 @@ impl CacheRefresh<'_> {
         + 'static,
         shared: Option<SharedProjection<T>>,
     ) -> Result<CachedRefresh<T>, OfflineReadError> {
-        let cache = self.cache.clone();
-        let resolution = self.resolution;
-        let school_id = self.school_id;
-        let scope = self.scope;
-        let ticket = self.ticket;
-        let save_error = self.save_error;
-        let mut publish = publish;
         let run = move || {
-            let owned = CacheRefresh {
-                cache: &cache,
-                school_id,
-                resolution,
-                scope,
-                ticket,
-                save_error,
-            };
-            owned.finish_with(
+            self.finish_with(
                 data,
                 complete,
-                fetched_at,
-                |ticket, data, now| publish(&cache, ticket, data, now),
+                fetched_at.unwrap_or_else(|| chrono::Utc::now().timestamp()),
+                publish,
                 shared,
             )
         };
@@ -229,44 +169,13 @@ impl CacheRefresh<'_> {
         }
     }
 
-    fn finish_projected<T>(
-        self,
-        data: T,
-        complete: bool,
-        payload: fn(&T) -> CachePayload,
-        shared: Option<SharedProjection<T>>,
-    ) -> Result<CachedRefresh<T>, OfflineReadError> {
-        let cache = self.cache;
-        self.finish_with(
-            data,
-            complete,
-            chrono::Utc::now().timestamp(),
-            |ticket, data, now| {
-                cache
-                    .repository(|repository| {
-                        repository.publish(
-                            ticket,
-                            payload(data),
-                            now,
-                            if complete {
-                                CacheCompleteness::Complete
-                            } else {
-                                CacheCompleteness::Partial
-                            },
-                        )
-                    })
-                    .map(|publication| (ticket.scope().clone(), publication))
-            },
-            shared,
-        )
-    }
-
-    pub(in crate::facade) fn finish_with<T>(
+    fn finish_with<T>(
         mut self,
         mut data: T,
         mut complete: bool,
         mut fetched_at: i64,
         mut publish: impl FnMut(
+            &OfflineCache,
             &CacheReadTicket,
             &T,
             i64,
@@ -276,7 +185,7 @@ impl CacheRefresh<'_> {
         let online_route = Some(self.resolution.mode);
         let mut publication = None;
         if let Some(ticket) = self.ticket.take() {
-            let mut saved = publish(&ticket, &data, fetched_at);
+            let mut saved = publish(&self.cache, &ticket, &data, fetched_at);
             let mut recovered: Option<CacheRecord> = None;
             if saved == Err(CacheError::Superseded)
                 && let Some(shared) = shared
@@ -292,7 +201,7 @@ impl CacheRefresh<'_> {
                         recovered = Some(record);
                     }
                     SharedReadRecovery::Retry(next) => {
-                        saved = publish(&next, &data, fetched_at);
+                        saved = publish(&self.cache, &next, &data, fetched_at);
                         if saved == Err(CacheError::Superseded) {
                             recovered = match recover(&next, false)? {
                                 SharedReadRecovery::Reuse(record) => Some(record),

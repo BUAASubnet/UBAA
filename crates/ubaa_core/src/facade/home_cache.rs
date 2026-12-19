@@ -1,8 +1,8 @@
 //! 首页待办的在线内容与只读持久投影分离，部分失败不覆盖旧完整集合。
 use super::{
-    CacheCompleteness, CachePayload, CachePublication, CacheQuery, CacheScope, ConnectionMode,
-    OfflineCache, OfflineReadError, ReadonlyFeature, SigninClass, SpocAssignmentDetail,
-    SpocAssignments, UbaaClient, YgdkOverview,
+    CachePayload, CachePublication, CacheQuery, CacheScope, ConnectionMode, OfflineCache,
+    OfflineReadError, ReadonlyFeature, SigninClass, SpocAssignmentDetail, SpocAssignments,
+    UbaaClient, YgdkOverview,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -151,46 +151,40 @@ impl UbaaClient {
         let mut refresh = self
             .prepare_cached_refresh(cache, query.feature(), cache_query.clone())
             .await?;
-        let resolution = refresh.resolution;
-        let (resolution, read) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            owner = refresh.school_id.as_str(),
-            {
-                let mut runtime = self.runtime_for(resolution.mode);
-                if let CacheQuery::SigninToday { date } = cache_query.clone() {
-                    crate::features::signin::get_today_for_date(&mut runtime, &date)
-                        .await
-                        .map(|data| (HomeReadData::Signin(data), true))
-                } else {
-                    crate::features::ygdk::get_overview_observed(&mut runtime)
-                        .await
-                        .map(|(data, complete)| (HomeReadData::YgdkOverview(data), complete))
-                }
-            }
-        );
         let (mut data, mut complete) = refresh
-            .read_result_async(self.finish_routed(resolution, read))
+            .read(self, |mut runtime| {
+                let cache_query = &cache_query;
+                async move {
+                    if let CacheQuery::SigninToday { date } = cache_query {
+                        crate::features::signin::get_today_for_date(&mut runtime, date)
+                            .await
+                            .map(|data| (HomeReadData::Signin(data), true))
+                    } else {
+                        crate::features::ygdk::get_overview_observed(&mut runtime)
+                            .await
+                            .map(|(data, complete)| (HomeReadData::YgdkOverview(data), complete))
+                    }
+                }
+            })
             .await?;
         let fetched_at = chrono::Utc::now().timestamp();
         if let HomeReadData::YgdkOverview(value) = &mut data
-            && let Ok(parent) = ygdk::selection_scope(resolution.mode, began_at)
+            && let Ok(parent) = ygdk::selection_scope(refresh.resolution.mode, began_at)
             && let Ok(scope) = ygdk::period_scope(&parent, &value.clone().into())
             && let Ok(previous) = cache.read(&scope, fetched_at)
         {
             ygdk::merge_counts(value, previous, fetched_at).map_err(OfflineReadError::Cache)?;
             complete = value.complete;
         }
-        let recover = true;
         refresh
             .finish_with_async(
                 data,
                 complete,
-                fetched_at,
+                Some(fetched_at),
                 move |cache, ticket, data, fetched_at| {
                     publish_home(cache, ticket, data, began_at, fetched_at, complete)
                 },
-                recover.then_some(super::offline::SharedProjection {
+                Some(super::offline::SharedProjection {
                     encode: HomeReadData::readonly_payload,
                     decode: HomeReadData::from_shared_cache,
                 }),
@@ -220,18 +214,5 @@ fn publish_home(
             complete,
         );
     }
-    cache.repository(|repository| {
-        repository
-            .publish(
-                ticket,
-                data.readonly_payload(),
-                fetched_at,
-                if complete {
-                    CacheCompleteness::Complete
-                } else {
-                    CacheCompleteness::Partial
-                },
-            )
-            .map(|publication| (ticket.scope().clone(), publication))
-    })
+    cache.publish_read(ticket, data.readonly_payload(), fetched_at, complete)
 }

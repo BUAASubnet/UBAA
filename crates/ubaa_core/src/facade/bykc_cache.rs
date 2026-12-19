@@ -1,8 +1,8 @@
 //! 博雅在线资格和只读持久快照分开；不新增学校协议或写路径。
 use super::{
     BykcChosenCourse, BykcCourse, BykcCoursePage, BykcStatistics, BykcUserProfile, CachePayload,
-    CacheQuery, CacheScope, CachedBykcChosen, ConnectionMode, OfflineCache, OfflineReadError,
-    OfflineRefresh, ReadonlyFeature, UbaaClient,
+    CacheQuery, CachedBykcChosen, ConnectionMode, OfflineCache, OfflineReadError, OfflineRefresh,
+    ReadonlyFeature, UbaaClient,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BykcCacheQuery {
@@ -80,30 +80,14 @@ impl UbaaClient {
         let mut refresh = self
             .prepare_cached_refresh(cache, ReadonlyFeature::Bykc, query.cache_query())
             .await?;
-        let resolution = refresh.resolution;
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            owner = refresh.school_id.as_str(),
-            query
-                .clone()
-                .read(&mut self.runtime_for(resolution.mode))
-                .await
-        );
         let data = refresh
-            .read_result_async(self.finish_routed(resolution, result))
+            .read(self, |mut runtime| {
+                let query = query.clone();
+                async move { query.read(&mut runtime).await }
+            })
             .await?;
-        if matches!(query, BykcCacheQuery::Chosen) {
-            return refresh
-                .finish_shared_async(
-                    data,
-                    true,
-                    BykcReadData::readonly_payload,
-                    chosen_from_cache,
-                )
-                .await
-                .map(|value| value.result);
-        }
+        let recover =
+            matches!(query, BykcCacheQuery::Chosen).then_some(chosen_from_cache as fn(_) -> _);
         let complete = match &data {
             BykcReadData::Courses(page) => page.complete,
             BykcReadData::Catalog(page) => page.complete,
@@ -114,7 +98,7 @@ impl UbaaClient {
             | BykcReadData::Statistics(_) => true,
         };
         refresh
-            .finish_async(data, complete, BykcReadData::readonly_payload)
+            .finish_async(data, complete, BykcReadData::readonly_payload, recover)
             .await
             .map(|value| value.result)
     }
@@ -174,13 +158,7 @@ impl OfflineCache {
         route: ConnectionMode,
         query: &BykcCacheQuery,
     ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read(
-            &CacheScope {
-                route,
-                query: query.cache_query(),
-            },
-            chrono::Utc::now().timestamp(),
-        )
+        self.read_query(route, query.cache_query())
     }
 }
 

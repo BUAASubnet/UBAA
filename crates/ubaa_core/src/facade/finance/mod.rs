@@ -1,7 +1,7 @@
 //! 财务只读查询与账号加密快照。
 #![allow(clippy::missing_errors_doc)]
 use super::{CachedRefresh, OfflineCache, OfflineReadError, RoutedResult, UbaaClient};
-use crate::cache::{CacheCompleteness, CachePayload, CacheQuery, CacheScope};
+use crate::cache::{CachePayload, CacheQuery, CacheWriteMode};
 use crate::domain::{ConnectionMode, FinanceIncomes, ReadonlyFeature};
 
 /// 本次在线结果及其发布回执。未绑定仓储时没有回执。
@@ -37,13 +37,12 @@ impl UbaaClient {
         );
         let routed = self.finish_routed(route, result)?;
         let publication = fence.and_then(|fence| {
-            self.persist_read_cache_with_failures(
+            self.persist_read_cache(
                 fence.as_ref(),
                 routed.resolution.mode,
                 CacheQuery::FinanceIncomes,
                 CachePayload::FinanceIncomes(routed.data.clone()),
-                CacheCompleteness::Complete,
-                Vec::new(),
+                CacheWriteMode::ReplaceComplete,
             )
         });
         Ok(super::Routed {
@@ -66,18 +65,18 @@ impl UbaaClient {
             .subsystem_gate(crate::auth::tree::SubsystemKind::Finance)
             .lock()
             .await;
-        let route = refresh.resolution;
-        let (route, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            route,
-            owner = refresh.school_id.as_str(),
-            crate::features::finance::incomes(&mut self.runtime_for(route.mode)).await
-        );
         let data = refresh
-            .read_result_async(self.finish_routed(route, result))
+            .read(self, |mut runtime| async move {
+                crate::features::finance::incomes(&mut runtime).await
+            })
             .await?;
         refresh
-            .finish_async(data, true, |v| CachePayload::FinanceIncomes(v.clone()))
+            .finish_async(
+                data,
+                true,
+                |v| CachePayload::FinanceIncomes(v.clone()),
+                None,
+            )
             .await
     }
 }
@@ -86,12 +85,6 @@ impl OfflineCache {
         &self,
         route: ConnectionMode,
     ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read(
-            &CacheScope {
-                route,
-                query: CacheQuery::FinanceIncomes,
-            },
-            chrono::Utc::now().timestamp(),
-        )
+        self.read_query(route, CacheQuery::FinanceIncomes)
     }
 }

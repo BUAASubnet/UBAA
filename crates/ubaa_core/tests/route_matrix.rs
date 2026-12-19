@@ -574,7 +574,7 @@ fn assert_observed_read_delegation(facade_dir: &std::path::Path) -> usize {
         let wrapper = function_body(&tokens, wrapper_name).expect("观察委托包装入口");
         let read = function_body(&tokens, read_name).expect("含完整度的实际读取");
         assert_eq!(count_sequence(wrapper, &[read_name, "("]), 1);
-        for operation in ["resolve_operation", "runtime_for", "finish_routed"] {
+        for operation in ["resolve_operation", "read_and_cache"] {
             assert_eq!(count_sequence(wrapper, &[operation, "("]), 0);
             assert_eq!(count_sequence(read, &[operation, "("]), 1);
         }
@@ -679,6 +679,15 @@ fn audited_route_usage(facade_dir: &std::path::Path) -> RouteUsage {
 }
 
 fn assert_route_slot_boundaries(facade_dir: &std::path::Path) {
+    let repository = rust_tokens(&source(&facade_dir.join("client/repository.rs")));
+    let cached = function_body(&repository, "read_and_cache").unwrap();
+    assert_eq!(count_sequence(cached, &["read_for_cache", "("]), 1);
+    let read = function_body(&repository, "read_for_cache").unwrap();
+    assert_eq!(count_sequence(read, &["read_with_fallback", "!"]), 1);
+    for operation in ["runtime_for", "finish_routed"] {
+        assert_eq!(count_sequence(cached, &[operation, "("]), 0);
+        assert_eq!(count_sequence(read, &[operation, "("]), 1);
+    }
     let client_tokens = rust_tokens(&source(&facade_dir.join("client.rs")));
     let runtime_for = function_body(&client_tokens, "runtime_for").expect("定位 runtime_for");
     assert_eq!(
@@ -789,6 +798,7 @@ impl RouteUsage {
 }
 
 fn route_usage(tokens: &[String]) -> RouteUsage {
+    let cached_reads = count_sequence(tokens, &["read_and_cache", "("]);
     let command_writes = count_sequence(tokens, &["execute_command_write", "("])
         + count_sequence(tokens, &["execute_command_write_if_route_matches", "("])
         + count_sequence(tokens, &["execute_command_write_opt_route", "("])
@@ -802,11 +812,13 @@ fn route_usage(tokens: &[String]) -> RouteUsage {
         caller_pinned: count_sequence(tokens, &["Result", "<", "CallerPinned", "<"]),
         pinned_entry_guards: count_sequence(tokens, &["guard_caller_pinned_route", "("]),
         runtime_for: count_sequence(tokens, &["runtime_for", "("])
+            + cached_reads
             + count_sequence(tokens, &["read_on_pinned_route", "("])
             + count_sequence(tokens, &["execute_prepared_write", "("])
             + command_writes,
         route_parts_for: count_sequence(tokens, &["route_parts_for", "("]),
         finish_routed: count_sequence(tokens, &["finish_routed", "("])
+            + cached_reads
             + count_sequence(tokens, &["finish_routed_write", "("])
             + count_sequence(tokens, &["execute_prepared_write", "("])
             + command_writes,

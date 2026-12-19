@@ -97,18 +97,14 @@ impl UbaaClient {
         let mut refresh = self
             .prepare_cached_refresh(cache, query.feature(), query.cache_query())
             .await?;
-        let resolution = refresh.resolution;
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            owner = refresh.school_id.as_str(),
-            query.read(&mut self.runtime_for(resolution.mode)).await
-        );
         let data = refresh
-            .read_result_async(self.finish_routed(resolution, result))
+            .read(self, |mut runtime| {
+                let query = &query;
+                async move { query.read(&mut runtime).await }
+            })
             .await?;
         refresh
-            .finish_shared_async(data, true, Clone::clone, Ok)
+            .finish_async(data, true, Clone::clone, Some(Ok))
             .await
             .map(|value| value.result)
     }
@@ -125,19 +121,17 @@ impl OfflineCache {
         query: &AcademicQuery,
     ) -> super::CacheResult<Option<super::CacheRecord>> {
         let now = chrono::Utc::now().timestamp();
-        let current = self.read(
-            &CacheScope {
-                route,
-                query: query.cache_query(),
-            },
-            now,
-        )?;
+        let scope = CacheScope {
+            route,
+            query: query.cache_query(),
+        };
+        let current = self.read(&scope, now)?;
         let mut selected = if matches!(
             query,
             AcademicQuery::Terms | AcademicQuery::Week { .. } | AcademicQuery::Weeks { .. }
         ) {
-            let imported = self
-                .repository(|repo| repo.read_imported_schedule(route, query.cache_query(), now))?;
+            let imported =
+                self.repository(|repo| repo.read_imported_schedule(route, scope.query, now))?;
             match (current, imported) {
                 (Some(current), Some(imported)) => Some(if imported.revision > current.revision {
                     imported

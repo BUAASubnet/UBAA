@@ -1,6 +1,6 @@
 //! 门户资料与校园账户的在线只读入口。
 use super::super::types::Operation;
-use crate::cache::{CacheCompleteness, CachePayload, CacheQuery, CachedCampusMetrics};
+use crate::cache::{CachePayload, CacheQuery, CacheWriteMode, CachedCampusMetrics};
 use crate::domain::{
     CampusMetrics, ConnectionMode, LibraryLoan, LibraryLoans, NetworkUsage, PortalProfile,
     ReadonlyFeature,
@@ -22,21 +22,13 @@ impl UbaaClient {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Portal))
             .await?;
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (route, result) = crate::facade::routing::read_with_fallback!(
-            self,
+        self.read_and_cache(
             route,
-            crate::features::campus::get_profile(&mut self.runtime_for(route.mode)).await
-        );
-        let routed = self.finish_routed(route, result)?;
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::CampusProfile,
-            CachePayload::CampusProfile(routed.data.clone()),
-            CacheCompleteness::Complete,
-        );
-        Ok(routed)
+            Some(CacheQuery::CampusProfile),
+            |mut runtime| async move { crate::features::campus::get_profile(&mut runtime).await },
+            |data| (CachePayload::CampusProfile(data.clone()), true),
+        )
+        .await
     }
 
     /// 查询五项校园账户指标，业务错误分别保留在对应项中。
@@ -99,18 +91,19 @@ impl UbaaClient {
             {
                 push_failure("cloud_storage_remaining", error);
             }
-            let completeness = if failed_subscopes.is_empty() && snapshot.is_complete() {
-                CacheCompleteness::Complete
+            let mode = if !failed_subscopes.is_empty() {
+                CacheWriteMode::MergeSubscopes(failed_subscopes)
+            } else if snapshot.is_complete() {
+                CacheWriteMode::ReplaceComplete
             } else {
-                CacheCompleteness::Partial
+                CacheWriteMode::PreservePreviousIfIncomplete
             };
-            let _ = self.persist_read_cache_with_failures(
+            let _ = self.persist_read_cache(
                 fence.as_ref(),
                 routed.resolution.mode,
                 CacheQuery::CampusMetrics,
                 CachePayload::CampusMetrics(snapshot),
-                completeness,
-                failed_subscopes,
+                mode,
             );
         }
         Ok(routed)
@@ -136,12 +129,12 @@ impl UbaaClient {
             operation => crate::features::campus::get_usage(&mut self.runtime_for(route.mode)).await
         );
         let routed = self.finish_routed(route, result)?;
-        self.persist_read_cache(
+        let _ = self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
             CacheQuery::NetworkUsage,
             CachePayload::NetworkUsage(routed.data.clone()),
-            CacheCompleteness::Complete,
+            CacheWriteMode::ReplaceComplete,
         );
         Ok(routed)
     }

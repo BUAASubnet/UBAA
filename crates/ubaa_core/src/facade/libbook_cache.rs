@@ -1,8 +1,7 @@
 //! 图书馆精确查询持久化；展示状态不恢复预约或取消资格。
 use super::{
-    CachePayload, CacheQuery, CacheScope, ConnectionMode, LibBookArea, LibBookAreaDetail,
-    LibBookBookingsPage, LibBookLibrary, LibBookSeat, OfflineCache, OfflineReadError,
-    ReadonlyFeature, UbaaClient,
+    CachePayload, CacheQuery, ConnectionMode, LibBookArea, LibBookAreaDetail, LibBookBookingsPage,
+    LibBookLibrary, LibBookSeat, OfflineCache, OfflineReadError, ReadonlyFeature, UbaaClient,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LibBookCacheQuery {
@@ -97,13 +96,7 @@ impl OfflineCache {
         route: ConnectionMode,
         query: &LibBookCacheQuery,
     ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read(
-            &CacheScope {
-                route,
-                query: query.cache_query(),
-            },
-            chrono::Utc::now().timestamp(),
-        )
+        self.read_query(route, query.cache_query())
     }
 }
 impl UbaaClient {
@@ -119,21 +112,14 @@ impl UbaaClient {
         let mut refresh = self
             .prepare_cached_refresh(cache, ReadonlyFeature::LibBook, query.cache_query())
             .await?;
-        let resolution = refresh.resolution;
-        let (resolution, read) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            owner = refresh.school_id.as_str(),
-            query
-                .clone()
-                .read(&mut self.runtime_for(resolution.mode))
-                .await
-        );
         let (data, complete) = refresh
-            .read_result_async(self.finish_routed(resolution, read))
+            .read(self, |mut runtime| {
+                let query = query.clone();
+                async move { query.read(&mut runtime).await }
+            })
             .await?;
         refresh
-            .finish_async(data, complete, LibBookReadData::readonly_payload)
+            .finish_async(data, complete, LibBookReadData::readonly_payload, None)
             .await
     }
 }
