@@ -11,6 +11,7 @@ version.workspace = true
 ux-sim = ["ubaa-core/ux-sim"]
 
 [dependencies]
+base64.workspace = true
 aes-gcm = { workspace = true, features = ["zeroize"] }
 chrono.workspace = true
 chrono-tz.workspace = true

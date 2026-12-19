@@ -17,6 +17,10 @@ impl TryFrom<super::types::BridgeAgentTurnInput> for ubaa_ai::agent::runtime::Ag
     type Error = ubaa_ai::AiError;
     fn try_from(input: super::types::BridgeAgentTurnInput) -> Result<Self, Self::Error> {
         use super::types::BridgeAgentTurnKind as Kind;
+        let images = input.images.unwrap_or_default();
+        if !images.is_empty() && !matches!(input.kind, Kind::UserMessage) {
+            return Err(ubaa_ai::AiError::Configuration);
+        }
         let invalid = |_| ubaa_ai::AiError::Configuration;
         match (
             input.kind,
@@ -25,7 +29,9 @@ impl TryFrom<super::types::BridgeAgentTurnInput> for ubaa_ai::agent::runtime::Ag
             input.draft_ref,
             input.selected_item_refs,
         ) {
-            (Kind::UserMessage, Some(text), None, None, None) => Ok(Self::UserMessage { text }),
+            (Kind::UserMessage, Some(text), None, None, None) => {
+                Ok(Self::UserMessage { text, images })
+            }
             (Kind::ImportNotice, None, Some(notice), None, None) => {
                 Ok(Self::ImportNotice { notice })
             }

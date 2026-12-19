@@ -87,7 +87,15 @@ final class AssistantChat {
     AiModelProfile profile,
     String? id,
     AiTurnTools tools,
-  ) => _AssistantChat(this, prompt, profile, id, tools).output.stream;
+    List<AiImageAttachment> images,
+  ) => _AssistantChat(
+    this,
+    prompt,
+    profile,
+    id,
+    tools,
+    List.unmodifiable(images),
+  ).output.stream;
 }
 
 Future<BridgeAgentSession> openAgentSession(
@@ -113,7 +121,15 @@ Future<BridgeAgentSession> openAgentSession(
       );
 
 final class _AssistantChat {
-  _AssistantChat(this.owner, this.prompt, this.profile, this.id, this.tools);
+  _AssistantChat(
+    this.owner,
+    this.prompt,
+    this.profile,
+    this.id,
+    this.tools,
+    this.images,
+  );
+  final List<AiImageAttachment> images;
   AssistantChat owner;
   final String prompt;
   final AiModelProfile profile;
@@ -176,6 +192,9 @@ final class _AssistantChat {
   Future<void> start() async {
     try {
       if (owner.closed()) return;
+      if (images.isNotEmpty && profile.probe?.vision == AiSupport.unsupported) {
+        throw const AiException('当前模型不支持图片输入，请切换支持视觉的模型或移除图片');
+      }
       owner._chat?.cancel(supersede: true);
       owner._chat = this;
       tools.control?.bind(() {
@@ -268,6 +287,7 @@ final class _AssistantChat {
     return BridgeAgentTurnInput(
       kind: BridgeAgentTurnKind.userMessage,
       text: prompt,
+      images: images.isEmpty ? null : [for (final image in images) image.bytes],
     );
   }
 
@@ -276,7 +296,7 @@ final class _AssistantChat {
     if (turn == null) return false;
     try {
       await turn.finish(
-        prompt: prompt,
+        prompt: AiImageAttachment.history(prompt, images.length),
         answer: answer.isEmpty ? '已在本机展示结果。' : answer.toString(),
         calls: usage!.requests,
         outcomes: outcomes.values.toList(),

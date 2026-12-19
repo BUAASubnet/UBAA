@@ -279,6 +279,7 @@ final class HostFeatureAccess {
       child: assistant == null
           ? shell
           : AssistantEntry(
+              pickImage: photoPicker?.assistantPicker,
               onTaskLogin: onTaskLogin,
               key: ObjectKey(_session.assistantLifetime),
               service: assistant,

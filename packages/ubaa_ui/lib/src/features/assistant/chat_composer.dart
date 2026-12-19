@@ -4,10 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/scope_boundary.dart';
+import 'chat_images.dart';
 
 class AiChatComposer extends StatelessWidget {
   const AiChatComposer({
     required this.controller,
+    required this.images,
+    required this.pickImage,
     required this.waiting,
     required this.compact,
     required this.modelLabel,
@@ -20,6 +23,11 @@ class AiChatComposer extends StatelessWidget {
   });
 
   final TextEditingController controller;
+  final ChatImages images;
+  final AiImagePicker? pickImage;
+  bool get _blocked =>
+      images.items.isNotEmpty &&
+      profiles.first.probe?.vision == AiSupport.unsupported;
   final bool waiting;
   final bool compact;
   final String modelLabel;
@@ -32,15 +40,31 @@ class AiChatComposer extends StatelessWidget {
   bool get _generating => onStop != null;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: images,
+    builder: (context, _) => _content(context),
+  );
+
+  Widget _content(BuildContext context) {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 4 : 10),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (images.items.isNotEmpty) ChatImageStrip(images, _blocked),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (pickImage case final picker?)
+                IconButton(
+                  tooltip: '添加图片',
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  onPressed:
+                      images.picking ||
+                          images.items.length >= AiImageAttachment.maxCount
+                      ? null
+                      : () => images.pick(context, picker),
+                ),
               Expanded(child: _input(context)),
               const SizedBox(width: 8),
               if (_generating)
@@ -88,7 +112,12 @@ class AiChatComposer extends StatelessWidget {
       valueListenable: controller,
       builder: (context, value, _) => IconButton.filled(
         tooltip: '发送',
-        onPressed: value.text.trim().isEmpty ? null : onSend,
+        onPressed:
+            _blocked ||
+                images.picking ||
+                (value.text.trim().isEmpty && images.items.isEmpty)
+            ? null
+            : onSend,
         icon: const Icon(Icons.arrow_upward_rounded),
       ),
     );

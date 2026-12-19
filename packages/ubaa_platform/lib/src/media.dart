@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 part 'media/desktop_photo.dart';
+part 'media/assistant_image.dart';
 part 'media/plugin_photo.dart';
 part 'media/qr_scanner.dart';
 
@@ -227,6 +228,18 @@ final class PermissionedPhotoPicker
 
   @override
   bool get isAvailable => _picker.isAvailable;
+
+  AiImagePicker? get assistantPicker {
+    final picker = _picker;
+    if (!isAvailable || picker is! AssistantImagePicker) return null;
+    return () async {
+      final status = await _permissions.request(permission);
+      if (status != PlatformPermissionStatus.granted) {
+        throw PlatformCapabilityException(permission, status);
+      }
+      return picker.pickAssistantImage();
+    };
+  }
 
   @override
   bool get canCapturePhoto =>

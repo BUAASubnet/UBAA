@@ -1,6 +1,32 @@
 use super::*;
 
 #[tokio::test]
+async fn image_only_turn_keeps_only_placeholder_in_dialogue() {
+    let (session, http) = session([response(&[]), response(&[])]);
+    for input in [
+        AgentTurnInput::UserMessage {
+            text: String::new(),
+            images: vec![b"\x89PNG\r\n\x1a\n".to_vec()],
+        },
+        AgentTurnInput::UserMessage {
+            text: "继续".into(),
+            images: vec![],
+        },
+    ] {
+        session
+            .start_turn(input, LIMITS, |_| {})
+            .unwrap()
+            .run(&ToolRegistry::default())
+            .await
+            .unwrap();
+    }
+    assert!(request(&http, 0).to_string().contains("iVBORw0KGgo="));
+    let next = request(&http, 1);
+    assert_eq!(next["messages"][1]["content"], "[附 1 张图片]");
+    assert!(!next.to_string().contains("base64"));
+}
+
+#[tokio::test]
 async fn imported_history_checks_owner_and_survives_handoff() {
     let http = SequencedHttpClient::new([response(&[call("reauth")]), response(&[])]);
     let assistant = Assistant::with_http(
@@ -49,6 +75,7 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "测试".into(),
             },
             LIMITS,
@@ -58,6 +85,7 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
                         handle
                             .start_turn(
                                 AgentTurnInput::UserMessage {
+                                    images: vec![],
                                     text: "测试".into(),
                                 },
                                 LIMITS,
@@ -133,6 +161,7 @@ async fn cancellation_wakes_pending_user_interaction() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "测试".into(),
             },
             LIMITS,
@@ -180,6 +209,7 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "测试".into(),
             },
             LIMITS,
@@ -229,6 +259,7 @@ async fn identity_change_ends_reauth_and_same_account_resumes() {
                 session
                     .start_turn(
                         AgentTurnInput::UserMessage {
+                            images: vec![],
                             text: "测试".into()
                         },
                         LIMITS,
@@ -245,6 +276,7 @@ fn automatic_reauth(session: &AgentSession, field: &'static str) -> AgentTurn {
     session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "测试".into(),
             },
             LIMITS,
@@ -272,6 +304,7 @@ async fn budgets_and_privacy_stop_before_dispatch() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "测试".into(),
             },
             LIMITS,
@@ -286,6 +319,7 @@ async fn budgets_and_privacy_stop_before_dispatch() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "测试".into(),
             },
             AgentLimits {

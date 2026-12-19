@@ -10,6 +10,7 @@ class FakeAccount implements BridgeSharedAccount {
 }
 
 class FakeAiPage implements BridgeAgentHistoryTurn {
+  String? savedPrompt;
   String? savedAnswer;
   List<BridgeAiHistoryCard> savedReads = [];
   List<BridgeAgentOutcome> savedOutcomes = [];
@@ -22,6 +23,7 @@ class FakeAiPage implements BridgeAgentHistoryTurn {
     required BigInt calls,
   }) async {
     savedAnswer = answer;
+    savedPrompt = prompt;
     savedReads = reads;
     savedOutcomes = outcomes;
   }

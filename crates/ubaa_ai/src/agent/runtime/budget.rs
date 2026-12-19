@@ -12,6 +12,26 @@ fn estimate(value: &impl serde::Serialize) -> Result<usize, AiError> {
     Ok(16 + ascii.div_ceil(2) + text.len() - ascii)
 }
 
+fn message_cost(message: &Message) -> Result<usize, AiError> {
+    if let Message::User { content } = message {
+        if !content
+            .iter()
+            .any(|part| matches!(part, UserContent::Image(_)))
+        {
+            return estimate(message);
+        }
+        let mut cost = 32;
+        for part in content {
+            cost += match part {
+                UserContent::Image(_) => 4096,
+                other => estimate(other)?,
+            };
+        }
+        return Ok(cost);
+    }
+    estimate(message)
+}
+
 fn references(value: &Value, retained: &mut Vec<Value>) {
     match value {
         Value::Object(fields) => {
@@ -73,7 +93,7 @@ pub(super) fn fit(
     let history = &mut request.chat_history;
     let mut cost = estimate(&request.tools)? + 128;
     for message in history.iter() {
-        cost += estimate(message)?;
+        cost += message_cost(message)?;
     }
     let end = history.len().saturating_sub(2);
     for index in (prior + 3..end).step_by(2) {
@@ -81,9 +101,9 @@ pub(super) fn fit(
             return Ok(());
         }
         let result = &mut history[index];
-        cost -= estimate(result)?;
+        cost -= message_cost(result)?;
         fold(Arc::make_mut(result));
-        cost += estimate(result)?;
+        cost += message_cost(result)?;
     }
     for start in (0..prior / 2)
         .map(|_| 1)
@@ -93,7 +113,7 @@ pub(super) fn fit(
             return Ok(());
         }
         for message in history.drain(start..start + 2) {
-            cost -= estimate(&message)?;
+            cost -= message_cost(&message)?;
         }
     }
     if cost > available {
@@ -106,6 +126,19 @@ pub(super) fn fit(
 mod tests {
     use super::*;
     use rig_core::message::{AssistantContent, CallId};
+
+    #[test]
+    fn charges_per_image_without_counting_base64_as_text() {
+        let mut jpeg = vec![0xff; 128 * 1024];
+        jpeg[1] = 0xd8;
+        let make = |count| {
+            CompletionRequest::new(
+                super::super::images::message("说明".into(), &vec![jpeg.clone(); count]).unwrap(),
+            )
+        };
+        fit(&mut make(1), 0, 9000).unwrap();
+        assert_eq!(fit(&mut make(2), 0, 9000), Err(AiError::ContextLimit));
+    }
 
     #[test]
     fn folds_before_evicting_pairs_and_keeps_receipts_and_last_group() {

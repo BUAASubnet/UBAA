@@ -102,6 +102,7 @@ async fn registered_recording_tool_keeps_identifiers_local_and_bounds_evidence()
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "检索".into(),
             },
             LIMITS,
@@ -208,6 +209,7 @@ async fn public_reasoning_is_streamed_but_not_remembered() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "第一轮".into(),
             },
             LIMITS,

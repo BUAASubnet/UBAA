@@ -311,6 +311,7 @@ pub fn automatic(
     session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "测试".into(),
             },
             LIMITS,

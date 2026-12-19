@@ -434,8 +434,9 @@ final class AccountAssistant
   @override
   Stream<String> chat(
     String prompt, {
+    List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
     String? conversationId,
     required AiTurnTools tools,
-  }) => _chat.send(prompt, expectedProfile, conversationId, tools);
+  }) => _chat.send(prompt, expectedProfile, conversationId, tools, images);
 }

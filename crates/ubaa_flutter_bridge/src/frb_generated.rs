@@ -20080,6 +20080,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentToolStepState {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentTurnInput {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_images = <Option<Vec<Vec<u8>>>>::sse_decode(deserializer);
         let mut var_kind =
             <crate::api::ai::agent::types::BridgeAgentTurnKind>::sse_decode(deserializer);
         let mut var_text = <Option<String>>::sse_decode(deserializer);
@@ -20087,6 +20088,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentTurnInput {
         let mut var_draftRef = <Option<String>>::sse_decode(deserializer);
         let mut var_selectedItemRefs = <Option<Vec<String>>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentTurnInput {
+            images: var_images,
             kind: var_kind,
             text: var_text,
             notice: var_notice,
@@ -28391,6 +28393,18 @@ impl SseDecode for Vec<crate::api::read::BridgeYgdkRecord> {
     }
 }
 
+impl SseDecode for Vec<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<Vec<u8>>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<Option<crate::api::client::BridgeError>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -29830,6 +29844,17 @@ impl SseDecode for Option<Vec<crate::api::ai::agent::types::BridgeDataScope>> {
             return Some(
                 <Vec<crate::api::ai::agent::types::BridgeDataScope>>::sse_decode(deserializer),
             );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<Vec<Vec<u8>>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<Vec<u8>>>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -32034,6 +32059,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentTurnInput {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.images.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
             self.text.into_into_dart().into_dart(),
             self.notice.into_into_dart().into_dart(),
@@ -42772,6 +42798,7 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentToolStepState {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentTurnInput {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<Vec<Vec<u8>>>>::sse_encode(self.images, serializer);
         <crate::api::ai::agent::types::BridgeAgentTurnKind>::sse_encode(self.kind, serializer);
         <Option<String>>::sse_encode(self.text, serializer);
         <Option<String>>::sse_encode(self.notice, serializer);
@@ -48921,6 +48948,16 @@ impl SseEncode for Vec<crate::api::read::BridgeYgdkRecord> {
     }
 }
 
+impl SseEncode for Vec<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <Vec<u8>>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<Option<crate::api::client::BridgeError>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -50055,6 +50092,16 @@ impl SseEncode for Option<Vec<crate::api::ai::agent::types::BridgeDataScope>> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <Vec<crate::api::ai::agent::types::BridgeDataScope>>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<Vec<Vec<u8>>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<Vec<u8>>>::sse_encode(value, serializer);
         }
     }
 }

@@ -17,6 +17,41 @@ use std::fmt::Write;
 const FAMILIES: [ProtocolFamily; 4] = [OpenAiChat, OpenAiResponses, Anthropic, Gemini];
 const KEY: &str = "fixture-private-model-key";
 
+#[tokio::test]
+async fn image_wire_preserves_bytes_and_blocks_key() {
+    for protocol in FAMILIES {
+        let (assistant, http) = client(
+            protocol,
+            vec![MockHttpResponse::success(answer(protocol, 0).to_string())],
+        );
+        let images = vec![b"\x89PNG\r\n\x1a\n".to_vec()];
+        let request = |text: &str| {
+            CompletionRequest::new(super::images::message(text.into(), &images).unwrap())
+        };
+        assert!(crate::privacy::outbound(&request(KEY), KEY).is_err());
+        assert!(crate::privacy::outbound(&request("看图"), KEY).is_ok());
+        assistant.chat_model().call(request("看图")).await.unwrap();
+        let body: Value = serde_json::from_slice(&http.requests()[0].body).unwrap();
+        let (path, expected) = match protocol {
+            OpenAiChat => (
+                "/messages/0/content/1/image_url/url",
+                "data:image/png;base64,iVBORw0KGgo=",
+            ),
+            OpenAiResponses => (
+                "/input/1/content/0/image_url",
+                "data:image/png;base64,iVBORw0KGgo=",
+            ),
+            Anthropic => ("/messages/0/content/1/source/data", "iVBORw0KGgo="),
+            Gemini => ("/contents/0/parts/1/inlineData/data", "iVBORw0KGgo="),
+        };
+        assert_eq!(
+            body.pointer(path).and_then(Value::as_str),
+            Some(expected),
+            "{protocol:?}"
+        );
+    }
+}
+
 fn client(
     protocol: ProtocolFamily,
     replies: Vec<MockHttpResponse>,

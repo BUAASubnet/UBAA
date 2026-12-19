@@ -6,6 +6,7 @@ pub enum BridgeAgentTurnKind {
     ImportNotice,
 }
 pub struct BridgeAgentTurnInput {
+    pub images: Option<Vec<Vec<u8>>>,
     pub kind: BridgeAgentTurnKind,
     pub text: Option<String>,
     pub notice: Option<String>,

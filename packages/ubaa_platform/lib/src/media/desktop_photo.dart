@@ -1,7 +1,7 @@
 part of '../media.dart';
 
 /// 桌面系统单文件选择；只将受限内存照片交给Host。
-final class DesktopFilePhotoPicker implements PlatformPhotoPicker {
+final class DesktopFilePhotoPicker implements AssistantImagePicker {
   DesktopFilePhotoPicker({Future<selector.XFile?> Function()? selectFile})
     : _selectFile = selectFile ?? _openDesktopImage;
   final Future<selector.XFile?> Function() _selectFile;
@@ -9,13 +9,18 @@ final class DesktopFilePhotoPicker implements PlatformPhotoPicker {
   @override
   bool get isAvailable => true;
   @override
-  Future<YgdkPhotoInput?> pickPhoto() async {
+  Future<YgdkPhotoInput?> pickPhoto() => _pick(_readSelectedPhoto);
+  @override
+  Future<AiImageAttachment?> pickAssistantImage() => _pick(_assistantImage);
+  Future<T?> _pick<T>(Future<T> Function(selector.XFile) read) async {
     if (_picking) return null;
     _picking = true;
     try {
       final file = await _selectFile();
       if (file == null) return null;
-      return await _readSelectedPhoto(file);
+      return await read(file);
+    } on AiException {
+      rethrow;
     } on Object {
       throw const PlatformCapabilityException(
         PlatformPermission.photos,

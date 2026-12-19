@@ -33,6 +33,7 @@ async fn two_rooms_then_interrupted_renewal() {
         .drive(
             budget,
             ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "预约并续借".into(),
             },
             move |event| {

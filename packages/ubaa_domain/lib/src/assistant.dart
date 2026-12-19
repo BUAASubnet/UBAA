@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 export 'campus_guide.dart';
 import 'assistant_business.dart';
@@ -8,6 +9,28 @@ import 'assistant_profile.dart';
 export 'assistant_profile.dart';
 
 part 'assistant_task.dart';
+
+typedef AiImagePicker = Future<AiImageAttachment?> Function();
+
+final class AiImageAttachment {
+  const AiImageAttachment({
+    required this.bytes,
+    required this.width,
+    required this.height,
+  });
+  static const maxCount = 4;
+  static const maxBytes = 4 * 1024 * 1024;
+  static const maxTotalBytes = 10 * 1024 * 1024;
+  final Uint8List bytes;
+  final int width, height;
+  String get mimeType => 'image/png';
+
+  static String history(String prompt, int count) =>
+      count == 0 ? prompt : '$prompt\n[附 $count 张图片]'.trim();
+
+  @override
+  String toString() => 'AiImageAttachment($mimeType, $width×$height)';
+}
 
 /// 只包含应用提供的提示，不转发模型服务的原始错误。
 final class AiException implements Exception {
@@ -153,6 +176,7 @@ abstract interface class AiService {
   /// 不传会话 ID 时使用临时上下文，不写入历史记录。
   Stream<String> chat(
     String prompt, {
+    List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
     String? conversationId,
     required AiTurnTools tools,

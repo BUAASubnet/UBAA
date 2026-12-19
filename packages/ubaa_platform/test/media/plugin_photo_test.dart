@@ -10,6 +10,24 @@ final png = base64Decode(
 );
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('助手通过宿主权限选取相册图片并释放插件副本', () async {
+    final plugin = FakePicker()..file = NamedFile(png);
+    var released = false;
+    final picker = PermissionedPhotoPicker(
+      permissions: const PickerPermissionGateway(),
+      picker: PluginPhotoPicker(
+        picker: plugin,
+        releaseFile: (_) async {
+          released = true;
+        },
+      ),
+    );
+    final image = await picker.assistantPicker!();
+    expect(image!.mimeType, 'image/png');
+    expect(plugin.source, ImageSource.gallery);
+    expect(plugin.metadata, isFalse);
+    expect(released, isTrue);
+  });
   test('拍照插件返回受限内存图片，清理临时副本且不请求完整元数据', () async {
     final plugin = FakePicker()..file = NamedFile(png);
     var releases = 0;

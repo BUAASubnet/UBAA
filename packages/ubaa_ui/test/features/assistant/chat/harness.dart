@@ -30,6 +30,7 @@ class ChatTestService implements AiService {
   List<AiModelProfile> items = [primaryProfile, secondaryProfile];
   AiTurnTools? lastTools;
   final prompts = <String>[];
+  List<AiImageAttachment> lastImages = const [];
   final streams = <StreamController<String>>[];
   StreamController<String> get output => streams.last;
   Object? readError, sendError;
@@ -136,6 +137,7 @@ class ChatTestService implements AiService {
   @override
   Stream<String> chat(
     String prompt, {
+    List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
     String? conversationId,
     AiTurnTools? tools,
@@ -145,6 +147,7 @@ class ChatTestService implements AiService {
     ids.add(conversationId);
     lastTools = tools;
     prompts.add(prompt);
+    lastImages = images;
     if (sendError case final error?) throw error;
     streams.add(StreamController<String>());
     return output.stream;

@@ -3051,6 +3051,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BridgeYgdkRecord> dco_decode_list_bridge_ygdk_record(dynamic raw);
 
   @protected
+  List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
+
+  @protected
   List<BridgeError?> dco_decode_list_opt_box_autoadd_bridge_error(dynamic raw);
 
   @protected
@@ -3524,6 +3527,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BridgeDataScope>? dco_decode_opt_list_bridge_data_scope(dynamic raw);
+
+  @protected
+  List<Uint8List>? dco_decode_opt_list_list_prim_u_8_strict(dynamic raw);
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
@@ -7279,6 +7285,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<Uint8List> sse_decode_list_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<BridgeError?> sse_decode_list_opt_box_autoadd_bridge_error(
     SseDeserializer deserializer,
   );
@@ -7864,6 +7875,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BridgeDataScope>? sse_decode_opt_list_bridge_data_scope(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<Uint8List>? sse_decode_opt_list_list_prim_u_8_strict(
     SseDeserializer deserializer,
   );
 
@@ -12473,6 +12489,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_list_prim_u_8_strict(
+    List<Uint8List> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_opt_box_autoadd_bridge_error(
     List<BridgeError?> self,
     SseSerializer serializer,
@@ -13126,6 +13148,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_bridge_data_scope(
     List<BridgeDataScope>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_list_prim_u_8_strict(
+    List<Uint8List>? self,
     SseSerializer serializer,
   );
 

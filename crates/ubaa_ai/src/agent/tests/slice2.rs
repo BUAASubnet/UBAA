@@ -156,6 +156,7 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool) -> AgentTur
     session
         .start_turn(
             AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "测试".into(),
             },
             LIMITS,

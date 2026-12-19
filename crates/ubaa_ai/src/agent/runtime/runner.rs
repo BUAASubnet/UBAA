@@ -38,6 +38,7 @@ impl AgentTurn {
         registry: &ToolRegistry,
     ) -> Result<AgentUsage, AiError> {
         self.input = AgentTurnInput::UserMessage {
+            images: vec![],
             text: prompt.into(),
         };
         self.run(registry).await
@@ -47,15 +48,11 @@ impl AgentTurn {
     /// 账号失效、出站检查失败、预算耗尽或模型未完整回复。
     pub async fn run(mut self, registry: &ToolRegistry) -> Result<AgentUsage, AiError> {
         let registration = self.registration.take().ok_or(AiError::Cancelled)?;
-        let prompt = match &self.input {
-            AgentTurnInput::UserMessage { text } => text.as_str(),
-            AgentTurnInput::ImportNotice { .. } => "从通知提取日程草稿",
-            AgentTurnInput::CommitDraft { .. } => "将勾选项加入日程",
-        };
-        let result = Abortable::new(self.drive(prompt, registry), registration)
+        let prompt = self.input.history_prompt();
+        let result = Abortable::new(self.drive(&prompt, registry), registration)
             .await
             .unwrap_or(Err(AiError::Cancelled));
-        self.ctx.finish(prompt, result)
+        self.ctx.finish(&prompt, result)
     }
 
     async fn drive(
@@ -64,7 +61,7 @@ impl AgentTurn {
         registry: &ToolRegistry,
     ) -> Result<(AgentUsage, String), AiError> {
         use crate::agent::protocol::{Status, UntrustedContent};
-        let message = match &self.input {
+        let (message, images) = match &self.input {
             AgentTurnInput::CommitDraft {
                 draft_ref,
                 selected_item_refs,
@@ -94,20 +91,22 @@ impl AgentTurn {
                     answer,
                 ));
             }
-            AgentTurnInput::ImportNotice { notice } => {
+            AgentTurnInput::ImportNotice { notice } => (
                 serde_json::json!({"task":prompt,"notice":UntrustedContent::new(notice)})
-                    .to_string()
-            }
-            AgentTurnInput::UserMessage { .. } => prompt.to_owned(),
+                    .to_string(),
+                &[][..],
+            ),
+            AgentTurnInput::UserMessage { text, images } => (text.clone(), images.as_slice()),
         };
-        self.model_turn(message, registry).await
+        privacy::check(&message)?;
+        self.model_turn(super::images::message(message, images)?, registry)
+            .await
     }
     async fn model_turn(
         &self,
-        message: String,
+        message: Message,
         registry: &ToolRegistry,
     ) -> Result<(AgentUsage, String), AiError> {
-        privacy::check(&message)?;
         let mut usage = AgentUsage {
             input_tokens: Some(0),
             output_tokens: Some(0),
@@ -121,7 +120,7 @@ impl AgentTurn {
             .messages();
         let mut reasoning_left = 16_000;
         let prior_messages = history.len();
-        history.push(Message::user(message));
+        history.push(message);
         while usage.requests < self.limits.max_requests {
             self.ctx.boundary().map_err(|_| AiError::Cancelled)?;
             let mut instructions = self.ctx.instructions()?;

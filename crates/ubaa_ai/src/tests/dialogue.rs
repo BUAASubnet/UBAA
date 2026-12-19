@@ -28,6 +28,7 @@ pub(crate) async fn answer(
     let output = text.clone();
     let turn = session.start_turn(
         AgentTurnInput::UserMessage {
+            images: vec![],
             text: prompt.into(),
         },
         AgentLimits {

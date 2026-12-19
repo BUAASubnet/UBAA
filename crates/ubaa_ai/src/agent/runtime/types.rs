@@ -109,6 +109,7 @@ pub enum AppActionResult {
 pub enum AgentTurnInput {
     UserMessage {
         text: String,
+        images: Vec<Vec<u8>>,
     },
     CommitDraft {
         draft_ref: crate::agent::protocol::RefId,
@@ -117,6 +118,21 @@ pub enum AgentTurnInput {
     ImportNotice {
         notice: String,
     },
+}
+
+impl AgentTurnInput {
+    pub(crate) fn history_prompt(&self) -> String {
+        match self {
+            Self::UserMessage { text, images } if !images.is_empty() => {
+                format!("{text}\n[附 {} 张图片]", images.len())
+                    .trim()
+                    .to_owned()
+            }
+            Self::UserMessage { text, .. } => text.clone(),
+            Self::ImportNotice { .. } => "从通知提取日程草稿".into(),
+            Self::CommitDraft { .. } => "将勾选项加入日程".into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

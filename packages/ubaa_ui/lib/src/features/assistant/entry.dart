@@ -17,6 +17,7 @@ class AssistantEntry extends StatefulWidget {
     required this.service,
     required this.child,
     this.device,
+    this.pickImage,
     this.scan,
     this.onTaskLogin,
     this.cgyy = const CgyyDetailAccess(),
@@ -24,6 +25,7 @@ class AssistantEntry extends StatefulWidget {
     super.key,
   });
   final AiService service;
+  final AiImagePicker? pickImage;
   final AssistantShell? Function()? device;
   final Widget child;
   final AiBusinessScan? scan;
@@ -168,6 +170,7 @@ class _AssistantEntryState extends State<AssistantEntry> {
       (service) => settings
           ? AiSettingsPage(service: service)
           : AiChatPage(
+              pickImage: widget.pickImage,
               pages: _pages,
               service: service,
               initialDraft: draft,

@@ -177,6 +177,7 @@ async fn typed_stream() {
         .drive(
             limits(),
             ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "提醒我交作业".into(),
             },
             move |event| {
@@ -234,6 +235,7 @@ async fn cancel_and_supersede_invalidate_tickets() {
             .drive(
                 limits(),
                 ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
+                    images: vec![],
                     text: "查询".into(),
                 },
                 move |event| {

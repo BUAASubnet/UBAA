@@ -2,7 +2,7 @@ part of '../media.dart';
 
 /// 系统选图/拍照由 image_picker 管理；业务只接收已验证的内存照片。
 final class PluginPhotoPicker
-    implements PlatformPhotoPicker, PlatformPhotoCapture {
+    implements AssistantImagePicker, PlatformPhotoCapture {
   PluginPhotoPicker({
     picker_plugin.ImagePicker? picker,
     this.canCapturePhoto = false,
@@ -18,11 +18,18 @@ final class PluginPhotoPicker
   bool get isAvailable => true;
   @override
   Future<YgdkPhotoInput?> pickPhoto() =>
-      _pick(picker_plugin.ImageSource.gallery);
+      _pick(picker_plugin.ImageSource.gallery, _readSelectedPhoto);
   @override
-  Future<YgdkPhotoInput?> capturePhoto() async =>
-      canCapturePhoto ? _pick(picker_plugin.ImageSource.camera) : null;
-  Future<YgdkPhotoInput?> _pick(picker_plugin.ImageSource source) async {
+  Future<AiImageAttachment?> pickAssistantImage() =>
+      _pick(picker_plugin.ImageSource.gallery, _assistantImage);
+  @override
+  Future<YgdkPhotoInput?> capturePhoto() async => canCapturePhoto
+      ? _pick(picker_plugin.ImageSource.camera, _readSelectedPhoto)
+      : null;
+  Future<T?> _pick<T>(
+    picker_plugin.ImageSource source,
+    Future<T> Function(selector.XFile) read,
+  ) async {
     if (_picking) return null;
     _picking = true;
     selector.XFile? file;
@@ -35,7 +42,9 @@ final class PluginPhotoPicker
         imageQuality: source == picker_plugin.ImageSource.camera ? 92 : null,
         requestFullMetadata: false,
       );
-      return file == null ? null : await _readSelectedPhoto(file);
+      return file == null ? null : await read(file);
+    } on AiException {
+      rethrow;
     } on PlatformException catch (error) {
       throw PlatformCapabilityException(
         source == picker_plugin.ImageSource.camera
@@ -74,16 +83,19 @@ final class PluginPhotoPicker
   }
 }
 
-Future<YgdkPhotoInput> _readSelectedPhoto(selector.XFile file) async {
+Future<typed.Uint8List> _readPhotoBytes(selector.XFile file, int limit) async {
   final size = await file.length();
-  if (size <= 0 || size > maxPhotoBytes) throw const FormatException();
+  if (size <= 0 || size > limit) throw const FormatException();
   final builder = typed.BytesBuilder(copy: false);
   await for (final chunk in file.openRead()) {
-    if (builder.length + chunk.length > maxPhotoBytes)
-      throw const FormatException();
+    if (builder.length + chunk.length > limit) throw const FormatException();
     builder.add(chunk);
   }
-  final bytes = builder.takeBytes();
+  return builder.takeBytes();
+}
+
+Future<YgdkPhotoInput> _readSelectedPhoto(selector.XFile file) async {
+  final bytes = await _readPhotoBytes(file, maxPhotoBytes);
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   ui.ImageDescriptor? descriptor;
   try {

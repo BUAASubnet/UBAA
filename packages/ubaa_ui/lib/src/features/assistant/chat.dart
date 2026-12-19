@@ -15,6 +15,7 @@ import 'chat_agenda.dart';
 import 'recording_link.dart';
 import 'chat_business.dart';
 import 'chat_composer.dart';
+import 'chat_images.dart';
 import 'chat_message.dart';
 import 'chat_task.dart';
 import 'chat_toolbar.dart';
@@ -37,6 +38,7 @@ class AiChatPage extends StatefulWidget {
     this.initialDraft = '',
     this.allowHalfScreen = false,
     this.device,
+    this.pickImage,
     this.scan,
     this.onTaskLogin,
     this.cgyy = const CgyyDetailAccess(),
@@ -44,6 +46,7 @@ class AiChatPage extends StatefulWidget {
     super.key,
   });
   final String initialDraft;
+  final AiImagePicker? pickImage;
   final bool allowHalfScreen;
   final AiBusinessScan? scan;
   final void Function(BuildContext, AiTaskAuthentication)? onTaskLogin;
@@ -59,6 +62,7 @@ class AiChatPage extends StatefulWidget {
 
 class _AiChatPageState extends State<AiChatPage> {
   final _input = TextEditingController();
+  final _images = ChatImages();
   String? _exampleDraft;
   final _scroll = ScrollController();
   final _turns = <AiChatTurn>[];
@@ -95,6 +99,7 @@ class _AiChatPageState extends State<AiChatPage> {
   void didUpdateWidget(AiChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.service, widget.service)) return;
+    _images.clear();
     _turns.lastOrNull?.task?.reasoning.clear();
     _scope.value++;
     _replacing = false;
@@ -125,6 +130,7 @@ class _AiChatPageState extends State<AiChatPage> {
     _scope.value++;
     _scope.dispose();
     _input.dispose();
+    _images.dispose();
     _scroll.dispose();
     _chunks.dispose();
     _away.dispose();
@@ -132,6 +138,7 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   void _reset({AiService? owner, bool temporary = false, String draft = ''}) {
+    _images.clear();
     _cancel();
     if (_temporary || temporary) (owner ?? widget.service).resetTemporary();
     _temporary = temporary;
@@ -446,9 +453,14 @@ class _AiChatPageState extends State<AiChatPage> {
         ? _input.text.trim()
         : '把日程草稿第 ${selection.numbers.join('、')} 项加入日程';
     final route = ModalRoute.of(context);
+    final images = selection == null && notice == null
+        ? _images.items
+        : const <AiImageAttachment>[];
     if (_replacing ||
         _loading ||
-        prompt.isEmpty ||
+        _images.picking ||
+        (prompt.isEmpty && images.isEmpty) ||
+        (images.isNotEmpty && profile.probe?.vision == AiSupport.unsupported) ||
         route?.isCurrent != true ||
         _profile != profile ||
         (_active != null && _active?.task?.pending == null)) {
@@ -496,7 +508,12 @@ class _AiChatPageState extends State<AiChatPage> {
       profile = upgraded;
     }
     if (uiIsTouchPlatform(context)) FocusScope.of(context).unfocus();
-    await _startTurn(profile, prompt, selection, notice);
+    if (selection == null &&
+        notice == null &&
+        !identical(images, _images.items)) {
+      return;
+    }
+    await _startTurn(profile, prompt, selection, notice, images);
   }
 
   Future<void> _startTurn(
@@ -504,19 +521,21 @@ class _AiChatPageState extends State<AiChatPage> {
     String prompt,
     AiDraftSelection? selection,
     String? notice,
+    List<AiImageAttachment> images,
   ) async {
     final service = widget.service;
     final route = ModalRoute.of(context);
     final turn = AiChatTurn(
-      prompt,
+      AiImageAttachment.history(prompt, images.length),
       profile,
       AiToolProgress(),
-      dedicated: notice != null || selection != null,
+      dedicated: notice != null || selection != null || images.isNotEmpty,
     );
     final tools = _turnTools(turn, route, service, selection, notice);
     _exampleDraft = null;
     _availablePlan = null;
     if (selection == null) _input.clear();
+    if (images.isNotEmpty) _images.clear();
     setState(() {
       _turns.lastOrNull?.task?.reasoning.clear();
       _active = turn;
@@ -525,7 +544,7 @@ class _AiChatPageState extends State<AiChatPage> {
     });
     try {
       if (!_temporary && _conversationId == null) {
-        final title = aiConversationTitle(prompt);
+        final title = aiConversationTitle(turn.prompt);
         final id = await service.createConversation(
           title,
           serviceId: profile.id,
@@ -536,6 +555,7 @@ class _AiChatPageState extends State<AiChatPage> {
       _subscription = service
           .chat(
             prompt,
+            images: images,
             expectedProfile: profile,
             conversationId: _conversationId,
             tools: tools,
@@ -743,6 +763,8 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   Widget _composer(AiModelProfile profile) => AiChatComposer(
+    images: _images,
+    pickImage: widget.pickImage,
     controller: _input,
     waiting: _active?.task?.pending != null,
     // 在 Scaffold 外读取键盘高度，正文内的 MediaQuery 已扣除键盘区域。

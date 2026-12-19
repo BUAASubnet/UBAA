@@ -9,6 +9,7 @@ async fn signout_round_trip() {
         .drive(
             limits(),
             ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
+                images: vec![],
                 text: "博雅签退".into(),
             },
             move |event| {

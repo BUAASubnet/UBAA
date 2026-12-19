@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
@@ -242,6 +243,26 @@ void main() {
     expect(memories.localClears, 1);
     expect(await service.profiles(), isEmpty);
     expect(requests, 0);
+  });
+
+  test('图片只交给当前轮，历史仅保存文字和张数', () async {
+    final bytes = base64Decode('iVBORw0KGgo=');
+    final result = service
+        .chat(
+          '读图',
+          images: [AiImageAttachment(bytes: bytes, width: 1, height: 1)],
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
+        .toList();
+    await turn.started.future;
+    expect(turn.lastInput!.images!.single, bytes);
+    expect(turn.lastInput!.text, '读图');
+    turn.finish('回答');
+    await turn.replies.close();
+    await result;
+    expect(history.lastPage.savedPrompt, '读图\n[附 1 张图片]');
   });
 
   for (final (temporary, enabled) in [

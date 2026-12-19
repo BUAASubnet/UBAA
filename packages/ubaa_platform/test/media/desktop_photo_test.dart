@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
+import 'package:ubaa_domain/ubaa_domain.dart' show AiException;
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 final _png = base64Decode(
@@ -19,6 +21,50 @@ void main() {
     );
   });
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('助手拒绝超限原图和超过 2500 万像素的 PNG', () async {
+    final oversized = Uint8List(12 * 1024 * 1024 + 1)..setAll(0, _png);
+    final picker = DesktopFilePhotoPicker(
+      selectFile: () async => XFile.fromData(oversized),
+    );
+    await expectLater(
+      picker.pickAssistantImage(),
+      throwsA(isA<PlatformCapabilityException>()),
+    );
+    final header = base64Decode('iVBORw0KGgoAAAANSUhEUgAAE4kAABOICAYAAACyWuz1');
+    final large = Uint8List.fromList([...header, ..._png.skip(33)]);
+    final pixels = DesktopFilePhotoPicker(
+      selectFile: () async => XFile.fromData(large),
+    );
+    await expectLater(pixels.pickAssistantImage(), throwsA(isA<AiException>()));
+  });
+  test('助手按长边等比缩图，重新编码后不保留 EXIF 和文件名', () async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(const ui.Color(0xff123456), ui.BlendMode.src);
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(3136, 80);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    final png = data!.buffer.asUint8List();
+    final exif = base64Decode(
+      'AAAAImVYSWZJSSoACAAAAAEADwECAAgAAAAaAAAAAAAAAENBTVRFU1QAz1baPg==',
+    );
+    final bytes = Uint8List.fromList([
+      ...png.take(33),
+      ...exif,
+      ...png.skip(33),
+    ]);
+    final picker = DesktopFilePhotoPicker(
+      selectFile: () async => XFile.fromData(bytes, name: 'private.png'),
+    );
+    final result = (await picker.pickAssistantImage())!;
+    expect(
+      (result.width, result.height, result.mimeType),
+      (1568, 40, 'image/png'),
+    );
+    expect(latin1.decode(result.bytes), isNot(contains('CAMTEST')));
+    expect(result.toString(), 'AiImageAttachment(image/png, 1568×40)');
+  });
   test('生产桌面能力组合只为系统文件选择配对权限，不冒充相机', () async {
     for (final target in [TargetPlatform.windows, TargetPlatform.linux]) {
       final capabilities = await createDefaultPhotoCapabilities(

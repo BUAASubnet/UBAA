@@ -1,6 +1,7 @@
 mod budget;
 mod campus_write;
 mod dialogue;
+mod images;
 mod ledger;
 mod pipeline;
 mod refs;

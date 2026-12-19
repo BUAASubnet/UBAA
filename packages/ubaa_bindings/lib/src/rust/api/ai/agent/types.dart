@@ -628,6 +628,7 @@ class BridgeAgentToolStep {
 enum BridgeAgentToolStepState { running, done, failed }
 
 class BridgeAgentTurnInput {
+  final List<Uint8List>? images;
   final BridgeAgentTurnKind kind;
   final String? text;
   final String? notice;
@@ -635,6 +636,7 @@ class BridgeAgentTurnInput {
   final List<String>? selectedItemRefs;
 
   const BridgeAgentTurnInput({
+    this.images,
     required this.kind,
     this.text,
     this.notice,
@@ -644,6 +646,7 @@ class BridgeAgentTurnInput {
 
   @override
   int get hashCode =>
+      images.hashCode ^
       kind.hashCode ^
       text.hashCode ^
       notice.hashCode ^
@@ -655,6 +658,7 @@ class BridgeAgentTurnInput {
       identical(this, other) ||
       other is BridgeAgentTurnInput &&
           runtimeType == other.runtimeType &&
+          images == other.images &&
           kind == other.kind &&
           text == other.text &&
           notice == other.notice &&

@@ -28,6 +28,56 @@ fn mock(count: usize) -> (Assistant, SequencedHttpClient) {
 }
 
 #[tokio::test]
+async fn image_history_retains_only_text_and_count_in_sqlite() {
+    let root = test_temp_dir("ubaa_ai").unwrap();
+    let history = History::open(&root, ALIAS).unwrap();
+    let id = history.create("one", "图片").unwrap();
+    let (_account, guard) = super::account::account();
+    let input = crate::agent::runtime::AgentTurnInput::UserMessage {
+        text: "识别".into(),
+        images: vec![b"\x89PNG\r\n\x1a\n".to_vec()],
+    };
+    let prompt = input.history_prompt();
+    let (assistant, http) = mock(1);
+    let session = page(&assistant);
+    session
+        .start_turn(
+            input,
+            crate::agent::runtime::AgentLimits {
+                max_requests: 1,
+                max_rounds: 1,
+                max_tools: 1,
+            },
+            |_| {},
+        )
+        .unwrap()
+        .run(&crate::agent::runtime::ToolRegistry::default())
+        .await
+        .unwrap();
+    assert!(
+        std::str::from_utf8(&http.requests()[0].body)
+            .unwrap()
+            .contains("iVBORw0KGgo=")
+    );
+    let saved = crate::HistorySession::saved(&history, ALIAS, &id, "one", &guard).unwrap();
+    saved
+        .begin()
+        .unwrap()
+        .finish(&prompt, "回答", 1, vec![])
+        .unwrap();
+    assert_eq!(
+        saved.begin().unwrap().exchanges(),
+        [("识别\n[附 1 张图片]".into(), "回答".into())]
+    );
+    drop(saved);
+    drop(history);
+    let bytes = std::fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    for forbidden in [b"\x89PNG\r\n\x1a\n".as_slice(), b"iVBORw0KGgo="] {
+        assert!(!bytes.windows(forbidden.len()).any(|part| part == forbidden));
+    }
+}
+
+#[tokio::test]
 async fn provider_errors_and_answers_without_visible_text_do_not_add_history() {
     let root = test_temp_dir("ubaa_ai").unwrap();
     let history = History::open(&root, ALIAS).unwrap();

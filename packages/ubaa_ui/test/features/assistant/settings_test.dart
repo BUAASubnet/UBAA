@@ -133,6 +133,7 @@ class _Service implements AiService {
   @override
   Stream<String> chat(
     String prompt, {
+    List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
     String? conversationId,
     AiTurnTools? tools,

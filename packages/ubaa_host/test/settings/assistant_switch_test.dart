@@ -122,6 +122,7 @@ class _OfflineAssistant extends Fake implements AiService {
   @override
   Stream<String> chat(
     String prompt, {
+    List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
     String? conversationId,
     AiTurnTools? tools,
