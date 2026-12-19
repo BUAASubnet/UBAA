@@ -1,6 +1,48 @@
 part of 'chat.dart';
 
 extension on _AiChatPageState {
+  Future<AiModelProfile?> _upgrade(AiModelProfile profile) async {
+    final service = widget.service;
+    final route = ModalRoute.of(context);
+    bool current() =>
+        mounted &&
+        identical(service, widget.service) &&
+        route?.isCurrent == true &&
+        _profile == profile;
+    if (!current()) return null;
+    final agreed = await confirmAiAccess(
+      context,
+      generation: _scope,
+      draft: profile,
+    );
+    if (!agreed || !current()) return null;
+    _setLoading(true);
+    try {
+      final saved = (await service.profiles()).firstOrNull;
+      if (!current()) return null;
+      if (saved == null || !saved.matchesTask(profile)) {
+        throw const AiException('模型服务已变更，请重新选择');
+      }
+      final upgraded = saved.copyWith(consentConfirmed: true);
+      await service.save(upgraded, null);
+      if (!current()) return null;
+      _profile = upgraded;
+      _profiles = [upgraded, ..._profiles.skip(1)];
+      return upgraded;
+    } on AiException catch (error) {
+      if (mounted && current()) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+      return null;
+    } finally {
+      if (mounted && identical(service, widget.service)) {
+        _setLoading(false);
+      }
+    }
+  }
+
   Widget _examples() => ValueListenableBuilder(
     valueListenable: _input,
     builder: (_, value, _) => value.text.isNotEmpty
@@ -207,9 +249,7 @@ extension on _AiChatPageState {
   Widget _conversation(AiModelProfile? profile) => Column(
     children: [
       AiChatToolbar(
-        title: _original != null && _original?.id != profile?.id
-            ? '原服务：${_original!.name}'
-            : _title ?? '新会话',
+        title: _title ?? '新会话',
         temporary: _temporary,
         busy: _busy,
         onToggleTemporary: profile == null ? null : _toggleTemporary,

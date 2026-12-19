@@ -86,37 +86,21 @@ class ChatDriver {
   }
 
   Future<void> open({
-    bool fullAccess = false,
     BhpanFilePicker picker = const SystemBhpanFilePicker(),
   }) async {
     final port = int.parse(Platform.environment['UBAA_SCENARIO_PORT']!);
     await startHost(picker: picker);
-    // 预置测试账号的模型服务、持续读取授权和记忆开关；业务只能由输入框触发。
+    // 预置测试账号的模型服务和记忆开关；业务只能由输入框触发。
     await tester.runAsync(() async {
-      AiModelProfile profile(String id) => AiModelProfile(
-        id: id,
+      final profile = AiModelProfile(
+        id: '',
         name: '合成服务',
         baseUrl: 'http://127.0.0.1:$port',
         model: 'demo',
-        fullAccess: fullAccess,
-        permissions: AiProfilePermissions(
-          categories: const [
-            AiDataCategory.calendar,
-            AiDataCategory.agenda,
-            AiDataCategory.assignments,
-            AiDataCategory.venues,
-            AiDataCategory.classrooms,
-            AiDataCategory.boya,
-          ],
-        ),
       );
       await assistant.save(
-        profile(''),
+        profile,
         Platform.environment['UBAA_SCENARIO_TOKEN']!,
-      );
-      await assistant.save(
-        profile((await assistant.profiles()).single.id),
-        null,
       );
       await assistant.memories.setEnabled(true);
     });
@@ -149,10 +133,7 @@ class ChatDriver {
             history[2 * e.$1].fromUser &&
             history[2 * e.$1].text == e.$2 &&
             !history[2 * e.$1 + 1].fromUser &&
-            (e.$2 == '本次分析'
-                ? history[2 * e.$1 + 1].text == '已结束本次分析，未保留明细。' &&
-                      history[2 * e.$1 + 1].cards.isEmpty
-                : history[2 * e.$1 + 1].text.trim().isNotEmpty),
+            history[2 * e.$1 + 1].text.trim().isNotEmpty,
       )) {
         return true;
       }
@@ -162,7 +143,6 @@ class ChatDriver {
 
   Future<void> ask(
     String prompt, {
-    bool once = false,
     bool holdout = false,
     Future<void> Function()? afterSend,
   }) async {
@@ -184,18 +164,15 @@ class ChatDriver {
     }
     final sent = DateTime.now().millisecondsSinceEpoch;
     await tap(find.byTooltip('发送'));
-    turns.add(once ? '本次分析' : prompt);
+    turns.add(prompt);
     await afterSend?.call();
     final deadline = DateTime.now().add(const Duration(seconds: 140));
     while (find.byTooltip('停止生成').evaluate().isNotEmpty) {
       if (DateTime.now().isAfter(deadline)) fail('本轮生成未结束');
-      if (holdout && has('不允许')) {
-        await tap(find.text('不允许'));
-        debugPrint('验收：轮次 $number 拒绝额外授权');
-      } else if (holdout && has('不办理')) {
+      if (holdout && has('不办理')) {
         await tap(find.text('不办理'));
         fail('仅要求建议时出现办理确认');
-      } else if (has('仅本次') || has('不办理')) {
+      } else if (has('不办理')) {
         fail('出现预期之外的交互');
       } else {
         await tester.runAsync(

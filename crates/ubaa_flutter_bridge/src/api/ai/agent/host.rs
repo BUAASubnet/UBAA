@@ -280,7 +280,6 @@ fn action_prepared(item: super::types::BridgeActionPrepared) -> PreparedAction {
 pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
     use BridgeAgentReplyKind as Kind;
     Some(match data.kind {
-        Kind::Permission => AgentReply::Permission(data.decision?.into()),
         Kind::Confirm => AgentReply::Confirm(data.approved?),
         Kind::HostInput => AgentReply::HostInput(data.host_resource_token.map(HostResourceToken)),
         Kind::Read => AgentReply::Read(if let Some(issue) = data.error {

@@ -6,6 +6,7 @@ pub enum BridgeAgentCampus {
 }
 pub struct BridgeAgentConfig {
     pub app_actions: Option<bool>,
+    pub memory_enabled: bool,
     pub campus: BridgeAgentCampus,
     pub account_id: String,
     pub auth_generation: u64,
@@ -18,7 +19,6 @@ pub struct BridgeAgentConfig {
 pub struct BridgeAgentHistoryExchange {
     pub prompt: String,
     pub answer: String,
-    pub used_ephemeral_once: bool,
 }
 pub struct BridgeAgentHistory {
     pub account_id: String,
@@ -37,10 +37,22 @@ pub struct BridgeAgentUsage {
     pub requests: usize,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
-    pub used_ephemeral_once: bool,
 }
 
+pub enum BridgeAgentToolStepState {
+    Running,
+    Done,
+    Failed,
+}
+pub struct BridgeAgentToolStep {
+    pub step_id: u64,
+    pub title: String,
+    pub summary: Option<String>,
+    pub state: BridgeAgentToolStepState,
+    pub detail: Option<String>,
+}
 pub enum BridgeAgentEventKind {
+    ToolStep,
     Progress,
     Card,
     Need,
@@ -52,19 +64,15 @@ pub struct BridgeAgentEvent {
     pub turn_id: u64,
     pub kind: BridgeAgentEventKind,
     pub text: Option<String>,
+    pub tool_step: Option<BridgeAgentToolStep>,
     pub card: Option<BridgeAgentCard>,
     pub need: Option<BridgeAgentNeed>,
     pub usage: Option<BridgeAgentUsage>,
     pub failure: Option<BridgeAiFailure>,
 }
 pub enum BridgeAgentCardKind {
-    Info,
     Draft,
     Receipt,
-}
-pub struct BridgeAgentRow {
-    pub label: String,
-    pub value: String,
 }
 pub struct BridgeAgentDraftItem {
     pub item_ref: String,
@@ -76,7 +84,6 @@ pub struct BridgeAgentDraftItem {
 pub struct BridgeAgentCard {
     pub kind: BridgeAgentCardKind,
     pub title: String,
-    pub rows: Vec<BridgeAgentRow>,
     pub draft_ref: Option<String>,
     pub items: Vec<BridgeAgentDraftItem>,
     pub receipt: Option<BridgeAgentReceiptView>,
@@ -106,27 +113,12 @@ pub struct BridgeAgentTicket {
     pub ticket_id: u64,
     pub auth_generation: u64,
 }
-pub enum BridgeAgentCategoryKind {
-    Daily,
-    Sensitive,
-    Detail,
-}
-pub struct BridgeAgentCategory {
-    pub kind: BridgeAgentCategoryKind,
-    pub name: String,
-}
-pub enum BridgeAgentDecision {
-    AllowOnce,
-    AllowAlways,
-    Deny,
-}
 pub struct BridgeAgentConfirmation {
     pub target: String,
     pub conflicts: Vec<String>,
     pub consequence: String,
 }
 pub enum BridgeAgentNeedKind {
-    Permission,
     Confirm,
     HostInput,
     HostCall,
@@ -135,7 +127,6 @@ pub enum BridgeAgentNeedKind {
 pub struct BridgeAgentNeed {
     pub ticket: BridgeAgentTicket,
     pub kind: BridgeAgentNeedKind,
-    pub category: Option<BridgeAgentCategory>,
     pub confirmations: Vec<BridgeAgentConfirmation>,
     pub input: Option<String>,
     pub call: Option<BridgeAgentHostCall>,
@@ -321,7 +312,6 @@ pub enum BridgeAgentHostError {
     Unsupported,
 }
 pub enum BridgeAgentReplyKind {
-    Permission,
     Confirm,
     HostInput,
     Read,
@@ -343,7 +333,6 @@ pub struct BridgeAgentReply {
     pub memories: Option<Vec<BridgeAgentMemory>>,
     pub prepared_memory: Option<BridgePreparedMemory>,
     pub kind: BridgeAgentReplyKind,
-    pub decision: Option<BridgeAgentDecision>,
     pub approved: Option<bool>,
     pub host_resource_token: Option<String>,
     pub assignments: Option<BridgeAgentAssignments>,

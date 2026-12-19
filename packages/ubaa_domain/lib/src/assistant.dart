@@ -184,17 +184,6 @@ extension AiProbeResult on AiCapabilities {
   );
 }
 
-extension AiProfileCheck on AiService {
-  /// 每次只读取当前账号本机配置。调用方仍需核实任务归属、原始委托和业务资格。
-  Future<AiModelProfile> requireProfile(
-    AiModelProfile expected, {
-    Iterable<AiDataCategory> categories = const [],
-  }) async {
-    final active = (await profiles()).firstOrNull;
-    return expected.requireAccess(active, categories: categories);
-  }
-}
-
 abstract interface class AiService {
   AiSyncService get sync;
   AiMemoryService get memories;
@@ -233,12 +222,10 @@ abstract interface class AiService {
   Future<void> clearLocalData();
 
   /// 不传会话 ID 时使用临时上下文，不写入历史记录。
-  /// 只有用户同意把历史交给指定接收方时才传预览的版本号。服务已变更时拒绝发送。
   Stream<String> chat(
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    int? authorizedRevision,
     required AiTurnTools tools,
   });
   void resetTemporary();
@@ -300,7 +287,6 @@ enum AiPhase {
   interaction,
   suggestion,
   declined,
-  authorized,
   submitting,
   applied,
   partial,

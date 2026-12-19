@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/assistant/chat.dart';
-import 'package:ubaa_ui/src/features/assistant/chat_composer.dart';
 import 'package:ubaa_ui/src/features/assistant/entry.dart';
 
 import 'harness.dart';
@@ -63,12 +62,7 @@ void main() {
   });
   for (final example in ['下一场考试前会到期的书还有几本？', '查明天的课表和考试']) {
     testWidgets('首问“$example”只填草稿，确认发送走组合只读入口', (tester) async {
-      final service = ChatTestService()
-        ..items = [
-          primaryProfile.copyWith(
-            permissions: AiProfilePermissions(categories: aiTaskCategories),
-          ),
-        ];
+      final service = ChatTestService()..items = [primaryProfile];
       await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
       await tester.pumpAndSettle();
       await tapChatText(tester, example);
@@ -139,65 +133,64 @@ void main() {
     expect(service.prompts, hasLength(1));
   });
 
-  for (final (label, choice) in [
-    ('仅本次', AiTaskPermissionChoice.once),
-    ('不允许', AiTaskPermissionChoice.deny),
-    ('始终允许', AiTaskPermissionChoice.always),
-  ]) {
-    testWidgets('内联权限：$label 只回应当前类别，保存后不自动重发', (tester) async {
-      final service = await _ask(tester, '查看借阅');
-      final answers = <AiTaskPermissionChoice>[];
-      final emit = service.lastTools!.onTask;
-      emit(AiTaskPermission(AiDataCategory.loans, answers.add));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('常用服务（one.example.org）'), findsOneWidget);
-      expect(find.text('允许使用图书借阅？'), findsOneWidget);
-      expect(find.byType(AlertDialog), findsNothing);
-      await tapChatText(tester, label);
-      expect(answers, [choice]);
-      expect(find.text('仅本次'), findsNothing);
-      if (choice == AiTaskPermissionChoice.always) {
-        expect(find.textContaining('已始终允许'), findsNothing);
-        emit(const AiTaskPermissionSaved(AiDataCategory.loans));
-        service.lastTools!.onCard(_books('组成原理'));
-        emit(AiTaskPermission(AiDataCategory.calendar, answers.add));
-        await tester.pumpAndSettle();
-        expect(find.textContaining('已始终允许图书借阅'), findsOneWidget);
-        expect(find.text('允许使用课表与考试？'), findsOneWidget);
-        expect(find.text('组成原理'), findsOneWidget);
-        expect(service.output.hasListener, isTrue);
-        await tapChatText(tester, '仅本次');
-        expect(answers, [choice, AiTaskPermissionChoice.once]);
-        final confirmed = <bool>[];
-        emit(AiTaskApproval('续借', '图书', confirmed.add));
-        await tester.pumpAndSettle();
-        await tapChatText(tester, '不办理');
-        expect(confirmed, [false]);
-        emit(
-          const AiTaskFinished(stop: AiTaskStop.cancelled, historySaved: true),
-        );
-      } else if (choice == AiTaskPermissionChoice.once) {
-        service.lastTools!.onCard(_books('组成原理'));
-      } else {
-        emit(const AiTaskFinished(stop: AiTaskStop.denied));
-      }
-      await _end(tester, service);
-      expect(find.textContaining('没有收到回答'), findsNothing);
-      final composer = tester.widget<AiChatComposer>(
-        find.byType(AiChatComposer),
+  testWidgets('并行步骤按编号更新，重置只清正文，工具完成后自动收起且回执保留', (tester) async {
+    final service = await _ask(tester, '查课表与借阅');
+    final emit = service.lastTools!.onTask;
+    void step(int id, AiToolStepState state, [String? detail]) => emit(
+      AiToolStep(
+        stepId: BigInt.from(id),
+        title: id == 1 ? '查询课表' : '查询借阅',
+        summary: id == 1 ? '本周' : '全部借阅',
+        state: state,
+        detail: detail,
+      ),
+    );
+    service.output.add('临时说明');
+    step(1, AiToolStepState.running);
+    step(2, AiToolStepState.running);
+    await tester.pumpAndSettle();
+    expect(find.text('本周'), findsNothing);
+    await tester.tap(find.textContaining('正在查询课表'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.pending_outlined), findsNWidgets(2));
+    expect(find.text('本周'), findsOneWidget);
+    emit(const AiTextReset());
+    step(2, AiToolStepState.failed, '暂不可用');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('临时说明', findRichText: true), findsNothing);
+    expect(find.byIcon(Icons.pending_outlined), findsOneWidget);
+    expect(find.textContaining('暂不可用'), findsOneWidget);
+    step(1, AiToolStepState.done, '共 3 门课');
+    emit(AiTaskApproval('续借', '图书', (_) {}));
+    await tester.pumpAndSettle();
+    expect(find.text('确认办理'), findsOneWidget);
+    await tapChatText(tester, '不办理');
+    for (final state in [
+      AiLedgerState.rejected,
+      AiLedgerState.pendingApproval,
+      AiLedgerState.unknown,
+    ]) {
+      emit(
+        AiLedgerReceipt(
+          BigInt.from(state.index),
+          'book',
+          state.name,
+          state,
+          null,
+          null,
+        ),
       );
-      expect(
-        composer.profiles.first.permissions?.categories,
-        choice == AiTaskPermissionChoice.always ? {AiDataCategory.loans} : null,
-      );
-      expect(composer.profiles.last.permissions, isNull);
-      if (choice == AiTaskPermissionChoice.always) {
-        expect(find.textContaining('重新发起'), findsNothing);
-        expect(service.streams, hasLength(1));
-      }
-      expect(service.prompts, ['查看借阅']);
-    });
-  }
+    }
+    emit(const AiTaskFinished(stop: AiTaskStop.finished));
+    await _end(tester, service);
+    expect(find.textContaining('执行回执'), findsNWidgets(3));
+    expect(find.textContaining('共 3 门课'), findsNothing);
+    await tester.ensureVisible(find.text('已调用 2 个工具'));
+    await tapChatText(tester, '已调用 2 个工具');
+    expect(find.textContaining('共 3 门课'), findsOneWidget);
+    expect(find.textContaining('暂不可用'), findsOneWidget);
+    expect(find.text('查询借阅'), findsOneWidget);
+  });
 
   testWidgets('发新消息先撤下旧步骤并等待取消，旧事件和旧按钮均失效', (tester) async {
     final service = await _ask(tester, '续借一本书');
@@ -220,10 +213,10 @@ void main() {
     gate.complete();
     await tester.pumpAndSettle();
     stale.onPressed!();
-    emit(AiTaskPermission(AiDataCategory.loans, (_) => fail('不能续接旧步骤')));
+    emit(AiTaskApproval('旧操作', '图书', (_) => fail('不能续接旧步骤')));
     await tester.pump();
     expect(answers, isEmpty);
-    expect(find.text('仅本次'), findsNothing);
+    expect(find.text('请确认旧操作'), findsNothing);
     expect(service.prompts, ['续借一本书', '只看课表']);
     await replyToChat(tester, service, '新回答');
   });

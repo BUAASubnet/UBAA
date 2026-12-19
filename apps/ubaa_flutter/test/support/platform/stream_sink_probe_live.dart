@@ -205,10 +205,6 @@ void main() {
     expect(await history.list(), isEmpty);
     final draft = await history.messages(id: id);
     expect(draft.messages, isEmpty);
-    await expectLater(
-      history.authorize(id: id, service: 'b', revision: draft.revision),
-      throwsA(isA<BridgeAiError>()),
-    );
     final turn = await openTurn(dir);
     final scope = await BridgeSharedAccount.capture(
       directory: dir.path,
@@ -218,7 +214,7 @@ void main() {
     final snapshot = await history.beginAgent(
       scope: scope,
       account: '1234567890abcdef1234567890abcdef',
-      service: 'a',
+      service: 'b',
       id: id,
     );
     await File('${dir.path}/account-generation.v1').writeAsString('UBAA1:2');
@@ -228,7 +224,6 @@ void main() {
         answer: '回答',
         calls: BigInt.one,
         outcomes: const [],
-        once: false,
       ),
       throwsA(isA<BridgeAiError>()),
     );

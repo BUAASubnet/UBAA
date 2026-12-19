@@ -2,8 +2,8 @@ use super::{
     super::{BridgeAiError, BridgeSharedAccount},
     convert, host,
     types::{
-        BridgeAgentCategory, BridgeAgentConfig, BridgeAgentDecision, BridgeAgentEvent,
-        BridgeAgentHistory, BridgeAgentLimits, BridgeAgentReply, BridgeAgentTicket,
+        BridgeAgentConfig, BridgeAgentEvent, BridgeAgentHistory, BridgeAgentLimits,
+        BridgeAgentReply, BridgeAgentTicket,
     },
 };
 use crate::frb_generated::StreamSink;
@@ -13,7 +13,7 @@ use ubaa_ai::{
     agent::{
         runtime::{
             AgentBinding, AgentEvent, AgentHistory, AgentLimits, AgentSession, AgentUsage,
-            HistoryExchange, PermissionGrant, ToolRegistry,
+            HistoryExchange, ToolRegistry,
         },
         tools::{AppCapabilities, register_with_host},
     },
@@ -21,7 +21,7 @@ use ubaa_ai::{
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAgentSession {
-    app_actions: bool,
+    capabilities: AppCapabilities,
     beijing: bool,
     inner: AgentSession,
     recipient: String,
@@ -39,21 +39,20 @@ impl BridgeAgentSession {
         Self::build(scope, config, history, None)
     }
     /// # Errors
-    /// 当前账号或历史授权已变化。
+    /// 当前账号或历史版本已变化。
     pub fn open_saved(
         scope: &BridgeSharedAccount,
         config: BridgeAgentConfig,
-        service: String,
         saved: &super::super::history::BridgeAgentHistoryTurn,
     ) -> Result<Self, BridgeAiError> {
-        Self::build(scope, config, None, Some((saved, service)))
+        Self::build(scope, config, None, Some(saved))
     }
     #[flutter_rust_bridge::frb(ignore)]
     fn build(
         scope: &BridgeSharedAccount,
         config: BridgeAgentConfig,
         history: Option<BridgeAgentHistory>,
-        saved: Option<(&super::super::history::BridgeAgentHistoryTurn, String)>,
+        saved: Option<&super::super::history::BridgeAgentHistoryTurn>,
     ) -> Result<Self, BridgeAiError> {
         let options = config.options.unwrap_or_default();
         let assistant = Assistant::with_options(
@@ -94,31 +93,29 @@ impl BridgeAgentSession {
                     .map(|item| HistoryExchange {
                         prompt: item.prompt,
                         answer: item.answer,
-                        used_ephemeral_once: item.used_ephemeral_once,
                     })
                     .collect(),
             },
         );
         let mut history = history;
-        if let Some((saved, service)) = saved {
+        if let Some(saved) = saved {
             let guard = saved.0.lock().map_err(|_| AiError::History)?;
             let turn = guard.as_ref().ok_or(AiError::History)?;
             turn.check()?;
-            if !turn.matches(&binding.account_id, &service, &session_id) {
+            if !turn.matches(&binding.account_id, &session_id) {
                 return Err(AiError::History.into());
             }
             history.exchanges = turn
                 .exchanges()
                 .into_iter()
-                .map(|(prompt, answer)| HistoryExchange {
-                    prompt,
-                    answer,
-                    used_ephemeral_once: false,
-                })
+                .map(|(prompt, answer)| HistoryExchange { prompt, answer })
                 .collect();
         }
         Ok(Self {
-            app_actions: config.app_actions.unwrap_or(false),
+            capabilities: AppCapabilities {
+                enabled: config.app_actions.unwrap_or(false),
+                memory_enabled: config.memory_enabled,
+            },
             beijing: matches!(config.campus, super::types::BridgeAgentCampus::Beijing),
             inner: AgentSession::with_history(assistant, binding, history)?,
             recipient,
@@ -187,15 +184,6 @@ impl BridgeAgentSession {
             },
         )
     }
-    pub fn grant_permission(&self, category: BridgeAgentCategory, decision: BridgeAgentDecision) {
-        self.inner.grant(PermissionGrant {
-            category: category.into(),
-            decision: decision.into(),
-        });
-    }
-    pub fn revoke_permission(&self, category: BridgeAgentCategory) {
-        self.inner.revoke(&category.into());
-    }
 }
 
 pub(super) enum TurnRequest {
@@ -236,13 +224,7 @@ impl BridgeAgentSession {
             return;
         }
         let mut registry = ToolRegistry::default();
-        register_with_host(
-            &mut registry,
-            self.beijing,
-            AppCapabilities {
-                enabled: self.app_actions,
-            },
-        );
+        register_with_host(&mut registry, self.beijing, self.capabilities);
         match task {
             TurnRequest::Prompt(prompt) => {
                 let _ = turn.run(&prompt, &registry).await;
@@ -250,12 +232,7 @@ impl BridgeAgentSession {
             TurnRequest::Check(tool, operation) => {
                 let result = turn.check_operation(&registry, &tool, operation).await;
                 let status = match result {
-                    Ok(output)
-                        if output.error.is_none()
-                            && output.status != ubaa_ai::agent::protocol::Status::Denied =>
-                    {
-                        Ok(AgentUsage::default())
-                    }
+                    Ok(output) if output.error.is_none() => Ok(AgentUsage::default()),
                     Ok(_) | Err(_) => Err(AiError::Unavailable),
                 };
                 emit(convert::event(turn_id, AgentEvent::Finished(status)).unwrap());

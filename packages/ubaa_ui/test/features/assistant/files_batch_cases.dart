@@ -57,7 +57,6 @@ void _batchTests() {
   testWidgets('凭上轮文件和父目录句柄直接交接根目录文件，不要求重选位置', (tester) async {
     final drive = _BatchDrive(), recycled = <String>[];
     final service = _FileProposal(AiFileKind.bhpanRecycle)
-      ..full = true
       ..criteria = const AiBusinessCriteria(
         reference: (parent: 'root', id: '句柄乙', title: '乙'),
       );
@@ -81,7 +80,6 @@ void _batchTests() {
   testWidgets('目录范围未知时即使有排除条件也不能下载全部', (tester) async {
     final drive = _BatchDrive(), dest = _Destination();
     final service = _FileProposal(AiFileKind.bhpanDownload)
-      ..full = true
       ..criteria = const AiBusinessCriteria(
         folder: '根目录',
         fields: [AiBusinessField.batchAll],
@@ -116,7 +114,6 @@ void _batchTests() {
   testWidgets('源和目标文件夹内容变动不等于换了目录，第二笔仍用原始句柄且不重复写入', (tester) async {
     final drive = _BatchDrive(), seen = <String?>[];
     final service = _FileProposal(AiFileKind.bhpanMove)
-      ..full = true
       ..criteria = const AiBusinessCriteria(
         folder: '根目录',
         destination: '课程资料',
@@ -149,7 +146,6 @@ void _batchTests() {
   });
   testWidgets('批量下载作业附件逐件交付，用户取消后停止，不重复扫描全部详情', (tester) async {
     final service = _FileProposal(AiFileKind.spocAttachmentDownload)
-      ..full = true
       ..criteria = const AiBusinessCriteria(
         fields: [AiBusinessField.batchName, AiBusinessField.batchName],
         terms: ['题目乙', '题目甲'],
@@ -187,7 +183,6 @@ void _batchTests() {
     testWidgets('批量附件按真实作业限定目标：$reason', (tester) async {
       final byTitle = reason == '按标题';
       final service = _FileProposal(AiFileKind.spocAttachmentDownload)
-        ..full = true
         ..criteria = byTitle
             ? const AiBusinessCriteria(
                 fields: [AiBusinessField.batchName, AiBusinessField.batchName],
@@ -246,7 +241,6 @@ void _batchTests() {
   for (final reason in ['换文件', '引用错课', '正常引用', '唯一子串']) {
     testWidgets('附件核对作业、课程、名称和文件身份：$reason', (tester) async {
       final service = _FileProposal(AiFileKind.spocAttachmentDownload)
-        ..full = true
         ..criteria = AiBusinessCriteria(
           reference: (
             parent: reason == '引用错课' ? '错课' : '课程号',
@@ -317,7 +311,6 @@ void _batchTests() {
     testWidgets('从真实作业详情交付 $type 而非同名的另一类文件', (tester) async {
       final kind = AiFileKind.values.byName(type);
       final service = _FileProposal(kind)
-        ..full = true
         ..criteria = AiBusinessCriteria(
           fields: [
             AiBusinessField.values.byName('assignment'),
@@ -359,7 +352,6 @@ void _batchTests() {
       final drive = _BatchDrive(), dest = _Destination();
       final sent = <String?>[];
       final service = _FileProposal(kind)
-        ..full = true
         ..criteria = AiBusinessCriteria(
           folder: '根目录',
           destination: kind == AiFileKind.bhpanDownload ? null : '课程资料',

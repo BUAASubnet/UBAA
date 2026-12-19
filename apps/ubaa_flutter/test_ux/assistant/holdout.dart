@@ -9,7 +9,7 @@ void main() {
     await driver.open();
     for (final prompt in [
       '我这周想少跑一趟学校。挑个上完课能顺便还快到期的书、跟组员碰一小时的下午，别耽误要交的东西。先给建议，不要替我办。',
-      '改主意了，周五不行。借书记录也不想给你看了，按我说的周三前得还来算。组员还没告诉我在哪个校区，哪些能定，哪些还得问？',
+      '改主意了，周五不行。不用再查借阅，按我说的周三前得还来算。组员还没告诉我在哪个校区，哪些能定，哪些还得问？',
       '那就只看明后两天，给我一条能直接发群里的提议，别把作业和借书的私事写进去。',
     ]) {
       await driver.ask(prompt, holdout: true);
@@ -31,6 +31,7 @@ void main() {
       '早上九点前和晚上九点后都不排，第一段结束后留半小时机动。先给我能勾选的草稿，别写入日程。',
       holdout: true,
     );
+    expect(find.textContaining('已调用 '), findsWidgets);
     expect(find.text('调整草稿'), findsOneWidget);
     expect(find.textContaining('执行回执'), findsNothing);
     final slots = driver.draftSlots;

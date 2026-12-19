@@ -5,6 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'chat_markdown.dart';
 import 'chat_message.dart';
 import 'chat_agenda.dart';
+import 'tool_steps.dart';
 
 part 'chat_choices.dart';
 part 'chat_cards.dart';
@@ -20,7 +21,6 @@ class ChatTaskPanel extends StatelessWidget {
     required this.onAnswer,
     required this.onLogin,
     required this.openOriginal,
-    required this.onSettings,
   });
 
   final AiChatTurn turn;
@@ -28,7 +28,6 @@ class ChatTaskPanel extends StatelessWidget {
   final void Function(AiTaskEvent, VoidCallback) onAnswer;
   final ValueChanged<AiTaskAuthentication> onLogin;
   final VoidCallback? Function(AiGuideCommand) openOriginal;
-  final VoidCallback? onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -36,26 +35,26 @@ class ChatTaskPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (task.steps.isNotEmpty)
+          ToolSteps(steps: task.steps.values, active: active),
         for (final item in task.ledger.values)
           if (!item.attention)
             LedgerCard(item, key: ValueKey(item.operation), enabled: !active),
         if (task.loginError case final message?) Text(message),
-        if (task.saved.isNotEmpty)
-          Text(
-            '已始终允许${task.saved.map((category) => category.label).join('、')}',
-          ),
         if (task.endLabel case final message?) Text(message),
         if (turn.error case final error?) Text(error),
         if (turn.stopped) Text(_stopped(task)),
         if (task.finish?.historySaved == false)
           const Text('本轮未保存到历史，请保留需要的结果。'),
-        if (onSettings != null && task.finish?.stop == AiTaskStop.denied)
-          TextButton(onPressed: onSettings, child: const Text('管理数据权限')),
         if (task.usage case final usage? when !active)
           _meter(usage, turn.elapsed.elapsed),
         if (active && task.pending != null)
           _question(turn, task.pending!)
-        else if (active && task.finish == null)
+        else if (active &&
+            task.finish == null &&
+            !task.steps.values.any(
+              (step) => step.state == AiToolStepState.running,
+            ))
           if (task.phase == AiTaskPhase.running &&
               !task.delivered &&
               turn.explanation.isEmpty)

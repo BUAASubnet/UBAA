@@ -15,26 +15,6 @@ pub enum ExecutionMode {
     Mutating,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum DataCategory {
-    Daily(String),
-    Sensitive(String),
-    Detail(String),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PermissionDecision {
-    AllowOnce,
-    AllowAlways,
-    Deny,
-}
-
-#[derive(Clone, Debug)]
-pub struct PermissionGrant {
-    pub category: DataCategory,
-    pub decision: PermissionDecision,
-}
-
 #[derive(Clone)]
 pub struct AgentBinding {
     pub account_id: String,
@@ -66,7 +46,6 @@ pub struct AgentLimits {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AgentUsage {
-    pub used_ephemeral_once: bool,
     pub rounds: usize,
     pub tools: usize,
     pub requests: usize,
@@ -86,6 +65,7 @@ pub struct HostResourceToken(pub String);
 
 pub enum AgentEvent {
     Progress(String),
+    ToolStep(super::ToolStep),
     Card(UiCard),
     Need(InteractionTicket, AgentNeed),
     TextDelta(String),
@@ -94,7 +74,6 @@ pub enum AgentEvent {
 }
 
 pub enum AgentNeed {
-    Permission(DataCategory),
     Confirm(Vec<Confirmation>),
     HostInput(String),
     HostCall(HostCall),
@@ -104,7 +83,6 @@ pub enum AgentNeed {
 impl AgentNeed {
     pub(super) fn accepts(&self) -> fn(&AgentReply) -> bool {
         match self {
-            Self::Permission(_) => |reply| matches!(reply, AgentReply::Permission(_)),
             Self::Confirm(_) => |reply| matches!(reply, AgentReply::Confirm(_)),
             Self::HostInput(_) => |reply| matches!(reply, AgentReply::HostInput(_)),
             Self::HostCall(HostCall::Read(_)) => |reply| matches!(reply, AgentReply::Read(_)),
@@ -133,7 +111,6 @@ pub enum HostCall {
 }
 
 pub enum AgentReply {
-    Permission(PermissionDecision),
     Confirm(bool),
     HostInput(Option<HostResourceToken>),
     Read(Result<ToolProjection, ToolError>),

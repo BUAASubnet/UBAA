@@ -92,7 +92,6 @@ final class AgentTurnRunner {
     Future<bool> check() async => current() && await valid() && current();
     final BridgeAgentReply reply;
     switch (need.kind) {
-      case BridgeAgentNeedKind.permission:
       case BridgeAgentNeedKind.confirm:
       case BridgeAgentNeedKind.hostInput:
         reply = await interact(need, resources);

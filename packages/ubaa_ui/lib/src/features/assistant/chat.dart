@@ -14,11 +14,11 @@ import '../ygdk/access.dart';
 import 'chat_agenda.dart';
 import 'chat_business.dart';
 import 'chat_composer.dart';
-import 'chat_consent.dart';
 import 'chat_message.dart';
 import 'chat_task.dart';
 import 'chat_toolbar.dart';
 import 'chat_tools.dart';
+import 'consent.dart';
 import 'files.dart';
 import 'guide.dart';
 import 'guide_shell.dart';
@@ -86,10 +86,6 @@ class _AiChatPageState extends State<AiChatPage> {
   bool _temporary = false;
   bool _expanded = false;
   String? _conversationId;
-  String? _recipient;
-  AiModelProfile? get _original => _profiles
-      .where((profile) => profile.id.isNotEmpty && profile.id == _recipient)
-      .firstOrNull;
   String? _title;
   AiPreview? _preview;
   final _indices = <int, int>{};
@@ -99,7 +95,7 @@ class _AiChatPageState extends State<AiChatPage> {
   void initState() {
     super.initState();
     _input.text = widget.initialDraft;
-    _loadProfiles();
+    _loadProfiles(entering: true);
   }
 
   @override
@@ -146,7 +142,6 @@ class _AiChatPageState extends State<AiChatPage> {
     if (_temporary || temporary) (owner ?? widget.service).resetTemporary();
     _temporary = temporary;
     _conversationId = null;
-    _recipient = null;
     _title = null;
     _preview = null;
     _indices.clear();
@@ -158,6 +153,8 @@ class _AiChatPageState extends State<AiChatPage> {
     _away.value = false;
   }
 
+  void _setLoading(bool loading) => setState(() => _loading = loading);
+
   Future<void> _switchProfile(String id) async {
     final service = widget.service;
     if (_busy ||
@@ -166,7 +163,7 @@ class _AiChatPageState extends State<AiChatPage> {
         !_profiles.any((p) => p.id == id)) {
       return;
     }
-    setState(() => _loading = true);
+    _setLoading(true);
     try {
       await service.select(id);
     } on Object catch (error) {
@@ -179,7 +176,7 @@ class _AiChatPageState extends State<AiChatPage> {
     if (mounted && identical(service, widget.service)) await _loadProfiles();
   }
 
-  Future<void> _loadProfiles() async {
+  Future<void> _loadProfiles({bool entering = false}) async {
     final service = widget.service;
     setState(() {
       _loading = true;
@@ -199,12 +196,16 @@ class _AiChatPageState extends State<AiChatPage> {
         if (_temporary) _reset(temporary: true, draft: _input.text);
       }
       _profile = next;
+      if (entering && next != null && !next.consentConfirmed) {
+        _setLoading(false);
+        await _upgrade(next);
+      }
     } on Object catch (error) {
       if (!mounted || !identical(service, widget.service)) return;
       _profileError = error is AiException ? error.message : '无法读取模型服务';
     } finally {
       if (mounted && identical(service, widget.service)) {
-        setState(() => _loading = false);
+        _setLoading(false);
       }
     }
   }
@@ -284,7 +285,6 @@ class _AiChatPageState extends State<AiChatPage> {
       final item = result.conversation;
       _reset(temporary: item == null);
       _conversationId = item?.id;
-      _recipient = item?.serviceId;
       _title = item?.title;
       _preview = result.preview;
       for (final (index, message) in _restored.indexed) {
@@ -329,7 +329,7 @@ class _AiChatPageState extends State<AiChatPage> {
           context,
           generation: _scope,
           title: '替换当前草稿？',
-          message: '仅把原问题放入输入框，不沿用工具授权，也不会自动发送。',
+          message: '仅把原问题放入输入框，不会自动发送。',
           action: '替换',
         )) {
       return;
@@ -378,18 +378,6 @@ class _AiChatPageState extends State<AiChatPage> {
         _chunks.value++;
       }
       task.receive(event);
-      if (event is AiTaskPermissionSaved) {
-        final current = _profile;
-        if (current != null && current.id == turn.profile.id) {
-          final next = current.copyWith(
-            permissions: AiProfilePermissions(
-              categories: {...?current.permissions?.categories, event.category},
-            ),
-          );
-          _profile = next;
-          _profiles = [next, ..._profiles.skip(1)];
-        }
-      }
       if (event is AiTaskAuthentication && widget.onTaskLogin == null) {
         task.pending = null;
         task.loginError = '请返回账号页重新登录，再核对已有结果。';
@@ -509,7 +497,6 @@ class _AiChatPageState extends State<AiChatPage> {
         final preserved = activeTurn.control.supersede();
         if (preserved && !_temporary) {
           _title ??= aiConversationTitle(activeTurn.prompt);
-          _recipient = activeTurn.profile.id;
         }
         await _stop();
       } on Object {
@@ -531,34 +518,13 @@ class _AiChatPageState extends State<AiChatPage> {
         return;
       }
     }
-    final id = _conversationId;
-    int? authorizedRevision;
-    if (id != null && _recipient != profile.id) {
-      final choice = await confirmHistoryRecipient(
-        context,
-        generation: _scope,
-        profile: profile,
-        original: _original,
-        messages: () => service.messages(id),
-      );
-      if (!mounted ||
-          choice == null ||
-          route?.isCurrent != true ||
-          !identical(service, widget.service) ||
-          _conversationId != id) {
-        return;
-      }
-      if (choice.switchTo case final original?) {
-        await _switchProfile(original);
-        return;
-      }
-      authorizedRevision = choice.revision;
-      if (authorizedRevision == null) return;
-      // 授权可能在回复前已写入。中途停止时不能继续假定原服务已获授权。
-      _recipient = null;
+    if (!profile.consentConfirmed) {
+      final upgraded = await _upgrade(profile);
+      if (!mounted || upgraded == null) return;
+      profile = upgraded;
     }
     if (uiIsTouchPlatform(context)) FocusScope.of(context).unfocus();
-    await _startTurn(profile, prompt, selection, notice, authorizedRevision);
+    await _startTurn(profile, prompt, selection, notice);
   }
 
   Future<void> _startTurn(
@@ -566,7 +532,6 @@ class _AiChatPageState extends State<AiChatPage> {
     String prompt,
     AiDraftSelection? selection,
     String? notice,
-    int? authorizedRevision,
   ) async {
     final service = widget.service;
     final route = ModalRoute.of(context);
@@ -600,7 +565,6 @@ class _AiChatPageState extends State<AiChatPage> {
             prompt,
             expectedProfile: profile,
             conversationId: _conversationId,
-            authorizedRevision: authorizedRevision,
             tools: tools,
           )
           .listen(
@@ -642,7 +606,6 @@ class _AiChatPageState extends State<AiChatPage> {
       } else if (!_temporary &&
           (task == null || task.finish?.historySaved == true)) {
         _title ??= aiConversationTitle(turn.prompt);
-        _recipient = turn.profile.id;
       }
       if (turn.error == null) {
         _availablePlan = turn.cards
@@ -796,19 +759,13 @@ class _AiChatPageState extends State<AiChatPage> {
   );
 
   void _showTools(AiModelProfile profile) {
-    final turns = _turns.where(
-      (t) =>
-          t.profile.id == profile.id &&
-          t.profile.baseUrl == profile.baseUrl &&
-          t.model == profile.model,
-    );
+    final turns = _turns.where((turn) => turn.profile.matchesTask(profile));
     showToolEvidence(
       context,
       _scope,
       files: widget.files != null,
       temporary: _temporary,
-      campus: turns.any((t) => t.tools.receivedCard),
-      memory: turns.any((t) => t.tools.memoryRequested),
+      observed: turns.any((turn) => turn.hasToolActivity),
     );
   }
 

@@ -22,10 +22,6 @@ impl UntrustedContent {
 }
 
 pub enum UiCard {
-    Info {
-        title: String,
-        rows: Vec<(String, String)>,
-    },
     Draft {
         draft_ref: RefId,
         items: Vec<DraftItem>,

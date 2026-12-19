@@ -4,11 +4,11 @@ use super::{
 use crate::agent::{
     protocol::{
         BeijingDateTime, ClockTime, IsoDate, PositiveMinutes, RefId, ToolError, ToolOutput,
-        ToolProjection, UiCard, UntrustedContent,
+        ToolProjection, UntrustedContent,
     },
     runtime::{
-        CallPlan, CheckClue, CheckOutcome, DataCategory, ExecutionMode, Invocation, OpaqueLocal,
-        PreparedAction, Receipt, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
+        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
+        Receipt, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -127,17 +127,6 @@ impl Space {
     fn view(&self) -> Value {
         json!({"title":UntrustedContent::new(&self.title),"building":self.building,"campus":self.campus,"start":self.start,"end":self.end,"status":self.status,"eligible":self.eligible})
     }
-    fn card(&self) -> UiCard {
-        UiCard::Info {
-            title: self.title.clone(),
-            rows: vec![
-                ("地点".into(), format!("{} {}", self.campus, self.building)),
-                ("开始".into(), self.start.as_str().into()),
-                ("结束".into(), self.end.as_str().into()),
-                ("状态".into(), self.status.clone()),
-            ],
-        }
-    }
     fn listed(&self, kind: &str) -> super::Listed {
         let record = RefRecord::new(
             RefKind::Object(kind.into()),
@@ -146,7 +135,7 @@ impl Space {
         );
         let mut item = self.view();
         item["ref"] = json!(record.ref_id);
-        (item, self.card(), Some(record))
+        (item, Some(record))
     }
 }
 impl ToolHandler for Spaces {
@@ -179,16 +168,16 @@ impl ToolHandler for Spaces {
         {
             return Err(invalid());
         }
-        let category = match query.scope.as_str() {
-            "my_bookings" => "bookings",
-            "free_classrooms" | "venues" | "library_seats" => &query.scope,
+        let title = match query.scope.as_str() {
+            "my_bookings" => "查询我的预约",
+            "free_classrooms" => "查询空闲教室",
+            "venues" => "查询可预约场馆",
+            "library_seats" => "查询图书馆座位",
             _ => return Err(invalid()),
         };
-        Ok(plan(
-            args,
-            vec![],
-            vec![DataCategory::Daily(category.into())],
-        ))
+        let mut result = plan(args, vec![], title);
+        result.summary = query.date.map(|date| date.as_str().to_owned());
+        Ok(result)
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
@@ -252,9 +241,6 @@ pub(super) fn refresh<'call>(
     })
 }
 impl DetailResolver for Booking {
-    fn category(&self) -> DataCategory {
-        DataCategory::Detail("booking".into())
-    }
     fn resolve<'call>(
         &'call self,
         call: &'call Invocation<'_>,
@@ -265,9 +251,7 @@ impl DetailResolver for Booking {
                 return Err(invalid());
             }
             let row = latest(call.context, &call.records[0], "booking").await?;
-            let mut result = ToolProjection::new(ToolOutput::ok(row.view()))?;
-            result.ui_cards.push(row.card());
-            Ok(result)
+            ToolProjection::new(ToolOutput::ok(row.view()))
         })
     }
 }
@@ -292,12 +276,12 @@ impl ToolHandler for Book {
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let target: Target = parse(&args)?;
-        let categories = match target.action.as_str() {
-            "reserve" => schedule::categories(&schedule::occupied(self.0)),
-            "cancel" => vec![],
+        let title = match target.action.as_str() {
+            "reserve" => "预约场地",
+            "cancel" => "取消预约",
             _ => return Err(invalid()),
         };
-        let mut result = plan(args, vec![target.target_ref], categories);
+        let mut result = plan(args, vec![target.target_ref], title);
         result.mode = ExecutionMode::Mutating;
         Ok(result)
     }

@@ -24,17 +24,15 @@ part 'files_business_cases.dart';
 class _Assistant implements AiService {
   @override
   bool sensitiveInput(String text) => text.contains('演示凭据值');
-  bool full = false;
-  bool campus = false;
+  String id = 'a';
+  String model = 'a';
   @override
   Future<List<AiModelProfile>> profiles() async => [
     AiModelProfile(
-      id: 'a',
+      id: id,
       name: '测试',
       baseUrl: 'https://example.org',
-      model: 'a',
-      fullAccess: full,
-      campusAccess: campus,
+      model: model,
     ),
   ];
   @override
@@ -338,11 +336,9 @@ void main() {
       expect(find.textContaining(changed ? '已变化' : '已接收.pdf'), findsOneWidget);
     });
   }
-  for (final campusOnly in [true, false]) {
-    testWidgets('手动入口删除仍确认，权限变化不执行：仅校园许可变化=$campusOnly', (tester) async {
-      final service = _Assistant()
-        ..full = true
-        ..campus = true;
+  for (final switchService in [true, false]) {
+    testWidgets('手动入口删除仍确认，服务或模型变化不执行：切换服务=$switchService', (tester) async {
+      final service = _Assistant();
       var sent = 0;
       await _open(
         tester,
@@ -364,10 +360,10 @@ void main() {
       await _tap(tester, '永久删除云盘文件');
       await _tap(tester, '旧文档');
       expect(sent, 0);
-      if (campusOnly) {
-        service.campus = false;
+      if (switchService) {
+        service.id = 'b';
       } else {
-        service.full = false;
+        service.model = 'b';
       }
       await _tap(tester, '永久删除');
       expect(sent, 0);

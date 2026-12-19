@@ -25,6 +25,15 @@ class _Service extends Fake implements AiService {
   @override
   bool sensitiveInput(String text) => text.contains('演示凭据值');
   bool configured = true;
+  bool confirmed = true;
+  int saves = 0;
+  @override
+  Future<void> save(AiModelProfile profile, String? apiKey) async {
+    expect(apiKey, isNull);
+    confirmed = profile.consentConfirmed;
+    saves++;
+  }
+
   int created = 0;
   final prompts = <String>[];
   AiTurnTools? lastTools;
@@ -32,7 +41,8 @@ class _Service extends Fake implements AiService {
   @override
   Future<List<AiModelProfile>> profiles() async => [
     if (configured)
-      const AiModelProfile(
+      AiModelProfile(
+        consentConfirmed: confirmed,
         id: 'a',
         name: '常用服务',
         baseUrl: 'https://one.example.org',
@@ -54,10 +64,9 @@ class _Service extends Fake implements AiService {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    int? authorizedRevision,
     AiTurnTools? tools,
   }) {
-    expect(authorizedRevision, isNull);
+    expect(expectedProfile.consentConfirmed, isTrue);
     lastTools = tools;
     prompts.add(prompt);
     return Stream.value('收到');
@@ -173,6 +182,33 @@ Widget _rooms(int campus) => ClassroomContent(
 );
 
 void main() {
+  testWidgets('首页建议打开旧服务，取消不发送，重新提问同意后只升级一次', (tester) async {
+    final service = _Service()..confirmed = false;
+    await _show(tester, service, _home(2, withCourse: true));
+    final suggestion = find.textContaining('13:30 上课前');
+    await tester.ensureVisible(suggestion);
+    await tester.tap(suggestion);
+    await tester.pumpAndSettle();
+    expect(find.text('允许助手使用校园资料'), findsOneWidget);
+    expect(find.textContaining('https://one.example.org'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(service.saves, 0);
+    expect(service.created, 0);
+    expect(service.prompts, isEmpty);
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同意并启用'));
+    await tester.pumpAndSettle();
+    expect(service.prompts.single, contains('离散数学'));
+    await tester.enterText(find.byType(TextField), '追问');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(service.prompts.last, '追问');
+    expect(service.saves, 1);
+  });
+
   testWidgets('首页根据当前课表和任务变化建议预习，课堂地点不进草稿', (tester) async {
     final service = _Service();
     await _show(tester, service, _home(2, withCourse: true));

@@ -129,22 +129,8 @@ impl BridgeAiHistory {
         task(move || db.clear()).await
     }
 
-    /// 用户确认后替换该对话唯一的接收方。
-    ///
     /// # Errors
-    /// 对话不存在或无法保存授权。
-    pub async fn authorize(
-        &self,
-        id: String,
-        service: String,
-        revision: i64,
-    ) -> Result<(), BridgeAiError> {
-        let db = self.inner.clone();
-        task(move || db.authorize(&id, &service, revision)).await
-    }
-
-    /// # Errors
-    /// 历史归属、接收方或当前账号不匹配。
+    /// 历史归属或当前账号不匹配，或服务配置无效。
     pub fn begin_agent(
         &self,
         scope: &BridgeSharedAccount,
@@ -182,34 +168,19 @@ impl BridgeAgentHistoryTurn {
     }
     /// # Errors
     /// 对话被删除、换号或已保存本轮。
-    pub fn mark_once(&self) -> Result<(), BridgeAiError> {
-        self.0
-            .lock()
-            .map_err(|_| AiError::History)?
-            .as_mut()
-            .ok_or(AiError::History)?
-            .mark_once()?;
-        Ok(())
-    }
-    /// # Errors
-    /// 对话被删除、换号或已保存本轮。
     pub fn finish(
         &self,
         prompt: &str,
         answer: &str,
         calls: usize,
-        once: bool,
         outcomes: Vec<BridgeAgentWriteState>,
     ) -> Result<(), BridgeAiError> {
-        let mut turn = self
+        let turn = self
             .0
             .lock()
             .map_err(|_| AiError::History)?
             .take()
             .ok_or(AiError::History)?;
-        if once {
-            turn.mark_once()?;
-        }
         let now = chrono::Utc::now().timestamp_millis();
         let cards = outcomes
             .into_iter()

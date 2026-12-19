@@ -179,12 +179,11 @@ impl ToolHandler for Agenda {
                 .collect();
             (refs, ExecutionMode::Mutating)
         };
-        let required = if matches!(value["action"].as_str(), Some("delete" | "set_completion")) {
-            vec![]
-        } else {
-            schedule::categories(&schedule::occupied(self.0))
+        let title = match mode {
+            ExecutionMode::ReadOnly => "预览日程冲突",
+            ExecutionMode::Mutating => "管理日程",
         };
-        let mut result = plan(value, refs, required);
+        let mut result = plan(value, refs, title);
         result.mode = mode;
         Ok(result)
     }

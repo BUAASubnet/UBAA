@@ -103,13 +103,12 @@ void probeCases(
             expectedProfile: current,
             tools: testChatTools(),
             conversationId: '对话',
-            authorizedRevision: 42,
           )
           .drain<void>(),
       blocked,
     );
     expect(history.created, isEmpty);
-    expect(history.authorized, isEmpty);
+    expect(history.receivers, isEmpty);
     expect(counts().requests, 0);
   });
   test('连接测试收到普通文本时保留结果并说明流式不兼容', () async {

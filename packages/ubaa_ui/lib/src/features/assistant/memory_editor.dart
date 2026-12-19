@@ -333,7 +333,7 @@ class _AiMemoryEditorState extends State<AiMemoryEditor> {
         if (_kind == AiMemoryKind.goal) ..._goalFields(),
         if (_kind == AiMemoryKind.learningExperience) ..._experienceFields(),
         const SizedBox(height: 12),
-        const Text('本轮授权参考记忆时，模型服务可能收到匹配的正文。学习信息不会随正文自动发送。'),
+        const Text('开启个人记忆后，模型服务可能收到匹配的正文。学习信息不会随正文自动发送。'),
       ],
     ),
   );

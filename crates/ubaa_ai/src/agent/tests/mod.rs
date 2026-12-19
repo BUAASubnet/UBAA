@@ -48,10 +48,7 @@ fn strict_inputs_and_orthogonal_coverage() {
         from_value(json!({"status":"ok","coverage":{"state":"partial"}})).unwrap();
     assert_eq!(output.status, Status::Ok);
     assert_eq!(output.coverage.unwrap().state, CoverageState::Partial);
-    assert_eq!(
-        json!(ToolOutput::new(Status::Denied)),
-        json!({"status":"denied"})
-    );
+    assert!(from_value::<ToolOutput>(json!({"status":"denied"})).is_err());
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use super::{Confirmation, DataCategory, HostResourceToken, Receipt, unique};
+use super::{Confirmation, HostResourceToken, Receipt, unique};
 use crate::agent::protocol::{ErrorCode, RefId, Status, ToolError};
 use serde_json::{Value, json};
 use std::sync::{
@@ -113,8 +113,6 @@ struct Entry {
     updated: u64,
     action: PreparedAction,
     pending_receipt: Option<Receipt>,
-    categories: Vec<DataCategory>,
-    once: bool,
     view: ReceiptView,
 }
 
@@ -262,8 +260,6 @@ impl ExecutionLedger {
                 action: action.clone(),
                 view,
                 pending_receipt: None,
-                categories: call.categories.clone(),
-                once: call.once,
             });
         }
         Ok((first..self.entries.len()).collect())
@@ -370,7 +366,7 @@ impl ExecutionLedger {
         &self,
         operation: u64,
         tool: &str,
-    ) -> Result<(usize, CheckClue, Vec<DataCategory>, bool), ToolError> {
+    ) -> Result<(usize, CheckClue), ToolError> {
         let (index, entry) = self
             .entries
             .iter()
@@ -397,7 +393,7 @@ impl ExecutionLedger {
             local: action.local.clone(),
             state: entry.view.state.clone(),
         };
-        Ok((index, clue, entry.categories.clone(), entry.once))
+        Ok((index, clue))
     }
 
     pub(super) fn views(&self) -> Vec<ReceiptView> {

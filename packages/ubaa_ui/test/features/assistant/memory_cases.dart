@@ -146,7 +146,7 @@ void _memoryTests() {
     Future<void> tap(String label) => _tap(tester, find.text(label).last);
     await tap('个人记忆');
     await tap('使用个人记忆');
-    for (final phrase in ['所选模型服务', '临时对话', '最多 1 条', '本轮', '逐次确认']) {
+    for (final phrase in ['所选模型服务', '临时对话', '按需将相关记忆正文', '逐次确认']) {
       expect(
         find.descendant(
           of: find.byType(AlertDialog),

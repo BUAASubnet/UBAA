@@ -66,7 +66,7 @@ void main() {
       final store = ResourceStore()
         ..attachClient(client, accountId: account.id);
       addTearDown(store.dispose);
-      final turn = AuthSession()..need(BridgeAgentNeedKind.permission, 1);
+      final turn = AuthSession()..need(BridgeAgentNeedKind.reauth, 1);
       final opened = <int>[];
       final writes = LoanWrites();
       final scope = AccountSessionScope(
@@ -86,7 +86,7 @@ void main() {
             opened.add(binding.generation);
             return FakeAccount();
           },
-          openAgent: (scope, config, service, history) async {
+          openAgent: (scope, config, history) async {
             expect(config.options!.dialect, BridgeAiDialect.deepSeek);
             expect(config.options!.nonStreaming, isTrue);
             return turn;
@@ -105,7 +105,6 @@ void main() {
           baseUrl: 'https://example.invalid',
           model: 'demo',
           dialect: AiDialect.deepSeek,
-          fullAccess: true,
           probe: (
             streaming: false,
             tools: true,
@@ -116,7 +115,6 @@ void main() {
         'fixture-key',
       );
       final pending = Completer<AiTaskAuthentication>();
-      var permissions = 0;
       final response = assistant
           .chat(
             '合成查询',
@@ -126,10 +124,6 @@ void main() {
               onBusiness: () => fail('不应打开表单'),
               onTask: (event) {
                 if (event is AiTaskAuthentication) pending.complete(event);
-                if (event is AiTaskPermission) {
-                  permissions++;
-                  event.respond(AiTaskPermissionChoice.always);
-                }
               },
             ),
           )
@@ -140,7 +134,7 @@ void main() {
         task: request,
       );
       expect(auth.verification.value, isNotNull);
-      expect(turn.tickets, [1]);
+      expect(turn.tickets, isEmpty);
       if (outcome == '取消') {
         auth.cancelLoginCaptcha();
       } else {
@@ -162,7 +156,6 @@ void main() {
       if (outcome == '原任务取消') expect(client.submitCalls, 0);
       expect(auth.verification.value, isNull);
       expect(await response, isEmpty);
-      expect(permissions, 1);
       expect(writes.sent, isEmpty);
 
       if (outcome == '成功') {
@@ -179,13 +172,7 @@ void main() {
           same(store.activeBridgeClient),
         );
         expect(turn.generation, BigInt.from(current.state.generation));
-        expect(turn.tickets, [1, 2]);
-        expect(
-          (await scope.assistant!.profiles()).single.allows(
-            AiDataCategory.loans,
-          ),
-          isTrue,
-        );
+        expect(turn.tickets, [1]);
       } else {
         expect(turn.generation, isNull);
       }

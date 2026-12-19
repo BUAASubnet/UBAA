@@ -55,7 +55,6 @@ void _guideTests() {
     expect(service.prompts, isEmpty);
     expect(service.created, isEmpty);
     expect(service.clears, 0);
-    expect(service.grants, isEmpty);
   });
 
   testWidgets('手机上原文不能代替点选，取消离开保留草稿，确认后才打开页面', (tester) async {

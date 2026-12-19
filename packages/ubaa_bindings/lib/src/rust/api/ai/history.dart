@@ -23,13 +23,8 @@ abstract class BridgeAgentHistoryTurn implements RustOpaqueInterface {
     required String prompt,
     required String answer,
     required BigInt calls,
-    required bool once,
     required List<BridgeAgentWriteState> outcomes,
   });
-
-  /// # Errors
-  /// 对话被删除、换号或已保存本轮。
-  Future<void> markOnce();
 
   /// # Errors
   /// 历史已变化或事项已失效。
@@ -41,18 +36,8 @@ abstract class BridgeAgentHistoryTurn implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiHistory>>
 abstract class BridgeAiHistory implements RustOpaqueInterface {
-  /// 用户确认后替换该对话唯一的接收方。
-  ///
   /// # Errors
-  /// 对话不存在或无法保存授权。
-  Future<void> authorize({
-    required String id,
-    required String service,
-    required PlatformInt64 revision,
-  });
-
-  /// # Errors
-  /// 历史归属、接收方或当前账号不匹配。
+  /// 历史归属或当前账号不匹配，或服务配置无效。
   Future<BridgeAgentHistoryTurn> beginAgent({
     required BridgeSharedAccount scope,
     required String account,

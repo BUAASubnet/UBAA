@@ -209,8 +209,8 @@ void _platformCases() {
     await _tap(tester, '取消');
     expect(printer.ids, isEmpty);
   });
-  testWidgets('云盘上传等待选文件时权限变化，只释放授权', (tester) async {
-    final service = _Assistant()..full = true;
+  testWidgets('云盘上传等待选文件时服务变化，只释放授权', (tester) async {
+    final service = _Assistant();
     final sent = <BhpanMutation>[];
     var released = 0;
     await _open(
@@ -220,7 +220,7 @@ void _platformCases() {
         files: ShellFileInputs(
           bhpanService: pan.Files(),
           onPickBhpanFile: () async {
-            service.full = false;
+            service.id = 'b';
             return BhpanLocalFile(
               path: 'fixture',
               name: '不应显示.pdf',
@@ -281,7 +281,7 @@ void _platformCases() {
           return _driveSuccess;
         },
       ),
-      service: _Assistant()..full = true,
+      service: _Assistant(),
     );
     await _tap(tester, '新建云盘文件夹');
     await tester.tap(find.byTooltip('切换文档库'));
@@ -345,46 +345,44 @@ void _platformCases() {
     expect(destination.discarded, isTrue);
     expect(find.textContaining('83 B'), findsOneWidget);
   });
-  for (final full in [true, false]) {
-    testWidgets('云盘上传使用一份本地授权，全权=$full，超时不重放', (tester) async {
-      final sent = <BhpanMutation>[];
-      var released = 0;
-      await _open(
-        tester,
-        AiFileAccess(
-          isCurrent: () => true,
-          files: ShellFileInputs(
-            bhpanService: pan.Files(),
-            onPickBhpanFile: () async => BhpanLocalFile(
-              path: 'fixture',
-              name: '材料.pdf',
-              release: () async {
-                released++;
-              },
-            ),
+  testWidgets('云盘上传使用一份本地授权，超时不重放', (tester) async {
+    final sent = <BhpanMutation>[];
+    var released = 0;
+    await _open(
+      tester,
+      AiFileAccess(
+        isCurrent: () => true,
+        files: ShellFileInputs(
+          bhpanService: pan.Files(),
+          onPickBhpanFile: () async => BhpanLocalFile(
+            path: 'fixture',
+            name: '材料.pdf',
+            release: () async {
+              released++;
+            },
           ),
-          write: (request) async {
-            sent.add(request);
-            throw const UiError(
-              code: UbaaErrorCode.timeout,
-              title: '超时',
-              message: '超时',
-            );
-          },
         ),
-        service: _Assistant()..full = full,
-      );
-      await _tap(tester, '上传到云盘');
-      await _tap(tester, '课程资料');
-      await _tap(tester, '选择此文件夹');
-      expect(sent, isEmpty);
-      await _tap(tester, '上传');
-      expect(sent.single.target, 'folder');
-      expect(sent.single.source?.path, 'fixture');
-      expect(released, 1);
-      expect(find.textContaining('结果未知'), findsOneWidget);
-    });
-  }
+        write: (request) async {
+          sent.add(request);
+          throw const UiError(
+            code: UbaaErrorCode.timeout,
+            title: '超时',
+            message: '超时',
+          );
+        },
+      ),
+      service: _Assistant(),
+    );
+    await _tap(tester, '上传到云盘');
+    await _tap(tester, '课程资料');
+    await _tap(tester, '选择此文件夹');
+    expect(sent, isEmpty);
+    await _tap(tester, '上传');
+    expect(sent.single.target, 'folder');
+    expect(sent.single.source?.path, 'fixture');
+    expect(released, 1);
+    expect(find.textContaining('结果未知'), findsOneWidget);
+  });
   testWidgets('分享设置和本地目标都来自正式表单，取消最终确认不写入', (tester) async {
     final sent = <BhpanMutation>[];
     await _open(
@@ -415,7 +413,6 @@ void _platformCases() {
     final confirmations = <String>[];
     final sent = <BhpanMutation>[];
     final service = _FileProposal(AiFileKind.bhpanCreateFolder)
-      ..full = true
       ..criteria = AiBusinessCriteria(
         folder: '根目录',
         newName: '期末复习',
@@ -446,7 +443,6 @@ void _platformCases() {
     final printer = _Scanner();
     final folder = _Folder();
     final service = _FileProposal(AiFileKind.scanSave)
-      ..full = true
       ..criteria = const AiBusinessCriteria(
         reference: (id: '2', parent: '', title: 'Scan202601010000_2_9.pdf'),
       );
@@ -489,7 +485,7 @@ void _platformCases() {
     expect(folder.closed, isTrue);
     expect(find.textContaining('合并后.pdf'), findsOneWidget);
   });
-  testWidgets('全权删除扫描件仍要确认，分别显示成功与失败', (tester) async {
+  testWidgets('删除扫描件仍要确认，分别显示成功与失败', (tester) async {
     final printer = _Scanner();
     await _open(
       tester,
@@ -499,7 +495,7 @@ void _platformCases() {
           cloudPrintService: CloudPrintAccess(service: printer),
         ),
       ),
-      service: _Assistant()..full = true,
+      service: _Assistant(),
     );
     await _tap(tester, '删除扫描件');
     expect(find.text('过期.pdf'), findsNothing);

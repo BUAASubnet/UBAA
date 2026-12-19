@@ -135,7 +135,6 @@ extension _Timeline on _AiChatPageState {
             onAnswer: (event, respond) => _consume(turn, event, respond),
             onLogin: (event) => _login(turn, event),
             openOriginal: _openOriginal,
-            onSettings: _busy ? null : _settings,
           ),
         if (task == null) ?turn.tools.status(context, live),
         if (task == null || turn.explanation.isNotEmpty)

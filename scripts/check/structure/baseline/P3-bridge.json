@@ -792,13 +792,11 @@
         "Future<bool> handoffReauth ({required BridgeAgentTicket ticket, required BridgeSharedAccount scope, required String accountId, required BigInt authGeneration})",
         "Future<bool> replyInteraction ({required BridgeAgentTicket ticket, required BridgeAgentReply reply})",
         "Future<void> cancelTurn ({required BigInt turnId})",
-        "Future<void> grantPermission ({required BridgeAgentCategory category, required BridgeAgentDecision decision})",
-        "Future<void> revokePermission ({required BridgeAgentCategory category})",
         "Future<void> supersedeTurn ()",
         "Stream<BridgeAgentEvent> checkOperation ({required String tool, required BigInt operation})",
         "Stream<BridgeAgentEvent> startTurn ({required String prompt, required BridgeAgentLimits limits})",
         "static Future<BridgeAgentSession> open ({required BridgeSharedAccount scope, required BridgeAgentConfig config, BridgeAgentHistory? history})",
-        "static Future<BridgeAgentSession> openSaved ({required BridgeSharedAccount scope, required BridgeAgentConfig config, required String service, required BridgeAgentHistoryTurn saved})"
+        "static Future<BridgeAgentSession> openSaved ({required BridgeSharedAccount scope, required BridgeAgentConfig config, required BridgeAgentHistoryTurn saved})"
       ]
     },
     "ai/agent/types.dart": {
@@ -838,21 +836,15 @@
         "final bool stale"
       ],
       "class BridgeAgentCard": [
-        "const new ({required this.kind, required this.title, required this.rows, this.draftRef, required this.items, this.receipt})",
+        "const new ({required this.kind, required this.title, this.draftRef, required this.items, this.receipt})",
         "final BridgeAgentCardKind kind",
         "final BridgeAgentReceiptView? receipt",
         "final List<BridgeAgentDraftItem> items",
-        "final List<BridgeAgentRow> rows",
         "final String title",
         "final String? draftRef"
       ],
-      "class BridgeAgentCategory": [
-        "const new ({required this.kind, required this.name})",
-        "final BridgeAgentCategoryKind kind",
-        "final String name"
-      ],
       "class BridgeAgentConfig": [
-        "const new ({this.appActions, required this.campus, required this.accountId, required this.authGeneration, required this.sessionId, required this.baseUrl, required this.model, required this.apiKey, this.options})",
+        "const new ({this.appActions, required this.memoryEnabled, required this.campus, required this.accountId, required this.authGeneration, required this.sessionId, required this.baseUrl, required this.model, required this.apiKey, this.options})",
         "final BigInt authGeneration",
         "final BridgeAgentCampus campus",
         "final BridgeAiProviderOptions? options",
@@ -861,6 +853,7 @@
         "final String baseUrl",
         "final String model",
         "final String sessionId",
+        "final bool memoryEnabled",
         "final bool? appActions"
       ],
       "class BridgeAgentConfirmation": [
@@ -884,11 +877,12 @@
         "final String title"
       ],
       "class BridgeAgentEvent": [
-        "const new ({required this.turnId, required this.kind, this.text, this.card, this.need, this.usage, this.failure})",
+        "const new ({required this.turnId, required this.kind, this.text, this.toolStep, this.card, this.need, this.usage, this.failure})",
         "final BigInt turnId",
         "final BridgeAgentCard? card",
         "final BridgeAgentEventKind kind",
         "final BridgeAgentNeed? need",
+        "final BridgeAgentToolStep? toolStep",
         "final BridgeAgentUsage? usage",
         "final BridgeAiFailure? failure",
         "final String? text"
@@ -901,10 +895,9 @@
         "final String sessionId"
       ],
       "class BridgeAgentHistoryExchange": [
-        "const new ({required this.prompt, required this.answer, required this.usedEphemeralOnce})",
+        "const new ({required this.prompt, required this.answer})",
         "final String answer",
-        "final String prompt",
-        "final bool usedEphemeralOnce"
+        "final String prompt"
       ],
       "class BridgeAgentHostCall": [
         "const new ({this.academic, this.campusInfo, this.files, this.exercise, this.app, this.campusRequest, this.agendaBatch, this.memory, required this.kind, this.read, this.agenda, this.submitToken, this.hostResourceToken})",
@@ -948,8 +941,7 @@
         "final String version"
       ],
       "class BridgeAgentNeed": [
-        "const new ({required this.ticket, required this.kind, this.category, required this.confirmations, this.input, this.call})",
-        "final BridgeAgentCategory? category",
+        "const new ({required this.ticket, required this.kind, required this.confirmations, this.input, this.call})",
         "final BridgeAgentHostCall? call",
         "final BridgeAgentNeedKind kind",
         "final BridgeAgentTicket ticket",
@@ -986,11 +978,10 @@
         "final String? receiptRef"
       ],
       "class BridgeAgentReply": [
-        "const new ({this.academicPage, this.campusInfoPage, this.filesPage, this.actionPrepared, this.renewalBaseline, this.loans, this.spaces, this.campusPrepared, this.preparedBatch, this.timeline, this.memories, this.preparedMemory, required this.kind, this.decision, this.approved, this.hostResourceToken, this.assignments, this.detail, this.checked, this.prepared, this.outcome, this.error})",
+        "const new ({this.academicPage, this.campusInfoPage, this.filesPage, this.actionPrepared, this.renewalBaseline, this.loans, this.spaces, this.campusPrepared, this.preparedBatch, this.timeline, this.memories, this.preparedMemory, required this.kind, this.approved, this.hostResourceToken, this.assignments, this.detail, this.checked, this.prepared, this.outcome, this.error})",
         "final BridgeAcademicPage? academicPage",
         "final BridgeActionPrepared? actionPrepared",
         "final BridgeAgentAssignments? assignments",
-        "final BridgeAgentDecision? decision",
         "final BridgeAgentDetail? detail",
         "final BridgeAgentHostError? error",
         "final BridgeAgentLoan? renewalBaseline",
@@ -1009,11 +1000,6 @@
         "final List<BridgeAgentPrepared>? preparedBatch",
         "final String? hostResourceToken",
         "final bool? approved"
-      ],
-      "class BridgeAgentRow": [
-        "const new ({required this.label, required this.value})",
-        "final String label",
-        "final String value"
       ],
       "class BridgeAgentSpace": [
         "const new ({required this.provider, required this.id, required this.title, required this.campus, required this.building, required this.start, required this.end, required this.route, required this.eligible, required this.status, this.site, this.area, this.segment, this.page})",
@@ -1043,14 +1029,21 @@
         "final BigInt ticketId",
         "final BigInt turnId"
       ],
+      "class BridgeAgentToolStep": [
+        "const new ({required this.stepId, required this.title, this.summary, required this.state, this.detail})",
+        "final BigInt stepId",
+        "final BridgeAgentToolStepState state",
+        "final String title",
+        "final String? detail",
+        "final String? summary"
+      ],
       "class BridgeAgentUsage": [
-        "const new ({required this.rounds, required this.tools, required this.requests, this.inputTokens, this.outputTokens, required this.usedEphemeralOnce})",
+        "const new ({required this.rounds, required this.tools, required this.requests, this.inputTokens, this.outputTokens})",
         "final BigInt requests",
         "final BigInt rounds",
         "final BigInt tools",
         "final BigInt? inputTokens",
-        "final BigInt? outputTokens",
-        "final bool usedEphemeralOnce"
+        "final BigInt? outputTokens"
       ],
       "class BridgeCampusPrepared": [
         "const new ({required this.request, required this.hostResourceToken, required this.confirmation})",
@@ -1147,21 +1140,11 @@
         "hangzhou"
       ],
       "enum BridgeAgentCardKind": [
-        "info",
         "draft",
         "receipt"
       ],
-      "enum BridgeAgentCategoryKind": [
-        "daily",
-        "sensitive",
-        "detail"
-      ],
-      "enum BridgeAgentDecision": [
-        "allowOnce",
-        "allowAlways",
-        "deny"
-      ],
       "enum BridgeAgentEventKind": [
+        "toolStep",
         "progress",
         "card",
         "need",
@@ -1192,7 +1175,6 @@
         "learningExperience"
       ],
       "enum BridgeAgentNeedKind": [
-        "permission",
         "confirm",
         "hostInput",
         "hostCall",
@@ -1206,7 +1188,6 @@
         "memories"
       ],
       "enum BridgeAgentReplyKind": [
-        "permission",
         "confirm",
         "hostInput",
         "read",
@@ -1222,6 +1203,11 @@
         "pending",
         "submitted",
         "unknown"
+      ],
+      "enum BridgeAgentToolStepState": [
+        "running",
+        "done",
+        "failed"
       ],
       "enum BridgeAgentWriteState": [
         "prepared",
@@ -1266,8 +1252,7 @@
     "ai/history.dart": {
       "abstract class BridgeAgentHistoryTurn implements RustOpaqueInterface": [
         "Future<BridgeAgendaItem> recheck ({required BridgeAiHistoryCardKey key, required BridgeAgendaStore agenda})",
-        "Future<void> finish ({required String prompt, required String answer, required BigInt calls, required bool once, required List<BridgeAgentWriteState> outcomes})",
-        "Future<void> markOnce ()"
+        "Future<void> finish ({required String prompt, required String answer, required BigInt calls, required List<BridgeAgentWriteState> outcomes})"
       ],
       "abstract class BridgeAiHistory implements RustOpaqueInterface": [
         "Future<BridgeAgentHistoryTurn> beginAgent ({required BridgeSharedAccount scope, required String account, required String service, required String id})",
@@ -1276,7 +1261,6 @@
         "Future<List<String>> searchMessages ({required String query})",
         "Future<String> create ({required String service, required String title})",
         "Future<bool> syncEnabled ()",
-        "Future<void> authorize ({required String id, required String service, required PlatformInt64 revision})",
         "Future<void> clear ()",
         "Future<void> delete ({required String id})",
         "Future<void> disableSync ({required BridgeSharedAccount scope})",
@@ -4310,5 +4294,5 @@
       ]
     }
   },
-  "version": 146
+  "version": 147
 }

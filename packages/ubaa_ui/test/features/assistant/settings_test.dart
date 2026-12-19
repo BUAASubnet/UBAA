@@ -11,7 +11,7 @@ import 'package:ubaa_ui/src/theme.dart';
 
 part 'memory_cases.dart';
 part 'settings_connection_cases.dart';
-part 'settings_permission_cases.dart';
+part 'settings_consent_cases.dart';
 part 'settings_setup_cases.dart';
 part 'settings_validation_cases.dart';
 part 'sync_cases.dart';
@@ -22,7 +22,6 @@ const _first = AiModelProfile(
   name: '常用服务',
   baseUrl: 'https://one.example.org/v1',
   model: 'model-a',
-  fullAccess: true,
 );
 const _second = AiModelProfile(
   id: 'two',
@@ -81,7 +80,7 @@ class _Service implements AiService {
           baseUrl: profile.baseUrl,
           model: profile.model,
           dialect: profile.dialect,
-          permissions: profile.permissions,
+          consentConfirmed: profile.consentConfirmed,
           probe: profile.probe,
         ),
       );
@@ -136,7 +135,6 @@ class _Service implements AiService {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    int? authorizedRevision,
     AiTurnTools? tools,
   }) {
     questions.add((prompt, expectedProfile));
@@ -238,7 +236,7 @@ void main() {
 
   _serviceListTests();
   _setupTests();
-  _permissionTests();
+  _consentTests();
   _connectionTests();
   _validationTests();
 }

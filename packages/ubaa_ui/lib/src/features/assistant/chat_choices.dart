@@ -1,40 +1,6 @@
 part of 'chat_task.dart';
 
 extension _InlineChoices on ChatTaskPanel {
-  String _permissionText(AiTaskPermission step, AiModelProfile profile) {
-    final service = '${profile.name}（${Uri.parse(profile.baseUrl).host}）';
-    return step.category.sensitive
-        ? '此项属于敏感个人资料。同意后仅将本轮所需的脱敏业务事实提供给 $service，不含密码、令牌或强身份标识。'
-        : '同意后将本轮所需的脱敏${step.category.label}业务事实提供给 $service。';
-  }
-
-  Widget _permission(AiChatTurn turn, AiTaskPermission step) {
-    final profile = turn.profile;
-    void choose(AiTaskPermissionChoice value) =>
-        onAnswer(step, () => step.respond(value));
-    return _inlineCard('允许使用${step.category.label}？', [
-      Text(_permissionText(step, profile)),
-      const Text('“仅本次”仅用于当前任务且不保留历史明细；“始终允许”可在模型服务中随时撤销。'),
-      Wrap(
-        spacing: 8,
-        children: [
-          FilledButton(
-            onPressed: () => choose(AiTaskPermissionChoice.once),
-            child: const Text('仅本次'),
-          ),
-          OutlinedButton(
-            onPressed: () => choose(AiTaskPermissionChoice.always),
-            child: const Text('始终允许'),
-          ),
-          TextButton(
-            onPressed: () => choose(AiTaskPermissionChoice.deny),
-            child: const Text('不允许'),
-          ),
-        ],
-      ),
-    ]);
-  }
-
   Widget _agendaReview(AiTaskAgendaReview step) {
     final view = agendaReview(
       step.before,
@@ -64,8 +30,6 @@ extension _InlineChoices on ChatTaskPanel {
   Widget _question(AiChatTurn turn, AiTaskEvent step) {
     void answer(VoidCallback reply) => onAnswer(step, reply);
     switch (step) {
-      case AiTaskPermission():
-        return _permission(turn, step);
       case AiTaskAgendaReview():
         return _agendaReview(step);
       case AiTaskOptions(:final selection):
@@ -119,7 +83,7 @@ extension _InlineChoices on ChatTaskPanel {
       case AiTextReset() ||
           AiLedgerReceipt() ||
           AiTaskProgress() ||
-          AiTaskPermissionSaved() ||
+          AiToolStep() ||
           AiTaskUsage() ||
           AiTaskFinished():
         return const SizedBox.shrink();

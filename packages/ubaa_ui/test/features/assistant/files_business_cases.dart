@@ -19,7 +19,6 @@ class _FileProposal extends _Assistant {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    int? authorizedRevision,
     AiTurnTools? tools,
   }) async* {
     expect(tools!.onTask, isNotNull);
@@ -119,7 +118,6 @@ class _SeatProposal extends _FileProposal {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    int? authorizedRevision,
     AiTurnTools? tools,
   }) async* {
     expect(tools!.onBusiness, isNotNull);
@@ -130,7 +128,7 @@ class _SeatProposal extends _FileProposal {
 void _businessCases() {
   for (final temporary in [true, false]) {
     testWidgets('普通和临时会话界面都不能自行读取全量选座记忆：$temporary', (tester) async {
-      final service = _SeatProposal()..full = true;
+      final service = _SeatProposal();
       await _propose(
         tester,
         service,
@@ -173,9 +171,8 @@ void _businessCases() {
       ['合成0'],
     ),
   ]) {
-    testWidgets('全权永久删除严格核对回收站文件：$reason', (tester) async {
+    testWidgets('永久删除严格核对回收站文件：$reason', (tester) async {
       final service = _FileProposal(AiFileKind.bhpanDeleteForever)
-        ..full = true
         ..criteria = const AiBusinessCriteria(terms: ['实验报告']);
       final targets = <String?>[];
       await _propose(
@@ -199,9 +196,8 @@ void _businessCases() {
       expect(targets, expected);
     });
   }
-  testWidgets('全权永久删除取消后无写入，回执为取消', (tester) async {
+  testWidgets('永久删除取消后无写入，回执为取消', (tester) async {
     final service = _FileProposal(AiFileKind.bhpanDeleteForever)
-      ..full = true
       ..criteria = const AiBusinessCriteria(terms: ['旧文档']);
     await _propose(
       tester,
@@ -217,7 +213,6 @@ void _businessCases() {
   });
   testWidgets('单项上传不能借系统多选扩为整批，释放全部文件', (tester) async {
     final service = _FileProposal(AiFileKind.printUpload)
-      ..full = true
       ..criteria = const AiBusinessCriteria();
     final printer = _Printer();
     var released = 0;
@@ -249,7 +244,6 @@ void _businessCases() {
   });
   testWidgets('单项删除不能扩大成整组扫描件', (tester) async {
     final service = _FileProposal(AiFileKind.scanDelete)
-      ..full = true
       ..criteria = const AiBusinessCriteria(terms: ['Scan202601010000_9.pdf']);
     final printer = _Scanner();
     await _propose(
@@ -268,7 +262,6 @@ void _businessCases() {
   for (final id in ['合成1', '过期编号']) {
     testWidgets('上一轮回收站条目只允许重核后的原编号：$id', (tester) async {
       final service = _FileProposal(AiFileKind.bhpanDeleteForever)
-        ..full = true
         ..criteria = AiBusinessCriteria(
           reference: (parent: '', id: id, title: '实验报告'),
         );
@@ -298,7 +291,6 @@ void _businessCases() {
   }
   testWidgets('作业课程名不能替代作业标题，也不应触发选文件', (tester) async {
     final service = _FileProposal(AiFileKind.spocSubmit)
-      ..full = true
       ..criteria = const AiBusinessCriteria(terms: ['课程']);
     var picked = 0;
     await _propose(
@@ -319,9 +311,8 @@ void _businessCases() {
     );
     expect(picked, 0);
   });
-  testWidgets('全权明确作业也须核对文件并确认，重读后只提交一笔', (tester) async {
+  testWidgets('明确作业也须核对文件并确认，重读后只提交一笔', (tester) async {
     final service = _FileProposal(AiFileKind.spocSubmit)
-      ..full = true
       ..criteria = const AiBusinessCriteria(terms: ['实验一']);
     var sent = 0, reads = 0;
     await _propose(
@@ -358,7 +349,6 @@ void _businessCases() {
   for (final mode in ['逐条', '撤权', '记录变化', '扩展名']) {
     testWidgets('本轮限定作业只接力一次，$mode', (tester) async {
       final service = _FileProposal(AiFileKind.spocSubmit)
-        ..full = mode != '逐条'
         ..criteria = const AiBusinessCriteria(terms: ['实验一']);
       var picked = 0, sent = 0, released = 0;
       await _propose(
@@ -402,9 +392,8 @@ void _businessCases() {
       expect(released, 1);
     });
   }
-  testWidgets('旧版全部权限不能略过云盘恢复确认，派发前重新读取目标', (tester) async {
+  testWidgets('云盘恢复确认，派发前重新读取目标', (tester) async {
     final service = _FileProposal(AiFileKind.bhpanRestore)
-      ..full = true
       ..criteria = const AiBusinessCriteria(terms: ['旧文档']);
     final sent = <BhpanMutation>[];
     await _propose(
@@ -425,7 +414,7 @@ void _businessCases() {
   });
   for (final mode in ['正常', '撤销', '取消', '未知', '拒绝']) {
     testWidgets('单次提议直达本机作业，目标与文件不回传：$mode', (tester) async {
-      final service = _FileProposal(AiFileKind.spocSubmit)..full = mode != '取消';
+      final service = _FileProposal(AiFileKind.spocSubmit);
       var sent = 0, released = 0;
       await _propose(
         tester,
@@ -503,8 +492,8 @@ void _businessCases() {
       if (mode != '正常') expect(find.textContaining('已提交'), findsNothing);
     });
   }
-  testWidgets('全权恢复也须明确点操作按钮，不能点文件名就提交', (tester) async {
-    final service = _FileProposal(AiFileKind.bhpanRestore)..full = true;
+  testWidgets('恢复也须明确点操作按钮，不能点文件名就提交', (tester) async {
+    final service = _FileProposal(AiFileKind.bhpanRestore);
     final sent = <BhpanMutation>[];
     await _propose(
       tester,
@@ -529,7 +518,7 @@ void _businessCases() {
     expect(service.prompts, hasLength(1));
   });
   testWidgets('账号切换关闭删除确认和办理页，不执行删除', (tester) async {
-    final service = _FileProposal(AiFileKind.scanDelete)..full = true;
+    final service = _FileProposal(AiFileKind.scanDelete);
     final scanner = _Scanner();
     await _propose(
       tester,
@@ -550,8 +539,8 @@ void _businessCases() {
     expect(find.byType(AiFilesPage), findsNothing);
     expect(scanner.ids, isEmpty);
   });
-  testWidgets('全权云盘上传仍需明确交付，系统选择文件后可取消', (tester) async {
-    final service = _FileProposal(AiFileKind.bhpanUpload)..full = true;
+  testWidgets('云盘上传仍需明确交付，系统选择文件后可取消', (tester) async {
+    final service = _FileProposal(AiFileKind.bhpanUpload);
     var released = 0;
     await _propose(
       tester,

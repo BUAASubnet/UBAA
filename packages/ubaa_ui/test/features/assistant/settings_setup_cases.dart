@@ -28,7 +28,7 @@ Future<void> _preset(WidgetTester tester, AiProviderPreset preset) async {
 }
 
 void _setupTests() {
-  testWidgets('首次开启直接选服务，一次确认仅授权四类，进入聊天后用户主动发出首问', (tester) async {
+  testWidgets('首次开启直接选服务，保存时统一确认，进入聊天后用户主动发出首问', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = _Service();
@@ -53,21 +53,28 @@ void _setupTests() {
     await _tap(tester, find.byTooltip('隐藏密钥'));
     await _tap(tester, find.text('保存'));
     final dialog = find.byType(AlertDialog);
-    for (final label in ['api.deepseek.com', '全部日常校园资料', '逐笔确认']) {
+    for (final label in [
+      'api.deepseek.com',
+      '允许助手使用校园资料',
+      '课表、作业、成绩、日程、借阅、预约、财务、健康及文件内容',
+      '当前对话上下文',
+      '个人记忆',
+      '密码、登录凭据等信息不会发送给模型',
+      '所有实际办理与修改操作均需你确认',
+    ]) {
       expect(
         find.descendant(of: dialog, matching: find.textContaining(label)),
         findsOneWidget,
       );
     }
     expect(service.saves, isEmpty);
-    await _tap(tester, find.text('同意并进入聊天'));
+    await _tap(tester, find.text('同意并启用'));
     final (draft, key) = service.saves.single;
     expect(draft.id, isEmpty);
     expect(draft.probe, isNull);
     expect(draft.dialect, AiDialect.deepSeek);
     expect(draft.model, 'deepseek-flash');
-    expect(draft.permissions!.categories, aiRoutineDataCategories.toSet());
-    expect(draft.campusAccess || draft.fullAccess, isFalse);
+    expect(draft.consentConfirmed, isTrue);
     expect(key, '合成输入');
     expect(service.lists, isEmpty);
     expect(service.tests, isEmpty);
@@ -123,7 +130,7 @@ void _setupNavigationTests() {
     await _tap(tester, find.text('取消'));
     expect(service.saves, isEmpty);
     await _tap(tester, find.text('保存'));
-    await _tap(tester, find.text('同意并保存'));
+    await _tap(tester, find.text('同意并启用'));
     final (saved, key) = service.saves.single;
     expect(key, isNull);
     expect(saved.model, 'custom-alias');

@@ -2,53 +2,6 @@ import '../ai_endpoint.dart';
 
 export '../ai_endpoint.dart' show AiDialect;
 
-/// 按实际查询来源授权。混合查询需要所有涉及类别，例如同时读取课表和本机日程。
-enum AiDataCategory {
-  calendar('课表与考试'),
-  assignments('作业'),
-  loans('图书借阅'),
-  classrooms('空教室'),
-  venues('场馆、座位与研讨室'),
-  boya('博雅课程与进度'),
-  grades('成绩与 GPA'),
-  profile('个人资料摘要'),
-  cardBalance('校园卡余额'),
-  unreadMail('未读邮件数'),
-  network('网费与流量'),
-  ihome('iHome 公开诉求与个人互动'),
-  exercise('阳光打卡记录与进度'),
-  notices('公告摘要'),
-  agenda('本机日程与待办'),
-  mailBody('校园邮件正文', sensitive: true),
-  finance('财务收入', sensitive: true),
-  cardTransactions('校园卡消费流水', sensitive: true),
-  health('体测与健康', sensitive: true),
-  assignmentBody('作业详情正文', sensitive: true),
-  bookingDetail('预约详情', sensitive: true),
-  memoryBody('个人记忆正文', sensitive: true),
-  fileBody('文件详情正文', sensitive: true),
-  files('云盘与选定文件正文', sensitive: true);
-
-  const AiDataCategory(this.label, {this.sensitive = false});
-  final String label;
-  final bool sensitive;
-}
-
-/// 仅保存长期选择。仅本次放行由任务持有，不进入模型档案。
-final class AiProfilePermissions {
-  AiProfilePermissions({Iterable<AiDataCategory> categories = const []})
-    : categories = Set.unmodifiable(categories);
-
-  /// 只在用户同意后创建。落盘保存具体类别，升级时不会自动加入新类别。
-  AiProfilePermissions.daily()
-    : this(categories: AiDataCategory.values.where((item) => !item.sensitive));
-
-  final Set<AiDataCategory> categories;
-
-  bool expands(AiProfilePermissions? previous) =>
-      categories.any((item) => previous?.categories.contains(item) != true);
-}
-
 /// 普通模式仅根据实际降级记录选择。只观察到一段文字，并不表示流式失败。
 typedef AiProbeRecord = ({
   bool streaming,
@@ -64,50 +17,38 @@ final class AiModelProfile {
     required this.name,
     required this.baseUrl,
     required this.model,
-    this.fullAccess = false,
-    this.campusAccess = false,
+    this.consentConfirmed = true,
     AiDialect? dialect,
-    this.permissions,
     this.probe,
   }) : dialectSetting = dialect;
   final String id, name, baseUrl, model;
 
-  /// 旧配置的历史标记，不参与任务授权。编辑服务后清除。
-  final bool fullAccess, campusAccess;
+  final bool consentConfirmed;
   final AiDialect? dialectSetting;
   AiDialect get dialect => dialectSetting ?? AiDialect.auto;
   final AiProbeRecord? probe;
-
-  /// null 表示还未决定扩展范围。明确拒绝扩权时保存空权限，保留旧许可。
-  final AiProfilePermissions? permissions;
-  bool allows(AiDataCategory category) =>
-      permissions?.categories.contains(category) == true;
 
   bool requiresConfirmation(AiModelProfile? previous) =>
       previous == null ||
       id.isEmpty ||
       id != previous.id ||
       !sameAiEndpoint(baseUrl, previous.baseUrl) ||
-      (fullAccess && !previous.fullAccess) ||
-      (campusAccess && !previous.campusAccess) ||
-      permissions?.expands(previous.permissions) == true;
+      !previous.consentConfirmed;
 
-  /// 新任务比较冻结的配置和当前配置。任何方向的授权变化都要求重新开始。
   bool matchesTask(AiModelProfile expected) =>
       id.isNotEmpty &&
       id == expected.id &&
       model == expected.model &&
       sameAiEndpoint(baseUrl, expected.baseUrl) &&
       dialect == expected.dialect &&
-      permissions?.expands(expected.permissions) != true &&
-      expected.permissions?.expands(permissions) != true;
+      consentConfirmed == expected.consentConfirmed;
 
   AiModelProfile copyWith({
     String? name,
     String? baseUrl,
     String? model,
     AiDialect? dialect,
-    AiProfilePermissions? permissions,
+    bool? consentConfirmed,
     AiProbeRecord? probe,
   }) {
     final moved = baseUrl != null && !sameAiEndpoint(this.baseUrl, baseUrl);
@@ -121,9 +62,7 @@ final class AiModelProfile {
       baseUrl: baseUrl ?? this.baseUrl,
       model: model ?? this.model,
       dialect: dialect ?? dialectSetting,
-      fullAccess: !moved && fullAccess,
-      campusAccess: !moved && campusAccess,
-      permissions: permissions ?? (moved ? null : this.permissions),
+      consentConfirmed: !moved && (consentConfirmed ?? this.consentConfirmed),
       probe: probe ?? (sameModel ? this.probe : null),
     );
   }

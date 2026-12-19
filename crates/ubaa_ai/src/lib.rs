@@ -68,25 +68,18 @@ enum Chat<'a> {
     Temporary,
     Saved {
         history: &'a History,
-        service: &'a str,
         id: &'a str,
         revision: i64,
     },
 }
 impl Chat<'_> {
-    fn saved(&self) -> Option<(History, String, String, i64)> {
+    fn saved(&self) -> Option<(History, String, i64)> {
         match self {
             Self::Saved {
                 history,
                 id,
-                service,
                 revision,
-            } => Some((
-                (*history).clone(),
-                (*id).into(),
-                (*service).into(),
-                *revision,
-            )),
+            } => Some(((*history).clone(), (*id).into(), *revision)),
             Self::Plain | Self::Recording(_) | Self::Temporary => None,
         }
     }
@@ -152,7 +145,7 @@ impl Assistant {
     /// 仅向当前获准的服务发送最近最多 10 轮问答和本次提问，过长时在本机摘录较早的问答。
     ///
     /// # Errors
-    /// 除临时对话的错误外，对话不存在、服务不匹配或历史读写失败时返回 `AiError::History`。
+    /// 除临时对话的错误外，对话不存在或历史读写失败时返回 `AiError::History`。
     pub async fn stream_with_history(
         &self,
         history: &History,
@@ -169,7 +162,6 @@ impl Assistant {
                 prompt,
                 Chat::Saved {
                     history,
-                    service,
                     id,
                     revision,
                 },

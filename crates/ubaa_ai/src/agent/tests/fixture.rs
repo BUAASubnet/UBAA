@@ -123,31 +123,21 @@ impl ToolHandler for Example {
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let mut plan = CallPlan {
             mode: ExecutionMode::ReadOnly,
-            required_categories: vec![],
+            title: "查询示例",
+            summary: Some("今天".into()),
             refs: vec![],
             arguments: args.clone(),
             check_operation: None,
         };
         match args["action"].as_str() {
-            Some("shared") => plan
-                .required_categories
-                .push(DataCategory::Daily("甲".into())),
             Some("dependent") => {
                 plan.mode = ExecutionMode::Mutating;
                 plan.refs
                     .push(from_value(args["target_ref"].clone()).unwrap());
             }
             Some("create" | "batch" | "prepare" | "expired") => plan.mode = ExecutionMode::Mutating,
-            Some("draft" | "fail" | "parallel" | "reauth") => (),
-            Some("private" | "host") => {
-                plan.required_categories = vec![
-                    DataCategory::Daily("甲".into()),
-                    DataCategory::Sensitive("乙".into()),
-                ];
-            }
+            Some("draft" | "fail" | "parallel" | "reauth" | "private" | "host") => (),
             Some("detail") => {
-                plan.required_categories
-                    .push(DataCategory::Detail("正文".into()));
                 plan.refs
                     .push(from_value(args["target_ref"].clone()).map_err(|_| ToolError::stale())?);
             }
@@ -187,10 +177,6 @@ impl ToolHandler for Example {
                 OpaqueLocal::Object(json!("本机明细")),
             );
             let mut projection = ToolProjection::new(ToolOutput::ok(json!({"ref":record.ref_id})))?;
-            projection.ui_cards.push(UiCard::Info {
-                title: record.ref_id.0.clone(),
-                rows: vec![],
-            });
             projection.local_refs.push(record);
             Ok(projection)
         })

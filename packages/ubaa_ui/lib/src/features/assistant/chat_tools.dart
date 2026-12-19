@@ -6,7 +6,6 @@ import '../../shared/dialogs/scope_boundary.dart';
 /// 只记录这一轮原生工具实际交付的事件。授权和回答文本都不是执行凭据。
 class AiToolProgress {
   bool receivedCard = false;
-  bool memoryRequested = false;
   final _latest = <AiActivity, AiPhase>{};
   final _receipts = <String>[];
 
@@ -22,7 +21,6 @@ class AiToolProgress {
       return;
     }
     if (activity == AiActivity.memory) {
-      memoryRequested = true;
       // 一次请求可能并行保存多条记忆。调用结束不能覆盖各条已收到的回执。
       if (phase == AiPhase.saved ||
           phase == AiPhase.forgotten ||
@@ -65,7 +63,6 @@ class AiToolProgress {
       AiPhase.interaction => '等待你操作',
       AiPhase.suggestion => '等待你确认是否保存',
       AiPhase.declined => '已拒绝',
-      AiPhase.authorized => '本轮已允许查询',
       AiPhase.submitting => '正在提交',
       AiPhase.applied => activity == AiActivity.business ? '办理成功' : '已执行',
       AiPhase.unknown => '结果待核对，请勿重复提交',
@@ -115,8 +112,7 @@ Future<void> showToolEvidence(
   ValueNotifier<int> scope, {
   required bool files,
   required bool temporary,
-  required bool campus,
-  required bool memory,
+  required bool observed,
 }) => showDialog<void>(
   context: context,
   builder: (context) => UiScopeBoundary(
@@ -125,11 +121,10 @@ Future<void> showToolEvidence(
       title: const Text('工具能力'),
       scrollable: true,
       content: Text(
-        '直接说你想做什么。可以查课表、作业、成绩、借阅和场地，也可以让助手结合空档安排复习。读取校园资料前会检查你给当前模型的权限。\n\n'
+        '直接说你想做什么。可以查课表、作业、成绩、借阅和场地，也可以让助手结合空档安排复习。助手按需向当前模型服务发送相关资料。\n\n'
         '所有写操作（改日程、续借、选课、预约等）均经本机核实并由你逐笔确认。'
         '${files ? '文件在本机选择和交付。' : ''}${temporary ? '临时对话不使用个人记忆。' : ''}\n\n'
-        '校园查询：${campus ? '已收到原生工具卡片' : '尚未验证'}\n'
-        '个人记忆：${memory ? '已收到原生工具请求' : '尚未验证'}\n\n'
+        '工具调用：${observed ? '已收到工具事件，详情见对应对话' : '尚未验证'}\n\n'
         '上方记录来自当前对话，打开此页不会联网。未收到事件不代表模型不支持。可在模型服务中点击「测试连接」，单独检测流式输出和工具调用。',
       ),
       actions: [

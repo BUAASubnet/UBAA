@@ -22,7 +22,6 @@ typedef OpenAgent =
     Future<BridgeAgentSession> Function(
       BridgeSharedAccount,
       BridgeAgentConfig,
-      String,
       BridgeAgentHistoryTurn?,
     );
 
@@ -66,39 +65,29 @@ final class AssistantChat {
     String prompt,
     AiModelProfile profile,
     String? id,
-    int? revision,
     AiTurnTools tools,
-  ) => _AssistantChat(this, prompt, profile, id, revision, tools).output.stream;
+  ) => _AssistantChat(this, prompt, profile, id, tools).output.stream;
 }
 
 Future<BridgeAgentSession> openAgentSession(
   BridgeSharedAccount scope,
   BridgeAgentConfig config,
-  String service,
   BridgeAgentHistoryTurn? history,
 ) => history == null
     ? BridgeAgentSession.open(scope: scope, config: config)
     : BridgeAgentSession.openSaved(
         scope: scope,
         config: config,
-        service: service,
         saved: history,
       );
 
 final class _AssistantChat {
-  _AssistantChat(
-    this.owner,
-    this.prompt,
-    this.profile,
-    this.id,
-    this.authorizedRevision,
-    this.tools,
-  );
+  _AssistantChat(this.owner, this.prompt, this.profile, this.id, this.tools);
   AssistantChat owner;
   final String prompt;
-  AiModelProfile profile;
+  final AiModelProfile profile;
   final String? id;
-  final int? authorizedRevision;
+  late final bool memoryEnabled;
   final AiTurnTools tools;
   late final output = StreamController<String>(
     sync: true,
@@ -114,8 +103,7 @@ final class _AssistantChat {
   AiTaskAuthentication? authentication;
   Completer<bool>? login;
   int? generation;
-  bool stopped = false, once = false, finished = false;
-  final permissionDecisions = <AiDataCategory, Future<BridgeAgentDecision>>{};
+  bool stopped = false, finished = false;
   final answer = StringBuffer();
   final outcomes = <BigInt, BridgeAgentWriteState>{};
   BridgeAgentUsage? usage;
@@ -231,7 +219,6 @@ final class _AssistantChat {
         prompt: prompt,
         answer: answer.isEmpty ? '已在本机展示结果。' : answer.toString(),
         calls: usage!.requests,
-        once: once || usage!.usedEphemeralOnce,
         outcomes: outcomes.values.toList(),
       );
       return true;
@@ -243,6 +230,7 @@ final class _AssistantChat {
   Object get sessionIdentity => (
     id,
     tools.agenda?.session,
+    memoryEnabled,
     profile.id,
     binding.generation,
     owner.service.resources == null
@@ -257,8 +245,7 @@ final class _AssistantChat {
     final saved = bound.profiles.firstOrNull;
     if (saved == null ||
         !displayProfile(saved).matchesTask(profile) ||
-        saved.fullAccess != profile.fullAccess ||
-        saved.campusAccess != profile.campusAccess ||
+        !saved.consentConfirmed ||
         saved.name != profile.name ||
         saved.probe != profile.probe ||
         !await owner._store.assistantEnabled())
@@ -266,18 +253,14 @@ final class _AssistantChat {
     checkProfileKeys(bound.profiles, [modelPrompt, saved.baseUrl, saved.model]);
     final key = connectionKey(saved, saved.baseUrl.trim(), null);
     usesKey = (other) => other == key;
+    memoryEnabled = id != null && (await owner.service.memories.read()).enabled;
+    if (!current) return;
     final scope = await owner.service.capture(binding);
     try {
       if (!current) return;
       if (id != null) {
         final db = await owner._database();
         if (!current) return;
-        if (authorizedRevision != null)
-          await db.authorize(
-            id: id!,
-            service: profile.id,
-            revision: authorizedRevision!,
-          );
         history = await db.beginAgent(
           scope: scope,
           account: binding.account.id,
@@ -301,6 +284,7 @@ final class _AssistantChat {
             ? BridgeAgentCampus.hangzhou
             : agentCampus(owner.service.resources!),
         appActions: tools.guide != null,
+        memoryEnabled: memoryEnabled,
       );
       final identity = sessionIdentity;
       if (owner._agentKey != identity ||
@@ -309,12 +293,7 @@ final class _AssistantChat {
           owner._agentProfile?.matchesTask(profile) != true ||
           owner._agentProfile?.probe != profile.probe ||
           !owner._agentUsesKey(key)) {
-        final fresh = await owner.service.openAgent(
-          scope,
-          config,
-          profile.id,
-          history,
-        );
+        final fresh = await owner.service.openAgent(scope, config, history);
         if (!current) {
           fresh.dispose();
           return;
@@ -327,13 +306,6 @@ final class _AssistantChat {
         owner._host = null;
       }
       session = owner._agent!;
-      for (final entry in _categories.entries) {
-        if (profile.allows(entry.value) && current)
-          await session.grantPermission(
-            category: _category(entry.key),
-            decision: BridgeAgentDecision.allowAlways,
-          );
-      }
     } finally {
       scope.dispose();
     }
@@ -361,7 +333,7 @@ final class _AssistantChat {
     }
     final assignments = AgentAssignmentsAdapter(store);
     final calendar = AgentAgendaAdapter(agenda, store: store);
-    final memory = id == null
+    final memory = !memoryEnabled
         ? null
         : AgentMemoryAdapter(owner.service.memories);
     final client = business?.client;
@@ -401,9 +373,21 @@ final class _AssistantChat {
       case BridgeAgentEventKind.textReset:
         answer.clear();
         tools.onTask(const AiTextReset());
+      case BridgeAgentEventKind.toolStep:
+        final step = value.toolStep!;
+        tools.onTask(
+          AiToolStep(
+            stepId: step.stepId,
+            title: step.title,
+            summary: step.summary,
+            state: AiToolStepState.values.byName(step.state.name),
+            detail: step.detail,
+          ),
+        );
       case BridgeAgentEventKind.card:
         final card = value.card!;
-        if (card.receipt case final item?) {
+        if (card.kind == BridgeAgentCardKind.receipt) {
+          final item = card.receipt!;
           outcomes[item.operation] = item.state;
           tools.onTask(receipt(item));
           return;
@@ -415,13 +399,6 @@ final class _AssistantChat {
             draftId: card.draftRef,
             itemRefs: [for (final item in card.items) item.itemRef],
             rows: [
-              for (final row in card.rows)
-                (
-                  title: row.label,
-                  timing: row.value,
-                  location: null,
-                  source: null,
-                ),
               for (final item in card.items)
                 (
                   title: item.title,

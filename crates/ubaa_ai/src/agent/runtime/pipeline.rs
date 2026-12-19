@@ -1,10 +1,10 @@
 use super::{
-    AgentNeed, AgentReply, CheckClue, CheckOutcome, DataCategory, ExecutionMode, HostCall,
-    HostResourceToken, OpaqueLocal, PermissionDecision, PreparedAction, RefRecord, SubmitToken,
-    TurnContext, WriteOutcome,
+    AgentEvent, AgentNeed, AgentReply, CheckClue, CheckOutcome, ExecutionMode, HostCall,
+    HostResourceToken, OpaqueLocal, PreparedAction, RefRecord, SubmitToken, ToolStep, TurnContext,
+    WriteOutcome,
 };
 use crate::agent::protocol::{
-    ErrorCode, RefId, Status, ToolError, ToolOutput, ToolProjection, UiCard, safe,
+    ErrorCode, RefId, ToolError, ToolOutput, ToolProjection, UiCard, safe,
 };
 use futures_util::future::{BoxFuture, join_all};
 use rig_core::completion::ToolDefinition;
@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 
 pub struct CallPlan {
     pub mode: ExecutionMode,
-    pub required_categories: Vec<DataCategory>,
+    pub title: &'static str,
+    pub summary: Option<String>,
     pub refs: Vec<RefId>,
     pub arguments: Value,
     pub check_operation: Option<u64>,
@@ -28,8 +29,6 @@ pub struct Invocation<'turn> {
     pub arguments: Value,
     pub records: Vec<RefRecord>,
     pub context: &'turn TurnContext,
-    pub(super) categories: Vec<DataCategory>,
-    pub(super) once: bool,
 }
 
 pub type ToolFuture<'call, Output> = BoxFuture<'call, Result<Output, ToolError>>;
@@ -39,10 +38,6 @@ pub trait ToolHandler: Send + Sync {
     /// # Errors
     /// 参数非法时返回可供模型修正的错误。
     fn plan(&self, arguments: Value) -> Result<CallPlan, ToolError>;
-
-    fn additional_categories(&self, _plan: &CallPlan, _kind: &super::RefKind) -> Vec<DataCategory> {
-        vec![]
-    }
 
     fn read<'call>(&'call self, _call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         unsupported()
@@ -151,37 +146,33 @@ impl ToolRegistry {
 }
 
 impl TurnContext {
-    async fn authorize(&self, category: &DataCategory) -> Result<PermissionDecision, ToolError> {
-        let _permission = self.permission.lock().await;
-        if let Some(grant) = self.state()?.grants.get(category) {
-            return Ok(*grant);
-        }
-        let AgentReply::Permission(decision) =
-            self.ask(AgentNeed::Permission(category.clone())).await?
-        else {
-            return Err(ToolError::unavailable());
-        };
-        self.state()?.grants.insert(category.clone(), decision);
-        Ok(decision)
+    async fn execute(
+        &self,
+        name: &str,
+        handler: &dyn ToolHandler,
+        mut plan: CallPlan,
+    ) -> Result<ToolOutput, ToolError> {
+        self.boundary()?;
+        let mut step = ToolStep::running(plan.title, plan.summary.take());
+        self.emit(AgentEvent::ToolStep(step.clone()));
+        let result = self.invoke(name, handler, plan).await;
+        step.finish(&result);
+        self.emit(AgentEvent::ToolStep(step));
+        result
     }
 
-    async fn execute(
+    async fn invoke(
         &self,
         name: &str,
         handler: &dyn ToolHandler,
         plan: CallPlan,
     ) -> Result<ToolOutput, ToolError> {
         self.boundary()?;
-        let mut categories = plan.required_categories.clone();
-        let mut once = false;
         let mut records = vec![];
         let check = {
             let state = self.state()?;
             for id in &plan.refs {
                 let (record, old) = state.refs.locate(id, &state.binding.account_id)?;
-                categories.extend(handler.additional_categories(&plan, &record.kind));
-                categories.extend(record.origin_categories.clone());
-                once |= record.ephemeral_once;
                 records.push((record.clone(), old));
             }
             if plan.mode == ExecutionMode::Mutating {
@@ -195,37 +186,19 @@ impl TurnContext {
                         .map(|(record, _)| &record.canonical_object_key),
                 )?;
             }
-            if let Some(operation) = plan.check_operation {
-                let (index, clue, origins, ephemeral) = state.ledger.check(operation, name)?;
-                categories.extend(origins);
-                once |= ephemeral;
-                Some((index, clue))
-            } else {
-                None
-            }
+            plan.check_operation
+                .map(|operation| state.ledger.check(operation, name))
+                .transpose()?
         };
-        for category in &categories {
-            match self.authorize(category).await? {
-                PermissionDecision::Deny => return Ok(ToolOutput::new(Status::Denied)),
-                PermissionDecision::AllowOnce => once = true,
-                PermissionDecision::AllowAlways => (),
-            }
-        }
-        self.boundary()?;
-        self.state()?.used_ephemeral_once |= once;
         let mut call = Invocation {
             arguments: plan.arguments,
             records: vec![],
             context: self,
-            categories,
-            once,
         };
         for (record, old) in records {
             let resolved = if old {
                 let payload = handler.revalidate(self, &record).await?;
-                self.state()?
-                    .refs
-                    .renew(record, payload, &call.categories, call.once)?
+                self.state()?.refs.renew(record, payload)?
             } else {
                 record
             };
@@ -307,7 +280,7 @@ impl TurnContext {
 }
 
 impl super::AgentTurn {
-    /// 按原操作的对象、路线和权限只读复查，不调用模型。
+    /// 按原操作的对象和路线只读复查，不调用模型。
     /// # Errors
     /// 原操作不存在、账号失效或无法核实结果。
     pub async fn check_operation(
@@ -319,7 +292,8 @@ impl super::AgentTurn {
         let handler = registry.0.get(tool).ok_or_else(ToolError::stale)?;
         let plan = CallPlan {
             mode: ExecutionMode::ReadOnly,
-            required_categories: vec![],
+            title: "核对办理结果",
+            summary: None,
             refs: vec![],
             arguments: Value::Null,
             check_operation: Some(operation),
@@ -355,10 +329,7 @@ impl Invocation<'_> {
                 {
                     return Err(ToolError::stale());
                 }
-                state.used_ephemeral_once |= record.ephemeral_once;
-                state
-                    .refs
-                    .insert(record, &account, &self.categories, self.once)?;
+                state.refs.insert(record, &account)?;
             }
         }
         for card in projection.ui_cards {

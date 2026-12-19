@@ -19,7 +19,7 @@ void _agendaTests() {
         '数学',
         AiLedgerState.unknown,
         null,
-        (authorize) async {
+        () async {
           checks++;
           return AiLedgerReceipt(
             BigInt.one,

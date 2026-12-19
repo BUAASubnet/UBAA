@@ -15,7 +15,8 @@ impl ToolHandler for ReceiptReader {
     fn plan(&self, arguments: Value) -> Result<CallPlan, ToolError> {
         Ok(CallPlan {
             mode: ExecutionMode::ReadOnly,
-            required_categories: vec![],
+            title: "读取回执日期",
+            summary: None,
             refs: vec![self.0.clone()],
             arguments,
             check_operation: None,
@@ -98,8 +99,7 @@ fn approve(need: AgentNeed) -> AgentReply {
             assert!(token.consume().is_some());
             AgentReply::Submitted(WriteOutcome::Verified(receipt()))
         }
-        AgentNeed::Permission(_)
-        | AgentNeed::HostInput(_)
+        AgentNeed::HostInput(_)
         | AgentNeed::HostCall(HostCall::Read(_) | HostCall::Prepare(..))
         | AgentNeed::Reauth => panic!(),
     }
@@ -292,7 +292,6 @@ async fn declined_and_not_sent_allow_handoff_and_independent_submission() {
             AgentReply::Prepared(Ok(vec![action("甲", "一")]))
         }
         other @ (AgentNeed::Confirm(_)
-        | AgentNeed::Permission(_)
         | AgentNeed::HostCall(
             HostCall::Read(_) | HostCall::Prepare(_, None) | HostCall::Submit(..),
         )) => approve(other),

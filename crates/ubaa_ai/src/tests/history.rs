@@ -72,12 +72,6 @@ async fn first_answer_is_required_before_persisting_any_conversation() {
     let history = History::open(&root, ALIAS).unwrap();
     let id = history.create("one", "不该出现的标题").unwrap();
     let (ai, client) = mock(2);
-    assert!(
-        ai.stream_with_history(&history, "two", &id, "越界", |_| true)
-            .await
-            .is_err()
-    );
-    assert_eq!(client.requests().len(), 0);
     assert_eq!(
         ai.stream_with_history(&history, "one", &id, "尚未保存的问题", |_| false)
             .await,
@@ -91,9 +85,10 @@ async fn first_answer_is_required_before_persisting_any_conversation() {
             .unwrap(),
         0
     );
-    ai.stream_with_history(&history, "one", &id, "重新提问", |_| true)
+    ai.stream_with_history(&history, "two", &id, "重新提问", |_| true)
         .await
         .unwrap();
+    assert_eq!(history.list().unwrap()[0].service, "two");
     assert_eq!(history.list().unwrap()[0].id, id);
     assert_eq!(history.messages(&id).unwrap().len(), 2);
     assert!(
@@ -104,7 +99,7 @@ async fn first_answer_is_required_before_persisting_any_conversation() {
 }
 
 #[tokio::test]
-async fn approval_is_specific_to_account_conversation_and_latest_recipient() {
+async fn switching_service_keeps_account_and_conversation_isolated() {
     let root = test_temp_dir("ubaa_ai").unwrap();
     let history = History::open(&root, ALIAS).unwrap();
     let other = History::open(&root, OTHER).unwrap();
@@ -118,22 +113,16 @@ async fn approval_is_specific_to_account_conversation_and_latest_recipient() {
     }
     assert!(other.list().unwrap().is_empty());
     assert!(other.messages(&id).is_err());
-    assert!(other.authorize(&id, "B", 1).is_err());
-    assert!(
-        history
-            .authorize(&id, "  ", history.preview(&id).unwrap().0)
-            .is_err()
-    );
-    for (account, service) in [(&other, "A"), (&history, "B")] {
-        assert_eq!(
-            ai.stream_with_history(account, service, &id, "未获同意", |_| true)
-                .await,
-            Err(AiError::History)
+    for (account, service) in [(&other, "A"), (&history, "  ")] {
+        assert!(
+            ai.stream_with_history(account, service, &id, "无效请求", |_| true)
+                .await
+                .is_err()
         );
     }
     assert_eq!(client.requests().len(), 2);
-    history
-        .authorize(&id, "B", history.preview(&id).unwrap().0)
+    ai.stream_with_history(&history, "B", &id, "换服务继续", |_| true)
+        .await
         .unwrap();
     drop(history);
     let history = History::open(&root, ALIAS).unwrap();
@@ -144,24 +133,7 @@ async fn approval_is_specific_to_account_conversation_and_latest_recipient() {
         summaries.iter().find(|s| s.id == second).unwrap().service,
         "A"
     );
-    assert!(
-        ai.stream_with_history(&history, "B", &second, "越界", |_| true)
-            .await
-            .is_err()
-    );
-    ai.stream_with_history(&history, "B", &id, "只授权给乙服务", |_| true)
-        .await
-        .unwrap();
-    assert_eq!(
-        ai.stream_with_history(&history, "A", &id, "回切未同意", |_| true)
-            .await,
-        Err(AiError::History)
-    );
-    assert_eq!(client.requests().len(), 3);
-    history
-        .authorize(&id, "A", history.preview(&id).unwrap().0)
-        .unwrap();
-    ai.stream_with_history(&history, "A", &id, "再次授权", |_| true)
+    ai.stream_with_history(&history, "A", &id, "切回原服务", |_| true)
         .await
         .unwrap();
     let reqs = client.requests();
@@ -172,7 +144,7 @@ async fn approval_is_specific_to_account_conversation_and_latest_recipient() {
     assert!(!body(2).contains("乙的问题"));
     assert!(!body(2).contains("标题甲"));
     assert!(!body(2).contains("内部"));
-    assert!(body(3).contains("只授权给乙服务"));
+    assert!(body(3).contains("换服务继续"));
     assert_eq!(history.messages(&id).unwrap().len(), 6);
     history.rename(&second, "旧服务已移除").unwrap();
     history.delete(&id).unwrap();
@@ -295,17 +267,19 @@ async fn deletion_clear_and_recipient_changes_reject_late_streams() {
     ai.stream_with_history(&db, "A", &id, "第一轮", |_| true)
         .await
         .unwrap();
+    let mut appended = false;
     let result = ai
         .stream_with_history(&db, "A", &id, "旧回答", |_| {
-            peer.authorize(&id, "B", peer.preview(&id).unwrap().0)
-                .unwrap();
-            peer.authorize(&id, "A", peer.preview(&id).unwrap().0)
-                .unwrap();
+            if !appended {
+                peer.append(&id, "B", 1, "并发问题", "并发回答", 1).unwrap();
+                appended = true;
+            }
             true
         })
         .await;
     assert_eq!(result, Err(AiError::History));
-    assert_eq!(db.messages(&id).unwrap().len(), 2);
+    assert_eq!(db.list().unwrap()[0].service, "B");
+    assert_eq!(db.messages(&id).unwrap().len(), 4);
 }
 
 #[test]
@@ -376,13 +350,6 @@ async fn authorized_service_receives_only_ten_recent_turns_but_ui_keeps_every_tu
             .unwrap();
     }
     assert_eq!(db.messages(&id).unwrap().len(), 24);
-    assert!(
-        ai.stream_with_history(&db, "B", &id, "未授权", |_| true)
-            .await
-            .is_err()
-    );
-    assert_eq!(client.requests().len(), 12);
-    db.authorize(&id, "B", db.preview(&id).unwrap().0).unwrap();
     ai.stream_with_history(&db, "B", &id, "问题-13", |_| true)
         .await
         .unwrap();

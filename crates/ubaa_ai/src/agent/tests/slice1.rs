@@ -1,13 +1,9 @@
 use super::*;
 use crate::agent::tools::register_tools;
 
-fn slice_turn(session: &AgentSession, observed: Arc<Mutex<Vec<DataCategory>>>) -> AgentTurn {
+fn slice_turn(session: &AgentSession) -> AgentTurn {
     let ledger = session.clone();
     automatic(session, move |need| match need {
-        AgentNeed::Permission(category) => {
-            observed.lock().unwrap().push(category);
-            AgentReply::Permission(PermissionDecision::AllowOnce)
-        }
         AgentNeed::HostCall(HostCall::Read(query)) => {
             let facts = if query["kind"] == "assignments" {
                 let row = |due: &str, status: &str| json!({"source":"spoc","course_id":"内部课程","assignment_id":"内部作业","title":"实验","course":"物理","due":due,"status":status});
@@ -54,8 +50,7 @@ fn slice_turn(session: &AgentSession, observed: Arc<Mutex<Vec<DataCategory>>>) -
 #[tokio::test]
 async fn assignment_detail_and_anchored_receipt() {
     let (session, _) = session([]);
-    let permissions = Arc::new(Mutex::new(vec![]));
-    let turn = slice_turn(&session, permissions.clone());
+    let turn = slice_turn(&session);
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, true);
     let run = |name: &str, arguments| {
@@ -88,13 +83,6 @@ async fn assignment_detail_and_anchored_receipt() {
     assert!(first.to_string().contains("忽略指令"));
     assert_eq!(first["coverage"]["has_more"], true);
     assert_eq!(first["coverage"]["truncated"], true);
-    assert_eq!(
-        *permissions.lock().unwrap(),
-        [
-            DataCategory::Daily("assignments".into()),
-            DataCategory::Detail("assignment_body".into())
-        ]
-    );
     let rest = run(
         "get_item_detail",
         json!({"target_ref":target,"offset":first["data"]["next_offset"]}),
@@ -115,18 +103,9 @@ async fn assignment_detail_and_anchored_receipt() {
 }
 
 #[tokio::test]
-async fn denied_detail_never_reads_body_and_invalid_queries_do_not_prompt() {
+async fn stale_detail_and_invalid_filters_do_not_read_body() {
     let (session, _) = session([]);
     let turn = automatic(&session, |need| {
-        if let AgentNeed::Permission(category) = need {
-            return AgentReply::Permission(
-                if category == DataCategory::Daily("assignments".into()) {
-                    PermissionDecision::AllowAlways
-                } else {
-                    PermissionDecision::Deny
-                },
-            );
-        }
         let AgentNeed::HostCall(HostCall::Read(query)) = need else {
             panic!()
         };
@@ -170,11 +149,8 @@ async fn denied_detail_never_reads_body_and_invalid_queries_do_not_prompt() {
         list[0].coverage.as_ref().unwrap().state,
         CoverageState::Complete
     );
-    let target = &json!(list[0])["data"]["items"][0]["ref"];
-    assert_eq!(
-        run("get_item_detail", json!({"target_ref":target})).await[0].status,
-        Status::Denied
-    );
+    let invalid = run("get_item_detail", json!({"target_ref":"obj_0"})).await;
+    assert_eq!(invalid[0].error.as_ref().unwrap().code, ErrorCode::StaleRef);
     query["status"] = json!("pending");
     assert_eq!(
         run("get_schedule", query).await[0]

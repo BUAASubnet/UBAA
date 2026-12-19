@@ -1,6 +1,6 @@
 use super::{
     coverage, invalid, parse, plan,
-    schedule::{self, List, categories, occupied},
+    schedule::{self, List, occupied},
 };
 use crate::agent::{
     protocol::{
@@ -109,7 +109,7 @@ pub(super) fn conflicts(list: &List, (start, end): Span) -> Vec<String> {
 fn stamp(time: NaiveDateTime) -> String {
     time.format("%Y-%m-%dT%H:%M:%S").to_string()
 }
-fn project(query: &Query, list: &List, sources: &[String]) -> Result<ToolProjection, ToolError> {
+fn project(query: &Query, list: &List) -> Result<ToolProjection, ToolError> {
     let mut busy: Vec<_> = list.items.iter().filter_map(schedule::Row::span).collect();
     busy.sort_unstable();
     let minimum = TimeDelta::minutes(
@@ -134,12 +134,11 @@ fn project(query: &Query, list: &List, sources: &[String]) -> Result<ToolProject
         };
         for (left, right) in gaps {
             let mut slot = json!({"start":stamp(left),"end":stamp(right),"duration_minutes":(right-left).num_minutes()});
-            let mut record = RefRecord::new(
+            let record = RefRecord::new(
                 RefKind::Object("slot".into()),
                 json!([slot["start"], slot["end"]]).to_string(),
                 OpaqueLocal::Object(slot.clone()),
             );
-            record.origin_categories = categories(sources);
             slot["ref"] = json!(record.ref_id);
             records.push(record);
             slots.push(slot);
@@ -193,7 +192,9 @@ impl ToolHandler for Slots {
             return Err(invalid());
         }
         query.windows()?;
-        Ok(plan(args, vec![], categories(&occupied(self.0))))
+        let mut result = plan(args, vec![], "查找空闲时段");
+        result.summary = Some(schedule::range(&query.start_date, &query.end_date));
+        Ok(result)
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
@@ -206,7 +207,7 @@ impl ToolHandler for Slots {
                 query.end_date.as_str(),
             )
             .await?;
-            project(&query, &list, &sources)
+            project(&query, &list)
         })
     }
 }

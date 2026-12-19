@@ -55,165 +55,31 @@ void main() {
   });
   Future<AiModelProfile> current() async => (await service.profiles()).first;
 
-  test('新建可明确授权日常类别，不授予敏感、旧校园查询和旧自主写入', () async {
-    final draft = _draft.copyWith(
-      permissions: AiProfilePermissions.daily(),
-      dialect: AiDialect.deepSeek,
-    );
-    expect(draft.requiresConfirmation(null), isTrue);
-    await service.save(draft, 'fixture-a');
-    final selected = await current();
-    for (final category in AiDataCategory.values) {
-      expect(
-        selected.allows(category),
-        !category.sensitive,
-        reason: category.name,
-      );
-    }
-    expect(selected.dialect, AiDialect.deepSeek);
-    expect(selected.campusAccess || selected.fullAccess, isFalse);
-    expect(keys, isEmpty);
-  });
-
-  test('旧许可仅沿用旧路径，拒绝扩权后可记住选择；新权限不作用于旧操作', () async {
-    await materials.write(
-      slot,
-      jsonEncode([
-        {
-          'id': 'old',
-          'name': '旧配置',
-          'baseUrl': _draft.baseUrl,
-          'model': 'demo',
-          'apiKey': 'fixture-a',
-          'campusAccess': true,
-          'autonomousWrites': true,
-        },
-      ]),
-    );
-    final old = await current();
-    expect(old.fullAccess && old.campusAccess, isTrue);
-    expect(old.permissions, isNull);
-    expect(AiDataCategory.values.where(old.allows), isEmpty);
-    expect(
-      old
-          .copyWith(permissions: AiProfilePermissions.daily())
-          .requiresConfirmation(old),
-      isTrue,
-    );
-    await service.save(old.copyWith(permissions: AiProfilePermissions()), null);
-    final kept = await current();
-    expect(kept.permissions, isNotNull);
-    expect(kept.fullAccess && kept.campusAccess, isTrue);
-    expect(AiDataCategory.values.where(kept.allows), isEmpty);
-  });
-
-  test('两份授权各归其主，同地址改模型及旧编辑路径保留日常授权，扩权和撤权可区分', () async {
-    final firstGrant = AiProfilePermissions(
-      categories: [AiDataCategory.loans, AiDataCategory.agenda],
-    );
-    await service.save(
-      _draft.copyWith(
-        permissions: firstGrant,
-        dialect: AiDialect.openRouter,
-        probe: _probe,
+  test('旧服务测试连接不代为授权，确认升级保留密钥与探测结果', () async {
+    await service.save(_draft.copyWith(consentConfirmed: false), 'fixture-a');
+    final legacy = await current();
+    expect(legacy.consentConfirmed, isFalse);
+    final pending = service.test(legacy, null);
+    await turn.started.future;
+    turn.capability.complete(
+      const BridgeAiCapabilities(
+        streaming: true,
+        tools: true,
+        nonStreaming: false,
       ),
-      'fixture-a',
     );
-    final a = await current();
-    final secondGrant = AiProfilePermissions(
-      categories: [
-        AiDataCategory.calendar,
-        AiDataCategory.venues,
-        AiDataCategory.finance,
-      ],
-    );
-    await service.save(
-      _draft.copyWith(name: '乙', permissions: secondGrant),
-      'fixture-b',
-    );
-    final b = await current();
-    await service.select(a.id);
-    final renamed = (await current()).copyWith(
-      model: 'other',
-      baseUrl: 'https://EXAMPLE.invalid:443/',
-    );
-    expect(renamed.requiresConfirmation(a), isFalse);
-    await service.save(renamed, null);
-    final updated = await current();
-    expect(updated.id, a.id);
-    expect(updated.permissions!.categories, firstGrant.categories);
-    expect(updated.probe, isNull);
-    await service.save(
-      AiModelProfile(id: a.id, name: '旧表单', baseUrl: a.baseUrl, model: 'next'),
-      null,
-    );
-    final edited = await current();
-    expect(edited.dialect, AiDialect.openRouter);
-    expect(edited.permissions!.categories, firstGrant.categories);
-    expect(
-      edited.copyWith(permissions: secondGrant).requiresConfirmation(edited),
-      isTrue,
-    );
-    await service.select(b.id);
-    expect((await current()).permissions!.categories, secondGrant.categories);
-    expect((await current()).allows(AiDataCategory.loans), isFalse);
-    expect(
-      b.copyWith(permissions: AiProfilePermissions()).requiresConfirmation(b),
-      isFalse,
-    );
-    expect(
-      b
-          .copyWith(
-            permissions: AiProfilePermissions(
-              categories: [...secondGrant.categories, AiDataCategory.loans],
-            ),
-          )
-          .requiresConfirmation(b),
-      isTrue,
-    );
-  });
-
-  test('任务核对当前配置和每个类别，拒绝缺项、撤权和旧选择', () async {
-    const required = [
-      AiDataCategory.calendar,
-      AiDataCategory.venues,
-      AiDataCategory.agenda,
-    ];
-    await service.save(
-      _draft.copyWith(permissions: AiProfilePermissions(categories: required)),
-      'fixture',
-    );
+    await pending;
+    final tested = await current();
+    expect(tested.consentConfirmed, isFalse);
+    await service.save(tested.copyWith(consentConfirmed: true), null);
     final selected = await current();
-    await service.requireProfile(selected, categories: required);
-    final denied = throwsA(isA<AiException>());
-    await expectLater(
-      service.requireProfile(selected, categories: [AiDataCategory.loans]),
-      denied,
-    );
-    await service.save(
-      selected.copyWith(
-        permissions: AiProfilePermissions(
-          categories: [AiDataCategory.calendar],
-        ),
-      ),
-      null,
-    );
-    await expectLater(
-      service.requireProfile(selected, categories: required),
-      denied,
-    );
-    await expectLater(
-      service.requireProfile(await current(), categories: required),
-      denied,
-    );
-    expect(keys, isEmpty);
+    expect(selected.consentConfirmed, isTrue);
+    expect(selected.probe?.tools, isTrue);
+    expect((await store.load()).single.apiKey, 'fixture-a');
   });
 
-  test('换路径必须换凭据并清空权限与探测，本机地址不会继承远端密钥', () async {
-    await service.save(
-      _draft.copyWith(permissions: AiProfilePermissions.daily(), probe: _probe),
-      'fixture-a',
-    );
+  test('换路径必须换凭据并清空探测，本机地址不会继承远端密钥', () async {
+    await service.save(_draft.copyWith(probe: _probe), 'fixture-a');
     final saved = await current();
     final changed = saved.copyWith(baseUrl: 'https://example.invalid/v2');
     expect(changed.requiresConfirmation(saved), isTrue);
@@ -231,9 +97,6 @@ void main() {
       id: saved.id,
       name: saved.name,
       model: saved.model,
-      fullAccess: true,
-      campusAccess: true,
-      permissions: saved.permissions,
       probe: saved.probe,
       baseUrl: 'http://127.0.0.1:11434',
       dialect: AiDialect.ollama,
@@ -246,10 +109,8 @@ void main() {
     await service.save(local, null);
     final actual = await current();
     expect(actual.id, isNot(saved.id));
-    expect(actual.permissions, isNull);
     expect(actual.probe, isNull);
     expect((await store.load()).single.apiKey, isEmpty);
-    expect(actual.fullAccess || actual.campusAccess, isFalse);
     await expectLater(
       service.test(local, 'fixture-a'),
       throwsA(isA<AiException>()),
@@ -294,11 +155,8 @@ void main() {
     expect((await current()).probe, isNull);
   });
 
-  test('探测回写不覆盖另一实例的撤权，也不写入已轮换密钥的连接', () async {
-    await service.save(
-      _draft.copyWith(permissions: AiProfilePermissions.daily()),
-      'fixture-a',
-    );
+  test('探测回写不覆盖另一实例的授权，也不写入已轮换密钥的连接', () async {
+    await service.save(_draft.copyWith(consentConfirmed: false), 'fixture-a');
     final saved = (await store.load()).single;
     final pending = service.test(await current(), null);
     await turn.started.future;
@@ -309,7 +167,6 @@ void main() {
         model: saved.model,
         baseUrl: saved.baseUrl,
         apiKey: '',
-        permissions: AiProfilePermissions(),
       ),
     );
     turn.capability.complete(
@@ -320,16 +177,16 @@ void main() {
       ),
     );
     await pending;
-    final revoked = await current();
-    expect(revoked.name, '改名');
-    expect(revoked.permissions!.categories, isEmpty);
-    expect(revoked.probe!.streaming, isTrue);
-    await service.save(revoked, 'fixture-b');
+    final updated = await current();
+    expect(updated.name, '改名');
+    expect(updated.consentConfirmed, isTrue);
+    expect(updated.probe!.streaming, isTrue);
+    await service.save(updated, 'fixture-b');
     await store.recordProbe(saved, _probe);
     expect((await current()).probe, isNull);
   });
 
-  test('新档未保存时探测不写配置，明确保存只持久化能力和选定的资料', () async {
+  test('新档未保存时探测不写配置，明确保存只持久化能力和统一授权', () async {
     final pending = service.test(_draft, 'fixture-a');
     await turn.started.future;
     turn.capability.complete(
@@ -341,16 +198,11 @@ void main() {
     );
     final result = await pending;
     expect(await service.profiles(), isEmpty);
-    final draft = _draft.copyWith(
-      permissions: AiProfilePermissions(categories: [AiDataCategory.loans]),
-      probe: result.record,
-    );
+    final draft = _draft.copyWith(probe: result.record);
     await service.save(draft, 'fixture-a');
     final selected = await current();
     expect(selected.probe, result.record);
-    expect(selected.allows(AiDataCategory.loans), isTrue);
-    expect(selected.allows(AiDataCategory.finance), isFalse);
-    expect(selected.campusAccess || selected.fullAccess, isFalse);
+    expect(selected.consentConfirmed, isTrue);
   });
 
   test('单条损坏或标识冲突仅隔离问题条目，选择和修改有效配置不覆盖原件', () async {

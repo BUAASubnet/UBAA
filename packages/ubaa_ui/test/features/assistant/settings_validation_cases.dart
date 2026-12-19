@@ -19,7 +19,7 @@ void _validationTests() {
     await _fill(tester, '服务名称', '新名称');
     await _tap(tester, find.text('保存'));
     expect(service.saves.single.$1.name, '新名称');
-    expect(service.saves.single.$1.permissions, isNull);
+    expect(service.saves.single.$1.consentConfirmed, isTrue);
     expect(service.saves.single.$2, isNull);
   });
   testWidgets('地址必须使用 HTTPS，不能夹带账号或查询参数', (tester) async {

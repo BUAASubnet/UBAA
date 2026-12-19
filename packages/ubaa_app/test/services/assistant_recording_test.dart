@@ -41,6 +41,7 @@ void main() {
     name: '示例',
     baseUrl: 'https://one.example.org',
     model: 'demo',
+    consentConfirmed: false,
   );
   late AccountAssistant service;
   late _Turn turn;
@@ -70,7 +71,7 @@ void main() {
     await service.save(profile, 'fixture-secret');
     selected = (await service.profiles()).single;
   });
-  test('发图复核接收方、不触碰历史或记忆，错误接收方不得发图', () async {
+  test('旧配置发图复核接收方、不触碰历史或记忆，错误接收方不得发图', () async {
     final png = Uint8List.fromList([137, 80, 78, 71]);
     await expectLater(
       service.recognizeSlide(png, expectedProfile: profile).single,
@@ -84,7 +85,7 @@ void main() {
     expect(turn.images.single, png);
     expect(turn.released, isTrue);
   });
-  test('PPT 问答使用传入的原始页码、毫秒和识别文字，不附带图片', () async {
+  test('旧配置 PPT 问答使用传入的原始页码、毫秒和识别文字，不附带图片', () async {
     const pageQuestion = RecordingStudyRequest(
       courseId: 'c',
       subId: 's',

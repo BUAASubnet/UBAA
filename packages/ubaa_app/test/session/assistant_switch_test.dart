@@ -84,8 +84,7 @@ void main() {
     );
     final session = await open();
     final profile = (await session.assistant!.profiles()).single;
-    expect(profile.fullAccess, isFalse);
-    expect(profile.campusAccess, isFalse);
+    expect(profile.consentConfirmed, isTrue);
     await session.dispose();
     await accounts.materials.write(
       SecureLocalAccountStore.aiProfilesKey(profiles.accountId),
@@ -127,8 +126,7 @@ void main() {
     expect(reopened.activeClient, same(current));
     final restored = (await reopened.assistant!.profiles()).single;
     expect(restored.id, selected.id);
-    expect(restored.campusAccess, isFalse);
-    expect(restored.fullAccess, isFalse);
+    expect(restored.consentConfirmed, isTrue);
   });
 
   test('保存开启选择期间关闭，迟到的开启不得重新装配助手', () async {

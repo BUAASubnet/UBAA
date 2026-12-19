@@ -20,7 +20,6 @@ class _Service implements AiService {
       name: '本机合成',
       baseUrl: 'https://example.invalid',
       model: 'demo',
-      fullAccess: true,
     ),
   ];
   @override
@@ -34,7 +33,6 @@ class _Service implements AiService {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    int? authorizedRevision,
     AiTurnTools? tools,
   }) async* {
     final card = await tools!.guide!(

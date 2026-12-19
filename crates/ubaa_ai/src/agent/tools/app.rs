@@ -1,9 +1,7 @@
 use super::{ToolRegistry, invalid, parse, plan, projection};
 use crate::agent::{
     protocol::ToolError,
-    runtime::{
-        CallPlan, DataCategory, ExecutionMode, Invocation, PreparedAction, ToolFuture, ToolHandler,
-    },
+    runtime::{CallPlan, ExecutionMode, Invocation, PreparedAction, ToolFuture, ToolHandler},
 };
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
@@ -11,6 +9,7 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Default)]
 pub struct AppCapabilities {
     pub enabled: bool,
+    pub memory_enabled: bool,
 }
 
 pub(super) fn register(registry: &mut ToolRegistry, capabilities: AppCapabilities) {
@@ -138,15 +137,12 @@ impl ToolHandler for Write {
         {
             return Err(invalid());
         }
-        let categories = match action {
-            "open_live_or_replay" => vec![DataCategory::Daily("courses".into())],
-            "export_ics" => vec![
-                DataCategory::Daily("agenda".into()),
-                DataCategory::Daily("schedule".into()),
-            ],
-            _ => vec![],
+        let title = match action {
+            "open_live_or_replay" => "打开直播或回放",
+            "export_ics" => "导出日历",
+            _ => "操作应用",
         };
-        let mut result = plan(args, vec![], categories);
+        let mut result = plan(args, vec![], title);
         result.mode = ExecutionMode::Mutating;
         Ok(result)
     }

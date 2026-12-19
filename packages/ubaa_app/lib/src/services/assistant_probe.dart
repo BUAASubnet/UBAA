@@ -99,7 +99,6 @@ final class AssistantConnections {
     if (saved == null) throw const AiException('请先添加模型服务');
     if (!displayProfile(saved).matchesTask(expectedProfile) ||
         saved.name != expectedProfile.name ||
-        saved.fullAccess != expectedProfile.fullAccess ||
         usesKey?.call(saved.apiKey) == false) {
       throw const AiException('模型服务已变更，请重新确认接收方');
     }

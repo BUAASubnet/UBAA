@@ -2,8 +2,8 @@ use super::{ToolRegistry, invalid, plan, projection};
 use crate::agent::{
     protocol::ToolError,
     runtime::{
-        CallPlan, CheckClue, CheckOutcome, DataCategory, ExecutionMode, Invocation, PreparedAction,
-        ToolFuture, ToolHandler, TurnContext,
+        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, PreparedAction, ToolFuture,
+        ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -25,8 +25,7 @@ impl ToolHandler for Write {
         if args != json!({}) {
             return Err(invalid());
         }
-        let categories = vec![DataCategory::Daily("exercise_progress".into())];
-        let mut result = plan(args, vec![], categories);
+        let mut result = plan(args, vec![], "提交阳光打卡");
         result.mode = ExecutionMode::Mutating;
         Ok(result)
     }

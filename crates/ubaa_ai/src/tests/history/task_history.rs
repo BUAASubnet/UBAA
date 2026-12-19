@@ -29,7 +29,7 @@ fn loan() -> HistoryCard {
     )
 }
 #[test]
-fn v1_migration_preserves_existing_owner_grant_turns_and_memory_key() {
+fn v1_migration_preserves_existing_owner_turns_and_memory_key() {
     let root = test_temp_dir("migrate_ai").unwrap();
     let path = root.join(format!("ai/{ALIAS}.sqlite"));
     let db = History::open(&root, ALIAS).unwrap();
@@ -82,7 +82,7 @@ fn v1_migration_preserves_existing_owner_grant_turns_and_memory_key() {
 }
 
 #[test]
-fn saved_cards_are_local_and_refresh_requires_current_account_service_and_revision() {
+fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
     let root = test_temp_dir("ai_card").unwrap();
     let account = guard(&root);
     let db = History::open(&root, ALIAS).unwrap();
@@ -115,9 +115,14 @@ fn saved_cards_are_local_and_refresh_requires_current_account_service_and_revisi
                 .any(|s| s == excluded.as_bytes())
         );
     }
-    db.authorize(&id, "B", revision).unwrap();
-    assert!(session.begin().is_err());
-    db.authorize(&id, "A", revision + 1).unwrap();
+    let other = HistorySession::saved(&db, ALIAS, &id, "B", &account).unwrap();
+    let concurrent = other.begin().unwrap();
+    assert_eq!(concurrent.revision(), revision);
+    assert!(concurrent.matches(ALIAS, &id));
+    assert!(!concurrent.matches(OTHER, &id));
+    assert!(!concurrent.matches(ALIAS, "不同会话"));
+    concurrent.finish("继续查书", "已查完", 1, vec![]).unwrap();
+    assert_eq!(db.list().unwrap()[0].service, "B");
 
     assert!(next.finish("迟到", "回执", 1, vec![]).is_err());
     let current = session.begin().unwrap();
@@ -125,37 +130,26 @@ fn saved_cards_are_local_and_refresh_requires_current_account_service_and_revisi
     fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
     assert!(current.context("继续", "", &[]).is_err());
     assert!(current.finish("迟到", "回执", 1, vec![]).is_err());
-    assert_eq!(db.messages(&id).unwrap().len(), 2);
+    assert_eq!(db.messages(&id).unwrap().len(), 4);
 }
 
 #[test]
-fn once_only_replaces_both_sides_and_title_before_all_copies_including_page() {
-    let root = test_temp_dir("ai_once").unwrap();
-    let account = guard(&root);
+fn legacy_analysis_rows_remain_readable_after_reopening_and_switching_service() {
+    let root = test_temp_dir("ai_legacy").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
-    let secret = "SyntheticExpenseDetail";
-    let id = db.create("A", secret).unwrap();
-    let page = TemporaryConversation::default();
-    for session in [
-        HistorySession::saved(&db, ALIAS, &id, "A", &account).unwrap(),
-        HistorySession::on_page(&page, "A", &account).unwrap(),
-    ] {
-        let mut first = session.begin().unwrap();
-        first.mark_once().unwrap();
-        first.finish(secret, secret, 1, vec![loan()]).unwrap();
-        let next = session.begin().unwrap().context("继续", "", &[]).unwrap();
-        assert!(
-            !serde_json::to_string(&next.messages)
-                .unwrap()
-                .contains(secret)
-        );
-        assert_eq!(next.messages.len(), 2);
-    }
-    assert_eq!(db.search_messages(secret).unwrap().len(), 0);
-    assert!(!db.list().unwrap()[0].title.contains(secret));
-    assert_eq!(db.preview_cards(&id).unwrap().1[0].cards.len(), 0);
-    let bytes = fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
-    assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()));
+    let id = db.create("A", "本次分析").unwrap();
+    db.append(&id, "A", 0, "本次分析", "已结束本次分析，未保留明细。", 1)
+        .unwrap();
+    drop(db);
+    let db = History::open(&root, ALIAS).unwrap();
+    let session = HistorySession::saved(&db, ALIAS, &id, "B", &guard(&root)).unwrap();
+    let turn = session.begin().unwrap();
+    assert_eq!(
+        turn.exchanges(),
+        [("本次分析".into(), "已结束本次分析，未保留明细。".into())]
+    );
+    turn.finish("新问题", "新答案", 1, vec![loan()]).unwrap();
+    assert_eq!(db.preview_cards(&id).unwrap().1[1].cards.len(), 1);
 }
 
 #[tokio::test]
@@ -181,7 +175,11 @@ async fn temporary_page_shares_legacy_messages_rejects_late_turns_and_keeps_tain
         .unwrap();
     assert!(next.tainted());
     assert_eq!(next.context("继续", "", &[]).unwrap().messages.len(), 4);
-    assert!(HistorySession::on_page(&page, "B", &account).is_err());
+    let switched = HistorySession::on_page(&page, "B", &account).unwrap();
+    let current = switched.begin().unwrap();
+    assert_eq!(current.exchanges(), next.exchanges());
+    current.finish("换服务", "继续", 1, vec![]).unwrap();
+    assert!(next.check().is_err());
     assert!(!root.join("ai").exists());
 }
 
@@ -208,7 +206,7 @@ fn completed_todo_reopens_outside_window_and_same_second_edit_breaks_link() {
     }
     drop(db);
     let db = History::open(&root, ALIAS).unwrap();
-    let task = HistorySession::saved(&db, ALIAS, &id, "A", &account)
+    let task = HistorySession::saved(&db, ALIAS, &id, "B", &account)
         .unwrap()
         .begin()
         .unwrap();
@@ -341,22 +339,6 @@ fn context_reserves_both_tool_and_system_space_and_does_not_taint_plain_text() {
     assert!(compact.tainted);
     assert!(compact.messages[0].rag_text().unwrap().len() < ascii.len());
     assert!(next.context("请继续", &"中".repeat(8_000), &tools).is_err());
-}
-
-#[test]
-fn cancelled_one_shot_does_not_restore_draft_title_on_retry() {
-    let root = test_temp_dir("ai_once_retry").unwrap();
-    let db = History::open(&root, ALIAS).unwrap();
-    let id = db.create("A", "不保留的首轮明细").unwrap();
-    let session = HistorySession::saved(&db, ALIAS, &id, "A", &guard(&root)).unwrap();
-    session.begin().unwrap().mark_once().unwrap();
-    assert_eq!(db.list().unwrap().len(), 0);
-    session
-        .begin()
-        .unwrap()
-        .finish("常规问题", "回答", 1, vec![])
-        .unwrap();
-    assert!(!db.list().unwrap()[0].title.contains("首轮明细"));
 }
 
 #[tokio::test]

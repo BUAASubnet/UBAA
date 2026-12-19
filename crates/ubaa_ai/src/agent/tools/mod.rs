@@ -19,8 +19,7 @@ pub use loans::LoanEntry;
 use super::{
     protocol::{Coverage, CoverageState, ErrorCode, RefId, ToolError, ToolProjection},
     runtime::{
-        CallPlan, DataCategory, ExecutionMode, Invocation, RefKind, ToolFuture, ToolRegistry,
-        TurnContext,
+        CallPlan, ExecutionMode, Invocation, RefKind, ToolFuture, ToolRegistry, TurnContext,
     },
 };
 use serde::de::DeserializeOwned;
@@ -28,7 +27,6 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 pub trait DetailResolver: Send + Sync {
-    fn category(&self) -> DataCategory;
     fn resolve<'call>(
         &'call self,
         call: &'call Invocation<'_>,
@@ -61,7 +59,7 @@ pub fn register_with_host(
     capabilities: AppCapabilities,
 ) {
     let mut details = DetailRegistry::default();
-    academic::register(registry, beijing);
+    academic::register(registry);
     campus::register(registry);
     exercise::register(registry);
     files::register(registry, &mut details);
@@ -74,8 +72,10 @@ pub fn register_with_host(
     registry.register(spaces::Book(beijing));
     registry.register(schedule::Schedule(beijing));
     registry.register(free_slots::Slots(beijing));
-    registry.register(memory::Recall);
-    registry.register(memory::Manage);
+    if capabilities.memory_enabled {
+        registry.register(memory::Recall);
+        registry.register(memory::Manage);
+    }
     registry.register(details);
     registry.register(agenda::Agenda(beijing));
 }
@@ -84,11 +84,7 @@ fn invalid() -> ToolError {
     ToolError::new(ErrorCode::InvalidArgs, "请按工具定义检查参数和时间范围")
 }
 
-type Listed = (
-    Value,
-    super::protocol::UiCard,
-    Option<super::runtime::RefRecord>,
-);
+type Listed = (Value, Option<super::runtime::RefRecord>);
 fn page(
     rows: Vec<Listed>,
     number: Option<std::num::NonZeroU32>,
@@ -100,11 +96,9 @@ fn page(
     let offset = ((number - 1) as usize).saturating_mul(limit as usize);
     let more = rows.len() > offset.saturating_add(limit as usize);
     let mut items = vec![];
-    let mut cards = vec![];
     let mut refs = vec![];
-    for (item, card, record) in rows.into_iter().skip(offset).take(limit as usize) {
+    for (item, record) in rows.into_iter().skip(offset).take(limit as usize) {
         items.push(item);
-        cards.push(card);
         refs.extend(record);
     }
     let mut output = super::protocol::ToolOutput::ok(
@@ -116,7 +110,6 @@ fn page(
     }
     output.coverage = Some(info);
     let mut projection = ToolProjection::new(output)?;
-    projection.ui_cards = cards;
     projection.local_refs = refs;
     Ok(projection)
 }
@@ -147,12 +140,13 @@ async fn prepare_target(
 fn parse<Input: DeserializeOwned>(value: &Value) -> Result<Input, ToolError> {
     serde_json::from_value(value.clone()).map_err(|_| invalid())
 }
-fn plan(arguments: Value, refs: Vec<RefId>, required_categories: Vec<DataCategory>) -> CallPlan {
+fn plan(arguments: Value, refs: Vec<RefId>, title: &'static str) -> CallPlan {
     CallPlan {
         mode: ExecutionMode::ReadOnly,
         arguments,
         refs,
-        required_categories,
+        title,
+        summary: None,
         check_operation: None,
     }
 }

@@ -68,8 +68,11 @@ void main() {
     );
     selected = (await service.profiles()).single;
   });
-  test('未选模型可主动列出，同址沿用原密钥和方言，不打开聊天', () async {
-    final list = service.listModels(selected.copyWith(model: ''), null);
+  test('旧配置未选模型可主动列出，同址沿用原密钥和方言，不打开聊天', () async {
+    await service.save(selected.copyWith(consentConfirmed: false), null);
+    final legacy = (await service.profiles()).single;
+    expect(legacy.consentConfirmed, isFalse);
+    final list = service.listModels(legacy.copyWith(model: ''), null);
     await sent.future;
     expect(supplied, 'fixture-secret');
     expect(sentDialect, BridgeAiDialect.openAi);

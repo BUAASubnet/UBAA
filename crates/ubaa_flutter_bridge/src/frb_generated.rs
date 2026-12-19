@@ -54,7 +54,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -763733036;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 965213245;
 
 // Section: executor
 
@@ -1592,7 +1592,6 @@ fn wire__crate__api__ai__history__BridgeAgentHistoryTurn_finish_impl(
             let api_prompt = <String>::sse_decode(&mut deserializer);
             let api_answer = <String>::sse_decode(&mut deserializer);
             let api_calls = <usize>::sse_decode(&mut deserializer);
-            let api_once = <bool>::sse_decode(&mut deserializer);
             let api_outcomes =
                 <Vec<crate::api::ai::agent::types::BridgeAgentWriteState>>::sse_decode(
                     &mut deserializer,
@@ -1619,59 +1618,7 @@ fn wire__crate__api__ai__history__BridgeAgentHistoryTurn_finish_impl(
                         &api_prompt,
                         &api_answer,
                         api_calls,
-                        api_once,
                         api_outcomes,
-                    )?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
-fn wire__crate__api__ai__history__BridgeAgentHistoryTurn_mark_once_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeAgentHistoryTurn_mark_once",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentHistoryTurn>,
-            >>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, crate::api::ai::BridgeAiError>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::ai::history::BridgeAgentHistoryTurn::mark_once(
-                        &*api_that_guard,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -1869,65 +1816,6 @@ fn wire__crate__api__ai__agent__session__BridgeAgentSession_check_operation_impl
         },
     )
 }
-fn wire__crate__api__ai__agent__session__BridgeAgentSession_grant_permission_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeAgentSession_grant_permission",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentSession>,
-            >>::sse_decode(&mut deserializer);
-            let api_category =
-                <crate::api::ai::agent::types::BridgeAgentCategory>::sse_decode(&mut deserializer);
-            let api_decision =
-                <crate::api::ai::agent::types::BridgeAgentDecision>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, ()>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = Ok::<_, ()>({
-                        crate::api::ai::agent::session::BridgeAgentSession::grant_permission(
-                            &*api_that_guard,
-                            api_category,
-                            api_decision,
-                        );
-                    })?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
 fn wire__crate__api__ai__agent__session__BridgeAgentSession_handoff_reauth_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2084,7 +1972,6 @@ fn wire__crate__api__ai__agent__session__BridgeAgentSession_open_saved_impl(
             >>::sse_decode(&mut deserializer);
             let api_config =
                 <crate::api::ai::agent::types::BridgeAgentConfig>::sse_decode(&mut deserializer);
-            let api_service = <String>::sse_decode(&mut deserializer);
             let api_saved = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentHistoryTurn>,
             >>::sse_decode(&mut deserializer);
@@ -2114,7 +2001,6 @@ fn wire__crate__api__ai__agent__session__BridgeAgentSession_open_saved_impl(
                     let output_ok = crate::api::ai::agent::session::BridgeAgentSession::open_saved(
                         &*api_scope_guard,
                         api_config,
-                        api_service,
                         &*api_saved_guard,
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -2229,62 +2115,6 @@ fn wire__crate__api__ai__agent__session__BridgeAgentSession_reply_interaction_im
                             api_reply,
                         ),
                     )?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
-fn wire__crate__api__ai__agent__session__BridgeAgentSession_revoke_permission_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeAgentSession_revoke_permission",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentSession>,
-            >>::sse_decode(&mut deserializer);
-            let api_category =
-                <crate::api::ai::agent::types::BridgeAgentCategory>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, ()>((move || {
-                    let mut api_that_guard = None;
-                    let decode_indices_ =
-                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
-                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, false,
-                            ),
-                        ]);
-                    for i in decode_indices_ {
-                        match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
-                            _ => unreachable!(),
-                        }
-                    }
-                    let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = Ok::<_, ()>({
-                        crate::api::ai::agent::session::BridgeAgentSession::revoke_permission(
-                            &*api_that_guard,
-                            api_category,
-                        );
-                    })?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -2410,70 +2240,6 @@ fn wire__crate__api__ai__agent__session__BridgeAgentSession_supersede_turn_impl(
                     })?;
                     std::result::Result::Ok(output_ok)
                 })())
-            }
-        },
-    )
-}
-fn wire__crate__api__ai__history__BridgeAiHistory_authorize_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeAiHistory_authorize",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiHistory>,
-            >>::sse_decode(&mut deserializer);
-            let api_id = <String>::sse_decode(&mut deserializer);
-            let api_service = <String>::sse_decode(&mut deserializer);
-            let api_revision = <i64>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, crate::api::ai::BridgeAiError>(
-                    (move || async move {
-                        let mut api_that_guard = None;
-                        let decode_indices_ =
-                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
-                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, false,
-                                )],
-                            );
-                        for i in decode_indices_ {
-                            match i {
-                                0 => {
-                                    api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref().await)
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                        let api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::api::ai::history::BridgeAiHistory::authorize(
-                            &*api_that_guard,
-                            api_id,
-                            api_service,
-                            api_revision,
-                        )
-                        .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
             }
         },
     )
@@ -19603,8 +19369,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentCard {
         let mut var_kind =
             <crate::api::ai::agent::types::BridgeAgentCardKind>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
-        let mut var_rows =
-            <Vec<crate::api::ai::agent::types::BridgeAgentRow>>::sse_decode(deserializer);
         let mut var_draftRef = <Option<String>>::sse_decode(deserializer);
         let mut var_items =
             <Vec<crate::api::ai::agent::types::BridgeAgentDraftItem>>::sse_decode(deserializer);
@@ -19615,7 +19379,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentCard {
         return crate::api::ai::agent::types::BridgeAgentCard {
             kind: var_kind,
             title: var_title,
-            rows: var_rows,
             draft_ref: var_draftRef,
             items: var_items,
             receipt: var_receipt,
@@ -19628,36 +19391,9 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentCardKind {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
-            0 => crate::api::ai::agent::types::BridgeAgentCardKind::Info,
-            1 => crate::api::ai::agent::types::BridgeAgentCardKind::Draft,
-            2 => crate::api::ai::agent::types::BridgeAgentCardKind::Receipt,
+            0 => crate::api::ai::agent::types::BridgeAgentCardKind::Draft,
+            1 => crate::api::ai::agent::types::BridgeAgentCardKind::Receipt,
             _ => unreachable!("Invalid variant for BridgeAgentCardKind: {}", inner),
-        };
-    }
-}
-
-impl SseDecode for crate::api::ai::agent::types::BridgeAgentCategory {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_kind =
-            <crate::api::ai::agent::types::BridgeAgentCategoryKind>::sse_decode(deserializer);
-        let mut var_name = <String>::sse_decode(deserializer);
-        return crate::api::ai::agent::types::BridgeAgentCategory {
-            kind: var_kind,
-            name: var_name,
-        };
-    }
-}
-
-impl SseDecode for crate::api::ai::agent::types::BridgeAgentCategoryKind {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <i32>::sse_decode(deserializer);
-        return match inner {
-            0 => crate::api::ai::agent::types::BridgeAgentCategoryKind::Daily,
-            1 => crate::api::ai::agent::types::BridgeAgentCategoryKind::Sensitive,
-            2 => crate::api::ai::agent::types::BridgeAgentCategoryKind::Detail,
-            _ => unreachable!("Invalid variant for BridgeAgentCategoryKind: {}", inner),
         };
     }
 }
@@ -19666,6 +19402,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfig {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_appActions = <Option<bool>>::sse_decode(deserializer);
+        let mut var_memoryEnabled = <bool>::sse_decode(deserializer);
         let mut var_campus =
             <crate::api::ai::agent::types::BridgeAgentCampus>::sse_decode(deserializer);
         let mut var_accountId = <String>::sse_decode(deserializer);
@@ -19678,6 +19415,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfig {
             <Option<crate::api::ai::probe::BridgeAiProviderOptions>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentConfig {
             app_actions: var_appActions,
+            memory_enabled: var_memoryEnabled,
             campus: var_campus,
             account_id: var_accountId,
             auth_generation: var_authGeneration,
@@ -19700,19 +19438,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentConfirmation {
             target: var_target,
             conflicts: var_conflicts,
             consequence: var_consequence,
-        };
-    }
-}
-
-impl SseDecode for crate::api::ai::agent::types::BridgeAgentDecision {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <i32>::sse_decode(deserializer);
-        return match inner {
-            0 => crate::api::ai::agent::types::BridgeAgentDecision::AllowOnce,
-            1 => crate::api::ai::agent::types::BridgeAgentDecision::AllowAlways,
-            2 => crate::api::ai::agent::types::BridgeAgentDecision::Deny,
-            _ => unreachable!("Invalid variant for BridgeAgentDecision: {}", inner),
         };
     }
 }
@@ -19756,6 +19481,8 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentEvent {
         let mut var_kind =
             <crate::api::ai::agent::types::BridgeAgentEventKind>::sse_decode(deserializer);
         let mut var_text = <Option<String>>::sse_decode(deserializer);
+        let mut var_toolStep =
+            <Option<crate::api::ai::agent::types::BridgeAgentToolStep>>::sse_decode(deserializer);
         let mut var_card =
             <Option<crate::api::ai::agent::types::BridgeAgentCard>>::sse_decode(deserializer);
         let mut var_need =
@@ -19767,6 +19494,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentEvent {
             turn_id: var_turnId,
             kind: var_kind,
             text: var_text,
+            tool_step: var_toolStep,
             card: var_card,
             need: var_need,
             usage: var_usage,
@@ -19780,12 +19508,13 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentEventKind {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
-            0 => crate::api::ai::agent::types::BridgeAgentEventKind::Progress,
-            1 => crate::api::ai::agent::types::BridgeAgentEventKind::Card,
-            2 => crate::api::ai::agent::types::BridgeAgentEventKind::Need,
-            3 => crate::api::ai::agent::types::BridgeAgentEventKind::TextDelta,
-            4 => crate::api::ai::agent::types::BridgeAgentEventKind::TextReset,
-            5 => crate::api::ai::agent::types::BridgeAgentEventKind::Finished,
+            0 => crate::api::ai::agent::types::BridgeAgentEventKind::ToolStep,
+            1 => crate::api::ai::agent::types::BridgeAgentEventKind::Progress,
+            2 => crate::api::ai::agent::types::BridgeAgentEventKind::Card,
+            3 => crate::api::ai::agent::types::BridgeAgentEventKind::Need,
+            4 => crate::api::ai::agent::types::BridgeAgentEventKind::TextDelta,
+            5 => crate::api::ai::agent::types::BridgeAgentEventKind::TextReset,
+            6 => crate::api::ai::agent::types::BridgeAgentEventKind::Finished,
             _ => unreachable!("Invalid variant for BridgeAgentEventKind: {}", inner),
         };
     }
@@ -19815,11 +19544,9 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentHistoryExchange {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_prompt = <String>::sse_decode(deserializer);
         let mut var_answer = <String>::sse_decode(deserializer);
-        let mut var_usedEphemeralOnce = <bool>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentHistoryExchange {
             prompt: var_prompt,
             answer: var_answer,
-            used_ephemeral_once: var_usedEphemeralOnce,
         };
     }
 }
@@ -19994,8 +19721,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentNeed {
             <crate::api::ai::agent::types::BridgeAgentTicket>::sse_decode(deserializer);
         let mut var_kind =
             <crate::api::ai::agent::types::BridgeAgentNeedKind>::sse_decode(deserializer);
-        let mut var_category =
-            <Option<crate::api::ai::agent::types::BridgeAgentCategory>>::sse_decode(deserializer);
         let mut var_confirmations =
             <Vec<crate::api::ai::agent::types::BridgeAgentConfirmation>>::sse_decode(deserializer);
         let mut var_input = <Option<String>>::sse_decode(deserializer);
@@ -20004,7 +19729,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentNeed {
         return crate::api::ai::agent::types::BridgeAgentNeed {
             ticket: var_ticket,
             kind: var_kind,
-            category: var_category,
             confirmations: var_confirmations,
             input: var_input,
             call: var_call,
@@ -20017,11 +19741,10 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentNeedKind {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
-            0 => crate::api::ai::agent::types::BridgeAgentNeedKind::Permission,
-            1 => crate::api::ai::agent::types::BridgeAgentNeedKind::Confirm,
-            2 => crate::api::ai::agent::types::BridgeAgentNeedKind::HostInput,
-            3 => crate::api::ai::agent::types::BridgeAgentNeedKind::HostCall,
-            4 => crate::api::ai::agent::types::BridgeAgentNeedKind::Reauth,
+            0 => crate::api::ai::agent::types::BridgeAgentNeedKind::Confirm,
+            1 => crate::api::ai::agent::types::BridgeAgentNeedKind::HostInput,
+            2 => crate::api::ai::agent::types::BridgeAgentNeedKind::HostCall,
+            3 => crate::api::ai::agent::types::BridgeAgentNeedKind::Reauth,
             _ => unreachable!("Invalid variant for BridgeAgentNeedKind: {}", inner),
         };
     }
@@ -20148,8 +19871,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReply {
             <Option<crate::api::ai::agent::types::BridgePreparedMemory>>::sse_decode(deserializer);
         let mut var_kind =
             <crate::api::ai::agent::types::BridgeAgentReplyKind>::sse_decode(deserializer);
-        let mut var_decision =
-            <Option<crate::api::ai::agent::types::BridgeAgentDecision>>::sse_decode(deserializer);
         let mut var_approved = <Option<bool>>::sse_decode(deserializer);
         let mut var_hostResourceToken = <Option<String>>::sse_decode(deserializer);
         let mut var_assignments =
@@ -20180,7 +19901,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReply {
             memories: var_memories,
             prepared_memory: var_preparedMemory,
             kind: var_kind,
-            decision: var_decision,
             approved: var_approved,
             host_resource_token: var_hostResourceToken,
             assignments: var_assignments,
@@ -20198,26 +19918,13 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReplyKind {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
-            0 => crate::api::ai::agent::types::BridgeAgentReplyKind::Permission,
-            1 => crate::api::ai::agent::types::BridgeAgentReplyKind::Confirm,
-            2 => crate::api::ai::agent::types::BridgeAgentReplyKind::HostInput,
-            3 => crate::api::ai::agent::types::BridgeAgentReplyKind::Read,
-            4 => crate::api::ai::agent::types::BridgeAgentReplyKind::Prepared,
-            5 => crate::api::ai::agent::types::BridgeAgentReplyKind::Submitted,
-            6 => crate::api::ai::agent::types::BridgeAgentReplyKind::Reauth,
+            0 => crate::api::ai::agent::types::BridgeAgentReplyKind::Confirm,
+            1 => crate::api::ai::agent::types::BridgeAgentReplyKind::HostInput,
+            2 => crate::api::ai::agent::types::BridgeAgentReplyKind::Read,
+            3 => crate::api::ai::agent::types::BridgeAgentReplyKind::Prepared,
+            4 => crate::api::ai::agent::types::BridgeAgentReplyKind::Submitted,
+            5 => crate::api::ai::agent::types::BridgeAgentReplyKind::Reauth,
             _ => unreachable!("Invalid variant for BridgeAgentReplyKind: {}", inner),
-        };
-    }
-}
-
-impl SseDecode for crate::api::ai::agent::types::BridgeAgentRow {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_label = <String>::sse_decode(deserializer);
-        let mut var_value = <String>::sse_decode(deserializer);
-        return crate::api::ai::agent::types::BridgeAgentRow {
-            label: var_label,
-            value: var_value,
         };
     }
 }
@@ -20310,6 +20017,38 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentTicket {
     }
 }
 
+impl SseDecode for crate::api::ai::agent::types::BridgeAgentToolStep {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_stepId = <u64>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_summary = <Option<String>>::sse_decode(deserializer);
+        let mut var_state =
+            <crate::api::ai::agent::types::BridgeAgentToolStepState>::sse_decode(deserializer);
+        let mut var_detail = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ai::agent::types::BridgeAgentToolStep {
+            step_id: var_stepId,
+            title: var_title,
+            summary: var_summary,
+            state: var_state,
+            detail: var_detail,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ai::agent::types::BridgeAgentToolStepState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ai::agent::types::BridgeAgentToolStepState::Running,
+            1 => crate::api::ai::agent::types::BridgeAgentToolStepState::Done,
+            2 => crate::api::ai::agent::types::BridgeAgentToolStepState::Failed,
+            _ => unreachable!("Invalid variant for BridgeAgentToolStepState: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentUsage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -20318,14 +20057,12 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentUsage {
         let mut var_requests = <usize>::sse_decode(deserializer);
         let mut var_inputTokens = <Option<u64>>::sse_decode(deserializer);
         let mut var_outputTokens = <Option<u64>>::sse_decode(deserializer);
-        let mut var_usedEphemeralOnce = <bool>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentUsage {
             rounds: var_rounds,
             tools: var_tools,
             requests: var_requests,
             input_tokens: var_inputTokens,
             output_tokens: var_outputTokens,
-            used_ephemeral_once: var_usedEphemeralOnce,
         };
     }
 }
@@ -28019,20 +27756,6 @@ impl SseDecode for Vec<crate::api::ai::agent::types::BridgeAgentPrepared> {
     }
 }
 
-impl SseDecode for Vec<crate::api::ai::agent::types::BridgeAgentRow> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(<crate::api::ai::agent::types::BridgeAgentRow>::sse_decode(
-                deserializer,
-            ));
-        }
-        return ans_;
-    }
-}
-
 impl SseDecode for Vec<crate::api::ai::agent::types::BridgeAgentSource> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -29797,32 +29520,6 @@ impl SseDecode for Option<crate::api::ai::agent::types::BridgeAgentCard> {
     }
 }
 
-impl SseDecode for Option<crate::api::ai::agent::types::BridgeAgentCategory> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(
-                <crate::api::ai::agent::types::BridgeAgentCategory>::sse_decode(deserializer),
-            );
-        } else {
-            return None;
-        }
-    }
-}
-
-impl SseDecode for Option<crate::api::ai::agent::types::BridgeAgentDecision> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(
-                <crate::api::ai::agent::types::BridgeAgentDecision>::sse_decode(deserializer),
-            );
-        } else {
-            return None;
-        }
-    }
-}
-
 impl SseDecode for Option<crate::api::ai::agent::types::BridgeAgentDetail> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -29985,6 +29682,19 @@ impl SseDecode for Option<crate::api::ai::agent::types::BridgeAgentSpaces> {
         if (<bool>::sse_decode(deserializer)) {
             return Some(
                 <crate::api::ai::agent::types::BridgeAgentSpaces>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ai::agent::types::BridgeAgentToolStep> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::ai::agent::types::BridgeAgentToolStep>::sse_decode(deserializer),
             );
         } else {
             return None;
@@ -31716,259 +31426,255 @@ fn pde_ffi_dispatcher_primary_impl(
 22 => wire__crate__api__agenda__BridgeAgendaStore_with_shared_account_impl(port, ptr, rust_vec_len, data_len),
 23 => wire__crate__api__agenda__sync__BridgeAgendaSyncService_open_impl(port, ptr, rust_vec_len, data_len),
 25 => wire__crate__api__ai__history__BridgeAgentHistoryTurn_finish_impl(port, ptr, rust_vec_len, data_len),
-26 => wire__crate__api__ai__history__BridgeAgentHistoryTurn_mark_once_impl(port, ptr, rust_vec_len, data_len),
-27 => wire__crate__api__ai__history__BridgeAgentHistoryTurn_recheck_impl(port, ptr, rust_vec_len, data_len),
-28 => wire__crate__api__ai__agent__session__BridgeAgentSession_cancel_turn_impl(port, ptr, rust_vec_len, data_len),
-29 => wire__crate__api__ai__agent__session__BridgeAgentSession_check_operation_impl(port, ptr, rust_vec_len, data_len),
-30 => wire__crate__api__ai__agent__session__BridgeAgentSession_grant_permission_impl(port, ptr, rust_vec_len, data_len),
-31 => wire__crate__api__ai__agent__session__BridgeAgentSession_handoff_reauth_impl(port, ptr, rust_vec_len, data_len),
-32 => wire__crate__api__ai__agent__session__BridgeAgentSession_open_impl(port, ptr, rust_vec_len, data_len),
-33 => wire__crate__api__ai__agent__session__BridgeAgentSession_open_saved_impl(port, ptr, rust_vec_len, data_len),
-34 => wire__crate__api__ai__agent__session__BridgeAgentSession_recipient_id_impl(port, ptr, rust_vec_len, data_len),
-35 => wire__crate__api__ai__agent__session__BridgeAgentSession_reply_interaction_impl(port, ptr, rust_vec_len, data_len),
-36 => wire__crate__api__ai__agent__session__BridgeAgentSession_revoke_permission_impl(port, ptr, rust_vec_len, data_len),
-37 => wire__crate__api__ai__agent__session__BridgeAgentSession_start_turn_impl(port, ptr, rust_vec_len, data_len),
-38 => wire__crate__api__ai__agent__session__BridgeAgentSession_supersede_turn_impl(port, ptr, rust_vec_len, data_len),
-39 => wire__crate__api__ai__history__BridgeAiHistory_authorize_impl(port, ptr, rust_vec_len, data_len),
-40 => wire__crate__api__ai__history__BridgeAiHistory_begin_agent_impl(port, ptr, rust_vec_len, data_len),
-41 => wire__crate__api__ai__history__BridgeAiHistory_clear_impl(port, ptr, rust_vec_len, data_len),
-42 => wire__crate__api__ai__history__BridgeAiHistory_create_impl(port, ptr, rust_vec_len, data_len),
-43 => wire__crate__api__ai__history__BridgeAiHistory_delete_impl(port, ptr, rust_vec_len, data_len),
-44 => wire__crate__api__ai__history__BridgeAiHistory_disable_sync_impl(port, ptr, rust_vec_len, data_len),
-45 => wire__crate__api__ai__history__BridgeAiHistory_list_impl(port, ptr, rust_vec_len, data_len),
-46 => wire__crate__api__ai__history__BridgeAiHistory_messages_impl(port, ptr, rust_vec_len, data_len),
-47 => wire__crate__api__ai__history__BridgeAiHistory_open_impl(port, ptr, rust_vec_len, data_len),
-48 => wire__crate__api__ai__history__BridgeAiHistory_rename_impl(port, ptr, rust_vec_len, data_len),
-49 => wire__crate__api__ai__history__BridgeAiHistory_search_messages_impl(port, ptr, rust_vec_len, data_len),
-50 => wire__crate__api__ai__history__BridgeAiHistory_sync_enabled_impl(port, ptr, rust_vec_len, data_len),
-51 => wire__crate__api__ai__memory__BridgeAiMemories_clear_impl(port, ptr, rust_vec_len, data_len),
-52 => wire__crate__api__ai__memory__BridgeAiMemories_clear_local_data_impl(port, ptr, rust_vec_len, data_len),
-53 => wire__crate__api__ai__memory__BridgeAiMemories_delete_impl(port, ptr, rust_vec_len, data_len),
-54 => wire__crate__api__ai__memory__BridgeAiMemories_open_impl(port, ptr, rust_vec_len, data_len),
-55 => wire__crate__api__ai__memory__BridgeAiMemories_save_impl(port, ptr, rust_vec_len, data_len),
-56 => wire__crate__api__ai__memory__BridgeAiMemories_seat_preference_impl(port, ptr, rust_vec_len, data_len),
-57 => wire__crate__api__ai__memory__BridgeAiMemories_set_enabled_impl(port, ptr, rust_vec_len, data_len),
-58 => wire__crate__api__ai__memory__BridgeAiMemories_snapshot_impl(port, ptr, rust_vec_len, data_len),
-59 => wire__crate__api__ai__sync__BridgeAiSync_check_pending_impl(port, ptr, rust_vec_len, data_len),
-60 => wire__crate__api__ai__sync__BridgeAiSync_dismiss_pending_impl(port, ptr, rust_vec_len, data_len),
-61 => wire__crate__api__ai__sync__BridgeAiSync_enable_impl(port, ptr, rust_vec_len, data_len),
-62 => wire__crate__api__ai__sync__BridgeAiSync_open_impl(port, ptr, rust_vec_len, data_len),
-63 => wire__crate__api__ai__sync__BridgeAiSync_pending_id_impl(port, ptr, rust_vec_len, data_len),
-64 => wire__crate__api__ai__sync__BridgeAiSync_run_impl(port, ptr, rust_vec_len, data_len),
-65 => wire__crate__api__ai__sync__BridgeAiSync_verify_impl(port, ptr, rust_vec_len, data_len),
-66 => wire__crate__api__ai__BridgeAiTurn_ask_recording_impl(port, ptr, rust_vec_len, data_len),
-68 => wire__crate__api__ai__BridgeAiTurn_draft_impl(port, ptr, rust_vec_len, data_len),
-69 => wire__crate__api__ai__BridgeAiTurn_list_models_impl(port, ptr, rust_vec_len, data_len),
-70 => wire__crate__api__ai__BridgeAiTurn_open_impl(port, ptr, rust_vec_len, data_len),
-71 => wire__crate__api__ai__BridgeAiTurn_probe_impl(port, ptr, rust_vec_len, data_len),
-72 => wire__crate__api__ai__BridgeAiTurn_recognize_recording_slide_impl(port, ptr, rust_vec_len, data_len),
-73 => wire__crate__api__app_service__BridgeAppService_agree_impl(port, ptr, rust_vec_len, data_len),
-77 => wire__crate__api__app_service__BridgeAppService_dismiss_update_available_impl(port, ptr, rust_vec_len, data_len),
-78 => wire__crate__api__app_service__BridgeAppService_enqueue_counter_impl(port, ptr, rust_vec_len, data_len),
-79 => wire__crate__api__app_service__BridgeAppService_enqueue_error_impl(port, ptr, rust_vec_len, data_len),
-80 => wire__crate__api__app_service__BridgeAppService_enqueue_timing_impl(port, ptr, rust_vec_len, data_len),
-81 => wire__crate__api__app_service__BridgeAppService_enter_basic_impl(port, ptr, rust_vec_len, data_len),
-82 => wire__crate__api__app_service__BridgeAppService_erase_impl(port, ptr, rust_vec_len, data_len),
-83 => wire__crate__api__app_service__BridgeAppService_mark_announcement_read_impl(port, ptr, rust_vec_len, data_len),
-84 => wire__crate__api__app_service__BridgeAppService_open_impl(port, ptr, rust_vec_len, data_len),
-85 => wire__crate__api__app_service__BridgeAppService_refresh_bootstrap_impl(port, ptr, rust_vec_len, data_len),
-86 => wire__crate__api__app_service__BridgeAppService_set_telemetry_impl(port, ptr, rust_vec_len, data_len),
-87 => wire__crate__api__app_service__BridgeAppService_state_impl(port, ptr, rust_vec_len, data_len),
-88 => wire__crate__api__app_service__BridgeAppService_upload_impl(port, ptr, rust_vec_len, data_len),
-90 => wire__crate__api__bhpan__BridgeBhpanTransfer_default_impl(port, ptr, rust_vec_len, data_len),
-96 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_default_impl(port, ptr, rust_vec_len, data_len),
-99 => wire__crate__api__client__BridgeClient_account_scope_impl(port, ptr, rust_vec_len, data_len),
-100 => wire__crate__api__client__BridgeClient_activate_account_impl(port, ptr, rust_vec_len, data_len),
-101 => wire__crate__api__client__BridgeClient_activate_account_shared_impl(port, ptr, rust_vec_len, data_len),
-102 => wire__crate__api__client__BridgeClient_attach_account_cache_impl(port, ptr, rust_vec_len, data_len),
-103 => wire__crate__api__client__BridgeClient_auth_status_impl(port, ptr, rust_vec_len, data_len),
-105 => wire__crate__api__client__BridgeClient_bhpan_capabilities_impl(port, ptr, rust_vec_len, data_len),
-106 => wire__crate__api__client__BridgeClient_bhpan_download_impl(port, ptr, rust_vec_len, data_len),
-107 => wire__crate__api__client__BridgeClient_bhpan_download_preparation_impl(port, ptr, rust_vec_len, data_len),
-108 => wire__crate__api__client__BridgeClient_bhpan_login_impl(port, ptr, rust_vec_len, data_len),
-109 => wire__crate__api__client__BridgeClient_bhpan_read_impl(port, ptr, rust_vec_len, data_len),
-110 => wire__crate__api__client__BridgeClient_bhpan_share_link_impl(port, ptr, rust_vec_len, data_len),
-111 => wire__crate__api__client__BridgeClient_bhpan_shares_impl(port, ptr, rust_vec_len, data_len),
-112 => wire__crate__api__client__BridgeClient_bhpan_size_impl(port, ptr, rust_vec_len, data_len),
-113 => wire__crate__api__client__BridgeClient_bhpan_suggest_name_impl(port, ptr, rust_vec_len, data_len),
-114 => wire__crate__api__client__BridgeClient_bhpan_upload_impl(port, ptr, rust_vec_len, data_len),
-115 => wire__crate__api__client__BridgeClient_bhpan_write_impl(port, ptr, rust_vec_len, data_len),
-116 => wire__crate__api__client__BridgeClient_bind_ibuaa_ticket_key_impl(port, ptr, rust_vec_len, data_len),
-117 => wire__crate__api__client__BridgeClient_bind_shared_account_impl(port, ptr, rust_vec_len, data_len),
-118 => wire__crate__api__client__BridgeClient_bykc_chosen_courses_impl(port, ptr, rust_vec_len, data_len),
-119 => wire__crate__api__client__BridgeClient_bykc_course_catalog_impl(port, ptr, rust_vec_len, data_len),
-120 => wire__crate__api__client__BridgeClient_bykc_course_detail_impl(port, ptr, rust_vec_len, data_len),
-121 => wire__crate__api__client__BridgeClient_bykc_course_full_detail_impl(port, ptr, rust_vec_len, data_len),
-122 => wire__crate__api__client__BridgeClient_bykc_courses_impl(port, ptr, rust_vec_len, data_len),
-123 => wire__crate__api__client__BridgeClient_bykc_deselect_course_impl(port, ptr, rust_vec_len, data_len),
-124 => wire__crate__api__client__BridgeClient_bykc_profile_impl(port, ptr, rust_vec_len, data_len),
-125 => wire__crate__api__client__BridgeClient_bykc_select_course_impl(port, ptr, rust_vec_len, data_len),
-126 => wire__crate__api__client__BridgeClient_bykc_sign_course_impl(port, ptr, rust_vec_len, data_len),
-127 => wire__crate__api__client__BridgeClient_bykc_statistics_impl(port, ptr, rust_vec_len, data_len),
-128 => wire__crate__api__client__BridgeClient_cache_usage_impl(port, ptr, rust_vec_len, data_len),
-129 => wire__crate__api__client__BridgeClient_campus_metrics_impl(port, ptr, rust_vec_len, data_len),
-132 => wire__crate__api__client__BridgeClient_cgyy_cancel_order_impl(port, ptr, rust_vec_len, data_len),
-133 => wire__crate__api__client__BridgeClient_cgyy_day_info_impl(port, ptr, rust_vec_len, data_len),
-134 => wire__crate__api__client__BridgeClient_cgyy_lock_code_impl(port, ptr, rust_vec_len, data_len),
-135 => wire__crate__api__client__BridgeClient_cgyy_order_detail_impl(port, ptr, rust_vec_len, data_len),
-136 => wire__crate__api__client__BridgeClient_cgyy_order_detail_on_route_impl(port, ptr, rust_vec_len, data_len),
-137 => wire__crate__api__client__BridgeClient_cgyy_orders_impl(port, ptr, rust_vec_len, data_len),
-138 => wire__crate__api__client__BridgeClient_cgyy_orders_on_route_impl(port, ptr, rust_vec_len, data_len),
-139 => wire__crate__api__client__BridgeClient_cgyy_purpose_types_impl(port, ptr, rust_vec_len, data_len),
-140 => wire__crate__api__client__BridgeClient_cgyy_sites_impl(port, ptr, rust_vec_len, data_len),
-141 => wire__crate__api__client__BridgeClient_cgyy_submit_reservation_impl(port, ptr, rust_vec_len, data_len),
-142 => wire__crate__api__client__BridgeClient_cgyy_submit_reservation_if_route_matches_impl(port, ptr, rust_vec_len, data_len),
-143 => wire__crate__api__client__BridgeClient_check_storage_watermark_impl(port, ptr, rust_vec_len, data_len),
-144 => wire__crate__api__client__BridgeClient_classroom_search_impl(port, ptr, rust_vec_len, data_len),
-145 => wire__crate__api__client__BridgeClient_clear_business_session_cache_impl(port, ptr, rust_vec_len, data_len),
-146 => wire__crate__api__client__BridgeClient_clear_cache_impl(port, ptr, rust_vec_len, data_len),
-147 => wire__crate__api__client__BridgeClient_clear_ibuaa_ticket_impl(port, ptr, rust_vec_len, data_len),
-148 => wire__crate__api__client__BridgeClient_cloud_print_delete_impl(port, ptr, rust_vec_len, data_len),
-149 => wire__crate__api__client__BridgeClient_cloud_print_documents_impl(port, ptr, rust_vec_len, data_len),
-150 => wire__crate__api__client__BridgeClient_cloud_print_preview_impl(port, ptr, rust_vec_len, data_len),
-151 => wire__crate__api__client__BridgeClient_cloud_print_records_impl(port, ptr, rust_vec_len, data_len),
-152 => wire__crate__api__client__BridgeClient_cloud_print_scan_impl(port, ptr, rust_vec_len, data_len),
-153 => wire__crate__api__client__BridgeClient_cloud_print_scan_pdf_impl(port, ptr, rust_vec_len, data_len),
-154 => wire__crate__api__client__BridgeClient_cloud_print_scan_pdf_to_file_impl(port, ptr, rust_vec_len, data_len),
-155 => wire__crate__api__client__BridgeClient_cloud_print_scan_to_file_impl(port, ptr, rust_vec_len, data_len),
-156 => wire__crate__api__client__BridgeClient_cloud_print_stations_impl(port, ptr, rust_vec_len, data_len),
-157 => wire__crate__api__client__BridgeClient_cloud_print_upload_impl(port, ptr, rust_vec_len, data_len),
-158 => wire__crate__api__client__BridgeClient_commit_signin_scan_impl(port, ptr, rust_vec_len, data_len),
-159 => wire__crate__api__client__BridgeClient_continue_interactive_login_impl(port, ptr, rust_vec_len, data_len),
-161 => wire__crate__api__client__BridgeClient_create_agenda_sync_confirmed_impl(port, ptr, rust_vec_len, data_len),
-162 => wire__crate__api__client__BridgeClient_current_library_loans_impl(port, ptr, rust_vec_len, data_len),
-164 => wire__crate__api__client__BridgeClient_decode_qr_image_impl(port, ptr, rust_vec_len, data_len),
-165 => wire__crate__api__client__BridgeClient_dispose_impl(port, ptr, rust_vec_len, data_len),
-167 => wire__crate__api__client__BridgeClient_evaluation_all_impl(port, ptr, rust_vec_len, data_len),
-168 => wire__crate__api__client__BridgeClient_evaluation_all_on_route_impl(port, ptr, rust_vec_len, data_len),
-169 => wire__crate__api__client__BridgeClient_evaluation_submit_courses_impl(port, ptr, rust_vec_len, data_len),
-170 => wire__crate__api__client__BridgeClient_exam_arrangement_impl(port, ptr, rust_vec_len, data_len),
-171 => wire__crate__api__client__BridgeClient_exam_terms_impl(port, ptr, rust_vec_len, data_len),
-172 => wire__crate__api__client__BridgeClient_export_classroom_slides_pdf_impl(port, ptr, rust_vec_len, data_len),
-173 => wire__crate__api__client__BridgeClient_export_classroom_slides_pdf_with_progress_impl(port, ptr, rust_vec_len, data_len),
-174 => wire__crate__api__client__BridgeClient_export_raw_diagnostics_impl(port, ptr, rust_vec_len, data_len),
-175 => wire__crate__api__client__BridgeClient_finance_incomes_impl(port, ptr, rust_vec_len, data_len),
-176 => wire__crate__api__client__BridgeClient_finish_interactive_login_diagnostics_impl(port, ptr, rust_vec_len, data_len),
-177 => wire__crate__api__client__BridgeClient_grades_impl(port, ptr, rust_vec_len, data_len),
-178 => wire__crate__api__client__BridgeClient_grades_overview_impl(port, ptr, rust_vec_len, data_len),
-179 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_cancel_order_impl(port, ptr, rust_vec_len, data_len),
-180 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_captcha_impl(port, ptr, rust_vec_len, data_len),
-181 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_day_info_impl(port, ptr, rust_vec_len, data_len),
-182 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_orders_impl(port, ptr, rust_vec_len, data_len),
-183 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_orders_on_route_impl(port, ptr, rust_vec_len, data_len),
-184 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_sites_impl(port, ptr, rust_vec_len, data_len),
-185 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_submit_reservation_impl(port, ptr, rust_vec_len, data_len),
-186 => wire__crate__api__client__BridgeClient_has_saved_session_impl(port, ptr, rust_vec_len, data_len),
-187 => wire__crate__api__client__BridgeClient_health_cloud_page_impl(port, ptr, rust_vec_len, data_len),
-188 => wire__crate__api__client__BridgeClient_ihome_config_impl(port, ptr, rust_vec_len, data_len),
-189 => wire__crate__api__client__BridgeClient_ihome_detail_impl(port, ptr, rust_vec_len, data_len),
-190 => wire__crate__api__client__BridgeClient_ihome_notice_impl(port, ptr, rust_vec_len, data_len),
-191 => wire__crate__api__client__BridgeClient_ihome_notices_impl(port, ptr, rust_vec_len, data_len),
-192 => wire__crate__api__client__BridgeClient_ihome_page_impl(port, ptr, rust_vec_len, data_len),
-193 => wire__crate__api__client__BridgeClient_ihome_set_reaction_impl(port, ptr, rust_vec_len, data_len),
-194 => wire__crate__api__client__BridgeClient_judge_assignment_impl(port, ptr, rust_vec_len, data_len),
-195 => wire__crate__api__client__BridgeClient_judge_assignment_details_impl(port, ptr, rust_vec_len, data_len),
-196 => wire__crate__api__client__BridgeClient_judge_assignments_impl(port, ptr, rust_vec_len, data_len),
-197 => wire__crate__api__client__BridgeClient_libbook_area_detail_impl(port, ptr, rust_vec_len, data_len),
-198 => wire__crate__api__client__BridgeClient_libbook_area_schedule_impl(port, ptr, rust_vec_len, data_len),
-199 => wire__crate__api__client__BridgeClient_libbook_areas_impl(port, ptr, rust_vec_len, data_len),
-200 => wire__crate__api__client__BridgeClient_libbook_bookings_impl(port, ptr, rust_vec_len, data_len),
-201 => wire__crate__api__client__BridgeClient_libbook_cancel_booking_impl(port, ptr, rust_vec_len, data_len),
-202 => wire__crate__api__client__BridgeClient_libbook_libraries_impl(port, ptr, rust_vec_len, data_len),
-203 => wire__crate__api__client__BridgeClient_libbook_reserve_impl(port, ptr, rust_vec_len, data_len),
-204 => wire__crate__api__client__BridgeClient_libbook_seats_impl(port, ptr, rust_vec_len, data_len),
-205 => wire__crate__api__client__BridgeClient_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
-206 => wire__crate__api__client__BridgeClient_library_loan_renew_if_route_matches_impl(port, ptr, rust_vec_len, data_len),
-207 => wire__crate__api__client__BridgeClient_library_loans_on_route_impl(port, ptr, rust_vec_len, data_len),
-208 => wire__crate__api__client__BridgeClient_login_impl(port, ptr, rust_vec_len, data_len),
-209 => wire__crate__api__client__BridgeClient_login_quietly_impl(port, ptr, rust_vec_len, data_len),
-210 => wire__crate__api__client__BridgeClient_logout_impl(port, ptr, rust_vec_len, data_len),
-211 => wire__crate__api__client__BridgeClient_logout_with_shared_account_impl(port, ptr, rust_vec_len, data_len),
-212 => wire__crate__api__client__BridgeClient_network_usage_impl(port, ptr, rust_vec_len, data_len),
-214 => wire__crate__api__client__BridgeClient_open_impl(port, ptr, rust_vec_len, data_len),
-217 => wire__crate__api__client__BridgeClient_open_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
-218 => wire__crate__api__client__BridgeClient_open_with_app_service_impl(port, ptr, rust_vec_len, data_len),
-220 => wire__crate__api__client__BridgeClient_portal_profile_impl(port, ptr, rust_vec_len, data_len),
-221 => wire__crate__api__client__BridgeClient_preflight_cgyy_reservation_impl(port, ptr, rust_vec_len, data_len),
-222 => wire__crate__api__client__BridgeClient_preflight_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
-223 => wire__crate__api__client__BridgeClient_prepare_classroom_slide_export_impl(port, ptr, rust_vec_len, data_len),
-224 => wire__crate__api__client__BridgeClient_prepare_classroom_slide_export_with_progress_impl(port, ptr, rust_vec_len, data_len),
-225 => wire__crate__api__client__BridgeClient_prepare_interactive_login_impl(port, ptr, rust_vec_len, data_len),
-226 => wire__crate__api__client__BridgeClient_prepare_login_impl(port, ptr, rust_vec_len, data_len),
-227 => wire__crate__api__client__BridgeClient_prepare_signin_scan_impl(port, ptr, rust_vec_len, data_len),
-228 => wire__crate__api__client__BridgeClient_read_academic_exams_cached_impl(port, ptr, rust_vec_len, data_len),
-229 => wire__crate__api__client__BridgeClient_read_academic_grades_cached_impl(port, ptr, rust_vec_len, data_len),
-230 => wire__crate__api__client__BridgeClient_read_academic_grades_overview_cached_impl(port, ptr, rust_vec_len, data_len),
-231 => wire__crate__api__client__BridgeClient_read_academic_terms_cached_impl(port, ptr, rust_vec_len, data_len),
-232 => wire__crate__api__client__BridgeClient_read_academic_week_cached_impl(port, ptr, rust_vec_len, data_len),
-233 => wire__crate__api__client__BridgeClient_read_academic_weeks_cached_impl(port, ptr, rust_vec_len, data_len),
-234 => wire__crate__api__client__BridgeClient_read_bykc_chosen_cached_impl(port, ptr, rust_vec_len, data_len),
-235 => wire__crate__api__client__BridgeClient_read_campus_cached_impl(port, ptr, rust_vec_len, data_len),
-236 => wire__crate__api__client__BridgeClient_read_cgyy_detail_cached_impl(port, ptr, rust_vec_len, data_len),
-237 => wire__crate__api__client__BridgeClient_read_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
-238 => wire__crate__api__client__BridgeClient_read_cgyy_orders_cached_impl(port, ptr, rust_vec_len, data_len),
-239 => wire__crate__api__client__BridgeClient_read_course_hub_schedule_cached_impl(port, ptr, rust_vec_len, data_len),
-240 => wire__crate__api__client__BridgeClient_read_evaluation_cached_impl(port, ptr, rust_vec_len, data_len),
-241 => wire__crate__api__client__BridgeClient_read_exam_terms_cached_impl(port, ptr, rust_vec_len, data_len),
-242 => wire__crate__api__client__BridgeClient_read_finance_cached_impl(port, ptr, rust_vec_len, data_len),
-243 => wire__crate__api__client__BridgeClient_read_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
-244 => wire__crate__api__client__BridgeClient_read_home_signin_cached_impl(port, ptr, rust_vec_len, data_len),
-245 => wire__crate__api__client__BridgeClient_read_home_spoc_cached_impl(port, ptr, rust_vec_len, data_len),
-246 => wire__crate__api__client__BridgeClient_read_home_spoc_detail_cached_impl(port, ptr, rust_vec_len, data_len),
-247 => wire__crate__api__client__BridgeClient_read_home_ygdk_cached_impl(port, ptr, rust_vec_len, data_len),
-248 => wire__crate__api__client__BridgeClient_read_judge_cached_impl(port, ptr, rust_vec_len, data_len),
-249 => wire__crate__api__client__BridgeClient_read_judge_detail_cached_impl(port, ptr, rust_vec_len, data_len),
-250 => wire__crate__api__client__BridgeClient_read_judge_overrides_impl(port, ptr, rust_vec_len, data_len),
-251 => wire__crate__api__client__BridgeClient_read_profile_cached_impl(port, ptr, rust_vec_len, data_len),
-252 => wire__crate__api__client__BridgeClient_read_today_cached_impl(port, ptr, rust_vec_len, data_len),
-253 => wire__crate__api__client__BridgeClient_reauthenticate_ibuaa_impl(port, ptr, rust_vec_len, data_len),
-254 => wire__crate__api__client__BridgeClient_refresh_interactive_captcha_impl(port, ptr, rust_vec_len, data_len),
-255 => wire__crate__api__client__BridgeClient_release_revoked_shared_account_for_login_impl(port, ptr, rust_vec_len, data_len),
-256 => wire__crate__api__client__BridgeClient_release_shared_account_for_login_impl(port, ptr, rust_vec_len, data_len),
-257 => wire__crate__api__client__BridgeClient_reset_network_routing_impl(port, ptr, rust_vec_len, data_len),
-258 => wire__crate__api__client__BridgeClient_resume_required_captcha_impl(port, ptr, rust_vec_len, data_len),
-259 => wire__crate__api__client__BridgeClient_scan_evaluation_impl(port, ptr, rust_vec_len, data_len),
-260 => wire__crate__api__client__BridgeClient_scan_judge_impl(port, ptr, rust_vec_len, data_len),
-261 => wire__crate__api__client__BridgeClient_scan_schedule_import_impl(port, ptr, rust_vec_len, data_len),
-262 => wire__crate__api__client__BridgeClient_scan_spoc_impl(port, ptr, rust_vec_len, data_len),
-263 => wire__crate__api__client__BridgeClient_schedule_terms_impl(port, ptr, rust_vec_len, data_len),
-264 => wire__crate__api__client__BridgeClient_schedule_today_impl(port, ptr, rust_vec_len, data_len),
-265 => wire__crate__api__client__BridgeClient_schedule_week_impl(port, ptr, rust_vec_len, data_len),
-266 => wire__crate__api__client__BridgeClient_schedule_weeks_impl(port, ptr, rust_vec_len, data_len),
-267 => wire__crate__api__client__BridgeClient_set_campus_preference_impl(port, ptr, rust_vec_len, data_len),
-268 => wire__crate__api__client__BridgeClient_set_judge_link_impl(port, ptr, rust_vec_len, data_len),
-269 => wire__crate__api__client__BridgeClient_signin_perform_impl(port, ptr, rust_vec_len, data_len),
-270 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
-271 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
-272 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
-273 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
-274 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
-275 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
-276 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
-277 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
-278 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
-279 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
-280 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
-281 => wire__crate__api__client__BridgeClient_spoc_download_assignment_file_impl(port, ptr, rust_vec_len, data_len),
-282 => wire__crate__api__client__BridgeClient_spoc_download_course_file_impl(port, ptr, rust_vec_len, data_len),
-283 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
-284 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
-285 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-287 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
-288 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
-289 => wire__crate__api__client__BridgeClient_user_info_impl(port, ptr, rust_vec_len, data_len),
-290 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
-291 => wire__crate__api__client__BridgeClient_ygdk_overview_on_route_impl(port, ptr, rust_vec_len, data_len),
-292 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
-293 => wire__crate__api__client__BridgeClient_ygdk_records_on_route_impl(port, ptr, rust_vec_len, data_len),
-294 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
-299 => wire__crate__api__shared_account__BridgeSharedAccount_capture_impl(port, ptr, rust_vec_len, data_len),
-301 => wire__crate__api__agenda__home__agenda_project_home_impl(port, ptr, rust_vec_len, data_len),
-302 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
-303 => wire__crate__api__ai__probe__bridge_ai_dialect_default_impl(port, ptr, rust_vec_len, data_len),
-304 => wire__crate__api__ai__probe__bridge_ai_provider_options_default_impl(port, ptr, rust_vec_len, data_len),
-307 => wire__crate__api__ai__history__bridge_history_row_default_impl(port, ptr, rust_vec_len, data_len),
-308 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+26 => wire__crate__api__ai__history__BridgeAgentHistoryTurn_recheck_impl(port, ptr, rust_vec_len, data_len),
+27 => wire__crate__api__ai__agent__session__BridgeAgentSession_cancel_turn_impl(port, ptr, rust_vec_len, data_len),
+28 => wire__crate__api__ai__agent__session__BridgeAgentSession_check_operation_impl(port, ptr, rust_vec_len, data_len),
+29 => wire__crate__api__ai__agent__session__BridgeAgentSession_handoff_reauth_impl(port, ptr, rust_vec_len, data_len),
+30 => wire__crate__api__ai__agent__session__BridgeAgentSession_open_impl(port, ptr, rust_vec_len, data_len),
+31 => wire__crate__api__ai__agent__session__BridgeAgentSession_open_saved_impl(port, ptr, rust_vec_len, data_len),
+32 => wire__crate__api__ai__agent__session__BridgeAgentSession_recipient_id_impl(port, ptr, rust_vec_len, data_len),
+33 => wire__crate__api__ai__agent__session__BridgeAgentSession_reply_interaction_impl(port, ptr, rust_vec_len, data_len),
+34 => wire__crate__api__ai__agent__session__BridgeAgentSession_start_turn_impl(port, ptr, rust_vec_len, data_len),
+35 => wire__crate__api__ai__agent__session__BridgeAgentSession_supersede_turn_impl(port, ptr, rust_vec_len, data_len),
+36 => wire__crate__api__ai__history__BridgeAiHistory_begin_agent_impl(port, ptr, rust_vec_len, data_len),
+37 => wire__crate__api__ai__history__BridgeAiHistory_clear_impl(port, ptr, rust_vec_len, data_len),
+38 => wire__crate__api__ai__history__BridgeAiHistory_create_impl(port, ptr, rust_vec_len, data_len),
+39 => wire__crate__api__ai__history__BridgeAiHistory_delete_impl(port, ptr, rust_vec_len, data_len),
+40 => wire__crate__api__ai__history__BridgeAiHistory_disable_sync_impl(port, ptr, rust_vec_len, data_len),
+41 => wire__crate__api__ai__history__BridgeAiHistory_list_impl(port, ptr, rust_vec_len, data_len),
+42 => wire__crate__api__ai__history__BridgeAiHistory_messages_impl(port, ptr, rust_vec_len, data_len),
+43 => wire__crate__api__ai__history__BridgeAiHistory_open_impl(port, ptr, rust_vec_len, data_len),
+44 => wire__crate__api__ai__history__BridgeAiHistory_rename_impl(port, ptr, rust_vec_len, data_len),
+45 => wire__crate__api__ai__history__BridgeAiHistory_search_messages_impl(port, ptr, rust_vec_len, data_len),
+46 => wire__crate__api__ai__history__BridgeAiHistory_sync_enabled_impl(port, ptr, rust_vec_len, data_len),
+47 => wire__crate__api__ai__memory__BridgeAiMemories_clear_impl(port, ptr, rust_vec_len, data_len),
+48 => wire__crate__api__ai__memory__BridgeAiMemories_clear_local_data_impl(port, ptr, rust_vec_len, data_len),
+49 => wire__crate__api__ai__memory__BridgeAiMemories_delete_impl(port, ptr, rust_vec_len, data_len),
+50 => wire__crate__api__ai__memory__BridgeAiMemories_open_impl(port, ptr, rust_vec_len, data_len),
+51 => wire__crate__api__ai__memory__BridgeAiMemories_save_impl(port, ptr, rust_vec_len, data_len),
+52 => wire__crate__api__ai__memory__BridgeAiMemories_seat_preference_impl(port, ptr, rust_vec_len, data_len),
+53 => wire__crate__api__ai__memory__BridgeAiMemories_set_enabled_impl(port, ptr, rust_vec_len, data_len),
+54 => wire__crate__api__ai__memory__BridgeAiMemories_snapshot_impl(port, ptr, rust_vec_len, data_len),
+55 => wire__crate__api__ai__sync__BridgeAiSync_check_pending_impl(port, ptr, rust_vec_len, data_len),
+56 => wire__crate__api__ai__sync__BridgeAiSync_dismiss_pending_impl(port, ptr, rust_vec_len, data_len),
+57 => wire__crate__api__ai__sync__BridgeAiSync_enable_impl(port, ptr, rust_vec_len, data_len),
+58 => wire__crate__api__ai__sync__BridgeAiSync_open_impl(port, ptr, rust_vec_len, data_len),
+59 => wire__crate__api__ai__sync__BridgeAiSync_pending_id_impl(port, ptr, rust_vec_len, data_len),
+60 => wire__crate__api__ai__sync__BridgeAiSync_run_impl(port, ptr, rust_vec_len, data_len),
+61 => wire__crate__api__ai__sync__BridgeAiSync_verify_impl(port, ptr, rust_vec_len, data_len),
+62 => wire__crate__api__ai__BridgeAiTurn_ask_recording_impl(port, ptr, rust_vec_len, data_len),
+64 => wire__crate__api__ai__BridgeAiTurn_draft_impl(port, ptr, rust_vec_len, data_len),
+65 => wire__crate__api__ai__BridgeAiTurn_list_models_impl(port, ptr, rust_vec_len, data_len),
+66 => wire__crate__api__ai__BridgeAiTurn_open_impl(port, ptr, rust_vec_len, data_len),
+67 => wire__crate__api__ai__BridgeAiTurn_probe_impl(port, ptr, rust_vec_len, data_len),
+68 => wire__crate__api__ai__BridgeAiTurn_recognize_recording_slide_impl(port, ptr, rust_vec_len, data_len),
+69 => wire__crate__api__app_service__BridgeAppService_agree_impl(port, ptr, rust_vec_len, data_len),
+73 => wire__crate__api__app_service__BridgeAppService_dismiss_update_available_impl(port, ptr, rust_vec_len, data_len),
+74 => wire__crate__api__app_service__BridgeAppService_enqueue_counter_impl(port, ptr, rust_vec_len, data_len),
+75 => wire__crate__api__app_service__BridgeAppService_enqueue_error_impl(port, ptr, rust_vec_len, data_len),
+76 => wire__crate__api__app_service__BridgeAppService_enqueue_timing_impl(port, ptr, rust_vec_len, data_len),
+77 => wire__crate__api__app_service__BridgeAppService_enter_basic_impl(port, ptr, rust_vec_len, data_len),
+78 => wire__crate__api__app_service__BridgeAppService_erase_impl(port, ptr, rust_vec_len, data_len),
+79 => wire__crate__api__app_service__BridgeAppService_mark_announcement_read_impl(port, ptr, rust_vec_len, data_len),
+80 => wire__crate__api__app_service__BridgeAppService_open_impl(port, ptr, rust_vec_len, data_len),
+81 => wire__crate__api__app_service__BridgeAppService_refresh_bootstrap_impl(port, ptr, rust_vec_len, data_len),
+82 => wire__crate__api__app_service__BridgeAppService_set_telemetry_impl(port, ptr, rust_vec_len, data_len),
+83 => wire__crate__api__app_service__BridgeAppService_state_impl(port, ptr, rust_vec_len, data_len),
+84 => wire__crate__api__app_service__BridgeAppService_upload_impl(port, ptr, rust_vec_len, data_len),
+86 => wire__crate__api__bhpan__BridgeBhpanTransfer_default_impl(port, ptr, rust_vec_len, data_len),
+92 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_default_impl(port, ptr, rust_vec_len, data_len),
+95 => wire__crate__api__client__BridgeClient_account_scope_impl(port, ptr, rust_vec_len, data_len),
+96 => wire__crate__api__client__BridgeClient_activate_account_impl(port, ptr, rust_vec_len, data_len),
+97 => wire__crate__api__client__BridgeClient_activate_account_shared_impl(port, ptr, rust_vec_len, data_len),
+98 => wire__crate__api__client__BridgeClient_attach_account_cache_impl(port, ptr, rust_vec_len, data_len),
+99 => wire__crate__api__client__BridgeClient_auth_status_impl(port, ptr, rust_vec_len, data_len),
+101 => wire__crate__api__client__BridgeClient_bhpan_capabilities_impl(port, ptr, rust_vec_len, data_len),
+102 => wire__crate__api__client__BridgeClient_bhpan_download_impl(port, ptr, rust_vec_len, data_len),
+103 => wire__crate__api__client__BridgeClient_bhpan_download_preparation_impl(port, ptr, rust_vec_len, data_len),
+104 => wire__crate__api__client__BridgeClient_bhpan_login_impl(port, ptr, rust_vec_len, data_len),
+105 => wire__crate__api__client__BridgeClient_bhpan_read_impl(port, ptr, rust_vec_len, data_len),
+106 => wire__crate__api__client__BridgeClient_bhpan_share_link_impl(port, ptr, rust_vec_len, data_len),
+107 => wire__crate__api__client__BridgeClient_bhpan_shares_impl(port, ptr, rust_vec_len, data_len),
+108 => wire__crate__api__client__BridgeClient_bhpan_size_impl(port, ptr, rust_vec_len, data_len),
+109 => wire__crate__api__client__BridgeClient_bhpan_suggest_name_impl(port, ptr, rust_vec_len, data_len),
+110 => wire__crate__api__client__BridgeClient_bhpan_upload_impl(port, ptr, rust_vec_len, data_len),
+111 => wire__crate__api__client__BridgeClient_bhpan_write_impl(port, ptr, rust_vec_len, data_len),
+112 => wire__crate__api__client__BridgeClient_bind_ibuaa_ticket_key_impl(port, ptr, rust_vec_len, data_len),
+113 => wire__crate__api__client__BridgeClient_bind_shared_account_impl(port, ptr, rust_vec_len, data_len),
+114 => wire__crate__api__client__BridgeClient_bykc_chosen_courses_impl(port, ptr, rust_vec_len, data_len),
+115 => wire__crate__api__client__BridgeClient_bykc_course_catalog_impl(port, ptr, rust_vec_len, data_len),
+116 => wire__crate__api__client__BridgeClient_bykc_course_detail_impl(port, ptr, rust_vec_len, data_len),
+117 => wire__crate__api__client__BridgeClient_bykc_course_full_detail_impl(port, ptr, rust_vec_len, data_len),
+118 => wire__crate__api__client__BridgeClient_bykc_courses_impl(port, ptr, rust_vec_len, data_len),
+119 => wire__crate__api__client__BridgeClient_bykc_deselect_course_impl(port, ptr, rust_vec_len, data_len),
+120 => wire__crate__api__client__BridgeClient_bykc_profile_impl(port, ptr, rust_vec_len, data_len),
+121 => wire__crate__api__client__BridgeClient_bykc_select_course_impl(port, ptr, rust_vec_len, data_len),
+122 => wire__crate__api__client__BridgeClient_bykc_sign_course_impl(port, ptr, rust_vec_len, data_len),
+123 => wire__crate__api__client__BridgeClient_bykc_statistics_impl(port, ptr, rust_vec_len, data_len),
+124 => wire__crate__api__client__BridgeClient_cache_usage_impl(port, ptr, rust_vec_len, data_len),
+125 => wire__crate__api__client__BridgeClient_campus_metrics_impl(port, ptr, rust_vec_len, data_len),
+128 => wire__crate__api__client__BridgeClient_cgyy_cancel_order_impl(port, ptr, rust_vec_len, data_len),
+129 => wire__crate__api__client__BridgeClient_cgyy_day_info_impl(port, ptr, rust_vec_len, data_len),
+130 => wire__crate__api__client__BridgeClient_cgyy_lock_code_impl(port, ptr, rust_vec_len, data_len),
+131 => wire__crate__api__client__BridgeClient_cgyy_order_detail_impl(port, ptr, rust_vec_len, data_len),
+132 => wire__crate__api__client__BridgeClient_cgyy_order_detail_on_route_impl(port, ptr, rust_vec_len, data_len),
+133 => wire__crate__api__client__BridgeClient_cgyy_orders_impl(port, ptr, rust_vec_len, data_len),
+134 => wire__crate__api__client__BridgeClient_cgyy_orders_on_route_impl(port, ptr, rust_vec_len, data_len),
+135 => wire__crate__api__client__BridgeClient_cgyy_purpose_types_impl(port, ptr, rust_vec_len, data_len),
+136 => wire__crate__api__client__BridgeClient_cgyy_sites_impl(port, ptr, rust_vec_len, data_len),
+137 => wire__crate__api__client__BridgeClient_cgyy_submit_reservation_impl(port, ptr, rust_vec_len, data_len),
+138 => wire__crate__api__client__BridgeClient_cgyy_submit_reservation_if_route_matches_impl(port, ptr, rust_vec_len, data_len),
+139 => wire__crate__api__client__BridgeClient_check_storage_watermark_impl(port, ptr, rust_vec_len, data_len),
+140 => wire__crate__api__client__BridgeClient_classroom_search_impl(port, ptr, rust_vec_len, data_len),
+141 => wire__crate__api__client__BridgeClient_clear_business_session_cache_impl(port, ptr, rust_vec_len, data_len),
+142 => wire__crate__api__client__BridgeClient_clear_cache_impl(port, ptr, rust_vec_len, data_len),
+143 => wire__crate__api__client__BridgeClient_clear_ibuaa_ticket_impl(port, ptr, rust_vec_len, data_len),
+144 => wire__crate__api__client__BridgeClient_cloud_print_delete_impl(port, ptr, rust_vec_len, data_len),
+145 => wire__crate__api__client__BridgeClient_cloud_print_documents_impl(port, ptr, rust_vec_len, data_len),
+146 => wire__crate__api__client__BridgeClient_cloud_print_preview_impl(port, ptr, rust_vec_len, data_len),
+147 => wire__crate__api__client__BridgeClient_cloud_print_records_impl(port, ptr, rust_vec_len, data_len),
+148 => wire__crate__api__client__BridgeClient_cloud_print_scan_impl(port, ptr, rust_vec_len, data_len),
+149 => wire__crate__api__client__BridgeClient_cloud_print_scan_pdf_impl(port, ptr, rust_vec_len, data_len),
+150 => wire__crate__api__client__BridgeClient_cloud_print_scan_pdf_to_file_impl(port, ptr, rust_vec_len, data_len),
+151 => wire__crate__api__client__BridgeClient_cloud_print_scan_to_file_impl(port, ptr, rust_vec_len, data_len),
+152 => wire__crate__api__client__BridgeClient_cloud_print_stations_impl(port, ptr, rust_vec_len, data_len),
+153 => wire__crate__api__client__BridgeClient_cloud_print_upload_impl(port, ptr, rust_vec_len, data_len),
+154 => wire__crate__api__client__BridgeClient_commit_signin_scan_impl(port, ptr, rust_vec_len, data_len),
+155 => wire__crate__api__client__BridgeClient_continue_interactive_login_impl(port, ptr, rust_vec_len, data_len),
+157 => wire__crate__api__client__BridgeClient_create_agenda_sync_confirmed_impl(port, ptr, rust_vec_len, data_len),
+158 => wire__crate__api__client__BridgeClient_current_library_loans_impl(port, ptr, rust_vec_len, data_len),
+160 => wire__crate__api__client__BridgeClient_decode_qr_image_impl(port, ptr, rust_vec_len, data_len),
+161 => wire__crate__api__client__BridgeClient_dispose_impl(port, ptr, rust_vec_len, data_len),
+163 => wire__crate__api__client__BridgeClient_evaluation_all_impl(port, ptr, rust_vec_len, data_len),
+164 => wire__crate__api__client__BridgeClient_evaluation_all_on_route_impl(port, ptr, rust_vec_len, data_len),
+165 => wire__crate__api__client__BridgeClient_evaluation_submit_courses_impl(port, ptr, rust_vec_len, data_len),
+166 => wire__crate__api__client__BridgeClient_exam_arrangement_impl(port, ptr, rust_vec_len, data_len),
+167 => wire__crate__api__client__BridgeClient_exam_terms_impl(port, ptr, rust_vec_len, data_len),
+168 => wire__crate__api__client__BridgeClient_export_classroom_slides_pdf_impl(port, ptr, rust_vec_len, data_len),
+169 => wire__crate__api__client__BridgeClient_export_classroom_slides_pdf_with_progress_impl(port, ptr, rust_vec_len, data_len),
+170 => wire__crate__api__client__BridgeClient_export_raw_diagnostics_impl(port, ptr, rust_vec_len, data_len),
+171 => wire__crate__api__client__BridgeClient_finance_incomes_impl(port, ptr, rust_vec_len, data_len),
+172 => wire__crate__api__client__BridgeClient_finish_interactive_login_diagnostics_impl(port, ptr, rust_vec_len, data_len),
+173 => wire__crate__api__client__BridgeClient_grades_impl(port, ptr, rust_vec_len, data_len),
+174 => wire__crate__api__client__BridgeClient_grades_overview_impl(port, ptr, rust_vec_len, data_len),
+175 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_cancel_order_impl(port, ptr, rust_vec_len, data_len),
+176 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_captcha_impl(port, ptr, rust_vec_len, data_len),
+177 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_day_info_impl(port, ptr, rust_vec_len, data_len),
+178 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_orders_impl(port, ptr, rust_vec_len, data_len),
+179 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_orders_on_route_impl(port, ptr, rust_vec_len, data_len),
+180 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_sites_impl(port, ptr, rust_vec_len, data_len),
+181 => wire__crate__api__client__BridgeClient_hangzhou_cgyy_submit_reservation_impl(port, ptr, rust_vec_len, data_len),
+182 => wire__crate__api__client__BridgeClient_has_saved_session_impl(port, ptr, rust_vec_len, data_len),
+183 => wire__crate__api__client__BridgeClient_health_cloud_page_impl(port, ptr, rust_vec_len, data_len),
+184 => wire__crate__api__client__BridgeClient_ihome_config_impl(port, ptr, rust_vec_len, data_len),
+185 => wire__crate__api__client__BridgeClient_ihome_detail_impl(port, ptr, rust_vec_len, data_len),
+186 => wire__crate__api__client__BridgeClient_ihome_notice_impl(port, ptr, rust_vec_len, data_len),
+187 => wire__crate__api__client__BridgeClient_ihome_notices_impl(port, ptr, rust_vec_len, data_len),
+188 => wire__crate__api__client__BridgeClient_ihome_page_impl(port, ptr, rust_vec_len, data_len),
+189 => wire__crate__api__client__BridgeClient_ihome_set_reaction_impl(port, ptr, rust_vec_len, data_len),
+190 => wire__crate__api__client__BridgeClient_judge_assignment_impl(port, ptr, rust_vec_len, data_len),
+191 => wire__crate__api__client__BridgeClient_judge_assignment_details_impl(port, ptr, rust_vec_len, data_len),
+192 => wire__crate__api__client__BridgeClient_judge_assignments_impl(port, ptr, rust_vec_len, data_len),
+193 => wire__crate__api__client__BridgeClient_libbook_area_detail_impl(port, ptr, rust_vec_len, data_len),
+194 => wire__crate__api__client__BridgeClient_libbook_area_schedule_impl(port, ptr, rust_vec_len, data_len),
+195 => wire__crate__api__client__BridgeClient_libbook_areas_impl(port, ptr, rust_vec_len, data_len),
+196 => wire__crate__api__client__BridgeClient_libbook_bookings_impl(port, ptr, rust_vec_len, data_len),
+197 => wire__crate__api__client__BridgeClient_libbook_cancel_booking_impl(port, ptr, rust_vec_len, data_len),
+198 => wire__crate__api__client__BridgeClient_libbook_libraries_impl(port, ptr, rust_vec_len, data_len),
+199 => wire__crate__api__client__BridgeClient_libbook_reserve_impl(port, ptr, rust_vec_len, data_len),
+200 => wire__crate__api__client__BridgeClient_libbook_seats_impl(port, ptr, rust_vec_len, data_len),
+201 => wire__crate__api__client__BridgeClient_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
+202 => wire__crate__api__client__BridgeClient_library_loan_renew_if_route_matches_impl(port, ptr, rust_vec_len, data_len),
+203 => wire__crate__api__client__BridgeClient_library_loans_on_route_impl(port, ptr, rust_vec_len, data_len),
+204 => wire__crate__api__client__BridgeClient_login_impl(port, ptr, rust_vec_len, data_len),
+205 => wire__crate__api__client__BridgeClient_login_quietly_impl(port, ptr, rust_vec_len, data_len),
+206 => wire__crate__api__client__BridgeClient_logout_impl(port, ptr, rust_vec_len, data_len),
+207 => wire__crate__api__client__BridgeClient_logout_with_shared_account_impl(port, ptr, rust_vec_len, data_len),
+208 => wire__crate__api__client__BridgeClient_network_usage_impl(port, ptr, rust_vec_len, data_len),
+210 => wire__crate__api__client__BridgeClient_open_impl(port, ptr, rust_vec_len, data_len),
+213 => wire__crate__api__client__BridgeClient_open_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
+214 => wire__crate__api__client__BridgeClient_open_with_app_service_impl(port, ptr, rust_vec_len, data_len),
+216 => wire__crate__api__client__BridgeClient_portal_profile_impl(port, ptr, rust_vec_len, data_len),
+217 => wire__crate__api__client__BridgeClient_preflight_cgyy_reservation_impl(port, ptr, rust_vec_len, data_len),
+218 => wire__crate__api__client__BridgeClient_preflight_library_loan_renew_impl(port, ptr, rust_vec_len, data_len),
+219 => wire__crate__api__client__BridgeClient_prepare_classroom_slide_export_impl(port, ptr, rust_vec_len, data_len),
+220 => wire__crate__api__client__BridgeClient_prepare_classroom_slide_export_with_progress_impl(port, ptr, rust_vec_len, data_len),
+221 => wire__crate__api__client__BridgeClient_prepare_interactive_login_impl(port, ptr, rust_vec_len, data_len),
+222 => wire__crate__api__client__BridgeClient_prepare_login_impl(port, ptr, rust_vec_len, data_len),
+223 => wire__crate__api__client__BridgeClient_prepare_signin_scan_impl(port, ptr, rust_vec_len, data_len),
+224 => wire__crate__api__client__BridgeClient_read_academic_exams_cached_impl(port, ptr, rust_vec_len, data_len),
+225 => wire__crate__api__client__BridgeClient_read_academic_grades_cached_impl(port, ptr, rust_vec_len, data_len),
+226 => wire__crate__api__client__BridgeClient_read_academic_grades_overview_cached_impl(port, ptr, rust_vec_len, data_len),
+227 => wire__crate__api__client__BridgeClient_read_academic_terms_cached_impl(port, ptr, rust_vec_len, data_len),
+228 => wire__crate__api__client__BridgeClient_read_academic_week_cached_impl(port, ptr, rust_vec_len, data_len),
+229 => wire__crate__api__client__BridgeClient_read_academic_weeks_cached_impl(port, ptr, rust_vec_len, data_len),
+230 => wire__crate__api__client__BridgeClient_read_bykc_chosen_cached_impl(port, ptr, rust_vec_len, data_len),
+231 => wire__crate__api__client__BridgeClient_read_campus_cached_impl(port, ptr, rust_vec_len, data_len),
+232 => wire__crate__api__client__BridgeClient_read_cgyy_detail_cached_impl(port, ptr, rust_vec_len, data_len),
+233 => wire__crate__api__client__BridgeClient_read_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
+234 => wire__crate__api__client__BridgeClient_read_cgyy_orders_cached_impl(port, ptr, rust_vec_len, data_len),
+235 => wire__crate__api__client__BridgeClient_read_course_hub_schedule_cached_impl(port, ptr, rust_vec_len, data_len),
+236 => wire__crate__api__client__BridgeClient_read_evaluation_cached_impl(port, ptr, rust_vec_len, data_len),
+237 => wire__crate__api__client__BridgeClient_read_exam_terms_cached_impl(port, ptr, rust_vec_len, data_len),
+238 => wire__crate__api__client__BridgeClient_read_finance_cached_impl(port, ptr, rust_vec_len, data_len),
+239 => wire__crate__api__client__BridgeClient_read_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
+240 => wire__crate__api__client__BridgeClient_read_home_signin_cached_impl(port, ptr, rust_vec_len, data_len),
+241 => wire__crate__api__client__BridgeClient_read_home_spoc_cached_impl(port, ptr, rust_vec_len, data_len),
+242 => wire__crate__api__client__BridgeClient_read_home_spoc_detail_cached_impl(port, ptr, rust_vec_len, data_len),
+243 => wire__crate__api__client__BridgeClient_read_home_ygdk_cached_impl(port, ptr, rust_vec_len, data_len),
+244 => wire__crate__api__client__BridgeClient_read_judge_cached_impl(port, ptr, rust_vec_len, data_len),
+245 => wire__crate__api__client__BridgeClient_read_judge_detail_cached_impl(port, ptr, rust_vec_len, data_len),
+246 => wire__crate__api__client__BridgeClient_read_judge_overrides_impl(port, ptr, rust_vec_len, data_len),
+247 => wire__crate__api__client__BridgeClient_read_profile_cached_impl(port, ptr, rust_vec_len, data_len),
+248 => wire__crate__api__client__BridgeClient_read_today_cached_impl(port, ptr, rust_vec_len, data_len),
+249 => wire__crate__api__client__BridgeClient_reauthenticate_ibuaa_impl(port, ptr, rust_vec_len, data_len),
+250 => wire__crate__api__client__BridgeClient_refresh_interactive_captcha_impl(port, ptr, rust_vec_len, data_len),
+251 => wire__crate__api__client__BridgeClient_release_revoked_shared_account_for_login_impl(port, ptr, rust_vec_len, data_len),
+252 => wire__crate__api__client__BridgeClient_release_shared_account_for_login_impl(port, ptr, rust_vec_len, data_len),
+253 => wire__crate__api__client__BridgeClient_reset_network_routing_impl(port, ptr, rust_vec_len, data_len),
+254 => wire__crate__api__client__BridgeClient_resume_required_captcha_impl(port, ptr, rust_vec_len, data_len),
+255 => wire__crate__api__client__BridgeClient_scan_evaluation_impl(port, ptr, rust_vec_len, data_len),
+256 => wire__crate__api__client__BridgeClient_scan_judge_impl(port, ptr, rust_vec_len, data_len),
+257 => wire__crate__api__client__BridgeClient_scan_schedule_import_impl(port, ptr, rust_vec_len, data_len),
+258 => wire__crate__api__client__BridgeClient_scan_spoc_impl(port, ptr, rust_vec_len, data_len),
+259 => wire__crate__api__client__BridgeClient_schedule_terms_impl(port, ptr, rust_vec_len, data_len),
+260 => wire__crate__api__client__BridgeClient_schedule_today_impl(port, ptr, rust_vec_len, data_len),
+261 => wire__crate__api__client__BridgeClient_schedule_week_impl(port, ptr, rust_vec_len, data_len),
+262 => wire__crate__api__client__BridgeClient_schedule_weeks_impl(port, ptr, rust_vec_len, data_len),
+263 => wire__crate__api__client__BridgeClient_set_campus_preference_impl(port, ptr, rust_vec_len, data_len),
+264 => wire__crate__api__client__BridgeClient_set_judge_link_impl(port, ptr, rust_vec_len, data_len),
+265 => wire__crate__api__client__BridgeClient_signin_perform_impl(port, ptr, rust_vec_len, data_len),
+266 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
+267 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
+268 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
+269 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
+270 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
+271 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
+272 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
+273 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
+274 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
+275 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
+276 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
+277 => wire__crate__api__client__BridgeClient_spoc_download_assignment_file_impl(port, ptr, rust_vec_len, data_len),
+278 => wire__crate__api__client__BridgeClient_spoc_download_course_file_impl(port, ptr, rust_vec_len, data_len),
+279 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
+280 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
+281 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+283 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
+284 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
+285 => wire__crate__api__client__BridgeClient_user_info_impl(port, ptr, rust_vec_len, data_len),
+286 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
+287 => wire__crate__api__client__BridgeClient_ygdk_overview_on_route_impl(port, ptr, rust_vec_len, data_len),
+288 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
+289 => wire__crate__api__client__BridgeClient_ygdk_records_on_route_impl(port, ptr, rust_vec_len, data_len),
+290 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
+295 => wire__crate__api__shared_account__BridgeSharedAccount_capture_impl(port, ptr, rust_vec_len, data_len),
+297 => wire__crate__api__agenda__home__agenda_project_home_impl(port, ptr, rust_vec_len, data_len),
+298 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
+299 => wire__crate__api__ai__probe__bridge_ai_dialect_default_impl(port, ptr, rust_vec_len, data_len),
+300 => wire__crate__api__ai__probe__bridge_ai_provider_options_default_impl(port, ptr, rust_vec_len, data_len),
+303 => wire__crate__api__ai__history__bridge_history_row_default_impl(port, ptr, rust_vec_len, data_len),
+304 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -31982,36 +31688,36 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
                         24 => wire__crate__api__agenda__sync__BridgeAgendaSyncService_phase_impl(ptr, rust_vec_len, data_len),
-67 => wire__crate__api__ai__BridgeAiTurn_cancel_impl(ptr, rust_vec_len, data_len),
-74 => wire__crate__api__app_service__BridgeAppService_allow_host_privacy_impl(ptr, rust_vec_len, data_len),
-75 => wire__crate__api__app_service__BridgeAppService_bind_account_impl(ptr, rust_vec_len, data_len),
-76 => wire__crate__api__app_service__BridgeAppService_clear_account_impl(ptr, rust_vec_len, data_len),
-89 => wire__crate__api__bhpan__BridgeBhpanTransfer_cancel_impl(ptr, rust_vec_len, data_len),
-91 => wire__crate__api__bhpan__BridgeBhpanTransfer_new_impl(ptr, rust_vec_len, data_len),
-92 => wire__crate__api__bhpan__BridgeBhpanTransfer_progress_impl(ptr, rust_vec_len, data_len),
-93 => wire__crate__api__interactive_auth__BridgeCaptchaChallenge_cancel_impl(ptr, rust_vec_len, data_len),
-94 => wire__crate__api__sensitive__BridgeCgyyLockDisplayLease_cancel_impl(ptr, rust_vec_len, data_len),
-95 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_cancel_impl(ptr, rust_vec_len, data_len),
-97 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_new_impl(ptr, rust_vec_len, data_len),
-98 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_progress_impl(ptr, rust_vec_len, data_len),
-104 => wire__crate__api__client__BridgeClient_begin_interactive_login_impl(ptr, rust_vec_len, data_len),
-130 => wire__crate__api__client__BridgeClient_cancel_interactive_login_impl(ptr, rust_vec_len, data_len),
-131 => wire__crate__api__client__BridgeClient_capture_agenda_sync_scope_impl(ptr, rust_vec_len, data_len),
-160 => wire__crate__api__client__BridgeClient_contract_version_impl(ptr, rust_vec_len, data_len),
-163 => wire__crate__api__client__BridgeClient_decline_l0b_credential_impl(ptr, rust_vec_len, data_len),
-166 => wire__crate__api__client__BridgeClient_end_local_session_impl(ptr, rust_vec_len, data_len),
-213 => wire__crate__api__client__BridgeClient_on_network_changed_impl(ptr, rust_vec_len, data_len),
-215 => wire__crate__api__client__BridgeClient_open_account_impl(ptr, rust_vec_len, data_len),
-216 => wire__crate__api__client__BridgeClient_open_account_with_app_service_impl(ptr, rust_vec_len, data_len),
-219 => wire__crate__api__client__BridgeClient_parse_signin_scan_qr_impl(ptr, rust_vec_len, data_len),
-286 => wire__crate__api__client__BridgeClient_supply_l0b_credential_impl(ptr, rust_vec_len, data_len),
-295 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_get_client_impl(ptr, rust_vec_len, data_len),
-296 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_get_snapshot_impl(ptr, rust_vec_len, data_len),
-297 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_client_impl(ptr, rust_vec_len, data_len),
-298 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_snapshot_impl(ptr, rust_vec_len, data_len),
-300 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
-305 => wire__crate__api__ai__probe__bridge_ai_sensitive_input_impl(ptr, rust_vec_len, data_len),
-306 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
+63 => wire__crate__api__ai__BridgeAiTurn_cancel_impl(ptr, rust_vec_len, data_len),
+70 => wire__crate__api__app_service__BridgeAppService_allow_host_privacy_impl(ptr, rust_vec_len, data_len),
+71 => wire__crate__api__app_service__BridgeAppService_bind_account_impl(ptr, rust_vec_len, data_len),
+72 => wire__crate__api__app_service__BridgeAppService_clear_account_impl(ptr, rust_vec_len, data_len),
+85 => wire__crate__api__bhpan__BridgeBhpanTransfer_cancel_impl(ptr, rust_vec_len, data_len),
+87 => wire__crate__api__bhpan__BridgeBhpanTransfer_new_impl(ptr, rust_vec_len, data_len),
+88 => wire__crate__api__bhpan__BridgeBhpanTransfer_progress_impl(ptr, rust_vec_len, data_len),
+89 => wire__crate__api__interactive_auth__BridgeCaptchaChallenge_cancel_impl(ptr, rust_vec_len, data_len),
+90 => wire__crate__api__sensitive__BridgeCgyyLockDisplayLease_cancel_impl(ptr, rust_vec_len, data_len),
+91 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_cancel_impl(ptr, rust_vec_len, data_len),
+93 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_new_impl(ptr, rust_vec_len, data_len),
+94 => wire__crate__api__read__spoc_classroom__BridgeClassroomSlideExportProgressHandle_progress_impl(ptr, rust_vec_len, data_len),
+100 => wire__crate__api__client__BridgeClient_begin_interactive_login_impl(ptr, rust_vec_len, data_len),
+126 => wire__crate__api__client__BridgeClient_cancel_interactive_login_impl(ptr, rust_vec_len, data_len),
+127 => wire__crate__api__client__BridgeClient_capture_agenda_sync_scope_impl(ptr, rust_vec_len, data_len),
+156 => wire__crate__api__client__BridgeClient_contract_version_impl(ptr, rust_vec_len, data_len),
+159 => wire__crate__api__client__BridgeClient_decline_l0b_credential_impl(ptr, rust_vec_len, data_len),
+162 => wire__crate__api__client__BridgeClient_end_local_session_impl(ptr, rust_vec_len, data_len),
+209 => wire__crate__api__client__BridgeClient_on_network_changed_impl(ptr, rust_vec_len, data_len),
+211 => wire__crate__api__client__BridgeClient_open_account_impl(ptr, rust_vec_len, data_len),
+212 => wire__crate__api__client__BridgeClient_open_account_with_app_service_impl(ptr, rust_vec_len, data_len),
+215 => wire__crate__api__client__BridgeClient_parse_signin_scan_qr_impl(ptr, rust_vec_len, data_len),
+282 => wire__crate__api__client__BridgeClient_supply_l0b_credential_impl(ptr, rust_vec_len, data_len),
+291 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_get_client_impl(ptr, rust_vec_len, data_len),
+292 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_get_snapshot_impl(ptr, rust_vec_len, data_len),
+293 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_client_impl(ptr, rust_vec_len, data_len),
+294 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_snapshot_impl(ptr, rust_vec_len, data_len),
+296 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
+301 => wire__crate__api__ai__probe__bridge_ai_sensitive_input_impl(ptr, rust_vec_len, data_len),
+302 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -33529,7 +33235,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
         [
             self.kind.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
-            self.rows.into_into_dart().into_dart(),
             self.draft_ref.into_into_dart().into_dart(),
             self.items.into_into_dart().into_dart(),
             self.receipt.into_into_dart().into_dart(),
@@ -33552,9 +33257,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentCardKind {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            Self::Info => 0.into_dart(),
-            Self::Draft => 1.into_dart(),
-            Self::Receipt => 2.into_dart(),
+            Self::Draft => 0.into_dart(),
+            Self::Receipt => 1.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -33571,53 +33275,11 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentCategory {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.kind.into_into_dart().into_dart(),
-            self.name.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::ai::agent::types::BridgeAgentCategory
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgentCategory>
-    for crate::api::ai::agent::types::BridgeAgentCategory
-{
-    fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentCategory {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentCategoryKind {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::Daily => 0.into_dart(),
-            Self::Sensitive => 1.into_dart(),
-            Self::Detail => 2.into_dart(),
-            _ => unreachable!(),
-        }
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::ai::agent::types::BridgeAgentCategoryKind
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgentCategoryKind>
-    for crate::api::ai::agent::types::BridgeAgentCategoryKind
-{
-    fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentCategoryKind {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentConfig {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.app_actions.into_into_dart().into_dart(),
+            self.memory_enabled.into_into_dart().into_dart(),
             self.campus.into_into_dart().into_dart(),
             self.account_id.into_into_dart().into_dart(),
             self.auth_generation.into_into_dart().into_dart(),
@@ -33660,28 +33322,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
     for crate::api::ai::agent::types::BridgeAgentConfirmation
 {
     fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentConfirmation {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentDecision {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::AllowOnce => 0.into_dart(),
-            Self::AllowAlways => 1.into_dart(),
-            Self::Deny => 2.into_dart(),
-            _ => unreachable!(),
-        }
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::ai::agent::types::BridgeAgentDecision
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgentDecision>
-    for crate::api::ai::agent::types::BridgeAgentDecision
-{
-    fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentDecision {
         self
     }
 }
@@ -33738,6 +33378,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
             self.turn_id.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
             self.text.into_into_dart().into_dart(),
+            self.tool_step.into_into_dart().into_dart(),
             self.card.into_into_dart().into_dart(),
             self.need.into_into_dart().into_dart(),
             self.usage.into_into_dart().into_dart(),
@@ -33761,12 +33402,13 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentEventKind {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            Self::Progress => 0.into_dart(),
-            Self::Card => 1.into_dart(),
-            Self::Need => 2.into_dart(),
-            Self::TextDelta => 3.into_dart(),
-            Self::TextReset => 4.into_dart(),
-            Self::Finished => 5.into_dart(),
+            Self::ToolStep => 0.into_dart(),
+            Self::Progress => 1.into_dart(),
+            Self::Card => 2.into_dart(),
+            Self::Need => 3.into_dart(),
+            Self::TextDelta => 4.into_dart(),
+            Self::TextReset => 5.into_dart(),
+            Self::Finished => 6.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -33811,7 +33453,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
         [
             self.prompt.into_into_dart().into_dart(),
             self.answer.into_into_dart().into_dart(),
-            self.used_ephemeral_once.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -34028,7 +33669,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
         [
             self.ticket.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
-            self.category.into_into_dart().into_dart(),
             self.confirmations.into_into_dart().into_dart(),
             self.input.into_into_dart().into_dart(),
             self.call.into_into_dart().into_dart(),
@@ -34051,11 +33691,10 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentNeedKind {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            Self::Permission => 0.into_dart(),
-            Self::Confirm => 1.into_dart(),
-            Self::HostInput => 2.into_dart(),
-            Self::HostCall => 3.into_dart(),
-            Self::Reauth => 4.into_dart(),
+            Self::Confirm => 0.into_dart(),
+            Self::HostInput => 1.into_dart(),
+            Self::HostCall => 2.into_dart(),
+            Self::Reauth => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -34205,7 +33844,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
             self.memories.into_into_dart().into_dart(),
             self.prepared_memory.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
-            self.decision.into_into_dart().into_dart(),
             self.approved.into_into_dart().into_dart(),
             self.host_resource_token.into_into_dart().into_dart(),
             self.assignments.into_into_dart().into_dart(),
@@ -34233,13 +33871,12 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentReplyKind {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            Self::Permission => 0.into_dart(),
-            Self::Confirm => 1.into_dart(),
-            Self::HostInput => 2.into_dart(),
-            Self::Read => 3.into_dart(),
-            Self::Prepared => 4.into_dart(),
-            Self::Submitted => 5.into_dart(),
-            Self::Reauth => 6.into_dart(),
+            Self::Confirm => 0.into_dart(),
+            Self::HostInput => 1.into_dart(),
+            Self::Read => 2.into_dart(),
+            Self::Prepared => 3.into_dart(),
+            Self::Submitted => 4.into_dart(),
+            Self::Reauth => 5.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -34252,27 +33889,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
     for crate::api::ai::agent::types::BridgeAgentReplyKind
 {
     fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentReplyKind {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentRow {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.label.into_into_dart().into_dart(),
-            self.value.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::ai::agent::types::BridgeAgentRow
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgentRow>
-    for crate::api::ai::agent::types::BridgeAgentRow
-{
-    fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentRow {
         self
     }
 }
@@ -34396,6 +34012,52 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentToolStep {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.step_id.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.summary.into_into_dart().into_dart(),
+            self.state.into_into_dart().into_dart(),
+            self.detail.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::types::BridgeAgentToolStep
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgentToolStep>
+    for crate::api::ai::agent::types::BridgeAgentToolStep
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentToolStep {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentToolStepState {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Running => 0.into_dart(),
+            Self::Done => 1.into_dart(),
+            Self::Failed => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ai::agent::types::BridgeAgentToolStepState
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgentToolStepState>
+    for crate::api::ai::agent::types::BridgeAgentToolStepState
+{
+    fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentToolStepState {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentUsage {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -34404,7 +34066,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgent
             self.requests.into_into_dart().into_dart(),
             self.input_tokens.into_into_dart().into_dart(),
             self.output_tokens.into_into_dart().into_dart(),
-            self.used_ephemeral_once.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -45768,7 +45429,6 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentCard {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::ai::agent::types::BridgeAgentCardKind>::sse_encode(self.kind, serializer);
         <String>::sse_encode(self.title, serializer);
-        <Vec<crate::api::ai::agent::types::BridgeAgentRow>>::sse_encode(self.rows, serializer);
         <Option<String>>::sse_encode(self.draft_ref, serializer);
         <Vec<crate::api::ai::agent::types::BridgeAgentDraftItem>>::sse_encode(
             self.items, serializer,
@@ -45785,34 +45445,8 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentCardKind {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(
             match self {
-                crate::api::ai::agent::types::BridgeAgentCardKind::Info => 0,
-                crate::api::ai::agent::types::BridgeAgentCardKind::Draft => 1,
-                crate::api::ai::agent::types::BridgeAgentCardKind::Receipt => 2,
-                _ => {
-                    unimplemented!("");
-                }
-            },
-            serializer,
-        );
-    }
-}
-
-impl SseEncode for crate::api::ai::agent::types::BridgeAgentCategory {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <crate::api::ai::agent::types::BridgeAgentCategoryKind>::sse_encode(self.kind, serializer);
-        <String>::sse_encode(self.name, serializer);
-    }
-}
-
-impl SseEncode for crate::api::ai::agent::types::BridgeAgentCategoryKind {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(
-            match self {
-                crate::api::ai::agent::types::BridgeAgentCategoryKind::Daily => 0,
-                crate::api::ai::agent::types::BridgeAgentCategoryKind::Sensitive => 1,
-                crate::api::ai::agent::types::BridgeAgentCategoryKind::Detail => 2,
+                crate::api::ai::agent::types::BridgeAgentCardKind::Draft => 0,
+                crate::api::ai::agent::types::BridgeAgentCardKind::Receipt => 1,
                 _ => {
                     unimplemented!("");
                 }
@@ -45826,6 +45460,7 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentConfig {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<bool>>::sse_encode(self.app_actions, serializer);
+        <bool>::sse_encode(self.memory_enabled, serializer);
         <crate::api::ai::agent::types::BridgeAgentCampus>::sse_encode(self.campus, serializer);
         <String>::sse_encode(self.account_id, serializer);
         <u64>::sse_encode(self.auth_generation, serializer);
@@ -45846,23 +45481,6 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentConfirmation {
         <String>::sse_encode(self.target, serializer);
         <Vec<String>>::sse_encode(self.conflicts, serializer);
         <String>::sse_encode(self.consequence, serializer);
-    }
-}
-
-impl SseEncode for crate::api::ai::agent::types::BridgeAgentDecision {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(
-            match self {
-                crate::api::ai::agent::types::BridgeAgentDecision::AllowOnce => 0,
-                crate::api::ai::agent::types::BridgeAgentDecision::AllowAlways => 1,
-                crate::api::ai::agent::types::BridgeAgentDecision::Deny => 2,
-                _ => {
-                    unimplemented!("");
-                }
-            },
-            serializer,
-        );
     }
 }
 
@@ -45892,6 +45510,10 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentEvent {
         <u64>::sse_encode(self.turn_id, serializer);
         <crate::api::ai::agent::types::BridgeAgentEventKind>::sse_encode(self.kind, serializer);
         <Option<String>>::sse_encode(self.text, serializer);
+        <Option<crate::api::ai::agent::types::BridgeAgentToolStep>>::sse_encode(
+            self.tool_step,
+            serializer,
+        );
         <Option<crate::api::ai::agent::types::BridgeAgentCard>>::sse_encode(self.card, serializer);
         <Option<crate::api::ai::agent::types::BridgeAgentNeed>>::sse_encode(self.need, serializer);
         <Option<crate::api::ai::agent::types::BridgeAgentUsage>>::sse_encode(
@@ -45906,12 +45528,13 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentEventKind {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(
             match self {
-                crate::api::ai::agent::types::BridgeAgentEventKind::Progress => 0,
-                crate::api::ai::agent::types::BridgeAgentEventKind::Card => 1,
-                crate::api::ai::agent::types::BridgeAgentEventKind::Need => 2,
-                crate::api::ai::agent::types::BridgeAgentEventKind::TextDelta => 3,
-                crate::api::ai::agent::types::BridgeAgentEventKind::TextReset => 4,
-                crate::api::ai::agent::types::BridgeAgentEventKind::Finished => 5,
+                crate::api::ai::agent::types::BridgeAgentEventKind::ToolStep => 0,
+                crate::api::ai::agent::types::BridgeAgentEventKind::Progress => 1,
+                crate::api::ai::agent::types::BridgeAgentEventKind::Card => 2,
+                crate::api::ai::agent::types::BridgeAgentEventKind::Need => 3,
+                crate::api::ai::agent::types::BridgeAgentEventKind::TextDelta => 4,
+                crate::api::ai::agent::types::BridgeAgentEventKind::TextReset => 5,
+                crate::api::ai::agent::types::BridgeAgentEventKind::Finished => 6,
                 _ => {
                     unimplemented!("");
                 }
@@ -45939,7 +45562,6 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentHistoryExchange {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.prompt, serializer);
         <String>::sse_encode(self.answer, serializer);
-        <bool>::sse_encode(self.used_ephemeral_once, serializer);
     }
 }
 
@@ -46094,10 +45716,6 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentNeed {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::ai::agent::types::BridgeAgentTicket>::sse_encode(self.ticket, serializer);
         <crate::api::ai::agent::types::BridgeAgentNeedKind>::sse_encode(self.kind, serializer);
-        <Option<crate::api::ai::agent::types::BridgeAgentCategory>>::sse_encode(
-            self.category,
-            serializer,
-        );
         <Vec<crate::api::ai::agent::types::BridgeAgentConfirmation>>::sse_encode(
             self.confirmations,
             serializer,
@@ -46114,11 +45732,10 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentNeedKind {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(
             match self {
-                crate::api::ai::agent::types::BridgeAgentNeedKind::Permission => 0,
-                crate::api::ai::agent::types::BridgeAgentNeedKind::Confirm => 1,
-                crate::api::ai::agent::types::BridgeAgentNeedKind::HostInput => 2,
-                crate::api::ai::agent::types::BridgeAgentNeedKind::HostCall => 3,
-                crate::api::ai::agent::types::BridgeAgentNeedKind::Reauth => 4,
+                crate::api::ai::agent::types::BridgeAgentNeedKind::Confirm => 0,
+                crate::api::ai::agent::types::BridgeAgentNeedKind::HostInput => 1,
+                crate::api::ai::agent::types::BridgeAgentNeedKind::HostCall => 2,
+                crate::api::ai::agent::types::BridgeAgentNeedKind::Reauth => 3,
                 _ => {
                     unimplemented!("");
                 }
@@ -46248,10 +45865,6 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentReply {
             serializer,
         );
         <crate::api::ai::agent::types::BridgeAgentReplyKind>::sse_encode(self.kind, serializer);
-        <Option<crate::api::ai::agent::types::BridgeAgentDecision>>::sse_encode(
-            self.decision,
-            serializer,
-        );
         <Option<bool>>::sse_encode(self.approved, serializer);
         <Option<String>>::sse_encode(self.host_resource_token, serializer);
         <Option<crate::api::ai::agent::types::BridgeAgentAssignments>>::sse_encode(
@@ -46285,27 +45898,18 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentReplyKind {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(
             match self {
-                crate::api::ai::agent::types::BridgeAgentReplyKind::Permission => 0,
-                crate::api::ai::agent::types::BridgeAgentReplyKind::Confirm => 1,
-                crate::api::ai::agent::types::BridgeAgentReplyKind::HostInput => 2,
-                crate::api::ai::agent::types::BridgeAgentReplyKind::Read => 3,
-                crate::api::ai::agent::types::BridgeAgentReplyKind::Prepared => 4,
-                crate::api::ai::agent::types::BridgeAgentReplyKind::Submitted => 5,
-                crate::api::ai::agent::types::BridgeAgentReplyKind::Reauth => 6,
+                crate::api::ai::agent::types::BridgeAgentReplyKind::Confirm => 0,
+                crate::api::ai::agent::types::BridgeAgentReplyKind::HostInput => 1,
+                crate::api::ai::agent::types::BridgeAgentReplyKind::Read => 2,
+                crate::api::ai::agent::types::BridgeAgentReplyKind::Prepared => 3,
+                crate::api::ai::agent::types::BridgeAgentReplyKind::Submitted => 4,
+                crate::api::ai::agent::types::BridgeAgentReplyKind::Reauth => 5,
                 _ => {
                     unimplemented!("");
                 }
             },
             serializer,
         );
-    }
-}
-
-impl SseEncode for crate::api::ai::agent::types::BridgeAgentRow {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.label, serializer);
-        <String>::sse_encode(self.value, serializer);
     }
 }
 
@@ -46379,6 +45983,36 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentTicket {
     }
 }
 
+impl SseEncode for crate::api::ai::agent::types::BridgeAgentToolStep {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u64>::sse_encode(self.step_id, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <Option<String>>::sse_encode(self.summary, serializer);
+        <crate::api::ai::agent::types::BridgeAgentToolStepState>::sse_encode(
+            self.state, serializer,
+        );
+        <Option<String>>::sse_encode(self.detail, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ai::agent::types::BridgeAgentToolStepState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ai::agent::types::BridgeAgentToolStepState::Running => 0,
+                crate::api::ai::agent::types::BridgeAgentToolStepState::Done => 1,
+                crate::api::ai::agent::types::BridgeAgentToolStepState::Failed => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentUsage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -46387,7 +46021,6 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentUsage {
         <usize>::sse_encode(self.requests, serializer);
         <Option<u64>>::sse_encode(self.input_tokens, serializer);
         <Option<u64>>::sse_encode(self.output_tokens, serializer);
-        <bool>::sse_encode(self.used_ephemeral_once, serializer);
     }
 }
 
@@ -52098,16 +51731,6 @@ impl SseEncode for Vec<crate::api::ai::agent::types::BridgeAgentPrepared> {
     }
 }
 
-impl SseEncode for Vec<crate::api::ai::agent::types::BridgeAgentRow> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::ai::agent::types::BridgeAgentRow>::sse_encode(item, serializer);
-        }
-    }
-}
-
 impl SseEncode for Vec<crate::api::ai::agent::types::BridgeAgentSource> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -53418,26 +53041,6 @@ impl SseEncode for Option<crate::api::ai::agent::types::BridgeAgentCard> {
     }
 }
 
-impl SseEncode for Option<crate::api::ai::agent::types::BridgeAgentCategory> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::ai::agent::types::BridgeAgentCategory>::sse_encode(value, serializer);
-        }
-    }
-}
-
-impl SseEncode for Option<crate::api::ai::agent::types::BridgeAgentDecision> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::ai::agent::types::BridgeAgentDecision>::sse_encode(value, serializer);
-        }
-    }
-}
-
 impl SseEncode for Option<crate::api::ai::agent::types::BridgeAgentDetail> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -53564,6 +53167,16 @@ impl SseEncode for Option<crate::api::ai::agent::types::BridgeAgentSpaces> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::ai::agent::types::BridgeAgentSpaces>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ai::agent::types::BridgeAgentToolStep> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ai::agent::types::BridgeAgentToolStep>::sse_encode(value, serializer);
         }
     }
 }

@@ -14,18 +14,13 @@ async fn imported_history_checks_owner_and_survives_handoff() {
         account_id: "甲".into(),
         recipient_id: "模型甲".into(),
         session_id: "对话甲".into(),
-        exchanges: [
-            ("普通上下文", false),
-            ("临时授权摘要", true),
-            ("/tmp/fixture/private", false),
-        ]
-        .into_iter()
-        .map(|(answer, used_ephemeral_once)| HistoryExchange {
-            prompt: "前一轮".into(),
-            answer: answer.into(),
-            used_ephemeral_once,
-        })
-        .collect(),
+        exchanges: ["普通上下文", "/tmp/fixture/private"]
+            .into_iter()
+            .map(|answer| HistoryExchange {
+                prompt: "前一轮".into(),
+                answer: answer.into(),
+            })
+            .collect(),
     };
     let mut other = binding(1);
     other.recipient_id = "模型乙".into();
@@ -41,7 +36,7 @@ async fn imported_history_checks_owner_and_survives_handoff() {
     for index in 0..2 {
         let wire = request(&http, index).to_string();
         assert!(wire.contains("普通上下文"));
-        assert!(!wire.contains("临时授权摘要") && !wire.contains("/tmp/fixture/private"));
+        assert!(!wire.contains("/tmp/fixture/private"));
     }
 }
 
@@ -68,35 +63,6 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
     assert_eq!(wire["messages"][1]["content"], "列出计划");
     assert_eq!(wire["messages"][2]["content"], "第三项在下午");
     assert_eq!(wire["messages"][3]["content"], "往后挪一小时");
-}
-
-#[tokio::test]
-async fn once_only_answer_is_not_replayed() {
-    let (session, http) = session([
-        response(&[call("private")]),
-        reply_frame(&[], "仅本轮可见明细"),
-        response(&[]),
-    ]);
-    let registry = Example::default().registry();
-    let turn = automatic(&session, |_| {
-        AgentReply::Permission(PermissionDecision::AllowOnce)
-    });
-    assert!(
-        turn.run("读取私有内容", &registry)
-            .await
-            .unwrap()
-            .used_ephemeral_once
-    );
-    assert!(
-        !automatic(&session, |_| panic!())
-            .run("继续", &registry)
-            .await
-            .unwrap()
-            .used_ephemeral_once
-    );
-    let wire = request(&http, 2).to_string();
-    assert!(!wire.contains("仅本轮可见明细"));
-    assert!(!wire.contains("读取私有内容"));
 }
 
 #[tokio::test]
@@ -152,7 +118,7 @@ async fn cancellation_wakes_pending_user_interaction() {
     let mut future = std::pin::pin!(turn.run("办理", &registry));
     assert!(futures_util::poll!(&mut future).is_pending());
     let id = ticket.lock().unwrap().unwrap();
-    assert!(!session.reply(id, AgentReply::Permission(PermissionDecision::AllowAlways)));
+    assert!(!session.reply(id, AgentReply::HostInput(None)));
     session.cancel(id.turn_id);
     assert!(!session.reply(id, AgentReply::Confirm(true)));
     assert_eq!(future.await, Err(AiError::Cancelled));
@@ -184,7 +150,7 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
     let handle = session.clone();
     let turn = session
         .start_turn(LIMITS, move |event| match event {
-            AgentEvent::Progress(_) => (),
+            AgentEvent::Progress(_) | AgentEvent::ToolStep(_) => (),
             AgentEvent::Card(_) => seen.lock().unwrap().push("回执".into()),
             AgentEvent::TextDelta(text) => seen.lock().unwrap().push(text),
             AgentEvent::TextReset => seen.lock().unwrap().push("清空".into()),

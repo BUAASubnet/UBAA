@@ -114,9 +114,7 @@ impl Invocation<'_> {
                     index,
                     WriteState::Verified { receipt_ref },
                 )?;
-                state
-                    .refs
-                    .insert(record, &account, &self.categories, self.once)?;
+                state.refs.insert(record, &account)?;
                 drop(state);
                 self.context
                     .emit(AgentEvent::Card(UiCard::Receipt(view.clone())));

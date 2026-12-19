@@ -1,9 +1,9 @@
 use super::{facts, invalid, page, parse, plan, prepare_target};
 use crate::agent::{
-    protocol::{ErrorCode, IsoDate, RefId, ToolError, ToolProjection, UiCard, UntrustedContent},
+    protocol::{ErrorCode, IsoDate, RefId, ToolError, ToolProjection, UntrustedContent},
     runtime::{
-        CallPlan, CheckClue, CheckOutcome, DataCategory, ExecutionMode, Invocation, OpaqueLocal,
-        PreparedAction, Receipt, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
+        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
+        Receipt, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -112,27 +112,7 @@ impl LoanEntry {
         );
         let due = self.core().due_day().map(|day| day.to_string());
         let item = json!({"ref":record.ref_id,"title":UntrustedContent::new(&self.title),"due_date":due,"overdue":self.overdue,"remaining_renewals":self.remaining});
-        let card = UiCard::Info {
-            title: self.title,
-            rows: vec![
-                ("应还日".into(), due.unwrap_or_else(|| "未知".into())),
-                (
-                    "剩余续借次数".into(),
-                    self.remaining
-                        .map_or_else(|| "未知".into(), |count| count.to_string()),
-                ),
-                (
-                    "逾期".into(),
-                    match self.overdue {
-                        Some(true) => "是",
-                        Some(false) => "否",
-                        None => "未知",
-                    }
-                    .into(),
-                ),
-            ],
-        };
-        (item, card, Some(record))
+        (item, Some(record))
     }
 }
 impl ToolHandler for Loans {
@@ -144,12 +124,12 @@ impl ToolHandler for Loans {
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
-        let _: Filter = parse(&args)?;
-        Ok(plan(
-            args,
-            vec![],
-            vec![DataCategory::Daily("library_loans".into())],
-        ))
+        let filter: Filter = parse(&args)?;
+        let mut result = plan(args, vec![], "查询在借图书");
+        if filter.renewable_only == Some(true) {
+            result.summary = Some("仅可续借的图书".into());
+        }
+        Ok(result)
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
@@ -195,7 +175,7 @@ impl ToolHandler for Renew {
         if targets.target_refs.is_empty() {
             return Err(invalid());
         }
-        let mut result = plan(args, targets.target_refs, vec![]);
+        let mut result = plan(args, targets.target_refs, "续借图书");
         result.mode = ExecutionMode::Mutating;
         Ok(result)
     }

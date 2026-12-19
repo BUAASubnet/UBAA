@@ -1,4 +1,4 @@
-//! 普通会话从授权范围内的可见问答直接装配上下文，临时会话从内存读取。
+//! 普通会话从本账号的可见问答直接装配上下文，临时会话从内存读取。
 use super::{AiError, HistoryContext};
 use crate::{CONTEXT_TURNS, TemporaryConversation};
 use rig_core::{completion::ToolDefinition, message::Message};
@@ -21,7 +21,7 @@ pub(crate) struct Window {
     pub tainted: bool,
 }
 
-// 调用方在同一个事务中先核对账号、接收方和修订号。
+// 调用方在同一个事务中先核对账号和修订号。
 pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Window, AiError> {
     let mut stmt = conn.prepare_cached(
         "SELECT prompt,answer,local_meta FROM turns WHERE conversation=?1 ORDER BY seq DESC LIMIT ?2",
@@ -161,7 +161,7 @@ fn fit(pairs: &[(String, String)], reserved: usize) -> Result<HistoryContext, Ai
         .checked_sub(reserved)
         .ok_or(AiError::History)?
         .min(HISTORY_TOKENS);
-    // 先掩码再摘录，避免截掉字段名后留下凭据。只处理已获准窗口内的完整问答。
+    // 先掩码再摘录，避免截掉字段名后留下凭据。只处理最近十轮窗口内的完整问答。
     let safe: Vec<_> = pairs
         .iter()
         .map(|(q, a)| (super::input::history_text(q), super::input::history_text(a)))

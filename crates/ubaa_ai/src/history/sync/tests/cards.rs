@@ -11,19 +11,22 @@ fn add_card(d: &Device, id: &str, service: &str) {
 }
 
 #[tokio::test]
-async fn cloud_rename_and_append_keep_cards_without_grants_or_private_details() {
+async fn cloud_rename_and_append_keep_cards_and_legacy_analysis_rows() {
     let a = Device::new(1);
     let b = Device::new(2);
     let id = a.history.create("A", "初始标题").unwrap();
     add_card(&a, &id, "A");
-    let secret = "SyntheticMedicalRecord";
-    let private = a.history.create("A", secret).unwrap();
-    let mut turn = HistorySession::saved(&a.history, &a.alias, &private, "A", &a.guard)
-        .unwrap()
-        .begin()
+    let private = a.history.create("A", "本次分析").unwrap();
+    a.history
+        .append(
+            &private,
+            "A",
+            0,
+            "本次分析",
+            "已结束本次分析，未保留明细。",
+            1,
+        )
         .unwrap();
-    turn.mark_once().unwrap();
-    turn.finish(secret, secret, 1, vec![]).unwrap();
     let key = SyncKey::generate().unwrap();
     let sa = a.sync(&key);
     let sb = b.sync(&key);
@@ -34,19 +37,21 @@ async fn cloud_rename_and_append_keep_cards_without_grants_or_private_details() 
     let (name, bytes) = cloud.files.first_key_value().unwrap();
     let data = sa.cipher.open(name.as_bytes(), bytes).unwrap();
     let text = std::str::from_utf8(&data).unwrap();
-    for word in [secret, "fetched_at_ms", "local_meta"] {
+    for word in ["fetched_at_ms", "local_meta"] {
         assert!(!text.contains(word));
     }
     sb.exchange(&mut cloud, false).await.unwrap();
-    let (rev, entries) = b.history.preview_cards(&id).unwrap();
+    let (_, entries) = b.history.preview_cards(&id).unwrap();
     assert_eq!(entries[0].cards.len(), 0);
-    assert!(b.history.begin(&id, "A").is_err());
+    assert_eq!(b.history.begin(&private, "B").unwrap().1.len(), 2);
+    assert_eq!(
+        b.history.messages(&private).unwrap()[0],
+        VisibleMessage::User("本次分析".into())
+    );
     b.history.rename(&id, "改名").unwrap();
     sb.exchange(&mut cloud, false).await.unwrap();
     sa.exchange(&mut cloud, false).await.unwrap();
     assert_eq!(a.history.preview_cards(&id).unwrap().1[0].cards.len(), 1);
-    assert!(a.history.begin(&id, "A").is_err());
-    b.history.authorize(&id, "B", rev).unwrap();
     add_card(&b, &id, "B");
     sb.exchange(&mut cloud, false).await.unwrap();
     sa.exchange(&mut cloud, false).await.unwrap();
@@ -73,9 +78,6 @@ async fn concurrent_renames_keep_cards_on_own_branch_even_after_remote_split() {
     let mut cloud = Fake::default();
     sa.exchange(&mut cloud, false).await.unwrap();
     sb.exchange(&mut cloud, false).await.unwrap();
-    b.history
-        .authorize(&id, "B", b.history.preview(&id).unwrap().0)
-        .unwrap();
     for (d, service) in [(&a, "private-service"), (&b, "B")] {
         add_card(d, &id, service);
         d.history.rename(&id, service).unwrap();

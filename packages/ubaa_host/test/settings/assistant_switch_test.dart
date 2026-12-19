@@ -89,7 +89,6 @@ class _OfflineAssistant extends Fake implements AiService {
   }) async {
     probes++;
     expect(profile.id, isEmpty);
-    expect(profile.permissions, isNull);
     expect(profile.model, AiProviderPreset.deepSeek.suggestedModels.first);
     return (
       streaming: false,
@@ -124,7 +123,6 @@ class _OfflineAssistant extends Fake implements AiService {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    int? authorizedRevision,
     AiTurnTools? tools,
   }) {
     expect(conversationId, 'fixture-thread');
@@ -158,7 +156,7 @@ void _firstQuestionTests() {
       );
       expect(await offline.profiles(), isEmpty);
       await _tap(tester, find.text('保存'));
-      await _tap(tester, find.text('同意并进入聊天'));
+      await _tap(tester, find.text('同意并启用'));
       final example = find.text('下一场考试前会到期的书还有几本？');
       await _tap(tester, example);
       expect(offline.questions, isEmpty);
@@ -177,8 +175,7 @@ void _firstQuestionTests() {
       expect(profile.dialect, preset.dialect);
       expect(profile.probe?.nonStreaming, isTrue);
       expect(offline.probes, 1);
-      expect(profile.permissions!.categories, aiRoutineDataCategories.toSet());
-      expect(profile.campusAccess || profile.fullAccess, isFalse);
+      expect(profile.consentConfirmed, isTrue);
       await tester.tap(find.byTooltip('返回'));
       await _tap(tester, toggle);
       await pumpRecoveryUntil(
@@ -249,7 +246,7 @@ Future<_OfflineAssistant> _enableOffline(
 }
 
 void _recipientTests() {
-  testWidgets('从云端预设换到本机，重读确认接收方、密钥、两类授权和能力记录全部隔离', (tester) async {
+  testWidgets('从云端预设换到本机，重读确认接收方、密钥、授权和能力记录', (tester) async {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
@@ -269,10 +266,6 @@ void _recipientTests() {
           model: preset.suggestedModels.first,
           dialect: preset.dialect,
           apiKey: '合成密钥',
-          fullAccess: true,
-          permissions: AiProfilePermissions(
-            categories: aiRoutineDataCategories,
-          ),
           probe: (
             streaming: false,
             tools: true,
@@ -297,8 +290,8 @@ void _recipientTests() {
         ),
         findsOneWidget,
       );
-      expect(find.textContaining('原有权限会重置'), findsOneWidget);
-      await _tap(tester, find.text('同意并保存'));
+      expect(find.textContaining('允许助手使用校园资料'), findsOneWidget);
+      await _tap(tester, find.text('同意并启用'));
       await pumpRecoveryUntil(
         tester,
         () => find.text('编辑服务').evaluate().isEmpty,
@@ -307,8 +300,7 @@ void _recipientTests() {
       expect(current.id, isNot(previous.id));
       expect(current.apiKey.isEmpty, isTrue);
       expect(current.baseUrl, local.baseUrl);
-      expect(current.fullAccess || current.campusAccess, isFalse);
-      expect(current.permissions, isNull);
+      expect(current.consentConfirmed, isTrue);
       expect(current.probe, isNull);
       expect(current.name, local.label);
       expect(offline.questions, isEmpty);

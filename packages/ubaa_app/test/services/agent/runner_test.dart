@@ -196,7 +196,7 @@ void main() {
     resources.close();
     expect(released, 1);
   });
-  test('进度、正文、重置和结束只核对轮次，授权回传原票据', () async {
+  test('进度、正文、重置和结束只核对轮次，确认回传原票据', () async {
     var checks = 0, events = 0;
     final session = _Session();
     final runner = AgentTurnRunner(
@@ -207,8 +207,8 @@ void main() {
       },
       onEvent: (_) => events++,
       interact: (need, resources) async => const BridgeAgentReply(
-        kind: BridgeAgentReplyKind.permission,
-        decision: BridgeAgentDecision.allowOnce,
+        kind: BridgeAgentReplyKind.confirm,
+        approved: true,
       ),
       host: (_, _, _) async => fail('不应调用宿主'),
     );
@@ -237,12 +237,8 @@ void main() {
               ticketId: id,
               authGeneration: id,
             ),
-            kind: BridgeAgentNeedKind.permission,
+            kind: BridgeAgentNeedKind.confirm,
             confirmations: const [],
-            category: const BridgeAgentCategory(
-              kind: BridgeAgentCategoryKind.daily,
-              name: 'assignments',
-            ),
           ),
         ),
         BridgeAgentEvent(turnId: id, kind: BridgeAgentEventKind.finished),
@@ -250,6 +246,6 @@ void main() {
     );
     expect(checks, 2);
     expect(events, 202);
-    expect(session.replies.single.decision, BridgeAgentDecision.allowOnce);
+    expect(session.replies.single.approved, isTrue);
   });
 }

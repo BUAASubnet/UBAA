@@ -15,27 +15,7 @@ class _LedgerCardState extends State<LedgerCard> {
     setState(() => checking = true);
     AiLedgerReceipt? result;
     try {
-      result = await widget.receipt.check?.call((category) async {
-        if (!mounted) return false;
-        return await showDialog<bool>(
-              context: context,
-              builder: (dialog) => AlertDialog(
-                title: Text('允许只读核对${category.label}？'),
-                content: const Text('仅本次读取业务状态，不重新提交，也不请求模型。'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialog, false),
-                    child: const Text('不允许'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(dialog, true),
-                    child: const Text('仅本次'),
-                  ),
-                ],
-              ),
-            ) ??
-            false;
-      });
+      result = await widget.receipt.check?.call();
     } on Exception {
       result = null;
     }

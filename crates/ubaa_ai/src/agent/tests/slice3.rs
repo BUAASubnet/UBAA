@@ -58,7 +58,6 @@ fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, 
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, true);
     let turn = automatic(session, move |need| match need {
-        AgentNeed::Permission(_) => AgentReply::Permission(PermissionDecision::AllowOnce),
         AgentNeed::Confirm(items) => {
             log.lock().unwrap().push(json!(items.len()));
             AgentReply::Confirm(true)
@@ -109,8 +108,7 @@ async fn campus_aliases_keep_subcampus_filters() {
             data["items"][2]["end"] = json!("2026-12-18T16:00:00");
             return AgentReply::Read(Ok(ToolProjection::host_facts(data)));
         }
-        assert!(matches!(need, AgentNeed::Permission(_)));
-        AgentReply::Permission(PermissionDecision::AllowOnce)
+        panic!()
     });
     for (campus, count) in [
         ("北京", 2),
@@ -146,8 +144,7 @@ async fn library_seats_filter_by_host_campus_not_library_name() {
             }));
             return AgentReply::Read(Ok(ToolProjection::host_facts(json!({"items":items}))));
         }
-        assert!(matches!(need, AgentNeed::Permission(_)));
-        AgentReply::Permission(PermissionDecision::AllowOnce)
+        panic!()
     });
     for (campus, building) in [("beijing", "主馆"), ("hangzhou", "杭州馆")] {
         let call = tool(
@@ -290,7 +287,6 @@ async fn unknown_allowance_is_not_renewable_and_dates_are_local() {
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, true);
     let turn = automatic(&session, |need| match need {
-        AgentNeed::Permission(_) => AgentReply::Permission(PermissionDecision::AllowOnce),
         AgentNeed::HostCall(HostCall::Read(_)) => {
             let mut data = loans();
             data["items"][0]["remaining"] = Value::Null;

@@ -85,7 +85,7 @@ async fn study_recovers_encrypted_without_enabling_recall_or_history_delivery() 
             device.history.search_messages("极限").unwrap(),
             Vec::<String>::new()
         );
-        assert!(device.history.begin(&chat, "private-service").is_err());
+        assert!(device.history.begin(&chat, "private-service").is_ok());
         device.mem.set_memory_enabled(true).unwrap();
         assert_eq!(
             device

@@ -202,15 +202,15 @@ impl CampusTool {
 #[derive(Clone, Default)]
 pub(super) struct TurnGuard {
     pub account: Option<SharedAccountGuard>,
-    pub saved: Option<(History, String, String, i64)>,
+    pub saved: Option<(History, String, i64)>,
 }
 impl TurnGuard {
     pub fn check(&self) -> Result<(), AiError> {
         if let Some(account) = &self.account {
             account.check().map_err(|_| AiError::Cancelled)?;
         }
-        if let Some((history, id, service, revision)) = &self.saved {
-            history.check_turn(id, service, *revision)?;
+        if let Some((history, id, revision)) = &self.saved {
+            history.check_turn(id, *revision)?;
         }
         Ok(())
     }

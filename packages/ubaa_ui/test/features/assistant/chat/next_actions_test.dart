@@ -121,7 +121,7 @@ void main() {
     expect(service.prompts, ['报名']);
   });
 
-  testWidgets('统一逐笔确认无自动办理提示，改写示例按新意图发起，切模型不带走权限', (tester) async {
+  testWidgets('统一逐笔确认无自动办理提示，改写示例按新意图发起，切换后显示当前模型', (tester) async {
     final service = ChatTestService()
       ..items = [
         AiModelProfile(
@@ -129,9 +129,6 @@ void main() {
           name: '日常',
           baseUrl: AiProviderPreset.deepSeek.baseUrl,
           model: 'deepseek-flash',
-          permissions: AiProfilePermissions(
-            categories: aiRoutineDataCategories,
-          ),
         ),
         secondaryProfile,
       ];
@@ -145,7 +142,7 @@ void main() {
     await pressChatButton(tester, '切换模型');
     await tapChatText(tester, '备用服务 · model-b');
     expect(find.text('自动办理 · 单本续借'), findsNothing);
-    expect(find.text('原服务：日常'), findsOneWidget);
+    expect(find.text('备用服务 · model-b'), findsOneWidget);
     expect(service.prompts, hasLength(1));
   });
 }

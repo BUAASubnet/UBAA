@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
 class FakeAccount implements BridgeSharedAccount {
@@ -11,22 +10,15 @@ class FakeAccount implements BridgeSharedAccount {
 }
 
 class FakeAiPage implements BridgeAgentHistoryTurn {
-  int marks = 0;
-  bool? savedOnce;
-  @override
-  Future<void> markOnce() async {
-    marks++;
-  }
-
+  String? savedAnswer;
   @override
   Future<void> finish({
     required List<BridgeAgentWriteState> outcomes,
     required String prompt,
     required String answer,
     required BigInt calls,
-    required bool once,
   }) async {
-    savedOnce = once;
+    savedAnswer = answer;
   }
 
   bool released = false;
@@ -52,7 +44,6 @@ class FakeAiHistory implements BridgeAiHistory {
   }
 
   int clears = 0;
-  final authorized = <(String, String)>[];
   final receivers = <(String, String)>[];
   final created = <String>[];
   bool released = false;
@@ -71,16 +62,6 @@ class FakeAiHistory implements BridgeAiHistory {
 
   @override
   Future<void> clear() async => clears++;
-  @override
-  Future<void> authorize({
-    required String id,
-    required String service,
-    required int revision,
-  }) async {
-    expect(revision, 42);
-    authorized.add((id, service));
-  }
-
   @override
   Future<BridgeAgentHistoryTurn> beginAgent({
     required BridgeSharedAccount scope,
@@ -125,7 +106,7 @@ class FakeAiMemories implements BridgeAiMemories {
     this.study = study;
   }
 
-  bool enabled = true;
+  bool enabled = false;
   int clears = 0;
   @override
   Future<void> setEnabled({required bool enabled}) async =>
@@ -145,10 +126,10 @@ class FakeAiMemories implements BridgeAiMemories {
   Completer<void>? pending;
   @override
   Future<BridgeAiMemorySnapshot> snapshot() async {
-    reading.complete();
+    if (!reading.isCompleted) reading.complete();
     await pending?.future;
     return BridgeAiMemorySnapshot(
-      enabled: false,
+      enabled: enabled,
       items: [
         BridgeAiMemory(
           id: 'one',

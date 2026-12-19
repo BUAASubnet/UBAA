@@ -2,18 +2,15 @@ use super::{
     super::BridgeAiError,
     host,
     types::{
-        BridgeAgentCard, BridgeAgentCardKind, BridgeAgentCategory, BridgeAgentCategoryKind,
-        BridgeAgentConfirmation, BridgeAgentDecision, BridgeAgentDraftItem, BridgeAgentEvent,
-        BridgeAgentEventKind, BridgeAgentNeed, BridgeAgentNeedKind, BridgeAgentReceiptView,
-        BridgeAgentRow, BridgeAgentTicket, BridgeAgentUsage, BridgeAgentWriteState,
+        BridgeAgentCard, BridgeAgentCardKind, BridgeAgentConfirmation, BridgeAgentDraftItem,
+        BridgeAgentEvent, BridgeAgentEventKind, BridgeAgentNeed, BridgeAgentNeedKind,
+        BridgeAgentReceiptView, BridgeAgentTicket, BridgeAgentToolStep, BridgeAgentToolStepState,
+        BridgeAgentUsage, BridgeAgentWriteState,
     },
 };
 use ubaa_ai::agent::{
     protocol::UiCard,
-    runtime::{
-        AgentEvent, AgentNeed, DataCategory, InteractionTicket, PermissionDecision, ReceiptView,
-        WriteState,
-    },
+    runtime::{AgentEvent, AgentNeed, InteractionTicket, ReceiptView, ToolStepState, WriteState},
 };
 
 impl From<BridgeAgentTicket> for InteractionTicket {
@@ -25,27 +22,8 @@ impl From<BridgeAgentTicket> for InteractionTicket {
         }
     }
 }
-impl From<BridgeAgentCategory> for DataCategory {
-    fn from(category: BridgeAgentCategory) -> Self {
-        match category.kind {
-            BridgeAgentCategoryKind::Daily => Self::Daily(category.name),
-            BridgeAgentCategoryKind::Sensitive => Self::Sensitive(category.name),
-            BridgeAgentCategoryKind::Detail => Self::Detail(category.name),
-        }
-    }
-}
-impl From<BridgeAgentDecision> for PermissionDecision {
-    fn from(value: BridgeAgentDecision) -> Self {
-        match value {
-            BridgeAgentDecision::AllowOnce => Self::AllowOnce,
-            BridgeAgentDecision::AllowAlways => Self::AllowAlways,
-            BridgeAgentDecision::Deny => Self::Deny,
-        }
-    }
-}
 
 fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed> {
-    use BridgeAgentCategoryKind as Category;
     use BridgeAgentNeedKind as Kind;
     let mut data = BridgeAgentNeed {
         ticket: BridgeAgentTicket {
@@ -54,21 +32,11 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
             auth_generation: ticket.auth_generation,
         },
         kind: Kind::Reauth,
-        category: None,
         confirmations: vec![],
         input: None,
         call: None,
     };
     data.kind = match request {
-        AgentNeed::Permission(value) => {
-            let (kind, name) = match value {
-                DataCategory::Daily(name) => (Category::Daily, name),
-                DataCategory::Sensitive(name) => (Category::Sensitive, name),
-                DataCategory::Detail(name) => (Category::Detail, name),
-            };
-            data.category = Some(BridgeAgentCategory { kind, name });
-            Kind::Permission
-        }
         AgentNeed::Confirm(items) => {
             data.confirmations = items
                 .into_iter()
@@ -117,23 +85,14 @@ fn receipt(view: ReceiptView) -> BridgeAgentReceiptView {
 fn card(value: UiCard) -> BridgeAgentCard {
     use BridgeAgentCardKind as Kind;
     let mut data = BridgeAgentCard {
-        kind: Kind::Info,
+        kind: Kind::Draft,
         title: String::new(),
-        rows: vec![],
         draft_ref: None,
         items: vec![],
         receipt: None,
     };
     match value {
-        UiCard::Info { title, rows } => {
-            data.title = title;
-            data.rows = rows
-                .into_iter()
-                .map(|(label, value)| BridgeAgentRow { label, value })
-                .collect();
-        }
         UiCard::Draft { draft_ref, items } => {
-            data.kind = Kind::Draft;
             data.title = "日程草稿".into();
             data.draft_ref = Some(draft_ref.as_str().into());
             data.items = items
@@ -161,12 +120,27 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
         turn_id,
         kind: Kind::Finished,
         text: None,
+        tool_step: None,
         card: None,
         need: None,
         usage: None,
         failure: None,
     };
     data.kind = match event {
+        AgentEvent::ToolStep(step) => {
+            data.tool_step = Some(BridgeAgentToolStep {
+                step_id: step.step_id,
+                title: step.title,
+                summary: step.summary,
+                state: match step.state {
+                    ToolStepState::Running => BridgeAgentToolStepState::Running,
+                    ToolStepState::Done => BridgeAgentToolStepState::Done,
+                    ToolStepState::Failed => BridgeAgentToolStepState::Failed,
+                },
+                detail: step.detail,
+            });
+            Kind::ToolStep
+        }
         AgentEvent::Progress(text) => {
             data.text = Some(text);
             Kind::Progress
@@ -193,7 +167,6 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
                         requests: usage.requests,
                         input_tokens: usage.input_tokens,
                         output_tokens: usage.output_tokens,
-                        used_ephemeral_once: usage.used_ephemeral_once,
                     });
                 }
                 Err(error) => data.failure = Some(BridgeAiError::from(error).failure),

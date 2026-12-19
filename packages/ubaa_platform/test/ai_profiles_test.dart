@@ -9,16 +9,12 @@ AiProfile _profile({
   String name = '合成服务',
   String url = 'https://example.invalid/v1',
   String key = 'fixture-secret',
-  bool fullAccess = false,
-  bool campusAccess = false,
 }) => AiProfile(
   id: id,
   name: name,
   baseUrl: url,
   model: 'fixture-model',
   apiKey: key,
-  fullAccess: fullAccess,
-  campusAccess: campusAccess,
 );
 
 void main() {
@@ -76,7 +72,7 @@ void main() {
     );
   });
 
-  test('旧版全部权限不包含自主办理，读取和重排保留配置但不能代为授权', () async {
+  test('旧字段不影响连接，重排不代为授权，升级只标记当前服务', () async {
     final slot = SecureLocalAccountStore.aiProfilesKey(account.id);
     final old = jsonEncode([
       for (final id in ['a', 'b'])
@@ -86,29 +82,31 @@ void main() {
           'model': 'fixture-model',
           'baseUrl': 'https://example.invalid/v1',
           'apiKey': 'fixture-$id',
-          'fullAccess': true,
+          'dataAccess': 'legacy',
+          'autonomousWrites': true,
+          'probe': {'streaming': true, 'tools': true, 'nonStreaming': false},
           if (id == 'a') 'campusAccess': true,
         },
     ]);
     await materials.write(slot, old);
     final bound = await store.loadBound();
-    expect(bound.profiles.every((e) => !e.fullAccess), isTrue);
-    expect(bound.profiles.first.campusAccess, isTrue);
+    expect(bound.profiles.every((item) => !item.consentConfirmed), isTrue);
+    expect(bound.profiles.first.probe?.tools, isTrue);
     expect(await materials.read(slot), old);
     await store.select('b');
     await store.save(_profile(id: 'b', name: '新名称', key: ''));
     final saved = await AiProfileStore(materials, account.id).load();
     expect(saved.map((p) => p.id), ['b', 'a']);
     expect(saved.map((p) => p.apiKey), ['fixture-b', 'fixture-a']);
-    expect(saved.every((p) => !p.fullAccess), isTrue);
-    await store.save(_profile(id: 'b', key: '', fullAccess: true));
-    final again = AiProfileStore(materials, account.id);
-    expect((await again.loadBound()).profiles.map((p) => p.fullAccess), [
-      true,
-      false,
-    ]);
-    await again.save(_profile(id: 'b', key: ''));
-    expect((await store.loadBound()).profiles.first.fullAccess, isFalse);
+    expect(saved.map((item) => item.consentConfirmed), [true, false]);
+    expect(saved.first.model, 'fixture-model');
+    expect(saved.first.baseUrl, 'https://example.invalid/v1');
+    expect(saved.first.probe?.streaming, isTrue);
+    final raw = (await materials.read(slot))!;
+    expect('unifiedConsent'.allMatches(raw), hasLength(1));
+    for (final key in ['dataAccess', 'autonomousWrites', 'campusAccess']) {
+      expect(raw, isNot(contains(key)));
+    }
   });
 
   test('本机服务允许免密钥，模拟中继仍仅接受指定端口的 IPv4 回环原点', () async {
@@ -196,56 +194,24 @@ void main() {
     await expectLater(store.validateOwner(), conflict);
   });
 
-  test('持续校园外发许可独立于全部权限，只对当前账号和接收方生效，切换与改址重置', () async {
-    await store.save(_profile(fullAccess: true));
-    final first = (await store.load()).single;
-    expect(first.campusAccess, isFalse);
-    await store.save(_profile(id: first.id, campusAccess: true));
-    expect(
-      (await AiProfileStore(materials, account.id).load()).first.campusAccess,
-      isTrue,
-    );
-    await store.save(_profile(id: first.id));
-    expect((await store.load()).first.campusAccess, isFalse);
-    await store.save(_profile(id: first.id, campusAccess: true));
-    await store.save(_profile(name: '乙'));
-    final other = (await store.load()).first;
-    expect((await store.load()).every((p) => !p.campusAccess), isTrue);
-    await store.save(_profile(id: other.id, campusAccess: true));
-    await store.select(first.id);
-    await store.select(other.id);
-    expect((await store.load()).first.campusAccess, isFalse);
-    await store.save(_profile(id: other.id, campusAccess: true));
-    await store.save(
-      _profile(
-        id: other.id,
-        url: 'https://new.invalid',
-        key: 'new-fixture',
-        campusAccess: true,
-      ),
-    );
-    expect((await store.load()).first.campusAccess, isFalse);
-  });
   test('新建和主动选择前置，编辑备用服务不切换，删除后顺延并可清空', () async {
     expect(await store.load(), isEmpty);
     await store.save(_profile(name: '甲'));
     final first = (await store.load()).single;
     expect(first.id, isNotEmpty);
-    expect(first.fullAccess, isFalse);
+    expect(first.consentConfirmed, isTrue);
     await store.save(_profile(name: '乙', key: 'fixture-b'));
     final second = (await store.load()).first;
     expect(second.id, isNot(first.id));
     await store.select(first.id);
     expect((await store.load()).map((e) => e.id), [first.id, second.id]);
-    await store.save(
-      _profile(id: second.id, name: '丙', key: '', fullAccess: true),
-    );
+    await store.save(_profile(id: second.id, name: '丙', key: ''));
     final profiles = await AiProfileStore(materials, account.id).load();
     expect(profiles.map((e) => e.name), ['甲', '丙']);
     expect(profiles.first.id, first.id);
     expect(profiles.last.id, second.id);
     expect(profiles.last.apiKey, 'fixture-b');
-    expect(profiles.last.fullAccess, isTrue);
+    expect(profiles.last.consentConfirmed, isTrue);
     await store.select(second.id);
     expect((await store.load()).first.id, second.id);
     await store.delete(second.id);
@@ -271,7 +237,6 @@ void main() {
         name: '备用',
         url: 'https://other.invalid',
         key: 'fixture-new',
-        fullAccess: true,
       ),
     );
     expect(store.accountId, account.id);
@@ -280,12 +245,12 @@ void main() {
     expect(after.first.id, before.first.id);
     expect(after.last.id, before.last.id);
     expect(after[1].id, isNot(before[1].id));
-    expect(after[1].fullAccess, isFalse);
+    expect(after[1].consentConfirmed, isTrue);
     await expectLater(store.select(before[1].id), unavailable);
   });
 
-  test('同一主机的路径改变也必须换密钥、换服务 ID 并重置完全访问', () async {
-    await store.save(_profile(fullAccess: true));
+  test('同一主机的路径改变也必须换密钥、换服务 ID ', () async {
+    await store.save(_profile());
     final saved = (await store.load()).single;
     const changed = 'https://example.invalid/v2';
     for (final key in ['', saved.apiKey, '  ${saved.apiKey}  ']) {
@@ -297,20 +262,13 @@ void main() {
     final unchanged = (await store.load()).single;
     expect(unchanged.id, saved.id);
     expect(unchanged.baseUrl, saved.baseUrl);
-    expect(unchanged.fullAccess, isTrue);
-    await store.save(
-      _profile(
-        id: saved.id,
-        url: changed,
-        key: 'fixture-new',
-        fullAccess: true,
-      ),
-    );
+    expect(unchanged.consentConfirmed, isTrue);
+    await store.save(_profile(id: saved.id, url: changed, key: 'fixture-new'));
     final updated = (await store.load()).single;
     expect(updated.id, isNot(saved.id));
     expect(updated.baseUrl, changed);
     expect(updated.apiKey, 'fixture-new');
-    expect(updated.fullAccess, isFalse);
+    expect(updated.consentConfirmed, isTrue);
     await expectLater(store.select(saved.id), unavailable);
     await expectLater(store.delete(saved.id), unavailable);
     await expectLater(store.save(saved), unavailable);

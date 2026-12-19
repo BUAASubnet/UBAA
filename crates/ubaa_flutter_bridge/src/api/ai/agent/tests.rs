@@ -38,6 +38,8 @@ fn scripted(rounds: usize, campus: bool, catalog: bool) -> String {
             reader.read_exact(&mut body).unwrap();
             let request: Value = serde_json::from_slice(&body).unwrap();
             assert!(!request.to_string().contains("本机编号"));
+            let tools = request["tools"].to_string();
+            assert!(!tools.contains("recall_memory") && !tools.contains("manage_memory"));
             if index == 1 {
                 let last = request["messages"].as_array().unwrap().last().unwrap();
                 let result: Value =
@@ -110,6 +112,7 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
             &scope,
             BridgeAgentConfig {
                 app_actions: Some(true),
+                memory_enabled: false,
                 campus: BridgeAgentCampus::Beijing,
                 account_id: "甲".into(),
                 session_id: "对话".into(),
@@ -141,7 +144,6 @@ fn empty_reply() -> BridgeAgentReply {
         memories: None,
         prepared_memory: None,
         kind: Kind::Read,
-        decision: None,
         approved: None,
         host_resource_token: None,
         assignments: None,
@@ -156,10 +158,6 @@ fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
     use BridgeAgentReplyKind as Kind;
     let mut reply = empty_reply();
     match need.kind {
-        BridgeAgentNeedKind::Permission => {
-            reply.kind = Kind::Permission;
-            reply.decision = Some(BridgeAgentDecision::AllowOnce);
-        }
         BridgeAgentNeedKind::Confirm => {
             assert_eq!(need.confirmations.len(), 1);
             reply.kind = Kind::Confirm;
@@ -254,6 +252,21 @@ async fn typed_stream() {
             limits(),
             TurnRequest::Prompt("提醒我交作业".into()),
             move |event| {
+                if let Some(step) = event.tool_step {
+                    assert!(matches!(event.kind, BridgeAgentEventKind::ToolStep));
+                    assert_ne!(step.title, "");
+                    if step.title == "查询作业" {
+                        assert_eq!(step.summary.as_deref(), Some("2026-12-14 至 2026-12-17"));
+                        if matches!(step.state, BridgeAgentToolStepState::Done) {
+                            assert_eq!(step.detail.as_deref(), Some("返回 1 条结果"));
+                        }
+                    }
+                    match step.state {
+                        BridgeAgentToolStepState::Running => send.send("开始").unwrap(),
+                        BridgeAgentToolStepState::Done => send.send("完成").unwrap(),
+                        BridgeAgentToolStepState::Failed => panic!("工具执行失败"),
+                    }
+                }
                 if let Some(need) = event.need {
                     let ticket = need.ticket;
                     assert!(handle.reply_interaction(ticket, answer(need)));
@@ -275,7 +288,9 @@ async fn typed_stream() {
             },
         )
         .await;
-    for expected in ["回执", "正文", "结束"] {
+    for expected in [
+        "开始", "完成", "开始", "完成", "开始", "回执", "完成", "正文", "结束",
+    ] {
         assert_eq!(received.try_recv().unwrap(), expected);
     }
 }

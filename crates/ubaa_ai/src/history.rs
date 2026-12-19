@@ -1,4 +1,4 @@
-//! 账号内管理历史，只有最近一次获准的服务可以接收指定对话。
+//! 按账号管理历史，保存问答时记录本机使用的服务。
 mod cards;
 mod crypto;
 pub(crate) mod input;
@@ -40,7 +40,7 @@ pub struct ConversationSummary {
     pub id: String,
     pub title: String,
     pub updated_at_ms: i64,
-    /// 最近一次获准接收本对话的服务配置 ID。同步导入后为空，须在本机重新授权。
+    /// 最近一次在本机保存问答的服务配置 ID。同步导入后为空。
     pub service: String,
 }
 
@@ -50,15 +50,10 @@ pub enum VisibleMessage {
     Assistant(String),
 }
 
-struct Draft {
-    service: String,
-    title: String,
-}
-
 struct Database {
     alias: String,
     conn: Connection,
-    drafts: HashMap<String, Draft>,
+    drafts: HashMap<String, String>,
     syncing: bool,
 }
 
@@ -103,22 +98,16 @@ impl History {
         self.0.lock().map_err(|_| AiError::History)
     }
 
-    /// 预建对话。首轮成功前只在活跃句柄中保留标题和服务，可用同一 ID 重试。
+    /// 预建对话。首轮成功前只在活跃句柄中保留标题，可用同一 ID 重试。
     ///
     /// # Errors
     /// 服务配置 ID 为空、包含凭据或历史不可用。
     pub fn create(&self, service: &str, title: &str) -> Result<String, AiError> {
-        if service.trim().is_empty() || input::sensitive_input(service) {
-            return Err(AiError::Configuration);
-        }
+        validate_service(service)?;
         let id = Uuid::new_v4().simple().to_string();
-        self.db()?.drafts.insert(
-            id.clone(),
-            Draft {
-                service: service.to_owned(),
-                title: input::history_text(title).into_owned(),
-            },
-        );
+        self.db()?
+            .drafts
+            .insert(id.clone(), input::history_text(title).into_owned());
         Ok(id)
     }
 
@@ -174,12 +163,12 @@ impl History {
         store::messages(&db.conn, id)
     }
 
-    /// 在同一快照内读取接收方确认所依据的正文和版本。
+    /// 在同一快照内读取已保存的正文和版本。
     /// # Errors
     /// 对话不存在或无法读取。
     pub fn preview(&self, id: &str) -> Result<(i64, Vec<VisibleMessage>), AiError> {
         let mut db = self.db()?;
-        // 首轮草稿没有已保存的问答。持久化版本从 1 开始，草稿不能用于授权。
+        // 首轮草稿没有已保存的问答。持久化版本从 1 开始。
         if db.drafts.contains_key(id) {
             return Ok((0, Vec::new()));
         }
@@ -202,30 +191,10 @@ impl History {
         let mut db = self.db()?;
         let title = input::history_text(title);
         if let Some(draft) = db.drafts.get_mut(id) {
-            draft.title = title.into_owned();
+            *draft = title.into_owned();
         } else if db.conn.execute(
             "UPDATE conversations SET title=?2,updated=?3 WHERE id=?1",
             params![id, title, Utc::now().timestamp_millis()],
-        )? == 0
-        {
-            return Err(AiError::History);
-        }
-        Ok(())
-    }
-
-    /// 用户须明确同意将本会话最近最多 10 轮问答和本次提问发给目标服务。
-    /// 过长时只摘录这 10 轮中的较早问答，不混入窗口之前的内容。
-    /// 切换后原授权失效，切回原服务也须再次确认。
-    ///
-    /// # Errors
-    /// 服务配置 ID 为空或包含凭据、对话尚未保存或已删除、数据库不可写。
-    pub fn authorize(&self, id: &str, service: &str, revision: i64) -> Result<(), AiError> {
-        if service.trim().is_empty() || input::sensitive_input(service) {
-            return Err(AiError::Configuration);
-        }
-        if self.db()?.conn.execute(
-            "UPDATE conversations SET service=?2,revision=revision+1 WHERE id=?1 AND revision=?3",
-            params![id, service, revision],
         )? == 0
         {
             return Err(AiError::History);
@@ -263,17 +232,13 @@ impl History {
         Ok(self.db()?.alias.clone())
     }
 
-    pub(crate) fn revision(&self, id: &str, service: &str) -> Result<i64, AiError> {
-        let db = self.db()?;
-        authorized_revision(&db.conn, &db.drafts, id, service)
-    }
-
     // 版本和上下文必须来自同一快照；网络请求前已释放锁。
     pub(crate) fn snapshot(&self, id: &str, service: &str) -> Result<session::Window, AiError> {
+        validate_service(service)?;
         let mut db = self.db()?;
         let Database { conn, drafts, .. } = &mut *db;
         let tx = conn.transaction()?;
-        let revision = authorized_revision(&tx, drafts, id, service)?;
+        let revision = conversation_revision(&tx, drafts, id)?;
         let window = if revision == 0 {
             session::Window::default()
         } else {
@@ -292,9 +257,10 @@ impl History {
         ))
     }
 
-    // 工具交互可能等待用户选择。每次继续前只核对授权版本，不重读会话正文。
-    pub(super) fn check_turn(&self, id: &str, service: &str, revision: i64) -> Result<(), AiError> {
-        (self.revision(id, service)? == revision)
+    // 工具交互可能等待用户选择。每次继续前只核对会话版本，不重读会话正文。
+    pub(super) fn check_turn(&self, id: &str, revision: i64) -> Result<(), AiError> {
+        let db = self.db()?;
+        (conversation_revision(&db.conn, &db.drafts, id)? == revision)
             .then_some(())
             .ok_or(AiError::History)
     }
@@ -350,9 +316,7 @@ impl History {
         meta: &LocalMeta,
     ) -> Result<(), AiError> {
         let local_meta = serde_json::to_string(meta).map_err(|_| AiError::History)?;
-        if service.trim().is_empty() {
-            return Err(AiError::History);
-        }
+        validate_service(service)?;
         let prompt = input::history_text(prompt);
         let answer = input::history_text(answer);
         let mut db = self.db()?;
@@ -361,21 +325,18 @@ impl History {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let now = Utc::now().timestamp_millis();
         if revision == 0 {
-            let draft = drafts
-                .get(id)
-                .filter(|d| d.service == service)
-                .ok_or(AiError::History)?;
+            let title = drafts.get(id).ok_or(AiError::History)?;
             tx.execute(
                 "INSERT INTO conversations(id,title,updated,service,revision) VALUES(?1,?2,?3,?4,1)",
-                params![id, draft.title, now, service],
+                params![id, title, now, service],
             )?;
         } else if tx.execute(
-            "UPDATE conversations SET updated=?4,revision=revision+1
-            WHERE id=?1 AND service=?2 AND revision=?3",
+            "UPDATE conversations SET updated=?4,service=?2,revision=revision+1
+            WHERE id=?1 AND revision=?3",
             params![id, service, revision, now],
         )? == 0
         {
-            // 另一轮已保存、授权已更改或对话已删除，不能再追加旧上下文生成的回答。
+            // 另一轮已保存或对话已删除，不能再追加旧上下文生成的回答。
             return Err(AiError::History);
         }
         tx.execute(
@@ -388,23 +349,24 @@ impl History {
     }
 }
 
-fn authorized_revision(
-    conn: &Connection,
-    drafts: &HashMap<String, Draft>,
-    id: &str,
-    service: &str,
-) -> Result<i64, AiError> {
-    if service.trim().is_empty() {
-        return Err(AiError::History);
+fn validate_service(service: &str) -> Result<(), AiError> {
+    if service.trim().is_empty() || input::sensitive_input(service) {
+        return Err(AiError::Configuration);
     }
-    if let Some(draft) = drafts.get(id) {
-        return (draft.service == service)
-            .then_some(0)
-            .ok_or(AiError::History);
+    Ok(())
+}
+
+fn conversation_revision(
+    conn: &Connection,
+    drafts: &HashMap<String, String>,
+    id: &str,
+) -> Result<i64, AiError> {
+    if drafts.contains_key(id) {
+        return Ok(0);
     }
     Ok(conn.query_row(
-        "SELECT revision FROM conversations WHERE id=?1 AND service=?2",
-        [id, service],
+        "SELECT revision FROM conversations WHERE id=?1",
+        [id],
         |row| row.get(0),
     )?)
 }

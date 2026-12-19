@@ -24,12 +24,12 @@ void _connectionTests() {
     expect(find.textContaining('已执行本机测试工具'), findsOneWidget);
     expect(find.textContaining('结构化输出：未测试'), findsOneWidget);
     await _tap(tester, find.text('保存'));
-    await _tap(tester, find.text('同意并保存'));
+    await _tap(tester, find.text('同意并启用'));
     expect(service.saves.single.$1.name, 'new.example.org');
     expect(service.saves.single.$1.probe, service.result.record);
   });
 
-  testWidgets('单段不推断降级；普通模式成功、工具失败均展示，不能开启自动续借', (tester) async {
+  testWidgets('单段不推断降级；普通模式成功、工具失败均展示，保存时保留探测记录', (tester) async {
     final service = _Service()
       ..result = (
         streaming: false,
@@ -58,11 +58,8 @@ void _connectionTests() {
     expect(find.textContaining('已切换为普通模式'), findsOneWidget);
     expect(find.textContaining('请切换支持工具调用的模型'), findsOneWidget);
     expect(find.textContaining('结构化输出：未通过'), findsOneWidget);
-    await _tap(tester, find.text('资料与办理权限'));
-    expect(find.text('自动续借单本图书'), findsNothing);
-    await _tap(tester, find.text('完成'));
     await _tap(tester, find.text('保存'));
-    await _tap(tester, find.text('同意并保存'));
+    await _tap(tester, find.text('同意并启用'));
     expect(service.saves.single.$1.probe, service.result.record);
   });
 
@@ -151,7 +148,7 @@ void _failureRecoveryTests() {
     expect(find.textContaining('此服务不支持查询模型列表'), findsOneWidget);
     expect(service.lists.single.$2, '示例密钥乙');
     await _tap(tester, find.text('保存'));
-    await _tap(tester, find.text('同意并保存'));
+    await _tap(tester, find.text('同意并启用'));
     final draft = service.saves.single.$1;
     expect(draft.baseUrl, AiProviderPreset.moonshot.baseUrl);
     expect(draft.dialect, AiDialect.moonshot);

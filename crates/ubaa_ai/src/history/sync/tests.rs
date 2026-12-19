@@ -153,7 +153,7 @@ impl Device {
     }
 }
 #[tokio::test]
-async fn explicit_enable_recovers_across_aliases_without_local_grants_or_drafts() {
+async fn explicit_enable_recovers_across_aliases_without_local_service_or_drafts() {
     let a = Device::new(1);
     let b = Device::new(2);
     let (id, mid) = a.seed();
@@ -205,12 +205,7 @@ async fn explicit_enable_recovers_across_aliases_without_local_grants_or_drafts(
             VisibleMessage::Assistant("可见回答".into())
         ]
     );
-    for service in ["private-service", "", "other"] {
-        assert!(b.history.begin(&id, service).is_err());
-    }
-    b.history
-        .authorize(&id, "other", b.history.preview(&id).unwrap().0)
-        .unwrap();
+    assert!(b.history.begin(&id, "").is_err());
     assert!(b.history.begin(&id, "other").is_ok());
     assert!(!b.mem.memory_enabled().unwrap());
     let memories = b.mem.list_memories().unwrap();
@@ -272,9 +267,6 @@ async fn concurrent_edits_keep_both_and_later_deletion_beats_an_offline_edit() {
     let mut cloud = Fake::default();
     sa.exchange(&mut cloud, false).await.unwrap();
     sb.exchange(&mut cloud, false).await.unwrap();
-    b.history
-        .authorize(&id, "two", b.history.preview(&id).unwrap().0)
-        .unwrap();
     let rev = b.history.begin(&id, "two").unwrap().0;
     for (d, title) in [(&a, "版本甲"), (&b, "版本乙")] {
         d.history.rename(&id, title).unwrap();
@@ -414,7 +406,7 @@ async fn active_clear_invalidates_in_flight_first_turn() {
 }
 
 #[tokio::test]
-async fn imported_new_turn_revokes_existing_recipient_and_inflight_append() {
+async fn imported_new_turn_invalidates_inflight_append() {
     let a = Device::new(1);
     let b = Device::new(2);
     let (id, _) = a.seed();
@@ -426,20 +418,15 @@ async fn imported_new_turn_revokes_existing_recipient_and_inflight_append() {
     let mut cloud = Fake::default();
     sa.exchange(&mut cloud, false).await.unwrap();
     sb.exchange(&mut cloud, false).await.unwrap();
-    b.history
-        .authorize(&id, "two", b.history.preview(&id).unwrap().0)
-        .unwrap();
     let prev = b.history.begin(&id, "two").unwrap().0;
-    let preview = b.history.preview(&id).unwrap();
     let rev = a.history.begin(&id, "private-service").unwrap().0;
     a.history
         .append(&id, "private-service", rev, "新问题", "新回答", 1)
         .unwrap();
     sa.exchange(&mut cloud, false).await.unwrap();
     sb.exchange(&mut cloud, false).await.unwrap();
-    assert!(b.history.authorize(&id, "three", preview.0).is_err());
-    assert!(b.history.begin(&id, "two").is_err());
-    assert!(b.history.check_turn(&id, "two", prev).is_err());
+    assert_ne!(b.history.begin(&id, "two").unwrap().0, prev);
+    assert!(b.history.check_turn(&id, prev).is_err());
     assert!(
         b.history
             .append(&id, "two", prev, "迟到", "旧回答", 1)

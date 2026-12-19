@@ -3,8 +3,8 @@ use super::{ToolRegistry, facts, invalid, parse, plan, projection};
 use crate::agent::{
     protocol::{RefId, ToolError, ToolProjection},
     runtime::{
-        CallPlan, CheckClue, CheckOutcome, DataCategory, ExecutionMode, Invocation, OpaqueLocal,
-        PreparedAction, RefRecord, ToolFuture, ToolHandler, TurnContext,
+        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
+        RefRecord, ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -19,9 +19,6 @@ pub(super) fn register(registry: &mut ToolRegistry, details: &mut DetailRegistry
 }
 struct Body;
 impl DetailResolver for Body {
-    fn category(&self) -> DataCategory {
-        DataCategory::Sensitive("file_body".into())
-    }
     fn resolve<'call>(
         &'call self,
         call: &'call Invocation<'_>,
@@ -68,12 +65,13 @@ impl ToolHandler for Read {
         {
             return Err(invalid());
         }
-        let categories = vec![DataCategory::Daily(scope.into())];
-        Ok(plan(
-            args,
-            query.target_ref.into_iter().collect(),
-            categories,
-        ))
+        let title = match scope {
+            "bhpan" => "查询云盘文件",
+            "cloud_print" => "查询云打印资料",
+            "spoc_files" => "查询课程文件",
+            _ => return Err(invalid()),
+        };
+        Ok(plan(args, query.target_ref.into_iter().collect(), title))
     }
     fn revalidate<'call>(
         &'call self,
@@ -103,29 +101,14 @@ impl ToolHandler for Read {
                 }),
             )
             .await?;
-            let (key, title, fields) = match scope {
-                "bhpan" | "cloud_print" | "spoc_files" => (
-                    "items",
-                    "文件",
-                    [
-                        ("name", "名称"),
-                        ("folder", "文件夹"),
-                        ("size", "大小"),
-                        ("updated_at", "更新时间"),
-                        ("kind", "类型"),
-                        ("view", "视图"),
-                    ]
-                    .as_slice(),
-                ),
-                _ => return Err(invalid()),
-            };
-            let value = &data[key];
+            let fields = &["name", "folder", "size", "updated_at", "kind", "view"];
+            let value = &data["items"];
             let entries = match value {
                 Value::Array(rows) => rows.as_slice(),
                 Value::Object(_) => std::slice::from_ref(value),
                 _ => return Err(ToolError::unavailable()),
             };
-            let result = projection::project(call, &data, entries, fields, title)?;
+            let result = projection::project(call, &data, entries, fields)?;
             Ok(result)
         })
     }
@@ -222,13 +205,6 @@ impl ToolHandler for Write {
         {
             return Err(invalid());
         }
-        let categories = match action {
-            "print_submit" => vec![DataCategory::Daily("cloud_print".into())],
-            "upload" | "create_folder" | "save_received" | "download_received" => {
-                vec![DataCategory::Daily("bhpan".into())]
-            }
-            _ => vec![],
-        };
         let mut result = plan(
             args,
             input
@@ -236,7 +212,7 @@ impl ToolHandler for Write {
                 .into_iter()
                 .chain(input.destination_ref)
                 .collect(),
-            categories,
+            "办理文件操作",
         );
         result.mode = ExecutionMode::Mutating;
         Ok(result)

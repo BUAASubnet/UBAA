@@ -26,6 +26,7 @@ void main() {
   late AccountAssistant service;
   late FakeAssistantTurn turn;
   late int requests;
+  late BridgeAgentConfig configSent;
   late FakeAiHistory history;
   late FakeAiMemories memories;
   List<int>? memoryKey;
@@ -50,7 +51,8 @@ void main() {
         captured = binding;
         return FakeAccount();
       },
-      openAgent: (scope, config, service, history) async {
+      openAgent: (scope, config, history) async {
+        configSent = config;
         requests++;
         return turn;
       },
@@ -266,8 +268,13 @@ void main() {
     expect(requests, 0);
   });
 
-  for (final temporary in [true, false]) {
-    test('同一聊天入口只有普通会话可请求个人记忆，读取前不打开记忆库：临时=$temporary', () async {
+  for (final (temporary, enabled) in [
+    (true, true),
+    (false, false),
+    (false, true),
+  ]) {
+    test('仅普通会话按开关挂载记忆工具：临时=$temporary，开关=$enabled', () async {
+      memories.enabled = enabled;
       final result = service
           .chat(
             '请按我的偏好安排',
@@ -278,13 +285,14 @@ void main() {
           .toList();
       await turn.started.future;
       expect(history.opened, !temporary);
-      expect(memoryKey, isNull);
+      expect(memoryKey == null, temporary);
+      expect(configSent.memoryEnabled, !temporary && enabled);
       turn.finish('请补充日期。');
       await turn.replies.close();
       expect(await result, ['请补充日期。']);
     });
   }
-  test('展示后同一服务切到全部权限，不得按新权限发起日程操作', () async {
+  test('旧版服务即使与期望配置完全相同也不能直接开始聊天', () async {
     await AiProfileStore(
       accounts.materials,
       (await accounts.read())!.account!.id,
@@ -295,13 +303,13 @@ void main() {
         baseUrl: selected.baseUrl,
         model: selected.model,
         apiKey: 'fixture',
-        fullAccess: true,
+        consentConfirmed: false,
       ),
     );
     await expectLater(
       service.chat(
         '取消刚才',
-        expectedProfile: selected,
+        expectedProfile: (await service.profiles()).single,
         tools: AiTurnTools(
           onTask: (_) {},
           onCard: (_) {},
@@ -397,13 +405,12 @@ void main() {
             expectedProfile: selected,
             tools: testChatTools(),
             conversationId: '对话',
-            authorizedRevision: 42,
           )
           .drain<void>(),
       throwsA(isA<AiException>()),
     );
     expect(history.clears, 0);
-    expect(history.authorized, isEmpty);
+    expect(history.receivers, isEmpty);
     expect(requests, 0);
   });
   test('本机历史读取期间切号，不交付旧账号结果', () async {
@@ -500,7 +507,7 @@ void main() {
     service.dispose();
     expect(history.released, isTrue);
   });
-  test('展示后切换服务，通知和续聊都不能授权或请求新接收方', () async {
+  test('展示后切换服务，通知和续聊都不能沿用旧快照请求新接收方', () async {
     await service.save(profile, 'another-key');
     expect((await service.profiles()).first.id, isNot(selected.id));
     await expectLater(
@@ -514,27 +521,24 @@ void main() {
             expectedProfile: selected,
             tools: testChatTools(),
             conversationId: '对话',
-            authorizedRevision: 42,
           )
           .drain<void>(),
       throwsA(isA<AiException>()),
     );
-    expect(history.authorized, isEmpty);
+    expect(history.receivers, isEmpty);
     expect(requests, 0);
   });
-  test('同意续聊后授权和请求使用同一个目标 ID', () async {
+  test('续聊直接绑定当前服务并保留原会话 ID', () async {
     final answer = service
         .chat(
           '问题',
           expectedProfile: selected,
           tools: testChatTools(),
           conversationId: '对话',
-          authorizedRevision: 42,
         )
         .toList();
     await turn.started.future;
-    expect(history.authorized, [('对话', selected.id)]);
-    expect(history.receivers, history.authorized);
+    expect(history.receivers, [('对话', selected.id)]);
     turn.finish();
     await turn.replies.close();
     await answer;

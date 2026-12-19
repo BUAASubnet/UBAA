@@ -129,7 +129,7 @@ class AiFilesPage extends StatefulWidget {
 const _unknown = '结果未知，请先到对应业务页面核对，不要重复提交。';
 final _cancelled = _result('已取消', null, AiFileOutcome.cancelled);
 final _uncertainReceipt = _result(_unknown, null, AiFileOutcome.unknown);
-const _changed = AiException('账号、服务或权限已变化，请返回助手重新选择。');
+const _changed = AiException('账号或服务已变化，请返回助手重新选择。');
 
 class _FilesState extends State<AiFilesPage> {
   late final _generation = widget.scope.value;
@@ -211,12 +211,8 @@ class _FilesState extends State<AiFilesPage> {
     final actual = (await widget.service.profiles()).firstOrNull;
     if (!_current() ||
         actual == null ||
-        actual.id != expected.id ||
         actual.name != expected.name ||
-        actual.model != expected.model ||
-        actual.baseUrl != expected.baseUrl ||
-        actual.campusAccess != expected.campusAccess ||
-        actual.fullAccess != expected.fullAccess) {
+        !actual.matchesTask(expected)) {
       throw _changed;
     }
   }

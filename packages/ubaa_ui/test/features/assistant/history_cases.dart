@@ -129,7 +129,7 @@ void _persistenceTests() {
     expect(service.prompts, isEmpty);
   });
 
-  testWidgets('历史可读全部问答，跨服务仅展示最近十轮的外发范围', (tester) async {
+  testWidgets('历史可读全部问答，跨服务续聊不重新预览', (tester) async {
     final service = _Service()
       ..items = [_two]
       ..history.add(_item('old', '旧会话'));
@@ -153,38 +153,11 @@ void _persistenceTests() {
           .first,
     );
     expect(find.text('第0问'), findsOneWidget);
+    final reads = service.messageReads;
     await _ask(tester, '追问');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('最近最多 10 轮'), findsOneWidget);
-    await _tapText(tester, '查看消息');
-    expect(find.text('你：第0问'), findsNothing);
-    expect(find.text('你：第1问'), findsOneWidget);
-    expect(find.text('助手：第10答'), findsOneWidget);
-    await _tapText(tester, '取消');
-    expect(service.prompts, isEmpty);
-  });
-
-  testWidgets('恢复其他服务的对话，无法读取待外发消息时不可同意', (tester) async {
-    final service = _Service()
-      ..items = [_two]
-      ..history.add(_item('old', '旧会话'));
-    service.records['old'] = const [AiMessage(text: '本机问题', fromUser: true)];
-    await _mount(tester, service);
-    await _press(tester, '历史对话');
-    await _tapText(tester, '旧会话');
-    service.messagesError = const AiException('不可读');
-    await _ask(tester, '追问');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('无法读取历史消息'), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '同意并发送'))
-          .onPressed,
-      isNull,
-    );
-    await _tapText(tester, '取消');
-    expect(service.prompts, isEmpty);
-    expect(service.grants, isEmpty);
+    expect(service.recipients, [_two.id]);
+    expect(service.messageReads, reads);
+    await _reply(tester, service, '追答');
   });
 
   testWidgets('手动同步后不沿用旧接收方或操作目标，保留尚未发送的草稿', (tester) async {
@@ -205,7 +178,7 @@ void _persistenceTests() {
     expect(service.prompts, ['原问题']);
   });
 
-  testWidgets('导入对话没有接收方，拒绝不发送，预览后内容变化须重新同意', (tester) async {
+  testWidgets('导入对话没有接收方时直接使用当前服务', (tester) async {
     final service = _Service()
       ..history.add(
         AiConversation(
@@ -222,33 +195,13 @@ void _persistenceTests() {
     await _mount(tester, service);
     await _press(tester, '历史对话');
     await _tapText(tester, '导入的记录');
-    await _ask(tester, '续聊');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('one.example.org'), findsOneWidget);
-    await _tapText(tester, '取消');
-    expect(service.prompts, isEmpty);
-    expect(service.grants, isEmpty);
-    await _press(tester, '发送');
-    service.revision++;
-    service.records['cloud'] = const [
-      AiMessage(text: '新问题', fromUser: true),
-      AiMessage(text: '新答', fromUser: false),
-    ];
-    await _tapText(tester, '同意并发送');
-    expect(service.prompts, isEmpty);
-    expect(service.grants, isEmpty);
     await _ask(tester, '再问');
-    await tester.pumpAndSettle();
-    await _tapText(tester, '查看消息');
-    expect(find.text('助手：新答'), findsOneWidget);
-    await _tapText(tester, '同意并发送');
-    expect(service.grants, [_one.id]);
-    expect(service.prompts, ['再问']);
-    await service.output.close();
-    await tester.pumpAndSettle();
+    expect(service.ids, ['cloud']);
+    expect(service.recipients, [_one.id]);
+    await _reply(tester, service, '新答');
   });
 
-  testWidgets('更换服务后可检查历史，拒绝保留草稿，再次同意才外发，切回仍需确认', (tester) async {
+  testWidgets('切换服务后沿用本账号的对话，发送给当前显示的服务', (tester) async {
     final service = _Service();
     await _mount(tester, service);
     await _ask(tester, '原服务问题');
@@ -261,30 +214,14 @@ void _persistenceTests() {
     }
 
     await switchTo('备用服务');
+    expect(find.text('备用服务 · model-b'), findsOneWidget);
     await _ask(tester, '第二问');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('two.example.org'), findsOneWidget);
-    expect(find.textContaining('本次提问'), findsOneWidget);
-    await _tapText(tester, '查看消息');
-    expect(find.text('助手：原服务回答'), findsOneWidget);
-    await _tapText(tester, '取消');
-    expect(service.grants, isEmpty);
-    expect(service.prompts, ['原服务问题']);
-    expect(service.history.single.id, 'saved-1');
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '第二问',
-    );
-    await _press(tester, '发送');
-    await _tapText(tester, '同意并发送');
-    expect(service.grants, [_two.id]);
     await _reply(tester, service, '第二答');
-    expect(service.ids, ['saved-1', 'saved-1']);
     await switchTo('常用服务');
     await _ask(tester, '第三问');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('one.example.org'), findsOneWidget);
-    expect(service.prompts, hasLength(2));
+    expect(service.ids, ['saved-1', 'saved-1', 'saved-1']);
+    expect(service.recipients, [_one.id, _two.id, _one.id]);
+    await _reply(tester, service, '第三答');
   });
 }
 

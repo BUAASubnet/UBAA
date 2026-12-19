@@ -2,30 +2,26 @@ import 'package:test/test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 void main() {
-  test('按 ADR 0014 划分日常与敏感两级权限，旧全权不扩大范围', () {
-    const old = AiModelProfile(
+  test('新建、改址或旧版服务需要确认，等价地址和同服务改模型无需重复确认', () {
+    const saved = AiModelProfile(
       id: 'service',
       name: '服务',
       baseUrl: 'https://API.deepseek.com:443/v1/chat/completions/',
-      model: 'deepseek-flash',
-      fullAccess: true,
-      campusAccess: true,
+      model: 'demo',
     );
-    expect(old.allows(AiDataCategory.loans), isFalse);
-    final routine = old.copyWith(
-      permissions: AiProfilePermissions(categories: aiRoutineDataCategories),
-    );
-    expect(routine.allows(AiDataCategory.grades), isTrue);
-    expect(routine.allows(AiDataCategory.loans), isTrue);
-    expect(routine.allows(AiDataCategory.finance), isFalse);
-    expect(routine.allows(AiDataCategory.health), isFalse);
-    expect(routine.allows(AiDataCategory.files), isFalse);
-    expect(
-      aiRoutineDataCategories.intersection(aiSensitiveDataCategories),
-      isEmpty,
-    );
+    expect(saved.consentConfirmed, isTrue);
+    expect(saved.requiresConfirmation(null), isTrue);
+    final same = saved.copyWith(baseUrl: 'https://api.deepseek.com/v1');
+    expect(same.matchesTask(saved), isTrue);
+    expect(same.copyWith(model: 'other').requiresConfirmation(saved), isFalse);
+    final moved = saved.copyWith(baseUrl: 'https://api.deepseek.com/v2');
+    expect(moved.consentConfirmed, isFalse);
+    expect(moved.requiresConfirmation(saved), isTrue);
+    final legacy = saved.copyWith(consentConfirmed: false);
+    expect(saved.requiresConfirmation(legacy), isTrue);
+    expect(saved.matchesTask(legacy), isFalse);
   });
-  test('卡片、权限和逐项回执不占用文字通道', () {
+  test('工具步骤和逐项回执不占用文字通道', () {
     final events = <AiTaskEvent>[];
     final tools = AiTurnTools(
       onCard: (_) => fail('任务不能转成旧卡片再发一次'),

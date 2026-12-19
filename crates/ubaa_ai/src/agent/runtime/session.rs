@@ -1,7 +1,7 @@
 use super::{
     AgentBinding, AgentEvent, AgentHistory, AgentLimits, AgentNeed, AgentReply, AgentUsage,
-    DataCategory, ExecutionLedger, HistoryClue, HistoryExchange, InteractionTicket,
-    PermissionDecision, PermissionGrant, ReceiptView, RefStore, dialogue::Dialogue, unique,
+    ExecutionLedger, HistoryClue, HistoryExchange, InteractionTicket, ReceiptView, RefStore,
+    dialogue::Dialogue, unique,
 };
 use crate::{AiError, Assistant, agent::protocol::ToolError};
 use futures_util::future::{AbortHandle, AbortRegistration};
@@ -20,11 +20,9 @@ struct Waiting {
 
 pub(super) struct State {
     pub dialogue: Dialogue,
-    pub used_ephemeral_once: bool,
     pub binding: AgentBinding,
     pub refs: RefStore,
     pub ledger: ExecutionLedger,
-    pub grants: HashMap<DataCategory, PermissionDecision>,
     waiting: HashMap<InteractionTicket, Waiting>,
     active: Option<(u64, AbortHandle)>,
     closed: bool,
@@ -42,9 +40,6 @@ impl State {
     pub(super) fn release(&mut self) {
         self.active = None;
         self.waiting.clear();
-        self.used_ephemeral_once = false;
-        self.grants
-            .retain(|_, decision| *decision == PermissionDecision::AllowAlways);
     }
 
     fn handoff(&mut self, next: AgentBinding) -> bool {
@@ -81,11 +76,9 @@ impl AgentSession {
             assistant,
             state: Arc::new(Mutex::new(State {
                 dialogue: Dialogue::default(),
-                used_ephemeral_once: false,
                 binding,
                 refs: RefStore::default(),
                 ledger: ExecutionLedger::default(),
-                grants: HashMap::new(),
                 waiting: HashMap::new(),
                 active: None,
                 closed: false,
@@ -93,7 +86,7 @@ impl AgentSession {
         }
     }
 
-    /// 仅载入同一账号、接收方和会话的安全问答，不导入授权与工具消息。
+    /// 仅载入同一账号、接收方和会话的安全问答，不导入工具消息。
     /// # Errors
     /// 历史归属不符或账号失效。
     pub fn with_history(
@@ -144,7 +137,6 @@ impl AgentSession {
         state.active = Some((id, abort));
         Ok(AgentTurn {
             ctx: TurnContext {
-                permission: futures_util::lock::Mutex::new(()),
                 session: self.clone(),
                 id,
                 emit: Arc::new(emit),
@@ -163,24 +155,6 @@ impl AgentSession {
 
     pub fn supersede(&self) {
         self.lock().stop();
-    }
-
-    pub fn revoke(&self, category: &DataCategory) {
-        let mut state = self.lock();
-        state.stop();
-        state.grants.remove(category);
-        state.dialogue = Dialogue::default();
-    }
-
-    pub fn grant(&self, grant: PermissionGrant) {
-        let mut state = self.lock();
-        if grant.decision == PermissionDecision::Deny {
-            state.stop();
-            state.dialogue = Dialogue::default();
-        }
-        if state.active.is_some() || grant.decision != PermissionDecision::AllowOnce {
-            state.grants.insert(grant.category, grant.decision);
-        }
     }
 
     #[must_use]
@@ -265,7 +239,6 @@ impl Drop for AgentTurn {
 }
 
 pub struct TurnContext {
-    pub(super) permission: futures_util::lock::Mutex<()>,
     session: AgentSession,
     pub(super) id: u64,
     emit: Arc<dyn Fn(AgentEvent) + Send + Sync>,
@@ -278,12 +251,10 @@ impl TurnContext {
         result: Result<(AgentUsage, String), AiError>,
     ) -> Result<AgentUsage, AiError> {
         let mut state = self.state().map_err(|_| AiError::Cancelled)?;
-        let result = result.map(|(mut usage, answer)| {
-            usage.used_ephemeral_once = state.used_ephemeral_once;
+        let result = result.map(|(usage, answer)| {
             state.dialogue.remember(HistoryExchange {
                 prompt: prompt.into(),
                 answer,
-                used_ephemeral_once: usage.used_ephemeral_once,
             });
             usage
         });

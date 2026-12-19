@@ -1,9 +1,8 @@
 use super::{coverage, facts, invalid, parse, plan};
 use crate::agent::{
-    protocol::{BeijingDateTime, IsoDate, ToolError, ToolOutput, ToolProjection, UiCard},
+    protocol::{BeijingDateTime, IsoDate, ToolError, ToolOutput, ToolProjection},
     runtime::{
-        CallPlan, DataCategory, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture,
-        ToolHandler, TurnContext,
+        CallPlan, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -29,8 +28,12 @@ pub(super) fn occupied(beijing: bool) -> Vec<String> {
     }
     names
 }
-pub(super) fn categories(sources: &[String]) -> Vec<DataCategory> {
-    sources.iter().cloned().map(DataCategory::Daily).collect()
+pub(super) fn range(start: &IsoDate, end: &IsoDate) -> String {
+    if start == end {
+        start.as_str().into()
+    } else {
+        format!("{} 至 {}", start.as_str(), end.as_str())
+    }
 }
 impl Schedule {
     fn query(&self, value: &Value) -> Result<Query, ToolError> {
@@ -115,19 +118,11 @@ impl Row {
                 local,
             )
         };
-        let mut record = RefRecord::new(
+        Ok(RefRecord::new(
             RefKind::Object(tag.into()),
             key.to_string(),
             OpaqueLocal::Object(local),
-        );
-        record
-            .origin_categories
-            .push(DataCategory::Daily(if tag == "assignment" {
-                "assignments".into()
-            } else {
-                self.source.clone()
-            }));
-        Ok(record)
+        ))
     }
 }
 pub(super) async fn timeline(
@@ -191,7 +186,16 @@ impl ToolHandler for Schedule {
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let query = self.query(&args)?;
-        Ok(plan(args, vec![], categories(&query.sources.unwrap())))
+        let title = match query.sources.as_deref() {
+            Some([source]) if source == "assignments" => "查询作业",
+            Some([source]) if source == "courses" => "查询课表",
+            Some([source]) if source == "exams" => "查询考试安排",
+            Some([source]) if source == "bookings" => "查询预约安排",
+            _ => "查询日程安排",
+        };
+        let mut result = plan(args, vec![], title);
+        result.summary = Some(range(&query.start_date, &query.end_date));
+        Ok(result)
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
@@ -235,7 +239,6 @@ impl ToolHandler for Schedule {
             list.items
                 .sort_by(|left, right| left.time().cmp(&right.time()));
             let mut items = vec![];
-            let mut cards = vec![];
             let mut records = vec![];
             for row in list.items {
                 if query
@@ -247,33 +250,6 @@ impl ToolHandler for Schedule {
                 }
                 let record = row.record()?;
                 items.push(json!({"ref":record.ref_id,"source":row.source,"title":external(&row.title),"course":row.course.as_deref().map(external),"location":row.location.as_deref().map(external),"start":row.start,"end":row.end,"due":row.due,"status":row.status}));
-                let mut rows = vec![];
-                for (label, value) in [
-                    ("课程", row.course),
-                    ("地点", row.location),
-                    ("开始", row.start.map(|time| time.as_str().into())),
-                    ("结束", row.end.map(|time| time.as_str().into())),
-                    ("截止", row.due.map(|time| time.as_str().into())),
-                ] {
-                    if let Some(value) = value {
-                        rows.push((label.into(), value));
-                    }
-                }
-                rows.push((
-                    "状态".into(),
-                    match row.status.as_str() {
-                        "pending" => "待办",
-                        "submitted" => "已提交",
-                        "scheduled" => "已安排",
-                        "completed" => "已完成",
-                        _ => "未知",
-                    }
-                    .into(),
-                ));
-                cards.push(UiCard::Info {
-                    title: row.title,
-                    rows,
-                });
                 records.push(record);
             }
             let mut output = ToolOutput::ok(json!({"items":items}));
@@ -284,7 +260,6 @@ impl ToolHandler for Schedule {
                 false,
             ));
             let mut projection = ToolProjection::new(output)?;
-            projection.ui_cards = cards;
             projection.local_refs = records;
             Ok(projection)
         })

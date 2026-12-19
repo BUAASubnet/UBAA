@@ -2,17 +2,15 @@ import 'package:ubaa_domain/ai_endpoint.dart' show sameAiEndpoint;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
-/// 展示、保存和试连共用一份映射。旧授权只映射回旧字段。
+/// 展示、保存和试连共用一份映射。
 AiModelProfile displayProfile(AiProfile p) => AiModelProfile(
   id: p.id,
   name: p.name,
   baseUrl: p.baseUrl,
   model: p.model,
-  fullAccess: p.fullAccess,
-  campusAccess: p.campusAccess,
+  consentConfirmed: p.consentConfirmed,
   dialect: p.dialect,
   probe: p.probe,
-  permissions: p.permissions,
 );
 
 AiProfile storedProfile(AiModelProfile profile, String? apiKey) => AiProfile(
@@ -21,11 +19,9 @@ AiProfile storedProfile(AiModelProfile profile, String? apiKey) => AiProfile(
   baseUrl: profile.baseUrl,
   model: profile.model,
   apiKey: apiKey ?? '',
-  fullAccess: profile.fullAccess,
-  campusAccess: profile.campusAccess,
+  consentConfirmed: profile.consentConfirmed,
   dialect: profile.dialectSetting,
   probe: profile.probe,
-  permissions: profile.permissions,
 );
 
 String connectionKey(AiProfile? saved, String address, String? apiKey) {

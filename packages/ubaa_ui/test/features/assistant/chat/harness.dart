@@ -37,7 +37,7 @@ class ChatTestService implements AiService {
   int reads = 0;
   final created = <String>[];
   final ids = <String?>[];
-  final grants = <String>[];
+  final recipients = <String>[];
   int revision = 17;
   final history = <AiConversation>[];
   final records = <String, List<AiMessage>>{};
@@ -139,14 +139,10 @@ class ChatTestService implements AiService {
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    int? authorizedRevision,
     AiTurnTools? tools,
   }) {
     expect(expectedProfile, items.first);
-    if (authorizedRevision != null) {
-      if (authorizedRevision != revision) throw const AiException('请重新预览并确认');
-      grants.add(expectedProfile.id);
-    }
+    recipients.add(expectedProfile.id);
     ids.add(conversationId);
     lastTools = tools;
     prompts.add(prompt);
@@ -158,8 +154,11 @@ class ChatTestService implements AiService {
   @override
   Future<void> delete(String id) => throw UnimplementedError();
   @override
-  Future<void> save(AiModelProfile profile, String? apiKey) =>
-      throw UnimplementedError();
+  Future<void> save(AiModelProfile profile, String? apiKey) async {
+    expect(apiKey, isNull);
+    items = [for (final item in items) item.id == profile.id ? profile : item];
+  }
+
   @override
   Future<List<String>> listModels(
     AiModelProfile profile,

@@ -107,7 +107,7 @@ void _experienceTests() {
     await _reply(tester, service, '已返回');
     expect(find.textContaining('数据范围见本轮卡片'), findsOneWidget);
     await _press(tester, '工具能力');
-    expect(find.textContaining('已收到原生工具卡片'), findsOneWidget);
+    expect(find.textContaining('已收到工具事件'), findsOneWidget);
     await _tapText(tester, '知道了');
     await _press(tester, '重新提问');
     expect(service.prompts, hasLength(1));

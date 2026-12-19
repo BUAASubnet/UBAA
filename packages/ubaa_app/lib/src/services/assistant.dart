@@ -303,10 +303,12 @@ final class AccountAssistant
     required AiModelProfile expectedProfile,
   }) => _saved((db) async {
     final bound = await _store.loadBound();
-    expectedProfile.requireAccess(
-      displayProfile(bound.profiles.first),
-      categories: const [AiDataCategory.agenda],
-    );
+    final active = bound.profiles.firstOrNull;
+    if (active == null ||
+        !active.consentConfirmed ||
+        !displayProfile(active).matchesTask(expectedProfile)) {
+      throw const AiException('模型服务已变更，请重新开始任务');
+    }
     final backend = campus?.client.agendaBackend;
     if (backend is! LiveAgendaBackend ||
         backend.openAccountId != _store.accountId ||
@@ -442,13 +444,6 @@ final class AccountAssistant
     String prompt, {
     required AiModelProfile expectedProfile,
     String? conversationId,
-    int? authorizedRevision,
     required AiTurnTools tools,
-  }) => _chat.send(
-    prompt,
-    expectedProfile,
-    conversationId,
-    authorizedRevision,
-    tools,
-  );
+  }) => _chat.send(prompt, expectedProfile, conversationId, tools);
 }

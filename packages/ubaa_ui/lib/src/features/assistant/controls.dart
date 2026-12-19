@@ -75,8 +75,8 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
                 title: const Text('开启校园助手？'),
                 content: Text(
                   recipient == null
-                      ? '接收方：尚未配置模型服务。开启后，你可以选择模型和允许使用的资料。'
-                      : '接收方：$recipient。提问时，助手会按这个服务已有的权限发送消息和必要的上下文。',
+                      ? '接收方：尚未配置模型服务。开启后，你可以添加模型服务。'
+                      : '接收方：$recipient。提问时，助手会发送当前对话上下文和完成任务所需的资料。',
                 ),
                 actions: [
                   TextButton(
@@ -141,7 +141,7 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
             ListTile(
               leading: const Icon(Icons.tune_outlined),
               title: const Text('模型服务'),
-              subtitle: const Text('管理模型、密钥和资料权限'),
+              subtitle: const Text('管理模型服务和 API 密钥'),
               trailing: const Icon(Icons.chevron_right),
               onTap: _busy ? null : () => AssistantEntry.openSettings(context),
             ),

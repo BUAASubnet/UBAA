@@ -1,11 +1,8 @@
 use super::{DetailRegistry, DetailResolver, coverage, facts, invalid, parse, plan, schedule};
 use crate::agent::{
-    protocol::{
-        ErrorCode, RefId, ToolError, ToolOutput, ToolProjection, UiCard, UntrustedContent, safe,
-    },
+    protocol::{ErrorCode, RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent, safe},
     runtime::{
-        CallPlan, DataCategory, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture,
-        ToolHandler, TurnContext,
+        CallPlan, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -34,13 +31,7 @@ impl ToolHandler for DetailRegistry {
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let query: Query = parse(&args)?;
-        Ok(plan(args, vec![query.target_ref], vec![]))
-    }
-    fn additional_categories(&self, _plan: &CallPlan, kind: &RefKind) -> Vec<DataCategory> {
-        self.get(kind)
-            .map(DetailResolver::category)
-            .into_iter()
-            .collect()
+        Ok(plan(args, vec![query.target_ref], "读取详情"))
     }
     fn revalidate<'call>(
         &'call self,
@@ -92,9 +83,6 @@ pub(super) fn external(text: &str) -> String {
 }
 
 impl DetailResolver for Spoc {
-    fn category(&self) -> DataCategory {
-        DataCategory::Detail("assignment_body".into())
-    }
     fn resolve<'call>(
         &'call self,
         call: &'call Invocation<'_>,
@@ -142,16 +130,7 @@ impl DetailResolver for Spoc {
                 detail.stale,
                 more,
             ));
-            let mut projection = ToolProjection::new(output)?;
-            let file = local["domain"] == "files" && local["view"] != "assignments";
-            projection.ui_cards.push(UiCard::Info {
-                title: if file { "文件详情" } else { "作业详情" }.into(),
-                rows: vec![
-                    (if file { "正文" } else { "要求" }.into(), chunk),
-                    ("附件".into(), names.join("、")),
-                ],
-            });
-            Ok(projection)
+            ToolProjection::new(output)
         })
     }
 }

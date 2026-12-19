@@ -3,8 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:ubaa_domain/ai_endpoint.dart';
-import 'package:ubaa_domain/ubaa_domain.dart'
-    show AiDataCategory, AiProfilePermissions, AiProbeRecord;
+import 'package:ubaa_domain/ubaa_domain.dart' show AiProbeRecord;
 
 import 'local_accounts.dart';
 import 'material/secure_material_core.dart';
@@ -17,10 +16,8 @@ final class AiProfile {
     required this.baseUrl,
     required this.model,
     required this.apiKey,
-    this.fullAccess = false,
-    this.campusAccess = false,
+    this.consentConfirmed = true,
     AiDialect? dialect,
-    this.permissions,
     this.probe,
   }) : dialectSetting = dialect;
 
@@ -29,13 +26,9 @@ final class AiProfile {
   final String baseUrl;
   final String model;
   final String apiKey;
-  final bool fullAccess;
-
-  /// 独立于写入权限，仅当前账号、当前接收方可持续接收校园查询摘要。
-  final bool campusAccess;
+  final bool consentConfirmed;
   final AiDialect? dialectSetting;
   AiDialect get dialect => dialectSetting ?? AiDialect.auto;
-  final AiProfilePermissions? permissions;
   final AiProbeRecord? probe;
 
   /// 保存与试连采用同一规则。只有原接收方可沿用原密钥，本机可不提供密钥。
@@ -64,19 +57,14 @@ final class AiProfile {
     }
   }
 
-  Map<String, Object> _encode({
-    required bool current,
-    AiProbeRecord? tested,
-  }) => {
+  Map<String, Object> _encode({AiProbeRecord? tested}) => {
     'id': id,
     'name': name,
     'baseUrl': baseUrl,
     'model': model,
     'apiKey': apiKey,
     'dialect': dialect.name,
-    if (permissions case final choice?) ...{
-      'dataAccess': [for (final category in choice.categories) category.name],
-    },
+    if (consentConfirmed) 'unifiedConsent': true,
     if ((tested ?? probe) case final result?)
       'probe': {
         'streaming': result.streaming,
@@ -84,8 +72,6 @@ final class AiProfile {
         'nonStreaming': result.nonStreaming,
         'structuredOutput': ?result.structuredOutput,
       },
-    if (fullAccess) 'autonomousWrites': true,
-    if (current && campusAccess) 'campusAccess': true,
   };
 
   factory AiProfile._decode(Object? value) {
@@ -105,29 +91,16 @@ final class AiProfile {
       if (dialect == null) throw const SecureMaterialException();
       return AiProfile(
         dialect: dialect,
-        permissions: _permissions(value),
+        consentConfirmed: value['unifiedConsent'] == true,
         probe: _probe(value['probe']),
         id: id,
         name: name,
         baseUrl: baseUrl,
         model: model,
         apiKey: apiKey,
-        // 旧 fullAccess 未授权自主选目标或直接提交，不沿用。
-        fullAccess: value['autonomousWrites'] == true,
-        campusAccess: value['campusAccess'] == true,
       ).._validate();
     }
     throw const SecureMaterialException();
-  }
-
-  static AiProfilePermissions? _permissions(Map<dynamic, dynamic> row) {
-    final names = row['dataAccess'];
-    if (names is! List || names.any((name) => name is! String)) return null;
-    return AiProfilePermissions(
-      categories: AiDataCategory.values.where(
-        (item) => names.contains(item.name),
-      ),
-    );
   }
 
   static AiProbeRecord? _probe(Object? data) {
@@ -293,13 +266,13 @@ final class AiProfileStore {
       _materials.write(
         _key,
         jsonEncode([
-          for (final (i, p) in rows.profiles.indexed)
-            p._encode(current: i == 0, tested: testedId == p.id ? probe : null),
+          for (final profile in rows.profiles)
+            profile._encode(tested: testedId == profile.id ? probe : null),
           ...rows.damaged,
         ]),
       );
 
-  /// 只更新发起探测时的连接，不用旧快照回写权限、名称和当前选择。
+  /// 只更新发起探测时的连接，不用旧快照回写授权、名称和当前选择。
   Future<void> recordProbe(AiProfile tested, AiProbeRecord probe) => _access(
     () async {
       final rows = await _rows();
@@ -316,7 +289,6 @@ final class AiProfileStore {
     },
   );
 
-  /// 旧表单不提供分类授权或方言时保留原选择。换接收方只保存新连接。
   Future<void> save(AiProfile profile) => _access(() async {
     final rows = await _rows();
     final profiles = rows.profiles;
@@ -339,14 +311,8 @@ final class AiProfileStore {
       model: profile.model,
       apiKey: key,
       dialect: dialect,
-      permissions: changed ? null : profile.permissions ?? old?.permissions,
+      consentConfirmed: profile.consentConfirmed,
       probe: resetProbe ? null : profile.probe ?? old?.probe,
-      fullAccess: !changed && profile.fullAccess,
-      campusAccess:
-          index == 0 &&
-          !changed &&
-          old?.model == profile.model &&
-          profile.campusAccess,
     ).._validate();
     if (index == null) {
       profiles.insert(0, saved);

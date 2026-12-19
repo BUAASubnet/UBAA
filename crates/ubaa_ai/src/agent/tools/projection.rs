@@ -1,6 +1,6 @@
 use super::{detail::external, facts, invalid, page};
 use crate::agent::{
-    protocol::{ToolError, ToolProjection, UiCard, UntrustedContent},
+    protocol::{ToolError, ToolProjection, UntrustedContent},
     runtime::{
         CheckClue, CheckOutcome, Invocation, OpaqueLocal, PreparedAction, Receipt, RefKind,
         RefRecord, ToolFuture, TurnContext,
@@ -45,26 +45,11 @@ pub(super) fn refresh<'call>(
         Ok(record.local_payload.clone())
     })
 }
-fn display(value: &Value) -> String {
-    match value {
-        Value::Bool(flag) => if *flag { "是" } else { "否" }.into(),
-        Value::Array(items) => items.iter().map(display).collect::<Vec<_>>().join("、"),
-        Value::Object(_) if value["unit"].is_string() => {
-            format!("{}{}", display(&value["value"]), display(&value["unit"]))
-        }
-        Value::String(text) => text.clone(),
-        _ => value.to_string(),
-    }
-}
+pub(super) type Fields = (&'static str, &'static str, &'static [&'static str]);
 
-pub(super) fn fields_for(
-    scope: &str,
-    item: &Value,
-    fields: &[(&str, &str)],
-) -> (Value, Vec<(String, String)>) {
+pub(super) fn fields_for(scope: &str, item: &Value, fields: &[&str]) -> Value {
     let mut model = json!({});
-    let mut labels = vec![];
-    for &(key, label) in fields {
+    for &key in fields {
         let value = if scope == "course_materials" && key == "title" {
             &item["name"]
         } else {
@@ -73,9 +58,7 @@ pub(super) fn fields_for(
         if value.is_null() {
             continue;
         }
-        let text = display(value);
-        labels.push((label.to_owned(), text.clone()));
-        model[key] = if value.is_string()
+        model[key] = if let Some(text) = value.as_str()
             && matches!(
                 key,
                 "name"
@@ -90,27 +73,26 @@ pub(super) fn fields_for(
                     | "product"
                     | "item"
             ) {
-            json!(UntrustedContent::new(external(&text)))
+            json!(UntrustedContent::new(external(text)))
         } else {
             value.clone()
         };
     }
-    (model, labels)
+    model
 }
 
 pub(super) fn project(
     call: &Invocation<'_>,
     data: &Value,
     entries: &[Value],
-    fields: &[(&str, &str)],
-    title: &str,
+    fields: &[&str],
 ) -> Result<ToolProjection, ToolError> {
     let args = &call.arguments;
     let scope = args["scope"].as_str().ok_or_else(invalid)?;
     let filter = args["query"].as_str().unwrap_or_default().to_lowercase();
     let mut rows = vec![];
     for item in entries {
-        let (mut model, labels) = fields_for(scope, item, fields);
+        let mut model = fields_for(scope, item, fields);
         if !filter.is_empty()
             && !matches!(scope, "grades" | "credits" | "campus_guide")
             && !model.as_object().is_some_and(|values| {
@@ -130,14 +112,7 @@ pub(super) fn project(
         if let Some(reference) = &record {
             model["ref"] = json!(reference.ref_id);
         }
-        rows.push((
-            model,
-            UiCard::Info {
-                title: title.into(),
-                rows: labels,
-            },
-            record,
-        ));
+        rows.push((model, record));
     }
     let number = |key: &str| {
         args[key]

@@ -25,7 +25,7 @@ class GuideSession {
   final VoidCallback? Function(AiGuideCommand)? localPage;
 }
 
-/// 询问不产生副作用。操作前后独立复核模型接收方、账号、界面及权限。
+/// 询问不产生副作用。操作前后独立复核模型接收方、账号和界面。
 AiGuideRun guideInteraction(
   BuildContext context,
   ValueNotifier<int> generation,
@@ -155,12 +155,8 @@ Future<bool> guideRecipient(
   final now = (await service.profiles()).firstOrNull;
   return active() &&
       now != null &&
-      now.id == expected.id &&
       now.name == expected.name &&
-      now.model == expected.model &&
-      now.baseUrl == expected.baseUrl &&
-      now.fullAccess == expected.fullAccess &&
-      now.campusAccess == expected.campusAccess;
+      now.matchesTask(expected);
 }
 
 Future<void> finishGuideNavigation(

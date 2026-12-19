@@ -86,14 +86,9 @@ void main() {
     final store = SimMaterials(keys, [first, second]);
     final initial = await rows(store, one);
     expect(initial.length, 2);
-    expect(initial.first, isNot(contains('fullAccess')));
-    expect(initial.first['autonomousWrites'], isNot(true));
+    expect(initial.first['unifiedConsent'], isNot(true));
     expect(initial.first['id'], isNot(initial.last['id']));
-    initial.first.addAll({
-      'name': '编辑后',
-      'autonomousWrites': true,
-      'campusAccess': true,
-    });
+    initial.first.addAll({'name': '编辑后', 'unifiedConsent': true});
     await store.write(one, jsonEncode(initial));
     expect(keys.data[one], isNot(contains('fixture')));
     expect(keys.data[one], isNot(contains('second-ticket')));
@@ -103,7 +98,7 @@ void main() {
     ]);
     final saved = await rows(next, one);
     expect(saved.first, {...initial.first, 'apiKey': 'new-ticket'});
-    expect((await rows(next, two)).first['autonomousWrites'], isNot(true));
+    expect((await rows(next, two)).first['unifiedConsent'], isNot(true));
     await next.write(one, jsonEncode([saved.last]));
     final restarted = SimMaterials(keys, [first, second]);
     expect(await rows(restarted, one), [saved.last]);
@@ -116,7 +111,7 @@ void main() {
     final keys = _Keys();
     final store = SimMaterials(keys, [first, second]);
     final old = await rows(store, one);
-    old.first.addAll({'autonomousWrites': true, 'campusAccess': true});
+    old.first.addAll({'unifiedConsent': true});
     await store.write(one, jsonEncode(old));
     final next = SimMaterials(keys, [
       {...first, 'recipient': 'A-2', 'apiKey': 'fresh'},
@@ -125,8 +120,7 @@ void main() {
     final saved = await rows(next, one);
     expect(saved.last, old.last);
     expect(saved.first['id'], isNot(old.first['id']));
-    expect(saved.first['autonomousWrites'], isNot(true));
-    expect(saved.first['campusAccess'], isNot(true));
+    expect(saved.first['unifiedConsent'], isNot(true));
     expect(saved.first['apiKey'], 'fresh');
     expect(await rows(next, one), saved);
     saved.first['apiKey'] = 'unrelated';
@@ -164,16 +158,13 @@ void main() {
           baseUrl: other.baseUrl,
           model: other.model,
           apiKey: '',
-          fullAccess: true,
-          campusAccess: true,
         ),
       );
       final restarted = await open();
       final current = (await restarted.loadBound()).profiles.first;
       expect(current.id, other.id);
       expect(current.name, '编辑过的 B');
-      expect(current.fullAccess, isTrue);
-      expect(current.campusAccess, isTrue);
+      expect(current.consentConfirmed, isTrue);
       await restarted.clear();
       expect((await (await open()).loadBound()).profiles, isEmpty);
       expect(

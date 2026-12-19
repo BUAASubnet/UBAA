@@ -236,7 +236,7 @@ impl StoredCard {
 }
 
 impl History {
-    /// 一次读取本机展示内容和授权修订号，不把本机关联交给界面。
+    /// 一次读取本机展示内容和会话修订号，不把本机关联交给界面。
     /// # Errors
     /// 对话不存在或无法读取。
     pub fn preview_cards(&self, id: &str) -> Result<(i64, Vec<HistoryEntry>), AiError> {

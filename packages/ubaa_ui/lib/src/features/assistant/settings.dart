@@ -323,7 +323,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         title: items.isEmpty ? '还没有模型服务' : '选择服务',
         subtitle: items.isEmpty
             ? '选择服务商或填写兼容地址，本机模型可以免密钥。'
-            : '点选即可切换。每个服务单独管理资料和办理权限。',
+            : '点选即可切换。删除服务后，助手将停止向该服务发送资料。',
         trailing: FilledButton.tonalIcon(
           onPressed: _selecting == null ? () => _edit() : null,
           icon: const Icon(Icons.add),

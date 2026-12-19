@@ -13,7 +13,6 @@ pub struct AgentHistory {
 pub struct HistoryExchange {
     pub prompt: String,
     pub answer: String,
-    pub used_ephemeral_once: bool,
 }
 
 #[derive(Default)]
@@ -21,10 +20,7 @@ pub(super) struct Dialogue(VecDeque<[Message; 2]>);
 
 impl Dialogue {
     pub fn remember(&mut self, exchange: HistoryExchange) {
-        if exchange.used_ephemeral_once
-            || exchange.prompt.trim().is_empty()
-            || exchange.answer.trim().is_empty()
-        {
+        if exchange.prompt.trim().is_empty() || exchange.answer.trim().is_empty() {
             return;
         }
         if !safe(&json!([exchange.prompt, exchange.answer])) {

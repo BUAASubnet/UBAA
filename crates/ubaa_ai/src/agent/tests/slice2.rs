@@ -1,8 +1,15 @@
 use super::*;
-use crate::agent::tools::register_tools;
+use crate::agent::tools::{AppCapabilities, register_tools, register_with_host};
 fn registry(beijing: bool) -> ToolRegistry {
     let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, beijing);
+    register_with_host(
+        &mut tools,
+        beijing,
+        AppCapabilities {
+            enabled: false,
+            memory_enabled: true,
+        },
+    );
     tools
 }
 fn tool(name: &str, arguments: Value) -> ToolCall {
@@ -18,10 +25,6 @@ fn date() -> Value {
 async fn hangzhou_slots() {
     let (session, _) = session([]);
     let turn = automatic(&session, |need| match need {
-        AgentNeed::Permission(category) => {
-            assert_ne!(category, DataCategory::Daily("bookings".into()));
-            AgentReply::Permission(PermissionDecision::AllowOnce)
-        }
         AgentNeed::HostCall(HostCall::Read(query)) => {
             assert_eq!(query["sources"], json!(["courses", "exams", "agenda"]));
             AgentReply::Read(Ok(ToolProjection::host_facts(timeline())))
@@ -53,22 +56,6 @@ async fn hangzhou_slots() {
     let checks = &result[0]["data"]["candidate_slots"];
     assert_eq!(checks[0]["fits"], true);
     assert_eq!(checks[1]["conflicts"], json!(["物理"]));
-    drop(turn);
-    let seen = Arc::new(Mutex::new(Seen::default()));
-    let turn = start(&session, seen.clone(), false, false);
-    let _ = tools
-        .batch(
-            &turn.ctx,
-            vec![tool(
-                "get_item_detail",
-                json!({"target_ref":slots[0]["ref"]}),
-            )],
-        )
-        .await;
-    assert_eq!(
-        seen.lock().unwrap().permissions,
-        ["courses", "exams", "agenda"].map(|source| DataCategory::Daily(source.into()))
-    );
 }
 fn timeline() -> Value {
     json!({"items":[{"id":"内部","source":"courses","title":"物理","start":"2026-12-15T09:00:00","end":"2026-12-15T10:00:00","status":"scheduled"}],"missing_sources":[],"stale":false})
@@ -79,7 +66,6 @@ fn draft() -> Value {
 }
 #[derive(Default)]
 struct Seen {
-    permissions: Vec<DataCategory>,
     confirms: Vec<usize>,
     submitted: Vec<Value>,
     drafts: usize,
@@ -98,10 +84,6 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool, parallel: b
         };
         let mut log = seen.lock().unwrap();
         let answer = match need {
-            AgentNeed::Permission(category) => {
-                log.permissions.push(category);
-                AgentReply::Permission(PermissionDecision::AllowOnce)
-            }
             AgentNeed::HostCall(HostCall::Read(query)) => {
                 let data = match query["kind"].as_str().unwrap() {
                     "timeline" => {
@@ -229,10 +211,6 @@ async fn planning_and_batch() {
     assert_eq!(log.submitted[2]["start"], "2026-12-15T12:00:00");
     assert_eq!(log.submitted[2]["end"], "2026-12-15T13:00:00");
     assert_eq!(log.reads, 4);
-    assert!(
-        log.permissions
-            .contains(&DataCategory::Sensitive("memory_body".into()))
-    );
     assert!(session.receipts().iter().all(|row|matches!(&row.state,WriteState::Verified{receipt_ref} if receipt_ref.as_str().starts_with("rcpt_"))));
 }
 #[tokio::test]
@@ -268,6 +246,29 @@ async fn stop_batch() {
             .error
             .is_some()
     );
+}
+
+#[tokio::test]
+async fn disabled_memory_is_absent_from_schema_and_cannot_be_called() {
+    let (session, http) = session([response(&[])]);
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, true);
+    automatic(&session, |_| panic!())
+        .run("查课表", &tools)
+        .await
+        .unwrap();
+    let wire = request(&http, 0).to_string();
+    assert!(wire.contains("get_schedule"));
+    assert!(wire.contains("仅查询与当前问题直接相关的资料"));
+    let turn = automatic(&session, |_| panic!());
+    for name in ["recall_memory", "manage_memory"] {
+        assert!(!wire.contains(name));
+        let output = tools.batch(&turn.ctx, vec![tool(name, json!({}))]).await;
+        assert_eq!(
+            output[0].error.as_ref().unwrap().code,
+            ErrorCode::Unsupported
+        );
+    }
 }
 #[tokio::test]
 async fn memories() {

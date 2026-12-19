@@ -12,12 +12,6 @@ class AuthSession extends FakeAssistantTurn {
         need: BridgeAgentNeed(
           kind: kind,
           confirmations: const [],
-          category: kind == BridgeAgentNeedKind.permission
-              ? const BridgeAgentCategory(
-                  kind: BridgeAgentCategoryKind.daily,
-                  name: 'library_loans',
-                )
-              : null,
           ticket: BridgeAgentTicket(
             turnId: BigInt.one,
             ticketId: BigInt.from(serial),
@@ -26,17 +20,6 @@ class AuthSession extends FakeAssistantTurn {
         ),
       ),
     );
-  }
-
-  @override
-  Future<bool> replyInteraction({
-    required BridgeAgentTicket ticket,
-    required BridgeAgentReply reply,
-  }) async {
-    tickets.add(ticket.ticketId.toInt());
-    if (reply.decision != BridgeAgentDecision.allowAlways) return false;
-    need(BridgeAgentNeedKind.reauth, 2);
-    return true;
   }
 
   @override

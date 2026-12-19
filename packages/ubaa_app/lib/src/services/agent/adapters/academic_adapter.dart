@@ -17,7 +17,6 @@ _State _status(AiPhase phase) => switch (phase) {
   AiPhase.interaction ||
   AiPhase.suggestion ||
   AiPhase.declined ||
-  AiPhase.authorized ||
   AiPhase.submitting ||
   AiPhase.partial ||
   AiPhase.unknown ||

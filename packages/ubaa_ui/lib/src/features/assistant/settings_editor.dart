@@ -6,8 +6,8 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
 import '../../shared/dialogs/scope_boundary.dart';
+import 'consent.dart';
 import 'settings_models.dart';
-import 'settings_permissions.dart';
 
 class AiSettingsEditor extends StatefulWidget {
   const AiSettingsEditor({
@@ -41,7 +41,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   AiDialect? _explicitDialect;
   late AiProbeRecord? _savedProbe = widget.profile?.probe;
   late final int _generation;
-  AiProfilePermissions? _access;
   AiRequestCancellation? _request;
   AiCapabilities? _report;
   String? _keyRecipient, _error;
@@ -148,28 +147,9 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     baseUrl: _url,
     model: listOnly ? '' : _model.text.trim(),
     dialect: _dialect,
+    consentConfirmed: _moved || (widget.profile?.consentConfirmed ?? true),
+    probe: widget.profile == null ? _probe : null,
   );
-
-  AiModelProfile _draft({bool saving = false}) {
-    final previous = widget.profile;
-    final connection = _connection();
-    if (_moved) return connection;
-    final selected =
-        _access ??
-        (previous == null
-            ? AiProfilePermissions(categories: aiRoutineDataCategories)
-            : previous.permissions);
-    return AiModelProfile(
-      id: connection.id,
-      name: connection.name,
-      baseUrl: _url,
-      model: connection.model,
-      dialect: _dialect,
-      permissions: selected,
-      // 已存档案由测试接口按原连接更新能力，编辑时不回写旧快照。
-      probe: saving && previous != null ? null : _probe,
-    );
-  }
 
   void _reveal(GlobalKey key) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -265,20 +245,9 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     if (id != null && mounted && _current) _setModel(id);
   }
 
-  Future<void> _permissions() async {
-    final choice = await showUiPage<AiProfilePermissions>(
-      context,
-      builder: (_) => UiScopeBoundary(
-        generation: widget.generation,
-        child: AiPermissionsPage(draft: _draft()),
-      ),
-    );
-    if (choice != null && mounted && _current) setState(() => _access = choice);
-  }
-
   Future<void> _write({bool delete = false}) async {
     if (_busy || (!delete && !_validate())) return;
-    final profile = delete ? widget.profile! : _draft(saving: true);
+    final profile = delete ? widget.profile! : _connection();
     setState(() {
       _writing = true;
       _error = null;
@@ -296,13 +265,12 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         if (!agreed || !mounted || !_current) return;
         await widget.service.delete(profile.id);
       } else {
-        if (profile.requiresConfirmation(widget.profile)) {
+        if (profile.consentConfirmed &&
+            profile.requiresConfirmation(widget.profile)) {
           final agreed = await confirmAiAccess(
             context,
             generation: widget.generation,
             draft: profile,
-            moved: _moved,
-            firstQuestion: widget.firstQuestion,
           );
           if (!agreed || !mounted || !_current) return;
         }
@@ -359,7 +327,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
                 report: _error == null && _request == null ? _report : null,
                 saveBeforeTest: widget.profile != null && !_sameConnection,
               ),
-            _accessTile(),
             _advanced(),
             if (widget.profile != null)
               TextButton.icon(
@@ -517,14 +484,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       ],
     );
   }
-
-  Widget _accessTile() => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: const Text('资料与办理权限'),
-    subtitle: Text(_moved ? '新地址不沿用原权限。保存后可重新设置。' : accessSummary(_draft())),
-    trailing: _moved ? null : const Icon(Icons.chevron_right),
-    onTap: _busy || _moved ? null : _permissions,
-  );
 
   Widget _advanced() => ExpansionTile(
     tilePadding: EdgeInsets.zero,

@@ -28,11 +28,6 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
     required BigInt operation,
   });
 
-  Future<void> grantPermission({
-    required BridgeAgentCategory category,
-    required BridgeAgentDecision decision,
-  });
-
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,
     required BridgeSharedAccount scope,
@@ -53,16 +48,14 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
   );
 
   /// # Errors
-  /// 当前账号或历史授权已变化。
+  /// 当前账号或历史版本已变化。
   static Future<BridgeAgentSession> openSaved({
     required BridgeSharedAccount scope,
     required BridgeAgentConfig config,
-    required String service,
     required BridgeAgentHistoryTurn saved,
   }) => RustLib.instance.api.crateApiAiAgentSessionBridgeAgentSessionOpenSaved(
     scope: scope,
     config: config,
-    service: service,
     saved: saved,
   );
 
@@ -72,8 +65,6 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
     required BridgeAgentTicket ticket,
     required BridgeAgentReply reply,
   });
-
-  Future<void> revokePermission({required BridgeAgentCategory category});
 
   Stream<BridgeAgentEvent> startTurn({
     required String prompt,

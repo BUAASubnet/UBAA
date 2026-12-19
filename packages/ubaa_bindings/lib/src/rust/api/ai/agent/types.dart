@@ -171,7 +171,6 @@ enum BridgeAgentCampus { beijing, hangzhou }
 class BridgeAgentCard {
   final BridgeAgentCardKind kind;
   final String title;
-  final List<BridgeAgentRow> rows;
   final String? draftRef;
   final List<BridgeAgentDraftItem> items;
   final BridgeAgentReceiptView? receipt;
@@ -179,7 +178,6 @@ class BridgeAgentCard {
   const BridgeAgentCard({
     required this.kind,
     required this.title,
-    required this.rows,
     this.draftRef,
     required this.items,
     this.receipt,
@@ -189,7 +187,6 @@ class BridgeAgentCard {
   int get hashCode =>
       kind.hashCode ^
       title.hashCode ^
-      rows.hashCode ^
       draftRef.hashCode ^
       items.hashCode ^
       receipt.hashCode;
@@ -201,36 +198,16 @@ class BridgeAgentCard {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           title == other.title &&
-          rows == other.rows &&
           draftRef == other.draftRef &&
           items == other.items &&
           receipt == other.receipt;
 }
 
-enum BridgeAgentCardKind { info, draft, receipt }
-
-class BridgeAgentCategory {
-  final BridgeAgentCategoryKind kind;
-  final String name;
-
-  const BridgeAgentCategory({required this.kind, required this.name});
-
-  @override
-  int get hashCode => kind.hashCode ^ name.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAgentCategory &&
-          runtimeType == other.runtimeType &&
-          kind == other.kind &&
-          name == other.name;
-}
-
-enum BridgeAgentCategoryKind { daily, sensitive, detail }
+enum BridgeAgentCardKind { draft, receipt }
 
 class BridgeAgentConfig {
   final bool? appActions;
+  final bool memoryEnabled;
   final BridgeAgentCampus campus;
   final String accountId;
   final BigInt authGeneration;
@@ -242,6 +219,7 @@ class BridgeAgentConfig {
 
   const BridgeAgentConfig({
     this.appActions,
+    required this.memoryEnabled,
     required this.campus,
     required this.accountId,
     required this.authGeneration,
@@ -255,6 +233,7 @@ class BridgeAgentConfig {
   @override
   int get hashCode =>
       appActions.hashCode ^
+      memoryEnabled.hashCode ^
       campus.hashCode ^
       accountId.hashCode ^
       authGeneration.hashCode ^
@@ -270,6 +249,7 @@ class BridgeAgentConfig {
       other is BridgeAgentConfig &&
           runtimeType == other.runtimeType &&
           appActions == other.appActions &&
+          memoryEnabled == other.memoryEnabled &&
           campus == other.campus &&
           accountId == other.accountId &&
           authGeneration == other.authGeneration &&
@@ -304,8 +284,6 @@ class BridgeAgentConfirmation {
           conflicts == other.conflicts &&
           consequence == other.consequence;
 }
-
-enum BridgeAgentDecision { allowOnce, allowAlways, deny }
 
 class BridgeAgentDetail {
   final String body;
@@ -370,6 +348,7 @@ class BridgeAgentEvent {
   final BigInt turnId;
   final BridgeAgentEventKind kind;
   final String? text;
+  final BridgeAgentToolStep? toolStep;
   final BridgeAgentCard? card;
   final BridgeAgentNeed? need;
   final BridgeAgentUsage? usage;
@@ -379,6 +358,7 @@ class BridgeAgentEvent {
     required this.turnId,
     required this.kind,
     this.text,
+    this.toolStep,
     this.card,
     this.need,
     this.usage,
@@ -390,6 +370,7 @@ class BridgeAgentEvent {
       turnId.hashCode ^
       kind.hashCode ^
       text.hashCode ^
+      toolStep.hashCode ^
       card.hashCode ^
       need.hashCode ^
       usage.hashCode ^
@@ -403,6 +384,7 @@ class BridgeAgentEvent {
           turnId == other.turnId &&
           kind == other.kind &&
           text == other.text &&
+          toolStep == other.toolStep &&
           card == other.card &&
           need == other.need &&
           usage == other.usage &&
@@ -410,6 +392,7 @@ class BridgeAgentEvent {
 }
 
 enum BridgeAgentEventKind {
+  toolStep,
   progress,
   card,
   need,
@@ -452,17 +435,14 @@ class BridgeAgentHistory {
 class BridgeAgentHistoryExchange {
   final String prompt;
   final String answer;
-  final bool usedEphemeralOnce;
 
   const BridgeAgentHistoryExchange({
     required this.prompt,
     required this.answer,
-    required this.usedEphemeralOnce,
   });
 
   @override
-  int get hashCode =>
-      prompt.hashCode ^ answer.hashCode ^ usedEphemeralOnce.hashCode;
+  int get hashCode => prompt.hashCode ^ answer.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -470,8 +450,7 @@ class BridgeAgentHistoryExchange {
       other is BridgeAgentHistoryExchange &&
           runtimeType == other.runtimeType &&
           prompt == other.prompt &&
-          answer == other.answer &&
-          usedEphemeralOnce == other.usedEphemeralOnce;
+          answer == other.answer;
 }
 
 class BridgeAgentHostCall {
@@ -665,7 +644,6 @@ enum BridgeAgentMemoryKind { preference, goal, learningExperience }
 class BridgeAgentNeed {
   final BridgeAgentTicket ticket;
   final BridgeAgentNeedKind kind;
-  final BridgeAgentCategory? category;
   final List<BridgeAgentConfirmation> confirmations;
   final String? input;
   final BridgeAgentHostCall? call;
@@ -673,7 +651,6 @@ class BridgeAgentNeed {
   const BridgeAgentNeed({
     required this.ticket,
     required this.kind,
-    this.category,
     required this.confirmations,
     this.input,
     this.call,
@@ -683,7 +660,6 @@ class BridgeAgentNeed {
   int get hashCode =>
       ticket.hashCode ^
       kind.hashCode ^
-      category.hashCode ^
       confirmations.hashCode ^
       input.hashCode ^
       call.hashCode;
@@ -695,13 +671,12 @@ class BridgeAgentNeed {
           runtimeType == other.runtimeType &&
           ticket == other.ticket &&
           kind == other.kind &&
-          category == other.category &&
           confirmations == other.confirmations &&
           input == other.input &&
           call == other.call;
 }
 
-enum BridgeAgentNeedKind { permission, confirm, hostInput, hostCall, reauth }
+enum BridgeAgentNeedKind { confirm, hostInput, hostCall, reauth }
 
 class BridgeAgentPrepared {
   final BridgeAgentAgenda agenda;
@@ -844,7 +819,6 @@ class BridgeAgentReply {
   final List<BridgeAgentMemory>? memories;
   final BridgePreparedMemory? preparedMemory;
   final BridgeAgentReplyKind kind;
-  final BridgeAgentDecision? decision;
   final bool? approved;
   final String? hostResourceToken;
   final BridgeAgentAssignments? assignments;
@@ -868,7 +842,6 @@ class BridgeAgentReply {
     this.memories,
     this.preparedMemory,
     required this.kind,
-    this.decision,
     this.approved,
     this.hostResourceToken,
     this.assignments,
@@ -894,7 +867,6 @@ class BridgeAgentReply {
       memories.hashCode ^
       preparedMemory.hashCode ^
       kind.hashCode ^
-      decision.hashCode ^
       approved.hashCode ^
       hostResourceToken.hashCode ^
       assignments.hashCode ^
@@ -922,7 +894,6 @@ class BridgeAgentReply {
           memories == other.memories &&
           preparedMemory == other.preparedMemory &&
           kind == other.kind &&
-          decision == other.decision &&
           approved == other.approved &&
           hostResourceToken == other.hostResourceToken &&
           assignments == other.assignments &&
@@ -934,31 +905,12 @@ class BridgeAgentReply {
 }
 
 enum BridgeAgentReplyKind {
-  permission,
   confirm,
   hostInput,
   read,
   prepared,
   submitted,
   reauth,
-}
-
-class BridgeAgentRow {
-  final String label;
-  final String value;
-
-  const BridgeAgentRow({required this.label, required this.value});
-
-  @override
-  int get hashCode => label.hashCode ^ value.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAgentRow &&
-          runtimeType == other.runtimeType &&
-          label == other.label &&
-          value == other.value;
 }
 
 enum BridgeAgentSource { spoc, judge }
@@ -1079,13 +1031,49 @@ class BridgeAgentTicket {
           authGeneration == other.authGeneration;
 }
 
+class BridgeAgentToolStep {
+  final BigInt stepId;
+  final String title;
+  final String? summary;
+  final BridgeAgentToolStepState state;
+  final String? detail;
+
+  const BridgeAgentToolStep({
+    required this.stepId,
+    required this.title,
+    this.summary,
+    required this.state,
+    this.detail,
+  });
+
+  @override
+  int get hashCode =>
+      stepId.hashCode ^
+      title.hashCode ^
+      summary.hashCode ^
+      state.hashCode ^
+      detail.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAgentToolStep &&
+          runtimeType == other.runtimeType &&
+          stepId == other.stepId &&
+          title == other.title &&
+          summary == other.summary &&
+          state == other.state &&
+          detail == other.detail;
+}
+
+enum BridgeAgentToolStepState { running, done, failed }
+
 class BridgeAgentUsage {
   final BigInt rounds;
   final BigInt tools;
   final BigInt requests;
   final BigInt? inputTokens;
   final BigInt? outputTokens;
-  final bool usedEphemeralOnce;
 
   const BridgeAgentUsage({
     required this.rounds,
@@ -1093,7 +1081,6 @@ class BridgeAgentUsage {
     required this.requests,
     this.inputTokens,
     this.outputTokens,
-    required this.usedEphemeralOnce,
   });
 
   @override
@@ -1102,8 +1089,7 @@ class BridgeAgentUsage {
       tools.hashCode ^
       requests.hashCode ^
       inputTokens.hashCode ^
-      outputTokens.hashCode ^
-      usedEphemeralOnce.hashCode;
+      outputTokens.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1114,8 +1100,7 @@ class BridgeAgentUsage {
           tools == other.tools &&
           requests == other.requests &&
           inputTokens == other.inputTokens &&
-          outputTokens == other.outputTokens &&
-          usedEphemeralOnce == other.usedEphemeralOnce;
+          outputTokens == other.outputTokens;
 }
 
 enum BridgeAgentWriteState {

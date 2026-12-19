@@ -42,11 +42,6 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
   Future<void> supersedeTurn() async => cancel();
   @override
   Future<void> cancelTurn({required BigInt turnId}) async => cancel();
-  @override
-  Future<void> grantPermission({
-    required BridgeAgentCategory category,
-    required BridgeAgentDecision decision,
-  }) async {}
   void finish([String? text]) {
     if (text != null)
       replies.add(
@@ -64,7 +59,6 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
           rounds: BigInt.one,
           tools: BigInt.zero,
           requests: BigInt.one,
-          usedEphemeralOnce: false,
         ),
       ),
     );

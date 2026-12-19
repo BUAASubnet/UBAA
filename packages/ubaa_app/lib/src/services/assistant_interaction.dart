@@ -1,52 +1,5 @@
 part of 'assistant_chat.dart';
 
-const _categories = {
-  'courses': AiDataCategory.calendar,
-  'exams': AiDataCategory.calendar,
-  'schedule': AiDataCategory.calendar,
-  'agenda': AiDataCategory.agenda,
-  'assignments': AiDataCategory.assignments,
-  'assignment_body': AiDataCategory.assignmentBody,
-  'library_loans': AiDataCategory.loans,
-  'bookings': AiDataCategory.venues,
-  'venues': AiDataCategory.venues,
-  'library_seats': AiDataCategory.venues,
-  'booking': AiDataCategory.bookingDetail,
-  'free_classrooms': AiDataCategory.classrooms,
-  'grades': AiDataCategory.grades,
-  'credits': AiDataCategory.grades,
-  'evaluations': AiDataCategory.calendar,
-  'boya_available': AiDataCategory.boya,
-  'boya_enrolled': AiDataCategory.boya,
-  'boya_progress': AiDataCategory.boya,
-  'profile': AiDataCategory.profile,
-  'campus_card': AiDataCategory.cardBalance,
-  'network': AiDataCategory.network,
-  'unread_mail_count': AiDataCategory.unreadMail,
-  'exercise_progress': AiDataCategory.exercise,
-  'campus_guide': AiDataCategory.notices,
-  'app_status': AiDataCategory.profile,
-  'finance': AiDataCategory.finance,
-  'fitness': AiDataCategory.health,
-  'memory_body': AiDataCategory.memoryBody,
-  'bhpan': AiDataCategory.files,
-  'cloud_print': AiDataCategory.files,
-  'course_materials': AiDataCategory.files,
-  'spoc_files': AiDataCategory.files,
-  'file_body': AiDataCategory.fileBody,
-};
-BridgeAgentCategory _category(String name) => BridgeAgentCategory(
-  name: name,
-  kind: switch (name) {
-    'booking' || 'assignment_body' => BridgeAgentCategoryKind.detail,
-    'finance' ||
-    'fitness' ||
-    'memory_body' ||
-    'file_body' => BridgeAgentCategoryKind.sensitive,
-    _ => BridgeAgentCategoryKind.daily,
-  },
-);
-
 extension _Interaction on _AssistantChat {
   Future<BridgeAgentReply> interact(
     BridgeAgentNeed need,
@@ -54,22 +7,6 @@ extension _Interaction on _AssistantChat {
   ) async {
     if (!current) throw const AiException('步骤已失效');
     switch (need.kind) {
-      case BridgeAgentNeedKind.permission:
-        final category = _categories[need.category!.name];
-        var decision = BridgeAgentDecision.deny;
-        if (category != null &&
-            (category != AiDataCategory.memoryBody || id != null)) {
-          decision = profile.allows(category)
-              ? BridgeAgentDecision.allowAlways
-              : await permissionDecisions.putIfAbsent(
-                  category,
-                  () => _askPermission(category),
-                );
-        }
-        return BridgeAgentReply(
-          kind: BridgeAgentReplyKind.permission,
-          decision: decision,
-        );
       case BridgeAgentNeedKind.confirm:
         final accepted = Completer<bool>();
         final list = need.confirmations;
@@ -100,42 +37,6 @@ extension _Interaction on _AssistantChat {
       case BridgeAgentNeedKind.hostCall || BridgeAgentNeedKind.reauth:
         throw StateError('交互类型错误');
     }
-  }
-
-  Future<BridgeAgentDecision> _askPermission(AiDataCategory category) async {
-    final choice = Completer<AiTaskPermissionChoice>();
-    tools.onTask(
-      AiTaskPermission(category, (value) {
-        if (current && !choice.isCompleted) choice.complete(value);
-      }),
-    );
-    switch (await choice.future) {
-      case AiTaskPermissionChoice.once:
-        if (!once) await history?.markOnce();
-        once = true;
-        return BridgeAgentDecision.allowOnce;
-      case AiTaskPermissionChoice.always:
-        await allow(category);
-        return BridgeAgentDecision.allowAlways;
-      case AiTaskPermissionChoice.deny:
-        return BridgeAgentDecision.deny;
-    }
-  }
-
-  Future<void> allow(AiDataCategory category) async {
-    await binding.accounts.materials.coordinate(() async {
-      if (!current || !await valid() || !current)
-        throw const AiException('模型服务已变更');
-      final next = profile.copyWith(
-        permissions: AiProfilePermissions(
-          categories: {...?profile.permissions?.categories, category},
-        ),
-      );
-      await owner._store.save(storedProfile(next, null));
-      profile = next;
-      owner._agentProfile = next;
-    });
-    if (current) tools.onTask(AiTaskPermissionSaved(category));
   }
 
   bool waitingFor(AiTaskAuthentication request) =>
@@ -212,12 +113,9 @@ extension _Interaction on _AssistantChat {
     item.target,
     AiLedgerState.values.byName(item.state.name),
     item.reason,
-    (authorize) => checkReceipt(item, authorize),
+    () => checkReceipt(item),
   );
-  Future<AiLedgerReceipt?> checkReceipt(
-    BridgeAgentReceiptView item,
-    Future<bool> Function(AiDataCategory) authorize,
-  ) async {
+  Future<AiLedgerReceipt?> checkReceipt(BridgeAgentReceiptView item) async {
     if (!sameSession || owner._chat != null || owner._checking) return null;
     owner._checking = true;
     AiLedgerReceipt? result;
@@ -226,18 +124,7 @@ extension _Interaction on _AssistantChat {
         session,
         valid: valid,
         host: host,
-        interact: (need, resources) async {
-          if (need.kind != BridgeAgentNeedKind.permission)
-            throw const AiException('只读核对不能发起办理');
-          final category = _categories[need.category?.name];
-          final allowed = category != null && await authorize(category);
-          return BridgeAgentReply(
-            kind: BridgeAgentReplyKind.permission,
-            decision: allowed
-                ? BridgeAgentDecision.allowOnce
-                : BridgeAgentDecision.deny,
-          );
-        },
+        interact: (_, _) async => throw const AiException('只读核对不能发起办理'),
         onEvent: (event) {
           if (event.card?.receipt case final view?) result = receipt(view);
         },

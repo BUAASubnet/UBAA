@@ -77,7 +77,7 @@ void main() {
     }
   });
 
-  testWidgets('原服务仍可选时同意外发前可切回，保留草稿并等用户发送', (tester) async {
+  testWidgets('原服务仍可选时使用当前服务直接续聊', (tester) async {
     final service = ChatTestService()
       ..items = [secondaryProfile, primaryProfile]
       ..history.add(chatItem('old', '备考'));
@@ -90,16 +90,9 @@ void main() {
     await pressChatButton(tester, '历史对话');
     await tapChatText(tester, '备考');
     await askChat(tester, '这周还有什么？');
-    await tester.pumpAndSettle();
-    await tapChatText(tester, '切回原服务继续');
-    expect(service.items.first, primaryProfile);
-    expect(service.prompts, isEmpty);
-    expect(service.grants, isEmpty);
-    expect(tester.widget<TextField>(chatInput).controller!.text, '这周还有什么？');
-    await pressChatButton(tester, '发送');
+    expect(service.recipients, [secondaryProfile.id]);
     expect(service.prompts, ['这周还有什么？']);
     expect(service.ids, ['old']);
-    expect(service.grants, isEmpty);
     await replyToChat(tester, service, '回答');
   });
   testWidgets('重开历史保留来源和快照，按原修订、问答和卡片序号复查事项', (tester) async {

@@ -50,14 +50,13 @@ fn context_never_includes_evicted_content_or_unrelated_dialogues_even_in_summari
         db.append(&id, "A", n, &format!("本轮{n}问"), &format!("本轮{n}答"), 1)
             .unwrap();
     }
-    db.authorize(&id, "B", 11).unwrap();
     let (_, context) = db.begin(&id, "B").unwrap();
     assert_eq!(context.len(), 20);
     let wire = serde_json::to_string(&context).unwrap();
     for private in ["不在授权范围内", "未授权答案", "另一会话"] {
         assert!(!wire.contains(private));
     }
-    assert!(db.begin(&id, "A").is_err());
+    assert_eq!(db.begin(&id, "A").unwrap().0, 11);
     assert_eq!(db.messages(&id).unwrap().len(), 22);
 }
 
@@ -93,7 +92,7 @@ fn reopening_discards_derived_copies_and_reads_only_authorized_turns() {
     assert_eq!(revision, 25);
     assert_eq!(messages.len(), 20);
     assert_eq!(messages[0].rag_text().as_deref(), Some("问题15"));
-    assert!(db.begin(&id, "B").is_err());
+    assert_eq!(db.begin(&id, "B").unwrap().0, revision);
     db.append(&id, "A", revision, "新问题", "新回答", 1)
         .unwrap();
     assert_eq!(db.messages(&id).unwrap().len(), 52);
@@ -112,7 +111,10 @@ fn recognizable_secrets_do_not_enter_titles_history_or_recovered_messages() {
     ));
     let id = db.create("A", &secret).unwrap();
     db.append(&id, "A", 0, &secret, &secret, 1).unwrap();
-    assert_eq!(db.authorize(&id, &secret, 1), Err(AiError::Configuration));
+    assert_eq!(
+        db.append(&id, &secret, 1, "问", "答", 1),
+        Err(AiError::Configuration)
+    );
     db.rename(&id, &secret).unwrap();
     assert!(!db.list().unwrap()[0].title.contains("synthetic"));
     assert_eq!(
@@ -151,7 +153,6 @@ fn a_compacted_prefix_expires_on_the_same_turn_as_its_source() {
         matches!(before.last(), Some(rig_core::message::Message::Assistant(reply)) if reply.text().starts_with("第9组回复") && reply.text().contains(&"乙".repeat(2000)))
     );
     db.append(&id, "A", 10, "继续学习", "已更新", 1).unwrap();
-    db.authorize(&id, "B", 11).unwrap();
     let (_, after) = db.begin(&id, "B").unwrap();
     let text = serde_json::to_string(&after).unwrap();
     assert!(!text.contains("第0组"));

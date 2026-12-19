@@ -17,23 +17,15 @@ void main() {
     await driver.open();
     await driver.ask('请用一句话回答');
     expect(driver.savedAnswer, '收到。');
-    await driver.ask(
-      '查看我的借阅',
-      afterSend: () async {
-        await driver.tap(find.text('不允许'));
-      },
-    );
-    expect(driver.saved, isTrue);
-    expect(driver.stack.server.loanAttempts, 0);
-    await driver.ask(
-      '再查看我的借阅',
-      once: true,
-      afterSend: () => driver.tap(find.text('仅本次')),
-    );
+    await driver.ask('查看我的借阅');
     expect(driver.stack.server.loanAttempts, greaterThan(0));
     expect(driver.saved, isTrue);
-    expect(driver.savedAnswer, '已结束本次分析，未保留明细。');
+    expect(driver.savedAnswer, '收到。');
     expect(driver.savedCards, isEmpty);
+    expect(find.text('查询在借图书'), findsNothing);
+    await driver.tap(find.text('已调用 1 个工具'));
+    expect(find.text('查询在借图书'), findsOneWidget);
+    await driver.tap(find.text('已调用 1 个工具'));
     await driver.ask('找两天空档，拟个自习草稿');
     expect(find.text('调整草稿'), findsOneWidget);
     await driver.ask('第一项推迟半小时');
@@ -83,6 +75,7 @@ Future<void> _scenarios() async {
     scope: scope,
     config: BridgeAgentConfig(
       campus: BridgeAgentCampus.beijing,
+      memoryEnabled: false,
       accountId: '合成',
       authGeneration: BigInt.one,
       sessionId: '合成会话',
@@ -110,31 +103,38 @@ Future<void> interrupt(
   final runner = AgentTurnRunner(
     session,
     valid: () async => true,
-    interact: (need, resources) {
-      waiting.complete(need.ticket);
-      return reply.future;
-    },
-    host: (call, resources, valid) async => fail('未授权不得访问校园业务'),
+    interact: (_, _) async => fail('只读查询不应要求用户交互'),
+    host: (call, resources, valid) => reply.future,
     onEvent: (event) {
-      if (event.kind == BridgeAgentEventKind.finished && !waiting.isCompleted)
-        waiting.completeError(StateError('未收到授权请求'));
+      if (event.kind == BridgeAgentEventKind.finished && !waiting.isCompleted) {
+        waiting.completeError(StateError('未收到只读请求'));
+      }
     },
   );
   final turn = runner.run(
-    () => session.startTurn(
-      prompt: '查看借阅',
-      limits: const BridgeAgentLimits(
-        maxRounds: 3,
-        maxTools: 3,
-        maxRequests: 4,
-      ),
-    ),
+    () => session
+        .startTurn(
+          prompt: '查看借阅',
+          limits: const BridgeAgentLimits(
+            maxRounds: 3,
+            maxTools: 3,
+            maxRequests: 4,
+          ),
+        )
+        .map((event) {
+          if (event.need case final need?) {
+            expect(need.kind, BridgeAgentNeedKind.hostCall);
+            expect(need.call!.kind, BridgeAgentHostKind.read);
+            waiting.complete(need.ticket);
+          }
+          return event;
+        }),
   );
   final ticket = await waiting.future.timeout(const Duration(seconds: 10));
   await runner.cancel(supersede: supersede);
   const lateReply = BridgeAgentReply(
-    kind: BridgeAgentReplyKind.permission,
-    decision: BridgeAgentDecision.allowAlways,
+    kind: BridgeAgentReplyKind.read,
+    error: BridgeAgentHostError.unavailable,
   );
   reply.complete(lateReply);
   await turn;
@@ -155,7 +155,6 @@ Future<void> assignment(ChatDriver driver) async {
   await driver.ask(
     '查实验作业 ${school.day(0)} 至 ${school.day(7)}，读矩阵练习要求后提前半小时提醒我',
     afterSend: () async {
-      await driver.tap(find.text('始终允许'));
       await driver.wait(find.text('确认办理'));
       expect(find.textContaining(due), findsWidgets);
       await driver.tap(find.text('确认办理'));
@@ -210,9 +209,7 @@ Future<void> renewals(ChatDriver driver) async {
   final server = driver.stack.server;
   await driver.ask(
     '三本书都续借',
-    once: true,
     afterSend: () async {
-      await driver.tap(find.text('仅本次'));
       await driver.tap(find.text('确认办理'));
     },
   );
@@ -231,7 +228,6 @@ Future<void> renewals(ChatDriver driver) async {
   );
   final reads = server.loanAttempts;
   await driver.tap(find.text('只读核对'));
-  await driver.tap(find.text('仅本次'));
   await pumpUntilReal(
     driver.tester,
     () => server.loanAttempts > reads && verified.evaluate().isNotEmpty,

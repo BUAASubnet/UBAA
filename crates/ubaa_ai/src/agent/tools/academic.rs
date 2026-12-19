@@ -2,16 +2,16 @@ use super::{ToolRegistry, facts, invalid, parse, plan, projection};
 use crate::agent::{
     protocol::{RefId, ToolError, ToolProjection},
     runtime::{
-        CallPlan, CheckClue, CheckOutcome, DataCategory, ExecutionMode, Invocation, OpaqueLocal,
-        PreparedAction, RefRecord, ToolFuture, ToolHandler, TurnContext,
+        CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
+        RefRecord, ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-pub(super) fn register(registry: &mut ToolRegistry, beijing: bool) {
-    registry.register(Read { beijing });
+pub(super) fn register(registry: &mut ToolRegistry) {
+    registry.register(Read);
     registry.register(Write);
 }
 #[derive(Deserialize)]
@@ -39,9 +39,7 @@ const SCOPES: &[&str] = &[
     "evaluations",
     "course_materials",
 ];
-struct Read {
-    beijing: bool,
-}
+struct Read;
 impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
@@ -63,17 +61,14 @@ impl ToolHandler for Read {
         {
             return Err(invalid());
         }
-        let mut categories = vec![DataCategory::Daily(scope.into())];
-        if query.fit_free == Some(true) {
-            categories.extend(super::schedule::categories(&super::schedule::occupied(
-                self.beijing,
-            )));
-        }
-        Ok(plan(
-            args,
-            query.target_ref.into_iter().collect(),
-            categories,
-        ))
+        let mut result = plan(args, query.target_ref.into_iter().collect(), "查询教学资料");
+        let (_, title, _) = academic_fields(scope)?;
+        result.summary = Some(match (query.all_terms, query.fit_free) {
+            (Some(true), _) => format!("{title} · 全部学期"),
+            (_, Some(true)) => format!("{title} · 仅空闲时段"),
+            _ => title.into(),
+        });
+        Ok(result)
     }
     fn revalidate<'call>(
         &'call self,
@@ -100,31 +95,24 @@ impl ToolHandler for Read {
                 }),
             )
             .await?;
-            let (key, title, fields) = academic_fields(scope)?;
+            let (key, _, fields) = academic_fields(scope)?;
             let value = &data[key];
             let entries = match value {
                 Value::Array(rows) => rows.as_slice(),
                 Value::Object(_) => std::slice::from_ref(value),
                 _ => return Err(ToolError::unavailable()),
             };
-            let mut result = projection::project(call, &data, entries, fields, title)?;
+            let mut result = projection::project(call, &data, entries, fields)?;
             if scope == "grades"
                 && let Some(statistics) = data.get("statistics").filter(|stats| stats.is_object())
                 && let Some(output) = &mut result.model_view.data
             {
                 let (_, _, fields) = academic_fields("credits")?;
-                let (totals, rows) = projection::fields_for("credits", statistics, fields);
+                let totals = projection::fields_for("credits", statistics, fields);
                 if !crate::agent::protocol::safe(&totals) {
                     return Err(ToolError::unavailable());
                 }
                 output["statistics"] = totals;
-                result.ui_cards.insert(
-                    0,
-                    crate::agent::protocol::UiCard::Info {
-                        title: "成绩汇总".into(),
-                        rows,
-                    },
-                );
             }
             Ok(result)
         })
@@ -167,11 +155,6 @@ impl ToolHandler for Write {
         {
             return Err(invalid());
         }
-        let categories = if action == "classroom_qr_signin" {
-            vec![DataCategory::Daily("courses".into())]
-        } else {
-            vec![]
-        };
         let mut result = plan(
             args,
             input
@@ -180,7 +163,7 @@ impl ToolHandler for Write {
                 .into_iter()
                 .chain(input.target_ref)
                 .collect(),
-            categories,
+            "办理教学事务",
         );
         result.mode = ExecutionMode::Mutating;
         Ok(result)
@@ -237,47 +220,29 @@ impl ToolHandler for Write {
     }
 }
 
-type AcademicFields = (
-    &'static str,
-    &'static str,
-    &'static [(&'static str, &'static str)],
-);
-fn academic_fields(scope: &str) -> Result<AcademicFields, ToolError> {
+fn academic_fields(scope: &str) -> Result<projection::Fields, ToolError> {
     Ok(match scope {
         "courses" => (
             "courses",
             "课程",
-            [
-                ("name", "名称"),
-                ("term", "学期"),
-                ("teacher", "教师"),
-                ("credits", "学分"),
-            ]
-            .as_slice(),
+            ["name", "term", "teacher", "credits"].as_slice(),
         ),
         "grades" => (
             "grades",
             "成绩",
-            [
-                ("term", "学期"),
-                ("course", "课程"),
-                ("credit", "学分"),
-                ("score", "成绩"),
-                ("gpa", "绩点"),
-            ]
-            .as_slice(),
+            ["term", "course", "credit", "score", "gpa"].as_slice(),
         ),
         "credits" => (
             "statistics",
             "学分",
             [
-                ("term", "学期"),
-                ("course_count", "课程数"),
-                ("total_credits", "课程学分合计"),
-                ("gpa", "绩点"),
-                ("weighted_average", "加权平均"),
-                ("gpa_credits", "绩点学分"),
-                ("average_credits", "平均分学分"),
+                "term",
+                "course_count",
+                "total_credits",
+                "gpa",
+                "weighted_average",
+                "gpa_credits",
+                "average_credits",
             ]
             .as_slice(),
         ),
@@ -285,52 +250,25 @@ fn academic_fields(scope: &str) -> Result<AcademicFields, ToolError> {
             "boya",
             "博雅课程",
             [
-                ("title", "标题"),
-                ("category", "分类"),
-                ("start", "开始"),
-                ("end", "结束"),
-                ("campus", "校区"),
-                ("location", "地点"),
-                ("status", "状态"),
-                ("capacity", "容量"),
-                ("selected", "已选人数"),
-                ("state", "选课状态"),
-                ("checkin", "考勤"),
+                "title", "category", "start", "end", "campus", "location", "status", "capacity",
+                "selected", "state", "checkin",
             ]
             .as_slice(),
         ),
         "boya_progress" => (
             "progress",
             "博雅进度",
-            [
-                ("category", "分类"),
-                ("completed", "已完成"),
-                ("required", "要求"),
-            ]
-            .as_slice(),
+            ["category", "completed", "required"].as_slice(),
         ),
         "evaluations" => (
             "evaluations",
             "评教",
-            [
-                ("course", "课程"),
-                ("teacher", "教师"),
-                ("evaluated", "已评教"),
-            ]
-            .as_slice(),
+            ["course", "teacher", "evaluated"].as_slice(),
         ),
         "course_materials" => (
             "materials",
             "课程资料",
-            [
-                ("course", "课程"),
-                ("title", "标题"),
-                ("kind", "类型"),
-                ("size", "大小"),
-                ("updated_at", "更新时间"),
-                ("folder", "文件夹"),
-            ]
-            .as_slice(),
+            ["course", "title", "kind", "size", "updated_at", "folder"].as_slice(),
         ),
         _ => return Err(invalid()),
     })

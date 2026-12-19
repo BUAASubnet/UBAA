@@ -1,59 +1,5 @@
 part of 'assistant.dart';
 
-/// 按 ADR 0014 划分的日常校园资料（首次启用默认勾选，支持逐类关闭）。
-const Set<AiDataCategory> aiRoutineDataCategories = {
-  AiDataCategory.calendar,
-  AiDataCategory.agenda,
-  AiDataCategory.assignments,
-  AiDataCategory.grades,
-  AiDataCategory.boya,
-  AiDataCategory.loans,
-  AiDataCategory.venues,
-  AiDataCategory.classrooms,
-  AiDataCategory.cardBalance,
-  AiDataCategory.network,
-  AiDataCategory.exercise,
-  AiDataCategory.notices,
-  AiDataCategory.ihome,
-  AiDataCategory.profile,
-  AiDataCategory.unreadMail,
-};
-
-/// 按 ADR 0014 划分的敏感个人资料（默认关闭，按需询问）。
-const Set<AiDataCategory> aiSensitiveDataCategories = {
-  AiDataCategory.finance,
-  AiDataCategory.health,
-  AiDataCategory.files,
-};
-
-const aiDetailCategories = {
-  AiDataCategory.assignmentBody,
-  AiDataCategory.bookingDetail,
-  AiDataCategory.memoryBody,
-  AiDataCategory.fileBody,
-};
-const Set<AiDataCategory> aiTaskCategories = {
-  ...aiRoutineDataCategories,
-  ...aiSensitiveDataCategories,
-  ...aiDetailCategories,
-};
-
-extension AiTaskProfile on AiModelProfile {
-  /// 校验当前服务和本次读取所需的持久授权，不将旧版许可换算成类别。
-  AiModelProfile requireAccess(
-    AiModelProfile? active, {
-    required Iterable<AiDataCategory> categories,
-  }) {
-    if (active == null || !active.matchesTask(this)) {
-      throw const AiException('模型服务或授权已变更，请重新开始任务');
-    }
-    if (!categories.every(active.allows)) {
-      throw const AiException('当前服务未获准使用本次所需的资料');
-    }
-    return active;
-  }
-}
-
 /// 卡片通过本轮回调交付，文字流仍只接收回答正文。
 sealed class AiTaskEvent {
   const AiTaskEvent();
@@ -87,10 +33,7 @@ final class AiLedgerReceipt extends AiTaskEvent {
   final String tool, target;
   final AiLedgerState state;
   final String? reason;
-  final Future<AiLedgerReceipt?> Function(
-    Future<bool> Function(AiDataCategory) authorize,
-  )?
-  check;
+  final Future<AiLedgerReceipt?> Function()? check;
   bool get attention =>
       state == AiLedgerState.unknown ||
       state == AiLedgerState.possiblySent ||
@@ -112,18 +55,20 @@ final class AiTaskProgress extends AiTaskEvent {
   final AiTaskPhase phase;
 }
 
-enum AiTaskPermissionChoice { once, always, deny }
+enum AiToolStepState { running, done, failed }
 
-final class AiTaskPermission extends AiTaskEvent {
-  const AiTaskPermission(this.category, this.respond);
-  final AiDataCategory category;
-  final void Function(AiTaskPermissionChoice) respond;
-}
-
-/// 本类别已获持续授权，当前任务沿原票继续。
-final class AiTaskPermissionSaved extends AiTaskEvent {
-  const AiTaskPermissionSaved(this.category);
-  final AiDataCategory category;
+final class AiToolStep extends AiTaskEvent {
+  const AiToolStep({
+    required this.stepId,
+    required this.title,
+    required this.state,
+    this.summary,
+    this.detail,
+  });
+  final BigInt stepId;
+  final String title;
+  final AiToolStepState state;
+  final String? summary, detail;
 }
 
 /// 候选项只在本轮有效。取消选择传 null。
@@ -198,7 +143,6 @@ final class AiTaskUsage extends AiTaskEvent {
 }
 
 enum AiTaskStop {
-  denied,
   unrelated,
   incomplete,
   unsupported,

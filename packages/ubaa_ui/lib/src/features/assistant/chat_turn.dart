@@ -19,6 +19,10 @@ final class AiChatTurn {
   Widget? fileStep;
 
   String get model => profile.model;
+  bool get hasToolActivity =>
+      tools.receivedCard ||
+      task?.steps.isNotEmpty == true ||
+      task?.ledger.isNotEmpty == true;
   bool get blocksReplay => effectStarted || task?.blocksReplay == true;
   bool get replayable => !dedicated && !blocksReplay;
   bool get delivered =>
@@ -57,7 +61,7 @@ final class ChatTaskView {
   AiTaskEvent? pending;
   AiTaskAuthentication? login;
   AiTaskFinished? finish;
-  final saved = <AiDataCategory>{};
+  final steps = <BigInt, AiToolStep>{};
   AiTaskUsage? usage;
   bool inFlight = false;
   String? loginError;
@@ -91,11 +95,10 @@ final class ChatTaskView {
       case AiTaskAgendaReview() ||
           AiTaskOptions() ||
           AiTaskApproval() ||
-          AiTaskPermission() ||
           AiTaskAuthentication():
         pending = event;
-      case AiTaskPermissionSaved():
-        saved.add(event.category);
+      case AiToolStep():
+        steps[event.stepId] = event;
       case AiTaskUsage():
         usage = event;
       case AiTaskFinished():
@@ -137,7 +140,6 @@ final class ChatTaskView {
       };
     }
     return switch (end.stop) {
-      AiTaskStop.denied => '未获允许，已停止后续步骤。',
       AiTaskStop.unrelated => '这项操作超出了本次委托。',
       AiTaskStop.incomplete => '资料不完整，已停止后续步骤。',
       AiTaskStop.unsupported => '暂不支持这项操作，请到原业务页查看。',

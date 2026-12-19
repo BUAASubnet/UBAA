@@ -194,7 +194,7 @@ async fn pruning_keeps_unmerged_authenticated_older_branch() {
 }
 
 #[tokio::test]
-async fn local_account_reset_without_sync_key_never_generates_deletions_or_restores_a_grant() {
+async fn local_account_reset_without_sync_key_never_generates_deletions_or_reuses_revision() {
     let a = Device::new(1);
     let (id, _) = a.seed();
     let prev = a.history.preview(&id).unwrap().0;
@@ -213,9 +213,6 @@ async fn local_account_reset_without_sync_key_never_generates_deletions_or_resto
     let other = b.sync(&key);
     other.enable().unwrap();
     other.exchange(&mut cloud, false).await.unwrap();
-    b.history
-        .authorize(&id, "other", b.history.preview(&id).unwrap().0)
-        .unwrap();
     let rev = b.history.begin(&id, "other").unwrap().0;
     b.history
         .append(&id, "other", rev, "新的问题", "新的回答", 1)
@@ -226,7 +223,7 @@ async fn local_account_reset_without_sync_key_never_generates_deletions_or_resto
     restored.exchange(&mut cloud, false).await.unwrap();
     assert_eq!(a.history.messages(&id).unwrap().len(), 4);
     assert!(!a.mem.memory_enabled().unwrap());
-    assert!(a.history.authorize(&id, "unexpected", prev).is_err());
+    assert!(a.history.check_turn(&id, prev).is_err());
     assert_eq!(cloud.uploads, 2);
     assert_eq!(b.mem.list_memories().unwrap().len(), 1);
 }
@@ -348,8 +345,8 @@ async fn simultaneous_first_publish_recovers_after_isolating_one_branch_without_
         assert_eq!(device.history.list().unwrap().len(), 2);
         assert_eq!(device.mem.list_memories().unwrap().len(), 2);
     }
-    assert!(a.history.begin(&bid, "private-service").is_err());
-    assert!(b.history.begin(&aid, "private-service").is_err());
+    assert!(a.history.begin(&bid, "private-service").is_ok());
+    assert!(b.history.begin(&aid, "private-service").is_ok());
     assert_eq!(cloud.uploads, 2);
     assert_eq!(backup.1, isolated);
     assert!(b.sync(&kb).enable().is_err());

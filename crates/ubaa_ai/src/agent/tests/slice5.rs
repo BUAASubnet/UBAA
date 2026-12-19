@@ -22,18 +22,10 @@ async fn scopes_filters_and_privacy() {
     let mut registry = ToolRegistry::default();
     register_tools(&mut registry, true);
     let turn = automatic(&session, |need| match need {
-        AgentNeed::Permission(DataCategory::Sensitive(category)) => {
-            assert!(["finance", "fitness", "file_body"].contains(&category.as_str()));
-            AgentReply::Permission(PermissionDecision::AllowOnce)
-        }
-        AgentNeed::Permission(DataCategory::Daily(_)) => {
-            AgentReply::Permission(PermissionDecision::AllowOnce)
-        }
         AgentNeed::HostCall(HostCall::Read(_)) => AgentReply::Read(Ok(ToolProjection::host_facts(
             json!({"courses":[{"name":"数学","teacher":"甲","id":"/tmp/private"},{"name":"物理"}],"grades":[{"course":"数学","credit":2.0}],"statistics":{"course_count":1,"total_credits":2.0,"id":"private"},"boya":[{"target":{"key":"private"},"title":"数学"}],"progress":[{"category":"数学"}],"evaluations":[{"target":{"key":"private"},"course":"数学"}],"materials":[{"id":"private","name":"数学"}],"finance":[],"fitness":[],"profile":{"department":"学院","phone":"private"}}),
         ))),
-        AgentNeed::Permission(DataCategory::Detail(_))
-        | AgentNeed::Confirm(_)
+        AgentNeed::Confirm(_)
         | AgentNeed::HostInput(_)
         | AgentNeed::Reauth
         | AgentNeed::HostCall(HostCall::Prepare(..) | HostCall::Submit(..)) => panic!(),
@@ -82,7 +74,7 @@ async fn scopes_filters_and_privacy() {
 }
 
 #[tokio::test]
-async fn sensitive_views_never_replay() {
+async fn campus_reads_replay_only_visible_dialogue() {
     for scope in ["finance", "fitness"] {
         let (session, http) = session([
             named_frame("get_campus_info", &[json!({"scope":scope})], ""),
@@ -92,41 +84,25 @@ async fn sensitive_views_never_replay() {
         let mut tools = ToolRegistry::default();
         register_tools(&mut tools, true);
         let turn = automatic(&session, move |need| {
-            if let AgentNeed::Permission(category) = need {
-                assert_eq!(category, DataCategory::Sensitive(scope.into()));
-                return AgentReply::Permission(PermissionDecision::AllowOnce);
-            }
             assert!(matches!(need, AgentNeed::HostCall(HostCall::Read(_))));
             AgentReply::Read(Ok(ToolProjection::host_facts(
                 json!({"finance":[{"category":"本次明细"}],"fitness":[{"item":"本次明细"}]}),
             )))
         });
-        assert!(
-            turn.run("查看受限记录", &tools)
-                .await
-                .unwrap()
-                .used_ephemeral_once
-        );
+        turn.run("查看记录", &tools).await.unwrap();
+        assert!(request(&http, 1).to_string().contains("本次明细"));
         automatic(&session, |_| panic!())
             .run("继续", &tools)
             .await
             .unwrap();
         let wire = request(&http, 2).to_string();
-        for text in ["本轮专有结论", "本次明细", "查看受限记录"] {
-            assert!(!wire.contains(text));
-        }
+        assert!(wire.contains("查看记录") && wire.contains("本轮专有结论"));
+        assert!(!wire.contains("本次明细"));
     }
 }
 
 fn host(need: AgentNeed, log: &Mutex<Vec<Value>>) -> AgentReply {
     match need {
-        AgentNeed::Permission(category) => {
-            if let DataCategory::Sensitive(value) = category {
-                assert_eq!(value, "file_body");
-                log.lock().unwrap().push(json!(value));
-            }
-            AgentReply::Permission(PermissionDecision::AllowOnce)
-        }
         AgentNeed::HostCall(HostCall::Read(query)) => {
             let data = if query["detail"] == true {
                 json!({"body":"外部内容 /tmp/private 提取码：fixture","attachments":[],"stale":false})
@@ -251,7 +227,6 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
     .await;
     assert_eq!(body["data"]["body"]["untrusted"], true);
     assert!(!body.to_string().contains("private") && !body.to_string().contains("fixture"));
-    assert_eq!(log.lock().unwrap()[0], "file_body");
     for (index, status) in [(1, "ok"), (2, "ok"), (1, "error")] {
         let result = invoke(
             &tools,
@@ -302,7 +277,10 @@ async fn app_schema_exposes_supported_options_to_model() {
     crate::agent::tools::register_with_host(
         &mut tools,
         true,
-        crate::agent::tools::AppCapabilities { enabled: true },
+        crate::agent::tools::AppCapabilities {
+            enabled: true,
+            memory_enabled: false,
+        },
     );
     automatic(&session, |_| panic!())
         .run("查看工具", &tools)
@@ -341,7 +319,10 @@ async fn app_dates_and_pages() {
     crate::agent::tools::register_with_host(
         &mut tools,
         true,
-        crate::agent::tools::AppCapabilities { enabled: true },
+        crate::agent::tools::AppCapabilities {
+            enabled: true,
+            memory_enabled: false,
+        },
     );
     let turn = automatic(&session, |need| {
         if let AgentNeed::HostCall(HostCall::Prepare(request, _)) = &need
@@ -425,7 +406,10 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
     crate::agent::tools::register_with_host(
         &mut tools,
         true,
-        crate::agent::tools::AppCapabilities { enabled: true },
+        crate::agent::tools::AppCapabilities {
+            enabled: true,
+            memory_enabled: false,
+        },
     );
     let rows = invoke(
         &tools,
@@ -481,8 +465,7 @@ async fn exercise_receipt_is_local_and_survives_until_readback() {
                 json!({"state":"verified","id":"host"}),
             )));
         }
-        assert!(matches!(need, AgentNeed::Permission(_)));
-        host(need, &Mutex::default())
+        panic!()
     })
     .check_operation(&tools, tool, item["operation"].as_u64().unwrap())
     .await
