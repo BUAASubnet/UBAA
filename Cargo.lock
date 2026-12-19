@@ -4586,6 +4586,8 @@ dependencies = [
  "rmcp",
  "rusqlite",
  "rustix",
+ "schemars",
+ "serde",
  "serde_json",
  "tokio",
  "ubaa-command",
