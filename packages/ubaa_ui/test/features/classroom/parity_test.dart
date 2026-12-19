@@ -15,7 +15,7 @@ FeatureDetail room(
 }) => FeatureDetail(
   title: title,
   fields: const [FeatureField(label: '原字段', value: '保留值')],
-  presentation: ClassroomPresentation(
+  space: ClassroomRecord(
     roomId: 'ID-$title',
     floorId: id,
     floorName: floor,

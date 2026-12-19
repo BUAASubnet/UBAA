@@ -277,6 +277,20 @@ fn action_prepared(item: super::types::BridgeActionPrepared) -> PreparedAction {
     }
 }
 
+fn checked_state(check: WriteOutcome) -> Value {
+    match check {
+        WriteOutcome::Verified(receipt) => {
+            json!({"state":"verified","id":receipt.local["id"],"start":receipt.start,"end":receipt.end})
+        }
+        WriteOutcome::Rejected(_) => json!({"state":"rejected"}),
+        WriteOutcome::PendingApproval(_)
+        | WriteOutcome::Unverified(_)
+        | WriteOutcome::Unknown(_) => {
+            json!({"state":"unknown"})
+        }
+    }
+}
+
 pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
     use BridgeAgentReplyKind as Kind;
     Some(match data.kind {
@@ -285,18 +299,12 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
         Kind::Read => AgentReply::Read(if let Some(issue) = data.error {
             Err(error(issue))
         } else {
-            let facts = if let Some(check) = data.outcome {
-                match outcome(check) {
-                    WriteOutcome::Verified(receipt) => {
-                        json!({"state":"verified","id":receipt.local["id"],"start":receipt.start,"end":receipt.end})
-                    }
-                    WriteOutcome::Rejected(_) => json!({"state":"rejected"}),
-                    WriteOutcome::PendingApproval(_)
-                    | WriteOutcome::Unverified(_)
-                    | WriteOutcome::Unknown(_) => {
-                        json!({"state":"unknown"})
-                    }
-                }
+            let facts = if let Some(check) = data
+                .order_check
+                .map(super::snapshot::order_outcome)
+                .or_else(|| data.outcome.map(outcome))
+            {
+                checked_state(check)
             } else if let Some(page) = data.academic_page {
                 json!(page)
             } else if let Some(page) = data.campus_info_page {
@@ -363,7 +371,9 @@ pub(super) fn reply(data: BridgeAgentReply) -> Option<AgentReply> {
         } else {
             Ok(vec![prepared(data.prepared?)])
         }),
-        Kind::Submitted => AgentReply::Submitted(if let Some(baseline) = data.renewal_baseline {
+        Kind::Submitted => AgentReply::Submitted(if let Some(check) = data.order_check {
+            super::snapshot::order_outcome(check)
+        } else if let Some(baseline) = data.renewal_baseline {
             let before: ubaa_ai::agent::tools::LoanEntry =
                 serde_json::from_value(json!(baseline)).ok()?;
             let after: Vec<_> = serde_json::from_value(json!(data.loans?)).ok()?;

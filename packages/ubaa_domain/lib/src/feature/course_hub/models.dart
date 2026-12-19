@@ -83,7 +83,8 @@ final class CourseHubCourse {
   final String? courseCode, credit;
   final List<String> teachers;
   bool get scheduleLinked => slots.isNotEmpty;
-  final List<FeatureDetail> slots, exams, grades;
+  final List<FeatureDetail> slots, exams;
+  final List<GradeRecord> grades;
   final CourseHubNextClass? nextClass;
   final List<SpocCourse> spocCourses;
   final List<CourseHubJudgeLink> judgeLinks;

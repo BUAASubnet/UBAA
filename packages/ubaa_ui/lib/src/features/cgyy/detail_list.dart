@@ -94,7 +94,7 @@ class _CgyyDetailListState extends State<CgyyDetailList> {
 
   Widget _buildRow(BuildContext context, FeatureDetail detail) {
     final cancel = _cgyyCancelAction(detail);
-    if (detail.presentation case CgyyOrderPresentation order) {
+    if (detail.space case CgyyOrderRecord order) {
       return _cgyyOrderRow(context, detail, order, cancel);
     }
     if (detail.presentation case CgyyLockPresentation lock) {

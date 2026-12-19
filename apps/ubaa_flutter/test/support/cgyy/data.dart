@@ -13,7 +13,7 @@ FeatureResult roomData(FeatureQuery query, String state) {
             FeatureDetail(
               title: '兼容站点',
               fields: const [FeatureField(label: '站点 ID', value: '999')],
-              presentation: CgyySitePresentation(
+              space: CgyySiteRecord(
                 id: id,
                 siteName: '一层$suffix',
                 venueName: '${id == 7 ? '合成甲楼' : '合成乙楼'}$suffix',
@@ -53,7 +53,7 @@ FeatureResult roomData(FeatureQuery query, String state) {
         details: [
           FeatureDetail(
             title: '预约时间',
-            presentation: CgyyDayPresentation(
+            space: CgyyDayRecord(
               venueSiteId: site,
               reservationDate: date,
               availableDates: const ['2026-09-04', '2026-09-05'],
@@ -77,7 +77,7 @@ FeatureResult roomData(FeatureQuery query, String state) {
                           : '可预约',
                     ),
                   ],
-                  presentation: CgyySlotPresentation(
+                  space: CgyySlotRecord(
                     venueSiteId: site,
                     reservationDate: date,
                     spaceId: rooms[i].spaceId,
@@ -113,15 +113,18 @@ FeatureResult roomData(FeatureQuery query, String state) {
                 : [101, 102, 103])
           FeatureDetail(
             title: '合成订单',
-            presentation: CgyyOrderPresentation(
+            space: CgyyOrderRecord(
               id: id,
               venueSiteId: 7,
               reservationDate: '2026-09-04',
               reservationDateDetail: '2026-09-04 08:00–10:00',
               venueName: '合成甲楼$suffix',
               venueSpaceName: '合成研讨室 1$suffix',
-              theme: state == 'paged' ? '连续订单$id' : '课程讨论$suffix',
-              purposeTypeName: '学习类',
+              activity: (
+                theme: state == 'paged' ? '连续订单$id' : '课程讨论$suffix',
+                purposeTypeName: '学习类',
+                joinerNum: null,
+              ),
               orderStatus: id == 102 ? 2 : 1,
               checkStatus: id == 103 ? null : 1,
               statusText: id == 102
@@ -166,11 +169,7 @@ FeatureResult roomData(FeatureQuery query, String state) {
         return FeatureResult.success(
           resolvedRoute: ConnectionMode.direct,
           details: all
-              .where(
-                (d) =>
-                    (d.presentation! as CgyyOrderPresentation).id ==
-                    query.orderId,
-              )
+              .where((d) => (d.space! as CgyyOrderRecord).id == query.orderId)
               .toList(),
         );
       }

@@ -278,7 +278,7 @@ final class HostGradeScoreWatch {
     );
     final overview = result?.overview;
     if (result == null || overview is! GraduateGradesOverview) return const [];
-    final gradesByTerm = <String, List<GradePresentation>>{};
+    final gradesByTerm = <String, List<GradeRecord>>{};
     for (final grade in overview.grades) {
       if (grade.termCode case final term? when term.isNotEmpty) {
         (gradesByTerm[term] ??= []).add(grade);

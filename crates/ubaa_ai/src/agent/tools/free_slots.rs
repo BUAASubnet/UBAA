@@ -101,7 +101,7 @@ pub(super) fn conflicts(list: &List, (start, end): Span) -> Vec<String> {
         .iter()
         .filter(|row| {
             row.span()
-                .is_some_and(|(left, right)| left < end && start < right)
+                .is_some_and(|span| ubaa_tools::campus::overlaps(span, (start, end)))
         })
         .map(|row| super::detail::external(&row.title))
         .collect()

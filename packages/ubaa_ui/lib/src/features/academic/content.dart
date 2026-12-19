@@ -18,7 +18,7 @@ bool uiSupportsAcademicContent(
           detail.presentation is WeekPresentation ||
           detail.presentation is ScheduleCoursePresentation,
     FeatureId.grades => detail.presentation is GradePresentation,
-    FeatureId.classroom => detail.presentation is ClassroomPresentation,
+    FeatureId.classroom => detail.space is ClassroomRecord,
     _ => false,
   },
 );

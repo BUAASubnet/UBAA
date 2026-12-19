@@ -10,7 +10,7 @@ extension LibbookReservationSchedule on LibbookReservationFlowState {
     return libbookBookingNotice(day, now);
   }
 
-  bool _validArea(LibbookAreaPresentation area) =>
+  bool _validArea(LibbookAreaRecord area) =>
       area.id.trim().isNotEmpty &&
       // 缺省父字段不构成冲突；明确不同的父字段不能被选择。
       (area.premisesId.trim().isEmpty || area.premisesId == _libraryId) &&
@@ -20,9 +20,8 @@ extension LibbookReservationSchedule on LibbookReservationFlowState {
       _areas
               .where(
                 (detail) =>
-                    detail.presentation is LibbookAreaPresentation &&
-                    (detail.presentation! as LibbookAreaPresentation).id ==
-                        area.id,
+                    detail.space is LibbookAreaRecord &&
+                    (detail.space! as LibbookAreaRecord).id == area.id,
               )
               .length ==
           1;
@@ -34,10 +33,10 @@ extension LibbookReservationSchedule on LibbookReservationFlowState {
   }
 
   void _consumeAreaSchedule(List<FeatureDetail> details) {
-    final p = details.length == 1 ? details.single.presentation : null;
+    final p = details.length == 1 ? details.single.space : null;
     final previousArea = _areaSchedule?.id;
     _areaSchedule =
-        p is LibbookAreaSchedulePresentation && p.id == widget.query.areaId
+        p is LibbookAreaScheduleRecord && p.id == widget.query.areaId
         ? p
         : null;
     if (_areaSchedule == null ||
@@ -141,7 +140,7 @@ extension LibbookReservationSchedule on LibbookReservationFlowState {
   }
 
   bool _seatBelongsToQuery(
-    LibbookSeatPresentation seat,
+    LibbookSeatRecord seat,
     LibbookReserveAction? action,
   ) {
     final query = widget.query;
@@ -160,10 +159,7 @@ extension LibbookReservationSchedule on LibbookReservationFlowState {
                 action.endTime == query.endTime));
   }
 
-  Widget _scheduleDetail(
-    BuildContext context,
-    LibbookAreaSchedulePresentation area,
-  ) {
+  Widget _scheduleDetail(BuildContext context, LibbookAreaScheduleRecord area) {
     final days = _scheduleDays;
     final slots = _scheduleSlots;
     return Column(

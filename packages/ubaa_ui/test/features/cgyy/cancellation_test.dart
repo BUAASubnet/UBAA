@@ -169,7 +169,7 @@ Future<void> _pumpCgyyCancellationShell(
                 ? <FeatureDetail>[
                     FeatureDetail(
                       title: '羽毛球馆订单',
-                      presentation: const CgyyOrderPresentation(
+                      space: const CgyyOrderRecord(
                         id: 17,
                         venueName: '羽毛球馆订单',
                         statusText: '已预约',

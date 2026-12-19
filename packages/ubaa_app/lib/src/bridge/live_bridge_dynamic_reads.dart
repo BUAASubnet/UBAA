@@ -299,31 +299,31 @@ Future<FeatureResult> _fetchDynamicBykcChosenDetail(
 
 /// 空列表也保留本次读取的总数、原路线和证据；现有页面继续按列表展示。
 final class OnlineLibraryLoans extends UnmodifiableListView<LibraryLoan> {
-  OnlineLibraryLoans(this.source, String accountId)
-    : evidence = DataEvidence(
+  OnlineLibraryLoans(BridgeLibraryLoansResult source, String accountId)
+    : route = bridgeToConnectionMode(source.route.resolvedRoute),
+      evidence = DataEvidence(
         accountId: accountId,
         origin: DataOrigin.online,
         fetchedAt: DateTime.now(),
         complete: source.data.total == source.data.entries.length,
         savedForOffline: false,
       ),
-      super([
-        for (final loan in source.data.entries)
-          LibraryLoan(
-            id: loan.id,
-            title: loan.title,
-            author: loan.author,
-            loanDate: loan.loanDate,
-            dueDate: loan.dueDate,
-            renewTimes: loan.renewTimes,
-            canRenewTimes: loan.canRenewTimes,
-            status: LibraryLoanStatus.values[loan.status.index],
-            location: loan.location,
-          ),
-      ]);
-  final BridgeLibraryLoansResult source;
+      super(source.data.entries.map(bridgeLibraryLoan).toList(growable: false));
+  final ConnectionMode route;
   final DataEvidence evidence;
 }
+
+LibraryLoan bridgeLibraryLoan(BridgeLibraryLoan loan) => LibraryLoan(
+  id: loan.id,
+  title: loan.title,
+  author: loan.author,
+  loanDate: loan.loanDate,
+  dueDate: loan.dueDate,
+  renewTimes: loan.renewTimes,
+  canRenewTimes: loan.canRenewTimes,
+  status: LibraryLoanStatus.values[loan.status.index],
+  location: loan.location,
+);
 
 /// 固定路线列表只用于查看，不能用来确认本次订单或证明无冲突。
 Future<BridgeCallerPinnedCgyyOrders> readPinnedOrders(
@@ -349,8 +349,9 @@ Future<FeatureResult> _fetchDynamicClassrooms(
         FeatureDetail(
           title: room.name,
           subtitle: floor.name,
-          presentation: ClassroomPresentation(
+          space: ClassroomRecord(
             roomId: room.id,
+            name: room.name,
             floorId: room.floorId,
             floorName: floor.name,
             availableSections: room.availableSections,

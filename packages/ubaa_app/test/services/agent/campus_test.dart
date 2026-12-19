@@ -5,6 +5,7 @@ import 'package:ubaa_app/src/services/agent/adapters/loans_adapter.dart';
 import 'package:ubaa_app/src/services/agent/adapters/spaces_adapter.dart';
 import 'package:ubaa_app/src/services/agent/host_resources.dart';
 import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
@@ -21,12 +22,13 @@ BridgeAgentHostCall _submit(BridgeCampusPrepared form) => BridgeAgentHostCall(
 
 class _Client extends FakeBridgeSessionClient {
   UiError? hangzhouError;
+  int dayReads = 0;
   final cancelled = <int>{};
   FeatureDetail _order(int id) {
     final done = cancelled.contains(id);
     return FeatureDetail(
       title: '预约',
-      presentation: CgyyOrderPresentation(
+      space: CgyyOrderRecord(
         id: id,
         venueSiteId: 1,
         siteName: '研讨室',
@@ -59,6 +61,7 @@ class _Client extends FakeBridgeSessionClient {
     RequestCancellation? cancellation,
   }) async {
     expect(forceRefresh, isTrue);
+    if (key is CgyyDayKey) dayReads++;
     if (key is CgyySitesKey && key.hangzhou && hangzhouError != null)
       throw hangzhouError!;
     return FeatureResult.success(
@@ -68,7 +71,7 @@ class _Client extends FakeBridgeSessionClient {
           for (final name in ['主馆', '杭州图书馆', '沙河馆'])
             FeatureDetail(
               title: name,
-              presentation: LibbookLibraryPresentation(
+              space: LibbookLibraryRecord(
                 id: name,
                 name: name,
                 freeNum: 1,
@@ -81,7 +84,7 @@ class _Client extends FakeBridgeSessionClient {
         LibbookAreasKey() => [
           FeatureDetail(
             title: '一层',
-            presentation: LibbookAreaPresentation(
+            space: LibbookAreaRecord(
               id: 'area',
               name: '一层',
               areaName: '一层',
@@ -96,7 +99,7 @@ class _Client extends FakeBridgeSessionClient {
         LibbookAreaDetailKey() => const [
           FeatureDetail(
             title: '开放',
-            presentation: LibbookAreaSchedulePresentation(
+            space: LibbookAreaScheduleRecord(
               id: 'area',
               name: '一层',
               days: [
@@ -121,7 +124,7 @@ class _Client extends FakeBridgeSessionClient {
         LibbookSeatsKey() => const [
           FeatureDetail(
             title: '座位',
-            presentation: LibbookSeatPresentation(
+            space: LibbookSeatRecord(
               id: 'seat',
               name: '座位',
               number: '01',
@@ -149,7 +152,7 @@ class _Client extends FakeBridgeSessionClient {
         CgyySitesKey() => const [
           FeatureDetail(
             title: '主楼',
-            presentation: CgyySitePresentation(
+            space: CgyySiteRecord(
               id: 1,
               siteName: '研讨室',
               venueName: '主楼',
@@ -160,7 +163,7 @@ class _Client extends FakeBridgeSessionClient {
         CgyyDayKey() => [
           const FeatureDetail(
             title: '日表',
-            presentation: CgyyDayPresentation(
+            space: CgyyDayRecord(
               venueSiteId: 1,
               reservationDate: _date,
               availableDates: [_date],
@@ -171,7 +174,7 @@ class _Client extends FakeBridgeSessionClient {
           for (final id in [1, 2])
             FeatureDetail(
               title: '房间$id',
-              presentation: CgyySlotPresentation(
+              space: CgyySlotRecord(
                 venueSiteId: 1,
                 reservationDate: _date,
                 spaceId: id,
@@ -259,7 +262,9 @@ void main() {
     resources = AgentHostResourceStore();
     final client = _Client();
     writes = _Writes(client);
-    adapter = AgentSpacesAdapter(client, writes, _ui);
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    adapter = AgentSpacesAdapter(store, writes, _ui);
   });
   tearDown(() => resources.close());
   Future<BridgeAgentReply> call(BridgeAgentHostCall request) =>
@@ -281,7 +286,15 @@ void main() {
       kind: BridgeAgentHostKind.read,
       campusRequest: BridgeCampusRequest(
         kind: BridgeCampusOperation.spaces,
-        filter: BridgeSpaceQuery(scope: scope, date: _date, campus: campus),
+        filter: BridgeSpaceQuery(
+          scope: scope,
+          date: _date,
+          campuses: campus == null
+              ? null
+              : campus == '北京'
+              ? ['北京', '沙河', '学院路']
+              : [campus],
+        ),
       ),
     ),
   )).spaces!;
@@ -311,8 +324,20 @@ void main() {
     );
     await expectLater(
       search(BridgeSpaceScope.venues),
-      throwsA(same(writes.client.hangzhouError)),
+      throwsA(
+        isA<UiError>().having(
+          (error) => error.code,
+          '认证状态',
+          UbaaErrorCode.authenticationRequired,
+        ),
+      ),
     );
+  });
+  test('指定学院路时不读取沙河场馆的日表', () async {
+    final page = await search(BridgeSpaceScope.venues, '学院路');
+    expect(writes.client.dayReads, 0);
+    expect(page.items, isEmpty);
+    expect(page.missingSources, isEmpty);
   });
   test('北京场馆查询包含沙河校区', () async {
     final rows = (await call(
@@ -323,7 +348,7 @@ void main() {
           filter: BridgeSpaceQuery(
             scope: BridgeSpaceScope.venues,
             date: _date,
-            campus: '北京',
+            campuses: ['北京', '学院路', '沙河'],
           ),
         ),
       ),
@@ -339,7 +364,7 @@ void main() {
           filter: BridgeSpaceQuery(
             scope: BridgeSpaceScope.venues,
             date: _date,
-            campus: '沙河',
+            campuses: ['沙河'],
           ),
         ),
       ),
@@ -349,7 +374,7 @@ void main() {
     expect(first.hostResourceToken, isNot(second.hostResourceToken));
     for (final form in [second, first]) {
       final reply = await call(_submit(form));
-      expect(reply.outcome!.campusReceipt!.id, form.request.space!.id);
+      expect(reply.orderCheck!.actual.id, form.request.space!.id);
     }
     expect(
       (await call(_submit(first))).outcome!.kind,
@@ -369,10 +394,7 @@ void main() {
     )).spaces!.items;
     final item = rows.first;
     final form = await prepare(item, BridgeCampusOperation.cancel);
-    expect(
-      (await call(_submit(form))).outcome!.kind,
-      BridgeWriteOutcomeKind.verified,
-    );
+    expect((await call(_submit(form))).orderCheck!.cancelled, isTrue);
     final check = await call(
       BridgeAgentHostCall(
         kind: BridgeAgentHostKind.read,
@@ -383,7 +405,7 @@ void main() {
         ),
       ),
     );
-    expect(check.outcome!.campusReceipt!.id, item.id);
+    expect(check.orderCheck!.actual.id, item.id);
     expect(writes.sent, [1]);
   });
   test('续借核对保留原借阅身份，未见新应还日时不签发回执', () async {

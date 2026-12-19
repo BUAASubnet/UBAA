@@ -11,14 +11,13 @@ void main() {
           body: GradeSummaryCard(
             title: '本学期',
             showCourseAndCredits: true,
-            statistics: GradeStatistics.calculate([
-              GradePresentation(
-                courseName: '合成课程',
-                credit: 3,
-                score: scored ? '90' : null,
-                gradePoint: scored ? '4.0' : null,
-              ),
-            ]),
+            statistics: GradeStatistics(
+              courseCount: 1,
+              totalCredits: 3,
+              gpa: scored ? 3.81 : null,
+              weightedAverage: scored ? 90 : null,
+              arithmeticAverage: scored ? 90 : null,
+            ),
           ),
         ),
       ),
@@ -39,15 +38,12 @@ void main() {
     ([.25, .5], '0.75'),
   ]) {
     testWidgets('学分累加后的统计显示 $expected，避免浮点尾数并保留有效小数', (tester) async {
-      final statistics = GradeStatistics.calculate([
-        for (final credit in credits)
-          GradePresentation(
-            courseName: '合成课程',
-            credit: credit,
-            score: '90',
-            gradePoint: '4.0',
-          ),
-      ]);
+      final statistics = GradeStatistics(
+        courseCount: credits.length,
+        totalCredits: credits.reduce((left, right) => left + right),
+        weightedAverage: 90,
+        arithmeticAverage: 90,
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

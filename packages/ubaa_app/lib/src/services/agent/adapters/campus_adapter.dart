@@ -62,10 +62,7 @@ extension CampusRead on DomainReader {
               portal.isStale(store.currentTimestamp());
         }
         return BridgeCampusInfoPage(
-          profile: BridgeDepartment(
-            department: department,
-            campus: store.accountScopeSnapshot.effectiveCampus.label,
-          ),
+          profile: BridgeDepartment(department: department, campus: campus),
           partial: partial || department.isEmpty,
           stale: stale,
         );

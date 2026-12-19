@@ -208,10 +208,10 @@ const storeExams = <StoreExam>[
   ),
 ];
 
-List<GradePresentation> storeGrades(String term) => [
+List<GradeRecord> storeGrades(String term) => [
   if (term == storeTerm)
     for (final code in storeCourses.map((course) => course.code).toSet())
-      GradePresentation(
+      GradeRecord(
         courseCode: code,
         courseName: storeCourse(code).name,
         credit: double.parse(storeCourse(code).credit),
@@ -236,7 +236,7 @@ List<GradePresentation> storeGrades(String term) => [
     ],
     _ => const <(String, String, String, String?, double, String)>[],
   })
-    GradePresentation(
+    GradeRecord(
       courseCode: code,
       courseName: name,
       score: score,

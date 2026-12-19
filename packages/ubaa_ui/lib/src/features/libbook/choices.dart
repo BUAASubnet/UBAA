@@ -44,8 +44,8 @@ extension LibbookReservationChoices on LibbookReservationFlowState {
     final library = selected.length == 1 ? selected.single : null;
     final floors = library?.storeys ?? const <LibbookStoreyPresentation>[];
     final areas = _areas
-        .map((d) => d.presentation)
-        .whereType<LibbookAreaPresentation>()
+        .map((d) => d.space)
+        .whereType<LibbookAreaRecord>()
         .where(_validArea)
         .toList();
     return Column(

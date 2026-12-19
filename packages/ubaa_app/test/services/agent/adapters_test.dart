@@ -124,7 +124,19 @@ void main() {
     resources = AgentHostResourceStore();
     host = AgentHost(
       AgentAssignmentsAdapter(store),
-      AgentAgendaAdapter(service),
+      AgentAgendaAdapter(
+        service,
+        review: ({required target, required rows, required created}) =>
+            BridgeAgendaReview(
+              matches: [
+                if (rows.length == 1 &&
+                    rows.single.id != null &&
+                    created.isEmpty)
+                  rows.single.id!,
+              ],
+              conflicts: [if (rows.isNotEmpty && created.isEmpty) '已占用'],
+            ),
+      ),
     );
     addTearDown(service.dispose);
     addTearDown(store.dispose);
@@ -316,6 +328,33 @@ void main() {
     expect(await submit(state), BridgeWriteOutcomeKind.rejected);
     expect(backend.row!.content.title, '其他编辑');
   });
+  test('确认期间只改备注且版本时间相同，仍需重新确认', () async {
+    await submit(await prepare(create));
+    final state = await prepare(
+      const BridgeAgentAgenda(
+        action: BridgeAgentAgendaAction.update,
+        id: '本机事项',
+        title: '改名',
+      ),
+    );
+    final old = backend.row!;
+    await backend.create(
+      AgendaDraft(
+        content: AgendaContent(
+          kind: AgendaKind.task,
+          title: old.content.title,
+          due: old.content.due,
+          notes: '补充说明',
+          allDay: false,
+        ),
+        exdates: [],
+      ),
+      old.updatedAt,
+    );
+    expect(await submit(state), BridgeWriteOutcomeKind.rejected);
+    expect(backend.row!.content.notes, '补充说明');
+    expect(backend.writes, 2);
+  });
   test('确认期间冲突变化，必须重新准备', () async {
     final state = await prepare(create);
     backend.entries.add(
@@ -420,7 +459,7 @@ void main() {
     );
     expect(backend.writes, 0);
   });
-  test('批量准备显示同批冲突，不写入，提交逐条消费不同资源', () async {
+  test('批量准备不写入，提交逐条消费不同资源并传回已核实的同批事项', () async {
     const batch = [
       BridgeAgentAgenda(
         action: BridgeAgentAgendaAction.create,
@@ -445,7 +484,6 @@ void main() {
     );
     final items = reply.preparedBatch!;
     expect(backend.writes, 0);
-    expect(items.first.confirmation.conflicts.join(), contains('讨论'));
     expect(items.first.hostResourceToken, isNot(items.last.hostResourceToken));
     expect(await submit(items.first), BridgeWriteOutcomeKind.verified);
     final row = backend.row!;

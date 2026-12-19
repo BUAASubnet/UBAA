@@ -132,7 +132,7 @@ Future<void> mount(
                 details: const [
                   FeatureDetail(
                     title: '缓存研讨室待办',
-                    presentation: CgyyOrderPresentation(
+                    space: CgyyOrderRecord(
                       id: 9,
                       statusText: '审批通过',
                       venueName: '缓存研讨室待办',

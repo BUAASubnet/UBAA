@@ -22,23 +22,24 @@ FeatureResult bridgeMapCachedCgyyDetail(
   ConnectionMode route,
 ) => _orderResult(_orderDetail(_cachedOrder(item), item.state), route);
 
-CgyyOrderPresentation _cachedOrder(BridgeCachedCgyyOrder item) =>
-    CgyyOrderPresentation(
-      id: item.id,
-      venueSiteId: item.venueSiteId,
-      reservationDate: item.reservationDate,
-      reservationDateDetail: item.reservationDateDetail,
-      venueSpaceName: item.venueSpaceName,
-      campusName: item.campusName,
-      venueName: item.venueName,
-      siteName: item.siteName,
-      reservationStartDate: item.reservationStartDate,
-      reservationEndDate: item.reservationEndDate,
-      orderStatus: item.orderStatus,
-      checkStatus: item.checkStatus,
-      theme: item.theme,
-      purposeTypeName: item.purposeTypeName,
-      joinerNum: item.joinerNum,
-      statusText: _orderStatusText(item.state, item.checkStatus),
-      checkStatusText: _cgyyCheckStatusText(item.checkStatus),
-    );
+CgyyOrderRecord _cachedOrder(BridgeCachedCgyyOrder item) => CgyyOrderRecord(
+  id: item.id,
+  venueSiteId: item.venueSiteId,
+  reservationDate: item.reservationDate,
+  reservationDateDetail: item.reservationDateDetail,
+  venueSpaceName: item.venueSpaceName,
+  campusName: item.campusName,
+  venueName: item.venueName,
+  siteName: item.siteName,
+  reservationStartDate: item.reservationStartDate,
+  reservationEndDate: item.reservationEndDate,
+  orderStatus: item.orderStatus,
+  checkStatus: item.checkStatus,
+  activity: (
+    theme: item.theme,
+    purposeTypeName: item.purposeTypeName,
+    joinerNum: item.joinerNum,
+  ),
+  statusText: _orderStatusText(item.state, item.checkStatus),
+  checkStatusText: _cgyyCheckStatusText(item.checkStatus),
+);

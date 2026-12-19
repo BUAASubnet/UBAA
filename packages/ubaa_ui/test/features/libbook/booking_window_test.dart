@@ -146,7 +146,7 @@ Widget _page(
                   for (var i = 1; i <= 175; i++)
                     FeatureDetail(
                       title: '座位 $i',
-                      presentation: LibbookSeatPresentation(
+                      space: LibbookSeatRecord(
                         id: 's$i',
                         name: '座位 $i',
                         number: i.toString().padLeft(3, '0'),
@@ -174,7 +174,7 @@ Widget _page(
               : [
                   FeatureDetail(
                     title: '分区',
-                    presentation: LibbookAreaSchedulePresentation(
+                    space: LibbookAreaScheduleRecord(
                       id: 'a1',
                       name: '分区',
                       days: [

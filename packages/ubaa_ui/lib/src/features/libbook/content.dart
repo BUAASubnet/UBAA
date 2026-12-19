@@ -10,8 +10,8 @@ extension LibbookReservationContent on LibbookReservationFlowState {
     final seenIds = <String>{};
     final duplicateIds = <String>{};
     for (final detail in details) {
-      final p = detail.presentation;
-      if (p is LibbookSeatPresentation && p.status == 1) {
+      final p = detail.space;
+      if (p is LibbookSeatRecord && p.status == 1) {
         seats.add(detail);
         if (!seenIds.add(p.id)) duplicateIds.add(p.id);
       }
@@ -65,7 +65,7 @@ extension LibbookReservationContent on LibbookReservationFlowState {
     FeatureDetail detail,
     Set<String> duplicateIds,
   ) {
-    final seat = detail.presentation! as LibbookSeatPresentation;
+    final seat = detail.space! as LibbookSeatRecord;
     final target = detail.action<LibbookReserveAction>();
     final unique = !duplicateIds.contains(seat.id);
     final canSelect =
@@ -119,7 +119,7 @@ extension LibbookReservationContent on LibbookReservationFlowState {
     BuildContext context,
     FeatureDetail detail,
   ) async {
-    final p = detail.presentation! as LibbookSeatPresentation;
+    final p = detail.space! as LibbookSeatRecord;
     final action = detail.action<LibbookReserveAction>();
     _toggleSeat(p.id);
     await showModalBottomSheet<void>(

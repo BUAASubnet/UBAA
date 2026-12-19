@@ -5,6 +5,7 @@
 
 import '../../../frb_generated.dart';
 import '../../ai.dart';
+import '../../read.dart';
 import '../../shared_account.dart';
 import '../history.dart';
 import '../probe.dart';
@@ -14,6 +15,7 @@ import 'campus_info.dart';
 import 'exercise.dart';
 import 'files.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'snapshot.dart';
 import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `build`, `drive`

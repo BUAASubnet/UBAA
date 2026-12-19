@@ -289,7 +289,7 @@ class _ExamCompactCard extends StatelessWidget {
 }
 
 /// 低频公开投影移入详情后仍可检索，不读取上游原始响应。
-Iterable<String> uiAcademicSearchValues(FeaturePresentation? p) => switch (p) {
+Iterable<String> uiAcademicSearchValues(Object? p) => switch (p) {
   ScheduleCoursePresentation p => [
     p.courseCode,
     p.courseSerialNo,
@@ -303,7 +303,7 @@ Iterable<String> uiAcademicSearchValues(FeaturePresentation? p) => switch (p) {
     p.weeksAndTeachers,
     p.teachingTarget,
   ].whereType<String>(),
-  ClassroomPresentation p => [
+  ClassroomRecord p => [
     p.roomId,
     p.floorId,
     p.floorName,
@@ -312,7 +312,7 @@ Iterable<String> uiAcademicSearchValues(FeaturePresentation? p) => switch (p) {
     p.campus?.toString(),
     if (p.campus case final campus?) uiClassroomCampusName(campus),
   ].whereType<String>(),
-  GradePresentation p => [
+  GradePresentation(record: final p) => [
     p.courseName,
     p.courseCode,
     p.score,

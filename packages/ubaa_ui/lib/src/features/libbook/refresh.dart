@@ -128,8 +128,8 @@ extension LibbookReservationRefresh on LibbookReservationFlowState {
 
   String? _pickAreaId() {
     final areas = _areas
-        .map((d) => d.presentation)
-        .whereType<LibbookAreaPresentation>()
+        .map((d) => d.space)
+        .whereType<LibbookAreaRecord>()
         .where(_validArea)
         .toList();
     if (areas.isEmpty) return null;

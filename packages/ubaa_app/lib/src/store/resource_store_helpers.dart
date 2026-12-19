@@ -418,6 +418,7 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
   final judgeSummaries = stateOf<FeatureResult>(CoreSlotId.judgeSummaries);
   final exams = stateOf<FeatureResult>(CoreSlotId.exams);
   final grades = stateOf<FeatureResult>(CoreSlotId.grades);
+  final gradeTerm = grades.data?.overview;
   final weeks = importedSchedule.data ?? const <CourseHubWeek>[];
   if (!state.courseHubEntered &&
       !stateOf<CourseHubSnapshot>(CoreSlotId.courseHub).hasData &&
@@ -465,7 +466,7 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
       spocAssignments: spocAssignments.data?.details ?? const <FeatureDetail>[],
       judgeAssignments: judgeSummaries.data?.details ?? const <FeatureDetail>[],
       exams: exams.data?.details ?? const <FeatureDetail>[],
-      grades: grades.data?.details ?? const <FeatureDetail>[],
+      grades: gradeTerm is GradesTermOverview ? gradeTerm.grades : const [],
       statuses: <CourseHubSource, CourseHubSourceStatus>{
         CourseHubSource.schedule: courseHubSlotStatus(
           importedSchedule,

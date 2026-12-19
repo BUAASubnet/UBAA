@@ -8,9 +8,6 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/host_harness.dart';
 
-const _acceptedPrivacyVersionKey =
-    'flutter.ubaa.preferences.accepted_privacy_version';
-
 void main() {
   testWidgets('拒绝启动同意后保留凭据且不自动登录', (tester) async {
     final vault = MemoryCredentialVault(
@@ -53,7 +50,7 @@ void main() {
 
   testWidgets('旧版本重新询问，接受后继续恢复会话并在重启时复用记录', (tester) async {
     final prefs = MemoryPreferenceValues();
-    await prefs.write(_acceptedPrivacyVersionKey, '1');
+    await prefs.write(acceptedPrivacyVersionKey, '1');
     final accounts = await widgetAccounts(tester);
     final client = FakeBridgeSessionClient()..savedSession = true;
     final backend = FakeBridgeAdapter(
@@ -79,7 +76,7 @@ void main() {
     expect(find.byType(UbaaMainShell), findsOneWidget);
     expect(client.fetchedCoreSlots, isNotEmpty);
     expect(
-      await prefs.read(_acceptedPrivacyVersionKey),
+      await prefs.read(acceptedPrivacyVersionKey),
       bundledPrivacyPolicy.version.toString(),
     );
 
@@ -133,7 +130,7 @@ void main() {
 
     expect(find.byType(UbaaMainShell), findsOneWidget);
     expect(
-      await prefs.read(_acceptedPrivacyVersionKey),
+      await prefs.read(acceptedPrivacyVersionKey),
       bundledPrivacyPolicy.version.toString(),
     );
   });

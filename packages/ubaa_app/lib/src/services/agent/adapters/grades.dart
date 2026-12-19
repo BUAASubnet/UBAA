@@ -6,7 +6,7 @@ extension GradeRead on DomainReader {
     final term = request.term;
     String? code;
     GraduateGradeStatistics? statistics;
-    late Iterable<GradePresentation> courses;
+    late Iterable<GradeRecord> courses;
     if (term != null && request.allTerms == true) _changed();
     if (!graduate && request.allTerms == true) {
       final index = await core(CoreSlotId.scheduleTerms, store.scheduleTerms);
@@ -68,34 +68,13 @@ extension GradeRead on DomainReader {
         _changed();
       }
     }
-    return _projectGrades(request, courses, code, statistics, graduate);
-  }
-
-  BridgeAcademicPage _projectGrades(
-    BridgeAcademicRequest request,
-    Iterable<GradePresentation> courses,
-    String? code,
-    GraduateGradeStatistics? statistics,
-    bool graduate,
-  ) {
-    final query = request.query?.trim().toLowerCase() ?? '';
-    if (query.isNotEmpty) {
-      statistics = null;
-      courses = courses.where(
-        (grade) => [
-          grade.courseName,
-          grade.courseType,
-        ].any((text) => text?.toLowerCase().contains(query) == true),
-      );
-    }
-    final stats = statistics == null
-        ? GradeStatistics.calculate(courses)
-        : GradeStatistics.fromGraduate(statistics, courses);
     return BridgeAcademicPage(
+      graduate: graduate,
       grades: [
         for (final grade in courses)
           BridgeGradeFact(
             term: grade.termCode ?? code,
+            courseType: grade.courseType,
             course: grade.courseName,
             credit: grade.credit,
             score: grade.score,
@@ -104,12 +83,9 @@ extension GradeRead on DomainReader {
       ],
       statistics: BridgeGradeTotals(
         term: code,
-        courseCount: stats.courseCount,
-        totalCredits: courses.every((grade) => grade.credit != null)
-            ? stats.totalCredits
-            : null,
-        gpa: graduate ? statistics?.gpa : stats.gpa,
-        weightedAverage: stats.weightedAverage,
+        courseCount: courses.length,
+        gpa: statistics?.gpa,
+        weightedAverage: statistics?.averageScore,
         gpaCredits: statistics?.gpaCredits,
         averageCredits: statistics?.averageCredits,
       ),

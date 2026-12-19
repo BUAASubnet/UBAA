@@ -11,6 +11,7 @@ fn respond(call: BridgeAgentHostCall) -> BridgeAgentReply {
     match call.kind {
         BridgeAgentHostKind::Read => {
             reply.academic_page = Some(BridgeAcademicPage {
+                graduate: None,
                 courses: None,
                 grades: None,
                 statistics: None,
@@ -18,6 +19,8 @@ fn respond(call: BridgeAgentHostCall) -> BridgeAgentReply {
                 evaluations: None,
                 materials: None,
                 boya: Some(vec![BridgeBoyaFact {
+                    selectable: None,
+                    already_selected: None,
                     target: BridgeAcademicTarget {
                         key: "本机编号".into(),
                         route: "direct".into(),

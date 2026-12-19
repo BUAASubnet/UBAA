@@ -2,7 +2,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 typedef TargetField = AiBusinessField;
 
-AiBusinessFacts siteFacts(CgyySitePresentation site) => {
+AiBusinessFacts siteFacts(CgyySiteRecord site) => {
   TargetField.name: site.siteName,
   TargetField.venue: site.venueName,
   TargetField.campus: site.campusName,
@@ -25,16 +25,16 @@ String businessLabel(Iterable<Object?> parts) => parts
 
 List<BusinessSlot> venueSlots(
   FeatureResult data,
-  CgyySitePresentation site,
+  CgyySiteRecord site,
   String date,
 ) {
   final result = <BusinessSlot>[];
   for (final row in data.details) {
-    final p = row.presentation;
+    final p = row.space;
     final a = row.action<CgyyReserveAction>();
     if (a == null ||
         a.eligibility != ActionEligibility.allowed ||
-        p is! CgyySlotPresentation ||
+        p is! CgyySlotRecord ||
         a.venueSiteId != site.id ||
         a.reservationDate != date ||
         a.spaceId <= 0 ||
@@ -85,13 +85,16 @@ List<BusinessSlot> venueSlots(
   return result;
 }
 
+Iterable<T> spaceRecords<T extends SpaceRecord>(FeatureResult data) =>
+    data.details.map((detail) => detail.space).whereType<T>();
+
 Iterable<T> presentations<T>(FeatureResult r) =>
     r.details.map((d) => d.presentation).whereType<T>();
 List<LibbookDaySchedulePresentation> bookingDays(
   FeatureResult data,
   String id,
 ) {
-  final matches = presentations<LibbookAreaSchedulePresentation>(
+  final matches = spaceRecords<LibbookAreaScheduleRecord>(
     data,
   ).where((a) => a.id == id);
   if (matches.length != 1) return [];

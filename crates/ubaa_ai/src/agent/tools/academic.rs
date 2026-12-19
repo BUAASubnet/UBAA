@@ -85,16 +85,19 @@ impl ToolHandler for Read {
             if parent.is_some_and(|item| item["scope"] != scope || item["folder"] != true) {
                 return Err(invalid());
             }
-            let data: Value = facts(
+            let mut data: Value = facts(
                 call.context,
                 json!({
                     "domain":"academic", "scope":scope,
                     "term":args["term"], "all_terms":args["all_terms"],
-                    "fit_free":args["fit_free"], "query":args["query"],
+                    "fit_free":args["fit_free"],
                     "folder":parent.map(|value| &value["target"])
                 }),
             )
             .await?;
+            if matches!(scope, "grades" | "credits") {
+                select_grades(&mut data, args["query"].as_str().unwrap_or_default())?;
+            }
             let (key, _, fields) = academic_fields(scope)?;
             let value = &data[key];
             let entries = match value {
@@ -220,6 +223,42 @@ impl ToolHandler for Write {
     }
 }
 
+fn select_grades(data: &mut Value, query: &str) -> Result<(), ToolError> {
+    let query = query.trim().to_lowercase();
+    let graduate = data["graduate"] == true;
+    let rows = data["grades"]
+        .as_array_mut()
+        .ok_or_else(ToolError::unavailable)?;
+    if !query.is_empty() {
+        rows.retain(|row| {
+            ["course", "course_type"].iter().any(|key| {
+                row[key]
+                    .as_str()
+                    .is_some_and(|value| value.to_lowercase().contains(&query))
+            })
+        });
+    }
+    let stats = ubaa_tools::grades::statistics(
+        rows.iter()
+            .map(|row| (row["credit"].as_f64(), row["score"].as_str())),
+    );
+    let total = rows
+        .iter()
+        .all(|row| row["credit"].is_number())
+        .then_some(stats.total_credits)
+        .flatten();
+    let totals = &mut data["statistics"];
+    totals["course_count"] = json!(stats.course_count);
+    totals["total_credits"] = json!(total);
+    if !query.is_empty() || totals["gpa_credits"].is_null() {
+        totals["gpa"] = json!(if graduate { None } else { stats.gpa });
+        totals["weighted_average"] = json!(stats.weighted_average);
+        totals["gpa_credits"] = Value::Null;
+        totals["average_credits"] = Value::Null;
+    }
+    Ok(())
+}
+
 fn academic_fields(scope: &str) -> Result<projection::Fields, ToolError> {
     Ok(match scope {
         "courses" => (
@@ -272,4 +311,26 @@ fn academic_fields(scope: &str) -> Result<projection::Fields, ToolError> {
         ),
         _ => return Err(invalid()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grade_scope_is_filtered_before_aggregation_and_pagination() {
+        let mut page = json!({"grades":[{"course":"代数","course_type":"Math","credit":1,"score":"100"},{"credit":2,"score":"通过"},{"credit":3,"score":"60"}]});
+        select_grades(&mut page, "").unwrap();
+        assert_eq!(page["statistics"]["gpa"], 1.75);
+        assert_eq!(page["statistics"]["total_credits"], 6.0);
+        select_grades(&mut page, " math ").unwrap();
+        assert_eq!(page["grades"].as_array().unwrap().len(), 1);
+        assert_eq!(page["statistics"]["gpa"], 4.0);
+        page["graduate"] = json!(true);
+        page["statistics"] = json!({"gpa":3.2,"gpa_credits":1.0,"weighted_average":85.0});
+        select_grades(&mut page, "").unwrap();
+        assert_eq!(page["statistics"]["gpa"], 3.2);
+        select_grades(&mut page, "代数").unwrap();
+        assert!(page["statistics"]["gpa"].is_null());
+    }
 }

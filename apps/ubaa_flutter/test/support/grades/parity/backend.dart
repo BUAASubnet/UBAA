@@ -56,9 +56,9 @@ class GradesOldBackend extends AcademicOldBackend {
       throw const BackendException(UbaaErrorCode.networkError);
     }
     final grades = state == 'empty'
-        ? <GradePresentation>[]
+        ? <GradeRecord>[]
         : [
-            GradePresentation(
+            GradeRecord(
               courseName: title(other ? '合成往期课程' : '合成数学课程'),
               courseCode: 'GRADE-SAFE',
               score: state == 'long'
@@ -73,7 +73,7 @@ class GradesOldBackend extends AcademicOldBackend {
               termCode: term,
             ),
             if (!other)
-              GradePresentation(
+              GradeRecord(
                 courseName: title('合成待出课程'),
                 courseCode: 'MISSING-SAFE',
                 credit: 1,
@@ -81,7 +81,7 @@ class GradesOldBackend extends AcademicOldBackend {
               ),
             if (state == 'many')
               for (var i = 1; i <= 42; i++)
-                GradePresentation(
+                GradeRecord(
                   courseName: '合成更多课程 $i',
                   courseCode: 'MORE-$i',
                   score: '优秀',
@@ -95,18 +95,13 @@ class GradesOldBackend extends AcademicOldBackend {
       grades: grades,
     );
     final selected = grades.where(
-      (grade) => switch (query.view) {
-        FeatureQueryView.gradesScored => grade.score?.trim().isNotEmpty == true,
-        FeatureQueryView.gradesMissing =>
-          grade.score?.trim().isNotEmpty != true,
-        _ => true,
-      },
+      (grade) => gradeMatchesView(grade, query.view),
     );
     final details = selected
         .map(
           (grade) => FeatureDetail(
             title: grade.courseName!,
-            presentation: grade,
+            presentation: GradePresentation(grade),
             fields: const [FeatureField(label: '合成补充字段', value: '仍可查看')],
           ),
         )

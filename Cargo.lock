@@ -4763,6 +4763,7 @@ dependencies = [
  "ubaa-core",
  "ubaa-runtime",
  "ubaa-test-support",
+ "ubaa-tools",
  "ubaa-vault",
  "uuid",
  "zeroize",

@@ -20,7 +20,7 @@ FeatureResult bridgeMapCgyyOrdersResult(
   [
     for (final item in data.content)
       _orderDetail(
-        _cgyyOrderPresentation(item),
+        _cgyyOrderRecord(item),
         item.state,
         online: item,
         navigate: true,
@@ -39,7 +39,7 @@ FeatureResult bridgeMapCgyyOrderDetailResult(
   BridgeCgyyOrder item,
   ConnectionMode route,
 ) => _orderResult(
-  _orderDetail(_cgyyOrderPresentation(item), item.state, online: item),
+  _orderDetail(_cgyyOrderRecord(item), item.state, online: item),
   route,
 );
 
@@ -63,14 +63,14 @@ FeatureResult _orderResult(FeatureDetail detail, ConnectionMode route) =>
     );
 
 FeatureDetail _orderDetail(
-  CgyyOrderPresentation item,
+  CgyyOrderRecord item,
   BridgeCgyyOrderState state, {
   BridgeCgyyOrder? online,
   bool navigate = false,
 }) => FeatureDetail(
-  title: item.theme ?? item.siteName ?? '研讨室订单 ${item.id}',
+  title: item.activity?.theme ?? item.siteName ?? '研讨室订单 ${item.id}',
   subtitle: item.venueSpaceName ?? item.venueName,
-  presentation: item,
+  space: item,
   readNavigation: !navigate || item.id <= 0
       ? null
       : FeatureReadNavigation(
@@ -86,8 +86,10 @@ FeatureDetail _orderDetail(
     bridgeField('日期', item.reservationDateDetail ?? item.reservationDate),
     bridgeField('开始', item.reservationStartDate),
     bridgeField('结束', item.reservationEndDate),
-    bridgeField('用途', item.purposeTypeName),
-    item.joinerNum == null ? null : bridgeField('参与人数', '${item.joinerNum}'),
+    bridgeField('用途', item.activity?.purposeTypeName),
+    item.activity?.joinerNum == null
+        ? null
+        : bridgeField('参与人数', '${item.activity?.joinerNum}'),
     bridgeField('订单状态', item.orderStatus?.toString()),
     bridgeField('审核状态', item.checkStatus?.toString()),
     bridgeField('订单状态说明', item.statusText),
@@ -132,25 +134,25 @@ String _orderStatusText(BridgeCgyyOrderState state, int? checkStatus) =>
       BridgeCgyyOrderState.unknown => '状态待核对',
     };
 
-CgyyOrderPresentation _cgyyOrderPresentation(
-  BridgeCgyyOrder item, {
-  String? statusText,
-}) => CgyyOrderPresentation(
-  id: item.id,
-  venueSiteId: item.venueSiteId,
-  reservationDate: item.reservationDate,
-  reservationDateDetail: item.reservationDateDetail,
-  venueSpaceName: item.venueSpaceName,
-  campusName: item.campusName,
-  venueName: item.venueName,
-  siteName: item.siteName,
-  reservationStartDate: item.reservationStartDate,
-  reservationEndDate: item.reservationEndDate,
-  orderStatus: item.orderStatus,
-  checkStatus: item.checkStatus,
-  theme: item.theme,
-  purposeTypeName: item.purposeTypeName,
-  joinerNum: item.joinerNum,
-  statusText: statusText ?? _orderStatusText(item.state, item.checkStatus),
-  checkStatusText: _cgyyCheckStatusText(item.checkStatus),
-);
+CgyyOrderRecord _cgyyOrderRecord(BridgeCgyyOrder item, {String? statusText}) =>
+    CgyyOrderRecord(
+      id: item.id,
+      venueSiteId: item.venueSiteId,
+      reservationDate: item.reservationDate,
+      reservationDateDetail: item.reservationDateDetail,
+      venueSpaceName: item.venueSpaceName,
+      campusName: item.campusName,
+      venueName: item.venueName,
+      siteName: item.siteName,
+      reservationStartDate: item.reservationStartDate,
+      reservationEndDate: item.reservationEndDate,
+      orderStatus: item.orderStatus,
+      checkStatus: item.checkStatus,
+      activity: (
+        theme: item.theme,
+        purposeTypeName: item.purposeTypeName,
+        joinerNum: item.joinerNum,
+      ),
+      statusText: statusText ?? _orderStatusText(item.state, item.checkStatus),
+      checkStatusText: _cgyyCheckStatusText(item.checkStatus),
+    );

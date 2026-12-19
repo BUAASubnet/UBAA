@@ -131,6 +131,7 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
 fn empty_reply() -> BridgeAgentReply {
     use BridgeAgentReplyKind as Kind;
     BridgeAgentReply {
+        order_check: None,
         academic_page: None,
         campus_info_page: None,
         files_page: None,

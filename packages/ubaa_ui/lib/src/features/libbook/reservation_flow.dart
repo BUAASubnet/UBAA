@@ -41,9 +41,9 @@ class LibbookReservationFlow extends StatefulWidget {
 }
 
 class LibbookReservationFlowState extends State<LibbookReservationFlow> {
-  List<LibbookLibraryPresentation> _libraries = [];
+  List<LibbookLibraryRecord> _libraries = [];
   List<FeatureDetail> _areas = [];
-  LibbookAreaSchedulePresentation? _areaSchedule;
+  LibbookAreaScheduleRecord? _areaSchedule;
   String? _libraryId;
   String? _storeyId;
   String? _areaId;
@@ -172,17 +172,16 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
         (widget.query.view == FeatureQueryView.libbookSeats &&
             !details.any(
               (d) =>
-                  d.presentation is LibbookSeatPresentation &&
-                  (d.presentation! as LibbookSeatPresentation).status == 1 &&
-                  (d.presentation! as LibbookSeatPresentation).id ==
-                      _selectedSeat,
+                  d.space is LibbookSeatRecord &&
+                  (d.space! as LibbookSeatRecord).status == 1 &&
+                  (d.space! as LibbookSeatRecord).id == _selectedSeat,
             ))) {
       _selectedSeat = null;
     }
     if (details.isNotEmpty &&
-        details.every((d) => d.presentation is LibbookLibraryPresentation)) {
+        details.every((d) => d.space is LibbookLibraryRecord)) {
       _libraries = details
-          .map((d) => d.presentation! as LibbookLibraryPresentation)
+          .map((d) => d.space! as LibbookLibraryRecord)
           .toList();
       _day = _libraries.first.queryDate;
       final candidates = _libraries.where(
@@ -204,19 +203,18 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
       _storeyId = widget.query.storeyId;
       if (widget.query.date case final date?) _day = _date(date);
       final candidates = details.where((d) {
-        final p = d.presentation;
-        return p is LibbookAreaPresentation && _validArea(p);
+        final p = d.space;
+        return p is LibbookAreaRecord && _validArea(p);
       });
       if (candidates.isNotEmpty) {
         final wanted =
             _areaId ?? UiPlaceMemory.read(context, UiPlaceKeys.libbookArea);
         final previous = candidates.where(
-          (d) => (d.presentation! as LibbookAreaPresentation).id == wanted,
+          (d) => (d.space! as LibbookAreaRecord).id == wanted,
         );
         final p =
-            (previous.isEmpty ? candidates.first : previous.single)
-                    .presentation!
-                as LibbookAreaPresentation;
+            (previous.isEmpty ? candidates.first : previous.single).space!
+                as LibbookAreaRecord;
         _schedule(() => _chooseArea(p));
       }
     } else if (widget.query.view == FeatureQueryView.libbookAreaDetail ||
@@ -261,7 +259,7 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
     }
   }
 
-  Future<void> _chooseLibrary(LibbookLibraryPresentation library) async {
+  Future<void> _chooseLibrary(LibbookLibraryRecord library) async {
     final date = _parsedDay(library.queryDate);
     if (date == null) return;
     final floors = library.storeys.where(
@@ -313,7 +311,7 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
     );
   }
 
-  Future<void> _chooseArea(LibbookAreaPresentation area) async {
+  Future<void> _chooseArea(LibbookAreaRecord area) async {
     final date = _parsedDay(area.queryDate);
     if (date == null || !_validArea(area)) return;
     _areaId = area.id;
@@ -349,29 +347,17 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
     final details = widget.snapshot.details;
     final typed =
         details.isNotEmpty &&
-        details.every(
-          (d) => switch (d.presentation) {
-            LibbookLibraryPresentation() ||
-            LibbookAreaPresentation() ||
-            LibbookAreaDetailPresentation() ||
-            LibbookAreaSchedulePresentation() ||
-            LibbookSeatPresentation() => true,
-            _ => false,
-          },
-        );
+        details.every((detail) => detail.space is LibbookCatalogRecord);
     if (!typed && _libraries.isEmpty && _areas.isEmpty) return widget.fallback;
     // 混合或未知结构仍沿通用白名单展示，不丢条目或误授操作。
     if (details.isNotEmpty && !typed) return widget.fallback;
     final mapAreas = <String, String>{
       for (final detail in details)
-        if (detail.presentation case LibbookAreaDetailPresentation p)
-          p.id: p.name,
+        if (detail.space case LibbookAreaDetailRecord p) p.id: p.name,
       for (final detail in details)
-        if (detail.presentation case LibbookAreaSchedulePresentation p)
-          p.id: p.name,
+        if (detail.space case LibbookAreaScheduleRecord p) p.id: p.name,
       for (final detail in details)
-        if (detail.presentation case LibbookSeatPresentation p)
-          p.areaId: '座位分布',
+        if (detail.space case LibbookSeatRecord p) p.areaId: '座位分布',
     };
     if (_bookingNotice case final notice?) {
       UiAppBarSlot.publish(context, FeatureId.libbook, null);
@@ -408,7 +394,7 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
     final showSeats =
         !_hideSeats &&
         (widget.query.view == FeatureQueryView.libbookSeats ||
-            details.any((d) => d.presentation is LibbookSeatPresentation));
+            details.any((d) => d.space is LibbookSeatRecord));
     final insets = UbaaTheme.pageInsets(context, top: 8, bottom: 16);
     return CustomScrollView(
       slivers: [

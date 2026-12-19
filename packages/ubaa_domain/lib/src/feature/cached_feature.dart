@@ -62,6 +62,7 @@ List<FeatureDetail> readonlyFeatureDetails(Iterable<FeatureDetail> details) =>
           subtitle: detail.subtitle,
           fields: List.unmodifiable(detail.fields),
           presentation: detail.presentation,
+          space: detail.space,
           readNavigation: detail.readNavigation,
         ),
       ),
@@ -82,6 +83,7 @@ FeatureOverview? readonlyFeatureOverview(FeatureOverview? overview) =>
         evaluatedCourses: value.evaluatedCourses,
         pendingCourses: value.pendingCourses,
       ),
+      BykcOverview value => value,
       BykcChosenOverview value => BykcChosenOverview(
         semesterStart: value.semesterStart,
         semesterEnd: value.semesterEnd,
@@ -94,10 +96,12 @@ FeatureOverview? readonlyFeatureOverview(FeatureOverview? overview) =>
       GradesTermOverview value => GradesTermOverview(
         requestTerm: value.requestTerm,
         termCode: value.termCode,
+        calculated: value.calculated,
         grades: List.unmodifiable(value.grades),
         statistics: value.statistics,
       ),
       SpocTermOverview value => SpocTermOverview(
+        assignments: List.unmodifiable(value.assignments),
         termCode: value.termCode,
         termName: value.termName,
       ),

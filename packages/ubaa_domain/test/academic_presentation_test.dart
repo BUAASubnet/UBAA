@@ -20,10 +20,10 @@ void main() {
     );
     expect(course.dayOfWeek, isNull);
     expect(course.endTime, '结束待定');
-    const grade = GradePresentation(score: '通过', gradePoint: '优秀');
+    const grade = GradeRecord(score: '通过', gradePoint: '优秀');
     expect(grade.credit, isNull);
     expect(grade.gradePoint, '优秀');
-    const room = ClassroomPresentation(
+    const room = ClassroomRecord(
       roomId: 'R',
       floorId: 'F',
       floorName: '三层',

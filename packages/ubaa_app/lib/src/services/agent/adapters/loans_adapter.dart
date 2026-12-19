@@ -4,10 +4,11 @@ import '../../../bridge/bridge_exceptions.dart';
 import '../../../bridge/live_bridge_adapter.dart';
 import '../../../bridge/live_bridge_dynamic_reads.dart';
 import '../../../store/resource_keys.dart';
+import '../../../store/resource_store.dart';
 import '../../../session/app_session_writes.dart';
 import '../host_resources.dart';
 
-BridgeAgentLoan _loan(BridgeLibraryLoan row) => BridgeAgentLoan(
+BridgeAgentLoan _loan(LibraryLoan row) => BridgeAgentLoan(
   id: row.id,
   title: row.title,
   loanDate: row.loanDate,
@@ -16,9 +17,9 @@ BridgeAgentLoan _loan(BridgeLibraryLoan row) => BridgeAgentLoan(
   remaining: row.canRenewTimes,
   route: ConnectionMode.direct.name,
   overdue: switch (row.status) {
-    BridgeLibraryLoanStatus.other => null,
-    BridgeLibraryLoanStatus.overdue => true,
-    BridgeLibraryLoanStatus.normal || BridgeLibraryLoanStatus.soon => false,
+    LibraryLoanStatus.other => null,
+    LibraryLoanStatus.overdue => true,
+    LibraryLoanStatus.normal || LibraryLoanStatus.soon => false,
   },
 );
 
@@ -33,12 +34,15 @@ final class AgentLoansAdapter {
   final Future<ActionResult> Function(LibraryLoanRenewRequest) send;
 
   factory AgentLoansAdapter.live(
+    ResourceStore store,
     LiveBridgeSessionClient client,
     AppSessionWrites writes,
   ) {
     final owner = client.accountId;
     void current() {
-      if (owner == null || client.accountId != owner) {
+      if (owner == null ||
+          client.accountId != owner ||
+          !identical(store.activeBridgeClient, client)) {
         throw const FormatException('借阅账号已变化');
       }
     }
@@ -47,18 +51,22 @@ final class AgentLoansAdapter {
       read: (pinned) async {
         current();
         if (!pinned) {
-          final rows = await client.fetchDynamicSlot(
-            const LibraryLoansKey(),
+          const key = LibraryLoansKey();
+          await store.refreshDynamicSlot<List<LibraryLoan>>(
+            key,
             forceRefresh: true,
           );
           current();
+          final slot = store.dynamicSlot<List<LibraryLoan>>(key).value;
+          if (slot.issue case final issue?) throw issue;
+          final rows = slot.data;
           if (rows is! OnlineLibraryLoans ||
               rows.evidence.accountId != owner ||
               !rows.evidence.complete ||
-              rows.source.route.resolvedRoute != BridgeConnectionMode.direct) {
+              rows.route != ConnectionMode.direct) {
             throw const FormatException('未取得当前账号的完整借阅列表');
           }
-          return rows.source.data.entries.map(_loan).toList();
+          return rows.map(_loan).toList();
         }
         final result = await client.libraryLoansOnRoute(
           BridgeConnectionMode.direct,
@@ -68,7 +76,7 @@ final class AgentLoansAdapter {
             result.data.total != result.data.entries.length) {
           throw const FormatException('借阅记录不完整');
         }
-        return result.data.entries.map(_loan).toList();
+        return result.data.entries.map(bridgeLibraryLoan).map(_loan).toList();
       },
       prepare: (id) async {
         current();
@@ -77,7 +85,7 @@ final class AgentLoansAdapter {
         if (checked.route.resolvedRoute != BridgeConnectionMode.direct) {
           throw const FormatException('续借路线已变化');
         }
-        return _loan(checked.data);
+        return _loan(bridgeLibraryLoan(checked.data));
       },
       send: (request) {
         current();
@@ -106,9 +114,6 @@ final class AgentLoansAdapter {
       case BridgeAgentHostKind.prepare:
         if (loan == null ||
             request.kind != BridgeCampusOperation.renew ||
-            loan.overdue != false ||
-            (loan.remaining ?? 0) <= 0 ||
-            loan.dueDate == null ||
             await prepare(loan.id) != loan ||
             !await valid()) {
           return const BridgeAgentReply(

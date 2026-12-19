@@ -91,7 +91,7 @@ final class _AgendaCollector {
     FeatureDetail detail,
     FeatureQuery? query,
   ) {
-    final p = detail.presentation;
+    final p = detail.space ?? detail.presentation;
     switch ((snapshot.feature, p)) {
       case (FeatureId.bykc, BykcChosenPresentation p):
         bykc.add(_homeBykc(p));
@@ -119,7 +119,7 @@ final class _AgendaCollector {
             statusText: p.statusText,
           ),
         );
-      case (FeatureId.cgyy, CgyyOrderPresentation p):
+      case (FeatureId.cgyy, CgyyOrderRecord p):
         cgyy.add(_homeCgyy(p));
       case (FeatureId.signin, SigninPresentation p):
         signin.add(_homeSignin(snapshot, p, detail.title, date));
@@ -157,13 +157,13 @@ BridgeHomeBykc _homeBykc(BykcChosenPresentation p) => BridgeHomeBykc(
   pass: p.pass,
 );
 
-BridgeHomeCgyy _homeCgyy(CgyyOrderPresentation p) => BridgeHomeCgyy(
+BridgeHomeCgyy _homeCgyy(CgyyOrderRecord p) => BridgeHomeCgyy(
   orderId: p.id,
   venue: p.venueName,
   space: p.venueSpaceName,
   site: p.siteName,
-  theme: p.theme,
-  purpose: p.purposeTypeName,
+  theme: p.activity?.theme,
+  purpose: p.activity?.purposeTypeName,
   start: p.reservationStartDate,
   end: p.reservationEndDate,
   orderStatus: p.orderStatus,

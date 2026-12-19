@@ -11,7 +11,7 @@ void main() {
       FeatureDetail(
         title: '保留的详情',
         fields: [FeatureField(label: '原字段', value: '原值')],
-        presentation: GradePresentation(score: '80'),
+        presentation: GradePresentation(GradeRecord(score: '80')),
       ),
     ]);
     expect(find.text('原值'), findsOneWidget);
@@ -25,15 +25,20 @@ void main() {
         FeatureDetail(
           title: '可打开的课程',
           presentation: GradePresentation(
-            courseCode: 'CS-X',
-            score: '80',
-            gradePoint: '3',
-            credit: 2,
-            scoreType: '百分制',
-            termCode: '2026-1',
+            GradeRecord(
+              courseCode: 'CS-X',
+              score: '80',
+              gradePoint: '3',
+              credit: 2,
+              scoreType: '百分制',
+              termCode: '2026-1',
+            ),
           ),
         ),
-        FeatureDetail(title: '等待公布的课程', presentation: GradePresentation()),
+        FeatureDetail(
+          title: '等待公布的课程',
+          presentation: GradePresentation(GradeRecord()),
+        ),
       ],
       width: 834,
       textScale: 1.3,
@@ -66,7 +71,7 @@ void main() {
     await _show(tester, FeatureId.classroom, const [
       FeatureDetail(
         title: '一层教室',
-        presentation: ClassroomPresentation(
+        space: ClassroomRecord(
           roomId: 'a',
           floorId: 'F1',
           floorName: '一层',
@@ -75,7 +80,7 @@ void main() {
       ),
       FeatureDetail(
         title: '二层教室',
-        presentation: ClassroomPresentation(
+        space: ClassroomRecord(
           roomId: 'b',
           floorId: 'F2',
           floorName: '二层',
@@ -102,8 +107,7 @@ void main() {
         FeatureDetail(
           title: title,
           presentation: const GradePresentation(
-            courseCode: 'CODE-FULL',
-            score: '优秀',
+            GradeRecord(courseCode: 'CODE-FULL', score: '优秀'),
           ),
         ),
       ],
@@ -182,12 +186,13 @@ void main() {
         FeatureDetail(
           title: '实践课程',
           presentation: GradePresentation(
-            score: '通过',
-            gradePoint: '优秀',
-            credit: 2.5,
+            GradeRecord(score: '通过', gradePoint: '优秀', credit: 2.5),
           ),
         ),
-        FeatureDetail(title: '待出课程', presentation: GradePresentation()),
+        FeatureDetail(
+          title: '待出课程',
+          presentation: GradePresentation(GradeRecord()),
+        ),
       ], width: width);
       // 非数值绩点原样跟在分数后，不推算成数字。
       expect(find.textContaining('通过  优秀'), findsOneWidget);
@@ -203,7 +208,7 @@ void main() {
       await _show(tester, FeatureId.classroom, const [
         FeatureDetail(
           title: 'A203',
-          presentation: ClassroomPresentation(
+          space: ClassroomRecord(
             roomId: 'room-3',
             floorId: 'F03',
             floorName: '三层',

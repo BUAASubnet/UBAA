@@ -250,12 +250,11 @@ FeatureResult _grades(FeatureQuery query) {
   if (query.view == FeatureQueryView.gradesOverview) return _result([]);
   return _result([
     for (final grade in grades)
-      if (switch (query.view) {
-        FeatureQueryView.gradesScored => grade.score != null,
-        FeatureQueryView.gradesMissing => grade.score == null,
-        _ => true,
-      })
-        FeatureDetail(title: grade.courseName!, presentation: grade),
+      if (gradeMatchesView(grade, query.view))
+        FeatureDetail(
+          title: grade.courseName!,
+          presentation: GradePresentation(grade),
+        ),
   ], overview: overview);
 }
 

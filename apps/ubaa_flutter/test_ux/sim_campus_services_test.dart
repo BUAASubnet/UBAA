@@ -108,8 +108,8 @@ void main() {
       final date = CampusFixtures(server.readFixtureText).day(1);
       final sites = await read(c, const CgyySitesKey(hangzhou: true));
       final site = sites.details
-          .map((d) => d.presentation)
-          .whereType<CgyySitePresentation>()
+          .map((d) => d.space)
+          .whereType<CgyySiteRecord>()
           .single;
       final day = await read(
         c,
@@ -242,16 +242,14 @@ void main() {
     final c = await student(server);
     final day = CampusFixtures(server.readFixtureText).day(1);
     final libraries = await read(c, LibbookLibrariesKey(day));
-    final library =
-        libraries.details.single.presentation as LibbookLibraryPresentation;
+    final library = libraries.details.single.space as LibbookLibraryRecord;
     final areas = await read(
       c,
       LibbookAreasKey(premisesId: library.id, day: day),
     );
-    final area = areas.details.single.presentation as LibbookAreaPresentation;
+    final area = areas.details.single.space as LibbookAreaRecord;
     final schedule = await read(c, LibbookAreaDetailKey(area.id));
-    final times =
-        schedule.details.first.presentation as LibbookAreaSchedulePresentation;
+    final times = schedule.details.first.space as LibbookAreaScheduleRecord;
     final time = times.days.singleWhere((d) => d.day == day).timeSlots.single;
     final key = LibbookSeatsKey(
       areaId: area.id,
@@ -269,7 +267,7 @@ void main() {
     expect((await c.libbookReserve(action)).success, isTrue);
     final bookings = await read(c, const LibbookBookingsKey());
     final entry = bookings.details.single;
-    expect((entry.presentation as LibbookBookingPresentation).day, day);
+    expect((entry.space as LibbookBookingRecord).day, day);
     expect(
       (await c.libbookCancelBooking(entry.action<LibbookCancelAction>()!))
           .success,
@@ -277,7 +275,7 @@ void main() {
     );
     final after = await read(c, const LibbookBookingsKey());
     expect(
-      after.details.where((r) => r.presentation is LibbookBookingPresentation),
+      after.details.where((r) => r.space is LibbookBookingRecord),
       isEmpty,
     );
     final released = (await read(c, key)).details

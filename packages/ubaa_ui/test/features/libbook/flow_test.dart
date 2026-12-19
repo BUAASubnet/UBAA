@@ -28,7 +28,7 @@ void main() {
                           fields: const [
                             FeatureField(label: '馆 ID', value: 'wrong'),
                           ],
-                          presentation: LibbookLibraryPresentation(
+                          space: LibbookLibraryRecord(
                             id: 'real-library',
                             name: '合成楼馆',
                             queryDate: '2026-09-04',

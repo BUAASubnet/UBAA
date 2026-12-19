@@ -190,33 +190,39 @@ const _gradeDetails = [
   FeatureDetail(
     title: '计算机系统与程序设计综合实验',
     presentation: GradePresentation(
-      courseName: '计算机系统与程序设计综合实验',
-      courseCode: 'SYNTHETIC-101',
-      score: '92',
-      credit: 4,
-      gradePoint: '4.0',
-      courseType: '必修',
-      scoreType: '百分制',
+      GradeRecord(
+        courseName: '计算机系统与程序设计综合实验',
+        courseCode: 'SYNTHETIC-101',
+        score: '92',
+        credit: 4,
+        gradePoint: '4.0',
+        courseType: '必修',
+        scoreType: '百分制',
+      ),
     ),
   ),
   FeatureDetail(
     title: '工程实践',
     presentation: GradePresentation(
-      courseName: '工程实践',
-      courseCode: 'SYNTHETIC-102',
-      score: '优秀',
-      credit: 2,
-      courseType: '选修',
-      scoreType: '五级制',
+      GradeRecord(
+        courseName: '工程实践',
+        courseCode: 'SYNTHETIC-102',
+        score: '优秀',
+        credit: 2,
+        courseType: '选修',
+        scoreType: '五级制',
+      ),
     ),
   ),
   FeatureDetail(
     title: '综合课程设计与创新实践',
     presentation: GradePresentation(
-      courseName: '综合课程设计与创新实践',
-      courseCode: 'SYNTHETIC-103',
-      credit: 3,
-      courseType: '必修',
+      GradeRecord(
+        courseName: '综合课程设计与创新实践',
+        courseCode: 'SYNTHETIC-103',
+        credit: 3,
+        courseType: '必修',
+      ),
     ),
   ),
 ];
@@ -229,8 +235,12 @@ Widget _grades() => Scaffold(
       GradeSummaryCard(
         title: '本学期',
         showCourseAndCredits: true,
-        statistics: GradeStatistics.calculate(
-          _gradeDetails.map((d) => d.presentation! as GradePresentation),
+        statistics: const GradeStatistics(
+          courseCount: 3,
+          totalCredits: 9,
+          gpa: 3.92,
+          weightedAverage: 91.33,
+          arithmeticAverage: 91,
         ),
       ),
       for (final detail in _gradeDetails) ...[

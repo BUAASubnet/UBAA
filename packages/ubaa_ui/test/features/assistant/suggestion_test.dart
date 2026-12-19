@@ -169,7 +169,7 @@ Widget _rooms(int campus) => ClassroomContent(
   details: [
     FeatureDetail(
       title: '私密教室',
-      presentation: const ClassroomPresentation(
+      space: const ClassroomRecord(
         roomId: 'id',
         floorId: 'F',
         floorName: '私密楼',
@@ -299,10 +299,14 @@ void main() {
           details: [
             FeatureDetail(
               title: '私密预约',
-              presentation: CgyyOrderPresentation(
+              space: CgyyOrderRecord(
                 id: 123,
                 statusText: '已预约',
-                theme: '私密主题',
+                activity: (
+                  theme: '私密主题',
+                  purposeTypeName: null,
+                  joinerNum: null,
+                ),
                 reservationDate: embedded ? null : '2099-04-01',
                 reservationDateDetail: embedded
                     ? '2099-04-01 09:00–10:00'

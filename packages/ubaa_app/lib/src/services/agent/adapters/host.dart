@@ -33,8 +33,8 @@ final class AgentHost {
     assignments,
     agenda,
     memory: memory,
-    loans: AgentLoansAdapter.live(client, writes),
-    spaces: AgentSpacesAdapter(client, writes, interaction),
+    loans: AgentLoansAdapter.live(assignments.store, client, writes),
+    spaces: AgentSpacesAdapter(assignments.store, writes, interaction),
     domains: AgentDomainHost(
       assignments.store,
       client,

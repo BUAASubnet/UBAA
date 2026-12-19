@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
+export 'package:ubaa_test_support/navigation.dart'
+    show searchField, searchText, openQueryPanel, closeQueryPanel;
+
 Future<void> _returnToRootIfMobile(WidgetTester tester) async {
   while (find.byType(NavigationBar).evaluate().isEmpty &&
       find.byType(NavigationRail).evaluate().isEmpty &&
@@ -83,32 +86,6 @@ Future<void> openFeature(
   }
 }
 
-/// 只沿用户可操作入口打开面板；入口缺失必须使调用测试失败。
-/// 列表顶部常驻的搜索框；搜索不再藏在面板中。
-final searchField = find.byKey(const ValueKey<String>('feature-search-field'));
-
-/// 打开当前列表的筛选面板；没有可调条件的页面只有常驻搜索框，调用即失败。
-Future<void> openQueryPanel(WidgetTester tester) async {
-  if (find.byTooltip('关闭筛选').hitTestable().evaluate().isNotEmpty) return;
-  final button = find.byKey(const ValueKey<String>('feature-filter-button'));
-  if (button.hitTestable().evaluate().isEmpty) {
-    fail('找不到可点击的筛选入口；测试不得直接修改页面内部状态');
-  }
-  expect(button.hitTestable(), findsOneWidget, reason: '筛选入口必须唯一且可点击');
-  await tester.tap(button);
-  await tester.pumpAndSettle();
-}
-
-Future<void> closeQueryPanel(WidgetTester tester) async {
-  FocusManager.instance.primaryFocus?.unfocus();
-  await tester.pumpAndSettle();
-  final close = find.byTooltip('关闭筛选').hitTestable();
-  if (close.evaluate().isNotEmpty) {
-    await tester.tap(close);
-    await tester.pumpAndSettle();
-  }
-}
-
 Future<void> openUtility(WidgetTester tester, String title) async {
   await _returnToRootIfMobile(tester);
   final mobile = find.byType(NavigationBar).evaluate().isNotEmpty;
@@ -137,7 +114,3 @@ Future<void> openUtility(WidgetTester tester, String title) async {
   await tester.tap(target);
   await tester.pumpAndSettle();
 }
-
-/// 读取常驻搜索框中的关键字。
-String searchText(WidgetTester tester) =>
-    tester.widget<TextField>(searchField).controller!.text;

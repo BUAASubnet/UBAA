@@ -26,6 +26,7 @@ tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["fmt"] }
 ubaa-ai = { path = "../ubaa_ai" }
 ubaa-core = { path = "../ubaa_core" }
+ubaa-tools = { path = "../ubaa_tools" }
 ubaa-runtime = { path = "../ubaa_runtime", default-features = false }
 zeroize.workspace = true
 

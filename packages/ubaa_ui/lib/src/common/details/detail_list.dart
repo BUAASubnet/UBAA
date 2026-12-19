@@ -60,7 +60,9 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
               .where((detail) {
                 final values = <String>[
                   detail.title,
-                  ...uiAcademicSearchValues(detail.presentation),
+                  ...uiAcademicSearchValues(
+                    detail.space ?? detail.presentation,
+                  ),
                   if (detail.subtitle case final subtitle?) subtitle,
                   for (final field in detail.fields) ...[
                     field.label,

@@ -18,7 +18,7 @@ void main() {
         resolvedRoute: ConnectionMode.webvpn,
         overview: GraduateGradesOverview(
           grades: const [
-            GradePresentation(
+            GradeRecord(
               courseName: '合成课程',
               courseCode: 'fixture-course',
               termCode: term,
@@ -107,7 +107,7 @@ void main() {
           requestTerm: term1,
           termCode: term1,
           grades: [
-            GradePresentation(
+            GradeRecord(
               courseName: '数据结构',
               courseCode: 'CS101',
               score: '92',
@@ -124,7 +124,7 @@ void main() {
           requestTerm: term2,
           termCode: term2,
           grades: [
-            GradePresentation(
+            GradeRecord(
               courseName: '编译原理',
               courseCode: 'CS202',
               score: '95',

@@ -49,6 +49,14 @@ FeatureResult bridgeMapSpocHome(
     data.assignments.length,
     '项 SPOC 作业',
     overview: SpocTermOverview(
+      assignments: List.unmodifiable([
+        for (final item in data.assignments)
+          (
+            assignmentId: item.assignmentId,
+            courseId: item.courseId,
+            title: item.title,
+          ),
+      ]),
       termCode: data.termCode,
       termName: data.termName,
     ),

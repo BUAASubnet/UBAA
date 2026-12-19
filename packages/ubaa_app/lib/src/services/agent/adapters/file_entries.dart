@@ -68,19 +68,20 @@ extension FileRead on DomainReader {
           CoreSlotId.spocAssignments,
           store.spocAssignments,
         );
+        final term = data.overview;
+        if (term is! SpocTermOverview) _changed();
         return [
-          for (final row in data.details)
-            if (row.presentation case SpocAssignmentPresentation item)
-              BridgeFileEntry(
-                id: item.assignmentId,
-                route: data.resolvedRoute?.name,
-                parent: item.courseId,
-                name: row.title,
-                folder: false,
-                kind: 'assignment',
-                view: view,
-                available: true,
-              ),
+          for (final item in term.assignments)
+            BridgeFileEntry(
+              id: item.assignmentId,
+              route: data.resolvedRoute?.name,
+              parent: item.courseId,
+              name: item.title,
+              folder: false,
+              kind: 'assignment',
+              view: view,
+              available: true,
+            ),
         ];
       case _View.courses:
       case _View.classroom:

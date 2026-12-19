@@ -41,7 +41,7 @@ FeatureResult bridgeMapHangzhouCgyyOrdersResult(
         (item) => FeatureDetail(
           title: item.theme ?? item.siteName ?? '杭州预约 ${item.id}',
           subtitle: item.venueSpaceName ?? item.venueName,
-          presentation: _cgyyOrderPresentation(
+          space: _cgyyOrderRecord(
             item,
             statusText: _hangzhouOrderStatusText(
               item.orderStatus,

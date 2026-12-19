@@ -84,90 +84,53 @@ extension _Orders on _Reader {
     return result;
   }
 
-  Future<BridgeWriteOutcome> check(
+  Future<BridgeAgentReply> check(
     BridgeAgentSpace row,
     bool cancel,
     String? orderId, {
     bool accepted = false,
+    bool submitted = false,
   }) async {
+    final kind = submitted
+        ? BridgeAgentReplyKind.submitted
+        : BridgeAgentReplyKind.read;
+    final unknown = BridgeAgentReply(kind: kind, outcome: _unknown);
     if (cancel) orderId = row.id;
     if (orderId == null) {
       final items = await orders(row.provider, row.route);
-      if (missing.isNotEmpty) return _unknown;
-      orderId = items
-          .where((item) => _sameSlot(item.row, row) && item.row.eligible)
-          .singleOrNull
-          ?.row
-          .id;
+      if (missing.isNotEmpty) return unknown;
+      orderId = matchingOrder(
+        target: row,
+        rows: [for (final item in items) item.row],
+      );
     }
-    if (orderId == null) return _unknown;
+    if (orderId == null) return unknown;
     final item = await order(row, orderId);
-    if (!_sameSlot(item.row, row)) return _unknown;
-    final state = _state(item, cancel, accepted);
-    return BridgeWriteOutcome(
-      kind: state,
-      campusReceipt:
-          state == BridgeWriteOutcomeKind.verified ||
-              state == BridgeWriteOutcomeKind.pendingApproval
-          ? BridgeCampusReceipt(id: orderId, start: row.start, end: row.end)
-          : null,
+    final action = item.action;
+    final booking = item.booking;
+    return BridgeAgentReply(
+      kind: kind,
+      orderCheck: BridgeOrderCheck(
+        target: row,
+        actual: item.row,
+        orderId: orderId,
+        cancel: cancel,
+        accepted: accepted,
+        state: action is CgyyCancelAction
+            ? BridgeCgyyOrderState.values.byName(action.state.name)
+            : null,
+        cancelled:
+            action is CgyyCancelAction &&
+            action.confirmsCancellationOf(int.parse(orderId)),
+        orderStatus: booking is CgyyOrderRecord ? booking.orderStatus : null,
+        checkStatus: booking is CgyyOrderRecord ? booking.checkStatus : null,
+        seatEligibility:
+            action is LibbookCancelAction && action.bookingId == orderId
+            ? BridgeActionEligibility.values.byName(action.eligibility.name)
+            : null,
+      ),
     );
   }
-}
-
-bool _sameSlot(BridgeAgentSpace actual, BridgeAgentSpace target) =>
-    actual.provider == target.provider &&
-    actual.route == target.route &&
-    actual.start == target.start &&
-    actual.end == target.end &&
-    actual.title == target.title &&
-    actual.building == target.building &&
-    (actual.provider == 'seat' || actual.site == target.site);
-
-BridgeWriteOutcomeKind _state(_Candidate item, bool cancel, bool accepted) {
-  final action = item.action;
-  if (action is CgyyCancelAction) {
-    if (cancel) {
-      return action.confirmsCancellationOf(int.parse(item.row.id))
-          ? BridgeWriteOutcomeKind.verified
-          : BridgeWriteOutcomeKind.unknown;
-    }
-    return switch (action.state) {
-      CgyyOrderState.established => BridgeWriteOutcomeKind.verified,
-      CgyyOrderState.pending => BridgeWriteOutcomeKind.pendingApproval,
-      CgyyOrderState.rejected ||
-      CgyyOrderState.cancelled => BridgeWriteOutcomeKind.rejected,
-      CgyyOrderState.unknown => BridgeWriteOutcomeKind.unknown,
-    };
-  }
-  if (item.row.provider == 'seat') {
-    if (cancel) {
-      return accepted &&
-              action is LibbookCancelAction &&
-              action.bookingId == item.row.id &&
-              action.eligibility == ActionEligibility.denied
-          ? BridgeWriteOutcomeKind.verified
-          : BridgeWriteOutcomeKind.unknown;
-    }
-    return item.row.eligible
-        ? BridgeWriteOutcomeKind.verified
-        : BridgeWriteOutcomeKind.unknown;
-  }
-  final booking = item.booking;
-  if (item.row.provider != 'hangzhou' || booking is! CgyyOrderPresentation) {
-    return BridgeWriteOutcomeKind.unknown;
-  }
-  if (cancel) {
-    return booking.orderStatus == 2
-        ? BridgeWriteOutcomeKind.verified
-        : BridgeWriteOutcomeKind.unknown;
-  }
-  return switch ((booking.orderStatus, booking.checkStatus ?? 0)) {
-    (2, _) || (_, < 0) => BridgeWriteOutcomeKind.rejected,
-    (1, 1) => BridgeWriteOutcomeKind.verified,
-    (1, > 1) => BridgeWriteOutcomeKind.pendingApproval,
-    _ => BridgeWriteOutcomeKind.unknown,
-  };
 }
 
 _Candidate? _booking(
@@ -176,8 +139,8 @@ _Candidate? _booking(
   String route,
   int page,
 ) {
-  final item = detail.presentation;
-  if (item is LibbookBookingPresentation && provider == 'seat') {
+  final item = detail.space;
+  if (item is LibbookBookingRecord && provider == 'seat') {
     final start = _stamp(item.day, item.beginTime),
         end = _stamp(item.day, item.endTime);
     if (start == null || end == null || item.id.isEmpty) return null;
@@ -206,7 +169,7 @@ _Candidate? _booking(
       booking: item,
     );
   }
-  if (item is! CgyyOrderPresentation || item.id <= 0) return null;
+  if (item is! CgyyOrderRecord || item.id <= 0) return null;
   final start = _stamp(item.reservationDate, item.reservationStartDate),
       end = _stamp(item.reservationDate, item.reservationEndDate);
   if (start == null || end == null) return null;

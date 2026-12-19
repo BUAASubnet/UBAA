@@ -94,10 +94,7 @@ void main() {
       ],
       grades: [
         for (final code in [term, 'old'])
-          FeatureDetail(
-            title: '成绩',
-            presentation: GradePresentation(courseCode: 'A', termCode: code),
-          ),
+          GradeRecord(courseCode: 'A', termCode: code),
       ],
       statuses: const {
         CourseHubSource.grades: CourseHubSourceStatus(

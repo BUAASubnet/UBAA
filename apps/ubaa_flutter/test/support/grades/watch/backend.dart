@@ -1,4 +1,5 @@
 import 'package:clock/clock.dart';
+import 'package:ubaa_app/ubaa_app.dart' show projectGrades;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../parity/backend.dart';
@@ -71,10 +72,10 @@ class GradeWatchBackend extends GradesOldBackend {
     final original = result.overview! as GradesTermOverview;
     final current = original.termCode == '2026-2027-1';
     final grades = current && emptyCurrent
-        ? <GradePresentation>[]
+        ? <GradeRecord>[]
         : [
             for (final grade in original.grades)
-              GradePresentation(
+              GradeRecord(
                 courseName: grade.courseName,
                 courseCode: grade.courseCode,
                 score: current && grade.courseCode == 'GRADE-SAFE'
@@ -88,7 +89,7 @@ class GradeWatchBackend extends GradesOldBackend {
               ),
             if (current && multiple)
               for (var i = 1; i <= 2; i++)
-                GradePresentation(
+                GradeRecord(
                   courseCode: 'EXTRA-$i',
                   courseName: '合成更多课程$i',
                   score: score,
@@ -101,27 +102,10 @@ class GradeWatchBackend extends GradesOldBackend {
       termCode: original.termCode,
       grades: grades,
     );
-    final selected = grades.where(
-      (grade) => switch (query.view) {
-        FeatureQueryView.gradesScored => grade.score?.trim().isNotEmpty == true,
-        FeatureQueryView.gradesMissing =>
-          grade.score?.trim().isNotEmpty != true,
-        _ => true,
-      },
+    return projectGrades(
+      overview,
+      query.view,
+      current ? gradeRoute : result.resolvedRoute,
     );
-    final details = selected
-        .map(
-          (grade) =>
-              FeatureDetail(title: grade.courseName!, presentation: grade),
-        )
-        .toList();
-    final route = current ? gradeRoute : result.resolvedRoute;
-    return details.isEmpty
-        ? FeatureResult.empty(overview: overview, resolvedRoute: route)
-        : FeatureResult.success(
-            overview: overview,
-            details: details,
-            resolvedRoute: route,
-          );
   }
 }

@@ -62,6 +62,7 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
               subtitle: item.subtitle,
               fields: item.fields,
               presentation: item.presentation,
+              space: item.space,
               readNavigation: item.readNavigation,
             );
           })
@@ -125,6 +126,7 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
     Map<String, String> fields, {
     String? subtitle,
     FeaturePresentation? presentation,
+    SpaceRecord? space,
     FeatureReadNavigation? readNavigation,
     List<FeatureAction> actions = const <FeatureAction>[],
   }) => FeatureDetail(
@@ -135,6 +137,7 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
         .toList(growable: false),
     actions: actions,
     presentation: presentation,
+    space: space,
     readNavigation: readNavigation,
   );
 

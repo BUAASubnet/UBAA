@@ -44,8 +44,6 @@ pub struct BridgeAcademicRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fit_free: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub query: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<BridgeFileEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<BridgeAcademicAction>,
@@ -69,6 +67,8 @@ pub struct BridgeCourseFact {
 #[derive(Serialize)]
 pub struct BridgeGradeFact {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub course_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub course: Option<String>,
@@ -81,6 +81,8 @@ pub struct BridgeGradeFact {
 }
 #[derive(Serialize)]
 pub struct BridgeGradeTotals {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arithmetic_average: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<String>,
     pub course_count: u32,
@@ -97,6 +99,10 @@ pub struct BridgeGradeTotals {
 }
 #[derive(Serialize)]
 pub struct BridgeBoyaFact {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selectable: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub already_selected: Option<bool>,
     pub target: BridgeAcademicTarget,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -136,6 +142,8 @@ pub struct BridgeEvaluationFact {
 }
 #[derive(Serialize)]
 pub struct BridgeAcademicPage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graduate: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub courses: Option<Vec<BridgeCourseFact>>,
     #[serde(skip_serializing_if = "Option::is_none")]

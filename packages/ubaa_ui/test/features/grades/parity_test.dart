@@ -11,7 +11,7 @@ void main() {
     const overview = GradesTermOverview(
       requestTerm: '20251',
       termCode: '20251',
-      grades: [GradePresentation(courseName: '合成课程', score: '100', credit: 2)],
+      grades: [GradeRecord(courseName: '合成课程', score: '100', credit: 2)],
       statistics: GraduateGradeStatistics(
         gpa: 2.5,
         averageScore: 75,
@@ -26,9 +26,7 @@ void main() {
         FeatureDetail(
           title: '合成课程',
           presentation: GradePresentation(
-            courseName: '合成课程',
-            score: '100',
-            credit: 2,
+            GradeRecord(courseName: '合成课程', score: '100', credit: 2),
           ),
         ),
       ],
@@ -46,7 +44,14 @@ void main() {
     const overview = GradesTermOverview(
       requestTerm: 'a',
       termCode: 'a',
-      grades: [GradePresentation(courseName: '合成课程', score: '80', credit: 2)],
+      grades: [GradeRecord(courseName: '合成课程', score: '80', credit: 2)],
+      calculated: GradeStatistics(
+        courseCount: 1,
+        totalCredits: 2,
+        gpa: 3.25,
+        weightedAverage: 80,
+        arithmeticAverage: 80,
+      ),
     );
     await showFeature(
       tester,
@@ -102,7 +107,7 @@ void main() {
   });
 
   testWidgets('成绩沿旧版统计和描边卡，过滤不改变完整学期统计', (tester) async {
-    const scored = GradePresentation(
+    const scored = GradeRecord(
       courseName: '合成已出课程',
       courseCode: 'SAFE-1',
       score: '80',
@@ -111,19 +116,29 @@ void main() {
       courseType: '必修',
       scoreType: '正常',
     );
-    const missing = GradePresentation(courseName: '合成待出课程', credit: 1);
+    const missing = GradeRecord(courseName: '合成待出课程', credit: 1);
     await showFeature(
       tester,
       FeatureId.grades,
       const [
-        FeatureDetail(title: '合成已出课程', presentation: scored),
-        FeatureDetail(title: '合成待出课程', presentation: missing),
+        FeatureDetail(title: '合成已出课程', presentation: GradePresentation(scored)),
+        FeatureDetail(
+          title: '合成待出课程',
+          presentation: GradePresentation(missing),
+        ),
       ],
       [],
       overview: const GradesTermOverview(
         requestTerm: 'term',
         termCode: 'term',
         grades: [scored, missing],
+        calculated: GradeStatistics(
+          courseCount: 2,
+          totalCredits: 3,
+          gpa: 3.25,
+          weightedAverage: 80,
+          arithmeticAverage: 80,
+        ),
       ),
       size: const Size(1200, 1200),
     );
@@ -168,14 +183,14 @@ void main() {
     expect(find.text('暂无成绩'), findsOneWidget);
   });
   testWidgets('学期切换与顶栏搜索可切至历史学期并联动更新统计和列表', (tester) async {
-    const term1Course = GradePresentation(
+    const term1Course = GradeRecord(
       courseName: '第一学期课程',
       courseCode: 'T1-1',
       score: '95',
       credit: 3,
       courseType: '必修',
     );
-    const term2Course = GradePresentation(
+    const term2Course = GradeRecord(
       courseName: '第二学期课程',
       courseCode: 'T2-1',
       score: '88',
@@ -195,7 +210,12 @@ void main() {
     await showFeature(
       tester,
       FeatureId.grades,
-      const [FeatureDetail(title: '第一学期课程', presentation: term1Course)],
+      const [
+        FeatureDetail(
+          title: '第一学期课程',
+          presentation: GradePresentation(term1Course),
+        ),
+      ],
       [],
       overview: overview1,
       size: const Size(1200, 1200),
@@ -207,7 +227,10 @@ void main() {
             result: FeatureResult.success(
               overview: overview1,
               details: const [
-                FeatureDetail(title: '第一学期课程', presentation: term1Course),
+                FeatureDetail(
+                  title: '第一学期课程',
+                  presentation: GradePresentation(term1Course),
+                ),
               ],
             ),
           ),
@@ -217,7 +240,10 @@ void main() {
             result: FeatureResult.success(
               overview: overview2,
               details: const [
-                FeatureDetail(title: '第二学期课程', presentation: term2Course),
+                FeatureDetail(
+                  title: '第二学期课程',
+                  presentation: GradePresentation(term2Course),
+                ),
               ],
             ),
           ),

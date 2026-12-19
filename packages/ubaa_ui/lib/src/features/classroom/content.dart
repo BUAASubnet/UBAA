@@ -99,8 +99,8 @@ class _ClassroomContentState extends State<ClassroomContent> {
   Widget build(BuildContext context) {
     final first =
         widget.details.isNotEmpty &&
-            widget.details.first.presentation is ClassroomPresentation
-        ? widget.details.first.presentation! as ClassroomPresentation
+            widget.details.first.space is ClassroomRecord
+        ? widget.details.first.space! as ClassroomRecord
         : null;
     final campus = widget.query?.campus ?? first?.campus ?? 1;
     final now = clock.now();
@@ -116,7 +116,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
 
     final availableBuildings =
         widget.details
-            .map((d) => (d.presentation as ClassroomPresentation).floorName)
+            .map((d) => (d.space as ClassroomRecord).floorName)
             .toSet()
             .toList()
           ..sort();
@@ -133,7 +133,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
 
     // 关键字搜索由外层常驻搜索框完成，这里只按楼栋和“此刻空闲”过滤。
     final filteredDetails = widget.details.where((d) {
-      final p = d.presentation! as ClassroomPresentation;
+      final p = d.space! as ClassroomRecord;
       if (_selectedBuilding != null && p.floorName != _selectedBuilding) {
         return false;
       }
@@ -274,7 +274,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
     final rowHeight = 44 * scale;
     final groups = <String, List<(int, FeatureDetail)>>{};
     for (final (index, detail) in filteredDetails.indexed) {
-      final p = detail.presentation! as ClassroomPresentation;
+      final p = detail.space! as ClassroomRecord;
       (groups[p.floorName] ??= []).add((index, detail));
     }
     final entries = <({String? group, (int, FeatureDetail)? item})>[
@@ -411,7 +411,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
     int? current,
     Color availableColor,
   ) {
-    final p = detail.presentation! as ClassroomPresentation;
+    final p = detail.space! as ClassroomRecord;
     final free = p.sectionTokens
         .map(int.tryParse)
         .whereType<int>()
@@ -645,7 +645,7 @@ String uiClassroomCampusName(int campus) => switch (campus) {
 };
 
 Future<void> _showClassroomDetails(BuildContext context, FeatureDetail detail) {
-  final p = detail.presentation! as ClassroomPresentation;
+  final p = detail.space! as ClassroomRecord;
   return showUiSheet<void>(
     context,
     builder: (context) => UiSheetBody(

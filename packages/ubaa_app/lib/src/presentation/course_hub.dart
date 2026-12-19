@@ -36,7 +36,8 @@ final class _Course {
   final links = <CourseHubJudgeLink>[];
   final assignments = <CourseHubAssignment>[];
   final localTodos = <AgendaEntry>[];
-  final exams = <FeatureDetail>[], grades = <FeatureDetail>[];
+  final exams = <FeatureDetail>[];
+  final grades = <GradeRecord>[];
   CourseHubNextClass? next;
   (int, int) first = (9, 999);
   CourseHubCourse freeze() => CourseHubCourse(
@@ -82,7 +83,7 @@ final class CourseHubSourceData {
   final List<FeatureDetail> spocAssignments;
   final List<FeatureDetail> judgeAssignments;
   final List<FeatureDetail> exams;
-  final List<FeatureDetail> grades;
+  final List<GradeRecord> grades;
   final Map<CourseHubSource, CourseHubSourceStatus> statuses;
   final List<AgendaEntry> localTodos;
   final Map<(String, String), bool> assignmentCompletionOverrides;
@@ -363,7 +364,7 @@ void _attachTermExamsAndGrades({
   required bool? graduate,
   required String? termCode,
   required List<FeatureDetail> exams,
-  required List<FeatureDetail> grades,
+  required List<GradeRecord> grades,
 }) {
   if (graduate != false || termCode == null || termCode.isEmpty) return;
   for (final detail in exams) {
@@ -373,12 +374,9 @@ void _attachTermExamsAndGrades({
         exam.courseNo != null)
       courses['code:${exam.courseNo}']?.exams.add(detail);
   }
-  for (final detail in grades) {
-    final grade = detail.presentation;
-    if (grade is GradePresentation &&
-        grade.termCode == termCode &&
-        grade.courseCode != null)
-      courses['code:${grade.courseCode}']?.grades.add(detail);
+  for (final grade in grades) {
+    if (grade.termCode == termCode && grade.courseCode != null)
+      courses['code:${grade.courseCode}']?.grades.add(grade);
   }
 }
 

@@ -66,6 +66,7 @@ fn draft() -> Value {
 }
 #[derive(Default)]
 struct Seen {
+    conflicts: Vec<Vec<String>>,
     confirms: Vec<usize>,
     submitted: Vec<Value>,
     drafts: usize,
@@ -129,6 +130,8 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool, parallel: b
             }
             AgentNeed::Confirm(items) => {
                 log.confirms.push(items.len());
+                log.conflicts
+                    .extend(items.into_iter().map(|item| item.conflicts));
                 AgentReply::Confirm(true)
             }
             AgentNeed::HostCall(HostCall::Submit(token, item)) => {
@@ -164,6 +167,37 @@ fn results(http: &SequencedHttpClient, index: usize) -> Vec<Value> {
         .map(|row| serde_json::from_str(row["content"].as_str().unwrap()).unwrap())
         .collect()
 }
+#[tokio::test]
+async fn confirmation_includes_overlapping_but_not_adjacent_batch_items() {
+    let (session, _) = session([]);
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let turn = start(&session, seen.clone(), false, false);
+    let mut args = draft();
+    args["action"] = json!("create");
+    args["items"][1]["start"] = json!("2026-12-15T09:30:00");
+    let result = registry(true)
+        .batch(&turn.ctx, vec![tool("manage_agenda", args)])
+        .await;
+    assert_eq!(result[0].status, Status::Ok);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.confirms, [3]);
+    assert_eq!(
+        seen.conflicts[0],
+        [
+            "冲突",
+            "同批日程：计划10 2026-12-15T09:30:00 至 2026-12-15T11:00:00"
+        ]
+    );
+    assert_eq!(
+        seen.conflicts[1],
+        [
+            "冲突",
+            "同批日程：计划9 2026-12-15T09:00:00 至 2026-12-15T10:00:00"
+        ]
+    );
+    assert_eq!(seen.conflicts[2], ["冲突"]);
+}
+
 #[tokio::test]
 async fn planning_and_batch() {
     let first = tool_frame(

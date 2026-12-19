@@ -24,8 +24,7 @@ void main() {
       );
       if (state == 'missing-parents') {
         final original = libraryData(backend.libraryReads[1], state);
-        final area =
-            original.details.first.presentation! as LibbookAreaPresentation;
+        final area = original.details.first.space! as LibbookAreaRecord;
         expect(area.premisesId, isEmpty);
         expect(area.storeyId, isEmpty);
       }

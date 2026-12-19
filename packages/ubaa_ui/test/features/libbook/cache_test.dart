@@ -78,7 +78,7 @@ Widget _schedulePage(FeatureLoadStatus status, List<FeatureQuery> queries) {
           details: [
             FeatureDetail(
               title: '合成分区',
-              presentation: LibbookAreaSchedulePresentation(
+              space: LibbookAreaScheduleRecord(
                 id: 'a1',
                 name: '合成分区',
                 days: [
@@ -143,7 +143,7 @@ Widget _page(FeatureLoadStatus status) => MaterialApp(
               ? [
                   FeatureDetail(
                     title: '合成座位甲',
-                    presentation: LibbookSeatPresentation(
+                    space: LibbookSeatRecord(
                       id: 's1',
                       name: '合成座位甲',
                       number: '',

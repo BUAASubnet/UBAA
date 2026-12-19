@@ -65,17 +65,16 @@ FeatureDetail bridgeMapExamDetail(
   ]),
 );
 
-GradePresentation bridgeMapGradePresentation(BridgeGrade item) =>
-    GradePresentation(
-      courseName: item.courseName,
-      courseCode: item.courseCode,
-      score: item.score,
-      gradePoint: item.gradePoint,
-      credit: item.credit,
-      courseType: item.courseType,
-      scoreType: item.scoreType,
-      termCode: item.termCode,
-    );
+GradeRecord bridgeMapGradeRecord(BridgeGrade item) => GradeRecord(
+  courseName: item.courseName,
+  courseCode: item.courseCode,
+  score: item.score,
+  gradePoint: item.gradePoint,
+  credit: item.credit,
+  courseType: item.courseType,
+  scoreType: item.scoreType,
+  termCode: item.termCode,
+);
 
 FeatureResult bridgeWeeksResult(
   List<BridgeWeek> items, {

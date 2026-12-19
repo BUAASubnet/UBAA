@@ -255,14 +255,7 @@ class _GradesFlowState extends State<GradesFlow> {
         title: isCurrentTerm
             ? (activeOverview?.statistics == null ? '本学期' : '最近有成绩的学期')
             : activeTerm.name,
-        statistics: activeOverview != null
-            ? (activeOverview.statistics == null
-                  ? GradeStatistics.calculate(activeOverview.grades)
-                  : GradeStatistics.fromGraduate(
-                      activeOverview.statistics!,
-                      activeOverview.grades,
-                    ))
-            : null,
+        statistics: activeOverview?.summary,
         showCourseAndCredits: true,
         overallTitle: '全部学期',
         overall: aggregate?.statistics,

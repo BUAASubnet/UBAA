@@ -15,7 +15,7 @@ FeatureSnapshot page(
     for (final id in ids)
       FeatureDetail(
         title: '订单$id',
-        presentation: CgyyOrderPresentation(id: id, statusText: '已取消'),
+        space: CgyyOrderRecord(id: id, statusText: '已取消'),
       ),
   ],
 );

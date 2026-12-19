@@ -28,11 +28,11 @@ final class _CgyyDayIndex {
     }
 
     final pairCounts = <({int spaceId, int timeId}), int>{};
-    final slotDetails = <(FeatureDetail, CgyySlotPresentation)>[];
+    final slotDetails = <(FeatureDetail, CgyySlotRecord)>[];
     final extraIds = <int>{};
     for (final detail in view.details) {
-      final p = detail.presentation;
-      if (p is! CgyySlotPresentation) continue;
+      final p = detail.space;
+      if (p is! CgyySlotRecord) continue;
       slotDetails.add((detail, p));
       if (!timeSlotCounts.containsKey(p.timeId)) {
         extraIds.add(p.timeId);
@@ -87,7 +87,7 @@ final class _CgyyDayIndex {
   }
 
   final FeatureSnapshot view;
-  final CgyyDayPresentation day;
+  final CgyyDayRecord day;
   final Map<_CgyySlotCoord, _CgyySlotLookup> _slots = {};
   late final Set<int> extraTimeIds;
   late final Map<String, CgyyReserveAction> eligibleActions;
@@ -130,7 +130,7 @@ typedef _CgyyTableLayout = ({
 });
 
 typedef _CgyyTableData = ({
-  CgyyDayPresentation day,
+  CgyyDayRecord day,
   _CgyyDayIndex dayIndex,
   List<CgyySpacePresentation> spaces,
   List<CgyyTimePresentation> times,
@@ -220,7 +220,7 @@ extension CgyyReservationTable on CgyyReservationFlowState {
   Widget _table(
     BuildContext context,
     FeatureSnapshot view,
-    CgyyDayPresentation day,
+    CgyyDayRecord day,
     _CgyyDayIndex dayIndex,
     Map<String, CgyyReserveAction> actions,
   ) {
@@ -486,7 +486,7 @@ extension CgyyReservationTable on CgyyReservationFlowState {
       value.startsWith('0') && value.length > 4 ? value.substring(1) : value;
 
   Widget _slotCell(
-    CgyyDayPresentation day,
+    CgyyDayRecord day,
     _CgyyDayIndex dayIndex,
     CgyySpacePresentation space,
     CgyyTimePresentation time,
@@ -502,14 +502,12 @@ extension CgyyReservationTable on CgyyReservationFlowState {
     final colors = Theme.of(context).colorScheme;
     // 杭州场馆按官网 `getReservationSpaceText`：管理员占用说明（如“教学使用”）优先；
     // 按人数预约（`reservationTotalNum > 1`）的场地显示“已约/总数”；其余已约满显示“已售”。
-    final slot = detail?.presentation;
+    final slot = detail?.space;
     final total = _day?.reservationTotalNum ?? 0;
-    final capacity =
-        widget.hangzhouVenue && total > 1 && slot is CgyySlotPresentation
+    final capacity = widget.hangzhouVenue && total > 1 && slot is CgyySlotRecord
         ? '${slot.alreadyNum ?? 0}/$total'
         : null;
-    final note =
-        !widget.hangzhouVenue || allowed || slot is! CgyySlotPresentation
+    final note = !widget.hangzhouVenue || allowed || slot is! CgyySlotRecord
         ? null
         : slot.adminRemark ??
               capacity ??

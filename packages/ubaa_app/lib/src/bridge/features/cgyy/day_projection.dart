@@ -8,7 +8,7 @@ FeatureResult bridgeMapCgyyDayInfo(
   final details = <FeatureDetail>[
     FeatureDetail(
       title: '预约时间',
-      presentation: CgyyDayPresentation(
+      space: CgyyDayRecord(
         venueSiteId: data.venueSiteId,
         reservationDate: data.reservationDate,
         availableDates: List.unmodifiable(data.availableDates),
@@ -54,7 +54,7 @@ FeatureResult bridgeMapCgyyDayInfo(
       details.add(
         FeatureDetail(
           title: '${space.spaceName} ${time?.label ?? '时段 ${slot.timeId}'}',
-          presentation: CgyySlotPresentation(
+          space: CgyySlotRecord(
             venueSiteId: space.venueSiteId,
             reservationDate: data.reservationDate,
             spaceId: space.spaceId,

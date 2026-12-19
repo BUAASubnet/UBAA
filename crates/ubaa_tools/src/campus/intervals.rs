@@ -8,6 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Time = DateTime<FixedOffset>;
 
+pub fn overlaps<Point: Ord>((start, end): (Point, Point), (left, right): (Point, Point)) -> bool {
+    start.max(left) < end.min(right)
+}
+
 pub(super) fn midnight(day: NaiveDate) -> Result<Time, QueryError> {
     day.and_time(NaiveTime::MIN)
         .and_local_timezone(Shanghai)

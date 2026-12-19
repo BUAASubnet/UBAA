@@ -21,9 +21,7 @@ FeatureResult bridgeProjectGradeOverview(
   ConnectionMode route, {
   DataEvidence? evidence,
 }) {
-  final grades = value.grades
-      .map(bridgeMapGradePresentation)
-      .toList(growable: false);
+  final grades = value.grades.map(bridgeMapGradeRecord).toList(growable: false);
   final terms = value.terms
       .map(
         (t) => GraduateGradeTerm(
@@ -54,12 +52,30 @@ FeatureResult bridgeProjectGradeOverview(
   );
 }
 
+GradeStatistics undergraduateStatistics(Iterable<GradeRecord> courses) {
+  if (courses.isEmpty)
+    return const GradeStatistics(courseCount: 0, totalCredits: 0);
+  final result = summarizeGrades(
+    rows: [
+      for (final row in courses)
+        BridgeGradeFact(credit: row.credit, score: row.score),
+    ],
+  );
+  return GradeStatistics(
+    courseCount: result.courseCount,
+    totalCredits: result.totalCredits,
+    gpa: result.gpa,
+    weightedAverage: result.weightedAverage,
+    arithmeticAverage: result.arithmeticAverage,
+  );
+}
+
 FeatureResult bridgeGradesResult(
   BridgeGradeData data,
   String term,
   ConnectionMode route,
 ) {
-  final grades = [for (final g in data.grades) bridgeMapGradePresentation(g)];
+  final grades = [for (final g in data.grades) bridgeMapGradeRecord(g)];
   final resolvedTerm = data.termCode.trim().isNotEmpty
       ? data.termCode.trim()
       : term;
@@ -68,6 +84,9 @@ FeatureResult bridgeGradesResult(
     termCode: resolvedTerm,
     grades: grades,
     statistics: bridgeGradeStatistics(data.statistics),
+    calculated: data.statistics == null
+        ? undergraduateStatistics(grades)
+        : null,
   );
   return projectGrades(overview, FeatureQueryView.summary, route);
 }

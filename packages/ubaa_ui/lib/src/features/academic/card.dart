@@ -16,7 +16,7 @@ class AcademicCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final presentation = detail.presentation;
+    final presentation = detail.space ?? detail.presentation;
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -91,7 +91,7 @@ class AcademicCard extends StatelessWidget {
                   ],
                 ),
               ],
-              GradePresentation p => [
+              GradePresentation(record: final p) => [
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -125,7 +125,7 @@ class AcademicCard extends StatelessWidget {
                   ],
                 ),
               ],
-              ClassroomPresentation p => [
+              ClassroomRecord p => [
                 AcademicInfo(icon: Icons.layers_outlined, text: p.floorName),
                 const SizedBox(height: 8),
                 Text('可用节次', style: theme.textTheme.labelLarge),

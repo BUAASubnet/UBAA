@@ -217,6 +217,10 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     super.dispose();
   }
 
+  bool _showOverview(FeatureOverview overview) =>
+      overview is YgdkOverview ||
+      overview is EvaluationProgressOverview && overview.totalCourses > 0;
+
   @override
   Widget build(BuildContext context) {
     if (widget.visible && _filterSheetOpen) {
@@ -261,14 +265,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
             ],
           ),
         if (widget.snapshot.overview case final overview?
-            when overview is! GradesTermOverview &&
-                overview is! ScheduleWeekOverview &&
-                // 博雅已选的查询范围、SPOC 学期编码属于查询参数，不单独占卡片。
-                overview is! BykcChosenOverview &&
-                overview is! SpocTermOverview &&
-                // 没有任何评教课程时只保留空状态，不显示 0/0 进度。
-                !(overview is EvaluationProgressOverview &&
-                    overview.totalCourses == 0) &&
+            when _showOverview(overview) &&
                 (widget.snapshot.status == FeatureLoadStatus.success ||
                     widget.snapshot.status == FeatureLoadStatus.empty ||
                     widget.snapshot.status == FeatureLoadStatus.stale ||

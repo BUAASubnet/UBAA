@@ -10,6 +10,25 @@ import '../../support/mapping.dart'
         bridgePagination;
 part 'cached_models.dart';
 
+BykcCourseRecord _catalogRecord(BridgeBykcCourseCatalogItem entry) {
+  final item = entry.course;
+  return BykcCourseRecord(
+    id: item.id,
+    title: item.courseName,
+    category:
+        _subCategoryLabel(entry.subCategory) ?? _categoryLabel(entry.category),
+    location: item.coursePosition,
+    start: item.courseStartDate,
+    end: item.courseEndDate,
+    campus: List.unmodifiable(entry.audienceCampuses),
+    status: item.status.name,
+    capacity: item.courseMaxCount,
+    selected: item.courseCurrentCount,
+    selectable: item.selectEligibility == BridgeActionEligibility.allowed,
+    alreadySelected: item.selected,
+  );
+}
+
 FeatureResult bridgeProjectBykcCatalog(
   BridgeBykcCourseCatalogPage data,
   ConnectionMode route,
@@ -60,6 +79,7 @@ FeatureResult bridgeProjectBykcCatalog(
   return bridgeCountResult(
     data.content.length,
     '门博雅课程',
+    overview: BykcOverview(courses: data.content.map(_catalogRecord)),
     details: details,
     pagination: bridgePagination(
       page: key.page,
@@ -168,23 +188,43 @@ FeatureResult bridgeProjectBykcChosen(
   List<BridgeBykcChosenCourse> data,
   ConnectionMode route, {
   BykcCoursePresentation? fullDetail,
-}) => _chosenResult([
-  for (final item in data)
-    _chosenDetail(
-      _bykcChosenPresentation(
-        item,
-        fullDetail: fullDetail?.id == item.courseId ? fullDetail : null,
+}) => _chosenResult(
+  [
+    for (final item in data)
+      _chosenDetail(
+        _bykcChosenPresentation(
+          item,
+          fullDetail: fullDetail?.id == item.courseId ? fullDetail : null,
+        ),
+        online: item,
       ),
-      online: item,
-    ),
-], route);
+  ],
+  route,
+  [
+    for (final item in data)
+      BykcCourseRecord(
+        id: item.courseId,
+        recordId: item.id,
+        title: item.courseName,
+        category:
+            _subCategoryLabel(item.subCategory) ??
+            _categoryLabel(item.category),
+        location: item.coursePosition,
+        start: item.courseStartDate,
+        end: item.courseEndDate,
+        checkin: item.checkin,
+      ),
+  ],
+);
 
 FeatureResult _chosenResult(
   List<FeatureDetail> details,
   ConnectionMode route,
+  List<BykcCourseRecord> courses,
 ) => bridgeCountResult(
   details.length,
   '门已选博雅课程',
+  overview: BykcOverview(courses: courses),
   details: details,
   resolvedRoute: route,
 );
@@ -289,6 +329,16 @@ FeatureResult bridgeProjectBykcStatistics(
       .toList(growable: false);
   return FeatureResult.success(
     summary: '博雅修读统计',
+    overview: BykcOverview(
+      progress: [
+        for (final item in data.categories)
+          (
+            category: item.subCategoryName ?? item.categoryName ?? '分类',
+            completed: item.passedCount,
+            required: item.requiredCount,
+          ),
+      ],
+    ),
     details: [
       FeatureDetail(
         title: '总体净有效次数',

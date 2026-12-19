@@ -4,14 +4,6 @@ const _campuses = {'学院路': 1, '沙河': 2, '杭州': 3};
 String _libraryCampus(String name) => name.contains('杭州')
     ? '杭州'
     : _campuses.keys.where(name.contains).singleOrNull ?? '北京';
-bool _matches(String? campus, String actual) => switch (campus) {
-  null => true,
-  '北京' => actual.isNotEmpty && !actual.contains('杭州'),
-  '杭州' => actual.contains('杭州'),
-  _ =>
-    campus.replaceFirst(RegExp(r'校区$'), '') ==
-        actual.replaceFirst(RegExp(r'校区$'), ''),
-};
 
 extension _Catalog on _Reader {
   Future<List<_Candidate>> search(BridgeSpaceQuery filter) async {
@@ -34,15 +26,15 @@ extension _Catalog on _Reader {
     switch (filter.scope) {
       case BridgeSpaceScope.freeClassrooms:
         for (final campus in _campuses.entries) {
-          if (_matches(filter.campus, campus.key)) {
+          if (filter.campuses?.contains(campus.key) ?? true) {
             await source(campus.key, () => classrooms(filter, campus));
           }
         }
       case BridgeSpaceScope.venues:
-        if (filter.campus == null || !_matches(filter.campus, '杭州')) {
+        if (filter.campuses?.contains('杭州') != true) {
           await source('beijing', () => venues(filter, false, null));
         }
-        if (_matches(filter.campus, '杭州')) {
+        if (filter.campuses?.contains('杭州') ?? true) {
           await source('hangzhou', () => venues(filter, true, null));
         }
       case BridgeSpaceScope.librarySeats:
@@ -61,52 +53,23 @@ extension _Catalog on _Reader {
   ) async {
     final date = filter.date!;
     final data = await load(ClassroomsKey(campus: campus.value, date: date));
-    final rows = <_Candidate>[];
-    final times = scheduleSectionTimes(courses: const []);
-    for (final detail in data.details) {
-      final room = detail.presentation;
-      if (room is! ClassroomPresentation ||
-          room.campus != campus.value ||
-          room.queryDate != date) {
+    for (final room in spaceRecords<ClassroomRecord>(data)) {
+      if (room.campus != campus.value ||
+          room.queryDate != date ||
+          room.name.isEmpty)
         continue;
-      }
-      for (final time in times) {
-        if (!room.sectionTokens.contains('${time.section}')) continue;
-        final left = businessMinute(time.start),
-            right = businessMinute(time.end);
-        if (left == null || right == null) continue;
-        final start = _stamp(
-          date,
-          left < (businessMinute(filter.startTime) ?? 0)
-              ? filter.startTime
-              : time.start,
-        );
-        final end = _stamp(
-          date,
-          right > (businessMinute(filter.endTime) ?? 1440)
-              ? filter.endTime
-              : time.end,
-        );
-        if (start == null || end == null || start.compareTo(end) >= 0) continue;
-        rows.add((
-          row: BridgeAgentSpace(
-            provider: 'classroom',
-            id: room.roomId,
-            title: detail.title,
-            campus: campus.key,
-            building: room.floorName,
-            start: start,
-            end: end,
-            route: data.resolvedRoute!.name,
-            eligible: false,
-            status: '空闲',
-          ),
-          action: null,
-          booking: null,
-        ));
-      }
+      rooms.add(
+        BridgeRoomAvailability(
+          id: room.roomId,
+          title: room.name,
+          campus: campus.key,
+          building: room.floorName,
+          sections: room.availableSections,
+          route: data.resolvedRoute!.name,
+        ),
+      );
     }
-    return rows;
+    return const [];
   }
 
   Future<List<_Candidate>> venues(
@@ -117,11 +80,14 @@ extension _Catalog on _Reader {
     final date = filter.date!;
     final data = await load(CgyySitesKey(hangzhou: hz), target?.route);
     final route = data.resolvedRoute!.name;
+    final campus = hz ? null : filter.campuses?.singleOrNull;
     final rows = <_Candidate>[];
-    for (final site in presentations<CgyySitePresentation>(data)) {
+    for (final site in spaceRecords<CgyySiteRecord>(data)) {
       if (site.id <= 0 ||
           target != null && target.site != '${site.id}' ||
-          !_matches(filter.campus, site.campusName) ||
+          campus != null &&
+              site.campusName != campus &&
+              site.campusName != '${campus}校区' ||
           !site.venueName.contains(filter.building ?? '')) {
         continue;
       }
@@ -129,7 +95,7 @@ extension _Catalog on _Reader {
         CgyyDayKey(siteId: site.id, date: date, hangzhou: hz),
         route,
       );
-      final info = presentations<CgyyDayPresentation>(day).singleOrNull;
+      final info = spaceRecords<CgyyDayRecord>(day).singleOrNull;
       if (info == null ||
           info.venueSiteId != site.id ||
           info.reservationDate != date ||
@@ -171,11 +137,11 @@ extension _Catalog on _Reader {
     final data = await load(LibbookLibrariesKey(date), target?.route);
     final route = data.resolvedRoute!.name;
     final rows = <_Candidate>[];
-    for (final library in presentations<LibbookLibraryPresentation>(data)) {
+    for (final library in spaceRecords<LibbookLibraryRecord>(data)) {
       if (library.id.isEmpty ||
           library.queryDate != date ||
           target != null && library.id != target.site ||
-          !_matches(filter.campus, _libraryCampus(library.name))) {
+          filter.campuses?.contains(_libraryCampus(library.name)) == false) {
         continue;
       }
       final floors = library.storeys.isEmpty
@@ -190,7 +156,7 @@ extension _Catalog on _Reader {
           ),
           route,
         );
-        for (final area in presentations<LibbookAreaPresentation>(areas)) {
+        for (final area in spaceRecords<LibbookAreaRecord>(areas)) {
           if (area.id.isEmpty ||
               area.queryDate != date ||
               target != null && area.id != target.area ||
@@ -244,16 +210,16 @@ extension _Catalog on _Reader {
 
   Future<List<_Candidate>> _seats(
     LibbookSeatsKey key,
-    LibbookLibraryPresentation library,
+    LibbookLibraryRecord library,
     String building,
     String route,
   ) async {
     final data = await load(key, route);
     final rows = <_Candidate>[];
     for (final detail in data.details) {
-      final seat = detail.presentation;
+      final seat = detail.space;
       final action = detail.action<LibbookReserveAction>();
-      if (seat is! LibbookSeatPresentation ||
+      if (seat is! LibbookSeatRecord ||
           action == null ||
           action.eligibility != ActionEligibility.allowed ||
           seat.id.isEmpty ||

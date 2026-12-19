@@ -18,11 +18,11 @@ Future<List<CgyyReserveAction>> available(
       .toList();
 }
 
-Future<List<CgyyOrderPresentation>> orders(BridgeSessionClient c) async =>
-    (await read(c, const CgyyOrdersKey())).details
-        .map((r) => r.presentation)
-        .whereType<CgyyOrderPresentation>()
-        .toList();
+Future<List<CgyyOrderRecord>> orders(BridgeSessionClient c) async =>
+    (await read(
+      c,
+      const CgyyOrdersKey(),
+    )).details.map((r) => r.space).whereType<CgyyOrderRecord>().toList();
 
 void main() {
   for (final unknown in [false, true]) {
@@ -68,7 +68,7 @@ void main() {
       server.fault = SimFault.none;
       final order = (await orders(c))
           .singleWhere((r) => r.reservationDate == date);
-      expect(order.theme, '图论研讨');
+      expect(order.activity?.theme, '图论研讨');
       if (!unknown) expect(receipt, order.id);
       expect(await available(c, date), isEmpty);
       await expectLater(

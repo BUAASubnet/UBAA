@@ -25,7 +25,7 @@ impl Slot {
     }
 }
 
-fn available(raw: &str, request: StudyRequest, partial: &mut bool) -> Vec<Slot> {
+fn available(raw: &str, start_minute: u16, end_minute: u16, partial: &mut bool) -> Vec<Slot> {
     let mut selected = [false; 14];
     for token in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         // 与宿主节次筛选一样只认完整令牌，不展开区间、补零或提取子串。
@@ -43,10 +43,18 @@ fn available(raw: &str, request: StudyRequest, partial: &mut bool) -> Vec<Slot> 
     (1..=14u8)
         .filter_map(|number| {
             let i = usize::from(number - 1);
-            let start = STARTS[i].max(request.start_minute);
-            let end = (STARTS[i] + 45).min(request.end_minute);
+            let start = STARTS[i].max(start_minute);
+            let end = (STARTS[i] + 45).min(end_minute);
             (selected[i] && start < end).then_some(Slot { number, start, end })
         })
+        .collect()
+}
+
+#[must_use]
+pub fn free_sections(raw: &str, start: u16, end: u16) -> Vec<Section> {
+    available(raw, start, end, &mut false)
+        .into_iter()
+        .map(Slot::section)
         .collect()
 }
 
@@ -72,7 +80,12 @@ pub(super) fn filter(
     let mut more = false;
     for (building, entries) in response.floors {
         for room in entries {
-            let slots = available(&room.available_sections, request, &mut partial);
+            let slots = available(
+                &room.available_sections,
+                request.start_minute,
+                request.end_minute,
+                &mut partial,
+            );
             let Some(run) = matching(&slots, request.min_minutes) else {
                 continue;
             };

@@ -198,7 +198,9 @@ void main() {
         const GradesTermKey(term),
         forceRefresh: true,
       ) as FeatureResult;
-      final grade = (grades.overview as GradesTermOverview).grades.single;
+      final overview = grades.overview as GradesTermOverview;
+      final grade = overview.grades.single;
+      expect(overview.summary.weightedAverage, double.parse(score));
       expect(grade.courseName, name);
       expect(grade.score, score);
     }
@@ -211,9 +213,10 @@ void main() {
       ClassroomsKey(campus: 1, date: day),
       forceRefresh: true,
     ) as FeatureResult;
-    final room =
-        data.details.singleWhere((r) => r.title == 'Fixture Room').presentation
-            as ClassroomPresentation;
+    final room = data.details
+        .map((detail) => detail.space)
+        .whereType<ClassroomRecord>()
+        .singleWhere((item) => item.name == 'Fixture Room');
     expect(room.queryDate, day);
     expect(room.availableSections, '6,7,8,9');
   });
@@ -227,7 +230,7 @@ void main() {
         forceRefresh: true,
       ) as FeatureResult;
       final row = data.details.singleWhere((r) => r.title == '甲楼301');
-      return (row.presentation as ClassroomPresentation).availableSections;
+      return (row.space as ClassroomRecord).availableSections;
     }
 
     expect(await free(0), '8,9');
@@ -298,8 +301,7 @@ void main() {
         const CgyyOrdersKey(),
         forceRefresh: true,
       ) as FeatureResult;
-      return (result.details.single.presentation as CgyyOrderPresentation)
-          .orderStatus;
+      return (result.details.single.space as CgyyOrderRecord).orderStatus;
     }
 
     expect(await status(), 1);

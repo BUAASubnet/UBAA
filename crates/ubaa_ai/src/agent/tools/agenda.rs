@@ -233,7 +233,7 @@ impl ToolHandler for Agenda {
             if batch.len() != requests.len() {
                 return Err(ToolError::unavailable());
             }
-            for (request, action) in requests.iter().zip(&mut batch) {
+            for (index, (request, action)) in requests.iter().zip(&mut batch).enumerate() {
                 if action
                     .resource
                     .as_ref()
@@ -246,6 +246,23 @@ impl ToolHandler for Agenda {
                     })
                 {
                     return Err(ToolError::unavailable());
+                }
+                if let Some(end) = request["end"].as_str() {
+                    for (other, peer) in requests.iter().enumerate() {
+                        if index != other
+                            && let Some(peer_end) = peer["end"].as_str()
+                            && ubaa_tools::campus::overlaps(
+                                (request["start"].as_str().ok_or_else(invalid)?, end),
+                                (peer["start"].as_str().ok_or_else(invalid)?, peer_end),
+                            )
+                        {
+                            action.confirmation.conflicts.push(format!(
+                                "同批日程：{} {} 至 {peer_end}",
+                                peer["title"].as_str().ok_or_else(invalid)?,
+                                peer["start"].as_str().ok_or_else(invalid)?
+                            ));
+                        }
+                    }
                 }
                 action.canonical_object_key = json!([
                     "agenda",

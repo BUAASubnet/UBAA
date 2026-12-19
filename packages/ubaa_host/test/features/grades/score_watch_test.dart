@@ -44,7 +44,7 @@ void main() {
       overview: GraduateGradesOverview(
         grades: [
           for (final term in ['term', 'other'])
-            GradePresentation(
+            GradeRecord(
               termCode: term,
               courseName: '合成课程',
               courseCode: 'course',

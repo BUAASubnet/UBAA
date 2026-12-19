@@ -17,6 +17,7 @@ enum BridgeAcademicAction {
 }
 
 class BridgeAcademicPage {
+  final bool? graduate;
   final List<BridgeCourseFact>? courses;
   final List<BridgeGradeFact>? grades;
   final BridgeGradeTotals? statistics;
@@ -28,6 +29,7 @@ class BridgeAcademicPage {
   final bool stale;
 
   const BridgeAcademicPage({
+    this.graduate,
     this.courses,
     this.grades,
     this.statistics,
@@ -41,6 +43,7 @@ class BridgeAcademicPage {
 
   @override
   int get hashCode =>
+      graduate.hashCode ^
       courses.hashCode ^
       grades.hashCode ^
       statistics.hashCode ^
@@ -56,6 +59,7 @@ class BridgeAcademicPage {
       identical(this, other) ||
       other is BridgeAcademicPage &&
           runtimeType == other.runtimeType &&
+          graduate == other.graduate &&
           courses == other.courses &&
           grades == other.grades &&
           statistics == other.statistics &&
@@ -72,7 +76,6 @@ class BridgeAcademicRequest {
   final String? term;
   final bool? allTerms;
   final bool? fitFree;
-  final String? query;
   final BridgeFileEntry? folder;
   final BridgeAcademicAction? action;
   final BridgeAcademicTarget? target;
@@ -84,7 +87,6 @@ class BridgeAcademicRequest {
     this.term,
     this.allTerms,
     this.fitFree,
-    this.query,
     this.folder,
     this.action,
     this.target,
@@ -98,7 +100,6 @@ class BridgeAcademicRequest {
       term.hashCode ^
       allTerms.hashCode ^
       fitFree.hashCode ^
-      query.hashCode ^
       folder.hashCode ^
       action.hashCode ^
       target.hashCode ^
@@ -114,7 +115,6 @@ class BridgeAcademicRequest {
           term == other.term &&
           allTerms == other.allTerms &&
           fitFree == other.fitFree &&
-          query == other.query &&
           folder == other.folder &&
           action == other.action &&
           target == other.target &&
@@ -173,6 +173,8 @@ class BridgeAcademicTarget {
 }
 
 class BridgeBoyaFact {
+  final bool? selectable;
+  final bool? alreadySelected;
   final BridgeAcademicTarget target;
   final String title;
   final String? category;
@@ -187,6 +189,8 @@ class BridgeBoyaFact {
   final int? checkin;
 
   const BridgeBoyaFact({
+    this.selectable,
+    this.alreadySelected,
     required this.target,
     required this.title,
     this.category,
@@ -203,6 +207,8 @@ class BridgeBoyaFact {
 
   @override
   int get hashCode =>
+      selectable.hashCode ^
+      alreadySelected.hashCode ^
       target.hashCode ^
       title.hashCode ^
       category.hashCode ^
@@ -221,6 +227,8 @@ class BridgeBoyaFact {
       identical(this, other) ||
       other is BridgeBoyaFact &&
           runtimeType == other.runtimeType &&
+          selectable == other.selectable &&
+          alreadySelected == other.alreadySelected &&
           target == other.target &&
           title == other.title &&
           category == other.category &&
@@ -317,6 +325,7 @@ class BridgeEvaluationFact {
 }
 
 class BridgeGradeFact {
+  final String? courseType;
   final String? term;
   final String? course;
   final double? credit;
@@ -324,6 +333,7 @@ class BridgeGradeFact {
   final String? gpa;
 
   const BridgeGradeFact({
+    this.courseType,
     this.term,
     this.course,
     this.credit,
@@ -333,6 +343,7 @@ class BridgeGradeFact {
 
   @override
   int get hashCode =>
+      courseType.hashCode ^
       term.hashCode ^
       course.hashCode ^
       credit.hashCode ^
@@ -344,6 +355,7 @@ class BridgeGradeFact {
       identical(this, other) ||
       other is BridgeGradeFact &&
           runtimeType == other.runtimeType &&
+          courseType == other.courseType &&
           term == other.term &&
           course == other.course &&
           credit == other.credit &&
@@ -352,6 +364,7 @@ class BridgeGradeFact {
 }
 
 class BridgeGradeTotals {
+  final double? arithmeticAverage;
   final String? term;
   final int courseCount;
   final double? totalCredits;
@@ -361,6 +374,7 @@ class BridgeGradeTotals {
   final double? averageCredits;
 
   const BridgeGradeTotals({
+    this.arithmeticAverage,
     this.term,
     required this.courseCount,
     this.totalCredits,
@@ -372,6 +386,7 @@ class BridgeGradeTotals {
 
   @override
   int get hashCode =>
+      arithmeticAverage.hashCode ^
       term.hashCode ^
       courseCount.hashCode ^
       totalCredits.hashCode ^
@@ -385,6 +400,7 @@ class BridgeGradeTotals {
       identical(this, other) ||
       other is BridgeGradeTotals &&
           runtimeType == other.runtimeType &&
+          arithmeticAverage == other.arithmeticAverage &&
           term == other.term &&
           courseCount == other.courseCount &&
           totalCredits == other.totalCredits &&

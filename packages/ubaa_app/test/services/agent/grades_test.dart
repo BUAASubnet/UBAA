@@ -24,18 +24,8 @@ void main() {
       requestTerm: 'a',
       termCode: 'a',
       grades: [
-        GradePresentation(
-          termCode: 'a',
-          courseName: '代数',
-          score: '100',
-          credit: 1,
-        ),
-        GradePresentation(
-          termCode: 'a',
-          courseName: '实践',
-          score: '通过',
-          credit: 2,
-        ),
+        GradeRecord(termCode: 'a', courseName: '代数', score: '100', credit: 1),
+        GradeRecord(termCode: 'a', courseName: '实践', score: '通过', credit: 2),
       ],
     ),
   );
@@ -44,12 +34,7 @@ void main() {
       requestTerm: 'b',
       termCode: 'b',
       grades: [
-        GradePresentation(
-          termCode: 'b',
-          courseName: '物理',
-          score: '60',
-          credit: 3,
-        ),
+        GradeRecord(termCode: 'b', courseName: '物理', score: '60', credit: 3),
       ],
     ),
   );
@@ -71,7 +56,7 @@ void main() {
     authorized = true;
   });
 
-  Future<BridgeAcademicPage> read({String? term, String? filter}) {
+  Future<BridgeAcademicPage> read({String? term}) {
     final generation = store.sessionGeneration;
     return DomainReader(
       store,
@@ -83,27 +68,24 @@ void main() {
         scope: BridgeAcademicScope.grades,
         allTerms: true,
         term: term,
-        query: filter,
       ),
     );
   }
 
-  test('全学期合并实际课程学分，筛选后重算', () async {
+  test('全学期保留学分和原始分数，不从展示卡片重建', () async {
     final page = await read();
-    expect(page.statistics!.gpa, 1.75);
-    expect(page.statistics!.totalCredits, 6);
-    expect(page.grades!.map((grade) => grade.term), ['a', 'a', 'b']);
+    expect(
+      page.grades!.map((grade) => (grade.term, grade.credit, grade.score)),
+      [('a', 1, '100'), ('a', 2, '通过'), ('b', 3, '60')],
+    );
     expect(page.partial, isFalse);
-    final filtered = await read(filter: '代数');
-    expect(filtered.statistics!.gpa, 4);
-    expect(filtered.grades!.single.course, '代数');
     expect(client.fetchedDynamicSlots, hasLength(2));
   });
   test('学期不符时只统计已核实学期', () async {
     client.remoteDynamicData[second] = spring;
     final page = await read();
     expect(page.partial, isTrue);
-    expect(page.statistics!.gpa, 4);
+    expect(page.grades!.every((grade) => grade.term == 'a'), isTrue);
     expect(page.grades, hasLength(2));
   });
   test('索引缺失时不能把默认学期当作累计成绩', () async {
@@ -157,9 +139,7 @@ void main() {
     client.remoteDynamicData[const GradesOverviewKey()] =
         const FeatureResult.success(
           overview: GraduateGradesOverview(
-            grades: [
-              GradePresentation(courseName: '合成课程', score: '60', credit: 1),
-            ],
+            grades: [GradeRecord(courseName: '合成课程', score: '60', credit: 1)],
             terms: [],
             statistics: GraduateGradeStatistics(
               gpa: 3.2,

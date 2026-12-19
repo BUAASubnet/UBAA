@@ -36,13 +36,13 @@ void main() {
   });
   test('公开无ID时按课程号及名称后备，trim且无身份条目不进入基线', () {
     final previous = baseline([
-      const GradePresentation(courseName: ' 合成名称 ', score: ' 80 '),
-      const GradePresentation(score: '90'),
+      const GradeRecord(courseName: ' 合成名称 ', score: ' 80 '),
+      const GradeRecord(score: '90'),
     ]);
     expect(previous.scores, hasLength(1));
     expect(previous.scores.single.key, 'name:合成名称');
     final latest = baseline([
-      const GradePresentation(courseName: '合成名称', score: '90'),
+      const GradeRecord(courseName: '合成名称', score: '90'),
     ]);
     expect(
       latest
@@ -62,22 +62,20 @@ void main() {
   });
 }
 
-GradePresentation grade(String code, String? score) =>
-    GradePresentation(courseCode: code, courseName: '合成$code', score: score);
-GradeScoreBaseline baseline(
-  List<GradePresentation> grades, {
-  String term = 'term',
-}) => GradeScoreBaseline.fromRead(
-  GradeTermRead(
-    code: term,
-    name: '合成学期',
-    result: FeatureResult.success(
-      overview: GradesTermOverview(
-        requestTerm: term,
-        termCode: term,
-        grades: grades,
+GradeRecord grade(String code, String? score) =>
+    GradeRecord(courseCode: code, courseName: '合成$code', score: score);
+GradeScoreBaseline baseline(List<GradeRecord> grades, {String term = 'term'}) =>
+    GradeScoreBaseline.fromRead(
+      GradeTermRead(
+        code: term,
+        name: '合成学期',
+        result: FeatureResult.success(
+          overview: GradesTermOverview(
+            requestTerm: term,
+            termCode: term,
+            grades: grades,
+          ),
+          resolvedRoute: ConnectionMode.direct,
+        ),
       ),
-      resolvedRoute: ConnectionMode.direct,
-    ),
-  ),
-);
+    );

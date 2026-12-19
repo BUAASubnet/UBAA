@@ -1,5 +1,6 @@
 import '../common/error.dart';
 import 'presentation.dart';
+import 'grade_record.dart';
 import 'data_evidence.dart';
 
 /// 只读结果的集合级统计，不从局部搜索或分页重新计算。
@@ -8,9 +9,51 @@ sealed class FeatureOverview {
 }
 
 final class SpocTermOverview extends FeatureOverview {
-  const SpocTermOverview({required this.termCode, this.termName});
+  const SpocTermOverview({
+    required this.termCode,
+    this.termName,
+    this.assignments = const [],
+  });
+  final List<({String assignmentId, String courseId, String title})>
+  assignments;
   final String termCode;
   final String? termName;
+}
+
+final class BykcOverview extends FeatureOverview {
+  BykcOverview({
+    Iterable<BykcCourseRecord> courses = const [],
+    Iterable<({String category, int? completed, int? required})> progress =
+        const [],
+  }) : courses = List.unmodifiable(courses),
+       progress = List.unmodifiable(progress);
+  final List<BykcCourseRecord> courses;
+  final List<({String category, int? completed, int? required})> progress;
+}
+
+final class BykcCourseRecord {
+  const BykcCourseRecord({
+    required this.id,
+    required this.title,
+    this.recordId,
+    this.category,
+    this.start,
+    this.end,
+    this.campus = const [],
+    this.location,
+    this.status,
+    this.capacity,
+    this.selected,
+    this.checkin,
+    this.selectable,
+    this.alreadySelected,
+  });
+  final int id;
+  final String title;
+  final int? recordId, capacity, selected, checkin;
+  final String? category, start, end, location, status;
+  final List<String> campus;
+  final bool? selectable, alreadySelected;
 }
 
 final class EvaluationProgressOverview extends FeatureOverview {
@@ -83,10 +126,15 @@ final class GradesTermOverview extends FeatureOverview {
     required this.termCode,
     required this.grades,
     this.statistics,
+    this.calculated,
   });
+  final GradeStatistics? calculated;
   final String requestTerm, termCode;
-  final List<GradePresentation> grades;
+  final List<GradeRecord> grades;
   final GraduateGradeStatistics? statistics;
+  GradeStatistics get summary => statistics == null
+      ? calculated ?? GradeStatistics.credits(grades)
+      : GradeStatistics.fromGraduate(statistics!, grades);
 }
 
 /// 已选博雅查询实际使用的学校学期范围，不推断当前学期。
@@ -112,18 +160,6 @@ final class HomeScheduleOverview extends FeatureOverview {
   final WeekPresentation week;
 }
 
-/// Core 对研究生成绩计算的独立加权统计。
-final class GraduateGradeStatistics {
-  const GraduateGradeStatistics({
-    this.gpa,
-    this.averageScore,
-    required this.gpaCredits,
-    required this.averageCredits,
-  });
-  final double? gpa, averageScore;
-  final double gpaCredits, averageCredits;
-}
-
 final class GraduateGradeTerm {
   const GraduateGradeTerm({
     required this.code,
@@ -141,7 +177,7 @@ final class GraduateGradesOverview extends FeatureOverview {
     required this.terms,
     required this.statistics,
   });
-  final List<GradePresentation> grades;
+  final List<GradeRecord> grades;
   final List<GraduateGradeTerm> terms;
   final GraduateGradeStatistics statistics;
 }

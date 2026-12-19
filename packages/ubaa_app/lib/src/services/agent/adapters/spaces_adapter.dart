@@ -8,6 +8,7 @@ import '../../../bridge/features/cgyy/projection.dart';
 import '../../../bridge/live_bridge_adapter.dart';
 import '../../../session/app_session_writes.dart';
 import '../../../store/resource_keys.dart';
+import '../../../store/resource_store.dart';
 import '../../../write/cgyy_validation.dart';
 import '../../business/period.dart';
 import '../../business/targets.dart';
@@ -20,7 +21,7 @@ part 'space_orders.dart';
 typedef _Candidate = ({
   BridgeAgentSpace row,
   FeatureAction? action,
-  FeaturePresentation? booking,
+  SpaceRecord? booking,
 });
 typedef _Form = ({
   BridgeCampusRequest request,
@@ -31,8 +32,10 @@ const _unknown = BridgeWriteOutcome(kind: BridgeWriteOutcomeKind.unknown);
 const _rejected = BridgeWriteOutcome(kind: BridgeWriteOutcomeKind.rejected);
 
 final class AgentSpacesAdapter {
-  AgentSpacesAdapter(this.client, this.writes, this.ui);
-  final BridgeSessionClient client;
+  AgentSpacesAdapter(this.store, this.writes, this.ui);
+  final ResourceStore store;
+  BridgeSessionClient get client =>
+      store.activeBridgeClient ?? (throw const FormatException('会话已结束'));
   final AppSessionWrites writes;
   AiBusinessInteraction ui;
 
@@ -42,18 +45,11 @@ final class AgentSpacesAdapter {
     Future<bool> Function() valid,
   ) async {
     final request = call.campusRequest!;
-    final reader = _Reader(client, valid);
+    final reader = _Reader(store, client, valid);
     switch (call.kind) {
       case BridgeAgentHostKind.read:
         if (request.kind == BridgeCampusOperation.checkSpace) {
-          return BridgeAgentReply(
-            kind: BridgeAgentReplyKind.read,
-            outcome: await reader.check(
-              request.space!,
-              request.cancel!,
-              request.order,
-            ),
-          );
+          return reader.check(request.space!, request.cancel!, request.order);
         }
         final rows = request.filter != null
             ? await reader.search(request.filter!)
@@ -66,6 +62,7 @@ final class AgentSpacesAdapter {
         return BridgeAgentReply(
           kind: BridgeAgentReplyKind.read,
           spaces: BridgeAgentSpaces(
+            rooms: reader.rooms,
             items: rows.map((item) => item.row).toList(),
             missingSources: reader.missing.toList(),
           ),
@@ -74,17 +71,13 @@ final class AgentSpacesAdapter {
         return _prepare(reader, request, resources);
       case BridgeAgentHostKind.submit:
         final form = resources.take<_Form>(call.hostResourceToken ?? '');
-        final outcome =
-            call.submitToken == null ||
-                form == null ||
-                form.request != request ||
-                !await valid()
-            ? _rejected
-            : await _submit(reader, form);
-        return BridgeAgentReply(
-          kind: BridgeAgentReplyKind.submitted,
-          outcome: outcome,
-        );
+        if (call.submitToken == null ||
+            form == null ||
+            form.request != request ||
+            !await valid()) {
+          return _submitted(_rejected);
+        }
+        return _submit(reader, form);
     }
   }
 
@@ -202,46 +195,56 @@ final class AgentSpacesAdapter {
     return () => writes.cgyySubmitReservation(checked, expectedRoute: route);
   }
 
-  Future<BridgeWriteOutcome> _submit(_Reader reader, _Form form) async {
+  BridgeAgentReply _submitted(BridgeWriteOutcome outcome) =>
+      BridgeAgentReply(kind: BridgeAgentReplyKind.submitted, outcome: outcome);
+
+  Future<BridgeAgentReply> _submit(_Reader reader, _Form form) async {
     final row = form.request.space!;
     final cancel = form.request.kind == BridgeCampusOperation.cancel;
     final ActionResult result;
     try {
       result = await form.send();
     } on BackendException catch (error) {
-      return error.code == UbaaErrorCode.businessRejected
-          ? _rejected
-          : _unknown;
+      return _submitted(
+        error.code == UbaaErrorCode.businessRejected ? _rejected : _unknown,
+      );
     }
-    if (result.issue?.code == UbaaErrorCode.businessRejected) return _rejected;
+    if (result.issue?.code == UbaaErrorCode.businessRejected)
+      return _submitted(_rejected);
     if (result.resolvedRoute?.name != row.route || !await reader.valid()) {
-      return _unknown;
+      return _submitted(_unknown);
     }
     final order =
         result.cgyyReceipt?.orderId ?? result.hangzhouReceipt?.orderId;
     if (!cancel && row.provider != 'seat' && (order == null || order <= 0)) {
-      return _unknown;
+      return _submitted(_unknown);
     }
     return reader.check(
       row,
       cancel,
       order?.toString(),
       accepted: result.success,
+      submitted: true,
     );
   }
 }
 
 final class _Reader {
-  _Reader(this.client, this.valid);
+  _Reader(this.store, this.client, this.valid);
+  final ResourceStore store;
+  final rooms = <BridgeRoomAvailability>[];
   final BridgeSessionClient client;
   final _Valid valid;
   final missing = <String>{};
   Future<FeatureResult> load(DynamicResourceKey key, [String? route]) async {
     if (!await valid()) throw const FormatException('操作已取消');
-    final result = await client.fetchDynamicSlot(key, forceRefresh: true);
+    final slot = store.dynamicSlot<FeatureResult>(key);
+    await store.refreshDynamicSlot<FeatureResult>(key, forceRefresh: true);
+    final result = slot.value.data;
     if (!await valid()) throw const FormatException('操作已取消');
-    if (result is FeatureResult && result.error != null) throw result.error!;
-    if (result is! FeatureResult ||
+    if (slot.value.issue case final issue?) throw issue;
+    if (result?.error case final error?) throw error;
+    if (result == null ||
         result.resolvedRoute == null ||
         route != null && route != result.resolvedRoute!.name ||
         result.evidence?.complete == false ||
@@ -259,7 +262,6 @@ final class _Reader {
           ? BridgeSpaceScope.librarySeats
           : BridgeSpaceScope.venues,
       date: row.start.substring(0, 10),
-      campus: row.campus,
       building: row.building,
     );
     final items = row.provider == 'seat'

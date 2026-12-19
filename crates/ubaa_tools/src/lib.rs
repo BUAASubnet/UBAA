@@ -2,3 +2,5 @@
 pub mod campus;
 pub mod classrooms;
 pub mod exams;
+pub mod grades;
+pub mod snapshot;

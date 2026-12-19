@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v149）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 149`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 149`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。桌面 GUI 通过 `BridgeDesktopAccounts` 解析目录、对账并读写账号、凭据、缓存密钥和助手设置。阻塞操作在 Rust 工作线程执行，材料锁内核对代次和待替换的助手原值。移动端和 OHOS 使用 `MobileAccountStateStore` 和 `BridgeSharedAccount.memory`。同一授权的副本共享撤销状态，不依赖文件锁。`account-state.v1` 记录归属、恢复许可、版本和待完成操作，旧索引只用于首次继承。SQLite 文件名和加密格式不变。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v150）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 150`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 150`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。桌面 GUI 通过 `BridgeDesktopAccounts` 解析目录、对账并读写账号、凭据、缓存密钥和助手设置。阻塞操作在 Rust 工作线程执行，材料锁内核对代次和待替换的助手原值。移动端和 OHOS 使用 `MobileAccountStateStore` 和 `BridgeSharedAccount.memory`。同一授权的副本共享撤销状态，不依赖文件锁。`account-state.v1` 记录归属、恢复许可、版本和待完成操作，旧索引只用于首次继承。SQLite 文件名和加密格式不变。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -39,6 +39,12 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - **宿主遥测。** Dart 崩溃只上报净化后的异常类型和可选仓库内栈帧。功能打开使用已支持的功能标识，当前借阅映射为 `library_loans`。健康云仅接受无路线的打开计数。Core 按共享隐私同意与遥测开关控制入队。
 
 ## 校园助手
+
+### 快照计算（v150）
+
+[快照接口](../../crates/ubaa_flutter_bridge/src/api/ai/agent/snapshot.rs) 只计算传入的事实，不打开会话或发起学校请求。`reviewAgentAgenda` 返回匹配的本机标识和冲突，`selectBoya` 返回可选课程在原集合中的位置和重复标记，`summarizeGrades` 汇总本科成绩，`matchingOrder` 只返回唯一匹配的订单号。
+
+查询教室时，宿主按校区返回 `BridgeRoomAvailability`，工具根据节次和查询窗口生成空闲时段。`BridgeOrderCheck` 携带原目标、实际订单、路线和状态证据，提交和后续只读核对使用相同的回执规则。成绩查询传递课程类型和研究生统计范围，模型只收到筛选后的结果。
 
 ### Agent v2（v147）
 

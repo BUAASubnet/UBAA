@@ -67,7 +67,7 @@ class CgyyReservationFlow extends StatefulWidget {
 }
 
 class CgyyReservationFlowState extends State<CgyyReservationFlow> {
-  List<CgyySitePresentation> _sites = [];
+  List<CgyySiteRecord> _sites = [];
   String _campus = '全部';
   int? _site;
   final _selected = <String>{};
@@ -152,13 +152,13 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
         : widget.snapshot;
   }
 
-  CgyyDayPresentation? get _day => _dayOf(_view);
+  CgyyDayRecord? get _day => _dayOf(_view);
 
-  static CgyyDayPresentation? _dayOf(FeatureSnapshot snapshot) {
-    CgyyDayPresentation? found;
+  static CgyyDayRecord? _dayOf(FeatureSnapshot snapshot) {
+    CgyyDayRecord? found;
     for (final detail in snapshot.details) {
-      final p = detail.presentation;
-      if (p is CgyyDayPresentation) {
+      final p = detail.space;
+      if (p is CgyyDayRecord) {
         if (found != null) return null;
         found = p;
       }
@@ -166,7 +166,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     return found;
   }
 
-  _CgyyDayIndex _indexFor(FeatureSnapshot view, CgyyDayPresentation day) {
+  _CgyyDayIndex _indexFor(FeatureSnapshot view, CgyyDayRecord day) {
     final cached = _dayIndex;
     if (cached != null &&
         identical(cached.view, view) &&
@@ -196,11 +196,8 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     _afterRevision = null;
     _consumed = snapshot;
     final details = snapshot.details;
-    if (details.isNotEmpty &&
-        details.every((d) => d.presentation is CgyySitePresentation)) {
-      _sites = details
-          .map((d) => d.presentation! as CgyySitePresentation)
-          .toList();
+    if (details.isNotEmpty && details.every((d) => d.space is CgyySiteRecord)) {
+      _sites = details.map((d) => d.space! as CgyySiteRecord).toList();
       if (_campus != '全部' && !_sites.any((s) => s.campusName == _campus))
         _campus = '全部';
       final choices = _visibleSites;
@@ -227,7 +224,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     _selected.removeWhere((key) => !valid.contains(key));
   }
 
-  List<CgyySitePresentation> get _visibleSites {
+  List<CgyySiteRecord> get _visibleSites {
     final counts = <int, int>{};
     for (final site in _sites) {
       counts[site.id] = (counts[site.id] ?? 0) + 1;
@@ -284,9 +281,9 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
           : widget.fallback;
     if (snapshot.details.any(
       (d) =>
-          d.presentation is! CgyySitePresentation &&
-          d.presentation is! CgyyDayPresentation &&
-          d.presentation is! CgyySlotPresentation,
+          d.space is! CgyySiteRecord &&
+          d.space is! CgyyDayRecord &&
+          d.space is! CgyySlotRecord,
     ))
       return widget.fallback;
     final dayIndex = day == null ? null : _indexFor(view, day);
@@ -337,8 +334,8 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     final first = selected.first;
     final sites = _sites.where((s) => s.id == first.venueSiteId);
     final slots = widget.snapshot.details
-        .map((d) => d.presentation)
-        .whereType<CgyySlotPresentation>()
+        .map((d) => d.space)
+        .whereType<CgyySlotRecord>()
         .where(
           (p) =>
               p.spaceId == first.spaceId && p.venueSiteId == first.venueSiteId,
@@ -372,7 +369,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
 
   static final _venueSuffixPattern = RegExp(r'研讨室$');
 
-  String _siteLabel(CgyySitePresentation site) {
+  String _siteLabel(CgyySiteRecord site) {
     final venue = site.venueName.trim();
     final floor = site.siteName.trim();
     final short = venue.replaceFirst(_venueSuffixPattern, '');

@@ -6,8 +6,3 @@ const acceptedPrivacyVersionKey =
 
 PreferenceValues acceptedPrivacyPreferences() => MemoryPreferenceValues()
   ..write(acceptedPrivacyVersionKey, bundledPrivacyPolicy.version.toString());
-
-Future<String?> acceptedPrivacyVersion(String key) async =>
-    key == acceptedPrivacyVersionKey
-    ? bundledPrivacyPolicy.version.toString()
-    : null;

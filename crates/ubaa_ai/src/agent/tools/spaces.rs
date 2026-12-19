@@ -15,6 +15,7 @@ use rig_core::completion::ToolDefinition;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
+use ubaa_tools::snapshot::campus_matches;
 
 pub(super) struct Spaces;
 pub(super) struct Booking;
@@ -43,8 +44,18 @@ struct Target {
 #[derive(Deserialize)]
 struct List {
     items: Vec<Space>,
+    rooms: Option<Vec<Room>>,
     #[serde(default)]
     missing_sources: Vec<String>,
+}
+#[derive(Deserialize)]
+struct Room {
+    id: String,
+    title: String,
+    campus: String,
+    building: String,
+    route: String,
+    sections: String,
 }
 #[derive(Deserialize, Serialize)]
 struct Space {
@@ -64,6 +75,67 @@ struct Space {
     page: Option<u32>,
 }
 impl Filter {
+    fn read_filter(&self, args: &Value) -> Value {
+        let mut filter = args.clone();
+        if let Some(name) = self.campus.as_deref() {
+            let mut campuses = vec![name];
+            if name == "北京" {
+                campuses.extend(["学院路", "沙河"]);
+            }
+            filter["campuses"] = json!(campuses);
+        }
+        filter
+    }
+
+    fn classrooms(&self, rooms: Vec<Room>) -> Result<Vec<Space>, ToolError> {
+        let day = self.date.as_ref().ok_or_else(invalid)?.as_str();
+        let minute = |time: &ClockTime| {
+            let (hour, minute) = time.as_str().split_once(':').ok_or_else(invalid)?;
+            Ok::<u16, ToolError>(
+                hour.parse::<u16>().map_err(|_| invalid())? * 60
+                    + minute.parse::<u16>().map_err(|_| invalid())?,
+            )
+        };
+        let start = self
+            .start_time
+            .as_ref()
+            .map(minute)
+            .transpose()?
+            .unwrap_or(0);
+        let end = self
+            .end_time
+            .as_ref()
+            .map(minute)
+            .transpose()?
+            .unwrap_or(1440);
+        let mut items = Vec::new();
+        for room in rooms {
+            for section in ubaa_tools::classrooms::free_sections(&room.sections, start, end) {
+                items.push(Space {
+                    provider: "classroom".into(),
+                    id: room.id.clone(),
+                    title: room.title.clone(),
+                    campus: room.campus.clone(),
+                    building: room.building.clone(),
+                    route: room.route.clone(),
+                    start: format!("{day}T{}:00", section.start)
+                        .try_into()
+                        .map_err(|_| invalid())?,
+                    end: format!("{day}T{}:00", section.end)
+                        .try_into()
+                        .map_err(|_| invalid())?,
+                    status: "空闲".into(),
+                    eligible: false,
+                    site: None,
+                    area: None,
+                    segment: None,
+                    page: None,
+                });
+            }
+        }
+        Ok(items)
+    }
+
     fn matches(&self, row: &Space) -> Result<bool, ToolError> {
         let (start, end) = free_slots::times(&row.start, &row.end)?;
         let minutes = (end - start).num_minutes();
@@ -82,15 +154,10 @@ impl Filter {
             && self.end_time.as_ref().is_none_or(|time| {
                 format!("{}:00", time.as_str()).as_str() >= &row.end.as_str()[11..]
             })
-            && self.campus.as_ref().is_none_or(|campus| {
-                let actual = row.campus.trim_end_matches("校区");
-                let hangzhou = actual.contains("杭州") || actual.eq_ignore_ascii_case("hangzhou");
-                match campus.as_str() {
-                    "北京" => !actual.is_empty() && !hangzhou,
-                    "杭州" => hangzhou,
-                    subcampus => actual.eq_ignore_ascii_case(subcampus),
-                }
-            })
+            && self
+                .campus
+                .as_deref()
+                .is_none_or(|campus| campus_matches(campus, &row.campus))
             && self
                 .building
                 .as_ref()
@@ -182,9 +249,9 @@ impl ToolHandler for Spaces {
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let query: Filter = parse(&call.arguments)?;
-            let list: List = facts(
+            let mut list: List = facts(
                 call.context,
-                json!({"domain":"campus","kind":"spaces","filter":call.arguments}),
+                json!({"domain":"campus","kind":"spaces","filter":query.read_filter(&call.arguments)}),
             )
             .await?;
             let kind = match query.scope.as_str() {
@@ -192,6 +259,13 @@ impl ToolHandler for Spaces {
                 "free_classrooms" => "classroom",
                 _ => "space",
             };
+            if kind == "classroom"
+                && let Some(rooms) = list.rooms
+            {
+                list.items.extend(query.classrooms(rooms)?);
+            }
+            list.items
+                .sort_by(|left, right| left.start.as_str().cmp(right.start.as_str()));
             let mut rows = vec![];
             for row in list.items {
                 if query.matches(&row)? && (kind != "space" || row.eligible) {

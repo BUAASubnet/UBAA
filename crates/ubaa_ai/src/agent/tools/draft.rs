@@ -233,8 +233,10 @@ pub(super) async fn preview(
         let mut overlap = conflicts(&list, times(&row.start, &row.end)?);
         for (other, peer) in rows.iter().enumerate() {
             if other != index
-                && peer.start.as_str() < row.end.as_str()
-                && row.start.as_str() < peer.end.as_str()
+                && ubaa_tools::campus::overlaps(
+                    (peer.start.as_str(), peer.end.as_str()),
+                    (row.start.as_str(), row.end.as_str()),
+                )
             {
                 overlap.push(super::detail::external(&peer.title));
             }

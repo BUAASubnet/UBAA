@@ -22,7 +22,9 @@ void registerInspectionBackendTests() {
         final result = await backend.loadFeature(feature);
         expect(result.details, isNotEmpty);
         expect(
-          result.details.every((detail) => detail.presentation != null),
+          result.details.every(
+            (detail) => detail.presentation != null || detail.space != null,
+          ),
           isTrue,
         );
       }
@@ -56,8 +58,7 @@ void registerInspectionBackendTests() {
     );
     expect(rooms.details, hasLength(1));
     expect(
-      (rooms.details.single.presentation! as ClassroomPresentation)
-          .sectionTokens,
+      (rooms.details.single.space! as ClassroomRecord).sectionTokens,
       contains('3'),
     );
   });

@@ -537,10 +537,7 @@ class _InfoTab extends StatelessWidget {
       for (final d in course.exams)
         if (d.presentation case final ExamPresentation p) p,
     ];
-    final grades = [
-      for (final d in course.grades)
-        if (d.presentation case final GradePresentation p) p,
-    ];
+    final grades = course.grades;
     return ListView(
       key: const ValueKey('course-hub-info'),
       padding: UbaaTheme.pageInsets(context, top: 12, bottom: 24),
@@ -622,7 +619,7 @@ class _InfoTab extends StatelessWidget {
     ),
   ];
 
-  List<Widget> _gradesSection(List<GradePresentation> grades) => [
+  List<Widget> _gradesSection(List<GradeRecord> grades) => [
     _InfoTitle('成绩'),
     Card(
       margin: EdgeInsets.zero,

@@ -5,6 +5,7 @@
 
 import '../../../frb_generated.dart';
 import '../../ai.dart';
+import '../../read.dart';
 import '../probe.dart';
 import 'academic.dart';
 import 'app.dart';
@@ -12,6 +13,7 @@ import 'campus_info.dart';
 import 'exercise.dart';
 import 'files.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'snapshot.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`
 
@@ -806,6 +808,7 @@ class BridgeAgentReceiptView {
 }
 
 class BridgeAgentReply {
+  final BridgeOrderCheck? orderCheck;
   final BridgeAcademicPage? academicPage;
   final BridgeCampusInfoPage? campusInfoPage;
   final BridgeFilesPage? filesPage;
@@ -829,6 +832,7 @@ class BridgeAgentReply {
   final BridgeAgentHostError? error;
 
   const BridgeAgentReply({
+    this.orderCheck,
     this.academicPage,
     this.campusInfoPage,
     this.filesPage,
@@ -854,6 +858,7 @@ class BridgeAgentReply {
 
   @override
   int get hashCode =>
+      orderCheck.hashCode ^
       academicPage.hashCode ^
       campusInfoPage.hashCode ^
       filesPage.hashCode ^
@@ -881,6 +886,7 @@ class BridgeAgentReply {
       identical(this, other) ||
       other is BridgeAgentReply &&
           runtimeType == other.runtimeType &&
+          orderCheck == other.orderCheck &&
           academicPage == other.academicPage &&
           campusInfoPage == other.campusInfoPage &&
           filesPage == other.filesPage &&
@@ -987,19 +993,25 @@ class BridgeAgentSpace {
 }
 
 class BridgeAgentSpaces {
+  final List<BridgeRoomAvailability>? rooms;
   final List<BridgeAgentSpace> items;
   final List<String> missingSources;
 
-  const BridgeAgentSpaces({required this.items, required this.missingSources});
+  const BridgeAgentSpaces({
+    this.rooms,
+    required this.items,
+    required this.missingSources,
+  });
 
   @override
-  int get hashCode => items.hashCode ^ missingSources.hashCode;
+  int get hashCode => rooms.hashCode ^ items.hashCode ^ missingSources.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeAgentSpaces &&
           runtimeType == other.runtimeType &&
+          rooms == other.rooms &&
           items == other.items &&
           missingSources == other.missingSources;
 }
@@ -1285,37 +1297,28 @@ class BridgePreparedMemory {
 class BridgeSpaceQuery {
   final BridgeSpaceScope scope;
   final String? date;
-  final String? campus;
+  final List<String>? campuses;
   final String? building;
-  final String? query;
   final String? startTime;
   final String? endTime;
-  final int? durationMinutes;
-  final int? minDurationMinutes;
 
   const BridgeSpaceQuery({
     required this.scope,
     this.date,
-    this.campus,
+    this.campuses,
     this.building,
-    this.query,
     this.startTime,
     this.endTime,
-    this.durationMinutes,
-    this.minDurationMinutes,
   });
 
   @override
   int get hashCode =>
       scope.hashCode ^
       date.hashCode ^
-      campus.hashCode ^
+      campuses.hashCode ^
       building.hashCode ^
-      query.hashCode ^
       startTime.hashCode ^
-      endTime.hashCode ^
-      durationMinutes.hashCode ^
-      minDurationMinutes.hashCode;
+      endTime.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1324,13 +1327,10 @@ class BridgeSpaceQuery {
           runtimeType == other.runtimeType &&
           scope == other.scope &&
           date == other.date &&
-          campus == other.campus &&
+          campuses == other.campuses &&
           building == other.building &&
-          query == other.query &&
           startTime == other.startTime &&
-          endTime == other.endTime &&
-          durationMinutes == other.durationMinutes &&
-          minDurationMinutes == other.minDurationMinutes;
+          endTime == other.endTime;
 }
 
 enum BridgeSpaceScope { freeClassrooms, venues, librarySeats, myBookings }

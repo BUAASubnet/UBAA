@@ -320,6 +320,7 @@ pub enum BridgeAgentReplyKind {
     Reauth,
 }
 pub struct BridgeAgentReply {
+    pub order_check: Option<super::snapshot::BridgeOrderCheck>,
     pub academic_page: Option<super::academic::BridgeAcademicPage>,
     pub campus_info_page: Option<super::campus_info::BridgeCampusInfoPage>,
     pub files_page: Option<super::files::BridgeFilesPage>,
@@ -379,13 +380,10 @@ pub struct BridgeAgentLoan {
 pub struct BridgeSpaceQuery {
     pub scope: BridgeSpaceScope,
     pub date: Option<String>,
-    pub campus: Option<String>,
+    pub campuses: Option<Vec<String>>,
     pub building: Option<String>,
-    pub query: Option<String>,
     pub start_time: Option<String>,
     pub end_time: Option<String>,
-    pub duration_minutes: Option<u32>,
-    pub min_duration_minutes: Option<u32>,
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct BridgeAgentSpace {
@@ -406,6 +404,7 @@ pub struct BridgeAgentSpace {
 }
 #[derive(serde::Serialize)]
 pub struct BridgeAgentSpaces {
+    pub rooms: Option<Vec<super::snapshot::BridgeRoomAvailability>>,
     pub items: Vec<BridgeAgentSpace>,
     pub missing_sources: Vec<String>,
 }

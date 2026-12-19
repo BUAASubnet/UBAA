@@ -6,11 +6,11 @@ FeatureResult libraryData(LibbookKey key, String state) {
       state == 'long' ? '$value——跨学科协作学习与讨论空间长名称' : value;
   FeatureDetail item(
     String title,
-    FeaturePresentation p, {
+    SpaceRecord p, {
     List<FeatureAction> actions = const [],
   }) => FeatureDetail(
     title: title,
-    presentation: p,
+    space: p,
     actions: actions,
     fields: const [
       FeatureField(label: '馆 ID', value: 'wrong-display-library'),
@@ -24,7 +24,7 @@ FeatureResult libraryData(LibbookKey key, String state) {
         for (final id in ['library-a', 'library-b'])
           item(
             '错误展示馆名',
-            LibbookLibraryPresentation(
+            LibbookLibraryRecord(
               id: id,
               name: label(id == 'library-a' ? '合成甲馆' : '合成乙馆'),
               freeNum: 3,
@@ -54,7 +54,7 @@ FeatureResult libraryData(LibbookKey key, String state) {
         for (final index in [1, 2])
           item(
             label('安静阅览区 $index'),
-            LibbookAreaPresentation(
+            LibbookAreaRecord(
               id: state == 'map' && index == 1 ? '8' : '$floor-area-$index',
               name: label('安静阅览区 $index'),
               areaName: '合成校区',
@@ -74,7 +74,7 @@ FeatureResult libraryData(LibbookKey key, String state) {
       details = [
         item(
           label('分区时段'),
-          LibbookAreaSchedulePresentation(
+          LibbookAreaScheduleRecord(
             id: key.areaId,
             name: label('分区时段'),
             days: [
@@ -108,7 +108,7 @@ FeatureResult libraryData(LibbookKey key, String state) {
         for (final i in List.generate(state == 'many' ? 42 : 8, (i) => i))
           item(
             '座位 ${i + 1}',
-            LibbookSeatPresentation(
+            LibbookSeatRecord(
               id: 'seat-$i',
               name: label('合成座位 ${i + 1}'),
               number: 'A${i + 1}',
@@ -150,7 +150,7 @@ FeatureResult libraryData(LibbookKey key, String state) {
         for (final index in [1, 2, 3])
           item(
             label('合成甲馆 · 一层'),
-            LibbookBookingPresentation(
+            LibbookBookingRecord(
               id: 'booking-$index',
               name: label('合成甲馆 · 一层'),
               areaName: '安静阅览区',

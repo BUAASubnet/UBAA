@@ -28,20 +28,3 @@ Finder uiDestinationFinder(WidgetTester tester, UiDestination destination) {
 /// 工具页沿共享导航测试入口进入，保留真实点击与滚动。
 Future<void> uiOpenUtility(WidgetTester tester, String title) =>
     shared.openUtility(tester, title);
-
-Future<void> uiOpenProfile(WidgetTester tester) =>
-    uiOpenUtility(tester, '我的资料');
-
-/// 等待业务状态或目标控件出现，不要求后台动画停止。
-Future<void> uiWaitFor(
-  WidgetTester tester,
-  bool Function() ready,
-  String reason, {
-  Duration timeout = const Duration(seconds: 20),
-}) async {
-  final timer = Stopwatch()..start();
-  while (!ready() && timer.elapsed < timeout) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-  expect(ready(), isTrue, reason: reason);
-}

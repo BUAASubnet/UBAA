@@ -76,7 +76,7 @@ void main() {
         await session.fetchDynamicSlot(target as LibbookSeatsKey)
             as FeatureResult;
     final detail = result.details.single;
-    final seat = detail.presentation! as LibbookSeatPresentation;
+    final seat = detail.space! as LibbookSeatRecord;
     final action = detail.action<LibbookReserveAction>()!;
     expect(client.arguments, {
       #areaId: 'area',

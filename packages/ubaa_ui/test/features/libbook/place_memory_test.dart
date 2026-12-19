@@ -19,7 +19,7 @@ void main() {
         for (final id in ['馆1', '馆2'])
           FeatureDetail(
             title: id,
-            presentation: LibbookLibraryPresentation(
+            space: LibbookLibraryRecord(
               id: id,
               name: id,
               queryDate: '2026-10-29',
@@ -72,7 +72,7 @@ void main() {
                         for (final id in ['区1', '区2'])
                           FeatureDetail(
                             title: id,
-                            presentation: LibbookAreaPresentation(
+                            space: LibbookAreaRecord(
                               id: id,
                               name: id,
                               areaName: id,

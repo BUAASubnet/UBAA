@@ -18,7 +18,7 @@ Future<HomeTodoProjection> homeTodoFixture(
                     SigninPhase.completedOpen,
           _ => true,
         })
-          if (_navigation(source.feature, detail.presentation)
+          if (_navigation(source.feature, detail.space ?? detail.presentation)
               case final navigation?)
             HomeTodo(
               id: '${source.feature.name}:${detail.title}',
@@ -48,7 +48,7 @@ Future<HomeTodoProjection> homeTodoFixture(
                   : null,
             ),
 ]);
-FeatureReadNavigation? _navigation(FeatureId feature, FeaturePresentation? p) {
+FeatureReadNavigation? _navigation(FeatureId feature, Object? p) {
   final query = switch (p) {
     BykcChosenPresentation p => FeatureQuery(
       view: FeatureQueryView.bykcDetail,
@@ -63,9 +63,7 @@ FeatureReadNavigation? _navigation(FeatureId feature, FeaturePresentation? p) {
       courseId: p.courseId,
       assignmentId: p.assignmentId,
     ),
-    CgyyOrderPresentation() => const FeatureQuery(
-      view: FeatureQueryView.cgyyOrders,
-    ),
+    CgyyOrderRecord() => const FeatureQuery(view: FeatureQueryView.cgyyOrders),
     SigninPresentation() => const FeatureQuery(
       view: FeatureQueryView.signinPending,
     ),

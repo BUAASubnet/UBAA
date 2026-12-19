@@ -4,7 +4,7 @@ extension CgyyDetailOrderRows on _CgyyDetailListState {
   Widget _cgyyOrderRow(
     BuildContext context,
     FeatureDetail detail,
-    CgyyOrderPresentation order,
+    CgyyOrderRecord order,
     CgyyCancelAction? action,
   ) {
     final theme = Theme.of(context);
@@ -97,29 +97,28 @@ extension CgyyDetailOrderRows on _CgyyDetailListState {
     );
   }
 
-  Widget _orderInformation(ThemeData theme, CgyyOrderPresentation order) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 8),
-          Text(_cgyyOrderWhen(order), style: theme.textTheme.bodyMedium),
-          if (order.theme?.isNotEmpty == true)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text('主题：${order.theme}'),
+  Widget _orderInformation(ThemeData theme, CgyyOrderRecord order) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 8),
+      Text(_cgyyOrderWhen(order), style: theme.textTheme.bodyMedium),
+      if (order.activity?.theme?.isNotEmpty == true)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('主题：${order.activity?.theme}'),
+        ),
+      if (order.activity?.purposeTypeName?.isNotEmpty == true)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            '活动类型：${order.activity?.purposeTypeName}',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-          if (order.purposeTypeName?.isNotEmpty == true)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                '活动类型：${order.purposeTypeName}',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-        ],
-      );
+          ),
+        ),
+    ],
+  );
 
   Widget _horizontalOrder(
     Widget title,
@@ -153,7 +152,7 @@ extension CgyyDetailOrderRows on _CgyyDetailListState {
 
 /// 订单时间：「11月9日 · 20:40-22:15」。上游时段字段带房间名前缀（标题已显示），
 /// 去掉前缀并补上单独给出的预约日期。
-String _cgyyOrderWhen(CgyyOrderPresentation order) {
+String _cgyyOrderWhen(CgyyOrderRecord order) {
   var detail = order.reservationDateDetail?.trim() ?? '';
   final room = (order.venueSpaceName ?? order.siteName)?.trim() ?? '';
   if (room.isNotEmpty && detail.startsWith(room)) {
@@ -174,10 +173,7 @@ String _cgyyOrderWhen(CgyyOrderPresentation order) {
 }
 
 // 时间段可能带房间名前缀。草稿只使用日期和时间，不传原始描述、主题或订单号。
-Widget? _reservationSuggestion(
-  BuildContext context,
-  CgyyOrderPresentation order,
-) {
+Widget? _reservationSuggestion(BuildContext context, CgyyOrderRecord order) {
   final date =
       homeParseDate(order.reservationDate ?? '') ??
       homeParseDate(order.reservationDateDetail?.trim() ?? '') ??

@@ -9,7 +9,7 @@ FeatureResult bridgeProjectLibbookLibraries(
       .map(
         (item) => FeatureDetail(
           title: item.name,
-          presentation: LibbookLibraryPresentation(
+          space: LibbookLibraryRecord(
             id: item.id,
             name: item.name,
             freeNum: item.freeNum,
@@ -53,7 +53,7 @@ FeatureResult bridgeProjectLibbookAreas(
         (item) => FeatureDetail(
           title: item.name,
           subtitle: item.areaName,
-          presentation: LibbookAreaPresentation(
+          space: LibbookAreaRecord(
             id: item.id,
             name: item.name,
             areaName: item.areaName,
@@ -106,7 +106,7 @@ FeatureResult bridgeProjectLibbookSeats(
         return FeatureDetail(
           title: item.name,
           subtitle: item.no,
-          presentation: LibbookSeatPresentation(
+          space: LibbookSeatRecord(
             id: item.id,
             name: item.name,
             number: item.no,
@@ -164,7 +164,7 @@ FeatureResult bridgeProjectLibbookBookings(
         return FeatureDetail(
           title: item.nameMerge,
           subtitle: item.areaName,
-          presentation: LibbookBookingPresentation(
+          space: LibbookBookingRecord(
             id: item.id,
             name: item.nameMerge,
             areaName: item.areaName,
@@ -220,7 +220,7 @@ FeatureResult bridgeProjectLibbookSchedule(
     details: <FeatureDetail>[
       FeatureDetail(
         title: detail.name,
-        presentation: LibbookAreaSchedulePresentation(
+        space: LibbookAreaScheduleRecord(
           id: detail.id,
           name: detail.name,
           days: List.unmodifiable(

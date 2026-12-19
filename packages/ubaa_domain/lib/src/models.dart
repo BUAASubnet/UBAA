@@ -6,6 +6,7 @@ export 'common/route.dart';
 export 'feature/catalog.dart';
 export 'feature/query.dart';
 export 'feature/result.dart';
+export 'feature/space_record.dart';
 export 'feature/presentation.dart';
 export 'feature/read_navigation.dart';
 export 'store/slot_state.dart';

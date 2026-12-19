@@ -18,6 +18,42 @@ pub(super) fn step(index: usize, items: &Value) -> Option<(&'static str, Value)>
 fn room(id: &str) -> BridgeAgentSpace {
     serde_json::from_value(json!({"provider":"beijing","id":id,"title":"研讨室","campus":"沙河","building":"主楼","start":"2026-12-18T09:00:00","end":"2026-12-18T10:00:00","status":"可约","eligible":true,"route":"direct"})).unwrap()
 }
+
+#[test]
+fn verification_requires_one_matching_order_on_the_original_route() {
+    use super::super::snapshot::{BridgeOrderCheck, matching_order, order_outcome};
+    use crate::api::read::BridgeCgyyOrderState;
+    use ubaa_ai::agent::runtime::WriteOutcome;
+    assert_eq!(
+        matching_order(&room("场地"), vec![room("1"), room("2")]),
+        None
+    );
+    let check = || BridgeOrderCheck {
+        target: room("场地"),
+        actual: room("1"),
+        order_id: "1".into(),
+        cancel: false,
+        accepted: true,
+        state: Some(BridgeCgyyOrderState::Pending),
+        cancelled: false,
+        order_status: None,
+        check_status: None,
+        seat_eligibility: None,
+    };
+    assert!(matches!(
+        order_outcome(check()),
+        WriteOutcome::PendingApproval(Some(_))
+    ));
+    let mut changed = check();
+    changed.actual.route = "webvpn".into();
+    assert!(matches!(order_outcome(changed), WriteOutcome::Unknown(_)));
+    let mut changed = check();
+    changed.actual.end = "2026-12-18T10:30:00".into();
+    assert!(matches!(order_outcome(changed), WriteOutcome::Unknown(_)));
+    let mut changed = check();
+    changed.order_id = "2".into();
+    assert!(matches!(order_outcome(changed), WriteOutcome::Unknown(_)));
+}
 fn read(request: BridgeCampusRequest, reply: &mut BridgeAgentReply) {
     use BridgeCampusOperation as Op;
     match request.kind {
@@ -27,6 +63,7 @@ fn read(request: BridgeCampusRequest, reply: &mut BridgeAgentReply) {
                 |row| vec![row],
             );
             reply.spaces = Some(BridgeAgentSpaces {
+                rooms: None,
                 items,
                 missing_sources: vec![],
             });

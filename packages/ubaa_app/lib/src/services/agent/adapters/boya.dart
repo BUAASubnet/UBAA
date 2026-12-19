@@ -1,20 +1,48 @@
 part of 'domain_reader.dart';
 
 extension BoyaRead on DomainReader {
+  BykcOverview _facts(FeatureResult data) {
+    final facts = data.overview;
+    if (facts is! BykcOverview) _changed();
+    return facts;
+  }
+
+  BridgeBoyaFact _course(BykcCourseRecord item, ConnectionMode? route) =>
+      BridgeBoyaFact(
+        target: BridgeAcademicTarget(
+          key: 'boya:${item.id}',
+          courseId: '${item.id}',
+          recordId: item.recordId,
+          route: route?.name ?? '',
+          title: item.title,
+        ),
+        title: item.title,
+        category: item.category,
+        start: item.start,
+        end: item.end,
+        campus: item.campus,
+        location: item.location,
+        status: item.status,
+        state: item.recordId == null ? 'available' : 'enrolled',
+        checkin: item.checkin,
+        capacity: item.capacity,
+        selected: item.selected,
+        selectable: item.selectable,
+        alreadySelected: item.alreadySelected,
+      );
+
   Future<BridgeAcademicPage> boya(BridgeAcademicRequest request) async {
     if (store.effectiveGraduate == true) _changed();
     if (request.scope == BridgeAcademicScope.boyaProgress) {
       final data = await feature(const BykcStatisticsKey());
       return BridgeAcademicPage(
         progress: [
-          for (final row in data.details)
-            if (row.presentation case BykcCategoryPresentation item)
-              BridgeBoyaProgress(
-                category:
-                    item.subCategoryName ?? item.categoryName ?? row.title,
-                completed: item.passedCount,
-                required_: item.requiredCount,
-              ),
+          for (final item in _facts(data).progress)
+            BridgeBoyaProgress(
+              category: item.category,
+              completed: item.completed,
+              required_: item.required,
+            ),
         ],
         partial: partial,
         stale: stale,
@@ -24,38 +52,14 @@ extension BoyaRead on DomainReader {
       final data = await core(CoreSlotId.bykcChosen, store.bykcChosen);
       return BridgeAcademicPage(
         boya: [
-          for (final row in data.details)
-            if (row.presentation case BykcChosenPresentation item)
-              BridgeBoyaFact(
-                target: BridgeAcademicTarget(
-                  key: 'boya:${item.courseId}',
-                  courseId: '${item.courseId}',
-                  recordId: item.recordId,
-                  route: data.resolvedRoute?.name ?? '',
-                  title: item.courseName,
-                ),
-                title: item.courseName,
-                category: item.subCategory ?? item.category,
-                start: item.courseStartDate,
-                end: item.courseEndDate,
-                campus: item.fullDetail?.audienceCampuses ?? const [],
-                location: item.coursePosition,
-                status: item.fullDetail?.status.name,
-                state: 'enrolled',
-                checkin: item.checkin,
-                capacity: item.fullDetail?.courseMaxCount,
-                selected: item.fullDetail?.courseCurrentCount,
-              ),
+          for (final item in _facts(data).courses)
+            _course(item, data.resolvedRoute),
         ],
         partial: partial,
         stale: stale,
       );
     }
-    return _available(request);
-  }
-
-  Future<BridgeAcademicPage> _available(BridgeAcademicRequest request) async {
-    final courses = <int, BykcCoursePresentation>{};
+    final rows = <BridgeBoyaFact>[];
     ConnectionMode? route;
     for (var page = 1; ; page++) {
       final data = await feature(BykcCoursesKey(page: page, all: true));
@@ -66,53 +70,25 @@ extension BoyaRead on DomainReader {
         break;
       }
       route = data.resolvedRoute;
-      for (final row in data.details) {
-        final item = row.presentation;
-        if (item is! BykcCoursePresentation ||
-            item.status != BykcCourseStatus.available ||
-            item.selected == true ||
-            bykcDisplayedFull(item))
-          continue;
-        final action = row.action<BykcSelectAction>();
-        if (action != null &&
-                (action.eligibility != ActionEligibility.allowed ||
-                    action.courseId != item.id) ||
-            request.fitFree == true && action == null)
-          continue;
-        if (courses.containsKey(item.id)) partial = true;
-        courses[item.id] = item;
-      }
+      final courses = _facts(data).courses;
+      rows.addAll(courses.map((item) => _course(item, route)));
       if (paging == null ||
           !(paging.hasMore ?? page < paging.effectiveTotalPages))
         break;
-      if (data.details.isEmpty) {
+      if (courses.isEmpty) {
         partial = true;
         break;
       }
     }
+    final selection = selectBoya(rows: rows);
+    partial |= selection.duplicate;
+    final courses = {
+      for (final index in selection.indices.map((value) => value.toInt()))
+        int.parse(rows[index].target.courseId): rows[index],
+    };
     if (request.fitFree == true) await _fit(courses, route);
     return BridgeAcademicPage(
-      boya: [
-        for (final item in courses.values)
-          BridgeBoyaFact(
-            target: BridgeAcademicTarget(
-              key: 'boya:${item.id}',
-              courseId: '${item.id}',
-              route: route?.name ?? '',
-              title: item.courseName,
-            ),
-            title: item.courseName,
-            category: item.categoryDisplayName,
-            start: item.courseStartDate,
-            end: item.courseEndDate,
-            campus: item.audienceCampuses,
-            location: item.coursePosition,
-            status: item.status.name,
-            state: 'available',
-            capacity: item.courseMaxCount,
-            selected: item.courseCurrentCount,
-          ),
-      ],
+      boya: courses.values.toList(),
       partial: partial,
       stale: stale,
     );
@@ -130,13 +106,18 @@ extension BoyaRead on DomainReader {
     );
     final chosen = needs(AgendaFeature.bykc);
     if (chosen) {
-      // 槽位在空响应时会保留旧值，必须核实本次只读响应本身。
-      final fresh = await client.fetchCoreSlot(
+      final previous = store.bykcChosen.value.data;
+      await store.refreshCoreSlot(
         CoreSlotId.bykcChosen,
+        userInitiated: false,
         forceRefresh: true,
       );
+      final slot = store.bykcChosen.value;
+      final fresh = slot.data;
       if (!await active() ||
-          fresh is! FeatureResult ||
+          slot.issue != null ||
+          fresh == null ||
+          identical(previous, fresh) ||
           fresh.error != null ||
           fresh.resolvedRoute != route) {
         return false;
@@ -155,12 +136,12 @@ extension BoyaRead on DomainReader {
   }
 
   Future<void> _fit(
-    Map<int, BykcCoursePresentation> courses,
+    Map<int, BridgeBoyaFact> courses,
     ConnectionMode? route,
   ) async {
     final intervals = <int, BykcCourseInterval>{};
     courses.removeWhere((id, c) {
-      final span = BykcCourseInterval.parse(c.courseStartDate, c.courseEndDate);
+      final span = BykcCourseInterval.parse(c.start, c.end);
       if (span == null) {
         partial = true;
         return true;

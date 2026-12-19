@@ -75,28 +75,15 @@ FeatureSnapshot applyFeatureViewFilter(
               !(d.presentation! as ExamPresentation).arranged,
         )
         .toList(growable: false);
-  } else if (view == FeatureQueryView.gradesScored) {
-    filtered = base.details
-        .where(
-          (d) =>
-              d.presentation is GradePresentation &&
-              ((d.presentation! as GradePresentation).score
-                      ?.trim()
-                      .isNotEmpty ??
-                  false),
-        )
-        .toList(growable: false);
-  } else if (view == FeatureQueryView.gradesMissing) {
-    filtered = base.details
-        .where(
-          (d) =>
-              d.presentation is GradePresentation &&
-              !((d.presentation! as GradePresentation).score
-                      ?.trim()
-                      .isNotEmpty ??
-                  false),
-        )
-        .toList(growable: false);
+  } else if (view == FeatureQueryView.gradesScored ||
+      view == FeatureQueryView.gradesMissing) {
+    filtered = [
+      for (final detail in base.details)
+        if (detail.presentation case GradePresentation(
+          :final record,
+        ) when gradeMatchesView(record, view))
+          detail,
+    ];
   } else if (view == FeatureQueryView.evaluationPending) {
     filtered = base.details
         .where(

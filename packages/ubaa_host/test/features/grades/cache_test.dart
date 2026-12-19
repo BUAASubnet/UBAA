@@ -30,9 +30,11 @@ void main() {
             FeatureDetail(
               title: '高等数学',
               presentation: GradePresentation(
-                courseName: '高等数学',
-                courseCode: 'MATH101',
-                score: '95',
+                GradeRecord(
+                  courseName: '高等数学',
+                  courseCode: 'MATH101',
+                  score: '95',
+                ),
               ),
             ),
           ],

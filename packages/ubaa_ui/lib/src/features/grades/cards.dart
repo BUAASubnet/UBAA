@@ -169,7 +169,7 @@ class GradeCard extends StatelessWidget {
   final FeatureDetail detail;
   @override
   Widget build(BuildContext context) {
-    final grade = detail.presentation! as GradePresentation;
+    final grade = (detail.presentation! as GradePresentation).record;
     final theme = Theme.of(context);
     final score = uiNonBlank(grade.score);
     final meta = [

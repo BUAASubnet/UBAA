@@ -298,7 +298,7 @@ class HomeBackend extends CourseworkBackend {
       details.add(
         FeatureDetail(
           title: '合成研讨室待办',
-          presentation: CgyyOrderPresentation(
+          space: CgyyOrderRecord(
             id: 30,
             venueName: title('合成研讨室待办'),
             reservationStartDate: time(240),

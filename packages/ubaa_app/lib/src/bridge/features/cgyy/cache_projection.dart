@@ -11,7 +11,7 @@ FeatureResult bridgeProjectCgyySites(
         (item) => FeatureDetail(
           title: item.siteName,
           subtitle: item.venueName,
-          presentation: CgyySitePresentation(
+          space: CgyySiteRecord(
             id: item.id,
             siteName: item.siteName,
             venueName: item.venueName,

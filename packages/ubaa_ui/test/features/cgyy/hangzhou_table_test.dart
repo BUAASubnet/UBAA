@@ -4,8 +4,8 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/cgyy/reservation_flow.dart';
 import 'package:ubaa_ui/src/write/cgyy/draft.dart';
 
-CgyySlotPresentation _slot(int timeId, {int? status, String? remark}) =>
-    CgyySlotPresentation(
+CgyySlotRecord _slot(int timeId, {int? status, String? remark}) =>
+    CgyySlotRecord(
       venueSiteId: 701,
       reservationDate: '2026-11-25',
       spaceId: 1,
@@ -30,7 +30,7 @@ Future<void> _pump(WidgetTester tester, {required bool hangzhou}) async {
             details: [
               const FeatureDetail(
                 title: '预约时间',
-                presentation: CgyyDayPresentation(
+                space: CgyyDayRecord(
                   venueSiteId: 701,
                   reservationDate: '2026-11-25',
                   availableDates: ['2026-11-25', '2026-11-26', '2026-11-27'],
@@ -59,9 +59,9 @@ Future<void> _pump(WidgetTester tester, {required bool hangzhou}) async {
               ),
               FeatureDetail(
                 title: '7',
-                presentation: _slot(7, status: 1, remark: '教学使用'),
+                space: _slot(7, status: 1, remark: '教学使用'),
               ),
-              FeatureDetail(title: '8', presentation: _slot(8, status: 4)),
+              FeatureDetail(title: '8', space: _slot(8, status: 4)),
             ],
           ),
           query: FeatureQuery(
@@ -131,7 +131,7 @@ void main() {
 
 FeatureDetail _free(int timeId, int ordinal, {int? already}) => FeatureDetail(
   title: '$timeId',
-  presentation: CgyySlotPresentation(
+  space: CgyySlotRecord(
     venueSiteId: 701,
     reservationDate: '2026-11-27',
     spaceId: 1,
@@ -176,7 +176,7 @@ Future<void> _pumpFree(
             details: [
               FeatureDetail(
                 title: '预约时间',
-                presentation: CgyyDayPresentation(
+                space: CgyyDayRecord(
                   reservationTotalNum: total,
                   venueSiteId: 701,
                   reservationDate: '2026-11-27',

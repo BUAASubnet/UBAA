@@ -86,7 +86,7 @@ class _LibbookDetailListState extends State<LibbookDetailList> {
         cancel!.bookingId.trim().isNotEmpty &&
         cancel.page > 0 &&
         cancel.limit > 0;
-    if (detail.presentation case LibbookBookingPresentation booking) {
+    if (detail.space case LibbookBookingRecord booking) {
       return _bookingRow(context, detail, booking, cancel, canCancel);
     }
     final reserve = detail.action<LibbookReserveAction>();
@@ -112,7 +112,7 @@ class _LibbookDetailListState extends State<LibbookDetailList> {
   Widget _bookingRow(
     BuildContext context,
     FeatureDetail detail,
-    LibbookBookingPresentation booking,
+    LibbookBookingRecord booking,
     LibbookCancelAction? action,
     bool canCancel,
   ) {

@@ -114,7 +114,7 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
     );
   }
 
-  void _selectCampus(String campus, CgyyDayPresentation? day) {
+  void _selectCampus(String campus, CgyyDayRecord? day) {
     _change(() {
       _campus = campus;
       _selected.clear();

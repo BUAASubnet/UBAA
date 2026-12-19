@@ -70,7 +70,7 @@ Future<void> _open(WidgetTester tester, String id) async {
                         fields: const [
                           FeatureField(label: '分区 ID', value: '8'),
                         ],
-                        presentation: LibbookAreaDetailPresentation(
+                        space: LibbookAreaDetailRecord(
                           id: id,
                           name: '合成分区',
                           availableDates: const [],

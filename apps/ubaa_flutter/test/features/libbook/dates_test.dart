@@ -300,8 +300,8 @@ class _ScheduleBackend extends LibraryBackend {
           for (final d in result.details)
             FeatureDetail(
               title: d.title,
-              presentation: switch (d.presentation) {
-                LibbookLibraryPresentation p => LibbookLibraryPresentation(
+              space: switch (d.space) {
+                LibbookLibraryRecord p => LibbookLibraryRecord(
                   id: p.id,
                   name: p.name,
                   queryDate: p.queryDate,
@@ -317,7 +317,7 @@ class _ScheduleBackend extends LibraryBackend {
                       ),
                   ],
                 ),
-                LibbookAreaPresentation p => LibbookAreaPresentation(
+                LibbookAreaRecord p => LibbookAreaRecord(
                   id: p.id,
                   name: p.name,
                   areaName: p.areaName,
@@ -327,7 +327,7 @@ class _ScheduleBackend extends LibraryBackend {
                   totalNum: p.totalNum,
                   queryDate: p.queryDate,
                 ),
-                _ => d.presentation,
+                _ => d.space,
               },
             ),
         ],
@@ -338,9 +338,7 @@ class _ScheduleBackend extends LibraryBackend {
         summary: '合成不可预约座位',
         resolvedRoute: ConnectionMode.direct,
         details: result.details
-            .where(
-              (d) => (d.presentation! as LibbookSeatPresentation).status != 1,
-            )
+            .where((d) => (d.space! as LibbookSeatRecord).status != 1)
             .toList(),
       );
     }
@@ -353,7 +351,7 @@ class _ScheduleBackend extends LibraryBackend {
       details: [
         FeatureDetail(
           title: '错误展示分区',
-          presentation: LibbookAreaSchedulePresentation(
+          space: LibbookAreaScheduleRecord(
             id: query.areaId,
             name: '合成分区',
             days: days,

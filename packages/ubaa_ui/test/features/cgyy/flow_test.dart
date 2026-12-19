@@ -38,7 +38,7 @@ void main() {
               details: const [
                 FeatureDetail(
                   title: '缓存楼层',
-                  presentation: CgyySitePresentation(
+                  space: CgyySiteRecord(
                     id: 7,
                     siteName: '一层',
                     venueName: '合成楼',
@@ -127,7 +127,7 @@ void main() {
       const [
         FeatureDetail(
           title: '忽略展示编号',
-          presentation: CgyySitePresentation(
+          space: CgyySiteRecord(
             id: 7,
             venueName: '合成楼',
             siteName: '合成楼',
@@ -136,7 +136,7 @@ void main() {
         ),
         FeatureDetail(
           title: '另一个展示编号',
-          presentation: CgyySitePresentation(
+          space: CgyySiteRecord(
             id: 17,
             venueName: '合成长楼栋名称',
             siteName: '合成长楼层名称',
@@ -321,7 +321,7 @@ void main() {
       FeatureDetail(
         title: '假标题',
         fields: [FeatureField(label: '站点 ID', value: '999')],
-        presentation: CgyySitePresentation(
+        space: CgyySiteRecord(
           id: 7,
           siteName: '一层',
           venueName: '合成研讨楼',
@@ -427,7 +427,7 @@ void main() {
 const _dayDetails = [
   FeatureDetail(
     title: '预约时间',
-    presentation: CgyyDayPresentation(
+    space: CgyyDayRecord(
       venueSiteId: 7,
       reservationDate: '2026-09-04',
       availableDates: ['2026-09-04'],
@@ -453,7 +453,7 @@ const _dayDetails = [
   ),
   FeatureDetail(
     title: '合成研讨室 上午',
-    presentation: CgyySlotPresentation(
+    space: CgyySlotRecord(
       venueSiteId: 7,
       reservationDate: '2026-09-04',
       spaceId: 4,
@@ -477,7 +477,7 @@ const _dayDetails = [
   ),
   FeatureDetail(
     title: '合成研讨室 上午',
-    presentation: CgyySlotPresentation(
+    space: CgyySlotRecord(
       venueSiteId: 7,
       reservationDate: '2026-09-04',
       spaceId: 4,
