@@ -161,6 +161,7 @@ final class ShellCampusInputs {
     this.ihomeService,
     this.healthCloudRead,
     this.financeService,
+    this.dormitoryService,
   });
 
   final CampusAccountService? campusAccountService;
@@ -171,6 +172,9 @@ final class ShellCampusInputs {
 
   /// 财务收入只读服务；为空时不显示入口。
   final FinanceService? financeService;
+
+  /// 宿舍与电量只读服务；为空时不显示入口。
+  final DormitoryService? dormitoryService;
 }
 
 /// 主界面图书馆借阅与续借输入。

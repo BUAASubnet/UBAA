@@ -460,6 +460,9 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   @override
   Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
       _inner.fetchHealthCloudPage(year: year);
+  @override
+  Future<DormitorySnapshot> fetchDormitorySnapshot() =>
+      _inner.fetchDormitorySnapshot();
 
   @override
   Future<HomeTodoProjection?> projectHomeTodos({

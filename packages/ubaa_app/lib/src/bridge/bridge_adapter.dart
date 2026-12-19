@@ -202,7 +202,7 @@ abstract interface class InteractiveLoginSessionClient {
   void cancelInteractiveLogin(InteractiveLoginAttempt? current);
 }
 
-/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v107 `BridgeClient`，测试使用 Fake）。
+/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v109 `BridgeClient`，测试使用 Fake）。
 abstract interface class BridgeSessionClient {
   int get contractVersion;
 
@@ -299,6 +299,8 @@ abstract interface class BridgeSessionClient {
   Future<FinanceSnapshot> fetchFinanceIncomes();
 
   Future<HealthCloudPage> fetchHealthCloudPage({String? year});
+
+  Future<DormitorySnapshot> fetchDormitorySnapshot();
 
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,

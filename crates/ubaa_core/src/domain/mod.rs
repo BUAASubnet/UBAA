@@ -48,3 +48,5 @@ mod required_recovery;
 pub use required_recovery::{
     RequiredRecoveryControl, RequiredRecoveryInterruption, RequiredRecoveryOperation,
 };
+mod dormitory;
+pub use dormitory::*;

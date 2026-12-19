@@ -745,6 +745,23 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       );
 
   @override
+  Future<DormitorySnapshot> fetchDormitorySnapshot() async =>
+      const DormitorySnapshot(
+        dormitory: DormitoryInfo(
+          campus: 'fixture-campus',
+          area: 'fixture-area',
+          building: 'fixture-building',
+          floor: '1',
+          room: '101',
+          bed: '1',
+          bedCode: 'fixture-bed-code',
+        ),
+        meters: [],
+        meterNotice: null,
+        route: ConnectionMode.direct,
+      );
+
+  @override
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) async {

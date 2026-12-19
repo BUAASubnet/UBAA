@@ -578,7 +578,8 @@ Widget uiBuildCampusTab({
   required ValueChanged<FeatureId> onFeatureTap,
   required Future<void> Function(FeatureId) onRetryFeature,
   required ValueChanged<String> onOpenUtility,
-  required ({bool cloudPrint, bool finance, bool healthCloud}) services,
+  required ({bool cloudPrint, bool dormitory, bool finance, bool healthCloud})
+  services,
 }) => FeatureGridView(
   onOpenCloudPrint: services.cloudPrint ? () => onOpenUtility('图书馆云打印') : null,
   onOpenBhpan: () => onOpenUtility('云盘'),
@@ -588,6 +589,7 @@ Widget uiBuildCampusTab({
       ? null
       : () => onOpenUtility('健康云'),
   onOpenFinance: services.finance ? () => onOpenUtility('财务查询') : null,
+  onOpenDormitory: services.dormitory ? () => onOpenUtility('宿舍查询') : null,
   features: UiDestination.campus.features
       .where((feature) => featureAudience(feature).matches(scope))
       .toList(growable: false),
@@ -608,6 +610,7 @@ class FeatureGridView extends StatelessWidget {
     this.onOpenHealthCloud,
     this.onOpenBhpan,
     this.onOpenFinance,
+    this.onOpenDormitory,
     this.onOpenCloudPrint,
   });
   final Map<FeatureId, FeatureSnapshot> snapshots;
@@ -621,6 +624,7 @@ class FeatureGridView extends StatelessWidget {
   final VoidCallback? onOpenHealthCloud;
   final VoidCallback? onOpenBhpan;
   final VoidCallback? onOpenFinance;
+  final VoidCallback? onOpenDormitory;
   final VoidCallback? onOpenCloudPrint;
 
   @override
@@ -704,6 +708,13 @@ class FeatureGridView extends StatelessWidget {
           icon: Icons.print_outlined,
           subtitle: '上传待打印文件、下载已扫描文档',
           onTap: onOpenCloudPrint!,
+        ),
+      if (onOpenDormitory != null)
+        _entryItem(
+          title: '宿舍查询',
+          icon: Icons.home_outlined,
+          subtitle: '宿舍位置、空调和照明剩余电量',
+          onTap: onOpenDormitory!,
         ),
       if (onOpenFinance != null)
         _entryItem(

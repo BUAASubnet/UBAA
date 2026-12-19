@@ -10,6 +10,7 @@ import 'bridge_adapter.dart';
 import 'features/bhpan_cloud_print.dart';
 import 'features/campus_ihome_finance.dart';
 import 'features/cgyy/lock_display.dart';
+import 'features/dormitory.dart';
 import 'features/cgyy/projection.dart';
 import 'features/spoc/classroom.dart';
 import 'features/spoc/files.dart';
@@ -22,7 +23,7 @@ import 'live_bridge_reads.dart';
 import 'live_bridge_writes.dart';
 import 'support/mapping.dart';
 
-/// 生产环境 FRB v107 `BridgeClient` 适配器。
+/// 生产环境 FRB v109 `BridgeClient` 适配器。
 final class LiveBridgeAdapter implements BridgeAdapter {
   const LiveBridgeAdapter({this.configDirOverride, this.appServiceOverride});
 
@@ -530,6 +531,10 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
       bridgeFetchHealthCloudPage(_client, year: year);
+
+  @override
+  Future<DormitorySnapshot> fetchDormitorySnapshot() =>
+      bridgeFetchDormitorySnapshot(_client);
 
   @override
   Future<HomeTodoProjection?> projectHomeTodos({

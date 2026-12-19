@@ -6,6 +6,7 @@ import '../../features/bhpan/view.dart';
 import '../../features/cloud_print/access.dart';
 import '../../features/cloud_print/view.dart';
 import '../../features/finance/view.dart';
+import '../../features/dormitory/view.dart';
 import '../../features/health_cloud/view.dart';
 import '../../features/ihome/view.dart';
 import '../../features/library_loans/view.dart';
@@ -300,6 +301,7 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.ihomeService,
     required this.healthCloudRead,
     required this.financeService,
+    required this.dormitoryService,
     required this.libraryLoans,
     required this.onLoadAppVersion,
     required this.onOpenAppLink,
@@ -314,6 +316,7 @@ class UiShellUtilityBody extends StatelessWidget {
   final IhomeService? ihomeService;
   final ReadHealthCloud? healthCloudRead;
   final FinanceService? financeService;
+  final DormitoryService? dormitoryService;
   final UiLibraryLoansConfig libraryLoans;
   final Future<String?> Function()? onLoadAppVersion;
   final Future<bool> Function(AppLink)? onOpenAppLink;
@@ -339,6 +342,12 @@ class UiShellUtilityBody extends StatelessWidget {
       service: ihomeService,
     ),
     healthCloudTitle => HealthCloudView(read: healthCloudRead),
+    '宿舍查询' => DormitoryView(
+      key: ValueKey(scopeKey),
+      scopeKey: scopeKey,
+      connecting: connecting,
+      service: dormitoryService,
+    ),
     '财务查询' => FinanceView(
       key: ValueKey(scopeKey),
       scopeKey: scopeKey,

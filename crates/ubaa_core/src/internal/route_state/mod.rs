@@ -41,6 +41,7 @@ pub(crate) struct RouteFeatureState {
     pub(crate) ygdk: YgdkState,
     pub(crate) ihome: IhomeState,
     pub(crate) finance: CredentialState<FinanceCredential>,
+    pub(crate) dormitory: CredentialState<String>,
 }
 
 impl RouteFeatureState {
@@ -122,6 +123,7 @@ impl RouteFeatureState {
         self.ygdk.clear();
         self.ihome.clear();
         self.finance.clear();
+        self.dormitory.clear();
     }
 }
 

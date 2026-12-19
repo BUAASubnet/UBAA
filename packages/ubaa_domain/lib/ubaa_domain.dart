@@ -42,3 +42,4 @@ export 'src/app_service.dart';
 
 export 'src/common/account_scope.dart';
 export 'src/common/error_diagnostic.dart';
+export 'src/feature/dormitory.dart';

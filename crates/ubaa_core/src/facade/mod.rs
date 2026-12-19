@@ -47,6 +47,8 @@ pub use academic_cache::AcademicQuery;
 pub use home_cache::{HomeQuery, HomeReadData, HomeRefresh};
 pub(super) use offline::begin_refresh_async;
 pub use offline::{CachedRefresh, OfflineCache, OfflineReadError, OfflineRefresh};
+#[path = "read/dormitory.rs"]
+mod dormitory;
 #[path = "read/health_cloud.rs"]
 mod health_cloud;
 #[path = "read/ihome.rs"]
@@ -160,6 +162,7 @@ mod ygdk_cache;
 pub use ygdk_cache::YgdkRecordsRefresh;
 
 mod finance;
+pub use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter, MeterKind};
 pub use crate::domain::{FinanceIncome, FinanceIncomes};
 mod profile_cache;
 

@@ -93,6 +93,7 @@ pub enum BridgeTelemetryFeature {
     Finance,
     HealthCloud,
     LibraryLoans,
+    Dormitory,
 }
 
 impl From<BridgeTelemetryFeature> for core::Feature {
@@ -121,6 +122,7 @@ impl From<BridgeTelemetryFeature> for core::Feature {
             BridgeTelemetryFeature::Finance => Self::Finance,
             BridgeTelemetryFeature::HealthCloud => Self::HealthCloud,
             BridgeTelemetryFeature::LibraryLoans => Self::LibraryLoans,
+            BridgeTelemetryFeature::Dormitory => Self::Dormitory,
         }
     }
 }

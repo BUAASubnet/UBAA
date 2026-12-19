@@ -250,6 +250,7 @@ enum BridgeTelemetryFeature {
   finance,
   healthCloud,
   libraryLoans,
+  dormitory,
 }
 
 enum BridgeTelemetryResult { success, empty, failure }

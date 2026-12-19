@@ -599,7 +599,8 @@
         "network",
         "finance",
         "healthCloud",
-        "libraryLoans"
+        "libraryLoans",
+        "dormitory"
       ],
       "enum BridgeTelemetryResult": [
         "success",
@@ -1019,6 +1020,7 @@
         "Future<BridgeCommandAttempt> executeCommandLogout ({required BridgeCommand command, required BridgeSharedAccount scope})",
         "Future<BridgeCommandLoginIdentity> takeCommandLoginIdentity ()",
         "Future<BridgeCourseHubScheduleResult> scanScheduleImport ({required String term})",
+        "Future<BridgeDormitorySnapshot> dormitorySnapshot ()",
         "Future<BridgeFinanceResult> financeIncomes ()",
         "Future<BridgeGradeScoreBaseline?> readGradeScoreBaseline ({required String term, BridgeGradeBaselineDegree? degree})",
         "Future<BridgeGradeScoreBaseline?> updateGradeScoreBaseline ({required BridgeGradeScoreBaseline latest, BridgeGradeScoreBaseline? legacy, BridgeGradeBaselineDegree? degree})",
@@ -1477,6 +1479,36 @@
         "Future<void> acknowledgeStderr ()",
         "Future<void> acknowledgeStdout ()",
         "Future<void> fail ()"
+      ]
+    },
+    "dormitory.dart": {
+      "class BridgeDormitoryInfo": [
+        "const new ({required this.campus, required this.area, required this.building, required this.floor, required this.room, required this.bed, required this.bedCode})",
+        "final String area",
+        "final String bed",
+        "final String bedCode",
+        "final String building",
+        "final String campus",
+        "final String floor",
+        "final String room"
+      ],
+      "class BridgeDormitorySnapshot": [
+        "const new ({required this.dormitory, required this.meters, this.meterNotice, required this.route})",
+        "final BridgeDormitoryInfo dormitory",
+        "final BridgeRouteDecision route",
+        "final List<BridgeElectricityMeter> meters",
+        "final String? meterNotice"
+      ],
+      "class BridgeElectricityMeter": [
+        "const new ({required this.id, required this.meterNo, required this.kind, required this.address, required this.remainingKwh, required this.unitPriceCents, required this.referenceAmountCents, required this.readingTime})",
+        "final BigInt id",
+        "final BigInt referenceAmountCents",
+        "final String address",
+        "final String kind",
+        "final String meterNo",
+        "final String readingTime",
+        "final double remainingKwh",
+        "final int unitPriceCents"
       ]
     },
     "finance.dart": {
@@ -3296,5 +3328,5 @@
       ]
     }
   },
-  "version": 108
+  "version": 109
 }

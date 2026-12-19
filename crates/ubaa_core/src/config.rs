@@ -35,6 +35,7 @@ struct FeaturePolicies {
     portal: Option<RoutePolicy>,
     network: Option<RoutePolicy>,
     finance: Option<RoutePolicy>,
+    dormitory: Option<RoutePolicy>,
     ihome: Option<RoutePolicy>,
     health_cloud: Option<RoutePolicy>,
     bykc: Option<RoutePolicy>,
@@ -77,6 +78,7 @@ struct RawFeatures {
     portal: Option<RoutePolicy>,
     network: Option<RoutePolicy>,
     finance: Option<RoutePolicy>,
+    dormitory: Option<RoutePolicy>,
     ihome: Option<RoutePolicy>,
     health_cloud: Option<RoutePolicy>,
     bykc: Option<RoutePolicy>,
@@ -125,6 +127,7 @@ impl RouteConfig {
                 portal: raw.route.features.portal,
                 network: raw.route.features.network,
                 finance: raw.route.features.finance,
+                dormitory: raw.route.features.dormitory,
                 ihome: raw.route.features.ihome,
                 health_cloud: raw.route.features.health_cloud,
                 bykc: raw.route.features.bykc,
@@ -249,6 +252,7 @@ impl RouteConfig {
             ReadonlyFeature::Portal => self.features.portal,
             ReadonlyFeature::Network => self.features.network,
             ReadonlyFeature::Finance => self.features.finance,
+            ReadonlyFeature::Dormitory => self.features.dormitory,
             ReadonlyFeature::Ihome => self.features.ihome,
             ReadonlyFeature::HealthCloud => self.features.health_cloud,
             ReadonlyFeature::Bykc => self.features.bykc,
@@ -270,11 +274,12 @@ impl RouteConfig {
     }
 
     #[cfg(any(test, feature = "test-contract"))]
-    fn explicit_feature_policies(&self) -> [(ReadonlyFeature, Option<RoutePolicy>); 19] {
+    fn explicit_feature_policies(&self) -> [(ReadonlyFeature, Option<RoutePolicy>); 20] {
         [
             (ReadonlyFeature::Portal, self.features.portal),
             (ReadonlyFeature::Network, self.features.network),
             (ReadonlyFeature::Finance, self.features.finance),
+            (ReadonlyFeature::Dormitory, self.features.dormitory),
             (ReadonlyFeature::Ihome, self.features.ihome),
             (ReadonlyFeature::HealthCloud, self.features.health_cloud),
             (ReadonlyFeature::Bykc, self.features.bykc),

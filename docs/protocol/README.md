@@ -48,6 +48,7 @@
 | 研讨室预约 | [cgyy.md](parity/cgyy.md) | 场馆查询、订单详情身份、收据与写入边界 |
 | 直接写操作与评教 | [write-actions.md](parity/write-actions.md) | 各写入九列、typed 操作资格、评教提交信封及多业务 DTO 原语补充 |
 | 门户、账户指标与财务 | [campus.md](parity/campus.md) | 门户资料、账户指标、网费流量、财务收入 |
+| 宿舍与房间电量 | [dormitory.md](parity/dormitory.md) | 公寓 OAuth、宿舍位置、空调和照明电表 |
 | iHome | [ihome.md](parity/ihome.md) | 补充旧版来源、逐操作协议、界面调整 |
 | 健康云 | [health-cloud.md](parity/health-cloud.md) | 认证跳转、体测年份和成绩 |
 | 北航云盘 | [bhpan.md](parity/bhpan.md) | 认证、读取、写入、分享、传输、日程固定文件版本条件 |

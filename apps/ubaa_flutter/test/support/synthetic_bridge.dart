@@ -840,6 +840,9 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   @override
   Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
       _delegate.fetchHealthCloudPage(year: year);
+  @override
+  Future<DormitorySnapshot> fetchDormitorySnapshot() =>
+      _delegate.fetchDormitorySnapshot();
 
   @override
   Future<HomeTodoProjection?> projectHomeTodos({

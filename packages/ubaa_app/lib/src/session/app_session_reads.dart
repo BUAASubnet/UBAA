@@ -50,6 +50,9 @@ mixin AppSessionReads {
   Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
       requireActiveWriteClient().fetchHealthCloudPage(year: year);
 
+  Future<DormitorySnapshot> fetchDormitorySnapshot() =>
+      requireActiveWriteClient().fetchDormitorySnapshot();
+
   IhomeService? get ihome => activeClient?.ihome;
   BhpanService? get bhpan => activeClient?.bhpan;
   CloudPrintService? get cloudPrint => activeClient?.cloudPrint;

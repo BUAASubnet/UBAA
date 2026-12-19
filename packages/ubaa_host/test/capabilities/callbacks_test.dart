@@ -283,6 +283,11 @@ void _registerCallbackTests() {
     expect((await shell.campus.healthCloudRead!('2026')).selectedYear, '2026');
     expect(shell.campus.financeService, isNotNull);
     expect((await shell.campus.financeService!.refresh()).total, 0);
+    expect(shell.campus.dormitoryService, isNotNull);
+    expect(
+      (await shell.campus.dormitoryService!.refresh()).dormitory.bedCode,
+      'fixture-bed-code',
+    );
     expect(
       (await shell.campus.campusAccountService!.networkUsage()).products,
       isEmpty,

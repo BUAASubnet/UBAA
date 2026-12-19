@@ -45,5 +45,6 @@ pub(crate) fn feature_result<T>(
 
 #[cfg(test)]
 mod cloud_print_contract_tests;
+pub(crate) mod dormitory;
 #[cfg(test)]
 mod ihome_tests;

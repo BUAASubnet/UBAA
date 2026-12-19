@@ -334,7 +334,8 @@ fn agenda_source_in_batch(
         | ReadonlyFeature::Grades
         | ReadonlyFeature::Classroom
         | ReadonlyFeature::SpocClassroom
-        | ReadonlyFeature::Evaluation => return Err(CacheError::InvalidInput),
+        | ReadonlyFeature::Evaluation
+        | ReadonlyFeature::Dormitory => return Err(CacheError::InvalidInput),
     }
     Ok(())
 }

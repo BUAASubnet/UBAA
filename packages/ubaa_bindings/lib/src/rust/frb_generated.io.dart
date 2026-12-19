@@ -19,6 +19,7 @@ import 'api/client.dart';
 import 'api/cloud_print.dart';
 import 'api/command.dart';
 import 'api/command/output.dart';
+import 'api/dormitory.dart';
 import 'api/finance.dart';
 import 'api/health_cloud.dart';
 import 'api/ihome.dart';
@@ -1570,6 +1571,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCourseHubWeek dco_decode_bridge_course_hub_week(dynamic raw);
 
   @protected
+  BridgeDormitoryInfo dco_decode_bridge_dormitory_info(dynamic raw);
+
+  @protected
+  BridgeDormitorySnapshot dco_decode_bridge_dormitory_snapshot(dynamic raw);
+
+  @protected
+  BridgeElectricityMeter dco_decode_bridge_electricity_meter(dynamic raw);
+
+  @protected
   BridgeError dco_decode_bridge_error(dynamic raw);
 
   @protected
@@ -2466,6 +2476,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BridgeCourseHubWeek> dco_decode_list_bridge_course_hub_week(dynamic raw);
+
+  @protected
+  List<BridgeElectricityMeter> dco_decode_list_bridge_electricity_meter(
+    dynamic raw,
+  );
 
   @protected
   List<BridgeEvaluationCourse> dco_decode_list_bridge_evaluation_course(
@@ -4846,6 +4861,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeDormitoryInfo sse_decode_bridge_dormitory_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeDormitorySnapshot sse_decode_bridge_dormitory_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeElectricityMeter sse_decode_bridge_electricity_meter(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeError sse_decode_bridge_error(SseDeserializer deserializer);
 
   @protected
@@ -6024,6 +6054,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BridgeCourseHubWeek> sse_decode_list_bridge_course_hub_week(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BridgeElectricityMeter> sse_decode_list_bridge_electricity_meter(
     SseDeserializer deserializer,
   );
 
@@ -8901,6 +8936,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_dormitory_info(
+    BridgeDormitoryInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_dormitory_snapshot(
+    BridgeDormitorySnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_electricity_meter(
+    BridgeElectricityMeter self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_error(BridgeError self, SseSerializer serializer);
 
   @protected
@@ -10361,6 +10414,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_bridge_course_hub_week(
     List<BridgeCourseHubWeek> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_bridge_electricity_meter(
+    List<BridgeElectricityMeter> self,
     SseSerializer serializer,
   );
 

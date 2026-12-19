@@ -76,6 +76,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         '云盘' => 'bhpan',
         'iHome' => 'ihome',
         '财务查询' => 'finance',
+        '宿舍查询' => 'dormitory',
         '当前借阅' => 'library_loans',
         healthCloudTitle => 'health_cloud',
         _ => null,
@@ -262,6 +263,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           ihomeService: widget.campus.ihomeService,
           healthCloudRead: widget.campus.healthCloudRead,
           financeService: widget.campus.financeService,
+          dormitoryService: widget.campus.dormitoryService,
           libraryLoans: UiLibraryLoansConfig(
             read: widget.loans.readLibraryLoans,
             renew: widget.loans.onLibraryLoanRenew == null || !_hasWriteCommands
@@ -436,6 +438,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         onOpenUtility: _openUtility,
         hasCloudPrint: widget.files.cloudPrintService != null,
         hasFinance: widget.campus.financeService != null,
+        hasDormitory: widget.campus.dormitoryService != null,
         hasHealthCloud: widget.campus.healthCloudRead != null,
       ),
       onSaveRaw: _saveHomeShortcuts,
@@ -466,6 +469,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       services: (
         cloudPrint: widget.files.cloudPrintService != null,
         finance: widget.campus.financeService != null,
+        dormitory: widget.campus.dormitoryService != null,
         healthCloud: widget.campus.healthCloudRead != null,
       ),
     );

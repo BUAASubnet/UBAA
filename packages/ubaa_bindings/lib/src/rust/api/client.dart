@@ -14,6 +14,7 @@ import 'cache.dart';
 import 'campus.dart';
 import 'cloud_print.dart';
 import 'command.dart';
+import 'dormitory.dart';
 import 'finance.dart';
 import 'health_cloud.dart';
 import 'ihome.dart';
@@ -364,6 +365,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// 当前实现不会返回错误；保留 `Result` 以便未来生命周期清理失败时维持稳定 ABI。
   Future<void> dispose();
+
+  /// 查询当前账号宿舍及唯一匹配到的空调、照明电表。
+  ///
+  /// # Errors
+  /// 会话未就绪或学校读取失败。
+  Future<BridgeDormitorySnapshot> dormitorySnapshot();
 
   /// 宿主结束本机会话时立即停止原始诊断采集，无需取得客户端业务锁。
   void endLocalSession();

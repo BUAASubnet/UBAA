@@ -80,6 +80,10 @@ final class HostFeatureAccess {
     _session,
     _session.reportSchoolError,
   );
+  late final DormitoryService _dormitoryService = _SessionDormitoryService(
+    _session,
+    _session.reportSchoolError,
+  );
   final widgetReminder =
       ValueNotifier<({String? owner, YgdkReminderSettings settings})>((
         owner: null,
@@ -574,6 +578,7 @@ final class HostFeatureAccess {
     ihomeService: _session.ihome,
     healthCloudRead: _readHealthCloud,
     financeService: _financeService,
+    dormitoryService: _dormitoryService,
   );
 
   ShellLibraryInputs get shellLoans => ShellLibraryInputs(
@@ -671,6 +676,23 @@ final class _SessionFinanceService implements FinanceService {
   Future<T> _read<T>(Future<T> Function() read) async {
     try {
       return await read();
+    } on Object catch (error) {
+      final issue = UbaaErrorMapper.fromObject(error);
+      _report(issue);
+      throw issue;
+    }
+  }
+}
+
+final class _SessionDormitoryService implements DormitoryService {
+  const _SessionDormitoryService(this._session, this._report);
+  final AppSession _session;
+  final void Function(UiError) _report;
+
+  @override
+  Future<DormitorySnapshot> refresh() async {
+    try {
+      return await _session.fetchDormitorySnapshot();
     } on Object catch (error) {
       final issue = UbaaErrorMapper.fromObject(error);
       _report(issue);
