@@ -138,7 +138,9 @@ Dart AST 检查复用 `just flutter-dependencies` 准备的根包配置，分别
 
 Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊断，只计手写源码中直接报告的自有枚举通配。dev 推送及完整验收的 Rust C1 作业使用 Linux 编译目标，覆盖范围不含 Windows、Android 专属代码及宏展开。F1 在同一作业检查手写 Rust 中的 `allow` 和 `expect` 属性，包括 `cfg_attr` 里的条件属性。新增抑制在属性内写非空的 `reason`。
 
-P3 通过 `just script-check` 核对 CLI JSON Schema，通过 `just structure-dart-check` 核对已生成的 Bridge Dart 公开 DTO 与签名。任何快照形状变化均须提升对应合同版本。按 [Bridge 合同](../contracts/flutter-bridge.md)更新 Rust 和 Dart 后，用 `python3 scripts/check/structure/contract_shape.py bridge --write` 更新快照。CLI 用同一命令的 `cli --write` 参数。合并验收另用 FRB 重新生成检查核对 Rust 源码和 Dart 绑定。
+`just check-fast push` 用一次工作区 Clippy 的 JSON 诊断同时检查 `-D warnings` 和 C1-Rust 的两项 `--force-warn` 规则。暂存区或基准提交的 Rust 源码不同时，结构守卫按需单独测量。
+
+P3 通过 `just script-check` 核对 CLI JSON Schema，通过 `just structure-dart-check` 核对已生成的 Bridge Dart 公开 DTO 与签名。检查脚本从 `UBAA_STRUCTURE_BASE` 指定的提交（默认 `HEAD`）提取合同形状和版本，分别与工作区、暂存区比较。合同形状变化时必须提升 `CLI_JSON_SCHEMA_VERSION` 或 `BRIDGE_CONTRACT_VERSION`，版本不得回退。Bridge 变更还需按 [Bridge 合同](../contracts/flutter-bridge.md)同步 Rust 与 Dart，用 `just flutter-codegen-check` 核对生成结果。
 
 live launcher 合同使用假程序和虚构凭据，不请求学校。
 

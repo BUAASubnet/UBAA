@@ -76,7 +76,7 @@ class ChangedChecksTest(unittest.TestCase):
         for path in ('packages/ubaa_ui/lib/src/example.dart',
                      'apps/ubaa_ohos/lib/main.dart',
                      'scripts/check/structure/baseline/C1-Dart-dispatch.json',
-                     'scripts/check/structure/baseline/P3-bridge.json',
+                     'scripts/check/structure/contract_shape.py',
                      'packages/ubaa_bindings/lib/src/rust/api/client.dart',
                      'scripts/check/structure/dart_ast.dart'):
             with self.subTest(path=path):

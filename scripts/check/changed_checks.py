@@ -250,7 +250,6 @@ SCRIPT_EXTENSIONS = {'.dart', '.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl',
 DART_STRUCTURE_FILES = {
     'scripts/check/dart_sources.py', 'scripts/check/structure/dart_ast.dart',
     'scripts/check/structure/bridge_shape.dart', 'scripts/check/structure/contract_shape.py',
-    'scripts/check/structure/baseline/P3-bridge.json',
     'scripts/tests/structure/contract_shape_fixtures.py',
     'crates/ubaa_flutter_bridge/src/api/client.rs',
     'scripts/check/structure/dart_guard.py',

@@ -161,6 +161,29 @@ pub const TEXT: &str = r#"#[allow(unused_variables)]"#;
         self.assertIn(('fn', 'generic'), labels)
         self.assertIn(('impl', 'Foo'), labels)
 
+    def test_合并检查拒绝普通警告且保留两项专项诊断(self):
+        self.write(self.source, 'pub fn unused(value: u32) {}')
+        with patch.object(subprocess, 'Popen', wraps=subprocess.Popen) as run:
+            with self.assertRaisesRegex(ValueError, 'Clippy'):
+                list(gate.clippy(self.root, None, strict=True))
+        run.assert_called_once()
+        command = run.call_args.args[0]
+        self.assertTrue({'--locked', '--keep-going', '--workspace', '--all-targets', '--all-features',
+                         '--message-format=json'} <= set(command))
+        self.assertIn('--force-warn=clippy::wildcard_enum_match_arm', command)
+        self.assertIn('--force-warn=clippy::match_wildcard_for_single_variants', command)
+        self.write(self.source, '''
+pub enum Kind { First, Second, Third }
+pub enum Pair { First, Second }
+pub fn many(kind: Kind) -> i32 { match kind { Kind::First => 0, _ => 1 } }
+pub fn one(kind: Pair) -> i32 { match kind { Pair::First => 0, _ => 1 } }
+''')
+        codes = set()
+        with self.assertRaisesRegex(ValueError, 'Clippy'):
+            for event in gate.clippy(self.root, None, strict=True):
+                codes.add(event['message']['code']['code'])
+        self.assertEqual(codes, set(gate.CLIPPY_LINTS))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -9,9 +9,9 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
-from ratchet import BASELINE_DIR, comparison_ref
+from ratchet import comparison_ref
 from repo import ROOT
-from source_files import git, git_blobs, git_entries, worktree_paths
+from source_files import git_blobs, git_entries, worktree_paths
 
 BRIDGE_API = 'packages/ubaa_bindings/lib/src/rust/api/'
 CLI_SCHEMA = 'docs/contracts/cli-json.schema.json'
@@ -103,28 +103,18 @@ def snapshot(root, paths, reference=None, *, index=False):
     return git_blobs(root, entries)
 
 
-def verify(contract, label, actual, recorded, prior):
-    if contract == 'cli':
-        # 比较旧提交的快照时，也按当前方式表示单成员枚举。
-        if recorded and 'shape' in recorded:
-            recorded = {**recorded, 'shape': schema_shape(recorded['shape'])}
-        if prior:
-            prior = {**prior, 'shape': schema_shape(prior['shape'])}
+def verify(contract, label, actual, prior):
     if prior and (actual['version'] < prior['version'] or
                   (actual['version'] == prior['version']
                    and not json_equal(actual['shape'], prior['shape']))):
         raise ValueError(f'P3 {contract} {label}：合同版本必须提升（基线 v{prior["version"]}）')
-    if not json_equal(actual, recorded):
-        raise ValueError(f'P3 {contract} {label}：快照与当前合同不一致，请运行 '
-                         f'python3 scripts/check/structure/contract_shape.py {contract} --write')
 
 
-def check(root, contract, reference, write):
-    record = f'{BASELINE_DIR}/P3-{contract}.json'
+def check(root, contract, reference):
     version_path, _ = VERSIONS[contract]
 
     def relevant(path):
-        if path in {version_path, record}:
+        if path == version_path:
             return True
         if contract == 'cli':
             return path == CLI_SCHEMA
@@ -132,36 +122,24 @@ def check(root, contract, reference, write):
 
     current = snapshot(root, relevant)
     actual = measure(contract, current)
-    if write:
-        path = root / record
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(actual, ensure_ascii=False, indent=2, sort_keys=True) + '\n',
-                        encoding='utf-8')
-        return
     reference = comparison_ref(root, reference)
     previous = snapshot(root, relevant, reference) if reference else {}
-    if record in previous:
-        prior = json.loads(previous[record])
-        prior['version'] = version(contract, previous)
-    else:
-        prior = measure(contract, previous) if version_path in previous else None
-    verify(contract, '工作区', actual, json.loads(current.get(record, b'null')), prior)
-    if git(root, 'diff', '--cached', '--name-only', '--',
-           version_path, record, CLI_SCHEMA if contract == 'cli' else BRIDGE_API):
-        staged = snapshot(root, relevant, index=True)
-        if staged != current:
-            verify(contract, '暂存区', measure(contract, staged),
-                   json.loads(staged.get(record, b'null')), prior)
-    print(f'P3 {contract} 公开合同快照检查通过')
+    prior = None
+    if version_path in previous:
+        prior = actual if previous == current else measure(contract, previous)
+    verify(contract, '工作区', actual, prior)
+    staged = snapshot(root, relevant, index=True)
+    if staged != current and staged != previous:
+        verify(contract, '暂存区', measure(contract, staged), prior)
+    print(f'P3 {contract} 公开合同形状检查通过')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('contract', choices=VERSIONS)
     parser.add_argument('--root', type=Path, default=ROOT)
-    parser.add_argument('--write', action='store_true')
     args = parser.parse_args()
-    check(args.root, args.contract, os.environ.get('UBAA_STRUCTURE_BASE'), args.write)
+    check(args.root, args.contract, os.environ.get('UBAA_STRUCTURE_BASE'))
 
 
 if __name__ == '__main__':

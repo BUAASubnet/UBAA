@@ -2,7 +2,7 @@
 
 本页供贡献者和评审者查找规则的执行入口、存量额度和失败夹具。阻断规则在所列入口失败时阻止验收。评审规则由 [PR 评审清单](../../.github/pull_request_template.md)核对。兼有两种模式的规则，其合同测试锁定当前已覆盖的行为，新增入口和规则适用范围由评审确认。
 
-基线文件位于 [脚本的 baseline 目录](../../scripts/check/structure/baseline/)。结构棘轮登记允许保留的存量违例，P3 登记公开合同的当前形状。各检查的运行方式见[开发命令](commands.md)。
+结构棘轮在 [baseline 目录](../../scripts/check/structure/baseline/)登记允许保留的存量违例。P3 直接从基准提交读取公开合同。各检查的运行方式见[开发命令](commands.md)。
 
 ## 已接入的结构守卫
 
@@ -33,7 +33,7 @@
 | K4 | 缓存、确认或执行沿用了其他查询、对象或被 `DIRECT_ONLY` 禁止的路线 | 阻断、评审 | Flutter 的 `ubaa_app` 测试、Rust `ubaa_core` 测试、PR 清单 | — | [签到来源与资格隔离合同](../../packages/ubaa_app/test/features/assignments/bridge_test.dart)、[博雅选课与写权限合同](../../crates/ubaa_core/tests/bykc/write_authority.rs)、[路由隔离与 15m 内存表合同](../../crates/ubaa_core/tests/m1_network_v2.rs) |
 | P1 | 投影把不完整结果标为完整，或因局部子项失败用 `complete: false` 锁死聚合缓存（应采用子作用域合并并记录 `failed_subscopes` 元数据） | 阻断、评审 | Flutter 的 `ubaa_app` 测试、Rust `ubaa_core` 测试、PR 清单 | — | [课程中心投影与关联合同](../../packages/ubaa_app/test/course_hub_test.dart)、[签到分组与离线投影合同](../../packages/ubaa_app/test/features/assignments/bridge_test.dart)、[子作用域合并与希冀扫描合同](../../crates/ubaa_core/tests/m1_network_v2.rs) |
 | P2 | 格式键、标签或索引变化后历史记录不可读（含 SQLite v8→v9 抢救 `user_state`） | 评审 | Rust `ubaa_core` 测试、PR 清单 | — | [v8→v9 迁移与用户态抢救](../../crates/ubaa_core/tests/m1_network_v2.rs) |
-| P3 | Bridge 或 CLI 公开合同变形却沿用原版本 | 阻断 | `just structure-dart-check`、`just script-check` | `P3-bridge.json`、`P3-cli.json` | [合同变形夹具](../../scripts/tests/structure/contract_shape_fixtures.py) |
+| P3 | Bridge 或 CLI 公开合同变形却沿用原版本 | 阻断 | `just structure-dart-check`、`just script-check` | 基准提交的 Bridge Dart API、CLI JSON Schema 和对应版本 | [合同变形夹具](../../scripts/tests/structure/contract_shape_fixtures.py) |
 | P4 | 多步持久化在失败或重启后留下半成状态 | 评审 | PR 清单 | — | — |
 | P5 | 非幂等 POST 发出后自动重试或切换路线，或写后未调用 `repo.invalidate` 推进 `mutation_seq` 与 `scope_watermarks`（已废除 `readback_hints` / `OutcomeUnknown` 锁死） | 阻断、评审 | Rust `ubaa_core` 测试、`ubaa_app` 测试、PR 清单 | — | [写后 retry::never() 与水位失效](../../crates/ubaa_core/tests/m1_network_v2.rs)、[直接写入与槽位刷新](../../packages/ubaa_app/test/session/write_actions_test.dart)、[CLI 写后前台同步](../../packages/ubaa_app/test/store/resource_store_test.dart) |
 | H1 | 降级把错误变成可误解的空结果、零值或旧值 | 评审 | PR 清单 | — | — |

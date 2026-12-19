@@ -1,4 +1,5 @@
 """运行 Clippy 枚举通配专项并检查 Rust lint 抑制理由。"""
+import argparse
 from collections import Counter, defaultdict
 import json
 import os
@@ -17,7 +18,8 @@ import rust_workspace
 from source_files import classify, git, worktree_paths
 
 RULES = ('C1-Rust', 'F1')
-CLIPPY_LINTS = ('clippy::wildcard_enum_match_arm', 'clippy::match_wildcard_for_single_variants')
+PEDANTIC_WILDCARD = 'clippy::match_wildcard_for_single_variants'
+CLIPPY_LINTS = ('clippy::wildcard_enum_match_arm', PEDANTIC_WILDCARD)
 INPUTS = ('*.rs', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/')
 
 
@@ -25,23 +27,34 @@ def crate_name(name):
     return name.replace('-', '_')
 
 
-def clippy(root, target_dir):
+def clippy(root, target_dir, *, strict=False):
     command = ['cargo', 'clippy', '--offline', '--locked', '--workspace', '--all-targets',
                '--all-features', '--message-format=json']
     if target_dir is not None:
         command.extend(['--target-dir', str(target_dir)])
-    command.extend(['--', *(f'--force-warn={lint}' for lint in CLIPPY_LINTS)])
+    if strict:
+        command.append('--keep-going')
+    command.append('--')
+    if strict:
+        command.extend(['-D', 'warnings'])
+    command.extend(f'--force-warn={lint}' for lint in CLIPPY_LINTS)
+    pedantic_failed = False
     with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, text=True) as process:
         for line in process.stdout:
             event = json.loads(line)
             if event['reason'] == 'compiler-message':
                 message = event['message']
-                if message['level'] in {'error', 'failure-note'}:
+                code = (message.get('code') or {}).get('code')
+                if strict and code == PEDANTIC_WILDCARD:
+                    pedantic_failed = True
+                if message['level'] in {'error', 'failure-note'} or (strict and code == PEDANTIC_WILDCARD):
                     print(message['rendered'], file=sys.stderr, end='')
-                if (message.get('code') or {}).get('code') in CLIPPY_LINTS:
+                if code in CLIPPY_LINTS:
                     yield event
         if process.wait():
-            raise ValueError(f'Clippy 枚举通配专项失败，退出码 {process.returncode}')
+            raise ValueError(f'Clippy 检查失败，退出码 {process.returncode}')
+        if pedantic_failed:
+            raise ValueError(f'Clippy 检查失败：{PEDANTIC_WILDCARD} 属于工作区 pedantic 规则')
 
 
 def facade_runtime_bypasses(path, source):
@@ -85,7 +98,7 @@ def check_facade_runtime(root, paths):
         raise ValueError('\n'.join(violations))
 
 
-def measure(root, paths, target_dir=None):
+def measure(root, paths, target_dir=None, *, strict=False):
     contents, scopes, owned = {}, {}, defaultdict(list)
     visible = {}
     packages = rust_workspace.members(root)
@@ -127,7 +140,7 @@ def measure(root, paths, target_dir=None):
                           for path, source in contents.items()
                           for label, lint in source.suppressions())
     wildcard, seen = Counter(), set()
-    for event in clippy(root, target_dir):
+    for event in clippy(root, target_dir, strict=strict):
         if event['package_id'] not in workspace_ids:
             continue
         message = event['message']
@@ -166,12 +179,12 @@ def snapshot_measure(root, tree):
         return measure(snapshot, paths, target_dir)
 
 
-def main(reference=None):
+def main(reference=None, *, strict=False):
     root = ROOT.resolve()
     reference = comparison_ref(root, reference)
     paths = worktree_paths(root)
     check_facade_runtime(root, paths)
-    worktree = measure(root, paths)
+    worktree = measure(root, paths, strict=strict)
     untracked = git(root, 'ls-files', '--others', '--exclude-standard', '-z', '--', *INPUTS)
     changed = untracked or git(root, 'diff', '--name-only', '-z', '--', *INPUTS)
     index = snapshot_measure(root, git(root, 'write-tree').decode().strip()) if changed else worktree
@@ -199,7 +212,9 @@ def main(reference=None):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--clippy', action='store_true', help='同时按 -D warnings 检查工作区')
     try:
-        main(os.environ.get('UBAA_STRUCTURE_BASE'))
+        main(os.environ.get('UBAA_STRUCTURE_BASE'), strict=parser.parse_args().clippy)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error

@@ -30,7 +30,7 @@ class FastCheckPlanTest(unittest.TestCase):
                      'packages/ubaa_platform/native/linux/command_materials.cc'):
             with self.subTest(path=path):
                 names = {name for name, _, _ in FAST.build_plan(REPO_ROOT, 'push', [path], 'HEAD')}
-                self.assertTrue({'structure-source', 'rust-fmt', 'rust-clippy', 'rust-guard', 'cli-guard'} <= names)
+                self.assertTrue({'structure-source', 'rust-fmt', 'rust-guard', 'cli-guard'} <= names)
                 self.assertFalse({'flutter-analyze', 'dart-guard'} & names)
 
     def test_rust_commit_and_push_plans(self):
@@ -41,21 +41,20 @@ class FastCheckPlanTest(unittest.TestCase):
             ]
             self.assertIn('structure-source', commit_names)
             self.assertIn('rust-fmt', commit_names)
-            self.assertNotIn('rust-clippy', commit_names)
+            self.assertNotIn('rust-guard', commit_names)
             self.assertNotIn('flutter-analyze', commit_names)
 
             push_steps = FAST.build_plan(root, 'push', ['crates/ubaa_core/src/lib.rs'], 'origin/dev')
             push_names = [name for name, _, _ in push_steps]
             self.assertIn('rust-fmt', push_names)
-            self.assertIn('rust-clippy', push_names)
+            self.assertNotIn('rust-clippy', push_names)
             self.assertIn('rust-guard', push_names)
             self.assertNotIn('test-diff', push_names)
             envs = {name: env for name, _, env in push_steps}
             self.assertEqual(envs['structure-source'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
             self.assertEqual(envs['rust-guard'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
-            clippy_cmd = dict((n, c) for n, c, _ in push_steps)['rust-clippy']
-            self.assertIn('--locked', clippy_cmd)
-            self.assertIn('--keep-going', clippy_cmd)
+            guard = next(command for name, command, _ in push_steps if name == 'rust-guard')
+            self.assertIn('--clippy', guard)
 
     def test_dart_prod_commit_and_push_plans(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,7 +125,7 @@ class FastCheckPlanTest(unittest.TestCase):
     def test_cli_contract_inputs_get_local_shape_check(self):
         for path in ('docs/contracts/cli-json.schema.json',
                      'crates/ubaa_command/src/io/schema.rs',
-                     'scripts/check/structure/baseline/P3-cli.json'):
+                     'scripts/check/structure/contract_shape.py'):
             with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
                 steps = FAST.build_plan(Path(tmp), 'push', [path], 'origin/dev')
                 envs = {name: env for name, _, env in steps}

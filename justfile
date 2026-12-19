@@ -109,7 +109,7 @@ _script-contracts:
     python3 scripts/check/ci/changes.py check-build-inputs
     just structure-source-check
     just contract-version-check
-    python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_CLI字段类型变化必须升版并更新快照
+    python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_CLI字段类型变化必须升版
     python3 scripts/check/structure/contract_shape.py cli
     git diff --check
 
@@ -152,7 +152,7 @@ structure-source-check: layout-check module-check
 structure-dart-check:
     python3 scripts/check/structure/dart_guard.py
     python3 scripts/tests/structure/dart_fixtures.py
-    python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_Bridge字段类型变化必须升版并更新快照
+    python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_Bridge字段类型变化必须升版
     python3 scripts/check/structure/contract_shape.py bridge
 
 structure-rust-check:

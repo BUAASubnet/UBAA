@@ -96,13 +96,15 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
         or path in {
             'packages/ubaa_bindings/flutter_rust_bridge.yaml',
             'packages/ubaa_app/lib/src/bridge/contract_version.dart',
+            'scripts/check/structure/contract_shape.py',
+            'scripts/check/structure/bridge_shape.dart',
         }
         for path in paths
     )
     cli_api = bool({
         'docs/contracts/cli-json.schema.json',
         'crates/ubaa_command/src/io/schema.rs',
-        'scripts/check/structure/baseline/P3-cli.json',
+        'scripts/check/structure/contract_shape.py',
     }.intersection(paths))
     cargo_lock = docs or shell or 'justfile' in paths or any(
         path.startswith('.github/workflows/') for path in paths
@@ -181,11 +183,10 @@ def build_plan(
     if mode == 'push':
         if flags['rust']:
             steps.append((
-                'rust-clippy',
-                ['cargo', 'clippy', '--locked', '--keep-going', '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings'],
-                {},
+                'rust-guard',
+                [sys.executable, 'scripts/check/structure/rust_guard.py', '--clippy'],
+                base_env,
             ))
-            steps.append(('rust-guard', [sys.executable, 'scripts/check/structure/rust_guard.py'], base_env))
         if flags['dart']:
             steps.append(('flutter-analyze', ['bash', 'scripts/check/flutter-workspace.sh', 'analyze'], {}))
     return steps
