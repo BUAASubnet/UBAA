@@ -1,6 +1,3 @@
-mod agenda_tools;
-mod classrooms;
-mod tools;
 mod transcript;
 
 use super::*;
@@ -14,8 +11,15 @@ fn now() -> AgendaTime {
 }
 
 fn notice_response(start: &str, end: &str) -> RecordingHttpClient {
-    let arguments = json!({"kind":"event", "title":"组会", "location":"示例教室",
+    notice_with_repeat(start, end, None)
+}
+
+fn notice_with_repeat(start: &str, end: &str, repeat: Option<Value>) -> RecordingHttpClient {
+    let mut arguments = json!({"kind":"event", "title":"组会", "location":"示例教室",
         "start":start, "end":end, "due":null, "all_day":false, "clarification":null});
+    if let Some(rule) = repeat {
+        arguments["repeat"] = rule;
+    }
     RecordingHttpClient::new(json!({"id":"example", "object":"chat.completion", "created":1,
         "model":"demo", "choices":[{"index":0,"finish_reason":"tool_calls",
         "message":{"role":"assistant","content":null,"tool_calls":[{"id":"proposal","type":"function",
@@ -50,6 +54,46 @@ async fn one_notice_yields_a_local_draft_not_a_write() {
     let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
     assert_eq!(body["tools"].as_array().unwrap().len(), 1);
     assert!(body["messages"].to_string().contains("2026-12-12"));
+}
+
+#[tokio::test]
+async fn 重复通知不能生成单次草稿() {
+    let client = notice_with_repeat(
+        "2026-12-13 16:00",
+        "2026-12-13 17:00",
+        Some(json!({"frequency":"weekly", "weekdays":[7], "count":4})),
+    );
+    let ai = Assistant::with_http(
+        "https://example.org/",
+        "demo",
+        "demo".into(),
+        client.clone(),
+    )
+    .unwrap();
+    assert_eq!(
+        ai.draft("每周日 16:00 至 17:00 开组会，共四次", now())
+            .await,
+        Err(AiError::IncompleteAgenda)
+    );
+    let body: Value = serde_json::from_slice(&client.requests()[0].body).unwrap();
+    let schema = &body["tools"][0]["function"]["parameters"];
+    assert_eq!(
+        schema["properties"]["repeat"]["anyOf"][0]["$ref"],
+        "#/$defs/Repeat"
+    );
+    let definitions = &schema["$defs"];
+    assert_eq!(definitions["Repeat"]["required"], json!(["frequency"]));
+    assert_eq!(definitions["Repeat"]["additionalProperties"], false);
+    assert_eq!(
+        definitions["Frequency"]["enum"],
+        json!([
+            "daily", "weekly", "weekdays", "monthly", "yearly", "teaching"
+        ])
+    );
+    assert_eq!(
+        definitions["Pattern"]["enum"],
+        json!(["every", "odd", "even"])
+    );
 }
 
 #[tokio::test]

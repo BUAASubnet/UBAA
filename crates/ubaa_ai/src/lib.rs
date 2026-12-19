@@ -1,18 +1,13 @@
 //! 个人模型服务。与学校客户端分开创建，不共享凭据、路由和重试策略。
 mod agenda;
-pub mod agenda_tools;
 pub mod agent;
-pub mod campus;
-pub mod classrooms;
 mod history;
-mod memory_tools;
 pub mod privacy;
 pub mod probe;
 pub mod provider;
-mod tools;
 pub mod transcript;
+mod turn_guard;
 
-pub use classrooms::ClassroomTool;
 pub use history::sync;
 pub use history::{
     ConversationSummary, History, HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView,
@@ -21,9 +16,8 @@ pub use history::{
 };
 pub use history::{
     GoalStatus, MemoryKind, MemorySource, MemoryStudy, PersonalMemories, PersonalMemory,
+    SeatPreference,
 };
-pub use memory_tools::SeatPreference;
-pub use tools::{CampusCard, CampusContext, CampusRefresh, CampusTool};
 
 pub use rig_memory::MemoryStore as TemporaryConversation;
 
@@ -185,7 +179,7 @@ impl Assistant {
     ) -> Result<(String, usize), AiError> {
         privacy::check(prompt)?;
         self.check_account()?;
-        let guard = tools::TurnGuard {
+        let guard = turn_guard::TurnGuard {
             account: self.account.clone(),
             saved: chat.saved(),
         };

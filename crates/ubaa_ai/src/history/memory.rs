@@ -7,8 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{AiError, History, crypto::Cipher};
-use crate::memory_tools::SeatPreference;
+use super::{AiError, History, SeatPreference, crypto::Cipher};
 
 const KEY_CHECK: &[u8] = b"ubaa.ai.personal-memories.key-check.v1";
 

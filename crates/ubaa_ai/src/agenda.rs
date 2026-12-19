@@ -5,7 +5,61 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use ubaa_core::facade::{AgendaContent, AgendaKind, AgendaTime};
 
-use crate::{AiError, Assistant, agenda_tools::recurrence::Repeat};
+use crate::{AiError, Assistant};
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Frequency {
+    Daily,
+    Weekly,
+    Weekdays,
+    Monthly,
+    Yearly,
+    Teaching,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Pattern {
+    Every,
+    Odd,
+    Even,
+}
+
+#[expect(
+    dead_code,
+    reason = "通知提取只判断是否重复，字段用于生成合同和反序列化"
+)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Teaching {
+    /// 第一教学周的周一 YYYY-MM-DD，必须有用户提供的依据，不能猜测学期校历。
+    monday: String,
+    first: u32,
+    last: u32,
+    pattern: Pattern,
+}
+
+#[expect(
+    dead_code,
+    reason = "通知提取只判断是否重复，字段用于生成合同和反序列化"
+)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Repeat {
+    frequency: Frequency,
+    /// 间隔，省略为 1。
+    interval: Option<u16>,
+    /// 每周指定多天时填写，周一至周日为 1 至 7；单日默认取首次日期。
+    weekdays: Option<Vec<u8>>,
+    /// 发生总次数（包含第一次，跳过日期仍计数），与 until 互斥。
+    count: Option<u32>,
+    /// 最后日期 YYYY-MM-DD（含），与 count 均省略表示持续重复。
+    until: Option<String>,
+    /// 明确跳过的日期 YYYY-MM-DD。
+    skips: Option<Vec<String>>,
+    teaching: Option<Teaching>,
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

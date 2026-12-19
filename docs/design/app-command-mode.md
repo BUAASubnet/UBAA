@@ -97,8 +97,8 @@ Runtime 在 Vault 事务中复核原账号，以 `mcp-grant.v1.<账号别名>` �
 
 服务固定启动时的许可。列出工具、开始查询和交付结果前重新核对许可；等待查询期间定期检查，失效时丢弃查询并关闭本次客户端。材料锁不跨网络、终端输入或管道写入。服务不接受调用方指定的账号、路线或校区。
 
-- `campus_agenda` 使用 `ubaa_ai` 的 `CampusQuery` 与 `CampusTool`，只返回 `ModelResult`。个人安排只查本机日程。学校来源按冷启动范围读取现有缓存和所选学期，不触发在线刷新。按校园助手的来源时效判断新鲜度：课表、SPOC 和 Judge 为 4 分钟，考试为 30 分钟。
-- `find_study_classrooms` 以终端批准的校区绑定 `ClassroomTool`，经 Runtime 只读绑定和 Core 实际路线身份检查查询，返回 `Answer`。不提交保存的密码。
+- `campus_agenda` 用 `ubaa_tools::campus::CampusQuery` 校验条件并读取数据，调用 `campus::query` 后只返回 `ModelResult`。个人安排只查本机日程。学校来源按冷启动范围读取现有缓存和所选学期，不触发在线刷新。按校园助手的来源时效判断新鲜度：课表、SPOC 和 Judge 为 4 分钟，考试为 30 分钟。
+- `find_study_classrooms` 使用终端批准的校区和已有登录。Runtime 绑定只读会话，Core 核对实际路线的账号身份，`ubaa_tools::classrooms::search` 查询并筛选空教室，返回 `Answer`。查询不提交保存的密码。
 
 连接方式与撤销步骤见[桌面命令模式](../site/features/command.md)。
 

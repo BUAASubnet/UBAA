@@ -19,7 +19,7 @@ pub struct SeatPreference {
 }
 
 impl SeatPreference {
-    pub(crate) fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         let fields = [
             &self.library,
             &self.floor,
@@ -33,7 +33,7 @@ impl SeatPreference {
             })
     }
 
-    pub(crate) fn grounded(&self, text: &str) -> bool {
+    pub(super) fn grounded(&self, text: &str) -> bool {
         if !self.valid() || text.contains(['不', '别', '避', '勿']) {
             return false;
         }

@@ -1,6 +1,7 @@
 mod fixture;
 
 use fixture::{Fixture, at, course, local, period, school};
+use serde_json::json;
 use ubaa_core::facade::{
     AccountScope, AgendaEntryItem, AgendaKind, AgendaSourceState, AgendaTiming, CacheCompleteness,
     JudgeSubmissionStatus, ReadonlyFeature, SchoolAgendaStatus, SpocSubmissionStatus,
@@ -14,6 +15,21 @@ fn study() -> CampusTask {
         start_minute: 480,
         end_minute: 720,
         min_minutes: 60,
+    }
+}
+
+#[test]
+fn rejects_hidden_selectors_and_noncanonical_dates_before_dispatch() {
+    for request in [
+        json!({"from":"2026-12-12","to":"2026-12-13","task":{"kind":"schedule","account":"x"}}),
+        json!({"from":"2026-12-12","to":"2026-12-13","task":{"kind":"personal"},"route":"direct"}),
+        json!({"from":"2026-1-1","to":"2026-01-02","task":{"kind":"personal"}}),
+        json!({"from":"2026-12-12","to":"2026-12-13","task":{"kind":"study","start_minute":0,"end_minute":10,"min_minutes":5,"term":"x"}}),
+    ] {
+        assert!(
+            serde_json::from_value::<CampusQuery>(request.clone()).is_err(),
+            "{request}"
+        );
     }
 }
 

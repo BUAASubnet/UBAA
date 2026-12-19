@@ -3,6 +3,7 @@ mod cards;
 mod crypto;
 pub(crate) mod input;
 mod memory;
+mod seating;
 mod session;
 mod store;
 pub mod sync;
@@ -14,6 +15,7 @@ pub use cards::{
     HistoryRow,
 };
 pub(crate) use input::pasted_body;
+pub use seating::SeatPreference;
 pub(crate) use session::{append_page, chat_context, page_window};
 pub use turn::{HistoryContext, HistorySession, HistoryTurn};
 

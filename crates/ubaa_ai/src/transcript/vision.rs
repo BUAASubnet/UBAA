@@ -1,4 +1,4 @@
-use crate::{AiError, Assistant, tools::TurnGuard};
+use crate::{AiError, Assistant, turn_guard::TurnGuard};
 use futures_util::StreamExt;
 use rig_agent::{AgentBuilder, agent::MultiTurnStreamItem};
 use rig_core::message::{DocumentSourceKind, Image, ImageMediaType, UserContent};
