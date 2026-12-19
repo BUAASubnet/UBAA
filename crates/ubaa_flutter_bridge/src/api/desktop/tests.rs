@@ -54,8 +54,8 @@ async fn 图形端与命令端双向读写同一合成材料域() {
         .unwrap();
     assert_eq!(cli.username(), Some("fixture"));
     cli.grant_mcp(McpScope {
-        agenda: true,
-        campus: None,
+        agenda_read: true,
+        ..Default::default()
     })
     .await
     .unwrap();
@@ -92,7 +92,7 @@ async fn 图形端与命令端双向读写同一合成材料域() {
     assert!(
         Vault::synthetic(root.path(), root.path())
             .unwrap()
-            .coordinate(|tx| tx.read("mcp-grant.v2"))
+            .coordinate(|tx| tx.read("mcp-grant.v3"))
             .unwrap()
             .is_none()
     );

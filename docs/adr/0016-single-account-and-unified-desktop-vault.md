@@ -16,7 +16,7 @@
 桌面 GUI、CLI 和 MCP 共用 Rust 实现。`ubaa-vault` 负责系统安全存储和互斥，`ubaa-runtime` 统一解析目录，提供读取账号状态、激活已验证账号、撤销账号、清除数据和读写助手设置等高阶操作。Flutter 由 `ubaa_app` 经 Bridge 实现 `ubaa_platform` 的 `AccountStateStore` 接口，不在 Dart 中分步写入账号和凭据。
 
 - 桌面用一把 `materials.lock` 串行修改材料。`canRestore` 表示是否允许恢复登录，`revision` 标识当前授权。发送请求、写入数据和交付结果前核对授权，旧进程不能沿用已撤销的许可。`pending` 记录未完成操作及其归属，恢复时只续办同一次操作。
-- MCP 只开放终端明确批准的只读查询。每次授权分配独立的 `grantId`，即使撤销后按原范围重新授权，旧连接也不能继续使用。
+- 按 [ADR 0017](0017-agent-v3-architecture.md) 的方案 A，MCP 使用 `mcp-grant.v3` 分域授权，除只读查询外仅可单独授权本机日程写入。每次授权分配独立的 `grant_id`，即使撤销后按原范围重新授权，旧连接也不能继续使用。
 - Android、iOS 和 OHOS 通过平台安全存储保存材料，在单进程内管理授权和中断恢复，不使用文件锁。
 
 ### Flutter 会话所有权（Wave 4）

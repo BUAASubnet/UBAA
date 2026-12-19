@@ -1,6 +1,6 @@
 use super::file_types::FileEntry;
 use serde::{Deserialize, Serialize};
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AcademicScope {
     Courses,
@@ -23,7 +23,8 @@ pub struct AcademicTarget {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection: Option<String>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AcademicRequest {
     pub scope: AcademicScope,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -312,11 +312,32 @@ pub fn query(
     ttl_seconds: impl Into<CampusTtl>,
     account: AccountScope,
 ) -> Result<CampusResult, QueryError> {
+    query_items(
+        request,
+        scope,
+        agenda,
+        weeks,
+        ttl_seconds.into(),
+        account,
+        |_| {},
+    )
+}
+
+#[doc = "按结果顺序向已授权的本机宿主提供事项原文。\n# Errors\n时间范围或来源不符时返回查询错误。"]
+pub fn query_items(
+    request: &CampusQuery,
+    scope: &AgendaQuery,
+    agenda: &AgendaQueryResult,
+    weeks: &[Week],
+    ttl_seconds: CampusTtl,
+    account: AccountScope,
+    mut visit: impl FnMut(&ubaa_core::facade::AgendaEntry),
+) -> Result<CampusResult, QueryError> {
     let Prepared {
         rows,
         sources,
         bounds,
-    } = prepare(request, scope, agenda, weeks, ttl_seconds.into(), account)?;
+    } = prepare(request, scope, agenda, weeks, ttl_seconds, account)?;
     let complete = sources.iter().all(|s| s.state == Coverage::Complete);
     let mut ui = Vec::new();
     let mut conflicts = Vec::new();
@@ -360,6 +381,7 @@ pub fn query(
             } else {
                 let mut items = Vec::new();
                 for (index, row) in rows.iter().enumerate() {
+                    visit(row.entry);
                     items.push(row.item(index, request));
                     ui.push(row.ui(index));
                 }

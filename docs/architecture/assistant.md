@@ -1,21 +1,31 @@
 # 内置助手：从提问到执行回执
 
-校园 Agent v3 由模型规划，程序提供事实并执行，用户决定资料授权和每笔写入。设计取舍见 [ADR 0015](../adr/0015-agent-v2-runtime-and-tool-protocol.md)，跨端类型见 [Flutter Bridge 合同](../contracts/flutter-bridge.md#校园助手)。
+校园 Agent v3 由模型规划，程序提供事实并执行，用户决定资料授权和每笔写入。设计取舍见 [ADR 0017](../adr/0017-agent-v3-architecture.md)，跨端类型见 [Flutter Bridge 合同](../contracts/flutter-bridge.md#校园助手)。
 
 ## 一轮请求经过哪些模块
 
 1. Flutter 的 `AgentTurnRunner` 通过 [BridgeAgentSession](../../crates/ubaa_flutter_bridge/src/api/ai/agent/session.rs) 启动普通或临时对话。会话绑定账号、认证代次、模型接收方和会话标识。
 2. [通用运行时](../../crates/ubaa_ai/src/agent/runtime/) 用 Rig 驱动模型循环，管理上下文、模型请求和工具预算、票据、取消及重认证。用户勾选草稿后，`CommitDraft` 直接调用日程工具，不请求模型。
 3. [校园工具](../../crates/ubaa_ai/src/agent/tools/) 解析参数并管理候选和确认。[共享后端](../../crates/ubaa_tools/src/backend/) 通过 Core facade 和 `AgendaStore` 读写数据。[UiHost](../../packages/ubaa_app/lib/src/services/agent/ui_host.dart) 采集表单、扫码结果和照片，执行页面操作。
-4. [模型协议](../../crates/ubaa_ai/src/agent/protocol/) 将同一份事实按需分成三份：`model_view` 是经出站检查的脱敏结果，`ui_cards` 只承载草稿和回执，`local_refs` 在本机保存对象身份。卡片文案、订单号和宿主资源句柄不拼进模型消息。
+4. [模型协议](../../crates/ubaa_ai/src/agent/protocol/) 将同一份事实按需分成三份：`model_view` 是经出站检查的脱敏结果，`ui_cards` 承载只读结果、草稿和回执，`local_refs` 在本机保存对象身份。卡片文案、订单号和宿主资源句柄不拼进模型消息。
 
 运行时在执行工具前后发送 `AgentEvent::ToolStep`。Flutter 按 `turnId` 和 `stepId` 更新同一步骤，并行调用分别记录。[工具面板](../../packages/ubaa_ui/lib/src/features/assistant/tool_steps.dart)默认收起，执行中显示当前动作，结束后收成一行。展开可逐条查看中文标题、查询范围、状态和简要结果或错误。写入确认、回执、日程草稿和重认证提示始终在主时间线单独显示。
 
-收到文本就发 `TextDelta`。同一响应随后开始调用工具时，`TextReset` 只撤回过渡正文，保留本轮步骤和回执，该响应余下的文字不再追加。下一次请求带上本轮精简账本事实，最终总结不能改变办理结果。
+`AgentTurnInput` 区分三种意图。`UserMessage` 接收文字和图片，`ImportNotice` 把通知正文当作不可信资料，`CommitDraft` 只接受草稿与勾选项引用。图片限 JPEG 或 PNG，每轮最多 4 张，单张最多 4 MiB，合计最多 10 MiB。原图只用于本轮请求，不作为历史消息恢复。
+
+### 模型连接、预算和输出
+
+Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini。连接探测使用合成文本、算术工具和测试图片，分别报告流式、工具、视觉与思考能力。`Supported`、`Unsupported`、`Unknown` 区分已支持、明确不支持和证据不足。未观测到思考内容不能推断模型不支持思考。
+
+[上下文预算](../../crates/ubaa_ai/src/agent/runtime/budget.rs)先预留输出，再按序列化内容确定性估算工具定义和消息的 Token 开销。每张图片计 4096，不把 Base64 当成正文。超限时先折叠较早的工具正文并保留引用，再成对移除旧问答和工具交互。仍超限则返回 `ContextLimit`。实际用量取服务回报。轮数、工具数和请求数另设上限。
+
+[出站守卫](../../crates/ubaa_ai/src/privacy.rs)在 Rig 编码前按消息类型检查正文、工具参数和结果，发送前再核对认证头与请求体。图片按媒体类型处理。命中敏感资料时停止发送，不把服务错误原文交给界面。
+
+`TextDelta` 追加正文。同一响应开始调用工具时，`TextReset` 撤回过渡正文，保留步骤和回执。`ReasoningDelta` 单独展示服务返回的思考片段，每轮跨请求合计最多 16,000 个字符，不写入历史。日程、成绩、借阅、场地和录播等只读卡片在实时和历史界面共用展示数据。录播跳转使用本机课节标识与证据时间点，模型不接收播放地址或资源凭据。
 
 ## 校园能力和执行条件
 
-[工具注册入口](../../crates/ubaa_ai/src/agent/tools/mod.rs) 按校区和宿主能力装配，完整目录共 17 个工具。首期不接入 iHome。
+[工具注册入口](../../crates/ubaa_ai/src/agent/tools/mod.rs) 按校区和宿主能力装配，完整目录共 18 个工具。首期不接入 iHome。
 
 | 工具 | 用途 |
 |---|---|
@@ -28,6 +38,7 @@
 | `list_files` | 列出云盘、云打印和教学文件 |
 | `get_item_detail` | 按 `target_ref` 的类型选择详情读取器，读取作业要求、预约详情或支持的文件正文；用 `offset` 续读 |
 | `recall_memory` | 按关键词和类别检索个人记忆 |
+| `read_recording` | 从 SPOC 课程引用列出录播，用单课节引用读取摘要、章节、问答或按关键词查字幕 |
 | `manage_agenda` | 预览草稿、创建、修改、删除自建事项或更改待办完成状态 |
 | `book_or_cancel_space` | 预约或取消场馆、研讨室或座位 |
 | `renew_library_loans` | 续借单本或多本图书 |
@@ -48,7 +59,7 @@
 [`RefStore`](../../crates/ubaa_ai/src/agent/runtime/refs.rs) 是按 `ref_id` 查找的扁平内存表。记录绑定 `account_id`、对象类型和本机数据 `local_payload`，不同查询用 `canonical_object_key` 识别同一对象。引用分三层：
 
 1. 当轮短引用指向真实对象、已核实回执或草稿及其条目。
-2. 同一会话跨轮引用对象时，工具通过 `revalidate` 重新核实原对象，不能按列表位置替换目标。
+2. 同一会话跨轮引用对象时，工具重新核实原对象，不能按列表位置替换目标。
 3. 持久化历史只保留展示和只读复查所需的线索，不能据此恢复短引用或提交票据。
 
 模型按提示只查询与问题直接相关的资料，包括必要的财务、健康或文件内容。外部正文用 `UntrustedContent` 标注，不能授予操作权限。工具结果可包含名称、日期、数值、时段和短引用。[出站检查](../../crates/ubaa_ai/src/privacy.rs)阻止强身份标识、凭据、原始学校报文、本机路径或分享提取码进入模型工具结果。聊天 Markdown 不请求外部图片或打开外链。
@@ -75,9 +86,9 @@
 
 ## 宿主和会话隔离
 
-[AgentTurnRunner](../../packages/ubaa_app/lib/src/services/agent/runner.dart) 在三个边界复核账号代次和接收方配置：启动轮次、资料读取与交付、确认与提交。`AgentBinding` 绑定账号、接收方、认证代次和共享账号守卫。普通进度、步骤与正文事件只检查轮次归属。`UiHost` 只采集原生表单和执行界面动作。原生表单提交即确认，Rust 按本轮票据接收参数并复核目标。新问题打断等待时，旧票据失效，已经执行的操作不撤销。同账号重认证由 Rust 会话接手续办判断。
+[AgentTurnRunner](../../packages/ubaa_app/lib/src/services/agent/runner.dart) 在三个边界复核账号代次和接收方配置：启动轮次、资料读取与交付、确认与提交。共享的 `CampusBackend` 分为 `CampusReadBackend` 与 `CampusWriteBackend`，由 `CoreCampusBackend` 实现。`AgentBinding` 绑定账号、接收方、认证代次和共享账号守卫。普通进度、步骤与正文事件只检查轮次归属。`UiHost` 只采集原生表单和执行界面动作。助手已移除寄生子应用，不再另建业务页面或会话。原生表单提交即确认，Rust 按本轮票据接收参数并复核目标。新问题打断等待时，旧票据失效，已经执行的操作不撤销。同账号重认证由 Rust 会话接手续办判断。
 
-获取模型列表、测试连接、回放页[课堂问答](../../crates/ubaa_ai/src/transcript/)和单页 PPT 识别独立于聊天授权。`BridgeAiTurn.askRecording` 经面板单独确认后只使用本次输入、有限上下文和所选课节引文，不读取助手历史或个人记忆，不开放校园办理工具。向模型发送 PPT 图片须逐页确认。桌面 MCP 使用[独立的只读授权](../design/app-command-mode.md#桌面-mcp-只读入口)。
+获取模型列表、测试连接、回放页[课堂问答](../../crates/ubaa_ai/src/transcript/)和单页 PPT 识别独立于聊天授权。`BridgeAiTurn.askRecording` 经面板单独确认后只使用本次输入、有限上下文和所选课节引文，不读取助手历史或个人记忆，不开放校园办理工具。向模型发送 PPT 图片须逐页确认。桌面 MCP 使用[独立的分域授权](../design/app-command-mode.md#桌面-mcp-方案-a)。
 
 ## 对话和个人记忆
 

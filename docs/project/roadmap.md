@@ -21,7 +21,7 @@ UBAA 2 不再扩展旧版 KMP 工程，而是重构为“Rust 核心 + 多种宿
 - **Flutter** 负责界面、导航和交互。HarmonyOS 使用 OpenHarmony Flutter 分支，需要锁定 Flutter OH、HarmonyOS SDK、DevEco Studio 和插件版本。平台差异集中在插件层。
 - **内置助手** 使用用户选择的模型服务。保存服务即授予统一只读权限，删除即撤销。应用在本机核对账号和操作目标，所有[写入操作](../site/tech/configuration.md#写入权限)都需确认。
 - **桌面命令模式** 由 Rust 程序 `ubaa-cli` 执行，与图形界面共用账号和本机数据，不依赖 Flutter、模型服务或后台常驻进程。公共 Rust 命令库维护命令定义和输出格式。设计见[桌面共享服务](../design/desktop-shared-state.md)。
-- **桌面 MCP** 复用助手的原生查询工具，通过标准输入输出（stdio）与本机客户端通信，不监听网络端口。只开放 `campus_agenda` 和 `find_study_classrooms`，详见[授权与查询范围](../site/features/command.md#让本机-mcp-客户端只读查询)。客户端不能通过 MCP 执行普通命令、申请授权或写入数据。
+- **桌面 MCP** 复用助手的原生查询工具，通过标准输入输出（stdio）与本机客户端通信，不监听网络端口。按域开放只读查询和本机日程写入，详见[授权与查询范围](../site/features/command.md#为本机-mcp-客户端授权)。客户端不能通过 MCP 执行普通命令、申请授权或向校内系统写入。
 
 ## 已交付能力
 

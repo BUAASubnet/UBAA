@@ -15,8 +15,7 @@ struct Server {
     session: Session,
     grant: McpGrant,
     open: Box<Open>,
-    // 单进程只执行一个账号读取，避免并行打开多个会话客户端。
-    reading: tokio::sync::Mutex<()>,
+    serial: tokio::sync::Mutex<Option<super::backend::FileSession>>,
 }
 fn denied() -> ErrorData {
     ErrorData::internal_error("授权已失效或账号不可用", None)
@@ -30,19 +29,32 @@ impl Server {
             Err(denied())
         }
     }
-    async fn read(&self, request: CallToolRequestParams) -> Result<CallToolResponse, ErrorData> {
-        let _serial = self.reading.lock().await;
+    async fn execute(
+        &self,
+        request: CallToolRequestParams,
+        current: impl Fn() -> bool + Send + 'static,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let mut files = self.serial.lock().await;
         self.check().await?;
-        let query = queries::query(&self.session, &self.grant.scope, &*self.open, request);
+        let query = queries::query(
+            &self.session,
+            &self.grant,
+            &*self.open,
+            request,
+            current,
+            &mut files,
+        );
         tokio::pin!(query);
-        // 只在读取期间核对撤销。等待网络时不持材料锁；丢弃查询会关闭客户端。
         let value = loop {
             tokio::select! {
                 result = &mut query => break result?,
                 () = tokio::time::sleep(Duration::from_secs(1)) => self.check().await?,
             }
         };
-        let reply = CallToolResult::structured(value);
+        let reply = CallToolResult::structured(super::projection::project(
+            value,
+            self.session.username().ok_or_else(denied)?,
+        ));
         self.check().await?;
         Ok(reply.into())
     }
@@ -68,11 +80,15 @@ impl ServerHandler for Server {
         ctx: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let control = ubaa_command::CommandControl::default();
+        let deadline = control.clone();
+        let cancel = ctx.ct.clone();
+        let _cancel_on_drop = ctx.ct.clone().drop_guard();
+        let current = move || !cancel.is_cancelled() && deadline.check().is_ok();
         tokio::select! {
             biased;
             () = ctx.ct.cancelled() => Err(denied()),
-            result = control.run(Box::pin(self.read(request))) => {
-                result.map_err(|_| ErrorData::internal_error("查询超时", None))?
+            result = control.run(Box::pin(self.execute(request, current))) => {
+                result.map_err(|_| ErrorData::internal_error("调用超时", None))?
             }
         }
     }
@@ -98,7 +114,7 @@ pub async fn serve(
         session,
         grant,
         open: Box::new(open),
-        reading: tokio::sync::Mutex::new(()),
+        serial: tokio::sync::Mutex::new(None),
     };
     let Ok(service) = server.serve(rmcp::transport::stdio()).await else {
         return 7;

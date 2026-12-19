@@ -26,8 +26,8 @@ flowchart TD
   Tools --> Facade
   AI -->|Rig · HTTPS| Model[用户选择的模型服务]
   AI --> Facade
-  CMD -->|mcp serve| MCP[只读 MCP · stdio]
-  MCP -->|只读查询| Tools
+  CMD -->|mcp serve| MCP[桌面 MCP · stdio]
+  MCP -->|分域查询和本机日程写入| Tools
   MCP --> Runtime
   Commands --> Runtime
   Bridge --> Facade[Core facade &UbaaClient]
@@ -45,7 +45,7 @@ flowchart TD
 
 - 所有学校业务调用都经过 `&self` 并发安全的 Core facade。Dart 和平台宿主不读取 Core 内部状态，不拼接学校 URL，不维护路线策略，也不处理原始响应。
 - GUI 经 [Bridge](../contracts/flutter-bridge.md) 调用 Core，桌面命令直接使用 Core facade。两个进程通过双槽 `session.json` CAS 与 SQLite v9 `control.mutation_seq` 协调账号与写后缓存同步，设计见[桌面共享状态](../design/desktop-shared-state.md)。
-- [内置助手](assistant.md)通过 Rig 直连用户选定的模型服务。业务操作复用原有 App 和 Core 服务。桌面 MCP 不建立模型连接，使用[独立的只读许可](../design/app-command-mode.md#桌面-mcp-只读入口)。
+- [内置助手](assistant.md)通过 Rig 直连用户选定的模型服务。业务操作复用原有 App 和 Core 服务。桌面 MCP 不建立模型连接，使用[独立的分域许可](../design/app-command-mode.md#桌面-mcp-方案-a)。
 - 应用服务（遥测、更新、公告）由独立的 Node.js 服务提供，未在图中列出，它与学校服务无关，见[应用服务合同](../contracts/app-service.md)。
 
 ## 各层职责

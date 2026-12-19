@@ -31,7 +31,7 @@ impl HttpTransport for Fixture {
         }
         let body = if request.url.contains("search1") {
             match self.mode.as_str() {
-                "disconnect" => {
+                "disconnect" | "cancel" => {
                     eprintln!("已进入模拟查询");
                     std::future::pending::<()>().await;
                 }
@@ -80,8 +80,10 @@ impl Fixture {
 }
 fn scope(rooms: bool) -> McpScope {
     McpScope {
-        agenda: true,
+        agenda_read: true,
+        spaces: rooms,
         campus: rooms.then(|| "沙河".to_owned()),
+        ..Default::default()
     }
 }
 
@@ -108,7 +110,15 @@ pub async fn run(mode: String) -> i32 {
         .await
         .unwrap();
     if mode != "denied" {
-        session.grant_mcp(scope(mode != "agenda")).await.unwrap();
+        let mut grant = scope(!matches!(mode.as_str(), "agenda" | "write"));
+        grant.agenda_write = matches!(mode.as_str(), "write" | "cancel");
+        grant.academic = mode == "all";
+        grant.loans = mode == "all";
+        grant.files = mode == "all";
+        grant.campus_info = mode == "all";
+        grant.recordings = mode == "all";
+        grant.include_personal_titles = mode == "write";
+        session.grant_mcp(grant).await.unwrap();
     }
     let time = AgendaTime::new("2026-12-12T11:00:00+08:00".parse().unwrap());
     session

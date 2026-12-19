@@ -42,8 +42,8 @@ async fn run(root: PathBuf, args: impl Iterator<Item = OsString>, streams: Strea
             Some("grant") => {
                 if session
                     .grant_mcp(ubaa_runtime::McpScope {
-                        agenda: true,
-                        campus: None,
+                        agenda_read: true,
+                        ..Default::default()
                     })
                     .await
                     .is_ok()

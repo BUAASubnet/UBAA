@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FilesScope {
     Bhpan,
     CloudPrint,
     SpocFiles,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FilesView {
     Directory,
@@ -18,7 +18,8 @@ pub enum FilesView {
     Assignments,
     Classroom,
 }
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FileEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<String>,

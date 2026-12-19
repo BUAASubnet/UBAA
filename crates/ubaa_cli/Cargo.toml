@@ -17,6 +17,8 @@ required-features = ["ux-sim"]
 [dependencies]
 chrono.workspace = true
 rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
+serde.workspace = true
+schemars.workspace = true
 serde_json.workspace = true
 ubaa-tools = { path = "../ubaa_tools" }
 ubaa-runtime = { path = "../ubaa_runtime" }

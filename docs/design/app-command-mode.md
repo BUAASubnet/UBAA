@@ -85,22 +85,26 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 
 在线取消映射 `internal_error/7`，在线期限映射 `timeout/5`，本机取消或期限映射 `storage/7`。准确原因进入 stderr 和 JSON 错误消息。语言入口装载前的动态库/OS 故障保留原生诊断，不能伪造成功信封。
 
-## 桌面 MCP 只读入口
+## 桌面 MCP 方案 A
 
-`ubaa-cli` 在普通命令解析前单独分派 `mcp`。`serve` 由客户端作为子进程拉起，使用官方 `rmcp` 的 `server` 和 `transport-io`，不启用 HTTP。stdout 只发送 JSON-RPC，诊断写入 stderr。标准输入关闭时结束进程。120 秒期限按工具调用计时，不限制整个连接。
+`ubaa-cli mcp serve` 由桌面客户端作为子进程启动，使用 `rmcp` 标准流。stdout 只传 JSON-RPC，诊断写入 stderr，标准输入关闭后退出。MCP 在普通命令解析前独立分派，不接受 Shell 命令，不改变普通 CLI 的 JSON Schema。服务直接调用 [ubaa_tools](../../crates/ubaa_tools/src/backend/)，不加载 Rig、模型配置、个人记忆或学校写入工具。
 
-可信本机操作员在独立终端执行 `grant`，核对当前账号和范围后明确批准。终端检查用于拒绝管道输入，不能鉴别操作者。系统账户及能以该账户操控终端的程序属于同一信任域。MCP 客户端只需访问 `serve` 的标准流。服务仅分派已授权的查询，不注册授权工具，不将协议内容交给命令行解析器或 Shell。
+在独立终端执行 `ubaa-cli mcp grant --agenda-read --spaces --campus 沙河`，核对账号和范围后输入“确认授权”。三个标准流都必须连接终端。许可对同一系统账户下能启动服务的程序生效。`--all-readonly --campus 沙河` 包含所有只读域，不含个人标题和写入。`mcp status` 显示当前范围，`mcp revoke` 撤销许可并清除旧键，不退出学校账号。
 
-Runtime 在 Vault 事务中复核原账号，以 `mcp-grant.v1.<账号别名>` 保存登录代次、连续性、授权版本和查询范围。每次授权生成新版本。允许恢复会话是必要条件，不能代替 MCP 授权。模型配置和模型授权均不参与判断。
+| 选项 | 工具 | 范围 |
+|---|---|---|
+| `--agenda-read` | `campus_agenda` | 个人安排、缓存课表、考试、作业、冲突与空档。仅同时授予 `--include-personal-titles` 且请求指定 `include_personal_titles: true` 时返回个人标题 |
+| `--agenda-write` | `manage_local_agenda` | 增删改本机事项、完成状态、全天安排、重复范围及校内条目的本地覆盖。仅写本机日程，若已开启日程云同步则可能随后自动同步至北航云盘 |
+| `--spaces --campus 校区` | `find_study_classrooms`、`campus_spaces` | 学院路、沙河或杭州三选一，查询空教室、场馆、图书馆座位和我的预约，不返回门锁码 |
+| `--academic` | `campus_academic` | 课程、成绩与 GPA、学分、博雅、评教状态、课程资料。按空档筛选还须有日程读取许可 |
+| `--loans` | `campus_loans` | 在借图书、到期时间与续借条件 |
+| `--campus-info` | `campus_info` | 概况、一卡通、校园网、未读邮件数、打卡进度、财务、体测与静态指南 |
+| `--files` | `campus_files` | 北航云盘、云打印和 SPOC 列表。云盘和课程文件详情限 1 MiB 以内的 UTF-8 纯文本（txt、csv、md） |
+| `--recordings` | `campus_recordings` | 按课程列出录播，按单课节取摘要或搜索字幕。关键词 2～64 字符，最多返回 8 个带时间点的片段，每段至多 192 字符 |
 
-退出或切号后，旧代次的许可立即失效。`revoke` 写入空许可，不触发账号删除对账。GUI 移除账号或清除账号数据时删除对应许可。GUI 和 Rust 启动对账若需重置账号，先发布撤销代次，再按索引逐个删除模型配置和 MCP 许可，即使账号尚未建立缓存密钥也要清理。全部成功后才清空别名，失败时保留索引供下次续办。
+`mcp-grant.v3` 绑定账号数据标识、登录代次和随机授权标识。旧版许可不生效。退出、切号、撤销或重新授权后必须重连。未授权工具不列出，按名称直接调用也会拒绝。在线读取只使用已有会话，不提交保存的密码。云盘列表和详情在同一连接内复用客户端句柄。
 
-服务固定启动时的许可。列出工具、开始查询和交付结果前重新核对许可；等待查询期间定期检查，失效时丢弃查询并关闭本次客户端。材料锁不跨网络、终端输入或管道写入。服务不接受调用方指定的账号、路线或校区。
-
-- `campus_agenda` 用 `ubaa_tools::campus::CampusQuery` 校验条件并读取数据，调用 `campus::query` 后只返回 `ModelResult`。个人安排只查本机日程。学校来源按冷启动范围读取现有缓存和所选学期，不触发在线刷新。按校园助手的来源时效判断新鲜度：课表、SPOC 和 Judge 为 4 分钟，考试为 30 分钟。
-- `find_study_classrooms` 使用终端批准的校区和已有登录。Runtime 绑定只读会话，Core 核对实际路线的账号身份，`ubaa_tools::classrooms::search` 查询并筛选空教室，返回 `Answer`。查询不提交保存的密码。
-
-连接方式与撤销步骤见[桌面命令模式](../site/features/command.md)。
+每次调用的 120 秒总期限包括串行排队。读取期间定期复核授权，等待网络时释放 Vault 锁，交付前再次核对。写入前在同一材料事务内核对原授权、账号代次、取消状态和期限，再同步操作本机日程库。已提交的变更不会因断开连接而回滚，结果不明时先读取核对。操作示例见[桌面命令模式](../site/features/command.md)。
 
 ## macOS
 

@@ -8,7 +8,7 @@ use ubaa_core::facade::{
     SchoolAgendaKey, SchoolAgendaOverlay,
 };
 
-#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(schemars::JsonSchema, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AgendaAction {
     Create,
@@ -18,14 +18,15 @@ pub enum AgendaAction {
     SetOverlay,
     ClearOverlay,
 }
-#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(schemars::JsonSchema, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AgendaScope {
     This,
     ThisAndFuture,
     All,
 }
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(schemars::JsonSchema, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct AgendaChange {
     pub action: AgendaAction,
     pub id: Option<String>,
@@ -309,6 +310,66 @@ impl CampusClient {
         if change.baseline(store)?.as_deref() != baseline {
             return Err(ReadError::Stale);
         }
+        change.apply(store, baseline)
+    }
+}
+
+impl AgendaChange {
+    #[doc = "仅在本机授权提交边界内直接应用日程变更。\n# Errors\n目标、重复范围或内容无效时拒绝写入。"]
+    pub fn apply_local(mut self, store: &AgendaStore) -> ReadResult<CampusOutcome> {
+        let content = self.title.is_some()
+            || self.start.is_some()
+            || self.end.is_some()
+            || self.all_day.is_some()
+            || self.rrule.is_some();
+        let overlay = self.hidden.is_some() || self.note.is_some();
+        let valid = match self.action {
+            AgendaAction::Create => {
+                self.id.is_none()
+                    && self.start.is_some()
+                    && self.title.is_some()
+                    && self.occurrence_start.is_none()
+            }
+            AgendaAction::Update => {
+                content && !(self.scope == Some(AgendaScope::This) && self.rrule.is_some())
+            }
+            AgendaAction::Delete => !content,
+            AgendaAction::SetCompletion => !content && self.completed.is_some(),
+            AgendaAction::SetOverlay => !content && (overlay || self.completed.is_some()),
+            AgendaAction::ClearOverlay => !content && !overlay,
+        };
+        let school = matches!(
+            self.action,
+            AgendaAction::SetOverlay | AgendaAction::ClearOverlay
+        );
+        if !valid
+            || school != self.school_source.is_some()
+            || (school && self.occurrence_start.is_some())
+            || (!school && overlay)
+            || (self.completed.is_some()
+                && !matches!(
+                    self.action,
+                    AgendaAction::SetCompletion | AgendaAction::SetOverlay
+                ))
+            || (self.scope.is_some()
+                && !matches!(self.action, AgendaAction::Update | AgendaAction::Delete))
+        {
+            return Err(ReadError::Stale);
+        }
+        let baseline = self.baseline(store)?;
+        if let Some(Baseline::Item(item)) = baseline.as_deref() {
+            if self.action == AgendaAction::SetCompletion && item.content.kind != AgendaKind::Task {
+                return Err(ReadError::Stale);
+            }
+            if self.action == AgendaAction::Update && self.rrule.is_none() {
+                self.rrule.clone_from(&item.rrule);
+            }
+        }
+        self.apply(store, baseline.as_deref())
+    }
+
+    fn apply(self, store: &AgendaStore, baseline: Option<&Baseline>) -> ReadResult<CampusOutcome> {
+        let change = self;
         let now = now()?;
         let id = match baseline {
             None => {
@@ -340,7 +401,12 @@ impl CampusClient {
                     }
                     AgendaAction::SetCompletion => {
                         store
-                            .complete(item.id, at, change.completed.ok_or(ReadError::Stale)?, now)
+                            .complete(
+                                item.id,
+                                at.or_else(|| item.content.anchor()),
+                                change.completed.ok_or(ReadError::Stale)?,
+                                now,
+                            )
                             .map_err(|_| ReadError::Unavailable)?;
                         item.id
                     }

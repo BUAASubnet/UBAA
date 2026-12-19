@@ -163,7 +163,8 @@ impl CampusClient {
             .map(|record| (record.payload, true))
             .ok_or(ReadError::Unavailable)
     }
-    async fn execute(&self, query: ReadQuery) -> ReadResult<CampusFacts> {
+    #[doc = "执行已绑定账号的只读查询。\n# Errors\n会话失效或来源不可用时返回读取错误。"]
+    pub async fn execute(&self, query: ReadQuery) -> ReadResult<CampusFacts> {
         if !self.online
             && !matches!(
                 &query,

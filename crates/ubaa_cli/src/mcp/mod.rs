@@ -1,4 +1,6 @@
 //! 桌面 MCP 独占标准流，不经过普通命令输入、渲染或整进程期限。
+mod backend;
+mod projection;
 mod queries;
 mod server;
 
@@ -10,38 +12,70 @@ use std::{
 use ubaa_runtime::{McpScope, Session};
 use ubaa_tools::classrooms::Campus;
 
-pub const HELP: &str =
-    "桌面只读 MCP：ubaa-cli mcp serve（标准流）\n授权与撤销：ubaa-cli mcp --help";
-const USAGE: &str = "ubaa-cli mcp serve\nubaa-cli mcp grant [campus_agenda] [find_study_classrooms 校区]\nubaa-cli mcp status\nubaa-cli mcp revoke\n\n授权时至少选择一个工具。校区为学院路、沙河或杭州。请在本机终端确认，重新授权将替换原范围。";
+pub const HELP: &str = "桌面 MCP：ubaa-cli mcp serve（标准流）\n授权与撤销：ubaa-cli mcp --help";
+const USAGE: &str = "ubaa-cli mcp serve
+ubaa-cli mcp grant [--agenda-read] [--include-personal-titles] [--agenda-write]
+  [--academic] [--spaces] [--campus 学院路|沙河|杭州] [--loans] [--campus-info]
+  [--files] [--recordings] [--all-readonly]
+ubaa-cli mcp status
+ubaa-cli mcp revoke
+空间及全部只读授权必须指定校区。全部只读不含个人标题。本机终端确认后替换原范围。";
 
 fn campus(name: &str) -> Option<Campus> {
     serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
 }
 
 fn scope(args: &[&str]) -> Option<McpScope> {
-    let agenda = args.first() == Some(&queries::AGENDA);
-    let campus = match &args[usize::from(agenda)..] {
-        [] if agenda => None,
-        [queries::ROOMS, name] if campus(name).is_some() => Some((*name).to_owned()),
-        _ => return None,
-    };
-    Some(McpScope { agenda, campus })
+    let mut scope = McpScope::default();
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        match word {
+            "--agenda-read" => scope.agenda_read = true,
+            "--include-personal-titles" => scope.include_personal_titles = true,
+            "--agenda-write" => scope.agenda_write = true,
+            "--academic" => scope.academic = true,
+            "--spaces" => scope.spaces = true,
+            "--campus" if scope.campus.is_none() => scope.campus = Some(words.next()?.into()),
+            "--loans" => scope.loans = true,
+            "--campus-info" => scope.campus_info = true,
+            "--files" => scope.files = true,
+            "--recordings" => scope.recordings = true,
+            "--all-readonly" => {
+                scope.agenda_read = true;
+                scope.academic = true;
+                scope.spaces = true;
+                scope.loans = true;
+                scope.campus_info = true;
+                scope.files = true;
+                scope.recordings = true;
+            }
+            _ => return None,
+        }
+    }
+    scope.valid().then_some(scope)
 }
 fn describe(scope: &McpScope) -> String {
-    let mut tools = Vec::new();
-    if scope.agenda {
-        tools.push(
-            "campus_agenda：本机个人安排时间及学校缓存（可含课程、考试、作业名称和地点）"
-                .to_owned(),
-        );
-    }
-    if let Some(campus) = &scope.campus {
-        tools.push(format!(
-            "find_study_classrooms：使用当前登录在线查询{}空教室",
-            campus.escape_debug()
+    let mut lines: Vec<_> = queries::tools(scope)
+        .into_iter()
+        .map(|tool| {
+            format!(
+                "{}：{}",
+                tool.name,
+                tool.description.as_deref().unwrap_or_default()
+            )
+        })
+        .collect();
+    if scope.agenda_read {
+        lines.push(format!(
+            "个人标题：{}",
+            if scope.include_personal_titles {
+                "允许读取"
+            } else {
+                "不提供"
+            }
         ));
     }
-    tools.join("\n")
+    lines.join("\n")
 }
 fn confirm(username: &str, scope: &McpScope) -> io::Result<bool> {
     let mut out = io::stderr().lock();
@@ -133,34 +167,43 @@ pub async fn run(args: &[OsString]) -> io::Result<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        queries::{AGENDA, ROOMS, tools},
-        scope,
-    };
+    use super::{describe, queries::tools, scope};
 
     #[test]
-    fn 授权仅列出终端明确指定的工具且校区必选() {
+    fn 分域授权与只读工具白名单() {
         for args in [
             vec![],
-            vec![ROOMS],
-            vec![ROOMS, "自动"],
-            vec![AGENDA, "--yes"],
-            vec!["agenda_create"],
+            vec!["--spaces"],
+            vec!["--spaces", "--campus", "自动"],
+            vec!["--include-personal-titles"],
+            vec!["--memory"],
+            vec!["--agenda-write", "--yes"],
         ] {
             assert!(scope(&args).is_none());
         }
-        for (args, names) in [
-            (vec![AGENDA], vec![AGENDA]),
-            (vec![ROOMS, "学院路"], vec![ROOMS]),
-            (vec![AGENDA, ROOMS, "杭州"], vec![AGENDA, ROOMS]),
-        ] {
-            let list = tools(&scope(&args).unwrap());
-            assert_eq!(
-                list.iter()
-                    .map(|tool| tool.name.as_ref())
-                    .collect::<Vec<_>>(),
-                names
-            );
-        }
+        let grant = scope(&["--all-readonly", "--campus", "杭州"]).unwrap();
+        assert!(!grant.include_personal_titles);
+        let list = tools(&grant);
+        assert_eq!(
+            list.iter()
+                .map(|tool| tool.name.as_ref())
+                .collect::<Vec<_>>(),
+            [
+                "campus_agenda",
+                "find_study_classrooms",
+                "campus_spaces",
+                "campus_academic",
+                "campus_loans",
+                "campus_info",
+                "campus_files",
+                "campus_recordings"
+            ]
+        );
+        let write = scope(&["--agenda-write"]).unwrap();
+        assert_eq!(tools(&write).len(), 1);
+        assert!(
+            describe(&write)
+                .contains("仅写本机日程，若已开启日程云同步则可能随后自动同步至北航云盘")
+        );
     }
 }

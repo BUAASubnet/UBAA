@@ -1,4 +1,4 @@
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(schemars::JsonSchema, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpaceScope {
     FreeClassrooms,
@@ -17,7 +17,8 @@ pub struct Loan {
     pub overdue: Option<bool>,
     pub route: String,
 }
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(schemars::JsonSchema, serde::Serialize, serde::Deserialize)]
+#[schemars(deny_unknown_fields)]
 pub struct SpaceQuery {
     pub scope: SpaceScope,
     pub date: Option<String>,

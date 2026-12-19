@@ -1,20 +1,54 @@
-//! 独立于模型设置的本机读取许可。绑定当前数据标识，仅签发时的登录代次有效。
+//! 独立于模型设置的桌面工具许可。绑定当前数据标识，仅签发时的登录代次有效。
 use crate::desktop::{Result, Session};
 use rand::TryRng;
 use serde::{Deserialize, Serialize};
 use ubaa_vault::Error;
 
-pub(super) const GRANT: &str = "mcp-grant.v2";
+pub(super) const GRANT: &str = "mcp-grant.v3";
+pub(super) fn clear(tx: &mut ubaa_vault::Transaction<'_>) -> ubaa_vault::Result<()> {
+    tx.delete(GRANT)?;
+    tx.delete("mcp-grant.v2")
+}
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "各授权域独立组合，持久化时逐项记录用户选择"
+)]
 #[serde(deny_unknown_fields)]
 pub struct McpScope {
-    pub agenda: bool,
-    /// 未选择校区时不允许查询空教室。
+    pub agenda_read: bool,
+    pub include_personal_titles: bool,
+    pub agenda_write: bool,
+    pub academic: bool,
+    pub spaces: bool,
+    pub loans: bool,
+    pub campus_info: bool,
+    pub files: bool,
+    pub recordings: bool,
     pub campus: Option<String>,
 }
 
-#[derive(PartialEq, Eq, Serialize, Deserialize)]
+impl McpScope {
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        (self.agenda_read
+            || self.agenda_write
+            || self.academic
+            || self.spaces
+            || self.loans
+            || self.campus_info
+            || self.files
+            || self.recordings)
+            && (!self.include_personal_titles || self.agenda_read)
+            && matches!(
+                (self.spaces, self.campus.as_deref()),
+                (false, None) | (true, Some("学院路" | "沙河" | "杭州"))
+            )
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpGrant {
     data_id: String,
@@ -38,7 +72,9 @@ impl Session {
             };
             let grant: Option<McpGrant> =
                 serde_json::from_str(&raw).map_err(|_| Error::Unavailable)?;
-            Ok(grant.filter(|g| g.revision == index.revision && g.data_id == account.data_id))
+            Ok(grant.filter(|g| {
+                g.scope.valid() && g.revision == index.revision && g.data_id == account.data_id
+            }))
         })
         .await
     }
@@ -48,7 +84,7 @@ impl Session {
     /// 登录失效、范围为空或无法持久化时失败。
     pub async fn grant_mcp(&self, scope: McpScope) -> Result<()> {
         self.transaction(move |tx, index| {
-            if !index.can_restore || (!scope.agenda && scope.campus.is_none()) {
+            if !index.can_restore || !scope.valid() {
                 return Err(Error::InvalidInput);
             }
             let account = index.active().ok_or(Error::InvalidInput)?;
@@ -62,6 +98,7 @@ impl Session {
                 grant_id,
                 scope,
             };
+            tx.delete("mcp-grant.v2")?;
             tx.write(
                 GRANT,
                 &serde_json::to_string(&grant).map_err(|_| Error::Unavailable)?,
@@ -76,7 +113,35 @@ impl Session {
     pub async fn revoke_mcp(&self) -> Result<()> {
         self.transaction(|tx, index| {
             index.active().ok_or(Error::InvalidInput)?;
-            tx.delete(GRANT)
+            clear(tx)
+        })
+        .await
+    }
+
+    #[doc = "在账号材料锁内执行同步本机日程操作。\n# Errors\n授权、代次或日程库不可用时拒绝操作。"]
+    pub async fn with_mcp_agenda<T: Send + 'static>(
+        &self,
+        grant: McpGrant,
+        action: impl FnOnce(&ubaa_core::facade::AgendaStore) -> T + Send + 'static,
+    ) -> Result<T> {
+        let root = self.root.clone();
+        self.transaction(move |tx, index| {
+            let current: McpGrant =
+                serde_json::from_str(&tx.read(GRANT)?.ok_or(Error::InvalidInput)?)
+                    .map_err(|_| Error::Unavailable)?;
+            if !index.can_restore
+                || !grant.scope.agenda_write
+                || current != grant
+                || grant.revision != index.revision
+                || index
+                    .active()
+                    .is_none_or(|owner| owner.data_id != grant.data_id)
+            {
+                return Err(Error::InvalidInput);
+            }
+            let store = ubaa_core::facade::AgendaStore::open(&root, &grant.data_id)
+                .map_err(|_| Error::Unavailable)?;
+            Ok(action(&store))
         })
         .await
     }

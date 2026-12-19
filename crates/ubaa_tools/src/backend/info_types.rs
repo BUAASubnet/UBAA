@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CampusInfoScope {
     Profile,
@@ -12,7 +12,8 @@ pub enum CampusInfoScope {
     Finance,
     Fitness,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CampusInfoRequest {
     pub query: Option<String>,
     pub scope: CampusInfoScope,

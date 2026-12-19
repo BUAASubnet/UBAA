@@ -97,6 +97,11 @@ impl CampusClient {
             }
             SpaceScope::MyBookings => {
                 for provider in ["beijing", "hangzhou", "seat"] {
+                    if (provider == "beijing" && !wanted("沙河") && !wanted("学院路"))
+                        || (provider == "hangzhou" && !wanted("杭州"))
+                    {
+                        continue;
+                    }
                     output.merge(provider, self.orders(provider).await)?;
                 }
             }

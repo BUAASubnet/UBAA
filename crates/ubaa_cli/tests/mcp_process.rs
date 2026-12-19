@@ -10,16 +10,26 @@ fn cli() -> Command {
 #[test]
 fn 帮助可发现独立授权和标准流服务() {
     for args in [vec!["--help"], vec!["mcp", "--help"]] {
-        let out = cli().args(args).output().unwrap();
+        let out = cli().args(&args).output().unwrap();
         assert!(out.status.success());
         assert!(String::from_utf8_lossy(&out.stdout).contains("mcp serve"));
+        if args[0] == "mcp" {
+            assert!(String::from_utf8_lossy(&out.stdout).contains("--all-readonly"));
+        }
     }
 }
 
 #[test]
 fn 管道批准不打开材料() {
     let mut child = cli()
-        .args(["mcp", "grant", "campus_agenda"])
+        .args([
+            "mcp",
+            "grant",
+            "--all-readonly",
+            "--campus",
+            "沙河",
+            "--agenda-write",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

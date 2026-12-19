@@ -142,7 +142,7 @@ fn resume(tx: &mut Transaction<'_>, root: &Path, state: &mut AccountState) -> Re
         for prefix in ["ai-profiles.v1", "ai-enabled.v1"] {
             tx.delete(&format!("{prefix}.{id}"))?;
         }
-        tx.delete(super::mcp::GRANT)?;
+        super::mcp::clear(tx)?;
         tx.delete(CREDENTIAL)?;
         state.pending = Some(PendingTransition::RemovingKey);
         save(tx, state)?;

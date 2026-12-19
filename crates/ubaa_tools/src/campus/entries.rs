@@ -10,6 +10,7 @@ use super::{
 };
 
 pub(super) struct Row<'a> {
+    pub entry: &'a AgendaEntry,
     source: Source,
     title: &'a str,
     location: Option<&'a str>,
@@ -247,6 +248,7 @@ pub(super) fn collect<'a>(
             AgendaEntryItem::School(_) | AgendaEntryItem::Local(_) => None,
         };
         rows.push(Row {
+            entry,
             source,
             title: if source == Source::Cgyy {
                 "研讨室预约"

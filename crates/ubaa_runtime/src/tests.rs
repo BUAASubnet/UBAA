@@ -124,11 +124,22 @@ async fn 授权默认关闭且撤销重授与切号不能复活旧许可() {
     };
     let open = || Session::open(root.to_path_buf(), vault.clone(), || true);
     register("fixture-a");
+    vault
+        .coordinate(|tx| tx.write("mcp-grant.v2", "旧授权"))
+        .unwrap();
     let a = open().await.unwrap();
     assert!(a.mcp_grant().await.unwrap().is_none());
+    a.revoke_mcp().await.unwrap();
+    assert!(
+        vault
+            .coordinate(|tx| tx.read("mcp-grant.v2"))
+            .unwrap()
+            .is_none()
+    );
     let scope = McpScope {
-        agenda: true,
-        campus: None,
+        agenda_read: true,
+        agenda_write: true,
+        ..Default::default()
     };
     a.grant_mcp(scope.clone()).await.unwrap();
     let old = a.mcp_grant().await.unwrap().unwrap();
@@ -138,6 +149,11 @@ async fn 授权默认关闭且撤销重授与切号不能复活旧许可() {
     assert!(a.mcp_grant().await.unwrap().is_none());
     other.grant_mcp(scope.clone()).await.unwrap();
     assert!(a.mcp_grant().await.unwrap().as_ref() != Some(&old));
+    assert!(
+        a.with_mcp_agenda(old, |_| panic!("旧授权不能落库"))
+            .await
+            .is_err()
+    );
     register("fixture-b");
     assert!(a.mcp_grant().await.is_err());
     assert!(a.grant_mcp(scope.clone()).await.is_err());

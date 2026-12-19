@@ -1,7 +1,7 @@
 # ADR 0015：领域无关的校园 Agent v2 运行时与统一工具协议
 
 日期：2026-12-14
-状态：已接受
+状态：已由 [ADR 0017](0017-agent-v3-architecture.md) 取代。
 取代：[ADR 0014](0014-assistant-task-and-permissions.md)
 被取代：无
 
