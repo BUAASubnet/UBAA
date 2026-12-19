@@ -6,14 +6,14 @@
 
 | 维度 | 现行组件 | 防护方式 |
 |---|---|---|
-| 账号与单槽客户端 | `AppSession`（[`app_session.dart`](../../packages/ubaa_app/lib/src/session/app_session.dart)）与 `AccountSessionScope` | 维护会话与账号代次；切号、退出或重登推进代次，旧异步回调在提交前核对当前会话归属，防止向新账号写入或广播事件 |
+| 账号与单槽客户端 | `AppSession`（[`app_session.dart`](../../packages/ubaa_app/lib/src/session/app_session.dart)）与 [`AuthenticatedSession`](../../packages/ubaa_app/lib/src/session/authenticated_session.dart) | 每次登录或启动恢复都创建新的会话、客户端和资源仓库。退出时旧会话停止接收操作，等待关键写入结束后释放资源。原地重认证沿用当前会话 |
 | 业务与动态槽位 | `ResourceSlot`（[`resource_slot.dart`](../../packages/ubaa_app/lib/src/store/resource_slot.dart)）与 `DynamicSlotRegistry` | 每次刷新或查询递增槽位请求令牌（generation）并取消旧请求逻辑；晚到响应或失败在令牌不匹配时丢弃，不覆盖较新结果 |
-| 交互与认证恢复 | `SessionAuthCoordinator`（[`session_auth_coordinator.dart`](../../packages/ubaa_app/lib/src/session/session_auth_coordinator.dart)） | 局部 `isCurrent()` 与状态流代次确保并发认证或登录页中途取消/退出时，旧流程不接管或推进新登录态 |
+| 交互与认证恢复 | `LoginContext`（[`login_context.dart`](../../packages/ubaa_app/lib/src/session/login_context.dart)） | 局部 `isCurrent()` 与状态流代次确保并发认证或登录页中途取消/退出时，旧流程不接管或推进新登录态 |
 | Core 缓存与双进程 | Rust `ReadFence` 与 SQLite `control.mutation_seq`（[`commit.rs`](../../crates/ubaa_core/src/cache/store/commit.rs)） | 在读后写盘事务内复核账号、代次和写入水位；写操作调用 `repo.invalidate` 推进 `mutation_seq`，GUI 前台通过 `check_mutation_seq()` 同步 CLI 写入 |
 
 ## 核心约束
 
-- 在异步 `await` 恢复后，涉及更新 `ResourceStore` 槽位、发布 `AppSession` 状态或调用本地存储清理前，必须复核所属会话代次或槽位请求令牌仍然有效；切号或退出后，已销毁的旧会话不得修改后来账号的槽位、缓存或安全存储。
+- 在异步 `await` 恢复后，涉及更新 `ResourceStore` 槽位、发布 `AppSession` 状态或调用本地存储清理前，必须确认所属会话仍有效，涉及缓存刷新时还要核对请求令牌；切号或退出后，已销毁的旧会话不得修改后来账号的槽位、缓存或安全存储。
 - 生产全线采用纯 `Auto` 软路由，无手动切换路线操作，因此不再以路线切换代次隔离 UI 状态；若用户触发「重置网络连接与路由状态」，仅重置传输池与内存域名表，由槽位正常刷新机制更新数据。
 - 写入前位置、照片等平台能力异步获取期间若会话失效或页面销毁，必须取消后续写入提交；不可逆写入发后不自动重试，结果同步依赖 Core `repo.invalidate` 与 `ResourceUpdated` 事件。
 

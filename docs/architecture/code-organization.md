@@ -17,8 +17,8 @@
 | `tools/core_live` | 独立的只读真实验证程序 |
 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | 官方五平台与 OHOS 薄宿主、原生 runner；官方宿主同时提供桌面命令模式入口 |
 | `packages/ubaa_domain` | 不可变展示、查询、结果和隐私模型 |
-| `packages/ubaa_app` | `AppSession` 会话协调、`ResourceStore` 槽位缓存与 `BridgeAdapter` 适配 |
-| `packages/ubaa_host` | `AppSession` / `ResourceStore` 生命周期接线、平台能力与 UI 回调装配 |
+| `packages/ubaa_app` | 会话生命周期、查询目标解析、业务动作与结果处理、槽位缓存和 Bridge 适配 |
+| `packages/ubaa_host` | 常驻外壳、已登录导航树、平台能力和界面反馈 |
 | `packages/ubaa_platform` | 平台能力、安全材料、目录、偏好和类型化错误 |
 | `packages/ubaa_ui` | 领域组件、导航、查询、表单与响应式展示 |
 | `packages/ubaa_bindings` | FRB 生成输出与锁定 Cargokit，不手改生成实现 |
@@ -31,12 +31,15 @@ Rust package 保留 `ubaa-core`，Dart package 保留 `ubaa_app`。领域名称�
 ```text
 ubaa_app/lib/src/
   session/
-    app_session.dart              # 单一账号会话入口、启动预热、读/写扩展分派与代次校验
+    app_session.dart              # 启动恢复、会话切换和异步退出
+    authenticated_session.dart    # 单次登录的客户端、资源、日程与助手
+    feature_actions.dart          # 业务动作、核对结果与错误处理
     account_lifecycle.dart        # 登录、退出、清账号、应用服务与材料生命周期
-    session_auth_coordinator.dart # 认证恢复与重登协调
+    login_context.dart            # 候选登录、取消与原地重认证
     interactive_login_flow.dart   # 交互式登录（验证码 / L0b）状态流
   store/
-    resource_store.dart           # 账号级资源槽位仓储与事件路由
+    resource_store.dart           # 会话级资源槽位与事件路由
+    feature_targets.dart          # 按查询、本研、校区和日期选取槽位
     resource_slot.dart            # 单个资源槽位的请求令牌、取消与局部订阅
     dynamic_slot_registry.dart    # 按查询键隔离的动态槽位注册表与淘汰
     course_hub_store.dart         # 课程主页聚合槽位
@@ -66,14 +69,14 @@ ubaa_ui/lib/src/
 
 现行架构按 [ADR 0011](../adr/0011-network-architecture-v2.md) 组织（已废除旧 `AppController`、`WriteCoordinator`、`BridgeBackend` 以及 ADR 0007/0008 的全局 `SessionScope`/`AcademicTermsOwner`/`ControllerActivityOwner`）：
 
-- **会话与生命周期**：`AppSession` 持有当前登录账号作用域与单槽 `BridgeAdapter` 绑定，账号切换或退出时推进账号代次并清理全部槽位。
+- **会话与生命周期**：`AppSession` 每次登录或本地恢复时创建独立的 `AuthenticatedSession`。退出后直接释放旧会话，下一次登录使用新的 `ResourceStore`。
 - **读取与状态订阅**：`ResourceStore` 为每个业务槽位维护独立的 `ResourceSlot`，UI 按槽位精准订阅并触发局部刷新，不再使用单一巨型 `ChangeNotifier`；动态查询使用 `DynamicSlotRegistry` 按键隔离。
-- **写入与确认**：原业务页按操作请求确认，助手的所有写入都需确认，批量操作可一次确认清单。各入口防重入后，经 `AppSession` → `BridgeAdapter` 调用 Core `CommandExecutor` 单阶段执行；`write/` 仅做提交前输入校验，不维护两阶段状态机。
+- **写入与确认**：原业务页按操作请求确认，助手的所有写入都需确认，批量操作可一次确认清单。各入口防重入后，经 `AuthenticatedSession` → `BridgeSessionClient` 调用 Core `CommandExecutor` 单阶段执行；`write/` 仅做提交前输入校验，不维护两阶段状态机。
 
 Bridge 适配层的所有权：
 
 - `LiveBridgeAdapter` 通过 `bridge_adapter.dart` 定义窄抽象边界，按子文件拆分 `reads`、`writes`、`dynamic_reads`、`interactive_login` 与领域扩展。
-- 单槽 `BridgeClient` 生命周期与事件泵（`BridgeEvent`）统一归 `AppSession` 与 `LiveBridgeAdapter` 管理；不为单个领域另建账号会话或写状态机。
+- 单槽 `BridgeClient` 生命周期与事件泵（`BridgeEvent`）由 `AuthenticatedSession` 与 `LiveBridgeAdapter` 管理；不为单个领域另建账号会话或写状态机。
 
 UI 模型与 callback 经构造参数传递。`part` 只用于同一局部 State 的紧密实现，不再聚合整个应用。公共 barrel 显式导出原组件，不批量公开内部实现。照片、锁码等专属生命周期独立管理。
 

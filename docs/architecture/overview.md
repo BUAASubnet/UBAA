@@ -8,7 +8,7 @@
 flowchart TD
   GUI[Flutter / OHOS 界面<br/>apps/*] --> Host[宿主接线<br/>HostPhaseHome · ubaa_host]
   Host --> UI[零路线领域界面<br/>ubaa_ui · ValueListenableBuilder]
-  UI --> Session[AppSession & ResourceStore<br/>ComputedListenable · ubaa_app]
+  UI --> Session[AuthenticatedSession & ResourceStore<br/>ComputedListenable · ubaa_app]
   CMD[桌面命令入口<br/>ubaa_cli] --> Runtime[账号与恢复<br/>ubaa_runtime]
   Runtime -->|桌面 GUI、CLI 和 MCP| Vault[系统安全存储与协调锁<br/>ubaa_vault]
   Runtime --> Facade
@@ -55,7 +55,7 @@ flowchart TD
 | 桌面命令宿主 | `crates/ubaa_cli`、`crates/ubaa_vault` | 终端与管道、取消和期限、共享账号、会话和本机材料 | Flutter 初始化、学校协议 |
 | 公共命令 | `crates/ubaa_command` | 命令参数、执行、human/JSON 输出（见[CLI 合同](../contracts/auth-and-user.md)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
 | Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（无 `ClientPool`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
-| 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、唯一 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `mutation_seq` 前台同步）、`ComputedListenable<T>` | 路线选择、两阶段写协调、上游字段推断 |
+| 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、每次登录独立的 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `mutation_seq` 前台同步）、`ComputedListenable<T>` | 路线选择、两阶段写协调、上游字段推断 |
 | 宿主与平台 | `apps/*`、`packages/ubaa_host`、`packages/ubaa_platform` | `HostPhaseHome` 顶层阶段接线、`LocalNetworkMonitor`（全平台去重、0ms 断网收敛、800ms 防抖）、安全存储、路径、文件与照片选择 | 业务状态机、全树业务重建 |
 | 界面 | `packages/ubaa_ui` | 消费原生 `ValueListenable<T>` 的局部订阅组件、`UiSyncStatus`（600ms/500ms）、零闪动骨架、`AnimatedSize`、确认弹窗 + `_submitting` 防重入与诊断路由重置按钮 | 路线开关、从文案推断写资格 |
 
@@ -65,7 +65,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 
 以冷启动或打开成绩页为例：
 
-1. **冷启动 0 帧预填**：已登录账号启动时，`AppSession` 调用 `BridgeClient.open_account`，Core 在单个 SQLite v9 事务中读取 `BootstrapSnapshot`（今日/本周课表、待办预览、个人资料、`mutation_seq`），同步灌入 `ResourceStore` 后才切入 `AppPhase.home`，首帧即有数据、无骨架闪动。
+1. **冷启动 0 帧预填**：已登录账号启动时，`AppSession` 调用 `BridgeClient.open_account`，Core 在单个 SQLite v9 事务中读取 `BootstrapSnapshot`（今日/本周课表、待办预览、个人资料、`mutation_seq`），同步灌入 `ResourceStore` 后才切入 `AppPhase.home`，首帧直接展示本地数据。`AuthenticatedHost` 按 `sessionId` 挂载，后台重验不切换页面。清除业务缓存时，`clearBusinessSlots()` 使清理前的在途请求失效。单槽请求序号仍负责防止乱序覆盖，`StorageWatermarkSync` 继续按数据库水位同步跨进程变更。
 2. **局部订阅与 SWR 调度**：`ubaa_ui` 页面通过 `ValueListenableBuilder` 局部订阅 `ResourceStore` 的核心常驻槽位或引用计数动态槽位（最后监听者移除 60 秒后自动取消在途请求并回收）。前台恢复或切 Tab 时仅对超出 `staleTime` 的可见槽位触发 `silentRevalidating`（`UiSyncStatus` 不转圈）。
 3. **Core `Repository` 与 `QuerySingleflight`**：请求经 `LiveBridgeAdapter` 进入 Core `UbaaClient`。读取前采集轻量 `ReadFence`；同 `(account, query_key)` 经 `QuerySingleflight` 合并；如遇 401，由 `AuthTree`（L0a iBUAA 票据 → L0b 5s 单向事件回填 → L1 双路线单飞 `auth_gen` → L2 子系统锁）无感恢复；如果遇到非 `DIRECT_ONLY` 的零字节建连失败或 69 字节校园网拦截页，软路由引擎切换至 WebVPN 并记入 15 分钟纯内存 `DomainRoutes`。
 4. **原子提交与推流**：结果校验 `ReadFence.started_seq >= scope_watermarks[key]` 后落盘（多子项聚合资源如希冀采用子作用域合并并记录 `failed_subscopes`），并通过 `StreamSink<BridgeEvent>` 推送 `ResourceUpdated` 到 `ResourceStore` 更新局部界面。
@@ -74,7 +74,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 
 写入资格与目标由 Core 在新鲜读取中签发，界面只依据 typed [操作资格](../development/glossary.md#操作资格与目标)开放入口：
 
-1. **确认与防重入**：业务页面按操作后果请求确认，按钮防止重复提交。助手入口[核实目标并请求写入确认](assistant.md#本人委托与实际执行)。两者都复用 `AppSession` 写方法，不能凭模型输出构造学校业务目标。
+1. **确认与防重入**：业务页面按操作后果请求确认，按钮防止重复提交。助手入口[核实目标并请求写入确认](assistant.md#本人委托与实际执行)。两者都复用 `AuthenticatedSession` 写方法，不能凭模型输出构造学校业务目标。
 2. **命令级入口与写前恢复**：请求进入 Core `CommandExecutor`。若写前预检遇 401/SSO 跳转，走 `AuthTree` 单飞重放 1 次；若非 `DIRECT_ONLY` 写操作在发送前遇零字节建连失败或 69 字节拦截页，则在**命令入口级**切换至 WebVPN 重建整条命令（含重新获取会话绑定 Token，严禁裸 HTTP 层改写 URL）。
 3. **发后 `retry::never()` 与水位失效**：非幂等 POST 经专属 `retry::never()` 发送池至多发送一次，发后超时直接返回普通超时错误。写入成功后立即调用 `repo.invalidate` 推进 `control.mutation_seq` 与 `scope_watermarks`、取消陈旧 `QuerySingleflight` 并触发关联槽位静默重验。
 
