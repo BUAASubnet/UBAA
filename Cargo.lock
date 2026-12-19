@@ -4542,6 +4542,7 @@ name = "ubaa-ai"
 version = "2.3.0"
 dependencies = [
  "aes-gcm",
+ "base64",
  "chrono",
  "chrono-tz",
  "futures-util",
