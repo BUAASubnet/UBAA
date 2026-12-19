@@ -37,4 +37,4 @@
 - 异号登录先在隔离环境中认证。核实身份不同后说明清除范围，用户确认并再次核对旧归属后才清除和切换。取消或认证失败保留原数据。普通退出保留自建日程，“退出并清除本机数据”同时删除自建日程。
 - AI 和 MCP 尚未上线，无需迁移旧数据。可重建的缓存、旧成绩基线、希冀关联覆盖和导入课表不单独迁库。保留首页新成绩检测，重新建立比较基线。`business-cache` 中的 `user_state` 沿用原表，普通清缓存继续保留。
 
-用[旧版索引](../../crates/ubaa_runtime/src/index/tests.rs)、[中断事务](../../crates/ubaa_runtime/src/materials/tests.rs)、[用户状态](../../crates/ubaa_core/tests/m1_network_v2.rs)和[未决同步](../../crates/ubaa_ai/src/history/sync/tests/lifecycle.rs)的合成夹具验证升级。跨进程验证覆盖同号重登、异号切换、清除中断、在途写入和 MCP 撤销后重授，核对旧操作不能写入或交付给新会话。
+用[旧版索引](../../crates/ubaa_runtime/src/index/tests.rs)、[中断事务](../../crates/ubaa_runtime/src/materials/tests.rs)和[用户状态](../../crates/ubaa_core/tests/m1_network_v2.rs)的合成夹具验证升级。跨进程验证覆盖同号重登、异号切换、清除中断、在途写入和 MCP 撤销后重授，核对旧操作不能写入或交付给新会话。

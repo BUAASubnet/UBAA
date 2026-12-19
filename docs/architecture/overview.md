@@ -54,7 +54,7 @@ flowchart TD
 |---|---|---|---|
 | Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、SQLite v9 仓储（`user_state` + `ReadFence` + `scope_watermarks` + 子作用域合并 + `QuerySingleflight`）、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）与独立 `agenda` 存储 | 进程输出、界面状态 |
 | 查询与计算 | `crates/ubaa_tools` | 复用 Core 公开类型，计算时间区间、筛选候选、汇总成绩 | GUI 内存状态、模型调用、业务写入 |
-| 助手 | `crates/ubaa_ai` | 对话上下文、工具参数、候选引用、确认与回执、历史、加密记忆与同步数据 | 平台凭据、学校协议、系统授权 |
+| 助手 | `crates/ubaa_ai` | 对话上下文、工具参数、候选引用、确认与回执、本机历史和加密记忆 | 平台凭据、学校协议、系统授权 |
 | 共享运行时 | `crates/ubaa_runtime` | 固定本机账号代次、恢复许可、只读单次补跑和交付检查 | 学校协议、页面状态 |
 | 桌面命令宿主 | `crates/ubaa_cli`、`crates/ubaa_vault` | 终端与管道、取消和期限、共享账号、会话和本机材料 | Flutter 初始化、学校协议 |
 | 公共命令 | `crates/ubaa_command` | 命令参数、执行、human/JSON 输出（见[CLI 合同](../contracts/auth-and-user.md)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |

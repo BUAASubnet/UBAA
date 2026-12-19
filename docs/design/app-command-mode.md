@@ -38,7 +38,7 @@ GUI 由 `ubaa_platform` 提供安全材料；`ubaa_cli` 启用 Runtime 的 `desk
 | Windows | 当前用户范围的 DPAPI 密文文件 | 更新保留同一文档中的其他材料，写入临时文件后替换 |
 | Linux | libsecret 与 Secret Service | 按相同属性定位条目，要求可用且已解锁的服务，不依赖显示服务器 |
 
-系统材料不由 `--config-dir` 单独隔离。学校密码只经凭据许可交给认证请求；模型 API 密钥与助手同步密钥各有用途，不转交命令输出或 MCP 客户端。移动平台只使用共享部分和自己的[安全存储适配](../architecture/flutter-platforms.md#42-安全材料)。
+系统材料不由 `--config-dir` 单独隔离。学校密码只经凭据许可交给认证请求；模型 API 密钥不转交命令输出或 MCP 客户端。移动平台只使用共享部分和自己的[安全存储适配](../architecture/flutter-platforms.md#42-安全材料)。
 
 ## 身份、本机数据与恢复
 
