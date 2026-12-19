@@ -1,0 +1,198 @@
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart'
+    show DiagnosticOperation, DiagnosticHistory;
+
+import '../bridge/bridge_adapter.dart';
+import '../controller/diagnostic_calls.dart';
+import '../controller/error_mapper.dart';
+import '../store/resource_keys.dart';
+import 'authenticated_session.dart';
+
+extension FeatureActions on AuthenticatedSession {
+  Future<T> _cacheCall<T>(Future<T> Function() call) async {
+    final watch = Stopwatch()..start();
+    try {
+      return await call();
+    } on Object catch (error, stack) {
+      if (!isActive) rethrow;
+      throw diagnostics.capture(
+        DiagnosticOperation.cache,
+        error,
+        stack,
+        elapsed: watch.elapsed,
+      );
+    }
+  }
+
+  Future<CacheUsageSummary> cacheUsage() {
+    checkCurrent();
+    return _cacheCall(client.cacheUsage);
+  }
+
+  Future<CacheClearOutcome> clearBusinessCache() async {
+    checkCurrent();
+    final outcome = await trackWrite(_cacheCall(client.clearBusinessCache));
+    if (!isActive) return outcome;
+    if (outcome.maintenanceError case final failure?) {
+      diagnostics.capture(
+        DiagnosticOperation.cache,
+        failure,
+        StackTrace.current,
+      );
+    }
+    store.clearBusinessSlots();
+    return outcome;
+  }
+
+  Future<T> guard<T>(
+    Future<T> Function() run, {
+    DiagnosticOperation operation = DiagnosticOperation.writeCommit,
+    bool background = false,
+  }) async {
+    if (!isActive)
+      throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
+    final watch = Stopwatch()..start();
+    try {
+      return await run();
+    } on Object catch (error, stack) {
+      if (!isActive) {
+        throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
+      }
+      final issue = diagnostics.capture(
+        operation,
+        error,
+        stack,
+        elapsed: watch.elapsed,
+        background: background,
+      );
+      reportSchoolError(issue);
+      Error.throwWithStackTrace(issue, stack);
+    }
+  }
+
+  Future<FeatureResult> readAssignments(String? id) => guard(() async {
+    final data = id == null
+        ? await client.fetchCoreSlot(
+            CoreSlotId.spocAssignments,
+            forceRefresh: true,
+          )
+        : await client.fetchDynamicSlot(SpocDetailKey(id), forceRefresh: true);
+    if (data is FeatureResult) return data;
+    throw const UiError(
+      code: UbaaErrorCode.upstreamUnavailable,
+      title: '读取作业失败',
+      message: '未取得最新作业，请联网核对。',
+    );
+  }, operation: DiagnosticOperation.spocFiles);
+
+  Future<ActionResult> commitScan(SigninScanHandle handle, String qr) async {
+    const write = WriteOperation.signinCommitScan;
+    final ActionResult result;
+    try {
+      result = await trackWrite(
+        diagnostics.observeWrite(
+          write,
+          () => handle.commit(qr),
+          isCurrent: () => isActive,
+        ),
+      );
+    } on Object catch (error) {
+      if (!isActive) rethrow;
+      final issue = UbaaErrorMapper.fromObject(error);
+      if (issue.action != UiErrorAction.verify) rethrow;
+      await _readScanStatus(issue);
+      throw issue;
+    }
+    if (!result.success) {
+      final issue = result.issue!;
+      if (issue.code != UbaaErrorCode.businessRejected) return result;
+      return result.withIssue(
+        issue.withPresentation(
+          title: '扫码签到未完成',
+          message: '学校未确认签到成功，请先刷新每日课程，核对签到状态。',
+        ),
+      );
+    }
+    final issue = await _readScanStatus(null);
+    return issue == null ? result : result.withIssue(issue);
+  }
+
+  Future<UiError?> _readScanStatus(UiError? original) async {
+    await store.refreshCoreSlot(CoreSlotId.signinToday, userInitiated: false);
+    checkCurrent();
+    final state = store.signinToday.value;
+    final issue = state.issue ?? state.data?.error;
+    if (issue != null) {
+      diagnostics.markReadback(
+        WriteOperation.signinCommitScan,
+        issue,
+        original,
+      );
+    }
+    return issue;
+  }
+
+  Future<FeatureResult> loadTerms(CoreSlotId id, bool forceRefresh) async {
+    await store.refreshCoreSlot(
+      id,
+      userInitiated: forceRefresh,
+      forceRefresh: forceRefresh,
+    );
+    final slot = store.coreSlot(id).value;
+    if (slot.issue != null) throw slot.issue!;
+    return slot.data as FeatureResult? ?? const FeatureResult.empty();
+  }
+
+  Future<FeatureResult> loadScheduleWeeks(
+    String termCode,
+    bool forceRefresh,
+  ) async {
+    final trimmed = termCode.trim();
+    if (trimmed.isNotEmpty) {
+      final key = ScheduleWeeksKey(trimmed);
+      await store.refreshDynamicSlot<FeatureResult>(
+        key,
+        userInitiated: forceRefresh,
+        forceRefresh: forceRefresh,
+      );
+      final slot = store.dynamicSlot<FeatureResult>(key).value;
+      if (slot.issue != null) throw slot.issue!;
+      return slot.data ?? const FeatureResult.empty();
+    }
+    await store.refreshCoreSlot(
+      CoreSlotId.scheduleWeeks,
+      userInitiated: forceRefresh,
+      forceRefresh: forceRefresh,
+    );
+    final slot = store.scheduleWeeks.value;
+    if (slot.issue != null) throw slot.issue!;
+    return slot.data ?? const FeatureResult.empty();
+  }
+
+  Future<ActionResult> changeBykcCourse(
+    WriteOperation operation,
+    int courseId,
+  ) => operation == WriteOperation.bykcSelectCourse
+      ? bykcSelectCourse(
+          BykcSelectAction(
+            courseId: courseId,
+            eligibility: ActionEligibility.allowed,
+          ),
+        )
+      : bykcDeselectCourse(
+          BykcDeselectAction(
+            courseId: courseId,
+            eligibility: ActionEligibility.allowed,
+          ),
+        );
+
+  Future<ActionResult> submitEvaluations(
+    List<EvaluationSubmitTarget> targets,
+  ) async {
+    final result = await evaluationSubmitCourses(targets);
+    if (result.evaluationResult?.stoppedForUpdate == true) {
+      reportSchoolError(UbaaErrorMapper.fromCode(UbaaErrorCode.updateRequired));
+    }
+    return result;
+  }
+}

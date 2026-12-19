@@ -205,7 +205,11 @@ Future<void> _mount(WidgetTester tester, _Scenario state) async {
           state.update = update;
           final account = state.account;
           return ShellFixture(
-            user: UserSummary(username: '合成显示名', schoolId: account),
+            user: UserSummary(
+              username: '合成显示名',
+              schoolId: account,
+              accountScope: account,
+            ),
             snapshots: {
               for (final feature in FeatureId.values)
                 feature: FeatureSnapshot(

@@ -154,11 +154,11 @@ Future<UiReportPreview> _preview(
   DiagnosticReportExporter exporter,
 ) async {
   final client = session.activeClient;
-  final generation = session.accountGeneration;
+  final scope = session.authenticated;
   bool current() =>
       !session.isDisposed &&
       identical(client, session.activeClient) &&
-      session.accountGeneration == generation;
+      identical(scope, session.authenticated);
   await diagnostics.flushed;
   if (!current()) throw StateError('账号已变化');
   final local = jsonDecode(diagnostics.exportText()) as Map<String, dynamic>;

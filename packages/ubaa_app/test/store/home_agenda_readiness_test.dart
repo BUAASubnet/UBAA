@@ -3,13 +3,15 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart' show LocalAccount;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 final class _Agenda implements AgendaBackend {
+  bool opened = false;
   @override
-  Future<void> openAccount(String accountId) async {}
+  Future<void> openAccount(String accountId) async => opened = true;
   @override
-  Future<void> deactivate() async {}
+  Future<void> deactivate() async => opened = false;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -52,6 +54,42 @@ Future<void> _opened(ResourceStore store, _Client client) async {
 }
 
 void main() {
+  test('退出先拒绝日程操作，平台清理完成后再释放日程、槽位与客户端', () async {
+    final client = _Client();
+    final session = AppSession(
+      configDir: '/fixture',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final auth = session.current;
+    final agenda = auth.agenda!;
+    final backend = client.agendaBackend! as _Agenda;
+    await agenda.openAccount(auth.account.id);
+    var cleaned = false;
+    auth.clearPlatformState = () async {
+      expect(session.phase.value, AppPhase.signingOut);
+      expect(client.logoutCalls, 1);
+      expect(client.disposeCalls, 0);
+      expect(auth.store.isDisposed, isFalse);
+      expect(backend.opened, isTrue);
+      await expectLater(
+        agenda.openAccount(auth.account.id),
+        throwsA(isA<AgendaException>()),
+      );
+      cleaned = true;
+    };
+    await session.logout();
+    expect(cleaned, isTrue);
+    expect(backend.opened, isFalse);
+    expect(auth.store.isDisposed, isTrue);
+    expect(client.disposeCalls, 1);
+    expect(session.phase.value, AppPhase.login);
+  });
+
   for (final restart in [false, true]) {
     test('日程打开前其他首页来源照常完成，不误报或提前确认空待办，重启=$restart', () async {
       final client = _Client();
@@ -159,14 +197,15 @@ void main() {
     final pending = store.recomputeHomeTodosLocal();
     expect(a.projections, 2);
     final b = _Client();
-    store.resetAll();
-    store.attachClient(b, accountId: 'next');
+    store.dispose();
+    final next = ResourceStore(client: b, accountId: 'next');
+    addTearDown(next.dispose);
     delayed.complete(HomeTodoProjection([_cached]));
     await pending;
-    await store.recomputeHomeTodosLocal();
-    expect(store.agendaService, isNull);
-    expect(store.homeTodos.value.hasData, isFalse);
-    expect(store.homeTodos.value.issue, isNull);
-    expect(store.homeTodosReadiness.value, HomeTodosReadiness.waiting);
+    await next.recomputeHomeTodosLocal();
+    expect(next.agendaService, isNull);
+    expect(next.homeTodos.value.hasData, isFalse);
+    expect(next.homeTodos.value.issue, isNull);
+    expect(next.homeTodosReadiness.value, HomeTodosReadiness.waiting);
   });
 }

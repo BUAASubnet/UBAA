@@ -13,7 +13,7 @@ import '../controller/diagnostic_calls.dart';
 import 'package:ubaa_platform/ubaa_platform.dart'
     show LocalDiagnostics, DiagnosticOperation;
 import 'account_lifecycle.dart';
-import 'account_scope_state.dart';
+import 'authenticated_session.dart';
 
 const CacheUsageSummary emptyCacheUsageSummary = CacheUsageSummary(
   accountId: '',
@@ -158,7 +158,7 @@ Future<SigninScanHandle> _prepareCheckedScan(
 
 /// 准备扫码签到；若冷启后缺少 iBUAA 原生会话，尝试用已保存凭据静默重认证后重试一次。
 Future<SigninScanHandle> prepareSigninScanWithRecovery({
-  required AccountSessionScope scope,
+  required AuthenticatedSession scope,
   required LocalAccountStore? accounts,
   required CredentialVault? vault,
   required LocalDiagnostics diagnostics,
@@ -250,7 +250,7 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
 }
 
 Future<void> replyL0bCredentialRequest({
-  required AccountSessionScope scope,
+  required AuthenticatedSession scope,
   required LocalAccountStore? accounts,
   required CredentialVault? vault,
   required String requestId,

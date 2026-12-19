@@ -55,7 +55,7 @@ void main() {
         final shell = tester.widget<UbaaMainShell>(
           find.byType(UbaaMainShell, skipOffstage: false),
         );
-        await tester.runAsync(shell.session.onLogout);
+        await pumpHostLogout(tester, shell.session.onLogout);
         await accounts.settle(tester);
         await tester.pumpAndSettle();
         expect(find.byType(UbaaLoginView), findsOneWidget);

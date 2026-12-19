@@ -115,9 +115,9 @@ void main() {
       ),
     );
     addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
     final bindings = HostSessionBindings(session: session);
     addTearDown(bindings.dispose);
-    await session.bootstrap(triggerStartupRevalidation: false);
     for (var pass = 0; pass < 2; pass++) {
       await session.store.recomputeHomeTodosLocal();
       expect(bindings.homeState.value.projected, isFalse);
@@ -127,7 +127,7 @@ void main() {
       );
       await bindings.refreshHome();
       expect(bindings.homeState.value.projected, isTrue);
-      if (pass == 0) await session.clearBusinessCache();
+      if (pass == 0) await session.current.clearBusinessCache();
     }
   });
 
@@ -141,15 +141,15 @@ void main() {
       ),
     );
     addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
     final bindings = HostSessionBindings(session: session);
     addTearDown(bindings.dispose);
-    await session.bootstrap(triggerStartupRevalidation: false);
     const key = ExamArrangementKey('合成学期');
     const query = FeatureQuery(term: '合成学期');
     await bindings.onFeatureQuery(FeatureId.exam, query);
     final snapshots = bindings.snapshotListenables[FeatureId.exam]!;
     bindings.onExitFeature(FeatureId.exam);
-    await session.clearBusinessCache();
+    await session.current.clearBusinessCache();
     final cleared = session.store.dynamicSlot<FeatureResult>(key);
     expect(cleared.isVisible, isFalse);
     expect(snapshots.value.readContext?.hasSameQuery(query), isTrue);
@@ -220,13 +220,13 @@ void main() {
     );
     addTearDown(session.dispose);
 
+    await session.bootstrap(triggerStartupRevalidation: true);
     final bindings = HostSessionBindings(session: session, now: () => now);
     addTearDown(bindings.dispose);
     void noop() {}
     bindings.homeState.addListener(noop);
     addTearDown(() => bindings.homeState.removeListener(noop));
 
-    await session.bootstrap(triggerStartupRevalidation: true);
     await Future<void>.delayed(Duration.zero);
     client.fetchedCoreSlots.clear();
 

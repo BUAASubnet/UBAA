@@ -22,7 +22,6 @@ export 'header.dart' show UiShellHeaderSpec;
 
 class UiFeatureStackSpec {
   const UiFeatureStackSpec({
-    required this.accountGeneration,
     required this.openedFeature,
     required this.persistentFeature,
     required this.visitedFeatures,
@@ -34,7 +33,6 @@ class UiFeatureStackSpec {
     required this.buildFeaturePage,
   });
 
-  final int accountGeneration;
   final FeatureId? openedFeature;
   final FeatureId? persistentFeature;
   final List<FeatureId> visitedFeatures;
@@ -72,7 +70,6 @@ class UiShellLayers extends StatelessWidget {
   const UiShellLayers({
     required this.wide,
     required this.secondaryOpen,
-    required this.resetEpoch,
     required this.header,
     required this.rail,
     required this.root,
@@ -87,7 +84,6 @@ class UiShellLayers extends StatelessWidget {
 
   final bool wide;
   final bool secondaryOpen;
-  final int resetEpoch;
   final UiShellHeaderSpec header;
   final Widget rail;
   final UiShellPaneSpec root;
@@ -108,7 +104,6 @@ class UiShellLayers extends StatelessWidget {
         ? 0
         : pages.indexOf(feature).clamp(0, pages.length - 1);
     final stackChild = IndexedStack(
-      key: ValueKey<int>(featureStack.accountGeneration),
       index: activeIndex,
       children: <Widget>[
         for (final item in pages)
@@ -219,7 +214,6 @@ class UiShellLayers extends StatelessWidget {
                   secondaryKey: ephemeralKey,
                   persistentSecondary: _buildFeaturePane(context),
                   persistentActive: featureStack.openedFeature != null,
-                  resetEpoch: resetEpoch,
                   canBackListenable: gate.listenable,
                   canBack: gate.canBack,
                   onBack: onEdgeSwipeBack,

@@ -141,11 +141,7 @@ void main() {
       final stack = (await tester.runAsync(
         () => RealStackTestEnv.create(sharedMaterials: true),
       ))!;
-      addTearDown(() async {
-        stack.server.releaseAll();
-        await tester.pumpWidget(const SizedBox());
-        await tester.runAsync(stack.dispose);
-      });
+      addTearDown(() => stack.unmount(tester));
       final accounts = stack.localAccountStore;
       final vault = stack.credentialVault;
       final input = LoginInput(
@@ -236,10 +232,7 @@ void main() {
     final stack = (await tester.runAsync(
       () => RealStackTestEnv.create(sharedMaterials: true),
     ))!;
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(stack.dispose);
-    });
+    addTearDown(() => stack.unmount(tester));
     await tester.runAsync(() async {
       final session = _session(stack);
       try {
@@ -251,7 +244,7 @@ void main() {
         );
         await session.login(input, triggerStartupRevalidation: false);
         final accountId = session.localAccountId!;
-        final agenda = session.agendaBackend!;
+        final agenda = session.current.agendaBackend!;
         await agenda.openAccount(accountId);
         await _createTask(agenda);
         final before = (await stack.localAccountStore.read())!.generation;
@@ -284,7 +277,7 @@ void main() {
           restarted.store.homeTodos.value.data?.map((todo) => todo.title),
           contains(_title),
         );
-        final agendaService = AgendaService(restarted.agendaBackend!);
+        final agendaService = restarted.current.agenda!;
         final bindings = HostSessionBindings(session: restarted);
         try {
           await agendaService.openAccount(restarted.localAccountId!);
@@ -442,7 +435,7 @@ Future<LocalAccountSnapshot> _legacyAccount(
     await session.bootstrap(triggerStartupRevalidation: false);
     await session.login(input, triggerStartupRevalidation: false);
     await session.store.refreshCoreSlot(CoreSlotId.exams);
-    final agenda = session.agendaBackend!;
+    final agenda = session.current.agendaBackend!;
     await agenda.openAccount(session.localAccountId!);
     await _createTask(agenda);
   } finally {

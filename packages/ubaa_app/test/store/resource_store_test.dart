@@ -608,50 +608,49 @@ void main() {
     expect(store.spocAssignments.value.activity, SyncActivity.idle);
   });
 
-  test(
-    'P0-5 & P1-1: syncMutationSeq 标脏 CLI 删除的缓存槽位，resetAll 清空 accountScope',
-    () async {
-      final clock = DateTime.utc(2026, 9, 21, 10, 0);
-      final client = FakeBridgeSessionClient(accountId: 'cli-sync');
-      final store = ResourceStore(client: client, now: () => clock);
-      addTearDown(store.dispose);
+  test('P0-5 & P1-1: syncMutationSeq 标脏 CLI 删除的缓存槽位', () async {
+    final clock = DateTime.utc(2026, 9, 21, 10, 0);
+    final client = FakeBridgeSessionClient(accountId: 'cli-sync');
+    final store = ResourceStore(client: client, now: () => clock);
+    addTearDown(store.dispose);
 
-      store.cgyyOrders.seed(
-        const FeatureResult.success(
-          summary: '1条预约',
-          details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
-        ),
-        updatedAt: clock,
-        stale: false,
-      );
-      const dynKey = CgyyOrdersKey(hangzhou: false, page: 1, size: 10);
-      final dynSlot = store.dynamicSlot<FeatureResult>(dynKey);
-      dynSlot.seed(
-        const FeatureResult.success(
-          summary: '1条预约',
-          details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
-        ),
-        updatedAt: clock,
-        stale: false,
-      );
+    store.cgyyOrders.seed(
+      const FeatureResult.success(
+        summary: '1条预约',
+        details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
+      ),
+      updatedAt: clock,
+      stale: false,
+    );
+    const dynKey = CgyyOrdersKey(hangzhou: false, page: 1, size: 10);
+    final dynSlot = store.dynamicSlot<FeatureResult>(dynKey);
+    dynSlot.seed(
+      const FeatureResult.success(
+        summary: '1条预约',
+        details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
+      ),
+      updatedAt: clock,
+      stale: false,
+    );
 
-      client.mutationSeq = 5;
-      // 本地缓存已被 CLI 删除，readLocalCoreSlot / readLocalDynamicSlot 均返回 null。
-      final changed = await store.syncMutationSeq();
-      expect(changed, isTrue);
-      expect(store.cgyyOrders.value.stale, isTrue);
-      expect(dynSlot.value.stale, isTrue);
+    client.mutationSeq = 5;
+    // 本地缓存已被 CLI 删除，readLocalCoreSlot / readLocalDynamicSlot 均返回 null。
+    final changed = await store.syncMutationSeq();
+    expect(changed, isTrue);
+    expect(store.cgyyOrders.value.stale, isTrue);
+    expect(dynSlot.value.stale, isTrue);
 
-      store.setAccountScope(
-        const AccountScope(
-          academic: StudentKind.graduate,
-          detectedCampus: CampusArea.hangzhou,
-        ),
-      );
-      store.resetAll();
-      expect(store.accountScopeSnapshot, AccountScope.initial);
-    },
-  );
+    store.setAccountScope(
+      const AccountScope(
+        academic: StudentKind.graduate,
+        detectedCampus: CampusArea.hangzhou,
+      ),
+    );
+    store.dispose();
+    final next = ResourceStore();
+    addTearDown(next.dispose);
+    expect(next.accountScopeSnapshot, AccountScope.initial);
+  });
 }
 
 final class _OverlayClient extends FakeBridgeSessionClient {

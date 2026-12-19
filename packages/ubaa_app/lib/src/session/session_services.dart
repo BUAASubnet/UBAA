@@ -10,7 +10,14 @@ import '../controller/diagnostic_calls.dart';
 
 /// 同一账号代次内保持服务对象稳定，旧页面回调不能给新账号写记录。
 final class SessionServices {
-  SessionServices(this.client, this.log, this.current, this.report);
+  SessionServices(
+    this.client,
+    this.log,
+    this.current,
+    this.report,
+    this.trackWrite,
+  );
+  final Future<T> Function<T>(Future<T>) trackWrite;
   final BridgeSessionClient client;
   final LocalDiagnostics log;
   final bool Function() current;
@@ -35,6 +42,9 @@ final class SessionServices {
     final service? => _Files(this, service),
     null => null,
   };
+
+  Future<T> write<T>(DiagnosticOperation op, Future<T> Function() call) =>
+      trackWrite(run(op, call));
 
   Future<T> run<T>(DiagnosticOperation op, Future<T> Function() call) async {
     if (!current()) {
@@ -101,7 +111,7 @@ final class _Ihome implements IhomeService {
     IhomeReaction reaction,
     bool enabled,
     ConnectionMode expectedRoute,
-  ) => scope.run(
+  ) => scope.write(
     DiagnosticOperation.ihomeReaction,
     () => service.setReaction(id, reaction, enabled, expectedRoute),
   );
@@ -145,13 +155,13 @@ final class _Print implements CloudPrintService {
   Future<List<UiError?>> upload(
     List<PrintSource> sources,
     PrintOptions options,
-  ) => scope.run(
+  ) => scope.write(
     DiagnosticOperation.cloudPrintUpload,
     () => service.upload(sources, options),
   );
   @override
   Future<List<UiError?>> delete(List<String> ids, {required bool scans}) =>
-      scope.run(
+      scope.write(
         DiagnosticOperation.cloudPrintDelete,
         () => service.delete(ids, scans: scans),
       );
@@ -223,8 +233,10 @@ final class _Pan implements BhpanService {
     () => service.shareLink(share),
   );
   @override
-  Future<BhpanReceipt> execute(BhpanMutation request) =>
-      scope.run(DiagnosticOperation.bhpanWrite, () => service.execute(request));
+  Future<BhpanReceipt> execute(BhpanMutation request) => scope.write(
+    DiagnosticOperation.bhpanWrite,
+    () => service.execute(request),
+  );
 }
 
 final class _Files implements SpocFilesService {

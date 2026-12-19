@@ -136,12 +136,18 @@ final class AccountAssistant
     }
   }
 
-  void dispose() {
-    if (_closed) return;
-    _closed = true;
+  void stopAcceptingRequests() => _closed = true;
+
+  void cancelPending() {
+    if (_recordingChanges.isClosed) return;
+    stopAcceptingRequests();
     _cancel();
-    memories.dispose();
     unawaited(_recordingChanges.close());
+  }
+
+  void dispose() {
+    cancelPending();
+    memories.dispose();
     _history?.dispose();
     _history = null;
   }

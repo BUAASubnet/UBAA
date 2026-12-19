@@ -25,31 +25,17 @@ class HostPhaseHome extends StatefulWidget {
 class _HostPhaseHomeState extends State<HostPhaseHome> {
   late _HostPhaseBucket _bucket;
 
-  static _HostPhaseBucket _bucketFor(
-    AppPhase phase, {
-    _HostPhaseBucket? current,
-  }) => switch (phase) {
+  static _HostPhaseBucket _bucketFor(AppPhase phase) => switch (phase) {
     AppPhase.splash || AppPhase.checkingSession => _HostPhaseBucket.splash,
-    AppPhase.login => _HostPhaseBucket.login,
-    AppPhase.loggingIn =>
-      current == _HostPhaseBucket.home
-          ? _HostPhaseBucket.home
-          : _HostPhaseBucket.login,
-    AppPhase.home => _HostPhaseBucket.home,
+    AppPhase.login || AppPhase.loggingIn => _HostPhaseBucket.login,
+    AppPhase.signingOut || AppPhase.home => _HostPhaseBucket.home,
   };
 
   late Listenable _signals;
 
   void _listen(AppSession session) {
     _bucket = _bucketFor(session.phase.value);
-    _signals = Listenable.merge([
-      session.phase,
-      session.needsInteraction,
-      session.offline,
-      session.user,
-      session.mutationEpochListenable,
-      session.assistantListenable,
-    ])..addListener(_onSessionStateChanged);
+    _signals = session.phase..addListener(_onSessionStateChanged);
   }
 
   @override
@@ -69,7 +55,7 @@ class _HostPhaseHomeState extends State<HostPhaseHome> {
 
   void _onSessionStateChanged() {
     if (!mounted) return;
-    final next = _bucketFor(widget.session.phase.value, current: _bucket);
+    final next = _bucketFor(widget.session.phase.value);
     if (_bucket == _HostPhaseBucket.home && next != _HostPhaseBucket.home) {
       Navigator.maybeOf(context)?.popUntil((route) => route.isFirst);
     }

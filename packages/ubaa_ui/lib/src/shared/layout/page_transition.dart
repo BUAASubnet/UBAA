@@ -181,7 +181,6 @@ class UiSecondaryRouteLayer extends StatefulWidget {
     required this.secondaryKey,
     this.persistentSecondary,
     this.persistentActive = false,
-    this.resetEpoch = 0,
     this.onBack,
     this.canBackListenable,
     this.canBack,
@@ -192,7 +191,6 @@ class UiSecondaryRouteLayer extends StatefulWidget {
   final Object? secondaryKey;
   final Widget? persistentSecondary;
   final bool persistentActive;
-  final int resetEpoch;
   final VoidCallback? onBack;
   final Listenable? canBackListenable;
   final bool Function()? canBack;
@@ -289,16 +287,6 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
     }
   }
 
-  void _resetLayerState() {
-    _dragging = false;
-    _draggingController = null;
-    _showingPersistent = widget.persistentActive;
-    _shownSecondary = widget.secondary;
-    _shownKey = widget.secondary == null ? null : widget.secondaryKey;
-    _ephemeralController.value = widget.secondary != null ? 1 : 0;
-    _persistentController.value = widget.persistentActive ? 1 : 0;
-  }
-
   void _updatePersistentActive(
     UiSecondaryRouteLayer oldWidget,
     bool disableAnim,
@@ -393,10 +381,6 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
   @override
   void didUpdateWidget(covariant UiSecondaryRouteLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.resetEpoch != widget.resetEpoch) {
-      _resetLayerState();
-      return;
-    }
     final disableAnim = MediaQuery.disableAnimationsOf(context);
     if (widget.persistentActive) {
       _updatePersistentActive(oldWidget, disableAnim);

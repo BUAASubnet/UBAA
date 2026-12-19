@@ -184,6 +184,7 @@ class ShellFixture {
     Future<void> Function()? onRefreshHomeOverride,
     Future<void> Function(FeatureId)? onRetryHomeSourceOverride,
   }) => UbaaMainShell(
+    key: ValueKey(user?.accountScope ?? user?.username),
     user: user,
     initialDestination: initialDestination,
     session: ShellSessionInputs(

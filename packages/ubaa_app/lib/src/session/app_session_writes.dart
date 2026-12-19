@@ -16,6 +16,16 @@ import '../write/ygdk_validation.dart';
 /// 领域直接写入能力（无两阶段 WriteIntent / OutcomeUnknown）。
 mixin AppSessionWrites {
   ValueListenable<bool> get offline;
+  final _writes = <Future<void>>{};
+
+  Future<T> trackWrite<T>(Future<T> action) {
+    final settled = action.then<void>((_) {}, onError: (Object _) {});
+    _writes.add(settled);
+    unawaited(settled.whenComplete(() => _writes.remove(settled)));
+    return action;
+  }
+
+  Future<void> drainWrites() => Future.wait(_writes);
 
   @protected
   BridgeSessionClient requireActiveWriteClient();
@@ -37,11 +47,14 @@ mixin AppSessionWrites {
     Future<ActionResult> Function() send,
   ) {
     final generation = writeStore.sessionGeneration;
-    return writeStore.diagnostics.observeWrite(
-      operation,
-      send,
-      isCurrent: () =>
-          !writeStore.isDisposed && generation == writeStore.sessionGeneration,
+    return trackWrite(
+      writeStore.diagnostics.observeWrite(
+        operation,
+        send,
+        isCurrent: () =>
+            !writeStore.isDisposed &&
+            generation == writeStore.sessionGeneration,
+      ),
     );
   }
 
@@ -374,13 +387,15 @@ mixin AppSessionWrites {
     required bool enabled,
     required ConnectionMode expectedRoute,
   }) async {
-    await runService(
-      DiagnosticOperation.ihomeReaction,
-      (client) => client.ihomeSetReaction(
-        id: id,
-        reaction: reaction,
-        enabled: enabled,
-        expectedRoute: expectedRoute,
+    await trackWrite(
+      runService(
+        DiagnosticOperation.ihomeReaction,
+        (client) => client.ihomeSetReaction(
+          id: id,
+          reaction: reaction,
+          enabled: enabled,
+          expectedRoute: expectedRoute,
+        ),
       ),
     );
   }
@@ -389,9 +404,11 @@ mixin AppSessionWrites {
     required List<PrintSource> files,
     required PrintOptions options,
   }) async {
-    final res = await runService(
-      DiagnosticOperation.cloudPrintUpload,
-      (client) => client.cloudPrintUpload(files: files, options: options),
+    final res = await trackWrite(
+      runService(
+        DiagnosticOperation.cloudPrintUpload,
+        (client) => client.cloudPrintUpload(files: files, options: options),
+      ),
     );
     return res;
   }
@@ -400,9 +417,11 @@ mixin AppSessionWrites {
     required bool scans,
     required List<String> ids,
   }) async {
-    final res = await runService(
-      DiagnosticOperation.cloudPrintDelete,
-      (client) => client.cloudPrintDelete(scans: scans, ids: ids),
+    final res = await trackWrite(
+      runService(
+        DiagnosticOperation.cloudPrintDelete,
+        (client) => client.cloudPrintDelete(scans: scans, ids: ids),
+      ),
     );
     return res;
   }
@@ -437,13 +456,15 @@ mixin AppSessionWrites {
     required bool linked,
   }) async {
     if ((writeStore.activeTermCode ?? '').trim() == term.trim()) {
-      await writeStore.setCourseHubJudgeLink('', courseId, linked);
+      await trackWrite(writeStore.setCourseHubJudgeLink('', courseId, linked));
       return;
     }
-    await requireActiveWriteClient().setCourseHubLink(
-      term: term,
-      courseId: courseId,
-      linked: linked,
+    await trackWrite(
+      requireActiveWriteClient().setCourseHubLink(
+        term: term,
+        courseId: courseId,
+        linked: linked,
+      ),
     );
   }
 }

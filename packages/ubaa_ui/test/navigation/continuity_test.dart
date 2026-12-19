@@ -6,7 +6,7 @@ import '../support/navigation.dart';
 import '../support/home_shell_harness.dart';
 
 void main() {
-  testWidgets('同一Shell更换账号清除已访问页面的搜索和已生效筛选', (tester) async {
+  testWidgets('重建会话树后清除已访问页面的搜索和已生效筛选', (tester) async {
     final queries = <FeatureQuery>[];
     await _mount(tester, queries);
     final shellState = tester.state(find.byType(UbaaMainShell));
@@ -14,7 +14,7 @@ void main() {
     await _choose(tester, '已安排');
     await tester.enterText(searchField, '旧账号草稿');
     await _mount(tester, queries, username: 'another-fixture-student');
-    expect(tester.state(find.byType(UbaaMainShell)), same(shellState));
+    expect(tester.state(find.byType(UbaaMainShell)), isNot(same(shellState)));
     expect(find.byTooltip('返回'), findsNothing);
     await _open(tester, FeatureId.exam);
     expect(searchText(tester), isEmpty);

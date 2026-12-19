@@ -32,7 +32,7 @@ void main() {
       const FeatureResult.success(summary: '旧课程'),
       updatedAt: DateTime.now(),
     );
-    final result = await session.evaluationSubmitCourses(const [
+    final result = await session.current.evaluationSubmitCourses(const [
       EvaluationSubmitTarget(rwid: 'r', wjid: 'w', kcdm: 'k'),
     ]);
     expect(result.success, isTrue);

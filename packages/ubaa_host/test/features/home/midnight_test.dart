@@ -18,9 +18,9 @@ void main() {
       now: () => now,
     );
     addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
     final bindings = HostSessionBindings(session: session, now: () => now);
     addTearDown(bindings.dispose);
-    await session.bootstrap(triggerStartupRevalidation: false);
     FeatureResult schedule(String title) => FeatureResult.success(
       details: [FeatureDetail(title: title)],
       evidence: DataEvidence(

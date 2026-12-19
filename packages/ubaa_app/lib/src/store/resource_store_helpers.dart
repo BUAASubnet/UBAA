@@ -98,17 +98,6 @@ final class CourseHubState {
       },
     },
   };
-
-  void reset() {
-    identityLoading = false;
-    courseHubEntered = false;
-    visible = false;
-    judgeOverrides = const <String>{};
-    judgeOverridesTerm = null;
-    judgeLinksAvailable = true;
-    localTodos = const <AgendaEntry>[];
-    assignmentCompletionOverrides = const <(String, String), bool>{};
-  }
 }
 
 ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {

@@ -15,6 +15,8 @@ class HostLocalDataStores {
     this.study,
     required this.cgyyDefaultsStore,
     required this.gradeScoreStore,
+    this.receipt,
+    this.gateway,
   });
 
   final CampusPreferenceStore campusPreferenceStore;
@@ -25,91 +27,122 @@ class HostLocalDataStores {
   final StudyReminderStore? study;
   final CgyyReservationDefaultsStore cgyyDefaultsStore;
   final GradeScoreStore gradeScoreStore;
+  final AccountPreferences<String>? receipt;
+  final ScheduleWidgetGateway? gateway;
+
+  Future<void> clearPlatformState() async {
+    await Future.wait([
+      if (study != null) study!.signOut(),
+      if (gateway != null) gateway!.begin(null).then<void>((_) {}),
+    ]);
+  }
+
+  Future<void> reconcilePreferences(LocalAccountStore? accounts) async {
+    if (accounts is! AccountStateStore) return;
+    final previous = await receipt?.read('current');
+    if (previous == null) return;
+    final state = await accounts.read();
+    if (state == null || state.owner?.dataId == previous) return;
+    await clearPlatformState();
+    await _clearPreferences({previous});
+  }
+
+  Future<void> clearSwitchedAccount(LocalAccount account) async {
+    try {
+      await _clearPreferences({account.id, account.username});
+    } finally {
+      await clearPlatformState();
+    }
+  }
+
+  Future<void> _clearPreferences(Set<String> identities) async {
+    (Object, StackTrace)? failure;
+    for (final identity in identities) {
+      for (final clear in [
+        gradeScoreStore.clearAccount,
+        reminderStore.clear,
+        ?study?.clear,
+        bykcFilterStore.clearAccount,
+        cgyyDefaultsStore.clearAccount,
+        recentFeatureStore.clearAccount,
+        placeStore.clearAccount,
+        campusPreferenceStore.clearAccount,
+      ]) {
+        try {
+          await clear(identity);
+        } on LocalAccountConflict {
+          rethrow;
+        } on Object catch (error, stack) {
+          failure ??= (error, stack);
+        }
+      }
+    }
+    if (failure != null) {
+      Error.throwWithStackTrace(failure.$1, failure.$2);
+    }
+    final receipt = this.receipt;
+    if (receipt != null && identities.contains(await receipt.read('current'))) {
+      await receipt.clear('current');
+    }
+  }
 }
 
 class HostLocalData {
   HostLocalData({
-    required AppSession Function() session,
+    required AppSession session,
     required HostLocalDataStores stores,
     required bool Function() isMounted,
-    required Future<void> Function(LocalDataOwnerScope) restorePlaces,
+    required Future<void> Function(AuthenticatedSession) restorePlaces,
     required VoidCallback preferencesChanged,
-    required Future<void> Function() revokeScheduleWidgets,
   }) : _session = session,
        _stores = stores,
        _isMounted = isMounted,
        _restorePlaces = restorePlaces,
        _preferencesChanged = preferencesChanged,
-       _revokeScheduleWidgets = revokeScheduleWidgets;
+       owner = session.current {
+    owner.finishPreferences = () => preferenceMigration;
+    owner.clearPlatformState = stores.clearPlatformState;
+    if (stores.receipt case final receipt?) {
+      preferenceMigration = receipt.write('current', owner.accountKey);
+    }
+  }
 
-  final AppSession Function() _session;
+  final AppSession _session;
+  final AuthenticatedSession owner;
   final HostLocalDataStores _stores;
   final bool Function() _isMounted;
-  final Future<void> Function(LocalDataOwnerScope) _restorePlaces;
+  final Future<void> Function(AuthenticatedSession) _restorePlaces;
   final VoidCallback _preferencesChanged;
-  final Future<void> Function() _revokeScheduleWidgets;
 
-  LocalDataOwnerScope? _campusPreferenceOwner;
-  Future<void> Function(CampusPreference)? campusPreferenceChanged;
   CampusPreference? _savedCampusChoice;
   int _campusPreferenceRevision = 0;
   bool _campusRestoreRequired = true;
-  String? _preferenceOwner;
   final _preferenceAliases = <String>{};
   Future<void> preferenceMigration = Future.value();
 
-  void unbindCampusPreference() {
-    if (_campusPreferenceOwner == null) return;
-    _campusPreferenceOwner = null;
-    campusPreferenceChanged = null;
-    _savedCampusChoice = null;
-    _campusRestoreRequired = true;
-    _campusPreferenceRevision++;
-  }
-
-  void syncCampusPreference(
-    LocalDataOwnerScope owner, {
-    required bool migrating,
-  }) {
-    if (_campusPreferenceOwner?.accountKey != owner.accountKey) {
-      unbindCampusPreference();
-    } else if (_campusPreferenceOwner case final previous?) {
-      try {
-        previous.checkCurrent();
-      } on BackendException {
-        unbindCampusPreference();
-      }
-    }
-    if (owner.accountKey.isEmpty) return;
-    if (_campusPreferenceOwner == null) {
-      _campusPreferenceOwner = owner;
-      campusPreferenceChanged = (value) => _setCampusPreference(owner, value);
-    }
+  void syncCampusPreference({required bool migrating}) {
     if (_campusRestoreRequired || (migrating && _savedCampusChoice == null)) {
       _campusRestoreRequired = false;
-      unawaited(_restoreCampusPreference(owner));
+      unawaited(_restoreCampusPreference());
     }
   }
 
-  Future<void> _restoreCampusPreference(LocalDataOwnerScope owner) async {
+  Future<void> _restoreCampusPreference() async {
     final revision = _campusPreferenceRevision;
     try {
       await preferenceMigration;
       owner.checkCurrent();
       final value = await _stores.campusPreferenceStore.read(owner.accountKey);
       owner.checkCurrent();
-      if (revision == _campusPreferenceRevision && !_session().isDisposed) {
-        await _session().setCampusPreference(value);
+      if (revision == _campusPreferenceRevision && !_session.isDisposed) {
+        await _session.setCampusPreference(value);
       }
     } on Object {
       // 偏好损坏或账号已离开时，继续使用当前校区状态。
     }
   }
 
-  Future<void> _setCampusPreference(
-    LocalDataOwnerScope owner,
-    CampusPreference value,
-  ) async {
+  Future<void> campusPreferenceChanged(CampusPreference value) async {
     try {
       owner.checkCurrent();
       final revision = ++_campusPreferenceRevision;
@@ -126,8 +159,8 @@ class HostLocalData {
       );
       await write;
       owner.checkCurrent();
-      if (revision == _campusPreferenceRevision && !_session().isDisposed) {
-        await _session().setCampusPreference(value);
+      if (revision == _campusPreferenceRevision && !_session.isDisposed) {
+        await _session.setCampusPreference(value);
       }
     } on BackendException catch (error) {
       throw UbaaErrorMapper.fromException(error);
@@ -140,37 +173,7 @@ class HostLocalData {
     }
   }
 
-  AccountPreferences<String>? _receipt;
-
-  Future<void> reconcilePreferences(
-    LocalAccountStore? accounts,
-    AccountPreferences<String> receipt,
-  ) async {
-    if (accounts is! AccountStateStore) return;
-    _receipt = receipt;
-    final previous = await receipt.read('current');
-    if (previous == null) return;
-    final state = await accounts.read();
-    if (state == null || state.owner?.dataId == previous) return;
-    await _revokeScheduleWidgets();
-    await _clearPreferences({previous});
-  }
-
-  bool migratePreferences(
-    LocalDataOwnerScope owner, {
-    List<String> aliases = const [],
-  }) {
-    if (_preferenceOwner != owner.accountKey) {
-      _preferenceOwner = owner.accountKey;
-      _preferenceAliases.clear();
-      if (_receipt case final receipt?) {
-        preferenceMigration = preferenceMigration.then((_) async {
-          if (_preferenceOwner == owner.accountKey) {
-            await receipt.write('current', owner.accountKey);
-          }
-        });
-      }
-    }
+  bool migratePreferences(List<String> aliases) {
     var enqueued = false;
     for (final alias in aliases) {
       if (alias == owner.accountKey || !_preferenceAliases.add(alias)) continue;
@@ -221,7 +224,7 @@ class HostLocalData {
         } on Object {
           retry = true;
         }
-        if (retry && _preferenceOwner == owner.accountKey) {
+        if (retry && owner.isActive) {
           _preferenceAliases.remove(alias);
         }
       });
@@ -229,7 +232,7 @@ class HostLocalData {
     return enqueued;
   }
 
-  Future<List<FeatureId>> readRecentFeatures(LocalDataOwnerScope owner) async {
+  Future<List<FeatureId>> readRecentFeatures() async {
     await preferenceMigration;
     owner.checkCurrent();
     final value = await _stores.recentFeatureStore.read(owner.accountKey);
@@ -237,23 +240,21 @@ class HostLocalData {
     return value;
   }
 
-  Future<void> saveRecentFeatures(
-    LocalDataOwnerScope owner,
-    List<FeatureId> value,
-  ) async {
+  Future<void> saveRecentFeatures(List<FeatureId> value) async {
     await preferenceMigration;
     owner.checkCurrent();
-    await _stores.recentFeatureStore.write(owner.accountKey, value);
+    await owner.trackWrite(
+      _stores.recentFeatureStore.write(owner.accountKey, value),
+    );
     owner.checkCurrent();
   }
 
-  Future<void> logoutLocalOwner(LocalDataOwnerScope owner) async {
+  Future<void> logoutLocalOwner() async {
     owner.checkCurrent();
-    await _session().logout();
-    await _revokeScheduleWidgets();
+    await _session.logout();
   }
 
-  Future<BykcCourseFilters?> readBykcFilters(LocalDataOwnerScope owner) async {
+  Future<BykcCourseFilters?> readBykcFilters() async {
     await preferenceMigration;
     owner.checkCurrent();
     final value = await _stores.bykcFilterStore.read(owner.accountKey);
@@ -261,10 +262,7 @@ class HostLocalData {
     return value;
   }
 
-  Future<void> saveBykcFilters(
-    LocalDataOwnerScope owner,
-    BykcCourseFilters value,
-  ) async {
+  Future<void> saveBykcFilters(BykcCourseFilters value) async {
     await preferenceMigration;
     try {
       owner.checkCurrent();
@@ -274,7 +272,9 @@ class HostLocalData {
     if (value.isDefault) {
       await _stores.bykcFilterStore.clearAccount(owner.accountKey);
     } else {
-      await _stores.bykcFilterStore.write(owner.accountKey, value);
+      await owner.trackWrite(
+        _stores.bykcFilterStore.write(owner.accountKey, value),
+      );
     }
     try {
       owner.checkCurrent();
@@ -283,83 +283,16 @@ class HostLocalData {
     }
   }
 
-  Future<void> logoutAndClearLocalData(
-    LocalDataOwnerScope owner, {
-    List<String> aliases = const [],
-  }) async {
-    owner.checkCurrent();
-    try {
-      await _clearAccountLocalData(owner, aliases: aliases);
-    } finally {
-      await _revokeScheduleWidgets();
-    }
-  }
-
-  Future<void> clearSwitchedAccount(LocalAccount owner) async {
-    await preferenceMigration;
-    try {
-      final previous = _preferenceOwner;
-      await _clearPreferences({
-        owner.id,
-        owner.username,
-        if (previous != null &&
-            (previous == owner.id ||
-                previous == owner.username ||
-                _preferenceAliases.contains(owner.username))) ...[
-          previous,
-          ..._preferenceAliases,
-        ],
-      });
-    } finally {
-      await _revokeScheduleWidgets();
-    }
-  }
-
-  Future<void> _clearPreferences(Set<String> identities) async {
-    (Object, StackTrace)? failure;
-    for (final identity in identities) {
-      for (final clear in [
-        _stores.gradeScoreStore.clearAccount,
-        _stores.reminderStore.clear,
-        ?_stores.study?.clear,
-        _stores.bykcFilterStore.clearAccount,
-        _stores.cgyyDefaultsStore.clearAccount,
-        _stores.recentFeatureStore.clearAccount,
-        _stores.placeStore.clearAccount,
-        _stores.campusPreferenceStore.clearAccount,
-      ]) {
-        try {
-          await clear(identity);
-        } on LocalAccountConflict {
-          rethrow;
-        } on Object catch (error, stack) {
-          failure ??= (error, stack);
-        }
-      }
-    }
-    if (failure != null) {
-      Error.throwWithStackTrace(failure.$1, failure.$2);
-    }
-    final receipt = _receipt;
-    if (receipt != null && identities.contains(await receipt.read('current'))) {
-      await receipt.clear('current');
-      _preferenceOwner = null;
-    }
-  }
-
-  Future<void> _clearAccountLocalData(
-    LocalDataOwnerScope owner, {
-    List<String> aliases = const [],
-  }) async {
+  Future<void> logoutAndClearLocalData() async {
     owner.checkCurrent();
     final identities = {
       if (owner.accountKey.isNotEmpty) owner.accountKey,
-      ...aliases,
+      ..._preferenceAliases,
     };
     try {
-      await _session().logout(
+      await _session.logout(
         clearAccount: true,
-        clearPreferences: () => _clearPreferences(identities),
+        clearPreferences: () => _stores._clearPreferences(identities),
       );
     } on LocalAccountConflict {
       throw const UiError(

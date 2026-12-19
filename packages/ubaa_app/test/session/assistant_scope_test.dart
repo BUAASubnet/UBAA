@@ -73,7 +73,7 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     await session.setAssistantEnabled(true);
     final first = session.assistant!;
-    final generation = session.accountGeneration;
+    final generation = session.current.sessionId;
     await expectLater(
       session.reauthenticateInPlace(
         const LoginInput(
@@ -87,11 +87,11 @@ void main() {
     await session.reauthenticateInPlace(_login);
     final rebound = session.assistant!;
     expect(rebound, isNot(same(first)));
-    expect(session.accountGeneration, generation);
+    expect(session.current.sessionId, generation);
     expect(events, [first, rebound]);
     await session.login(_login, triggerStartupRevalidation: false);
     final replacement = session.assistant!;
-    expect(session.accountGeneration, greaterThan(generation));
+    expect(session.current.sessionId, greaterThan(generation));
     expect(events, [first, rebound, null, replacement]);
     final logout = session.logout();
     expect(events.last, isNull);

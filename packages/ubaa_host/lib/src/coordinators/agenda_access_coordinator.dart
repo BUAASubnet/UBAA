@@ -1,39 +1,41 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart'
+    show ValueNotifier, ValueListenable, VoidCallback;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart'
     show AgendaFileSaver, DiagnosticOperation;
 import 'package:ubaa_ui/ubaa_ui.dart';
 
-import '../callback_cache.dart';
 import '../session_bindings.dart';
 
 /// 管理当前账号的离线日程服务、打开状态和页面接线。
 final class HostAgendaAccess {
-  HostAgendaAccess(
-    this._session,
-    this._bindings,
-    this._cache,
-    this._fileSaver,
-  ) {
-    _session.user.addListener(_onSessionChanged);
-    _session.phase.addListener(_onSessionChanged);
+  HostAgendaAccess(this._session, this._bindings, this._fileSaver) {
+    final service = _session.agenda;
+    if (service == null) return;
+    service.onFailure = (error, stack) {
+      if (!_active ||
+          error is AgendaException &&
+              (error.failure == AgendaFailure.inactive ||
+                  error.failure == AgendaFailure.superseded))
+        return;
+      _session.diagnostics.capture(
+        DiagnosticOperation.agenda,
+        error,
+        stack,
+        background: true,
+      );
+    };
+    service.onRecoverAuth = (_, _, _) => _bindings.recoverAuthForAgendaSync();
+    unawaited(_open(service));
   }
 
-  final AppSession _session;
+  final AuthenticatedSession _session;
   final HostSessionBindings _bindings;
-  final HostCallbackCache _cache;
   final AgendaFileSaver Function() _fileSaver;
-
-  ({
-    AgendaBackend backend,
-    String accountKey,
-    int generation,
-    AgendaService service,
-  })?
-  _agendaCache;
+  bool get _active => !_disposed && _session.isActive;
   final ValueNotifier<
     ({AgendaService? service, AgendaFailure? failure, int revision})
   >
@@ -66,165 +68,69 @@ final class HostAgendaAccess {
 
   void dispose() {
     _disposed = true;
-    _session.user.removeListener(_onSessionChanged);
-    _session.phase.removeListener(_onSessionChanged);
-    final cached = _agendaCache;
-    _agendaCache = null;
-    if (cached != null) unawaited(cached.service.dispose());
     _agendaLiveState.dispose();
     _agendaState.dispose();
   }
 
-  void _onSessionChanged() {
-    final cached = _agendaCache;
-    if (cached != null && cached.generation != _session.accountGeneration) {
-      _clearAgendaService();
-    }
-  }
-
-  void _clearAgendaService() {
-    final old = _agendaCache;
-    _agendaCache = null;
-    if (old == null) return;
-    unawaited(old.service.dispose());
-    // 切号时会话已重置资源，这里只清理旧页面状态，不向新账号回报打开失败。
-    Future.microtask(() {
-      if (!_disposed && _agendaCache == null) {
-        _agendaState.value = (
-          service: null,
-          failure: null,
-          revision: _agendaState.value.revision + 1,
-        );
-      }
-    });
-  }
-
-  AgendaService? _resolveAgendaService(LocalDataOwnerScope owner) {
-    final backend = _session.agendaBackend;
-    final generation = _session.accountGeneration;
-    final agendaAccountId = (_session.localAccountId?.isNotEmpty == true)
-        ? _session.localAccountId!
-        : owner.accountKey;
-    if (_disposed || backend == null || agendaAccountId.isEmpty) {
-      _clearAgendaService();
-      return null;
-    }
-    final cached = _agendaCache;
-    if (cached != null &&
-        identical(cached.backend, backend) &&
-        cached.accountKey == agendaAccountId &&
-        cached.generation == generation) {
-      return cached.service;
-    }
-    if (cached != null) unawaited(cached.service.dispose());
-    final service = AgendaService(
-      backend,
-      syncDebounce: const Duration(seconds: 3),
-    );
-    service.onFailure = (error, stack) {
-      if (_disposed ||
-          generation != _session.accountGeneration ||
-          !identical(service, _agendaCache?.service)) {
-        return;
-      }
-      if (error is AgendaException &&
-          (error.failure == AgendaFailure.inactive ||
-              error.failure == AgendaFailure.superseded)) {
-        return;
-      }
-      _session.diagnostics.capture(
-        DiagnosticOperation.agenda,
-        error,
-        stack,
-        background: true,
+  Future<void> _open(AgendaService service) async {
+    void publish(AgendaFailure? failure) {
+      _agendaState.value = (
+        service: service,
+        failure: failure,
+        revision: _agendaState.value.revision + 1,
       );
-    };
-    service.onRecoverAuth = (_, _, _) => _session.recoverAuthForAgendaSync();
-    _agendaCache = (
-      backend: backend,
-      accountKey: agendaAccountId,
-      generation: generation,
-      service: service,
-    );
-    unawaited(_openAgendaService(service, agendaAccountId, generation));
-    return service;
-  }
+    }
 
-  Future<void> _openAgendaService(
-    AgendaService service,
-    String accountId,
-    int generation,
-  ) async {
-    Future.microtask(() {
-      if (!_disposed &&
-          _agendaCache?.service == service &&
-          _session.accountGeneration == generation) {
-        _agendaState.value = (
-          service: service,
-          failure: null,
-          revision: _agendaState.value.revision + 1,
-        );
-      }
-    });
+    publish(null);
     try {
-      await service.openAccount(accountId);
-      if (!_disposed &&
-          _agendaCache?.service == service &&
-          _session.accountGeneration == generation) {
-        _agendaState.value = (
-          service: service,
-          failure: null,
-          revision: _agendaState.value.revision + 1,
-        );
-        _bindings.onAgendaStoreOpened(service);
-      }
+      await service.openAccount(_session.account.id);
+      if (!_active) return;
+      publish(null);
+      _bindings.onAgendaStoreOpened(service);
     } on Object catch (error, stack) {
-      if (!_disposed &&
-          _agendaCache?.service == service &&
-          _session.accountGeneration == generation) {
-        _session.diagnostics.capture(DiagnosticOperation.agenda, error, stack);
-        _agendaState.value = (
-          service: service,
-          failure: error is AgendaException
-              ? error.failure
-              : AgendaFailure.unavailable,
-          revision: _agendaState.value.revision + 1,
-        );
-        _bindings.onAgendaStoreOpened(null);
-      }
+      if (!_active) return;
+      _session.diagnostics.capture(DiagnosticOperation.agenda, error, stack);
+      publish(
+        error is AgendaException ? error.failure : AgendaFailure.unavailable,
+      );
+      _bindings.onAgendaStoreOpened(null);
     }
   }
 
-  AgendaAccess access(LocalDataOwnerScope owner) {
-    _resolveAgendaService(owner);
-    return _cache.resolveAgendaAccess(
-      liveState: _agendaLiveState,
-      onChanged: _bindings.notifyAgendaChanged,
-      prepareSync: (action, now) {
-        final current = _agendaCache;
-        if (current == null ||
-            current.generation != _session.accountGeneration) {
-          throw const AgendaException(AgendaFailure.inactive);
-        }
-        return current.service.prepareSync(action, now);
-      },
-      ensureSchedule: _bindings.ensureAgendaSchedule,
-      saver: _fileSaver(),
-    );
-  }
+  AgendaAccess get access => agendaAccess(
+    liveState: _agendaLiveState,
+    onChanged: _bindings.notifyAgendaChanged,
+    prepareSync: (action, now) {
+      final service = _agendaState.value.service;
+      if (!_active || service == null)
+        throw const AgendaException(AgendaFailure.inactive);
+      return service.prepareSync(action, now);
+    },
+    ensureSchedule: _bindings.ensureAgendaSchedule,
+    saver: _fileSaver(),
+  );
 
   Future<void>? reopenIfFailed() {
-    final agenda = _agendaCache;
-    if (agenda != null &&
-        agenda.generation == _session.accountGeneration &&
-        _agendaState.value.service == agenda.service &&
-        _agendaState.value.failure != null) {
-      return _openAgendaService(
-        agenda.service,
-        agenda.accountKey,
-        agenda.generation,
-      );
-    }
+    final state = _agendaState.value;
+    if (_active && state.failure != null && state.service != null)
+      return _open(state.service!);
     return null;
   }
 }
+
+AgendaAccess agendaAccess({
+  required ValueListenable<AgendaLiveState> liveState,
+  required VoidCallback onChanged,
+  required AgendaSyncPrepare prepareSync,
+  required Future<void> Function()? ensureSchedule,
+  required AgendaFileSaver saver,
+}) => AgendaAccess(
+  service: liveState.value.service,
+  failure: liveState.value.failure,
+  term: liveState.value.term,
+  liveState: liveState,
+  onChanged: onChanged,
+  prepareSync: prepareSync,
+  ensureSchedule: ensureSchedule,
+  saveFile: (result, name, current) => saver.save(result.ics, name, current),
+);

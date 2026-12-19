@@ -419,7 +419,7 @@ void main() {
     );
     await tester.pumpAndSettle();
   });
-  testWidgets('换账号清除页面状态后，底栏与分页仍保持同一分组', (tester) async {
+  testWidgets('换账号后底栏与分页同时回到新会话首页', (tester) async {
     await mount(tester);
     await tester.tap(
       find.byType(NavigationDestination).at(UiDestination.campus.index),
@@ -428,11 +428,12 @@ void main() {
     await mount(tester, username: 'second-synthetic');
     expect(
       tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-      UiDestination.campus.index,
+      UiDestination.home.index,
     );
+    expect(find.byType(HomeView).hitTestable(), findsOneWidget);
     expect(
       find.widgetWithText(Card, FeatureId.cgyy.title).hitTestable(),
-      findsOneWidget,
+      findsNothing,
     );
   });
   testWidgets('短错误说明按内容收缩并保留重试操作', (tester) async {

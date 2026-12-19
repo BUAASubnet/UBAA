@@ -22,43 +22,25 @@ final class HostPlacePreferences {
   final bool Function() _isDisposed;
   final VoidCallback _onChanged;
 
-  String? _owner;
   Map<String, String> _values = {};
   final _pendingEdits = <String, ({String value, int revision})>{};
   int _editRevision = 0;
 
   Map<String, String> get values => _values;
 
-  void clear() {
-    _owner = null;
-    _values = {};
-    _pendingEdits.clear();
-  }
-
-  void bind(LocalDataOwnerScope owner) {
-    if (_owner == owner.accountKey) return;
-    _owner = owner.accountKey;
-    _values = {};
-    _pendingEdits.clear();
-    if (owner.accountKey.isEmpty) return;
-    unawaited(restore(owner));
-  }
-
-  Future<void> restore(LocalDataOwnerScope owner) async {
+  Future<void> restore(AuthenticatedSession owner) async {
     final value = await _store().read(owner.accountKey);
-    try {
-      owner.checkCurrent();
-      if (!_isDisposed()) {
-        // 本次打开后用户已选择的地点优先于迟到的普通偏好。
-        _values = {...value, ..._values};
-        _onChanged();
-      }
-    } on Object {
-      /* 旧账号的异步读取结果丢弃。 */
+    if (!_isDisposed() && owner.isActive) {
+      _values = {...value, ..._values};
+      _onChanged();
     }
   }
 
-  Future<void> save(LocalDataOwnerScope owner, String key, String value) async {
+  Future<void> save(
+    AuthenticatedSession owner,
+    String key,
+    String value,
+  ) async {
     try {
       owner.checkCurrent();
       if (!UiPlaceKeys.all.contains(key)) return;
@@ -70,9 +52,11 @@ final class HostPlacePreferences {
       owner.checkCurrent();
       final edits = Map.of(_pendingEdits);
       if (edits.isEmpty) return;
-      await _store().mergePlaces(
-        owner.accountKey,
-        edits.map((key, edit) => MapEntry(key, edit.value)),
+      await owner.trackWrite(
+        _store().mergePlaces(
+          owner.accountKey,
+          edits.map((key, edit) => MapEntry(key, edit.value)),
+        ),
       );
       owner.checkCurrent();
       // 保存进行期间，用户可能又修改了同一地点。

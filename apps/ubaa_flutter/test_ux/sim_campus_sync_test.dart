@@ -46,10 +46,7 @@ void main() {
     Future<AiService> login() async {
       final stack = (await tester.runAsync(RealStackTestEnv.create))!;
       stack.server.useSchool(dir);
-      addTearDown(() async {
-        await tester.pumpWidget(const SizedBox());
-        await tester.runAsync(stack.dispose);
-      });
+      addTearDown(() => stack.unmount(tester));
       await tester.pumpWidget(stack.buildHost(key: UniqueKey()));
       await pumpUntilReal(
         tester,

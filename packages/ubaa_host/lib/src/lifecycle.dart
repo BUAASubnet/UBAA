@@ -3,10 +3,8 @@ part of 'ubaa_app_host.dart';
 class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   AppSession? _readySession;
   AppSession get _session => _readySession!;
-  late HostSessionBindings _bindings;
   late HostStores _stores;
-  late GradeScoreStore _gradeScoreStore;
-  HostGradeScoreWatch? _gradeWatch;
+  late HostLocalDataStores _localStores;
   late final _preferences =
       widget.preferenceValues ??
       (_usesSyntheticBackend
@@ -31,33 +29,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
   bool get _usesSyntheticBackend =>
       widget.backend != null || widget.backendFactory != null;
-  int _preferenceRevision = 0;
-  void _preferencesChanged() => setState(() => _preferenceRevision++);
-  late final HostLocalData _localData = HostLocalData(
-    session: () => _session,
-    stores: HostLocalDataStores(
-      campusPreferenceStore: _stores.campus,
-      placeStore: _stores.place,
-      recentFeatureStore: _stores.recentFeature,
-      bykcFilterStore: _stores.bykcFilter,
-      reminderStore: _stores.reminder,
-      study: _stores.study,
-      cgyyDefaultsStore: _stores.cgyyDefaults,
-      gradeScoreStore: _gradeScoreStore,
-    ),
-    isMounted: () => mounted,
-    restorePlaces: _places.restore,
-    preferencesChanged: _preferencesChanged,
-    revokeScheduleWidgets: () => _widgets?.revoke() ?? Future<void>.value(),
-  );
-  late final _places = HostPlacePreferences(
-    store: () => _stores.place,
-    migration: () => _localData.preferenceMigration,
-    isDisposed: () => _disposed,
-    onChanged: () {
-      if (mounted) setState(() {});
-    },
-  );
   late final _appearance = HostAppearance(
     initialThemeMode: widget.initialThemeMode,
     initialAccent: widget.initialAccent,
@@ -68,100 +39,24 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     },
   );
 
-  void _syncAccountScopeControls() {
-    if (_disposed || _readySession == null) return;
-    final next = AccountScopeControls(
-      scope: _session.accountScope.value,
-      onCampusPreferenceChanged: _localData.campusPreferenceChanged,
-    );
-    if (_accountScopeControls.value != next) {
-      _accountScopeControls.value = next;
-    }
-  }
-
-  void _syncHomeFrameCallback() {
-    if (_disposed || _readySession == null) return;
-    if (_session.phase.value != AppPhase.home) {
-      _homeFrameReported = false;
-      _homeFrameCallbackScheduled = false;
-      return;
-    }
-    final needsWidgetLink = _widgets?.needsHomeFrame ?? false;
-    if ((_homeFrameReported && !needsWidgetLink) ||
-        _homeFrameCallbackScheduled) {
-      return;
-    }
-    _homeFrameCallbackScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _homeFrameCallbackScheduled = false;
-      if (!_disposed && _session.phase.value == AppPhase.home) {
-        _homeFrameReported = true;
-        _widgets?.onHomeFrame();
-        _checkHomeGrades();
-      }
-    });
-  }
-
-  bool _canCheckGrades() =>
-      !_disposed &&
-      !_wasBackgrounded &&
-      _homeFrameReported &&
-      _session.phase.value == AppPhase.home;
-
-  void _checkHomeGrades() {
-    if (_canCheckGrades()) _gradeWatch?.onHomeReady(_bindings.homeState.value);
-  }
-
-  void _syncLocalPreferences() {
-    if (_readySession != null && _session.phase.value != AppPhase.home) {
-      _messengerKey.currentState?.removeCurrentMaterialBanner();
-      _messengerKey.currentState?.removeCurrentSnackBar();
-    }
-    _gradeWatch?.syncScope();
-    if (_session.phase.value != AppPhase.home) {
-      if (_inHomePhase || _session.phase.value == AppPhase.login) {
-        _stores.study?.signOut().ignore();
-      }
-      if (_inHomePhase) {
-        _inHomePhase = false;
-        _places.clear();
-        _localData.unbindCampusPreference();
-        _syncAccountScopeControls();
-      }
-      return;
-    }
-    if (!_inHomePhase && _session.assistant == null) {
-      _stores.study?.signOut().ignore();
-    }
-    _inHomePhase = true;
-    final owner = _features.currentOwnerScope();
-    _places.bind(owner);
-    final user = _session.user.value;
-    final migrating = _localData.migratePreferences(
-      owner,
-      aliases: [
-        if (user != null && user.username.isNotEmpty) user.username,
-        if (user?.schoolId case final id? when id.isNotEmpty) id,
-      ],
-    );
-    _localData.syncCampusPreference(owner, migrating: migrating);
-    _syncAccountScopeControls();
-  }
-
-  final _shellKey = GlobalKey<WidgetNavigationState>();
-  final _accountScopeControls = ValueNotifier<AccountScopeControls>(
-    const AccountScopeControls(scope: AccountScope.initial),
-  );
-  final _callbackCache = HostCallbackCache();
-  late final HostFeatureAccess _features;
   HostHomeFeedback? _feedback;
   HostAppServiceSync? _appSync;
   HostLoginPresenter? _login;
   HostAppServicePopups? _popups;
-  ScheduleWidgetCoordinator? _widgets;
-  bool _homeFrameReported = false;
-  bool _homeFrameCallbackScheduled = false;
-  bool _inHomePhase = false;
+  late final _launch =
+      widget.widgetLaunchChannel ?? platformWidgetLaunchChannel();
+  String? _pendingLaunch;
+
+  String? _takePendingLaunch() {
+    final pending = _pendingLaunch;
+    _pendingLaunch = null;
+    return pending;
+  }
+
+  void _listenForLaunch() {
+    _launch?.listen((raw) async => _pendingLaunch = raw);
+  }
+
   bool _disposed = false;
   bool _wasBackgrounded = false;
   ({bool privacyAccepted})? _pendingStartupBootstrap;
@@ -191,6 +86,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _listenForLaunch();
     _wasBackgrounded = switch (WidgetsBinding.instance.lifecycleState) {
       AppLifecycleState.paused ||
       AppLifecycleState.hidden ||
@@ -269,7 +165,22 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     } else {
       _networkChanges = null;
     }
-    _gradeScoreStore = widget.gradeScoreStore ?? MemoryGradeScoreStore();
+    _localStores = HostLocalDataStores(
+      receipt: widget.localAccountStore is AccountStateStore
+          ? _stores.owner
+          : null,
+      gateway:
+          widget.scheduleWidgetGateway ??
+          (_usesSyntheticBackend ? null : platformScheduleWidgetGateway()),
+      campusPreferenceStore: _stores.campus,
+      placeStore: _stores.place,
+      recentFeatureStore: _stores.recentFeature,
+      bykcFilterStore: _stores.bykcFilter,
+      reminderStore: _stores.reminder,
+      study: _stores.study,
+      cgyyDefaultsStore: _stores.cgyyDefaults,
+      gradeScoreStore: widget.gradeScoreStore ?? MemoryGradeScoreStore(),
+    );
     _readySession = createSession != null
         ? createSession()
         : AppSession(
@@ -286,20 +197,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       widget.diagnosticReportExporter,
       session: _session,
     );
-    _bindings = HostSessionBindings(session: _session);
-    _gradeWatch = HostGradeScoreWatch(
-      session: _session,
-      store: _gradeScoreStore,
-      onCheckComplete: widget.onGradeCheckComplete,
-      autoCheckAllowed: _canCheckGrades,
-      onChanged: () {
-        if (mounted && _readySession != null) setState(() {});
-      },
-    );
-    _bindings.homeState.addListener(_checkHomeGrades);
-    _session.phase.addListener(_syncLocalPreferences);
-    _session.user.addListener(_syncLocalPreferences);
-    _session.accountScope.addListener(_syncAccountScopeControls);
+    _session.phase.addListener(_onPhase);
     _installCoordinators(appService: appService);
     if (!_wasBackgrounded) _listenNetworkChanges();
     _appServiceTelemetry = TelemetryClient(
@@ -384,16 +282,15 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   Future<void> _runStartupBootstrap({required bool privacyAccepted}) async {
     if (_disposed) return;
     try {
-      await _localData.reconcilePreferences(
-        widget.localAccountStore,
-        _stores.owner,
-      );
+      await _localStores.reconcilePreferences(widget.localAccountStore);
       await _login?.restoreSavedCredential();
       if (_disposed) return;
       await _session.bootstrap(triggerStartupRevalidation: privacyAccepted);
+      if (!_disposed && _session.assistant == null) {
+        _stores.study?.signOut().ignore();
+      }
     } on Object catch (error, stackTrace) {
       if (_disposed) return;
-      _bindings.dispose();
       final session = _readySession;
       _readySession = null;
       if (session != null) unawaited(session.dispose());
@@ -450,7 +347,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _login = HostLoginPresenter(
       session: _session,
       navigatorKey: _navigatorKey,
-      clearPreferences: _localData.clearSwitchedAccount,
+      clearPreferences: _localStores.clearSwitchedAccount,
       credentialVault: widget.credentialVault,
       isDisposed: () => _disposed,
       privacyAccepted: () => _appSync!.privacyAccepted,
@@ -460,46 +357,19 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       appServiceAvailable: () => _appSync!.appServiceAvailable,
       readDiagnostics: _diagnostics.exportText,
     );
-    _syncAccountScopeControls();
-    _callbackCache.reset();
-    _features = HostFeatureAccess(
-      onTaskLogin: (context, task) =>
-          _login!.showInPlaceLogin(context, task: task),
-      session: _session,
-      bindings: _bindings,
-      cache: _callbackCache,
-      inputs: () => HostFeatureInputs(
-        media: widget.media,
-        agendaFileSaver: widget.agendaFileSaver,
-        bhpanFilePicker: widget.bhpanFilePicker,
-        bhpanFileSaver: widget.bhpanFileSaver,
-        bhpanFilePreviewer: widget.bhpanFilePreviewer,
-        appInformation: widget.appInformation,
-        urlOpener: widget.urlOpener,
-        openExternalUrl: widget.openExternalUrl,
-      ),
-      localData: () => _localData,
-      stores: () => _stores,
-      savePlace: _places.save,
-      gradeWatch: () => _gradeWatch,
-    );
-    _widgets = ScheduleWidgetCoordinator(
-      session: _session,
-      gateway:
-          widget.scheduleWidgetGateway ??
-          (_usesSyntheticBackend ? null : platformScheduleWidgetGateway()),
-      launch: widget.widgetLaunchChannel ?? platformWidgetLaunchChannel(),
-      shellKey: _shellKey,
-      agendaRevision: _bindings.agendaRevision,
-      reminder: _features.widgetReminder,
-      isDisposed: () => _disposed,
-    );
+  }
+
+  void _onPhase() {
+    if (_session.phase.value != AppPhase.login) return;
+    _messengerKey.currentState?.removeCurrentMaterialBanner();
+    _messengerKey.currentState?.removeCurrentSnackBar();
+    _listenForLaunch();
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _widgets?.dispose();
+    _launch?.dispose();
     _popups?.dispose();
     _login?.dispose();
     _appSync?.dispose();
@@ -509,31 +379,13 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _networkMonitor?.dispose();
     _networkMonitor = null;
     WidgetsBinding.instance.removeObserver(this);
-    _accountScopeControls.dispose();
-    if (_readySession == null) {
-      super.dispose();
-      return;
-    }
-    _bindings.homeState.removeListener(_checkHomeGrades);
-    _gradeWatch?.dispose();
-    _features.dispose();
-    _session.phase.removeListener(_syncLocalPreferences);
-    _session.user.removeListener(_syncLocalPreferences);
-    _session.accountScope.removeListener(_syncAccountScopeControls);
-    _bindings.dispose();
-    unawaited(_session.dispose());
+    _readySession?.phase.removeListener(_onPhase);
+    unawaited(_readySession?.dispose());
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_wasBackgrounded &&
-        (state == AppLifecycleState.hidden ||
-            state == AppLifecycleState.paused) &&
-        _readySession?.phase.value == AppPhase.home) {
-      _widgets?.publish(immediate: true);
-    }
-    if (state == AppLifecycleState.resumed) _widgets?.onResumed();
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
@@ -554,7 +406,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _listenNetworkChanges();
       unawaited(_popups?.refresh(force: false) ?? Future<void>.value());
       _popups?.sync();
-      _syncLocalPreferences();
       unawaited(_appSync?.attempt(force: false) ?? Future<void>.value());
       if (_pendingStartupBootstrap case final pending?) {
         _pendingStartupBootstrap = null;
@@ -562,9 +413,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
           _runStartupBootstrap(privacyAccepted: pending.privacyAccepted),
         );
       } else {
-        _bindings.onForegroundResumed();
         unawaited(_session.onForegroundResumed());
-        _gradeWatch?.onForegroundResumed();
       }
     }
   }

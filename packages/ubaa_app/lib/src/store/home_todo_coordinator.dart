@@ -215,12 +215,8 @@ final class HomeTodoCoordinator {
     if (_loadsInFlight == 0) updateReadiness();
   }
 
-  void reset({bool keepAgenda = false}) {
+  void reset() {
     _clearPending();
-    if (!keepAgenda) {
-      _agendaService = null;
-      _agendaOpenFailed = false;
-    }
     _readiness.value = HomeTodosReadiness.waiting;
   }
 

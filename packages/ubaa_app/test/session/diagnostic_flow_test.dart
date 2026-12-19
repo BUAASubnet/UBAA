@@ -98,7 +98,7 @@ void main() {
   test('本地缓存异常附带类型和编号，不保留原始路径', () async {
     await session.bootstrap(triggerStartupRevalidation: false);
     await expectLater(
-      session.cacheUsage(),
+      session.current.cacheUsage(),
       throwsA(isA<UiError>().having((e) => e.issueId, '编号', isNotNull)),
     );
     expect(diagnostics.records.single.operation, DiagnosticOperation.cache);
@@ -118,7 +118,7 @@ void main() {
       );
     };
     await expectLater(
-      session.spocSubmitAssignment(
+      session.current.spocSubmitAssignment(
         action: const SpocSubmitAction(
           assignmentId: 'PRIVATE',
           courseId: 'PRIVATE',
@@ -171,12 +171,12 @@ void main() {
       );
     };
     const target = LibraryLoanRenewRequest(loanId: 'PRIVATE');
-    final rejected = await session.libraryLoanRenew(target);
+    final rejected = await session.current.libraryLoanRenew(target);
     expect(rejected.success, isFalse);
     expect(rejected.issue?.issueId, diagnostics.records.single.issueId);
     expect(rejected.issue?.code, UbaaErrorCode.businessRejected);
     await expectLater(
-      session.libraryLoanRenew(target),
+      session.current.libraryLoanRenew(target),
       throwsA(
         isA<BackendException>().having((e) => e.issueId, '编号', isNotNull),
       ),
@@ -192,14 +192,14 @@ void main() {
 
   test('专用服务错误和逐项失败都保留操作，取消或换号后不串号', () async {
     await session.bootstrap(triggerStartupRevalidation: false);
-    final print = session.cloudPrint!;
-    expect(session.cloudPrint, same(print));
+    final print = session.current.cloudPrint!;
+    expect(session.current.cloudPrint, same(print));
     final results = await print.delete(['PRIVATE', 'PRIVATE'], scans: false);
     expect(results.first, isNull);
     expect(results.last?.issueId, isNotNull);
     expect(diagnostics.records.single.fileIndex, 2);
     await expectLater(
-      session.classroom!.catalog('PRIVATE'),
+      session.current.classroom!.catalog('PRIVATE'),
       throwsA(isA<UiError>().having((e) => e.issueId, '编号', isNotNull)),
     );
     expect(

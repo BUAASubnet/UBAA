@@ -34,9 +34,9 @@ void main() {
       ),
     );
     addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
     final bindings = HostSessionBindings(session: session);
     addTearDown(bindings.dispose);
-    await session.bootstrap(triggerStartupRevalidation: false);
     final reminder =
         ValueNotifier<({String? owner, YgdkReminderSettings settings})>((
           owner: 'owner',
@@ -53,6 +53,7 @@ void main() {
       agendaRevision: bindings.agendaRevision,
       reminder: reminder,
     );
+    session.current.clearPlatformState = coordinator.revoke;
     addTearDown(coordinator.dispose);
 
     final today = agendaDay(campusDate(DateTime.now()));
@@ -432,6 +433,7 @@ void main() {
       ),
     );
     await accounts.settle(tester);
+    await tester.pump();
     expect(gateway.owners, contains(expectedOwner));
     expect(gateway.owners, isNot(contains('fixture-user')));
     await tester.pump(const Duration(milliseconds: 1500));
@@ -448,7 +450,7 @@ void main() {
     expect(gateway.published.length, greaterThan(1));
     expect(gateway.owners.last, expectedOwner);
 
-    await tester.runAsync(shell.session.onLogout);
+    await pumpHostLogout(tester, shell.session.onLogout);
     await tester.pump();
     expect(gateway.owners.last, isNull);
     releasePause();
@@ -506,7 +508,8 @@ Future<void> _logout(
   WidgetTester tester,
   startup.WidgetAccounts accounts,
 ) async {
-  await tester.runAsync(
+  await pumpHostLogout(
+    tester,
     tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).session.onLogout,
   );
   await accounts.settle(tester);

@@ -55,11 +55,7 @@ class ChatDriver {
     school = stack.server.useSchool(
       Directory('${stack.configDir.path}/school'),
     );
-    addTearDown(() async {
-      stack.server.releaseAll();
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(stack.dispose);
-    });
+    addTearDown(() => stack.unmount(tester));
     prepareSchool?.call(school);
     await tester.pumpWidget(stack.buildHost(bhpanFilePicker: picker));
     await pumpUntilReal(

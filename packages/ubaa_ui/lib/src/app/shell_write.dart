@@ -39,7 +39,6 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
         _writeBusy) {
       return null;
     }
-    final generation = _accountGeneration;
     _setDirectWriteActive(WriteOperation.bhpan);
     try {
       return await runBhpanWriteFlow(
@@ -50,7 +49,6 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
         execute: execute,
         isCurrent: () =>
             mounted &&
-            generation == _accountGeneration &&
             identical(service, widget.files.bhpanService) &&
             _utilityPage == '云盘',
       );
@@ -91,7 +89,6 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       return;
     }
     if (!mounted || _writeBusy) return;
-    final generation = _accountGeneration;
     final page = _readPageKeys[FeatureId.bykc]?.currentState;
     var attempted = false;
     ActionResult? result;
@@ -103,13 +100,13 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       attempted = true;
       result = await action(operation, courseId);
     } on Object catch (error) {
-      if (mounted && generation == _accountGeneration) {
+      if (mounted) {
         failure = UbaaFeedback.writeFailure(error, '提交失败，请刷新后重试', attempted);
         failureDetails = error;
       }
     } finally {
       try {
-        if (mounted && generation == _accountGeneration) {
+        if (mounted) {
           final refreshed = await page?.finishBykcCourseWrite(
             refresh:
                 attempted &&
@@ -117,7 +114,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
                     failureDetails is UiError &&
                         failureDetails.action == UiErrorAction.verify),
           );
-          if (mounted && generation == _accountGeneration) {
+          if (mounted) {
             if (failure != null) {
               UbaaFeedback.showWarning(context, failure, failureDetails);
             } else if (result != null) {
@@ -140,7 +137,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
           }
         }
       } on Object {
-        if (mounted && generation == _accountGeneration) {
+        if (mounted) {
           UbaaFeedback.show(
             context,
             '列表暂未更新，请刷新后查看',
@@ -283,12 +280,8 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     if (!_hasWriteCommands || _writeBusy) {
       return null;
     }
-    final generation = _accountGeneration;
     if (confirmFirst != null) {
-      if (!await confirmFirst() ||
-          !mounted ||
-          generation != _accountGeneration ||
-          _writeBusy) {
+      if (!await confirmFirst() || !mounted || _writeBusy) {
         return null;
       }
     }
@@ -304,7 +297,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     } finally {
       if (mounted) _setDirectWriteActive(null);
     }
-    if (!mounted || generation != _accountGeneration) {
+    if (!mounted) {
       return null;
     }
     if (operation == WriteOperation.libraryLoanRenew &&
@@ -322,11 +315,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     if (operation != WriteOperation.libraryLoanRenew &&
         (result?.success == true ||
             (unknown && operation != WriteOperation.evaluationSubmitCourses))) {
-      final refresh = _readAfterWrite(
-        operation,
-        generation,
-        unknown ? issue : null,
-      );
+      final refresh = _readAfterWrite(operation, unknown ? issue : null);
       if (awaitCompletion) {
         await refresh;
       } else {
@@ -338,13 +327,12 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
 
   Future<void> _readAfterWrite(
     WriteOperation operation,
-    int generation,
     UiError? unknown,
   ) async {
     try {
       await widget.write.onWriteCompleted?.call(operation);
     } on Object catch (error) {
-      if (!mounted || generation != _accountGeneration) return;
+      if (!mounted) return;
       UbaaFeedback.markReadback(context, operation, error, unknown);
       if (unknown != null) return;
       UbaaFeedback.showWarning(

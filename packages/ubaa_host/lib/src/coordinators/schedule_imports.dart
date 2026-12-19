@@ -8,10 +8,9 @@ final class HostScheduleImports {
     _session.scheduleImportProgress.addListener(_updateProgress);
   }
 
-  final AppSession _session;
+  final AuthenticatedSession _session;
   final _revision = ValueNotifier<int>(0);
   final _imports = <String, ScheduleImportState>{};
-  String? _owner;
   String? _runningTerm;
   int _generation = 0;
   bool _disposed = false;
@@ -20,8 +19,6 @@ final class HostScheduleImports {
   late final state = ComputedListenable<Map<String, ScheduleImportState>>(
     dependencies: [
       _revision,
-      _session.user,
-      _session.phase,
       _store.importedSchedule,
       _store.scheduleTerms,
       _store.scheduleWeeks,
@@ -31,12 +28,6 @@ final class HostScheduleImports {
   );
 
   Map<String, ScheduleImportState> _project() {
-    if (_owner != _session.localAccountId) {
-      _owner = _session.localAccountId;
-      _imports.clear();
-      _generation++;
-      _runningTerm = null;
-    }
     final term = _store.activeTermCode;
     final slot = _store.importedSchedule.value;
     return {
@@ -50,18 +41,15 @@ final class HostScheduleImports {
     term = term.trim();
     _imports.addAll(_project());
     if (_runningTerm case final previous?) cancel(previous);
-    final owner = _session.localAccountId;
     final generation = ++_generation;
-    _session.clearScheduleImportProgress();
+    _session.scheduleImportProgress.value = null;
     _runningTerm = term;
     _imports[term] = const ScheduleImportState(
       status: ScheduleImportStatus.running,
     );
     _revision.value++;
     bool isCurrent() =>
-        !_disposed &&
-        _session.localAccountId == owner &&
-        generation == _generation;
+        !_disposed && _session.isActive && generation == _generation;
     void finish(ScheduleImportState result) {
       if (!isCurrent()) return;
       _imports[term] = result;
@@ -70,9 +58,7 @@ final class HostScheduleImports {
     }
 
     try {
-      if (owner == null) {
-        throw const BackendException(UbaaErrorCode.authenticationRequired);
-      }
+      _session.checkCurrent();
       await _store.refreshCoreSlot(
         CoreSlotId.importedSchedule,
         scopeKey: term,
@@ -103,9 +89,7 @@ final class HostScheduleImports {
 
   void _updateProgress() {
     final progress = _session.scheduleImportProgress.value;
-    if (progress == null ||
-        progress.term != _runningTerm ||
-        _owner != _session.localAccountId)
+    if (progress == null || progress.term != _runningTerm || !_session.isActive)
       return;
     _imports[progress.term] = ScheduleImportState(
       status: ScheduleImportStatus.running,

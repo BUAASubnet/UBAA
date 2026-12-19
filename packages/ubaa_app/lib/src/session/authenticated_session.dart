@@ -1,17 +1,21 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:ubaa_domain/ubaa_domain.dart' show AiTaskAuthentication;
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart' show LocalDiagnostics;
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
-import '../store/resource_store.dart';
+import '../bridge/bridge_exceptions.dart';
 import '../services/assistant.dart';
+import '../store/resource_store.dart';
+import 'app_session_reads.dart';
+import 'app_session_writes.dart';
 
-/// 单个已登录账号的生命周期作用域；退出或换号时整包销毁，确保零跨账号泄漏。
-final class AccountSessionScope {
-  AccountSessionScope({
-    required this.generation,
+final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
+  AuthenticatedSession({
+    required this.accountKey,
+    required this.offline,
     required this.account,
     required this.client,
     required this.store,
@@ -28,13 +32,70 @@ final class AccountSessionScope {
     _bindProfiles(accounts, sharedSnapshot);
   }
 
-  final int generation;
+  static int _nextId = 0;
+  final int sessionId = ++_nextId;
+  final String accountKey;
+  @override
+  final ValueListenable<bool> offline;
+  bool _stopping = false;
+  @override
+  bool get isActive => !_stopping && !_disposed;
+  void checkCurrent() {
+    if (!isActive)
+      throw const BackendException(
+        UbaaErrorCode.operationConflict,
+        clientDisposed: true,
+      );
+  }
+
+  @override
+  BridgeSessionClient requireActiveWriteClient() {
+    checkCurrent();
+    return client;
+  }
+
+  @override
+  ResourceStore get writeStore => store;
+  @override
+  LocalDiagnostics get diagnostics => store.diagnostics;
+  @override
+  void reportSchoolError(UiError issue) {
+    if (isActive) store.onUpdateRequired?.call(issue);
+  }
+
+  final mutationEpoch = ValueNotifier<int>(0);
+  final featureMutations = <FeatureId, int>{};
+  final scheduleImportProgress = ValueNotifier<ScheduleImportProgress?>(null);
+  @override
+  void markMutationCommitted(FeatureId? feature) {
+    if (!isActive || feature == null) return;
+    featureMutations.update(feature, (epoch) => epoch + 1, ifAbsent: () => 1);
+    mutationEpoch.value++;
+  }
+
+  AgendaService? _agenda;
+  AgendaService? get agenda {
+    if (!isActive) return null;
+    if (_agenda != null) return _agenda;
+    final backend = agendaBackend;
+    return backend == null
+        ? null
+        : _agenda = AgendaService(
+            backend,
+            syncDebounce: const Duration(seconds: 3),
+          );
+  }
+
+  Future<void> Function()? clearPlatformState;
+  Future<void> Function()? finishPreferences;
+
   final LocalAccount account;
   final AccountAssistant Function(AiProfileStore)? _createAssistant;
   final void Function()? _onAssistantChanged;
   final _assistant = ValueNotifier<AccountAssistant?>(null);
   AccountAssistant? get assistant => _assistant.value;
   ValueListenable<AccountAssistant?> get assistantListenable => _assistant;
+  @override
   final BridgeSessionClient client;
   final ResourceStore store;
   bool autoLoginAllowed;
@@ -51,7 +112,7 @@ final class AccountSessionScope {
   Future<void> _switchWrites = Future<void>.value();
   AiProfileStore get profiles =>
       _profiles ?? (throw const SecureMaterialException());
-  bool get canManageAssistant => !_disposed && _profiles != null;
+  bool get canManageAssistant => isActive && _profiles != null;
 
   void _bindProfiles(
     AccountStateStore? accounts,
@@ -69,10 +130,10 @@ final class AccountSessionScope {
   /// 安全存储恢复后仍可补建。助手偏好读取失败不影响校园登录。
   Future<void> restoreAssistant() async {
     final store = _profiles;
-    if (_enabled != null || store == null || _disposed) return;
+    if (_enabled != null || store == null || !isActive) return;
     try {
       final enabled = await store.assistantEnabled();
-      if (_disposed || !identical(store, _profiles) || _enabled != null) return;
+      if (!isActive || !identical(store, _profiles) || _enabled != null) return;
       _enabled = enabled;
       _replaceAssistant();
     } on SecureMaterialException {
@@ -81,7 +142,7 @@ final class AccountSessionScope {
   }
 
   Future<void> setAssistantEnabled(bool enabled) async {
-    if (_disposed) throw const LocalAccountConflict();
+    if (!isActive) throw const LocalAccountConflict();
     final store = profiles;
     final revision = ++_switchRevision;
     // 材料锁只保证互斥，不保证取锁顺序。按选择顺序写入，单次失败只返回给本次调用。
@@ -92,8 +153,8 @@ final class AccountSessionScope {
       _enabled = false;
       _replaceAssistant();
     }
-    await write;
-    if (_disposed || !identical(store, _profiles)) {
+    await trackWrite(write);
+    if (!isActive || !identical(store, _profiles)) {
       throw const LocalAccountConflict();
     }
     if (enabled && revision == _switchRevision && assistant == null) {
@@ -130,7 +191,7 @@ final class AccountSessionScope {
     SharedAccountBinding binding, {
     AiTaskAuthentication? task,
   }) {
-    if (_disposed || binding.isRevocation || binding.account.id != account.id) {
+    if (!isActive || binding.isRevocation || binding.account.id != account.id) {
       throw const LocalAccountConflict();
     }
     final previous = assistant;
@@ -156,30 +217,56 @@ final class AccountSessionScope {
     _onAssistantChanged?.call();
   }
 
-  Future<void> dispose({
-    bool disposeClient = true,
-    Future<void> Function()? beforeDisposeClient,
-  }) async {
-    if (_disposed) return;
-    _disposed = true;
-    assistant?.dispose();
+  AccountAssistant? _retiringAssistant;
+
+  void stop() {
+    if (_stopping) return;
+    _stopping = true;
+    store.stopAcceptingRequests();
+    _agenda?.stopAcceptingRequests();
+    _retiringAssistant = assistant?..stopAcceptingRequests();
     _assistant.value = null;
-    _assistant.dispose();
-    final sub = eventSubscription;
-    eventSubscription = null;
-    store.resetAll();
-    store.attachClient(null);
+    _onAssistantChanged?.call();
+  }
+
+  Future<void>? _draining;
+  Future<void> drain() => _draining ??= _drain();
+  Future<void> _drain() async {
+    store.stopRequests();
+    _retiringAssistant?.cancelPending();
+    await Future.wait([
+      drainWrites(),
+      ?_agenda?.pendingWrites,
+      if (finishPreferences != null) finishPreferences!(),
+    ]);
+  }
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    stop();
+    _disposed = true;
     try {
-      await beforeDisposeClient?.call();
+      await drain();
     } finally {
-      if (disposeClient) {
-        try {
-          await client.dispose();
-        } on Object {
-          // 原生资源释放失败时仍取消订阅。
-        }
+      _retiringAssistant?.dispose();
+      _retiringAssistant = null;
+      _assistant.dispose();
+      store.dispose();
+      mutationEpoch.dispose();
+      scheduleImportProgress.dispose();
+      try {
+        await _agenda?.dispose();
+      } finally {
+        await _releaseClient();
       }
-      await sub?.cancel();
+    }
+  }
+
+  Future<void> _releaseClient() async {
+    try {
+      await client.dispose();
+    } finally {
+      await eventSubscription?.cancel();
     }
   }
 }

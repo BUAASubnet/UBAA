@@ -43,7 +43,7 @@ void main() {
       (0, ActionEligibility.allowed, false),
     ]) {
       await expectLater(
-        session.bykcSignCourse(
+        session.current.bykcSignCourse(
           BykcSignAction(
             courseId: id,
             kind: BykcSignKind.signIn,
@@ -61,8 +61,8 @@ void main() {
       );
     }
     expect(client.signs, isEmpty);
-    expect(session.featureMutations, isEmpty);
-    final result = await session.bykcSignCourse(
+    expect(session.current.featureMutations, isEmpty);
+    final result = await session.current.bykcSignCourse(
       const BykcSignAction(
         courseId: 6,
         kind: BykcSignKind.signOut,
@@ -72,7 +72,7 @@ void main() {
     );
     expect(result.success, isTrue);
     expect(client.signs, [(6, BykcSignKind.signOut, null, null)]);
-    expect(session.featureMutations[FeatureId.bykc], 1);
+    expect(session.current.featureMutations[FeatureId.bykc], 1);
     await Future<void>.delayed(Duration.zero);
     expect(client.fetchedCoreSlots, contains(CoreSlotId.bykcChosen));
   });
@@ -92,12 +92,12 @@ void main() {
       const FeatureResult.empty(),
       updatedAt: DateTime.now(),
     );
-    await session.evaluationSubmitCourses(const [
+    await session.current.evaluationSubmitCourses(const [
       EvaluationSubmitTarget(rwid: 'r', wjid: 'w', kcdm: 'k'),
     ]);
     expect(session.store.evaluation.value.stale, isTrue);
-    expect(session.featureMutations, {FeatureId.evaluation: 1});
-    await session.libraryLoanRenew(
+    expect(session.current.featureMutations, {FeatureId.evaluation: 1});
+    await session.current.libraryLoanRenew(
       LibraryLoanRenewRequest.fromLoan(
         const LibraryLoan(
           id: 'book',
@@ -106,7 +106,7 @@ void main() {
         ),
       ),
     );
-    expect(session.featureMutations, {FeatureId.evaluation: 1});
+    expect(session.current.featureMutations, {FeatureId.evaluation: 1});
     expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.campusMetrics)));
   });
 
@@ -130,7 +130,7 @@ void main() {
 
       await session.bootstrap(triggerStartupRevalidation: false);
 
-      final bykcRes = await session.bykcSelectCourse(
+      final bykcRes = await session.current.bykcSelectCourse(
         const BykcSelectAction(
           courseId: 42,
           eligibility: ActionEligibility.allowed,
@@ -142,13 +142,13 @@ void main() {
       expect(client.fetchedCoreSlots, contains(CoreSlotId.bykcChosen));
 
       final scan = await session.prepareSigninScan();
-      final qr = session.parseSigninScanQr('raw-qr');
+      final qr = session.current.parseSigninScanQr('raw-qr');
       expect(qr.courseId, '1');
       final scanRes = await scan.commit('raw-qr');
       expect(scanRes.operation, WriteOperation.signinCommitScan);
       expect(scanRes.success, isTrue);
 
-      final ygdkRes = await session.ygdkSubmit(
+      final ygdkRes = await session.current.ygdkSubmit(
         YgdkSubmitInput(
           action: const YgdkSubmitAction(
             classifyId: 1,
@@ -169,7 +169,7 @@ void main() {
       expect(ygdkRes.operation, WriteOperation.ygdkSubmit);
       expect(ygdkRes.success, isTrue);
 
-      final cgyyRes = await session.cgyySubmitReservation(
+      final cgyyRes = await session.current.cgyySubmitReservation(
         const CgyySubmitInput(
           actions: <CgyyReserveAction>[
             CgyyReserveAction(
@@ -217,7 +217,9 @@ void main() {
 
     await session.bootstrap(triggerStartupRevalidation: false);
     await expectLater(
-      session.libraryLoanRenew(const LibraryLoanRenewRequest(loanId: 'loan-1')),
+      session.current.libraryLoanRenew(
+        const LibraryLoanRenewRequest(loanId: 'loan-1'),
+      ),
       throwsA(
         isA<BackendException>().having(
           (e) => e.code,

@@ -12,7 +12,8 @@ import 'package:ubaa_platform/shared_accounts.dart'
     show SecureMaterialStore;
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/privacy.dart';
-import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
+import 'package:ubaa_test_support/recovery.dart'
+    show MemoryMaterials, pumpRecoveryUntil;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'synthetic_file_materials.dart';
@@ -130,6 +131,18 @@ final class RealStackTestEnv {
         reason: '本机材料事务未结束',
       );
     }
+  }
+
+  Future<void> unmount(WidgetTester tester) async {
+    server.releaseAll();
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      var drained = false;
+      final barrier = fixtureMaterials.coordinate(() async => drained = true);
+      await pumpRecoveryUntil(tester, () => drained, settle: false);
+      await barrier;
+      await dispose();
+    });
   }
 
   /// 释放 Rust 句柄、停止回环服务并清理临时目录。

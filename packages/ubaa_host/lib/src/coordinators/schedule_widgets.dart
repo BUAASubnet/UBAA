@@ -13,20 +13,22 @@ final class ScheduleWidgetCoordinator {
     required AppSession session,
     required ScheduleWidgetGateway? gateway,
     required WidgetLaunchChannel? launch,
+    String? pendingLink,
     required GlobalKey<WidgetNavigationState> shellKey,
     required Listenable agendaRevision,
     required ValueListenable<({String? owner, YgdkReminderSettings settings})>
     reminder,
     required bool Function() isDisposed,
   }) : _session = session,
+       _auth = session.current,
        _gateway = gateway,
        _launch = launch,
+       _pendingLink = pendingLink,
        _shellKey = shellKey,
        _reminder = reminder,
        _publishSources = Listenable.merge([
          agendaRevision,
          reminder,
-         session.phase,
          session.user,
          session.accountScope,
          session.store.scheduleTerms,
@@ -40,10 +42,11 @@ final class ScheduleWidgetCoordinator {
        _isDisposed = isDisposed {
     if (_gateway != null) _publishSources.addListener(_sync);
     _launch?.listen(_launchLink);
-    if (_launch != null) _session.phase.addListener(_syncLaunchOwner);
+    publish();
   }
 
   final AppSession _session;
+  final AuthenticatedSession _auth;
   final ScheduleWidgetGateway? _gateway;
   final WidgetLaunchChannel? _launch;
   final GlobalKey<WidgetNavigationState> _shellKey;
@@ -52,25 +55,14 @@ final class ScheduleWidgetCoordinator {
   _reminder;
   final Listenable _publishSources;
 
-  String? _coldOwner;
-  String? _lastHomeOwner;
+  bool _tookColdLink = false;
   String? _pendingLink;
   bool _publishing = false;
   bool _pendingPublish = false;
 
-  String? get _homeOwner {
-    final owner = _session.localAccountId;
-    return !_isDisposed() &&
-            _session.phase.value == AppPhase.home &&
-            owner != null &&
-            owner.isNotEmpty
-        ? owner
-        : null;
-  }
-
+  bool get _active => !_isDisposed() && _auth.isActive;
   bool get needsHomeFrame =>
-      _pendingLink != null ||
-      (_launch != null && _homeOwner != null && _coldOwner != _homeOwner);
+      _pendingLink != null || (_launch != null && !_tookColdLink);
 
   void onHomeFrame() {
     if (_pendingLink case final raw?) {
@@ -81,43 +73,32 @@ final class ScheduleWidgetCoordinator {
   }
 
   void onResumed() {
-    if (_coldOwner != null) unawaited(_takeLink());
-  }
-
-  void _syncLaunchOwner() {
-    if (_coldOwner != _homeOwner) _coldOwner = null;
+    if (_tookColdLink) unawaited(_takeLink());
   }
 
   Future<void> _takeLink({bool cold = false}) async {
-    final owner = _homeOwner;
-    final generation = _session.accountGeneration;
     final channel = _launch;
-    if (channel == null || owner == null || (cold && owner == _coldOwner)) {
-      return;
-    }
-    if (cold) _coldOwner = owner;
+    if (channel == null || !_active || (cold && _tookColdLink)) return;
+    if (cold) _tookColdLink = true;
     final String? raw;
     try {
       raw = await channel.take();
     } on Object {
       return;
     }
-    if (owner == _homeOwner &&
-        generation == _session.accountGeneration &&
-        raw != null) {
+    if (_active && raw != null) {
       await _launchLink(raw);
     }
   }
 
   Future<void> _launchLink(String raw) async {
-    if (_isDisposed()) return;
+    if (!_active) return;
     final shell = _shellKey.currentState;
     if (shell == null) {
       _pendingLink = raw;
       return;
     }
-    final owner = _homeOwner;
-    final generation = _session.accountGeneration;
+    final owner = _auth.account.id;
     final legacyOwner = _session.user.value?.username;
     final target =
         parseWidgetLaunch(raw, owner: owner) ??
@@ -125,8 +106,7 @@ final class ScheduleWidgetCoordinator {
             ? parseWidgetLaunch(raw, owner: legacyOwner)
             : null);
     if (target == null) return;
-    bool current() =>
-        owner == _homeOwner && generation == _session.accountGeneration;
+    bool current() => _active;
     await shell.openWidget(
       target,
       (day) => _resolveWeek(day, current),
@@ -138,7 +118,7 @@ final class ScheduleWidgetCoordinator {
     DateTime day,
     bool Function() current,
   ) async {
-    final store = _session.store;
+    final store = _auth.store;
     final slot = store.scheduleWeeks;
     WeekPresentation? matchingWeek() => homeWeekOn(
       slot.value.data?.details
@@ -176,18 +156,11 @@ final class ScheduleWidgetCoordinator {
     } on Object {}
   }
 
-  void _sync() {
-    final owner = _homeOwner;
-    final previous = _lastHomeOwner;
-    _lastHomeOwner = owner;
-    if (previous != null && owner != previous) unawaited(revoke());
-    publish();
-  }
+  void _sync() => publish();
 
   void publish({bool immediate = false}) {
     final gateway = _gateway;
-    final owner = _homeOwner;
-    if (_isDisposed() || gateway == null || owner == null) return;
+    if (!_active || gateway == null) return;
     if (_publishing) {
       _pendingPublish = true;
       return;
@@ -197,10 +170,9 @@ final class ScheduleWidgetCoordinator {
       try {
         do {
           _pendingPublish = false;
-          final activeOwner = _homeOwner;
-          if (_isDisposed() || activeOwner == null) return;
+          if (!_active) return;
           try {
-            await _publishOnce(gateway, activeOwner);
+            await _publishOnce(gateway, _auth.account.id);
           } on Object {
             // 单次读取或发布失败后继续处理已经到达的变更。
           }
@@ -212,14 +184,12 @@ final class ScheduleWidgetCoordinator {
   }
 
   Future<void> _publishOnce(ScheduleWidgetGateway gateway, String owner) async {
-    final generation = _session.accountGeneration;
-    bool current() =>
-        _homeOwner == owner && _session.accountGeneration == generation;
+    bool current() => _active;
     final scope = await gateway.begin(owner);
     if (!current()) return;
-    final client = _session.activeClient;
-    final agendaTerm = _session.store.activeTermCode ?? '';
-    final agenda = _session.agendaBackend;
+    final client = _auth.client;
+    final agendaTerm = _auth.store.activeTermCode ?? '';
+    final agenda = _auth.agendaBackend;
     final snapshot = await readScheduleWidgetSnapshot(
       agendaTerm: agendaTerm,
       queryAgenda: agenda == null
@@ -231,7 +201,7 @@ final class ScheduleWidgetCoordinator {
                 final settings = reminder.owner == owner
                     ? reminder.settings
                     : const YgdkReminderSettings(enabled: false);
-                final overview = _session.store.ygdk.value.data?.overview;
+                final overview = _auth.store.ygdk.value.data?.overview;
                 final progress = overview is YgdkOverview ? overview : null;
                 final week = homeWeekOn(weeks, day);
                 final ygdkEnabled =
@@ -263,20 +233,18 @@ final class ScheduleWidgetCoordinator {
               }
             },
       readCache: (query) async {
-        final store = _session.store;
+        final store = _auth.store;
         FeatureResult? res;
         if (query.view == FeatureQueryView.scheduleTerms) {
           res = store.scheduleTerms.value.data;
         } else if (query.view == FeatureQueryView.scheduleWeeks) {
           res = query.term != null && query.term != agendaTerm
-              ? await client?.readLocalDynamicSlot(
-                      ScheduleWeeksKey(query.term!),
-                    )
+              ? await client.readLocalDynamicSlot(ScheduleWeeksKey(query.term!))
                     as FeatureResult?
               : store.scheduleWeeks.value.data;
         } else if (query.view == FeatureQueryView.scheduleWeek) {
           res = query.term != null && query.week != null
-              ? await client?.readLocalDynamicSlot(
+              ? await client.readLocalDynamicSlot(
                       ScheduleWeekKey(term: query.term!, week: query.week!),
                     )
                     as FeatureResult?
@@ -304,8 +272,7 @@ final class ScheduleWidgetCoordinator {
   }
 
   void dispose() {
-    _launch?.dispose();
+    _pendingLink = null;
     if (_gateway != null) _publishSources.removeListener(_sync);
-    if (_launch != null) _session.phase.removeListener(_syncLaunchOwner);
   }
 }

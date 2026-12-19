@@ -130,7 +130,7 @@ void main() {
 
   test('分学期读取期间同号会话代次变化不交付', () async {
     client.onFetchDynamicSlot = (key, _, _) async {
-      if (key == first) store.attachClient(client, accountId: 'fixture');
+      if (key == first) store.dispose();
       return key == first ? spring : autumn;
     };
     await expectLater(read(), throwsFormatException);

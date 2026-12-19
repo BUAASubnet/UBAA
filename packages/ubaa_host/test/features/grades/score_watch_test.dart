@@ -18,13 +18,13 @@ void main() {
       ),
     );
     addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
     final watch = HostGradeScoreWatch(
       session: session,
       store: MemoryGradeScoreStore(),
       onChanged: () {},
     );
     addTearDown(watch.dispose);
-    await session.bootstrap(triggerStartupRevalidation: false);
     client.remoteCoreData[CoreSlotId.scheduleTerms] =
         const FeatureResult.empty();
     const stats = GraduateGradeStatistics(gpaCredits: 1, averageCredits: 1);

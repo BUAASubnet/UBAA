@@ -97,11 +97,7 @@ Future<void> _submit(WidgetTester tester, _Submission scenario) async {
   final root = Directory('${stack.configDir.path}/school');
   final server = stack.server;
   server.useSchool(root);
-  addTearDown(() async {
-    server.releaseAll();
-    await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(stack.dispose);
-  });
+  addTearDown(() => stack.unmount(tester));
   final file = File('${stack.configDir.path}/notes.txt')
     ..writeAsStringSync('合成练习：整理课堂证明。');
   final picker = _FilePicker(file);

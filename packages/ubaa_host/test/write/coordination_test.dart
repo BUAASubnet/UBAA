@@ -44,7 +44,7 @@ void _registerWriteCoordinationTests() {
       );
       final first = await login('student-fixture');
       final stale = first.details.onBykcSign!;
-      await tester.runAsync(first.session.onLogout);
+      await pumpHostLogout(tester, first.session.onLogout);
       final current = await login(next);
       await expectLater(
         stale(action),

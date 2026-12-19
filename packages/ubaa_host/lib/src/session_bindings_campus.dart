@@ -131,15 +131,17 @@ FeatureSnapshot applyFeatureViewFilter(
 }
 
 final class StoreCampusAccountService implements CampusAccountService {
-  const StoreCampusAccountService(this._session, this._now);
+  StoreCampusAccountService(this._session, this._now)
+    : _auth = _session.current;
+  final AuthenticatedSession _auth;
   final AppSession _session;
   final DateTime Function() _now;
 
   @override
   Future<CampusAccountSnapshot> cached() async {
     try {
-      final snapshot = await _session.readCachedCampusAccount();
-      final store = _session.store;
+      final snapshot = await _auth.readCachedCampusAccount();
+      final store = _auth.store;
       if (snapshot.identity case final identity?
           when !store.portalIdentity.value.hasData) {
         store.portalIdentity.seed(
@@ -168,7 +170,7 @@ final class StoreCampusAccountService implements CampusAccountService {
 
   @override
   Future<PortalIdentity> identity() async {
-    final store = _session.store;
+    final store = _auth.store;
     if (!store.campusProfile.value.hasData || store.campusProfile.value.stale) {
       unawaited(
         store.refreshCoreSlot(
@@ -178,7 +180,7 @@ final class StoreCampusAccountService implements CampusAccountService {
         ),
       );
     }
-    unawaited(_session.refreshAccountScope());
+    if (_auth.isActive) unawaited(_session.refreshAccountScope());
     await store.refreshCoreSlot(
       CoreSlotId.portalIdentity,
       userInitiated: true,
@@ -199,12 +201,12 @@ final class StoreCampusAccountService implements CampusAccountService {
 
   @override
   Future<CampusMetrics> metrics() async {
-    await _session.store.refreshCoreSlot(
+    await _auth.store.refreshCoreSlot(
       CoreSlotId.campusMetrics,
       userInitiated: true,
       forceRefresh: true,
     );
-    final slot = _session.store.campusMetrics.value;
+    final slot = _auth.store.campusMetrics.value;
     if (slot.issue != null) throw slot.issue!;
     final data = slot.data;
     if (data == null) {
@@ -219,12 +221,12 @@ final class StoreCampusAccountService implements CampusAccountService {
 
   @override
   Future<NetworkUsage> networkUsage() async {
-    await _session.store.refreshCoreSlot(
+    await _auth.store.refreshCoreSlot(
       CoreSlotId.networkUsage,
       userInitiated: true,
       forceRefresh: true,
     );
-    final slot = _session.store.networkUsage.value;
+    final slot = _auth.store.networkUsage.value;
     if (slot.issue != null) throw slot.issue!;
     final data = slot.data;
     if (data == null) {

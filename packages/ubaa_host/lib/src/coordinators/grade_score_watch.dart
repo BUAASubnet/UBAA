@@ -14,6 +14,7 @@ final class HostGradeScoreWatch {
     void Function(bool persisted)? onCheckComplete,
     bool Function()? autoCheckAllowed,
   }) : _session = session,
+       _auth = session.current,
        _store = store,
        _onChanged = onChanged,
        _onCheckComplete = onCheckComplete,
@@ -23,6 +24,7 @@ final class HostGradeScoreWatch {
   }
 
   final AppSession _session;
+  final AuthenticatedSession _auth;
   final GradeScoreStore _store;
   final VoidCallback _onChanged;
   final void Function(bool persisted)? _onCheckComplete;
@@ -31,7 +33,7 @@ final class HostGradeScoreWatch {
 
   final _notices = <GradeScoreNotice>[];
   final _observed = <DynamicResourceKey, FeatureResult>{};
-  (String?, String?, StudentKind?, int)? _scope;
+  (String?, StudentKind?)? _scope;
   int _generation = 0;
   Future<void>? _pending;
   bool _disposed = false;
@@ -50,12 +52,8 @@ final class HostGradeScoreWatch {
   String? get _localOwner =>
       _session.phase.value == AppPhase.home ? _session.localAccountId : null;
 
-  (String?, String?, StudentKind?, int) get _scopeKey => (
-    _localOwner,
-    _currentAccount,
-    _session.accountScope.value.academic,
-    _session.accountGeneration,
-  );
+  (String?, StudentKind?) get _scopeKey =>
+      (_currentAccount, _session.accountScope.value.academic);
 
   void syncScope() {
     final scope = _scopeKey;
@@ -119,7 +117,10 @@ final class HostGradeScoreWatch {
   }
 
   bool _isCurrent(int generation) =>
-      !_disposed && _generation == generation && _scope == _scopeKey;
+      !_disposed &&
+      _auth.isActive &&
+      _generation == generation &&
+      _scope == _scopeKey;
 
   Future<void> _perform({
     required String account,
@@ -148,12 +149,14 @@ final class HostGradeScoreWatch {
         GradeScoreBaseline? legacy;
         if (!current()) return;
         try {
-          legacy = await _store.update(account, route, latest);
+          legacy = await _auth.trackWrite(
+            _store.update(account, route, latest),
+          );
         } on Object {}
         if (!current()) return;
         GradeScoreBaseline? previous;
         try {
-          previous = await _session.updateGradeScoreBaseline(
+          previous = await _auth.updateGradeScoreBaseline(
             latest: latest,
             legacy: legacy,
             degree: degree,
@@ -203,13 +206,13 @@ final class HostGradeScoreWatch {
     required bool forceRefresh,
     required bool Function() isCurrent,
   }) async {
-    await _session.store.refreshCoreSlot(
+    await _auth.store.refreshCoreSlot(
       CoreSlotId.scheduleTerms,
       userInitiated: forceRefresh,
       forceRefresh: forceRefresh,
     );
     if (!isCurrent()) return const [];
-    final termsResult = _session.store.scheduleTerms.value.data;
+    final termsResult = _auth.store.scheduleTerms.value.data;
     final selected =
         (termsResult?.error == null
                 ? termsResult?.details ?? const <FeatureDetail>[]
@@ -242,7 +245,7 @@ final class HostGradeScoreWatch {
     bool forceRefresh,
     bool Function() isCurrent,
   ) async {
-    final store = _session.store;
+    final store = _auth.store;
     final slot = store.dynamicSlot<FeatureResult>(key);
     if (!forceRefresh &&
         !slot.isStale(store.currentTimestamp()) &&

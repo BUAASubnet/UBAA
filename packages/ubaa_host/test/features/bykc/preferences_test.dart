@@ -69,7 +69,8 @@ void main() {
     expect(find.widgetWithText(Card, '合成美育沙河'), findsOneWidget);
     expect(find.widgetWithText(Card, '合成德育学院路'), findsNothing);
 
-    await tester.runAsync(
+    await pumpHostLogout(
+      tester,
       tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).session.onLogout,
     );
     await tester.pumpAndSettle();
@@ -169,7 +170,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final oldShell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await tester.runAsync(oldShell.session.onLogout);
+    await pumpHostLogout(tester, oldShell.session.onLogout);
     await tester.pumpAndSettle();
     await _login(tester, 'fixture-b');
     await _openBykc(tester);
@@ -185,7 +186,7 @@ void main() {
   });
 
   for (final saving in [false, true]) {
-    testWidgets('换号后旧账号在途筛选${saving ? '保存' : '读取'}结束时拒绝交付', (tester) async {
+    testWidgets('退出后旧账号在途筛选${saving ? '保存' : '读取'}结束时拒绝交付', (tester) async {
       _largeView(tester);
       await tester.runAsync(() async {
         const limit = Duration(seconds: 5);
@@ -243,12 +244,19 @@ void main() {
           );
           await tester.pump();
           expect(reached, isTrue);
-          await oldShell.session.onLogout().timeout(limit);
+          final closing = oldShell.session.onLogout();
+          if (saving) {
+            await tester.pump();
+            expect(find.byType(UbaaLoginView), findsNothing);
+            expect(completed, isFalse);
+            pause.release();
+          }
+          await closing.timeout(limit);
           await tester.pumpAndSettle();
           await _login(tester, 'fixture-b').timeout(limit);
-          expect(completed, isFalse);
+          expect(completed, saving);
         } finally {
-          pause.release();
+          if (!saving) pause.release();
           await tester.pumpAndSettle();
         }
 
@@ -369,14 +377,18 @@ void main() {
           .widget<UbaaMainShell>(find.byType(UbaaMainShell))
           .session
           .onLogoutAndClearAccount();
+      await tester.pump();
+      expect(grades.cleared, isEmpty);
+      expect(filters.cleared, isEmpty);
+      expect(find.byType(UbaaLoginView), findsNothing);
+      filters.writeGate!.complete();
       await pumpRecoveryUntil(tester, () => grades.cleared.isNotEmpty);
+      expect(filters.mutations, ['保存完成:fixture-a']);
       expect(grades.cleared, ['fixture-a']);
       expect(filters.cleared, isEmpty);
       grades.clearGate!.complete();
       await pumpRecoveryUntil(tester, () => filters.cleared.isNotEmpty);
       expect(filters.cleared, ['fixture-a']);
-      filters.writeGate!.complete();
-      await tester.pump();
       filters.clearGate!.complete();
       await clearing;
       await pumpRecoveryUntil(
@@ -395,7 +407,7 @@ void main() {
     });
   });
 
-  testWidgets('旧账号清除收尾期间切号登录，新偏好不被旧回调覆盖', (tester) async {
+  testWidgets('旧账号清除后切号登录，新偏好不被旧回调覆盖', (tester) async {
     _largeView(tester);
     await tester.runAsync(() async {
       final grades = _GradeStore()..clearGate = Completer<void>();

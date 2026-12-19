@@ -447,12 +447,18 @@ final class AgendaService {
     return _serial(_backend.deactivate);
   }
 
-  Future<void>? _disposal;
-  Future<void> dispose() {
+  void stopAcceptingRequests() {
     _disposed = true;
     _cancelDebounce();
     _pushQueued = false;
     _queuedPushNow = null;
+  }
+
+  Future<void> get pendingWrites => _tail;
+
+  Future<void>? _disposal;
+  Future<void> dispose() {
+    stopAcceptingRequests();
     return _disposal ??= close().then((_) => _syncUpdates.close());
   }
 

@@ -92,12 +92,6 @@ final class StorageWatermarkSync {
     return _scheduleImportScope;
   }
 
-  void reset() {
-    _lastSeenCacheMutationSeq = 0;
-    _lastSeenAgendaFingerprint = 0;
-    _scheduleImportScope = null;
-  }
-
   /// 前台恢复核对 SQLite `control.mutation_seq`；若 CLI 推进水位则立即重读本地仓储并标脏被删槽位。
   Future<bool> syncMutationSeq() async {
     final (:client, generation: epoch, :disposed) = _session();

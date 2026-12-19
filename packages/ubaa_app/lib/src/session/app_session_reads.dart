@@ -8,11 +8,11 @@ import 'session_services.dart';
 
 /// 当前账号直接读取以及派生的本地成绩基线。
 mixin AppSessionReads {
+  Future<T> trackWrite<T>(Future<T> action);
   @protected
   BridgeSessionClient requireActiveWriteClient();
 
-  BridgeSessionClient? get activeClient;
-  AgendaBackend? get activeAgendaBackend;
+  BridgeSessionClient get client;
 
   @protected
   Future<T> runService<T>(
@@ -20,7 +20,7 @@ mixin AppSessionReads {
     Future<T> Function(BridgeSessionClient client) call,
   ) {
     final client = requireActiveWriteClient();
-    return _currentServices!.run(operation, () => call(client));
+    return services.run(operation, () => call(client));
   }
 
   Future<List<String>> readJudgeOverrides({required String term}) => runService(
@@ -42,10 +42,12 @@ mixin AppSessionReads {
     StudentKind? degree,
   }) => runService(
     DiagnosticOperation.gradeWatch,
-    (client) => client.updateGradeScoreBaseline(
-      latest: latest,
-      legacy: legacy,
-      degree: degree,
+    (client) => trackWrite(
+      client.updateGradeScoreBaseline(
+        latest: latest,
+        legacy: legacy,
+        degree: degree,
+      ),
     ),
   );
 
@@ -70,31 +72,20 @@ mixin AppSessionReads {
   );
 
   LocalDiagnostics get diagnostics;
-  int get accountGeneration;
-  bool get isDisposed;
+  bool get isActive;
   void reportSchoolError(UiError issue);
-  SessionServices? _services;
-  SessionServices? get _currentServices {
-    final client = activeClient;
-    if (client == null || isDisposed) return null;
-    final existing = _services;
-    if (existing != null && existing.current()) return existing;
-    final generation = accountGeneration;
-    return _services = SessionServices(
-      client,
-      diagnostics,
-      () =>
-          !isDisposed &&
-          accountGeneration == generation &&
-          identical(activeClient, client),
-      reportSchoolError,
-    );
-  }
+  late final services = SessionServices(
+    client,
+    diagnostics,
+    () => isActive,
+    reportSchoolError,
+    trackWrite,
+  );
 
-  ClassroomService? get classroom => _currentServices?.classroom;
-  SpocFilesService? get spocFiles => _currentServices?.files;
-  IhomeService? get ihome => _currentServices?.ihome;
-  BhpanService? get bhpan => _currentServices?.bhpan;
-  CloudPrintService? get cloudPrint => _currentServices?.cloudPrint;
-  AgendaBackend? get agendaBackend => activeAgendaBackend;
+  ClassroomService? get classroom => services.classroom;
+  SpocFilesService? get spocFiles => services.files;
+  IhomeService? get ihome => services.ihome;
+  BhpanService? get bhpan => services.bhpan;
+  CloudPrintService? get cloudPrint => services.cloudPrint;
+  AgendaBackend? get agendaBackend => client.agendaBackend;
 }

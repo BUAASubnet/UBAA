@@ -38,10 +38,7 @@ void main() {
       ),
     );
     final stack = env!;
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(stack.dispose);
-    });
+    addTearDown(() => stack.unmount(tester));
 
     await tester.pumpWidget(stack.buildHost());
     await pumpUntilReal(
@@ -97,10 +94,7 @@ void main() {
       ),
     );
     final stack = env!;
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(stack.dispose);
-    });
+    addTearDown(() => stack.unmount(tester));
 
     await tester.pumpWidget(stack.buildHost());
     await pumpUntilReal(
@@ -112,6 +106,9 @@ void main() {
       () => stack.appServiceBackend.appServiceState(),
     );
     expect(view!.update?.gateActive, isTrue);
+    await pumpUntilReal(tester, () => find.text('需要更新').evaluate().isNotEmpty);
+    await tester.tap(find.text('返回'));
+    await tester.pumpAndSettle();
 
     await pumpUntilReal(
       tester,

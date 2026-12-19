@@ -5,12 +5,6 @@ final class BykcFilterPreferences {
   String? error;
   int _revision = 0;
 
-  void reset() {
-    value = const BykcCourseFilters.defaults();
-    error = null;
-    _revision++;
-  }
-
   void bumpRevision() => _revision++;
 
   Future<void> load({

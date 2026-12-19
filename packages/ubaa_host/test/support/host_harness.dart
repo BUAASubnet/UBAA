@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_test_support/recovery.dart' show pumpRecoveryUntil;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -78,3 +80,15 @@ UbaaAppHost buildTestHost({
   urlOpener: urlOpener,
   key: key,
 );
+
+Future<void> pumpHostLogout(
+  WidgetTester tester,
+  Future<void> Function() logout,
+) async {
+  await tester.runAsync(() async {
+    var finished = false;
+    final closing = logout().whenComplete(() => finished = true);
+    await pumpRecoveryUntil(tester, () => finished, settle: false);
+    await closing;
+  });
+}

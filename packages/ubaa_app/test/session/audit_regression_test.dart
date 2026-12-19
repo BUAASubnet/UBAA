@@ -191,7 +191,7 @@ void main() {
       '${dir.path}/ai/$id.sqlite',
     ).create(recursive: true);
     await history.writeAsString('synthetic');
-    await session.clearBusinessCache();
+    await session.current.clearBusinessCache();
     expect(await history.readAsString(), 'synthetic');
     await session.logout();
     expect(await history.readAsString(), 'synthetic');

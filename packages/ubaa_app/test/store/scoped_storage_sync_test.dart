@@ -111,7 +111,7 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     final store = session.store;
 
-    final importing = session.importScheduleTerm('T2');
+    final importing = session.current.importScheduleTerm('T2');
     await pause.reached;
     await Future.wait([
       store.onResourceUpdated(

@@ -51,8 +51,7 @@ void main() {
   test('课堂目录无录屏只使本次工具不可用，同轮继续交付正文和结束事件', () async {
     final classroom = _Classroom();
     final client = FakeBridgeSessionClient(classroom: classroom);
-    final store = ResourceStore()
-      ..attachClient(client, accountId: client.accountId)
+    final store = ResourceStore(client: client, accountId: client.accountId)
       ..accountScopeSnapshot = const AccountScope(
         academic: StudentKind.undergraduate,
         detectedCampus: CampusArea.beijing,

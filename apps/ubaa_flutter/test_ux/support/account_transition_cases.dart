@@ -26,10 +26,7 @@ void transitionCases() {
     final stack = (await tester.runAsync(
       () => RealStackTestEnv.create(sharedMaterials: true),
     ))!;
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(stack.dispose);
-    });
+    addTearDown(() => stack.unmount(tester));
     final previous = await tester.runAsync(() async {
       await _cliLogin(stack);
       await _command(stack, ['auth', 'logout']);
@@ -124,8 +121,8 @@ void transitionCases() {
     await session.bootstrap(triggerStartupRevalidation: false);
     await session.login(_first, triggerStartupRevalidation: false);
     final id = session.localAccountId!;
-    await session.agendaBackend!.openAccount(id);
-    await _createTask(session.agendaBackend!);
+    await session.current.agendaBackend!.openAccount(id);
+    await _createTask(session.current.agendaBackend!);
     final root = stack.configDir.path;
     final original = await File('$root/session.json').readAsBytes();
     final ai = await File('$root/ai/$id.sqlite').create(recursive: true);
@@ -185,8 +182,8 @@ void transitionCases() {
     }
     final next = session.localAccountId!;
     expect(next, isNot(id));
-    await session.agendaBackend!.openAccount(next);
-    await _createTask(session.agendaBackend!);
+    await session.current.agendaBackend!.openAccount(next);
+    await _createTask(session.current.agendaBackend!);
     expect(await _unsynced(stack), 1);
     await session.logout(clearAccount: true);
     expect(await File('$root/agenda/$next.sqlite').exists(), isFalse);

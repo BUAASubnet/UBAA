@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -40,8 +41,9 @@ void main() {
     final store = ResourceStore(client: client);
     addTearDown(store.dispose);
     final turn = FakeAssistantTurn();
-    final scope = AccountSessionScope(
-      generation: 1,
+    final scope = AuthenticatedSession(
+      accountKey: 'fixture',
+      offline: ValueNotifier(false),
       account: snapshot.state.account!,
       client: client,
       store: store,

@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
-import 'package:ubaa_app/ubaa_app.dart' show AccountSessionScope, ResourceStore;
+import 'package:ubaa_app/ubaa_app.dart'
+    show AuthenticatedSession, ResourceStore;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
@@ -447,8 +449,9 @@ void main() {
     final account = snapshot.state.account!;
     final resources = ResourceStore();
     addTearDown(resources.dispose);
-    final scope = AccountSessionScope(
-      generation: 1,
+    final scope = AuthenticatedSession(
+      accountKey: 'fixture',
+      offline: ValueNotifier(false),
       account: account,
       client: FakeBridgeSessionClient(),
       store: resources,

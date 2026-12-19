@@ -1,22 +1,5 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-/// 仅向拥有同账号作用域的本地偏好服务暴露的稳定账号边界。
-final class LocalDataOwnerScope {
-  const LocalDataOwnerScope({
-    required this.accountKey,
-    required this.isCurrent,
-  });
-
-  final String accountKey;
-  final bool Function() isCurrent;
-
-  void checkCurrent() {
-    if (!isCurrent()) {
-      throw const BackendException(UbaaErrorCode.operationConflict);
-    }
-  }
-}
-
 /// Bridge/Core 错误的安全边界。`detail` 只能记录脱敏诊断，不得传给 UI。
 class BackendException implements Exception {
   const BackendException(

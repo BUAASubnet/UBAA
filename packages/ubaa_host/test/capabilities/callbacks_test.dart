@@ -220,7 +220,7 @@ void _registerCallbackTests() {
 
     expect(shell.app.appService, isNull);
     expect(vault.hasValue, isTrue);
-    await tester.runAsync(shell.session.onLogout);
+    await pumpHostLogout(tester, shell.session.onLogout);
     expect(vault.hasValue, isTrue);
     await expectLater(
       shell.session.onLogoutAndClearAccount(),
@@ -233,7 +233,7 @@ void _registerCallbackTests() {
     relogin.onSubmit();
     await tester.pump();
     shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await tester.runAsync(shell.session.onLogoutAndClearAccount);
+    await pumpHostLogout(tester, shell.session.onLogoutAndClearAccount);
     expect(vault.hasValue, isFalse);
     expect(vault.clearCount, 1);
     await tester.pumpAndSettle();

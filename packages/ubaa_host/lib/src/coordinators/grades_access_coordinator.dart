@@ -2,19 +2,14 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
-import '../callback_cache.dart';
 import 'grade_score_watch.dart';
 
 /// 读取并聚合本研成绩，提供多学期并行加载与进度反馈。
 final class HostGradesAccess {
-  HostGradesAccess(
-    this._session,
-    this._cache, {
-    HostGradeScoreWatch? Function()? gradeWatch,
-  }) : _gradeWatch = gradeWatch ?? (() => null);
+  HostGradesAccess(this._session, {HostGradeScoreWatch? Function()? gradeWatch})
+    : _gradeWatch = gradeWatch ?? (() => null);
 
-  final AppSession _session;
-  final HostCallbackCache _cache;
+  final AuthenticatedSession _session;
   final HostGradeScoreWatch? Function() _gradeWatch;
 
   Future<GradesAggregate> _loadGraduateGrades(bool forceRefresh) async {
@@ -41,7 +36,7 @@ final class HostGradesAccess {
     bool forceRefresh = false,
     void Function(GradesAggregate)? onProgress,
   }) async {
-    if (_session.accountScope.value.academic == StudentKind.graduate) {
+    if (_session.store.accountScopeSnapshot.academic == StudentKind.graduate) {
       final grad = await _loadGraduateGrades(forceRefresh);
       onProgress?.call(grad);
       return grad;
@@ -90,8 +85,9 @@ final class HostGradesAccess {
 
   GradesDetailAccess get access {
     final watch = _gradeWatch();
-    return _cache.resolveGradesAccess(
-      loadAllGrades: _loadAllGrades,
+    return GradesDetailAccess(
+      loadAllGrades: (force, progress) =>
+          _loadAllGrades(forceRefresh: force, onProgress: progress),
       scoreNotice: watch?.notice,
       consumeNotice: watch?.consumeNotice,
     );

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/src/callback_cache.dart';
+import 'package:ubaa_host/src/coordinators/agenda_access_coordinator.dart';
 import 'package:ubaa_host/src/coordinators/app_service_popups.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -133,7 +133,6 @@ void main() {
   });
 
   test('日程入口随 liveState 更新重建并保留系统保存结果', () async {
-    final cache = HostCallbackCache();
     final liveState = ValueNotifier<AgendaLiveState>(
       const AgendaLiveState(
         service: null,
@@ -145,7 +144,7 @@ void main() {
     addTearDown(liveState.dispose);
     final saver = _NoopAgendaFileSaver();
 
-    final first = cache.resolveAgendaAccess(
+    final first = agendaAccess(
       liveState: liveState,
       onChanged: () {},
       prepareSync: (_, _) =>
@@ -169,7 +168,7 @@ void main() {
       revision: 1,
     );
 
-    final second = cache.resolveAgendaAccess(
+    final second = agendaAccess(
       liveState: liveState,
       onChanged: () {},
       prepareSync: (_, _) =>

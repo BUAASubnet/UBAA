@@ -10,18 +10,19 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import '../controller/diagnostic_calls.dart';
 
 import '../bridge/bridge_adapter.dart';
+import '../bridge/contract_version.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
 import '../bridge/support/mapping.dart';
 import '../controller/error_mapper.dart';
 import 'account_lifecycle.dart';
-import 'account_scope_state.dart';
+import 'authenticated_session.dart';
 import 'app_session_helpers.dart';
 import 'interactive_login_flow.dart';
 
 /// 管理交互式登录、验证码与当前账号的原地重认证。
-final class SessionAuthCoordinator {
-  SessionAuthCoordinator({
+final class LoginContext {
+  LoginContext({
     required this.diagnostics,
     required ({
       ValueNotifier<AppPhase> phase,
@@ -31,12 +32,9 @@ final class SessionAuthCoordinator {
     })
     signals,
     required bool Function() isDisposed,
-    required AccountSessionScope? Function() activeScope,
+    required AuthenticatedSession? Function() activeScope,
     required BridgeSessionClient Function() requireActiveClient,
-    required BridgeSessionClient? Function() loginClient,
-    required void Function(BridgeSessionClient?) setLoginClient,
     required Future<BridgeSessionClient> Function() openClient,
-    required void Function(bool) setAutoLoginEnabled,
     required Future<void> Function() teardownActiveScope,
     required Future<void> Function({
       required LocalAccount account,
@@ -58,10 +56,7 @@ final class SessionAuthCoordinator {
        _isDisposed = isDisposed,
        _activeScope = activeScope,
        _requireActiveClient = requireActiveClient,
-       _loginClient = loginClient,
-       _setLoginClient = setLoginClient,
        _openClient = openClient,
-       _setAutoLoginEnabled = setAutoLoginEnabled,
        _teardownActiveScope = teardownActiveScope,
        _activateOpenedScope = activateOpenedScope,
        _lifecycle = lifecycle,
@@ -89,12 +84,39 @@ final class SessionAuthCoordinator {
   final ValueNotifier<String?> _needsInteraction;
   final ValueNotifier<UserSummary?> _user;
   final bool Function() _isDisposed;
-  final AccountSessionScope? Function() _activeScope;
+  final AuthenticatedSession? Function() _activeScope;
   final BridgeSessionClient Function() _requireActiveClient;
-  final BridgeSessionClient? Function() _loginClient;
-  final void Function(BridgeSessionClient?) _setLoginClient;
+  BridgeSessionClient? candidate;
+
+  Future<BridgeSessionClient> _newCandidate() async {
+    final client = await _openClient();
+    if (!isCurrentBridgeContractVersion(client.contractVersion)) {
+      await client.dispose();
+      throw const InitializationException(
+        InitializationFailure.bridgeIncompatible,
+      );
+    }
+    return client;
+  }
+
+  Future<void> prepare() async {
+    if (candidate != null) return;
+    final client = await _newCandidate();
+    if (_isDisposed()) {
+      await client.dispose();
+    } else {
+      candidate = client;
+    }
+  }
+
+  Future<void> releaseCandidate() async {
+    final client = candidate;
+    candidate = null;
+    await client?.dispose();
+  }
+
   final Future<BridgeSessionClient> Function() _openClient;
-  final void Function(bool) _setAutoLoginEnabled;
+  bool autoLoginEnabled = true;
   final Future<void> Function() _teardownActiveScope;
   final Future<void> Function({
     required LocalAccount account,
@@ -131,18 +153,23 @@ final class SessionAuthCoordinator {
     _interactiveLogin.clear();
   }
 
-  void dispose() => _interactiveLogin.dispose();
+  void dispose() {
+    _interactiveLogin.dispose();
+  }
 
   Future<void> login(
     LoginInput input, {
     bool triggerStartupRevalidation = true,
   }) async {
-    if (_isDisposed()) return;
+    if (_isDisposed() || _phase.value == AppPhase.signingOut) return;
+    final generation = ++_interactiveAuthGeneration;
+    bool cancelled() =>
+        _isDisposed() || generation != _interactiveAuthGeneration;
     _phase.value = AppPhase.loggingIn;
     _error.value = null;
     final watch = Stopwatch()..start();
     _needsInteraction.value = null;
-    _setAutoLoginEnabled(input.autoLogin);
+    autoLoginEnabled = input.autoLogin;
     clearPendingVerification();
 
     try {
@@ -151,8 +178,13 @@ final class SessionAuthCoordinator {
       final previous = accounts is AccountStateStore
           ? await accounts.capture()
           : null;
-      final client = _loginClient() ?? await _openClient();
-      _setLoginClient(null);
+      if (cancelled()) return;
+      final client = candidate ?? await _newCandidate();
+      candidate = null;
+      if (cancelled()) {
+        await client.dispose();
+        return;
+      }
 
       final BridgeLoginOutcome outcome;
       try {
@@ -164,14 +196,14 @@ final class SessionAuthCoordinator {
             input.username,
             input.password,
           );
-          if (_isDisposed()) {
+          if (cancelled()) {
             interactive.cancelInteractiveLogin(attempt);
             await client.dispose();
             return;
           }
           if (attempt.needsCaptcha) {
             _captchaOwner = previous;
-            _setLoginClient(client);
+            candidate = client;
             _interactiveLogin.attachPending(
               client: interactive,
               attempt: attempt,
@@ -182,27 +214,20 @@ final class SessionAuthCoordinator {
             _phase.value = AppPhase.login;
             return;
           }
-          if (!attempt.isReady) {
-            _phase.value = AppPhase.login;
-            final uiErr =
-                attempt.verification.routes
-                    .map((r) => r.error)
-                    .whereType<UiError>()
-                    .firstOrNull ??
-                UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired);
-            attempt.verification.releaseFrames();
-            _error.value = uiErr;
-            throw BackendException.fromUi(uiErr);
-          }
+          _requireReady(attempt);
           outcome = await interactive.completeInteractiveLogin(attempt);
         } else {
           outcome = await client.login(input.username, input.password);
         }
       } on Object {
+        if (cancelled()) {
+          await client.dispose();
+          return;
+        }
         await _discardFailedLogin(client);
         rethrow;
       }
-      if (_isDisposed()) {
+      if (cancelled()) {
         await client.dispose();
         return;
       }
@@ -214,7 +239,7 @@ final class SessionAuthCoordinator {
         triggerStartupRevalidation: triggerStartupRevalidation,
       );
     } on Object catch (error, stack) {
-      if (!_isDisposed() &&
+      if (!cancelled() &&
           (_phase.value == AppPhase.loggingIn || _error.value != null)) {
         _record(error, stack, watch, false);
         _phase.value = AppPhase.login;
@@ -223,11 +248,25 @@ final class SessionAuthCoordinator {
     }
   }
 
+  void _requireReady(InteractiveLoginAttempt attempt) {
+    if (attempt.isReady) return;
+    _phase.value = AppPhase.login;
+    final uiErr =
+        attempt.verification.routes
+            .map((r) => r.error)
+            .whereType<UiError>()
+            .firstOrNull ??
+        UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired);
+    attempt.verification.releaseFrames();
+    _error.value = uiErr;
+    throw BackendException.fromUi(uiErr);
+  }
+
   Future<void> _discardFailedLogin(BridgeSessionClient client) async {
     if (_isDisposed() || client is LiveBridgeSessionClient) {
       await client.dispose();
     } else {
-      _setLoginClient(client);
+      candidate = client;
     }
   }
 
@@ -356,8 +395,8 @@ final class SessionAuthCoordinator {
         );
         if (generation == _interactiveAuthGeneration) _captchaTask = null;
       } else {
-        final client = _loginClient();
-        _setLoginClient(null);
+        final client = candidate;
+        candidate = null;
         if (client == null) {
           _phase.value = AppPhase.login;
           return;
@@ -396,7 +435,7 @@ final class SessionAuthCoordinator {
   }) async {
     final scope = _activeScope();
     final client = _requireActiveClient();
-    if (scope == null || scope.isDisposed) {
+    if (scope == null || !scope.isActive) {
       throw const BackendException(UbaaErrorCode.authenticationRequired);
     }
     if (task != null &&
@@ -421,7 +460,7 @@ final class SessionAuthCoordinator {
     final generation = ++_interactiveAuthGeneration;
     bool isCurrent() =>
         !_isDisposed() &&
-        !scope.isDisposed &&
+        scope.isActive &&
         generation == _interactiveAuthGeneration;
     final effectiveInput = LoginInput(
       username: scope.account.username.isNotEmpty
@@ -458,7 +497,7 @@ final class SessionAuthCoordinator {
   }
 
   Future<void> _clearRejectedCredential(
-    AccountSessionScope scope,
+    AuthenticatedSession scope,
     LocalAccountSnapshot? snapshot,
     LoginInput input,
     Object error,
@@ -468,7 +507,7 @@ final class SessionAuthCoordinator {
           input,
           error,
           snapshot: snapshot,
-          isCurrent: () => !_isDisposed() && !scope.isDisposed,
+          isCurrent: () => !_isDisposed() && scope.isActive,
         );
     if (removed) scope.autoLoginAllowed = false;
   }
@@ -483,7 +522,7 @@ final class SessionAuthCoordinator {
     if (scope == null) return;
     bool isCurrent() =>
         !_isDisposed() &&
-        !scope.isDisposed &&
+        scope.isActive &&
         identical(_activeScope(), scope) &&
         generation == _interactiveAuthGeneration;
     if (!isCurrent()) return;
@@ -527,7 +566,7 @@ final class SessionAuthCoordinator {
       cacheKey?.fillRange(0, cacheKey.length, 0);
     }
     if (!isCurrent()) return;
-    _setAutoLoginEnabled(input.autoLogin);
+    autoLoginEnabled = input.autoLogin;
     scope.autoLoginAllowed = input.autoLogin;
     if (mappedProfile != null) {
       _user.value = mergeSessionUserSummary(

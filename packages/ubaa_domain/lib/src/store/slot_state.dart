@@ -3,7 +3,7 @@ import 'package:meta/meta.dart';
 import '../common/error.dart';
 
 /// 应用级会话阶段。
-enum AppPhase { splash, checkingSession, login, loggingIn, home }
+enum AppPhase { splash, checkingSession, login, loggingIn, home, signingOut }
 
 /// 单个资源槽位的正交同步活动状态。
 ///

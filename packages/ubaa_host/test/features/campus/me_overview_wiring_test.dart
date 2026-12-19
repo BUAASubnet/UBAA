@@ -23,9 +23,9 @@ void main() {
       ),
     );
     addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
     final bindings = HostSessionBindings(session: session);
     addTearDown(bindings.dispose);
-    await session.bootstrap(triggerStartupRevalidation: false);
 
     expect(await bindings.readLibraryLoans(), [book]);
     expect(await bindings.readLibraryLoans(), [book]);

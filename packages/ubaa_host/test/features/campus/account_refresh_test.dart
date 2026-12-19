@@ -56,9 +56,9 @@ void main() {
         ),
       );
       addTearDown(session.dispose);
+      await session.bootstrap(triggerStartupRevalidation: false);
       final bindings = HostSessionBindings(session: session);
       addTearDown(bindings.dispose);
-      await session.bootstrap(triggerStartupRevalidation: false);
       final service = bindings.campusAccountService;
       await service.cached();
       expect(

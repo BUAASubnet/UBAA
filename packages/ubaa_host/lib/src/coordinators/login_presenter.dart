@@ -155,7 +155,7 @@ final class HostLoginPresenter {
     final previous = _lastPhase;
     _lastPhase = next;
     if (next == AppPhase.home) _releaseFormSecrets();
-    if (next == AppPhase.login && previous == AppPhase.home) {
+    if (next == AppPhase.login && previous == AppPhase.signingOut) {
       unawaited(_resetOnLogout());
     }
   }

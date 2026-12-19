@@ -38,34 +38,24 @@ void main() {
     await recent.write(dataId, [FeatureId.exam]);
     await recent.write('other', [FeatureId.exam]);
     var revoked = 0;
-    HostLocalData open() => HostLocalData(
-      session: () => throw StateError('启动核对不依赖活动会话'),
-      stores: HostLocalDataStores(
-        campusPreferenceStore: MemoryCampusPreferenceStore(),
-        placeStore: PlacePreferenceStore.memory(allowedKeys: {}),
-        recentFeatureStore: recent,
-        bykcFilterStore: MemoryBykcCourseFilterStore(),
-        reminderStore: _Reminders(),
-        cgyyDefaultsStore: MemoryCgyyReservationDefaultsStore(),
-        gradeScoreStore: _Grades(),
-      ),
-      isMounted: () => true,
-      restorePlaces: (_) async {},
-      preferencesChanged: () {},
-      revokeScheduleWidgets: () async => revoked++,
+    HostLocalDataStores open() => HostLocalDataStores(
+      receipt: receipt,
+      gateway: _Widgets(() => revoked++),
+      campusPreferenceStore: MemoryCampusPreferenceStore(),
+      placeStore: PlacePreferenceStore.memory(allowedKeys: {}),
+      recentFeatureStore: recent,
+      bykcFilterStore: MemoryBykcCourseFilterStore(),
+      reminderStore: _Reminders(),
+      cgyyDefaultsStore: MemoryCgyyReservationDefaultsStore(),
+      gradeScoreStore: _Grades(),
     );
-    final local = open();
-    await local.reconcilePreferences(store, receipt);
-    local.migratePreferences(
-      LocalDataOwnerScope(accountKey: dataId, isCurrent: () => true),
-    );
-    await local.preferenceMigration;
+    await receipt.write('current', dataId);
     await store.signOut();
-    await open().reconcilePreferences(store, receipt);
+    await open().reconcilePreferences(store);
     expect(await recent.read(dataId), [FeatureId.exam]);
     expect(revoked, 0);
     await store.removeAccount(dataId);
-    await open().reconcilePreferences(store, receipt);
+    await open().reconcilePreferences(store);
     expect(await recent.read(dataId), isEmpty);
     expect(await recent.read('other'), [FeatureId.exam]);
     expect(revoked, 1);
@@ -161,7 +151,7 @@ void main() {
   }
 
   for (final stage in ['撤销前切号', '撤销后同号重登', '客户端释放时同号重登', '退出失败后同号重登']) {
-    testWidgets('$stage：旧界面清除必须提示重新核实，不清理新登录偏好', (tester) async {
+    testWidgets('$stage：退出事务不清理新登录偏好', (tester) async {
       await tester.runAsync(() async {
         final shell = await mount(tester);
         final cli = MobileAccountStateStore(accounts.materials);
@@ -172,6 +162,10 @@ void main() {
           newer = await cli.retain(
             stage == '撤销前切号' ? 'other' : 'fixture-user',
             retainSession: true,
+          );
+          await defaults.write(
+            'fixture-user',
+            const CgyyReservationDefaults(theme: '合成主题'),
           );
           await reminders.write('fixture-school', _settings);
           await recents.write('fixture-user', [FeatureId.exam]);
@@ -187,16 +181,35 @@ void main() {
           }
           client.duringDispose = login;
         }
-        await expectLater(
-          shell.session.onLogoutAndClearAccount(),
-          throwsA(
-            isA<UiError>()
-                .having((e) => e.code, '错误码', UbaaErrorCode.operationConflict)
-                .having((e) => e.message, '提示', contains('清除未完成'))
-                .having((e) => e.message, '操作', contains('重新核实')),
-          ),
-        );
-        expect(grades.cleared, isEmpty);
+        final closing = shell.session.onLogoutAndClearAccount();
+        if (client.duringDispose != null) {
+          if (stage == '退出失败后同号重登') {
+            await expectLater(
+              closing,
+              throwsA(
+                isA<UiError>().having(
+                  (error) => error.code,
+                  '错误码',
+                  UbaaErrorCode.internalError,
+                ),
+              ),
+            );
+          } else {
+            await closing;
+          }
+          expect(grades.cleared, contains('fixture-user'));
+        } else {
+          await expectLater(
+            closing,
+            throwsA(
+              isA<UiError>()
+                  .having((e) => e.code, '错误码', UbaaErrorCode.operationConflict)
+                  .having((e) => e.message, '提示', contains('清除未完成'))
+                  .having((e) => e.message, '操作', contains('重新核实')),
+            ),
+          );
+          expect(grades.cleared, isEmpty);
+        }
         expect(
           (await reminders.read('fixture-school')).weekDoneKey,
           'synthetic-week',
@@ -385,7 +398,7 @@ void main() {
     );
     var revoked = false;
     final local = HostLocalData(
-      session: () => session,
+      session: session,
       stores: HostLocalDataStores(
         campusPreferenceStore: campus,
         placeStore: places,
@@ -394,16 +407,14 @@ void main() {
         reminderStore: reminders,
         cgyyDefaultsStore: defaults,
         gradeScoreStore: grades,
+        gateway: _Widgets(() => revoked = true),
       ),
       isMounted: () => true,
       restorePlaces: (_) async {},
       preferencesChanged: () {},
-      revokeScheduleWidgets: () async => revoked = true,
     );
     await expectLater(
-      local.logoutAndClearLocalData(
-        LocalDataOwnerScope(accountKey: username, isCurrent: () => true),
-      ),
+      local.logoutAndClearLocalData(),
       throwsA(
         isA<UiError>().having((error) => error.message, '消息', '部分本机数据未清除，请重试'),
       ),
@@ -456,10 +467,10 @@ void main() {
       final shell = await mount(tester);
       grades.gate = Completer<void>();
       final clearing = shell.session.onLogoutAndClearAccount();
-      await support.pumpRecoveryUntil(
-        tester,
-        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
-      );
+      await support.pumpRecoveryUntil(tester, () => grades.cleared.isNotEmpty);
+      expect(find.byType(UbaaLoginView), findsNothing);
+      expect(find.byType(UbaaMainShell), findsOneWidget);
+      expect(client.disposeCalls, 0);
       grades.gate!.complete();
       await clearing;
       await tester.pumpAndSettle();
@@ -586,4 +597,17 @@ class _LogoutClient extends FakeBridgeSessionClient {
     await super.dispose();
     await duringDispose?.call();
   }
+}
+
+class _Widgets implements ScheduleWidgetGateway {
+  _Widgets(this.revoked);
+  final VoidCallback revoked;
+  @override
+  Future<String> begin(String? owner) async {
+    if (owner == null) revoked();
+    return 'fixture';
+  }
+
+  @override
+  Future<void> publish(String scope, ScheduleWidgetSnapshot snapshot) async {}
 }

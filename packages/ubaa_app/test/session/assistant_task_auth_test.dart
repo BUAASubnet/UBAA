@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_app/src/services/assistant_business.dart';
 import 'package:ubaa_app/src/session/account_lifecycle.dart';
-import 'package:ubaa_app/src/session/session_auth_coordinator.dart';
+import 'package:ubaa_app/src/session/login_context.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -17,10 +17,10 @@ import '../services/assistant_task_fixture.dart';
 import '../services/business_fixture.dart' show LoanWrites;
 import 'captcha_fake_client.dart';
 
-SessionAuthCoordinator _auth(
-  AccountSessionScope scope,
+LoginContext _auth(
+  AuthenticatedSession scope,
   MobileAccountStateStore accounts,
-) => SessionAuthCoordinator(
+) => LoginContext(
   diagnostics: scope.store.diagnostics,
   signals: (
     phase: ValueNotifier(AppPhase.home),
@@ -31,10 +31,7 @@ SessionAuthCoordinator _auth(
   isDisposed: () => scope.isDisposed,
   activeScope: () => scope,
   requireActiveClient: () => scope.client,
-  loginClient: () => null,
-  setLoginClient: (_) => fail('不应替换业务客户端'),
   openClient: () => fail('不应打开新客户端'),
-  setAutoLoginEnabled: (_) {},
   teardownActiveScope: () => fail('不应销毁账号作用域'),
   activateOpenedScope:
       ({
@@ -63,14 +60,14 @@ void main() {
       final snapshot = (await accounts.capture())!;
       final account = snapshot.state.account!;
       final client = CaptchaFakeClient(accountId: account.id);
-      final store = ResourceStore()
-        ..attachClient(client, accountId: account.id);
+      final store = ResourceStore(client: client, accountId: account.id);
       addTearDown(store.dispose);
       final turn = AuthSession()..need(BridgeAgentNeedKind.reauth, 1);
       final opened = <int>[];
       final writes = LoanWrites();
-      final scope = AccountSessionScope(
-        generation: 1,
+      final scope = AuthenticatedSession(
+        accountKey: 'fixture',
+        offline: ValueNotifier(false),
         account: account,
         client: client,
         store: store,

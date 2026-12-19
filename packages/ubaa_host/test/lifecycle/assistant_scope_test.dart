@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/src/phase_home.dart';
+import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
@@ -67,6 +68,9 @@ void main() {
           .session;
       await session.setAssistantEnabled(true);
       await pumpRecoveryUntil(tester, () => entry.evaluate().isNotEmpty);
+      final host = find.byType(AuthenticatedHost);
+      final tree = tester.state(host);
+      expect(tree.widget.key, ValueKey(session.current.sessionId));
       final original = tester.state(entry);
       final previous = session.assistant!;
       await tester.tap(find.byTooltip('打开 UBAA 助手'));
@@ -101,13 +105,24 @@ void main() {
         same(session.assistant),
       );
       expect(tester.state(entry), same(original));
+      final cache = tester
+          .widget<UbaaMainShell>(
+            find.byType(UbaaMainShell, skipOffstage: false),
+          )
+          .cache;
+      await cache.onClearBusinessCache!(cache.cacheAccountId!);
+      await tester.pump();
+      expect(tester.state(host), same(tree));
+      expect(route!.isActive, isTrue);
       final logout = session.logout();
       await tester.pump();
       expect(entry, findsNothing);
       await logout;
       await tester.pumpAndSettle();
       expect(find.byType(UbaaLoginView), findsOneWidget);
-      expect(route!.isActive, isFalse);
+      expect(route.isActive, isFalse);
+      expect(host, findsNothing);
+      expect(tree.mounted, isFalse);
       await tester.pumpWidget(const SizedBox());
     });
   });

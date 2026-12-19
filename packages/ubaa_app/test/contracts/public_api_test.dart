@@ -35,7 +35,7 @@ void main() {
     final ValueListenable<String?> needsInteraction = session.needsInteraction;
     final ValueListenable<UiError?> error = session.error;
     final ValueListenable<AccountScope> scope = session.accountScope;
-    final ResourceStore store = session.store;
+    final AuthenticatedSession? active = session.authenticated;
 
     expect(phase.value, AppPhase.splash);
     expect(user.value, isNull);
@@ -43,7 +43,7 @@ void main() {
     expect(needsInteraction.value, isNull);
     expect(error.value, isNull);
     expect(scope.value, AccountScope.initial);
-    expect(store.activeDynamicSlotCount, 0);
+    expect(active, isNull);
   });
 
   test('BridgeSessionClient 暴露 classroom 与 spocFiles 能力且新动态键可见', () {

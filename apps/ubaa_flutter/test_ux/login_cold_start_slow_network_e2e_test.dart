@@ -47,11 +47,7 @@ void main() {
       of: find.byKey(const ValueKey('home-todos')),
       matching: find.text(title),
     );
-    addTearDown(() async {
-      stack.server.releaseAll();
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(stack.dispose);
-    });
+    addTearDown(() => stack.unmount(tester));
 
     stack.server.holdPath('/teachingSchedule/detail.do');
     stack.server.holdPath('/exams.do');

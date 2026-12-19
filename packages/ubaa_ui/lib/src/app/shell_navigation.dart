@@ -132,21 +132,18 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       showHeader: wideAbout || _selectedIndex != UiDestination.agenda.index,
       title: rootTitle,
       refresh: wideAbout ? null : _currentRefreshAction(),
-      body: KeyedSubtree(
-        key: ValueKey<int>(_accountGeneration),
-        child: UiRetainedOffscreenSlot(
-          active: !secondaryOpen,
-          builder: (context) => wideAbout
-              ? AboutView(
-                  loadVersion: widget.app.onLoadAppVersion,
-                  openLink: widget.app.onOpenAppLink,
-                )
-              : _selectedIndex == UiDestination.settings.index
-              ? _buildProfile()
-              : wide
-              ? _buildTabPage(context, _selectedIndex)
-              : _buildTabPager(context, secondaryOpen: secondaryOpen),
-        ),
+      body: UiRetainedOffscreenSlot(
+        active: !secondaryOpen,
+        builder: (context) => wideAbout
+            ? AboutView(
+                loadVersion: widget.app.onLoadAppVersion,
+                openLink: widget.app.onOpenAppLink,
+              )
+            : _selectedIndex == UiDestination.settings.index
+            ? _buildProfile()
+            : wide
+            ? _buildTabPage(context, _selectedIndex)
+            : _buildTabPager(context, secondaryOpen: secondaryOpen),
       ),
     );
   }
@@ -172,7 +169,6 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     return UiShellLayers(
       wide: wide,
       secondaryOpen: secondaryOpen,
-      resetEpoch: _accountGeneration,
       header: UiShellHeaderSpec(
         visiblePage: _visiblePage,
         slots: _appBarSlot,
@@ -198,12 +194,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                   ? _courseHubRefreshAction
                   : null,
               body: KeyedSubtree(
-                key: ValueKey<Object>((
-                  _accountGeneration,
-                  _utilityPage,
-                  _hubPage,
-                  _courseKey,
-                )),
+                key: ValueKey<Object>((_utilityPage, _hubPage, _courseKey)),
                 child: _utilityPage != null
                     ? _buildUtilityBody()
                     : _buildHubPage(),
@@ -218,7 +209,6 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             )
           : null,
       featureStack: UiFeatureStackSpec(
-        accountGeneration: _accountGeneration,
         openedFeature: _openedFeature,
         persistentFeature: persistentFeature,
         visitedFeatures: _visitedFeatures.toList(growable: false),

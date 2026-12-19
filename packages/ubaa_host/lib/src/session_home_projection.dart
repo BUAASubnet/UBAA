@@ -25,7 +25,7 @@ final class SessionHomeProjection {
   final AppSession _session;
   final DateTime Function() _now;
   final Iterable<SyncActivity> Function() _featureActivities;
-  ResourceStore get _store => _session.store;
+  late final _store = _session.store;
   late final ComputedListenable<HomeState> homeState;
   late final ComputedListenable<SyncActivity> homeActivity;
 

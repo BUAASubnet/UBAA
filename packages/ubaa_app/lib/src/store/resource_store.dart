@@ -22,12 +22,14 @@ export 'resource_store_helpers.dart' show HomeTodosReadiness;
 final class ResourceStore with CoreResourceSlots {
   ResourceStore({
     BridgeSessionClient? client,
+    String? accountId,
     LocalDiagnostics? diagnostics,
     Duration dynamicEvictionDuration = const Duration(seconds: 60),
     DateTime Function()? now,
     this.onDynamicEvicted,
   }) : diagnostics = diagnostics ?? LocalDiagnostics(),
-       _client = client,
+       _boundClient = client,
+       _accountId = accountId,
        _now = now ?? clock.now {
     _dynamicRegistry = DynamicSlotRegistry(
       evictionDuration: dynamicEvictionDuration,
@@ -43,7 +45,9 @@ final class ResourceStore with CoreResourceSlots {
   static const Duration defaultEvictionDuration = Duration(seconds: 60);
 
   final LocalDiagnostics diagnostics;
-  BridgeSessionClient? _client;
+  final BridgeSessionClient? _boundClient;
+  BridgeSessionClient? get _client => _stopped ? null : _boundClient;
+  bool _stopped = false;
   final DateTime Function() _now;
   final void Function(DynamicResourceKey key)? onDynamicEvicted;
   void Function(CoreSlotId id, Object data)? onCoreDataUpdated;
@@ -81,7 +85,7 @@ final class ResourceStore with CoreResourceSlots {
 
   int _accountEpoch = 0;
   int _sessionGeneration = 0;
-  String? _accountId;
+  final String? _accountId;
   AccountScope _accountScope = AccountScope.initial;
   final CourseHubState courseHubState = CourseHubState();
   bool _disposed = false;
@@ -153,17 +157,6 @@ final class ResourceStore with CoreResourceSlots {
   ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) =>
       _dynamicRegistry.slot<T>(key)
         ..onFailure ??= resourceFailure(diagnostics, key);
-
-  void attachClient(BridgeSessionClient? client, {String? accountId}) {
-    _sessionGeneration++;
-    _homeTodos.reset();
-    _client = client;
-    if (accountId != null) {
-      _accountId = accountId;
-    } else if (client == null) {
-      _accountId = null;
-    }
-  }
 
   /// 在切入 `AppPhase.home` 前同步灌入冷启动快照（零网络、零骨架闪屏）。
   void seedFromBootstrap(BootstrapData snapshot) {
@@ -545,7 +538,7 @@ final class ResourceStore with CoreResourceSlots {
   /// 清理可淘汰业务缓存槽位，保留持久化 `user_state`（如导入课表）。
   void clearBusinessSlots() {
     _sessionGeneration++;
-    _homeTodos.reset(keepAgenda: true);
+    _homeTodos.reset();
     _dynamicRegistry.clear();
     for (final entry in _coreSlots.entries) {
       if (entry.key == CoreSlotId.importedSchedule) continue;
@@ -555,31 +548,30 @@ final class ResourceStore with CoreResourceSlots {
     onBusinessCacheCleared?.call();
   }
 
-  /// 清空全部槽位状态并取消所有动态槽位回收计时器（退出/切号零泄漏）。
-  void resetAll() {
+  void stopAcceptingRequests() => _stopped = true;
+
+  bool _cancelled = false;
+  void stopRequests() {
+    if (_cancelled) return;
+    _cancelled = true;
+    stopAcceptingRequests();
     _sessionGeneration++;
-    _homeTodos.reset();
-    _dynamicRegistry.clear();
-    for (final slot in _coreSlots.values) {
-      slot.reset();
+    for (final slot in [
+      ..._coreSlots.values,
+      ..._dynamicRegistry.entries.map((entry) => entry.value),
+    ]) {
+      if (slot.hasInFlight) slot.cancelInFlight();
     }
-    _watermarkSync.reset();
-    _accountEpoch = 0;
-    _homeTodos.setReminderSettings(const YgdkReminderSettings());
-    _accountScope = AccountScope.initial;
-    courseHubState.reset();
+    _dynamicRegistry.dispose();
   }
 
   void dispose() {
     if (_disposed) return;
+    stopRequests();
     _disposed = true;
-    _sessionGeneration++;
-    _client = null;
-    _dynamicRegistry.dispose();
     for (final slot in _coreSlots.values) {
       slot.dispose();
     }
-    _coreSlots.clear();
     _homeTodos.dispose();
   }
 }

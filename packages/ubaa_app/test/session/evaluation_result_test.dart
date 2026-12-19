@@ -66,7 +66,10 @@ void main() {
         const FeatureResult.success(summary: '旧课程'),
         updatedAt: DateTime.now(),
       );
-      final result = await session.evaluationSubmitCourses([first, second]);
+      final result = await session.current.evaluationSubmitCourses([
+        first,
+        second,
+      ]);
       expect(result.success, isFalse);
       expect(result.issue?.action == UiErrorAction.verify, unknown);
       if (reconcile) {
@@ -77,7 +80,10 @@ void main() {
       } else {
         expect(session.store.evaluation.value.stale, isFalse);
         expect(session.store.evaluation.value.data?.summary, '旧课程');
-        expect(session.featureMutations, isNot(contains(FeatureId.evaluation)));
+        expect(
+          session.current.featureMutations,
+          isNot(contains(FeatureId.evaluation)),
+        );
       }
       await Future<void>.delayed(Duration.zero);
       expect(

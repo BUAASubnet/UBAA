@@ -88,14 +88,13 @@ class _Client extends FakeBridgeSessionClient {
 }
 
 class _Fixture {
-  final store = ResourceStore();
+  late final store = ResourceStore(client: client, accountId: client.accountId);
   final resources = AgentHostResourceStore();
   final writes = HandoffWrites();
   final client = _Client();
   final sent = <String>[];
   late final AgentDomainHost adapter;
   _Fixture() {
-    store.attachClient(client, accountId: client.accountId);
     store.accountScopeSnapshot = const AccountScope(
       academic: StudentKind.undergraduate,
       detectedCampus: CampusArea.beijing,

@@ -51,6 +51,7 @@ void main() {
       AppPhase.login,
       AppPhase.loggingIn,
       AppPhase.home,
+      AppPhase.signingOut,
     ]);
 
     expect(ordinaryFeatureIds, <FeatureId>[

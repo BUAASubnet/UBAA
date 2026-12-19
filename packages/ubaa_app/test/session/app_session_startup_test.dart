@@ -24,9 +24,9 @@ void main() {
       const FeatureResult.empty(),
       updatedAt: DateTime.now(),
     );
-    final first = session.checkSigninSigned('fixture-course');
+    final first = session.current.checkSigninSigned('fixture-course');
     await pause.reached;
-    final second = session.checkSigninSigned('fixture-course');
+    final second = session.current.checkSigninSigned('fixture-course');
     expect(
       session.store.signinToday.value.activity,
       SyncActivity.silentRevalidating,

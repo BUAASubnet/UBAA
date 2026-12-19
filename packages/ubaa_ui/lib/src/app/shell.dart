@@ -126,9 +126,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   GuideShell? assistantDevice() {
     if (!mounted || _writeBusy) return null;
     final cache = widget.cache, audience = _accountScope;
-    final scope = _contentEpoch,
-        navigation = _navigationGeneration,
-        account = _accountGeneration;
+    final scope = _contentEpoch, navigation = _navigationGeneration;
     bool current() =>
         mounted &&
         !_writeBusy &&
@@ -136,8 +134,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
         audience == _accountScope &&
         cache.canClearBusinessCache == widget.cache.canClearBusinessCache &&
         cache.cacheAccountId == widget.cache.cacheAccountId &&
-        navigation == _navigationGeneration &&
-        account == _accountGeneration;
+        navigation == _navigationGeneration;
     final recent = widget.home.onSaveRecentFeatures;
     return GuideShell(
       current: current,
@@ -239,15 +236,11 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   Future<void> _loadRecentFeatures() {
-    final generation = _accountGeneration;
     final revision = _recentRevision;
     return loadShellRecentFeatures(
       load: widget.home.onLoadRecentFeatures,
       save: widget.home.onSaveRecentFeatures,
-      isCurrent: () =>
-          mounted &&
-          generation == _accountGeneration &&
-          revision == _recentRevision,
+      isCurrent: () => mounted && revision == _recentRevision,
       currentFeatures: () => _recentFeatures,
       apply: _setRecentFeatures,
     );
@@ -260,14 +253,11 @@ class _UbaaMainShellState extends WidgetNavigationState {
     save: widget.home.onSaveRecentFeatures,
   );
 
-  void _updatePlaces(UbaaMainShell oldWidget, bool accountChanged) =>
-      syncShellPlaces(
-        _places,
-        widget.prefs.placePreferences,
-        reset:
-            accountChanged ||
-            oldWidget.prefs.placePreferences != widget.prefs.placePreferences,
-      );
+  void _updatePlaces(UbaaMainShell oldWidget) => syncShellPlaces(
+    _places,
+    widget.prefs.placePreferences,
+    reset: oldWidget.prefs.placePreferences != widget.prefs.placePreferences,
+  );
 
   void _savePlace(String key, String value) =>
       saveShellPlace(_places, widget.prefs.onSavePlacePreference, key, value);
@@ -287,10 +277,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
   final _bykcPrefs = BykcFilterPreferences();
 
   Future<void> _loadBykcFilters() {
-    final generation = _accountGeneration;
     return _bykcPrefs.load(
       reader: widget.prefs.onLoadBykcFilters,
-      isCurrentAccount: () => mounted && generation == _accountGeneration,
+      isCurrentAccount: () => mounted,
       notify: () {
         if (mounted) setState(() {});
       },
@@ -298,11 +287,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   Future<void> _saveBykcFilters(BykcCourseFilters value) {
-    final generation = _accountGeneration;
     return _bykcPrefs.save(
       next: value,
       writer: widget.prefs.onSaveBykcFilters,
-      isCurrentAccount: () => mounted && generation == _accountGeneration,
+      isCurrentAccount: () => mounted,
       notify: () {
         if (mounted) setState(() {});
       },
@@ -324,7 +312,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
   bool _cgyyOnlyAvailable = true;
   final Set<FeatureId> _visitedFeatures = <FeatureId>{};
   FeatureId? _lastOpenedFeature;
-  int _accountGeneration = 0;
   HangzhouCgyyShellCallbacks? _lastHangzhouCallbacks;
   HangzhouCgyyWriteCallbacks? _hangzhouCallbacks;
   final _bhpanModalScope = ValueNotifier<int>(0);
@@ -420,24 +407,11 @@ class _UbaaMainShellState extends WidgetNavigationState {
   void didUpdateWidget(covariant UbaaMainShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     _checkYgdkSchedule();
-    Object? account(UbaaMainShell shell) =>
-        shell.cache.cacheAccountId ??
-        shell.user?.accountScope ??
-        shell.user?.username;
-    final accountChanged =
-        account(oldWidget) != account(widget) ||
-        (widget.cache.cacheAccountId == null &&
-            widget.user?.accountScope == null &&
-            oldWidget.user?.schoolId != null &&
-            widget.user?.schoolId != null &&
-            oldWidget.user?.schoolId != widget.user?.schoolId);
     final contentChanged =
-        accountChanged ||
         oldWidget.cache.businessCacheEpoch != widget.cache.businessCacheEpoch;
     if (contentChanged) _contentEpoch++;
-    _updatePlaces(oldWidget, accountChanged);
-    if (accountChanged ||
-        !identical(oldWidget.files.bhpanService, widget.files.bhpanService))
+    _updatePlaces(oldWidget);
+    if (!identical(oldWidget.files.bhpanService, widget.files.bhpanService))
       _bhpanModalScope.value++;
     final oldCampus = oldWidget.campus.campusAccountService;
     final campusChanged =
@@ -450,38 +424,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _afterCampusFrame(_ensureCampusAccountLoaded);
     }
     if (contentChanged) {
-      _hubPage = null;
       _refreshes.clear();
       _readPageKeys[FeatureId.bykc]?.currentState?.cancelBykcCourseWrite();
     }
-    if (accountChanged) {
-      _widgetAgendaDate = null;
-      _widgetDateRequest = 0;
-      _agendaTodoRequest = 0;
-      _tabPager.dispose();
-      _tabPager = PageController(initialPage: _selectedIndex, keepPage: false);
-      _accountGeneration++;
-      _reminderSettings = null;
-      _reminderError = null;
-      _reminderRevision++;
-      unawaited(_loadReminderSettings());
-      _visitedFeatures.clear();
-      _lastOpenedFeature = null;
-      _readPageKeys.clear();
-      _readDepths.clear();
-      _openedFeature = null;
-      _utilityPage = null;
-      _visiblePage.value = null;
-      if (_hubVisible)
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _hubVisible) _onEnterCourseHub?.call();
-        });
-      _recentRevision++;
-      _recentFeatures = [];
-      unawaited(_loadRecentFeatures());
-      _bykcPrefs.reset();
-      unawaited(_loadBykcFilters());
-    } else if (oldWidget.cache.localPreferencesRevision !=
+    if (oldWidget.cache.localPreferencesRevision !=
         widget.cache.localPreferencesRevision) {
       _recentRevision++;
       _bykcPrefs.bumpRevision();
@@ -490,8 +436,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
       unawaited(_loadBykcFilters());
       unawaited(_loadReminderSettings());
     }
-    if (!accountChanged &&
-        _publishedReminderEnabled != _effectiveReminder?.enabled) {
+    if (_publishedReminderEnabled != _effectiveReminder?.enabled) {
       _publishReminder();
     }
   }
@@ -504,7 +449,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   void _openFeatureList(FeatureId feature) {
-    final generation = _accountGeneration;
     // 打开功能列表会回到第一层；先按第一层播放进入过渡，避免随后再反向播放一次。
     _readDepths[feature] = 1;
     _changeNavigation(
@@ -513,9 +457,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     );
     _recordFeatureVisit(feature);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          generation == _accountGeneration &&
-          _openedFeature == feature) {
+      if (mounted && _openedFeature == feature) {
         _readPageKeys[feature]?.currentState?.openList();
       }
     });

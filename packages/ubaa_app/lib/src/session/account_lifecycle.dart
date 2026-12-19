@@ -239,6 +239,7 @@ final class AccountLifecycle {
     required LocalAccountSnapshot? snapshot,
     required bool clearAccount,
     required Future<void> Function(SharedAccountBinding?) logout,
+    Future<void> Function()? drain,
     Future<void> Function()? onMaterialClearFailure,
   }) async {
     final accounts = store;
@@ -272,6 +273,7 @@ final class AccountLifecycle {
       await attempt(() async => accounts?.signOut());
     }
 
+    if (drain != null) await attempt(drain);
     if (account != null) {
       await attempt(
         () => _setExistingAgendaActive(account, revoked, active: false),

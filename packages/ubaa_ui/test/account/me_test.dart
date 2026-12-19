@@ -437,7 +437,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('账号变化即使复用同一服务也清除旧快照并重新读取', (tester) async {
+  testWidgets('换账号后进入我的页面重新读取，不显示旧快照', (tester) async {
     tester.view.physicalSize = const Size(390, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -447,6 +447,9 @@ void main() {
     await _openMe(tester);
     service.gate = Completer<void>();
     await tester.pumpWidget(_app(service, account: 'second'));
+    await tester.pumpAndSettle();
+    expect(service.calls, 1);
+    await tester.tap(find.byKey(const ValueKey('tab-我的')));
     await tester.pump();
     expect(find.text('本科生'), findsNothing);
     expect(service.calls, 2);
