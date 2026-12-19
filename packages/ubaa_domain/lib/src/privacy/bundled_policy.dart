@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 22,
+  version: 23,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -510,7 +510,19 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '“退出并清除本机数据”成功后会删除当前账号的本机凭据、会话、学校缓存、模型服务配置、API 密钥、助手同步密钥、全部本机对话和个人记忆，不删除北航云盘快照。本机日程与待办数据独立保存，退出或清缓存不会自动删除，如需删除请在日程设置中单独清除。已上报的服务端统计明细按上述保留期处理；如需删除或撤回，请通过上方联系方式联系维护者处理（此前已发起的删除请求会继续由应用重试至完成）。',
+          '普通退出登录或清理缓存会保留自建日程、本机待办和账号偏好。使用其他账号登录时，UBAA 先验证新账号的身份，再请你确认是否清除原账号的本机数据。取消或认证失败不会更改原账号的数据和保存的密码。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '确认切换账号或选择“退出并清除本机数据”后，UBAA 会删除原账号在本机保存的密码、会话、学校缓存、模型服务配置、API 密钥、助手同步密钥、全部本机对话、个人记忆、自建日程、本机待办和账号偏好。学校服务器上的数据和北航云盘备份不受影响。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '已上报的服务端统计明细按上述保留期处理；如需删除或撤回，请通过上方联系方式联系维护者处理（此前已发起的删除请求会继续由应用重试至完成）。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -524,8 +536,5 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>[
-    '保存模型服务即统一授权按需读取校园资料，包括财务、健康和文件内容。删除服务可撤销授权，所有写入仍须确认。',
-    '普通对话不再提供单轮免保存选项。切换服务或续聊导入的对话时，相关问答可直接发给当前已授权的服务。',
-  ],
+  changes: <String>['确认切换账号或退出并清除本机数据时，也会删除原账号的自建日程和账号偏好。普通退出仍会保留这些数据。'],
 );
