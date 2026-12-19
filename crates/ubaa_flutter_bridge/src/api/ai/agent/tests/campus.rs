@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::write::{BridgeCgyyReservationSelection, BridgeCgyySubmitReservationRequest};
 
 pub(super) fn step(index: usize, items: &Value) -> Option<(&'static str, Value)> {
     match index {
@@ -19,99 +20,6 @@ pub(super) fn room(id: &str) -> BridgeAgentSpace {
     serde_json::from_value(json!({"provider":"beijing","id":id,"title":"研讨室","campus":"沙河","building":"主楼","start":"2026-12-18T09:00:00","end":"2026-12-18T10:00:00","status":"可约","eligible":true,"route":"direct"})).unwrap()
 }
 
-#[test]
-fn verification_requires_one_matching_order_on_the_original_route() {
-    use super::super::snapshot::{BridgeOrderCheck, matching_order, order_outcome};
-    use crate::api::read::BridgeCgyyOrderState;
-    use ubaa_ai::agent::runtime::WriteOutcome;
-    assert_eq!(
-        matching_order(&room("场地"), vec![room("1"), room("2")]),
-        None
-    );
-    let check = || BridgeOrderCheck {
-        target: room("场地"),
-        actual: room("1"),
-        order_id: "1".into(),
-        cancel: false,
-        accepted: true,
-        state: Some(BridgeCgyyOrderState::Pending),
-        cancelled: false,
-        order_status: None,
-        check_status: None,
-        seat_eligibility: None,
-    };
-    assert!(matches!(
-        order_outcome(check()),
-        WriteOutcome::PendingApproval(Some(_))
-    ));
-    let mut changed = check();
-    changed.actual.route = "webvpn".into();
-    assert!(matches!(order_outcome(changed), WriteOutcome::Unknown(_)));
-    let mut changed = check();
-    changed.actual.end = "2026-12-18T10:30:00".into();
-    assert!(matches!(order_outcome(changed), WriteOutcome::Unknown(_)));
-    let mut changed = check();
-    changed.order_id = "2".into();
-    assert!(matches!(order_outcome(changed), WriteOutcome::Unknown(_)));
-}
-fn host(call: BridgeAgentHostCall) -> BridgeAgentReply {
-    let mut reply = empty_reply();
-    let request = call.campus_request.unwrap();
-    let id = request
-        .loan
-        .as_ref()
-        .map(|item| &item.id)
-        .or_else(|| request.space.as_ref().map(|item| &item.id))
-        .cloned()
-        .unwrap_or_default();
-    match call.kind {
-        BridgeAgentHostKind::AppAction => panic!(),
-        BridgeAgentHostKind::Prepare => {
-            reply.kind = BridgeAgentReplyKind::Prepared;
-            reply.campus_prepared = Some(BridgeCampusPrepared {
-                request,
-                host_resource_token: format!("表单{id}"),
-                confirmation: BridgeAgentConfirmation {
-                    target: "研讨室".into(),
-                    consequence: "预约".into(),
-                    conflicts: vec![],
-                },
-            });
-        }
-        BridgeAgentHostKind::Submit => {
-            assert_eq!(call.host_resource_token, Some(format!("表单{id}")));
-            assert_ne!(id, "本机编号3");
-            reply.kind = BridgeAgentReplyKind::Submitted;
-            if let Some(loan) = request.loan {
-                let mut now: BridgeAgentLoan = serde_json::from_value(json!(loan)).unwrap();
-                if id == "本机编号1" {
-                    now.due_date = Some("2027-01-20 23:59:00".into());
-                    now.renew_times = Some(1);
-                }
-                reply.renewal_baseline = Some(loan);
-                reply.loans = Some(vec![now]);
-                return reply;
-            }
-            reply.outcome = Some(BridgeWriteOutcome {
-                exercise_record_id: None,
-                moved: None,
-                app_action: None,
-                action_key: None,
-                kind: BridgeWriteOutcomeKind::Verified,
-                campus_receipt: Some(BridgeCampusReceipt {
-                    id,
-                    start: request.space.as_ref().map(|item| item.start.clone()),
-                    end: request.space.map(|item| item.end),
-                    date: None,
-                }),
-                receipt: None,
-                memory_id: None,
-                reason: None,
-            });
-        }
-    }
-    reply
-}
 #[tokio::test]
 async fn two_rooms_then_interrupted_renewal() {
     let root = ubaa_test_support::test_temp_dir("agent-campus").unwrap();
@@ -122,27 +30,54 @@ async fn two_rooms_then_interrupted_renewal() {
     budget.max_rounds = 8;
     budget.max_requests = 8;
     session
-        .drive(budget, "预约并续借".into(), move |event| {
-            if let Some(need) = event.need {
-                let ticket = need.ticket;
-                let reply = if let Some(call) = need.call {
-                    host(call)
-                } else if need.confirmations.len() == 3 {
-                    assert!(need.confirmations[1].target.contains("书2"));
-                    let mut reply = empty_reply();
-                    reply.kind = BridgeAgentReplyKind::Confirm;
-                    reply.approved = Some(true);
-                    reply
-                } else {
-                    answer(need)
-                };
-                assert!(handle.reply_interaction(ticket, reply));
-            }
-            if let Some(receipt) = event.card.and_then(|card| card.receipt) {
-                send.send(receipt).unwrap();
-            }
-            true
-        })
+        .drive(
+            budget,
+            ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
+                text: "预约并续借".into(),
+            },
+            move |event| {
+                if let Some(need) = event.need {
+                    let ticket = need.ticket;
+                    let reply = if let Some(input) = need.input {
+                        assert!(matches!(input.kind, BridgeInteractiveKind::Venue));
+                        BridgeAgentReply {
+                            kind: BridgeAgentReplyKind::InteractiveInput,
+                            beijing: Some(BridgeCgyySubmitReservationRequest {
+                                venue_site_id: 1,
+                                reservation_date: "2026-12-18".into(),
+                                selections: vec![BridgeCgyyReservationSelection {
+                                    space_id: 1,
+                                    time_id: 2,
+                                    venue_space_group_id: None,
+                                }],
+                                phone: "fixture".into(),
+                                theme: "讨论".into(),
+                                purpose_type: 1,
+                                joiner_num: 2,
+                                activity_content: String::new(),
+                                joiners: String::new(),
+                                is_philosophy_social_sciences: false,
+                                is_off_school_joiner: false,
+                            }),
+                            ..empty_reply()
+                        }
+                    } else if need.confirmations.len() == 3 {
+                        assert!(need.confirmations[1].target.contains("书2"));
+                        let mut reply = empty_reply();
+                        reply.kind = BridgeAgentReplyKind::Confirm;
+                        reply.approved = Some(true);
+                        reply
+                    } else {
+                        answer(&need)
+                    };
+                    assert!(handle.reply_interaction(ticket, reply));
+                }
+                if let Some(receipt) = event.card.and_then(|card| card.receipt) {
+                    send.send(receipt).unwrap();
+                }
+                true
+            },
+        )
         .await;
     let mut refs = std::collections::HashSet::new();
     for _ in 0..3 {

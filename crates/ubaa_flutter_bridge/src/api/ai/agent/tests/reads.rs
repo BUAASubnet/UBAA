@@ -1,6 +1,53 @@
 use super::*;
 use ubaa_tools::backend::*;
 pub(super) struct Reads;
+impl CampusWriteBackend for Reads {
+    fn prepare<'call>(
+        &'call self,
+        _account: &'call str,
+        _generation: u64,
+        command: CampusWrite,
+    ) -> WriteFuture<'call, ReadResult<PreparedWrite>> {
+        Box::pin(async move {
+            let target = match &command {
+                CampusWrite::Agenda(row) => {
+                    assert_eq!(row.start.as_deref(), Some("2026-12-16T09:30:00"));
+                    "实验".into()
+                }
+                CampusWrite::Renew(loan) => loan.title.clone(),
+                CampusWrite::Booking(change) => change.space.title.clone(),
+                CampusWrite::Scan(_) | CampusWrite::Exercise(_) | CampusWrite::Files(_) => panic!(),
+                CampusWrite::Academic(action, target) => {
+                    assert!(matches!(action, AcademicAction::BoyaSignout));
+                    target.title.clone()
+                }
+            };
+            Ok(PreparedWrite {
+                command,
+                target,
+                consequence: "办理".into(),
+                conflicts: vec![],
+                baseline: None,
+            })
+        })
+    }
+    fn submit<'call>(
+        &'call self,
+        _account: &'call str,
+        _generation: u64,
+        prepared: PreparedWrite,
+    ) -> WriteFuture<'call, CampusOutcome> {
+        Box::pin(async move {
+            if matches!(prepared.command,CampusWrite::Renew(ref loan) if loan.title=="书2") {
+                return CampusOutcome::Uncertain;
+            }
+            CampusOutcome::Applied {
+                id: "本机编号".into(),
+                date: None,
+            }
+        })
+    }
+}
 
 #[tokio::test]
 async fn live_handles_reject_disposed_client() {
@@ -9,6 +56,25 @@ async fn live_handles_reject_disposed_client() {
 #[tokio::test]
 async fn live_handles_reject_revoked_scope() {
     check_handles(true).await;
+}
+async fn check_writes(writes: &dyn CampusWriteBackend, account: &str) {
+    let create = |title: &str| {
+        CampusWrite::Agenda(serde_json::from_value(json!({"action":"create","title":title,"start":"2026-12-15T00:00:00","end":"2026-12-16T00:00:00","all_day":true})).unwrap())
+    };
+    let first = writes.prepare(account, 1, create("甲")).await.unwrap();
+    let second = writes.prepare(account, 1, create("乙")).await.unwrap();
+    assert!(matches!(
+        writes.submit(account, 2, first.clone()).await,
+        CampusOutcome::Rejected
+    ));
+    assert!(matches!(
+        writes.submit(account, 1, first).await,
+        CampusOutcome::Applied { .. }
+    ));
+    assert!(matches!(
+        writes.submit(account, 1, second).await,
+        CampusOutcome::Rejected
+    ));
 }
 async fn check_handles(revoke: bool) {
     use crate::api::{agenda::BridgeAgendaStore, client::BridgeClient};
@@ -29,6 +95,7 @@ async fn check_handles(revoke: bool) {
         session_id: "对话".into(),
         guard: Some(scope.guard.clone()),
         backend: None,
+        writes: None,
         memories: None,
     };
     let attach = |store| super::super::backend::Handles {
@@ -60,6 +127,12 @@ async fn check_handles(revoke: bool) {
         panic!()
     };
     assert_eq!(rows.missing_sources, ["bookings"]);
+    check_writes(binding.writes.as_deref().unwrap(), account).await;
+    let CampusFacts::Timeline(after) = backend.read(account, 1, query()).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(after.items.len(), 1);
+    assert_eq!(after.items[0].all_day, Some(true));
     assert!(matches!(
         backend.read("乙", 1, query()).await,
         Err(ReadError::Stale)
@@ -179,7 +252,10 @@ impl CampusReadBackend for Reads {
                     partial: false,
                     stale: false,
                 })),
-                _ => panic!(),
+                ReadQuery::Info(_)
+                | ReadQuery::Files(_)
+                | ReadQuery::FileDetail(_)
+                | ReadQuery::Booking(_) => panic!(),
             })
         })
     }

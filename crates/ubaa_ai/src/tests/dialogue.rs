@@ -8,6 +8,7 @@ fn binding(ai: &Assistant) -> AgentBinding {
         session_id: "page".into(),
         auth_generation: 1,
         backend: None,
+        writes: None,
         memories: None,
         guard: ai.account.clone(),
     }
@@ -26,6 +27,9 @@ pub(crate) async fn answer(
     let text = Arc::new(Mutex::new(String::new()));
     let output = text.clone();
     let turn = session.start_turn(
+        AgentTurnInput::UserMessage {
+            text: prompt.into(),
+        },
         AgentLimits {
             max_requests: 2,
             max_rounds: 1,
@@ -38,7 +42,7 @@ pub(crate) async fn answer(
             }
         },
     )?;
-    turn.run(prompt, &ToolRegistry::default()).await?;
+    turn.run(&ToolRegistry::default()).await?;
     Ok(text.lock().unwrap().clone())
 }
 pub(crate) async fn saved(

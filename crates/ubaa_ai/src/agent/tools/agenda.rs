@@ -273,55 +273,32 @@ impl ToolHandler for Agenda {
                     })
                     .collect::<Result<Vec<_>, _>>()?
             };
-            let payload = if requests.len() == 1 {
-                requests[0].clone()
-            } else {
-                json!({"items":requests})
-            };
-            let mut batch = call.context.host_prepare(payload, None).await?;
-            if batch.len() != requests.len() {
-                return Err(ToolError::unavailable());
+            let mut batch = Vec::with_capacity(requests.len());
+            for request in &requests {
+                batch.push(
+                    call.context
+                        .prepare_campus(ubaa_tools::backend::CampusWrite::Agenda(parse(request)?))
+                        .await?,
+                );
             }
+            let changes = batch
+                .iter()
+                .map(|item| {
+                    let ubaa_tools::backend::CampusWrite::Agenda(change) =
+                        &item.campus.as_ref().ok_or_else(invalid)?.command
+                    else {
+                        return Err(invalid());
+                    };
+                    Ok(change.clone())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             for (index, (request, action)) in requests.iter().zip(&mut batch).enumerate() {
-                if action
-                    .resource
-                    .as_ref()
-                    .is_none_or(|token| token.0.is_empty())
-                    || [
-                        "action",
-                        "id",
-                        "completed",
-                        "scope",
-                        "occurrence_start",
-                        "school_source",
-                        "hidden",
-                        "note",
-                    ]
-                    .iter()
-                    .any(|field| request[field] != action.local[field])
-                    || ["title", "start", "end", "rrule", "all_day"]
-                        .iter()
-                        .any(|field| {
-                            !request[field].is_null() && request[field] != action.local[field]
-                        })
-                {
-                    return Err(ToolError::unavailable());
-                }
-                if let Some(end) = request["end"].as_str() {
-                    for (other, peer) in requests.iter().enumerate() {
-                        if index != other
-                            && let Some(peer_end) = peer["end"].as_str()
-                            && ubaa_tools::campus::overlaps(
-                                (request["start"].as_str().ok_or_else(invalid)?, end),
-                                (peer["start"].as_str().ok_or_else(invalid)?, peer_end),
-                            )
-                        {
-                            action.confirmation.conflicts.push(format!(
-                                "同批日程：{} {} 至 {peer_end}",
-                                peer["title"].as_str().ok_or_else(invalid)?,
-                                peer["start"].as_str().ok_or_else(invalid)?
-                            ));
-                        }
+                for (other, peer) in changes.iter().enumerate() {
+                    if index != other {
+                        action
+                            .confirmation
+                            .conflicts
+                            .extend(changes[index].batch_conflicts(peer));
                     }
                 }
                 action.canonical_object_key = json!([

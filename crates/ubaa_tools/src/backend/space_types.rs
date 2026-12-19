@@ -6,7 +6,7 @@ pub enum SpaceScope {
     LibrarySeats,
     MyBookings,
 }
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Loan {
     pub id: String,
     pub title: String,
@@ -26,7 +26,7 @@ pub struct SpaceQuery {
     pub start_time: Option<String>,
     pub end_time: Option<String>,
 }
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Space {
     pub provider: String,
     pub id: String,

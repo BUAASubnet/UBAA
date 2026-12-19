@@ -1,6 +1,6 @@
 use super::{
-    AgentEvent, AgentNeed, AgentReply, ExecutionMode, HostCall, HostResourceToken, OpaqueLocal,
-    PreparedAction, RefRecord, ToolStep, TurnContext, WriteOutcome,
+    AgentEvent, AgentNeed, AgentReply, ExecutionMode, InteractiveInput, InteractiveRequest,
+    OpaqueLocal, PreparedAction, RefRecord, ToolStep, TurnContext, WriteOutcome,
 };
 use crate::agent::protocol::{
     ErrorCode, RefId, ToolError, ToolOutput, ToolProjection, UiCard, safe,
@@ -45,6 +45,13 @@ pub trait ToolHandler: Send + Sync {
         _call: &'call Invocation<'_>,
     ) -> ToolFuture<'call, Vec<PreparedAction>> {
         unsupported()
+    }
+    fn submit<'call>(
+        &'call self,
+        _ctx: &'call TurnContext,
+        _action: PreparedAction,
+    ) -> BoxFuture<'call, WriteOutcome> {
+        Box::pin(async { WriteOutcome::Rejected("不支持该操作".into()) })
     }
     fn preflight<'call>(
         &'call self,
@@ -178,22 +185,25 @@ impl TurnContext {
 
     /// # Errors
     /// 宿主取消输入或票据失效。
-    pub async fn host_input(&self, request: String) -> Result<HostResourceToken, ToolError> {
-        let AgentReply::HostInput(Some(resource)) = self.ask(AgentNeed::HostInput(request)).await?
+    pub(crate) async fn interactive(
+        &self,
+        request: InteractiveRequest,
+    ) -> Result<Option<InteractiveInput>, ToolError> {
+        let AgentReply::InteractiveInput(input) =
+            self.ask(AgentNeed::InteractiveInput(request)).await?
         else {
-            return Err(ToolError::unavailable());
+            return Err(ToolError::stale());
         };
-        Ok(resource)
+        Ok(input)
     }
-
-    pub(crate) async fn app_action(&self, request: Value) -> Result<Value, ToolError> {
-        let AgentReply::AppAction(result) = self
-            .ask(AgentNeed::HostCall(HostCall::AppAction(request)))
-            .await?
-        else {
+    pub(crate) async fn app_action(
+        &self,
+        request: super::AppActionRequest,
+    ) -> Result<super::AppActionResult, ToolError> {
+        let AgentReply::AppAction(result) = self.ask(AgentNeed::AppAction(request)).await? else {
             return Err(ToolError::unavailable());
         };
-        result
+        Ok(result)
     }
 
     pub(crate) fn binding(&self) -> Result<super::AgentBinding, ToolError> {
@@ -220,32 +230,6 @@ impl TurnContext {
             ReadError::Unavailable => ToolError::unavailable(),
         })?;
         serde_json::to_value(facts).map_err(|_| ToolError::unavailable())
-    }
-
-    /// # Errors
-    /// 宿主准备失败或票据失效。
-    pub async fn host_prepare(
-        &self,
-        request: Value,
-        resource: Option<HostResourceToken>,
-    ) -> Result<Vec<PreparedAction>, ToolError> {
-        let AgentReply::Prepared(result) = self
-            .ask(AgentNeed::HostCall(HostCall::Prepare(request, resource)))
-            .await?
-        else {
-            return Err(ToolError::unavailable());
-        };
-        result
-    }
-
-    pub(super) async fn host_submit(&self, action: PreparedAction) -> WriteOutcome {
-        let Ok(AgentReply::Submitted(outcome)) = self
-            .ask(AgentNeed::HostCall(HostCall::Submit(Box::new(action))))
-            .await
-        else {
-            return WriteOutcome::Unknown("未收到有效回执".into());
-        };
-        outcome
     }
 }
 

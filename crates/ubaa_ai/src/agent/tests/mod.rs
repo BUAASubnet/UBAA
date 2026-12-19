@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 mod catalog;
 mod fixture;
+mod input;
 mod reads;
 mod runner;
 mod slice1;

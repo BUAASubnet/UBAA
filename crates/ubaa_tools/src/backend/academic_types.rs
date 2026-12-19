@@ -12,7 +12,7 @@ pub enum AcademicScope {
     Evaluations,
     CourseMaterials,
 }
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct AcademicTarget {
     pub key: String,
     pub route: String,

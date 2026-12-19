@@ -211,6 +211,8 @@ enum AiPhase {
 
 typedef AiEventSink = void Function(AiActivity activity, AiPhase phase);
 
+final class AssistantCancelled implements Exception {}
+
 final class AssistantAction {
   const AssistantAction(this.impact, this.run);
   final String impact;

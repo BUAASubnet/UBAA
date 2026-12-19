@@ -23,10 +23,17 @@ impl Invocation<'_> {
             .iter()
             .map(|action| action.confirmation.clone())
             .collect();
-        let approved = matches!(
-            ctx.ask(AgentNeed::Confirm(confirm)).await?,
-            AgentReply::Confirm(true)
-        );
+        let approved = if let [action] = actions.as_slice()
+            && let Some(approved) = action.form_approved
+        {
+            approved
+        } else {
+            matches!(
+                ctx.ask(AgentNeed::Confirm(confirm)).await?,
+                AgentReply::Confirm(true)
+            )
+        };
+        let mut created = ubaa_tools::backend::AgendaBatch::default();
         let mut views = vec![];
         let mut stopped = false;
         for (index, action) in ids.zip(actions) {
@@ -35,7 +42,7 @@ impl Invocation<'_> {
             } else if stopped {
                 self.record(index, WriteState::stopped())?
             } else {
-                self.submit(handler, index, action).await?
+                self.submit(handler, index, action, &mut created).await?
             };
             stopped |= matches!(view.state, WriteState::Uncertain { .. });
             views.push(view);
@@ -48,6 +55,7 @@ impl Invocation<'_> {
         handler: &dyn ToolHandler,
         index: usize,
         action: PreparedAction,
+        created: &mut ubaa_tools::backend::AgendaBatch,
     ) -> Result<ReceiptView, ToolError> {
         let ctx = self.context;
         ctx.boundary()?;
@@ -72,7 +80,11 @@ impl Invocation<'_> {
             };
         }
         let key = action.canonical_object_key.clone();
-        let outcome = ctx.host_submit(action).await;
+        let outcome = if let Some(prepared) = action.campus {
+            ctx.submit_campus(*prepared, created).await
+        } else {
+            handler.submit(ctx, action).await
+        };
         self.finish(index, key, outcome)
     }
 

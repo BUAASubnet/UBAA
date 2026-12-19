@@ -43,17 +43,18 @@ impl CampusClientSource for Source {
         {
             return Err(ReadError::Stale);
         }
-        let route = self
-            .route
-            .unwrap_or_else(|| match client.default_route_policy() {
-                ubaa_core::facade::RoutePolicy::WebVpn => ConnectionMode::WebVpn,
-                ubaa_core::facade::RoutePolicy::Auto
-                    if client.active_routes() == [ConnectionMode::WebVpn] =>
-                {
-                    ConnectionMode::WebVpn
-                }
-                _ => ConnectionMode::Direct,
-            });
+        let route =
+            self.route
+                .unwrap_or_else(|| match client.default_route_policy() {
+                    ubaa_core::facade::RoutePolicy::WebVpn => ConnectionMode::WebVpn,
+                    ubaa_core::facade::RoutePolicy::Auto
+                        if client.active_routes() == [ConnectionMode::WebVpn] =>
+                    {
+                        ConnectionMode::WebVpn
+                    }
+                    ubaa_core::facade::RoutePolicy::Auto
+                    | ubaa_core::facade::RoutePolicy::Direct => ConnectionMode::Direct,
+                });
         Ok(CampusClient {
             client,
             cache,
@@ -121,7 +122,9 @@ impl Handles<'_> {
         source
             .borrow(&binding.account_id, binding.auth_generation)
             .map_err(|_| AiError::Cancelled)?;
-        binding.backend = Some(Arc::new(CoreCampusBackend(Arc::new(source))));
+        let backend = Arc::new(CoreCampusBackend(Arc::new(source)));
+        binding.backend = Some(backend.clone());
+        binding.writes = Some(backend);
         Ok(())
     }
 }

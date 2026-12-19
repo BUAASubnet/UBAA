@@ -128,6 +128,7 @@ final class AccountAssistant
     if (_recordingChanges.isClosed) return;
     stopAcceptingRequests();
     _cancel();
+    memories.dispose();
     unawaited(_recordingChanges.close());
   }
 

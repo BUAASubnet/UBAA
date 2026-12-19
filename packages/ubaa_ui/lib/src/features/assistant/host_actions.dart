@@ -8,8 +8,6 @@ import '../spoc_classroom/player_page.dart';
 
 import 'assistant_shell.dart';
 
-class AssistantCancelled implements Exception {}
-
 /// 真实节次、日期范围与本地保存位置均不交给模型。只有缺少选择条件才询问。
 class AssistantActions implements AssistantHostActions {
   AssistantActions(

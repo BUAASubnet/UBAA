@@ -89,9 +89,10 @@ AiBusinessInteraction businessInteraction(
     confirm: (operation, title) async =>
         await dialog<bool>((context) => _confirm(context, operation, title)) ??
         false,
-    reason: () async => current()
+    reason: (target) async => current()
         ? await uiAskHangzhouCgyyCancelReason(
             context,
+            target: target,
             generationSignal: generation,
           )
         : null,

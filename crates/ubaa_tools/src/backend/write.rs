@@ -1,0 +1,150 @@
+mod academic;
+mod agenda;
+pub use academic::AcademicAction;
+mod booking;
+mod files;
+mod forms;
+mod renewal;
+pub use booking::{BookingChange, BookingInput};
+pub use files::{FileAction, FileChange};
+pub use forms::{ExerciseInput, ScanInput};
+
+use super::{CoreCampusBackend, Loan, ReadError, ReadResult};
+pub use agenda::{AgendaAction, AgendaBatch, AgendaChange, AgendaScope};
+use std::{future::Future, pin::Pin};
+
+#[derive(Clone)]
+pub enum CampusWrite {
+    Agenda(AgendaChange),
+    Renew(Loan),
+    Booking(Box<BookingChange>),
+    Exercise(std::sync::Arc<ExerciseInput>),
+    Scan(std::sync::Arc<ScanInput>),
+    Files(Box<FileChange>),
+    Academic(AcademicAction, super::AcademicTarget),
+}
+
+#[derive(Clone)]
+pub struct PreparedWrite {
+    pub command: CampusWrite,
+    pub target: String,
+    pub consequence: String,
+    pub conflicts: Vec<String>,
+    pub baseline: Option<Box<agenda::Baseline>>,
+}
+
+pub enum CampusOutcome {
+    Applied {
+        id: String,
+        date: Option<chrono::NaiveDate>,
+    },
+    Rejected,
+    Pending,
+    Uncertain,
+}
+
+pub(super) const fn write_error_outcome(code: ubaa_core::facade::ErrorCode) -> CampusOutcome {
+    use ubaa_core::facade::ErrorCode;
+    match code {
+        ErrorCode::OutcomeUnknown
+        | ErrorCode::NetworkError
+        | ErrorCode::Timeout
+        | ErrorCode::UpstreamUnavailable
+        | ErrorCode::UpstreamChanged
+        | ErrorCode::ParseError
+        | ErrorCode::InternalError => CampusOutcome::Uncertain,
+        ErrorCode::InvalidInput
+        | ErrorCode::Unsupported
+        | ErrorCode::AuthenticationRequired
+        | ErrorCode::InvalidCredentials
+        | ErrorCode::PasswordRiskConfirmationFailed
+        | ErrorCode::PermissionDenied
+        | ErrorCode::BusinessUnavailable
+        | ErrorCode::BusinessRejected
+        | ErrorCode::UpdateRequired => CampusOutcome::Rejected,
+    }
+}
+
+pub type WriteFuture<'call, Output> = Pin<Box<dyn Future<Output = Output> + Send + 'call>>;
+
+pub trait CampusWriteBackend: Send + Sync {
+    fn prepare<'call>(
+        &'call self,
+        account: &'call str,
+        generation: u64,
+        command: CampusWrite,
+    ) -> WriteFuture<'call, ReadResult<PreparedWrite>>;
+    fn submit<'call>(
+        &'call self,
+        account: &'call str,
+        generation: u64,
+        prepared: PreparedWrite,
+    ) -> WriteFuture<'call, CampusOutcome>;
+}
+
+impl CampusWriteBackend for CoreCampusBackend {
+    fn prepare<'call>(
+        &'call self,
+        account: &'call str,
+        generation: u64,
+        command: CampusWrite,
+    ) -> WriteFuture<'call, ReadResult<PreparedWrite>> {
+        Box::pin(async move {
+            let client = self.0.borrow(account, generation)?;
+            let prepared = match command {
+                CampusWrite::Agenda(change) => client.prepare_agenda(change).await?,
+                CampusWrite::Renew(loan) => client.prepare_renewal(loan).await?,
+                CampusWrite::Booking(change) => client.prepare_booking(change).await?,
+                CampusWrite::Exercise(input) => client.prepare_exercise(input).await?,
+                CampusWrite::Scan(input) => client.prepare_scan(input).await?,
+                CampusWrite::Files(change) => client.prepare_file(change).await?,
+                CampusWrite::Academic(action, target) => {
+                    client.prepare_academic(action, target).await?
+                }
+            };
+            let after = self.0.borrow(account, generation)?;
+            if !std::sync::Arc::ptr_eq(&client.client, &after.client) {
+                return Err(ReadError::Stale);
+            }
+            Ok(prepared)
+        })
+    }
+    fn submit<'call>(
+        &'call self,
+        account: &'call str,
+        generation: u64,
+        prepared: PreparedWrite,
+    ) -> WriteFuture<'call, CampusOutcome> {
+        Box::pin(async move {
+            let Ok(current) = self
+                .prepare(account, generation, prepared.command.clone())
+                .await
+            else {
+                return CampusOutcome::Rejected;
+            };
+            if current.baseline != prepared.baseline
+                || current.conflicts != prepared.conflicts
+                || current.target != prepared.target
+                || current.consequence != prepared.consequence
+            {
+                return CampusOutcome::Rejected;
+            }
+            let Ok(client) = self.0.borrow(account, generation) else {
+                return CampusOutcome::Rejected;
+            };
+            match current.command {
+                CampusWrite::Agenda(change) => client
+                    .commit_agenda(change, current.baseline.as_deref())
+                    .unwrap_or(CampusOutcome::Rejected),
+                CampusWrite::Renew(loan) => client.commit_renewal(&loan).await,
+                CampusWrite::Booking(change) => client.commit_booking(*change).await,
+                CampusWrite::Exercise(input) => client.commit_exercise(&input).await,
+                CampusWrite::Scan(input) => client.commit_scan(&input).await,
+                CampusWrite::Files(change) => client.commit_file(*change).await,
+                CampusWrite::Academic(action, target) => {
+                    client.commit_academic(action, &target).await
+                }
+            }
+        })
+    }
+}

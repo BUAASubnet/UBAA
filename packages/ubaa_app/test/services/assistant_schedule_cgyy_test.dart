@@ -1,10 +1,7 @@
-import 'package:ubaa_app/src/services/agent/adapters/agenda_adapter.dart';
-import 'package:ubaa_app/src/services/agent/host_resources.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_schedule.dart';
 import 'package:ubaa_app/src/store/resource_keys.dart';
 import 'package:ubaa_app/src/store/resource_store.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
 
@@ -105,29 +102,6 @@ void main() {
     addTearDown(store.dispose);
     asks = 0;
     reviews.clear();
-  });
-  test('创建日程前补查缺失场馆，无法核实时在确认卡提示', () async {
-    final adapter = AgentAgendaAdapter(
-      api,
-      store: store,
-      route: _route,
-      review: ({required target, required rows, required created}) =>
-          const BridgeAgendaReview(matches: [], conflicts: []),
-    );
-    final resources = AgentHostResourceStore();
-    addTearDown(resources.close);
-    final reply = await adapter.prepare(
-      const BridgeAgentAgenda(
-        action: BridgeAgentAgendaAction.create,
-        title: '组会',
-        start: '2027-06-07T09:00:00',
-        end: '2027-06-07T10:00:00',
-      ),
-      resources,
-      () async => true,
-    );
-    expect(client.fetchedDynamicSlots, [const CgyyOrdersKey()]);
-    expect(reply.prepared!.confirmation.conflicts, contains('部分学校日程未核实'));
   });
   Future<bool> check({bool allow = true}) async {
     final result = await assistantSchedule(

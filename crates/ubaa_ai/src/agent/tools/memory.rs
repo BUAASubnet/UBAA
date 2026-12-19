@@ -1,4 +1,5 @@
 use super::{coverage, detail::external, invalid, parse, plan};
+use crate::agent::runtime::{AgentEvent, Confirmation, DataScope, Receipt, WriteOutcome};
 use crate::agent::{
     protocol::{RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent},
     runtime::{
@@ -6,6 +7,7 @@ use crate::agent::{
         ToolFuture, ToolHandler, TurnContext,
     },
 };
+use crate::{MemoryKind, MemorySource};
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -19,6 +21,7 @@ struct Search {
     kind: Option<String>,
     limit: Option<NonZeroUsize>,
 }
+#[derive(serde::Serialize)]
 struct Memory {
     id: String,
     version: String,
@@ -178,22 +181,133 @@ impl ToolHandler for Manage {
                 .map(local)
                 .transpose()?
                 .unwrap_or(&Value::Null);
-            let request = json!({"domain":"memory","action":args.action,"id":target["memory_id"],"version":target["version"],"kind":args.kind,"topic":args.topic.as_deref().map(str::trim),"text":args.text.as_deref().map(str::trim)});
-            let mut actions = call.context.host_prepare(request.clone(), None).await?;
-            let [action] = actions.as_mut_slice() else {
-                return Err(ToolError::unavailable());
+            let mut request = json!({"action":args.action,"id":target["memory_id"],"version":target["version"],"kind":args.kind,"topic":args.topic.as_deref().map(str::trim),"text":args.text.as_deref().map(str::trim)});
+            let (before, after) = resolve(call.context, &request)?;
+            let label = match (&before, args.action.as_str()) {
+                (Some(old), "update") => format!("{} → {}", old.label(), after.label()),
+                _ => after.label(),
             };
-            if action.local != request
-                || action
-                    .resource
-                    .as_ref()
-                    .is_none_or(|token| token.0.is_empty())
-            {
-                return Err(ToolError::unavailable());
-            }
-            action.canonical_object_key = json!(["memory", request["id"]]).to_string();
-            action.effect_key = request.to_string();
-            Ok(actions)
+            let consequence = match args.action.as_str() {
+                "save" => "保存为长期记忆，供后续授权查询",
+                "update" => "替换原有长期记忆",
+                "delete" => "删除这条长期记忆，无法撤销",
+                _ => return Err(invalid()),
+            };
+            let effect_key = request.to_string();
+            request["before"] = json!(before);
+            Ok(vec![PreparedAction {
+                campus: None,
+                canonical_object_key: json!(["memory", request["id"]]).to_string(),
+                effect_key,
+                route: "local".into(),
+                form_approved: None,
+                local: request,
+                confirmation: Confirmation {
+                    target: label,
+                    conflicts: vec![],
+                    consequence: consequence.into(),
+                },
+            }])
         })
     }
+    fn submit<'call>(
+        &'call self,
+        ctx: &'call TurnContext,
+        action: PreparedAction,
+    ) -> futures_util::future::BoxFuture<'call, WriteOutcome> {
+        Box::pin(async move {
+            match commit(ctx, &action.local) {
+                Ok(id) => {
+                    ctx.emit(AgentEvent::DataChanged(vec![DataScope::Memory]));
+                    WriteOutcome::Verified(Receipt {
+                        start: None,
+                        end: None,
+                        date: None,
+                        local: json!({"memory_id":id}),
+                    })
+                }
+                Err(error) => WriteOutcome::Rejected(error.message),
+            }
+        })
+    }
+}
+
+impl Memory {
+    fn label(&self) -> String {
+        let kind = match self.kind.as_str() {
+            "goal" => "目标",
+            "preference" => "偏好",
+            _ => "学习经历",
+        };
+        format!("{kind} · {}：{}", self.topic, self.text)
+    }
+}
+fn resolve(ctx: &TurnContext, request: &Value) -> Result<(Option<Memory>, Memory), ToolError> {
+    let mut rows = read(ctx)?;
+    let before = if request["action"] == "save" {
+        None
+    } else {
+        let index = rows
+            .iter()
+            .position(|row| request["id"] == row.id && request["version"] == row.version)
+            .ok_or_else(ToolError::stale)?;
+        Some(rows.swap_remove(index))
+    };
+    let field = |name: &str, previous: fn(&Memory) -> &String| {
+        request[name]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| before.as_ref().map(previous).cloned())
+            .ok_or_else(invalid)
+    };
+    let after = Memory {
+        id: String::new(),
+        version: String::new(),
+        kind: field("kind", |row| &row.kind)?,
+        topic: field("topic", |row| &row.topic)?,
+        text: field("text", |row| &row.text)?,
+    };
+    if before.is_none()
+        && rows
+            .iter()
+            .any(|row| row.kind == after.kind && row.topic == after.topic && row.text == after.text)
+    {
+        return Err(ToolError::stale());
+    }
+    Ok((before, after))
+}
+fn commit(ctx: &TurnContext, request: &Value) -> Result<String, ToolError> {
+    let (before, after) = resolve(ctx, request)?;
+    if json!(before) != request["before"] {
+        return Err(ToolError::stale());
+    }
+    let binding = ctx.binding()?;
+    let store = binding.memories.ok_or_else(ToolError::unavailable)?;
+    let write = || {
+        let id = request["id"].as_str();
+        if request["action"] == "delete" {
+            let id = id.ok_or(crate::AiError::Configuration)?;
+            store.delete_memory(id)?;
+            return Ok(id.to_owned());
+        }
+        let kind = match after.kind.as_str() {
+            "goal" => MemoryKind::Goal,
+            "preference" => MemoryKind::Preference,
+            "learning_experience" => MemoryKind::LearningExperience,
+            _ => return Err(crate::AiError::Configuration),
+        };
+        store.save_memory(
+            id,
+            kind,
+            &after.topic,
+            &after.text,
+            MemorySource::Inferred { confirmed: true },
+        )
+    };
+    if let Some(guard) = binding.guard {
+        guard.with_current(write).map_err(|_| ToolError::stale())?
+    } else {
+        write()
+    }
+    .map_err(|_| ToolError::unavailable())
 }

@@ -1,5 +1,5 @@
 use super::Receipt;
-use crate::agent::protocol::{ToolError, UiCard};
+use crate::agent::protocol::UiCard;
 use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
 use ubaa_core::facade::SharedAccountGuard;
@@ -21,6 +21,7 @@ pub struct AgentBinding {
     pub auth_generation: u64,
     pub recipient_id: String,
     pub session_id: String,
+    pub writes: Option<std::sync::Arc<dyn ubaa_tools::backend::CampusWriteBackend>>,
     pub backend: Option<std::sync::Arc<dyn ubaa_tools::backend::CampusReadBackend>>,
     pub memories: Option<crate::PersonalMemories>,
     pub guard: Option<SharedAccountGuard>,
@@ -61,10 +62,72 @@ pub struct InteractionTicket {
     pub auth_generation: u64,
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub struct HostResourceToken(pub String);
+pub enum InteractiveRequest {
+    Venue {
+        space: Box<ubaa_tools::backend::Space>,
+        conflicts: Vec<String>,
+    },
+    HangzhouCancel(Box<ubaa_tools::backend::Space>),
+    Exercise,
+    Scan,
+}
+pub enum InteractiveInput {
+    Booking(Box<ubaa_tools::backend::BookingInput>),
+    Exercise(std::sync::Arc<ubaa_tools::backend::ExerciseInput>),
+    Scan(std::sync::Arc<ubaa_tools::backend::ScanInput>),
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AppActionRequest {
+    Execute,
+    OpenPage {
+        page: String,
+    },
+    UpdateSetting {
+        setting: String,
+        value: String,
+    },
+    ExportIcs {
+        from: Option<String>,
+        through: Option<String>,
+        include_completed: Option<bool>,
+    },
+    OpenLiveOrReplay {
+        name: String,
+        session: Option<String>,
+        value: String,
+    },
+}
+
+pub enum AppActionResult {
+    Prepared(String),
+    Verified,
+    Rejected,
+    Unknown,
+}
+
+pub enum AgentTurnInput {
+    UserMessage {
+        text: String,
+    },
+    CommitDraft {
+        draft_ref: crate::agent::protocol::RefId,
+        selected_item_refs: Vec<crate::agent::protocol::RefId>,
+    },
+    ImportNotice {
+        notice: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataScope {
+    Agenda,
+    Memory,
+    SchoolCache,
+}
 
 pub enum AgentEvent {
+    DataChanged(Vec<DataScope>),
     Progress(String),
     ToolStep(super::ToolStep),
     Card(UiCard),
@@ -76,8 +139,8 @@ pub enum AgentEvent {
 
 pub enum AgentNeed {
     Confirm(Vec<Confirmation>),
-    HostInput(String),
-    HostCall(HostCall),
+    InteractiveInput(InteractiveRequest),
+    AppAction(AppActionRequest),
     Reauth,
 }
 
@@ -85,16 +148,8 @@ impl AgentNeed {
     pub(super) fn accepts(&self) -> fn(&AgentReply) -> bool {
         match self {
             Self::Confirm(_) => |reply| matches!(reply, AgentReply::Confirm(_)),
-            Self::HostInput(_) => |reply| matches!(reply, AgentReply::HostInput(_)),
-            Self::HostCall(HostCall::AppAction(_)) => {
-                |reply| matches!(reply, AgentReply::AppAction(_))
-            }
-            Self::HostCall(HostCall::Prepare(..)) => {
-                |reply| matches!(reply, AgentReply::Prepared(_))
-            }
-            Self::HostCall(HostCall::Submit(..)) => {
-                |reply| matches!(reply, AgentReply::Submitted(_))
-            }
+            Self::InteractiveInput(_) => |reply| matches!(reply, AgentReply::InteractiveInput(_)),
+            Self::AppAction(_) => |reply| matches!(reply, AgentReply::AppAction(_)),
             Self::Reauth => |reply| matches!(reply, AgentReply::Reauth(_)),
         }
     }
@@ -109,12 +164,13 @@ pub struct Confirmation {
 
 #[derive(Clone)]
 pub struct PreparedAction {
+    pub campus: Option<Box<ubaa_tools::backend::PreparedWrite>>,
     pub canonical_object_key: String,
     pub effect_key: String,
     pub route: String,
     pub confirmation: Confirmation,
     pub local: Value,
-    pub resource: Option<HostResourceToken>,
+    pub form_approved: Option<bool>,
 }
 
 pub enum WriteOutcome {
@@ -125,17 +181,10 @@ pub enum WriteOutcome {
     Unverified(Receipt),
 }
 
-pub enum HostCall {
-    AppAction(Value),
-    Prepare(Value, Option<HostResourceToken>),
-    Submit(Box<PreparedAction>),
-}
-
 pub enum AgentReply {
     Confirm(bool),
-    HostInput(Option<HostResourceToken>),
-    AppAction(Result<Value, ToolError>),
-    Prepared(Result<Vec<PreparedAction>, ToolError>),
-    Submitted(WriteOutcome),
+    InteractiveInput(Option<InteractiveInput>),
+    AppAction(AppActionResult),
+
     Reauth(AgentBinding),
 }

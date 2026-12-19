@@ -2,9 +2,7 @@ pub mod academic;
 pub mod app;
 mod backend;
 mod convert;
-pub mod exercise;
-pub mod files;
-mod host;
+mod interaction;
 pub mod session;
 pub mod snapshot;
 #[cfg(test)]

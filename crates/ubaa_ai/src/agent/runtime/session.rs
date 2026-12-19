@@ -48,6 +48,7 @@ impl State {
             || next.session_id != self.binding.session_id
             || next.auth_generation <= self.binding.auth_generation
             || (self.binding.guard.is_some() && next.guard.is_none())
+            || (self.binding.writes.is_some() && next.writes.is_none())
             || (self.binding.backend.is_some() && next.backend.is_none())
             || (self.binding.memories.is_some() && next.memories.is_none())
             || !next.valid()
@@ -63,6 +64,7 @@ impl State {
 
 #[derive(Clone)]
 pub struct AgentSession {
+    pub(super) writes: Arc<tokio::sync::Mutex<Option<super::DataScope>>>,
     state: Arc<Mutex<State>>,
     assistant: Assistant,
 }
@@ -85,6 +87,7 @@ impl AgentSession {
         }
         Self {
             assistant,
+            writes: Arc::default(),
             state: Arc::new(Mutex::new(State {
                 dialogue: Dialogue::default(),
                 binding,
@@ -134,6 +137,7 @@ impl AgentSession {
     /// 账号失效或已有运行中的轮次时拒绝启动。
     pub fn start_turn(
         &self,
+        input: super::AgentTurnInput,
         limits: AgentLimits,
         emit: impl Fn(AgentEvent) + Send + Sync + 'static,
     ) -> Result<AgentTurn, AiError> {
@@ -146,6 +150,7 @@ impl AgentSession {
         let (abort, registration) = AbortHandle::new_pair();
         state.active = Some((id, abort));
         Ok(AgentTurn {
+            input,
             ctx: TurnContext {
                 session: self.clone(),
                 reauth_gate: futures_util::lock::Mutex::default(),
@@ -162,6 +167,15 @@ impl AgentSession {
         if state.active.as_ref().is_some_and(|(id, _)| *id == turn) {
             state.stop();
         }
+    }
+
+    pub async fn drain_writes(&self) -> Option<super::DataScope> {
+        self.writes.lock().await.take()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_writes(&self, backend: Arc<dyn ubaa_tools::backend::CampusWriteBackend>) {
+        self.lock().binding.writes = Some(backend);
     }
 
     pub fn supersede(&self) {
@@ -231,6 +245,7 @@ impl AgentSession {
 }
 
 pub struct AgentTurn {
+    pub(super) input: super::AgentTurnInput,
     pub(crate) ctx: TurnContext,
     pub(super) limits: AgentLimits,
     pub(super) registration: Option<AbortRegistration>,
@@ -251,7 +266,7 @@ impl Drop for AgentTurn {
 
 pub struct TurnContext {
     pub(super) reauth_gate: futures_util::lock::Mutex<()>,
-    session: AgentSession,
+    pub(super) session: AgentSession,
     pub(super) id: u64,
     emit: Arc<dyn Fn(AgentEvent) + Send + Sync>,
 }
@@ -297,7 +312,7 @@ impl TurnContext {
         Ok(())
     }
 
-    pub(super) fn emit(&self, event: AgentEvent) {
+    pub(crate) fn emit(&self, event: AgentEvent) {
         if self.state().is_ok() {
             (self.emit)(event);
         }

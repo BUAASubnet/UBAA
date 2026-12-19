@@ -1,18 +1,16 @@
-use super::{facts, invalid, page, parse, plan, prepare_target};
+use super::{facts, invalid, page, parse, plan};
 use crate::agent::{
-    protocol::{ErrorCode, IsoDate, RefId, ToolError, ToolProjection},
+    protocol::{ErrorCode, RefId, ToolError, ToolProjection},
     runtime::{
-        CallPlan, ExecutionMode, Invocation, OpaqueLocal, PreparedAction, Receipt, RefKind,
-        RefRecord, ToolFuture, ToolHandler, TurnContext,
+        CallPlan, ExecutionMode, Invocation, OpaqueLocal, PreparedAction, RefKind, RefRecord,
+        ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use ubaa_core::facade::{
-    LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus, LibraryLoans, LibraryRenewStatus,
-};
+use ubaa_core::facade::{LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus};
 use ubaa_tools::backend::ReadQuery;
 
 pub(super) struct Loans;
@@ -35,7 +33,7 @@ struct List {
     items: Vec<LoanEntry>,
 }
 #[derive(Deserialize, Serialize, PartialEq)]
-pub struct LoanEntry {
+struct LoanEntry {
     id: String,
     title: String,
     loan_date: Option<String>,
@@ -61,31 +59,6 @@ impl LoanEntry {
             author: None,
             location: None,
         }
-    }
-    #[must_use]
-    pub fn verified_renewal(&self, items: &[Self]) -> Option<Receipt> {
-        let mut matches = items.iter().filter(|item| item.id == self.id);
-        let now = matches.next()?;
-        if matches.next().is_some() || self.loan_date != now.loan_date || self.route != now.route {
-            return None;
-        }
-        let baseline = LibraryLoanRenewRequest::from(&self.core());
-        let after = LibraryLoans {
-            entries: vec![now.core()],
-            total: 1,
-        };
-        let LibraryRenewStatus::Applied {
-            due_date: Some(day),
-        } = baseline.verify_readback(&after)
-        else {
-            return None;
-        };
-        Some(Receipt {
-            start: None,
-            end: None,
-            date: Some(IsoDate::try_from(day.to_string()).ok()?),
-            local: json!({"id":now.id}),
-        })
     }
     fn key(&self) -> String {
         json!(["loan", self.id, self.loan_date]).to_string()
@@ -193,20 +166,16 @@ impl ToolHandler for Renew {
                 }
                 let effect =
                     json!(["renew", loan.due_date, loan.renew_times, loan.remaining]).to_string();
-                let mut action = prepare_target(
-                    call.context,
-                    json!({"domain":"campus","kind":"renew","loan":loan}),
-                    "loan",
-                    &record.canonical_object_key,
-                    effect,
-                )
-                .await?;
-                action.confirmation.target = format!(
-                    "《{}》 · 当前应还日 {}",
-                    loan.title,
-                    loan.core().due_day().ok_or_else(invalid)?
-                );
-                action.confirmation.consequence = "成功后消耗一次续借机会".into();
+                let mut action = call
+                    .context
+                    .prepare_campus(ubaa_tools::backend::CampusWrite::Renew(parse(&json!(
+                        loan
+                    ))?))
+                    .await?;
+                action
+                    .canonical_object_key
+                    .clone_from(&record.canonical_object_key);
+                action.effect_key = effect;
                 batch.push(action);
             }
             Ok(batch)

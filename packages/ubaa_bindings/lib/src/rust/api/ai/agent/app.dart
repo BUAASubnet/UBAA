@@ -6,7 +6,13 @@
 import '../../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-enum BridgeAppAction { openPage, updateSetting, exportIcs, openLiveOrReplay }
+enum BridgeAppAction {
+  execute,
+  openPage,
+  updateSetting,
+  exportIcs,
+  openLiveOrReplay,
+}
 
 class BridgeAppRequest {
   final BridgeAppAction action;

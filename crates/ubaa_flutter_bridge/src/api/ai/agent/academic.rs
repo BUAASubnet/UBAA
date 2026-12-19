@@ -1,46 +1,4 @@
-use serde::{Deserialize, Serialize};
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BridgeAcademicScope {
-    Courses,
-    Grades,
-    Credits,
-    BoyaAvailable,
-    BoyaEnrolled,
-    BoyaProgress,
-    Evaluations,
-    CourseMaterials,
-}
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BridgeAcademicAction {
-    BoyaSelect,
-    BoyaDrop,
-    BoyaSignin,
-    BoyaSignout,
-    SubmitEvaluation,
-    ClassroomQrSignin,
-}
-#[derive(Serialize, Deserialize)]
-pub struct BridgeAcademicTarget {
-    pub key: String,
-    pub route: String,
-    pub title: String,
-    pub course_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub record_id: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub selection: Option<String>,
-}
-#[derive(Serialize, Deserialize)]
-pub struct BridgeAcademicRequest {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scope: Option<BridgeAcademicScope>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub action: Option<BridgeAcademicAction>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target: Option<BridgeAcademicTarget>,
-}
+use serde::Serialize;
 #[derive(Serialize)]
 pub struct BridgeGradeFact {
     #[serde(skip_serializing_if = "Option::is_none")]

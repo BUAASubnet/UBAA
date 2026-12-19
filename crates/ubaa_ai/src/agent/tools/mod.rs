@@ -14,7 +14,6 @@ mod schedule;
 mod spaces;
 
 pub use app::AppCapabilities;
-pub use loans::LoanEntry;
 
 use super::{
     protocol::{Coverage, CoverageState, ErrorCode, RefId, ToolError, ToolProjection},
@@ -126,29 +125,6 @@ fn page(
     Ok(projection)
 }
 
-async fn prepare_target(
-    ctx: &TurnContext,
-    request: Value,
-    field: &str,
-    key: &str,
-    effect: String,
-) -> Result<super::runtime::PreparedAction, ToolError> {
-    let actions = ctx.host_prepare(request.clone(), None).await?;
-    let [mut action]: [_; 1] = actions.try_into().map_err(|_| ToolError::unavailable())?;
-    if action.local[field] != request[field]
-        || action.local["kind"] != request["kind"]
-        || request[field]["route"] != action.route
-        || action
-            .resource
-            .as_ref()
-            .is_none_or(|token| token.0.is_empty())
-    {
-        return Err(ToolError::stale());
-    }
-    action.canonical_object_key = key.into();
-    action.effect_key = effect;
-    Ok(action)
-}
 fn parse<Input: DeserializeOwned>(value: &Value) -> Result<Input, ToolError> {
     serde_json::from_value(value.clone()).map_err(|_| invalid())
 }

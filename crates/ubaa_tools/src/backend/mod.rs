@@ -1,4 +1,6 @@
 mod academic;
+mod write;
+pub use write::*;
 mod academic_types;
 mod assignments;
 mod calendar;
@@ -220,9 +222,9 @@ impl CampusClient {
                             remaining: row.can_renew_times,
                             overdue: match row.status {
                                 ubaa_core::facade::LibraryLoanStatus::Other => None,
-                                status => {
-                                    Some(status == ubaa_core::facade::LibraryLoanStatus::Overdue)
-                                }
+                                ubaa_core::facade::LibraryLoanStatus::Normal
+                                | ubaa_core::facade::LibraryLoanStatus::Soon => Some(false),
+                                ubaa_core::facade::LibraryLoanStatus::Overdue => Some(true),
                             },
                             route: route.clone(),
                         })

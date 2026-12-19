@@ -6,7 +6,7 @@ pub enum FilesScope {
     CloudPrint,
     SpocFiles,
 }
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FilesView {
     Directory,
@@ -18,7 +18,7 @@ pub enum FilesView {
     Assignments,
     Classroom,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<String>,

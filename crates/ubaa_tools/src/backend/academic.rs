@@ -7,6 +7,16 @@ use super::{
     route,
 };
 use ubaa_core::facade::{ActionEligibility, BykcCourseStatus, BykcCourseSubCategory};
+pub(super) fn selection(target: &ubaa_core::facade::EvaluationSubmitTarget) -> String {
+    [
+        &target.rwid,
+        &target.wjid,
+        &target.kcdm,
+        target.bpdm.as_deref().unwrap_or_default(),
+    ]
+    .map(|part| format!("{}:{part}", part.encode_utf16().count()))
+    .join("|")
+}
 fn category(value: Option<BykcCourseSubCategory>) -> Option<String> {
     Some(
         match value? {
@@ -229,16 +239,7 @@ impl CampusClient {
                 .courses
                 .into_iter()
                 .map(|row| {
-                    let selection = row.submit_target.map(|target| {
-                        [
-                            target.rwid,
-                            target.wjid,
-                            target.kcdm,
-                            target.bpdm.unwrap_or_default(),
-                        ]
-                        .map(|part| format!("{}:{part}", part.encode_utf16().count()))
-                        .join("|")
-                    });
+                    let selection = row.submit_target.as_ref().map(selection);
                     let key = format!("evaluation:{}", selection.as_ref().unwrap_or(&row.id));
                     EvaluationFact {
                         target: AcademicTarget {

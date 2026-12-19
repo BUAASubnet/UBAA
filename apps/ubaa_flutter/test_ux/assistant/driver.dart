@@ -138,6 +138,28 @@ class ChatDriver {
     return false;
   }))!;
 
+  Future<void> commitDraft() async {
+    final choices = find.byType(CheckboxListTile);
+    final count = choices.evaluate().length;
+    expect(count, greaterThanOrEqualTo(2));
+    for (final index in [count - 2, count - 1]) {
+      await tap(choices.at(index));
+    }
+    turns.add('把日程草稿第 1、2 项加入日程');
+    await tap(find.text('加入日程（2）'));
+    await wait(find.text('确认办理'));
+    expect(find.textContaining('物理'), findsWidgets);
+    expect(find.textContaining('数学'), findsWidgets);
+    await tap(find.text('确认办理'));
+    await wait(find.textContaining('已将 2 项加入日程。'));
+    await stack.settleMaterials(tester);
+    await tap(find.text('本轮用量').first);
+    await wait(find.textContaining('模型请求 0 次 · 工具调用 1 次'));
+    saved = await persisted();
+    expect(saved, isTrue);
+    expect(savedAnswer, '已将 2 项加入日程。');
+  }
+
   Future<void> ask(
     String prompt, {
     bool holdout = false,

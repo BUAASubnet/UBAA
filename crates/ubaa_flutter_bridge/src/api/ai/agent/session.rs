@@ -1,12 +1,25 @@
 use super::{
     super::{BridgeAiError, BridgeSharedAccount},
-    convert, host,
+    convert, interaction,
     types::{
         BridgeAgentConfig, BridgeAgentEvent, BridgeAgentHistory, BridgeAgentLimits,
         BridgeAgentReply, BridgeAgentTicket,
     },
 };
-use super::{backend::Handles, types::BridgeAgentAccess};
+use super::{
+    backend::Handles,
+    types::{BridgeAgentAccess, BridgeDataScope},
+};
+use ubaa_ai::agent::runtime::DataScope;
+impl From<DataScope> for BridgeDataScope {
+    fn from(scope: DataScope) -> Self {
+        match scope {
+            DataScope::Agenda => Self::Agenda,
+            DataScope::Memory => Self::Memory,
+            DataScope::SchoolCache => Self::SchoolCache,
+        }
+    }
+}
 use crate::api::{agenda::BridgeAgendaStore, ai::memory::BridgeAiMemories, client::BridgeClient};
 use crate::frb_generated::RustAutoOpaque;
 use crate::frb_generated::StreamSink;
@@ -24,9 +37,10 @@ use ubaa_ai::{
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAgentSession {
+    challenges: std::sync::Mutex<crate::hangzhou_challenge::ChallengeStore>,
     capabilities: AppCapabilities,
     campus: Campus,
-    inner: AgentSession,
+    pub(super) inner: AgentSession,
     recipient: String,
     session_id: String,
 }
@@ -44,6 +58,7 @@ impl BridgeAgentSession {
     ) -> Result<Self, BridgeAiError> {
         Self::build(
             scope,
+            client.hangzhou_challenges.clone(),
             move |binding, campus, enabled| {
                 Handles {
                     client,
@@ -71,6 +86,7 @@ impl BridgeAgentSession {
     ) -> Result<Self, BridgeAiError> {
         Self::build(
             scope,
+            client.hangzhou_challenges.clone(),
             move |binding, campus, enabled| {
                 Handles {
                     client,
@@ -89,6 +105,7 @@ impl BridgeAgentSession {
     #[flutter_rust_bridge::frb(ignore)]
     pub(super) fn build(
         scope: &BridgeSharedAccount,
+        challenges: crate::hangzhou_challenge::ChallengeStore,
         attach: impl FnOnce(&mut AgentBinding, Campus, bool) -> Result<(), AiError>,
         config: BridgeAgentConfig,
         history: Option<BridgeAgentHistory>,
@@ -111,6 +128,7 @@ impl BridgeAgentSession {
         let session_id = config.session_id;
         let mut binding = AgentBinding {
             backend: None,
+            writes: None,
             memories: None,
             account_id: config.account_id,
             auth_generation: config.auth_generation,
@@ -160,6 +178,7 @@ impl BridgeAgentSession {
                 .collect();
         }
         Ok(Self {
+            challenges: std::sync::Mutex::new(challenges),
             capabilities: AppCapabilities {
                 enabled: config.app_actions.unwrap_or(false),
                 memory_enabled: config.memory_enabled,
@@ -177,22 +196,39 @@ impl BridgeAgentSession {
 
     pub async fn start_turn(
         &self,
-        prompt: String,
+        input: super::types::BridgeAgentTurnInput,
         limits: BridgeAgentLimits,
         sink: StreamSink<BridgeAgentEvent>,
     ) {
-        self.drive(limits, prompt, move |event| sink.add(event).is_ok())
+        let Ok(input) = input.try_into() else {
+            if let Some(event) =
+                convert::event(0, AgentEvent::Finished(Err(AiError::Configuration)))
+            {
+                let _ = sink.add(event);
+            }
+            return;
+        };
+        self.drive(limits, input, move |event| sink.add(event).is_ok())
             .await;
     }
     #[must_use]
     pub fn reply_interaction(&self, ticket: BridgeAgentTicket, reply: BridgeAgentReply) -> bool {
-        host::reply(reply).is_some_and(|value| self.inner.reply(ticket.into(), value))
+        let Ok(challenges) = self.challenges.lock() else {
+            return false;
+        };
+        interaction::reply(reply, &challenges)
+            .is_some_and(|value| self.inner.reply(ticket.into(), value))
     }
-    pub fn cancel_turn(&self, turn_id: u64) {
+    pub async fn cancel_turn(&self, turn_id: u64) -> Option<BridgeDataScope> {
         self.inner.cancel(turn_id);
+        self.drain_writes().await
     }
-    pub fn supersede_turn(&self) {
+    pub async fn supersede_turn(&self) -> Option<BridgeDataScope> {
         self.inner.supersede();
+        self.drain_writes().await
+    }
+    pub async fn drain_writes(&self) -> Option<BridgeDataScope> {
+        self.inner.drain_writes().await.map(Into::into)
     }
     #[must_use]
     pub fn handoff_reauth(
@@ -211,6 +247,7 @@ impl BridgeAgentSession {
             session_id: self.session_id.clone(),
             guard: Some(scope.guard.clone()),
             backend: None,
+            writes: None,
             memories: None,
         };
         let handles = Handles {
@@ -220,10 +257,17 @@ impl BridgeAgentSession {
             route: access.route,
             offline: access.offline,
         };
-        handles
+        let Ok(mut challenges) = self.challenges.lock() else {
+            return false;
+        };
+        let accepted = handles
             .attach(&mut binding, self.campus, self.capabilities.memory_enabled)
             .is_ok()
-            && self.inner.handoff(ticket.into(), binding)
+            && self.inner.handoff(ticket.into(), binding);
+        if accepted {
+            *challenges = client.hangzhou_challenges.clone();
+        }
+        accepted
     }
 }
 
@@ -231,7 +275,7 @@ impl BridgeAgentSession {
     pub(super) async fn drive(
         &self,
         limits: BridgeAgentLimits,
-        prompt: String,
+        input: ubaa_ai::agent::runtime::AgentTurnInput,
         emit: impl Fn(BridgeAgentEvent) -> bool + Send + Sync + 'static,
     ) {
         let id = Arc::new(OnceLock::new());
@@ -244,7 +288,7 @@ impl BridgeAgentSession {
             max_tools: limits.max_tools as usize,
             max_requests: limits.max_requests as usize,
         };
-        let turn = self.inner.start_turn(limits, move |event| {
+        let turn = self.inner.start_turn(input, limits, move |event| {
             let turn_id = *current.get().expect("轮次已启动");
             if !convert::event(turn_id, event).is_some_and(|value| send(value)) {
                 session.cancel(turn_id);
@@ -261,6 +305,6 @@ impl BridgeAgentSession {
         }
         let mut registry = ToolRegistry::default();
         register_with_host(&mut registry, self.campus, self.capabilities);
-        let _ = turn.run(&prompt, &registry).await;
+        let _ = turn.run(&registry).await;
     }
 }

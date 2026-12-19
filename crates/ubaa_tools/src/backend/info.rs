@@ -54,7 +54,13 @@ impl CampusClient {
                             .map_err(|_| ReadError::Unavailable)?,
                     );
                 }
-                _ => {}
+                CampusInfoScope::Profile
+                | CampusInfoScope::Network
+                | CampusInfoScope::ExerciseProgress
+                | CampusInfoScope::CampusGuide
+                | CampusInfoScope::AppStatus
+                | CampusInfoScope::Finance
+                | CampusInfoScope::Fitness => return Err(ReadError::Unavailable),
             }
             return Ok(page);
         }

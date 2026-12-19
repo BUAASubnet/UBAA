@@ -26,12 +26,18 @@ async fn parallel_reads_retry_once_on_rebound_backend() {
     session.set_reads(Arc::new(Bound(1)), None);
     let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
     let turn = session
-        .start_turn(LIMITS, move |event| {
-            if let AgentEvent::Need(ticket, need) = event {
-                assert!(matches!(need, AgentNeed::Reauth));
-                send.send(ticket).unwrap();
-            }
-        })
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            move |event| {
+                if let AgentEvent::Need(ticket, need) = event {
+                    assert!(matches!(need, AgentNeed::Reauth));
+                    send.send(ticket).unwrap();
+                }
+            },
+        )
         .unwrap();
     let mut tools = ToolRegistry::default();
     crate::agent::tools::register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
@@ -60,15 +66,22 @@ async fn steps_pair_parallel_calls_and_never_expose_arguments_or_host_errors() {
     let steps = Arc::new(Mutex::new(Vec::new()));
     let sink = steps.clone();
     let turn = session
-        .start_turn(LIMITS, move |event| match event {
-            AgentEvent::ToolStep(step) => sink.lock().unwrap().push(step),
-            AgentEvent::Need(..)
-            | AgentEvent::Card(_)
-            | AgentEvent::Progress(_)
-            | AgentEvent::TextDelta(_)
-            | AgentEvent::TextReset
-            | AgentEvent::Finished(_) => panic!(),
-        })
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            move |event| match event {
+                AgentEvent::ToolStep(step) => sink.lock().unwrap().push(step),
+                AgentEvent::DataChanged(_)
+                | AgentEvent::Need(..)
+                | AgentEvent::Card(_)
+                | AgentEvent::Progress(_)
+                | AgentEvent::TextDelta(_)
+                | AgentEvent::TextReset
+                | AgentEvent::Finished(_) => panic!(),
+            },
+        )
         .unwrap();
     let calls = ["parallel", "host"].map(|action| ToolCall {
         name: "example".into(),
@@ -135,7 +148,7 @@ async fn concurrent_reads_isolate_errors() {
     ]);
     let example = Example::default();
     let turn = automatic(&session, |_| panic!());
-    turn.run("读取", &example.registry()).await.unwrap();
+    turn.run_message("读取", &example.registry()).await.unwrap();
     let wire = request(&http, 1);
     let outputs: Vec<Value> = wire["messages"]
         .as_array()
@@ -163,7 +176,7 @@ async fn mixed_batch_is_recoverable_and_has_no_effects() {
     let (session, http) = session([response(&[call("draft"), call("create")]), response(&[])]);
     let example = Example::default();
     automatic(&session, |_| panic!())
-        .run("混批", &example.registry())
+        .run_message("混批", &example.registry())
         .await
         .unwrap();
     assert!(example.seen.lock().unwrap().is_empty());
@@ -192,11 +205,11 @@ async fn session_reference_remains_stable_across_turns() {
     };
     let registry = example.registry();
     automatic(&session, |_| panic!())
-        .run("查询", &registry)
+        .run_message("查询", &registry)
         .await
         .unwrap();
     automatic(&session, |_| panic!())
-        .run("再查", &registry)
+        .run_message("再查", &registry)
         .await
         .unwrap();
     let wire = request(&http, 3);

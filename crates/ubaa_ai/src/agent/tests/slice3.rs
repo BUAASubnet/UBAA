@@ -42,56 +42,44 @@ fn read(query: ReadQuery) -> CampusFacts {
             ..Default::default()
         }),
         ReadQuery::Timeline(_) => CampusFacts::Timeline(Timeline::default()),
-        _ => panic!(),
+        ReadQuery::Assignments
+        | ReadQuery::AssignmentDetail { .. }
+        | ReadQuery::Academic(_)
+        | ReadQuery::Info(_)
+        | ReadQuery::Files(_)
+        | ReadQuery::FileDetail(_) => panic!(),
     }
 }
-fn prepared(local: Value) -> PreparedAction {
-    PreparedAction {
-        canonical_object_key: String::new(),
-        effect_key: String::new(),
-        route: "direct".into(),
-        confirmation: Confirmation {
-            target: "目标".into(),
-            consequence: "办理".into(),
-            conflicts: vec![],
-        },
-        resource: Some(HostResourceToken(local.to_string())),
-        local,
-    }
-}
+
 fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, AgentTurn) {
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     backend(session, read);
+    let submitted = log.clone();
+    writes(session, move |value| {
+        let success = value["loan"]["id"] != "2";
+        submitted.lock().unwrap().push(value);
+        success
+    });
     let turn = automatic(session, move |need| match need {
         AgentNeed::Confirm(items) => {
             log.lock().unwrap().push(json!(items.len()));
             AgentReply::Confirm(true)
         }
-        AgentNeed::HostCall(HostCall::AppAction(_)) => panic!("校园查询不能调用应用操作"),
-        AgentNeed::HostCall(HostCall::Prepare(value, _)) => {
-            AgentReply::Prepared(Ok(if let Some(items) = value["items"].as_array() {
-                items.iter().cloned().map(prepared).collect()
-            } else {
-                vec![prepared(value)]
-            }))
+        AgentNeed::InteractiveInput(InteractiveRequest::Venue { .. }) => {
+            AgentReply::InteractiveInput(Some(InteractiveInput::Booking(Box::new(
+                ubaa_tools::backend::BookingInput::Beijing(
+                    ubaa_core::facade::CgyyReservationSubmitRequest::default(),
+                ),
+            ))))
         }
-        AgentNeed::HostCall(HostCall::Submit(action)) => {
-            let local = action.local;
-            log.lock().unwrap().push(local.clone());
-            if local["loan"]["id"] == "2" {
-                return AgentReply::Submitted(WriteOutcome::Unknown("待核对".into()));
-            }
-            AgentReply::Submitted(WriteOutcome::Verified(Receipt {
-                start: from_value(local["space"]["start"].clone()).unwrap(),
-                end: from_value(local["space"]["end"].clone()).unwrap(),
-                date: local["loan"]
-                    .is_object()
-                    .then(|| IsoDate::try_from("2027-01-20".to_owned()).unwrap()),
-                local,
-            }))
-        }
-        AgentNeed::HostInput(_) | AgentNeed::Reauth => panic!(),
+        AgentNeed::AppAction(_)
+        | AgentNeed::Reauth
+        | AgentNeed::InteractiveInput(
+            InteractiveRequest::Exercise
+            | InteractiveRequest::Scan
+            | InteractiveRequest::HangzhouCancel(_),
+        ) => panic!(),
     });
     (tools, turn)
 }
@@ -207,9 +195,9 @@ async fn independent_rooms_and_reminders() {
         )
         .await;
     let log = log.lock().unwrap();
-    assert_eq!(log[4], 2);
-    assert_eq!(log[5]["start"], "2026-12-18T08:30:00");
-    assert_eq!(log[6]["start"], "2026-12-18T13:30:00");
+    assert_eq!(log[2], 2);
+    assert_eq!(log[3]["start"], "2026-12-18T08:30:00");
+    assert_eq!(log[4]["start"], "2026-12-18T13:30:00");
 }
 #[tokio::test]
 async fn overlapping_refs_share_effect() {
@@ -236,7 +224,7 @@ async fn overlapping_refs_share_effect() {
         repeated[0].error.as_ref().unwrap().code,
         ErrorCode::Ineligible
     );
-    assert_eq!(log.lock().unwrap().len(), 2);
+    assert_eq!(log.lock().unwrap().len(), 1);
 }
 async fn renew(tools: &ToolRegistry, turn: &AgentTurn, count: usize) -> Value {
     let result = json!(

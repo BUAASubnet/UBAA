@@ -9,22 +9,22 @@ import '../../ai.dart';
 import '../../client.dart';
 import '../../read.dart';
 import '../../shared_account.dart';
+import '../../write.dart';
 import '../history.dart';
 import '../memory.dart';
 import '../probe.dart';
-import 'academic.dart';
 import 'app.dart';
-import 'exercise.dart';
-import 'files.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'snapshot.dart';
 import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `build`, `drive`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentSession>>
 abstract class BridgeAgentSession implements RustOpaqueInterface {
-  Future<void> cancelTurn({required BigInt turnId});
+  Future<BridgeDataScope?> cancelTurn({required BigInt turnId});
+
+  Future<BridgeDataScope?> drainWrites();
 
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,
@@ -79,9 +79,9 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
   });
 
   Stream<BridgeAgentEvent> startTurn({
-    required String prompt,
+    required BridgeAgentTurnInput input,
     required BridgeAgentLimits limits,
   });
 
-  Future<void> supersedeTurn();
+  Future<BridgeDataScope?> supersedeTurn();
 }

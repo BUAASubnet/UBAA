@@ -1,4 +1,4 @@
-use super::{ToolRegistry, invalid, plan, projection};
+use super::{ToolRegistry, invalid, plan};
 use crate::agent::{
     protocol::ToolError,
     runtime::{CallPlan, ExecutionMode, Invocation, PreparedAction, ToolFuture, ToolHandler},
@@ -31,14 +31,20 @@ impl ToolHandler for Write {
         call: &'call Invocation<'_>,
     ) -> ToolFuture<'call, Vec<PreparedAction>> {
         Box::pin(async move {
-            Ok(vec![
-                projection::prepare(
-                    call,
-                    json!({"domain":"exercise"}),
-                    "将上传所选照片并提交当日打卡。",
-                )
-                .await?,
-            ])
+            use crate::agent::runtime::{InteractiveInput, InteractiveRequest};
+            Ok(vec![match call
+                .context
+                .interactive(InteractiveRequest::Exercise)
+                .await?
+            {
+                Some(InteractiveInput::Exercise(input)) => {
+                    call.context
+                        .prepare_form(ubaa_tools::backend::CampusWrite::Exercise(input))
+                        .await?
+                }
+                None => PreparedAction::declined("阳光打卡"),
+                _ => return Err(invalid()),
+            }])
         })
     }
 }

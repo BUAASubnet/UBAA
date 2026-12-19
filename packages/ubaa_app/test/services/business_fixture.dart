@@ -35,6 +35,9 @@ class LoanWrites implements AppSessionWrites {
   }
 
   @override
+  Future<T> trackWrite<T>(Future<T> action) => action;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => throw StateError('意外写入');
 }
 

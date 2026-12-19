@@ -109,7 +109,7 @@ fn accepts(action: &str, target: &Value) -> bool {
     match action {
         "print_cancel" | "delete_scan" => scope == "cloud_print",
         "delete_forever" | "restore" => scope == "bhpan" && target["view"] == "trash",
-        "cancel_share" => scope == "bhpan" && target["view"] == "shares",
+        "update_share" | "cancel_share" => scope == "bhpan" && target["view"] == "shares",
         "create_folder" => scope == "bhpan" && target["folder"] == true,
         _ => scope == "bhpan" && matches!(target["view"].as_str(), None | Some("directory")),
     }
@@ -123,7 +123,16 @@ fn warning(action: &str) -> &'static str {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ShareOptions {
+    title: String,
+    expires_at: String,
+    limited_times: i64,
+    permissions: Vec<ubaa_core::facade::BhpanPermission>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct FilesCommand {
+    share: Option<ShareOptions>,
     action: String,
     target_ref: Option<RefId>,
     destination_ref: Option<RefId>,
@@ -159,14 +168,15 @@ impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "manage_files".try_into().unwrap(),
-            "按文件引用办理。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建，指定子目录须传文件夹引用；改名用 name；上传、下载、分享设置、打印提交和作业提交请引导用户前往对应业务页。不得提供路径或提取码。",
-            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"target_ref":{"type":"string"},"destination_ref":{"type":"string"},"name":{"type":"string"}}}),
+            "按文件引用办理。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建，指定子目录须传文件夹引用；改名用 name；create_share 和 update_share 须提供 share，新建不设提取码，更新保留原提取码。上传、下载、打印提交和作业提交请引导用户前往对应业务页。不得提供路径或提取码。",
+            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"share":{"type":"object","additionalProperties":false,"required":["title","expires_at","limited_times","permissions"],"properties":{"title":{"type":"string"},"expires_at":{"type":"string","format":"date-time"},"limited_times":{"type":"integer","description":"正整数或 -1（不限）"},"permissions":{"type":"array","items":{"enum":["display","preview","download","create","modify"]}}}},"target_ref":{"type":"string"},"destination_ref":{"type":"string"},"name":{"type":"string"}}}),
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let input: FilesCommand = parse(&args)?;
         let action = input.action.as_str();
         if !ACTIONS.contains(&action)
+            || input.share.is_some() != matches!(action, "create_share" | "update_share")
             || !matches!(action, "upload" | "create_folder")
                 && input.target_ref.is_some()
                     == matches!(
@@ -189,8 +199,9 @@ impl ToolHandler for Write {
             }
             "print_submit" => Some("请前往图书馆云打印页选择文件并提交打印。"),
             "export_ppt" => Some("请前往课堂回放页导出课件。"),
-            "upload" | "create_share" | "update_share" | "copy_link" | "save_received"
-            | "download_received" => Some("请前往北航云盘页上传文件或管理分享。"),
+            "upload" | "copy_link" | "save_received" | "download_received" => {
+                Some("请前往北航云盘页上传文件或管理分享。")
+            }
             "download" | "preview" | "open" => {
                 Some("请前往北航云盘、图书馆云打印或课程作业页打开或下载文件。")
             }
@@ -232,9 +243,37 @@ impl ToolHandler for Write {
             }
             let scope = &target["scope"];
             let request = json!({"domain":"files","scope":scope,"action":input.action,"target":target["target"],"destination":destination.map(|item|&item["target"]),"name":input.name});
-            Ok(vec![
-                projection::prepare(call, request, warning(&input.action)).await?,
+            let mut change: Box<ubaa_tools::backend::FileChange> = parse(&request)?;
+            if let Some(options) = input.share {
+                change.settings = Some(ubaa_core::facade::BhpanShareSettings {
+                    title: options.title,
+                    expires_at: options.expires_at,
+                    limited_times: options.limited_times,
+                    permissions: options.permissions,
+                    password: ubaa_core::facade::SecretValue::new(""),
+                    keep_password: input.action == "update_share",
+                });
+            }
+            let mut prepared = call
+                .context
+                .prepare_campus(ubaa_tools::backend::CampusWrite::Files(change))
+                .await?;
+            prepared.canonical_object_key = call.records.first().map_or_else(
+                || "bhpan:root".to_owned(),
+                |record| record.canonical_object_key.clone(),
+            );
+            prepared.effect_key = json!([
+                input.action,
+                input.name,
+                request["destination"]["id"],
+                call.arguments["share"]
             ])
+            .to_string();
+            prepared
+                .confirmation
+                .consequence
+                .insert_str(0, warning(&input.action));
+            Ok(vec![prepared])
         })
     }
 }

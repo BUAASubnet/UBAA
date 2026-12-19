@@ -1,12 +1,12 @@
 # 内置助手：从提问到执行回执
 
-校园 Agent v2 由模型规划，程序提供事实并执行，用户决定资料授权和每笔写入。设计取舍见 [ADR 0015](../adr/0015-agent-v2-runtime-and-tool-protocol.md)，跨端类型见 [Flutter Bridge 合同](../contracts/flutter-bridge.md#校园助手)。
+校园 Agent v3 由模型规划，程序提供事实并执行，用户决定资料授权和每笔写入。设计取舍见 [ADR 0015](../adr/0015-agent-v2-runtime-and-tool-protocol.md)，跨端类型见 [Flutter Bridge 合同](../contracts/flutter-bridge.md#校园助手)。
 
 ## 一轮请求经过哪些模块
 
 1. Flutter 的 `AgentTurnRunner` 通过 [BridgeAgentSession](../../crates/ubaa_flutter_bridge/src/api/ai/agent/session.rs) 启动普通或临时对话。会话绑定账号、认证代次、模型接收方和会话标识。
-2. [通用运行时](../../crates/ubaa_ai/src/agent/runtime/) 用 Rig 驱动模型循环，管理上下文、模型请求和工具预算、票据、取消及重认证。运行时不按校园业务名称分支。
-3. [校园工具](../../crates/ubaa_ai/src/agent/tools/) 解释参数、管理候选和确认流程。[宿主适配器](../../packages/ubaa_app/lib/src/services/agent/adapters/) 从当前会话的 `ResourceStore` 取数或刷新，沿用该会话的 Bridge 客户端。[共享查询库](../../crates/ubaa_tools/src/) 计算区间、筛选和统计。学校业务资格、写入防重和缓存提交由 Core 负责。
+2. [通用运行时](../../crates/ubaa_ai/src/agent/runtime/) 用 Rig 驱动模型循环，管理上下文、模型请求和工具预算、票据、取消及重认证。用户勾选草稿后，`CommitDraft` 直接调用日程工具，不请求模型。
+3. [校园工具](../../crates/ubaa_ai/src/agent/tools/) 解析参数并管理候选和确认。[共享后端](../../crates/ubaa_tools/src/backend/) 通过 Core facade 和 `AgendaStore` 读写数据。[UiHost](../../packages/ubaa_app/lib/src/services/agent/ui_host.dart) 采集表单、扫码结果和照片，执行页面操作。
 4. [模型协议](../../crates/ubaa_ai/src/agent/protocol/) 将同一份事实按需分成三份：`model_view` 是经出站检查的脱敏结果，`ui_cards` 只承载草稿和回执，`local_refs` 在本机保存对象身份。卡片文案、订单号和宿主资源句柄不拼进模型消息。
 
 运行时在执行工具前后发送 `AgentEvent::ToolStep`。Flutter 按 `turnId` 和 `stepId` 更新同一步骤，并行调用分别记录。[工具面板](../../packages/ubaa_ui/lib/src/features/assistant/tool_steps.dart)默认收起，执行中显示当前动作，结束后收成一行。展开可逐条查看中文标题、查询范围、状态和简要结果或错误。写入确认、回执、日程草稿和重认证提示始终在主时间线单独显示。
@@ -33,7 +33,7 @@
 | `renew_library_loans` | 续借单本或多本图书 |
 | `run_academic_action` | 博雅选退课、签到签退、提交评教和课堂扫码签到 |
 | `submit_exercise_checkin` | 提交阳光打卡 |
-| `manage_files` | 管理云盘目录和文件、取消分享、删除打印任务或扫描件。需要选取或提交文件时指引用户打开对应业务页 |
+| `manage_files` | 管理云盘目录、文件和分享、删除打印任务或扫描件。需要选取或提交文件时指引用户打开对应业务页 |
 | `manage_memory` | 保存、修改或删除个人记忆 |
 | `run_app_action` | 宿主启用后可打开页面、修改允许的设置、导出 ICS 或打开直播与回放 |
 
@@ -55,17 +55,17 @@
 
 ### 本人委托与实际执行
 
-所有写入都要确认，包括学校办理、日程和记忆修改、导出 ICS、云盘分享或删除。工具准备真实对象和参数，提供效果键用于同轮防重，向用户展示目标、冲突与后果。批量操作可一次确认整份清单。`ExecutionLedger` 逐项记录写入结果，不判断业务资格。
+所有写入都要确认，包括学校办理、日程和记忆修改、导出 ICS、云盘分享或删除。工具准备真实对象和参数，提供效果键用于同轮防重，向用户展示目标、冲突与后果。批量操作可一次确认整份清单。`WriteLog` 逐项记录写入结果，不判断业务资格。
 
-- `Prepared` 后拒绝记为 `Declined`，未发送记为 `NotSent`。两者不阻塞其他独立操作。
-- 确认后，账本先记 `PossiblySent`，再交付一次性 `SubmitToken`。按实际结果记录 `Verified`、`PendingApproval`、`Rejected` 或 `Unknown`。
-- 批量中途出现 `Unknown` 时停止剩余项，锁定本轮后续写入，保留已完成回执和未核实线索。后续按原对象和路线只读核对，不自动重试。多笔已核实预约可分别用回执引用作为 `anchor_ref` 创建提醒。
+- 用户拒绝记为 `Declined`，提交前复核失败或上游明确拒绝记为 `Failed`。
+- 提交时先记为 `Uncertain`，核实成功后改为 `Succeeded`。仍在审批、提交中断或无法核实结果时保留 `Uncertain`。
+- 批量中途出现 `Uncertain` 时停止剩余项，拒绝同轮重复操作，保留已完成回执和未核实线索。后续按原对象和路线只读核对，不自动重试。多笔已核实预约可分别用回执引用作为 `anchor_ref` 创建提醒。
 
 ### 事实与提交前复核
 
 成绩页、课程聚合、成绩监测和助手共用 `GradeRecord`。本科成绩先按查询条件筛选，再汇总，最后分页。研究生沿用学校给出的统计范围。博雅课程和修读进度来自 `BykcOverview`，借阅来自 `LibraryLoan`，作业文件的名称和标识来自 `SpocTermOverview`。文件选择、单次访问授权和打开文件留在宿主。
 
-教室、场馆和图书馆座位共用 `SpaceRecord`。宿主按请求的校区、日期和楼馆读取必要的日表，Rust 再按时间、时长和关键字筛选并排序。界面和工具都从记录读取场地标识、节次和订单状态。写入还需要本次在线读取附带的独立操作资格。
+共享后端按请求的校区、日期和楼馆读取必要的日表，再按时间、时长和关键字筛选并排序。界面和工具都从记录读取场地标识、节次和订单状态。写入还需要本次在线读取附带的独立操作资格。
 
 日程按左闭右开区间判断冲突，前一项结束时后一项可以开始。确认清单同时列出已有日程和同批事项的冲突。提交前重新读取原事项，比对版本、内容和冲突，只排除本批已核实且内容未变的记录。预约提交前按原路线刷新目标并复查冲突。提交后按订单和时段核对，待审核与已经生效分别记录。没有订单号时，只有唯一匹配的订单才能继续核对。
 
@@ -75,7 +75,7 @@
 
 ## 宿主和会话隔离
 
-[AgentTurnRunner](../../packages/ubaa_app/lib/src/services/agent/runner.dart) 在三个边界复核账号代次和接收方配置：启动轮次、资料读取与交付、确认与提交。`AgentBinding` 绑定账号、接收方、认证代次和共享账号守卫。普通进度、步骤与正文事件只检查轮次归属。`AgentHostResourceStore` 按不透明令牌保存当轮准备好的对象，结束或取消时释放。新问题打断等待时，旧票据失效，已经执行的操作不撤销。同账号重认证由 Rust 会话接手续办判断。
+[AgentTurnRunner](../../packages/ubaa_app/lib/src/services/agent/runner.dart) 在三个边界复核账号代次和接收方配置：启动轮次、资料读取与交付、确认与提交。`AgentBinding` 绑定账号、接收方、认证代次和共享账号守卫。普通进度、步骤与正文事件只检查轮次归属。`UiHost` 只采集原生表单和执行界面动作。原生表单提交即确认，Rust 按本轮票据接收参数并复核目标。新问题打断等待时，旧票据失效，已经执行的操作不撤销。同账号重认证由 Rust 会话接手续办判断。
 
 获取模型列表、测试连接、回放页[课堂问答](../../crates/ubaa_ai/src/transcript/)和单页 PPT 识别独立于聊天授权。`BridgeAiTurn.askRecording` 经面板单独确认后只使用本次输入、有限上下文和所选课节引文，不读取助手历史或个人记忆，不开放校园办理工具。向模型发送 PPT 图片须逐页确认。桌面 MCP 使用[独立的只读授权](../design/app-command-mode.md#桌面-mcp-只读入口)。
 

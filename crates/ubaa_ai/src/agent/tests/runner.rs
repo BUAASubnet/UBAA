@@ -30,7 +30,7 @@ async fn imported_history_checks_owner_and_survives_handoff() {
     ));
     let session = AgentSession::with_history(assistant, binding(1), history()).unwrap();
     automatic_reauth(&session, "same")
-        .run("接着查", &Example::default().registry())
+        .run_message("接着查", &Example::default().registry())
         .await
         .unwrap();
     for index in 0..2 {
@@ -47,16 +47,38 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
     let pending = next.clone();
     let handle = session.clone();
     let turn = session
-        .start_turn(LIMITS, move |event| {
-            if let AgentEvent::Finished(Ok(_)) = event {
-                *pending.lock().unwrap() = Some(handle.start_turn(LIMITS, |_| {}).unwrap());
-            }
-        })
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            move |event| {
+                if let AgentEvent::Finished(Ok(_)) = event {
+                    *pending.lock().unwrap() = Some(
+                        handle
+                            .start_turn(
+                                AgentTurnInput::UserMessage {
+                                    text: "测试".into(),
+                                },
+                                LIMITS,
+                                |_| {},
+                            )
+                            .unwrap(),
+                    );
+                }
+            },
+        )
         .unwrap();
     let registry = Example::default().registry();
-    assert_eq!(turn.run("列出计划", &registry).await.unwrap().requests, 1);
+    assert_eq!(
+        turn.run_message("列出计划", &registry)
+            .await
+            .unwrap()
+            .requests,
+        1
+    );
     let next = next.lock().unwrap().take().unwrap();
-    next.run("往后挪一小时", &registry).await.unwrap();
+    next.run_message("往后挪一小时", &registry).await.unwrap();
     assert_eq!(http.requests().len(), 2);
     let wire = request(&http, 1);
     assert!(!wire.to_string().contains("<final>"));
@@ -92,7 +114,8 @@ async fn changed_guard_during_confirmation_prevents_submission() {
         AgentReply::Confirm(true)
     });
     assert_eq!(
-        turn.run("办理", &Example::default().registry()).await,
+        turn.run_message("办理", &Example::default().registry())
+            .await,
         Err(AiError::Cancelled)
     );
     assert!(matches!(
@@ -108,17 +131,23 @@ async fn cancellation_wakes_pending_user_interaction() {
     let ticket = Arc::new(Mutex::new(None));
     let seen = ticket.clone();
     let turn = session
-        .start_turn(LIMITS, move |event| {
-            if let AgentEvent::Need(id, AgentNeed::Confirm(_)) = event {
-                *seen.lock().unwrap() = Some(id);
-            }
-        })
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            move |event| {
+                if let AgentEvent::Need(id, AgentNeed::Confirm(_)) = event {
+                    *seen.lock().unwrap() = Some(id);
+                }
+            },
+        )
         .unwrap();
     let registry = Example::default().registry();
-    let mut future = std::pin::pin!(turn.run("办理", &registry));
+    let mut future = std::pin::pin!(turn.run_message("办理", &registry));
     assert!(futures_util::poll!(&mut future).is_pending());
     let id = ticket.lock().unwrap().unwrap();
-    assert!(!session.reply(id, AgentReply::HostInput(None)));
+    assert!(!session.reply(id, AgentReply::InteractiveInput(None)));
     session.cancel(id.turn_id);
     assert!(!session.reply(id, AgentReply::Confirm(true)));
     assert_eq!(future.await, Err(AiError::Cancelled));
@@ -149,27 +178,28 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
     let seen = events.clone();
     let handle = session.clone();
     let turn = session
-        .start_turn(LIMITS, move |event| match event {
-            AgentEvent::Progress(_) | AgentEvent::ToolStep(_) => (),
-            AgentEvent::Card(_) => seen.lock().unwrap().push("回执".into()),
-            AgentEvent::TextDelta(text) => seen.lock().unwrap().push(text),
-            AgentEvent::TextReset => seen.lock().unwrap().push("清空".into()),
-            AgentEvent::Finished(_) => seen.lock().unwrap().push("结束".into()),
-            AgentEvent::Need(ticket, need) => {
-                let reply = if matches!(need, AgentNeed::Confirm(_)) {
-                    AgentReply::Confirm(true)
-                } else {
-                    let AgentNeed::HostCall(HostCall::Submit(_)) = need else {
-                        panic!()
-                    };
-                    AgentReply::Submitted(WriteOutcome::Verified(receipt()))
-                };
-                assert!(handle.reply(ticket, reply));
-            }
-        })
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            move |event| match event {
+                AgentEvent::DataChanged(_) => panic!(),
+                AgentEvent::Progress(_) | AgentEvent::ToolStep(_) => (),
+                AgentEvent::Card(_) => seen.lock().unwrap().push("回执".into()),
+                AgentEvent::TextDelta(text) => seen.lock().unwrap().push(text),
+                AgentEvent::TextReset => seen.lock().unwrap().push("清空".into()),
+                AgentEvent::Finished(_) => seen.lock().unwrap().push("结束".into()),
+                AgentEvent::Need(ticket, need) => {
+                    assert!(matches!(need, AgentNeed::Confirm(_)));
+                    let reply = AgentReply::Confirm(true);
+                    assert!(handle.reply(ticket, reply));
+                }
+            },
+        )
         .unwrap();
     let usage = turn
-        .run("执行", &Example::default().registry())
+        .run_message("执行", &Example::default().registry())
         .await
         .unwrap();
     assert_eq!(usage.requests, 2);
@@ -187,13 +217,25 @@ async fn identity_change_ends_reauth_and_same_account_resumes() {
     for field in ["account", "recipient", "same"] {
         let (session, http) = session([response(&[call("reauth")]), response(&[])]);
         let turn = automatic_reauth(&session, field);
-        let result = turn.run("查询", &Example::default().registry()).await;
+        let result = turn
+            .run_message("查询", &Example::default().registry())
+            .await;
         if field == "same" {
             assert_eq!(result.unwrap().requests, 2);
         } else {
             assert_eq!(result, Err(AiError::Cancelled));
             assert_eq!(http.requests().len(), 1);
-            assert!(session.start_turn(LIMITS, |_| {}).is_err());
+            assert!(
+                session
+                    .start_turn(
+                        AgentTurnInput::UserMessage {
+                            text: "测试".into()
+                        },
+                        LIMITS,
+                        |_| {}
+                    )
+                    .is_err()
+            );
         }
     }
 }
@@ -201,18 +243,24 @@ async fn identity_change_ends_reauth_and_same_account_resumes() {
 fn automatic_reauth(session: &AgentSession, field: &'static str) -> AgentTurn {
     let handle = session.clone();
     session
-        .start_turn(LIMITS, move |event| {
-            if let AgentEvent::Need(ticket, AgentNeed::Reauth) = event {
-                let mut next = binding(2);
-                if field == "account" {
-                    next.account_id = "乙".into();
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            move |event| {
+                if let AgentEvent::Need(ticket, AgentNeed::Reauth) = event {
+                    let mut next = binding(2);
+                    if field == "account" {
+                        next.account_id = "乙".into();
+                    }
+                    if field == "recipient" {
+                        next.recipient_id = "其他模型".into();
+                    }
+                    assert_eq!(handle.handoff(ticket, next), field == "same");
                 }
-                if field == "recipient" {
-                    next.recipient_id = "其他模型".into();
-                }
-                assert_eq!(handle.handoff(ticket, next), field == "same");
-            }
-        })
+            },
+        )
         .unwrap()
 }
 
@@ -221,14 +269,25 @@ async fn budgets_and_privacy_stop_before_dispatch() {
     let (session, http) = session([response(&[call("draft"), call("draft")])]);
     let example = Example::default();
     let registry = example.registry();
-    let turn = session.start_turn(LIMITS, |_| {}).unwrap();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            |_| {},
+        )
+        .unwrap();
     assert_eq!(
-        turn.run("手机号：138 0000 0000", &registry).await,
+        turn.run_message("手机号：138 0000 0000", &registry).await,
         Err(AiError::SensitiveInput)
     );
     assert_eq!(http.requests().len(), 0);
     let turn = session
         .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
             AgentLimits {
                 max_tools: 1,
                 ..LIMITS
@@ -237,7 +296,7 @@ async fn budgets_and_privacy_stop_before_dispatch() {
         )
         .unwrap();
     assert_eq!(
-        turn.run("查询", &registry).await,
+        turn.run_message("查询", &registry).await,
         Err(AiError::InvalidResponse)
     );
     assert_eq!(http.requests().len(), 1);

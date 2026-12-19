@@ -1,5 +1,23 @@
 use super::super::{BridgeAiFailure, probe::BridgeAiProviderOptions};
 
+pub enum BridgeAgentTurnKind {
+    UserMessage,
+    CommitDraft,
+    ImportNotice,
+}
+pub struct BridgeAgentTurnInput {
+    pub kind: BridgeAgentTurnKind,
+    pub text: Option<String>,
+    pub notice: Option<String>,
+    pub draft_ref: Option<String>,
+    pub selected_item_refs: Option<Vec<String>>,
+}
+pub enum BridgeDataScope {
+    Agenda,
+    Memory,
+    SchoolCache,
+}
+
 pub enum BridgeAgentCampus {
     Beijing,
     Hangzhou,
@@ -61,6 +79,7 @@ pub struct BridgeAgentToolStep {
     pub detail: Option<String>,
 }
 pub enum BridgeAgentEventKind {
+    DataChanged,
     ToolStep,
     Progress,
     Card,
@@ -70,6 +89,7 @@ pub enum BridgeAgentEventKind {
     Finished,
 }
 pub struct BridgeAgentEvent {
+    pub scopes: Option<Vec<BridgeDataScope>>,
     pub turn_id: u64,
     pub kind: BridgeAgentEventKind,
     pub text: Option<String>,
@@ -126,168 +146,27 @@ pub struct BridgeAgentConfirmation {
 }
 pub enum BridgeAgentNeedKind {
     Confirm,
-    HostInput,
-    HostCall,
+    InteractiveInput,
+    AppAction,
     Reauth,
 }
 pub struct BridgeAgentNeed {
     pub ticket: BridgeAgentTicket,
     pub kind: BridgeAgentNeedKind,
     pub confirmations: Vec<BridgeAgentConfirmation>,
-    pub input: Option<String>,
-    pub call: Option<BridgeAgentHostCall>,
-}
-pub enum BridgeAgentHostKind {
-    AppAction,
-    Prepare,
-    Submit,
-}
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BridgeAgentMemoryAction {
-    Save,
-    Update,
-    Delete,
-}
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BridgeAgentMemoryKind {
-    Preference,
-    Goal,
-    LearningExperience,
-}
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct BridgeMemoryChange {
-    pub action: BridgeAgentMemoryAction,
-    pub id: Option<String>,
-    pub version: Option<String>,
-    pub kind: Option<BridgeAgentMemoryKind>,
-    pub topic: Option<String>,
-    pub text: Option<String>,
-}
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BridgeAgentAgendaAction {
-    Create,
-    Update,
-    Delete,
-    SetCompletion,
-    SetOverlay,
-    ClearOverlay,
-}
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct BridgeAgentAgenda {
-    pub all_day: Option<bool>,
-    pub rrule: Option<String>,
-    pub scope: Option<String>,
-    pub occurrence_start: Option<String>,
-    pub school_source: Option<String>,
-    pub hidden: Option<bool>,
-    pub note: Option<String>,
-    pub action: BridgeAgentAgendaAction,
-    pub id: Option<String>,
-    pub title: Option<String>,
-    pub start: Option<String>,
-    pub end: Option<String>,
-    pub completed: Option<bool>,
-}
-pub struct BridgeAgentHostCall {
-    pub academic: Option<super::academic::BridgeAcademicRequest>,
-    pub files: Option<super::files::BridgeFilesRequest>,
-    pub exercise: Option<super::exercise::BridgeExerciseRequest>,
+    pub input: Option<BridgeInteractiveRequest>,
     pub app: Option<super::app::BridgeAppRequest>,
-    pub campus_request: Option<BridgeCampusRequest>,
-    pub agenda_batch: Option<Vec<BridgeAgentAgenda>>,
-    pub memory: Option<BridgeMemoryChange>,
-    pub kind: BridgeAgentHostKind,
-    pub agenda: Option<BridgeAgentAgenda>,
-    pub host_resource_token: Option<String>,
 }
-
-pub struct BridgePreparedMemory {
-    pub memory: BridgeMemoryChange,
-    pub confirmation: BridgeAgentConfirmation,
-    pub host_resource_token: String,
+pub enum BridgeInteractiveKind {
+    Venue,
+    HangzhouCancel,
+    Exercise,
+    Scan,
 }
-pub struct BridgeAgentPrepared {
-    pub agenda: BridgeAgentAgenda,
-    pub confirmation: BridgeAgentConfirmation,
-    pub host_resource_token: String,
-}
-pub struct BridgeAgentReceipt {
-    pub school_source: Option<String>,
-    pub title: Option<String>,
-    pub occurrence_start: Option<String>,
-    pub agenda_id: String,
-    pub start: Option<String>,
-    pub end: Option<String>,
-}
-pub enum BridgeWriteOutcomeKind {
-    Verified,
-    PendingApproval,
-    Rejected,
-    Unknown,
-}
-pub struct BridgeWriteOutcome {
-    pub exercise_record_id: Option<i32>,
-    pub moved: Option<super::files::BridgeMoveReceipt>,
-    pub app_action: Option<super::app::BridgeAppAction>,
-    pub action_key: Option<String>,
-    pub campus_receipt: Option<BridgeCampusReceipt>,
-    pub memory_id: Option<String>,
-    pub kind: BridgeWriteOutcomeKind,
-    pub receipt: Option<BridgeAgentReceipt>,
-    pub reason: Option<String>,
-}
-#[derive(Clone, Copy)]
-pub enum BridgeAgentHostError {
-    Unavailable,
-    AuthRequired,
-    StaleRef,
-    Ineligible,
-    Unsupported,
-}
-pub enum BridgeAgentReplyKind {
-    Confirm,
-    HostInput,
-    AppAction,
-    Prepared,
-    Submitted,
-    Reauth,
-}
-pub struct BridgeAgentReply {
-    pub order_check: Option<super::snapshot::BridgeOrderCheck>,
-    pub action_prepared: Option<BridgeActionPrepared>,
-    pub renewal_baseline: Option<BridgeAgentLoan>,
-    pub loans: Option<Vec<BridgeAgentLoan>>,
-    pub campus_prepared: Option<BridgeCampusPrepared>,
-    pub prepared_batch: Option<Vec<BridgeAgentPrepared>>,
-    pub prepared_memory: Option<BridgePreparedMemory>,
-    pub kind: BridgeAgentReplyKind,
-    pub approved: Option<bool>,
-    pub host_resource_token: Option<String>,
-    pub prepared: Option<BridgeAgentPrepared>,
-    pub outcome: Option<BridgeWriteOutcome>,
-    pub error: Option<BridgeAgentHostError>,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BridgeCampusOperation {
-    Renew,
-    Reserve,
-    Cancel,
-}
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct BridgeAgentLoan {
-    pub id: String,
-    pub title: String,
-    pub loan_date: Option<String>,
-    pub due_date: Option<String>,
-    pub renew_times: Option<u32>,
-    pub remaining: Option<u32>,
-    pub overdue: Option<bool>,
-    pub route: String,
+pub struct BridgeInteractiveRequest {
+    pub kind: BridgeInteractiveKind,
+    pub space: Option<BridgeAgentSpace>,
+    pub conflicts: Vec<String>,
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct BridgeAgentSpace {
@@ -306,30 +185,28 @@ pub struct BridgeAgentSpace {
     pub segment: Option<String>,
     pub page: Option<u32>,
 }
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct BridgeCampusRequest {
-    pub kind: BridgeCampusOperation,
-    pub loan: Option<BridgeAgentLoan>,
-    pub space: Option<BridgeAgentSpace>,
-}
-pub struct BridgeCampusPrepared {
-    pub request: BridgeCampusRequest,
-    pub host_resource_token: String,
-    pub confirmation: BridgeAgentConfirmation,
-}
-pub struct BridgeCampusReceipt {
-    pub id: String,
-    pub start: Option<String>,
-    pub end: Option<String>,
-    pub date: Option<String>,
-}
 
-pub struct BridgeActionPrepared {
-    pub signin: Option<super::academic::BridgeAcademicTarget>,
-    pub key: String,
-    pub effect: String,
-    pub route: String,
-    pub confirmation: BridgeAgentConfirmation,
-    pub host_resource_token: String,
-    pub exercise: Option<super::exercise::BridgeExerciseRequest>,
+pub enum BridgeAgentReplyKind {
+    Confirm,
+    InteractiveInput,
+    AppAction,
+}
+pub enum BridgeAppResult {
+    Prepared,
+    Verified,
+    Rejected,
+    Unknown,
+}
+pub struct BridgeAgentReply {
+    pub kind: BridgeAgentReplyKind,
+    pub approved: Option<bool>,
+    pub result: Option<BridgeAppResult>,
+    pub impact: Option<String>,
+    pub beijing: Option<crate::api::write::BridgeCgyySubmitReservationRequest>,
+    pub hangzhou: Option<crate::api::write::BridgeHangzhouCgyyReservationRequest>,
+    pub reason: Option<String>,
+    pub exercise: Option<crate::api::write::BridgeYgdkSubmitRequest>,
+    pub qr: Option<String>,
+    pub course_id: Option<String>,
+    pub route: Option<crate::api::client::BridgeConnectionMode>,
 }

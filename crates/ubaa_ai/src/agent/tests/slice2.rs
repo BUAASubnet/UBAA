@@ -31,7 +31,7 @@ async fn unknown_campus_does_not_offer_campus_specific_planning() {
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Unknown);
     automatic(&session, |_| panic!())
-        .run("查询", &tools)
+        .run_message("查询", &tools)
         .await
         .unwrap();
     let wire = request(&http, 0)["tools"].to_string();
@@ -113,12 +113,27 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool) -> AgentTur
                 missing_sources: vec!["judge".into()],
                 stale: true,
             }),
-            _ => panic!(),
+            ReadQuery::AssignmentDetail { .. }
+            | ReadQuery::Academic(_)
+            | ReadQuery::Info(_)
+            | ReadQuery::Files(_)
+            | ReadQuery::FileDetail(_)
+            | ReadQuery::Loans
+            | ReadQuery::Spaces(_)
+            | ReadQuery::Booking(_)
+            | ReadQuery::RefreshSpace(_) => panic!(),
         })),
         Some(memories),
     );
     let handle = session.clone();
+    let submitted = seen.clone();
+    writes(session, move |value| {
+        let mut log = submitted.lock().unwrap();
+        log.submitted.push(value);
+        !fail || log.submitted.len() != 2
+    });
     let respond = move |event| {
+        let _keep_database = &root;
         if let AgentEvent::Card(UiCard::Draft { items, .. }) = &event {
             assert_eq!(items[0].conflicts, ["物理"]);
             seen.lock().unwrap().drafts += 1;
@@ -127,53 +142,25 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool) -> AgentTur
             return;
         };
         let mut log = seen.lock().unwrap();
-        let answer = match need {
-            AgentNeed::HostCall(HostCall::AppAction(_)) => panic!("校园查询不能调用应用操作"),
-            AgentNeed::HostCall(HostCall::Prepare(value, None)) => {
-                let rows = value["items"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_else(|| vec![value]);
-                let actions = rows
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, row)| {
-                        let mut prepared = action("本机", "写入");
-                        prepared.local = row;
-                        prepared.resource = Some(HostResourceToken(format!("资源{index}")));
-                        prepared
-                    })
-                    .collect();
-                AgentReply::Prepared(Ok(actions))
-            }
-            AgentNeed::Confirm(items) => {
-                log.confirms.push(items.len());
-                log.conflicts
-                    .extend(items.into_iter().map(|item| item.conflicts));
-                AgentReply::Confirm(true)
-            }
-            AgentNeed::HostCall(HostCall::Submit(item)) => {
-                assert!(
-                    handle
-                        .receipts()
-                        .iter()
-                        .any(|row| matches!(row.state, WriteState::Uncertain { .. }))
-                );
-                log.submitted.push(item.local);
-                AgentReply::Submitted(if fail && log.submitted.len() == 2 {
-                    WriteOutcome::Unknown("待核对".into())
-                } else {
-                    WriteOutcome::Verified(receipt())
-                })
-            }
-            AgentNeed::HostCall(HostCall::Prepare(_, Some(_)))
-            | AgentNeed::Reauth
-            | AgentNeed::HostInput(_) => panic!(),
+        let AgentNeed::Confirm(items) = need else {
+            panic!()
         };
+        log.confirms.push(items.len());
+        log.conflicts
+            .extend(items.into_iter().map(|item| item.conflicts));
+        let answer = AgentReply::Confirm(true);
         drop(log);
         assert!(handle.reply(ticket, answer));
     };
-    session.start_turn(LIMITS, respond).unwrap()
+    session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            respond,
+        )
+        .unwrap()
 }
 fn results(http: &SequencedHttpClient, index: usize) -> Vec<Value> {
     request(http, index)["messages"]
@@ -195,28 +182,21 @@ async fn moved_occurrence_and_school_key_stay_local_and_require_matching_actions
                 ],"missing_sources":[],"stale":false
             })).unwrap())
     });
-    let turn = automatic(&session, |need| match need {
-        AgentNeed::HostCall(HostCall::AppAction(_)) => panic!("校园查询不能调用应用操作"),
-        AgentNeed::HostCall(HostCall::Prepare(row, None)) => {
-            if row["action"] == "delete" {
-                assert_eq!(row["id"], "内部系列");
-                assert_eq!(row["occurrence_start"], "2026-12-14T09:00:00");
-                assert_eq!(row["scope"], "this_and_future");
-            } else {
-                assert_eq!(row["id"], "内部考试");
-                assert_eq!(row["school_source"], "exam");
-                assert_eq!(row["note"], "带证件");
-            }
-            let mut prepared = action("本机", "写入");
-            prepared.local = row;
-            prepared.resource = Some(HostResourceToken("本机资源".into()));
-            AgentReply::Prepared(Ok(vec![prepared]))
+    writes(&session, |row| {
+        if row["action"] == "delete" {
+            assert_eq!(row["id"], "内部系列");
+            assert_eq!(row["occurrence_start"], "2026-12-14T09:00:00");
+            assert_eq!(row["scope"], "this_and_future");
+        } else {
+            assert_eq!(row["id"], "内部考试");
+            assert_eq!(row["school_source"], "exam");
+            assert_eq!(row["note"], "带证件");
         }
-        AgentNeed::Confirm(_) => AgentReply::Confirm(true),
-        AgentNeed::HostCall(HostCall::Submit(_)) => {
-            AgentReply::Submitted(WriteOutcome::Verified(receipt()))
-        }
-        _ => panic!(),
+        true
+    });
+    let turn = automatic(&session, |need| {
+        assert!(matches!(need, AgentNeed::Confirm(_)));
+        AgentReply::Confirm(true)
     });
     let tools = registry(true);
     let mut query = date();
@@ -322,7 +302,7 @@ async fn planning_and_batch() {
     let turn = start(&session, seen.clone(), false);
     tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        turn.run("根据考试和个人偏好安排三段时间", &tools),
+        turn.run_message("根据考试和个人偏好安排三段时间", &tools),
     )
     .await
     .unwrap()
@@ -338,7 +318,7 @@ async fn planning_and_batch() {
     assert_eq!(seen.lock().unwrap().drafts, 1);
     assert_eq!(seen.lock().unwrap().confirms, [] as [usize; 0]);
     start(&session, seen.clone(), false)
-        .run("确认加入日程", &tools)
+        .run_message("确认加入日程", &tools)
         .await
         .unwrap();
     let log = seen.lock().unwrap();
@@ -389,7 +369,7 @@ async fn disabled_memory_is_absent_from_schema_and_cannot_be_called() {
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     automatic(&session, |_| panic!())
-        .run("查课表", &tools)
+        .run_message("查课表", &tools)
         .await
         .unwrap();
     let wire = request(&http, 0).to_string();
@@ -426,7 +406,6 @@ async fn memories() {
     for args in [
         json!({"action":"save","kind":"goal","topic":"健身","text":"跑步"}),
         json!({"action":"update","target_ref":target,"text":"下午"}),
-        json!({"action":"delete","target_ref":target}),
     ] {
         assert_eq!(
             tools
@@ -436,6 +415,29 @@ async fn memories() {
             Status::Ok
         );
     }
+    let delete = |id: &Value| {
+        tools.batch(
+            &turn.ctx,
+            vec![tool(
+                "manage_memory",
+                json!({"action":"delete","target_ref":id}),
+            )],
+        )
+    };
+    assert_eq!(delete(target).await[0].status, Status::Error);
+    let refreshed = json!(
+        tools
+            .batch(
+                &turn.ctx,
+                vec![tool("recall_memory", json!({"query":"下午"}))]
+            )
+            .await
+    );
+    assert_eq!(
+        delete(&refreshed[0]["data"]["items"][0]["ref"]).await[0].status,
+        Status::Ok
+    );
+    assert_eq!(seen.lock().unwrap().submitted.len(), 0);
     assert_eq!(seen.lock().unwrap().confirms, [1, 1, 1]);
     assert_eq!(session.receipts().len(), 3);
 }

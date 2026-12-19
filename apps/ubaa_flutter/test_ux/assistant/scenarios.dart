@@ -28,15 +28,7 @@ void main() {
     expect(find.text('调整草稿'), findsOneWidget);
     await driver.ask('第一项推迟半小时');
     expect(find.textContaining('2026-12-16T09:30:00'), findsWidgets);
-    await driver.ask(
-      '两项都创建',
-      afterSend: () async {
-        await driver.wait(find.text('确认办理'));
-        expect(find.textContaining('物理'), findsWidgets);
-        expect(find.textContaining('数学'), findsWidgets);
-        await driver.tap(find.text('确认办理'));
-      },
-    );
+    await driver.commitDraft();
     expect(find.text('执行回执 · 已核实生效'), findsNWidgets(2));
     expect(driver.savedCards.map((card) => card.rows.single.title), [
       '第 1 项 · 已核实生效',
@@ -47,7 +39,7 @@ void main() {
     await renewals(driver);
     expect(
       await tester.runAsync(() async {
-        await _scenarios();
+        await _scenarios(driver);
         return true;
       }),
       isTrue,
@@ -55,8 +47,9 @@ void main() {
   });
 }
 
-Future<void> _scenarios() async {
+Future<void> _scenarios(ChatDriver driver) async {
   final root = await Directory.systemTemp.createTemp('agent_');
+  await driver.stack.server.bindConfigDir(root);
   for (final entry in {
     'materials.lock': '',
     'transaction.v1': 'UBAA1:C',
@@ -114,18 +107,20 @@ Future<void> interrupt(
   final runner = AgentTurnRunner(
     session,
     valid: () async => true,
-    interact: (_, _) async => fail('写入准备前不应要求用户交互'),
-    host: (call, resources, valid) => reply.future,
+    interact: (need) => reply.future,
     onEvent: (event) {
       if (event.kind == BridgeAgentEventKind.finished && !waiting.isCompleted) {
-        waiting.completeError(StateError('未收到准备请求'));
+        waiting.completeError(StateError('未收到确认请求'));
       }
     },
   );
   final turn = runner.run(
     () => session
         .startTurn(
-          prompt: '中断日程准备',
+          input: const BridgeAgentTurnInput(
+            kind: BridgeAgentTurnKind.userMessage,
+            text: '中断日程准备',
+          ),
           limits: const BridgeAgentLimits(
             maxRounds: 3,
             maxTools: 3,
@@ -134,8 +129,8 @@ Future<void> interrupt(
         )
         .map((event) {
           if (event.need case final need?) {
-            expect(need.kind, BridgeAgentNeedKind.hostCall);
-            expect(need.call!.kind, BridgeAgentHostKind.prepare);
+            expect(need.kind, BridgeAgentNeedKind.confirm);
+            expect(need.confirmations, isNotEmpty);
             waiting.complete(need.ticket);
           }
           return event;
@@ -144,8 +139,8 @@ Future<void> interrupt(
   final ticket = await waiting.future.timeout(const Duration(seconds: 10));
   await runner.cancel(supersede: supersede);
   const lateReply = BridgeAgentReply(
-    kind: BridgeAgentReplyKind.prepared,
-    error: BridgeAgentHostError.unavailable,
+    kind: BridgeAgentReplyKind.confirm,
+    approved: true,
   );
   reply.complete(lateReply);
   await turn;
@@ -178,7 +173,6 @@ Future<void> assignment(ChatDriver driver) async {
 Future<void> reservations(ChatDriver driver) async {
   final school = driver.school;
   final days = [school.day(5), school.day(6)];
-  final before = school.orderDetails;
   await driver.ask(
     '预约两次研讨室 ${days.join(' 和 ')}，分别提前半小时提醒我准备材料',
     afterSend: () async {
@@ -201,7 +195,7 @@ Future<void> reservations(ChatDriver driver) async {
           await driver.tester.pump();
         }
         await driver.tap(find.text('提交预约'));
-        await driver.tap(find.text('确认办理'));
+        if (day == days.first) expect(find.text('确认办理'), findsNothing);
       }
       await driver.wait(find.text('确认办理'));
       for (final day in days) {
@@ -211,7 +205,6 @@ Future<void> reservations(ChatDriver driver) async {
     },
   );
   expect(driver.stack.server.roomSubmitCount, 2);
-  expect(school.orderDetails - before, greaterThanOrEqualTo(2));
   expect(driver.savedCards, hasLength(4));
 }
 

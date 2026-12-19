@@ -48,9 +48,6 @@ def select_call(messages):
             return 'manage_agenda', dict(action='draft',items=[dict(title=title,start=f'2026-12-{day}T09:00:00',end=f'2026-12-{day}T10:00:00') for day,title in [(16,'物理'),(17,'数学')]])
     if '推迟半小时' in prompt and not step:
         return 'manage_agenda', dict(action='draft', items=[dict(title='物理', start='2026-12-16T09:30:00', end='2026-12-16T10:30:00'), dict(title='数学', start='2026-12-17T09:00:00', end='2026-12-17T10:00:00')])
-    if '两项都创建' in prompt and not step:
-        previous = next(text(msg) for msg in reversed(messages[:start]) if msg['role'] == 'assistant')
-        return 'manage_agenda', dict(action='create', draft_ref=re.search(r'draft_\d+', previous).group())
     if '两次研讨室' in prompt:
         if step in (0, 1):
             return 'get_spaces', dict(scope='venues', date=days[step])

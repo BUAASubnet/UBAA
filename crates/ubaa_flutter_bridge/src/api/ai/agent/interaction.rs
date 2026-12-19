@@ -1,0 +1,89 @@
+use super::types::{
+    BridgeAgentReply, BridgeAgentReplyKind, BridgeAppResult, BridgeInteractiveKind,
+    BridgeInteractiveRequest,
+};
+use crate::api::{client::BridgeConnectionMode, write::validation};
+use ubaa_ai::agent::runtime::{AgentReply, InteractiveInput, InteractiveRequest};
+use ubaa_core::facade::ConnectionMode;
+use ubaa_tools::backend::{BookingInput, ExerciseInput, ScanInput};
+
+pub(super) fn request(input: InteractiveRequest) -> Option<BridgeInteractiveRequest> {
+    use BridgeInteractiveKind as Kind;
+    let (kind, space, conflicts) = match input {
+        InteractiveRequest::Venue { space, conflicts } => (Kind::Venue, Some(space), conflicts),
+        InteractiveRequest::HangzhouCancel(space) => (Kind::HangzhouCancel, Some(space), vec![]),
+        InteractiveRequest::Scan => (Kind::Scan, None, vec![]),
+        InteractiveRequest::Exercise => (Kind::Exercise, None, vec![]),
+    };
+    Some(BridgeInteractiveRequest {
+        kind,
+        space: serde_json::from_value(serde_json::to_value(space).ok()?).ok()?,
+        conflicts,
+    })
+}
+pub(super) fn reply(
+    data: BridgeAgentReply,
+    challenges: &crate::hangzhou_challenge::ChallengeStore,
+) -> Option<AgentReply> {
+    use BridgeAgentReplyKind as Kind;
+    match data.kind {
+        Kind::Confirm => Some(AgentReply::Confirm(data.approved?)),
+        Kind::AppAction => {
+            use ubaa_ai::agent::runtime::AppActionResult;
+            Some(AgentReply::AppAction(match data.result? {
+                BridgeAppResult::Prepared => AppActionResult::Prepared(data.impact?),
+                BridgeAppResult::Verified => AppActionResult::Verified,
+                BridgeAppResult::Rejected => AppActionResult::Rejected,
+                BridgeAppResult::Unknown => AppActionResult::Unknown,
+            }))
+        }
+        Kind::InteractiveInput => {
+            let route = data.route.map(|mode| match mode {
+                BridgeConnectionMode::Direct => ConnectionMode::Direct,
+                BridgeConnectionMode::WebVpn => ConnectionMode::WebVpn,
+            });
+            let input = match (
+                data.beijing,
+                data.hangzhou,
+                data.reason,
+                data.exercise,
+                data.qr,
+                data.course_id,
+            ) {
+                (None, None, None, None, None, None) => None,
+                (Some(form), None, None, None, None, None) => {
+                    Some(InteractiveInput::Booking(Box::new(BookingInput::Beijing(
+                        validation::validate_cgyy_submit(&form).ok()?,
+                    ))))
+                }
+                (None, Some(form), None, None, None, None) => {
+                    Some(InteractiveInput::Booking(Box::new(BookingInput::Hangzhou(
+                        validation::map_hangzhou_cgyy_request(&form, challenges).ok()?,
+                    ))))
+                }
+                (None, None, Some(reason), None, None, None) => Some(InteractiveInput::Booking(
+                    Box::new(BookingInput::Cancel(Some(reason))),
+                )),
+                (None, None, None, Some(form), None, None) => Some(InteractiveInput::Exercise(
+                    ExerciseInput {
+                        request: validation::validate_ygdk_request(&form).ok()?,
+                        route: route?,
+                    }
+                    .into(),
+                )),
+                (None, None, None, None, Some(qr), Some(course_id)) => {
+                    Some(InteractiveInput::Scan(
+                        ScanInput {
+                            qr,
+                            course_id,
+                            route: route?,
+                        }
+                        .into(),
+                    ))
+                }
+                _ => return None,
+            };
+            Some(AgentReply::InteractiveInput(input))
+        }
+    }
+}

@@ -1,0 +1,273 @@
+use super::{CampusOutcome, CampusWrite, PreparedWrite, ReadError, ReadResult};
+use crate::backend::{CampusClient, FileEntry, FilesRequest, FilesScope, FilesView, route};
+use ubaa_core::facade::{
+    BhpanItemKind, BhpanScope, BhpanShareSettings, BhpanWriteIntent as Intent,
+};
+
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FileAction {
+    CreateFolder,
+    Rename,
+    Move,
+    Copy,
+    Recycle,
+    Restore,
+    DeleteForever,
+    CancelShare,
+    CreateShare,
+    UpdateShare,
+    PrintCancel,
+    DeleteScan,
+}
+use FileAction::{
+    CancelShare, Copy as CopyFile, CreateFolder, CreateShare, DeleteForever, DeleteScan, Move,
+    PrintCancel, Recycle, Rename, Restore, UpdateShare,
+};
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+pub struct FileChange {
+    pub action: FileAction,
+    pub target: Option<FileEntry>,
+    pub destination: Option<FileEntry>,
+    pub name: Option<String>,
+    #[serde(skip)]
+    pub settings: Option<BhpanShareSettings>,
+}
+impl FileChange {
+    fn intent(self) -> ReadResult<Intent> {
+        let item = self.target.ok_or(ReadError::Stale)?.id;
+        let name = || {
+            self.name
+                .filter(|text| !text.trim().is_empty())
+                .ok_or(ReadError::Stale)
+        };
+        let destination = || {
+            self.destination
+                .filter(|folder| folder.folder)
+                .map(|row| row.id)
+                .ok_or(ReadError::Stale)
+        };
+        Ok(match self.action {
+            CreateFolder => Intent::CreateFolder {
+                parent: item,
+                name: name()?,
+            },
+            Rename => Intent::Rename {
+                item,
+                name: name()?,
+            },
+            Move => Intent::Move {
+                item,
+                destination: destination()?,
+            },
+            CopyFile => Intent::Copy {
+                item,
+                destination: destination()?,
+            },
+            Recycle => Intent::Recycle { item },
+            Restore => Intent::Restore { item },
+            DeleteForever => Intent::DeleteForever { item },
+            CancelShare => Intent::CancelShare { share: item },
+            CreateShare => Intent::CreateShare {
+                item,
+                settings: self.settings.ok_or(ReadError::Stale)?,
+            },
+            UpdateShare => Intent::UpdateShare {
+                share: item,
+                settings: self.settings.ok_or(ReadError::Stale)?,
+            },
+            PrintCancel | DeleteScan => return Err(ReadError::Stale),
+        })
+    }
+}
+impl CampusClient {
+    async fn personal_root(&self) -> ReadResult<FileEntry> {
+        let page = self.client.bhpan_personal_root().await?;
+        let [root] = page.items.as_slice() else {
+            return Err(ReadError::Stale);
+        };
+        if root.kind != BhpanItemKind::Folder
+            || root.scope != BhpanScope::Personal
+            || root.handle.is_empty()
+        {
+            return Err(ReadError::Stale);
+        }
+        Ok(FileEntry {
+            id: root.handle.clone(),
+            name: root.name.clone(),
+            parent: String::new(),
+            folder: true,
+            kind: "folder".into(),
+            available: true,
+            view: FilesView::Directory,
+            route: Some(route(page.route)),
+            directory: None,
+            size: None,
+            updated_at: None,
+            course: None,
+        })
+    }
+    async fn check_file(&self, row: &FileEntry) -> ReadResult<()> {
+        if row.view == FilesView::Directory && row.parent.is_empty() {
+            return if self.personal_root().await? == *row {
+                Ok(())
+            } else {
+                Err(ReadError::Stale)
+            };
+        }
+        let scope = match row.view {
+            FilesView::Documents | FilesView::Scans => FilesScope::CloudPrint,
+            FilesView::Directory | FilesView::Trash | FilesView::Shares => FilesScope::Bhpan,
+            FilesView::Assignments | FilesView::Courses | FilesView::Classroom => {
+                return Err(ReadError::Stale);
+            }
+        };
+        let target = (row.view == FilesView::Directory).then(|| FileEntry {
+            id: row.parent.clone(),
+            ..row.clone()
+        });
+        let rows = self
+            .files(FilesRequest {
+                scope,
+                view: Some(row.view),
+                target,
+            })
+            .await?;
+        if rows.items.iter().filter(|item| *item == row).count() != 1 {
+            return Err(ReadError::Stale);
+        }
+        Ok(())
+    }
+    pub(super) async fn prepare_file(
+        &self,
+        mut change: Box<FileChange>,
+    ) -> ReadResult<PreparedWrite> {
+        if !self.online {
+            return Err(ReadError::Unavailable);
+        }
+        if change.action == CreateFolder && change.target.is_none() {
+            change.target = Some(self.personal_root().await?);
+        }
+        let file = change.target.as_ref().ok_or(ReadError::Stale)?;
+        self.check_file(file).await?;
+        let consequence = match change.action {
+            CreateFolder if file.folder => format!(
+                "新建文件夹「{}」",
+                change.name.as_ref().ok_or(ReadError::Stale)?
+            ),
+            Rename => format!(
+                "重命名为「{}」",
+                change.name.as_ref().ok_or(ReadError::Stale)?
+            ),
+            Move | CopyFile => {
+                let folder = change.destination.as_ref().ok_or(ReadError::Stale)?;
+                if !folder.folder
+                    || folder.route != file.route
+                    || folder.view != FilesView::Directory
+                {
+                    return Err(ReadError::Stale);
+                }
+                self.check_file(folder).await?;
+                format!(
+                    "{}到「{}」",
+                    if change.action == Move {
+                        "移动"
+                    } else {
+                        "复制"
+                    },
+                    folder.name
+                )
+            }
+            Recycle => "移至回收站".into(),
+            Restore => "从回收站恢复".into(),
+            DeleteForever => "永久删除，无法恢复".into(),
+            CancelShare => "取消分享，原链接失效".into(),
+            CreateShare | UpdateShare => {
+                let settings = change.settings.as_ref().ok_or(ReadError::Stale)?;
+                ubaa_core::facade::UbaaClient::validate_bhpan_share_settings(settings)?;
+                let policy = if change.action == CreateShare {
+                    "创建分享，持有链接者无需提取码即可访问"
+                } else {
+                    "更新分享，保留原提取码设置"
+                };
+                format!(
+                    "{policy}。标题「{}」，到期时间 {}，访问次数 {}，权限 {:?}",
+                    settings.title,
+                    settings.expires_at,
+                    settings.limited_times,
+                    settings.permissions
+                )
+            }
+            DeleteScan if file.view == FilesView::Scans => "永久删除扫描件".into(),
+            PrintCancel if file.view == FilesView::Documents => "取消云打印任务".into(),
+            _ => return Err(ReadError::Stale),
+        };
+        Ok(PreparedWrite {
+            target: file.name.clone(),
+            command: CampusWrite::Files(change),
+            consequence,
+            conflicts: vec![],
+            baseline: None,
+        })
+    }
+    pub(super) async fn commit_file(&self, change: FileChange) -> CampusOutcome {
+        let Some(file) = &change.target else {
+            return CampusOutcome::Rejected;
+        };
+        let id = file.id.clone();
+        if matches!(change.action, PrintCancel | DeleteScan) {
+            let scans = change.action == DeleteScan;
+            let Ok(result) = self
+                .client
+                .cloud_print_delete(scans, vec![id.clone()])
+                .await
+            else {
+                return CampusOutcome::Uncertain;
+            };
+            if !matches!(result.data.as_slice(), [Ok(())])
+                || !self
+                    .client
+                    .cloud_print_documents(scans)
+                    .await
+                    .is_ok_and(|after| {
+                        after.resolution.mode == result.resolution.mode
+                            && !after.data.iter().any(|doc| doc.id == id)
+                    })
+            {
+                return CampusOutcome::Uncertain;
+            }
+        } else {
+            let Ok(intent) = change.clone().intent() else {
+                return CampusOutcome::Rejected;
+            };
+            let receipt = match self.client.bhpan_execute_write(intent).await {
+                Ok(receipt) => receipt,
+                Err(error) => return super::write_error_outcome(error.code),
+            };
+            if let Some(folder) = change.destination {
+                let Some(item) = receipt.item else {
+                    return CampusOutcome::Uncertain;
+                };
+                if !self.client.bhpan_list(&folder.id).await.is_ok_and(|after| {
+                    Some(route(after.route)) == folder.route
+                        && after
+                            .items
+                            .iter()
+                            .any(|row| row.handle == item.handle && row.name == item.name)
+                }) {
+                    return CampusOutcome::Uncertain;
+                }
+            }
+            if change.action == CancelShare
+                && !self
+                    .client
+                    .bhpan_share_history()
+                    .await
+                    .is_ok_and(|rows| !rows.iter().any(|row| row.handle == id))
+            {
+                return CampusOutcome::Uncertain;
+            }
+        }
+        CampusOutcome::Applied { id, date: None }
+    }
+}

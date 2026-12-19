@@ -1,6 +1,6 @@
 use super::{
     super::BridgeAiError,
-    host,
+    interaction,
     types::{
         BridgeAgentCard, BridgeAgentCardKind, BridgeAgentConfirmation, BridgeAgentDraftItem,
         BridgeAgentEvent, BridgeAgentEventKind, BridgeAgentNeed, BridgeAgentNeedKind,
@@ -12,6 +12,37 @@ use ubaa_ai::agent::{
     protocol::UiCard,
     runtime::{AgentEvent, AgentNeed, InteractionTicket, ReceiptView, ToolStepState, WriteState},
 };
+
+impl TryFrom<super::types::BridgeAgentTurnInput> for ubaa_ai::agent::runtime::AgentTurnInput {
+    type Error = ubaa_ai::AiError;
+    fn try_from(input: super::types::BridgeAgentTurnInput) -> Result<Self, Self::Error> {
+        use super::types::BridgeAgentTurnKind as Kind;
+        let invalid = |_| ubaa_ai::AiError::Configuration;
+        match (
+            input.kind,
+            input.text,
+            input.notice,
+            input.draft_ref,
+            input.selected_item_refs,
+        ) {
+            (Kind::UserMessage, Some(text), None, None, None) => Ok(Self::UserMessage { text }),
+            (Kind::ImportNotice, None, Some(notice), None, None) => {
+                Ok(Self::ImportNotice { notice })
+            }
+            (Kind::CommitDraft, None, None, Some(id), Some(items)) if !items.is_empty() => {
+                Ok(Self::CommitDraft {
+                    draft_ref: id.try_into().map_err(invalid)?,
+                    selected_item_refs: items
+                        .into_iter()
+                        .map(TryInto::try_into)
+                        .collect::<Result<_, _>>()
+                        .map_err(invalid)?,
+                })
+            }
+            _ => Err(ubaa_ai::AiError::Configuration),
+        }
+    }
+}
 
 impl From<BridgeAgentTicket> for InteractionTicket {
     fn from(ticket: BridgeAgentTicket) -> Self {
@@ -34,7 +65,7 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
         kind: Kind::Reauth,
         confirmations: vec![],
         input: None,
-        call: None,
+        app: None,
     };
     data.kind = match request {
         AgentNeed::Confirm(items) => {
@@ -48,13 +79,13 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
                 .collect();
             Kind::Confirm
         }
-        AgentNeed::HostInput(input) => {
-            data.input = Some(input);
-            Kind::HostInput
+        AgentNeed::InteractiveInput(input) => {
+            data.input = Some(interaction::request(input)?);
+            Kind::InteractiveInput
         }
-        AgentNeed::HostCall(call) => {
-            data.call = Some(host::host(call)?);
-            Kind::HostCall
+        AgentNeed::AppAction(action) => {
+            data.app = Some(serde_json::from_value(serde_json::to_value(action).ok()?).ok()?);
+            Kind::AppAction
         }
         AgentNeed::Reauth => Kind::Reauth,
     };
@@ -116,6 +147,7 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
     let mut data = BridgeAgentEvent {
         turn_id,
         kind: Kind::Finished,
+        scopes: None,
         text: None,
         tool_step: None,
         card: None,
@@ -124,6 +156,10 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
         failure: None,
     };
     data.kind = match event {
+        AgentEvent::DataChanged(scopes) => {
+            data.scopes = Some(scopes.into_iter().map(Into::into).collect());
+            Kind::DataChanged
+        }
         AgentEvent::ToolStep(step) => {
             data.tool_step = Some(BridgeAgentToolStep {
                 step_id: step.step_id,

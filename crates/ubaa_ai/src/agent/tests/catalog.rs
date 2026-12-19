@@ -48,6 +48,7 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
                 title: "数学".into(),
                 target: AcademicTarget {
                     key: "source".into(),
+                    route: "direct".into(),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -62,6 +63,7 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
                     .map(|key| EvaluationFact {
                         target: AcademicTarget {
                             key: key.into(),
+                            route: "direct".into(),
                             ..Default::default()
                         },
                         course: "数学".into(),
@@ -102,6 +104,12 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
             attachments: vec![],
             stale: false,
         }),
-        _ => panic!(),
+        ReadQuery::Timeline(_)
+        | ReadQuery::Assignments
+        | ReadQuery::AssignmentDetail { .. }
+        | ReadQuery::Loans
+        | ReadQuery::Spaces(_)
+        | ReadQuery::Booking(_)
+        | ReadQuery::RefreshSpace(_) => panic!(),
     }
 }

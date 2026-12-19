@@ -131,6 +131,40 @@ impl CampusClient {
         }
         Ok(())
     }
+    async fn refresh_source(&self, feature: Feature, query: &AgendaQuery) -> ReadResult<()> {
+        match feature {
+            Feature::Schedule if !query.term.is_empty() => self.refresh_schedule(query).await,
+            Feature::Exam if !query.term.is_empty() => self
+                .client
+                .exam_arrangement(&query.term)
+                .await
+                .map(|_| ())
+                .map_err(ReadError::from),
+            Feature::Bykc => self
+                .client
+                .bykc_chosen_courses()
+                .await
+                .map(|_| ())
+                .map_err(ReadError::from),
+            Feature::Cgyy => self.refresh_orders().await,
+            Feature::Schedule | Feature::Exam => Ok(()),
+            Feature::Portal
+            | Feature::Network
+            | Feature::Finance
+            | Feature::Ihome
+            | Feature::HealthCloud
+            | Feature::LibBook
+            | Feature::Library
+            | Feature::Ygdk
+            | Feature::Signin
+            | Feature::Grades
+            | Feature::Classroom
+            | Feature::Spoc
+            | Feature::SpocClassroom
+            | Feature::Judge
+            | Feature::Evaluation => Err(ReadError::Unavailable),
+        }
+    }
     pub(super) async fn timeline(&self, input: TimelineQuery) -> ReadResult<Timeline> {
         let agenda = self.agenda.as_ref().ok_or(ReadError::Unavailable)?;
         let wanted = |name: &str| {
@@ -194,25 +228,7 @@ impl CampusClient {
                 continue;
             }
             if self.online && self.cache.is_some() {
-                let result = match feature {
-                    Feature::Schedule if !query.term.is_empty() => {
-                        self.refresh_schedule(&query).await
-                    }
-                    Feature::Exam if !query.term.is_empty() => self
-                        .client
-                        .exam_arrangement(&query.term)
-                        .await
-                        .map(|_| ())
-                        .map_err(ReadError::from),
-                    Feature::Bykc => self
-                        .client
-                        .bykc_chosen_courses()
-                        .await
-                        .map(|_| ())
-                        .map_err(ReadError::from),
-                    Feature::Cgyy => self.refresh_orders().await,
-                    _ => Ok(()),
-                };
+                let result = self.refresh_source(feature, &query).await;
                 if let Err(error @ (ReadError::AuthRequired | ReadError::Stale)) = result {
                     return Err(error);
                 }

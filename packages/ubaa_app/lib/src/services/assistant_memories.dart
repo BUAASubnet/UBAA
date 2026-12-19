@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -23,7 +24,8 @@ Future<BridgeAiMemories> openAccountMemories({
   }
 }
 
-final class AccountMemories implements AiMemoryService {
+final class AccountMemories extends ChangeNotifier implements AiMemoryService {
+  void notifyChanged() => notifyListeners();
   AccountMemories(this._withMemories);
   // 每次借用句柄都由账号服务核对代次、取钥和释放，不能缓存已打开的记忆。
   final Future<T> Function<T>(Future<T> Function(BridgeAiMemories) action)

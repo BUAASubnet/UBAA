@@ -1,6 +1,5 @@
-use super::{
-    DetailResolver, facts, free_slots, invalid, page, parse, plan, prepare_target, schedule,
-};
+use super::{DetailResolver, facts, free_slots, invalid, page, parse, plan, schedule};
+use crate::agent::runtime::{InteractiveInput, InteractiveRequest};
 use crate::agent::{
     protocol::{
         BeijingDateTime, ClockTime, IsoDate, PositiveMinutes, RefId, ToolError, ToolOutput,
@@ -15,7 +14,7 @@ use rig_core::completion::ToolDefinition;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use ubaa_tools::backend::ReadQuery;
+use ubaa_tools::backend::{BookingChange, BookingInput, CampusWrite, ReadQuery};
 use ubaa_tools::snapshot::campus_matches;
 
 pub(super) struct Spaces;
@@ -367,19 +366,55 @@ impl ToolHandler for Book {
                 return Err(ToolError::stale());
             }
             let kind = if cancel { "cancel" } else { "reserve" };
-            let mut action = prepare_target(
-                call.context,
-                json!({"domain":"campus","kind":kind,"space":row}),
-                "space",
-                &record.canonical_object_key,
-                kind.into(),
-            )
-            .await?;
-            if !cancel {
-                let conflicts = self.conflicts(call.context, &row).await?;
-                action.local["conflicts"] = json!(conflicts);
-                action.confirmation.conflicts.extend(conflicts);
-            }
+            let space: ubaa_tools::backend::Space = parse(data)?;
+            let conflicts = if cancel {
+                vec![]
+            } else {
+                self.conflicts(call.context, &row).await?
+            };
+            let form = match (cancel, row.provider.as_str()) {
+                (true, "hangzhou") => {
+                    Some(InteractiveRequest::HangzhouCancel(Box::new(space.clone())))
+                }
+                (false, "beijing" | "hangzhou") => Some(InteractiveRequest::Venue {
+                    space: Box::new(space.clone()),
+                    conflicts: conflicts.clone(),
+                }),
+                _ => None,
+            };
+            let interactive = form.is_some();
+            let input = if let Some(request) = form {
+                match call.context.interactive(request).await? {
+                    Some(InteractiveInput::Booking(input))
+                        if matches!(
+                            (row.provider.as_str(), cancel, input.as_ref()),
+                            ("beijing", false, BookingInput::Beijing(_))
+                                | ("hangzhou", false, BookingInput::Hangzhou(_))
+                                | ("hangzhou", true, BookingInput::Cancel(Some(_)))
+                        ) =>
+                    {
+                        *input
+                    }
+                    None => return Ok(vec![PreparedAction::declined(&row.title)]),
+                    _ => return Err(invalid()),
+                }
+            } else if cancel {
+                BookingInput::Cancel(None)
+            } else {
+                BookingInput::Seat
+            };
+            let command = CampusWrite::Booking(Box::new(BookingChange { space, input }));
+            let mut action = if interactive {
+                call.context.prepare_form(command).await?
+            } else {
+                call.context.prepare_campus(command).await?
+            };
+            action
+                .canonical_object_key
+                .clone_from(&record.canonical_object_key);
+            action.effect_key = kind.into();
+            action.local["conflicts"] = json!(conflicts);
+            action.confirmation.conflicts.extend(conflicts);
             Ok(vec![action])
         })
     }

@@ -1,7 +1,7 @@
 use super::{detail::external, invalid, page};
 use crate::agent::{
     protocol::{ToolError, ToolProjection},
-    runtime::{Invocation, OpaqueLocal, PreparedAction, RefKind, RefRecord},
+    runtime::{Invocation, OpaqueLocal, RefKind, RefRecord},
 };
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
@@ -99,59 +99,6 @@ pub(super) fn project(
     }
     Ok(result)
 }
-pub(super) async fn prepare(
-    call: &Invocation<'_>,
-    mut request: Value,
-    warning: &str,
-) -> Result<PreparedAction, ToolError> {
-    let actions = call.context.host_prepare(request.clone(), None).await?;
-    let [mut item]: [_; 1] = actions.try_into().map_err(|_| ToolError::unavailable())?;
-    if item
-        .resource
-        .as_ref()
-        .is_none_or(|token| token.0.is_empty())
-        || item.canonical_object_key.is_empty()
-        || item.route.is_empty()
-        || item.confirmation.target.is_empty()
-    {
-        return Err(ToolError::stale());
-    }
-    if let Some(key) = request["target"]["key"].as_str()
-        && key != item.canonical_object_key
-    {
-        return Err(ToolError::stale());
-    }
-    if request["domain"] == "exercise" && !item.local.is_null() {
-        request = item.local.clone();
-        request["domain"] = json!("exercise");
-    }
-    if request["action"] == "classroom_qr_signin" {
-        if item.local["key"] != item.canonical_object_key || item.local["route"] != item.route {
-            return Err(ToolError::stale());
-        }
-        request["target"] = item.local.clone();
-    }
-    let mut effect = call.arguments.clone();
-    if let Some(fields) = effect.as_object_mut() {
-        for key in ["target_ref", "target_refs", "destination_ref"] {
-            fields.remove(key);
-        }
-    }
-    if let Some(destination) = request.get("destination") {
-        effect["destination"] = destination["id"].clone();
-    }
-    if matches!(
-        request["action"].as_str(),
-        Some("upload" | "print_submit" | "export_ics" | "save_received" | "download_received")
-    ) {
-        effect["effect"] = json!(item.effect_key);
-    }
-    item.effect_key = effect.to_string();
-    item.local = request;
-    item.confirmation.consequence.insert_str(0, warning);
-    Ok(item)
-}
-
 fn reference(scope: &str, item: &Value, view: &Value) -> Option<RefRecord> {
     let (domain, tag, key, target) = match scope {
         "courses" => (

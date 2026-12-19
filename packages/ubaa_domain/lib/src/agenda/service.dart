@@ -288,6 +288,10 @@ final class AgendaService {
     }
   }
 
+  void externalWrite(AgendaTime now) {
+    if (!_disposed && _account != null) _syncAfterWrite(now);
+  }
+
   void _syncAfterWrite(AgendaTime now) {
     if (!supportsSync) return;
     unawaited(

@@ -108,8 +108,10 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
     Arc::new(
         BridgeAgentSession::build(
             &scope,
+            crate::hangzhou_challenge::ChallengeStore::new(),
             |binding, _, _| {
                 binding.backend = Some(Arc::new(reads::Reads));
+                binding.writes = Some(Arc::new(reads::Reads));
                 Ok(())
             },
             BridgeAgentConfig {
@@ -134,77 +136,27 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
 }
 
 fn empty_reply() -> BridgeAgentReply {
-    use BridgeAgentReplyKind as Kind;
     BridgeAgentReply {
-        order_check: None,
-        action_prepared: None,
-        renewal_baseline: None,
-        loans: None,
-        campus_prepared: None,
-        prepared_batch: None,
-        prepared_memory: None,
-        kind: Kind::AppAction,
+        kind: BridgeAgentReplyKind::Confirm,
         approved: None,
-        host_resource_token: None,
-        prepared: None,
-        outcome: None,
-        error: None,
+        result: None,
+        impact: None,
+        beijing: None,
+        hangzhou: None,
+        reason: None,
+        exercise: None,
+        qr: None,
+        course_id: None,
+        route: None,
     }
 }
-fn answer(need: BridgeAgentNeed) -> BridgeAgentReply {
-    use BridgeAgentReplyKind as Kind;
-    let mut reply = empty_reply();
-    match need.kind {
-        BridgeAgentNeedKind::Confirm => {
-            assert_eq!(need.confirmations.len(), 1);
-            reply.kind = Kind::Confirm;
-            reply.approved = Some(true);
-        }
-        BridgeAgentNeedKind::HostCall => {
-            let call = need.call.unwrap();
-            match call.kind {
-                BridgeAgentHostKind::AppAction => panic!(),
-                BridgeAgentHostKind::Prepare => {
-                    reply.kind = Kind::Prepared;
-                    let agenda = call.agenda.unwrap();
-                    assert_eq!(agenda.start.as_deref(), Some("2026-12-16T09:30:00"));
-                    reply.prepared = Some(BridgeAgentPrepared {
-                        agenda,
-                        confirmation: BridgeAgentConfirmation {
-                            target: "实验".into(),
-                            conflicts: vec![],
-                            consequence: "创建".into(),
-                        },
-                        host_resource_token: "资源".into(),
-                    });
-                }
-                BridgeAgentHostKind::Submit => {
-                    assert_eq!(call.host_resource_token.as_deref(), Some("资源"));
-                    reply.kind = Kind::Submitted;
-                    reply.outcome = Some(BridgeWriteOutcome {
-                        exercise_record_id: None,
-                        moved: None,
-                        app_action: None,
-                        action_key: None,
-                        campus_receipt: None,
-                        memory_id: None,
-                        kind: BridgeWriteOutcomeKind::Verified,
-                        receipt: Some(BridgeAgentReceipt {
-                            school_source: None,
-                            title: None,
-                            occurrence_start: None,
-                            agenda_id: "本机编号".into(),
-                            start: call.agenda.unwrap().start,
-                            end: None,
-                        }),
-                        reason: None,
-                    });
-                }
-            }
-        }
-        BridgeAgentNeedKind::Reauth | BridgeAgentNeedKind::HostInput => panic!(),
+fn answer(need: &BridgeAgentNeed) -> BridgeAgentReply {
+    assert!(matches!(need.kind, BridgeAgentNeedKind::Confirm));
+    assert_eq!(need.confirmations.len(), 1);
+    BridgeAgentReply {
+        approved: Some(true),
+        ..empty_reply()
     }
-    reply
 }
 fn limits() -> BridgeAgentLimits {
     BridgeAgentLimits {
@@ -221,41 +173,47 @@ async fn typed_stream() {
     let handle = session.clone();
     let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
     session
-        .drive(limits(), "提醒我交作业".into(), move |event| {
-            if let Some(step) = event.tool_step {
-                assert!(matches!(event.kind, BridgeAgentEventKind::ToolStep));
-                assert_ne!(step.title, "");
-                if step.title == "查询作业" {
-                    assert_eq!(step.summary.as_deref(), Some("2026-12-14 至 2026-12-17"));
-                    if matches!(step.state, BridgeAgentToolStepState::Done) {
-                        assert_eq!(step.detail.as_deref(), Some("返回 1 条结果"));
+        .drive(
+            limits(),
+            ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
+                text: "提醒我交作业".into(),
+            },
+            move |event| {
+                if let Some(step) = event.tool_step {
+                    assert!(matches!(event.kind, BridgeAgentEventKind::ToolStep));
+                    assert_ne!(step.title, "");
+                    if step.title == "查询作业" {
+                        assert_eq!(step.summary.as_deref(), Some("2026-12-14 至 2026-12-17"));
+                        if matches!(step.state, BridgeAgentToolStepState::Done) {
+                            assert_eq!(step.detail.as_deref(), Some("返回 1 条结果"));
+                        }
+                    }
+                    match step.state {
+                        BridgeAgentToolStepState::Running => send.send("开始").unwrap(),
+                        BridgeAgentToolStepState::Done => send.send("完成").unwrap(),
+                        BridgeAgentToolStepState::Failed => panic!("工具执行失败"),
                     }
                 }
-                match step.state {
-                    BridgeAgentToolStepState::Running => send.send("开始").unwrap(),
-                    BridgeAgentToolStepState::Done => send.send("完成").unwrap(),
-                    BridgeAgentToolStepState::Failed => panic!("工具执行失败"),
+                if let Some(need) = event.need {
+                    let ticket = need.ticket;
+                    assert!(handle.reply_interaction(ticket, answer(&need)));
                 }
-            }
-            if let Some(need) = event.need {
-                let ticket = need.ticket;
-                assert!(handle.reply_interaction(ticket, answer(need)));
-            }
-            if let Some(card) = event.card
-                && let Some(receipt) = card.receipt
-            {
-                assert!(matches!(receipt.state, BridgeAgentWriteState::Succeeded));
-                send.send("回执").unwrap();
-            }
-            if matches!(event.kind, BridgeAgentEventKind::TextDelta) {
-                send.send("正文").unwrap();
-            }
-            if matches!(event.kind, BridgeAgentEventKind::Finished) {
-                assert_eq!(event.usage.unwrap().tools, 3);
-                send.send("结束").unwrap();
-            }
-            true
-        })
+                if let Some(card) = event.card
+                    && let Some(receipt) = card.receipt
+                {
+                    assert!(matches!(receipt.state, BridgeAgentWriteState::Succeeded));
+                    send.send("回执").unwrap();
+                }
+                if matches!(event.kind, BridgeAgentEventKind::TextDelta) {
+                    send.send("正文").unwrap();
+                }
+                if matches!(event.kind, BridgeAgentEventKind::Finished) {
+                    assert_eq!(event.usage.unwrap().tools, 3);
+                    send.send("结束").unwrap();
+                }
+                true
+            },
+        )
         .await;
     for expected in [
         "开始", "完成", "开始", "完成", "开始", "回执", "完成", "正文", "结束",
@@ -272,20 +230,26 @@ async fn cancel_and_supersede_invalidate_tickets() {
         let handle = session.clone();
         let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
         session
-            .drive(limits(), "查询".into(), move |event| {
-                if let Some(need) = event.need {
-                    if cancel {
-                        handle.cancel_turn(event.turn_id);
-                    } else {
-                        handle.supersede_turn();
+            .drive(
+                limits(),
+                ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
+                    text: "查询".into(),
+                },
+                move |event| {
+                    if let Some(need) = event.need {
+                        if cancel {
+                            handle.inner.cancel(event.turn_id);
+                        } else {
+                            handle.inner.supersede();
+                        }
+                        send.send(need).unwrap();
                     }
-                    send.send(need).unwrap();
-                }
-                true
-            })
+                    true
+                },
+            )
             .await;
         let need = received.try_recv().unwrap();
-        assert!(!session.reply_interaction(need.ticket, answer(need)));
+        assert!(!session.reply_interaction(need.ticket, answer(&need)));
     }
 }
 
@@ -293,7 +257,7 @@ async fn cancel_and_supersede_invalidate_tickets() {
 fn typed_timeline_draft_and_batch() {
     use ubaa_ai::agent::{
         protocol::UiCard,
-        runtime::{AgentEvent, AgentNeed, Confirmation, DraftItem, HostCall, InteractionTicket},
+        runtime::{AgentEvent, AgentNeed, Confirmation, DraftItem, InteractionTicket},
     };
     let item = DraftItem {
         all_day: false,
@@ -313,16 +277,12 @@ fn typed_timeline_draft_and_batch() {
         .unwrap();
     assert!(matches!(card.kind, BridgeAgentCardKind::Draft));
     assert_eq!(card.items[0].conflicts, ["物理"]);
-    let batch = json!({"items":[{"action":"create","title":"组会","start":"2026-12-15T09:00:00"},{"action":"create","title":"健身","start":"2026-12-15T13:00:00"}]});
-    let items = super::host::host(HostCall::Prepare(batch, None))
-        .unwrap()
-        .agenda_batch
-        .unwrap();
+    let items = ["组会", "健身"];
     let confirm = AgentNeed::Confirm(
         items
             .into_iter()
             .map(|row| Confirmation {
-                target: row.title.unwrap(),
+                target: row.into(),
                 conflicts: vec![],
                 consequence: "创建".into(),
             })
@@ -339,9 +299,4 @@ fn typed_timeline_draft_and_batch() {
         .unwrap();
     assert_eq!(need.confirmations.len(), 2);
     assert_eq!(need.confirmations[1].target, "健身");
-    let memory=super::host::host(HostCall::Prepare(json!({"domain":"memory","action":"save","kind":"learning_experience","topic":"物理","text":"实验"}),None)).unwrap().memory.unwrap();
-    assert!(matches!(
-        memory.kind,
-        Some(BridgeAgentMemoryKind::LearningExperience)
-    ));
 }

@@ -284,7 +284,12 @@ impl CampusClient {
                     )
                     .await?;
             }
-            _ => return Err(ReadError::Stale),
+            FilesView::Shares
+            | FilesView::Trash
+            | FilesView::Documents
+            | FilesView::Scans
+            | FilesView::Assignments
+            | FilesView::Classroom => return Err(ReadError::Stale),
         }
         let body = text(std::fs::File::open(path).map_err(|_| ReadError::Unavailable)?)?;
         Ok(Detail {

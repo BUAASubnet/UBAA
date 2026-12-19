@@ -40,17 +40,9 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 校园助手
 
-### 快照计算（v150）
+### Agent v3（v155）
 
-[快照接口](../../crates/ubaa_flutter_bridge/src/api/ai/agent/snapshot.rs) 只计算传入的事实，不打开会话或发起学校请求。`reviewAgentAgenda` 返回匹配的本机标识和冲突，`selectBoya` 返回可选课程在原集合中的位置和重复标记，`summarizeGrades` 汇总本科成绩，`matchingOrder` 只返回唯一匹配的订单号。
-
-查询教室时，宿主按校区返回 `BridgeRoomAvailability`，工具根据节次和查询窗口生成空闲时段。`BridgeOrderCheck` 携带原目标、实际订单、路线和状态证据，提交和后续只读核对使用相同的回执规则。成绩查询传递课程类型和研究生统计范围，模型只收到筛选后的结果。
-
-### Agent v2（v147）
-
-v147 移除资料类别、单轮授权及其历史标记、切换服务的授权接口和只读信息卡。宿主在聊天前核对统一授权，通过 `BridgeAgentConfig.memoryEnabled` 控制记忆工具，通过 `BridgeAgentEventKind.toolStep` 接收工具步骤。
-
-`BridgeAgentSession.open` 接收共享账号、`BridgeAgentConfig` 和可选历史，`openSaved` 使用已绑定的历史轮次。`startTurn(prompt, limits)` 按 `BridgeAgentLimits` 限制轮数、工具数和模型请求数。`checkOperation(tool, operation)` 只读核对已有操作。两个入口都返回 `BridgeAgentEvent` 流，按 `turnId` 区分轮次。
+`BridgeAgentSession.open` 和 `openSaved` 绑定共享账号、客户端、日程和个人记忆。`startTurn(input, limits)` 接受 `BridgeAgentTurnInput`。`userMessage` 传入用户消息，`importNotice` 把通知作为不可信资料，`commitDraft` 按草稿和勾选项引用直接办理。草稿提交不请求模型，历史保存可见摘要、零次请求和逐项回执。
 
 | `BridgeAgentEvent.kind` | 宿主处理 |
 |---|---|
@@ -58,6 +50,7 @@ v147 移除资料类别、单轮授权及其历史标记、切换服务的授权
 | `progress`、`textDelta`、`textReset` | 更新进度、追加 `text`、撤回本次响应在调用工具前显示的文字。重置正文保留步骤、草稿和回执 |
 | `card` | 按 `BridgeAgentCard.kind` 在主时间线展示 `draft` 或 `receipt` |
 | `need` | 按 `BridgeAgentNeed` 暂停对应步骤，使用原 `BridgeAgentTicket` 回复 |
+| `dataChanged` | 按 `scopes` 刷新日程和同步计数、个人记忆或学校缓存的变更序号 |
 | `finished` | 读取可选的 `usage` 和 `failure`。用量包含轮数、工具数、请求数和可用的 Token 计数 |
 
 `BridgeAgentToolStep` 包含 `stepId: BigInt`、`title: String`、`summary: String?`、`state: BridgeAgentToolStepState` 和 `detail: String?`。`running` 表示执行中，`done` 和 `failed` 表示步骤结束。面板默认收起，可展开查看中文动作、范围和简要结果或错误。步骤状态不能代替业务回执。确认、回执、草稿和重认证提示不随面板折叠。
@@ -67,19 +60,13 @@ v147 移除资料类别、单轮授权及其历史标记、切换服务的授权
 | `BridgeAgentNeed.kind` | 回复与交接 |
 |---|---|
 | `confirm` | 展示 `confirmations` 中每项的目标、冲突和后果，`confirm` 返回 `approved` |
-| `hostInput` | `hostInput` 可返回不透明的 `hostResourceToken`，原生资源留在宿主 |
-| `hostCall` | `BridgeAgentHostCall` 的 `read`、`prepare`、`submit` 分别对应 `read`、`prepared`、`submitted`，返回业务数据、准备结果或 `BridgeWriteOutcome`。失败用 `BridgeAgentHostError` 表示 |
+| `interactiveInput` | 场馆表单、杭州取消原因、锻炼照片和扫码由宿主采集。表单提交即确认，参数只交给 Rust 本轮票据 |
+| `appAction` | 打开页面和课堂直接执行。修改设置和导出日历先返回 `prepared` 和实际影响 `impact`，用户确认后用 `execute` 执行一次 |
 | `reauth` | 用 `handoffReauth` 交接原票据、同账号的新共享绑定和认证代次 |
 
-`cancelTurn(turnId)` 取消指定轮次，`supersedeTurn()` 用新问题打断等待。两者都使旧票据失效。`AgentHostResourceStore` 随轮次释放，提交只消费一次准备资源。
+`cancelTurn(turnId)` 取消指定轮次，`supersedeTurn()` 用新问题打断等待。两者都使旧票据失效。两者都会调用 `drainWrites()` 等待在途写入结束。如果写入在取消后成功，返回尚未通知的变更范围，宿主在原账号仍有效时刷新。退出或切换账号前，宿主先取消交互，再等待在途写入。只有准备阶段可在同账号重登后重试一次。
 
-`BridgeAcademicRequest`、`BridgeCampusInfoRequest` 和 `BridgeFilesRequest` 分别读取教学、校园和文件资料。对应的 `BridgeAcademicPage`、`BridgeCampusInfoPage` 和 `BridgeFilesPage` 传递业务字段。Rust 分别生成脱敏模型数据、工具步骤和本机引用。成绩统计区分课程学分合计与计入绩点的学分。`BridgeAcademicTarget` 和 `BridgeFileEntry` 的定位信息只保存在本机。`BridgeExerciseRequest` 与 `BridgeAppRequest` 分别处理打卡和应用操作。`BridgeActionPrepared` 绑定确认内容、路线和一次性 `hostResourceToken`，照片、扫码和文件选择留在宿主。
-
-`BridgeCampusRequest` 支持查询借阅、空教室、京杭场馆、图书馆座位和已有预约。每笔准备结果通过 `hostResourceToken` 绑定独立表单。批量续借只确认一次，逐本提交并用 `renewalBaseline` 和原路线的借阅列表核对。遇到未知结果时，后续图书标记为未发送，跨轮用 `checkOperation` 只读复查。每笔已核实操作都有独立的 `rcpt_*` 引用。预约提醒按场次起止时间计算，续借提醒按新应还日北京时间 09:00 加上指定偏移量计算。
-
-`BridgeAgentConfig.campus` 取账号生效校区。时间轴通过 `BridgeTimelineQuery` 查询课表、考试、个人日程和适用的预约，作业沿用独立读取接口。日期包含首尾两天。空档和草稿共用时间轴，`BridgeAgentDraftItem.conflicts` 列出逐项冲突。批量创建逐项准备，合并为一次清单确认，再逐项消费提交票据。遇到未知结果时停止提交剩余项。
-
-`BridgeAgentConfig.memoryEnabled` 是必填布尔值。宿主传入 `id != null && memorySnapshot.enabled`，仅在普通对话开启个人记忆时注册 `recall_memory` 和 `manage_memory`。`BridgeMemoryChange` 通过 `preparedMemory` 绑定待确认内容，宿主提交后从当前账号的加密记忆中核对结果。
+`CampusReadBackend` 和 `CampusWriteBackend` 通过 Core facade 读写校园数据和本机日程。`memoryEnabled` 控制个人记忆工具的注册，临时对话关闭记忆。批量办理逐项记账，结果未知时停止后续提交。`summarizeGrades` 仅汇总传入的成绩事实。
 
 ### 正式聊天与权限
 

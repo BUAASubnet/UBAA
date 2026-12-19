@@ -187,13 +187,33 @@ impl ToolHandler for Write {
                 if target["scope"].as_str().unwrap_or_default() != expected {
                     return Err(invalid());
                 }
-                let warning = match action {
-                    "boya_drop" => "退课后可能丧失名额。",
-                    "submit_evaluation" => "高风险：评教最终提交后不可撤回。",
-                    _ => "",
-                };
-                let request = json!({"domain":"academic","scope":target["scope"],"action":action,"target":target["target"]});
-                result.push(projection::prepare(call, request, warning).await?);
+                if action == "classroom_qr_signin" {
+                    use crate::agent::runtime::{InteractiveInput, InteractiveRequest};
+                    result.push(
+                        match call.context.interactive(InteractiveRequest::Scan).await? {
+                            Some(InteractiveInput::Scan(input)) => {
+                                call.context
+                                    .prepare_form(ubaa_tools::backend::CampusWrite::Scan(input))
+                                    .await?
+                            }
+                            None => PreparedAction::declined("课堂签到"),
+                            _ => return Err(invalid()),
+                        },
+                    );
+                } else {
+                    let target: ubaa_tools::backend::AcademicTarget = parse(&target["target"])?;
+                    let key = target.key.clone();
+                    let mut item = call
+                        .context
+                        .prepare_campus(ubaa_tools::backend::CampusWrite::Academic(
+                            parse(&call.arguments["action"])?,
+                            target,
+                        ))
+                        .await?;
+                    item.canonical_object_key = key;
+                    item.effect_key = action.into();
+                    result.push(item);
+                }
             }
             Ok(result)
         })

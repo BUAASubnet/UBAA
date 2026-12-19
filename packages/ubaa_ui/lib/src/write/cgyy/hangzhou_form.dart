@@ -435,17 +435,19 @@ class _HangzhouSliderCaptchaState extends State<_HangzhouSliderCaptcha> {
 /// 询问杭州预约的取消原因；场馆系统要求填写原因。返回 null 表示保留预约。
 Future<String?> uiAskHangzhouCgyyCancelReason(
   BuildContext context, {
+  String? target,
   ValueListenable<int>? generationSignal,
 }) => showDialog<String>(
   context: context,
   builder: (context) => UiScopeBoundary.wrap(
     generationSignal,
-    const _HangzhouCancelReasonDialog(),
+    _HangzhouCancelReasonDialog(target),
   ),
 );
 
 class _HangzhouCancelReasonDialog extends StatefulWidget {
-  const _HangzhouCancelReasonDialog();
+  const _HangzhouCancelReasonDialog(this.target);
+  final String? target;
 
   @override
   State<_HangzhouCancelReasonDialog> createState() =>
@@ -471,6 +473,7 @@ class _HangzhouCancelReasonDialogState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (widget.target case final target?) Text(target),
           const Text(WriteConsequences.venueCancel),
           const SizedBox(height: 12),
           TextField(

@@ -1,7 +1,10 @@
-use super::{ToolRegistry, invalid, parse, plan, projection};
+use super::{ToolRegistry, invalid, parse, plan};
 use crate::agent::{
     protocol::ToolError,
-    runtime::{CallPlan, ExecutionMode, Invocation, PreparedAction, ToolFuture, ToolHandler},
+    runtime::{
+        AppActionRequest, AppActionResult, CallPlan, ExecutionMode, Invocation, PreparedAction,
+        ToolFuture, ToolHandler,
+    },
 };
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
@@ -103,6 +106,8 @@ impl ToolHandler for AppAction {
             || input.page.is_some() != (action == "open_page")
             || input.setting.is_some() != (action == "update_setting")
             || input.value.is_some() != matches!(action, "update_setting" | "open_live_or_replay")
+            || action == "open_live_or_replay"
+                && !matches!(input.value.as_deref(), Some("live" | "replay"))
             || input.session.is_some() && action != "open_live_or_replay"
             || input
                 .page
@@ -151,10 +156,8 @@ impl ToolHandler for AppAction {
         call: &'call Invocation<'_>,
     ) -> ToolFuture<'call, super::ToolProjection> {
         Box::pin(async move {
-            let mut request = call.arguments.clone();
-            request["domain"] = json!("app");
-            let result: Value = call.context.app_action(request).await?;
-            if result["state"] != "verified" {
+            let result = call.context.app_action(parse(&call.arguments)?).await?;
+            if !matches!(result, AppActionResult::Verified) {
                 return Err(ToolError::unavailable());
             }
             super::ToolProjection::new(crate::agent::protocol::ToolOutput::ok(
@@ -168,19 +171,57 @@ impl ToolHandler for AppAction {
     ) -> ToolFuture<'call, Vec<PreparedAction>> {
         Box::pin(async move {
             let mut request = call.arguments.clone();
-            request["domain"] = json!("app");
-            let warning = if request["action"] == "export_ics" {
+
+            let target = if request["action"] == "export_ics" {
                 let fields = request.as_object_mut().ok_or_else(invalid)?;
                 for (source, target) in [("start_date", "from"), ("end_date", "through")] {
                     if let Some(date) = fields.remove(source) {
                         fields.insert(target.into(), date);
                     }
                 }
-                "将日程内容导出到本机文件。"
+                "导出日历"
             } else {
-                ""
+                "修改设置"
             };
-            Ok(vec![projection::prepare(call, request, warning).await?])
+            let AppActionResult::Prepared(impact) =
+                call.context.app_action(parse(&request)?).await?
+            else {
+                return Err(ToolError::unavailable());
+            };
+            Ok(vec![PreparedAction {
+                campus: None,
+                form_approved: None,
+                canonical_object_key: request["setting"].as_str().unwrap_or("export_ics").into(),
+                effect_key: json!([request, impact]).to_string(),
+                route: "local".into(),
+                local: request,
+                confirmation: crate::agent::runtime::Confirmation {
+                    target: target.into(),
+                    consequence: impact,
+                    conflicts: vec![],
+                },
+            }])
+        })
+    }
+    fn submit<'call>(
+        &'call self,
+        ctx: &'call crate::agent::runtime::TurnContext,
+        _action: PreparedAction,
+    ) -> futures_util::future::BoxFuture<'call, crate::agent::runtime::WriteOutcome> {
+        Box::pin(async move {
+            use crate::agent::runtime::{Receipt, WriteOutcome};
+            match ctx.app_action(AppActionRequest::Execute).await {
+                Ok(AppActionResult::Verified) => WriteOutcome::Verified(Receipt {
+                    start: None,
+                    end: None,
+                    date: None,
+                    local: Value::Null,
+                }),
+                Ok(AppActionResult::Rejected) => WriteOutcome::Rejected("操作未执行".into()),
+                Ok(AppActionResult::Unknown | AppActionResult::Prepared(_)) | Err(_) => {
+                    WriteOutcome::Unknown("请核对执行结果".into())
+                }
+            }
         })
     }
 }

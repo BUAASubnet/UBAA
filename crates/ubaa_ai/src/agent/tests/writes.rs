@@ -44,7 +44,7 @@ async fn verified_receipt_is_an_immutable_anchor_for_another_tool() {
     ]);
     let mut registry = Example::default().registry();
     automatic(&session, |need| approve(&need))
-        .run("办理", &registry)
+        .run_message("办理", &registry)
         .await
         .unwrap();
     let WriteState::Succeeded { receipt_ref } = &session.receipts()[0].state else {
@@ -52,7 +52,7 @@ async fn verified_receipt_is_an_immutable_anchor_for_another_tool() {
     };
     registry.register(ReceiptReader(receipt_ref.clone()));
     automatic(&session, |_| panic!())
-        .run("查看日期", &registry)
+        .run_message("查看日期", &registry)
         .await
         .unwrap();
     let wire = request(&http, 3).to_string();
@@ -64,21 +64,23 @@ async fn verified_receipt_is_an_immutable_anchor_for_another_tool() {
 async fn ledger_forwards_states_without_local_receipt_text() {
     let (session, http) = session([response(&[call("batch")]), response(&[])]);
     let count = AtomicUsize::new(0);
-    automatic(&session, move |need| {
-        if let AgentNeed::HostCall(HostCall::Submit(_)) = need {
-            let reason = if count.fetch_add(1, Ordering::Relaxed) == 0 {
-                "条件不符"
-            } else {
-                "/tmp/fixture/private"
-            };
-            AgentReply::Submitted(WriteOutcome::Rejected(reason.into()))
-        } else {
-            approve(&need)
-        }
-    })
-    .run("办理", &Example::default().registry())
-    .await
-    .unwrap();
+    let example = Example {
+        submitter: Some(Arc::new(move || {
+            WriteOutcome::Rejected(
+                if count.fetch_add(1, Ordering::Relaxed) == 0 {
+                    "条件不符"
+                } else {
+                    "/tmp/fixture/private"
+                }
+                .into(),
+            )
+        })),
+        ..Default::default()
+    };
+    automatic(&session, |need| approve(&need))
+        .run_message("办理", &example.registry())
+        .await
+        .unwrap();
     let wire = request(&http, 1);
     let system = wire["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains(r#""tool":"example""#));
@@ -93,12 +95,7 @@ async fn ledger_forwards_states_without_local_receipt_text() {
 fn approve(need: &AgentNeed) -> AgentReply {
     match need {
         AgentNeed::Confirm(_) => AgentReply::Confirm(true),
-        AgentNeed::HostCall(HostCall::Submit(_)) => {
-            AgentReply::Submitted(WriteOutcome::Verified(receipt()))
-        }
-        AgentNeed::HostInput(_)
-        | AgentNeed::HostCall(HostCall::AppAction(_) | HostCall::Prepare(..))
-        | AgentNeed::Reauth => panic!(),
+        AgentNeed::AppAction(_) | AgentNeed::InteractiveInput(_) | AgentNeed::Reauth => panic!(),
     }
 }
 
@@ -111,24 +108,20 @@ async fn exact_effect_dedup_and_one_shot_tickets() {
     ]);
     let handle = session.clone();
     let turn = session
-        .start_turn(LIMITS, move |event| {
-            if let AgentEvent::Need(ticket, need) = event {
-                if let AgentNeed::HostCall(HostCall::Submit(..)) = &need {
-                    assert_eq!(
-                        handle
-                            .receipts()
-                            .iter()
-                            .filter(|view| matches!(view.state, WriteState::Uncertain { .. }))
-                            .count(),
-                        1
-                    );
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            move |event| {
+                if let AgentEvent::Need(ticket, need) = event {
+                    assert!(handle.reply(ticket, approve(&need)));
+                    assert!(!handle.reply(ticket, AgentReply::Confirm(true)));
                 }
-                assert!(handle.reply(ticket, approve(&need)));
-                assert!(!handle.reply(ticket, AgentReply::Confirm(true)));
-            }
-        })
+            },
+        )
         .unwrap();
-    turn.run("执行", &Example::default().registry())
+    turn.run_message("执行", &Example::default().registry())
         .await
         .unwrap();
     let views = session.receipts();
@@ -153,20 +146,22 @@ async fn unknown_stops_batch_and_informs_next_turn_without_locking() {
         response(&[call("create")]),
         response(&[]),
     ]);
-    let example = Example::default();
-    let registry = example.registry();
     let count = AtomicUsize::new(0);
-    automatic(&session, move |need| {
-        if matches!(need, AgentNeed::HostCall(HostCall::Submit(..)))
-            && count.fetch_add(1, Ordering::Relaxed) == 1
-        {
-            return AgentReply::Submitted(WriteOutcome::Unknown("待查".into()));
-        }
-        approve(&need)
-    })
-    .run("执行", &registry)
-    .await
-    .unwrap();
+    let example = Example {
+        submitter: Some(Arc::new(move || {
+            if count.fetch_add(1, Ordering::Relaxed) == 1 {
+                WriteOutcome::Unknown("待查".into())
+            } else {
+                WriteOutcome::Verified(receipt())
+            }
+        })),
+        ..Default::default()
+    };
+    let registry = example.registry();
+    automatic(&session, |need| approve(&need))
+        .run_message("执行", &registry)
+        .await
+        .unwrap();
     let views = session.receipts();
     assert!(matches!(views[0].state, WriteState::Succeeded { .. }));
     assert!(matches!(views[1].state, WriteState::Uncertain { .. }));
@@ -182,7 +177,7 @@ async fn unknown_stops_batch_and_informs_next_turn_without_locking() {
         }
     );
     automatic(&session, |need| approve(&need))
-        .run("重新确认", &registry)
+        .run_message("重新确认", &registry)
         .await
         .unwrap();
     assert!(
@@ -208,17 +203,10 @@ async fn declined_and_not_sent_allow_handoff_and_independent_submission() {
             AgentReply::Confirm(false)
         }
         AgentNeed::Reauth => AgentReply::Reauth(binding(2)),
-        AgentNeed::HostInput(_) => AgentReply::HostInput(Some(HostResourceToken("资源".into()))),
-        AgentNeed::HostCall(HostCall::Prepare(_, Some(resource))) => {
-            assert_eq!(resource.0, "资源");
-            AgentReply::Prepared(Ok(vec![action("乙", "一")]))
-        }
-        other @ (AgentNeed::Confirm(_)
-        | AgentNeed::HostCall(
-            HostCall::AppAction(_) | HostCall::Prepare(_, None) | HostCall::Submit(..),
-        )) => approve(&other),
+        AgentNeed::Confirm(_) => AgentReply::Confirm(true),
+        AgentNeed::AppAction(_) | AgentNeed::InteractiveInput(_) => panic!(),
     })
-    .run("执行", &Example::default().registry())
+    .run_message("执行", &Example::default().registry())
     .await
     .unwrap();
     let views = session.receipts();
@@ -231,25 +219,26 @@ async fn declined_and_not_sent_allow_handoff_and_independent_submission() {
 async fn supersede_invalidates_pending_submit_and_keeps_receipts() {
     let (session, _) = session([response(&[call("batch")])]);
     let handle = session.clone();
-    let turn = session
-        .start_turn(LIMITS, move |event| {
-            if let AgentEvent::Need(ticket, need) = event {
-                if matches!(need, AgentNeed::HostCall(HostCall::Submit(..)))
-                    && matches!(handle.receipts()[0].state, WriteState::Succeeded { .. })
-                {
-                    handle.supersede();
-                    assert!(!handle.reply(
-                        ticket,
-                        AgentReply::Submitted(WriteOutcome::Verified(receipt()))
-                    ));
-                } else {
-                    assert!(handle.reply(ticket, approve(&need)));
-                }
+    let example = Example {
+        submitter: Some(Arc::new(move || {
+            assert_eq!(
+                handle
+                    .receipts()
+                    .iter()
+                    .filter(|item| matches!(item.state, WriteState::Uncertain { .. }))
+                    .count(),
+                1
+            );
+            if matches!(handle.receipts()[0].state, WriteState::Succeeded { .. }) {
+                handle.supersede();
             }
-        })
-        .unwrap();
+            WriteOutcome::Verified(receipt())
+        })),
+        ..Default::default()
+    };
+    let turn = automatic(&session, |need| approve(&need));
     assert_eq!(
-        turn.run("执行", &Example::default().registry()).await,
+        turn.run_message("执行", &example.registry()).await,
         Err(AiError::Cancelled)
     );
     let views = session.receipts();

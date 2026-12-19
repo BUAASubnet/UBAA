@@ -8,6 +8,75 @@ pub const LIMITS: AgentLimits = AgentLimits {
     max_tools: 16,
 };
 
+use tokio::sync::Notify;
+use ubaa_tools::backend::{
+    CampusOutcome, CampusWrite, CampusWriteBackend, PreparedWrite, ReadResult, WriteFuture,
+};
+struct Writes<Handler>(Handler, Option<Arc<(Notify, Notify)>>);
+
+pub fn delayed_write(session: &AgentSession) -> Arc<(Notify, Notify)> {
+    let signal = Arc::new((Notify::new(), Notify::new()));
+    session.set_writes(Arc::new(Writes(|_: Value| true, Some(signal.clone()))));
+    signal
+}
+impl<Handler: Fn(Value) -> bool + Send + Sync> CampusWriteBackend for Writes<Handler> {
+    fn prepare<'call>(
+        &'call self,
+        account: &'call str,
+        generation: u64,
+        command: CampusWrite,
+    ) -> WriteFuture<'call, ReadResult<PreparedWrite>> {
+        assert_eq!((account, generation), ("甲", 1));
+        Box::pin(async move {
+            Ok(PreparedWrite {
+                command,
+                target: "本机".into(),
+                consequence: "提交后不可撤回".into(),
+                conflicts: vec!["冲突".into()],
+                baseline: None,
+            })
+        })
+    }
+    fn submit<'call>(
+        &'call self,
+        account: &'call str,
+        generation: u64,
+        prepared: PreparedWrite,
+    ) -> WriteFuture<'call, CampusOutcome> {
+        assert_eq!((account, generation), ("甲", 1));
+        Box::pin(async move {
+            if let Some(signal) = &self.1 {
+                signal.0.notify_one();
+                signal.1.notified().await;
+            }
+            let (value, date) = match prepared.command {
+                CampusWrite::Academic(action, target) => {
+                    (json!({"action":action,"target":target}), None)
+                }
+                CampusWrite::Booking(change) => (json!(change.space), None),
+                CampusWrite::Scan(_) => (json!("scan"), None),
+                CampusWrite::Exercise(_) => (json!("exercise"), None),
+                CampusWrite::Files(change) => (json!(change), None),
+                CampusWrite::Agenda(row) => (json!(row), None),
+                CampusWrite::Renew(loan) => {
+                    (json!({"loan":loan}), Some("2027-01-20".parse().unwrap()))
+                }
+            };
+            if (self.0)(value) {
+                CampusOutcome::Applied {
+                    id: "本机事项".into(),
+                    date,
+                }
+            } else {
+                CampusOutcome::Uncertain
+            }
+        })
+    }
+}
+pub fn writes(session: &AgentSession, handler: impl Fn(Value) -> bool + Send + Sync + 'static) {
+    session.set_writes(Arc::new(Writes(handler, None)));
+}
+
 pub fn binding(generation: u64) -> AgentBinding {
     AgentBinding {
         account_id: "甲".into(),
@@ -15,6 +84,7 @@ pub fn binding(generation: u64) -> AgentBinding {
         recipient_id: "模型甲".into(),
         session_id: "对话甲".into(),
         backend: None,
+        writes: None,
         memories: None,
         guard: None,
     }
@@ -86,6 +156,7 @@ pub fn receipt() -> Receipt {
 
 pub fn action(key: &str, effect: &str) -> PreparedAction {
     PreparedAction {
+        campus: None,
         canonical_object_key: key.into(),
         effect_key: effect.into(),
         route: "原路线".into(),
@@ -94,13 +165,14 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
             conflicts: vec!["冲突".into()],
             consequence: "修改".into(),
         },
-        resource: None,
+        form_approved: None,
         local: json!({"key":key}),
     }
 }
 
 #[derive(Default, Clone)]
 pub struct Example {
+    pub submitter: Option<Arc<dyn Fn() -> WriteOutcome + Send + Sync>>,
     pub seen: Arc<Mutex<Vec<String>>>,
     pub reads: Arc<AtomicUsize>,
     pub record: Option<RefRecord>,
@@ -197,19 +269,24 @@ impl ToolHandler for Example {
                     action("甲", "二"),
                     action("乙", "一"),
                 ]),
-                Some("prepare") => {
-                    let resource = invocation.context.host_input("输入".into()).await?;
-                    invocation
-                        .context
-                        .host_prepare(json!({}), Some(resource))
-                        .await
-                }
+                Some("prepare") => Ok(vec![action("乙", "一")]),
                 Some("expired") => Ok(vec![action("过期", "一")]),
                 _ => Ok(vec![action(
                     args["key"].as_str().unwrap_or("甲"),
                     args["effect"].as_str().unwrap_or("一"),
                 )]),
             }
+        })
+    }
+    fn submit<'call>(
+        &'call self,
+        _ctx: &'call TurnContext,
+        _action: PreparedAction,
+    ) -> futures_util::future::BoxFuture<'call, WriteOutcome> {
+        Box::pin(async move {
+            self.submitter
+                .as_ref()
+                .map_or_else(|| WriteOutcome::Verified(receipt()), |send| send())
         })
     }
     fn preflight<'call>(
@@ -232,11 +309,17 @@ pub fn automatic(
 ) -> AgentTurn {
     let handle = session.clone();
     session
-        .start_turn(LIMITS, move |event| {
-            if let AgentEvent::Need(ticket, request) = event {
-                assert!(handle.reply(ticket, need(request)));
-            }
-        })
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试".into(),
+            },
+            LIMITS,
+            move |event| {
+                if let AgentEvent::Need(ticket, request) = event {
+                    assert!(handle.reply(ticket, need(request)));
+                }
+            },
+        )
         .unwrap()
 }
 

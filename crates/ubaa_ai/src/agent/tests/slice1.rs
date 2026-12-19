@@ -20,39 +20,35 @@ fn slice_turn(session: &AgentSession) -> AgentTurn {
                 stale: false,
             })
         }
-        _ => panic!(),
+        ReadQuery::Timeline(_)
+        | ReadQuery::Academic(_)
+        | ReadQuery::Info(_)
+        | ReadQuery::Files(_)
+        | ReadQuery::FileDetail(_)
+        | ReadQuery::Loans
+        | ReadQuery::Spaces(_)
+        | ReadQuery::Booking(_)
+        | ReadQuery::RefreshSpace(_) => panic!(),
     });
-    automatic(session, move |need| match need {
-        AgentNeed::HostCall(HostCall::AppAction(_)) => panic!("校园查询不能调用应用操作"),
-        AgentNeed::HostCall(HostCall::Prepare(request, None)) => {
-            let expected = if request["title"] == "交实验" {
-                "2026-12-15T18:00:00"
-            } else {
-                "2026-12-15T17:30:00"
-            };
-            assert_eq!(request["start"], expected);
-            let mut prepared = action("事项", "创建");
-            prepared.local = request;
-            prepared.resource = Some(HostResourceToken("准备".into()));
-            AgentReply::Prepared(Ok(vec![prepared]))
-        }
-        AgentNeed::Confirm(items) => {
-            assert_eq!(items[0].conflicts, ["冲突"]);
-            AgentReply::Confirm(true)
-        }
-        AgentNeed::HostCall(HostCall::Submit(prepared)) => {
-            let views = ledger.receipts();
-            let last = views.last().unwrap();
-            assert!(matches!(last.state, WriteState::Uncertain { .. }));
-            AgentReply::Submitted(WriteOutcome::Verified(Receipt {
-                start: from_value(prepared.local["start"].clone()).unwrap(),
-                local: json!({"agenda_id":"本机事项"}),
-                ..receipt()
-            }))
-        }
-        AgentNeed::HostCall(HostCall::Prepare(_, Some(_)))
-        | AgentNeed::HostInput(_)
-        | AgentNeed::Reauth => panic!(),
+    writes(session, move |request| {
+        let expected = if request["title"] == "交实验" {
+            "2026-12-15T18:00:00"
+        } else {
+            "2026-12-15T17:30:00"
+        };
+        assert_eq!(request["start"], expected);
+        assert!(matches!(
+            ledger.receipts().last().unwrap().state,
+            WriteState::Uncertain { .. }
+        ));
+        true
+    });
+    automatic(session, |need| {
+        let AgentNeed::Confirm(items) = need else {
+            panic!()
+        };
+        assert_eq!(items[0].conflicts, ["冲突"]);
+        AgentReply::Confirm(true)
     })
 }
 

@@ -30,6 +30,8 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
 
   @override
   void dispose() {
+    if (widget.service case final Listenable service)
+      service.removeListener(_reload);
     _search.dispose();
     super.dispose();
   }
@@ -41,6 +43,8 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.service case final Listenable service)
+      service.addListener(_reload);
     _reload();
   }
 

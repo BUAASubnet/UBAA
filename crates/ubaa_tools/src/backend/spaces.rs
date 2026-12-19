@@ -2,10 +2,11 @@ use super::{
     CampusClient, ReadError, ReadResult, route,
     space_types::{RoomAvailability, Space, SpaceQuery, SpaceScope, Spaces},
 };
+use crate::snapshot::OrderEvidence;
 use ubaa_core::facade::ActionEligibility;
 mod orders;
 use orders::order;
-fn stamp(day: &str, time: &str) -> Option<String> {
+pub(super) fn stamp(day: &str, time: &str) -> Option<String> {
     let time = time.rsplit(['T', ' ']).next()?;
     let clock = chrono::NaiveTime::parse_from_str(time, "%T")
         .or_else(|_| chrono::NaiveTime::parse_from_str(time, "%R"))
@@ -155,6 +156,17 @@ impl CampusClient {
         })
     }
     async fn orders(&self, provider: &str) -> ReadResult<Vec<Space>> {
+        Ok(self
+            .order_evidence(provider)
+            .await?
+            .into_iter()
+            .map(|(row, _)| row)
+            .collect())
+    }
+    pub(super) async fn order_evidence(
+        &self,
+        provider: &str,
+    ) -> ReadResult<Vec<(Space, OrderEvidence)>> {
         let mut rows = vec![];
         let mut page = 1;
         let mut mode = None;
@@ -172,23 +184,31 @@ impl CampusClient {
                     return Err(ReadError::Unavailable);
                 }
                 for item in data.bookings {
-                    rows.push(Space {
-                        provider: provider.into(),
-                        id: item.id,
-                        title: item.seat_no,
-                        campus: campus(&item.name_merge),
-                        building: label(&item.name_merge, &item.area_name),
-                        start: stamp(&item.day, &item.begin_time).ok_or(ReadError::Unavailable)?,
-                        end: stamp(&item.day, &item.end_time).ok_or(ReadError::Unavailable)?,
-                        route: route(result.resolution.mode),
-                        eligible: item.cancel_eligibility == ActionEligibility::Allowed
-                            && item.cancel_target.is_some(),
-                        status: item.status_name,
-                        page: Some(index),
-                        site: None,
-                        area: None,
-                        segment: None,
-                    });
+                    rows.push((
+                        Space {
+                            provider: provider.into(),
+                            id: item.id,
+                            title: item.seat_no,
+                            campus: campus(&item.name_merge),
+                            building: label(&item.name_merge, &item.area_name),
+                            start: stamp(&item.day, &item.begin_time)
+                                .ok_or(ReadError::Unavailable)?,
+                            end: stamp(&item.day, &item.end_time).ok_or(ReadError::Unavailable)?,
+                            route: route(result.resolution.mode),
+                            eligible: item.cancel_eligibility == ActionEligibility::Allowed
+                                && item.cancel_target.is_some(),
+                            status: item.status_name,
+                            page: Some(index),
+                            site: None,
+                            area: None,
+                            segment: None,
+                        },
+                        OrderEvidence::Seat {
+                            eligible: item.cancel_eligibility == ActionEligibility::Allowed
+                                && item.cancel_target.is_some(),
+                            denied: item.cancel_eligibility == ActionEligibility::Denied,
+                        },
+                    ));
                 }
                 if page * 20 >= data.total {
                     break;
@@ -209,10 +229,19 @@ impl CampusClient {
                     return Err(ReadError::Unavailable);
                 }
                 for item in data.content {
-                    rows.push(
+                    let evidence = if provider == "hangzhou" {
+                        OrderEvidence::Hangzhou(item.order_status, item.check_status)
+                    } else {
+                        OrderEvidence::Beijing {
+                            state: item.state(),
+                            cancelled: item.state() == ubaa_core::facade::CgyyOrderState::Cancelled,
+                        }
+                    };
+                    rows.push((
                         order(item, provider, route(result.resolution.mode), index)
                             .ok_or(ReadError::Unavailable)?,
-                    );
+                        evidence,
+                    ));
                 }
                 if page >= data.total_pages {
                     break;

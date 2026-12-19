@@ -30,18 +30,26 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
   bool cancelled = false, released = false;
   @override
   Stream<BridgeAgentEvent> startTurn({
-    required String prompt,
+    required BridgeAgentTurnInput input,
     required BridgeAgentLimits limits,
   }) {
-    prompts.add(prompt);
+    prompts.add(input.text ?? input.notice ?? input.draftRef!);
     started.complete();
     return replies.stream;
   }
 
   @override
-  Future<void> supersedeTurn() async => cancel();
+  Future<BridgeDataScope?> supersedeTurn() async {
+    cancel();
+    return null;
+  }
+
   @override
-  Future<void> cancelTurn({required BigInt turnId}) async => cancel();
+  Future<BridgeDataScope?> cancelTurn({required BigInt turnId}) async {
+    cancel();
+    return null;
+  }
+
   void finish([String? text]) {
     if (text != null)
       replies.add(

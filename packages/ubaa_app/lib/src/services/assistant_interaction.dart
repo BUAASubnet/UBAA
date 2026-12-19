@@ -1,10 +1,7 @@
 part of 'assistant_chat.dart';
 
 extension _Interaction on _AssistantChat {
-  Future<BridgeAgentReply> interact(
-    BridgeAgentNeed need,
-    AgentHostResourceStore resources,
-  ) async {
+  Future<BridgeAgentReply> interact(BridgeAgentNeed need) async {
     if (!current) throw const AiException('步骤已失效');
     switch (need.kind) {
       case BridgeAgentNeedKind.confirm:
@@ -32,9 +29,22 @@ extension _Interaction on _AssistantChat {
           kind: BridgeAgentReplyKind.confirm,
           approved: await accepted.future,
         );
-      case BridgeAgentNeedKind.hostInput:
-        return const BridgeAgentReply(kind: BridgeAgentReplyKind.hostInput);
-      case BridgeAgentNeedKind.hostCall || BridgeAgentNeedKind.reauth:
+      case BridgeAgentNeedKind.interactiveInput:
+        if (tools.readOnly) return UiHost.cancelled;
+        final business = owner.service.business;
+        final ui = interaction ??= tools.onBusiness?.call();
+        final store = owner.service.resources;
+        if (business == null || store == null || ui == null)
+          return UiHost.cancelled;
+        return UiHost(business, store, ui, valid).collect(need.input!);
+      case BridgeAgentNeedKind.appAction:
+        return appActions.runAppAction(
+          need.app!,
+          valid,
+          tools.hostActions,
+          tools.readOnly,
+        );
+      case BridgeAgentNeedKind.reauth:
         throw StateError('交互类型错误');
     }
   }
@@ -54,7 +64,6 @@ extension _Interaction on _AssistantChat {
     if (!identical(owner, next)) {
       owner._chat = null;
       owner._agent = null;
-      owner._host = null;
       next.reset();
       next._agent = session;
       next._agentUsesKey = usesKey;
@@ -82,7 +91,6 @@ extension _Interaction on _AssistantChat {
     final scope = await owner.service.capture(binding);
     try {
       if (!current) return false;
-      owner._host = null;
       if (id != null) {
         history?.dispose();
         history = await (await owner._database()).beginAgent(

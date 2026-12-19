@@ -164,23 +164,15 @@ final class HostFeatureAccess {
   }
 
   /// 助手只允许本轮选中的课程，不在二维码不符时替换用户的目标。
-  Future<ActionResult?> scanBusiness(
+  Future<String?> scanBusiness(
     String target,
     Future<bool> Function() recheck,
   ) => _auth.guard(() async {
-    final handle = await _session.prepareSigninScan();
-    try {
-      _auth.checkCurrent();
-      final qr = await scanSigninQr();
-      if (qr == null) return null;
-      _auth.checkCurrent();
-      if (_auth.parseSigninScanQr(qr).courseId != target || !await recheck())
-        return null;
-      _auth.checkCurrent();
-      return await _auth.commitScan(handle, qr);
-    } finally {
-      handle.cancel();
-    }
+    _auth.checkCurrent();
+    final qr = await scanSigninQr();
+    if (qr == null || !await recheck()) return null;
+    _auth.checkCurrent();
+    return _auth.parseSigninScanQr(qr).courseId == target ? qr : null;
   }, operation: DiagnosticOperation.signinScan);
 
   String? get connectionStatus {
