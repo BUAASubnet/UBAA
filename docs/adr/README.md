@@ -4,10 +4,11 @@
 
 | 记录 | 主题 |
 |---|---|
+| [0016](0016-single-account-and-unified-desktop-vault.md) | 单账号数据归属、桌面统一安全存储与 Flutter 会话生命周期。Wave 2～3 完成后取代 0012 |
 | [0015](0015-agent-v2-runtime-and-tool-protocol.md) | 领域无关的校园 Agent v2 运行时与统一工具协议。取代 0014 |
 | [0014](0014-assistant-task-and-permissions.md) | 由 Rust 管理助手任务，按模型配置授权校园数据与操作。取代 0013，已由 0015 取代 |
 | [0013](0013-assistant-authority-and-data.md) | 由应用确定助手的执行权限，按账号保存对话。已由 0014 取代 |
-| [0012](0012-shared-runtime-and-desktop-entry.md) | 共享账号运行时，分开桌面命令和 MCP 授权 |
+| [0012](0012-shared-runtime-and-desktop-entry.md) | 共享账号运行时，分开桌面命令和 MCP 授权。将由 0016 取代 |
 | [0011](0011-network-architecture-v2.md) | 网络架构与状态所有权。取代 0007、0008 |
 | [0010](0010-app-service-worker.md) | 应用服务的初期选型。现行部署见[应用服务手册](../runbooks/app-service.md) |
 | [0009](0009-minute-telemetry-counts.md) | 登录、功能打开与功能加载的匿名分钟级计数 |

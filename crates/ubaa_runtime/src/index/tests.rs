@@ -23,6 +23,29 @@ fn 三个版本读入后只写新版且保留旧账号和连续代次() {
     }
 }
 #[test]
+fn 旧索引无活动账号时按登录名找回原数据归属() {
+    let mut raw = saved(3);
+    raw["canRestore"] = json!(false);
+    raw.as_object_mut().unwrap().remove("activeId");
+    let other = "fedcba9876543210fedcba9876543210";
+    for (username, expected) in [("fixture-a", ALIAS), ("fixture-b", other)] {
+        if username == "fixture-b" {
+            raw["accounts"].as_array_mut().unwrap().push(json!({
+                "id":other,"username":"fixture-b","cacheKeyPending":false
+            }));
+        }
+        let mut index = Index::decode(&raw.to_string()).unwrap();
+        assert!(index.active().is_none());
+        assert!(!index.can_restore);
+        index.retain(username).unwrap();
+        assert_eq!(index.active().unwrap().id, expected);
+        assert_eq!(
+            index.accounts.len(),
+            raw["accounts"].as_array().unwrap().len()
+        );
+    }
+}
+#[test]
 fn 损坏和歧义索引不得签发恢复许可() {
     for (field, value) in [
         ("version", json!(4)),

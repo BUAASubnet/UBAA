@@ -1,9 +1,9 @@
 # ADR 0012：共享账号运行时，分开桌面命令和 MCP 授权
 
 日期：2026-12-13
-状态：已接受
+状态：已接受，Wave 2～3 完成前继续有效
 取代：无
-被取代：无
+被取代：Wave 2～3 完成后由 [ADR 0016](0016-single-account-and-unified-desktop-vault.md) 取代
 
 ## 问题与证据
 
