@@ -1,6 +1,5 @@
 import 'dart:async';
-import '../features/assistant/guide.dart' show AssistantLink;
-import '../features/assistant/guide_shell.dart';
+import '../features/assistant/assistant_shell.dart';
 import '../features/course_hub/navigation.dart';
 import '../features/course_hub/entries.dart';
 import '../features/bykc/agenda_conflicts.dart';
@@ -107,8 +106,7 @@ class UbaaMainShell extends StatefulWidget {
 }
 
 abstract class WidgetNavigationState extends State<UbaaMainShell> {
-  List<AssistantLink> assistantLinks();
-  GuideShell? assistantDevice();
+  AssistantShell? assistantDevice();
 
   Future<void> openWidget(
     WidgetLaunch target,
@@ -119,11 +117,7 @@ abstract class WidgetNavigationState extends State<UbaaMainShell> {
 
 class _UbaaMainShellState extends WidgetNavigationState {
   @override
-  List<AssistantLink> assistantLinks() =>
-      assistantDevice()?.links.values.toList() ?? const [];
-
-  @override
-  GuideShell? assistantDevice() {
+  AssistantShell? assistantDevice() {
     if (!mounted || _writeBusy) return null;
     final cache = widget.cache, audience = _accountScope;
     final scope = _contentEpoch, navigation = _navigationGeneration;
@@ -136,7 +130,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
         cache.cacheAccountId == widget.cache.cacheAccountId &&
         navigation == _navigationGeneration;
     final recent = widget.home.onSaveRecentFeatures;
-    return GuideShell(
+    return AssistantShell(
       current: current,
       account: context
           .getInheritedWidgetOfExactType<AccountScopeScope>()
@@ -146,7 +140,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
       files: widget.files,
       campus: widget.campus,
       details: widget.details,
-      pages: GuidePages(
+      pages: AssistantPages(
         context: context,
         hub: widget.hub,
         openHub: _openHub,

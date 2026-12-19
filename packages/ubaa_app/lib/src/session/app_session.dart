@@ -127,7 +127,7 @@ final class AppSession {
     return (await profiles.load()).firstOrNull?.name;
   }
 
-  /// 关闭时只借用本机存储句柄，不创建助手、同步客户端或模型会话。
+  /// 关闭时只借用本机存储句柄，不创建助手或模型会话。
   Future<void> clearAssistantLocalData() async {
     final scope = _requireActiveScope();
     final service = scope.assistant;
@@ -319,9 +319,6 @@ final class AppSession {
       createAssistant: (profiles) => AccountAssistant(
         profiles,
         resources: resources,
-        syncClient: client is LiveBridgeSessionClient
-            ? client.assistantSyncClient
-            : null,
         business: AssistantBusiness(client, scope),
         campus: client is LiveBridgeSessionClient
             ? AssistantCampus(resources, client)

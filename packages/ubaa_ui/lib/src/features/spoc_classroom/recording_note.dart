@@ -50,11 +50,6 @@ class _RecordingNoteState extends State<_RecordingNote> {
         kind: AiMemoryKind.learningExperience,
         topic: topic.isEmpty ? text.characters.take(24).toString() : topic,
         text: '$_anchor\n$text',
-        study: AiMemoryStudy(
-          course: widget.course,
-          term: widget.term,
-          favorite: true,
-        ),
       );
       if (mounted) widget.onClose(true);
     } on Object {
@@ -85,7 +80,7 @@ class _RecordingNoteState extends State<_RecordingNote> {
         children: [
           Text([widget.course, ?widget.term, _anchor].join(' · ')),
           const SizedBox(height: 12),
-          const Text('仅将上方课程与位置、主题和本人笔记加密保存到当前账号的个人记忆。启用助手同步后会随记忆同步。本次不发送给模型。'),
+          const Text('仅将课堂位置、主题和本人笔记加密保存到当前账号的个人记忆。本次不发送给模型。'),
           TextField(
             controller: _topic,
             enabled: !_saving,

@@ -1,7 +1,7 @@
 use super::*;
 
-#[tokio::test]
-async fn long_visible_turns_are_compacted_locally_and_recover_after_reopening() {
+#[test]
+fn long_visible_turns_are_compacted_locally_and_recover_after_reopening() {
     let root = test_temp_dir("ubaa_rig_context").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
     let id = db.create("A", "学习").unwrap();
@@ -14,13 +14,7 @@ async fn long_visible_turns_are_compacted_locally_and_recover_after_reopening() 
     db.append(&id, "A", 1, "最新一问", "最新一答", 1).unwrap();
     drop(db);
     let db = History::open(&root, ALIAS).unwrap();
-    let (ai, client) = mock(1);
-    ai.stream_with_history(&db, "A", &id, "继续", |_| true)
-        .await
-        .unwrap();
-    let requests = client.requests();
-    assert_eq!(requests.len(), 1);
-    let wire = String::from_utf8_lossy(&requests[0].body);
+    let wire = serde_json::to_string(&db.begin(&id, "A").unwrap().1).unwrap();
     assert!(!wire.contains("原文中段"));
     for text in ["高等数学", "周末考试", "按章节梳理", "最新一问", "最新一答"]
     {
@@ -61,7 +55,7 @@ fn context_never_includes_evicted_content_or_unrelated_dialogues_even_in_summari
 }
 
 #[test]
-fn reopening_discards_derived_copies_and_reads_only_authorized_turns() {
+fn reopening_reads_only_committed_turns() {
     let root = test_temp_dir("ubaa_rig_window").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
     let id = db.create("A", "学习").unwrap();
@@ -76,18 +70,9 @@ fn reopening_discards_derived_copies_and_reads_only_authorized_turns() {
             .is_err()
     );
     assert_eq!(db.preview(&id).unwrap().0, 25);
-    sql.execute_batch("DROP TRIGGER fail_turn; CREATE TABLE rig_context(bytes BLOB); INSERT INTO rig_context VALUES ('旧副本');").unwrap();
+    sql.execute_batch("DROP TRIGGER fail_turn;").unwrap();
     drop(db);
     let db = History::open(&root, ALIAS).unwrap();
-    assert_eq!(
-        sql.query_row(
-            "SELECT count(*) FROM sqlite_schema WHERE name='rig_context'",
-            [],
-            |row| row.get::<_, i64>(0)
-        )
-        .unwrap(),
-        0
-    );
     let (revision, messages) = db.begin(&id, "A").unwrap();
     assert_eq!(revision, 25);
     assert_eq!(messages.len(), 20);
@@ -144,11 +129,6 @@ fn a_compacted_prefix_expires_on_the_same_turn_as_its_source() {
     let (_, before) = db.begin(&id, "A").unwrap();
     let text = serde_json::to_string(&before).unwrap();
     assert!(text.contains("第0组提问") && text.contains("第0组回复"));
-    let tokens: usize = before
-        .iter()
-        .map(|message| rig_memory::HeuristicTokenCounter::default().count(message))
-        .sum();
-    assert!(tokens <= 8192);
     assert!(
         matches!(before.last(), Some(rig_core::message::Message::Assistant(reply)) if reply.text().starts_with("第9组回复") && reply.text().contains(&"乙".repeat(2000)))
     );
@@ -160,12 +140,12 @@ fn a_compacted_prefix_expires_on_the_same_turn_as_its_source() {
     assert_eq!(db.messages(&id).unwrap().len(), 22);
 }
 
-#[tokio::test]
-async fn both_pages_keep_the_latest_chinese_pair_complete_and_excerpt_only_older_pairs() {
+#[test]
+fn context_keeps_the_latest_chinese_pair_complete_and_excerpt_only_older_pairs() {
     let root = test_temp_dir("history_budget").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
     let id = db.create("A", "窗口").unwrap();
-    let page = crate::TemporaryConversation::default();
+
     let older = format!(
         "早期{}不应保留的中段{}末尾",
         "甲".repeat(1400),
@@ -176,23 +156,18 @@ async fn both_pages_keep_the_latest_chinese_pair_complete_and_excerpt_only_older
         "丙".repeat(1600),
         "丁".repeat(1600)
     );
-    let (ai, http) = mock(6);
-    for prompt in [older.as_str(), &latest, "继续"] {
-        ai.stream_with_history(&db, "A", &id, prompt, |_| true)
-            .await
-            .unwrap();
-        ai.stream_temporary(&page, prompt, |_| true).await.unwrap();
-    }
-    for request in &http.requests()[4..] {
-        let wire = String::from_utf8_lossy(&request.body);
+    db.append(&id, "A", 0, &older, "回答", 1).unwrap();
+    db.append(&id, "A", 1, &latest, "回答", 1).unwrap();
+    {
+        let wire = serde_json::to_string(&db.begin(&id, "A").unwrap().1).unwrap();
         assert!(wire.contains("早期") && wire.contains("末尾"));
         assert!(!wire.contains("不应保留的中段"));
         assert!(wire.contains(&latest));
     }
 }
 
-#[tokio::test]
-async fn latest_oversized_pair_remains_usable_without_rewriting_visible_history() {
+#[test]
+fn latest_oversized_pair_remains_usable_without_rewriting_visible_history() {
     let root = test_temp_dir("history_too_large").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
     for long_reply in [true, false] {
@@ -208,12 +183,8 @@ async fn latest_oversized_pair_remains_usable_without_rewriting_visible_history(
             (long.as_str(), "只看第二章")
         };
         db.append(&id, "A", 0, q, a, 1).unwrap();
-        let (ai, http) = mock(1);
-        ai.stream_with_history(&db, "A", &id, "接着说", |_| true)
-            .await
-            .unwrap();
-        let wire = String::from_utf8_lossy(&http.requests()[0].body).into_owned();
-        for text in ["大纲", "请勿提交", "只看第二章", "接着说", "摘录"] {
+        let wire = serde_json::to_string(&db.begin(&id, "A").unwrap().1).unwrap();
+        for text in ["大纲", "请勿提交", "只看第二章", "摘录"] {
             assert!(wire.contains(text));
         }
         assert!(!wire.contains("中间省略"));

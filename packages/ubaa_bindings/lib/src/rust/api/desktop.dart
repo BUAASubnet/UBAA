@@ -99,7 +99,7 @@ abstract class BridgeDesktopAccounts implements RustOpaqueInterface {
   });
 }
 
-enum BridgeAssistantSlot { profiles, enabled, sync_ }
+enum BridgeAssistantSlot { profiles, enabled }
 
 class BridgeDesktopCredential {
   final String username;

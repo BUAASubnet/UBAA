@@ -173,8 +173,6 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
       configDir: previous.configDir,
       campus: previous.campus,
       resources: previous.resources,
-      syncClient: previous.syncClient,
-      openSync: previous.openSync,
       business: previous.business,
       checkInput: previous.checkInput,
       open: previous.open,

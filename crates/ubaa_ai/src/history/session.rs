@@ -1,10 +1,9 @@
-//! 普通会话从本账号的可见问答直接装配上下文，临时会话从内存读取。
-use super::{AiError, HistoryContext};
-use crate::{CONTEXT_TURNS, TemporaryConversation};
+//! 普通会话从本账号的可见问答直接装配上下文。
+use super::AiError;
+use crate::CONTEXT_TURNS;
 use rig_core::{completion::ToolDefinition, message::Message};
-use rig_memory::Files;
+
 use rusqlite::{Connection, params};
-use std::sync::Arc;
 
 // 提问、系统提示和历史共用本机估算上限，组合任务的工具定义也计入其中。
 const INPUT_TOKENS: usize = 16_384;
@@ -32,8 +31,8 @@ pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Windo
         ..Window::default()
     };
     while let Some(row) = rows.next()? {
-        let meta = row.get::<_, Option<String>>(2)?;
-        window.tainted |= super::cards::LocalMeta::decode(meta.as_deref())?.external;
+        let meta = row.get::<_, String>(2)?;
+        window.tainted |= super::cards::LocalMeta::decode(&meta)?.external;
         window.pairs.push((row.get(0)?, row.get(1)?));
     }
     if window.pairs.is_empty() {
@@ -41,63 +40,6 @@ pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Windo
     }
     window.pairs.reverse();
     Ok(window)
-}
-
-fn pair(messages: &[Arc<Message>]) -> Result<(String, String), AiError> {
-    let [q, a] = messages else {
-        return Err(AiError::History);
-    };
-    let Message::Assistant(reply) = a.as_ref() else {
-        return Err(AiError::History);
-    };
-    let prompt = q.rag_text().ok_or(AiError::History)?;
-    let answer = reply.text();
-    // 旧临时页中的凭据必须在摘录或掩码之前拒绝，不能改变本地拒绝的错误类型。
-    crate::privacy::check(&prompt)?;
-    crate::privacy::check(&answer)?;
-    Ok((prompt, answer))
-}
-
-pub(crate) fn page_window(page: &TemporaryConversation) -> Result<Window, AiError> {
-    let saved = rig_memory::load(page, "assistant").map_err(|_| AiError::History)?;
-    let messages = saved.messages();
-    let revision = i64::try_from(messages.len() / 2).map_err(|_| AiError::History)?;
-    let start = messages
-        .len()
-        .saturating_sub(usize::from(CONTEXT_TURNS) * 2);
-    let pairs = messages[start..]
-        .chunks(2)
-        .map(pair)
-        .collect::<Result<Vec<_>, _>>()?;
-    // 没有来源标记的旧页面不能用于免确认办理。
-    let tainted = (i64::try_from(start / 2).map_err(|_| AiError::History)?..revision)
-        .any(|n| page.read_file(&format!("source/{n}")).as_deref().ok() != Some(&[0][..]));
-    Ok(Window {
-        revision,
-        pairs,
-        tainted,
-    })
-}
-
-pub(crate) fn append_page(
-    page: &TemporaryConversation,
-    revision: Option<i64>,
-    prompt: &str,
-    answer: &str,
-    external: bool,
-) -> Result<(), AiError> {
-    let mut saved = rig_memory::load(page, "assistant").map_err(|_| AiError::History)?;
-    let index = i64::try_from(saved.messages().len() / 2).map_err(|_| AiError::History)?;
-    if revision.is_some_and(|r| r != index) {
-        return Err(AiError::History);
-    }
-    saved.extend([
-        Message::user(super::input::history_text(prompt)),
-        Message::assistant(super::input::history_text(answer)),
-    ]);
-    rig_memory::save(page, "assistant", &mut saved).map_err(|_| AiError::History)?;
-    page.write_file(&format!("source/{index}"), &[u8::from(external)])
-        .map_err(|_| AiError::History)
 }
 
 // 连续 ASCII 每四字符估一份，中文等非 ASCII 每字估两份，按段向上取整。
@@ -114,7 +56,7 @@ fn tokens(text: &str) -> usize {
     }
     count + ascii.div_ceil(4)
 }
-fn cost(question: &str, answer: &str) -> usize {
+pub(super) fn cost(question: &str, answer: &str) -> usize {
     tokens(question) + tokens(answer) + 8
 }
 
@@ -136,16 +78,7 @@ pub(crate) async fn chat_context(
     );
     let definitions = tool_cost(tools.iter().map(AsRef::as_ref))?;
     // 工具超出的部分占用正文预算，未用完的额度不能扩大问答窗口。
-    Ok(fit(pairs, text + definitions.saturating_sub(CHAT_TOOL_TOKENS))?.messages)
-}
-
-pub(super) fn context<'a>(
-    pairs: &[(String, String)],
-    prompt: &str,
-    preamble: &str,
-    tools: impl IntoIterator<Item = &'a ToolDefinition>,
-) -> Result<HistoryContext, AiError> {
-    fit(pairs, cost(prompt, preamble) + tool_cost(tools)?)
+    fit(pairs, text + definitions.saturating_sub(CHAT_TOOL_TOKENS))
 }
 
 fn tool_cost<'a>(tools: impl IntoIterator<Item = &'a ToolDefinition>) -> Result<usize, AiError> {
@@ -156,7 +89,7 @@ fn tool_cost<'a>(tools: impl IntoIterator<Item = &'a ToolDefinition>) -> Result<
     Ok(total)
 }
 
-fn fit(pairs: &[(String, String)], reserved: usize) -> Result<HistoryContext, AiError> {
+pub(super) fn fit(pairs: &[(String, String)], reserved: usize) -> Result<Vec<Message>, AiError> {
     let budget = INPUT_TOKENS
         .checked_sub(reserved)
         .ok_or(AiError::History)?
@@ -195,10 +128,7 @@ fn fit(pairs: &[(String, String)], reserved: usize) -> Result<HistoryContext, Ai
                         Message::assistant(answer),
                     ]);
                 }
-                return Ok(HistoryContext {
-                    messages,
-                    tainted: true,
-                });
+                return Ok(messages);
             }
             if used != 0 && used + n > budget.min(RECENT_TOKENS) {
                 break;
@@ -234,10 +164,7 @@ fn fit(pairs: &[(String, String)], reserved: usize) -> Result<HistoryContext, Ai
     for (q, a) in safe.into_iter().skip(cut) {
         messages.extend([Message::user(q), Message::assistant(a)]);
     }
-    Ok(HistoryContext {
-        messages,
-        tainted: false,
-    })
+    Ok(messages)
 }
 
 fn excerpt(text: &str, length: usize) -> String {
@@ -255,7 +182,7 @@ fn excerpt(text: &str, length: usize) -> String {
 }
 
 #[test]
-fn legacy_context_is_masked_before_compaction() {
+fn saved_context_is_masked_before_compaction() {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE turns(seq INTEGER PRIMARY KEY,conversation TEXT,prompt TEXT,answer TEXT,local_meta TEXT);",
@@ -264,13 +191,12 @@ fn legacy_context_is_masked_before_compaction() {
     let prompt = "上次验证码是（731092），继续复习";
     let answer = "密码设为DemoOnly_345。稍后再查";
     conn.execute(
-        "INSERT INTO turns VALUES (1,'chat',?1,?2,NULL)",
+        r#"INSERT INTO turns VALUES (1,'chat',?1,?2,'{"external":false,"cards":[]}')"#,
         (prompt, answer),
     )
     .unwrap();
     let window = recent(&conn, "chat", 1).unwrap();
-    let wire =
-        serde_json::to_string(&context(&window.pairs, "", "", []).unwrap().messages).unwrap();
+    let wire = serde_json::to_string(&fit(&window.pairs, cost("", "")).unwrap()).unwrap();
     assert!(!wire.contains("731092") && !wire.contains("DemoOnly"));
     assert!(wire.contains("继续复习") && wire.contains("稍后再查"));
 }

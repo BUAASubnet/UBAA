@@ -17,6 +17,7 @@ import 'assistant_probe_cases.dart';
 import 'assistant_storage_fakes.dart';
 
 const profile = AiModelProfile(
+  consentConfirmed: true,
   id: '',
   name: '示例',
   baseUrl: 'https://one.example.org',
@@ -114,48 +115,26 @@ void main() {
     expect(requests, 0);
   });
 
-  test('仅成功更新记忆才通知跟进，清除助手数据也撤销提醒', () async {
-    var changes = 0;
-    final sub = service.memories.changes.listen((_) {
-      changes++;
-    });
-    addTearDown(sub.cancel);
-    await service.memories.setEnabled(false);
-    await service.memories.clear();
-    await service.clearLocalData();
+  test('本机记忆库不可用时清空失败，不请求模型', () async {
     openFails = true;
     await expectLater(service.memories.clear(), throwsA(isA<AiException>()));
-    await Future<void>.delayed(Duration.zero);
-    expect(changes, 3);
     expect(requests, 0);
   });
 
-  test('目标学习字段按类型往返，旧记忆未设置的字段保持为空', () async {
+  test('目标记忆保留类别、主题和正文', () async {
     await service.memories.save(
       kind: AiMemoryKind.goal,
       topic: '高数',
       text: '原文',
-      study: const AiMemoryStudy(
-        dueDate: '2028-03-05',
-        progress: 60,
-        status: AiGoalStatus.paused,
-        followUp: true,
-      ),
     );
-    expect(memories.study?.status, BridgeAiGoalStatus.paused);
-    final study = (await service.memories.read()).items.single.study!;
-    expect(study.progress, 60);
-    expect(study.status, AiGoalStatus.paused);
-    expect(study.dueDate, '2028-03-05');
-    expect(study.followUp, isTrue);
-    expect(study.course, isNull);
+    final item = (await service.memories.read()).items.single;
+    expect((item.kind, item.topic, item.text), (AiMemoryKind.goal, '高数', '原文'));
     expect(requests, 0);
   });
 
   test('清除本机 AI 数据停止请求、关闭记忆并清空内容，不动账号与其他密钥', () async {
     final account = (await accounts.read())!.account!;
     final key = await accounts.cacheKey(account);
-    await accounts.materials.write('fixture-sync', 'unchanged');
     final output = service
         .chat('临时', expectedProfile: selected, tools: testChatTools())
         .toList();
@@ -171,7 +150,6 @@ void main() {
     expect(await service.profiles(), isEmpty);
     expect((await accounts.read())!.account!.id, account.id);
     expect(await accounts.cacheKey(account), key);
-    expect(await accounts.materials.read('fixture-sync'), 'unchanged');
     expect(requests, 1);
   });
 
@@ -258,16 +236,11 @@ void main() {
     turn.response.complete(const BridgeRecordingReply(citations: []));
   });
 
-  test('清除本机助手数据使用单次解绑清理，保留独立同步密钥', () async {
-    final slot = MobileAccountStateStore.aiSyncKey(
-      (await accounts.read())!.account!.id,
-    );
-    await accounts.materials.write(slot, 'a' * 64);
+  test('清除本机助手数据只调用一次本机清除接口', () async {
     await service.clearLocalData();
     expect(history.clears, 0);
     expect(memories.localClears, 1);
     expect(await service.profiles(), isEmpty);
-    expect(await accounts.materials.read(slot), 'a' * 64);
     expect(requests, 0);
   });
 
@@ -492,6 +465,7 @@ void main() {
     await service.createConversation('示例标题', serviceId: selected.id);
     expect(history.opened, isTrue);
     final changed = AiModelProfile(
+      consentConfirmed: true,
       id: old.id,
       name: old.name,
       baseUrl: 'https://two.example.org',
@@ -563,6 +537,7 @@ void main() {
   test('编辑连接地址后，测试连接不能把旧密钥发送给新服务', () async {
     final old = (await service.profiles()).single;
     final changed = AiModelProfile(
+      consentConfirmed: true,
       id: old.id,
       name: old.name,
       baseUrl: 'https://two.example.org',

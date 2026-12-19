@@ -97,17 +97,13 @@ void main() {
       final assistant = scope.assistant!;
       await assistant.save(
         const AiModelProfile(
+          consentConfirmed: true,
           id: '',
           name: '合成服务',
           baseUrl: 'https://example.invalid',
           model: 'demo',
           dialect: AiDialect.deepSeek,
-          probe: (
-            streaming: false,
-            tools: true,
-            nonStreaming: true,
-            structuredOutput: null,
-          ),
+          probe: (streaming: false, tools: true, nonStreaming: true),
         ),
         'fixture-key',
       );

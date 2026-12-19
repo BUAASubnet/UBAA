@@ -12,8 +12,6 @@ final class MobileAccountStateStore extends AccountStateStore {
 
   static String aiEnabledKey(String accountId) => 'ai-enabled.v1.$accountId';
 
-  static String aiSyncKey(String accountId) => 'ai-sync.v1.$accountId';
-
   Future<MaterialTransactionRecovery?> reconcileForStartup() =>
       materials.coordinate(() async {
         final raw = await materials.read(_stateKey);
@@ -222,7 +220,6 @@ final class MobileAccountStateStore extends AccountStateStore {
       for (final key in [
         aiProfilesKey(id),
         aiEnabledKey(id),
-        aiSyncKey(id),
         'credentials.com.buaa.ubaa.credentials.v1',
       ]) {
         await materials.delete(key);

@@ -13,7 +13,7 @@ import '../services/assistant_agenda_fakes.dart';
 import '../services/assistant_storage_fakes.dart';
 
 void main() {
-  test('等待模型时关闭：旧工具、对话、视觉和同步不再发请求，普通校园读取仍可用', () async {
+  test('等待模型时关闭：旧工具、对话和视觉不再发请求，普通校园读取仍可用', () async {
     final requests = <String>[];
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final http = HttpClient()..findProxy = (_) => 'DIRECT';
@@ -69,16 +69,6 @@ void main() {
               await hit('/model');
               return turn;
             },
-        openSync:
-            ({
-              required memories,
-              required accountId,
-              required owner,
-              code,
-            }) async {
-              await hit('/sync');
-              fail('关闭后不应打开同步');
-            },
       ),
     );
     addTearDown(scope.dispose);
@@ -86,6 +76,7 @@ void main() {
     final service = scope.assistant!;
     await service.save(
       const AiModelProfile(
+        consentConfirmed: true,
         id: '',
         name: '合成服务',
         baseUrl: 'https://example.invalid',
@@ -122,7 +113,6 @@ void main() {
       service.recognizeSlide(Uint8List(0), expectedProfile: selected).toList(),
       stopped,
     );
-    await expectLater(service.sync.state(), stopped);
     await expectLater(service.memories.read(), stopped);
     expect(requests, ['/model']);
     await client.fetchDynamicSlot(const LibraryLoansKey(), forceRefresh: true);

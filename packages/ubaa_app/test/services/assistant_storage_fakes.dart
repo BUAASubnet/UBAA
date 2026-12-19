@@ -94,16 +94,18 @@ class FakeAiHistory implements BridgeAiHistory {
 }
 
 class FakeAiMemories implements BridgeAiMemories {
-  BridgeAiMemoryStudy? study;
+  var savedKind = BridgeAiMemoryKind.preference;
+  String savedTopic = '回答', savedText = '尽量简短';
   @override
   Future<void> save({
     String? id,
     required BridgeAiMemoryKind kind,
     required String topic,
     required String text,
-    BridgeAiMemoryStudy? study,
   }) async {
-    this.study = study;
+    savedKind = kind;
+    savedTopic = topic;
+    savedText = text;
   }
 
   bool enabled = false;
@@ -133,13 +135,9 @@ class FakeAiMemories implements BridgeAiMemories {
       items: [
         BridgeAiMemory(
           id: 'one',
-          kind: study == null
-              ? BridgeAiMemoryKind.preference
-              : BridgeAiMemoryKind.goal,
-          study: study,
-          topic: '回答',
-          text: '尽量简短',
-          inferred: false,
+          kind: savedKind,
+          topic: savedTopic,
+          text: savedText,
           updatedAtMs: 1000,
         ),
       ],

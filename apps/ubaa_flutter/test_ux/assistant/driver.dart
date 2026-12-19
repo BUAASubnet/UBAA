@@ -89,6 +89,7 @@ class ChatDriver {
     // 预置测试账号的模型服务和记忆开关；业务只能由输入框触发。
     await tester.runAsync(() async {
       final profile = AiModelProfile(
+        consentConfirmed: true,
         id: '',
         name: '合成服务',
         baseUrl: 'http://127.0.0.1:$port',

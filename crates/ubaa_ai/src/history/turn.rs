@@ -4,24 +4,15 @@ use super::{
     cards::{LocalMeta, StoredCard},
     input, session,
 };
-use crate::TemporaryConversation;
-use rig_core::{completion::ToolDefinition, message::Message};
-use rusqlite::params;
-use ubaa_core::facade::{AgendaEditScope, AgendaItem, AgendaStore, AgendaTime, SharedAccountGuard};
 
-#[derive(Clone)]
-enum Destination {
-    Saved {
-        db: History,
-        id: String,
-        alias: String,
-    },
-    Temporary(TemporaryConversation),
-}
+use rusqlite::params;
+use ubaa_core::facade::{AgendaItem, AgendaStore, SharedAccountGuard};
 
 #[derive(Clone)]
 pub struct HistorySession {
-    destination: Destination,
+    db: History,
+    id: String,
+    alias: String,
     service: String,
     guard: SharedAccountGuard,
 }
@@ -31,12 +22,6 @@ pub struct HistoryTurn {
     window: session::Window,
     // 本轮实际接触的正文与窗口继承的限制分开，避免把污染无限传给后续轮次。
     external: bool,
-}
-
-/// 仅向任务引擎提供已裁剪的可见问答，不携带卡片和操作身份。
-pub struct HistoryContext {
-    pub(crate) messages: Vec<Message>,
-    pub tainted: bool,
 }
 
 impl HistorySession {
@@ -56,32 +41,9 @@ impl HistorySession {
             return Err(AiError::History);
         }
         Ok(Self {
-            destination: Destination::Saved {
-                db: db.clone(),
-                id: id.into(),
-                alias: owner,
-            },
-            service: service.into(),
-            guard: guard.clone(),
-        })
-    }
-    /// 创建独立的临时页面，丢弃最后一个句柄时释放。
-    /// # Errors
-    /// 当前账号或服务无效。
-    pub fn temporary(service: &str, guard: &SharedAccountGuard) -> Result<Self, AiError> {
-        Self::on_page(&TemporaryConversation::default(), service, guard)
-    }
-    /// 共享同一临时页面。宿主更换账号或代次时须换页。
-    /// # Errors
-    /// 当前账号或服务无效。
-    pub fn on_page(
-        page: &TemporaryConversation,
-        service: &str,
-        guard: &SharedAccountGuard,
-    ) -> Result<Self, AiError> {
-        validate(service, guard)?;
-        Ok(Self {
-            destination: Destination::Temporary(page.clone()),
+            db: db.clone(),
+            id: id.into(),
+            alias: owner,
             service: service.into(),
             guard: guard.clone(),
         })
@@ -92,10 +54,7 @@ impl HistorySession {
     pub fn begin(&self) -> Result<HistoryTurn, AiError> {
         let window = self
             .guard
-            .with_current(|| match &self.destination {
-                Destination::Saved { db, id, .. } => db.snapshot(id, &self.service),
-                Destination::Temporary(page) => session::page_window(page),
-            })
+            .with_current(|| self.db.snapshot(&self.id, &self.service))
             .map_err(|_| AiError::Cancelled)??;
         Ok(HistoryTurn {
             session: self.clone(),
@@ -123,43 +82,16 @@ impl HistoryTurn {
     }
     #[must_use]
     pub fn matches(&self, account: &str, conversation: &str) -> bool {
-        match &self.session.destination {
-            Destination::Saved { alias, id, .. } => {
-                alias.eq_ignore_ascii_case(account) && id == conversation
-            }
-            Destination::Temporary(_) => false,
-        }
+        self.session.alias.eq_ignore_ascii_case(account) && self.session.id == conversation
     }
     /// 每次恢复及发起下一步前检查，避免旧任务覆盖新问答。
     /// # Errors
     /// 账号已撤销、对话被删除或已有其他轮次保存。
     pub fn check(&self) -> Result<(), AiError> {
         self.session.guard.check().map_err(|_| AiError::Cancelled)?;
-        match &self.session.destination {
-            Destination::Saved { db, id, .. } => db.check_turn(id, self.revision()),
-            Destination::Temporary(page) => {
-                let log = rig_memory::load(page, "assistant").map_err(|_| AiError::History)?;
-                if i64::try_from(log.messages().len() / 2).ok() != Some(self.revision()) {
-                    return Err(AiError::History);
-                }
-                Ok(())
-            }
-        }
-    }
-    /// 只在首次构造任务的模型输入时注入一次。
-    /// # Errors
-    /// 账号或会话失效、工具定义不可编码或本轮输入已超出预算。
-    pub fn context(
-        &self,
-        prompt: &str,
-        preamble: &str,
-        tools: &[ToolDefinition],
-    ) -> Result<HistoryContext, AiError> {
-        self.check()?;
-        crate::privacy::check(prompt)?;
-        let mut context = session::context(&self.window.pairs, prompt, preamble, tools)?;
-        context.tainted |= self.tainted() || input::pasted_body(prompt);
-        Ok(context)
+        self.session
+            .db
+            .check_turn(&self.session.id, self.revision())
     }
     /// 只保存安全问答和本机摘要。业务回执应先交付，记账失败不能重做业务。
     /// # Errors
@@ -175,9 +107,9 @@ impl HistoryTurn {
         let revision = self.revision();
         self.session
             .guard
-            .with_current(|| match &self.session.destination {
-                Destination::Saved { db, id, .. } => db.save(
-                    id,
+            .with_current(|| {
+                self.session.db.save(
+                    &self.session.id,
                     &self.session.service,
                     revision,
                     (prompt, answer),
@@ -186,30 +118,26 @@ impl HistoryTurn {
                         external,
                         cards: cards.into_iter().map(|c| c.0).collect(),
                     },
-                ),
-                Destination::Temporary(page) => {
-                    session::append_page(page, Some(revision), prompt, answer, external)
-                }
+                )
             })
             .map_err(|_| AiError::Cancelled)?
     }
 
     fn card(&self, key: HistoryCardKey) -> Result<StoredCard, AiError> {
-        let Destination::Saved { db, id, .. } = &self.session.destination else {
-            return Err(AiError::History);
-        };
+        let db = &self.session.db;
+        let id = &self.session.id;
         if key.revision != self.revision() {
             return Err(AiError::History);
         }
         self.check()?;
         let turn = i64::try_from(key.turn).map_err(|_| AiError::History)?;
-        let meta: Option<String> = db.db()?.conn.query_row(
+        let meta: String = db.db()?.conn.query_row(
             "SELECT t.local_meta FROM turns t JOIN conversations c ON c.id=t.conversation
              WHERE c.id=?1 AND c.revision=?2 ORDER BY t.seq LIMIT 1 OFFSET ?3",
             params![id, key.revision, turn],
             |r| r.get(0),
         )?;
-        LocalMeta::decode(meta.as_deref())?
+        LocalMeta::decode(&meta)?
             .cards
             .into_iter()
             .nth(key.card)
@@ -219,48 +147,11 @@ impl HistoryTurn {
     pub fn exchanges(&self) -> Vec<(String, String)> {
         self.window.pairs.clone()
     }
-    /// 仅为宿主已核实完成的单项操作建立关联，整批按实际显示顺序逐项调用。
-    /// # Errors
-    /// 不是普通会话，或当前事项与成功回读不一致。
-    pub fn agenda_card(
-        &self,
-        store: &AgendaStore,
-        item: &AgendaItem,
-        scope: AgendaEditScope,
-        at: Option<AgendaTime>,
-        fetched_at_ms: i64,
-    ) -> Result<HistoryCard, AiError> {
-        self.check()?;
-        let Destination::Saved { alias, .. } = &self.session.destination else {
-            return Err(AiError::History);
-        };
-        let mut current = store
-            .get_versioned(alias, item.id)
-            .map_err(|_| AiError::History)?
-            .ok_or(AiError::History)?;
-        // 同步完成会单独清除本机修改位，不改变业务版本。
-        current.item.locally_modified = item.locally_modified;
-        if &current.item != item {
-            return Err(AiError::History);
-        }
-        HistoryCard::agenda(&current, scope, at, fetched_at_ms)
-    }
-    /// 返回原操作的系列范围和原发生时间，不授予改撤权限。
-    /// # Errors
-    /// 没有可核验的本机关联。
-    pub fn agenda_scope(
-        &self,
-        key: HistoryCardKey,
-    ) -> Result<(AgendaEditScope, Option<AgendaTime>), AiError> {
-        Ok(self.card(key)?.link.ok_or(AiError::History)?.scope())
-    }
     /// 根据历史回执读取仍为同一版本的本机事项，不按标题寻找替代项。
     /// # Errors
     /// 账号、关联、事项或版本失效。
     pub fn recheck(&self, key: HistoryCardKey, store: &AgendaStore) -> Result<AgendaItem, AiError> {
-        let Destination::Saved { alias, .. } = &self.session.destination else {
-            return Err(AiError::History);
-        };
+        let alias = &self.session.alias;
         let link = self.card(key)?.link.ok_or(AiError::History)?;
         let current = store
             .get_versioned(alias, link.id)

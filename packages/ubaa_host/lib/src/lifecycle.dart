@@ -177,7 +177,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       recentFeatureStore: _stores.recentFeature,
       bykcFilterStore: _stores.bykcFilter,
       reminderStore: _stores.reminder,
-      study: _stores.study,
       cgyyDefaultsStore: _stores.cgyyDefaults,
       gradeScoreStore: widget.gradeScoreStore ?? MemoryGradeScoreStore(),
     );
@@ -286,9 +285,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       await _login?.restoreSavedCredential();
       if (_disposed) return;
       await _session.bootstrap(triggerStartupRevalidation: privacyAccepted);
-      if (!_disposed && _session.assistant == null) {
-        _stores.study?.signOut().ignore();
-      }
+      if (!_disposed && _session.assistant == null) {}
     } on Object catch (error, stackTrace) {
       if (_disposed) return;
       final session = _readySession;

@@ -1,6 +1,6 @@
 import 'infrastructure/preferences.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-export 'study_reminders.dart';
+
 export 'package:ubaa_domain/ubaa_domain.dart' show YgdkReminderSettings;
 
 abstract interface class YgdkReminderStore {

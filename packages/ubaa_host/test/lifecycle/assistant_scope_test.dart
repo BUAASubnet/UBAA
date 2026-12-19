@@ -35,14 +35,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(route.isActive, isFalse);
       expect(tester.state(shell), same(original));
-      expect(find.byTooltip('目标跟进'), findsOneWidget);
       await tester.tap(open);
       await pumpRecoveryUntil(tester, () => intro.evaluate().isNotEmpty);
       expect(ModalRoute.of(tester.element(intro)), isNot(same(route)));
       await controls.setEnabled(false);
       await tester.pumpAndSettle();
       expect(open, findsNothing);
-      expect(find.byTooltip('目标跟进'), findsNothing);
       expect(intro, findsNothing);
       expect(tester.state(shell), same(original));
       await tester.pumpWidget(const SizedBox());
@@ -81,6 +79,7 @@ void main() {
       final route = ModalRoute.of(tester.element(find.text('先添加一个模型服务')));
       await previous.save(
         const AiModelProfile(
+          consentConfirmed: true,
           id: '',
           name: '合成服务',
           baseUrl: 'https://example.invalid',

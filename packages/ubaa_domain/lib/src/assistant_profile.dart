@@ -3,12 +3,7 @@ import '../ai_endpoint.dart';
 export '../ai_endpoint.dart' show AiDialect;
 
 /// 普通模式仅根据实际降级记录选择。只观察到一段文字，并不表示流式失败。
-typedef AiProbeRecord = ({
-  bool streaming,
-  bool tools,
-  bool nonStreaming,
-  bool? structuredOutput,
-});
+typedef AiProbeRecord = ({bool streaming, bool tools, bool nonStreaming});
 
 /// 模型服务的展示配置。密钥只在用户提交设置时传入。
 final class AiModelProfile {
@@ -17,7 +12,7 @@ final class AiModelProfile {
     required this.name,
     required this.baseUrl,
     required this.model,
-    this.consentConfirmed = true,
+    this.consentConfirmed = false,
     AiDialect? dialect,
     this.probe,
   }) : dialectSetting = dialect;

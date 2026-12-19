@@ -3,10 +3,8 @@ mod cards;
 mod crypto;
 pub(crate) mod input;
 mod memory;
-mod seating;
 mod session;
 mod store;
-pub mod sync;
 mod turn;
 
 use cards::LocalMeta;
@@ -14,14 +12,11 @@ pub use cards::{
     HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView, HistoryCoverage, HistoryEntry,
     HistoryRow,
 };
-pub(crate) use input::pasted_body;
-pub use seating::SeatPreference;
-pub(crate) use session::{append_page, chat_context, page_window};
-pub use turn::{HistoryContext, HistorySession, HistoryTurn};
 
-pub use memory::{
-    GoalStatus, MemoryKind, MemorySource, MemoryStudy, PersonalMemories, PersonalMemory,
-};
+pub(crate) use session::chat_context;
+pub use turn::{HistorySession, HistoryTurn};
+
+pub use memory::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
 
 use std::{
     collections::HashMap,
@@ -56,7 +51,6 @@ struct Database {
     alias: String,
     conn: Connection,
     drafts: HashMap<String, String>,
-    syncing: bool,
 }
 
 // 同一个库的所有活跃句柄共享首轮草稿，另一句柄的删除和清空也能阻止迟到提交。
@@ -90,7 +84,6 @@ impl History {
             conn: store::open(&path, &alias)?,
             alias,
             drafts: HashMap::new(),
-            syncing: false,
         }));
         open.insert(path, Arc::downgrade(&db));
         Ok(Self(db))
@@ -255,7 +248,7 @@ impl History {
         let window = self.snapshot(id, service)?;
         Ok((
             window.revision,
-            session::context(&window.pairs, "", "", [])?.messages,
+            session::fit(&window.pairs, session::cost("", ""))?,
         ))
     }
 
@@ -267,6 +260,7 @@ impl History {
             .ok_or(AiError::History)
     }
 
+    #[cfg(test)]
     pub(super) fn append(
         &self,
         id: &str,
@@ -286,6 +280,7 @@ impl History {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn append_text(
         &self,
         id: &str,

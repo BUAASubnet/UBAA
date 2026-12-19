@@ -14,16 +14,8 @@ pub(super) struct Cipher(Aes256Gcm);
 impl Cipher {
     // 固定用途和账号别名共同参与派生，避免复用业务缓存的加密材料。
     pub(super) fn derive(account_key: &[u8; 32], alias: &str) -> Result<Self, AiError> {
-        Self::derive_for(account_key, b"ubaa.ai.personal-memories.v1\0", alias)
-    }
-
-    pub(super) fn for_sync(sync_key: &[u8; 32], owner: &str) -> Result<Self, AiError> {
-        Self::derive_for(sync_key, b"ubaa.ai.sync.v1\0", owner)
-    }
-
-    fn derive_for(account_key: &[u8; 32], domain: &[u8], alias: &str) -> Result<Self, AiError> {
         let mut mac = Hmac::<Sha256>::new_from_slice(account_key).map_err(|_| AiError::History)?;
-        mac.update(domain);
+        mac.update(b"ubaa.ai.personal-memories.v1\0");
         mac.update(alias.as_bytes());
         let key: Zeroizing<[u8; 32]> = Zeroizing::new(mac.finalize().into_bytes().into());
         Ok(Self(Aes256Gcm::new((&*key).into())))

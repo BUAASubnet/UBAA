@@ -1,7 +1,7 @@
 use super::{
     Recording, TranscriptAnswer, TranscriptIndex, TranscriptScope, TranscriptTask, TranscriptTool,
 };
-use crate::{AiError, Assistant, Chat};
+use crate::{AiError, Assistant};
 use std::sync::{Arc, OnceLock};
 use ubaa_core::facade::{ClassSummary, Transcript};
 
@@ -128,9 +128,7 @@ impl Assistant {
             move |value| received.set(value).is_ok(),
         );
         // 工具调用之前的流式文字未经核对，不能交给界面或写入记录。
-        let (text, _) = self
-            .run(history, &prompt, Chat::Recording(Box::new(tool)), |_| true)
-            .await?;
+        let text = self.run(history, &prompt, tool).await?;
         self.check_account()?;
         let card = card.get().ok_or(AiError::InvalidResponse)?;
         let evidence = card.result.clone();

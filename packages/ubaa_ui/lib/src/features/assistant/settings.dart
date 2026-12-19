@@ -10,7 +10,6 @@ import '../../shared/loading.dart';
 import '../../theme.dart';
 import 'memories.dart';
 import 'settings_editor.dart';
-import 'sync.dart';
 
 /// 由入口直接打开；完成后由原入口决定进入聊天还是返回当前对话。
 class AiSetupPage extends StatefulWidget {
@@ -51,17 +50,13 @@ class _AiSetupPageState extends State<AiSetupPage> {
 class AiSettingsPage extends StatefulWidget {
   const AiSettingsPage({
     required this.service,
-    this.courseHub,
     this.onClearing,
-    this.onSync,
-    this.initialSection,
+    this.showMemories = false,
     super.key,
   });
-  final AiGuideCommand? initialSection;
+  final bool showMemories;
   final VoidCallback? onClearing;
-  final VoidCallback? onSync;
   final AiService service;
-  final CourseHubSnapshot Function()? courseHub;
 
   @override
   State<AiSettingsPage> createState() => _AiSettingsPageState();
@@ -77,16 +72,15 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   @override
   void initState() {
     super.initState();
-    final section = widget.initialSection, service = widget.service;
-    if (section == null) return;
+    final service = widget.service;
+    if (!widget.showMemories) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           !identical(widget.service, service) ||
           ModalRoute.isCurrentOf(context) != true) {
         return;
       }
-      if (section == AiGuideCommand.syncSettings) _sync();
-      if (section == AiGuideCommand.memories) _memories();
+      _memories();
     });
   }
 
@@ -126,7 +120,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           title: const Text('清除本机 AI 数据？'),
           scrollable: true,
           content: const Text(
-            '将删除当前账号在此设备上的全部对话、个人记忆、模型服务配置和 API 密钥，并关闭个人记忆、停用助手同步。云盘快照会保留。此操作无法撤销。\n\n不退出账号，不删除日程、同步密钥或服务商已收到的数据。',
+            '将删除当前账号在此设备上的全部对话、个人记忆、模型服务配置和 API 密钥，并关闭个人记忆。此操作无法撤销。\n\n不退出账号，不删除日程或服务商已收到的数据。',
           ),
           actions: [
             TextButton(
@@ -175,41 +169,13 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     onTap: _selecting == null ? _clearLocalData : null,
   );
 
-  void _sync() {
-    final service = widget.service;
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => UiScopeBoundary(
-          generation: _scope,
-          child: AiSyncPage(
-            service: service.sync,
-            generation: _scope,
-            onClearing: widget.onClearing,
-            onSync: widget.onSync,
-            clearLocalData: () async {
-              try {
-                await service.clearLocalData();
-              } finally {
-                if (mounted && widget.service == service) _reload();
-              }
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
   void _memories() {
     final memories = widget.service.memories;
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => UiScopeBoundary(
           generation: _scope,
-          child: AiMemoriesPage(
-            service: memories,
-            generation: _scope,
-            courseHub: widget.courseHub,
-          ),
+          child: AiMemoriesPage(service: memories, generation: _scope),
         ),
       ),
     );
@@ -313,12 +279,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
     ),
     children: [
-      ListTile(
-        leading: const Icon(Icons.cloud_sync_outlined),
-        title: const Text('助手加密同步'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: _sync,
-      ),
       UiSectionHeader(
         title: items.isEmpty ? '还没有模型服务' : '选择服务',
         subtitle: items.isEmpty

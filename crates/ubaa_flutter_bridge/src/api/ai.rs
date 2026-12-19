@@ -7,8 +7,6 @@ pub mod memory;
 pub mod probe;
 pub mod recording;
 
-pub mod sync;
-
 use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
 use super::shared_account::BridgeSharedAccount;
 
@@ -24,8 +22,6 @@ pub enum BridgeAiFailure {
     Unavailable,
     InvalidResponse,
     IncompleteAgenda,
-    AgendaClarify,
-    AgendaNotPending,
     Cancelled,
     History,
 }

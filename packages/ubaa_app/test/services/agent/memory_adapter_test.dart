@@ -16,7 +16,6 @@ class _Memories implements AiMemoryService {
     required AiMemoryKind kind,
     required String topic,
     required String text,
-    AiMemoryStudy? study,
   }) async {
     item = AiMemory(
       id: id ?? '本机',
@@ -24,7 +23,6 @@ class _Memories implements AiMemoryService {
       topic: topic,
       text: text,
       updatedAt: DateTime.fromMillisecondsSinceEpoch(++writes),
-      inferred: false,
     );
   }
 

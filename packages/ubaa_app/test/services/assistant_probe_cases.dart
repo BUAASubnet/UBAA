@@ -64,6 +64,7 @@ void probeCases(
   test('其他模型的自定义密钥不进入标题、通知、课堂或续聊，授权保持不变', () async {
     final (:service, :history, selected: _, turn: _) = fixture();
     const other = AiModelProfile(
+      consentConfirmed: true,
       id: '',
       name: '另一个服务',
       baseUrl: 'https://two.example.org',

@@ -12,7 +12,6 @@ class HostLocalDataStores {
     required this.recentFeatureStore,
     required this.bykcFilterStore,
     required this.reminderStore,
-    this.study,
     required this.cgyyDefaultsStore,
     required this.gradeScoreStore,
     this.receipt,
@@ -24,7 +23,6 @@ class HostLocalDataStores {
   final RecentFeatureStore recentFeatureStore;
   final BykcCourseFilterStore bykcFilterStore;
   final YgdkReminderStore reminderStore;
-  final StudyReminderStore? study;
   final CgyyReservationDefaultsStore cgyyDefaultsStore;
   final GradeScoreStore gradeScoreStore;
   final AccountPreferences<String>? receipt;
@@ -32,7 +30,6 @@ class HostLocalDataStores {
 
   Future<void> clearPlatformState() async {
     await Future.wait([
-      if (study != null) study!.signOut(),
       if (gateway != null) gateway!.begin(null).then<void>((_) {}),
     ]);
   }
@@ -61,7 +58,6 @@ class HostLocalDataStores {
       for (final clear in [
         gradeScoreStore.clearAccount,
         reminderStore.clear,
-        ?study?.clear,
         bykcFilterStore.clearAccount,
         cgyyDefaultsStore.clearAccount,
         recentFeatureStore.clearAccount,

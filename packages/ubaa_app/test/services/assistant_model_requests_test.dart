@@ -58,6 +58,7 @@ void main() {
     addTearDown(service.dispose);
     await service.save(
       const AiModelProfile(
+        consentConfirmed: true,
         id: '',
         name: '服务',
         baseUrl: 'https://one.example.org',
@@ -103,13 +104,11 @@ void main() {
         streaming: false,
         tools: true,
         nonStreaming: true,
-        structuredOutput: false,
       ),
     );
     final result = await pending;
     expect(result.streamIssue, isNull);
     expect(result.nonStreaming, isTrue);
-    expect(result.structuredOutput, isFalse);
     expect((await service.profiles()).single.probe, result.record);
   });
   test('探测中取消会中止原句柄，不发布或保存迟到结果', () async {
@@ -134,6 +133,7 @@ void main() {
     await sent.future;
     await store.save(
       AiProfile(
+        consentConfirmed: true,
         id: selected.id,
         name: selected.name,
         model: 'changed',

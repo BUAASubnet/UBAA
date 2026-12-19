@@ -40,6 +40,7 @@ Widget _scopedApp(AgendaService service, AgendaNoticeExtractor extract) =>
         body: AgendaNoticeScope(
           extractNotice: (
             profile: const AiModelProfile(
+              consentConfirmed: true,
               id: 'sample',
               name: '课表助手',
               baseUrl: 'https://notice.example.org/v1',

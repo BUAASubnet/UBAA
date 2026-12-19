@@ -11,84 +11,6 @@ import '../support/host_harness.dart';
 void main() {
   _modelSettingsTests();
   _temporaryChatTests();
-  testWidgets('助手须点选页面才进入数据与隐私，清缓存仍需原生确认', (tester) async {
-    await tester.runAsync(() async {
-      final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
-      await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
-      await accounts.retain('fixture-user', retainSession: true);
-      await AiProfileStore.fromSnapshot(
-        accounts,
-        (await accounts.capture())!,
-      ).setAssistantEnabled(true);
-      final client = FakeBridgeSessionClient()..savedSession = true;
-      await tester.pumpWidget(
-        buildTestHost(
-          backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
-          localAccountStore: accounts,
-        ),
-      );
-      Future<void> tap(Finder item) async {
-        await pumpRecoveryUntil(tester, () => item.evaluate().isNotEmpty);
-        await tester.ensureVisible(item);
-        await tester.tap(item);
-      }
-
-      await tap(find.byTooltip('打开 UBAA 助手'));
-      await tap(find.text('校园资料与导航'));
-      await tap(find.text('打开页面'));
-      expect(find.text('清理缓存'), findsNothing);
-      await tap(find.text('数据与隐私'));
-      await tap(find.text('清理缓存'));
-      await pumpRecoveryUntil(
-        tester,
-        () => find.text('清理本机缓存？').evaluate().isNotEmpty,
-      );
-      await tap(find.text('取消'));
-      await pumpRecoveryUntil(
-        tester,
-        () => find.text('清理本机缓存？').evaluate().isEmpty,
-      );
-      expect(find.text('本机缓存'), findsOneWidget);
-      expect((await accounts.read())!.account, isNotNull);
-    });
-  });
-
-  testWidgets('正式首页无模型也可管理跟进，账号失效关闭目标页', (tester) async {
-    await tester.runAsync(() async {
-      final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
-      await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
-      await accounts.retain('fixture-user', retainSession: true);
-      await AiProfileStore.fromSnapshot(
-        accounts,
-        (await accounts.capture())!,
-      ).setAssistantEnabled(true);
-      final client = FakeBridgeSessionClient()..savedSession = true;
-      await tester.pumpWidget(
-        buildTestHost(
-          backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
-          localAccountStore: accounts,
-        ),
-      );
-      await pumpRecoveryUntil(
-        tester,
-        () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
-      );
-      expect(find.byTooltip('目标跟进'), findsOneWidget);
-      await tester.tap(find.byTooltip('目标跟进'));
-      await pumpRecoveryUntil(
-        tester,
-        () => find.text('管理目标').evaluate().isNotEmpty,
-      );
-      client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
-      await pumpRecoveryUntil(
-        tester,
-        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
-      );
-      expect(find.text('管理目标'), findsNothing);
-    });
-  });
 }
 
 void _modelSettingsTests() {
@@ -137,7 +59,7 @@ void _modelSettingsTests() {
       );
       expect(find.text('还没有模型服务'), findsOneWidget);
       expect(find.text('个人记忆'), findsOneWidget);
-      expect(find.text('助手加密同步'), findsOneWidget);
+      expect(find.text('助手加密同步'), findsNothing);
       client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
       await pumpRecoveryUntil(
         tester,
@@ -159,6 +81,7 @@ void _temporaryChatTests() {
       final id = (await accounts.read())!.account!.id;
       await AiProfileStore(materials, id).save(
         const AiProfile(
+          consentConfirmed: true,
           id: '',
           name: '示例服务',
           baseUrl: 'https://example.invalid',

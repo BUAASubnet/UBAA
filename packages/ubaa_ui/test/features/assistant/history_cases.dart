@@ -1,15 +1,5 @@
 part of 'chat_test.dart';
 
-class _HistorySync implements AiSyncService {
-  @override
-  Future<AiSyncState> state() async =>
-      (enabled: true, hasKey: true, pendingId: null);
-  @override
-  Future<String> run({bool clearConfirmed = false}) async => '本机更新 1 条';
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外同步操作');
-}
-
 void _historyTests() {
   _firstRoundTests();
   _persistenceTests();
@@ -158,47 +148,6 @@ void _persistenceTests() {
     expect(service.recipients, [_two.id]);
     expect(service.messageReads, reads);
     await _reply(tester, service, '追答');
-  });
-
-  testWidgets('手动同步后不沿用旧接收方或操作目标，保留尚未发送的草稿', (tester) async {
-    final service = _Service()..syncService = _HistorySync();
-    await _mount(tester, service);
-    await _ask(tester, '原问题');
-    await _reply(tester, service, '原回答');
-    await tester.enterText(find.byType(TextField), '草稿');
-    await _press(tester, '模型服务');
-    await _tapText(tester, '助手加密同步');
-    await _tapText(tester, '手动同步');
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.text('草稿'), findsOneWidget);
-    expect(find.text('原问题'), findsNothing);
-    expect(service.prompts, ['原问题']);
-  });
-
-  testWidgets('导入对话没有接收方时直接使用当前服务', (tester) async {
-    final service = _Service()
-      ..history.add(
-        AiConversation(
-          id: 'cloud',
-          serviceId: '',
-          title: '导入的记录',
-          updatedAt: DateTime(2026),
-        ),
-      );
-    service.records['cloud'] = const [
-      AiMessage(text: '旧问题', fromUser: true),
-      AiMessage(text: '旧答', fromUser: false),
-    ];
-    await _mount(tester, service);
-    await _press(tester, '历史对话');
-    await _tapText(tester, '导入的记录');
-    await _ask(tester, '再问');
-    expect(service.ids, ['cloud']);
-    expect(service.recipients, [_one.id]);
-    await _reply(tester, service, '新答');
   });
 
   testWidgets('切换服务后沿用本账号的对话，发送给当前显示的服务', (tester) async {

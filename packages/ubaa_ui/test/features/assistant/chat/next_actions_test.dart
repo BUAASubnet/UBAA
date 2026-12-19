@@ -6,7 +6,7 @@ import 'package:ubaa_domain/ai_endpoint.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/assistant/chat.dart';
 import 'package:ubaa_ui/src/features/assistant/entry.dart';
-import 'package:ubaa_ui/src/features/assistant/guide_shell.dart';
+import 'package:ubaa_ui/src/features/assistant/assistant_shell.dart';
 
 import 'harness.dart';
 
@@ -23,17 +23,18 @@ class _SwitchingService extends ChatTestService {
 Future<void> _open(
   WidgetTester tester,
   ChatTestService service, {
-  GuideShell? device,
+  AssistantShell? device,
   VoidCallback? open,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       home: AssistantEntry(
         service: service,
-        device: device == null ? null : () => device,
-        links: open == null
-            ? null
-            : () => [(label: '博雅课程', icon: Icons.school, open: open)],
+        device: () =>
+            device ??
+            (open == null
+                ? null
+                : AssistantShell(current: () => true, feature: (_) => open())),
         child: Scaffold(body: Builder(builder: AssistantEntry.home)),
       ),
     ),
@@ -70,7 +71,7 @@ void main() {
     await askChat(tester, '核对考试和选课');
     await tester.pumpAndSettle();
     await tapChatText(tester, '去原页办理');
-    await tapChatText(tester, '博雅课程');
+    await tapChatText(tester, FeatureId.bykc.title);
     expect(opened, 1);
     expect(service.prompts, hasLength(1));
     expect(find.byType(AiChatPage), findsNothing);
@@ -82,7 +83,7 @@ void main() {
     await _open(
       tester,
       service,
-      device: GuideShell(current: () => true, feature: opened.add),
+      device: AssistantShell(current: () => true, feature: opened.add),
     );
     await askChat(tester, '预约研讨室');
     final emit = service.lastTools!.onTask;
@@ -116,7 +117,7 @@ void main() {
     expect(find.byTooltip('重新提问'), findsNothing);
     expect(find.text('改用临时对话'), findsNothing);
     await tapChatText(tester, '核对状态');
-    await tapChatText(tester, '博雅课程');
+    await tapChatText(tester, FeatureId.bykc.title);
     expect(opened, 1);
     expect(service.prompts, ['报名']);
   });
@@ -125,6 +126,7 @@ void main() {
     final service = ChatTestService()
       ..items = [
         AiModelProfile(
+          consentConfirmed: true,
           id: 'flash',
           name: '日常',
           baseUrl: AiProviderPreset.deepSeek.baseUrl,

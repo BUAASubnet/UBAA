@@ -1,19 +1,18 @@
 part of 'chat_task.dart';
 
-(String, AiGuideCommand?) _historyPage(AiHistoryCardKind kind) =>
-    switch (kind) {
-      AiHistoryCardKind.operation => ('执行回执', null),
-      AiHistoryCardKind.renewed => ('续借回执', AiGuideCommand.loans),
-      AiHistoryCardKind.reserved => ('预约回执', AiGuideCommand.venues),
-      AiHistoryCardKind.todo => ('待办', AiGuideCommand.agenda),
-      AiHistoryCardKind.event => ('日程', AiGuideCommand.agenda),
-      AiHistoryCardKind.exams => ('考试', AiGuideCommand.exam),
-      AiHistoryCardKind.schedule => ('课表', AiGuideCommand.schedule),
-      AiHistoryCardKind.busy => ('已占用时段', AiGuideCommand.agenda),
-      AiHistoryCardKind.free => ('空闲时段', AiGuideCommand.agenda),
-      AiHistoryCardKind.loans => ('当前借阅', AiGuideCommand.loans),
-      AiHistoryCardKind.venues => ('场地与时段', AiGuideCommand.venues),
-    };
+(String, String?) _historyPage(AiHistoryCardKind kind) => switch (kind) {
+  AiHistoryCardKind.operation => ('执行回执', null),
+  AiHistoryCardKind.renewed => ('续借回执', 'loans'),
+  AiHistoryCardKind.reserved => ('预约回执', 'venues'),
+  AiHistoryCardKind.todo => ('待办', 'agenda'),
+  AiHistoryCardKind.event => ('日程', 'agenda'),
+  AiHistoryCardKind.exams => ('考试', 'exam'),
+  AiHistoryCardKind.schedule => ('课表', 'schedule'),
+  AiHistoryCardKind.busy => ('已占用时段', 'agenda'),
+  AiHistoryCardKind.free => ('空闲时段', 'agenda'),
+  AiHistoryCardKind.loans => ('当前借阅', 'loans'),
+  AiHistoryCardKind.venues => ('场地与时段', 'venues'),
+};
 
 /// 保留原历史定位。刷新只更新当前页显示的资料，不把结果带回对话或办理入口。
 class ChatHistoryCard extends StatefulWidget {
@@ -29,7 +28,7 @@ class ChatHistoryCard extends StatefulWidget {
   final AiHistoryCardKey identity;
   final AiService service;
   final AiModelProfile? profile;
-  final VoidCallback? Function(AiGuideCommand) openOriginal;
+  final VoidCallback? Function(String) openOriginal;
 
   @override
   State<ChatHistoryCard> createState() => _ChatHistoryCardState();
@@ -97,7 +96,7 @@ class _ChatHistoryCardState extends State<ChatHistoryCard>
       if (status != null) _coverage(status),
     ].join(' · ');
     final rows = card.rows;
-    final loan = command == AiGuideCommand.loans;
+    final loan = command == 'loans';
     return _inlineCard('历史记录 · $title', [
       Text(source),
       _rows(rows, coverage: status, loan: loan, open: open),

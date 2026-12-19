@@ -140,13 +140,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   CloudPrintService get cloudPrint => _cloudPrint;
 
-  BridgeClient assistantSyncClient(String alias) {
-    if (_disposed || _sharedAccount == null || accountId != alias) {
-      throw const AiException('当前账号未绑定，请重新登录');
-    }
-    return _client;
-  }
-
   @override
   AgendaBackend get agendaBackend => _agendaBackend ??= LiveAgendaBackend(
     configDir: configDir,

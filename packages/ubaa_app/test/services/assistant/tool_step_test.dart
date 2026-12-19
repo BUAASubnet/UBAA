@@ -27,6 +27,7 @@ void main() {
     addTearDown(service.dispose);
     await service.save(
       const AiModelProfile(
+        consentConfirmed: true,
         id: '',
         name: '示例',
         baseUrl: 'https://one.example.org',

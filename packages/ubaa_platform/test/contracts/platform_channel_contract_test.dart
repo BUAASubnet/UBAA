@@ -393,6 +393,19 @@ void _expectMethods(Set<String> actual, Set<String> declared) {
 void main() {
   final root = _root();
   final dartSources = _dartSources(root);
+  test('助手不再注册学习提醒通道', () {
+    const channel = 'cn.edu.buaa.ubaa/study-reminders';
+    for (final platform in ['ios', 'macos']) {
+      expect(
+        _read(root, 'apps/ubaa_flutter/$platform/Runner/AppDelegate.swift'),
+        isNot(contains(channel)),
+      );
+    }
+    expect(
+      dartSources.values.any((source) => source.contains(channel)),
+      isFalse,
+    );
+  });
   for (final MapEntry(key: id, value: hosts) in _channels.entries) {
     test('$id 的 Dart 调用与平台注册一致', () {
       final source = dartSources.entries

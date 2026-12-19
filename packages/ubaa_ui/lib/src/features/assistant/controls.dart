@@ -103,14 +103,14 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
             AssistantEntry.openSetup(context);
           }
         });
-      }, enabled ? '未能开启助手，请检查本机安全存储后重试。' : '未能保存关闭状态或撤销系统提醒，请重试。');
+      }, enabled ? '未能开启助手，请检查本机安全存储后重试。' : '未能保存关闭状态，请重试。');
 
   Future<void> _clear(AssistantControls controls) => _run(() async {
     final agreed = await uiConfirmIrreversible(
       context,
       generation: _scope,
       title: '清除本机 AI 数据？',
-      message: '删除当前账号在本机的对话、个人记忆、模型配置和 API 密钥，并停用助手同步。保留同步密钥、云盘快照和日程。此操作无法撤销。',
+      message: '删除当前账号在本机的对话、个人记忆、模型配置和 API 密钥。保留日程。此操作无法撤销。',
       danger: true,
       action: '确认清除',
     );
@@ -132,7 +132,7 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
             key: const ValueKey('assistant-switch'),
             secondary: const Icon(Icons.auto_awesome_outlined),
             title: const Text('启用校园助手'),
-            subtitle: const Text('关闭后停止助手和目标提醒，保留本机数据。'),
+            subtitle: const Text('关闭后停止助手，保留本机数据。'),
             value: controls.enabled,
             onChanged: _busy ? null : (value) => _toggle(controls, value),
           ),

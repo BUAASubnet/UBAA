@@ -22,7 +22,6 @@ class _Memories implements AiMemoryService {
     required AiMemoryKind kind,
     required String topic,
     required String text,
-    AiMemoryStudy? study,
   }) async {
     items.removeWhere((e) => e.id == id);
     items.add(
@@ -32,8 +31,6 @@ class _Memories implements AiMemoryService {
         topic: topic,
         text: text,
         updatedAt: DateTime(2026),
-        inferred: false,
-        study: study,
       ),
     );
   }
@@ -122,7 +119,7 @@ void _memoryTests() {
     final service = _Service()..items.add(_first);
     await _mount(tester, service);
     await _tap(tester, find.text('清除本机 AI 数据'));
-    expect(find.textContaining('同步密钥'), findsOneWidget);
+    expect(find.textContaining('不删除日程'), findsOneWidget);
     await _tap(tester, find.text('取消'));
     expect(service.localClears, 0);
     service.clearError = StateError('底层异常');

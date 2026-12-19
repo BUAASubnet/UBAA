@@ -1,7 +1,7 @@
 use super::{DetailRegistry, DetailResolver, detail::Spoc};
 use super::{ToolRegistry, facts, invalid, parse, plan, projection};
 use crate::agent::{
-    protocol::{RefId, ToolError, ToolProjection},
+    protocol::{ErrorCode, RefId, ToolError, ToolProjection},
     runtime::{
         CallPlan, CheckClue, CheckOutcome, ExecutionMode, Invocation, OpaqueLocal, PreparedAction,
         RefRecord, ToolFuture, ToolHandler, TurnContext,
@@ -116,29 +116,16 @@ impl ToolHandler for Read {
 fn accepts(action: &str, target: &Value) -> bool {
     let scope = target["scope"].as_str().unwrap_or_default();
     match action {
-        "submit_assignment" | "download_submission" => {
-            scope == "spoc_files" && target["view"] == "assignments"
-        }
-        "export_ppt" => scope == "spoc_files" && target["view"] == "classroom",
         "print_cancel" | "delete_scan" => scope == "cloud_print",
-        "preview" | "open" => matches!(scope, "bhpan" | "cloud_print"),
-        "download" => matches!(
-            scope,
-            "bhpan" | "cloud_print" | "spoc_files" | "course_materials"
-        ),
         "delete_forever" | "restore" => scope == "bhpan" && target["view"] == "trash",
-        "update_share" | "cancel_share" | "copy_link" => {
-            scope == "bhpan" && target["view"] == "shares"
-        }
-        "upload" | "create_folder" => scope == "bhpan" && target["folder"] == true,
+        "cancel_share" => scope == "bhpan" && target["view"] == "shares",
+        "create_folder" => scope == "bhpan" && target["folder"] == true,
         _ => scope == "bhpan" && matches!(target["view"].as_str(), None | Some("directory")),
     }
 }
 fn warning(action: &str) -> &'static str {
     match action {
-        "submit_assignment" => "高风险：将向课程提交最终作业，可能覆盖原提交。",
         "delete_forever" | "delete_scan" => "高风险：永久删除后无法恢复。",
-        "create_share" | "update_share" => "高风险：持有分享凭据的人可访问文件。",
         "cancel_share" => "高风险：取消后原分享链接失效。",
         _ => "",
     }
@@ -181,7 +168,7 @@ impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "manage_files".try_into().unwrap(),
-            "按文件引用办理。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建，指定子目录须传文件夹引用；改名用 name；上传由本人选择文件。不得提供路径或提取码。",
+            "按文件引用办理。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建，指定子目录须传文件夹引用；改名用 name；上传、下载、分享设置、打印提交和作业提交请引导用户前往对应业务页。不得提供路径或提取码。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"target_ref":{"type":"string"},"destination_ref":{"type":"string"},"name":{"type":"string"}}}),
         )
     }
@@ -204,6 +191,22 @@ impl ToolHandler for Write {
             })
         {
             return Err(invalid());
+        }
+        let page = match action {
+            "submit_assignment" | "download_submission" => {
+                Some("请前往 SPOC 作业页选择文件、下载或提交作业。")
+            }
+            "print_submit" => Some("请前往图书馆云打印页选择文件并提交打印。"),
+            "export_ppt" => Some("请前往课堂回放页导出课件。"),
+            "upload" | "create_share" | "update_share" | "copy_link" | "save_received"
+            | "download_received" => Some("请前往北航云盘页上传文件或管理分享。"),
+            "download" | "preview" | "open" => {
+                Some("请前往北航云盘、图书馆云打印或课程作业页打开或下载文件。")
+            }
+            _ => None,
+        };
+        if let Some(message) = page {
+            return Err(ToolError::new(ErrorCode::Unsupported, message));
         }
         let mut result = plan(
             args,
@@ -254,11 +257,7 @@ impl ToolHandler for Write {
             {
                 return Err(invalid());
             }
-            let scope = if target["scope"] == "course_materials" {
-                json!("spoc_files")
-            } else {
-                target["scope"].clone()
-            };
+            let scope = &target["scope"];
             let request = json!({"domain":"files","scope":scope,"action":input.action,"target":target["target"],"destination":destination.map(|item|&item["target"]),"name":input.name});
             Ok(vec![
                 projection::prepare(call, request, warning(&input.action)).await?,

@@ -10,6 +10,7 @@ AiProfile _profile({
   String url = 'https://example.invalid/v1',
   String key = 'fixture-secret',
 }) => AiProfile(
+  consentConfirmed: true,
   id: id,
   name: name,
   baseUrl: url,
@@ -106,7 +107,7 @@ void main() {
     expect(saved.first.baseUrl, 'https://example.invalid/v1');
     expect(saved.first.probe?.streaming, isTrue);
     final raw = (await materials.read(slot))!;
-    expect('unifiedConsent'.allMatches(raw), hasLength(1));
+    expect('consentConfirmed'.allMatches(raw), hasLength(1));
     for (final key in ['dataAccess', 'autonomousWrites', 'campusAccess']) {
       expect(raw, isNot(contains(key)));
     }
@@ -419,20 +420,15 @@ void main() {
 
   test('普通登出保留模型设置，清除账号数据时删除设置和密钥', () async {
     final key = 'ai-profiles.v1.${account.id}';
-    final sync = MobileAccountStateStore.aiSyncKey(account.id);
-    await store.saveVerifiedSyncCode(null, 'a' * 64);
     await materials.write(key, 'fixture-a');
     await accounts.signOut();
     expect(await materials.read(key), 'fixture-a');
-    expect(await materials.read(sync), 'a' * 64);
-    await expectLater(store.syncCode(), conflict);
     transport.deleted.clear();
     await accounts.removeAccount(account.id);
     expect(
       transport.deleted.where((name) => name.endsWith('.${account.id}')),
       unorderedEquals([
         'ubaa.material.v2.$key',
-        'ubaa.material.v2.$sync',
         'ubaa.material.v2.ai-enabled.v1.${account.id}',
         'ubaa.material.v2.cache-key.${account.id}',
       ]),
@@ -441,17 +437,9 @@ void main() {
     expect((await accounts.read())!.account, isNull);
   });
 
-  test('删除本机账号一并销毁独立同步密钥', () async {
-    final key = 'ai-sync.v1.${account.id}';
-    await materials.write(key, 'fixture-sync');
-    await accounts.removeAccount(account.id);
-    expect(await materials.read(key), isNull);
-  });
-
   test('启动恢复处理被中断的账号删除时一并删除模型设置', () async {
     final key = 'ai-profiles.v1.${account.id}';
     await materials.write(key, 'fixture-a');
-    await store.saveVerifiedSyncCode(null, 'c' * 64);
     transport.failDelete = true;
     await expectLater(
       accounts.removeAccount(account.id),
@@ -463,10 +451,6 @@ void main() {
       MaterialTransactionRecovery.reconciled,
     );
     expect(await materials.read(key), isNull);
-    expect(
-      await materials.read(MobileAccountStateStore.aiSyncKey(account.id)),
-      isNull,
-    );
     expect((await accounts.read())!.account, isNull);
   });
 }

@@ -15,7 +15,6 @@ AiBusinessInteraction businessInteraction(
   ValueNotifier<int> generation,
   bool Function() active, {
   AiBusinessScan? scan,
-  AiBusinessFiles? files,
   required YgdkDetailAccess sport,
   CgyyDetailAccess cgyy = const CgyyDetailAccess(),
 }) {
@@ -35,11 +34,6 @@ AiBusinessInteraction businessInteraction(
     dismiss: () {
       if (context.mounted && active()) generation.value++;
     },
-    files: files == null
-        ? null
-        : (kind, check, {criteria}) async => current()
-              ? await files(kind, check, criteria: criteria)
-              : (summary: '已取消，未执行。', outcome: AiFileOutcome.cancelled),
     scan: scan == null
         ? null
         : (target, check) async => current()

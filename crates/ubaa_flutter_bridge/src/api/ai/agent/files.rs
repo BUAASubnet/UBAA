@@ -21,12 +21,6 @@ pub enum BridgeFilesView {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BridgeFilesAction {
-    Download,
-    DownloadSubmission,
-    Upload,
-    SubmitAssignment,
-    Preview,
-    Open,
     CreateFolder,
     Rename,
     Move,
@@ -34,15 +28,8 @@ pub enum BridgeFilesAction {
     Recycle,
     Restore,
     DeleteForever,
-    CreateShare,
-    UpdateShare,
     CancelShare,
-    CopyLink,
-    SaveReceived,
-    DownloadReceived,
-    PrintSubmit,
     PrintCancel,
-    ExportPpt,
     DeleteScan,
 }
 #[derive(Serialize, Deserialize)]

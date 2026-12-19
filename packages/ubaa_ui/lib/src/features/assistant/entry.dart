@@ -2,14 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import 'follow_up.dart';
 import '../agenda/view.dart' show AgendaNoticeScope;
 import '../cgyy/access.dart';
 import '../ygdk/access.dart';
 import 'chat.dart';
-import 'files.dart';
-import 'guide.dart';
-import 'guide_shell.dart';
+import 'assistant_shell.dart';
 import 'page_scope.dart';
 import 'settings.dart';
 import 'suggestions.dart';
@@ -18,11 +15,7 @@ import 'suggestions.dart';
 class AssistantEntry extends StatefulWidget {
   const AssistantEntry({
     required this.service,
-    this.courseHub,
-    this.reminders,
     required this.child,
-    this.links,
-    this.files,
     this.device,
     this.scan,
     this.onTaskLogin,
@@ -31,16 +24,12 @@ class AssistantEntry extends StatefulWidget {
     super.key,
   });
   final AiService service;
-  final StudyReminderScope? reminders;
-  final GuideShell? Function()? device;
-  final CourseHubSnapshot Function()? courseHub;
+  final AssistantShell? Function()? device;
   final Widget child;
-  final List<AssistantLink> Function()? links;
   final AiBusinessScan? scan;
   final void Function(BuildContext, AiTaskAuthentication)? onTaskLogin;
   final CgyyDetailAccess cgyy;
   final YgdkDetailAccess sport;
-  final AiFileAccess? files;
 
   static Widget home(BuildContext context) {
     final entry = context.findAncestorStateOfType<_AssistantEntryState>();
@@ -67,19 +56,6 @@ class AssistantEntry extends StatefulWidget {
                 readOnly: true,
                 onTap: entry.open,
                 trailing: [
-                  if (entry._goals case final goals?)
-                    ListenableBuilder(
-                      listenable: goals,
-                      builder: (context, _) => IconButton(
-                        tooltip: '目标跟进',
-                        onPressed: entry._openGoals,
-                        icon: Badge.count(
-                          count: goals.goals.length,
-                          isLabelVisible: goals.goals.isNotEmpty,
-                          child: const Icon(Icons.notifications_none),
-                        ),
-                      ),
-                    ),
                   IconButton(
                     tooltip: '打开 UBAA 助手',
                     onPressed: entry.open,
@@ -87,19 +63,6 @@ class AssistantEntry extends StatefulWidget {
                   ),
                 ],
               ),
-              if (entry._goals case final goals?)
-                ListenableBuilder(
-                  listenable: goals,
-                  builder: (context, _) {
-                    final item = goals.goals.firstOrNull;
-                    if (item == null) return const SizedBox.shrink();
-                    return TextButton.icon(
-                      icon: const Icon(Icons.flag_outlined),
-                      label: Text(goalStep(item, goals.today)),
-                      onPressed: entry._openGoals,
-                    );
-                  },
-                ),
             ],
           ),
         ),
@@ -127,68 +90,16 @@ class AssistantEntry extends StatefulWidget {
 class _AssistantEntryState extends State<AssistantEntry> {
   late final _pages = AssistantPageScope(widget.service);
   AgendaNoticeTarget? _target;
-  final _goalOwner = ValueNotifier(0);
-  GoalFollowUp? _goals;
-  bool _showingGoals = false;
-
-  void _bindGoals() {
-    _goals?.dispose();
-    final scope = widget.reminders;
-    _goals = scope == null
-        ? null
-        : GoalFollowUp(scope, widget.service.memories, _openGoals, _preview);
-  }
-
-  void _preview() {
-    final model = _goals;
-    if (!mounted || model == null || !model.current || _showingGoals) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('有目标待跟进'),
-        action: SnackBarAction(
-          label: '查看目标',
-          onPressed: () {
-            if (model.current && model.goals.isNotEmpty) _openGoals();
-          },
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openGoals() async {
-    final model = _goals;
-    if (!mounted || model == null || !model.current || _showingGoals) return;
-    _showingGoals = true;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => _pages.page((_) {
-          final current = _goals;
-          if (current == null || current.scope.owner != model.scope.owner) {
-            return const SizedBox.shrink();
-          }
-          return GoalFollowUpPage(model: current, courseHub: widget.courseHub);
-        }, lifetime: _goalOwner),
-      ),
-    );
-    _showingGoals = false;
-  }
-
   @override
   void dispose() {
-    _goalOwner.value++;
-    _goalOwner.dispose();
     _pages.dispose();
-    _goals?.dispose();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(AssistantEntry oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final ownerChanged = oldWidget.reminders?.owner != widget.reminders?.owner;
-    if (ownerChanged) _goalOwner.value++;
     final rebound = !identical(oldWidget.service, widget.service);
-    if (ownerChanged || rebound) _bindGoals();
     if (!rebound) return;
     _target = null;
     // 此时宿主正在构建，等本帧结束后再通知 Navigator 中的页面。
@@ -201,7 +112,6 @@ class _AssistantEntryState extends State<AssistantEntry> {
   @override
   void initState() {
     super.initState();
-    _bindGoals();
     _refreshAvailability();
   }
 
@@ -256,20 +166,17 @@ class _AssistantEntryState extends State<AssistantEntry> {
     final phone = !settings && MediaQuery.sizeOf(context).shortestSide < 600;
     final page = _pages.page(
       (service) => settings
-          ? AiSettingsPage(service: service, courseHub: widget.courseHub)
+          ? AiSettingsPage(service: service)
           : AiChatPage(
               pages: _pages,
               service: service,
-              courseHub: widget.courseHub,
               initialDraft: draft,
-              files: widget.files,
               device: widget.device,
               scan: widget.scan,
               onTaskLogin: widget.onTaskLogin,
               cgyy: widget.cgyy,
               sport: widget.sport,
               allowHalfScreen: phone,
-              links: widget.links?.call() ?? const [],
             ),
     );
     final link = await Navigator.of(context).push<AssistantLink>(

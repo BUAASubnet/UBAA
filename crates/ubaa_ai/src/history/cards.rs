@@ -2,7 +2,9 @@
 use super::{AiError, History, input};
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
-use ubaa_core::facade::{AgendaEditScope, AgendaKind, AgendaSyncItem, AgendaTime};
+#[cfg(test)]
+use ubaa_core::facade::{AgendaEditScope, AgendaKind};
+use ubaa_core::facade::{AgendaSyncItem, AgendaTime};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,18 +71,8 @@ pub(super) struct LocalMeta {
     pub cards: Vec<StoredCard>,
 }
 impl LocalMeta {
-    // 旧库和云端原件缺少本机来源信息。
-    pub fn legacy() -> Self {
-        Self {
-            external: true,
-            cards: vec![],
-        }
-    }
-    pub fn decode(value: Option<&str>) -> Result<Self, AiError> {
-        value.map_or_else(
-            || Ok(Self::legacy()),
-            |s| serde_json::from_str(s).map_err(|_| AiError::History),
-        )
+    pub fn decode(value: &str) -> Result<Self, AiError> {
+        serde_json::from_str(value).map_err(|_| AiError::History)
     }
 }
 
@@ -121,14 +113,6 @@ impl Link {
             && self.device_id == actual.device_id
             && self.sequence == actual.sequence
     }
-    pub fn scope(&self) -> (AgendaEditScope, Option<AgendaTime>) {
-        let scope = match self.scope {
-            Scope::This => AgendaEditScope::This,
-            Scope::ThisAndFuture => AgendaEditScope::ThisAndFuture,
-            Scope::All => AgendaEditScope::All,
-        };
-        (scope, self.at)
-    }
 }
 
 fn label(text: &str) -> String {
@@ -152,7 +136,8 @@ impl HistoryCard {
             link: None,
         })
     }
-    pub(super) fn agenda(
+    #[cfg(test)]
+    pub(crate) fn agenda(
         actual: &AgendaSyncItem,
         scope: AgendaEditScope,
         at: Option<AgendaTime>,
@@ -257,7 +242,7 @@ impl History {
             )?;
             let mut rows = stmt.query([id])?;
             while let Some(row) = rows.next()? {
-                let meta = LocalMeta::decode(row.get::<_, Option<String>>(2)?.as_deref())?;
+                let meta = LocalMeta::decode(&row.get::<_, String>(2)?)?;
                 entries.push(HistoryEntry {
                     prompt: row.get(0)?,
                     answer: row.get(1)?,

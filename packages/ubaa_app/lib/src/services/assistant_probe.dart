@@ -233,7 +233,6 @@ final class AssistantConnections {
         streaming: result.streaming,
         tools: result.tools,
         nonStreaming: result.nonStreaming,
-        structuredOutput: result.structuredOutput,
         streamIssue: result.streamFailure == null
             ? null
             : '流式请求失败。${probeIssue(result.streamFailure!)}',

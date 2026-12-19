@@ -14,16 +14,16 @@ part 'settings_connection_cases.dart';
 part 'settings_consent_cases.dart';
 part 'settings_setup_cases.dart';
 part 'settings_validation_cases.dart';
-part 'sync_cases.dart';
-part 'study_cases.dart';
 
 const _first = AiModelProfile(
+  consentConfirmed: true,
   id: 'one',
   name: '常用服务',
   baseUrl: 'https://one.example.org/v1',
   model: 'model-a',
 );
 const _second = AiModelProfile(
+  consentConfirmed: true,
   id: 'two',
   name: '备用服务',
   baseUrl: 'https://two.example.org',
@@ -34,8 +34,6 @@ class _Service implements AiService {
   @override
   bool sensitiveInput(String text) => text.contains('演示凭据值');
   @override
-  final _Sync sync = _Sync();
-  @override
   final _Memories memories = _Memories();
   final items = <AiModelProfile>[];
   final saves = <(AiModelProfile, String?)>[];
@@ -44,7 +42,6 @@ class _Service implements AiService {
     streaming: true,
     tools: true,
     nonStreaming: false,
-    structuredOutput: null,
     streamIssue: null,
     toolIssue: null,
   );
@@ -170,8 +167,6 @@ class _Service implements AiService {
   Future<void> clearLocalData() async {
     localClears++;
     if (clearError case final error?) throw error;
-    sync.actions.add('本机');
-    sync.enabled = false;
     items.clear();
     await memories.setEnabled(false);
     await memories.clear();
@@ -212,19 +207,6 @@ Future<void> _fill(WidgetTester tester, String label, String value) async {
 
 void main() {
   _memoryTests();
-  _studyTests();
-  _syncTests();
-  testWidgets('启用前说明同步范围，取消不访问云盘', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _tap(tester, find.text('助手加密同步'));
-    await _tap(tester, find.text('启用同步'));
-    expect(find.textContaining('临时对话'), findsWidgets);
-    expect(find.textContaining('目标进度'), findsOneWidget);
-    await _tap(tester, find.text('取消'));
-    expect(find.text('手动同步'), findsNothing);
-    expect(service.sync.actions, isEmpty);
-  });
   testWidgets('没有模型服务也能管理个人记忆，初次打开默认关闭', (tester) async {
     final service = _Service();
     await _mount(tester, service);

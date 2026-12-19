@@ -10,17 +10,14 @@ import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
 import 'memory_editor.dart';
-import 'study.dart';
 
 class AiMemoriesPage extends StatefulWidget {
   const AiMemoriesPage({
     required this.service,
-    this.courseHub,
     required this.generation,
     super.key,
   });
   final AiMemoryService service;
-  final CourseHubSnapshot Function()? courseHub;
   final ValueListenable<int> generation;
   @override
   State<AiMemoriesPage> createState() => _AiMemoriesPageState();
@@ -110,7 +107,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     if (value &&
         !await _confirm(
           '启用个人记忆？',
-          '偏好、目标和学习经历按账号加密保存在本机。普通对话中，保存和删除都要逐次确认。助手可在本机按偏好排期和选座。助手会按需将相关记忆正文发送给所选模型服务。\n\n临时对话不读写个人记忆。关闭后停止使用，已有记录仍可查看和删除。',
+          '偏好、目标和学习经历按账号加密保存在本机。普通对话中，保存和删除都要逐次确认。助手会按需将相关记忆正文发送给所选模型服务。\n\n临时对话不读写个人记忆。关闭后停止使用，已有记录仍可查看和删除。',
           '同意并启用',
         )) {
       return;
@@ -127,8 +124,8 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     final confirmed = await _confirm(
       item == null ? '清空个人记忆？' : '删除这条记忆？',
       item == null
-          ? '将清空当前账号的全部个人记忆。此操作不删除对话，也不改变记忆开关。下次同步时其他设备也会删除，清空后无法恢复。'
-          : '立即删除这条记忆，不影响其他记忆和对话。下次同步时其他设备也会删除。在本页可撤销最近一次删除，离开后无法恢复。',
+          ? '将清空当前账号的全部个人记忆。此操作不删除对话，也不改变记忆开关。清空后无法恢复。'
+          : '立即删除这条记忆，不影响其他记忆和对话。在本页可撤销最近一次删除，离开后无法恢复。',
       item == null ? '确认清空' : '确认删除',
       danger: true,
     );
@@ -164,7 +161,6 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                           kind: old.kind,
                           topic: old.topic,
                           text: old.text,
-                          study: old.study,
                         );
                         _undoable = null;
                       }, '已恢复记忆'),
@@ -182,7 +178,6 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
           generation: widget.generation,
           service: widget.service,
           item: item,
-          courseHub: widget.courseHub,
         ),
       ),
     );
@@ -259,17 +254,6 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     );
   }
 
-  void _review(List<AiMemory> notes) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => UiScopeBoundary(
-          generation: widget.generation,
-          child: StudyReviewPage(notes: notes),
-        ),
-      ),
-    );
-  }
-
   Widget _list(AiMemorySnapshot data) {
     final query = _search.text.trim().toLowerCase();
     final items = query.isEmpty
@@ -279,13 +263,9 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                 (item) =>
                     item.kind.label.contains(query) ||
                     item.topic.toLowerCase().contains(query) ||
-                    item.studyLabel.toLowerCase().contains(query) ||
                     item.text.toLowerCase().contains(query),
               )
               .toList();
-    final notes = items
-        .where((item) => item.kind == AiMemoryKind.learningExperience)
-        .toList();
     return ListView(
       padding: EdgeInsets.all(
         UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
@@ -318,19 +298,9 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
         if (_showSearch)
           UiSearchField(
             controller: _search,
-            hintText: '搜索主题、内容、课程或学期',
+            hintText: '搜索类别、主题或内容',
             onChanged: (_) => setState(() {}),
           ),
-        if (data.enabled && notes.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _busy ? null : () => _review(notes),
-              icon: const Icon(Icons.style_outlined),
-              label: const Text('跨课程复习'),
-            ),
-          ),
-        if (data.enabled) ?goalReminder(items, _busy ? null : _edit),
         if (_undoable case final undo?)
           _undo(undo.item, deleted: undo.deleted, enabled: data.enabled),
         if (_busy) const LinearProgressIndicator(),
@@ -362,15 +332,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                   ),
                 ),
               ),
-              if (enabled && item.kind == AiMemoryKind.goal)
-                Tooltip(
-                  message: '编辑记忆',
-                  child: TextButton(
-                    onPressed: _busy ? null : () => _edit(item),
-                    child: const Text('跟进目标'),
-                  ),
-                )
-              else if (enabled)
+              if (enabled)
                 IconButton(
                   tooltip: '编辑记忆',
                   onPressed: _busy ? null : () => _edit(item),
@@ -383,20 +345,12 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
               ),
             ],
           ),
-          if (item.studyLabel.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                item.studyLabel,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
           Text(item.topic, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 6),
           Text(item.text),
           const SizedBox(height: 10),
           Text(
-            '${item.inferred ? '经你确认的推断' : '主动保存'} · ${MaterialLocalizations.of(context).formatCompactDate(item.updatedAt)}',
+            MaterialLocalizations.of(context).formatCompactDate(item.updatedAt),
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],

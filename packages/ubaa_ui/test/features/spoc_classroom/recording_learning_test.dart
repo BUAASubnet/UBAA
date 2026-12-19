@@ -9,17 +9,16 @@ import 'package:ubaa_ui/src/features/spoc_classroom/player_page.dart';
 import 'fixture.dart';
 
 class _Memory extends Fake implements AiMemoryService {
-  final saved = <({String topic, String text, AiMemoryStudy study})>[];
+  final saved = <({String topic, String text})>[];
   @override
   Future<void> save({
     String? id,
     required AiMemoryKind kind,
     required String topic,
     required String text,
-    AiMemoryStudy? study,
   }) async {
     expect(kind, AiMemoryKind.learningExperience);
-    saved.add((topic: topic, text: text, study: study!));
+    saved.add((topic: topic, text: text));
   }
 }
 
@@ -102,8 +101,7 @@ void main() {
     await tester.ensureVisible(find.text('确认收藏'));
     await tapAndSettle(tester, find.text('确认收藏'));
     final saved = study.memories.saved.single;
-    expect(saved.study.favorite, isTrue);
-    expect(saved.study.course, fixture.data.title);
+
     expect(saved.text, contains('重新练习时间定位'));
     expect(saved.text, contains('00:03'));
     expect(saved.text, isNot(contains('选择时间点。')));

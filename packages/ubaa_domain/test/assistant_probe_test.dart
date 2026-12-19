@@ -7,7 +7,6 @@ void main() {
       streaming: false,
       tools: false,
       nonStreaming: false,
-      structuredOutput: true,
       streamIssue: '没有观察到多段文本',
       toolIssue: '工具未通过',
     );
@@ -15,7 +14,6 @@ void main() {
       streaming: false,
       tools: false,
       nonStreaming: false,
-      structuredOutput: true,
     ));
   });
   test('只取消本次模型检查，重复点击不影响下一次', () async {

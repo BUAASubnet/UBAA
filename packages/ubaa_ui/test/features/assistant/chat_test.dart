@@ -7,7 +7,6 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/assistant/chat.dart';
-import 'package:ubaa_ui/src/features/assistant/entry.dart';
 import 'package:ubaa_ui/src/features/assistant/settings.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
@@ -17,7 +16,6 @@ part 'history_cases.dart';
 part 'experience_cases.dart';
 part 'campus_cases.dart';
 part 'agenda_cases.dart';
-part 'guide_cases.dart';
 
 typedef _Service = ChatTestService;
 const _one = primaryProfile;
@@ -106,7 +104,7 @@ void main() {
   }
   _campusTests();
   _agendaTests();
-  _guideTests();
+
   _profileTests();
   _streamTests();
   _markdownTests();

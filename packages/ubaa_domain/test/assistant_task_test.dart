@@ -4,6 +4,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 void main() {
   test('新建、改址或旧版服务需要确认，等价地址和同服务改模型无需重复确认', () {
     const saved = AiModelProfile(
+      consentConfirmed: true,
       id: 'service',
       name: '服务',
       baseUrl: 'https://API.deepseek.com:443/v1/chat/completions/',

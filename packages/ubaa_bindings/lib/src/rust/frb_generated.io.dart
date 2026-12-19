@@ -22,7 +22,6 @@ import 'api/ai/history.dart';
 import 'api/ai/memory.dart';
 import 'api/ai/probe.dart';
 import 'api/ai/recording.dart';
-import 'api/ai/sync.dart';
 import 'api/app_service.dart';
 import 'api/app_service/models.dart';
 import 'api/bhpan.dart';
@@ -91,10 +90,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_BridgeAiMemoriesPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemoriesPtr;
-
-  CrossPlatformFinalizerArg
-  get rust_arc_decrement_strong_count_BridgeAiSyncPtr => wire
-      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSyncPtr;
 
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_BridgeAiTurnPtr => wire
@@ -190,12 +185,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiSync
-  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-    dynamic raw,
-  );
-
-  @protected
   BridgeAiTurn
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiTurn(
     dynamic raw,
@@ -268,12 +257,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiSync
-  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-    dynamic raw,
-  );
-
-  @protected
   BridgeOpenAccountResult
   dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
     dynamic raw,
@@ -318,12 +301,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAiMemories
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeAiSync
-  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
     dynamic raw,
   );
 
@@ -438,12 +415,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAiMemories
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeAiSync
-  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
     dynamic raw,
   );
 
@@ -696,15 +667,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiFailure dco_decode_box_autoadd_bridge_ai_failure(dynamic raw);
 
   @protected
-  BridgeAiGoalStatus dco_decode_box_autoadd_bridge_ai_goal_status(dynamic raw);
-
-  @protected
   BridgeAiHistoryCardKey dco_decode_box_autoadd_bridge_ai_history_card_key(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeAiMemoryStudy dco_decode_box_autoadd_bridge_ai_memory_study(
     dynamic raw,
   );
 
@@ -715,11 +678,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiProviderOptions dco_decode_box_autoadd_bridge_ai_provider_options(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeAiSeatPreference dco_decode_box_autoadd_bridge_ai_seat_preference(
     dynamic raw,
   );
 
@@ -1219,16 +1177,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
-  (int, int) dco_decode_box_autoadd_record_u_16_u_16(dynamic raw);
-
-  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
-
-  @protected
-  int dco_decode_box_autoadd_u_8(dynamic raw);
 
   @protected
   BridgeAcademicAction dco_decode_bridge_academic_action(dynamic raw);
@@ -1502,9 +1454,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiFailure dco_decode_bridge_ai_failure(dynamic raw);
 
   @protected
-  BridgeAiGoalStatus dco_decode_bridge_ai_goal_status(dynamic raw);
-
-  @protected
   BridgeAiHistoryCard dco_decode_bridge_ai_history_card(dynamic raw);
 
   @protected
@@ -1523,9 +1472,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiMemorySnapshot dco_decode_bridge_ai_memory_snapshot(dynamic raw);
 
   @protected
-  BridgeAiMemoryStudy dco_decode_bridge_ai_memory_study(dynamic raw);
-
-  @protected
   BridgeAiMessage dco_decode_bridge_ai_message(dynamic raw);
 
   @protected
@@ -1541,19 +1487,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiProviderOptions dco_decode_bridge_ai_provider_options(dynamic raw);
 
   @protected
-  BridgeAiSeatPreference dco_decode_bridge_ai_seat_preference(dynamic raw);
-
-  @protected
   BridgeAiSummary dco_decode_bridge_ai_summary(dynamic raw);
-
-  @protected
-  BridgeAiSyncError dco_decode_bridge_ai_sync_error(dynamic raw);
-
-  @protected
-  BridgeAiSyncFailure dco_decode_bridge_ai_sync_failure(dynamic raw);
-
-  @protected
-  BridgeAiSyncReport dco_decode_bridge_ai_sync_report(dynamic raw);
 
   @protected
   BridgeAppAction dco_decode_bridge_app_action(dynamic raw);
@@ -3646,16 +3580,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiFailure? dco_decode_opt_box_autoadd_bridge_ai_failure(dynamic raw);
 
   @protected
-  BridgeAiGoalStatus? dco_decode_opt_box_autoadd_bridge_ai_goal_status(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeAiMemoryStudy? dco_decode_opt_box_autoadd_bridge_ai_memory_study(
-    dynamic raw,
-  );
-
-  @protected
   BridgeAiProviderIssue? dco_decode_opt_box_autoadd_bridge_ai_provider_issue(
     dynamic raw,
   );
@@ -3663,11 +3587,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAiProviderOptions?
   dco_decode_opt_box_autoadd_bridge_ai_provider_options(dynamic raw);
-
-  @protected
-  BridgeAiSeatPreference? dco_decode_opt_box_autoadd_bridge_ai_seat_preference(
-    dynamic raw,
-  );
 
   @protected
   BridgeAppAction? dco_decode_opt_box_autoadd_bridge_app_action(dynamic raw);
@@ -4105,16 +4024,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
-  (int, int)? dco_decode_opt_box_autoadd_record_u_16_u_16(dynamic raw);
-
-  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
-
-  @protected
-  int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
 
   @protected
   List<String>? dco_decode_opt_list_String(dynamic raw);
@@ -4184,9 +4097,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, String) dco_decode_record_string_string(dynamic raw);
 
   @protected
-  (int, int) dco_decode_record_u_16_u_16(dynamic raw);
-
-  @protected
   int dco_decode_u_16(dynamic raw);
 
   @protected
@@ -4246,12 +4156,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAiMemories
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiSync
-  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
     SseDeserializer deserializer,
   );
 
@@ -4328,12 +4232,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiSync
-  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeOpenAccountResult
   sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
     SseDeserializer deserializer,
@@ -4378,12 +4276,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAiMemories
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiSync
-  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
     SseDeserializer deserializer,
   );
 
@@ -4498,12 +4390,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAiMemories
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiSync
-  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
     SseDeserializer deserializer,
   );
 
@@ -4810,17 +4696,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiGoalStatus sse_decode_box_autoadd_bridge_ai_goal_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeAiHistoryCardKey sse_decode_box_autoadd_bridge_ai_history_card_key(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiMemoryStudy sse_decode_box_autoadd_bridge_ai_memory_study(
     SseDeserializer deserializer,
   );
 
@@ -4831,11 +4707,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiProviderOptions sse_decode_box_autoadd_bridge_ai_provider_options(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiSeatPreference sse_decode_box_autoadd_bridge_ai_seat_preference(
     SseDeserializer deserializer,
   );
 
@@ -5479,18 +5350,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
-  (int, int) sse_decode_box_autoadd_record_u_16_u_16(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
-
-  @protected
-  int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
   BridgeAcademicAction sse_decode_bridge_academic_action(
@@ -5908,11 +5771,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiFailure sse_decode_bridge_ai_failure(SseDeserializer deserializer);
 
   @protected
-  BridgeAiGoalStatus sse_decode_bridge_ai_goal_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeAiHistoryCard sse_decode_bridge_ai_history_card(
     SseDeserializer deserializer,
   );
@@ -5941,11 +5799,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiMemoryStudy sse_decode_bridge_ai_memory_study(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeAiMessage sse_decode_bridge_ai_message(SseDeserializer deserializer);
 
   @protected
@@ -5967,27 +5820,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiSeatPreference sse_decode_bridge_ai_seat_preference(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeAiSummary sse_decode_bridge_ai_summary(SseDeserializer deserializer);
-
-  @protected
-  BridgeAiSyncError sse_decode_bridge_ai_sync_error(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiSyncFailure sse_decode_bridge_ai_sync_failure(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiSyncReport sse_decode_bridge_ai_sync_report(
-    SseDeserializer deserializer,
-  );
 
   @protected
   BridgeAppAction sse_decode_bridge_app_action(SseDeserializer deserializer);
@@ -8724,16 +8557,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiGoalStatus? sse_decode_opt_box_autoadd_bridge_ai_goal_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiMemoryStudy? sse_decode_opt_box_autoadd_bridge_ai_memory_study(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeAiProviderIssue? sse_decode_opt_box_autoadd_bridge_ai_provider_issue(
     SseDeserializer deserializer,
   );
@@ -8741,11 +8564,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAiProviderOptions?
   sse_decode_opt_box_autoadd_bridge_ai_provider_options(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiSeatPreference? sse_decode_opt_box_autoadd_bridge_ai_seat_preference(
     SseDeserializer deserializer,
   );
 
@@ -9291,18 +9109,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
-  (int, int)? sse_decode_opt_box_autoadd_record_u_16_u_16(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
-
-  @protected
-  int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
   List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
@@ -9396,9 +9206,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  (int, int) sse_decode_record_u_16_u_16(SseDeserializer deserializer);
-
-  @protected
   int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
@@ -9468,13 +9275,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
     BridgeAiMemories self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
-  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-    BridgeAiSync self,
     SseSerializer serializer,
   );
 
@@ -9564,13 +9364,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
-  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-    BridgeAiSync self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
   sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
     BridgeOpenAccountResult self,
     SseSerializer serializer,
@@ -9622,13 +9415,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
     BridgeAiMemories self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
-  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-    BridgeAiSync self,
     SseSerializer serializer,
   );
 
@@ -9762,13 +9548,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
     BridgeAiMemories self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
-  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-    BridgeAiSync self,
     SseSerializer serializer,
   );
 
@@ -10131,20 +9910,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_ai_goal_status(
-    BridgeAiGoalStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_ai_history_card_key(
     BridgeAiHistoryCardKey self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_ai_memory_study(
-    BridgeAiMemoryStudy self,
     SseSerializer serializer,
   );
 
@@ -10157,12 +9924,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_ai_provider_options(
     BridgeAiProviderOptions self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_ai_seat_preference(
-    BridgeAiSeatPreference self,
     SseSerializer serializer,
   );
 
@@ -10905,19 +10666,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_record_u_16_u_16(
-    (int, int) self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_academic_action(
@@ -11451,12 +11203,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_ai_goal_status(
-    BridgeAiGoalStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_ai_history_card(
     BridgeAiHistoryCard self,
     SseSerializer serializer,
@@ -11493,12 +11239,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_ai_memory_study(
-    BridgeAiMemoryStudy self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_ai_message(
     BridgeAiMessage self,
     SseSerializer serializer,
@@ -11529,32 +11269,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_ai_seat_preference(
-    BridgeAiSeatPreference self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_ai_summary(
     BridgeAiSummary self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ai_sync_error(
-    BridgeAiSyncError self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ai_sync_failure(
-    BridgeAiSyncFailure self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ai_sync_report(
-    BridgeAiSyncReport self,
     SseSerializer serializer,
   );
 
@@ -14977,18 +14693,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_ai_goal_status(
-    BridgeAiGoalStatus? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_ai_memory_study(
-    BridgeAiMemoryStudy? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_ai_provider_issue(
     BridgeAiProviderIssue? self,
     SseSerializer serializer,
@@ -14997,12 +14701,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_ai_provider_options(
     BridgeAiProviderOptions? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_ai_seat_preference(
-    BridgeAiSeatPreference? self,
     SseSerializer serializer,
   );
 
@@ -15613,19 +15311,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_record_u_16_u_16(
-    (int, int)? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
@@ -15737,9 +15426,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     (String, String) self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_record_u_16_u_16((int, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_16(int self, SseSerializer serializer);
@@ -16010,40 +15696,6 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemoriesPtr
-          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
-
-  void
-  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-    ffi.Pointer<ffi.Void> ptr,
-  ) {
-    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-      ptr,
-    );
-  }
-
-  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSyncPtr =
-      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_ubaa_bindings_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync',
-      );
-  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync =
-      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSyncPtr
-          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
-
-  void
-  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-    ffi.Pointer<ffi.Void> ptr,
-  ) {
-    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync(
-      ptr,
-    );
-  }
-
-  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSyncPtr =
-      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_ubaa_bindings_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync',
-      );
-  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSync =
-      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiSyncPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

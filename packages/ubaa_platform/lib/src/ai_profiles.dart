@@ -16,7 +16,7 @@ final class AiProfile {
     required this.baseUrl,
     required this.model,
     required this.apiKey,
-    this.consentConfirmed = true,
+    this.consentConfirmed = false,
     AiDialect? dialect,
     this.probe,
   }) : dialectSetting = dialect;
@@ -64,13 +64,12 @@ final class AiProfile {
     'model': model,
     'apiKey': apiKey,
     'dialect': dialect.name,
-    if (consentConfirmed) 'unifiedConsent': true,
+    if (consentConfirmed) 'consentConfirmed': true,
     if ((tested ?? probe) case final result?)
       'probe': {
         'streaming': result.streaming,
         'tools': result.tools,
         'nonStreaming': result.nonStreaming,
-        'structuredOutput': ?result.structuredOutput,
       },
   };
 
@@ -91,7 +90,7 @@ final class AiProfile {
       if (dialect == null) throw const SecureMaterialException();
       return AiProfile(
         dialect: dialect,
-        consentConfirmed: value['unifiedConsent'] == true,
+        consentConfirmed: value['consentConfirmed'] == true,
         probe: _probe(value['probe']),
         id: id,
         name: name,
@@ -109,14 +108,7 @@ final class AiProfile {
       'tools': bool tools,
       'nonStreaming': bool fallback,
     }) {
-      return (
-        streaming: streaming,
-        tools: tools,
-        nonStreaming: fallback,
-        structuredOutput: data['structuredOutput'] is bool
-            ? data['structuredOutput'] as bool
-            : null,
-      );
+      return (streaming: streaming, tools: tools, nonStreaming: fallback);
     }
     return null;
   }
@@ -176,7 +168,6 @@ final class AiProfileStore {
     AssistantMaterial.enabled => MobileAccountStateStore.aiEnabledKey(
       accountId,
     ),
-    AssistantMaterial.syncCode => MobileAccountStateStore.aiSyncKey(accountId),
   };
 
   Future<String?> _get(LocalAccountSnapshot owner, AssistantMaterial slot) {
@@ -204,24 +195,6 @@ final class AiProfileStore {
   }
 
   Future<void> validateOwner() => _access((_) async {});
-
-  Future<SharedAccountBinding> syncBinding() => _access(_bindOwner);
-
-  Future<String?> syncCode() =>
-      _access((owner) => _get(owner, AssistantMaterial.syncCode));
-
-  Future<void> saveVerifiedSyncCode(String? previous, String code) =>
-      _access((owner) async {
-        const slot = AssistantMaterial.syncCode;
-        if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(code) ||
-            (_accounts is MobileAccountStateStore &&
-                await _get(owner, slot) != previous)) {
-          throw const SecureMaterialException();
-        }
-        if (previous != code || _accounts is DesktopAccountStore) {
-          await _put(owner, slot, previous, code);
-        }
-      });
 
   Future<bool> assistantEnabled() => _access((owner) async {
     final saved = await _get(owner, AssistantMaterial.enabled);

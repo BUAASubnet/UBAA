@@ -8,7 +8,6 @@ final class HostStores {
     required this.place,
     required this.campus,
     required this.reminder,
-    this.study,
     required this.bykcFilter,
     required this.cgyyDefaults,
     required this.recentFeature,
@@ -43,11 +42,6 @@ final class HostStores {
       campus: memoryPreferences
           ? MemoryCampusPreferenceStore()
           : PreferencesCampusPreferenceStore(scope: scope, values: preferences),
-      study: StudyReminderStore(
-        scope: scope,
-        values: preferences,
-        system: synthetic ? false : null,
-      ),
       reminder:
           reminder ??
           (synthetic
@@ -79,7 +73,6 @@ final class HostStores {
   final PlacePreferenceStore place;
   final CampusPreferenceStore campus;
   final YgdkReminderStore reminder;
-  final StudyReminderStore? study;
   final BykcCourseFilterStore bykcFilter;
   final CgyyReservationDefaultsStore cgyyDefaults;
   final RecentFeatureStore recentFeature;

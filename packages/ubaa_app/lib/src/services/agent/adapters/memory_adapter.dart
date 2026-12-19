@@ -159,11 +159,6 @@ final class AgentMemoryAdapter {
         kind: state.kind,
         topic: state.topic,
         text: state.text,
-        study:
-            state.kind == state.previous?.kind &&
-                state.kind != AiMemoryKind.preference
-            ? state.previous?.study
-            : null,
       );
     }
     final after = await service.read();

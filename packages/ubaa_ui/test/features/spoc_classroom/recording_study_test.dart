@@ -66,6 +66,7 @@ class _Study implements RecordingStudyService {
   @override
   Future<List<AiModelProfile>> profiles() async => const [
     AiModelProfile(
+      consentConfirmed: true,
       id: 'fixture',
       name: '合成模型',
       baseUrl: 'https://demo.example.org',

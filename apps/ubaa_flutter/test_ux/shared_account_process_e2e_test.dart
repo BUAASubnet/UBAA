@@ -93,6 +93,7 @@ void main() {
     final profiles = AiProfileStore.fromSnapshot(accounts, snapshot);
     await profiles.save(
       const AiProfile(
+        consentConfirmed: true,
         id: '',
         name: '合成模型',
         baseUrl: 'http://127.0.0.1:8080',
@@ -104,23 +105,17 @@ void main() {
     expect(await profiles.assistantEnabled(), isTrue);
     await profiles.setAssistantEnabled(false);
     expect(await profiles.assistantEnabled(), isFalse);
-    await profiles.saveVerifiedSyncCode(null, 'a' * 64);
-    await expectLater(
-      profiles.saveVerifiedSyncCode(null, 'b' * 64),
-      throwsA(isA<LocalAccountConflict>()),
-    );
-    expect(await profiles.syncCode(), 'a' * 64);
     await accounts.retain(_username, retainSession: true);
     final renewed = (await accounts.capture())!;
     expect(await vault.readForRestore(snapshot), isNull);
     expect(await vault.readForRestore(renewed), saved);
-    await expectLater(
-      profiles.syncCode(),
-      throwsA(isA<LocalAccountConflict>()),
-    );
+    await expectLater(profiles.load(), throwsA(isA<LocalAccountConflict>()));
     expect(
-      await AiProfileStore.fromSnapshot(accounts, renewed).syncCode(),
-      'a' * 64,
+      (await AiProfileStore.fromSnapshot(
+        accounts,
+        renewed,
+      ).load()).single.model,
+      'fixture',
     );
     await expectLater(
       accounts.revokeIfCurrent(snapshot),

@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 23,
+  version: 24,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -88,20 +88,20 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '您可以在设置中按账号启用或关闭校园助手。关闭后，助手停止发起新任务和目标提醒，保留已有配置、授权和本机记录。重新启用时，请核对当前接收方和授权范围。',
+          '您可以在设置中按账号启用或关闭校园助手。关闭后，助手停止发起新任务，保留已有配置、授权和本机记录。重新启用时，请核对当前接收方和授权范围。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '保存模型服务即授权助手按需读取当前账号的校园资料，并将对话上下文和完成任务所需的信息发送给该服务。删除服务即撤销该授权。 新建服务或更换地址时，应用会显示服务地址和资料范围。点“同意并启用”才会保存。旧版配置保留连接参数和密钥，首次用于聊天前需补充确认一次。',
+          '保存模型服务即授权助手按需读取当前账号的校园资料，并将对话上下文和完成任务所需的信息发送给该服务。删除服务即撤销该授权。 新建服务或更换地址时，应用会显示服务地址和资料范围。点“同意并启用”才会保存。',
       bold: <(int, int)>[(0, 60)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '设备直接连接您选定的模型服务，按请求发送该服务的 API 密钥、模型名称和所需内容。 外部服务使用 HTTPS，本机服务可使用 HTTP。UBAA 的应用服务器不中转模型请求。学校登录凭据和同步密钥不提供给模型。请勿把密码、验证码、提取码或无关个人信息写入问题或资料中。',
+          '设备直接连接您选定的模型服务，按请求发送该服务的 API 密钥、模型名称和所需内容。 外部服务使用 HTTPS，本机服务可使用 HTTP。UBAA 的应用服务器不中转模型请求。学校登录凭据不提供给模型。请勿把密码、验证码、提取码或无关个人信息写入问题或资料中。',
       bold: <(int, int)>[(0, 42)],
     ),
     PrivacyPolicyBlock(
@@ -151,8 +151,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text:
-          '重新打开时，卡片显示的是当时的记录。复查原事项只更新当前页面的显示，不发送给模型，不重新办理。卡片摘要和事项关联不随续聊或助手同步发送。',
+      text: '重新打开时，卡片显示的是当时的记录。复查原事项只更新当前页面的显示，不发送给模型，不重新办理。卡片摘要和事项关联不随续聊发送。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -164,19 +163,13 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '在同一账号下切换模型服务后继续提问，应用会将问题和上述范围内的历史问答直接发给当前已授权的服务，不再另行确认。 从助手加密同步导入的对话也适用此规则。若不希望新服务收到已有问答，请新建对话。服务配置和 API 密钥按账号保存在系统安全存储中。更换地址不沿用原密钥和授权。',
+          '在同一账号下切换模型服务后继续提问，应用会将问题和上述范围内的历史问答直接发给当前已授权的服务，不再另行确认。 若不希望新服务收到已有问答，请新建对话。服务配置和 API 密钥按账号保存在系统安全存储中。更换地址不沿用原密钥和授权。',
       bold: <(int, int)>[(0, 55)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
       level: 3,
       text: '公开资料和应用操作',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.paragraph,
-      level: 0,
-      text:
-          '直接打开“校园资料与导航”时，设备在本机检索校历、校方公开资料摘要和应用说明。您在该页面填写的自备公开资料和检索词仅在本页使用，不保存、不发给模型。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -250,19 +243,14 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '普通对话保存您发送的原话、模型回答和本机办理状态摘要。 问答可能包含课程名、书名、文件名等信息，可能在续聊时发给当前已授权的服务，也会在您使用助手加密同步时纳入快照。详细学校回执不写入聊天历史。临时对话只在本页内存中保留上下文。',
+          '普通对话保存您发送的原话、模型回答和本机办理状态摘要。 问答可能包含课程名、书名、文件名等信息，可能在续聊时发给当前已授权的服务。详细学校回执不写入聊天历史。临时对话只在本页内存中保留上下文。',
       bold: <(int, int)>[(0, 27)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '直接打开“文件办理”时，您在本机选择操作和对象，不请求模型。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.paragraph,
-      level: 0,
       text:
-          '办理时填写的表单、照片、扫码结果、验证码和学校回执详情不作为工具结果发给模型。设备按业务需要将相应信息交给学校。下载课件、作业附件、本人提交的文件或云盘资料时，设备向对应学校服务请求文件。提交文件作业、上传北航云盘或云打印时，文件发给相应学校服务。应用不把这些文件、保存路径、分享链接或提取码作为办理结果发给模型。',
+          '需要选择文件、提交作业或上传打印文档时，请前往对应业务页。办理时填写的表单、照片、扫码结果、验证码和学校回执详情不作为工具结果发给模型。设备按业务需要将相应信息交给学校。下载课件、作业附件、本人提交的文件或云盘资料时，设备向对应学校服务请求文件。提交文件作业、上传北航云盘或云打印时，文件发给相应学校服务。应用不把这些文件、保存路径、分享链接或提取码作为办理结果发给模型。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -275,8 +263,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '提交文件作业、永久删除云盘文件、取消分享、删除待打印任务或扫描件须本人确认。 批量评教、批量文件操作和添加多项复习日程时，您可以一次核对并确认清单，设备逐项检查。旧版办理授权不再生效。',
-      bold: <(int, int)>[(0, 38)],
+          '永久删除云盘文件、取消分享、删除待打印任务或扫描件须本人确认。 批量评教、批量文件操作和添加多项复习日程时，您可以一次核对并确认清单，设备逐项检查。',
+      bold: <(int, int)>[(0, 31)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -292,27 +280,26 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
       level: 3,
-      text: '个人记忆、建议和目标提醒',
+      text: '个人记忆和建议',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '个人记忆默认关闭。 在“设置 → 模型服务 → 个人记忆”可启用并管理偏好、目标和学习经历，无须配置模型。类别、主题、来源、正文、目标进度和期限、课程、学期及收藏标记按账号在本机加密保存。开关、记录编号和更新时间不加密。在普通对话中保存或删除记忆前，应用会展示内容，请您确认。',
+          '个人记忆默认关闭。 在“设置 → 模型服务 → 个人记忆”可启用并管理偏好、目标和学习经历，无须配置模型。类别、主题和正文按账号在本机加密保存。开关、记录编号和更新时间不加密。在普通对话中保存或删除记忆前，应用会展示内容，请您确认。',
       bold: <(int, int)>[(0, 9)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '启用个人记忆后，普通对话可向模型服务提供匹配记录的类别、主题和正文，可能包含多条记录。 模型可据此参考您的偏好、学习目标和课堂收藏。管理页的搜索在本机进行。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空记忆和清空对话互不影响。',
+          '启用个人记忆后，普通对话可向模型服务提供匹配记录的类别、主题和正文，可能包含多条记录。 模型可据此参考您的偏好、学习目标和学习经历。管理页的搜索在本机进行。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空记忆和清空对话互不影响。',
       bold: <(int, int)>[(0, 43)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text:
-          '首页根据已加载的作业和日程变化在本机生成建议。目标跟进使用您保存的进度、期限和提醒选择，不在后台调用模型。每日提醒默认关闭。开启后，设备按账号保存提醒时间、随机通知标识和前台提醒日期。iOS 和 macOS 经系统许可后每天合并为一条本地通知，通知不显示目标正文。其他平台只在应用前台提醒。您可以在“目标跟进”关闭每日提醒。',
+      text: '首页根据已加载的作业和日程变化在本机生成建议，不在后台调用模型。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -321,39 +308,10 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '在个人记忆管理页编辑或删除单条记忆后，为便于撤销，页面会在内存中暂存修改前的内容。离开该页、保存下一次修改或清空记忆后，不能再撤销。撤销时，原内容按您主动保存的记忆处理。清空全部记忆不能撤销。',
     ),
     PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.heading,
-      level: 3,
-      text: '助手加密同步',
-    ),
-    PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '助手加密同步默认关闭，与日程同步相互独立。 您在“设置 → 模型服务 → 助手加密同步”中同意启用后，设备会先直连当前账号的北航云盘，检查已有快照。手动同步时，设备把普通对话的标题和完整问答（可能包含模型对办理结果的描述）、已保存的个人记忆（包括目标跟进信息、学习经历的课程、学期和收藏标记，以及关闭记忆功能后保留的记录）、更新时间、版本和删除记录在本机加密，再上传到个人北航云盘。问答可能包含您输入或模型复述的校园信息。云盘可见文件大小、随机发布标识、序号和时间。不包含临时对话、草稿、卡片摘要、事项关联、工具原始返回、学校缓存、模型配置、授权或密钥。导入后仅在继续提问时向当前已授权的服务发送相关问答。同步不改变记忆开关。',
-      bold: <(int, int)>[(0, 21)],
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.paragraph,
-      level: 0,
-      text:
-          '同步密钥由设备独立生成，按账号保存在系统安全存储中。恢复码包含完整密钥，请保密。换设备时，请用同一账号和恢复码核实已有快照。丢失全部密钥和恢复码后无法解密。停用同步会保留本机密钥和两端数据。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.bullet,
-      level: 0,
-      text: '平时删除对话或记忆后，设备会在下次同步时上传删除记录。其他设备同步时也会删除对应内容。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.bullet,
-      level: 0,
-      text:
-          '在“模型服务”中选择“清除本机 AI 数据”，或在同步页选择“仅清除本机”，都会停用助手同步、关闭个人记忆，清除本机对话、个人记忆、模型配置和 API 密钥。应用保留登录状态、本机日程、同步密钥和云盘快照。再次同步可以下载已上传的记录。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.bullet,
-      level: 0,
-      text:
-          '选择“清除本机和云端”会删除本机对话和个人记忆，保留模型配置和密钥。设备向云盘发布加密的删除记录，并将已核实的旧快照移入云盘回收站。其他设备下次同步时会应用删除。日常同步也会将已合并的旧版本移入回收站。回收站内容由云盘管理。',
+          '在“模型服务”中选择“清除本机 AI 数据”，会关闭个人记忆，清除当前账号在本机的对话、个人记忆、模型配置和 API 密钥。登录状态和日程不受影响。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -516,7 +474,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '确认切换账号或选择“退出并清除本机数据”后，UBAA 会删除原账号在本机保存的密码、会话、学校缓存、模型服务配置、API 密钥、助手同步密钥、全部本机对话、个人记忆、自建日程、本机待办和账号偏好。学校服务器上的数据和北航云盘备份不受影响。',
+          '确认切换账号或选择“退出并清除本机数据”后，UBAA 会删除原账号在本机保存的密码、会话、学校缓存、模型服务配置、API 密钥、全部本机对话、个人记忆、自建日程、本机待办和账号偏好。学校服务器上的数据和北航云盘备份不受影响。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -536,5 +494,5 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>['确认切换账号或退出并清除本机数据时，也会删除原账号的自建日程和账号偏好。普通退出仍会保留这些数据。'],
+  changes: <String>['助手对话和个人记忆仅保存在本机。个人记忆不再单独记录目标进度、期限或提醒设置。'],
 );

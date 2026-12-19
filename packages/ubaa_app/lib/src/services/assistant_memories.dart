@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -24,22 +23,8 @@ Future<BridgeAiMemories> openAccountMemories({
   }
 }
 
-final class AccountMemories implements AiMemoryService, AiMemoryEvents {
+final class AccountMemories implements AiMemoryService {
   AccountMemories(this._withMemories);
-  final _events = StreamController<void>.broadcast();
-  @override
-  Stream<void> get changes => _events.stream;
-  void notifyChanged() {
-    if (!_events.isClosed) _events.add(null);
-  }
-
-  void dispose() => unawaited(_events.close());
-
-  Future<void> _write(Future<void> Function(BridgeAiMemories) action) async {
-    await _withMemories(action);
-    notifyChanged();
-  }
-
   // 每次借用句柄都由账号服务核对代次、取钥和释放，不能缓存已打开的记忆。
   final Future<T> Function<T>(Future<T> Function(BridgeAiMemories) action)
   _withMemories;
@@ -56,8 +41,6 @@ final class AccountMemories implements AiMemoryService, AiMemoryEvents {
             kind: _memoryKind(item.kind),
             topic: item.topic,
             text: item.text,
-            inferred: item.inferred,
-            study: item.study?.toDomain(),
             updatedAt: DateTime.fromMillisecondsSinceEpoch(
               item.updatedAtMs.toInt(),
             ),
@@ -68,7 +51,7 @@ final class AccountMemories implements AiMemoryService, AiMemoryEvents {
 
   @override
   Future<void> setEnabled(bool enabled) =>
-      _write((handle) => handle.setEnabled(enabled: enabled));
+      _withMemories((handle) => handle.setEnabled(enabled: enabled));
 
   @override
   Future<void> save({
@@ -76,84 +59,17 @@ final class AccountMemories implements AiMemoryService, AiMemoryEvents {
     required AiMemoryKind kind,
     required String topic,
     required String text,
-    AiMemoryStudy? study,
-  }) => _write(
-    (handle) => handle.save(
-      id: id,
-      kind: _bridgeKind(kind),
-      topic: topic,
-      text: text,
-      study: study?.toBridge(),
-    ),
+  }) => _withMemories(
+    (handle) =>
+        handle.save(id: id, kind: _bridgeKind(kind), topic: topic, text: text),
   );
 
   @override
-  Future<void> delete(String id) => _write((handle) => handle.delete(id: id));
+  Future<void> delete(String id) =>
+      _withMemories((handle) => handle.delete(id: id));
 
   @override
-  Future<void> clear() => _write((handle) => handle.clear());
-
-  // 仅取本机已授权的结构化标签，读取时 Rust 再核对记忆开关。
-  Future<T> forStudy<T>(Future<T> Function(BridgeAiMemories) action) =>
-      _withMemories(action);
-  Future<AiSeatPreference?> seatPreference() => _withMemories((handle) async {
-    final item = await handle.seatPreference();
-    return item?.toDomain();
-  });
-}
-
-extension on BridgeAiSeatPreference {
-  AiSeatPreference toDomain() =>
-      (library: library_, floor: floor, area: area, name: name, seat: seat);
-}
-
-extension MemoryStudyData on BridgeAiMemoryStudy {
-  AiMemoryStudy toDomain() => AiMemoryStudy(
-    studyWindow: studyWindow,
-    seating: seating?.toDomain(),
-    difficulty: difficulty,
-    dueDate: dueDate,
-    progress: progress,
-    followUp: followUp,
-    status: switch (status) {
-      BridgeAiGoalStatus.active => AiGoalStatus.active,
-      BridgeAiGoalStatus.paused => AiGoalStatus.paused,
-      BridgeAiGoalStatus.completed => AiGoalStatus.completed,
-      null => null,
-    },
-    course: course,
-    term: term,
-    favorite: favorite,
-  );
-}
-
-extension on AiMemoryStudy {
-  BridgeAiMemoryStudy toBridge() => BridgeAiMemoryStudy(
-    studyWindow: studyWindow,
-    difficulty: difficulty,
-    seating: switch (seating) {
-      null => null,
-      final s => BridgeAiSeatPreference(
-        library_: s.library,
-        floor: s.floor,
-        area: s.area,
-        name: s.name,
-        seat: s.seat,
-      ),
-    },
-    dueDate: dueDate,
-    progress: progress,
-    followUp: followUp,
-    status: switch (status) {
-      AiGoalStatus.active => BridgeAiGoalStatus.active,
-      AiGoalStatus.paused => BridgeAiGoalStatus.paused,
-      AiGoalStatus.completed => BridgeAiGoalStatus.completed,
-      null => null,
-    },
-    course: course,
-    term: term,
-    favorite: favorite,
-  );
+  Future<void> clear() => _withMemories((handle) => handle.clear());
 }
 
 AiMemoryKind _memoryKind(BridgeAiMemoryKind kind) => switch (kind) {

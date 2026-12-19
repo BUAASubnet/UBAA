@@ -256,6 +256,11 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
             json!({"action":action,"target_ref":source}),
         )
         .await;
+        if action == "submit_assignment" {
+            assert_eq!(result["status"], "error");
+            assert!(result.to_string().contains("作业页"));
+            continue;
+        }
         assert_eq!(result["status"], "ok");
         assert!(
             log.lock()

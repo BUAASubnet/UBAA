@@ -70,12 +70,6 @@ class BridgeFileEntry {
 }
 
 enum BridgeFilesAction {
-  download,
-  downloadSubmission,
-  upload,
-  submitAssignment,
-  preview,
-  open,
   createFolder,
   rename,
   move,
@@ -83,15 +77,8 @@ enum BridgeFilesAction {
   recycle,
   restore,
   deleteForever,
-  createShare,
-  updateShare,
   cancelShare,
-  copyLink,
-  saveReceived,
-  downloadReceived,
-  printSubmit,
   printCancel,
-  exportPpt,
   deleteScan,
 }
 

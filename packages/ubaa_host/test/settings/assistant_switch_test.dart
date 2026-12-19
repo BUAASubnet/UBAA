@@ -94,7 +94,6 @@ class _OfflineAssistant extends Fake implements AiService {
       streaming: false,
       nonStreaming: true,
       tools: true,
-      structuredOutput: null,
       streamIssue: '流式请求失败，普通请求成功。',
       toolIssue: null,
     );
@@ -260,18 +259,14 @@ void _recipientTests() {
       const preset = AiProviderPreset.deepSeek;
       await store.save(
         AiProfile(
+          consentConfirmed: true,
           id: '',
           name: preset.label,
           baseUrl: preset.baseUrl,
           model: preset.suggestedModels.first,
           dialect: preset.dialect,
           apiKey: '合成密钥',
-          probe: (
-            streaming: false,
-            tools: true,
-            nonStreaming: true,
-            structuredOutput: null,
-          ),
+          probe: (streaming: false, tools: true, nonStreaming: true),
         ),
       );
       final previous = (await store.load()).single;

@@ -36,10 +36,18 @@ const _evaluation = FeatureResult.success(
 class _Scans implements CloudPrintService {
   @override
   bool get isCurrent => true;
+  final removed = <String>[];
+  @override
+  Future<List<UiError?>> delete(List<String> ids, {required bool scans}) async {
+    expect(scans, isTrue);
+    removed.addAll(ids);
+    return [null];
+  }
 
   @override
   Future<List<PrintDocument>> documents({required bool scans}) async {
     expect(scans, isTrue);
+    if (removed.isNotEmpty) return [];
     return const [
       PrintDocument(
         id: '2',
@@ -56,9 +64,53 @@ class _Scans implements CloudPrintService {
       fail('意外调用 ${invocation.memberName}');
 }
 
+class _Drive extends Fake implements BhpanService {
+  ConnectionMode route = ConnectionMode.direct;
+  @override
+  Future<BhpanPage> read(BhpanRead query) async {
+    final root = query.view == BhpanReadView.personalRoot;
+    final trash = query.view == BhpanReadView.recycle;
+    if (!root && !trash) expect(query.target, 'root');
+    return BhpanPage(
+      items: [
+        BhpanItem(
+          handle: root ? 'root' : 'item',
+          name: root ? '个人' : '笔记.txt',
+          kind: root ? BhpanItemKind.folder : BhpanItemKind.file,
+          scope: trash ? BhpanScope.recycle : BhpanScope.personal,
+        ),
+      ],
+      range: BhpanListRange.unknown,
+      route: route,
+      fetchedAt: DateTime(2026),
+    );
+  }
+}
+
+class _Writes extends HandoffWrites {
+  @override
+  Future<ActionResult> bhpanWrite(BhpanMutation request) =>
+      record(request, WriteOperation.bhpan);
+}
+
+class _Actions extends Fake implements AssistantHostActions {
+  _Actions(this.sent);
+  final List<String> sent;
+  @override
+  Future<AssistantAction?> updateSetting(String setting, String value) async {
+    if (setting != 'theme' || value != 'dark') return null;
+    return AssistantAction('切换深色模式', () async {
+      sent.add(value);
+      return '已切换';
+    });
+  }
+}
+
 class _Client extends FakeBridgeSessionClient {
   @override
-  final cloudPrint = _Scans();
+  final _Drive bhpan = _Drive();
+  @override
+  final _Scans cloudPrint = _Scans();
   @override
   Future<Object?> fetchCoreSlot(
     CoreSlotId id, {
@@ -90,7 +142,7 @@ class _Client extends FakeBridgeSessionClient {
 class _Fixture {
   late final store = ResourceStore(client: client, accountId: client.accountId);
   final resources = AgentHostResourceStore();
-  final writes = HandoffWrites();
+  final writes = _Writes();
   final client = _Client();
   final sent = <String>[];
   late final AgentDomainHost adapter;
@@ -120,39 +172,8 @@ class _Fixture {
             mimeType: 'image/png',
           ),
         ),
-        files: (kind, current, {criteria}) async {
-          if (kind == AiFileKind.scanSave) {
-            expect(criteria!.reference, (id: '2', parent: '', title: '扫描.pdf'));
-            expect(criteria.confirmPrepared, isNull);
-            sent.add(kind.name);
-            return (outcome: AiFileOutcome.completed, summary: '/tmp/private');
-          }
-          final accepted = await criteria!.confirmPrepared!(
-            kind == AiFileKind.bhpanCreateFolder
-                ? '在${criteria.folder}新建${criteria.newName}'
-                : '打印讲义，共两份',
-          );
-          if (accepted) sent.add(kind.name);
-          return (
-            outcome: accepted
-                ? AiFileOutcome.completed
-                : AiFileOutcome.cancelled,
-            summary: '/tmp/private',
-          );
-        },
       ),
-      (plan, valid) async {
-        if (!await plan.confirm!('切换深色模式')) return null;
-        sent.add(plan.command.name);
-        return AiToolCard(
-          title: '设置',
-          range: '本机',
-          rows: const [],
-          coverage: const [],
-          unknown: false,
-          status: AiTaskLocalStatus.applied,
-        );
-      },
+      _Actions(sent),
       () => client.accountId,
     );
   }
@@ -245,10 +266,10 @@ void main() {
     expect(result.outcome!.kind, BridgeWriteOutcomeKind.rejected);
     expect(fixture.writes.sent, isEmpty);
   });
-  test('扫描件先核对原条目，确认后才交给系统保存', () async {
+  test('确认后删除扫描件并回读核对', () async {
     final fixture = _Fixture();
     const request = BridgeFilesRequest(
-      action: BridgeFilesAction.download,
+      action: BridgeFilesAction.deleteScan,
       scope: BridgeFilesScope.cloudPrint,
       target: BridgeFileEntry(
         id: '2',
@@ -267,7 +288,7 @@ void main() {
     final reply = await fixture.call(request, submit: form);
     expect(reply.outcome!.kind, BridgeWriteOutcomeKind.verified);
     expect(reply.outcome!.reason, isNull);
-    expect(fixture.sent, ['scanSave']);
+    expect(fixture.client.cloudPrint.removed, ['2']);
   });
   test('新建文件夹默认个人根目录，确认后才提交指定名称', () async {
     final fixture = _Fixture();
@@ -277,21 +298,67 @@ void main() {
     );
     final form = (await fixture.call(request)).actionPrepared!;
     expect(form.confirmation.consequence, contains('在根目录新建期末复习'));
-    expect(fixture.sent, isEmpty);
+    expect(fixture.writes.sent, isEmpty);
     final reply = await fixture.call(request, submit: form);
     expect(reply.outcome!.kind, BridgeWriteOutcomeKind.verified);
-    expect(fixture.sent, ['bhpanCreateFolder']);
+    final mutation = fixture.writes.sent.single as BhpanMutation;
+    expect(
+      (mutation.kind, mutation.target, mutation.name),
+      (BhpanMutationKind.createFolder, 'root', '期末复习'),
+    );
   });
-  test('云打印先选文件再确认，宿主摘要不外发', () async {
+  for (final (action, kind, trash) in [
+    (BridgeFilesAction.rename, BhpanMutationKind.rename, false),
+    (BridgeFilesAction.recycle, BhpanMutationKind.recycle, false),
+    (BridgeFilesAction.restore, BhpanMutationKind.restore, true),
+    (BridgeFilesAction.deleteForever, BhpanMutationKind.deleteForever, true),
+  ]) {
+    test('云盘 ${action.name} 复核文件和目录，已消费的确认不能重放', () async {
+      final fixture = _Fixture();
+      final request = BridgeFilesRequest(
+        action: action,
+        name: action == BridgeFilesAction.rename ? '复习.txt' : null,
+        target: BridgeFileEntry(
+          id: 'item',
+          route: 'direct',
+          parent: trash ? '' : 'root',
+          name: '笔记.txt',
+          folder: false,
+          kind: 'file',
+          available: true,
+          view: trash ? BridgeFilesView.trash : BridgeFilesView.directory,
+        ),
+      );
+      final form = (await fixture.call(request)).actionPrepared!;
+      expect(fixture.writes.sent, isEmpty);
+      expect(
+        (await fixture.call(request, submit: form)).outcome!.kind,
+        BridgeWriteOutcomeKind.verified,
+      );
+      expect(
+        (await fixture.call(request, submit: form)).outcome!.kind,
+        BridgeWriteOutcomeKind.rejected,
+      );
+      final mutation = fixture.writes.sent.single as BhpanMutation;
+      expect(
+        (mutation.kind, mutation.target, mutation.name),
+        (kind, 'item', request.name),
+      );
+    });
+  }
+  test('确认后个人根目录路线变化不再新建', () async {
     final fixture = _Fixture();
-    const request = BridgeFilesRequest(action: BridgeFilesAction.printSubmit);
+    const request = BridgeFilesRequest(
+      action: BridgeFilesAction.createFolder,
+      name: '复习',
+    );
     final form = (await fixture.call(request)).actionPrepared!;
-    expect(form.confirmation.consequence, contains('两份'));
-    expect(fixture.sent, isEmpty);
-    final reply = await fixture.call(request, submit: form);
-    expect(reply.outcome!.kind, BridgeWriteOutcomeKind.verified);
-    expect(reply.outcome!.reason, isNull);
-    expect(fixture.sent, ['printUpload']);
+    fixture.client.bhpan.route = ConnectionMode.webvpn;
+    expect(
+      (await fixture.call(request, submit: form)).outcome!.kind,
+      BridgeWriteOutcomeKind.rejected,
+    );
+    expect(fixture.writes.sent, isEmpty);
   });
   test('设置只允许白名单，取消释放表单且不能提交', () async {
     final fixture = _Fixture();

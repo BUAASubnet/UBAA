@@ -1,7 +1,7 @@
 part of 'chat.dart';
 
 extension _Timeline on _AiChatPageState {
-  VoidCallback? _openOriginal(AiGuideCommand command) {
+  VoidCallback? _openOriginal(String command) {
     if (_busy || widget.device?.call()?.destination(command) == null) {
       return null;
     }
@@ -163,9 +163,9 @@ extension _Timeline on _AiChatPageState {
         task?.ledger.values.where((item) => item.attention).toList() ?? [];
     if (unresolved.length == 1 && unresolved.single.check == null) {
       final command = switch (unresolved.single.tool) {
-        'book_or_cancel_space' => AiGuideCommand.venues,
-        'renew_library_loans' => AiGuideCommand.loans,
-        'manage_agenda' => AiGuideCommand.agenda,
+        'book_or_cancel_space' => 'venues',
+        'renew_library_loans' => 'loans',
+        'manage_agenda' => 'agenda',
         _ => null,
       };
       final open = command == null ? null : _openOriginal(command);
@@ -183,12 +183,13 @@ extension _Timeline on _AiChatPageState {
       return null;
     }
     if (turn.tools.agendaUnknown) {
-      final open = _openOriginal(AiGuideCommand.agenda);
+      final open = _openOriginal('agenda');
       if (open != null) {
         return TextButton(onPressed: open, child: const Text('核对状态'));
       }
     }
-    final links = widget.device?.call()?.links.values ?? widget.links;
+    final links =
+        widget.device?.call()?.links.values ?? const <AssistantLink>[];
     if (links.isEmpty) return null;
     final owner = widget.service;
     return Align(

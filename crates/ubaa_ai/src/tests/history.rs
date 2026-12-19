@@ -1,3 +1,4 @@
+use crate::tests::dialogue::*;
 mod context;
 mod memory;
 mod task_history;
@@ -35,8 +36,7 @@ async fn provider_errors_and_answers_without_visible_text_do_not_add_history() {
         Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
     for error in [AiError::Authentication, AiError::InvalidResponse] {
         assert_eq!(
-            ai.stream_with_history(&history, "one", &id, "失败问题", |_| true)
-                .await,
+            saved(&ai, &history, "one", &id, "失败问题").await,
             Err(error)
         );
         assert_eq!(history.messages(&id).unwrap(), []);
@@ -47,17 +47,11 @@ async fn provider_errors_and_answers_without_visible_text_do_not_add_history() {
 #[tokio::test]
 async fn temporary_context_keeps_only_rounds_in_the_same_page() {
     let (ai, client) = mock(3);
-    let page = crate::TemporaryConversation::default();
-    ai.stream_temporary(&page, "本页问题", |_| true)
-        .await
-        .unwrap();
-    ai.stream_temporary(&page, "请继续", |_| true)
-        .await
-        .unwrap();
-    let new_page = crate::TemporaryConversation::default();
-    ai.stream_temporary(&new_page, "新问题", |_| true)
-        .await
-        .unwrap();
+    let page = page(&ai);
+    ask(&page, "本页问题").await.unwrap();
+    ask(&page, "请继续").await.unwrap();
+    let new_page = super::dialogue::page(&ai);
+    ask(&new_page, "新问题").await.unwrap();
     let requests = client.requests();
     let body = |i: usize| {
         serde_json::from_slice::<Value>(&requests[i].body).unwrap()["messages"].to_string()
@@ -72,11 +66,16 @@ async fn first_answer_is_required_before_persisting_any_conversation() {
     let history = History::open(&root, ALIAS).unwrap();
     let id = history.create("one", "不该出现的标题").unwrap();
     let (ai, client) = mock(2);
-    assert_eq!(
-        ai.stream_with_history(&history, "one", &id, "尚未保存的问题", |_| false)
-            .await,
-        Err(AiError::Cancelled)
-    );
+    let (_guard_root, guard) = super::account::account();
+    let pending = crate::HistorySession::saved(&history, ALIAS, &id, "one", &guard)
+        .unwrap()
+        .begin()
+        .unwrap();
+    let session = page(&ai);
+    let stop = session.clone();
+    let result = answer(&session, "尚未保存的问题", move |_| stop.supersede()).await;
+    assert_eq!(result, Err(AiError::Cancelled));
+    drop(pending);
     assert!(history.list().unwrap().is_empty());
     let db = rusqlite::Connection::open(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
     assert_eq!(
@@ -85,9 +84,7 @@ async fn first_answer_is_required_before_persisting_any_conversation() {
             .unwrap(),
         0
     );
-    ai.stream_with_history(&history, "two", &id, "重新提问", |_| true)
-        .await
-        .unwrap();
+    saved(&ai, &history, "two", &id, "重新提问").await.unwrap();
     assert_eq!(history.list().unwrap()[0].service, "two");
     assert_eq!(history.list().unwrap()[0].id, id);
     assert_eq!(history.messages(&id).unwrap().len(), 2);
@@ -107,23 +104,15 @@ async fn switching_service_keeps_account_and_conversation_isolated() {
     let second = history.create("A", "标题乙").unwrap();
     let (ai, client) = mock(4);
     for (id, text) in [(&id, "甲的问题"), (&second, "乙的问题")] {
-        ai.stream_with_history(&history, "A", id, text, |_| true)
-            .await
-            .unwrap();
+        saved(&ai, &history, "A", id, text).await.unwrap();
     }
     assert!(other.list().unwrap().is_empty());
     assert!(other.messages(&id).is_err());
     for (account, service) in [(&other, "A"), (&history, "  ")] {
-        assert!(
-            ai.stream_with_history(account, service, &id, "无效请求", |_| true)
-                .await
-                .is_err()
-        );
+        assert!(saved(&ai, account, service, &id, "无效请求").await.is_err());
     }
     assert_eq!(client.requests().len(), 2);
-    ai.stream_with_history(&history, "B", &id, "换服务继续", |_| true)
-        .await
-        .unwrap();
+    saved(&ai, &history, "B", &id, "换服务继续").await.unwrap();
     drop(history);
     let history = History::open(&root, ALIAS).unwrap();
     let summaries = history.list().unwrap();
@@ -133,9 +122,7 @@ async fn switching_service_keeps_account_and_conversation_isolated() {
         summaries.iter().find(|s| s.id == second).unwrap().service,
         "A"
     );
-    ai.stream_with_history(&history, "A", &id, "切回原服务", |_| true)
-        .await
-        .unwrap();
+    saved(&ai, &history, "A", &id, "切回原服务").await.unwrap();
     let reqs = client.requests();
     let body =
         |i: usize| serde_json::from_slice::<Value>(&reqs[i].body).unwrap()["messages"].to_string();
@@ -171,7 +158,7 @@ async fn appends_only_new_visible_turn_and_never_stores_the_rig_transcript() {
         client,
     )
     .unwrap();
-    ai.stream_with_history(&history, "profile", &id, "可见问题一", |_| true)
+    saved(&ai, &history, "profile", &id, "可见问题一")
         .await
         .unwrap();
     let path = root.join(format!("ai/{ALIAS}.sqlite"));
@@ -183,7 +170,7 @@ async fn appends_only_new_visible_turn_and_never_stores_the_rig_transcript() {
             BEGIN SELECT RAISE(ABORT,'旧消息不能删除'); END;",
     )
     .unwrap();
-    ai.stream_with_history(&history, "profile", &id, "可见问题二", |_| true)
+    saved(&ai, &history, "profile", &id, "可见问题二")
         .await
         .unwrap();
     assert_eq!(
@@ -234,49 +221,34 @@ async fn deletion_clear_and_recipient_changes_reject_late_streams() {
         for clear in [false, true] {
             let id = db.create("A", "待删除").unwrap();
             if existing {
-                ai.stream_with_history(&db, "A", &id, "第一轮", |_| true)
-                    .await
-                    .unwrap();
+                saved(&ai, &db, "A", &id, "第一轮").await.unwrap();
             }
-            let mut deleted = false;
-            let result = ai
-                .stream_with_history(&db, "A", &id, "旧回答", |_| {
-                    if !deleted {
-                        if clear {
-                            peer.clear().unwrap();
-                        } else {
-                            peer.delete(&id).unwrap();
-                        }
-                        deleted = true;
-                    }
-                    true
-                })
-                .await;
-            assert!(deleted);
+            let (_guard_root, guard) = super::account::account();
+            let pending = crate::HistorySession::saved(&db, ALIAS, &id, "A", &guard)
+                .unwrap()
+                .begin()
+                .unwrap();
+            if clear {
+                peer.clear().unwrap();
+            } else {
+                peer.delete(&id).unwrap();
+            }
+            let result = pending.finish("旧回答", "迟到", 1, vec![]);
             assert_eq!(result, Err(AiError::History));
             assert!(db.messages(&id).is_err());
             assert!(db.list().unwrap().is_empty());
-            assert!(
-                ai.stream_with_history(&db, "A", &id, "迟到", |_| true)
-                    .await
-                    .is_err()
-            );
+            assert!(saved(&ai, &db, "A", &id, "迟到").await.is_err());
         }
     }
     let id = db.create("A", "跨服务").unwrap();
-    ai.stream_with_history(&db, "A", &id, "第一轮", |_| true)
-        .await
+    saved(&ai, &db, "A", &id, "第一轮").await.unwrap();
+    let (_guard_root, guard) = super::account::account();
+    let pending = crate::HistorySession::saved(&db, ALIAS, &id, "A", &guard)
+        .unwrap()
+        .begin()
         .unwrap();
-    let mut appended = false;
-    let result = ai
-        .stream_with_history(&db, "A", &id, "旧回答", |_| {
-            if !appended {
-                peer.append(&id, "B", 1, "并发问题", "并发回答", 1).unwrap();
-                appended = true;
-            }
-            true
-        })
-        .await;
+    peer.append(&id, "B", 1, "并发问题", "并发回答", 1).unwrap();
+    let result = pending.finish("旧回答", "迟到", 1, vec![]);
     assert_eq!(result, Err(AiError::History));
     assert_eq!(db.list().unwrap()[0].service, "B");
     assert_eq!(db.messages(&id).unwrap().len(), 4);
@@ -345,14 +317,12 @@ async fn authorized_service_receives_only_ten_recent_turns_but_ui_keeps_every_tu
     let id = db.create("A", "长会话").unwrap();
     let (ai, client) = numbered_mock(13);
     for n in 1..=12 {
-        ai.stream_with_history(&db, "A", &id, &format!("问题-{n:02}"), |_| true)
+        saved(&ai, &db, "A", &id, &format!("问题-{n:02}"))
             .await
             .unwrap();
     }
     assert_eq!(db.messages(&id).unwrap().len(), 24);
-    ai.stream_with_history(&db, "B", &id, "问题-13", |_| true)
-        .await
-        .unwrap();
+    saved(&ai, &db, "B", &id, "问题-13").await.unwrap();
     let requests = client.requests();
     assert_recent(&requests[11].body, 12);
     assert_recent(&requests[12].body, 13);
@@ -365,11 +335,9 @@ async fn authorized_service_receives_only_ten_recent_turns_but_ui_keeps_every_tu
 #[tokio::test]
 async fn temporary_page_sends_only_ten_recent_turns() {
     let (ai, client) = numbered_mock(12);
-    let page = crate::TemporaryConversation::default();
+    let page = page(&ai);
     for n in 1..=12 {
-        ai.stream_temporary(&page, &format!("问题-{n:02}"), |_| true)
-            .await
-            .unwrap();
+        ask(&page, &format!("问题-{n:02}")).await.unwrap();
     }
     assert_recent(&client.requests()[11].body, 12);
 }

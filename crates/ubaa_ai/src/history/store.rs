@@ -63,14 +63,14 @@ pub(super) fn open(path: &Path, alias: &str) -> Result<Connection, AiError> {
             CREATE TABLE conversations(id TEXT PRIMARY KEY NOT NULL,title TEXT NOT NULL,updated INTEGER NOT NULL,
                 service TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0));
             CREATE TABLE turns(seq INTEGER PRIMARY KEY,conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-                prompt TEXT NOT NULL,answer TEXT NOT NULL,model_calls INTEGER NOT NULL,local_meta TEXT);
+                prompt TEXT NOT NULL,answer TEXT NOT NULL,model_calls INTEGER NOT NULL,local_meta TEXT NOT NULL);
             CREATE INDEX conversation_turns ON turns(conversation,seq);
             PRAGMA user_version=2;")?;
         tx.execute("INSERT INTO history_meta VALUES(1,?1)", [alias])?;
         tx.commit()?;
     } else {
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if !matches!(version, 1 | 2) {
+        if version != 2 {
             return Err(AiError::History);
         }
         let owner: String =
@@ -81,17 +81,7 @@ pub(super) fn open(path: &Path, alias: &str) -> Result<Connection, AiError> {
             return Err(AiError::History);
         }
         conn.prepare("SELECT id,title,updated,service,revision FROM conversations")?;
-        conn.prepare("SELECT seq,conversation,prompt,answer,model_calls FROM turns")?;
-        if version == 1 {
-            let tx = conn.transaction()?;
-            tx.execute_batch(
-                "ALTER TABLE turns ADD COLUMN local_meta TEXT; PRAGMA user_version=2;",
-            )?;
-            tx.commit()?;
-        }
-        conn.prepare("SELECT local_meta FROM turns")?;
-        // 旧版分片只重复可见问答。在确认数据库归属和结构后清理。
-        conn.execute_batch("DROP TABLE IF EXISTS rig_context;")?;
+        conn.prepare("SELECT seq,conversation,prompt,answer,model_calls,local_meta FROM turns")?;
     }
     Ok(conn)
 }

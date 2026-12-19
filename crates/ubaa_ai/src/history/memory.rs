@@ -1,4 +1,3 @@
-//! 个人记忆按账号管理，独立于 Rig 会话。本机规划只读取加密标签，不解密记忆正文。
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -7,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{AiError, History, SeatPreference, crypto::Cipher};
+use super::{AiError, History, crypto::Cipher};
 
 const KEY_CHECK: &[u8] = b"ubaa.ai.personal-memories.key-check.v1";
 
@@ -24,93 +23,12 @@ pub enum MemoryKind {
     Goal,
     LearningExperience,
 }
-
 /// 每次保存都由调用方提供本次授权依据，不能沿用原记忆的确认结果。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MemorySource {
     ExplicitRequest,
-    Inferred {
-        confirmed: bool,
-    },
-    /// 来自该账号的已认证同步快照，不携带其他设备的授权。
-    Synced,
+    Inferred { confirmed: bool },
 }
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub enum GoalStatus {
-    Active,
-    Paused,
-    Completed,
-}
-
-/// 与主题一起加密，模型按主题召回时仍只返回正文。日期为校园日历日期。
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct MemoryStudy {
-    /// 学习时段偏好，北京时间距零点的分钟数，左闭右开。只用于本机规划。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub study_window: Option<(u16, u16)>,
-    /// 仅用于本机候选排序，不参加正文引用。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub seating: Option<Box<SeatPreference>>,
-    pub due_date: Option<String>,
-    pub progress: Option<u8>,
-    pub status: Option<GoalStatus>,
-    pub follow_up: bool,
-    pub course: Option<String>,
-    pub term: Option<String>,
-    pub favorite: bool,
-    /// 本人明确提及或逐项确认的课程薄弱点。
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub difficulty: bool,
-}
-
-impl MemoryStudy {
-    pub(crate) fn valid_for(&self, kind: MemoryKind) -> bool {
-        if let Some(seating) = &self.seating {
-            return kind == MemoryKind::Preference
-                && seating.valid()
-                && self
-                    == &Self {
-                        seating: self.seating.clone(),
-                        ..Self::default()
-                    };
-        }
-        match kind {
-            MemoryKind::Preference => {
-                self.study_window
-                    .is_some_and(|(start, end)| start < end && end <= 1440)
-                    && self
-                        == &Self {
-                            study_window: self.study_window,
-                            ..Self::default()
-                        }
-            }
-            MemoryKind::Goal => {
-                self.study_window.is_none()
-                    && self.course.is_none()
-                    && self.term.is_none()
-                    && !self.favorite
-                    && !self.difficulty
-                    && self.progress.is_none_or(|value| value <= 100)
-                    && self.due_date.as_deref().is_none_or(|raw| {
-                        raw.parse::<chrono::NaiveDate>()
-                            .is_ok_and(|day| day.to_string() == raw)
-                    })
-            }
-            MemoryKind::LearningExperience => {
-                self.study_window.is_none()
-                    && (!self.difficulty
-                        || self.course.as_ref().is_some_and(|s| !s.trim().is_empty()))
-                    && self.due_date.is_none()
-                    && self.progress.is_none()
-                    && self.status.is_none()
-                    && !self.follow_up
-            }
-        }
-    }
-}
-
 /// 本地管理所需的完整记录。
 #[derive(Clone, PartialEq, Eq)]
 pub struct PersonalMemory {
@@ -118,25 +36,15 @@ pub struct PersonalMemory {
     pub kind: MemoryKind,
     pub topic: String,
     pub text: String,
-    pub source: MemorySource,
-    pub study: Option<MemoryStudy>,
     pub updated_at_ms: i64,
 }
 
-enum StudyEdit {
-    Keep,
-    Replace(Option<MemoryStudy>),
-}
-
 #[derive(Serialize, Deserialize)]
-struct Labels {
+struct Contents {
     kind: MemoryKind,
     topic: String,
-    source: MemorySource,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    study: Option<MemoryStudy>,
+    text: String,
 }
-
 fn enabled(conn: &Connection) -> Result<bool, AiError> {
     Ok(conn.query_row(
         "SELECT enabled FROM memory_settings WHERE id=1",
@@ -172,7 +80,7 @@ impl PersonalMemories {
                         id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, proof BLOB NOT NULL
                     );
                     CREATE TABLE personal_memories (
-                        id TEXT PRIMARY KEY, updated INTEGER NOT NULL, labels BLOB NOT NULL, body BLOB NOT NULL
+                        id TEXT PRIMARY KEY, updated INTEGER NOT NULL, body BLOB NOT NULL
                     );",
                 )?;
                 tx.execute(
@@ -228,10 +136,9 @@ impl PersonalMemories {
         text: &str,
         source: MemorySource,
     ) -> Result<String, AiError> {
-        self.save_memory(None, kind, topic, text, source, None)
+        self.save_memory(None, kind, topic, text, source)
     }
-
-    /// 修改类别、主题和正文。类别不变时保留学习信息，不重建已删除的记录。
+    /// 修改类别、主题和正文。不重建已删除的记录。
     ///
     /// # Errors
     /// 保存条件同 [`Self::add_memory`]，找不到记录时返回 `AiError::History`。
@@ -243,14 +150,13 @@ impl PersonalMemories {
         text: &str,
         source: MemorySource,
     ) -> Result<(), AiError> {
-        self.write_memory(Some(id), kind, topic, text, source, StudyEdit::Keep)
-            .map(|_| ())
+        self.save_memory(Some(id), kind, topic, text, source)
+            .map(drop)
     }
-
-    /// 新增或更新一条完整记忆。更新必须指向仍存在的记录，传入 `None` 可移除学习信息。
+    /// 新增或更新一条完整记忆。更新必须指向仍存在的记录。
     ///
     /// # Errors
-    /// 保存条件同 [`Self::add_memory`]，学习信息须与记忆类别匹配。
+    /// 保存条件同 [`Self::add_memory`]。
     pub fn save_memory(
         &self,
         existing: Option<&str>,
@@ -258,33 +164,11 @@ impl PersonalMemories {
         topic: &str,
         text: &str,
         source: MemorySource,
-        study: Option<MemoryStudy>,
-    ) -> Result<String, AiError> {
-        self.write_memory(
-            existing,
-            kind,
-            topic,
-            text,
-            source,
-            StudyEdit::Replace(study),
-        )
-    }
-
-    fn write_memory(
-        &self,
-        existing: Option<&str>,
-        kind: MemoryKind,
-        topic: &str,
-        text: &str,
-        source: MemorySource,
-        edit: StudyEdit,
     ) -> Result<String, AiError> {
         let topic = topic.trim();
         let text = text.trim();
-        if matches!(
-            source,
-            MemorySource::Inferred { confirmed: false } | MemorySource::Synced
-        ) || topic.is_empty()
+        if matches!(source, MemorySource::Inferred { confirmed: false })
+            || topic.is_empty()
             || text.is_empty()
         {
             return Err(AiError::Configuration);
@@ -297,75 +181,25 @@ impl PersonalMemories {
             return Err(AiError::Configuration);
         }
         let id = existing.map_or_else(|| Uuid::new_v4().simple().to_string(), str::to_owned);
-        let study = match edit {
-            StudyEdit::Replace(study) => study,
-            StudyEdit::Keep => {
-                let sealed: Vec<u8> = tx.query_row(
-                    "SELECT labels FROM personal_memories WHERE id=?1",
-                    [&id],
-                    |row| row.get(0),
-                )?;
-                let old = self.open_labels(&id, &sealed)?;
-                // 重新编辑正文后，旧偏好的时段或座位条件不再有原文依据。
-                if old.kind == kind && kind != MemoryKind::Preference {
-                    old.study
-                } else {
-                    None
-                }
-            }
-        };
-        if study.as_ref().is_some_and(|s| {
-            !s.valid_for(kind)
-                || s.seating.as_ref().is_some_and(|seat| {
-                    topic != "选座"
-                        || source != MemorySource::ExplicitRequest
-                        || !seat.grounded(text)
-                })
-        }) {
-            return Err(AiError::Configuration);
-        }
-        let (sealed, body) = self.seal_record(&id, kind, topic, text, source, study)?;
+        let bytes = Zeroizing::new(
+            serde_json::to_vec(&Contents {
+                kind,
+                topic: topic.into(),
+                text: text.into(),
+            })
+            .map_err(|_| AiError::History)?,
+        );
+        let body = self.cipher.seal(id.as_bytes(), &bytes)?;
         let sql = if existing.is_some() {
-            "UPDATE personal_memories SET updated=?2,labels=?3,body=?4 WHERE id=?1"
+            "UPDATE personal_memories SET updated=?2,body=?3 WHERE id=?1"
         } else {
-            "INSERT INTO personal_memories(id,updated,labels,body) VALUES(?1,?2,?3,?4)"
+            "INSERT INTO personal_memories(id,updated,body) VALUES(?1,?2,?3)"
         };
-        if tx.execute(
-            sql,
-            params![id, Utc::now().timestamp_millis(), sealed, body],
-        )? == 0
-        {
+        if tx.execute(sql, params![id, Utc::now().timestamp_millis(), body])? == 0 {
             return Err(AiError::History);
         }
         tx.commit()?;
         Ok(id)
-    }
-
-    fn open_labels(&self, id: &str, sealed: &[u8]) -> Result<Labels, AiError> {
-        let bytes = self.cipher.open(id.as_bytes(), sealed)?;
-        serde_json::from_slice(&bytes).map_err(|_| AiError::History)
-    }
-
-    pub(super) fn seal_record(
-        &self,
-        id: &str,
-        kind: MemoryKind,
-        topic: &str,
-        text: &str,
-        source: MemorySource,
-        study: Option<MemoryStudy>,
-    ) -> Result<(Vec<u8>, Vec<u8>), AiError> {
-        let labels = Labels {
-            kind,
-            topic: topic.to_owned(),
-            source,
-            study,
-        };
-        let bytes = Zeroizing::new(serde_json::to_vec(&labels).map_err(|_| AiError::History)?);
-        let sealed = self.cipher.seal(id.as_bytes(), &bytes)?;
-        // 正文认证绑定本次保存的加密标签，不能把其他主题的正文移到当前记录下。
-        let body = self.cipher.seal(&sealed, text.as_bytes())?;
-        Ok((sealed, body))
     }
 
     /// 本地管理用的完整列表，按最近更新时间排序。需要上下文时请使用 [`Self::recall_memories`]。
@@ -403,17 +237,10 @@ impl PersonalMemories {
         filter: Option<(MemoryKind, &str)>,
         limit: usize,
     ) -> Result<Vec<PersonalMemory>, AiError> {
-        self.read_in(&self.history.db()?.conn, filter, limit)
-    }
-
-    pub(super) fn read_in(
-        &self,
-        conn: &Connection,
-        filter: Option<(MemoryKind, &str)>,
-        limit: usize,
-    ) -> Result<Vec<PersonalMemory>, AiError> {
+        let db = self.history.db()?;
+        let conn = &db.conn;
         let mut stmt = conn.prepare(
-            "SELECT id,updated,labels,body FROM personal_memories
+            "SELECT id,updated,body FROM personal_memories
              WHERE ?1 OR (SELECT enabled FROM memory_settings WHERE id=1)
              ORDER BY updated DESC, rowid DESC",
         )?;
@@ -424,20 +251,16 @@ impl PersonalMemories {
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
             let sealed: Vec<u8> = row.get(2)?;
-            let labels = self.open_labels(&id, &sealed)?;
-            if filter.is_some_and(|(kind, topic)| kind != labels.kind || topic != labels.topic) {
+            let bytes = self.cipher.open(id.as_bytes(), &sealed)?;
+            let record: Contents = serde_json::from_slice(&bytes).map_err(|_| AiError::History)?;
+            if filter.is_some_and(|(kind, topic)| kind != record.kind || topic != record.topic) {
                 continue;
             }
-            let body = self.cipher.open(&sealed, &row.get::<_, Vec<u8>>(3)?)?;
             result.push(PersonalMemory {
                 id,
-                kind: labels.kind,
-                topic: labels.topic,
-                source: labels.source,
-                study: labels.study,
-                text: std::str::from_utf8(&body)
-                    .map_err(|_| AiError::History)?
-                    .to_owned(),
+                kind: record.kind,
+                topic: record.topic,
+                text: record.text,
                 updated_at_ms: row.get(1)?,
             });
             if result.len() == limit {
@@ -446,46 +269,6 @@ impl PersonalMemories {
         }
         Ok(result)
     }
-
-    /// 仅返回最新一条选座偏好的正向条件，不解密正文，不从已同步记录继承本机办理许可。
-    /// # Errors
-    /// 密钥失效或本账号数据库不可读。
-    pub fn seat_preference(&self) -> Result<Option<SeatPreference>, AiError> {
-        let mut result = None;
-        self.visit_study_labels(|kind, topic, source, study| {
-            if kind != MemoryKind::Preference || topic != "选座" {
-                return false;
-            }
-            if source == MemorySource::ExplicitRequest {
-                result = study.and_then(|s| s.seating).map(|seat| *seat);
-            }
-            true
-        })?;
-        Ok(result)
-    }
-
-    /// 规划只读取最近的相关标签。回调返回 true 后停止，不读取正文列。
-    pub(crate) fn visit_study_labels(
-        &self,
-        mut accept: impl FnMut(MemoryKind, &str, MemorySource, Option<MemoryStudy>) -> bool,
-    ) -> Result<(), AiError> {
-        let db = self.history.db()?;
-        let mut stmt = db.conn.prepare(
-            "SELECT id,labels FROM personal_memories
-             WHERE (SELECT enabled FROM memory_settings WHERE id=1)
-             ORDER BY updated DESC, rowid DESC",
-        )?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let label = self.open_labels(&row.get::<_, String>(0)?, &row.get::<_, Vec<u8>>(1)?)?;
-            if accept(label.kind, &label.topic, label.source, label.study) {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    /// 删除本账号的一条记忆，重复删除不产生影响。
     ///
     /// # Errors
     /// 数据库无法写入。
@@ -506,6 +289,22 @@ impl PersonalMemories {
             .db()?
             .conn
             .execute("DELETE FROM personal_memories", [])?;
+        Ok(())
+    }
+    /// # Errors
+    /// 清除本账号对话和记忆时数据库写入失败。
+    pub fn clear_local_data(&self) -> Result<(), crate::AiError> {
+        let mut db = self.history.db()?;
+        let tx = db
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(
+            "UPDATE memory_settings SET enabled=0 WHERE id=1;
+                          DELETE FROM conversations;
+                          DELETE FROM personal_memories;",
+        )?;
+        tx.commit()?;
+        db.drafts.clear();
         Ok(())
     }
 }

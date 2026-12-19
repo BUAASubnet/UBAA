@@ -22,7 +22,6 @@ void _connectionTests() {
     expect(service.tests.single.$2, '合成输入');
     expect(find.textContaining('已收到多段文本'), findsOneWidget);
     expect(find.textContaining('已执行本机测试工具'), findsOneWidget);
-    expect(find.textContaining('结构化输出：未测试'), findsOneWidget);
     await _tap(tester, find.text('保存'));
     await _tap(tester, find.text('同意并启用'));
     expect(service.saves.single.$1.name, 'new.example.org');
@@ -37,7 +36,6 @@ void _connectionTests() {
         nonStreaming: false,
         streamIssue: null,
         toolIssue: null,
-        structuredOutput: null,
       );
     await _mount(tester, service);
     await _tap(tester, find.text('添加服务'));
@@ -52,12 +50,10 @@ void _connectionTests() {
       nonStreaming: true,
       streamIssue: '流式输出不可用',
       toolIssue: '请切换支持工具调用的模型',
-      structuredOutput: false,
     );
     await _tap(tester, find.text('重新测试'));
     expect(find.textContaining('已切换为普通模式'), findsOneWidget);
     expect(find.textContaining('请切换支持工具调用的模型'), findsOneWidget);
-    expect(find.textContaining('结构化输出：未通过'), findsOneWidget);
     await _tap(tester, find.text('保存'));
     await _tap(tester, find.text('同意并启用'));
     expect(service.saves.single.$1.probe, service.result.record);

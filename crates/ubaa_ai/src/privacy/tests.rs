@@ -1,5 +1,6 @@
+use crate::tests::dialogue::*;
 use crate::{
-    AiError, Assistant, History, TemporaryConversation,
+    AiError, Assistant, History,
     transcript::{Recording, TranscriptTask},
 };
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
@@ -62,14 +63,8 @@ async fn credentials_stop_before_the_first_request_across_all_entry_points() {
         .unwrap();
     let prompt = "学校登录密码设为DemoOnly_4739，请代我办理";
     let blocked = Err(AiError::SensitiveInput);
-    assert_eq!(ai.stream(prompt, |_| true).await, blocked);
-    let page = TemporaryConversation::default();
-    assert_eq!(ai.stream_temporary(&page, prompt, |_| true).await, blocked);
-    assert_eq!(
-        ai.stream_with_history(&history, "A", &id, prompt, |_| true)
-            .await,
-        blocked
-    );
+    assert_eq!(ask(&page(&ai), prompt).await, blocked);
+    assert_eq!(saved(&ai, &history, "A", &id, prompt).await, blocked);
     let record = Recording {
         course_id: "sample".into(),
         sub_id: "sub".into(),
@@ -91,16 +86,9 @@ async fn credentials_stop_before_the_first_request_across_all_entry_points() {
         )
         .await;
     let protected = "请解释 synthetic-provider-secret";
-    assert_eq!(ai.stream(protected, |_| true).await, blocked);
+    assert_eq!(ask(&page(&ai), protected).await, blocked);
     assert_eq!(client.requests().len(), 0);
     assert_eq!(history.messages(&id).unwrap().len(), 2);
-    assert_eq!(
-        rig_memory::load(&page, "assistant")
-            .unwrap()
-            .messages()
-            .len(),
-        0
-    );
     let _ = ai
         .ask_recording(
             record,
@@ -114,37 +102,13 @@ async fn credentials_stop_before_the_first_request_across_all_entry_points() {
 
 #[tokio::test]
 async fn guard_distinguishes_local_refusal_from_provider_errors() {
-    use rig_core::message::Message;
-
     let client = SequencedHttpClient::new([MockHttpResponse::error(
         503_u16.try_into().unwrap(),
         super::Blocked.to_string(),
     )]);
     let ai =
         Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
-    let page = TemporaryConversation::default();
-    let mut old = rig_memory::load(&page, "assistant").unwrap();
-    old.extend([
-        Message::user("之前的问题"),
-        Message::assistant("验证码是（731092）"),
-    ]);
-    rig_memory::save(&page, "assistant", &mut old).unwrap();
-    assert_eq!(
-        ai.stream_temporary(&page, "继续", |_| true).await,
-        Err(AiError::SensitiveInput)
-    );
-    assert_eq!(client.requests().len(), 0);
-    assert_eq!(
-        rig_memory::load(&page, "assistant")
-            .unwrap()
-            .messages()
-            .len(),
-        2
-    );
-    assert_eq!(
-        ai.stream("正常提问", |_| true).await,
-        Err(AiError::Unavailable)
-    );
+    assert_eq!(ask(&page(&ai), "正常提问").await, Err(AiError::Unavailable));
     assert_eq!(client.requests().len(), 1);
 }
 
@@ -161,7 +125,7 @@ async fn personal_identifiers_never_reach_the_provider() {
         concat!("请联系 ", "138", "00000000"),
         "00000020000101000x",
     ] {
-        let result = ai.stream(input, |_| true).await;
+        let result = ask(&page(&ai), input).await;
         assert_eq!(client.requests().len(), 0);
         assert_eq!(result, Err(AiError::SensitiveInput));
     }
@@ -194,7 +158,7 @@ async fn normal_numbers_dates_and_programming_reach_the_provider() {
     )
     .unwrap();
     for input in inputs {
-        ai.stream(input, |_| true).await.unwrap();
+        ask(&page(&ai), input).await.unwrap();
     }
     assert_eq!(client.requests().len(), inputs.len());
 }
@@ -284,9 +248,7 @@ async fn masked_turns_keep_context_without_resending_credentials() {
     let client = SequencedHttpClient::new([text()]);
     let ai =
         Assistant::with_http("https://example.org", "demo", "demo".into(), client.clone()).unwrap();
-    ai.stream_with_history(&history, "A", &id, "继续", |_| true)
-        .await
-        .unwrap();
+    saved(&ai, &history, "A", &id, "继续").await.unwrap();
     let requests = client.requests();
     assert_eq!(requests.len(), 1);
     let wire = String::from_utf8_lossy(&requests[0].body);
@@ -456,7 +418,7 @@ async fn transport_blocks_credentials_embedded_in_tool_results_and_saved_history
 }
 
 fn demo_recovery() -> zeroize::Zeroizing<String> {
-    crate::sync::SyncKey::from_secure_storage(zeroize::Zeroizing::new([0xab; 32])).recovery_code()
+    zeroize::Zeroizing::new("ab".repeat(32))
 }
 
 #[test]
@@ -500,22 +462,10 @@ async fn recovery_code_at_any_position_stops_before_chat_or_tool_transport() {
     let root = test_temp_dir("ai_recovery_transport").unwrap();
     let history = History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
     let id = history.create("service", "问题").unwrap();
-    let page = TemporaryConversation::default();
     let blocked = Err(crate::AiError::SensitiveInput);
-    assert_eq!(ai.stream_temporary(&page, &prompt, |_| true).await, blocked);
-    assert_eq!(
-        ai.stream_with_history(&history, "service", &id, &prompt, |_| true)
-            .await,
-        blocked
-    );
+    assert_eq!(ask(&page(&ai), &prompt).await, blocked);
+    assert_eq!(saved(&ai, &history, "service", &id, &prompt).await, blocked);
     assert!(history.list().unwrap().is_empty());
-    assert_eq!(
-        rig_memory::load(&page, "assistant")
-            .unwrap()
-            .messages()
-            .len(),
-        0
-    );
     let model = ai.provider.chat(&ai.model);
     let previous = Message::assistant(format!("{}，请勿转发", code.as_str()));
     let name = ToolName::new("lookup").unwrap();

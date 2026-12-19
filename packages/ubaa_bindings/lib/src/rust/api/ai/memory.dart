@@ -10,7 +10,7 @@ import 'history.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `access`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `from`, `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiMemories>>
 abstract class BridgeAiMemories implements RustOpaqueInterface {
@@ -18,7 +18,7 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
   /// 账号失效或清空失败。保留记忆开关和对话历史。
   Future<void> clear();
 
-  /// 退出本机同步并清空本账号的对话和记忆。保留密钥，不传播删除。
+  /// 清空本账号的对话和记忆并关闭记忆。
   /// # Errors
   /// 已换号、权限撤销或本地清理失败。
   Future<void> clearLocalData();
@@ -48,13 +48,7 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
     required BridgeAiMemoryKind kind,
     required String topic,
     required String text,
-    BridgeAiMemoryStudy? study,
   });
-
-  /// 仅供已授权普通对话的本机选座使用。关闭记忆时返回空。
-  /// # Errors
-  /// 账号已失效或读取加密标签失败。
-  Future<BridgeAiSeatPreference?> seatPreference();
 
   /// # Errors
   /// 账号失效或无法保存开关。
@@ -66,15 +60,11 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
   Future<BridgeAiMemorySnapshot> snapshot();
 }
 
-enum BridgeAiGoalStatus { active, paused, completed }
-
 class BridgeAiMemory {
   final String id;
   final BridgeAiMemoryKind kind;
   final String topic;
   final String text;
-  final bool inferred;
-  final BridgeAiMemoryStudy? study;
   final PlatformInt64 updatedAtMs;
 
   const BridgeAiMemory({
@@ -82,8 +72,6 @@ class BridgeAiMemory {
     required this.kind,
     required this.topic,
     required this.text,
-    required this.inferred,
-    this.study,
     required this.updatedAtMs,
   });
 
@@ -93,8 +81,6 @@ class BridgeAiMemory {
       kind.hashCode ^
       topic.hashCode ^
       text.hashCode ^
-      inferred.hashCode ^
-      study.hashCode ^
       updatedAtMs.hashCode;
 
   @override
@@ -106,8 +92,6 @@ class BridgeAiMemory {
           kind == other.kind &&
           topic == other.topic &&
           text == other.text &&
-          inferred == other.inferred &&
-          study == other.study &&
           updatedAtMs == other.updatedAtMs;
 }
 
@@ -129,95 +113,4 @@ class BridgeAiMemorySnapshot {
           runtimeType == other.runtimeType &&
           enabled == other.enabled &&
           items == other.items;
-}
-
-class BridgeAiMemoryStudy {
-  final (int, int)? studyWindow;
-  final BridgeAiSeatPreference? seating;
-  final bool difficulty;
-  final String? dueDate;
-  final int? progress;
-  final BridgeAiGoalStatus? status;
-  final bool followUp;
-  final String? course;
-  final String? term;
-  final bool favorite;
-
-  const BridgeAiMemoryStudy({
-    this.studyWindow,
-    this.seating,
-    required this.difficulty,
-    this.dueDate,
-    this.progress,
-    this.status,
-    required this.followUp,
-    this.course,
-    this.term,
-    required this.favorite,
-  });
-
-  @override
-  int get hashCode =>
-      studyWindow.hashCode ^
-      seating.hashCode ^
-      difficulty.hashCode ^
-      dueDate.hashCode ^
-      progress.hashCode ^
-      status.hashCode ^
-      followUp.hashCode ^
-      course.hashCode ^
-      term.hashCode ^
-      favorite.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiMemoryStudy &&
-          runtimeType == other.runtimeType &&
-          studyWindow == other.studyWindow &&
-          seating == other.seating &&
-          difficulty == other.difficulty &&
-          dueDate == other.dueDate &&
-          progress == other.progress &&
-          status == other.status &&
-          followUp == other.followUp &&
-          course == other.course &&
-          term == other.term &&
-          favorite == other.favorite;
-}
-
-/// 仅在本机对满足本轮条件的图书馆座位排序。字段缺失时不猜测。
-class BridgeAiSeatPreference {
-  final String? library_;
-  final String? floor;
-  final String? area;
-  final String? name;
-  final String? seat;
-
-  const BridgeAiSeatPreference({
-    this.library_,
-    this.floor,
-    this.area,
-    this.name,
-    this.seat,
-  });
-
-  @override
-  int get hashCode =>
-      library_.hashCode ^
-      floor.hashCode ^
-      area.hashCode ^
-      name.hashCode ^
-      seat.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiSeatPreference &&
-          runtimeType == other.runtimeType &&
-          library_ == other.library_ &&
-          floor == other.floor &&
-          area == other.area &&
-          name == other.name &&
-          seat == other.seat;
 }

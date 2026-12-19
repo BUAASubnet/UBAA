@@ -175,14 +175,10 @@ async fn confirmed_plain_mode_is_used_for_subsequent_chat_without_replaying() {
     let clone = ai.clone();
     let report = ai.probe().await.unwrap();
     assert!(!report.streaming && report.tools);
-    let mut answer = String::new();
-    clone
-        .stream("本轮问题", |s| {
-            answer.push_str(s);
-            true
-        })
-        .await
-        .unwrap();
+    let answer =
+        crate::tests::dialogue::answer(&crate::tests::dialogue::page(&clone), "本轮问题", |_| {})
+            .await
+            .unwrap();
     assert_eq!(answer, "完整回答");
     let requests = http.requests();
     assert_eq!(requests.len(), 4);
@@ -203,7 +199,9 @@ async fn local_gateway_omits_empty_bearer_and_allows_model_listing() {
         ]);
         let ai = Assistant::with_http(&address, "demo", String::new(), http.clone()).unwrap();
         ai.provider.list_models().await.unwrap();
-        ai.stream("你好", |_| true).await.unwrap();
+        crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "你好")
+            .await
+            .unwrap();
         let requests = http.requests();
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[0].uri, format!("{address}/models"));

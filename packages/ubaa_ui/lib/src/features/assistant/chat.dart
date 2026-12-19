@@ -19,10 +19,8 @@ import 'chat_task.dart';
 import 'chat_toolbar.dart';
 import 'chat_tools.dart';
 import 'consent.dart';
-import 'files.dart';
-import 'guide.dart';
-import 'guide_shell.dart';
-import 'guide_actions.dart';
+import 'assistant_shell.dart';
+import 'host_actions.dart';
 import 'history.dart';
 import 'page_scope.dart';
 import 'settings.dart';
@@ -35,11 +33,8 @@ class AiChatPage extends StatefulWidget {
   const AiChatPage({
     required this.service,
     this.pages,
-    this.courseHub,
     this.initialDraft = '',
     this.allowHalfScreen = false,
-    this.links = const [],
-    this.files,
     this.device,
     this.scan,
     this.onTaskLogin,
@@ -49,16 +44,13 @@ class AiChatPage extends StatefulWidget {
   });
   final String initialDraft;
   final bool allowHalfScreen;
-  final List<AssistantLink> links;
   final AiBusinessScan? scan;
   final void Function(BuildContext, AiTaskAuthentication)? onTaskLogin;
   final CgyyDetailAccess cgyy;
   final YgdkDetailAccess sport;
-  final AiFileAccess? files;
   final AiService service;
   final AssistantPageScope? pages;
-  final GuideShell? Function()? device;
-  final CourseHubSnapshot Function()? courseHub;
+  final AssistantShell? Function()? device;
 
   @override
   State<AiChatPage> createState() => _AiChatPageState();
@@ -216,20 +208,12 @@ class _AiChatPageState extends State<AiChatPage> {
     setState(() {});
   }
 
-  Future<void> _settings([AiGuideCommand? section]) async {
+  Future<void> _settings([bool memories = false]) async {
     final chatRoute = ModalRoute.of(context);
     final openedWith = widget.service;
     Widget settings(AiService service) => AiSettingsPage(
-      initialSection: section,
+      showMemories: memories,
       service: service,
-      courseHub: widget.courseHub,
-      onSync: () {
-        if (mounted &&
-            identical(service, widget.service) &&
-            _conversationId != null) {
-          setState(() => _reset(draft: _input.text));
-        }
-      },
       onClearing: () {
         if (mounted && identical(service, widget.service)) {
           setState(() => _reset());
@@ -293,14 +277,9 @@ class _AiChatPageState extends State<AiChatPage> {
     });
   }
 
-  AiBusinessInteraction _interaction(
-    AiChatTurn turn,
-    AiService service,
-    AiModelProfile profile,
-  ) {
+  AiBusinessInteraction _interaction(AiChatTurn turn, AiService service) {
     bool active() =>
         mounted && _active == turn && identical(widget.service, service);
-    final access = widget.files;
     return businessInteraction(
       context,
       _scope,
@@ -308,16 +287,6 @@ class _AiChatPageState extends State<AiChatPage> {
       scan: widget.scan,
       cgyy: widget.cgyy,
       sport: widget.sport,
-      files: access == null
-          ? null
-          : fileHandoff(
-              (step) => setState(() => turn.fileStep = step),
-              access,
-              service,
-              profile,
-              _scope,
-              active,
-            ),
     );
   }
 
@@ -442,10 +411,7 @@ class _AiChatPageState extends State<AiChatPage> {
       onEvent: event,
       readOnly: example,
       notice: notice,
-      onBusiness: general
-          ? () => _interaction(turn, service, turn.profile)
-          : null,
-      filesAvailable: widget.files != null,
+      onBusiness: general ? () => _interaction(turn, service) : null,
       onTask: (event) => _onTask(turn, event),
       control: turn.control,
       agenda: AiAgendaTurn(
@@ -453,7 +419,7 @@ class _AiChatPageState extends State<AiChatPage> {
         number: ++_number,
         selection: selection,
       ),
-      guide: general ? _guideRun(turn, service, active, event) : null,
+      hostActions: general ? _hostActions(turn, service, active, event) : null,
       onCard: (card) {
         if (mounted && _active == turn) {
           setState(() {
@@ -618,7 +584,7 @@ class _AiChatPageState extends State<AiChatPage> {
     turn.destination = null;
     if (destination != null && turn.error == null) {
       unawaited(
-        finishGuideNavigation(
+        _finishNavigation(
           context,
           widget.service,
           turn.profile,
@@ -763,7 +729,6 @@ class _AiChatPageState extends State<AiChatPage> {
     showToolEvidence(
       context,
       _scope,
-      files: widget.files != null,
       temporary: _temporary,
       observed: turns.any((turn) => turn.hasToolActivity),
     );

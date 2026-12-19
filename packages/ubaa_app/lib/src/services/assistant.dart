@@ -21,7 +21,6 @@ import 'assistant_chat.dart';
 import 'assistant_probe.dart';
 
 part 'assistant_recording.dart';
-part 'assistant_sync.dart';
 
 /// 对外只交付展示配置，密钥从当前账号安全存储直接交给本轮模型。
 final class AccountAssistant
@@ -31,8 +30,6 @@ final class AccountAssistant
     required this.configDir,
     this.campus,
     this.resources,
-    this.syncClient,
-    this.openSync = BridgeAiSync.open,
     this.business,
     this.checkInput = bridgeAiSensitiveInput,
     this.open = openAssistantTurn,
@@ -47,17 +44,6 @@ final class AccountAssistant
   final AssistantCampus? campus;
   @override
   final ResourceStore? resources;
-  final BridgeClient Function(String alias)? syncClient;
-  final Future<BridgeAiSync> Function({
-    required BridgeAiMemories memories,
-    required String accountId,
-    required String owner,
-    String? code,
-  })
-  openSync;
-  @override
-  late final AiSyncService sync = _AccountSync(this);
-
   @override
   final AssistantBusiness? business;
   final Future<BridgeAiMemories> Function({
@@ -147,7 +133,6 @@ final class AccountAssistant
 
   void dispose() {
     cancelPending();
-    memories.dispose();
     _history?.dispose();
     _history = null;
   }
@@ -366,9 +351,8 @@ final class AccountAssistant
   Future<void> clearLocalData() async {
     _cancel();
     final revision = _revision;
-    // 同一事务解除本机同步并清除对话和记忆，保留云盘快照与同步密钥。
+    // 在同一事务中关闭记忆并清除对话和记忆。
     await withMemories((h) => h.clearLocalData());
-    memories.notifyChanged();
     _check(revision);
     await _access(_store.clear);
     _cancel();

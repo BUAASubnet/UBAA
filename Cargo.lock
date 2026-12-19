@@ -4551,7 +4551,6 @@ dependencies = [
  "rig-agent",
  "rig-core",
  "rig-http",
- "rig-memory",
  "rig-reqwest",
  "rusqlite",
  "schemars",

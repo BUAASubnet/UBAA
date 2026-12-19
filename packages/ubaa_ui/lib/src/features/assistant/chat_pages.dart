@@ -78,18 +78,6 @@ extension on _AiChatPageState {
     );
   }
 
-  Future<void> _guide() async {
-    final service = widget.service;
-    final route = ModalRoute.of(context);
-    bool current() =>
-        identical(service, widget.service) && route?.isCurrent == true;
-    final link = await _open<AssistantLink>(
-      AssistantGuide(links: widget.links),
-    );
-    if (!mounted || link == null || !current()) return;
-    await _leaveFor(link);
-  }
-
   Future<void> _leaveFor(AssistantLink link) async {
     final service = widget.service;
     final route = ModalRoute.of(context);
@@ -118,22 +106,10 @@ extension on _AiChatPageState {
     }
   }
 
-  void _openFiles() => _open<void>(
-    AiFilesPage(
-      access: widget.files!,
-      service: widget.service,
-      profile: _profile!,
-      scope: _scope,
-    ),
-  );
-
   Widget _more() {
     final service = widget.service;
     final profile = _profileError == null ? _profile : null;
     final actions = <(String, IconData, VoidCallback)>[
-      if (widget.files != null && profile != null)
-        ('文件办理', Icons.folder_outlined, _openFiles),
-      ('校园资料与导航', Icons.explore_outlined, _guide),
       if (profile != null)
         ('从通知导入', Icons.event_note_outlined, () => _import(profile)),
       if (profile != null)
@@ -233,13 +209,6 @@ extension on _AiChatPageState {
               ),
             ],
             if (action != null) ...[const SizedBox(height: 20), action],
-            if (_conversationId == null &&
-                (_profile == null || _profileError != null))
-              TextButton.icon(
-                onPressed: _guide,
-                icon: const Icon(Icons.explore_outlined),
-                label: const Text('校园资料与导航'),
-              ),
           ],
         ),
       ),
@@ -270,7 +239,6 @@ extension on _AiChatPageState {
               )
             : _timeline(),
       ),
-      if (_active?.fileStep case final step?) Flexible(flex: 2, child: step),
       if (profile != null)
         _composer(profile)
       else if (_profileError case final message?)

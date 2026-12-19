@@ -17,7 +17,6 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
-    StudyNotifications.shared.register(flutterViewController.engine.binaryMessenger)
     registerClassroomOcr(flutterViewController.engine.binaryMessenger)
     reportChannel = FlutterMethodChannel(name: "cn.edu.buaa.ubaa/agenda-file", binaryMessenger: flutterViewController.engine.binaryMessenger)
     reportChannel?.setMethodCallHandler { [weak self] call, result in

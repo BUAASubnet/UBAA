@@ -71,6 +71,7 @@ void main() {
   test('原有模型服务保持开启和原许可；损坏时不让配置阻塞校园首页', () async {
     await profiles.save(
       const AiProfile(
+        consentConfirmed: true,
         id: '',
         name: '合成服务',
         model: 'fixture-model',
@@ -97,6 +98,7 @@ void main() {
     final first = session.assistant!;
     await first.save(
       const AiModelProfile(
+        consentConfirmed: true,
         id: '',
         name: '原服务',
         model: 'fixture-model',
@@ -172,6 +174,7 @@ void main() {
   test('关闭态清理仅打开本机数据库，清除记忆、同步绑定和档案，不改变开关', () async {
     await profiles.save(
       const AiProfile(
+        consentConfirmed: true,
         id: '',
         name: '原服务',
         model: 'fixture',

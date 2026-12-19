@@ -1,31 +1,6 @@
 part of 'domain_host.dart';
 
 typedef _Action = BridgeFilesAction;
-const _fileOps = {
-  _Action.download: [
-    _Op.bhpanDownload,
-    _Op.courseDownload,
-    _Op.spocAttachmentDownload,
-    _Op.scanSave,
-  ],
-  _Action.downloadSubmission: [_Op.spocSubmissionDownload],
-  _Action.submitAssignment: [_Op.spocSubmit],
-  _Action.preview: [_Op.bhpanPreview, _Op.scanPreview, _Op.printPreview],
-  _Action.open: [_Op.bhpanPreview, _Op.scanPreview, _Op.printPreview],
-  _Action.rename: [_Op.bhpanRename],
-  _Action.move: [_Op.bhpanMove],
-  _Action.copy: [_Op.bhpanCopy],
-  _Action.recycle: [_Op.bhpanRecycle],
-  _Action.restore: [_Op.bhpanRestore],
-  _Action.deleteForever: [_Op.bhpanDeleteForever],
-  _Action.createShare: [_Op.bhpanCreateShare],
-  _Action.updateShare: [_Op.bhpanUpdateShare],
-  _Action.cancelShare: [_Op.bhpanCancelShare],
-  _Action.copyLink: [_Op.bhpanCopyLink],
-  _Action.printCancel: [_Op.printDelete],
-  _Action.deleteScan: [_Op.scanDelete],
-  _Action.exportPpt: [_Op.classroomPptExport],
-};
 
 extension AgentFilesAdapter on AgentDomainHost {
   Future<BridgeFileEntry> _fresh(BridgeFileEntry entry, _Valid valid) async {
@@ -35,133 +10,144 @@ extension AgentFilesAdapter on AgentDomainHost {
         !entry.available ||
         entry.id.isEmpty ||
         rows.where((row) => row == entry).length != 1 ||
-        !await valid())
+        !await valid()) {
       _changed();
+    }
     return entry;
   }
 
-  AiFileReference _reference(BridgeFileEntry entry) =>
-      (id: entry.id, parent: entry.parent, title: entry.name);
-  List<_Op> _operations(BridgeFileEntry entry) => switch (entry.view) {
-    _View.directory => [
-      _Op.bhpanDownload,
-      _Op.bhpanPreview,
-      _Op.bhpanRename,
-      _Op.bhpanCopy,
-      _Op.bhpanMove,
-      _Op.bhpanRecycle,
-      _Op.bhpanCreateShare,
-    ],
-    _View.trash => [_Op.bhpanRestore, _Op.bhpanDeleteForever],
-    _View.shares => [
-      _Op.bhpanUpdateShare,
-      _Op.bhpanCancelShare,
-      _Op.bhpanCopyLink,
-    ],
-    _View.documents => [_Op.printPreview, _Op.printDelete],
-    _View.scans => [_Op.scanSave, _Op.scanPreview, _Op.scanDelete],
-    _View.courses => entry.folder ? [] : [_Op.courseDownload],
-    _View.assignments => [
-      _Op.spocAttachmentDownload,
-      _Op.spocSubmissionDownload,
-      _Op.spocSubmit,
-    ],
-    _View.classroom => entry.folder ? [] : [_Op.classroomPptExport],
-  };
+  Future<BridgeFileEntry> _root() async {
+    final page = await (client.bhpan ?? _changed()).read(
+      const BhpanRead(BhpanReadView.personalRoot),
+    );
+    final root = page.items.singleOrNull ?? _changed();
+    if (!root.isFolder ||
+        root.scope != BhpanScope.personal ||
+        root.handle.isEmpty) {
+      _changed();
+    }
+    return BridgeFileEntry(
+      id: root.handle,
+      route: page.route.name,
+      parent: '',
+      name: '根目录',
+      folder: true,
+      kind: 'folder',
+      view: _View.directory,
+      available: true,
+    );
+  }
+
   Future<AgentActionForm> _file(
     BridgeFilesRequest request,
     _Valid valid,
   ) async {
-    final action = request.action!;
-    final target = request.target == null
-        ? null
-        : await _fresh(request.target!, valid);
-    final destination = request.destination == null
-        ? null
-        : await _fresh(request.destination!, valid);
-    final operation = _fileOps[action]
-        ?.where((op) => target != null && _operations(target).contains(op))
-        .singleOrNull;
-    const independent = {
-      _Action.upload: AiFileKind.bhpanUpload,
-      _Action.createFolder: AiFileKind.bhpanCreateFolder,
-      _Action.printSubmit: AiFileKind.printUpload,
-      _Action.saveReceived: AiFileKind.bhpanSaveReceived,
-      _Action.downloadReceived: AiFileKind.bhpanDownloadReceived,
-    };
-    final kind =
-        independent[action] ??
-        (operation == null
-            ? _changed()
-            : AiFileKind.values.byName(operation.name));
-    final file = target == null || operation == null
-        ? null
-        : _reference(target);
-    final folder = destination ?? (operation == null ? target : null);
-    if (folder != null && (folder.view != _View.directory || !folder.folder)) {
-      _changed();
-    }
-    final key = target == null ? kind.name : fileKey(target);
+    final action = request.action ?? _changed();
+    final root = request.target == null && action == _Action.createFolder;
+    final file = root
+        ? await _root()
+        : await _fresh(request.target ?? _changed(), valid);
     if (action == _Action.copy || action == _Action.move) {
-      final parent = _reference(destination ?? _changed());
-      if (file == null ||
+      final parent = await _fresh(request.destination ?? _changed(), valid);
+      if (file.view != _View.directory ||
+          parent.view != _View.directory ||
+          !parent.folder ||
           file.id == parent.id ||
           action == _Action.move && file.parent == parent.id) {
         _changed();
       }
       return _relocate(request, file, parent, valid);
     }
-    final handoff = ui.files ?? _changed();
-    Future<_State> run(Future<bool> Function(String)? confirm) async {
-      final result = await handoff(
-        kind,
-        valid,
-        criteria: AiBusinessCriteria(
-          reference: file ?? (folder == null ? null : _reference(folder)),
-          courseFolderId: target?.directory,
-          folder:
-              folder?.name ?? (action == _Action.createFolder ? '根目录' : null),
-          newName: request.name,
-          confirmPrepared: confirm,
-        ),
-      );
-      if (result.outcome == AiFileOutcome.completed &&
-          const {
-            _Action.printCancel,
-            _Action.deleteScan,
-            _Action.cancelShare,
-          }.contains(action)) {
+    if (action == _Action.printCancel || action == _Action.deleteScan) {
+      return _removePrint(request, file, valid);
+    }
+    final (kind, effect) = _mutation(action, file, request.name);
+    return AgentActionForm(
+      fileKey(file),
+      file.route ?? 'local',
+      file.name,
+      effect,
+      () async {
+        final fresh = root ? await _root() : await _fresh(file, valid);
+        if (fresh != file || !await valid()) return _State.rejected;
+        final job = _job(valid);
+        await job.receipt(
+          writes.bhpanWrite(
+            BhpanMutation(kind, target: file.id, name: request.name),
+          ),
+        );
+        if (job.outcome != AiPhase.applied || action != _Action.cancelShare) {
+          return _status(job.outcome);
+        }
         return _checkRemoval(request);
-      }
-      return switch (result.outcome) {
-        AiFileOutcome.completed => _State.verified,
-        AiFileOutcome.unknown ||
-        AiFileOutcome.partial ||
-        AiFileOutcome.handoff => _State.unknown,
-        AiFileOutcome.cancelled ||
-        AiFileOutcome.failed ||
-        AiFileOutcome.skipped => _State.rejected,
-      };
-    }
+      },
+    );
+  }
 
-    final title = target?.name ?? kind.label;
-    if (const {
-      _Action.download,
-      _Action.preview,
-      _Action.open,
-      _Action.exportPpt,
-      _Action.copyLink,
-      _Action.downloadReceived,
-    }.contains(action)) {
-      return AgentActionForm(key, 'local', title, kind.label, () => run(null));
+  (BhpanMutationKind, String) _mutation(
+    _Action action,
+    BridgeFileEntry file,
+    String? name,
+  ) {
+    if ((action == _Action.rename || action == _Action.createFolder) &&
+        (name == null || name.trim().isEmpty)) {
+      _changed();
     }
-    return prepareInteractiveAction(key, title, run);
+    return switch ((action, file.view)) {
+      (_Action.createFolder, _View.directory) when file.folder => (
+        BhpanMutationKind.createFolder,
+        '在${file.name}新建$name',
+      ),
+      (_Action.rename, _View.directory) => (
+        BhpanMutationKind.rename,
+        '重命名为「$name」',
+      ),
+      (_Action.recycle, _View.directory) => (
+        BhpanMutationKind.recycle,
+        '移入回收站',
+      ),
+      (_Action.restore, _View.trash) => (BhpanMutationKind.restore, '从回收站恢复'),
+      (_Action.deleteForever, _View.trash) => (
+        BhpanMutationKind.deleteForever,
+        '永久删除，无法恢复',
+      ),
+      (_Action.cancelShare, _View.shares) => (
+        BhpanMutationKind.cancelShare,
+        '取消分享，原链接将失效',
+      ),
+      _ => _changed(),
+    };
+  }
+
+  AgentActionForm _removePrint(
+    BridgeFilesRequest request,
+    BridgeFileEntry file,
+    _Valid valid,
+  ) {
+    final scans = request.action == _Action.deleteScan;
+    if (file.view != (scans ? _View.scans : _View.documents)) _changed();
+    return AgentActionForm(
+      fileKey(file),
+      'local',
+      file.name,
+      scans ? '永久删除扫描件' : '取消打印任务',
+      () async {
+        await _fresh(file, valid);
+        final service = client.cloudPrint ?? _changed();
+        if (!await valid() || !service.isCurrent) return _State.rejected;
+        final errors = await service.delete([file.id], scans: scans);
+        if (errors.length != 1 || errors.single != null || !await valid()) {
+          return _State.unknown;
+        }
+        return _checkRemoval(request);
+      },
+    );
   }
 
   AgentActionForm _relocate(
     BridgeFilesRequest request,
-    AiFileReference file,
-    AiFileReference parent,
+    BridgeFileEntry file,
+    BridgeFileEntry parent,
     _Valid valid,
   ) {
     final copy = request.action == _Action.copy;
@@ -171,8 +157,8 @@ extension AgentFilesAdapter on AgentDomainHost {
     prepared = AgentActionForm(
       key,
       request.target!.route!,
-      file.title,
-      '${copy ? "复制" : "移动"}到「${parent.title}」',
+      file.name,
+      '${copy ? "复制" : "移动"}到「${parent.name}」',
       () async {
         await _fresh(request.target!, valid);
         await _fresh(request.destination!, valid);
@@ -219,8 +205,9 @@ extension AgentFilesAdapter on AgentDomainHost {
       _Action.printCancel,
       _Action.deleteScan,
       _Action.cancelShare,
-    }.contains(request.action))
+    }.contains(request.action)) {
       return _State.unknown;
+    }
     final file = request.target;
     if (file == null) return _State.unknown;
     if (request.action == _Action.cancelShare) {
@@ -242,10 +229,9 @@ extension AgentFilesAdapter on AgentDomainHost {
     BridgeFilesRequest request,
     _Valid valid,
   ) async {
-    final target = await _fresh(request.target!, valid);
-    final file = _reference(target);
-    if (target.folder) _changed();
-    if (target.view == _View.assignments) {
+    final file = await _fresh(request.target!, valid);
+    if (file.folder) _changed();
+    if (file.view == _View.assignments) {
       final result = await _job(valid).read(SpocDetailKey(file.id));
       final data =
           verifiedSpocDetail(result, file.parent, file.id) ?? _changed();
@@ -254,27 +240,24 @@ extension AgentFilesAdapter on AgentDomainHost {
         ?data.submittedFile?.fileName,
       ]);
     }
-    if (!RegExp(
-      r'\.(txt|md|csv)$',
-      caseSensitive: false,
-    ).hasMatch(file.title)) {
+    if (!RegExp(r'\.(txt|md|csv)$', caseSensitive: false).hasMatch(file.name)) {
       _changed();
     }
     final temp = await Directory.systemTemp.createTemp('ubaa-agent-');
     try {
       final path = File('${temp.path}/body');
-      if (_operations(target).contains(_Op.courseDownload)) {
+      if (file.view == _View.courses) {
         final service = client.spocFiles ?? _changed();
         final entries = await service.courseFiles(
           file.parent,
-          folderId: target.directory,
+          folderId: file.directory,
         );
         final item =
             entries.data
                 .where(
                   (row) =>
                       row.id == file.id &&
-                      row.name == file.title &&
+                      row.name == file.name &&
                       row.downloadAllowed &&
                       !row.isFolder,
                 )
@@ -282,13 +265,13 @@ extension AgentFilesAdapter on AgentDomainHost {
             _changed();
         if (!await valid()) _changed();
         await service.downloadCourseFile(item, path.path);
-      } else if (_operations(target).contains(_Op.bhpanDownload)) {
+      } else if (file.view == _View.directory) {
         final drive = client.bhpan ?? _changed();
         final transfer = drive.createTransfer();
         try {
           await drive.download(
             [file.id],
-            file.title,
+            file.name,
             path.path,
             false,
             transfer,

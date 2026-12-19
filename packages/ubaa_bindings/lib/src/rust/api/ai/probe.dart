@@ -16,7 +16,6 @@ class BridgeAiCapabilities {
   final bool streaming;
   final bool tools;
   final bool nonStreaming;
-  final bool? structuredOutput;
   final BridgeAiProviderIssue? streamFailure;
   final BridgeAiProviderIssue? toolFailure;
 
@@ -24,7 +23,6 @@ class BridgeAiCapabilities {
     required this.streaming,
     required this.tools,
     required this.nonStreaming,
-    this.structuredOutput,
     this.streamFailure,
     this.toolFailure,
   });
@@ -34,7 +32,6 @@ class BridgeAiCapabilities {
       streaming.hashCode ^
       tools.hashCode ^
       nonStreaming.hashCode ^
-      structuredOutput.hashCode ^
       streamFailure.hashCode ^
       toolFailure.hashCode;
 
@@ -46,7 +43,6 @@ class BridgeAiCapabilities {
           streaming == other.streaming &&
           tools == other.tools &&
           nonStreaming == other.nonStreaming &&
-          structuredOutput == other.structuredOutput &&
           streamFailure == other.streamFailure &&
           toolFailure == other.toolFailure;
 }

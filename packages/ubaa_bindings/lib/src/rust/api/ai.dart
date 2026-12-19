@@ -98,8 +98,6 @@ enum BridgeAiFailure {
   unavailable,
   invalidResponse,
   incompleteAgenda,
-  agendaClarify,
-  agendaNotPending,
   cancelled,
   history,
 }

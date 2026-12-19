@@ -210,7 +210,6 @@ final class _DesktopAccounts extends DesktopAccountStore {
   BridgeAssistantSlot _slot(AssistantMaterial slot) => switch (slot) {
     AssistantMaterial.profiles => BridgeAssistantSlot.profiles,
     AssistantMaterial.enabled => BridgeAssistantSlot.enabled,
-    AssistantMaterial.syncCode => BridgeAssistantSlot.sync_,
   };
 
   @override

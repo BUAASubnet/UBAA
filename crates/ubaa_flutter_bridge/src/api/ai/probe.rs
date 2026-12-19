@@ -101,7 +101,6 @@ pub struct BridgeAiCapabilities {
     pub streaming: bool,
     pub tools: bool,
     pub non_streaming: bool,
-    pub structured_output: Option<bool>,
     pub stream_failure: Option<BridgeAiProviderIssue>,
     pub tool_failure: Option<BridgeAiProviderIssue>,
 }
@@ -136,7 +135,6 @@ impl BridgeAiTurn {
             streaming: report.streaming,
             tools: report.tools,
             non_streaming: !self.assistant.uses_streaming(),
-            structured_output: None,
             stream_failure: report.stream_failure.map(Into::into),
             tool_failure: report.tool_failure.map(Into::into),
         })

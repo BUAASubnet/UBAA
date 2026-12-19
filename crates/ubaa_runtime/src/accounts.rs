@@ -16,7 +16,6 @@ pub struct DesktopState {
 pub enum AssistantSlot {
     Profiles,
     Enabled,
-    Sync,
 }
 
 impl AssistantSlot {
@@ -24,7 +23,6 @@ impl AssistantSlot {
         let prefix = match self {
             Self::Profiles => "ai-profiles",
             Self::Enabled => "ai-enabled",
-            Self::Sync => "ai-sync",
         };
         format!("{prefix}.v1.{id}")
     }
@@ -323,12 +321,6 @@ impl DesktopAccounts {
             let valid = match slot {
                 AssistantSlot::Profiles => true,
                 AssistantSlot::Enabled => matches!(value, "0" | "1"),
-                AssistantSlot::Sync => {
-                    value.len() == 64
-                        && value
-                            .bytes()
-                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-                }
             };
             if !valid {
                 return Err(Failure::InvalidInput);

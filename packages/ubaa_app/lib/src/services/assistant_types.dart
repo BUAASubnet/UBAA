@@ -103,33 +103,11 @@ class BridgeAiTaskMark {
 enum BridgeAiTaskOrigin { local, assignment, spoc, judge }
 
 enum BridgeAiBusiness {
-  bhpanCancelShare,
-  bhpanCopy,
-  bhpanCopyLink,
-  bhpanCreateShare,
-  bhpanDeleteForever,
-  bhpanDownload,
-  bhpanMove,
-  bhpanPreview,
-  bhpanRecycle,
-  bhpanRename,
-  bhpanRestore,
-  bhpanUpdateShare,
   bykcDeselect,
   bykcSelect,
   bykcSignIn,
   bykcSignOut,
-  classroomPptExport,
-  courseDownload,
   evaluation,
-  printDelete,
-  printPreview,
-  scanDelete,
-  scanPreview,
-  scanSave,
-  spocAttachmentDownload,
-  spocSubmissionDownload,
-  spocSubmit,
 }
 
 enum BridgeAiCampus { xueyuanlu, shahe, hangzhou }

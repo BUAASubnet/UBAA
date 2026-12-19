@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'assistant_guide.dart';
-export 'assistant_guide.dart';
 export 'campus_guide.dart';
 import 'assistant_business.dart';
 import 'agenda/models.dart';
@@ -32,7 +30,7 @@ final class AiConversation {
   final String title;
   final DateTime updatedAt;
 
-  /// 唯一获准接收这段对话的模型服务。同步导入后为空，续聊须重新确认。
+  /// 唯一获准接收这段对话的模型服务。
   final String serviceId;
 }
 
@@ -54,31 +52,6 @@ typedef AgendaNoticeTarget = ({
 
 enum AiMemoryKind { preference, goal, learningExperience }
 
-enum AiGoalStatus { active, paused, completed }
-
-/// 仅供用户管理和复习。独立于允许模型召回的记忆正文。
-final class AiMemoryStudy {
-  const AiMemoryStudy({
-    this.seating,
-    this.studyWindow,
-    this.difficulty = false,
-    this.dueDate,
-    this.progress,
-    this.status,
-    this.followUp = false,
-    this.course,
-    this.term,
-    this.favorite = false,
-  });
-  final (int, int)? studyWindow;
-  final AiSeatPreference? seating;
-  final bool difficulty;
-  final String? dueDate, course, term;
-  final int? progress;
-  final AiGoalStatus? status;
-  final bool followUp, favorite;
-}
-
 final class AiMemory {
   const AiMemory({
     required this.id,
@@ -86,46 +59,15 @@ final class AiMemory {
     required this.topic,
     required this.text,
     required this.updatedAt,
-    required this.inferred,
-    this.study,
   });
   final String id;
   final AiMemoryKind kind;
   final String topic;
   final String text;
   final DateTime updatedAt;
-  final bool inferred;
-  final AiMemoryStudy? study;
 }
 
 typedef AiMemorySnapshot = ({bool enabled, List<AiMemory> items});
-
-typedef StudyAlarm = ({int minute, String token, String? shown});
-
-/// 宿主绑定账号。界面只获得当前账号的提醒偏好和匿名通知能力。
-typedef StudyReminderScope = ({
-  Object owner,
-  bool Function() current,
-  Future<StudyAlarm?> Function() read,
-  Future<void> Function(StudyAlarm?) save,
-  StudyNotificationDevice device,
-});
-
-abstract interface class StudyNotificationDevice {
-  bool get system;
-  StudyAlarm alarm(int minute, StudyAlarm? previous);
-  void attach(void Function() listener);
-  void detach(void Function() listener);
-  Future<String?> takeOpen();
-  Future<bool> authorize();
-  Future<bool> replace(StudyAlarm? alarm);
-  Future<void> enqueue(Future<void> Function() action);
-}
-
-/// 成功写入、清空或合并后，通知本机观察者重新读取。事件不携带记忆正文。
-abstract interface class AiMemoryEvents {
-  Stream<void> get changes;
-}
 
 /// 仅供本机管理。关闭后仍可读取和删除，不允许新增或编辑。
 abstract interface class AiMemoryService {
@@ -136,25 +78,12 @@ abstract interface class AiMemoryService {
     required AiMemoryKind kind,
     required String topic,
     required String text,
-    AiMemoryStudy? study,
   });
   Future<void> delete(String id);
   Future<void> clear();
 }
 
 typedef AiPreview = ({int revision, List<AiMessage> messages});
-typedef AiSyncState = ({bool enabled, bool hasKey, String? pendingId});
-
-/// 仅由同步设置页调用。启用和云端清除分别确认，不向模型提供入口。
-abstract interface class AiSyncService {
-  Future<AiSyncState> state();
-  Future<void> enableConfirmed({String? recoveryCode});
-  Future<String> recoveryCode();
-  Future<void> disable();
-  Future<String> run({bool clearConfirmed = false});
-  Future<String> checkPending(String id);
-  Future<void> dismissPending(String id);
-}
 
 /// 每次主动探测或列出模型单独持有，取消不会影响其他对话。
 final class AiRequestCancellation {
@@ -170,22 +99,16 @@ typedef AiCapabilities = ({
   bool streaming,
   bool tools,
   bool nonStreaming,
-  bool? structuredOutput,
   String? streamIssue,
   String? toolIssue,
 });
 
 extension AiProbeResult on AiCapabilities {
-  AiProbeRecord get record => (
-    streaming: streaming,
-    tools: tools,
-    nonStreaming: nonStreaming,
-    structuredOutput: structuredOutput,
-  );
+  AiProbeRecord get record =>
+      (streaming: streaming, tools: tools, nonStreaming: nonStreaming);
 }
 
 abstract interface class AiService {
-  AiSyncService get sync;
   AiMemoryService get memories;
 
   /// 首项是当前选中的服务。
@@ -218,7 +141,7 @@ abstract interface class AiService {
   Future<void> deleteConversation(String id);
   Future<void> clearConversations();
 
-  /// 停用本机同步，清除本机对话、记忆和模型配置，保留同步密钥与云端数据。
+  /// 清除本机对话、记忆和模型配置。
   Future<void> clearLocalData();
 
   /// 不传会话 ID 时使用临时上下文，不写入历史记录。
@@ -271,7 +194,7 @@ enum AiActivity {
   classrooms,
   study,
   records,
-  guide,
+  appAction,
   memory,
   agenda,
   business,
@@ -298,11 +221,27 @@ enum AiPhase {
 }
 
 typedef AiEventSink = void Function(AiActivity activity, AiPhase phase);
-typedef AiGuideRun =
-    Future<AiToolCard?> Function(
-      AiGuidePlan plan,
-      Future<bool> Function() valid,
-    );
+
+final class AssistantAction {
+  const AssistantAction(this.impact, this.run);
+  final String impact;
+  final Future<String?> Function() run;
+}
+
+abstract interface class AssistantHostActions {
+  Future<AssistantAction?> openPage(String page);
+  Future<AssistantAction?> updateSetting(String setting, String value);
+  Future<AssistantAction?> exportIcs(
+    String? from,
+    String? through,
+    bool? includeCompleted,
+  );
+  Future<AssistantAction?> openLiveOrReplay(
+    String course,
+    String? session, {
+    required bool replay,
+  });
+}
 
 /// 允许聊天页在等待态收到用户新消息时，原子作废旧票据并保留脱敏轮次上下文。
 final class AiTaskControl {
@@ -319,10 +258,9 @@ final class AiTurnTools {
     required this.onTask,
     this.onEvent,
     this.onBusiness,
-    this.filesAvailable = false,
     this.readOnly = false,
     this.notice,
-    this.guide,
+    this.hostActions,
     this.agenda,
     this.campus,
     this.control,
@@ -331,9 +269,9 @@ final class AiTurnTools {
   final void Function(AiTaskEvent) onTask;
   final AiEventSink? onEvent;
   final AiBusinessInteraction Function()? onBusiness;
-  final bool filesAvailable, readOnly;
+  final bool readOnly;
   final String? notice;
-  final AiGuideRun? guide;
+  final AssistantHostActions? hostActions;
   final AiAgendaTurn? agenda;
   final AiCampus? campus;
   final AiTaskControl? control;

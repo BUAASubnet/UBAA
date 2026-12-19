@@ -29,7 +29,7 @@ final class AgentDomainHost {
     this.client,
     this.writes,
     this.ui,
-    this.guide,
+    this.hostActions,
     this.account, [
     this.route,
   ]) : owner = account(),
@@ -39,7 +39,7 @@ final class AgentDomainHost {
   final BridgeSessionClient client;
   final AppSessionWrites writes;
   AiBusinessInteraction ui;
-  AiGuideRun? guide;
+  AssistantHostActions? hostActions;
   final String? owner;
   final int generation;
   final ConnectionMode? route;
@@ -184,7 +184,7 @@ final class AgentDomainHost {
               : _academic(request, valid),
         BridgeFilesRequest() => _file(request, valid),
         BridgeExerciseRequest() => _exercise(valid),
-        BridgeAppRequest() => prepareAppAction(request, valid, guide),
+        BridgeAppRequest() => prepareAppAction(request, valid, hostActions),
         _ => _changed(),
       };
   BridgeAgentReply _outcome(

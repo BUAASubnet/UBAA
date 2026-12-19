@@ -10,7 +10,6 @@ import '../ai.dart';
 import '../shared_account.dart';
 import 'agent/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'sync.dart';
 
 // These functions are ignored because they are not marked as `pub`: `task`, `time`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
@@ -57,11 +56,6 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// 无法删除指定对话。
   Future<void> delete({required String id});
 
-  /// 不需要可用云盘或同步密钥。
-  /// # Errors
-  /// 账号失效或本机历史不可用。
-  Future<void> disableSync({required BridgeSharedAccount scope});
-
   /// # Errors
   /// 读取历史标题失败。
   Future<List<BridgeAiSummary>> list();
@@ -88,10 +82,6 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// # Errors
   /// 本机历史数据库不可用。
   Future<List<String>> searchMessages({required String query});
-
-  /// # Errors
-  /// 本机历史不可用。
-  Future<bool> syncEnabled();
 }
 
 class BridgeAiHistoryCard {

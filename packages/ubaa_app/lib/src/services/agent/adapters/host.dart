@@ -28,7 +28,7 @@ final class AgentHost {
     AppSessionWrites writes,
     AiBusinessInteraction interaction, {
     AgentMemoryAdapter? memory,
-    AiGuideRun? guide,
+    AssistantHostActions? hostActions,
   }) => AgentHost(
     assignments,
     agenda,
@@ -40,7 +40,7 @@ final class AgentHost {
       client,
       writes,
       interaction,
-      guide,
+      hostActions,
       () => client.accountId,
       agenda.route,
     ),

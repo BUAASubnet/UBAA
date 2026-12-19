@@ -1,4 +1,4 @@
-use crate::{AiError, History};
+use crate::AiError;
 use rig_agent::agent::{
     AgentHook, DispatchAction, DispatchEvent, HookContext, OutcomeAction, OutcomeEvent,
 };
@@ -6,19 +6,15 @@ use rig_core::tool::ToolErrorKind;
 use std::future::ready;
 use ubaa_core::facade::SharedAccountGuard;
 
-/// 课堂资料与文本流的请求和交付都绑定原账号和会话修订。
+/// 课堂资料的请求和交付都绑定原账号。
 #[derive(Clone, Default)]
 pub(super) struct TurnGuard {
     pub account: Option<SharedAccountGuard>,
-    pub saved: Option<(History, String, i64)>,
 }
 impl TurnGuard {
     pub fn check(&self) -> Result<(), AiError> {
         if let Some(account) = &self.account {
             account.check().map_err(|_| AiError::Cancelled)?;
-        }
-        if let Some((history, id, revision)) = &self.saved {
-            history.check_turn(id, *revision)?;
         }
         Ok(())
     }

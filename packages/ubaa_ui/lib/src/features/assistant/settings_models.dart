@@ -67,11 +67,6 @@ class AiProbeDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final structured = switch (record.structuredOutput) {
-      null => '未测试',
-      true => '通过',
-      false => '未通过',
-    };
     return Semantics(
       liveRegion: true,
       child: Card.filled(
@@ -99,7 +94,6 @@ class AiProbeDetails extends StatelessWidget {
                     ? '工具调用：已执行本机测试工具'
                     : '工具调用：${report?.toolIssue ?? '未通过，请改用支持工具调用的模型。'}',
               ),
-              Text('结构化输出：$structured'),
               if (saveBeforeTest) const Text('连接已修改。请保存后重新测试，以便记住本次连接的能力。'),
             ],
           ),

@@ -24,6 +24,7 @@ void main() {
     expect(reader.activeBridgeClient, same(client));
     await previous.save(
       const AiModelProfile(
+        consentConfirmed: true,
         id: '',
         name: '原服务',
         baseUrl: 'https://example.invalid',

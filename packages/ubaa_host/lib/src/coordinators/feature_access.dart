@@ -270,7 +270,6 @@ final class HostFeatureAccess {
   ) {
     final assistant = _session.assistant;
     if (!_session.canManageAssistant) return shell;
-    final study = _stores().study;
     return AssistantControls(
       enabled: assistant != null,
       recipient: () {
@@ -279,10 +278,7 @@ final class HostFeatureAccess {
       },
       setEnabled: (enabled) async {
         _auth.checkCurrent();
-        await Future.wait([
-          _session.setAssistantEnabled(enabled),
-          if (!enabled && study != null) study.signOut(),
-        ]);
+        await _session.setAssistantEnabled(enabled);
       },
       clearLocalData: () {
         _auth.checkCurrent();
@@ -292,24 +288,11 @@ final class HostFeatureAccess {
           ? shell
           : AssistantEntry(
               onTaskLogin: onTaskLogin,
-              reminders: study == null || _auth.accountKey.isEmpty
-                  ? null
-                  : study.bind(
-                      _auth.accountKey,
-                      () =>
-                          _auth.isActive &&
-                          identical(_session.assistant, assistant),
-                    ),
               key: ObjectKey(_session.assistantLifetime),
               service: assistant,
-              courseHub: () => _bindings.courseHub.value,
-              links: () => _auth.isActive
-                  ? shellKey.currentState?.assistantLinks() ?? const []
-                  : const [],
               device: () => _auth.isActive
                   ? shellKey.currentState?.assistantDevice()
                   : null,
-              files: assistantFiles(assistant),
               scan: scanBusiness,
               cgyy: cgyyAccess,
               sport: ygdkAccess,
@@ -317,14 +300,6 @@ final class HostFeatureAccess {
             ),
     );
   }
-
-  AiFileAccess assistantFiles(AiService assistant) => AiFileAccess(
-    isCurrent: () => _auth.isActive && identical(_session.assistant, assistant),
-    assignments: assignmentAccess,
-    files: shellFiles,
-    write: shellWrite.onBhpanWrite,
-    readAssignments: _auth.readAssignments,
-  );
 
   late final assignmentAccess = _assignmentAccess();
   AssignmentDetailAccess _assignmentAccess() {

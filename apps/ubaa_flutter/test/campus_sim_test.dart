@@ -86,9 +86,9 @@ void main() {
     final store = SimMaterials(keys, [first, second]);
     final initial = await rows(store, one);
     expect(initial.length, 2);
-    expect(initial.first['unifiedConsent'], isNot(true));
+    expect(initial.first['consentConfirmed'], isNot(true));
     expect(initial.first['id'], isNot(initial.last['id']));
-    initial.first.addAll({'name': '编辑后', 'unifiedConsent': true});
+    initial.first.addAll({'name': '编辑后', 'consentConfirmed': true});
     await store.write(one, jsonEncode(initial));
     expect(keys.data[one], isNot(contains('fixture')));
     expect(keys.data[one], isNot(contains('second-ticket')));
@@ -98,7 +98,7 @@ void main() {
     ]);
     final saved = await rows(next, one);
     expect(saved.first, {...initial.first, 'apiKey': 'new-ticket'});
-    expect((await rows(next, two)).first['unifiedConsent'], isNot(true));
+    expect((await rows(next, two)).first['consentConfirmed'], isNot(true));
     await next.write(one, jsonEncode([saved.last]));
     final restarted = SimMaterials(keys, [first, second]);
     expect(await rows(restarted, one), [saved.last]);
@@ -111,7 +111,7 @@ void main() {
     final keys = _Keys();
     final store = SimMaterials(keys, [first, second]);
     final old = await rows(store, one);
-    old.first.addAll({'unifiedConsent': true});
+    old.first.addAll({'consentConfirmed': true});
     await store.write(one, jsonEncode(old));
     final next = SimMaterials(keys, [
       {...first, 'recipient': 'A-2', 'apiKey': 'fresh'},
@@ -120,7 +120,7 @@ void main() {
     final saved = await rows(next, one);
     expect(saved.last, old.last);
     expect(saved.first['id'], isNot(old.first['id']));
-    expect(saved.first['unifiedConsent'], isNot(true));
+    expect(saved.first['consentConfirmed'], isNot(true));
     expect(saved.first['apiKey'], 'fresh');
     expect(await rows(next, one), saved);
     saved.first['apiKey'] = 'unrelated';
@@ -153,6 +153,7 @@ void main() {
       await store.select(other.id);
       await store.save(
         AiProfile(
+          consentConfirmed: true,
           id: other.id,
           name: '编辑过的 B',
           baseUrl: other.baseUrl,

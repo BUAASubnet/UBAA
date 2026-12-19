@@ -37,7 +37,6 @@ pub struct BridgeDesktopCredential {
 pub enum BridgeAssistantSlot {
     Profiles,
     Enabled,
-    Sync,
 }
 
 #[cfg(any(
@@ -68,7 +67,6 @@ mod platform {
             match slot {
                 BridgeAssistantSlot::Profiles => Self::Profiles,
                 BridgeAssistantSlot::Enabled => Self::Enabled,
-                BridgeAssistantSlot::Sync => Self::Sync,
             }
         }
     }

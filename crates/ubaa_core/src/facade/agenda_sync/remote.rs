@@ -21,9 +21,6 @@ use std::{
     time::Duration,
 };
 
-mod ai;
-pub use ai::{AiRemoteError, AiSnapshotFiles, AiSnapshotRemote};
-
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(45);
 const RETAIN_OWN_SNAPSHOTS: usize = 3;

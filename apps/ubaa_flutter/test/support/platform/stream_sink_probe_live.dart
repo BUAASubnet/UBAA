@@ -88,10 +88,8 @@ void main() {
     await assistant.clearConversations();
     expect((await memories.read()).enabled, isTrue);
     expect(await db.exists(), isTrue);
-    expect((await assistant.sync.state()).enabled, isFalse);
     await assistant.clearLocalData();
     expect((await memories.read()).enabled, isFalse);
-    expect((await assistant.sync.state()).hasKey, isFalse);
     await memories.setEnabled(true);
     await session.setAssistantEnabled(false);
     await session.clearAssistantLocalData();
@@ -149,7 +147,6 @@ void main() {
     await save();
     final row = (await store.snapshot()).items.single;
     expect(row.kind, BridgeAiMemoryKind.goal);
-    expect(row.inferred, isFalse);
     await save(row.id);
     await history.clear();
     await store.setEnabled(enabled: false);
@@ -163,24 +160,7 @@ void main() {
     expect((await store.snapshot()).items, isEmpty);
     await store.setEnabled(enabled: true);
     await save();
-    final sync = await BridgeAiSync.open(
-      memories: store,
-      accountId: '0123456789abcdef0123456789abcdef',
-      owner: 'synthetic',
-    );
-    addTearDown(sync.dispose);
-    await expectLater(
-      sync.enable(),
-      throwsA(
-        isA<BridgeAiSyncError>().having(
-          (e) => e.failure,
-          '未核实云端',
-          BridgeAiSyncFailure.disabled,
-        ),
-      ),
-    );
     await store.clearLocalData();
-    expect(await history.syncEnabled(), isFalse);
     expect((await reopened.snapshot()).items, isEmpty);
     expect((await reopened.snapshot()).enabled, isFalse);
     await store.setEnabled(enabled: true);

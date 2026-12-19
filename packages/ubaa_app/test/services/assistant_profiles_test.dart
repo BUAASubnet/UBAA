@@ -10,17 +10,13 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'assistant_agenda_fakes.dart';
 
 const _draft = AiModelProfile(
+  consentConfirmed: true,
   id: '',
   name: '合成服务',
   baseUrl: 'https://example.invalid/v1',
   model: 'demo',
 );
-const _probe = (
-  streaming: false,
-  tools: true,
-  nonStreaming: true,
-  structuredOutput: null,
-);
+const _probe = (streaming: false, tools: true, nonStreaming: true);
 
 void main() {
   late AiProfileStore store;
@@ -94,6 +90,7 @@ void main() {
       );
     }
     final local = AiModelProfile(
+      consentConfirmed: true,
       id: saved.id,
       name: saved.name,
       model: saved.model,
@@ -162,6 +159,7 @@ void main() {
     await turn.started.future;
     await store.save(
       AiProfile(
+        consentConfirmed: true,
         id: saved.id,
         name: '改名',
         model: saved.model,

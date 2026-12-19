@@ -1,3 +1,4 @@
+pub(crate) mod dialogue;
 mod transcript;
 
 use super::*;
@@ -155,13 +156,9 @@ async fn stream_only_shows_answer_text() {
         },
     )
     .unwrap();
-    let mut text = String::new();
-    ai.stream("明天上课吗？", |part| {
-        text.push_str(part);
-        true
-    })
-    .await
-    .unwrap();
+    let text = dialogue::answer(&dialogue::page(&ai), "明天上课吗？", |_| {})
+        .await
+        .unwrap();
     assert_eq!(text, "明天有课");
 }
 

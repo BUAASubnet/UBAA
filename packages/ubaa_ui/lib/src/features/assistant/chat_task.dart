@@ -27,7 +27,7 @@ class ChatTaskPanel extends StatelessWidget {
   final bool active;
   final void Function(AiTaskEvent, VoidCallback) onAnswer;
   final ValueChanged<AiTaskAuthentication> onLogin;
-  final VoidCallback? Function(AiGuideCommand) openOriginal;
+  final VoidCallback? Function(String) openOriginal;
 
   @override
   Widget build(BuildContext context) {

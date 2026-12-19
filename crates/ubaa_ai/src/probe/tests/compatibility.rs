@@ -89,9 +89,11 @@ async fn explicit_modes_preserve_compatible_system_shapes_and_never_replay_chat(
         },
         [text(), rejected(400)],
     );
-    ai.stream("你好", |_| true).await.unwrap();
+    crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "你好")
+        .await
+        .unwrap();
     assert_eq!(
-        ai.stream("继续", |_| true).await,
+        crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "继续").await,
         Err(crate::AiError::Configuration)
     );
     let calls = http.requests();
@@ -275,7 +277,9 @@ async fn auto_detects_known_hosts_without_overriding_custom_gateway_prefixes() {
         )
         .unwrap();
         assert_eq!(ai.chat_model().name(), expected);
-        ai.stream("正常问题", |_| true).await.unwrap();
+        crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "正常问题")
+            .await
+            .unwrap();
         let calls = http.requests();
         assert!(calls[0].uri.ends_with(path));
         if expected == "openrouter" {
@@ -314,7 +318,9 @@ async fn ollama_and_openrouter_use_their_native_options() {
     )
     .unwrap();
     assert_eq!(ai.chat_model().name(), "ollama");
-    ai.stream("问题", |_| true).await.unwrap();
+    crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "问题")
+        .await
+        .unwrap();
     let calls = http.requests();
     assert_eq!(calls[0].uri, "http://localhost:11434/v1/chat/completions");
     assert!(!calls[0].headers.contains_key("authorization"));
@@ -328,7 +334,9 @@ async fn ollama_and_openrouter_use_their_native_options() {
         },
         [text()],
     );
-    ai.stream("问题", |_| true).await.unwrap();
+    crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "问题")
+        .await
+        .unwrap();
     let body: Value = serde_json::from_slice(&http.requests()[0].body).unwrap();
     assert_eq!(body["reasoning"]["max_tokens"], 128);
     assert_eq!(body["max_tokens"], 512);

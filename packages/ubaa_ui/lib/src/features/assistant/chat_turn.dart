@@ -16,7 +16,6 @@ final class AiChatTurn {
   String? error;
   VoidCallback? destination;
   ChatTaskView? task;
-  Widget? fileStep;
 
   String get model => profile.model;
   bool get hasToolActivity =>
@@ -32,7 +31,6 @@ final class AiChatTurn {
     elapsed.stop();
     task?.pending = null;
     task?.login = null;
-    fileStep = null;
   }
 
   Iterable<Widget> resultCards({
@@ -41,15 +39,11 @@ final class AiChatTurn {
     ValueChanged<AiDraftSelection>? onSelect,
   }) sync* {
     for (final card in cards) {
-      if (card.title == publicCampusTitle) {
-        yield SelectionArea(child: AiResultCard(card));
-      } else {
-        yield AiResultCard(
-          card,
-          onAdjust: card == availablePlan ? onAdjust : null,
-          onSelect: card == availablePlan ? onSelect : null,
-        );
-      }
+      yield AiResultCard(
+        card,
+        onAdjust: card == availablePlan ? onAdjust : null,
+        onSelect: card == availablePlan ? onSelect : null,
+      );
     }
   }
 }

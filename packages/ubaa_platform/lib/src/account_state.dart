@@ -71,7 +71,7 @@ abstract class AccountStateStore implements LocalAccountStore {
   });
 }
 
-enum AssistantMaterial { profiles, enabled, syncCode }
+enum AssistantMaterial { profiles, enabled }
 
 abstract class DesktopAccountStore extends AccountStateStore {
   @override

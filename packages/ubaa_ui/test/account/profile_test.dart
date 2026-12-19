@@ -113,7 +113,7 @@ void main() {
     expect(find.text('退出并清除数据？'), findsOneWidget);
     expect(find.textContaining('删除当前账号在本机的全部缓存、自建日程'), findsOneWidget);
     expect(find.textContaining('模型服务配置、API 密钥、AI 对话和个人记忆'), findsOneWidget);
-    expect(find.textContaining('助手同步密钥'), findsOneWidget);
+    expect(find.textContaining('模型服务配置'), findsOneWidget);
     expect(find.textContaining('学校服务器上的数据和云盘备份不受影响'), findsOneWidget);
     profile.value = const UserSummary(username: 'new-account');
     await tester.pumpAndSettle();

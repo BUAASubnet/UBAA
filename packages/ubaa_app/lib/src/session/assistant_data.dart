@@ -5,7 +5,7 @@ import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../services/assistant_memories.dart';
 
-/// 与已开启时使用同一个本机清理事务。保留云盘快照、同步密钥和总开关。
+/// 与已开启时使用同一个本机清理事务。保留助手总开关。
 Future<void> clearStoredAssistantData(
   AiProfileStore profiles, {
   required String configDir,

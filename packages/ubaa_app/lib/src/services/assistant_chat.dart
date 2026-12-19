@@ -283,7 +283,7 @@ final class _AssistantChat {
         campus: owner.service.resources == null
             ? BridgeAgentCampus.hangzhou
             : agentCampus(owner.service.resources!),
-        appActions: tools.guide != null,
+        appActions: tools.hostActions != null,
         memoryEnabled: memoryEnabled,
       );
       final identity = sessionIdentity;
@@ -351,12 +351,12 @@ final class _AssistantChat {
             business!.writes,
             form,
             memory: memory,
-            guide: tools.guide,
+            hostActions: tools.hostActions,
           )
         : AgentHost(assignments, calendar, memory: memory);
     if (form != null) {
       adapter.domains?.ui = form;
-      adapter.domains?.guide = tools.guide;
+      adapter.domains?.hostActions = tools.hostActions;
       adapter.spaces?.ui = form;
     }
     return adapter.call(call, resources, check);

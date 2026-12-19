@@ -46,7 +46,7 @@ async fn 图形端与命令端双向读写同一合成材料域() {
         .cache_key(id.clone(), "fixture".into(), Some(1))
         .await
         .unwrap();
-    gui.write_assistant(1, BridgeAssistantSlot::Sync, None, "a".repeat(64))
+    gui.write_assistant(1, BridgeAssistantSlot::Profiles, None, "[]".into())
         .await
         .unwrap();
     let mut cli = Session::open(root.to_path_buf(), open(), || true)

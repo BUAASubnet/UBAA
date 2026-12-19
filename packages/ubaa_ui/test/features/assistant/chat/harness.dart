@@ -6,12 +6,14 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/assistant/chat.dart';
 
 const primaryProfile = AiModelProfile(
+  consentConfirmed: true,
   id: 'a',
   name: '常用服务',
   baseUrl: 'https://one.example.org',
   model: 'model-a',
 );
 const secondaryProfile = AiModelProfile(
+  consentConfirmed: true,
   id: 'b',
   name: '备用服务',
   baseUrl: 'https://two.example.org',
@@ -21,9 +23,6 @@ const secondaryProfile = AiModelProfile(
 class ChatTestService implements AiService {
   @override
   bool sensitiveInput(String text) => text.contains('演示凭据值');
-  @override
-  AiSyncService get sync => syncService ?? (throw StateError('未打开同步设置'));
-  AiSyncService? syncService;
   @override
   AiMemoryService get memories =>
       memory ?? (throw StateError('普通对话和临时对话不应打开个人记忆'));
@@ -190,8 +189,6 @@ Future<void> pressChatButton(WidgetTester tester, String tooltip) async {
     '单笔办理',
     '退出单笔办理',
     '校园查询',
-    '校园资料与导航',
-    '文件办理',
     '本轮参考记忆',
     '从通知导入',
     '模型服务',

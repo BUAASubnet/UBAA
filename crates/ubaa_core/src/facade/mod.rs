@@ -16,9 +16,7 @@ pub use crate::agenda::sync::{AgendaSyncError, AgendaSyncPhase};
 #[path = "client/app_service.rs"]
 pub mod app_service;
 pub use crate::app_service::APP_SERVICE_SCHEMA_VERSION;
-pub use agenda_sync::{
-    AgendaSyncScope, AgendaSyncService, AiRemoteError, AiSnapshotFiles, AiSnapshotRemote,
-};
+pub use agenda_sync::{AgendaSyncScope, AgendaSyncService};
 mod client;
 pub(crate) mod command_executor;
 #[path = "client/operation_control.rs"]

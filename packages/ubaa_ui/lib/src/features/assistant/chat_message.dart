@@ -4,7 +4,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'chat_campus.dart';
 import 'chat_markdown.dart';
 import 'chat_tools.dart';
-import 'guide_public.dart';
 
 part 'chat_turn.dart';
 

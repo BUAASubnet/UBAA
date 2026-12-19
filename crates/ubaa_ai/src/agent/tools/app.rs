@@ -52,7 +52,6 @@ const PAGES: &[&str] = &[
     "diagnostics",
     "history",
     "memories",
-    "syncSettings",
     "course",
     "assignments",
     "sources",
@@ -78,7 +77,6 @@ const PAGES: &[&str] = &[
     "project",
     "feedback",
     "userGroup",
-    "files",
 ];
 const SETTINGS: &[&str] = &[
     "theme",

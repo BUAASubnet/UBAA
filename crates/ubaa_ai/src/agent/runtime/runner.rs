@@ -73,6 +73,7 @@ impl AgentTurn {
                 .tools(tools);
             usage.requests += 1;
             let response = self.ctx.complete(request).await?;
+            self.ctx.boundary().map_err(|_| AiError::Cancelled)?;
             usage.input_tokens = usage
                 .input_tokens
                 .zip(response.usage.input_tokens)
@@ -160,6 +161,7 @@ impl TurnContext {
             }
             match item {
                 Item::Event(StreamEvent::Text { text, .. }) if !text.is_empty() => {
+                    self.boundary().map_err(|_| AiError::Cancelled)?;
                     emitted = true;
                     self.emit(AgentEvent::TextDelta(text));
                 }
